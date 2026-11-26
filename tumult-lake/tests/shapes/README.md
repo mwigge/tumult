@@ -3,10 +3,11 @@
 Each `.sql` file here makes again the lake that a release made on its first
 open. Only six schema versions shipped. The tests in `../lake_shapes.rs`
 load each shape and the rows of `seed.sql` into a new DuckDB file, open it
-with today's `Store::open`, and require two things:
+with today's `Store::open`, and require three things:
 
 - the catalog is the catalog of a fresh lake, kept in `../golden/catalog.txt`;
-- every row of the shape is still there, with the same values.
+- every row of the shape is still there, with the same values;
+- the ledger of schema steps lists the steps the open ran.
 
 | File | Version | Release tag | Releases at this version |
 |---|---|---|---|
@@ -55,13 +56,13 @@ run tables that the v5 rebuild copies, the manual records that the v8
 rebuild copies, the users table, which must not gain the v6 legacy user,
 and the tables that later versions add columns to.
 
-## The known difference
+## The break_glass default
 
 A lake first made by 2.19.0 to 2.22.0 keeps the default of
 `approval_requests.break_glass` as `CAST('f' AS BOOLEAN)`, the way DuckDB 1.5
-wrote it. DuckDB 2.0 writes `false`. The value is the same. Today's open
-does not set the default again, so the tests of the four 2.x shapes name
-this one line, and fail when it goes away or another line differs.
+wrote it. DuckDB 2.0 writes `false`. The value is the same. Schema step 27
+(`tumult-lake/migrations/V27__break_glass_default.sql`) sets the default
+again, so every shape upgrades to the kept catalog exactly.
 
 ## What is left out
 
@@ -75,4 +76,4 @@ this one line, and fail when it goes away or another line differs.
   fixture. Each file is the first open of one release. A check by hand
   opened one lake file with 2.19.0, 2.20.0, 2.21.0, 2.22.0, 3.0.0 and 3.0.4
   in turn, then with the open of main after 3.0.5. Its catalog differed
-  from a fresh lake only in the known line above.
+  from a fresh lake only in the default of `break_glass` above.

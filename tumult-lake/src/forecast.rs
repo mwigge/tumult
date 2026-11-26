@@ -459,7 +459,11 @@ mod tests {
             writer
                 .conn
                 .execute_batch(
-                    "CREATE INDEX idx_forecasts_created_at ON forecasts (created_at_ns);",
+                    // A lake made while the index was there has no ledger
+                    // of schema steps.
+                    "CREATE INDEX idx_forecasts_created_at ON forecasts (created_at_ns);
+                     UPDATE schema_meta SET value = 19 WHERE key = 'version';
+                     DROP TABLE schema_ledger;",
                 )
                 .unwrap();
         }
@@ -543,6 +547,7 @@ mod tests {
             conn.execute_batch(
                 "DROP TABLE forecasts;
                  UPDATE schema_meta SET value = 18 WHERE key = 'version';
+                 DROP TABLE schema_ledger;
                  INSERT INTO users VALUES ('u-v18', 'kept', '!', 'viewer', false, true, 0);",
             )
             .unwrap();
@@ -586,6 +591,7 @@ mod tests {
         drop(Store::open(&path).unwrap());
         {
             let conn = duckdb::Connection::open(&path).unwrap();
+            // A lake of early v19 has no ledger of schema steps.
             conn.execute_batch(
                 "DROP TABLE forecasts;
                  CREATE TABLE forecasts (
@@ -597,7 +603,9 @@ mod tests {
                      quantile_levels DOUBLE[] NOT NULL, quantiles DOUBLE[][] NOT NULL,
                      created_at_ns BIGINT NOT NULL);
                  INSERT INTO forecasts VALUES ('[\"p95\",\"db\",[]]', 'holt-winters', '1.0',
-                     'none', 1000, 2000, 10, false, 2, 100, [0.5], [[1.0], [2.0]], 5);",
+                     'none', 1000, 2000, 10, false, 2, 100, [0.5], [[1.0], [2.0]], 5);
+                 UPDATE schema_meta SET value = 19 WHERE key = 'version';
+                 DROP TABLE schema_ledger;",
             )
             .unwrap();
         }

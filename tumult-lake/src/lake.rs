@@ -93,6 +93,8 @@ const EXCLUDED: &[&str] = &[
     // How far the read of old spans into `service_version_sightings` has come.
     "sightings_backfill",
     "schema_meta",
+    // Which schema steps ran on this lake.
+    "schema_ledger",
 ];
 
 #[doc(hidden)]

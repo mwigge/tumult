@@ -278,7 +278,7 @@ impl AnalyticsStore {
                 supported: crate::CURRENT_SCHEMA_VERSION,
             });
         }
-        crate::migrate(&self.conn)?;
+        crate::migrate::run(&self.conn)?;
         Ok(())
     }
 

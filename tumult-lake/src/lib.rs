@@ -65,6 +65,8 @@ pub mod lake;
 #[cfg(feature = "duckdb")]
 mod manual;
 #[cfg(feature = "duckdb")]
+mod migrate;
+#[cfg(feature = "duckdb")]
 mod perf;
 pub mod query_row;
 #[cfg(feature = "duckdb")]
@@ -128,6 +130,8 @@ pub use manual::{
     MAX_FILE_BYTES, MEDIA_TYPES,
 };
 #[cfg(feature = "duckdb")]
+pub use migrate::MigrationError;
+#[cfg(feature = "duckdb")]
 pub use perf::PerfVerdictRow;
 pub use query_row::QueryRow;
 #[cfg(feature = "duckdb")]
@@ -150,7 +154,7 @@ pub use schema::{
 #[cfg(feature = "duckdb")]
 pub use sightings::{StoredVersions, VersionSighting, REDEPLOY_GAP};
 #[cfg(feature = "duckdb")]
-pub(crate) use store::{migrate, query_json_rows, query_json_rows_bound, with_tx};
+pub(crate) use store::{query_json_rows, query_json_rows_bound, with_tx};
 #[cfg(feature = "duckdb")]
 pub use store::{SqlParam, Store};
 #[cfg(feature = "duckdb")]

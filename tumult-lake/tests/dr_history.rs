@@ -312,8 +312,8 @@ fn evidence_ids(rows: &[Value]) -> Vec<&str> {
 }
 
 #[test]
-fn the_schema_is_at_version_26() {
-    assert_eq!(CURRENT_SCHEMA_VERSION, 26);
+fn the_schema_is_at_version_27() {
+    assert_eq!(CURRENT_SCHEMA_VERSION, 27);
 }
 
 #[test]
@@ -898,6 +898,8 @@ fn a_v24_lake(path: &std::path::Path) {
     for sql in [
         "DROP VIEW dr_tests",
         "UPDATE schema_meta SET value = 24 WHERE key = 'version'",
+        // A lake of v24 has no ledger of schema steps.
+        "DROP TABLE schema_ledger",
     ] {
         writer.execute(sql, []).unwrap();
     }

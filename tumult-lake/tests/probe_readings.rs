@@ -140,6 +140,8 @@ fn before_the_reading(version: i64) -> Vec<String> {
         "CREATE INDEX idx_probe_samples_experiment_id ON probe_samples (experiment_id)".into(),
         "INSERT INTO probe_samples VALUES ('old-1', 'health', 'post', 500, 120.0, true)".into(),
         format!("UPDATE schema_meta SET value = {version} WHERE key = 'version'"),
+        // A lake of that version has no ledger of schema steps.
+        "DROP TABLE schema_ledger".into(),
     ]
 }
 

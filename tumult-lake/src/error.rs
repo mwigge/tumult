@@ -38,6 +38,11 @@ pub enum StoreError {
     )]
     SchemaTooNew { stored: i64, supported: i64 },
 
+    /// A schema step of the open failed, or the ledger of steps does not
+    /// fit this build. The error names the step.
+    #[error(transparent)]
+    Migration(#[from] crate::MigrationError),
+
     #[error("internal store error: {0}")]
     Internal(String),
 }
@@ -85,6 +90,12 @@ pub enum AnalyticsError {
          start the build that wrote it, or restore a backup taken before the upgrade"
     )]
     SchemaTooNew { stored: i64, supported: i64 },
+
+    /// A schema step of the open failed, or the ledger of steps does not
+    /// fit this build. The error names the step.
+    #[cfg(feature = "duckdb")]
+    #[error(transparent)]
+    Migration(#[from] crate::MigrationError),
 
     #[error("internal analytics error: {0}")]
     Internal(String),

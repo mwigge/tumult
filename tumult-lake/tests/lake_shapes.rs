@@ -127,9 +127,8 @@ fn catalog(path: &Path) -> String {
     let conn = Connection::open(path).unwrap();
     let mut lines = vec![
         "# The catalog of a fresh lake, as tests/lake_shapes.rs reads it. Every".to_string(),
-        "# shipped shape in tests/shapes upgrades to this text, but for the known".to_string(),
-        "# lines that test names. Change the schema, then write this file again".to_string(),
-        "# and read the difference:".to_string(),
+        "# shipped shape in tests/shapes upgrades to exactly this text. Change".to_string(),
+        "# the schema, then write this file again and read the difference:".to_string(),
         "#   TUMULT_BLESS=1 cargo test -p tumult-lake --test lake_shapes".to_string(),
     ];
     for table in table_names(&conn) {
@@ -269,32 +268,20 @@ fn storage_of(conn: &Connection) -> String {
     .concat()
 }
 
-/// A line of the catalog in which an upgraded lake differs from a fresh
-/// one, for a reason the open of today does not change.
-struct Known {
-    /// The line in the upgraded lake.
-    upgraded: &'static str,
-    /// The line in a fresh lake.
-    fresh: &'static str,
+/// The steps in the ledger of the lake at `path`, in their order.
+fn ledger_steps(path: &Path) -> Vec<String> {
+    texts(
+        &Connection::open(path).unwrap(),
+        "SELECT concat_ws(' ', step, name) FROM schema_ledger ORDER BY step",
+        [],
+    )
 }
 
-/// `DuckDB` 1.5, the engine of 2.19.0 to 2.22.0, keeps the default `FALSE`
-/// of `approval_requests.break_glass` as a cast of the text 'f', and
-/// `DuckDB` 2.0 reads it back so from an old lake file. `DuckDB` 2.0 keeps
-/// it as `false` in a lake it makes. The value is the same and the text
-/// differs. The open does not set the default again, so a lake first made
-/// by a 2.x release keeps the old text.
-const BREAK_GLASS_DEFAULT_OF_DUCKDB_1_5: Known = Known {
-    upgraded: "column approval_requests 11 break_glass BOOLEAN NOT NULL \
-               DEFAULT CAST('f' AS BOOLEAN)",
-    fresh: "column approval_requests 11 break_glass BOOLEAN NOT NULL DEFAULT false",
-};
-
 /// Load the shape `name` of `tests/shapes` and the seed rows into a new
-/// lake, open it with today's open, and assert two things. Its catalog is
-/// the kept catalog of a fresh lake, but for the `known` lines, which must
-/// still differ. Every row is still there, with the values it had.
-fn assert_upgrades_to_a_fresh_lake(name: &str, known: &[Known]) {
+/// lake, open it with today's open, and assert three things. Every row is
+/// still there, with the values it had. Its catalog is the kept catalog of
+/// a fresh lake. The ledger lists the steps the open ran.
+fn assert_upgrades_to_a_fresh_lake(name: &str) {
     let dir = tempfile::TempDir::new().unwrap();
     let db = dir.path().join("lake.duckdb");
     let (shape_columns, before) = {
@@ -338,24 +325,6 @@ fn assert_upgrades_to_a_fresh_lake(name: &str, known: &[Known]) {
         changed.join("\n")
     );
     let upgraded = catalog(&db);
-    for difference in known {
-        assert!(
-            upgraded.lines().any(|line| line == difference.upgraded),
-            "the shape {name} no longer has the known difference {}",
-            difference.upgraded
-        );
-    }
-    let mut lines: Vec<&str> = upgraded
-        .lines()
-        .map(|line| {
-            known
-                .iter()
-                .find(|difference| difference.upgraded == line)
-                .map_or(line, |difference| difference.fresh)
-        })
-        .collect();
-    lines.push("");
-    let upgraded = lines.join("\n");
     let fresh = read(&kept_catalog());
     assert!(
         upgraded == fresh,
@@ -364,34 +333,39 @@ fn assert_upgrades_to_a_fresh_lake(name: &str, known: &[Known]) {
         lines_not_in(&upgraded, &fresh).join("\n"),
         lines_not_in(&fresh, &upgraded).join("\n"),
     );
+    assert_eq!(
+        ledger_steps(&db),
+        ["26 converge to v26", "27 break glass default"],
+        "the steps the open of the shape {name} ran"
+    );
 }
 
 #[test]
 fn a_lake_made_by_2_19_0_at_v8_upgrades_to_a_fresh_lake_and_keeps_its_rows() {
-    assert_upgrades_to_a_fresh_lake("v8-2.19.0", &[BREAK_GLASS_DEFAULT_OF_DUCKDB_1_5]);
+    assert_upgrades_to_a_fresh_lake("v8-2.19.0");
 }
 
 #[test]
 fn a_lake_made_by_2_20_0_at_v9_upgrades_to_a_fresh_lake_and_keeps_its_rows() {
-    assert_upgrades_to_a_fresh_lake("v9-2.20.0", &[BREAK_GLASS_DEFAULT_OF_DUCKDB_1_5]);
+    assert_upgrades_to_a_fresh_lake("v9-2.20.0");
 }
 
 #[test]
 fn a_lake_made_by_2_21_0_at_v13_upgrades_to_a_fresh_lake_and_keeps_its_rows() {
-    assert_upgrades_to_a_fresh_lake("v13-2.21.0", &[BREAK_GLASS_DEFAULT_OF_DUCKDB_1_5]);
+    assert_upgrades_to_a_fresh_lake("v13-2.21.0");
 }
 
 #[test]
 fn a_lake_made_by_2_22_0_at_v15_upgrades_to_a_fresh_lake_and_keeps_its_rows() {
-    assert_upgrades_to_a_fresh_lake("v15-2.22.0", &[BREAK_GLASS_DEFAULT_OF_DUCKDB_1_5]);
+    assert_upgrades_to_a_fresh_lake("v15-2.22.0");
 }
 
 #[test]
 fn a_lake_made_by_3_0_0_at_v21_upgrades_to_a_fresh_lake_and_keeps_its_rows() {
-    assert_upgrades_to_a_fresh_lake("v21-3.0.0", &[]);
+    assert_upgrades_to_a_fresh_lake("v21-3.0.0");
 }
 
 #[test]
 fn a_lake_made_by_3_0_4_at_v26_upgrades_to_a_fresh_lake_and_keeps_its_rows() {
-    assert_upgrades_to_a_fresh_lake("v26-3.0.4", &[]);
+    assert_upgrades_to_a_fresh_lake("v26-3.0.4");
 }

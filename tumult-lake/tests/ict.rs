@@ -115,7 +115,7 @@ fn tables_present(store: &Store, names: &[&str]) -> Vec<String> {
 #[test]
 fn a_fresh_lake_is_current_with_the_forecast_and_the_register_tables() {
     let (_d, store) = fixture();
-    assert_eq!(CURRENT_SCHEMA_VERSION, 26);
+    assert_eq!(CURRENT_SCHEMA_VERSION, 27);
     assert_eq!(
         store.writer().unwrap().schema_version().unwrap(),
         CURRENT_SCHEMA_VERSION
@@ -140,6 +140,8 @@ fn a_v19_lake_opens_keeps_its_forecasts_and_gains_the_v20_tables() {
                 [],
             )
             .unwrap();
+        // A lake of v19 has no ledger of schema steps.
+        writer.execute("DROP TABLE schema_ledger", []).unwrap();
         drop(writer);
         assert!(
             tables_present(&store, &V20_TABLES).is_empty(),
@@ -179,6 +181,8 @@ fn a_v18_lake_opens_and_gains_the_v19_and_the_v20_tables() {
                 [],
             )
             .unwrap();
+        // A lake of v18 has no ledger of schema steps.
+        writer.execute("DROP TABLE schema_ledger", []).unwrap();
         assert_eq!(writer.schema_version().unwrap(), 18);
         drop(writer);
         assert!(

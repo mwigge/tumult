@@ -264,6 +264,28 @@ fn env_scopes_replace_and_clear() {
         .is_empty());
 }
 
+/// A store at v6 has the auth tables already, and its records name real
+/// users: it gains no `legacy` identity.
+#[test]
+fn a_v6_store_gets_no_legacy_user() {
+    let d = tempfile::TempDir::new().unwrap();
+    let db = d.path().join("kronika.duckdb");
+    {
+        let conn = duckdb::Connection::open(&db).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE schema_meta (key VARCHAR PRIMARY KEY, value BIGINT NOT NULL);
+             INSERT INTO schema_meta (key, value) VALUES ('version', 6);",
+        )
+        .unwrap();
+    }
+
+    let store = Store::open(&db).unwrap();
+
+    let reader = store.read_only().unwrap();
+    assert!(reader.user_by_id("legacy").unwrap().is_none());
+    assert!(!reader.users_exist().unwrap());
+}
+
 /// A pre-v6 store gains the `legacy` backfill identity on migrate
 /// (disabled, role viewer, unverifiable password); a fresh store — no
 /// legacy rows to attribute — does not.

@@ -68,13 +68,17 @@ pub struct Store {
 }
 
 impl Store {
-    /// Open (creating if needed) the store at `path`, run schema migrations,
-    /// and return a handle. The store directory is created with mode `0o700`.
+    /// Open (creating if needed) the store at `path`, run the schema steps
+    /// it lacks, and return a handle. The store directory is created with
+    /// mode `0o700`.
     ///
     /// # Errors
     ///
     /// Returns [`StoreError::StoreLocked`] if another process holds the store
-    /// read-write, or another error if the file cannot be opened or migrated.
+    /// read-write, [`StoreError::SchemaTooNew`] for a lake that a later build
+    /// wrote, [`StoreError::Migration`] when a schema step fails or the
+    /// ledger of steps does not fit this build, or another error if the file
+    /// cannot be opened.
     pub fn open(path: &Path) -> Result<Self, StoreError> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
@@ -222,7 +226,8 @@ pub(crate) fn rollback(conn: &Connection) {
 ///
 /// Tables gain columns with a version and most inserts name no columns, so
 /// an older build would fail on every write to a newer lake. The callers
-/// refuse to open one before [`migrate`] changes anything.
+/// refuse to open one before the schema steps (`crate::migrate`) change
+/// anything.
 pub(crate) fn newer_schema(conn: &Connection) -> Result<Option<i64>, duckdb::Error> {
     let has_meta: bool = conn.query_row(
         "SELECT count(*) > 0 FROM information_schema.tables WHERE table_name = 'schema_meta'",
@@ -235,99 +240,6 @@ pub(crate) fn newer_schema(conn: &Connection) -> Result<Option<i64>, duckdb::Err
     let mut stmt = conn.prepare("SELECT max(value) FROM schema_meta WHERE key = 'version'")?;
     let stored: Option<i64> = stmt.query_row(params![], |row| row.get(0))?;
     Ok(stored.filter(|version| *version > schema::CURRENT_SCHEMA_VERSION))
-}
-
-/// Shared schema migration: the full v3 DDL (telemetry + manual-evidence +
-/// analytics families), the ChaosGraph tables, the `experiment_runs` view,
-/// the static compliance-article seed, and the `schema_meta` version.
-/// Idempotent — every statement is `IF NOT EXISTS` / `ADD COLUMN IF NOT
-/// EXISTS` / upsert, and the version only advances. Used by both write
-/// paths ([`Writer::migrate`] and [`crate::duckdb_store::AnalyticsStore`]).
-pub(crate) fn migrate(conn: &Connection) -> Result<(), duckdb::Error> {
-    for ddl in schema::CREATE_TABLES {
-        conn.execute_batch(ddl)?;
-    }
-    crate::sightings::backfill(conn, crate::lake::now_ns())?;
-    // v4 → v5: rebuild the run tables index-free (crash-robustness — see
-    // schema.rs). Conditional on the stored version actually being 4: older
-    // databases have no run tables to rebuild, and fresh ones got the v5
-    // shape from CREATE_TABLES above.
-    let stored: Option<i64> = {
-        let mut stmt = conn.prepare("SELECT value FROM schema_meta WHERE key = 'version'")?;
-        stmt.query_row(params![], |row| row.get(0)).ok()
-    };
-    if stored == Some(4) {
-        conn.execute_batch(schema::MIGRATE_V5_RUN_TABLES_INDEX_FREE)?;
-    }
-    // v2–v7 → v8: rebuild `manual_experiments` index-free (same crash-
-    // robustness rule as v5 — see schema.rs). Conditional on the stored
-    // version actually being 2..=7: v0/v1 databases have no manual tables to
-    // rebuild, and fresh ones got the v8 shape from CREATE_TABLES above.
-    if stored.is_some_and(|v| (2..8).contains(&v)) {
-        conn.execute_batch(schema::MIGRATE_V8_MANUAL_EXPERIMENTS_INDEX_FREE)?;
-    }
-    // v22: the DR columns of the manual tables. After the v8 rebuild, which
-    // copies the v8 columns of `manual_experiments` by position.
-    conn.execute_batch(schema::MANUAL_V22_COLUMNS)?;
-    // v26: the plan scenarios of a record, after the v8 rebuild likewise.
-    conn.execute_batch(schema::MANUAL_V26_COLUMNS)?;
-    // < v6: seed the `legacy` backfill identity so pre-auth free-text
-    // `entered_by` / `reviewed_by` values on manual-experiment rows
-    // semantically belong to a real (but un-loginable: password_hash '!',
-    // disabled) user and the audit hash chain is never rewritten. Guarded
-    // strictly on the stored version — idempotent by version, like the v5
-    // rebuild; fresh databases (stored = None) have no legacy rows and get
-    // no legacy user.
-    if stored.is_some_and(|v| v < 6) {
-        conn.execute(
-            "INSERT INTO users VALUES ('legacy', 'legacy', '!', 'viewer', false, true, 0)",
-            [],
-        )?;
-    }
-    // ChaosGraph node/edge tables (part of schema v3): DDL lives in
-    // `tumult_graph::sql`. `IF NOT EXISTS` / `ADD COLUMN IF NOT EXISTS`
-    // make both the fresh-install DDL and the additive migration for
-    // pre-existing databases.
-    conn.execute_batch(tumult_graph::sql::CREATE_TABLES)?;
-    conn.execute_batch(tumult_graph::sql::MIGRATE_EDGES_ADD_ATTRS)?;
-    for amendment in schema::AMEND_TABLES {
-        conn.execute_batch(amendment)?;
-    }
-    for view in schema::create_views() {
-        conn.execute_batch(&view)?;
-    }
-    // Static `ComplianceArticle` nodes from the citation registry:
-    // deterministic and run-independent, seeded at migrate time.
-    // Idempotent — nodes upsert on their primary key.
-    for node in tumult_graph::compliance_article_nodes() {
-        conn.execute(
-            tumult_graph::sql::UPSERT_NODE,
-            params![
-                node.id,
-                node.kind.as_str(),
-                node.label,
-                node.attrs.to_string()
-            ],
-        )?;
-    }
-    let mut stmt = conn.prepare("SELECT value FROM schema_meta WHERE key = 'version'")?;
-    let version: Option<i64> = stmt.query_row(params![], |row| row.get(0)).ok();
-    match version {
-        None => {
-            conn.execute(
-                "INSERT INTO schema_meta (key, value) VALUES ('version', ?)",
-                params![schema::CURRENT_SCHEMA_VERSION],
-            )?;
-        }
-        Some(stored) if stored < schema::CURRENT_SCHEMA_VERSION => {
-            conn.execute(
-                "UPDATE schema_meta SET value = ? WHERE key = 'version'",
-                params![schema::CURRENT_SCHEMA_VERSION],
-            )?;
-        }
-        Some(_) => {}
-    }
-    Ok(())
 }
 
 /// Shared JSON-rows query: each row as a JSON object (`{column: value}`)

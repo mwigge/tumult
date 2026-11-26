@@ -132,6 +132,12 @@
 //! (`manual.rs`), a `VARCHAR[]` like `framework_refs`, both NULL on the rows
 //! stored before. Additive ALTERs; a database at v25 migrates on open.
 //!
+//! v27 is the first step after the ledger of `crate::migrate`: it writes
+//! the default of `approval_requests.break_glass` again, which a lake first
+//! made by DuckDB 1.5 (2.19.0 to 2.22.0) keeps as `CAST('f' AS BOOLEAN)`.
+//! From v27 on, each version is one step of `crate::migrate`, and the
+//! open of 3.0.5 that brought a lake to v26 is its step 26.
+//!
 //! The DDL is split by feature area: [`telemetry`] (v1), [`manual`] (v2/v8
 //! shape), [`analytics`] (v3), [`runs`] (v4–v7), [`auth`] (v6/v9),
 //! [`table_stakes`] (v10–v13), [`migrations`] (the versioned rebuilds).
@@ -158,11 +164,13 @@ pub(crate) use manual::V22_COLUMNS as MANUAL_V22_COLUMNS;
 pub(crate) use manual::V26_COLUMNS as MANUAL_V26_COLUMNS;
 pub use migrations::{MIGRATE_V5_RUN_TABLES_INDEX_FREE, MIGRATE_V8_MANUAL_EXPERIMENTS_INDEX_FREE};
 
-pub const CURRENT_SCHEMA_VERSION: i64 = 26;
+/// The schema version of this build: the number of the last step of
+/// `crate::migrate`.
+pub const CURRENT_SCHEMA_VERSION: i64 = 27;
 
 /// The full DDL, one batch per feature area, executed in order. All DDL is
-/// `IF NOT EXISTS`, so this doubles as the idempotent v0 → v1 migration on
-/// every open.
+/// `IF NOT EXISTS`. Step 26 of `crate::migrate` runs it on a new lake and
+/// on every lake made before the ledger.
 pub const CREATE_TABLES: &[&str] = &[
     telemetry::DDL,
     manual::DDL,

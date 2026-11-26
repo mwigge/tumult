@@ -1,7 +1,6 @@
 # The catalog of a fresh lake, as tests/lake_shapes.rs reads it. Every
-# shipped shape in tests/shapes upgrades to this text, but for the known
-# lines that test names. Change the schema, then write this file again
-# and read the difference:
+# shipped shape in tests/shapes upgrades to exactly this text. Change
+# the schema, then write this file again and read the difference:
 #   TUMULT_BLESS=1 cargo test -p tumult-lake --test lake_shapes
 table activity_results
 column activity_results 1 experiment_id VARCHAR NOT NULL
@@ -530,6 +529,12 @@ column runs 8 queued_at_ns BIGINT NOT NULL
 column runs 9 started_at_ns BIGINT NULL
 column runs 10 ended_at_ns BIGINT NULL
 column runs 11 gameday_id VARCHAR NULL
+table schema_ledger
+column schema_ledger 1 step BIGINT NOT NULL
+column schema_ledger 2 name VARCHAR NOT NULL
+column schema_ledger 3 checksum VARCHAR NOT NULL
+column schema_ledger 4 applied_at_ns BIGINT NOT NULL
+column schema_ledger 5 tumult_version VARCHAR NOT NULL
 table schema_meta
 column schema_meta 1 key VARCHAR NOT NULL
 column schema_meta 2 value BIGINT NOT NULL
@@ -652,4 +657,4 @@ view entities_current | SELECT entity_key, environment, entity_type, entity_id, 
 view experiment_runs | SELECT s.experiment_id, any_value(s.experiment_name) AS experiment_name, min(s.ts_ns) AS started_at_ns, max((s.ts_ns + s.duration_ns)) AS ended_at_ns, max(s.duration_ns) AS duration_ns, any_value(lower(COALESCE(s.outcome_status, l.log_attrs['status']))) AS outcome_status, any_value(s.hypothesis_met) AS hypothesis_met FROM (run_roots AS s LEFT JOIN run_completions AS l ON ((s.experiment_id = l.experiment_id))) GROUP BY s.experiment_id
 view run_completions | SELECT ts_ns, log_attrs, log_attrs['experiment_id'] AS experiment_id FROM logs WHERE (body = 'experiment.completed') QUALIFY (row_number() OVER (PARTITION BY log_attrs['experiment_id'] ORDER BY ts_ns DESC) = 1)
 view run_roots | (SELECT s.ts_ns, s.trace_id, s.span_id, s.parent_span_id, s.span_name, s.span_kind, s.duration_ns, s.status_code, s.status_message, s.service_name, s.service_version, s.experiment_id, s.experiment_name, s.outcome_status, s.fault_type, s.fault_subtype, s.fault_severity, s.blast_radius, s.target_system, s.target_technology, s.target_environment, s.plugin_name, s.hypothesis_met, s.recovery_time_s, s.span_attrs, s.resource_attrs, s.events, false AS journal_only FROM spans AS s WHERE (s.span_name = 'resilience.experiment')) UNION ALL (SELECT e.started_at_ns AS ts_ns, NULL AS trace_id, NULL AS span_id, NULL AS parent_span_id, 'resilience.experiment' AS span_name, 'Internal' AS span_kind, (e.ended_at_ns - e.started_at_ns) AS duration_ns, CASE WHEN ((lower(e.status) = 'completed')) THEN ('Ok') ELSE 'Error' END AS status_code, '' AS status_message, 'tumult' AS service_name, NULL AS service_version, e.experiment_id, e.title AS experiment_name, lower(e.status) AS outcome_status, NULL AS fault_type, NULL AS fault_subtype, NULL AS fault_severity, NULL AS blast_radius, json_extract_string(g.attrs, '$.target_system') AS target_system, json_extract_string(g.attrs, '$.target_technology') AS target_technology, json_extract_string(g.attrs, '$.target_environment') AS target_environment, NULL AS plugin_name, COALESCE(e.hypothesis_after_met, CASE WHEN ((NOT e.hypothesis_before_met)) THEN (false) ELSE NULL END) AS hypothesis_met, COALESCE(e.mttr_s, e.rto_measured_s) AS recovery_time_s, NULL AS span_attrs, NULL AS resource_attrs, NULL AS events, true AS journal_only FROM (experiments AS e LEFT JOIN graph_nodes AS g ON ((g.id = ('run:' || e.experiment_id)))) WHERE (NOT EXISTS(SELECT 1 FROM spans AS r WHERE ((r.span_name = 'resilience.experiment') AND (r.experiment_id = e.experiment_id)))))
-schema_meta version 26
+schema_meta version 27
