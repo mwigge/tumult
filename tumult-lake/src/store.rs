@@ -198,9 +198,21 @@ pub(crate) fn with_tx<T, E: From<StoreError>>(
             Ok(v)
         }
         Err(e) => {
-            let _ = conn.execute_batch("ROLLBACK");
+            rollback(conn);
             Err(e)
         }
+    }
+}
+
+/// Roll back the open transaction on `conn` after a failure. A ROLLBACK
+/// that fails as well is logged, and the caller returns the first error.
+pub(crate) fn rollback(conn: &Connection) {
+    if let Err(e) = conn.execute_batch("ROLLBACK") {
+        tracing::warn!(
+            name: "lake.transaction.rollback_failed",
+            { error.message = %e },
+            "could not roll back a failed transaction"
+        );
     }
 }
 
@@ -421,6 +433,29 @@ mod tests {
         })
         .unwrap();
         assert!(conn.prepare("SELECT v FROM committed").is_ok());
+    }
+
+    /// A ROLLBACK that fails is logged, and the error of the closure is
+    /// the one returned.
+    #[test]
+    fn with_tx_logs_a_rollback_that_fails() {
+        let conn = Connection::open_in_memory().unwrap();
+        let logs = tumult_otel::logging::testing::capture_json(tracing::Level::WARN, || {
+            let result: Result<(), StoreError> = with_tx(&conn, || {
+                // The closure ends the transaction itself, so the ROLLBACK
+                // of `with_tx` finds none to roll back.
+                conn.execute_batch("ROLLBACK").map_err(StoreError::from)?;
+                Err(StoreError::Internal("the closure failed".into()))
+            });
+            assert!(
+                matches!(&result, Err(StoreError::Internal(m)) if m == "the closure failed"),
+                "{result:?}"
+            );
+        });
+        let failed = logs.named("lake.transaction.rollback_failed");
+        assert_eq!(failed.len(), 1, "{}", logs.raw);
+        let message = failed[0]["error.message"].as_str().unwrap_or_default();
+        assert!(message.contains("no transaction"), "{}", logs.raw);
     }
 
     #[test]
