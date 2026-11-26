@@ -26,6 +26,7 @@ pub(super) fn statements() -> Vec<&'static str> {
     let mut sql = schema::CREATE_TABLES.to_vec();
     sql.extend([
         schema::MIGRATE_V5_RUN_TABLES_INDEX_FREE,
+        schema::TABLE_STAKES_DDL,
         schema::MIGRATE_V8_MANUAL_EXPERIMENTS_INDEX_FREE,
         schema::MANUAL_V22_COLUMNS,
         schema::MANUAL_V26_COLUMNS,
@@ -52,6 +53,10 @@ pub(super) fn run(conn: &Connection) -> duckdb::Result<()> {
     // CREATE_TABLES above.
     if stored == Some(4) {
         conn.execute_batch(schema::MIGRATE_V5_RUN_TABLES_INDEX_FREE)?;
+        // The rebuild copies the columns of v5 by name, so it drops the
+        // GameDay columns of v12 that CREATE_TABLES added just before. Add
+        // them again, in the place a new lake has them.
+        conn.execute_batch(schema::TABLE_STAKES_DDL)?;
     }
     // v2 to v7, to v8: rebuild `manual_experiments` index-free, by the
     // rule of v5. Only when the stored version is 2 to 7: v0 and v1

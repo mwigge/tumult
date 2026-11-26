@@ -56,7 +56,7 @@ fn the_checksum_of_each_step_is_pinned() {
         [
             (
                 26,
-                "81ee84082e7dc8d70aed8e4bab206438e20ef55b50609f58fda00d79aee0acf2".to_string()
+                "c99bb0c71f4ffb07e88312cc43380ac0b2debbb78f17322d92ac6abdbda6c7fd".to_string()
             ),
             (
                 27,

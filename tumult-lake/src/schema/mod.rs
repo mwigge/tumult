@@ -163,6 +163,7 @@ pub(crate) use dr::{dr_register_sql, dr_tests_sql};
 pub(crate) use manual::V22_COLUMNS as MANUAL_V22_COLUMNS;
 pub(crate) use manual::V26_COLUMNS as MANUAL_V26_COLUMNS;
 pub use migrations::{MIGRATE_V5_RUN_TABLES_INDEX_FREE, MIGRATE_V8_MANUAL_EXPERIMENTS_INDEX_FREE};
+pub(crate) use table_stakes::DDL as TABLE_STAKES_DDL;
 
 /// The schema version of this build: the number of the last step of
 /// `crate::migrate`.
