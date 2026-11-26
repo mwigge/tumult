@@ -295,13 +295,7 @@ fn apply(conn: &Connection, step: &'static Step) -> Result<(), MigrationError> {
         crate::store::rollback(conn);
         return Err(failed(cause));
     }
-    conn.execute_batch("COMMIT").map_err(failed)?;
-    tracing::info!(
-        name: "lake.schema.step_applied",
-        { schema.step = step.number, schema.step_name = step.name },
-        "applied a schema step to the lake"
-    );
-    Ok(())
+    conn.execute_batch("COMMIT").map_err(failed)
 }
 
 /// The body of the transaction of [`apply`].
