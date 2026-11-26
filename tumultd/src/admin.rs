@@ -310,6 +310,33 @@ mod tests {
             .is_some());
     }
 
+    /// A lake whose ledger of schema steps does not fit this build: the
+    /// error names the step, in the form the daemon prints an error.
+    #[test]
+    fn create_admin_names_the_schema_step_of_a_lake_that_does_not_fit() {
+        let (_dir, db_path) = temp_db();
+        Store::open(&db_path)
+            .unwrap()
+            .writer()
+            .unwrap()
+            .execute(
+                "UPDATE schema_ledger SET checksum = 'edited' WHERE step = 27",
+                [],
+            )
+            .unwrap();
+
+        let err = create_admin("admin", Some(db_path)).unwrap_err();
+
+        let message = format!("{err:#}");
+        assert!(
+            message.starts_with(
+                "open store (stop the daemon first if it is running, or set TUMULT_LAKE_PATH): \
+                 lake schema step 27 (break glass default) was applied from other SQL"
+            ),
+            "{message}"
+        );
+    }
+
     // -- import ----------------------------------------------------------------
 
     #[test]
