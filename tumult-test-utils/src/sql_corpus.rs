@@ -1,8 +1,8 @@
 //! A SQL corpus: every statement a crate runs, in one kept file.
 //!
-//! A test of the crate lists its statements with [`sql_statements!`]: each
-//! const as it is, and each function that builds SQL with sample
-//! arguments. [`assert_corpus`] prepares every statement on a fresh lake,
+//! A test of the crate lists its statements with
+//! [`sql_statements!`](crate::sql_statements!): each const as it is, and
+//! each function that builds SQL with sample arguments. [`assert_corpus`] prepares every statement on a fresh lake,
 //! so a wrong table or column fails with the name of its statement. Then
 //! it compares the text with the kept file, which CI lints with sqlfluff.
 //! When a statement changes on purpose, `TUMULT_BLESS=1` writes the file
@@ -99,7 +99,8 @@ macro_rules! sql_statement {
     };
 }
 
-/// The statements of a corpus, each named as [`sql_statement!`] names one.
+/// The statements of a corpus, each named as
+/// [`sql_statement!`](crate::sql_statement!) names one.
 #[macro_export]
 macro_rules! sql_statements {
     ($($item:expr),* $(,)?) => {
@@ -109,7 +110,8 @@ macro_rules! sql_statements {
 
 /// A statement of a corpus that holds the SQL fragment `$item` in the
 /// statement `$host`, at its `{}`. It is named after the file and the
-/// fragment, as [`sql_statements!`] names a statement.
+/// fragment, as [`sql_statements!`](crate::sql_statements!) names a
+/// statement.
 #[macro_export]
 macro_rules! sql_fragment {
     ($host:literal, $item:expr) => {
