@@ -76,10 +76,10 @@ impl Store {
     ///
     /// Returns [`StoreError::WriterLock`] if another process holds the
     /// writer lock of the lake, [`StoreError::StoreLocked`] if another
-    /// process holds the store read-write, [`StoreError::SchemaTooNew`] for a lake that a later build
-    /// wrote, [`StoreError::Migration`] when a schema step fails or the
-    /// ledger of steps does not fit this build, or another error if the file
-    /// cannot be opened.
+    /// process holds the store read-write, [`StoreError::SchemaTooNew`] for
+    /// a lake that a later build wrote, [`StoreError::Migration`] when a
+    /// schema step fails or the ledger of steps does not fit this build, or
+    /// another error if the file cannot be opened.
     pub fn open(path: &Path) -> Result<Self, StoreError> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;

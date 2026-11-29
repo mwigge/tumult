@@ -289,5 +289,14 @@ fn every_read_command_works_beside_the_daemon() {
         "every read works beside the daemon:\n{}",
         failed.join("\n")
     );
+    for written in [
+        "export-beside/experiments.parquet",
+        "autopilot-export/autopilot_decisions.parquet",
+    ] {
+        assert!(
+            lab.path(written).is_file(),
+            "an export beside the daemon wrote {written}"
+        );
+    }
     drop(daemon);
 }
