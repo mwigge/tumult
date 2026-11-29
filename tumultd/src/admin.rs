@@ -57,8 +57,10 @@ fn insert_user(
 pub(crate) fn create_admin(username: &str, db: Option<PathBuf>) -> Result<()> {
     let config = Config::from_env().map_err(anyhow::Error::msg)?;
     let db_path = db.unwrap_or(config.db_path);
-    let store = Store::open(&db_path)
-        .context("open store (stop the daemon first if it is running, or set TUMULT_LAKE_PATH)")?;
+    let store = Store::open(&db_path).context(
+        "open store (stop the daemon first if it is running, or create the user through it \
+         with POST /api/users, or set TUMULT_LAKE_PATH)",
+    )?;
     if store
         .read_only()
         .context("open store read-only")?
@@ -330,7 +332,8 @@ mod tests {
         let message = format!("{err:#}");
         assert!(
             message.starts_with(
-                "open store (stop the daemon first if it is running, or set TUMULT_LAKE_PATH): \
+                "open store (stop the daemon first if it is running, or create the user through \
+                 it with POST /api/users, or set TUMULT_LAKE_PATH): \
                  lake schema step 27 (break glass default) was applied from other SQL"
             ),
             "{message}"
