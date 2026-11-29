@@ -64,8 +64,8 @@ pub enum LockError {
 static HELD: Mutex<BTreeMap<PathBuf, Held>> = Mutex::new(BTreeMap::new());
 
 struct Held {
-    /// Open for as long as the lock is held: closing it drops the lock.
-    _file: File,
+    /// Open for as long as the lock is held.
+    file: File,
     shares: usize,
 }
 
@@ -116,13 +116,7 @@ impl LakeLock {
             }
             Err(TryLockError::Error(source)) => return Err(io(source)),
         }
-        held.insert(
-            key.clone(),
-            Held {
-                _file: file,
-                shares: 1,
-            },
-        );
+        held.insert(key.clone(), Held { file, shares: 1 });
         Ok(Self { key })
     }
 }
@@ -134,9 +128,21 @@ impl Drop for LakeLock {
             return;
         };
         entry.shares -= 1;
-        if entry.shares == 0 {
-            // Closing the file drops the lock.
-            held.remove(&self.key);
+        if entry.shares > 0 {
+            return;
+        }
+        let Some(last) = held.remove(&self.key) else {
+            return;
+        };
+        // Unlock before the file closes: a child process that is being
+        // spawned has a copy of the file until it runs its program, and the
+        // lock would stay with that copy.
+        if let Err(error) = last.file.unlock() {
+            tracing::warn!(
+                name: "lake.lock.unlock_failed",
+                { error.message = %error },
+                "the writer lock was not unlocked; closing its file drops it"
+            );
         }
     }
 }
@@ -177,6 +183,23 @@ mod tests {
         let key = first.key.clone();
         drop(first);
         assert!(!held().contains_key(&key), "the last share drops the lock");
+    }
+
+    /// A child process that is being spawned has a copy of every open file
+    /// until it runs its program. The last share must not leave the lock
+    /// with that copy.
+    #[test]
+    fn a_copy_of_the_lock_file_keeps_no_lock_after_the_last_share() {
+        let dir = tempfile::tempdir().unwrap();
+        let lake = dir.path().join("lake.duckdb");
+        let lock = LakeLock::acquire(&lake).unwrap();
+        let copy = held()[&lock.key].file.try_clone().unwrap();
+
+        drop(lock);
+
+        let again = LakeLock::acquire(&lake);
+        assert!(again.is_ok(), "the lock is free: {:?}", again.err());
+        drop(copy);
     }
 
     #[test]
