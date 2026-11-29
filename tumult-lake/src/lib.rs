@@ -10,21 +10,27 @@
 //! analytics family (experiments, activities, ChaosGraph, autopilot) in one
 //! database file, behind one writer.
 //!
-//! # Concurrency: the single-writer model
+//! # Concurrency: one writer per lake
 //!
-//! `DuckDB` is **single-writer per file**. A read-write open takes an
-//! exclusive lock on the database file, so:
+//! One process writes a lake at a time:
 //!
 //! * **Writes** go through [`Store::writer`] (one per process; the ingest
 //!   daemon funnels all writes through a single channel onto it) or
-//!   [`AnalyticsStore::open`] for the journal-analytics family.
+//!   [`AnalyticsStore::open`] for the journal-analytics family. Each takes
+//!   a share of the writer lock of the lake ([`LakeLock`], on
+//!   `<lake>.lock`) before it opens the file, and holds it while it lives.
+//!   The writers of one process share the lock; a writer in another
+//!   process fails at once with [`StoreError::WriterLock`] /
+//!   [`AnalyticsError::WriterLock`]. The daemon holds the lock as long as
+//!   it runs.
 //! * **Reads** go through [`Store::read_only`] /
 //!   [`AnalyticsStore::open_read_only`], opened with
-//!   `access_mode = READ_ONLY`, which does not take the exclusive write lock —
-//!   multiple readers coexist across processes only when no process holds a writer.
-//!   Within the daemon process, readers share its writer instance.
-//! * A conflicting second opener gets the opaque `DuckDB` lock error mapped to
-//!   the clear [`StoreError::StoreLocked`] / [`AnalyticsError::StoreLocked`].
+//!   `access_mode = READ_ONLY`. They take no share of the writer lock, so
+//!   they work beside the daemon.
+//! * `DuckDB`'s own file lock is not the guard: it belongs to the process,
+//!   and a process that closes a reader of the file drops it (see
+//!   [`LakeLock`]). When it does conflict, the opaque `DuckDB` error is
+//!   mapped to [`StoreError::StoreLocked`] / [`AnalyticsError::StoreLocked`].
 //!
 //! **Encryption limitation:** `DuckDB` does not encrypt at rest. The store
 //! directory is created with mode `0o700` (owner-only); place it on an
@@ -62,6 +68,8 @@ mod forecast;
 mod ict;
 #[cfg(feature = "duckdb")]
 pub mod lake;
+#[cfg(feature = "duckdb")]
+mod lake_lock;
 #[cfg(feature = "duckdb")]
 mod manual;
 #[cfg(feature = "duckdb")]
@@ -120,6 +128,8 @@ pub use ict::{
     is_critical_or_important, IctFunction, IctFunctionService, IctLegalEntity, IctRegister,
     MaturityDailyRow, PlannedTest, RequirementStatusRow,
 };
+#[cfg(feature = "duckdb")]
+pub use lake_lock::{lock_path, LakeInUse, LakeLock, LockError};
 #[cfg(feature = "duckdb")]
 pub use manual::{
     attachments_dir, stored_file, ActionItem, AttachmentKind, AuditProblem, AuditVerdict,

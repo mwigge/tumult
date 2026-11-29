@@ -2,7 +2,8 @@
 //!
 //! Uses DuckDB's database copy so all tables, indexes, sequences and views are
 //! included, including future schema additions. The daemon must be stopped for
-//! CLI backup/restore: native DuckDB cannot share a writer across processes.
+//! CLI backup/restore: both take the writer lock of the lake they copy or
+//! write ([`crate::LakeLock`]), so no other process writes it meanwhile.
 //! Portable customer exports use [`crate::lake`] instead.
 //!
 //! The files attached to manual records travel with the database: each is
@@ -13,7 +14,7 @@
 //! restores with no files.
 use crate::file_integrity::{checksum, entry_exists};
 use crate::manual::files::{bring_back, carry, FILE_HASHES_SQL};
-use crate::{attachments_dir, Store, StoreError};
+use crate::{attachments_dir, LakeLock, Store, StoreError};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
@@ -69,13 +70,17 @@ fn private_file(path: &Path) -> Result<File, StoreError> {
 /// that is missing or changed is logged and named in the report.
 ///
 /// # Errors
-/// Refuses an existing destination or unavailable/locked source. A failed
-/// backup has no completed manifest and must not be used for restore.
+/// Refuses an existing destination or unavailable/locked source, and a
+/// source whose writer lock another process holds
+/// ([`StoreError::WriterLock`]). A failed backup has no completed manifest
+/// and must not be used for restore.
 pub fn create(source: &Path, directory: &Path) -> Result<BackupReport, StoreError> {
     if !source.is_file() {
         return Err(StoreError::Internal("backup source does not exist".into()));
     }
     // Verify and obtain the source lock before creating the destination.
+    // The writer lock keeps every writer out until the copy is done.
+    let _lock = LakeLock::acquire(source)?;
     let source_reader = Store::at(source).read_only()?;
     let schema_version = schema_version(&source_reader)?;
     std::fs::create_dir(directory)?;
@@ -128,8 +133,9 @@ pub fn create(source: &Path, directory: &Path) -> Result<BackupReport, StoreErro
 ///
 /// # Errors
 /// Rejects incomplete/tampered backups, unsupported versions and existing
-/// paths, and a file of the backup that is missing or does not hash to its
-/// name; then no database is restored.
+/// paths, a file of the backup that is missing or does not hash to its
+/// name, and a destination whose writer lock another process holds
+/// ([`StoreError::WriterLock`]); then no database is restored.
 pub fn restore(directory: &Path, destination: &Path) -> Result<usize, StoreError> {
     let manifest: Manifest =
         serde_json::from_slice(&std::fs::read(directory.join("manifest.json"))?)?;
@@ -162,6 +168,9 @@ pub fn restore(directory: &Path, destination: &Path) -> Result<usize, StoreError
             "backup schema version mismatch".into(),
         ));
     }
+    // The restore writes the lake at `destination`: no other process may
+    // hold its writer lock, such as a daemon whose lake file was removed.
+    let _lock = LakeLock::acquire(destination)?;
     let files = bring_back(
         directory,
         &manifest.attachments,

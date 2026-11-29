@@ -74,8 +74,9 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// Returns [`StoreError::StoreLocked`] if another process holds the store
-    /// read-write, [`StoreError::SchemaTooNew`] for a lake that a later build
+    /// Returns [`StoreError::WriterLock`] if another process holds the
+    /// writer lock of the lake, [`StoreError::StoreLocked`] if another
+    /// process holds the store read-write, [`StoreError::SchemaTooNew`] for a lake that a later build
     /// wrote, [`StoreError::Migration`] when a schema step fails or the
     /// ledger of steps does not fit this build, or another error if the file
     /// cannot be opened.
@@ -106,7 +107,6 @@ impl Store {
     }
 
     /// A handle to an existing store file WITHOUT opening any connection.
-    /// Readers in other processes require the daemon writer to be stopped.
     #[must_use]
     pub fn at(path: &Path) -> Self {
         Self {
@@ -114,17 +114,20 @@ impl Store {
         }
     }
 
-    /// Open the single-writer read-write connection.
+    /// Open the single-writer read-write connection. It takes a share of
+    /// the writer lock of the lake ([`crate::LakeLock`]) first, and holds
+    /// it as long as the writer lives. The writers of one process share
+    /// the lock; the daemon keeps one `Writer` by construction (one
+    /// channel, one task).
     ///
     /// # Errors
     ///
-    /// Returns [`StoreError::StoreLocked`] if ANOTHER PROCESS holds a
-    /// read-write connection to the same file. (Within one process,
-    /// `duckdb-rs` shares a single instance per path, so the daemon keeps
-    /// exactly one `Writer` by construction — one channel, one task.)
-    /// Returns [`StoreError::SchemaTooNew`] for a lake that a later build
-    /// wrote.
+    /// Returns [`StoreError::WriterLock`] if ANOTHER PROCESS holds the
+    /// writer lock, [`StoreError::StoreLocked`] if another process holds
+    /// the file in a way `DuckDB` refuses, and
+    /// [`StoreError::SchemaTooNew`] for a lake that a later build wrote.
     pub fn writer(&self) -> Result<Writer, StoreError> {
+        let lock = crate::LakeLock::acquire(&self.path)?;
         let conn = open_with_retry(&self.path, || Connection::open(&self.path))?;
         // Also for a writer that is opened without a migration, as the
         // ingest task does when it rebuilds its connection.
@@ -138,6 +141,7 @@ impl Store {
             conn,
             clock: crate::lake::now_ns,
             entities: crate::entities::EntityBook::default(),
+            _lock: lock,
         })
     }
 

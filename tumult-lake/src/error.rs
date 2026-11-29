@@ -21,6 +21,11 @@ pub enum StoreError {
     )]
     StoreLocked { path: PathBuf },
 
+    /// Another process holds the writer lock of the lake, or the lock file
+    /// could not be taken. A lake has one writer; see [`crate::LakeLock`].
+    #[error(transparent)]
+    WriterLock(#[from] crate::LockError),
+
     #[error("duckdb error: {0}")]
     DuckDb(#[from] duckdb::Error),
 
@@ -68,6 +73,12 @@ pub enum AnalyticsError {
         .path.display()
     )]
     StoreLocked { path: PathBuf },
+
+    /// Another process holds the writer lock of the lake, or the lock file
+    /// could not be taken. A lake has one writer; see [`crate::LakeLock`].
+    #[cfg(feature = "duckdb")]
+    #[error(transparent)]
+    WriterLock(#[from] crate::LockError),
 
     #[cfg(feature = "duckdb")]
     #[error("parquet error: {0}")]
