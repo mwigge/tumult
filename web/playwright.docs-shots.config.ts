@@ -1,15 +1,19 @@
 import { defineConfig, devices } from '@playwright/test';
 
-// The pictures of docs/reference/ui-standard.md, taken from the mocked pages
-// of the style snapshot. They are not tests: run them by hand after a change
-// to how Krönika looks, and commit the pictures. SHOTS_OUT names another
-// folder for them, to compare first.
+// The pictures of the docs, taken from mocked pages: those of
+// docs/reference/ui-standard.md from the style snapshot, and those of
+// docs/guides/star-map-data.md. They are not tests: run them by hand after a
+// change to how Krönika looks, and commit the pictures. SHOTS_OUT names
+// another folder for them, to compare first. SHOTS_PORT moves the preview
+// server off its default port.
+const PORT = process.env.SHOTS_PORT ?? '4174';
+
 export default defineConfig({
     testDir: './docs-shots',
     fullyParallel: false,
     workers: 1,
     reporter: 'list',
-    use: { baseURL: 'http://127.0.0.1:4174' },
+    use: { baseURL: `http://127.0.0.1:${PORT}` },
     projects: [
         {
             name: 'chromium',
@@ -22,8 +26,8 @@ export default defineConfig({
         },
     ],
     webServer: {
-        command: 'npm run build && npm run preview -- --host 127.0.0.1 --port 4174',
-        url: 'http://127.0.0.1:4174',
+        command: `npm run build && npm run preview -- --host 127.0.0.1 --port ${PORT}`,
+        url: `http://127.0.0.1:${PORT}`,
         reuseExistingServer: false,
     },
 });
