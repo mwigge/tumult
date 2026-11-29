@@ -2167,6 +2167,9 @@ SELECT value FROM schema_meta WHERE key = 'version';
 -- tumult-lake/src/sql/store.rs:SCHEMA_VERSION_AS_V
 SELECT value AS v FROM schema_meta WHERE key = 'version';
 
+-- tumult-lake/src/sql/store.rs:STORAGE_VERSION
+SELECT tags['storage_version'] FROM duckdb_databases() WHERE database_name = current_database();
+
 -- tumult-lake/src/sql/store.rs:INSERT_LEGACY_USER
 INSERT INTO users VALUES ('legacy', 'legacy', '!', 'viewer', false, true, 0);
 

@@ -18,6 +18,9 @@ pub(crate) const INSERT_SCHEMA_VERSION: &str =
 pub(crate) const UPDATE_SCHEMA_VERSION: &str =
     "UPDATE schema_meta SET value = ? WHERE key = 'version'";
 
+pub(crate) const STORAGE_VERSION: &str = "SELECT tags['storage_version'] FROM duckdb_databases() \
+    WHERE database_name = current_database()";
+
 pub(crate) const SCHEMA_VERSION_AS_V: &str =
     "SELECT value AS v FROM schema_meta WHERE key = 'version'";
 
@@ -29,6 +32,7 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         NEWEST_SCHEMA_VERSION,
         SCHEMA_VERSION,
         SCHEMA_VERSION_AS_V,
+        STORAGE_VERSION,
         INSERT_LEGACY_USER,
         INSERT_SCHEMA_VERSION,
         UPDATE_SCHEMA_VERSION

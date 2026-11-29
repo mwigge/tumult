@@ -178,12 +178,8 @@ pub struct EngineVersions {
 /// Read the [`EngineVersions`] of the lake that `conn` has open.
 pub(crate) fn engine_versions(conn: &Connection) -> Result<EngineVersions, StoreError> {
     let engine = conn.version()?;
-    let storage: Option<String> = conn.query_row(
-        "SELECT tags['storage_version'] FROM duckdb_databases() \
-         WHERE database_name = current_database()",
-        params![],
-        |row| row.get(0),
-    )?;
+    let storage: Option<String> =
+        conn.query_row(sql::store::STORAGE_VERSION, params![], |row| row.get(0))?;
     let storage = storage.ok_or_else(|| {
         StoreError::Internal("DuckDB gives no storage version for the lake file".to_string())
     })?;
