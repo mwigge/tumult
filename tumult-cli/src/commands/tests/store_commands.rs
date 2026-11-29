@@ -93,9 +93,10 @@ fn store_stats_reports_schema_and_counts() {
 }
 
 /// A lake whose ledger of schema steps does not fit this build: the
-/// error names the step, in the form the CLI prints an error.
+/// error of a command that writes it names the step, in the form the CLI
+/// prints an error. (`store stats` only reads the lake, and runs no step.)
 #[test]
-fn store_stats_names_the_schema_step_of_a_lake_that_does_not_fit() {
+fn store_purge_names_the_schema_step_of_a_lake_that_does_not_fit() {
     let mut env = EnvGuard::lock();
     let dir = TempDir::new().unwrap();
     let db = use_temp_store(&mut env, dir.path());
@@ -110,7 +111,7 @@ fn store_stats_names_the_schema_step_of_a_lake_that_does_not_fit() {
         )
         .unwrap();
 
-    let (result, printed) = capture(cmd_store_stats);
+    let (result, printed) = capture(|| cmd_store_purge(3650));
 
     let message = format!("{:#}", result.unwrap_err());
     assert!(
