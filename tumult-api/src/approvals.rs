@@ -34,7 +34,7 @@ use tumult_ingest::{Batch, RunQueue};
 use tumult_lake::approvals::decision;
 use tumult_lake::{
     rollback_status, run_state, ApprovalDecision, ExerciseType, ManualOutcome, NewManualExperiment,
-    Writer,
+    Reader, Writer,
 };
 
 use crate::auth::Principal;
@@ -251,13 +251,7 @@ async fn gate_check(state: &ApiState, id: &str, run: &Value) -> Result<GateCheck
         let (experiment, injected) =
             crate::runs::prepare_for_api(&definition.definition_toon, &vars)?;
         let intro = introspect(&experiment);
-        let now = now_ns();
-        let runs_today = reader
-            .query_json_rows(&runs_since_sql(now - 24 * 3_600 * 1_000_000_000))
-            .map_err(|e| e.to_string())?
-            .first()
-            .and_then(|r| r["n"].as_u64())
-            .unwrap_or(0) as u32;
+        let runs_today = runs_today(reader, now_ns())?;
         let concurrent_experiments = reader.active_runs().map_err(|e| e.to_string())?.len() as u32;
         let ambient = tumult_autopilot::AmbientContext {
             open_deviation_for_target: false,
@@ -627,6 +621,14 @@ pub async fn break_glass(
     dispatch_response(queue, &id, true).await
 }
 
+/// How many runs started in the 24 hours before `now_ns`.
+fn runs_today(reader: &Reader, now_ns: i64) -> Result<u32, String> {
+    let rows = reader
+        .query_json_rows(&runs_since_sql(now_ns - 24 * 3_600 * 1_000_000_000))
+        .map_err(|e| e.to_string())?;
+    Ok(rows.first().and_then(|r| r["n"].as_u64()).unwrap_or(0) as u32)
+}
+
 /// How many runs started after `since_ns`.
 fn runs_since_sql(since_ns: i64) -> String {
     format!("SELECT COUNT(*) AS n FROM runs WHERE started_at_ns > {since_ns}")
@@ -636,4 +638,48 @@ fn runs_since_sql(since_ns: i64) -> String {
 #[cfg(test)]
 pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
     tumult_test_utils::sql_statements![runs_since_sql(1_774_900_000_000_000_000)]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tumult_lake::{NewRun, Store};
+
+    const HOUR_NS: i64 = 3_600 * 1_000_000_000;
+
+    /// A lake with a run started `hours_ago` hours before `now` for each
+    /// item of `starts`.
+    fn lake_with_runs(now: i64, starts: &[i64]) -> (tempfile::TempDir, Store) {
+        let dir = tempfile::tempdir().expect("a directory");
+        let store = Store::open(&dir.path().join("lake.duckdb")).expect("a store");
+        let writer = store.writer().expect("a writer");
+        for (n, hours_ago) in starts.iter().enumerate() {
+            let id = format!("run-{n}");
+            let run = NewRun {
+                id: id.clone(),
+                registry_id: "reg-1".into(),
+                params_json: None,
+                queued_at_ns: 0,
+                actor: None,
+            };
+            writer.insert_run(&run).expect("a run");
+            let started = now - hours_ago * HOUR_NS;
+            writer
+                .execute(
+                    &format!("UPDATE runs SET started_at_ns = {started} WHERE id = '{id}'"),
+                    [],
+                )
+                .expect("a start");
+        }
+        (dir, store)
+    }
+
+    #[test]
+    fn the_runs_of_today_are_the_runs_that_started_in_the_last_24_hours() {
+        let now = 1_774_980_000_000_000_000;
+        let (_dir, store) = lake_with_runs(now, &[1, 23, 25, 48]);
+        let reader = store.read_only().expect("a reader");
+
+        assert_eq!(runs_today(&reader, now), Ok(2));
+    }
 }
