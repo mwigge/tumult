@@ -139,6 +139,12 @@ the store when no folder is given. The tables are in the
 | `--last <LAST>` | Summary of the last N runs (1 when there is no `--query`) |
 | `--all` | Summary of the whole store |
 
+The summary of more than one run and the summary of the store give the
+pass rate: the share of the runs that passed among the runs that passed or
+failed. An aborted or interrupted run proves nothing, so it is in neither
+part. The Overview page, the MCP tool `tumult_coverage` and the signals
+of `tumult recommend` count the runs the same way.
+
 ## tumult export
 
 `tumult export <JOURNAL> [--format <FORMAT>]` turns one journal into files

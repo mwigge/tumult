@@ -10,7 +10,7 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::Json;
 use serde_json::{json, Value};
-use tumult_lake::{scope, Reader, RunVerdict, SqlParam, Store};
+use tumult_lake::{scope, Reader, SqlParam, Store};
 
 // ---------------------------------------------------------------------------
 // helpers
@@ -148,21 +148,14 @@ pub(crate) fn w(from: i64, to: i64) -> String {
     format!("ts_ns >= {from} AND ts_ns < {to}")
 }
 
-/// The run pass rate, as an SQL aggregate over runs: the share of the runs
-/// that passed among the runs that passed or failed. A run that proves
-/// nothing (aborted, interrupted) and a run that has not ended are in
-/// neither part ([`tumult_lake::run_verdict`]). `span` is the alias of a
-/// row of `run_roots` and `log` the alias of its row of `run_completions`,
-/// as for [`tumult_lake::run_outcome_sql`]. The card of the home page, its
+/// The run pass rate, as an SQL aggregate over runs, by the rule of the
+/// lake ([`tumult_lake::run_pass_rate_sql`]). `span` is the alias of a row
+/// of `run_roots` and `log` the alias of its row of `run_completions`, as
+/// for [`tumult_lake::run_outcome_sql`]. The card of the home page, its
 /// sparkline, its targets and the answer of `/api/ask` all read this one.
 pub(crate) fn run_pass_rate_sql(span: &str, log: &str) -> String {
     let verdict = tumult_lake::run_verdict_sql(&tumult_lake::run_outcome_sql(span, log));
-    format!(
-        "count(*) FILTER (WHERE {verdict} = '{pass}') \
-         / nullif(count(*) FILTER (WHERE {verdict} IN ('{pass}', '{fail}')), 0)",
-        pass = RunVerdict::Pass.as_str(),
-        fail = RunVerdict::Fail.as_str(),
-    )
+    tumult_lake::run_pass_rate_sql(&verdict)
 }
 
 /// The principal's scopes as one bound parameter: a JSON list, or null for

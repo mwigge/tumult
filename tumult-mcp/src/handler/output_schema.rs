@@ -336,6 +336,10 @@ pub(crate) fn output_schema_for(tool_name: &str) -> Option<ToolOutputSchema> {
                         "experiments": { "type": "integer" },
                         "activities": { "type": "integer" },
                         "passed": { "type": "integer" },
+                        "pass_rate": {
+                            "type": ["number", "null"],
+                            "description": "Share of the runs that passed among the runs that passed or failed; an aborted or interrupted run is in neither. Null when no run passed or failed.",
+                        },
                         "distinct_experiment_types": { "type": "integer" },
                     },
                 },
