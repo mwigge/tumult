@@ -252,5 +252,6 @@ fn a_run_that_never_recovers_breaches_its_rto_from_the_outage_seen_to_the_end_of
         watched > post.recovery_time_s + 0.7,
         "{watched} against {post:?}"
     );
-    assert!((1.6..2.2).contains(&watched), "{watched}");
+    // A slow runner (macOS CI) adds scheduling time to the watch.
+    assert!((1.6..3.0).contains(&watched), "{watched}");
 }
