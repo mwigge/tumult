@@ -445,14 +445,14 @@ fn runs_sql(window: &Window) -> Bound {
     ));
     let (from, to) = (window.from_ns, window.to_ns);
     let status = tumult_lake::run_outcome_sql("s", "l");
-    let completions = tumult_lake::run_completions_sql(Some(from));
+    let completions = tumult_lake::run_completion_join_sql("s", "l", Some(from));
     let sql = format!(
         "SELECT s.experiment_id AS id, any_value(s.experiment_name) AS experiment, \
          any_value(s.target_system) AS system, any_value(s.target_environment) AS environment, \
          MIN(s.ts_ns) AS started_ns, \
          any_value({status}) AS status, \
          false AS manual \
-         FROM run_roots s LEFT JOIN ({completions}) l ON s.experiment_id = l.experiment_id \
+         FROM run_roots s {completions} \
          WHERE s.experiment_id IS NOT NULL \
            AND s.experiment_name IS NOT NULL \
            AND s.ts_ns >= {from} AND s.ts_ns < {to}{span_scope} \

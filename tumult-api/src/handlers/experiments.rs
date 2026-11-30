@@ -46,12 +46,17 @@ fn short_enough(field: &str, value: &str) -> Result<(), ApiError> {
 
 /// The run-root ↔ completed-log join used by the list and detail queries.
 /// `run_roots` holds the root span of a run, or a root built from its
-/// journal when the run sent no trace, and `run_completions` the last
-/// completion log of each run.
-const EXPERIMENT_FROM: &str =
-    "FROM run_roots s LEFT JOIN run_completions l ON s.experiment_id = l.experiment_id";
+/// journal when the run sent no trace, and the join of the lake
+/// ([`tumult_lake::run_completion_join_sql`]) the last completion log of
+/// each run.
+fn experiment_from() -> String {
+    format!(
+        "FROM run_roots s {}",
+        tumult_lake::run_completion_join_sql("s", "l", None)
+    )
+}
 
-/// The columns of one run over [`EXPERIMENT_FROM`].
+/// The columns of one run over [`experiment_from`].
 fn experiment_cols() -> String {
     format!(
         "s.experiment_id AS id, s.experiment_name AS name, \
@@ -77,7 +82,7 @@ pub(crate) async fn experiments(
     };
     // One set of values for the whole statement, both branches.
     let mut binds = Binds::new();
-    let mut wheres = vec!["s.span_name = 'resilience.experiment'".to_string()];
+    let mut wheres = vec![tumult_lake::run_root_sql("s")];
     // Per-user environment scoping (empty scopes = all environments).
     if let Some(env) = scope::in_list("s.target_environment", &principal.env_scopes, &mut binds) {
         wheres.push(env);
@@ -364,8 +369,9 @@ fn spans_list_sql(wheres: &[String]) -> String {
          (SELECT string_agg(DISTINCT c.fault_type, ',') FROM spans c \
           WHERE c.trace_id = s.trace_id AND c.fault_type IS NOT NULL) AS faults, \
          'automated' AS origin, NULL AS review_status \
-         {EXPERIMENT_FROM} WHERE {}",
+         {} WHERE {}",
         experiment_cols(),
+        experiment_from(),
         wheres.join(" AND ")
     )
 }
@@ -433,9 +439,10 @@ fn detail_sql(id: &str, scopes: &[String]) -> Bound {
     let id = binds.text(id);
     let env_where = scope::and(scope::in_list("s.target_environment", scopes, &mut binds));
     let sql = format!(
-        "SELECT {} {EXPERIMENT_FROM} \
+        "SELECT {} {} \
          WHERE s.experiment_id = {id}{env_where}",
-        experiment_cols()
+        experiment_cols(),
+        experiment_from()
     );
     Bound { sql, binds }
 }
@@ -480,9 +487,10 @@ fn outcomes_sql(scopes: &[String]) -> Bound {
     let and_run = scope::and(scope::in_list("s.target_environment", scopes, &mut binds));
     let status = tumult_lake::run_outcome_sql("s", "l");
     let sql = format!(
-        "SELECT DISTINCT {status} AS v {EXPERIMENT_FROM} \
+        "SELECT DISTINCT {status} AS v {} \
          WHERE {status} IS NOT NULL{and_run} \
-         ORDER BY 1"
+         ORDER BY 1",
+        experiment_from()
     );
     Bound { sql, binds }
 }
@@ -531,7 +539,7 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
     let cur = (1_774_900_000_000_000_000, 1_774_986_400_000_000_000);
     let mut binds = Binds::new();
     let wheres = vec![
-        "s.span_name = 'resilience.experiment'".to_string(),
+        tumult_lake::run_root_sql("s"),
         scope::in_list("s.target_environment", &prod, &mut binds).expect("a scope"),
         window_where_sql("s.ts_ns", cur),
         run_outcome_where("failed", "s", "l", &mut binds).expect("an outcome"),
