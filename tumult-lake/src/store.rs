@@ -21,11 +21,7 @@ const OPEN_BACKOFF: Duration = Duration::from_millis(50);
 /// Whether a `DuckDB` error is the file-lock conflict raised when another
 /// process already holds the store open.
 fn is_lock_conflict(err: &duckdb::Error) -> bool {
-    matches!(
-        err,
-        duckdb::Error::DuckDBFailure(_, Some(msg))
-            if msg.contains("Could not set lock") || msg.contains("Conflicting lock")
-    )
+    crate::error::duckdb_kind(err) == crate::StoreErrorKind::Lock
 }
 
 /// Open a `DuckDB` connection with a short bounded retry, mapping a persistent

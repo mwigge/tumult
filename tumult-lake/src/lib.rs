@@ -119,7 +119,7 @@ pub use entities::{
 };
 pub use error::AnalyticsError;
 #[cfg(feature = "duckdb")]
-pub use error::StoreError;
+pub use error::{Refusal, StoreError, StoreErrorKind};
 #[cfg(feature = "duckdb")]
 pub use forecast::{
     ForecastLookup, ForecastRow, ModelFilter, FORECAST_PRUNE_BATCH, FORECAST_RETENTION_NS,
