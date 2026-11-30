@@ -322,8 +322,8 @@ pub fn gameday_analyze(gameday_path: &str) -> Result<String, ToolError> {
     writeln!(output, "Score: {:.2}", journal.resilience_score.overall).ok();
     writeln!(
         output,
-        "  Pass rate: {:.2}",
-        journal.resilience_score.pass_rate
+        "  Pass rate: {}",
+        journal.resilience_score.pass_rate_text()
     )
     .ok();
     writeln!(

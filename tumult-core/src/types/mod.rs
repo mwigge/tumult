@@ -11,6 +11,7 @@ mod journal;
 mod log_text;
 mod results;
 mod target;
+mod verdict;
 mod version_text;
 
 pub use definition::*;
@@ -21,6 +22,7 @@ pub use journal::*;
 pub use log_text::*;
 pub use results::*;
 pub use target::*;
+pub use verdict::*;
 pub use version_text::*;
 
 #[cfg(test)]
