@@ -129,6 +129,13 @@ Every SQL statement a crate runs on the lake is in its SQL corpus,
   binds a pattern from `like_contains` with `ILIKE ... ESCAPE '\'`.
   `scripts/check-sql-quoting.py` fails on a value quoted into SQL by hand;
   a file that must write a value as SQL text is listed in the script.
+- A reader whose filters or sort a request chooses builds its statement
+  with sea-query, as `GET /api/experiments` does. `tumult_lake::query`
+  renders it with the Postgres builder, which puts every name in double
+  quotes and binds every value as `$n`. A text fragment with its own
+  `Binds`, such as a scope, joins it through `query::fragment`. A search
+  uses `query::ilike`. Its `sql_corpus()` renders it with fixed sample
+  filters. All other SQL stays as text in named consts.
 
 Time and isolation:
 
