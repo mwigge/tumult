@@ -77,6 +77,8 @@ mod manual;
 mod migrate;
 #[cfg(feature = "duckdb")]
 mod perf;
+#[cfg(feature = "duckdb")]
+pub mod query;
 pub mod query_row;
 #[cfg(feature = "duckdb")]
 mod reader;
