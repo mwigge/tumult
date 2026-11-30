@@ -109,6 +109,18 @@ pub fn fragment(bound: Bound) -> Expr {
     Expr::cust_with_values(bound.sql, bound.binds.params().to_vec())
 }
 
+/// The rows where `expr` matches `pattern` in any case, as
+/// `ILIKE ... ESCAPE '\'` reads it. A pattern from
+/// [`crate::bind::like_contains`] matches its text anywhere, and a `%` or a
+/// `_` in that text only as itself. The pattern is bound.
+///
+/// It is written as custom SQL: the Postgres builder puts the pattern and
+/// its `ESCAPE` of an `ILIKE` in parentheses, which DuckDB does not parse.
+#[must_use]
+pub fn ilike(expr: Expr, pattern: String) -> Expr {
+    Expr::cust_with_exprs("$1 ILIKE $2 ESCAPE '\\'", [expr, Expr::val(pattern)])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -249,6 +261,46 @@ mod tests {
                 kind: "Enum".into()
             })
         );
+    }
+
+    /// The names in the table `t` that `ilike` keeps for a search of
+    /// `text`, and the statement that reads them.
+    fn found(conn: &duckdb::Connection, text: &str) -> (Vec<String>, String) {
+        let statement = Query::select()
+            .column("name")
+            .from("t")
+            .and_where(ilike(Expr::col("name"), crate::bind::like_contains(text)))
+            .order_by("name", sea_query::Order::Asc)
+            .to_owned();
+        let built = Built::select(&statement).expect("bound values");
+        let mut stmt = conn.prepare(&built.sql).expect("prepared");
+        let names = stmt
+            .query_map(duckdb::params_from_iter(built.params.iter()), |row| {
+                row.get(0)
+            })
+            .expect("rows")
+            .collect::<Result<_, _>>()
+            .expect("names");
+        (names, built.sql)
+    }
+
+    #[test]
+    fn a_search_matches_any_case_and_a_wildcard_only_as_itself() {
+        let (_dir, conn) = lake();
+        conn.execute_batch(
+            "CREATE TABLE t (name VARCHAR); INSERT INTO t VALUES \
+             ('cache 50% hit'), ('cache 500 hit'), ('O''Neil_run'), ('o''neilXrun')",
+        )
+        .expect("a table");
+
+        let (names, sql) = found(&conn, "50%");
+        assert_eq!(names, ["cache 50% hit"]);
+        assert_eq!(
+            sql,
+            r#"SELECT "name" FROM "t" WHERE "name" ILIKE $1 ESCAPE '\' ORDER BY "name" ASC"#
+        );
+        assert_eq!(found(&conn, "o'neil_").0, ["O'Neil_run"]);
+        assert_eq!(found(&conn, "HIT").0, ["cache 50% hit", "cache 500 hit"]);
     }
 
     #[test]
