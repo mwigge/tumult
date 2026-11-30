@@ -333,6 +333,72 @@ pub fn run_pass_rate_sql(verdict: &str) -> String {
     )
 }
 
+/// The name of the root span of a run: the span the runner opens over the
+/// whole run, which carries its id and how it ended.
+const RUN_ROOT_SPAN: &str = "resilience.experiment";
+
+/// The SQL predicate for whether `span`, the alias of a row of `spans` or
+/// the name of the table, is the root span of a run.
+///
+/// Only a run that sent its trace has a root span. A reader of runs reads
+/// the view `run_roots`, which also holds a root built from the journal of
+/// a run that sent none. A reader of `spans` uses this predicate when it
+/// needs the trace of a run: its steps, a counter only a trace brings, or
+/// the root span as a backup keeps it.
+#[must_use]
+pub fn run_root_sql(span: &str) -> String {
+    format!("{span}.span_name = '{RUN_ROOT_SPAN}'")
+}
+
+/// The join that gives `root`, the alias of the root of a run, its
+/// completion log as `log`, the `log` of [`run_outcome_sql`]. Without
+/// `since_ns` it joins the view `run_completions`. With `since_ns` it joins
+/// the logs from that time on, as [`run_completions_sql`] reads them, for a
+/// reader that asks about the runs since that time. A root with no
+/// completion log keeps its row, with a NULL log.
+#[must_use]
+pub fn run_completion_join_sql(root: &str, log: &str, since_ns: Option<i64>) -> String {
+    let completions = since_ns.map_or_else(
+        || "run_completions".to_string(),
+        |ns| format!("({})", run_completions_sql(Some(ns))),
+    );
+    format!("LEFT JOIN {completions} AS {log} ON {root}.experiment_id = {log}.experiment_id")
+}
+
+/// The SQL expression for the environment a run of the daemon ran in: the
+/// first of these that names one. Its approval request, then the first
+/// `requested_context` event of its audit trail, then the parameters of a
+/// GameDay, then the telemetry of the run. What the request said comes
+/// before what a client sent. A run that names none, as a run stored before
+/// its request context was kept, has NULL, and no environment scope holds
+/// it.
+///
+/// `run` is the alias of a row of `runs`, and `telemetry` the alias that
+/// [`run_telemetry_join_sql`] gives the environment its spans name.
+#[must_use]
+pub fn run_environment_sql(run: &str, telemetry: &str) -> String {
+    format!(
+        "COALESCE(\
+        (SELECT ar.env FROM approval_requests ar WHERE ar.run_id = {run}.id), \
+        (SELECT json_extract_string(ra.detail, '$.env') FROM run_audit ra \
+         WHERE ra.run_id = {run}.id AND ra.event = 'requested_context' ORDER BY ra.at_ns LIMIT 1), \
+        (CASE WHEN EXISTS (SELECT 1 FROM run_registry rg WHERE rg.id = {run}.registry_id AND rg.kind = 'gameday') \
+         THEN json_extract_string({run}.params_json, '$.env') END), {telemetry}.env)"
+    )
+}
+
+/// The join that gives `run`, the alias of a row of `runs`, the
+/// environment its telemetry names, as `env` of the alias `telemetry`: the
+/// `target_environment` of the spans that carry its experiment id. The last
+/// source of [`run_environment_sql`].
+#[must_use]
+pub fn run_telemetry_join_sql(run: &str, telemetry: &str) -> String {
+    format!(
+        "LEFT JOIN (SELECT experiment_id, any_value(target_environment) AS env FROM spans GROUP BY 1) {telemetry} \
+         ON {telemetry}.experiment_id = {run}.experiment_id"
+    )
+}
+
 /// The root of every run, in the columns of `spans`, with `journal_only`.
 ///
 /// A run that sent its trace has its `resilience.experiment` span here as it
@@ -378,14 +444,14 @@ SELECT
     s.events,
     FALSE AS journal_only
 FROM spans AS s
-WHERE s.span_name = 'resilience.experiment'
+WHERE {span_is_root}
 UNION ALL
 SELECT
     e.started_at_ns AS ts_ns,
     NULL AS trace_id,
     NULL AS span_id,
     NULL AS parent_span_id,
-    'resilience.experiment' AS span_name,
+    '{RUN_ROOT_SPAN}' AS span_name,
     'Internal' AS span_kind,
     e.ended_at_ns - e.started_at_ns AS duration_ns,
     CASE WHEN lower(e.status) = 'completed' THEN 'Ok' ELSE 'Error' END AS status_code,
@@ -414,11 +480,13 @@ LEFT JOIN graph_nodes AS g ON g.id = 'run:' || e.experiment_id
 WHERE NOT EXISTS (
     SELECT 1 FROM spans AS r
     WHERE
-        r.span_name = 'resilience.experiment'
+        {other_is_root}
         AND r.experiment_id = e.experiment_id
 );
 ",
-        hypothesis_met = hypothesis_met_sql("e")
+        hypothesis_met = hypothesis_met_sql("e"),
+        span_is_root = run_root_sql("s"),
+        other_is_root = run_root_sql("r"),
     )
 }
 
@@ -474,9 +542,10 @@ SELECT
     any_value({outcome}) AS outcome_status,
     any_value(s.hypothesis_met) AS hypothesis_met
 FROM run_roots AS s
-LEFT JOIN run_completions AS l ON s.experiment_id = l.experiment_id
+{completions}
 GROUP BY s.experiment_id;",
-        outcome = run_outcome_sql("s", "l")
+        outcome = run_outcome_sql("s", "l"),
+        completions = run_completion_join_sql("s", "l", None),
     )
 }
 
@@ -544,6 +613,25 @@ pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
             sql_fragment!(
                 "SELECT {} AS hypothesis_met FROM experiments AS e",
                 hypothesis_met_sql("e")
+            ),
+            sql_fragment!(
+                "SELECT s.span_id FROM spans AS s WHERE {}",
+                run_root_sql("s")
+            ),
+            sql_fragment!(
+                "SELECT s.experiment_id, l.ts_ns FROM run_roots AS s {}",
+                run_completion_join_sql("s", "l", Some(1_774_980_000_000_000_000))
+            ),
+            tumult_test_utils::sql_corpus::Statement::new(
+                concat!(
+                    file!(),
+                    ":run_environment_sql(\"r\", \"e\") over run_telemetry_join_sql(\"r\", \"e\")"
+                ),
+                format!(
+                    "SELECT r.id, {} AS env FROM runs AS r {}",
+                    run_environment_sql("r", "e"),
+                    run_telemetry_join_sql("r", "e")
+                ),
             ),
         ],
     ]
