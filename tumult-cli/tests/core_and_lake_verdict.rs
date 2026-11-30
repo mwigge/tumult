@@ -6,7 +6,7 @@
 //! aborted and one interrupted. Their journals are in a folder, and the
 //! same journals are in a lake in a temp dir. The core reads the journals:
 //! the verdict of each run, the pass rate of `tumult compliance` and of a
-//! GameDay. The lake reads its rows: `tumult_lake::run_verdict`, its SQL
+//! game day. The lake reads its rows: `tumult_lake::run_verdict`, its SQL
 //! twin, and the run tally of the web and of `tumult analyze`. On both
 //! sides an aborted or interrupted run proves nothing, so one run passed
 //! of the four judged: 25%.
@@ -101,7 +101,7 @@ fn the_pass_rates_of_the_journals_are_the_pass_rate_of_the_lake() {
     for journal in &journals {
         signals.accumulate(journal);
     }
-    // The tally a GameDay scores its pass rate with.
+    // The tally a game day scores its pass rate with.
     let gameday: RunTally = journals.iter().map(|j| j.status.verdict()).collect();
 
     let lake = store.run_tally().expect("the tally of the lake");
