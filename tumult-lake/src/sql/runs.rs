@@ -56,7 +56,8 @@ pub(crate) const INSERT_AUDIT: &str =
 pub(crate) const EXECUTION_HASH: &str =
     "SELECT execution_hash FROM run_execution_pins WHERE run_id = ?";
 
-/// The active states of a run, as the list of an `IN`.
+/// The active states of a run, as the list of an `IN`. Each is taken only
+/// from the fixed list `run_state::ACTIVE`, so it is written as text.
 fn active_states() -> String {
     run_state::ACTIVE
         .iter()
@@ -65,33 +66,22 @@ fn active_states() -> String {
         .join(", ")
 }
 
-/// The active campaign of the gameday definition `registry_id`.
-pub(crate) fn active_campaign(registry_id: &str) -> String {
+/// The active campaign of the gameday definition `?`.
+pub(crate) fn active_campaign() -> String {
     let states = active_states();
     format!(
         "SELECT r.id FROM runs r \
-         WHERE r.registry_id = '{}' AND r.gameday_id IS NULL \
-           AND r.state IN ({states}) LIMIT 1",
-        registry_id.replace('\'', "''")
+         WHERE r.registry_id = ? AND r.gameday_id IS NULL \
+           AND r.state IN ({states}) LIMIT 1"
     )
 }
 
-/// The registry definition `id`.
-pub(crate) fn definition(id: &str) -> String {
-    format!(
-        "SELECT * FROM run_registry WHERE id = '{}'",
-        id.replace('\'', "''")
-    )
-}
+/// The registry definition `?`.
+pub(crate) const DEFINITION: &str = "SELECT * FROM run_registry WHERE id = ?";
 
-/// The first registry definition with the content hash `content_hash`.
-pub(crate) fn definition_by_hash(content_hash: &str) -> String {
-    format!(
-        "SELECT * FROM run_registry WHERE content_hash = '{}' ORDER BY registered_at_ns \
-         LIMIT 1",
-        content_hash.replace('\'', "''")
-    )
-}
+/// The first registry definition with the content hash `?`.
+pub(crate) const DEFINITION_BY_HASH: &str =
+    "SELECT * FROM run_registry WHERE content_hash = ? ORDER BY registered_at_ns LIMIT 1";
 
 /// The registry definitions, newest first, without their source.
 pub(crate) fn definitions(limit: u32) -> String {
@@ -101,11 +91,9 @@ pub(crate) fn definitions(limit: u32) -> String {
     )
 }
 
-/// The runs, newest first, in the state `state` when there is one.
-pub(crate) fn runs(state: Option<&str>, limit: u32) -> String {
-    let filter = state.map_or_else(String::new, |s| {
-        format!("WHERE r.state = '{}'", s.replace('\'', "''"))
-    });
+/// The runs, newest first; in the state `?` when `in_state`.
+pub(crate) fn runs(in_state: bool, limit: u32) -> String {
+    let filter = if in_state { "WHERE r.state = ?" } else { "" };
     format!(
         "SELECT r.*, g.name AS definition_name FROM runs r \
          LEFT JOIN run_registry g ON g.id = r.registry_id \
@@ -113,23 +101,13 @@ pub(crate) fn runs(state: Option<&str>, limit: u32) -> String {
     )
 }
 
-/// The run `id` with the name of its definition.
-pub(crate) fn run(id: &str) -> String {
-    format!(
-        "SELECT r.*, g.name AS definition_name FROM runs r \
-         LEFT JOIN run_registry g ON g.id = r.registry_id \
-         WHERE r.id = '{}'",
-        id.replace('\'', "''")
-    )
-}
+/// The run `?` with the name of its definition.
+pub(crate) const RUN: &str = "SELECT r.*, g.name AS definition_name FROM runs r \
+    LEFT JOIN run_registry g ON g.id = r.registry_id \
+    WHERE r.id = ?";
 
-/// The audit trail of the run `id`, oldest first.
-pub(crate) fn audit_trail(id: &str) -> String {
-    format!(
-        "SELECT * FROM run_audit WHERE run_id = '{}' ORDER BY at_ns",
-        id.replace('\'', "''")
-    )
-}
+/// The audit trail of the run `?`, oldest first.
+pub(crate) const AUDIT_TRAIL: &str = "SELECT * FROM run_audit WHERE run_id = ? ORDER BY at_ns";
 
 /// The active runs with their definitions, but for gameday campaigns.
 pub(crate) fn active_runs() -> String {
@@ -165,14 +143,14 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         LAST_AUDIT_HASH,
         INSERT_AUDIT,
         EXECUTION_HASH,
-        active_campaign("reg-1"),
-        definition("reg-1"),
-        definition_by_hash("sha256:1"),
+        active_campaign(),
+        DEFINITION,
+        DEFINITION_BY_HASH,
         definitions(50),
-        runs(Some("queued"), 50),
-        runs(None, 50),
-        run("run-1"),
-        audit_trail("run-1"),
+        runs(true, 50),
+        runs(false, 50),
+        RUN,
+        AUDIT_TRAIL,
         active_runs()
     ]
 }

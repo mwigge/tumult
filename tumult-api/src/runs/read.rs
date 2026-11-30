@@ -7,11 +7,12 @@ use axum::extract::{Path, Query, State};
 use axum::{Extension, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use tumult_lake::bind::{Binds, Bound};
 use tumult_lake::run_state;
 
 use crate::auth::Principal;
 use crate::error::{bad_request, not_found};
-use crate::sql_util::{sql_string, with_reader};
+use crate::sql_util::{bound_rows, with_reader};
 use crate::ApiState;
 
 /// Every valid `runs.state` value (active + terminal), for `?state=`.
@@ -51,10 +52,11 @@ fn id_filter(value: Option<String>, what: &str) -> Result<Option<String>, ApiErr
     Ok(value)
 }
 
-/// `AND <column> = '<value>'`, or nothing without a value.
-fn equals_clause(column: &str, value: Option<&str>) -> String {
+/// `AND <column> = $n`, with the value bound in `binds`, or nothing
+/// without a value.
+fn equals_clause(column: &str, value: Option<&str>, binds: &mut Binds) -> String {
     value.map_or(String::new(), |v| {
-        format!("AND {column} = {}", sql_string(v))
+        format!("AND {column} = {}", binds.text(v))
     })
 }
 
@@ -83,21 +85,17 @@ pub async fn list(
     let registry_filter = id_filter(params.registry_id, "registry")?;
     let scopes = principal.env_scopes.clone();
     let rows = with_reader(&state.db_path, move |reader| {
-        let state_clause = equals_clause("r.state", state_filter.as_deref());
-        let gameday_clause = equals_clause("r.gameday_id", gameday_filter.as_deref());
-        let registry_clause = equals_clause("r.registry_id", registry_filter.as_deref());
-        if scopes.is_empty() && gameday_clause.is_empty() && registry_clause.is_empty() {
+        if scopes.is_empty() && gameday_filter.is_none() && registry_filter.is_none() {
             return reader
                 .runs(state_filter.as_deref(), limit)
                 .map_err(|e| e.to_string());
         }
-        reader
-            .query_json_rows(&runs_sql(
-                &scopes,
-                &[state_clause, gameday_clause, registry_clause],
-                limit,
-            ))
-            .map_err(|e| e.to_string())
+        let filters = [
+            ("r.state", state_filter.as_deref()),
+            ("r.gameday_id", gameday_filter.as_deref()),
+            ("r.registry_id", registry_filter.as_deref()),
+        ];
+        bound_rows(reader, &runs_sql(&scopes, filters, limit))
     })
     .await?;
     Ok(Json(json!({"count": rows.len(), "runs": rows})))
@@ -135,10 +133,7 @@ pub async fn detail(
         let run = if scopes.is_empty() {
             reader.run_get(&lookup).map_err(|e| e.to_string())?
         } else {
-            let scope_predicate = crate::auth::scopes::run_scope_sql(&scopes);
-            reader
-                .query_json_rows(&run_sql(&lookup, &scope_predicate))
-                .map_err(|e| e.to_string())?
+            bound_rows(reader, &run_sql(&lookup, &scopes))?
                 .into_iter()
                 .next()
         };
@@ -190,11 +185,7 @@ pub async fn audit_verify(
                 .map_err(|e| e.to_string())?
                 .is_some()
         } else {
-            let scope_predicate = crate::auth::scopes::run_scope_sql(&scopes);
-            !reader
-                .query_json_rows(&run_id_sql(&lookup, &scope_predicate))
-                .map_err(|e| e.to_string())?
-                .is_empty()
+            !bound_rows(reader, &run_id_sql(&lookup, &scopes))?.is_empty()
         };
         if !exists {
             return Ok(None);
@@ -214,66 +205,74 @@ pub async fn audit_verify(
     }
 }
 
-/// The runs in the environments `scopes` that the `AND` clauses `clauses`
-/// keep, newest first.
-fn runs_sql(scopes: &[String], clauses: &[String; 3], limit: u32) -> String {
+/// The runs in the environments `scopes` whose columns hold the values of
+/// `filters`, each a column and its value when there is one, newest first.
+fn runs_sql(scopes: &[String], filters: [(&str, Option<&str>); 3], limit: u32) -> Bound {
+    let mut binds = Binds::new();
     // The `experiments` analytics table has no env column; spans do.
     let scope_clause = if scopes.is_empty() {
         String::from("TRUE")
     } else {
-        crate::auth::scopes::run_scope_sql(scopes)
+        crate::auth::scopes::run_scope_sql(scopes, &mut binds)
     };
-    let [state_clause, gameday_clause, registry_clause] = clauses;
-    format!(
+    let [state_clause, gameday_clause, registry_clause] =
+        filters.map(|(column, value)| equals_clause(column, value, &mut binds));
+    let sql = format!(
         "SELECT r.*, g.name AS definition_name FROM runs r \
          LEFT JOIN run_registry g ON g.id = r.registry_id \
          LEFT JOIN (SELECT experiment_id, any_value(target_environment) AS env \
                     FROM spans GROUP BY 1) e ON e.experiment_id = r.experiment_id \
          WHERE {scope_clause} {state_clause} {gameday_clause} {registry_clause} \
          ORDER BY r.queued_at_ns DESC LIMIT {limit}"
-    )
+    );
+    Bound { sql, binds }
 }
 
-/// The run `id` with the name of its definition, when the scope
-/// `scope_predicate` holds for it.
-fn run_sql(id: &str, scope_predicate: &str) -> String {
-    format!(
+/// The run `id` with the name of its definition, when it is in the
+/// environments `scopes`.
+fn run_sql(id: &str, scopes: &[String]) -> Bound {
+    let mut binds = Binds::new();
+    let id = binds.text(id);
+    let scope_predicate = crate::auth::scopes::run_scope_sql(scopes, &mut binds);
+    let sql = format!(
         "SELECT r.*, g.name AS definition_name FROM runs r \
          LEFT JOIN run_registry g ON g.id = r.registry_id \
          LEFT JOIN (SELECT experiment_id, any_value(target_environment) AS env \
                     FROM spans GROUP BY 1) e ON e.experiment_id = r.experiment_id \
-         WHERE r.id = {} \
-           AND ({scope_predicate})",
-        sql_string(id)
-    )
+         WHERE r.id = {id} \
+           AND ({scope_predicate})"
+    );
+    Bound { sql, binds }
 }
 
-/// The id of the run `id`, when the scope `scope_predicate` holds for it.
-fn run_id_sql(id: &str, scope_predicate: &str) -> String {
-    format!(
+/// The id of the run `id`, when it is in the environments `scopes`.
+fn run_id_sql(id: &str, scopes: &[String]) -> Bound {
+    let mut binds = Binds::new();
+    let id = binds.text(id);
+    let scope_predicate = crate::auth::scopes::run_scope_sql(scopes, &mut binds);
+    let sql = format!(
         "SELECT r.id FROM runs r \
          LEFT JOIN (SELECT experiment_id, any_value(target_environment) AS env \
                     FROM spans GROUP BY 1) e ON e.experiment_id = r.experiment_id \
-         WHERE r.id = {} \
-           AND ({scope_predicate})",
-        sql_string(id)
-    )
+         WHERE r.id = {id} \
+           AND ({scope_predicate})"
+    );
+    Bound { sql, binds }
 }
 
 /// The statements of the run readers, for the SQL corpus.
 #[cfg(test)]
 pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
-    let clauses = [
-        equals_clause("r.state", Some("running")),
-        equals_clause("r.gameday_id", Some("run-0")),
-        equals_clause("r.registry_id", None),
+    let filters = [
+        ("r.state", Some("running")),
+        ("r.gameday_id", Some("run-0")),
+        ("r.registry_id", None),
     ];
     let prod = vec!["prod".to_string()];
-    let predicate = crate::auth::scopes::run_scope_sql(&prod);
     tumult_test_utils::sql_statements![
-        runs_sql(&[], &clauses, 100),
-        runs_sql(&prod, &clauses, 100),
-        run_sql("run-1", &predicate),
-        run_id_sql("run-1", &predicate),
+        runs_sql(&[], filters, 100),
+        runs_sql(&prod, filters, 100),
+        run_sql("run-1", &prod),
+        run_id_sql("run-1", &prod),
     ]
 }

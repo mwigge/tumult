@@ -349,6 +349,11 @@ jobs:
       # listed in DEFERRED inside the script.
       - run: python3 scripts/test-check-log-messages.py
       - run: python3 scripts/check-log-messages.py
+      # A value reaches SQL as a bound parameter, never quoted into the
+      # text by hand. A file that must write a value as SQL text is listed
+      # in ALLOWED inside the script.
+      - run: python3 scripts/test-check-sql-quoting.py
+      - run: python3 scripts/check-sql-quoting.py
       - run: python3 scripts/test-distribution.py
       - run: bash -n scripts/smoke-daemon-image.sh
       - run: python3 scripts/test-smoke-daemon-image.py

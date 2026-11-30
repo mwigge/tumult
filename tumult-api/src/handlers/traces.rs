@@ -7,11 +7,12 @@ use axum::response::IntoResponse;
 use axum::{Extension, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use tumult_lake::bind::{Binds, Bound};
 use tumult_lake::scope;
 
 use crate::auth::Principal;
 use crate::sql_util::{
-    attr_kv, env_trace_exists, invalid_range, run_outcome_where, sql_string, w, windows,
+    attr_kv, bound_rows, env_trace_exists, invalid_range, run_outcome_where, w, windows,
     with_reader,
 };
 use crate::ApiState;
@@ -30,11 +31,11 @@ pub(crate) struct TracesParams {
 }
 
 /// The outcome predicate on a trace `t` and the completed log `l` of its
-/// run; `None` passes everything.
-fn outcome_where(outcome: Option<&str>) -> Result<Option<String>, String> {
+/// run, with the outcome bound in `binds`; `None` passes everything.
+fn outcome_where(outcome: Option<&str>, binds: &mut Binds) -> Result<Option<String>, String> {
     outcome
         .filter(|o| !o.is_empty())
-        .map(|outcome| run_outcome_where(outcome, "t", "l"))
+        .map(|outcome| run_outcome_where(outcome, "t", "l", binds))
         .transpose()
 }
 
@@ -64,13 +65,14 @@ pub(crate) async fn traces(
     };
 
     // Trace-level filters (they must not shrink the span set being grouped).
+    let mut binds = Binds::new();
     let mut trace_wheres = Vec::new();
     // Scoped principals see only traces carrying an in-scope environment.
-    if let Some(exists) = env_trace_exists("t", &principal.env_scopes) {
+    if let Some(exists) = env_trace_exists("t", &principal.env_scopes, &mut binds) {
         trace_wheres.push(exists);
     }
     if let Some(service) = params.service.as_deref().filter(|s| !s.is_empty()) {
-        trace_wheres.push(service_trace_sql(service));
+        trace_wheres.push(service_trace_sql(service, &mut binds));
     }
     if let Some(min_ms) = params.min_duration_ms {
         if !(min_ms.is_finite() && min_ms >= 0.0) {
@@ -78,7 +80,7 @@ pub(crate) async fn traces(
         }
         trace_wheres.push(min_duration_sql(min_ms));
     }
-    if let Some(ow) = outcome_where(params.outcome.as_deref()).map_err(bad)? {
+    if let Some(ow) = outcome_where(params.outcome.as_deref(), &mut binds).map_err(bad)? {
         trace_wheres.push(ow);
     }
     // Click-to-filter on span attributes (any span of the trace).
@@ -92,7 +94,7 @@ pub(crate) async fn traces(
         let Some((k, v)) = attr_kv(raw) else {
             return Err(bad(format!("invalid attr filter {raw:?}; expected k=v")));
         };
-        trace_wheres.push(attr_trace_sql(k, v, negate));
+        trace_wheres.push(attr_trace_sql(k, v, negate, &mut binds));
     }
     let trace_where = if trace_wheres.is_empty() {
         String::new()
@@ -103,11 +105,11 @@ pub(crate) async fn traces(
     // Group spans into traces. The display root is the (earliest) span with
     // no parent; traces without one fall back to the earliest span. Only
     // experiment runs have an outcome.
-    let sql = traces_sql(&span_where, &trace_where);
-    let rows = with_reader(&state.db_path, move |reader| {
-        reader.query_json_rows(&sql).map_err(|e| e.to_string())
-    })
-    .await?;
+    let stmt = Bound {
+        sql: traces_sql(&span_where, &trace_where),
+        binds,
+    };
+    let rows = with_reader(&state.db_path, move |reader| bound_rows(reader, &stmt)).await?;
     Ok(Json(json!({"count": rows.len(), "traces": rows})))
 }
 
@@ -133,13 +135,15 @@ pub(crate) async fn trace_durations(
         };
         cur = Some(window);
     }
-    let span_where = durations_where(&principal.env_scopes, cur);
+    // Both statements read the same roots, so they share their values.
+    let mut binds = Binds::new();
+    let span_where = durations_where(&principal.env_scopes, cur, &mut binds);
     let body = with_reader(&state.db_path, move |reader| {
         let points = reader
-            .query_json_rows(&durations_sql(&span_where))
+            .query_json_rows_bound(&durations_sql(&span_where), binds.params())
             .map_err(|e| e.to_string())?;
         let pct = reader
-            .query_json_rows(&quantiles_sql(&span_where))
+            .query_json_rows_bound(&quantiles_sql(&span_where), binds.params())
             .map_err(|e| e.to_string())?;
         let pct = pct.into_iter().next().unwrap_or_else(|| json!({}));
         Ok(json!({
@@ -168,18 +172,13 @@ pub(crate) async fn trace_detail(
     }
     // Traces outside the principal's scopes look exactly like a missing
     // trace (404 — no existence leak across scopes).
-    let env = scope::and(env_trace_exists("spans", &principal.env_scopes));
+    let scopes = principal.env_scopes.clone();
     let body = with_reader(&state.db_path, move |reader| {
-        let id_sql = sql_string(&id);
-        let spans = reader
-            .query_json_rows(&trace_spans_sql(&id_sql, &env))
-            .map_err(|e| e.to_string())?;
+        let spans = bound_rows(reader, &trace_spans_sql(&id, &scopes))?;
         if spans.is_empty() {
             return Ok(None);
         }
-        let logs = reader
-            .query_json_rows(&trace_logs_sql(&id_sql))
-            .map_err(|e| e.to_string())?;
+        let logs = bound_rows(reader, &trace_logs_sql(&id))?;
         Ok(Some(json!({
             "trace_id": id,
             "spans": spans,
@@ -203,25 +202,25 @@ fn min_duration_sql(min_ms: f64) -> String {
     format!("t.duration_ns >= {}", (min_ms * 1e6) as i64)
 }
 
-/// The traces with a span of the service `service`, as a predicate on a
-/// trace `t`.
-fn service_trace_sql(service: &str) -> String {
+/// The traces with a span of the service `service`, bound in `binds`, as a
+/// predicate on a trace `t`.
+fn service_trace_sql(service: &str, binds: &mut Binds) -> String {
     format!(
         "EXISTS (SELECT 1 FROM spans sx WHERE sx.trace_id = t.trace_id \
          AND sx.service_name = {})",
-        sql_string(service)
+        binds.text(service)
     )
 }
 
 /// The traces with a span whose attribute `k` is `v`, or, with `negate`,
-/// those without one, as a predicate on a trace `t`.
-fn attr_trace_sql(k: &str, v: &str, negate: bool) -> String {
+/// those without one, as a predicate on a trace `t`. `k` and `v` are bound
+/// in `binds`.
+fn attr_trace_sql(k: &str, v: &str, negate: bool, binds: &mut Binds) -> String {
     let not = if negate { "NOT " } else { "" };
+    let (k, v) = (binds.text(k), binds.text(v));
     format!(
         "{not}EXISTS (SELECT 1 FROM spans sx WHERE sx.trace_id = t.trace_id \
-         AND (sx.span_attrs[{k}] = {v} OR sx.resource_attrs[{k}] = {v}))",
-        k = sql_string(k),
-        v = sql_string(v)
+         AND (sx.span_attrs[{k}] = {v} OR sx.resource_attrs[{k}] = {v}))"
     )
 }
 
@@ -259,11 +258,11 @@ fn traces_sql(span_where: &str, trace_where: &str) -> String {
     )
 }
 
-/// The root spans of the traces in the environments `scopes`, in the
-/// window `cur` when there is one.
-fn durations_where(scopes: &[String], cur: Option<(i64, i64)>) -> String {
+/// The root spans of the traces in the environments `scopes`, bound in
+/// `binds`, in the window `cur` when there is one.
+fn durations_where(scopes: &[String], cur: Option<(i64, i64)>, binds: &mut Binds) -> String {
     let mut span_where = "parent_span_id IS NULL".to_string();
-    if let Some(exists) = env_trace_exists("spans", scopes) {
+    if let Some(exists) = env_trace_exists("spans", scopes, binds) {
         span_where.push_str(&format!(" AND {exists}"));
     }
     if let Some(cur) = cur {
@@ -290,23 +289,30 @@ fn quantiles_sql(span_where: &str) -> String {
     )
 }
 
-/// The spans of the trace `id_sql`, quoted, that the scope `env` keeps.
-fn trace_spans_sql(id_sql: &str, env: &str) -> String {
-    format!(
+/// The spans of the trace `id` in the environments `scopes`.
+fn trace_spans_sql(id: &str, scopes: &[String]) -> Bound {
+    let mut binds = Binds::new();
+    let id_sql = binds.text(id);
+    let env = scope::and(env_trace_exists("spans", scopes, &mut binds));
+    let sql = format!(
         "SELECT ts_ns, trace_id, span_id, parent_span_id, span_name, span_kind, \
          duration_ns, status_code, status_message, service_name, \
          experiment_id, experiment_name, fault_type, fault_subtype, \
          span_attrs, events \
          FROM spans WHERE trace_id = {id_sql}{env} ORDER BY ts_ns LIMIT 2000"
-    )
+    );
+    Bound { sql, binds }
 }
 
-/// The logs of the trace `id_sql`, quoted.
-fn trace_logs_sql(id_sql: &str) -> String {
-    format!(
+/// The logs of the trace `id`.
+fn trace_logs_sql(id: &str) -> Bound {
+    let mut binds = Binds::new();
+    let sql = format!(
         "SELECT ts_ns, severity_text, body, trace_id, span_id, log_attrs \
-         FROM logs WHERE trace_id = {id_sql} ORDER BY ts_ns LIMIT 1000"
-    )
+         FROM logs WHERE trace_id = {} ORDER BY ts_ns LIMIT 1000",
+        binds.text(id)
+    );
+    Bound { sql, binds }
 }
 
 /// The statements of the traces, for the SQL corpus.
@@ -314,28 +320,31 @@ fn trace_logs_sql(id_sql: &str) -> String {
 pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
     let prod = vec!["prod".to_string()];
     let cur = (1_774_900_000_000_000_000, 1_774_986_400_000_000_000);
+    let mut binds = Binds::new();
     let trace_where = format!(
         "WHERE {} AND {} AND {} AND {}",
-        env_trace_exists("t", &prod).expect("a scope"),
+        env_trace_exists("t", &prod, &mut binds).expect("a scope"),
         min_duration_sql(5.0),
-        service_trace_sql("checkout"),
-        outcome_where(Some("failed"))
+        service_trace_sql("checkout", &mut binds),
+        outcome_where(Some("failed"), &mut binds)
             .expect("an outcome")
             .expect("a predicate"),
     );
-    let env = scope::and(env_trace_exists("spans", &prod));
+    let attr_where = format!(
+        "WHERE {}",
+        attr_trace_sql("http.method", "GET", true, &mut Binds::new())
+    );
+    let unscoped = durations_where(&[], None, &mut Binds::new());
+    let scoped = durations_where(&prod, Some(cur), &mut Binds::new());
     tumult_test_utils::sql_statements![
         traces_sql("TRUE", ""),
         traces_sql(&w(cur.0, cur.1), &trace_where),
-        traces_sql(
-            "TRUE",
-            &format!("WHERE {}", attr_trace_sql("http.method", "GET", true))
-        ),
-        durations_sql(&durations_where(&[], None)),
-        durations_sql(&durations_where(&prod, Some(cur))),
-        quantiles_sql(&durations_where(&prod, Some(cur))),
-        trace_spans_sql(&sql_string("trace-1"), ""),
-        trace_spans_sql(&sql_string("trace-1"), &env),
-        trace_logs_sql(&sql_string("trace-1")),
+        traces_sql("TRUE", &attr_where),
+        durations_sql(&unscoped),
+        durations_sql(&scoped),
+        quantiles_sql(&scoped),
+        trace_spans_sql("trace-1", &[]),
+        trace_spans_sql("trace-1", &prod),
+        trace_logs_sql("trace-1"),
     ]
 }

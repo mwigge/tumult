@@ -44,7 +44,7 @@ These jobs run on every pull request to `main`.
 | Documentation | `cargo doc` with warnings as errors |
 | Documentation checks | `scripts/check-docs.py`, `scripts/check-citations.py`, `scripts/check-prose.py` |
 | Web UI | Prettier, ESLint, `npm audit`, svelte-check, Vitest, the build, the report script in sync with its source, Playwright |
-| Python, SQL and distribution checks | Black, Ruff, SQLFluff on the schema of Postgres and on the [SQL corpus](#the-sql-corpus), the log message check, the [test hygiene guard](#the-test-hygiene-guard) and the tests of the scripts |
+| Python, SQL and distribution checks | Black, Ruff, SQLFluff on the schema of Postgres and on the [SQL corpus](#the-sql-corpus), the log message check, the [SQL quoting check](#the-sql-corpus), the [test hygiene guard](#the-test-hygiene-guard) and the tests of the scripts |
 | Forecast sidecar | Ruff and the unit tests of `forecastd` with a stub model |
 | Mutation tests | [Mutation tests](#mutation-tests) of the Rust lines that changed |
 | Pull request body | The [six headings](#prose-and-the-pull-request-body) |
@@ -123,6 +123,12 @@ Every SQL statement a crate runs on the lake is in its SQL corpus,
 - CI and `make precommit` lint the files with sqlfluff and the settings in
   `.sqlfluff-corpus`. A rule that the corpus does not follow is left out
   there, with its reason.
+- A value from a request, a row or a file is a bound parameter, never part
+  of the text. A statement built from parts asks
+  `tumult_lake::bind::Binds` for the placeholder of each value. A search
+  binds a pattern from `like_contains` with `ILIKE ... ESCAPE '\'`.
+  `scripts/check-sql-quoting.py` fails on a value quoted into SQL by hand;
+  a file that must write a value as SQL text is listed in the script.
 
 Time and isolation:
 

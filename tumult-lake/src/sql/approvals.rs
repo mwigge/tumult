@@ -27,38 +27,19 @@ pub(crate) const QUEUE: &str = "SELECT r.id AS run_id, r.state, r.queued_at_ns, 
     WHERE r.state = 'pending_approval' \
     ORDER BY q.requested_at_ns";
 
-/// The requester of the approval of the run `run_id`.
-pub(crate) fn requester(run_id: &str) -> String {
-    format!(
-        "SELECT requested_by FROM approval_requests WHERE run_id = '{}'",
-        run_id.replace('\'', "''")
-    )
-}
+/// The requester of the approval of the run `?`.
+pub(crate) const REQUESTER: &str = "SELECT requested_by FROM approval_requests WHERE run_id = ?";
 
-/// The decision of `approver` on the run `run_id`.
-pub(crate) fn decision_of(run_id: &str, approver: &str) -> String {
-    format!(
-        "SELECT approver FROM approval_decisions WHERE run_id = '{}' AND approver = '{}'",
-        run_id.replace('\'', "''"),
-        approver.replace('\'', "''")
-    )
-}
+/// The decision on the run `?` of the approver `?`.
+pub(crate) const DECISION_OF: &str =
+    "SELECT approver FROM approval_decisions WHERE run_id = ? AND approver = ?";
 
-/// The approval request of the run `run_id`.
-pub(crate) fn request(run_id: &str) -> String {
-    format!(
-        "SELECT * FROM approval_requests WHERE run_id = '{}'",
-        run_id.replace('\'', "''")
-    )
-}
+/// The approval request of the run `?`.
+pub(crate) const REQUEST: &str = "SELECT * FROM approval_requests WHERE run_id = ?";
 
-/// The decisions on the run `run_id`, oldest first.
-pub(crate) fn decisions(run_id: &str) -> String {
-    format!(
-        "SELECT * FROM approval_decisions WHERE run_id = '{}' ORDER BY decided_at_ns",
-        run_id.replace('\'', "''")
-    )
-}
+/// The decisions on the run `?`, oldest first.
+pub(crate) const DECISIONS: &str =
+    "SELECT * FROM approval_decisions WHERE run_id = ? ORDER BY decided_at_ns";
 
 /// The approval requests with their counts of decisions, newest first.
 pub(crate) fn requests(limit: u32) -> String {
@@ -84,14 +65,10 @@ pub(crate) fn expired_pending(now_ns: i64) -> String {
     )
 }
 
-/// The links of the audit chain of the run `run_id`, in order.
-pub(crate) fn audit_chain(run_id: &str) -> String {
-    format!(
-        "SELECT at_ns, event, detail, actor, prev_hash, new_hash FROM run_audit \
-         WHERE run_id = '{}' ORDER BY at_ns, rowid",
-        run_id.replace('\'', "''")
-    )
-}
+/// The links of the audit chain of the run `?`, in order.
+pub(crate) const AUDIT_CHAIN: &str =
+    "SELECT at_ns, event, detail, actor, prev_hash, new_hash FROM run_audit \
+    WHERE run_id = ? ORDER BY at_ns, rowid";
 
 /// The statements of this module, for the SQL corpus.
 #[cfg(test)]
@@ -103,12 +80,12 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         CONSUME,
         BREAK_GLASS,
         QUEUE,
-        requester("run-1"),
-        decision_of("run-1", "ada"),
-        request("run-1"),
-        decisions("run-1"),
+        REQUESTER,
+        DECISION_OF,
+        REQUEST,
+        DECISIONS,
         requests(50),
         expired_pending(1_774_980_000_000_000_000),
-        audit_chain("run-1")
+        AUDIT_CHAIN
     ]
 }
