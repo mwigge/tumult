@@ -77,18 +77,30 @@ mod tests {
 
     #[test]
     fn verdict_requires_both_pass_and_recovery() {
-        assert_eq!(compliance_verdict(1.0, Some(0.80)), "PARTIAL");
-        assert_eq!(compliance_verdict(1.0, Some(0.50)), "NON-COMPLIANT");
-        assert_eq!(compliance_verdict(0.96, Some(0.95)), "COMPLIANT");
-        assert_eq!(compliance_verdict(0.85, Some(0.80)), "PARTIAL");
-        assert_eq!(compliance_verdict(0.70, Some(0.99)), "NON-COMPLIANT");
+        assert_eq!(compliance_verdict(Some(1.0), Some(0.80)), "PARTIAL");
+        assert_eq!(compliance_verdict(Some(1.0), Some(0.50)), "NON-COMPLIANT");
+        assert_eq!(compliance_verdict(Some(0.96), Some(0.95)), "COMPLIANT");
+        assert_eq!(compliance_verdict(Some(0.85), Some(0.80)), "PARTIAL");
+        assert_eq!(compliance_verdict(Some(0.70), Some(0.99)), "NON-COMPLIANT");
     }
 
     #[test]
     fn verdict_pass_rate_only_fallback() {
-        assert_eq!(compliance_verdict(0.96, None), "COMPLIANT (pass-rate only)");
-        assert_eq!(compliance_verdict(0.85, None), "PARTIAL (pass-rate only)");
-        assert_eq!(compliance_verdict(0.50, None), "NON-COMPLIANT");
+        assert_eq!(
+            compliance_verdict(Some(0.96), None),
+            "COMPLIANT (pass-rate only)"
+        );
+        assert_eq!(
+            compliance_verdict(Some(0.85), None),
+            "PARTIAL (pass-rate only)"
+        );
+        assert_eq!(compliance_verdict(Some(0.50), None), "NON-COMPLIANT");
+    }
+
+    #[test]
+    fn with_no_pass_rate_there_is_no_evidence_and_the_verdict_is_non_compliant() {
+        assert_eq!(compliance_verdict(None, Some(1.0)), "NON-COMPLIANT");
+        assert_eq!(compliance_verdict(None, None), "NON-COMPLIANT");
     }
 
     /// One action of a method that ended with `status`.
@@ -151,7 +163,7 @@ mod tests {
     fn recovery_is_the_share_of_the_watched_runs_that_came_back_within_the_target() {
         let signals = mixed_runs();
 
-        assert!((signals.pass_rate() - 1.0).abs() < f64::EPSILON);
+        assert_eq!(signals.pass_rate(), Some(1.0));
         assert_eq!(signals.recovered_within(DEFAULT_MTTR_TARGET_S), 2);
         assert_eq!(
             signals.recovery_compliance(DEFAULT_MTTR_TARGET_S),
@@ -317,7 +329,7 @@ mod tests {
 
         let signals = signals_of(&[journal]);
 
-        assert!((signals.pass_rate() - 1.0).abs() < f64::EPSILON);
+        assert_eq!(signals.pass_rate(), Some(1.0));
         assert_eq!(signals.recovery_compliance(DEFAULT_MTTR_TARGET_S), None);
     }
 
@@ -360,9 +372,68 @@ mod tests {
     }
 
     #[test]
-    fn empty_signals_have_zero_pass_rate() {
+    fn no_journal_gives_no_pass_rate() {
         let signals = ComplianceSignals::default();
-        assert!(signals.pass_rate().abs() < f64::EPSILON);
+        assert_eq!(signals.pass_rate(), None);
+    }
+
+    #[test]
+    fn an_aborted_or_interrupted_run_is_left_out_of_the_pass_rate() {
+        use crate::types::ExperimentStatus;
+        let signals = signals_of(&[
+            bare_journal(ExperimentStatus::Completed),
+            bare_journal(ExperimentStatus::Failed),
+            bare_journal(ExperimentStatus::Aborted),
+            bare_journal(ExperimentStatus::Interrupted),
+        ]);
+
+        assert_eq!(signals.pass_rate(), Some(0.5));
+        assert_eq!(
+            signals.pass_rate_line(),
+            "Pass rate: 50.0% (1 passed, 1 failed, 2 with no evidence)"
+        );
+    }
+
+    #[test]
+    fn runs_that_prove_nothing_give_no_pass_rate_and_a_non_compliant_verdict() {
+        use crate::types::ExperimentStatus;
+        let signals = signals_of(&[
+            bare_journal(ExperimentStatus::Aborted),
+            bare_journal(ExperimentStatus::Interrupted),
+        ]);
+
+        assert_eq!(signals.pass_rate(), None);
+        assert_eq!(
+            signals.pass_rate_line(),
+            "Pass rate: none (0 passed, 0 failed, 2 with no evidence)"
+        );
+        assert_eq!(
+            compliance_verdict(
+                signals.pass_rate(),
+                signals.recovery_compliance(DEFAULT_MTTR_TARGET_S)
+            ),
+            "NON-COMPLIANT"
+        );
+    }
+
+    #[test]
+    fn the_thresholds_read_the_share_of_the_runs_that_passed_or_failed() {
+        use crate::types::ExperimentStatus;
+        // 19 of the 20 runs that passed or failed passed: 95 %, on the
+        // threshold. The five aborted runs prove nothing and do not lower it.
+        let mut journals = vec![bare_journal(ExperimentStatus::Completed); 19];
+        journals.push(bare_journal(ExperimentStatus::Failed));
+        journals.extend(vec![bare_journal(ExperimentStatus::Aborted); 5]);
+        let signals = signals_of(&journals);
+
+        assert_eq!(
+            signals.pass_rate_line(),
+            "Pass rate: 95.0% (19 passed, 1 failed, 5 with no evidence)"
+        );
+        assert_eq!(
+            compliance_verdict(signals.pass_rate(), None),
+            "COMPLIANT (pass-rate only)"
+        );
     }
 
     fn bare_journal(status: crate::types::ExperimentStatus) -> Journal {
@@ -545,7 +616,14 @@ mod tests {
         signals.accumulate(&bare_journal(crate::types::ExperimentStatus::Failed));
 
         assert_eq!(signals.total_journals, 2);
-        assert_eq!(signals.completed_journals, 1);
+        assert_eq!(
+            signals.runs,
+            crate::types::RunTally {
+                passed: 1,
+                failed: 1,
+                no_evidence: 0,
+            }
+        );
         assert_eq!(signals.journals_with_regulatory, 0);
         assert_eq!(signals.recovery_compliance(DEFAULT_MTTR_TARGET_S), None);
     }

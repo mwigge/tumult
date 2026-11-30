@@ -113,7 +113,10 @@ pub(crate) fn output_schema_for(tool_name: &str) -> Option<ToolOutputSchema> {
                     "type": "string",
                     "description": "Canonical framework report identifier (e.g. 'DORA').",
                 },
-                "pass_rate": { "type": "number", "description": "Fraction of journals that completed (0.0-1.0)." },
+                "pass_rate": {
+                    "type": ["number", "null"],
+                    "description": "Share of the runs that passed among the runs that passed or failed (0.0-1.0); an aborted or interrupted run is in neither. Null when no run passed or failed: no evidence, verdict NON-COMPLIANT.",
+                },
                 "recovery_compliance": {
                     "type": ["number", "null"],
                     "description": "Of the runs that measured a recovery, the share (0.0-1.0) that saw their target recover within the RTO of the run, or within 30 s for a run that declares none. A run that measured no recovery (no outage seen, method failed, watch cut short) is left out. null when no run measured a recovery: not measured (pass-rate-only verdict).",
