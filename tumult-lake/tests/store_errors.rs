@@ -178,6 +178,16 @@ const CHILD_LAKE: &str = "TUMULT_STORE_ERRORS_LAKE";
 /// Prefix of each line the child prints, for the parent to read.
 const MARK: &str = "STORE_ERRORS_CHILD::";
 
+/// The name of the variant of `error` that an open of a held lake gives.
+fn variant(error: &StoreError) -> &'static str {
+    match error {
+        StoreError::DuckDb(_) => "DuckDb",
+        StoreError::StoreLocked { .. } => "StoreLocked",
+        StoreError::WriterLock(_) => "WriterLock",
+        _ => "another",
+    }
+}
+
 /// Child entrypoint. In a normal `cargo test` run [`CHILD_LAKE`] is unset,
 /// so this returns at once. A test re-runs this binary with it set: the
 /// child opens the lake three ways and prints the kind of each error.
@@ -192,10 +202,17 @@ fn store_errors_child() {
         .map_err(StoreError::from);
     let read = Store::at(lake).read_only().map(drop);
     let write = Store::open(lake).map(drop);
-    for (open, result) in [("duckdb", duckdb), ("read", read), ("write", write)] {
-        let kind = result.err().map(|error| error.kind());
-        println!("{MARK}{open}={kind:?}");
+    let kinds: Vec<String> = [("duckdb", duckdb), ("read", read), ("write", write)]
+        .into_iter()
+        .map(|(open, result)| match result {
+            Ok(()) => format!("{open}=opened"),
+            Err(error) => format!("{open}={:?}/{}", error.kind(), variant(&error)),
+        })
+        .collect();
+    for kind in &kinds {
+        println!("{MARK}{kind}");
     }
+    assert_eq!(kinds.len(), 3, "the child names the kind of each open");
 }
 
 #[test]
@@ -214,7 +231,11 @@ fn a_lake_that_another_process_holds_is_a_lock_error() {
         .collect();
     assert_eq!(
         kinds,
-        ["duckdb=Some(Lock)", "read=Some(Lock)", "write=Some(Lock)"],
+        [
+            "duckdb=Lock/DuckDb",
+            "read=Lock/StoreLocked",
+            "write=Lock/WriterLock"
+        ],
         "{stdout}"
     );
 }
