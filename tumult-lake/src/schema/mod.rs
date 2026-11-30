@@ -342,9 +342,9 @@ const RUN_ROOT_SPAN: &str = "resilience.experiment";
 ///
 /// Only a run that sent its trace has a root span. A reader of runs reads
 /// the view `run_roots`, which also holds a root built from the journal of
-/// a run that sent none. A reader of `spans` uses this predicate when it
-/// needs the trace of a run: its steps, a counter only a trace brings, or
-/// the root span as a backup keeps it.
+/// a run that sent none; every row there is a root. A reader of `spans`
+/// uses this predicate when it needs the trace of a run: its steps, a
+/// counter only a trace brings, or the root span as a backup keeps it.
 #[must_use]
 pub fn run_root_sql(span: &str) -> String {
     format!("{span}.span_name = '{RUN_ROOT_SPAN}'")
