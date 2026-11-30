@@ -8241,6 +8241,7 @@ dependencies = [
  "serde_yaml",
  "tempfile",
  "thiserror 2.0.19",
+ "tumult-lake",
 ]
 
 [[package]]
@@ -8329,6 +8330,7 @@ dependencies = [
  "duckdb",
  "serde",
  "serde_json",
+ "tempfile",
  "tumult-core",
  "tumult-graph",
  "tumult-lake",
