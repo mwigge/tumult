@@ -953,7 +953,7 @@
         ),
       );
       const metrics = el('div', { class: 'metrics' },
-        el('div', { class: 'metric' }, el('div', { class: 'm-val' }, pct(c.pass_rate || 0)), el('div', { class: 'm-lab' }, 'Pass rate')),
+        el('div', { class: 'metric' }, el('div', { class: 'm-val' }, c.pass_rate == null ? 'none' : pct(c.pass_rate)), el('div', { class: 'm-lab' }, 'Pass rate')),
         el('div', { class: 'metric' },
           el('div', { class: 'm-val' }, c.recovery_compliance == null ? '—' : pct(c.recovery_compliance)),
           el('div', { class: 'm-lab' }, 'Recovery')),
