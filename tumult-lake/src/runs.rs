@@ -545,9 +545,9 @@ fn row_to_definition(v: &serde_json::Value) -> RegisteredDefinition {
 
 fn require_transition(changed: usize, run_id: &str) -> Result<(), StoreError> {
     if changed != 1 {
-        return Err(StoreError::Internal(format!(
-            "run {run_id}: state changed or approval unavailable; refusing execution"
-        )));
+        return Err(StoreError::TransitionRefused {
+            run_id: run_id.to_string(),
+        });
     }
     Ok(())
 }
