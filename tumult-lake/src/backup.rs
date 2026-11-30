@@ -51,9 +51,6 @@ fn schema_version(reader: &crate::Reader) -> Result<i64, StoreError> {
         .and_then(|row| row["v"].as_i64())
         .ok_or_else(|| StoreError::Internal("missing schema version".into()))
 }
-fn quote(path: &Path) -> String {
-    path.to_string_lossy().replace('\'', "''")
-}
 fn private_file(path: &Path) -> Result<File, StoreError> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
@@ -92,7 +89,9 @@ pub fn create(source: &Path, directory: &Path) -> Result<BackupReport, StoreErro
     }
     let snapshot = directory.join("store.duckdb");
     let conn = duckdb::Connection::open_in_memory()?;
-    conn.execute_batch(&snapshot_sql(&quote(source), &quote(&snapshot)))?;
+    conn.execute(ATTACH_SOURCE, [source.to_string_lossy().as_ref()])?;
+    conn.execute(ATTACH_SNAPSHOT, [snapshot.to_string_lossy().as_ref()])?;
+    conn.execute_batch(COPY_TO_SNAPSHOT)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -209,18 +208,24 @@ pub fn restore(directory: &Path, destination: &Path) -> Result<usize, StoreError
     result.map(|()| files)
 }
 
-/// Copy the database at `source` into a new one at `snapshot`, both paths
-/// quoted.
-fn snapshot_sql(source: &str, snapshot: &str) -> String {
-    format!("ATTACH '{source}' AS source_store (READ_ONLY); ATTACH '{snapshot}' AS backup_store; COPY FROM DATABASE source_store TO backup_store; CHECKPOINT backup_store; DETACH backup_store; DETACH source_store;")
-}
+/// Attach the database at the path `?`, the source of a backup.
+const ATTACH_SOURCE: &str = "ATTACH ? AS source_store (READ_ONLY)";
+
+/// Attach a new database at the path `?`, the snapshot of a backup.
+const ATTACH_SNAPSHOT: &str = "ATTACH ? AS backup_store";
+
+/// Copy the attached source into the attached snapshot, then detach both.
+const COPY_TO_SNAPSHOT: &str = "COPY FROM DATABASE source_store TO backup_store; CHECKPOINT backup_store; DETACH backup_store; DETACH source_store;";
 
 /// The statements of a backup, for the SQL corpus.
 #[cfg(test)]
 pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
+    use tumult_test_utils::sql_statement;
     vec![
-        tumult_test_utils::sql_statement!(snapshot_sql("lake.duckdb", "backup/store.duckdb"))
-            .unprepared("it attaches two stores and copies one into the other")
-            .unlinted("sqlfluff has no grammar for ATTACH, COPY FROM DATABASE and DETACH"),
+        sql_statement!(ATTACH_SOURCE).unlinted("sqlfluff has no grammar for ATTACH"),
+        sql_statement!(ATTACH_SNAPSHOT).unlinted("sqlfluff has no grammar for ATTACH"),
+        sql_statement!(COPY_TO_SNAPSHOT)
+            .unprepared("it copies one attached store into the other")
+            .unlinted("sqlfluff has no grammar for COPY FROM DATABASE and DETACH"),
     ]
 }

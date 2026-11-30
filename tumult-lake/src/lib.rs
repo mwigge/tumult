@@ -51,6 +51,7 @@ pub mod arrow_convert;
 #[cfg(feature = "duckdb")]
 pub mod auth;
 pub mod backend;
+pub mod bind;
 #[cfg(feature = "duckdb")]
 mod dr;
 #[cfg(feature = "duckdb")]
@@ -166,7 +167,7 @@ pub use schema::{
 #[cfg(feature = "duckdb")]
 pub use sightings::{StoredVersions, VersionSighting, REDEPLOY_GAP};
 #[cfg(feature = "duckdb")]
-pub(crate) use store::{query_json_rows, query_json_rows_bound, with_tx};
+pub(crate) use store::{query_json_rows_bound, with_tx};
 #[cfg(feature = "duckdb")]
 pub use store::{EngineVersions, SqlParam, Store};
 #[cfg(feature = "duckdb")]

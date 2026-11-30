@@ -113,7 +113,7 @@ impl Writer {
         registry_id: &str,
     ) -> Result<Option<serde_json::Value>, StoreError> {
         Ok(self
-            .query_json_rows(&sql::runs::active_campaign(registry_id))?
+            .query_json_rows_bound(&sql::runs::active_campaign(), &[registry_id])?
             .into_iter()
             .next())
     }
@@ -456,7 +456,7 @@ impl Reader {
         &self,
         id: &str,
     ) -> Result<Option<RegisteredDefinition>, StoreError> {
-        let rows = self.query_json_rows(&sql::runs::definition(id))?;
+        let rows = self.query_json_rows_bound(sql::runs::DEFINITION, &[id])?;
         Ok(rows.first().map(row_to_definition))
     }
 
@@ -468,7 +468,7 @@ impl Reader {
         &self,
         content_hash: &str,
     ) -> Result<Option<RegisteredDefinition>, StoreError> {
-        let rows = self.query_json_rows(&sql::runs::definition_by_hash(content_hash))?;
+        let rows = self.query_json_rows_bound(sql::runs::DEFINITION_BY_HASH, &[content_hash])?;
         Ok(rows.first().map(row_to_definition))
     }
 
@@ -491,7 +491,10 @@ impl Reader {
         state: Option<&str>,
         limit: u32,
     ) -> Result<Vec<serde_json::Value>, StoreError> {
-        self.query_json_rows(&sql::runs::runs(state, limit))
+        let Some(state) = state else {
+            return self.query_json_rows(&sql::runs::runs(false, limit));
+        };
+        self.query_json_rows_bound(&sql::runs::runs(true, limit), &[state])
     }
 
     /// One run by id (joined with its definition name), or `None`.
@@ -499,7 +502,7 @@ impl Reader {
     /// # Errors
     /// Returns an error if the query fails.
     pub fn run_get(&self, id: &str) -> Result<Option<serde_json::Value>, StoreError> {
-        let rows = self.query_json_rows(&sql::runs::run(id))?;
+        let rows = self.query_json_rows_bound(sql::runs::RUN, &[id])?;
         Ok(rows.into_iter().next())
     }
 
@@ -508,7 +511,7 @@ impl Reader {
     /// # Errors
     /// Returns an error if the query fails.
     pub fn run_audit_trail(&self, id: &str) -> Result<Vec<serde_json::Value>, StoreError> {
-        self.query_json_rows(&sql::runs::audit_trail(id))
+        self.query_json_rows_bound(sql::runs::AUDIT_TRAIL, &[id])
     }
 
     /// Active-state runs joined with their definitions — the orphan
