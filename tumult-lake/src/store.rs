@@ -10,6 +10,7 @@ use duckdb::{params, AccessMode, Config, Connection};
 use crate::error::StoreError;
 use crate::reader::Reader;
 use crate::schema;
+use crate::sql;
 use crate::writer::Writer;
 
 /// Total attempts an open makes before reporting the store as locked.
@@ -185,12 +186,8 @@ pub struct EngineVersions {
 /// Read the [`EngineVersions`] of the lake that `conn` has open.
 pub(crate) fn engine_versions(conn: &Connection) -> Result<EngineVersions, StoreError> {
     let engine = conn.version()?;
-    let storage: Option<String> = conn.query_row(
-        "SELECT tags['storage_version'] FROM duckdb_databases() \
-         WHERE database_name = current_database()",
-        params![],
-        |row| row.get(0),
-    )?;
+    let storage: Option<String> =
+        conn.query_row(sql::store::STORAGE_VERSION, params![], |row| row.get(0))?;
     let storage = storage.ok_or_else(|| {
         StoreError::Internal("DuckDB gives no storage version for the lake file".to_string())
     })?;
@@ -243,11 +240,12 @@ pub(crate) fn with_tx<T, E: From<StoreError>>(
     conn: &Connection,
     f: impl FnOnce() -> Result<T, E>,
 ) -> Result<T, E> {
-    conn.execute_batch("BEGIN TRANSACTION")
+    conn.execute_batch(sql::tx::BEGIN)
         .map_err(StoreError::from)?;
     match f() {
         Ok(v) => {
-            conn.execute_batch("COMMIT").map_err(StoreError::from)?;
+            conn.execute_batch(sql::tx::COMMIT)
+                .map_err(StoreError::from)?;
             Ok(v)
         }
         Err(e) => {
@@ -260,7 +258,7 @@ pub(crate) fn with_tx<T, E: From<StoreError>>(
 /// Roll back the open transaction on `conn` after a failure. A ROLLBACK
 /// that fails as well is logged, and the caller returns the first error.
 pub(crate) fn rollback(conn: &Connection) {
-    if let Err(e) = conn.execute_batch("ROLLBACK") {
+    if let Err(e) = conn.execute_batch(sql::tx::ROLLBACK) {
         tracing::warn!(
             name: "lake.transaction.rollback_failed",
             { error.message = %e },
@@ -278,15 +276,12 @@ pub(crate) fn rollback(conn: &Connection) {
 /// refuse to open one before the schema steps (`crate::migrate`) change
 /// anything.
 pub(crate) fn newer_schema(conn: &Connection) -> Result<Option<i64>, duckdb::Error> {
-    let has_meta: bool = conn.query_row(
-        "SELECT count(*) > 0 FROM information_schema.tables WHERE table_name = 'schema_meta'",
-        params![],
-        |row| row.get(0),
-    )?;
+    let has_meta: bool =
+        conn.query_row(sql::store::SCHEMA_META_EXISTS, params![], |row| row.get(0))?;
     if !has_meta {
         return Ok(None);
     }
-    let mut stmt = conn.prepare("SELECT max(value) FROM schema_meta WHERE key = 'version'")?;
+    let mut stmt = conn.prepare(sql::store::NEWEST_SCHEMA_VERSION)?;
     let stored: Option<i64> = stmt.query_row(params![], |row| row.get(0))?;
     Ok(stored.filter(|version| *version > schema::CURRENT_SCHEMA_VERSION))
 }
@@ -339,7 +334,7 @@ pub(crate) fn query_json_rows_bound<P: duckdb::ToSql>(
     sql: &str,
     params: &[P],
 ) -> Result<Vec<serde_json::Value>, StoreError> {
-    let wrapped = format!("SELECT row_to_json(t) AS j FROM ({sql}) AS t");
+    let wrapped = json_rows_sql(sql);
     let mut stmt = conn.prepare(&wrapped)?;
     let rows = stmt.query_map(duckdb::params_from_iter(params.iter()), |r| {
         r.get::<usize, String>(0)
@@ -349,6 +344,17 @@ pub(crate) fn query_json_rows_bound<P: duckdb::ToSql>(
         out.push(serde_json::from_str(&row?)?);
     }
     Ok(out)
+}
+
+/// The rows of the query `sql`, each as one JSON object in the column `j`.
+fn json_rows_sql(sql: &str) -> String {
+    format!("SELECT row_to_json(t) AS j FROM ({sql}) AS t")
+}
+
+/// The statements of the store itself, for the SQL corpus.
+#[cfg(test)]
+pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
+    tumult_test_utils::sql_statements![json_rows_sql("SELECT id, state FROM runs")]
 }
 
 #[cfg(test)]
