@@ -1,0 +1,1307 @@
+[
+  {
+    "request": "",
+    "status": 200,
+    "body": {
+      "count": 8,
+      "experiments": [
+        {
+          "id": "exp-odd",
+          "name": "o'neil_50%",
+          "started_ns": "now - 120000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-odd",
+          "target_system": "o'hare",
+          "target_technology": "postgresql",
+          "target_environment": "demo",
+          "status": "failed",
+          "deviations": "0",
+          "duration_ms": "4200",
+          "journal_only": false,
+          "faults": "injection",
+          "origin": "automated",
+          "review_status": null
+        },
+        {
+          "id": "exp-fail",
+          "name": "cache-stampede",
+          "started_ns": "now - 600000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-fail",
+          "target_system": "cache",
+          "target_technology": "postgresql",
+          "target_environment": "demo",
+          "status": "deviated",
+          "deviations": "0",
+          "duration_ms": "4200",
+          "journal_only": false,
+          "faults": "network",
+          "origin": "automated",
+          "review_status": null
+        },
+        {
+          "id": "cli-1",
+          "name": "payments-replica-loss",
+          "started_ns": "now - 900000000000 ns",
+          "duration_ns": 30000000000,
+          "trace_id": null,
+          "target_system": "payments-api",
+          "target_technology": "postgresql",
+          "target_environment": "staging",
+          "status": "deviated",
+          "deviations": null,
+          "duration_ms": null,
+          "journal_only": true,
+          "faults": null,
+          "origin": "automated",
+          "review_status": null
+        },
+        {
+          "id": "exp-pass",
+          "name": "pg-failover",
+          "started_ns": "now - 1800000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-pass",
+          "target_system": "database",
+          "target_technology": "postgresql",
+          "target_environment": "demo",
+          "status": "completed",
+          "deviations": "0",
+          "duration_ms": "4200",
+          "journal_only": false,
+          "faults": "injection",
+          "origin": "automated",
+          "review_status": null
+        },
+        {
+          "id": "exp-prod",
+          "name": "pg-failover",
+          "started_ns": "now - 3000000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-prod",
+          "target_system": "database",
+          "target_technology": "postgresql",
+          "target_environment": "prod",
+          "status": null,
+          "deviations": null,
+          "duration_ms": null,
+          "journal_only": false,
+          "faults": null,
+          "origin": "automated",
+          "review_status": null
+        },
+        {
+          "id": "m-1",
+          "name": "restore-drill",
+          "started_ns": "now - 7200000000000 ns",
+          "duration_ns": 90500000000,
+          "trace_id": null,
+          "target_system": "database",
+          "target_technology": null,
+          "target_environment": "prod",
+          "status": "passed",
+          "deviations": null,
+          "duration_ms": null,
+          "journal_only": false,
+          "faults": null,
+          "origin": "manual",
+          "review_status": "submitted"
+        },
+        {
+          "id": "exp-old",
+          "name": "dns-outage",
+          "started_ns": "now - 259200000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-old",
+          "target_system": "dns",
+          "target_technology": "postgresql",
+          "target_environment": "prod",
+          "status": "completed",
+          "deviations": "0",
+          "duration_ms": "4200",
+          "journal_only": false,
+          "faults": null,
+          "origin": "automated",
+          "review_status": null
+        },
+        {
+          "id": "m-2",
+          "name": "pg-failover",
+          "started_ns": "now - 345600000000000 ns",
+          "duration_ns": 90500000000,
+          "trace_id": null,
+          "target_system": "database",
+          "target_technology": null,
+          "target_environment": "demo",
+          "status": "passed",
+          "deviations": null,
+          "duration_ms": null,
+          "journal_only": false,
+          "faults": null,
+          "origin": "manual",
+          "review_status": "verified"
+        }
+      ]
+    }
+  },
+  {
+    "request": "range=24h",
+    "status": 200,
+    "body": {
+      "count": 6,
+      "experiments": [
+        {
+          "id": "exp-odd",
+          "name": "o'neil_50%",
+          "started_ns": "now - 120000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-odd",
+          "target_system": "o'hare",
+          "target_technology": "postgresql",
+          "target_environment": "demo",
+          "status": "failed",
+          "deviations": "0",
+          "duration_ms": "4200",
+          "journal_only": false,
+          "faults": "injection",
+          "origin": "automated",
+          "review_status": null
+        },
+        {
+          "id": "exp-fail",
+          "name": "cache-stampede",
+          "started_ns": "now - 600000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-fail",
+          "target_system": "cache",
+          "target_technology": "postgresql",
+          "target_environment": "demo",
+          "status": "deviated",
+          "deviations": "0",
+          "duration_ms": "4200",
+          "journal_only": false,
+          "faults": "network",
+          "origin": "automated",
+          "review_status": null
+        },
+        {
+          "id": "cli-1",
+          "name": "payments-replica-loss",
+          "started_ns": "now - 900000000000 ns",
+          "duration_ns": 30000000000,
+          "trace_id": null,
+          "target_system": "payments-api",
+          "target_technology": "postgresql",
+          "target_environment": "staging",
+          "status": "deviated",
+          "deviations": null,
+          "duration_ms": null,
+          "journal_only": true,
+          "faults": null,
+          "origin": "automated",
+          "review_status": null
+        },
+        {
+          "id": "exp-pass",
+          "name": "pg-failover",
+          "started_ns": "now - 1800000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-pass",
+          "target_system": "database",
+          "target_technology": "postgresql",
+          "target_environment": "demo",
+          "status": "completed",
+          "deviations": "0",
+          "duration_ms": "4200",
+          "journal_only": false,
+          "faults": "injection",
+          "origin": "automated",
+          "review_status": null
+        },
+        {
+          "id": "exp-prod",
+          "name": "pg-failover",
+          "started_ns": "now - 3000000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-prod",
+          "target_system": "database",
+          "target_technology": "postgresql",
+          "target_environment": "prod",
+          "status": null,
+          "deviations": null,
+          "duration_ms": null,
+          "journal_only": false,
+          "faults": null,
+          "origin": "automated",
+          "review_status": null
+        },
+        {
+          "id": "m-1",
+          "name": "restore-drill",
+          "started_ns": "now - 7200000000000 ns",
+          "duration_ns": 90500000000,
+          "trace_id": null,
+          "target_system": "database",
+          "target_technology": null,
+          "target_environment": "prod",
+          "status": "passed",
+          "deviations": null,
+          "duration_ms": null,
+          "journal_only": false,
+          "faults": null,
+          "origin": "manual",
+          "review_status": "submitted"
+        }
+      ]
+    }
+  },
+  {
+    "request": "range=7d",
+    "status": 200,
+    "body": {
+      "count": 8,
+      "experiments": [
+        {
+          "id": "exp-odd",
+          "name": "o'neil_50%",
+          "started_ns": "now - 120000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-odd",
+          "target_system": "o'hare",
+          "target_technology": "postgresql",
+          "target_environment": "demo",
+          "status": "failed",
+          "deviations": "0",
+          "duration_ms": "4200",
+          "journal_only": false,
+          "faults": "injection",
+          "origin": "automated",
+          "review_status": null
+        },
+        {
+          "id": "exp-fail",
+          "name": "cache-stampede",
+          "started_ns": "now - 600000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-fail",
+          "target_system": "cache",
+          "target_technology": "postgresql",
+          "target_environment": "demo",
+          "status": "deviated",
+          "deviations": "0",
+          "duration_ms": "4200",
+          "journal_only": false,
+          "faults": "network",
+          "origin": "automated",
+          "review_status": null
+        },
+        {
+          "id": "cli-1",
+          "name": "payments-replica-loss",
+          "started_ns": "now - 900000000000 ns",
+          "duration_ns": 30000000000,
+          "trace_id": null,
+          "target_system": "payments-api",
+          "target_technology": "postgresql",
+          "target_environment": "staging",
+          "status": "deviated",
+          "deviations": null,
+          "duration_ms": null,
+          "journal_only": true,
+          "faults": null,
+          "origin": "automated",
+          "review_status": null
+        },
+        {
+          "id": "exp-pass",
+          "name": "pg-failover",
+          "started_ns": "now - 1800000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-pass",
+          "target_system": "database",
+          "target_technology": "postgresql",
+          "target_environment": "demo",
+          "status": "completed",
+          "deviations": "0",
+          "duration_ms": "4200",
+          "journal_only": false,
+          "faults": "injection",
+          "origin": "automated",
+          "review_status": null
+        },
+        {
+          "id": "exp-prod",
+          "name": "pg-failover",
+          "started_ns": "now - 3000000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-prod",
+          "target_system": "database",
+          "target_technology": "postgresql",
+          "target_environment": "prod",
+          "status": null,
+          "deviations": null,
+          "duration_ms": null,
+          "journal_only": false,
+          "faults": null,
+          "origin": "automated",
+          "review_status": null
+        },
+        {
+          "id": "m-1",
+          "name": "restore-drill",
+          "started_ns": "now - 7200000000000 ns",
+          "duration_ns": 90500000000,
+          "trace_id": null,
+          "target_system": "database",
+          "target_technology": null,
+          "target_environment": "prod",
+          "status": "passed",
+          "deviations": null,
+          "duration_ms": null,
+          "journal_only": false,
+          "faults": null,
+          "origin": "manual",
+          "review_status": "submitted"
+        },
+        {
+          "id": "exp-old",
+          "name": "dns-outage",
+          "started_ns": "now - 259200000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-old",
+          "target_system": "dns",
+          "target_technology": "postgresql",
+          "target_environment": "prod",
+          "status": "completed",
+          "deviations": "0",
+          "duration_ms": "4200",
+          "journal_only": false,
+          "faults": null,
+          "origin": "automated",
+          "review_status": null
+        },
+        {
+          "id": "m-2",
+          "name": "pg-failover",
+          "started_ns": "now - 345600000000000 ns",
+          "duration_ns": 90500000000,
+          "trace_id": null,
+          "target_system": "database",
+          "target_technology": null,
+          "target_environment": "demo",
+          "status": "passed",
+          "deviations": null,
+          "duration_ms": null,
+          "journal_only": false,
+          "faults": null,
+          "origin": "manual",
+          "review_status": "verified"
+        }
+      ]
+    }
+  },
+  {
+    "request": "outcome=completed",
+    "status": 200,
+    "body": {
+      "count": 2,
+      "experiments": [
+        {
+          "id": "exp-pass",
+          "name": "pg-failover",
+          "started_ns": "now - 1800000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-pass",
+          "target_system": "database",
+          "target_technology": "postgresql",
+          "target_environment": "demo",
+          "status": "completed",
+          "deviations": "0",
+          "duration_ms": "4200",
+          "journal_only": false,
+          "faults": "injection",
+          "origin": "automated",
+          "review_status": null
+        },
+        {
+          "id": "exp-old",
+          "name": "dns-outage",
+          "started_ns": "now - 259200000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-old",
+          "target_system": "dns",
+          "target_technology": "postgresql",
+          "target_environment": "prod",
+          "status": "completed",
+          "deviations": "0",
+          "duration_ms": "4200",
+          "journal_only": false,
+          "faults": null,
+          "origin": "automated",
+          "review_status": null
+        }
+      ]
+    }
+  },
+  {
+    "request": "outcome=DEVIATED",
+    "status": 200,
+    "body": {
+      "count": 2,
+      "experiments": [
+        {
+          "id": "exp-fail",
+          "name": "cache-stampede",
+          "started_ns": "now - 600000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-fail",
+          "target_system": "cache",
+          "target_technology": "postgresql",
+          "target_environment": "demo",
+          "status": "deviated",
+          "deviations": "0",
+          "duration_ms": "4200",
+          "journal_only": false,
+          "faults": "network",
+          "origin": "automated",
+          "review_status": null
+        },
+        {
+          "id": "cli-1",
+          "name": "payments-replica-loss",
+          "started_ns": "now - 900000000000 ns",
+          "duration_ns": 30000000000,
+          "trace_id": null,
+          "target_system": "payments-api",
+          "target_technology": "postgresql",
+          "target_environment": "staging",
+          "status": "deviated",
+          "deviations": null,
+          "duration_ms": null,
+          "journal_only": true,
+          "faults": null,
+          "origin": "automated",
+          "review_status": null
+        }
+      ]
+    }
+  },
+  {
+    "request": "outcome=incomplete",
+    "status": 200,
+    "body": {
+      "count": 1,
+      "experiments": [
+        {
+          "id": "exp-prod",
+          "name": "pg-failover",
+          "started_ns": "now - 3000000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-prod",
+          "target_system": "database",
+          "target_technology": "postgresql",
+          "target_environment": "prod",
+          "status": null,
+          "deviations": null,
+          "duration_ms": null,
+          "journal_only": false,
+          "faults": null,
+          "origin": "automated",
+          "review_status": null
+        }
+      ]
+    }
+  },
+  {
+    "request": "target=database",
+    "status": 200,
+    "body": {
+      "count": 4,
+      "experiments": [
+        {
+          "id": "exp-pass",
+          "name": "pg-failover",
+          "started_ns": "now - 1800000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-pass",
+          "target_system": "database",
+          "target_technology": "postgresql",
+          "target_environment": "demo",
+          "status": "completed",
+          "deviations": "0",
+          "duration_ms": "4200",
+          "journal_only": false,
+          "faults": "injection",
+          "origin": "automated",
+          "review_status": null
+        },
+        {
+          "id": "exp-prod",
+          "name": "pg-failover",
+          "started_ns": "now - 3000000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-prod",
+          "target_system": "database",
+          "target_technology": "postgresql",
+          "target_environment": "prod",
+          "status": null,
+          "deviations": null,
+          "duration_ms": null,
+          "journal_only": false,
+          "faults": null,
+          "origin": "automated",
+          "review_status": null
+        },
+        {
+          "id": "m-1",
+          "name": "restore-drill",
+          "started_ns": "now - 7200000000000 ns",
+          "duration_ns": 90500000000,
+          "trace_id": null,
+          "target_system": "database",
+          "target_technology": null,
+          "target_environment": "prod",
+          "status": "passed",
+          "deviations": null,
+          "duration_ms": null,
+          "journal_only": false,
+          "faults": null,
+          "origin": "manual",
+          "review_status": "submitted"
+        },
+        {
+          "id": "m-2",
+          "name": "pg-failover",
+          "started_ns": "now - 345600000000000 ns",
+          "duration_ns": 90500000000,
+          "trace_id": null,
+          "target_system": "database",
+          "target_technology": null,
+          "target_environment": "demo",
+          "status": "passed",
+          "deviations": null,
+          "duration_ms": null,
+          "journal_only": false,
+          "faults": null,
+          "origin": "manual",
+          "review_status": "verified"
+        }
+      ]
+    }
+  },
+  {
+    "request": "target=o'hare",
+    "status": 200,
+    "body": {
+      "count": 1,
+      "experiments": [
+        {
+          "id": "exp-odd",
+          "name": "o'neil_50%",
+          "started_ns": "now - 120000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-odd",
+          "target_system": "o'hare",
+          "target_technology": "postgresql",
+          "target_environment": "demo",
+          "status": "failed",
+          "deviations": "0",
+          "duration_ms": "4200",
+          "journal_only": false,
+          "faults": "injection",
+          "origin": "automated",
+          "review_status": null
+        }
+      ]
+    }
+  },
+  {
+    "request": "fault=injection",
+    "status": 200,
+    "body": {
+      "count": 2,
+      "experiments": [
+        {
+          "id": "exp-odd",
+          "name": "o'neil_50%",
+          "started_ns": "now - 120000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-odd",
+          "target_system": "o'hare",
+          "target_technology": "postgresql",
+          "target_environment": "demo",
+          "status": "failed",
+          "deviations": "0",
+          "duration_ms": "4200",
+          "journal_only": false,
+          "faults": "injection",
+          "origin": "automated",
+          "review_status": null
+        },
+        {
+          "id": "exp-pass",
+          "name": "pg-failover",
+          "started_ns": "now - 1800000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-pass",
+          "target_system": "database",
+          "target_technology": "postgresql",
+          "target_environment": "demo",
+          "status": "completed",
+          "deviations": "0",
+          "duration_ms": "4200",
+          "journal_only": false,
+          "faults": "injection",
+          "origin": "automated",
+          "review_status": null
+        }
+      ]
+    }
+  },
+  {
+    "request": "q=PG",
+    "status": 200,
+    "body": {
+      "count": 3,
+      "experiments": [
+        {
+          "id": "exp-pass",
+          "name": "pg-failover",
+          "started_ns": "now - 1800000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-pass",
+          "target_system": "database",
+          "target_technology": "postgresql",
+          "target_environment": "demo",
+          "status": "completed",
+          "deviations": "0",
+          "duration_ms": "4200",
+          "journal_only": false,
+          "faults": "injection",
+          "origin": "automated",
+          "review_status": null
+        },
+        {
+          "id": "exp-prod",
+          "name": "pg-failover",
+          "started_ns": "now - 3000000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-prod",
+          "target_system": "database",
+          "target_technology": "postgresql",
+          "target_environment": "prod",
+          "status": null,
+          "deviations": null,
+          "duration_ms": null,
+          "journal_only": false,
+          "faults": null,
+          "origin": "automated",
+          "review_status": null
+        },
+        {
+          "id": "m-2",
+          "name": "pg-failover",
+          "started_ns": "now - 345600000000000 ns",
+          "duration_ns": 90500000000,
+          "trace_id": null,
+          "target_system": "database",
+          "target_technology": null,
+          "target_environment": "demo",
+          "status": "passed",
+          "deviations": null,
+          "duration_ms": null,
+          "journal_only": false,
+          "faults": null,
+          "origin": "manual",
+          "review_status": "verified"
+        }
+      ]
+    }
+  },
+  {
+    "request": "q=50%25",
+    "status": 200,
+    "body": {
+      "count": 1,
+      "experiments": [
+        {
+          "id": "exp-odd",
+          "name": "o'neil_50%",
+          "started_ns": "now - 120000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-odd",
+          "target_system": "o'hare",
+          "target_technology": "postgresql",
+          "target_environment": "demo",
+          "status": "failed",
+          "deviations": "0",
+          "duration_ms": "4200",
+          "journal_only": false,
+          "faults": "injection",
+          "origin": "automated",
+          "review_status": null
+        }
+      ]
+    }
+  },
+  {
+    "request": "q=o'neil_",
+    "status": 200,
+    "body": {
+      "count": 1,
+      "experiments": [
+        {
+          "id": "exp-odd",
+          "name": "o'neil_50%",
+          "started_ns": "now - 120000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-odd",
+          "target_system": "o'hare",
+          "target_technology": "postgresql",
+          "target_environment": "demo",
+          "status": "failed",
+          "deviations": "0",
+          "duration_ms": "4200",
+          "journal_only": false,
+          "faults": "injection",
+          "origin": "automated",
+          "review_status": null
+        }
+      ]
+    }
+  },
+  {
+    "request": "name=pg-failover",
+    "status": 200,
+    "body": {
+      "count": 3,
+      "experiments": [
+        {
+          "id": "exp-pass",
+          "name": "pg-failover",
+          "started_ns": "now - 1800000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-pass",
+          "target_system": "database",
+          "target_technology": "postgresql",
+          "target_environment": "demo",
+          "status": "completed",
+          "deviations": "0",
+          "duration_ms": "4200",
+          "journal_only": false,
+          "faults": "injection",
+          "origin": "automated",
+          "review_status": null
+        },
+        {
+          "id": "exp-prod",
+          "name": "pg-failover",
+          "started_ns": "now - 3000000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-prod",
+          "target_system": "database",
+          "target_technology": "postgresql",
+          "target_environment": "prod",
+          "status": null,
+          "deviations": null,
+          "duration_ms": null,
+          "journal_only": false,
+          "faults": null,
+          "origin": "automated",
+          "review_status": null
+        },
+        {
+          "id": "m-2",
+          "name": "pg-failover",
+          "started_ns": "now - 345600000000000 ns",
+          "duration_ns": 90500000000,
+          "trace_id": null,
+          "target_system": "database",
+          "target_technology": null,
+          "target_environment": "demo",
+          "status": "passed",
+          "deviations": null,
+          "duration_ms": null,
+          "journal_only": false,
+          "faults": null,
+          "origin": "manual",
+          "review_status": "verified"
+        }
+      ]
+    }
+  },
+  {
+    "request": "origin=automated",
+    "status": 200,
+    "body": {
+      "count": 6,
+      "experiments": [
+        {
+          "id": "exp-odd",
+          "name": "o'neil_50%",
+          "started_ns": "now - 120000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-odd",
+          "target_system": "o'hare",
+          "target_technology": "postgresql",
+          "target_environment": "demo",
+          "status": "failed",
+          "deviations": "0",
+          "duration_ms": "4200",
+          "journal_only": false,
+          "faults": "injection",
+          "origin": "automated",
+          "review_status": null
+        },
+        {
+          "id": "exp-fail",
+          "name": "cache-stampede",
+          "started_ns": "now - 600000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-fail",
+          "target_system": "cache",
+          "target_technology": "postgresql",
+          "target_environment": "demo",
+          "status": "deviated",
+          "deviations": "0",
+          "duration_ms": "4200",
+          "journal_only": false,
+          "faults": "network",
+          "origin": "automated",
+          "review_status": null
+        },
+        {
+          "id": "cli-1",
+          "name": "payments-replica-loss",
+          "started_ns": "now - 900000000000 ns",
+          "duration_ns": 30000000000,
+          "trace_id": null,
+          "target_system": "payments-api",
+          "target_technology": "postgresql",
+          "target_environment": "staging",
+          "status": "deviated",
+          "deviations": null,
+          "duration_ms": null,
+          "journal_only": true,
+          "faults": null,
+          "origin": "automated",
+          "review_status": null
+        },
+        {
+          "id": "exp-pass",
+          "name": "pg-failover",
+          "started_ns": "now - 1800000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-pass",
+          "target_system": "database",
+          "target_technology": "postgresql",
+          "target_environment": "demo",
+          "status": "completed",
+          "deviations": "0",
+          "duration_ms": "4200",
+          "journal_only": false,
+          "faults": "injection",
+          "origin": "automated",
+          "review_status": null
+        },
+        {
+          "id": "exp-prod",
+          "name": "pg-failover",
+          "started_ns": "now - 3000000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-prod",
+          "target_system": "database",
+          "target_technology": "postgresql",
+          "target_environment": "prod",
+          "status": null,
+          "deviations": null,
+          "duration_ms": null,
+          "journal_only": false,
+          "faults": null,
+          "origin": "automated",
+          "review_status": null
+        },
+        {
+          "id": "exp-old",
+          "name": "dns-outage",
+          "started_ns": "now - 259200000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-old",
+          "target_system": "dns",
+          "target_technology": "postgresql",
+          "target_environment": "prod",
+          "status": "completed",
+          "deviations": "0",
+          "duration_ms": "4200",
+          "journal_only": false,
+          "faults": null,
+          "origin": "automated",
+          "review_status": null
+        }
+      ]
+    }
+  },
+  {
+    "request": "origin=manual",
+    "status": 200,
+    "body": {
+      "count": 2,
+      "experiments": [
+        {
+          "id": "m-1",
+          "name": "restore-drill",
+          "started_ns": "now - 7200000000000 ns",
+          "duration_ns": 90500000000,
+          "trace_id": null,
+          "target_system": "database",
+          "target_technology": null,
+          "target_environment": "prod",
+          "status": "passed",
+          "deviations": null,
+          "duration_ms": null,
+          "journal_only": false,
+          "faults": null,
+          "origin": "manual",
+          "review_status": "submitted"
+        },
+        {
+          "id": "m-2",
+          "name": "pg-failover",
+          "started_ns": "now - 345600000000000 ns",
+          "duration_ns": 90500000000,
+          "trace_id": null,
+          "target_system": "database",
+          "target_technology": null,
+          "target_environment": "demo",
+          "status": "passed",
+          "deviations": null,
+          "duration_ms": null,
+          "journal_only": false,
+          "faults": null,
+          "origin": "manual",
+          "review_status": "verified"
+        }
+      ]
+    }
+  },
+  {
+    "request": "origin=manual&range=24h&target=database",
+    "status": 200,
+    "body": {
+      "count": 1,
+      "experiments": [
+        {
+          "id": "m-1",
+          "name": "restore-drill",
+          "started_ns": "now - 7200000000000 ns",
+          "duration_ns": 90500000000,
+          "trace_id": null,
+          "target_system": "database",
+          "target_technology": null,
+          "target_environment": "prod",
+          "status": "passed",
+          "deviations": null,
+          "duration_ms": null,
+          "journal_only": false,
+          "faults": null,
+          "origin": "manual",
+          "review_status": "submitted"
+        }
+      ]
+    }
+  },
+  {
+    "request": "range=24h&target=database&q=fail",
+    "status": 200,
+    "body": {
+      "count": 2,
+      "experiments": [
+        {
+          "id": "exp-pass",
+          "name": "pg-failover",
+          "started_ns": "now - 1800000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-pass",
+          "target_system": "database",
+          "target_technology": "postgresql",
+          "target_environment": "demo",
+          "status": "completed",
+          "deviations": "0",
+          "duration_ms": "4200",
+          "journal_only": false,
+          "faults": "injection",
+          "origin": "automated",
+          "review_status": null
+        },
+        {
+          "id": "exp-prod",
+          "name": "pg-failover",
+          "started_ns": "now - 3000000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-prod",
+          "target_system": "database",
+          "target_technology": "postgresql",
+          "target_environment": "prod",
+          "status": null,
+          "deviations": null,
+          "duration_ms": null,
+          "journal_only": false,
+          "faults": null,
+          "origin": "automated",
+          "review_status": null
+        }
+      ]
+    }
+  },
+  {
+    "request": "range=1y",
+    "status": 400,
+    "body": {
+      "error": "invalid range \"1y\"; expected 24h|7d|14d|30d",
+      "experiments": null
+    }
+  },
+  {
+    "request": "outcome=bogus",
+    "status": 400,
+    "body": {
+      "error": "invalid outcome \"bogus\"; expected completed|deviated|failed|aborted|interrupted|halted|incomplete",
+      "experiments": null
+    }
+  },
+  {
+    "request": "origin=robot",
+    "status": 400,
+    "body": {
+      "error": "invalid origin \"robot\"; expected automated|manual",
+      "experiments": null
+    }
+  },
+  {
+    "request": "name=",
+    "status": 400,
+    "body": {
+      "error": "name must not be empty",
+      "experiments": null
+    }
+  },
+  {
+    "request": "q=pg&origin=manual",
+    "status": 200,
+    "body": {
+      "count": 1,
+      "experiments": [
+        {
+          "id": "m-2",
+          "name": "pg-failover",
+          "started_ns": "now - 345600000000000 ns",
+          "duration_ns": 90500000000,
+          "trace_id": null,
+          "target_system": "database",
+          "target_technology": null,
+          "target_environment": "demo",
+          "status": "passed",
+          "deviations": null,
+          "duration_ms": null,
+          "journal_only": false,
+          "faults": null,
+          "origin": "manual",
+          "review_status": "verified"
+        }
+      ]
+    }
+  },
+  {
+    "request": "origin=manual&outcome=completed",
+    "status": 200,
+    "body": {
+      "count": 2,
+      "experiments": [
+        {
+          "id": "exp-pass",
+          "name": "pg-failover",
+          "started_ns": "now - 1800000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-pass",
+          "target_system": "database",
+          "target_technology": "postgresql",
+          "target_environment": "demo",
+          "status": "completed",
+          "deviations": "0",
+          "duration_ms": "4200",
+          "journal_only": false,
+          "faults": "injection",
+          "origin": "automated",
+          "review_status": null
+        },
+        {
+          "id": "exp-old",
+          "name": "dns-outage",
+          "started_ns": "now - 259200000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-old",
+          "target_system": "dns",
+          "target_technology": "postgresql",
+          "target_environment": "prod",
+          "status": "completed",
+          "deviations": "0",
+          "duration_ms": "4200",
+          "journal_only": false,
+          "faults": null,
+          "origin": "automated",
+          "review_status": null
+        }
+      ]
+    }
+  },
+  {
+    "request": "",
+    "scopes": [
+      "prod"
+    ],
+    "status": 200,
+    "body": {
+      "count": 3,
+      "experiments": [
+        {
+          "id": "exp-prod",
+          "name": "pg-failover",
+          "started_ns": "now - 3000000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-prod",
+          "target_system": "database",
+          "target_technology": "postgresql",
+          "target_environment": "prod",
+          "status": null,
+          "deviations": null,
+          "duration_ms": null,
+          "journal_only": false,
+          "faults": null,
+          "origin": "automated",
+          "review_status": null
+        },
+        {
+          "id": "m-1",
+          "name": "restore-drill",
+          "started_ns": "now - 7200000000000 ns",
+          "duration_ns": 90500000000,
+          "trace_id": null,
+          "target_system": "database",
+          "target_technology": null,
+          "target_environment": "prod",
+          "status": "passed",
+          "deviations": null,
+          "duration_ms": null,
+          "journal_only": false,
+          "faults": null,
+          "origin": "manual",
+          "review_status": "submitted"
+        },
+        {
+          "id": "exp-old",
+          "name": "dns-outage",
+          "started_ns": "now - 259200000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-old",
+          "target_system": "dns",
+          "target_technology": "postgresql",
+          "target_environment": "prod",
+          "status": "completed",
+          "deviations": "0",
+          "duration_ms": "4200",
+          "journal_only": false,
+          "faults": null,
+          "origin": "automated",
+          "review_status": null
+        }
+      ]
+    }
+  },
+  {
+    "request": "origin=manual",
+    "scopes": [
+      "prod"
+    ],
+    "status": 200,
+    "body": {
+      "count": 1,
+      "experiments": [
+        {
+          "id": "m-1",
+          "name": "restore-drill",
+          "started_ns": "now - 7200000000000 ns",
+          "duration_ns": 90500000000,
+          "trace_id": null,
+          "target_system": "database",
+          "target_technology": null,
+          "target_environment": "prod",
+          "status": "passed",
+          "deviations": null,
+          "duration_ms": null,
+          "journal_only": false,
+          "faults": null,
+          "origin": "manual",
+          "review_status": "submitted"
+        }
+      ]
+    }
+  },
+  {
+    "request": "q=pg",
+    "scopes": [
+      "prod"
+    ],
+    "status": 200,
+    "body": {
+      "count": 1,
+      "experiments": [
+        {
+          "id": "exp-prod",
+          "name": "pg-failover",
+          "started_ns": "now - 3000000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-prod",
+          "target_system": "database",
+          "target_technology": "postgresql",
+          "target_environment": "prod",
+          "status": null,
+          "deviations": null,
+          "duration_ms": null,
+          "journal_only": false,
+          "faults": null,
+          "origin": "automated",
+          "review_status": null
+        }
+      ]
+    }
+  },
+  {
+    "request": "range=24h&origin=automated",
+    "scopes": [
+      "prod"
+    ],
+    "status": 200,
+    "body": {
+      "count": 1,
+      "experiments": [
+        {
+          "id": "exp-prod",
+          "name": "pg-failover",
+          "started_ns": "now - 3000000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-prod",
+          "target_system": "database",
+          "target_technology": "postgresql",
+          "target_environment": "prod",
+          "status": null,
+          "deviations": null,
+          "duration_ms": null,
+          "journal_only": false,
+          "faults": null,
+          "origin": "automated",
+          "review_status": null
+        }
+      ]
+    }
+  }
+]
