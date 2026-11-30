@@ -226,22 +226,11 @@ pub fn coverage(store_path: &str) -> Result<StructuredReport, ToolError> {
         writeln!(output, "Store summary:").ok();
 
         let stats = s.stats().map_err(|e| ToolError::Store(e.to_string()))?;
-        let pass_count: u64 = s
-            .query("SELECT count(*) FROM experiments WHERE status = 'completed'")
-            .ok()
-            .and_then(|r| r.first().cloned())
-            .and_then(|r| r.first().cloned())
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(0);
+        let tally = s.run_tally().map_err(|e| ToolError::Store(e.to_string()))?;
 
         writeln!(output, "  Experiments: {}", stats.experiment_count).ok();
         writeln!(output, "  Activities: {}", stats.activity_count).ok();
-        writeln!(
-            output,
-            "  Pass rate: {pass_count}/{}",
-            stats.experiment_count
-        )
-        .ok();
+        writeln!(output, "  Pass rate: {tally}").ok();
 
         // Distinct targets
         let targets = s
@@ -252,7 +241,8 @@ pub fn coverage(store_path: &str) -> Result<StructuredReport, ToolError> {
         serde_json::json!({
             "experiments": stats.experiment_count,
             "activities": stats.activity_count,
-            "passed": pass_count,
+            "passed": tally.passed,
+            "pass_rate": tally.pass_rate,
             "distinct_experiment_types": targets.len(),
         })
     } else {
@@ -405,15 +395,54 @@ mod tests {
         assert_eq!(store["experiments"], 0);
         assert_eq!(store["activities"], 0);
         assert_eq!(store["passed"], 0);
+        assert!(store["pass_rate"].is_null(), "{store}");
         assert_eq!(store["distinct_experiment_types"], 0);
         assert!(report.text.contains("Store summary:"), "{}", report.text);
         assert!(report.text.contains("Experiments: 0"), "{}", report.text);
-        assert!(report.text.contains("Pass rate: 0/0"), "{}", report.text);
+        assert!(
+            report
+                .text
+                .contains("  Pass rate: none (0 passed, 0 failed, 0 with no evidence)\n"),
+            "{}",
+            report.text
+        );
         // Every discovered plugin is untested against an empty store.
         for entry in report.structured["plugins"].as_array().unwrap() {
             assert_eq!(entry["actions_tested"], 0);
             assert_eq!(entry["status"], "NONE");
         }
+    }
+
+    #[test]
+    fn coverage_leaves_an_aborted_or_interrupted_run_out_of_the_pass_rate() {
+        use tumult_core::types::ExperimentStatus;
+        let dir = tempfile::TempDir::new().unwrap();
+        let db = dir.path().join("analytics.duckdb");
+        let store = tumult_lake::AnalyticsStore::open(&db).unwrap();
+        for (id, status) in [
+            ("run-passed", ExperimentStatus::Completed),
+            ("run-failed", ExperimentStatus::Failed),
+            ("run-aborted", ExperimentStatus::Aborted),
+            ("run-interrupted", ExperimentStatus::Interrupted),
+        ] {
+            let journal = tumult_lake::duckdb_store::sample_journal(id, status);
+            store.ingest_journal(&journal).unwrap();
+        }
+        drop(store);
+
+        let report = coverage(db.to_str().unwrap()).unwrap();
+
+        let store_summary = &report.structured["store"];
+        assert_eq!(store_summary["experiments"], 4);
+        assert_eq!(store_summary["passed"], 1);
+        assert_eq!(store_summary["pass_rate"], 0.5);
+        assert!(
+            report
+                .text
+                .contains("  Pass rate: 50% (1 passed, 1 failed, 2 with no evidence)\n"),
+            "{}",
+            report.text
+        );
     }
 
     #[test]
@@ -487,9 +516,16 @@ mod tests {
         let store_summary = &report.structured["store"];
         assert_eq!(store_summary["experiments"], 1);
         assert_eq!(store_summary["passed"], 1);
+        assert_eq!(store_summary["pass_rate"], 1.0);
         assert_eq!(store_summary["activities"], 1);
         assert_eq!(store_summary["distinct_experiment_types"], 1);
-        assert!(report.text.contains("Pass rate: 1/1"), "{}", report.text);
+        assert!(
+            report
+                .text
+                .contains("  Pass rate: 100% (1 passed, 0 failed, 0 with no evidence)\n"),
+            "{}",
+            report.text
+        );
         assert!(
             report.text.contains("Distinct experiment types: 1"),
             "{}",

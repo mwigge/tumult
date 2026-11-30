@@ -317,6 +317,22 @@ pub fn run_verdict_sql(status: &str) -> String {
     format!("CASE lower({status}){}\n    END", arms.concat())
 }
 
+/// The SQL aggregate for the pass rate of runs: the share of the runs that
+/// passed among the runs that passed or failed. `verdict` is the verdict of
+/// each run in the spelling of [`RunVerdict::as_str`], as
+/// [`run_verdict_sql`] gives it. A run that proves nothing and a run that
+/// has not ended are in neither part. NULL when no run passed or failed.
+/// The web, `tumult analyze`, the report and the MCP tools all read this.
+#[must_use]
+pub fn run_pass_rate_sql(verdict: &str) -> String {
+    format!(
+        "count(*) FILTER (WHERE {verdict} = '{pass}') \
+         / nullif(count(*) FILTER (WHERE {verdict} IN ('{pass}', '{fail}')), 0)",
+        pass = RunVerdict::Pass.as_str(),
+        fail = RunVerdict::Fail.as_str(),
+    )
+}
+
 /// The root of every run, in the columns of `spans`, with `journal_only`.
 ///
 /// A run that sent its trace has its `resilience.experiment` span here as it
