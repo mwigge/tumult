@@ -152,9 +152,10 @@ impl Store {
     /// Open a reader. Beside a writer of this process it is a connection
     /// to the database of that writer, so it keeps the file lock of the
     /// writer and sees each write once it is committed. Without one, the
-    /// lake opens read-only (`access_mode = READ_ONLY`): readers of several
-    /// processes coexist only when no process holds a writer, and such a
-    /// reader sees the lake as it was when it opened. The store must
+    /// lake opens read-only (`access_mode = READ_ONLY`), and the reader
+    /// sees the lake as it was when it opened. Readers of several
+    /// processes coexist, also beside a writer of Tumult in another
+    /// process, which holds its lock shared on Unix. The store must
     /// already exist and be migrated. Open a fresh reader per unit of work
     /// (the API opens one per request; the lake scheduler one per run).
     ///
