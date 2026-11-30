@@ -66,7 +66,7 @@ SELECT count(*) FROM graph_nodes WHERE id = ?;
 SELECT id, kind, label FROM graph_nodes WHERE kind = ? ORDER BY id;
 
 -- tumult-graph/src/sql.rs:nodes_by_kind(true)
-SELECT id, kind, label FROM graph_nodes WHERE kind = ? AND label ILIKE ? ORDER BY id;
+SELECT id, kind, label FROM graph_nodes WHERE kind = ? AND label ILIKE ? ESCAPE '\' ORDER BY id;
 
 -- tumult-graph/src/sql.rs:edges_by_rels(1)
 SELECT src, rel, dst, run_id, ts, COALESCE(CAST(attrs AS VARCHAR), '{}')

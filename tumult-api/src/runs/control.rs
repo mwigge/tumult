@@ -11,11 +11,12 @@ use axum::{Extension, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tumult_ingest::{EnqueueError, RunRequest, StopError};
+use tumult_lake::bind::{Binds, Bound};
 use tumult_lake::run_state;
 
 use crate::auth::Principal;
 use crate::error::{bad_request, forbidden, not_found, unavailable};
-use crate::sql_util::{internal, sql_string, with_reader};
+use crate::sql_util::{bound_rows, internal, with_reader};
 use crate::ApiState;
 
 /// JSON body: which registered definition to run, plus template variables
@@ -193,9 +194,7 @@ pub async fn stop_all(
     };
     let scopes = principal.env_scopes.clone();
     let ids = with_reader(&state.db_path, move |reader| {
-        reader
-            .query_json_rows(&haltable_sql(&scopes))
-            .map_err(|e| e.to_string())
+        bound_rows(reader, &haltable_sql(&scopes))
     })
     .await?;
     let actor = principal.actor();
@@ -263,23 +262,26 @@ where
 // Tests
 
 /// The runs that can be halted in the environments `scopes`.
-fn haltable_sql(scopes: &[String]) -> String {
+fn haltable_sql(scopes: &[String]) -> Bound {
+    let mut binds = Binds::new();
     let state_list = HALTABLE_STATES
         .iter()
-        .map(|s| sql_string(s))
+        .map(|s| binds.text(s))
         .collect::<Vec<_>>()
         .join(", ");
     if scopes.is_empty() {
-        return format!("SELECT id FROM runs WHERE state IN ({state_list})");
+        let sql = format!("SELECT id FROM runs WHERE state IN ({state_list})");
+        return Bound { sql, binds };
     }
-    let scope_predicate = crate::auth::scopes::run_scope_sql(scopes);
-    format!(
+    let scope_predicate = crate::auth::scopes::run_scope_sql(scopes, &mut binds);
+    let sql = format!(
         "SELECT r.id FROM runs r \
          LEFT JOIN (SELECT experiment_id, any_value(target_environment) AS env \
                     FROM spans GROUP BY 1) e ON e.experiment_id = r.experiment_id \
          WHERE r.state IN ({state_list}) \
            AND ({scope_predicate})"
-    )
+    );
+    Bound { sql, binds }
 }
 
 /// The statements of the run controls, for the SQL corpus.

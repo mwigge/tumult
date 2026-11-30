@@ -131,7 +131,7 @@ async fn gameday_or_404(state: &ApiState, id: &str) -> Result<Value, ApiError> {
     let lookup = id.to_string();
     let rows = with_reader(&state.db_path, move |reader| {
         reader
-            .query_json_rows(&gameday_sql(&lookup))
+            .query_json_rows_bound(GAMEDAY, &[lookup.as_str()])
             .map_err(|e| e.to_string())
     })
     .await?;
@@ -291,16 +291,11 @@ pub async fn start_campaign(
     ))
 }
 
-/// The gameday definition `id`.
-fn gameday_sql(id: &str) -> String {
-    format!(
-        "SELECT * FROM run_registry WHERE id = '{}' AND kind = 'gameday'",
-        id.replace('\'', "''")
-    )
-}
+/// The gameday definition with the id `?`.
+const GAMEDAY: &str = "SELECT * FROM run_registry WHERE id = ? AND kind = 'gameday'";
 
 /// The statements of the gamedays, for the SQL corpus.
 #[cfg(test)]
 pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
-    tumult_test_utils::sql_statements![gameday_sql("gameday-1")]
+    tumult_test_utils::sql_statements![GAMEDAY]
 }

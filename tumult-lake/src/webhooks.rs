@@ -164,7 +164,7 @@ impl Reader {
     /// # Errors
     /// Returns an error if the query fails.
     pub fn webhook_cursor(&self, webhook_id: &str) -> Result<Option<i64>, StoreError> {
-        let rows = self.query_json_rows(&sql::webhooks::cursor(webhook_id))?;
+        let rows = self.query_json_rows_bound(sql::webhooks::CURSOR, &[webhook_id])?;
         Ok(rows.first().and_then(|r| r["last_at_ns"].as_i64()))
     }
 }

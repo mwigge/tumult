@@ -223,11 +223,8 @@ async fn register_scaffold(
 async fn find_registered(state: &ApiState, name: &str) -> Result<Registered, ApiError> {
     let needle = name.to_string();
     let row = with_reader(&state.db_path, move |reader| {
-        let sql = registered_sql(&needle);
-        reader
-            .query_json_rows(&sql)
-            .map(|rows| rows.into_iter().next())
-            .map_err(|e| e.to_string())
+        let stmt = registered_sql(&needle);
+        crate::sql_util::bound_rows(reader, &stmt).map(|rows| rows.into_iter().next())
     })
     .await?;
     let Some(row) = row else {
@@ -434,12 +431,14 @@ pub(crate) async fn recommend(
 }
 
 /// The newest registered definition with the name `name`.
-fn registered_sql(name: &str) -> String {
-    format!(
+fn registered_sql(name: &str) -> tumult_lake::bind::Bound {
+    let mut binds = tumult_lake::bind::Binds::new();
+    let sql = format!(
         "SELECT id, name, definition_toon FROM run_registry WHERE name = {} \
          ORDER BY registered_at_ns DESC LIMIT 1",
-        crate::sql_util::sql_string(name)
-    )
+        binds.text(name)
+    );
+    tumult_lake::bind::Bound { sql, binds }
 }
 
 /// The statements of the recommendations, for the SQL corpus.

@@ -18,13 +18,8 @@ pub(crate) const LIST: &str = "SELECT * FROM webhooks ORDER BY name";
 
 pub(crate) const LIST_ENABLED: &str = "SELECT * FROM webhooks WHERE enabled ORDER BY name";
 
-/// The delivery cursor of the webhook `webhook_id`.
-pub(crate) fn cursor(webhook_id: &str) -> String {
-    format!(
-        "SELECT last_at_ns FROM webhook_cursors WHERE webhook_id = '{}'",
-        webhook_id.replace('\'', "''")
-    )
-}
+/// The delivery cursor of the webhook `?`.
+pub(crate) const CURSOR: &str = "SELECT last_at_ns FROM webhook_cursors WHERE webhook_id = ?";
 
 /// The statements of this module, for the SQL corpus.
 #[cfg(test)]
@@ -38,6 +33,6 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         INSERT_DEAD_LETTER,
         LIST,
         LIST_ENABLED,
-        cursor("hook-1")
+        CURSOR
     ]
 }

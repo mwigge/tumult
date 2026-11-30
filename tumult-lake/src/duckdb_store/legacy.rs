@@ -76,8 +76,8 @@ impl AnalyticsStore {
                 source.display()
             )));
         }
-        let escaped = source.display().to_string().replace('\'', "''");
-        self.conn.execute_batch(&attach_sql(&escaped))?;
+        self.conn
+            .execute(&attach_sql(), [source.display().to_string()])?;
         let result = self.merge_legacy_tables();
         let _ = self.conn.execute_batch(&detach_sql());
         result
@@ -118,9 +118,9 @@ impl AnalyticsStore {
     }
 }
 
-/// Attach the legacy database at `path`, quoted, read-only.
-fn attach_sql(path: &str) -> String {
-    format!("ATTACH '{path}' AS {LEGACY_ALIAS} (READ_ONLY)")
+/// Attach the legacy database at the path `?`, read-only.
+fn attach_sql() -> String {
+    format!("ATTACH ? AS {LEGACY_ALIAS} (READ_ONLY)")
 }
 
 /// Detach the legacy database.
@@ -154,7 +154,7 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
     let id = "experiment_id".to_string();
     let status = "status".to_string();
     vec![
-        tumult_test_utils::sql_statement!(attach_sql("legacy.duckdb"))
+        tumult_test_utils::sql_statement!(attach_sql())
             .unlinted("sqlfluff has no grammar for ATTACH"),
         tumult_test_utils::sql_statement!(detach_sql())
             .unprepared("no legacy store is attached to a fresh lake")

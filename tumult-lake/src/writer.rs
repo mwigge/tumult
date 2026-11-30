@@ -5,7 +5,7 @@ use duckdb::{params, Connection};
 use crate::error::StoreError;
 use crate::rows::{ImportBatch, LogRow, MetricGaugeRow, MetricHistogramRow, MetricSumRow, SpanRow};
 use crate::sql;
-use crate::store::{attrs_json, newer_schema, query_json_rows, with_tx};
+use crate::store::{attrs_json, newer_schema, query_json_rows_bound, with_tx};
 
 /// The write side of the store. Hold at most one per process (the ingest
 /// daemon funnels every write through a channel onto a single `Writer`).
@@ -277,9 +277,13 @@ impl Writer {
         Ok(self.conn.execute(sql, p)?)
     }
 
-    /// JSON-rows query on the write connection — crate-internal, used by
-    /// snapshot-retention fingerprint checks in the lake.
-    pub(crate) fn query_json_rows(&self, sql: &str) -> Result<Vec<serde_json::Value>, StoreError> {
-        query_json_rows(&self.conn, sql)
+    /// JSON-rows query on the write connection, with `params` bound to the
+    /// placeholders of the statement, in order. Crate-internal.
+    pub(crate) fn query_json_rows_bound<P: duckdb::ToSql>(
+        &self,
+        sql: &str,
+        params: &[P],
+    ) -> Result<Vec<serde_json::Value>, StoreError> {
+        query_json_rows_bound(&self.conn, sql, params)
     }
 }

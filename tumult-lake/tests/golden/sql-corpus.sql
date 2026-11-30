@@ -1729,17 +1729,17 @@ UPDATE approval_requests SET break_glass = TRUE, break_glass_by = ?, break_glass
 -- tumult-lake/src/sql/approvals.rs:QUEUE
 SELECT r.id AS run_id, r.state, r.queued_at_ns, r.params_json, g.name AS definition_name, q.*, (SELECT COUNT(*) FROM approval_decisions d WHERE d.run_id = r.id AND d.decision = 'approved') AS approved_count FROM runs r JOIN approval_requests q ON q.run_id = r.id LEFT JOIN run_registry g ON g.id = r.registry_id WHERE r.state = 'pending_approval' ORDER BY q.requested_at_ns;
 
--- tumult-lake/src/sql/approvals.rs:requester("run-1")
-SELECT requested_by FROM approval_requests WHERE run_id = 'run-1';
+-- tumult-lake/src/sql/approvals.rs:REQUESTER
+SELECT requested_by FROM approval_requests WHERE run_id = ?;
 
--- tumult-lake/src/sql/approvals.rs:decision_of("run-1", "ada")
-SELECT approver FROM approval_decisions WHERE run_id = 'run-1' AND approver = 'ada';
+-- tumult-lake/src/sql/approvals.rs:DECISION_OF
+SELECT approver FROM approval_decisions WHERE run_id = ? AND approver = ?;
 
--- tumult-lake/src/sql/approvals.rs:request("run-1")
-SELECT * FROM approval_requests WHERE run_id = 'run-1';
+-- tumult-lake/src/sql/approvals.rs:REQUEST
+SELECT * FROM approval_requests WHERE run_id = ?;
 
--- tumult-lake/src/sql/approvals.rs:decisions("run-1")
-SELECT * FROM approval_decisions WHERE run_id = 'run-1' ORDER BY decided_at_ns;
+-- tumult-lake/src/sql/approvals.rs:DECISIONS
+SELECT * FROM approval_decisions WHERE run_id = ? ORDER BY decided_at_ns;
 
 -- tumult-lake/src/sql/approvals.rs:requests(50)
 SELECT q.*, g.name AS definition_name, r.state AS run_state, (SELECT COUNT(*) FROM approval_decisions d WHERE d.run_id = q.run_id AND d.decision = 'approved') AS approved_count, (SELECT COUNT(*) FROM approval_decisions d WHERE d.run_id = q.run_id AND d.decision = 'rejected') AS rejected_count FROM approval_requests q LEFT JOIN runs r ON r.id = q.run_id LEFT JOIN run_registry g ON g.id = r.registry_id ORDER BY q.requested_at_ns DESC LIMIT 50;
@@ -1747,8 +1747,8 @@ SELECT q.*, g.name AS definition_name, r.state AS run_state, (SELECT COUNT(*) FR
 -- tumult-lake/src/sql/approvals.rs:expired_pending(1_774_980_000_000_000_000)
 SELECT r.id AS run_id FROM runs r JOIN approval_requests q ON q.run_id = r.id WHERE r.state = 'pending_approval' AND q.expires_at_ns < 1774980000000000000;
 
--- tumult-lake/src/sql/approvals.rs:audit_chain("run-1")
-SELECT at_ns, event, detail, actor, prev_hash, new_hash FROM run_audit WHERE run_id = 'run-1' ORDER BY at_ns, rowid;
+-- tumult-lake/src/sql/approvals.rs:AUDIT_CHAIN
+SELECT at_ns, event, detail, actor, prev_hash, new_hash FROM run_audit WHERE run_id = ? ORDER BY at_ns, rowid;
 
 -- tumult-lake/src/sql/auth.rs:INSERT_USER
 INSERT INTO users VALUES (?,?,?,?,?,?,?);
@@ -1804,20 +1804,20 @@ SELECT * FROM users ORDER BY username;
 -- tumult-lake/src/sql/auth.rs:TOKENS
 SELECT * FROM tokens ORDER BY created_at_ns DESC, id DESC;
 
--- tumult-lake/src/sql/auth.rs:user_by_username("ada")
-SELECT * FROM users WHERE username = 'ada';
+-- tumult-lake/src/sql/auth.rs:USER_BY_USERNAME
+SELECT * FROM users WHERE username = ?;
 
--- tumult-lake/src/sql/auth.rs:user_by_id("user-1")
-SELECT * FROM users WHERE id = 'user-1';
+-- tumult-lake/src/sql/auth.rs:USER_BY_ID
+SELECT * FROM users WHERE id = ?;
 
--- tumult-lake/src/sql/auth.rs:session_with_user("hash", 1_774_980_000_000_000_000)
-SELECT s.id_hash, s.user_id, s.created_at_ns, s.expires_at_ns, u.id AS u_id, u.username AS u_username, u.password_hash AS u_password_hash, u.role AS u_role, u.must_change AS u_must_change, u.disabled AS u_disabled, u.created_at_ns AS u_created_at_ns FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id_hash = 'hash' AND s.expires_at_ns > 1774980000000000000;
+-- tumult-lake/src/sql/auth.rs:SESSION_WITH_USER
+SELECT s.id_hash, s.user_id, s.created_at_ns, s.expires_at_ns, u.id AS u_id, u.username AS u_username, u.password_hash AS u_password_hash, u.role AS u_role, u.must_change AS u_must_change, u.disabled AS u_disabled, u.created_at_ns AS u_created_at_ns FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id_hash = ? AND s.expires_at_ns > ?;
 
--- tumult-lake/src/sql/auth.rs:token_with_user("hash", 1_774_980_000_000_000_000)
-SELECT t.id, t.user_id, t.name, t.token_hash, t.created_at_ns, t.last_used_at_ns, t.revoked, t.expires_at_ns, u.id AS u_id, u.username AS u_username, u.password_hash AS u_password_hash, u.role AS u_role, u.must_change AS u_must_change, u.disabled AS u_disabled, u.created_at_ns AS u_created_at_ns FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = 'hash' AND t.revoked = false AND (t.expires_at_ns IS NULL OR t.expires_at_ns > 1774980000000000000);
+-- tumult-lake/src/sql/auth.rs:TOKEN_WITH_USER
+SELECT t.id, t.user_id, t.name, t.token_hash, t.created_at_ns, t.last_used_at_ns, t.revoked, t.expires_at_ns, u.id AS u_id, u.username AS u_username, u.password_hash AS u_password_hash, u.role AS u_role, u.must_change AS u_must_change, u.disabled AS u_disabled, u.created_at_ns AS u_created_at_ns FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ? AND t.revoked = false AND (t.expires_at_ns IS NULL OR t.expires_at_ns > ?);
 
--- tumult-lake/src/sql/auth.rs:env_scopes("user-1")
-SELECT environment FROM user_env_scopes WHERE user_id = 'user-1' ORDER BY environment;
+-- tumult-lake/src/sql/auth.rs:ENV_SCOPES
+SELECT environment FROM user_env_scopes WHERE user_id = ? ORDER BY environment;
 
 -- tumult-lake/src/sql/entities.rs:COUNT_VERSIONS
 SELECT count(*) FROM entity_versions;
@@ -2117,29 +2117,29 @@ INSERT INTO run_audit (run_id, at_ns, event, detail, actor, prev_hash, new_hash)
 -- tumult-lake/src/sql/runs.rs:EXECUTION_HASH
 SELECT execution_hash FROM run_execution_pins WHERE run_id = ?;
 
--- tumult-lake/src/sql/runs.rs:active_campaign("reg-1")
-SELECT r.id FROM runs r WHERE r.registry_id = 'reg-1' AND r.gameday_id IS NULL AND r.state IN ('queued', 'validating', 'running', 'stopping', 'orphaned', 'rollback_pending') LIMIT 1;
+-- tumult-lake/src/sql/runs.rs:active_campaign()
+SELECT r.id FROM runs r WHERE r.registry_id = ? AND r.gameday_id IS NULL AND r.state IN ('queued', 'validating', 'running', 'stopping', 'orphaned', 'rollback_pending') LIMIT 1;
 
--- tumult-lake/src/sql/runs.rs:definition("reg-1")
-SELECT * FROM run_registry WHERE id = 'reg-1';
+-- tumult-lake/src/sql/runs.rs:DEFINITION
+SELECT * FROM run_registry WHERE id = ?;
 
--- tumult-lake/src/sql/runs.rs:definition_by_hash("sha256:1")
-SELECT * FROM run_registry WHERE content_hash = 'sha256:1' ORDER BY registered_at_ns LIMIT 1;
+-- tumult-lake/src/sql/runs.rs:DEFINITION_BY_HASH
+SELECT * FROM run_registry WHERE content_hash = ? ORDER BY registered_at_ns LIMIT 1;
 
 -- tumult-lake/src/sql/runs.rs:definitions(50)
 SELECT id, name, content_hash, registered_at_ns, registered_by FROM run_registry ORDER BY registered_at_ns DESC LIMIT 50;
 
--- tumult-lake/src/sql/runs.rs:runs(Some("queued"), 50)
-SELECT r.*, g.name AS definition_name FROM runs r LEFT JOIN run_registry g ON g.id = r.registry_id WHERE r.state = 'queued' ORDER BY r.queued_at_ns DESC LIMIT 50;
+-- tumult-lake/src/sql/runs.rs:runs(true, 50)
+SELECT r.*, g.name AS definition_name FROM runs r LEFT JOIN run_registry g ON g.id = r.registry_id WHERE r.state = ? ORDER BY r.queued_at_ns DESC LIMIT 50;
 
--- tumult-lake/src/sql/runs.rs:runs(None, 50)
+-- tumult-lake/src/sql/runs.rs:runs(false, 50)
 SELECT r.*, g.name AS definition_name FROM runs r LEFT JOIN run_registry g ON g.id = r.registry_id  ORDER BY r.queued_at_ns DESC LIMIT 50;
 
--- tumult-lake/src/sql/runs.rs:run("run-1")
-SELECT r.*, g.name AS definition_name FROM runs r LEFT JOIN run_registry g ON g.id = r.registry_id WHERE r.id = 'run-1';
+-- tumult-lake/src/sql/runs.rs:RUN
+SELECT r.*, g.name AS definition_name FROM runs r LEFT JOIN run_registry g ON g.id = r.registry_id WHERE r.id = ?;
 
--- tumult-lake/src/sql/runs.rs:audit_trail("run-1")
-SELECT * FROM run_audit WHERE run_id = 'run-1' ORDER BY at_ns;
+-- tumult-lake/src/sql/runs.rs:AUDIT_TRAIL
+SELECT * FROM run_audit WHERE run_id = ? ORDER BY at_ns;
 
 -- tumult-lake/src/sql/runs.rs:active_runs()
 SELECT r.*, g.name AS definition_name, g.definition_toon, p.plan_json AS recovery_plan_json FROM runs r JOIN run_registry g ON g.id = r.registry_id LEFT JOIN run_recovery_plans p ON p.run_id = r.id WHERE r.state IN ('queued', 'validating', 'running', 'stopping', 'orphaned', 'rollback_pending') AND g.kind IS DISTINCT FROM 'gameday' ORDER BY r.queued_at_ns;
@@ -2270,8 +2270,8 @@ SELECT * FROM webhooks ORDER BY name;
 -- tumult-lake/src/sql/webhooks.rs:LIST_ENABLED
 SELECT * FROM webhooks WHERE enabled ORDER BY name;
 
--- tumult-lake/src/sql/webhooks.rs:cursor("hook-1")
-SELECT last_at_ns FROM webhook_cursors WHERE webhook_id = 'hook-1';
+-- tumult-lake/src/sql/webhooks.rs:CURSOR
+SELECT last_at_ns FROM webhook_cursors WHERE webhook_id = ?;
 
 -- tumult-lake/src/sql/writer.rs:INSERT_SPAN
 INSERT INTO spans VALUES (
@@ -2309,10 +2309,18 @@ INSERT INTO metric_histograms VALUES (?,?,?,?,?,?,
 -- tumult-lake/src/sql/writer.rs:INSERT_IMPORT_BATCH
 INSERT INTO import_batches VALUES (?,?,?,?,?);
 
--- tumult-lake/src/backup.rs:snapshot_sql("lake.duckdb", "backup/store.duckdb")
--- Not prepared: it attaches two stores and copies one into the other.
--- Not linted: sqlfluff has no grammar for ATTACH, COPY FROM DATABASE and DETACH.
--- ATTACH 'lake.duckdb' AS source_store (READ_ONLY); ATTACH 'backup/store.duckdb' AS backup_store; COPY FROM DATABASE source_store TO backup_store; CHECKPOINT backup_store; DETACH backup_store; DETACH source_store;
+-- tumult-lake/src/backup.rs:ATTACH_SOURCE
+-- Not linted: sqlfluff has no grammar for ATTACH.
+-- ATTACH ? AS source_store (READ_ONLY);
+
+-- tumult-lake/src/backup.rs:ATTACH_SNAPSHOT
+-- Not linted: sqlfluff has no grammar for ATTACH.
+-- ATTACH ? AS backup_store;
+
+-- tumult-lake/src/backup.rs:COPY_TO_SNAPSHOT
+-- Not prepared: it copies one attached store into the other.
+-- Not linted: sqlfluff has no grammar for COPY FROM DATABASE and DETACH.
+-- COPY FROM DATABASE source_store TO backup_store; CHECKPOINT backup_store; DETACH backup_store; DETACH source_store;
 
 -- tumult-lake/src/dr.rs:tests_sql()
 SELECT * FROM (WITH
@@ -3618,11 +3626,13 @@ SELECT
     plan_id
 FROM judged) AS t ON r.last_test_id = t.test_id LEFT JOIN manual_exercise_plans AS p ON r.plan_id = p.id WHERE ($3 IS NULL OR list_contains(from_json(CAST($3 AS VARCHAR), '["VARCHAR"]'), r.target_environment)) AND (CAST($4 AS VARCHAR) IS NULL OR r.target_system = CAST($4 AS VARCHAR)) ORDER BY r.target_system, r.target_environment NULLS FIRST;
 
--- tumult-lake/src/duckdb_store/autopilot.rs:copy_sql("autopilot_decisions", "autopilot_decisions.parquet")
-COPY autopilot_decisions TO 'autopilot_decisions.parquet' (FORMAT PARQUET);
+-- tumult-lake/src/duckdb_store/autopilot.rs:copy_sql("autopilot_decisions")
+-- Not linted: sqlfluff reads the placeholder of the path as a number, and COPY TO takes a string.
+-- COPY autopilot_decisions TO ? (FORMAT PARQUET);
 
--- tumult-lake/src/duckdb_store/autopilot.rs:copy_sql("autopilot_events", "autopilot_events.parquet")
-COPY autopilot_events TO 'autopilot_events.parquet' (FORMAT PARQUET);
+-- tumult-lake/src/duckdb_store/autopilot.rs:copy_sql("autopilot_events")
+-- Not linted: sqlfluff reads the placeholder of the path as a number, and COPY TO takes a string.
+-- COPY autopilot_events TO ? (FORMAT PARQUET);
 
 -- tumult-lake/src/duckdb_store/ingest.rs:delete_run_sql(activity_results)
 DELETE FROM activity_results WHERE experiment_id = ?;
@@ -3639,9 +3649,9 @@ DELETE FROM nfr_verdicts WHERE experiment_id = ?;
 -- tumult-lake/src/duckdb_store/ingest.rs:delete_run_sql(graph_edges)
 DELETE FROM graph_edges WHERE run_id = ?;
 
--- tumult-lake/src/duckdb_store/legacy.rs:attach_sql("legacy.duckdb")
+-- tumult-lake/src/duckdb_store/legacy.rs:attach_sql()
 -- Not linted: sqlfluff has no grammar for ATTACH.
--- ATTACH 'legacy.duckdb' AS legacy (READ_ONLY);
+-- ATTACH ? AS legacy (READ_ONLY);
 
 -- tumult-lake/src/duckdb_store/legacy.rs:detach_sql()
 -- Not prepared: no legacy store is attached to a fresh lake.
@@ -4059,8 +4069,9 @@ SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR
 -- tumult-lake/src/lake.rs:count_sql("runs")
 SELECT count(*) AS n FROM runs;
 
--- tumult-lake/src/lake.rs:copy_sql("runs", "snapshots/runs/fingerprint.parquet.tmp")
-COPY (SELECT * FROM runs) TO 'snapshots/runs/fingerprint.parquet.tmp' (FORMAT PARQUET);
+-- tumult-lake/src/lake.rs:copy_sql("runs")
+-- Not linted: sqlfluff reads the placeholder of the path as a number, and COPY TO takes a string.
+-- COPY (SELECT * FROM runs) TO ? (FORMAT PARQUET);
 
 -- tumult-lake/src/manual/chain.rs:Trail::Record.insert_sql()
 INSERT INTO manual_experiment_audit (
@@ -4140,11 +4151,11 @@ WHERE latest.baseline_n = ? AND latest.candidate_n = ?
   AND latest.ci_high IS NOT DISTINCT FROM ?
   AND latest.confidence = ? AND latest.margin = ? AND latest.verdict = ?;
 
--- tumult-lake/src/scope.rs:and(in_list("target_environment", &envs))
-SELECT count(*) AS n FROM run_roots WHERE TRUE AND target_environment IN ('prod', 'o''hare');
+-- tumult-lake/src/scope.rs:and(in_list("target_environment", &envs, &mut Binds::new()))
+SELECT count(*) AS n FROM run_roots WHERE TRUE AND target_environment IN ($1, $2);
 
--- tumult-lake/src/scope.rs:and(table_predicate("metric_sums", &envs))
-SELECT count(*) AS n FROM metric_sums WHERE TRUE AND EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_sums.experiment_name AND se.target_environment IN ('prod', 'o''hare'));
+-- tumult-lake/src/scope.rs:and(table_predicate("metric_sums", &envs, &mut Binds::new()))
+SELECT count(*) AS n FROM metric_sums WHERE TRUE AND EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_sums.experiment_name AND se.target_environment IN ($1, $2));
 
 -- tumult-lake/src/sightings.rs:HELD
 SELECT
