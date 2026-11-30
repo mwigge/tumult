@@ -3,9 +3,10 @@
 use std::collections::HashMap;
 
 use serde_json::Value;
+use tumult_lake::bind::Binds;
 use tumult_lake::{scope, Reader};
 
-use super::{base_meta, cell, counted, q, severity_cell};
+use super::{base_meta, cell, counted, severity_cell};
 use crate::html::fmt_datetime;
 use crate::model::{Block, Cell, ReportDoc, TemplateKind};
 
@@ -38,23 +39,28 @@ const MOST_LINES: usize = 100;
 /// [`tumult_lake::run_outcome_sql`], and is `incomplete` when the run
 /// recorded no status.
 fn root_of(reader: &Reader, id: &str, envs: &[String]) -> Result<Option<Value>, String> {
+    let mut binds = Binds::new();
+    let run = binds.text(id);
+    let scope = scope::and(scope::in_list("s.target_environment", envs, &mut binds));
     let rows = reader
-        .query_json_rows(&format!(
-            "SELECT s.ts_ns, s.experiment_id, s.experiment_name, s.target_system, \
-             s.target_environment, s.fault_type, s.fault_subtype, s.fault_severity, \
-             s.blast_radius, s.hypothesis_met, s.recovery_time_s, s.service_name, \
-             s.duration_ns, s.span_attrs, coalesce({}, 'incomplete') AS outcome \
-             FROM spans AS s LEFT JOIN run_completions AS l ON s.experiment_id = l.experiment_id \
-             WHERE s.span_name = 'resilience.experiment' AND s.experiment_id = {id}{} \
-             ORDER BY s.ts_ns DESC LIMIT 1",
-            tumult_lake::run_outcome_sql("s", "l"),
-            scope::and(scope::in_list("s.target_environment", envs)),
-        ))
+        .query_json_rows_bound(
+            &format!(
+                "SELECT s.ts_ns, s.experiment_id, s.experiment_name, s.target_system, \
+                 s.target_environment, s.fault_type, s.fault_subtype, s.fault_severity, \
+                 s.blast_radius, s.hypothesis_met, s.recovery_time_s, s.service_name, \
+                 s.duration_ns, s.span_attrs, coalesce({}, 'incomplete') AS outcome \
+                 FROM spans AS s LEFT JOIN run_completions AS l ON s.experiment_id = l.experiment_id \
+                 WHERE s.span_name = 'resilience.experiment' AND s.experiment_id = {run}{scope} \
+                 ORDER BY s.ts_ns DESC LIMIT 1",
+                tumult_lake::run_outcome_sql("s", "l"),
+            ),
+            binds.params(),
+        )
         .map_err(|e| e.to_string())?;
     Ok(rows.into_iter().next())
 }
 
-/// The start of a query over the run `id`, for `OF_THE_RUN` to follow.
+/// The start of a query over the run `$1`, for `OF_THE_RUN` to follow.
 ///
 /// A game day runs all its experiments in one trace, each under the span
 /// of the game day. There the run owns its tree (`of_run`): the span that
@@ -70,13 +76,13 @@ fn root_of(reader: &Reader, id: &str, envs: &[String]) -> Result<Option<Value>, 
 /// game day reads the same before and after. A run that a tool call
 /// started owns its tree until the span of the call is stored, and the
 /// whole trace from then on.
-fn run_tree(id: &str) -> String {
+fn run_tree() -> String {
     format!(
         "WITH RECURSIVE in_trace AS ( \
              SELECT s.trace_id, s.span_id, s.parent_span_id, s.span_name, s.experiment_id \
              FROM spans AS s \
              WHERE s.trace_id IN ( \
-                 SELECT named.trace_id FROM spans AS named WHERE named.experiment_id = {id} \
+                 SELECT named.trace_id FROM spans AS named WHERE named.experiment_id = $1 \
              ) \
          ), \
          alone AS ( \
@@ -84,7 +90,7 @@ fn run_tree(id: &str) -> String {
              LEFT JOIN in_trace AS above \
                 ON run_span.trace_id = above.trace_id \
                AND run_span.parent_span_id = above.span_id \
-             WHERE run_span.experiment_id = {id} \
+             WHERE run_span.experiment_id = $1 \
                AND run_span.span_name = '{RUN_SPAN}' \
                AND ( \
                    run_span.parent_span_id IS NULL \
@@ -93,7 +99,7 @@ fn run_tree(id: &str) -> String {
          ), \
          of_run (trace_id, span_id) AS ( \
              SELECT named.trace_id, named.span_id FROM in_trace AS named \
-             WHERE named.experiment_id = {id} \
+             WHERE named.experiment_id = $1 \
              UNION \
              SELECT below.trace_id, below.span_id FROM in_trace AS below \
              INNER JOIN of_run \
@@ -123,13 +129,16 @@ struct Read {
 /// them at most.
 fn spans_of(reader: &Reader, id: &str) -> Result<Read, String> {
     let rows = reader
-        .query_json_rows(&format!(
-            "{} SELECT ts_ns, span_id, parent_span_id, span_name, duration_ns, status_code, \
-             status_message, span_attrs \
-             FROM spans WHERE {OF_THE_RUN} ORDER BY ts_ns LIMIT {}",
-            run_tree(id),
-            MOST_SPANS + 1,
-        ))
+        .query_json_rows_bound(
+            &format!(
+                "{} SELECT ts_ns, span_id, parent_span_id, span_name, duration_ns, status_code, \
+                 status_message, span_attrs \
+                 FROM spans WHERE {OF_THE_RUN} ORDER BY ts_ns LIMIT {}",
+                run_tree(),
+                MOST_SPANS + 1,
+            ),
+            &[id],
+        )
         .map_err(|e| e.to_string())?;
     Ok(Read {
         spans: rows.iter().take(MOST_SPANS).map(Span::of).collect(),
@@ -143,17 +152,20 @@ fn spans_of(reader: &Reader, id: &str) -> Result<Read, String> {
 /// owns them all.
 fn spans_without_parent(reader: &Reader, id: &str) -> Result<usize, String> {
     let rows = reader
-        .query_json_rows(&format!(
-            "{} SELECT count(*) AS spans FROM in_trace \
-             WHERE parent_span_id IS NOT NULL \
-               AND NOT EXISTS ( \
-                   SELECT 1 FROM in_trace AS above \
-                   WHERE above.trace_id = in_trace.trace_id \
-                     AND above.span_id = in_trace.parent_span_id \
-               ) \
-               AND NOT {OF_THE_RUN}",
-            run_tree(id),
-        ))
+        .query_json_rows_bound(
+            &format!(
+                "{} SELECT count(*) AS spans FROM in_trace \
+                 WHERE parent_span_id IS NOT NULL \
+                   AND NOT EXISTS ( \
+                       SELECT 1 FROM in_trace AS above \
+                       WHERE above.trace_id = in_trace.trace_id \
+                         AND above.span_id = in_trace.parent_span_id \
+                   ) \
+                   AND NOT {OF_THE_RUN}",
+                run_tree(),
+            ),
+            &[id],
+        )
         .map_err(|e| e.to_string())?;
     let spans = rows.first().and_then(|row| row.get("spans"));
     let spans = spans
@@ -177,15 +189,18 @@ struct Logged {
 /// Oldest first, and `MOST_LINES` different lines at most.
 fn logged_findings(reader: &Reader, id: &str) -> Result<Logged, String> {
     let rows = reader
-        .query_json_rows(&format!(
-            "{} SELECT severity_text, body, min(ts_ns) AS first_ns, count(*) AS times, \
-             count(*) OVER () AS different FROM logs \
-             WHERE (log_attrs['experiment_id'] = {id} OR {OF_THE_RUN}) \
-               AND severity_text IN ('WARN', 'ERROR') \
-             GROUP BY severity_text, body \
-             ORDER BY first_ns, severity_text, body LIMIT {MOST_LINES}",
-            run_tree(id),
-        ))
+        .query_json_rows_bound(
+            &format!(
+                "{} SELECT severity_text, body, min(ts_ns) AS first_ns, count(*) AS times, \
+                 count(*) OVER () AS different FROM logs \
+                 WHERE (log_attrs['experiment_id'] = $1 OR {OF_THE_RUN}) \
+                   AND severity_text IN ('WARN', 'ERROR') \
+                 GROUP BY severity_text, body \
+                 ORDER BY first_ns, severity_text, body LIMIT {MOST_LINES}",
+                run_tree(),
+            ),
+            &[id],
+        )
         .map_err(|e| e.to_string())?;
     let mut lines = Vec::with_capacity(rows.len());
     for row in &rows {
@@ -213,11 +228,12 @@ fn count_of(row: &Value, key: &str) -> Result<usize, String> {
 /// The attributes of the started log of the run `id`.
 fn started_attrs(reader: &Reader, id: &str) -> Result<Option<Value>, String> {
     let rows = reader
-        .query_json_rows(&format!(
+        .query_json_rows_bound(
             "SELECT log_attrs FROM logs \
-             WHERE log_attrs['experiment_id'] = {id} AND body = 'experiment.started' \
-             ORDER BY ts_ns LIMIT 1"
-        ))
+             WHERE log_attrs['experiment_id'] = $1 AND body = 'experiment.started' \
+             ORDER BY ts_ns LIMIT 1",
+            &[id],
+        )
         .map_err(|e| e.to_string())?;
     Ok(rows.first().and_then(|row| row.get("log_attrs").cloned()))
 }
@@ -726,16 +742,15 @@ pub fn build_game_day(
     generated_at_ns: i64,
     envs: &[String],
 ) -> Result<Option<ReportDoc>, String> {
-    let id = q(experiment_id);
-    let Some(root) = root_of(reader, &id, envs)? else {
+    let Some(root) = root_of(reader, experiment_id, envs)? else {
         return Ok(None);
     };
     let outcome = cell(&root, "outcome").unwrap_or_default();
-    let read = spans_of(reader, &id)?;
+    let read = spans_of(reader, experiment_id)?;
     let spans = &read.spans;
     let rollback = Rollback::of(&read);
-    let findings = findings(&read, logged_findings(reader, &id)?);
-    let started = started_attrs(reader, &id)?;
+    let findings = findings(&read, logged_findings(reader, experiment_id)?);
+    let started = started_attrs(reader, experiment_id)?;
 
     let name = cell(&root, "experiment_name").unwrap_or("unknown experiment");
     let root_at_ns = root.get("ts_ns").and_then(Value::as_i64).unwrap_or(0);

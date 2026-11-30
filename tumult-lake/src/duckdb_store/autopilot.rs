@@ -214,24 +214,25 @@ impl AnalyticsStore {
         std::fs::create_dir_all(dir).map_err(AnalyticsError::Io)?;
         for table in ["autopilot_decisions", "autopilot_events"] {
             let out = dir.join(format!("{table}.parquet"));
-            let sql = copy_sql(table, &out.display().to_string().replace('\'', "''"));
-            self.conn.execute_batch(&sql)?;
+            self.conn
+                .execute(&copy_sql(table), [out.display().to_string()])?;
         }
         Ok(())
     }
 }
 
-/// Write the rows of `table` to the Parquet file at `path`, quoted.
-fn copy_sql(table: &str, path: &str) -> String {
-    format!("COPY {table} TO '{path}' (FORMAT PARQUET)")
+/// Write the rows of `table` to the Parquet file at the path `?`.
+fn copy_sql(table: &str) -> String {
+    format!("COPY {table} TO ? (FORMAT PARQUET)")
 }
 
 /// The statements of the export of the decisions, for the SQL corpus.
 #[cfg(test)]
 pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
-    tumult_test_utils::sql_statements![
-        copy_sql("autopilot_decisions", "autopilot_decisions.parquet"),
-        copy_sql("autopilot_events", "autopilot_events.parquet"),
+    let unlinted = crate::lake::COPY_TO_PLACEHOLDER;
+    vec![
+        tumult_test_utils::sql_statement!(copy_sql("autopilot_decisions")).unlinted(unlinted),
+        tumult_test_utils::sql_statement!(copy_sql("autopilot_events")).unlinted(unlinted),
     ]
 }
 

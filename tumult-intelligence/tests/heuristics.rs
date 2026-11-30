@@ -171,8 +171,9 @@ fn failing_experiments_are_ranked_by_failure_count_and_exclude_successes() {
 
     let section_start = position(&report, "Most failing experiments:");
     let failing_section = &report[section_start..];
+    // The aborted run of "flaky" proves nothing: it is no failure.
     assert!(
-        failing_section.contains("flaky (3 failures)"),
+        failing_section.contains("flaky (2 failures)"),
         "report: {report}"
     );
     assert!(
@@ -188,6 +189,76 @@ fn failing_experiments_are_ranked_by_failure_count_and_exclude_successes() {
     assert!(
         !report[section_start..staleness_start].contains("solid"),
         "completed-only experiments must not be listed as failing: {report}"
+    );
+}
+
+#[test]
+fn an_aborted_or_interrupted_run_is_no_failure_and_is_left_out_of_the_pass_rate() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let store_path = build_store(
+        dir.path(),
+        &[
+            journal("p-1", "steady", ExperimentStatus::Completed, BASE_NS, &[]),
+            journal("f-1", "flaky", ExperimentStatus::Failed, BASE_NS, &[]),
+            journal(
+                "a-1",
+                "flaky",
+                ExperimentStatus::Aborted,
+                BASE_NS + HOUR_NS,
+                &[],
+            ),
+            journal(
+                "i-1",
+                "cut short",
+                ExperimentStatus::Interrupted,
+                BASE_NS,
+                &[],
+            ),
+        ],
+    );
+
+    let report = heuristic_report(&store_path);
+
+    assert!(
+        report.contains("\nPass rate: 50% (1 passed, 1 failed, 2 with no evidence)\n"),
+        "report: {report}"
+    );
+    let section_start = position(&report, "Most failing experiments:");
+    let staleness_start = position(&report, "Oldest experiments:");
+    let failing_section = &report[section_start..staleness_start];
+    assert!(
+        failing_section.contains("  flaky (1 failures)\n"),
+        "report: {report}"
+    );
+    assert!(
+        !failing_section.contains("cut short"),
+        "an interrupted run is no failure: {report}"
+    );
+}
+
+#[test]
+fn a_store_whose_runs_proved_nothing_has_no_pass_rate_and_no_failures() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let store_path = build_store(
+        dir.path(),
+        &[journal(
+            "a-1",
+            "never started",
+            ExperimentStatus::Aborted,
+            BASE_NS,
+            &[],
+        )],
+    );
+
+    let report = heuristic_report(&store_path);
+
+    assert!(
+        report.contains("\nPass rate: none (0 passed, 0 failed, 1 with no evidence)\n"),
+        "report: {report}"
+    );
+    assert!(
+        !report.contains("Most failing experiments:"),
+        "an aborted run is no failure: {report}"
     );
 }
 

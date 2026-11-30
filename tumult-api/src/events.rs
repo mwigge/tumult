@@ -13,8 +13,9 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::auth::Principal;
-use crate::sql_util::{sql_string, with_reader};
+use crate::sql_util::{bound_rows, with_reader};
 use crate::ApiState;
+use tumult_lake::bind::{Binds, Bound};
 
 fn bad_request(msg: String) -> ApiError {
     (StatusCode::BAD_REQUEST, Json(json!({"error": msg})))
@@ -58,9 +59,7 @@ pub async fn list(
     let limit = params.limit.unwrap_or(100).clamp(1, 200);
     let scopes = principal.env_scopes.clone();
     let rows = with_reader(&state.db_path, move |reader| {
-        reader
-            .query_json_rows(&events_sql(&params, &scopes, limit))
-            .map_err(|e| e.to_string())
+        bound_rows(reader, &events_sql(&params, &scopes, limit))
     })
     .await?;
     Ok(Json(json!({"count": rows.len(), "events": rows})))
@@ -68,33 +67,35 @@ pub async fn list(
 
 /// The audit events `params` asks for in the environments `scopes`,
 /// newest first.
-fn events_sql(params: &ListParams, scopes: &[String], limit: u32) -> String {
+fn events_sql(params: &ListParams, scopes: &[String], limit: u32) -> Bound {
+    let mut binds = Binds::new();
     let mut clauses = Vec::new();
     if let Some(run_id) = params.run_id.as_deref().filter(|s| !s.is_empty()) {
-        clauses.push(format!("a.run_id = {}", sql_string(run_id)));
+        clauses.push(format!("a.run_id = {}", binds.text(run_id)));
     }
     if let Some(event) = params.event.as_deref().filter(|s| !s.is_empty()) {
-        clauses.push(format!("a.event = {}", sql_string(event)));
+        clauses.push(format!("a.event = {}", binds.text(event)));
     }
     if let Some(before) = params.before {
         clauses.push(format!("a.at_ns < {before}"));
     }
     if !scopes.is_empty() {
-        clauses.push(crate::auth::scopes::run_scope_sql(scopes));
+        clauses.push(crate::auth::scopes::run_scope_sql(scopes, &mut binds));
     }
     let where_clause = if clauses.is_empty() {
         String::new()
     } else {
         format!("WHERE {}", clauses.join(" AND "))
     };
-    format!(
+    let sql = format!(
         "SELECT a.*, g.name AS definition_name FROM run_audit a \
          LEFT JOIN runs r ON r.id = a.run_id \
          LEFT JOIN run_registry g ON g.id = r.registry_id \
          LEFT JOIN (SELECT experiment_id, any_value(target_environment) AS env \
                     FROM spans GROUP BY 1) e ON e.experiment_id = r.experiment_id \
          {where_clause} ORDER BY a.at_ns DESC LIMIT {limit}"
-    )
+    );
+    Bound { sql, binds }
 }
 
 /// The statements of the audit events, for the SQL corpus.

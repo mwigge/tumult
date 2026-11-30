@@ -25,6 +25,7 @@ use serde_json::{json, Value};
 use tumult_compliance::dora::HouseParams;
 use tumult_compliance::scoring::{ExperimentScore, RunState};
 use tumult_core::types::discipline;
+use tumult_lake::bind::{Binds, Bound};
 use tumult_lake::{scope, DrScope, PlanFilter, PlanStatus, Reader};
 use tumult_risk::{
     Definition, Dependency, DrTestDue, ExperimentLatest, Inputs, KindEvidence, PlannedExercise,
@@ -33,7 +34,7 @@ use tumult_risk::{
 
 use crate::auth::Principal;
 use crate::error::{bad_request, forbidden, not_found, unavailable, ApiError};
-use crate::sql_util::{env_trace_exists, internal, now_ns, sql_string, with_reader};
+use crate::sql_util::{bound_rows, env_trace_exists, internal, now_ns, with_reader};
 use crate::ApiState;
 
 const DAY_NS: i64 = 86_400 * 1_000_000_000;
@@ -79,50 +80,59 @@ fn num_of(row: &Value, key: &str) -> Option<f64> {
     row.get(key).and_then(Value::as_f64)
 }
 
-fn in_list(ids: &[String]) -> String {
+/// The ids `ids` as the list of an `IN`, each bound in `binds`.
+fn in_list(ids: &[String], binds: &mut Binds) -> String {
     ids.iter()
-        .map(|id| sql_string(id))
+        .map(|id| binds.text(id))
         .collect::<Vec<_>>()
         .join(", ")
 }
 
 /// The kinds and recovery targets of the automated runs `ids`.
-fn automated_kinds_sql(ids: &[String]) -> String {
-    format!(
+fn automated_kinds_sql(ids: &[String]) -> Bound {
+    let mut binds = Binds::new();
+    let sql = format!(
         "SELECT experiment_id, test_kind, rto_target_s, rto_measured_s, rpo_target_s, \
          rpo_measured_s FROM experiments WHERE experiment_id IN ({})",
-        in_list(ids)
-    )
+        in_list(ids, &mut binds)
+    );
+    Bound { sql, binds }
 }
 
 /// The types and recovery targets of the manual records `ids`.
-fn manual_kinds_sql(ids: &[String]) -> String {
-    format!(
+fn manual_kinds_sql(ids: &[String]) -> Bound {
+    let mut binds = Binds::new();
+    let sql = format!(
         "SELECT id, exercise_type, recovery_time_s, rto_target_s, rpo_target_s, \
          rpo_measured_s FROM manual_experiments WHERE id IN ({})",
-        in_list(ids)
-    )
+        in_list(ids, &mut binds)
+    );
+    Bound { sql, binds }
 }
 
 /// The objective verdicts of the runs `ids`.
-fn verdicts_sql(ids: &[String]) -> String {
-    format!(
+fn verdicts_sql(ids: &[String]) -> Bound {
+    let mut binds = Binds::new();
+    let sql = format!(
         "SELECT experiment_id, nfr_id, kind, state, criticality, threshold, observed, margin, \
          recovered FROM nfr_verdicts WHERE experiment_id IN ({}) ORDER BY nfr_id",
-        in_list(ids)
-    )
+        in_list(ids, &mut binds)
+    );
+    Bound { sql, binds }
 }
 
 /// The callee services of the call graph in the environments `envs`.
-fn dependencies_sql(envs: &[String]) -> String {
-    let scope = scope::and(env_trace_exists("c", envs));
-    format!(
+fn dependencies_sql(envs: &[String]) -> Bound {
+    let mut binds = Binds::new();
+    let scope = scope::and(env_trace_exists("c", envs, &mut binds));
+    let sql = format!(
         "SELECT c.service_name AS service, COUNT(DISTINCT p.service_name) AS callers, \
          COUNT(*) AS calls \
          FROM spans c JOIN spans p ON c.parent_span_id = p.span_id \
          WHERE p.service_name <> c.service_name AND c.service_name <> ''{scope} \
          GROUP BY 1 ORDER BY 1"
-    )
+    );
+    Bound { sql, binds }
 }
 
 /// Discipline of an automated run from its stored kind: chaos when the
@@ -156,8 +166,7 @@ fn kinds_by_evidence(
         .filter_map(|e| e.evidence_id.clone())
         .collect();
     if !automated.is_empty() {
-        let sql = automated_kinds_sql(&automated);
-        for row in reader.query_json_rows(&sql).map_err(|e| e.to_string())? {
+        for row in bound_rows(reader, &automated_kinds_sql(&automated))? {
             let Some(id) = str_of(&row, "experiment_id") else {
                 continue;
             };
@@ -179,8 +188,7 @@ fn kinds_by_evidence(
         .filter_map(|e| e.evidence_id.clone())
         .collect();
     if !manual.is_empty() {
-        let sql = manual_kinds_sql(&manual);
-        for row in reader.query_json_rows(&sql).map_err(|e| e.to_string())? {
+        for row in bound_rows(reader, &manual_kinds_sql(&manual))? {
             let Some(id) = str_of(&row, "id") else {
                 continue;
             };
@@ -215,8 +223,7 @@ fn verdicts_by_evidence(
     if ids.is_empty() {
         return Ok(out);
     }
-    let sql = verdicts_sql(&ids);
-    for row in reader.query_json_rows(&sql).map_err(|e| e.to_string())? {
+    for row in bound_rows(reader, &verdicts_sql(&ids))? {
         let Some(id) = str_of(&row, "experiment_id") else {
             continue;
         };
@@ -306,8 +313,7 @@ fn targets_from(
 /// Callee services in the span call graph with how many distinct services
 /// call them and how often: the "untested dependency" rule's input.
 fn dependencies(reader: &Reader, envs: &[String]) -> Result<Vec<Dependency>, String> {
-    let sql = dependencies_sql(envs);
-    let rows = reader.query_json_rows(&sql).map_err(|e| e.to_string())?;
+    let rows = bound_rows(reader, &dependencies_sql(envs))?;
     Ok(rows
         .iter()
         .filter_map(|row| {

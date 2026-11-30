@@ -203,7 +203,8 @@ impl Writer {
     /// self-approval attempt, and [`StoreError::NotFound`] when the run has
     /// no approval request.
     pub fn insert_approval_decision(&self, dec: &ApprovalDecision) -> Result<(), StoreError> {
-        let request = crate::query_json_rows(&self.conn, &sql::approvals::requester(&dec.run_id))?;
+        let request =
+            crate::query_json_rows_bound(&self.conn, sql::approvals::REQUESTER, &[&dec.run_id])?;
         let Some(request) = request.first() else {
             return Err(StoreError::NotFound(format!(
                 "no approval request for run {}",
@@ -217,9 +218,10 @@ impl Writer {
                 },
             });
         }
-        let existing = crate::query_json_rows(
+        let existing = crate::query_json_rows_bound(
             &self.conn,
-            &sql::approvals::decision_of(&dec.run_id, &dec.approver),
+            sql::approvals::DECISION_OF,
+            &[&dec.run_id, &dec.approver],
         )?;
         if !existing.is_empty() {
             return Err(StoreError::Refused {
@@ -323,7 +325,7 @@ impl Reader {
     /// # Errors
     /// Returns an error if the query fails.
     pub fn approval_request(&self, run_id: &str) -> Result<Option<serde_json::Value>, StoreError> {
-        let rows = self.query_json_rows(&sql::approvals::request(run_id))?;
+        let rows = self.query_json_rows_bound(sql::approvals::REQUEST, &[run_id])?;
         Ok(rows.into_iter().next())
     }
 
@@ -332,7 +334,7 @@ impl Reader {
     /// # Errors
     /// Returns an error if the query fails.
     pub fn approval_decisions(&self, run_id: &str) -> Result<Vec<serde_json::Value>, StoreError> {
-        self.query_json_rows(&sql::approvals::decisions(run_id))
+        self.query_json_rows_bound(sql::approvals::DECISIONS, &[run_id])
     }
 
     /// The approval queue: `pending_approval` runs joined with their request,
@@ -375,7 +377,7 @@ impl Reader {
     /// # Errors
     /// Returns an error if the query fails.
     pub fn verify_run_audit_chain(&self, run_id: &str) -> Result<bool, StoreError> {
-        let rows = self.query_json_rows(&sql::approvals::audit_chain(run_id))?;
+        let rows = self.query_json_rows_bound(sql::approvals::AUDIT_CHAIN, &[run_id])?;
         let mut expected_prev: Option<String> = None;
         for row in rows {
             let Some(new_hash) = row["new_hash"].as_str() else {

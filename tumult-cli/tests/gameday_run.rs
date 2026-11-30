@@ -630,6 +630,11 @@ fn a_game_day_that_gets_sigint_stops_its_step_and_cuts_its_load() {
         printed.contains("Status:  0/1 PASS (NON-COMPLIANT)\n"),
         "{printed}"
     );
+    // The interrupted run proves nothing, so the game day has no pass rate.
+    assert!(
+        printed.contains("GameDay score: 0.00\n  Pass rate:        none\n"),
+        "{printed}"
+    );
     assert!(printed.contains(CUT), "{printed}");
 }
 

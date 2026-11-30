@@ -199,7 +199,7 @@ fn the_recovery_score_is_the_share_of_runs_that_came_back_within_the_target() {
     // is not in the share.
     let score = journal.resilience_score;
     assert_eq!(score.recovery_compliance, Some(0.5), "{score:?}");
-    assert!((score.pass_rate - 1.0).abs() < 1e-9, "{score:?}");
+    assert_eq!(score.pass_rate, Some(1.0), "{score:?}");
 }
 
 /// The target `name` goes down half a second into the method, and is back

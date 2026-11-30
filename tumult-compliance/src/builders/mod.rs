@@ -14,6 +14,7 @@ mod game_day;
 mod tests;
 
 use sha2::{Digest, Sha256};
+use tumult_lake::bind::Binds;
 use tumult_lake::{scope, Reader, RunVerdict};
 
 use crate::dora::model::Workload;
@@ -53,11 +54,6 @@ impl<'a> House<'a> {
 }
 
 const DAY_NS: i64 = 86_400 * 1_000_000_000;
-
-/// Quote a string value for DuckDB SQL.
-fn q(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "''"))
-}
 
 /// Document ID: `KRK-<code>-<yyyymmdd>-<hash6>` where hash6 is the first 6
 /// hex chars of SHA-256 over template + params + timestamp.
@@ -225,18 +221,21 @@ fn runs_in_window(
     to_ns: i64,
     envs: &[String],
 ) -> Result<std::collections::BTreeSet<String>, String> {
+    let mut binds = Binds::new();
+    let scope = scope::and(scope::in_list("target_environment", envs, &mut binds));
     let rows = reader
-        .query_json_rows(&format!(
-            "SELECT DISTINCT experiment_name AS name FROM run_roots \
-             WHERE experiment_name IS NOT NULL \
-               AND ts_ns >= {from_ns} AND ts_ns < {to_ns}{} \
-             UNION \
-             SELECT DISTINCT experiment_name FROM manual_experiments \
-             WHERE status = 'verified' \
-               AND executed_at_ns >= {from_ns} AND executed_at_ns < {to_ns}{}",
-            scope::and(scope::in_list("target_environment", envs)),
-            scope::and(scope::in_list("target_environment", envs)),
-        ))
+        .query_json_rows_bound(
+            &format!(
+                "SELECT DISTINCT experiment_name AS name FROM run_roots \
+                 WHERE experiment_name IS NOT NULL \
+                   AND ts_ns >= {from_ns} AND ts_ns < {to_ns}{scope} \
+                 UNION \
+                 SELECT DISTINCT experiment_name FROM manual_experiments \
+                 WHERE status = 'verified' \
+                   AND executed_at_ns >= {from_ns} AND executed_at_ns < {to_ns}{scope}"
+            ),
+            binds.params(),
+        )
         .map_err(|e| e.to_string())?;
     Ok(rows
         .iter()
@@ -254,15 +253,19 @@ fn issue_stats(
     to_ns: i64,
     envs: &[String],
 ) -> Result<(u64, u64, Option<f64>), String> {
+    let mut binds = Binds::new();
+    let scope = scope::and(scope::in_list("s.target_environment", envs, &mut binds));
     let rows = reader
-        .query_json_rows(&format!(
-            "SELECT s.experiment_name AS name, s.ts_ns AS ts, {} AS status \
-             FROM run_roots s LEFT JOIN run_completions l ON s.experiment_id = l.experiment_id \
-             WHERE s.experiment_name IS NOT NULL \
-               AND s.ts_ns >= {from_ns} AND s.ts_ns < {to_ns}{} ORDER BY s.ts_ns",
-            tumult_lake::run_outcome_sql("s", "l"),
-            scope::and(scope::in_list("s.target_environment", envs)),
-        ))
+        .query_json_rows_bound(
+            &format!(
+                "SELECT s.experiment_name AS name, s.ts_ns AS ts, {} AS status \
+                 FROM run_roots s LEFT JOIN run_completions l ON s.experiment_id = l.experiment_id \
+                 WHERE s.experiment_name IS NOT NULL \
+                   AND s.ts_ns >= {from_ns} AND s.ts_ns < {to_ns}{scope} ORDER BY s.ts_ns",
+                tumult_lake::run_outcome_sql("s", "l"),
+            ),
+            binds.params(),
+        )
         .map_err(|e| e.to_string())?;
 
     let mut by_name: std::collections::BTreeMap<String, Vec<(i64, bool)>> =
@@ -297,12 +300,14 @@ fn issue_stats(
     }
 
     let mttr = reader
-        .query_json_rows(&format!(
-            "SELECT {} AS v FROM run_roots s \
-             WHERE s.ts_ns >= {from_ns} AND s.ts_ns < {to_ns}{}",
-            tumult_lake::mean_recovery_time_sql("s"),
-            scope::and(scope::in_list("s.target_environment", envs)),
-        ))
+        .query_json_rows_bound(
+            &format!(
+                "SELECT {} AS v FROM run_roots s \
+                 WHERE s.ts_ns >= {from_ns} AND s.ts_ns < {to_ns}{scope}",
+                tumult_lake::mean_recovery_time_sql("s"),
+            ),
+            binds.params(),
+        )
         .map_err(|e| e.to_string())?
         .first()
         .and_then(|r| r.get("v").and_then(serde_json::Value::as_f64));

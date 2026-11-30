@@ -98,6 +98,8 @@ const EXCLUDED: &[&str] = &[
     "schema_ledger",
 ];
 
+/// The fingerprint of the columns and the rows of `table`, a name taken
+/// only from the fixed list `TABLES` and written into the statement.
 #[doc(hidden)]
 pub fn fingerprint_sql(table: &str) -> String {
     format!(
@@ -232,9 +234,6 @@ pub fn now_ns() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX))
 }
-fn sql_path(path: &Path) -> String {
-    path.to_string_lossy().replace('\'', "''")
-}
 
 /// Export complete table versions and atomically commit their manifest.
 /// Existing v1 archives are rejected: select a new directory and reconcile
@@ -306,7 +305,7 @@ pub fn export(reader: &Reader, cfg: &LakeConfig) -> Result<ExportReport, StoreEr
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                     Err(e) => return Err(e.into()),
                 }
-                reader.execute_batch(&copy_sql(table, &sql_path(&temp)))?;
+                reader.execute_bound(&copy_sql(table), &[temp.to_string_lossy().as_ref()])?;
                 File::open(&temp)?.sync_all()?;
                 std::fs::rename(temp, &path)?;
                 #[cfg(unix)]
@@ -470,9 +469,14 @@ fn count_sql(table: &str) -> String {
     format!("SELECT count(*) AS n FROM {table}")
 }
 
-/// Write the rows of `table` to the Parquet file at `path`, quoted.
-fn copy_sql(table: &str, path: &str) -> String {
-    format!("COPY (SELECT * FROM {table}) TO '{path}' (FORMAT PARQUET)")
+/// Why the linter does not read a copy to the path `?`.
+#[cfg(test)]
+pub(crate) const COPY_TO_PLACEHOLDER: &str =
+    "sqlfluff reads the placeholder of the path as a number, and COPY TO takes a string";
+
+/// Write the rows of `table` to the Parquet file at the path `?`.
+fn copy_sql(table: &str) -> String {
+    format!("COPY (SELECT * FROM {table}) TO ? (FORMAT PARQUET)")
 }
 
 /// The statements of the export to the lake directory, for the SQL corpus:
@@ -486,9 +490,7 @@ pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         )
     });
     fingerprints
-        .chain(tumult_test_utils::sql_statements![
-            count_sql("runs"),
-            copy_sql("runs", "snapshots/runs/fingerprint.parquet.tmp"),
-        ])
+        .chain(tumult_test_utils::sql_statements![count_sql("runs")])
+        .chain([tumult_test_utils::sql_statement!(copy_sql("runs")).unlinted(COPY_TO_PLACEHOLDER)])
         .collect()
 }
