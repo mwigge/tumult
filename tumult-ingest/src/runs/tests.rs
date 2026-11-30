@@ -10,7 +10,7 @@ use tumult_core::types::{Activity, Experiment};
 use tumult_lake::{rollback_status, run_state, NewRun, RegisteredDefinition, Store};
 use tumult_test_utils::EnvGuard;
 
-use super::worker::{complete_or_cleanup, process, sweep_expired_approvals};
+use super::worker::{claim, complete_or_cleanup, process, sweep_expired_approvals};
 use super::*;
 use crate::IngestWriter;
 
@@ -163,7 +163,8 @@ async fn fixture_for(toon: &'static str) -> Fixture {
     )
     .unwrap();
 
-    let (ingest, _task) = IngestWriter::spawn(store.writer().unwrap(), 64);
+    // As the daemon does: a writer that is rebuilt after a fatal error.
+    let (ingest, _task) = IngestWriter::spawn_reconnect(store.writer().unwrap(), db_path.clone(), 64);
     let executed = Arc::new(Mutex::new(Vec::new()));
     // The registry write rides the same channel as production.
     exec_write(&ingest, move |writer| {
@@ -1035,6 +1036,79 @@ async fn invalid_definition_fails_the_run_before_any_activity() {
         run["error"]
     );
     assert!(fx.executed.lock().unwrap().is_empty());
+}
+
+/// Insert a queued run `id` of the test definition.
+async fn insert_queued(fx: &Fixture, id: &'static str) {
+    exec_write(&fx.ingest, move |writer| {
+        writer
+            .insert_run(&NewRun {
+                id: id.into(),
+                registry_id: "reg-1".into(),
+                params_json: None,
+                queued_at_ns: now_ns(),
+                actor: None,
+            })
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .unwrap();
+}
+
+/// The store fails while it claims the run. Here the commit is kept, but
+/// the checkpoint after it cannot be written, so `DuckDB` stops the
+/// database. The writer is rebuilt and the run is failed with the
+/// reason: it does not wait for a restart of the daemon.
+#[tokio::test]
+async fn a_store_failure_at_claim_fails_the_run_with_its_reason() {
+    let fx = fixture().await;
+    insert_queued(&fx, "run-claim").await;
+    // The next commit writes a checkpoint, and the checkpoint fails.
+    exec_write(&fx.ingest, |writer| {
+        writer
+            .execute("SET debug_checkpoint_abort = 'before_header'", [])
+            .and_then(|_| writer.execute("SET checkpoint_threshold = '1B'", []))
+            .map(drop)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .unwrap();
+    let semaphore = Arc::new(Semaphore::new(1));
+    let item = WorkItem {
+        run_id: "run-claim".into(),
+        request: request(),
+        approval_pin: None,
+        _permit: semaphore.try_acquire_owned().unwrap(),
+    };
+    let factory = recording_factory(&fx.executed, Duration::ZERO);
+    process(item, &shared(&fx), &factory).await;
+
+    let run = run_row(&fx, "run-claim");
+    assert_eq!(run["state"], serde_json::json!(run_state::FAILED), "{run}");
+    let error = run["error"].as_str().unwrap_or_default();
+    assert!(
+        error.starts_with("run claim failed:") && error.contains("autocheckpoint failed"),
+        "{run}"
+    );
+    assert!(fx.executed.lock().unwrap().is_empty());
+}
+
+/// A claim that the store refuses means that the run moved on, for
+/// example a stop came first. The worker leaves that run as it is.
+#[tokio::test]
+async fn a_refused_claim_leaves_the_run_as_it_is() {
+    let fx = fixture().await;
+    insert_queued(&fx, "run-taken").await;
+    assert!(claim(&fx.ingest, "run-taken").await);
+    assert!(!claim(&fx.ingest, "run-taken").await);
+
+    let run = run_row(&fx, "run-taken");
+    assert_eq!(run["state"], serde_json::json!(run_state::VALIDATING), "{run}");
+    assert!(
+        !audit_events(&fx, "run-taken").contains(&"execution_failed".to_string()),
+        "{:?}",
+        audit_events(&fx, "run-taken")
+    );
 }
 
 #[tokio::test]
