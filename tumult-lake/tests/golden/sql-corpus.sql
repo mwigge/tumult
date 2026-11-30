@@ -1580,6 +1580,55 @@ SELECT coalesce(
         CASE WHEN NOT e.hypothesis_before_met THEN FALSE END
     ) AS hypothesis_met FROM experiments AS e;
 
+-- tumult-lake/src/migrate/mod.rs:LEDGER_DDL
+CREATE TABLE IF NOT EXISTS schema_ledger (
+    step BIGINT NOT NULL,
+    name VARCHAR NOT NULL,
+    checksum VARCHAR NOT NULL,
+    applied_at_ns BIGINT NOT NULL,
+    tumult_version VARCHAR NOT NULL
+);
+
+-- tumult-lake/src/migrate/mod.rs:HAS_LEDGER
+SELECT count(*) > 0
+FROM duckdb_tables()
+WHERE
+    database_name = current_database()
+    AND schema_name = 'main'
+    AND table_name = 'schema_ledger';
+
+-- tumult-lake/src/migrate/mod.rs:LEDGER_ROWS
+SELECT
+    step,
+    name,
+    checksum
+FROM schema_ledger
+ORDER BY step;
+
+-- tumult-lake/src/migrate/mod.rs:LEDGER_INSERT
+INSERT INTO schema_ledger (step, name, checksum, applied_at_ns, tumult_version)
+VALUES (?, ?, ?, ?, ?);
+
+-- tumult-lake/src/migrate/mod.rs:STORED_VERSION
+SELECT value FROM schema_meta
+WHERE key = 'version';
+
+-- tumult-lake/src/migrate/mod.rs:VERSION_RAISE
+UPDATE schema_meta SET value = ?
+WHERE key = 'version' AND value < ?;
+
+-- tumult-lake/src/migrate/mod.rs:VERSION_INSERT
+INSERT INTO schema_meta (key, value) VALUES ('version', ?);
+
+-- tumult-lake/src/migrate/converge.rs:LEGACY_USER
+INSERT INTO users VALUES ('legacy', 'legacy', '!', 'viewer', FALSE, TRUE, 0);
+
+-- tumult-lake/migrations/V27__break_glass_default.sql
+-- Step 27. A lake first made by 2.19.0 to 2.22.0 (DuckDB 1.5) keeps the
+-- default of approval_requests.break_glass as CAST('f' AS BOOLEAN). The value
+-- is the same, but the catalog differs from a new lake. Write it again.
+ALTER TABLE approval_requests ALTER COLUMN break_glass SET DEFAULT FALSE;
+
 -- tumult-lake/src/sql/analytics.rs:EXPERIMENT_EXISTS
 SELECT count(*) FROM experiments WHERE experiment_id = ?;
 

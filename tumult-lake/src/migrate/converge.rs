@@ -85,3 +85,9 @@ pub(super) fn run(conn: &Connection) -> duckdb::Result<()> {
     }
     Ok(())
 }
+
+/// The statement of this step outside the schema, for the SQL corpus.
+#[cfg(test)]
+pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
+    tumult_test_utils::sql_statements![LEGACY_USER]
+}

@@ -357,5 +357,34 @@ fn refresh(conn: &Connection) -> Result<(), MigrationError> {
     Ok(())
 }
 
+/// The statements of the ledger and of each SQL step, for the SQL corpus.
+/// Step 26 runs the SQL of `schema`, which this corpus holds, the SQL of
+/// `tumult_graph::sql`, which the corpus of tumult-graph holds, and its
+/// own statement.
+#[cfg(test)]
+pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
+    let mut corpus = tumult_test_utils::sql_statements![
+        LEDGER_DDL,
+        HAS_LEDGER,
+        LEDGER_ROWS,
+        LEDGER_INSERT,
+        STORED_VERSION,
+        VERSION_RAISE,
+        VERSION_INSERT
+    ];
+    corpus.extend(converge::sql_corpus());
+    for step in STEPS {
+        let Action::Sql(sql) = step.action else {
+            continue;
+        };
+        let file = format!("V{}__{}.sql", step.number, step.name.replace(' ', "_"));
+        corpus.push(tumult_test_utils::sql_corpus::Statement::new(
+            format!("tumult-lake/migrations/{file}"),
+            sql,
+        ));
+    }
+    corpus
+}
+
 #[cfg(test)]
 mod tests;

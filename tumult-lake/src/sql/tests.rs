@@ -5,10 +5,11 @@ use std::path::Path;
 
 use tumult_test_utils::sql_corpus::{assert_corpus, Statement};
 
-/// Every statement of the lake, the schema first.
+/// Every statement of the lake, the schema and its steps first.
 fn corpus() -> Vec<Statement> {
     [
         crate::schema::sql_corpus(),
+        crate::migrate::sql_corpus(),
         super::sql_corpus(),
         crate::backup::sql_corpus(),
         crate::dr::sql_corpus(),
@@ -64,6 +65,51 @@ fn the_sql_corpus_holds_every_statement_of_the_sql_module() {
             if !names.iter().any(|n| *n == name || n.starts_with(&call)) {
                 missing.push(name);
             }
+        }
+    }
+
+    assert!(missing.is_empty(), "not in the SQL corpus: {missing:?}");
+}
+
+/// The names of the SQL consts of the file `file`: each `&str` const,
+/// whether it is visible outside its module or not.
+fn str_consts_of(file: &Path) -> Vec<String> {
+    let text = std::fs::read_to_string(file).unwrap();
+    text.lines()
+        .filter_map(|line| {
+            let rest = line.strip_prefix("pub(crate) ").unwrap_or(line);
+            let rest = rest.strip_prefix("const ")?;
+            let (name, kind) = rest.split_once(':')?;
+            kind.trim_start()
+                .starts_with("&str")
+                .then(|| name.to_string())
+        })
+        .collect()
+}
+
+/// The schema steps keep their statements next to the steps, in
+/// `migrate`, and not in the SQL module.
+#[test]
+fn the_sql_corpus_holds_every_statement_of_the_schema_steps() {
+    let names: Vec<String> = corpus().into_iter().map(|s| s.name).collect();
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/migrate");
+    let mut missing = Vec::new();
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        let file = path.file_name().unwrap().to_string_lossy().into_owned();
+        for item in str_consts_of(&path) {
+            let name = format!("tumult-lake/src/migrate/{file}:{item}");
+            if !names.contains(&name) {
+                missing.push(name);
+            }
+        }
+    }
+    let steps = Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
+    for entry in std::fs::read_dir(&steps).unwrap() {
+        let file = entry.unwrap().file_name().to_string_lossy().into_owned();
+        let name = format!("tumult-lake/migrations/{file}");
+        if !names.contains(&name) {
+            missing.push(name);
         }
     }
 

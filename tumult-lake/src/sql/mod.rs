@@ -5,7 +5,8 @@
 //! here, so that a test can collect every statement the lake runs into
 //! its SQL corpus, `tests/golden/sql-corpus.sql`. The test prepares each
 //! statement on a fresh lake, and CI lints the file with sqlfluff. The
-//! tables, the views and the migrations are in `schema`.
+//! tables, the views and the rebuilds are in `schema`; the ledger of the
+//! schema steps and the SQL of each step are in `migrate`.
 
 pub(crate) mod analytics;
 pub(crate) mod approvals;
