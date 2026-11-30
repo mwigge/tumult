@@ -100,7 +100,9 @@ mod topology;
 mod types;
 
 pub use recovery_trend::{RecoveryMetric, RecoveryPoint, RecoveryTrend};
-pub use types::{AgenticContractAnalytics, AgenticFaultAnalytics, AgenticRunAnalytics, StoreStats};
+pub use types::{
+    AgenticContractAnalytics, AgenticFaultAnalytics, AgenticRunAnalytics, RunTally, StoreStats,
+};
 
 pub(crate) use ingest::ingest_journal_with_experiment;
 
