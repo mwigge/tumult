@@ -57,8 +57,10 @@ FROM experiments GROUP BY status;
 SELECT name, phase, avg(duration_ms) AS avg_ms
 FROM activity_results GROUP BY name, phase ORDER BY avg_ms DESC LIMIT 10;
 
--- Share of runs that did not complete
-SELECT count(*) FILTER (WHERE status != 'completed')::float / count(*) * 100 AS failure_pct
+-- Pass rate: the runs that passed among the runs that passed or failed.
+-- An aborted or interrupted run proves nothing and is left out.
+SELECT count(*) FILTER (WHERE status = 'completed')
+    / nullif(count(*) FILTER (WHERE status NOT IN ('aborted', 'interrupted')), 0) AS pass_rate
 FROM experiments;
 ```
 

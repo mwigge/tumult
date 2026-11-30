@@ -1620,6 +1620,10 @@ WHERE key = 'version' AND value < ?;
 -- tumult-lake/src/migrate/mod.rs:VERSION_INSERT
 INSERT INTO schema_meta (key, value) VALUES ('version', ?);
 
+-- tumult-lake/src/migrate/mod.rs:CHECKPOINT
+-- Not linted: sqlfluff has no grammar for CHECKPOINT.
+-- CHECKPOINT;
+
 -- tumult-lake/src/migrate/converge.rs:LEGACY_USER
 INSERT INTO users VALUES ('legacy', 'legacy', '!', 'viewer', FALSE, TRUE, 0);
 
@@ -1688,6 +1692,24 @@ SELECT count(*) FROM experiments;
 
 -- tumult-lake/src/sql/analytics.rs:COUNT_ACTIVITIES
 SELECT count(*) FROM activity_results;
+
+-- tumult-lake/src/sql/analytics.rs:run_tally()
+SELECT
+    count(*) FILTER (WHERE r.verdict = 'pass') AS passed,
+    count(*) FILTER (WHERE r.verdict = 'fail') AS failed,
+    count(*) FILTER (WHERE r.verdict = 'no_evidence') AS no_evidence,
+    count(*) FILTER (WHERE r.verdict = 'pass') / nullif(count(*) FILTER (WHERE r.verdict IN ('pass', 'fail')), 0) AS pass_rate
+FROM (
+    SELECT CASE lower(status)
+        WHEN 'completed' THEN 'pass'
+        WHEN 'deviated' THEN 'fail'
+        WHEN 'failed' THEN 'fail'
+        WHEN 'halted' THEN 'fail'
+        WHEN 'aborted' THEN 'no_evidence'
+        WHEN 'interrupted' THEN 'no_evidence'
+    END AS verdict
+    FROM experiments
+) AS r;
 
 -- tumult-lake/src/sql/approvals.rs:INSERT_REQUEST
 INSERT INTO approval_requests (run_id, tier, pin_hash, env, target, quorum_required, requested_by, requested_at_ns, expires_at_ns) VALUES (?,?,?,?,?,?,?,?,?);

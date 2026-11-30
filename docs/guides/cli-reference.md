@@ -139,6 +139,12 @@ the store when no folder is given. The tables are in the
 | `--last <LAST>` | Summary of the last N runs (1 when there is no `--query`) |
 | `--all` | Summary of the whole store |
 
+The summary of more than one run and the summary of the store give the
+pass rate: the share of the runs that passed among the runs that passed or
+failed. An aborted or interrupted run proves nothing, so it is in neither
+part. The Overview page, the MCP tool `tumult_coverage` and the signals
+of `tumult recommend` count the runs the same way.
+
 ## tumult export
 
 `tumult export <JOURNAL> [--format <FORMAT>]` turns one journal into files
@@ -270,6 +276,17 @@ has is skipped, and each pair of files is committed only when both load.
 | `path` | | Print the path of the store |
 | `migrate` | | Copy the store to ClickHouse (deprecated; Tumult 3.1 removes ClickHouse) |
 | `import-legacy` | `--analytics-db <ANALYTICS_DB>`, `--kronika-db <KRONIKA_DB>`, `--store <STORE>` | Read the databases of older installs into the store; rows already there are skipped |
+
+`restore` refuses a backup of a newer schema than this build knows, and
+restores nothing:
+
+```text
+the backup holds a lake at schema v28, newer than this build supports (v27); restore it with the build that made it, or a later one
+```
+
+An older backup restores. The first open of the restored lake copies it and
+then upgrades it; see
+[a copy before an upgrade](data-portability.md#a-copy-before-an-upgrade).
 
 A backup and a Parquet export are not the same thing; read
 [Data portability and recovery](data-portability.md) before you rely on

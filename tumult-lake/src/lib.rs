@@ -161,8 +161,8 @@ pub use runs::{rollback_status, run_state, NewRun, RegisteredDefinition};
 pub use schedules::ScheduleRow;
 #[cfg(feature = "duckdb")]
 pub use schema::{
-    hypothesis_met_sql, mean_recovery_time_sql, run_completions_sql, run_outcome_sql, run_verdict,
-    run_verdict_sql, RunVerdict, CURRENT_SCHEMA_VERSION,
+    hypothesis_met_sql, mean_recovery_time_sql, run_completions_sql, run_outcome_sql,
+    run_pass_rate_sql, run_verdict, run_verdict_sql, RunVerdict, CURRENT_SCHEMA_VERSION,
 };
 #[cfg(feature = "duckdb")]
 pub use sightings::{StoredVersions, VersionSighting, REDEPLOY_GAP};
@@ -186,7 +186,7 @@ pub use duckdb_store::autopilot::{
 #[cfg(feature = "duckdb")]
 pub use duckdb_store::{
     AgenticContractAnalytics, AgenticFaultAnalytics, AgenticRunAnalytics, AnalyticsStore,
-    RecoveryMetric, RecoveryPoint, RecoveryTrend,
+    RecoveryMetric, RecoveryPoint, RecoveryTrend, RunTally,
 };
 #[cfg(feature = "duckdb")]
 pub use export::{export_arrow_ipc, export_csv, export_parquet, import_parquet};

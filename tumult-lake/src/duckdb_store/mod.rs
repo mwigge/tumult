@@ -100,7 +100,9 @@ mod topology;
 mod types;
 
 pub use recovery_trend::{RecoveryMetric, RecoveryPoint, RecoveryTrend};
-pub use types::{AgenticContractAnalytics, AgenticFaultAnalytics, AgenticRunAnalytics, StoreStats};
+pub use types::{
+    AgenticContractAnalytics, AgenticFaultAnalytics, AgenticRunAnalytics, RunTally, StoreStats,
+};
 
 pub(crate) use ingest::ingest_journal_with_experiment;
 
@@ -184,7 +186,7 @@ impl AnalyticsStore {
     pub fn in_memory() -> Result<Self, AnalyticsError> {
         let conn = Connection::open_in_memory()?;
         let store = Self { conn, _lock: None };
-        store.init_schema()?;
+        store.init_schema(None)?;
         Ok(store)
     }
 
@@ -222,7 +224,7 @@ impl AnalyticsStore {
             conn,
             _lock: Some(lock),
         };
-        store.init_schema()?;
+        store.init_schema(Some(path))?;
         Ok(store)
     }
 
@@ -272,7 +274,10 @@ impl AnalyticsStore {
         Ok(())
     }
 
-    fn init_schema(&self) -> Result<(), AnalyticsError> {
+    /// Initialise or migrate the schema. `lake` is the file of the lake,
+    /// `None` for a lake in memory: an open copies the file before it
+    /// upgrades the schema.
+    fn init_schema(&self, lake: Option<&Path>) -> Result<(), AnalyticsError> {
         // The unified v3 migration (telemetry + manual + analytics families,
         // ChaosGraph tables, experiment_runs view, compliance-article seed,
         // schema_meta version) — identical to what `Store::open` runs, so a
@@ -284,7 +289,7 @@ impl AnalyticsStore {
                 supported: crate::CURRENT_SCHEMA_VERSION,
             });
         }
-        crate::migrate::run(&self.conn)?;
+        crate::migrate::run(&self.conn, lake)?;
         Ok(())
     }
 
