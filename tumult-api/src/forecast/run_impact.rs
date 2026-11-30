@@ -365,10 +365,9 @@ fn experiment_of_run_sql(run_id: &str, scopes: &[String]) -> Bound {
     let id = binds.text(run_id);
     let scope_predicate = crate::auth::scopes::run_scope_sql(scopes, &mut binds);
     let sql = format!(
-        "SELECT r.experiment_id FROM runs r \
-         LEFT JOIN (SELECT experiment_id, any_value(target_environment) AS env \
-                    FROM spans GROUP BY 1) e ON e.experiment_id = r.experiment_id \
-         WHERE r.id = {id} AND ({scope_predicate})"
+        "SELECT r.experiment_id FROM runs r {} \
+         WHERE r.id = {id} AND ({scope_predicate})",
+        crate::auth::scopes::run_telemetry_join()
     );
     Bound { sql, binds }
 }

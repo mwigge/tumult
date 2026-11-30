@@ -48,11 +48,12 @@ pub(crate) struct Evidence {
     pub backfill_running: bool,
 }
 
-/// The experiment root spans against the target `$1` at or after `$2`,
-/// inside the scopes `$3`.
+/// The roots of the runs (`run_roots`) against the target `$1` at or after
+/// `$2`, inside the scopes `$3`. A run stored only as a journal is one of
+/// them: its root names the target its definition declared.
 fn roots_where() -> String {
     format!(
-        "span_name = 'resilience.experiment' AND target_system = $1 \
+        "target_system = $1 \
          AND experiment_id IS NOT NULL AND ts_ns >= $2 AND {}",
         in_scopes(3, "target_environment")
     )
@@ -68,7 +69,7 @@ fn runs_cte() -> String {
          max(ts_ns + duration_ns) AS ended, min(target_environment) AS env, \
          max(span_attrs['resilience.target.version']) AS span_version, \
          max(span_attrs['resilience.target.version_source']) AS span_source \
-         FROM spans WHERE {} GROUP BY experiment_id), \
+         FROM run_roots WHERE {} GROUP BY experiment_id), \
          runs AS (\
          SELECT r.id, r.started, r.ended, r.env, e.status, \
          coalesce(nullif(e.target_version, ''), nullif(r.span_version, '')) AS version, \
@@ -246,7 +247,7 @@ fn samples_sql() -> String {
         "WITH mine AS (\
          SELECT experiment_id, ts_ns, probe_name, value FROM probe_samples \
          WHERE phase = 'during' AND experiment_id IN (\
-         SELECT experiment_id FROM spans WHERE {roots})) \
+         SELECT experiment_id FROM run_roots WHERE {roots})) \
          SELECT p.experiment_id AS id, p.value AS value, w.value AS weight, \
          t.value AS timeout \
          FROM mine AS p \
@@ -260,13 +261,14 @@ fn samples_sql() -> String {
     )
 }
 
-/// The targets of the runs at or after `$1` in the scopes `$2`.
+/// The targets of the runs at or after `$1` in the scopes `$2`, with or
+/// without a trace.
 fn targets_sql() -> String {
     format!(
         "SELECT target_system AS target, target_environment AS env, \
          count(DISTINCT experiment_id) AS runs, max(ts_ns) AS last_run \
-         FROM spans WHERE span_name = 'resilience.experiment' \
-         AND target_system IS NOT NULL AND experiment_id IS NOT NULL \
+         FROM run_roots \
+         WHERE target_system IS NOT NULL AND experiment_id IS NOT NULL \
          AND ts_ns >= $1 AND {} \
          GROUP BY target_system, target_environment \
          ORDER BY target_system, target_environment NULLS LAST",

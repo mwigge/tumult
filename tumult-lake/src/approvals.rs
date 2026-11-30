@@ -19,7 +19,7 @@ use duckdb::params;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use crate::error::StoreError;
+use crate::error::{Refusal, StoreError};
 use crate::sql;
 use crate::{Reader, Writer};
 
@@ -199,22 +199,24 @@ impl Writer {
     /// segregation of duties — the approver never equals the requester.
     ///
     /// # Errors
-    /// Returns [`StoreError::Internal`] on a duplicate decision or a
-    /// self-approval attempt, and on missing approval request.
+    /// Returns [`StoreError::Refused`] on a duplicate decision or a
+    /// self-approval attempt, and [`StoreError::NotFound`] when the run has
+    /// no approval request.
     pub fn insert_approval_decision(&self, dec: &ApprovalDecision) -> Result<(), StoreError> {
         let request =
             crate::query_json_rows_bound(&self.conn, sql::approvals::REQUESTER, &[&dec.run_id])?;
         let Some(request) = request.first() else {
-            return Err(StoreError::Internal(format!(
+            return Err(StoreError::NotFound(format!(
                 "no approval request for run {}",
                 dec.run_id
             )));
         };
         if request["requested_by"].as_str() == Some(dec.approver.as_str()) {
-            return Err(StoreError::Internal(format!(
-                "approver {} is the requester — self-approval is forbidden",
-                dec.approver
-            )));
+            return Err(StoreError::Refused {
+                reason: Refusal::SelfApproval {
+                    approver: dec.approver.clone(),
+                },
+            });
         }
         let existing = crate::query_json_rows_bound(
             &self.conn,
@@ -222,10 +224,12 @@ impl Writer {
             &[&dec.run_id, &dec.approver],
         )?;
         if !existing.is_empty() {
-            return Err(StoreError::Internal(format!(
-                "approver {} already decided on run {}",
-                dec.approver, dec.run_id
-            )));
+            return Err(StoreError::Refused {
+                reason: Refusal::AlreadyDecided {
+                    approver: dec.approver.clone(),
+                    run_id: dec.run_id.clone(),
+                },
+            });
         }
         self.conn.execute(
             sql::approvals::INSERT_DECISION,
@@ -262,7 +266,9 @@ impl Writer {
             |row| row.get(0),
         )?;
         if pending != 1 {
-            return Err(StoreError::Internal("run not awaiting approval".into()));
+            return Err(StoreError::Refused {
+                reason: Refusal::NotAwaitingApproval,
+            });
         }
         Ok(())
     }

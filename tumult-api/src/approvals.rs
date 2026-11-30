@@ -17,7 +17,7 @@
 //! the daemon's single-writer channel — this module never opens a write
 //! connection.
 
-use crate::error::ApiError;
+use crate::error::{store_error, ApiError};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -70,14 +70,15 @@ fn unprocessable(body: Value) -> ApiError {
 }
 
 /// Run `f` on the daemon's single writer; the closure's own outcome travels
-/// back in a slot (the `Batch::Exec` ack itself always succeeds), so typed
-/// write failures keep their message for HTTP mapping.
-async fn exec_write<T>(
+/// back in a slot (the `Batch::Exec` ack itself always succeeds), so a
+/// write failure keeps its type for the HTTP answer ([`store_error`]).
+async fn exec_write<T, E>(
     state: &ApiState,
-    f: impl FnOnce(&Writer) -> Result<T, String> + Send + 'static,
-) -> Result<Result<T, String>, ApiError>
+    f: impl FnOnce(&Writer) -> Result<T, E> + Send + 'static,
+) -> Result<Result<T, E>, ApiError>
 where
     T: Send + 'static,
+    E: Send + 'static,
 {
     let Some(ingest) = state.ingest_handle() else {
         return Err(unavailable(
@@ -97,23 +98,6 @@ where
     match result {
         Some(r) => Ok(r),
         None => Err(internal("approval write did not run".into())),
-    }
-}
-
-/// Map a decision-write failure: self-approval → 403 (segregation of
-/// duties), a second decision by the same approver → 409, anything else 500.
-fn decision_error(msg: String) -> ApiError {
-    if msg.contains("self-approval") {
-        (StatusCode::FORBIDDEN, Json(json!({"error": msg})))
-            .into_response()
-            .into()
-    } else if msg.contains("already decided")
-        || msg.contains("not awaiting approval")
-        || msg.contains("state changed or approval unavailable")
-    {
-        conflict(json!({"error": msg}))
-    } else {
-        internal(msg)
     }
 }
 
@@ -369,19 +353,17 @@ pub async fn approve(
         GateCheck::Expired => {
             let id2 = id.clone();
             let result = exec_write(&state, move |writer| {
-                writer
-                    .finish_run(
-                        &id2,
-                        run_state::EXPIRED,
-                        None,
-                        Some(rollback_status::NOT_NEEDED),
-                        Some("approval TTL lapsed"),
-                    )
-                    .map_err(|e| e.to_string())
+                writer.finish_run(
+                    &id2,
+                    run_state::EXPIRED,
+                    None,
+                    Some(rollback_status::NOT_NEEDED),
+                    Some("approval TTL lapsed"),
+                )
             })
             .await?;
             if let Err(e) = result {
-                return Err(decision_error(e));
+                return Err(store_error(e));
             }
             return Err(conflict(
                 json!({"error": "approval expired", "state": run_state::EXPIRED}),
@@ -392,13 +374,11 @@ pub async fn approve(
             let actor = principal.actor();
             let rule2 = rule.clone();
             let result = exec_write(&state, move |writer| {
-                writer
-                    .insert_run_audit(&id2, "gate_veto", Some(&rule2), actor.as_deref())
-                    .map_err(|e| e.to_string())
+                writer.insert_run_audit(&id2, "gate_veto", Some(&rule2), actor.as_deref())
             })
             .await?;
             if let Err(e) = result {
-                return Err(internal(e));
+                return Err(internal(e.to_string()));
             }
             return Err(unprocessable(json!({
                 "error": "autopilot gate vetoed this run — an approval cannot override a veto (break-glass only)",
@@ -435,16 +415,12 @@ pub async fn approve(
     let id2 = id.clone();
     let actor = principal.actor();
     let result = exec_write(&state, move |writer| {
-        writer
-            .insert_pending_approval_decision(&decision_row)
-            .map_err(|e| e.to_string())?;
-        writer
-            .insert_run_audit(&id2, "approved", detail.as_deref(), actor.as_deref())
-            .map_err(|e| e.to_string())
+        writer.insert_pending_approval_decision(&decision_row)?;
+        writer.insert_run_audit(&id2, "approved", detail.as_deref(), actor.as_deref())
     })
     .await?;
     if let Err(e) = result {
-        return Err(decision_error(e));
+        return Err(store_error(e));
     }
     dispatch_response(queue, &id, false).await
 }
@@ -477,25 +453,19 @@ pub async fn reject(
     let actor = principal.actor();
     let note = req.note.clone();
     let result = exec_write(&state, move |writer| {
-        writer
-            .insert_pending_approval_decision(&decision_row)
-            .map_err(|e| e.to_string())?;
-        writer
-            .finish_run(
-                &id2,
-                run_state::REJECTED,
-                None,
-                Some(rollback_status::NOT_NEEDED),
-                note.as_deref(),
-            )
-            .map_err(|e| e.to_string())?;
-        writer
-            .insert_run_audit(&id2, "rejected", note.as_deref(), actor.as_deref())
-            .map_err(|e| e.to_string())
+        writer.insert_pending_approval_decision(&decision_row)?;
+        writer.finish_run(
+            &id2,
+            run_state::REJECTED,
+            None,
+            Some(rollback_status::NOT_NEEDED),
+            note.as_deref(),
+        )?;
+        writer.insert_run_audit(&id2, "rejected", note.as_deref(), actor.as_deref())
     })
     .await?;
     if let Err(e) = result {
-        return Err(decision_error(e));
+        return Err(store_error(e));
     }
     Ok((
         StatusCode::OK,
@@ -541,16 +511,12 @@ pub async fn break_glass(
     let username = principal.username.clone();
     let justification = req.justification.clone();
     let result = exec_write(&state, move |writer| {
-        writer
-            .mark_pending_break_glass(&id2, &username, &justification)
-            .map_err(|e| e.to_string())?;
-        writer
-            .insert_run_audit(&id2, "overridden", Some(&justification), actor.as_deref())
-            .map_err(|e| e.to_string())
+        writer.mark_pending_break_glass(&id2, &username, &justification)?;
+        writer.insert_run_audit(&id2, "overridden", Some(&justification), actor.as_deref())
     })
     .await?;
     if let Err(e) = result {
-        return Err(decision_error(e));
+        return Err(store_error(e));
     }
 
     // The pinned request's env/target/pin flavor the retrospective record.
@@ -610,12 +576,9 @@ pub async fn break_glass(
             ..tumult_lake::ExerciseDetail::default()
         },
     };
-    let result = exec_write(&state, move |writer| {
-        writer.create_manual_draft(&new).map_err(|e| e.to_string())
-    })
-    .await?;
+    let result = exec_write(&state, move |writer| writer.create_manual_draft(&new)).await?;
     if let Err(e) = result {
-        return Err(internal(e));
+        return Err(internal(e.to_string()));
     }
 
     dispatch_response(queue, &id, true).await

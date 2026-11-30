@@ -1580,6 +1580,27 @@ SELECT coalesce(
         CASE WHEN NOT e.hypothesis_before_met THEN FALSE END
     ) AS hypothesis_met FROM experiments AS e;
 
+-- tumult-lake/src/schema/mod.rs:run_root_sql("s")
+SELECT s.span_id FROM spans AS s WHERE s.span_name = 'resilience.experiment';
+
+-- tumult-lake/src/schema/mod.rs:run_completion_join_sql("s", "l", Some(1_774_980_000_000_000_000))
+SELECT s.experiment_id, l.ts_ns FROM run_roots AS s LEFT JOIN (SELECT
+    ts_ns,
+    log_attrs,
+    log_attrs['experiment_id'] AS experiment_id
+FROM logs
+WHERE
+    body = 'experiment.completed'
+    AND ts_ns >= 1774980000000000000
+QUALIFY
+    row_number() OVER (
+        PARTITION BY log_attrs['experiment_id']
+        ORDER BY ts_ns DESC
+    ) = 1) AS l ON s.experiment_id = l.experiment_id;
+
+-- tumult-lake/src/schema/mod.rs:run_environment_sql("r", "e") over run_telemetry_join_sql("r", "e")
+SELECT r.id, COALESCE((SELECT ar.env FROM approval_requests ar WHERE ar.run_id = r.id), (SELECT json_extract_string(ra.detail, '$.env') FROM run_audit ra WHERE ra.run_id = r.id AND ra.event = 'requested_context' ORDER BY ra.at_ns LIMIT 1), (CASE WHEN EXISTS (SELECT 1 FROM run_registry rg WHERE rg.id = r.registry_id AND rg.kind = 'gameday') THEN json_extract_string(r.params_json, '$.env') END), e.env) AS env FROM runs AS r LEFT JOIN (SELECT experiment_id, any_value(target_environment) AS env FROM spans GROUP BY 1) e ON e.experiment_id = r.experiment_id;
+
 -- tumult-lake/src/migrate/mod.rs:LEDGER_DDL
 CREATE TABLE IF NOT EXISTS schema_ledger (
     step BIGINT NOT NULL,
@@ -3720,7 +3741,7 @@ SELECT experiment_id, tool, started_at_ns, ended_at_ns, duration_s, vus, through
 SELECT experiment_id, probe_name, phase, ts_ns, value, ok, reading FROM probe_samples;
 
 -- tumult-lake/src/duckdb_store/maintenance.rs:roots_export_sql()
-SELECT ts_ns, trace_id, span_id, parent_span_id, span_kind, duration_ns, status_code, status_message, service_name, service_version, experiment_id, experiment_name, outcome_status, target_system, target_technology, target_environment, span_attrs['resilience.target.version'] AS target_version, span_attrs['resilience.target.version_source'] AS version_source FROM spans WHERE span_name = 'resilience.experiment' AND experiment_id IS NOT NULL ORDER BY ts_ns, span_id;
+SELECT ts_ns, trace_id, span_id, parent_span_id, span_kind, duration_ns, status_code, status_message, service_name, service_version, experiment_id, experiment_name, outcome_status, target_system, target_technology, target_environment, span_attrs['resilience.target.version'] AS target_version, span_attrs['resilience.target.version_source'] AS version_source FROM spans WHERE spans.span_name = 'resilience.experiment' AND experiment_id IS NOT NULL ORDER BY ts_ns, span_id;
 
 -- tumult-lake/src/duckdb_store/maintenance.rs:SIGHTINGS_EXPORT
 SELECT service_name, environment, service_version, min(first_seen_ns) AS first_seen_ns, max(last_seen_ns) AS last_seen_ns, max(coalesce(last_deployed_ns, first_seen_ns)) AS last_deployed_ns, CAST(max(coalesce(deployments, 1)) AS INTEGER) AS deployments, coalesce(bool_or(sanitized), false) AS sanitized FROM service_version_sightings GROUP BY service_name, environment, service_version ORDER BY service_name, first_seen_ns, service_version, environment;

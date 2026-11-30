@@ -58,7 +58,9 @@ Two more scores run from 0 to 1 and belong to one run:
 - **GameDay score** (`tumult gameday run` and `analyze`). Pass rate 30 %,
   recovery 25 %, load impact 25 % and compliance coverage 20 %. Each run is
   judged against its own RTO. When no run measured a recovery, the recovery
-  is `not measured` and the other three share its weight.
+  is `not measured` and the other three share its weight. An aborted or
+  interrupted run is left out of the pass rate. When no run passed or
+  failed, the pass rate is `none` and the score is 0.
 - **Agentic score** (agentic runs). The share of contracts that passed,
   weighted by their severity.
 

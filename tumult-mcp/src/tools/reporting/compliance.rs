@@ -86,7 +86,7 @@ pub fn compliance(journals_path: &str, framework: &str) -> Result<StructuredRepo
     .ok();
     writeln!(text).ok();
     writeln!(text, "Evidence summary (NOT a compliance determination):").ok();
-    writeln!(text, "  Pass rate: {:.1}%", pass_rate * 100.0).ok();
+    writeln!(text, "  {}", signals.pass_rate_line()).ok();
     writeln!(text, "  {}", signals.recovery_line(DEFAULT_MTTR_TARGET_S)).ok();
     writeln!(text, "  Evidence verdict: {verdict}").ok();
 
@@ -160,7 +160,7 @@ mod tests {
         assert_eq!(result.structured["verdict"], "COMPLIANT (pass-rate only)");
         assert!(
             result.text.contains(
-                "  Pass rate: 100.0%\n  \
+                "  Pass rate: 100.0% (1 passed, 0 failed, 0 with no evidence)\n  \
                  Recovery within target: not measured, no run measured a recovery. \
                  The verdict rests on the pass rate only (reduced assurance).\n  \
                  Evidence verdict: COMPLIANT (pass-rate only)\n"
@@ -169,6 +169,27 @@ mod tests {
             result.text
         );
         assert!(result.text.contains("Digital Operational Resilience Act"));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_run_that_proves_nothing_gives_a_null_pass_rate_and_no_compliant_verdict() {
+        let dir = TempDir::new().unwrap();
+        let journal_path = write_run_journal(dir.path());
+        let mut journal = tumult_core::journal::read_journal(&journal_path).unwrap();
+        journal.status = tumult_core::types::ExperimentStatus::Aborted;
+        tumult_core::journal::write_journal(&journal, &journal_path).unwrap();
+
+        let result = compliance(journal_path.to_str().unwrap(), "dora").unwrap();
+
+        assert_eq!(result.structured["pass_rate"], serde_json::Value::Null);
+        assert_eq!(result.structured["verdict"], "NON-COMPLIANT");
+        assert!(
+            result
+                .text
+                .contains("  Pass rate: none (0 passed, 0 failed, 1 with no evidence)\n"),
+            "{}",
+            result.text
+        );
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

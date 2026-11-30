@@ -275,11 +275,10 @@ fn haltable_sql(scopes: &[String]) -> Bound {
     }
     let scope_predicate = crate::auth::scopes::run_scope_sql(scopes, &mut binds);
     let sql = format!(
-        "SELECT r.id FROM runs r \
-         LEFT JOIN (SELECT experiment_id, any_value(target_environment) AS env \
-                    FROM spans GROUP BY 1) e ON e.experiment_id = r.experiment_id \
+        "SELECT r.id FROM runs r {} \
          WHERE r.state IN ({state_list}) \
-           AND ({scope_predicate})"
+           AND ({scope_predicate})",
+        crate::auth::scopes::run_telemetry_join()
     );
     Bound { sql, binds }
 }
