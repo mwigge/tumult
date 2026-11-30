@@ -43,6 +43,14 @@ pub enum StoreError {
     )]
     SchemaTooNew { stored: i64, supported: i64 },
 
+    /// The backup holds a lake of a later schema than this build knows.
+    /// This build would not open it, so a restore refuses it.
+    #[error(
+        "the backup holds a lake at schema v{backup}, newer than this build supports \
+         (v{supported}); restore it with the build that made it, or a later one"
+    )]
+    BackupTooNew { backup: i64, supported: i64 },
+
     /// A schema step of the open failed, or the ledger of steps does not
     /// fit this build. The error names the step.
     #[error(transparent)]

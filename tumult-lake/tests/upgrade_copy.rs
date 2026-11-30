@@ -1,4 +1,5 @@
-//! The copy of the lake that an open makes before it upgrades the schema.
+//! The copy of the lake that an open makes before it upgrades the schema,
+//! and the schema version that a restore checks.
 //!
 //! An open that will run a schema step on a lake that has a version first
 //! copies the lake file next to it, named with the old and the new version.
@@ -12,7 +13,7 @@ use std::process::Command;
 
 use duckdb::{AccessMode, Config, Connection};
 use tumult_lake::{
-    AnalyticsError, AnalyticsStore, LockError, MigrationError, Store, StoreError,
+    backup, AnalyticsError, AnalyticsStore, LockError, MigrationError, Store, StoreError,
     CURRENT_SCHEMA_VERSION,
 };
 use tumult_otel::logging::testing::capture_json;
@@ -456,5 +457,83 @@ fn a_new_copy_replaces_the_copy_of_an_earlier_upgrade_and_no_other_file() {
         earlier.display().to_string(),
         "{}",
         logs.raw
+    );
+}
+
+#[test]
+fn the_manifest_of_a_backup_names_the_schema_version_of_the_lake() {
+    let dir = tempfile::tempdir().unwrap();
+    let lake = old_lake(dir.path(), "v26-3.0.4");
+    let bundle = dir.path().join("backup");
+
+    backup::create(&lake, &bundle).unwrap();
+
+    let manifest: serde_json::Value =
+        serde_json::from_str(&read(&bundle.join("manifest.json"))).unwrap();
+    assert_eq!(manifest["schema_version"], 26);
+}
+
+#[test]
+fn an_older_backup_restores_and_the_next_open_upgrades_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let lake = old_lake(dir.path(), "v26-3.0.4");
+    let before = contents(&lake);
+    let bundle = dir.path().join("backup");
+    backup::create(&lake, &bundle).unwrap();
+    let folder = dir.path().join("restored");
+    std::fs::create_dir(&folder).unwrap();
+    let restored = folder.join("lake.duckdb");
+
+    backup::restore(&bundle, &restored).unwrap();
+
+    assert_eq!(version(&restored), 26);
+    assert_eq!(contents(&restored), before);
+    Store::open(&restored).unwrap();
+    assert_eq!(version(&restored), CURRENT_SCHEMA_VERSION);
+    assert!(has_ledger(&restored));
+    let copy = copy_of(&restored, 26);
+    assert_eq!(copies(&folder), [name_of(&copy)]);
+    assert_eq!(contents(&copy), before);
+}
+
+#[test]
+fn a_backup_of_a_newer_schema_is_refused_with_a_typed_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let lake = dir.path().join("lake.duckdb");
+    Store::open(&lake).unwrap();
+    let newer = CURRENT_SCHEMA_VERSION + 1;
+    Connection::open(&lake)
+        .unwrap()
+        .execute(
+            "UPDATE schema_meta SET value = ? WHERE key = 'version'",
+            [newer],
+        )
+        .unwrap();
+    let bundle = dir.path().join("backup");
+    backup::create(&lake, &bundle).unwrap();
+    let restored = dir.path().join("restored.duckdb");
+
+    let error = backup::restore(&bundle, &restored).unwrap_err();
+
+    assert!(
+        matches!(
+            error,
+            StoreError::BackupTooNew { backup, supported }
+                if backup == newer && supported == CURRENT_SCHEMA_VERSION
+        ),
+        "{error}"
+    );
+    let message = error.to_string();
+    assert!(
+        message.contains(&format!("schema v{newer}"))
+            && message.contains(&format!("(v{CURRENT_SCHEMA_VERSION})")),
+        "{message}"
+    );
+    assert!(
+        !files(dir.path())
+            .iter()
+            .any(|name| name.starts_with("restored")),
+        "nothing is restored: {:?}",
+        files(dir.path())
     );
 }

@@ -14,7 +14,8 @@
 //! restores with no files.
 //!
 //! An open that upgrades the schema of a lake first copies the lake file
-//! next to it ([`copy_before_upgrade`]).
+//! next to it ([`copy_before_upgrade`]), and a restore refuses a backup of
+//! a later schema than this build knows.
 use crate::file_integrity::{checksum, entry_exists};
 use crate::manual::files::{bring_back, carry, FILE_HASHES_SQL};
 use crate::sql;
@@ -142,13 +143,16 @@ pub fn create(source: &Path, directory: &Path) -> Result<BackupReport, StoreErro
 /// path and reviewing restored schedules/webhook credentials. The files
 /// attached to manual records are brought into the attachments folder next
 /// to `destination` first, each hash-checked, and a file that is there
-/// already is never written again. Returns the files copied.
+/// already is never written again. Returns the files copied. A backup of
+/// an older schema restores as it is; the first open upgrades it.
 ///
 /// # Errors
 /// Rejects incomplete/tampered backups, unsupported versions and existing
 /// paths, a file of the backup that is missing or does not hash to its
-/// name, and a destination whose writer lock another process holds
-/// ([`StoreError::WriterLock`]); then no database is restored.
+/// name, a backup of a later schema than this build knows
+/// ([`StoreError::BackupTooNew`]), and a destination whose writer lock
+/// another process holds ([`StoreError::WriterLock`]); then no database is
+/// restored.
 pub fn restore(directory: &Path, destination: &Path) -> Result<usize, StoreError> {
     let manifest: Manifest =
         serde_json::from_slice(&std::fs::read(directory.join("manifest.json"))?)?;
@@ -158,6 +162,15 @@ pub fn restore(directory: &Path, destination: &Path) -> Result<usize, StoreError
         return Err(StoreError::Internal(
             "unsupported operational backup manifest".into(),
         ));
+    }
+    // From the manifest, before the file is opened: this build may not
+    // open the file of a later build at all. A manifest that names an
+    // older version than the file holds fails the check of the file below.
+    if manifest.schema_version > crate::CURRENT_SCHEMA_VERSION {
+        return Err(StoreError::BackupTooNew {
+            backup: manifest.schema_version,
+            supported: crate::CURRENT_SCHEMA_VERSION,
+        });
     }
     if entry_exists(destination)?
         || entry_exists(Path::new(&format!("{}.wal", destination.display())))?
