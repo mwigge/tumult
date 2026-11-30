@@ -16,6 +16,10 @@
 //! a SQL file under `migrations/`, named `V<n>__<name>.sql`, or a Rust
 //! function for a step that rewrites data.
 //!
+//! Before the first step it runs on a lake that has a version, an open
+//! copies the lake file next to it, named with the old and the new version
+//! (see [`crate::backup::copy_before_upgrade`]). A new lake gets no copy.
+//!
 //! The ledger keeps a checksum of the SQL of each step. An open refuses a
 //! lake whose ledger names a step this build does not know, which a later
 //! build applied, or a step whose SQL has changed since it ran. A step
@@ -28,6 +32,8 @@
 //!   is done;
 //! - the views are made again with `CREATE OR REPLACE`;
 //! - the article nodes of the citation register are upserted.
+
+use std::path::{Path, PathBuf};
 
 use duckdb::{params, Connection, OptionalExt};
 use sha2::{Digest, Sha256};
@@ -168,6 +174,10 @@ const VERSION_INSERT: &str = "
 INSERT INTO schema_meta (key, value) VALUES ('version', ?)
 ";
 
+/// Write every committed change of the lake into its file, so that a copy
+/// of the file holds the whole lake.
+const CHECKPOINT: &str = "CHECKPOINT";
+
 /// Why the schema steps of an open did not all run.
 #[derive(Debug, thiserror::Error)]
 pub enum MigrationError {
@@ -202,9 +212,22 @@ pub enum MigrationError {
          before the upgrade"
     )]
     Unknown { step: i64, name: String },
-    /// The ledger could not be read.
+    /// The ledger, or the version beside it, could not be read.
     #[error("could not read the lake schema ledger: {cause}")]
     Ledger { cause: duckdb::Error },
+    /// The copy of the lake that an open makes before its first step could
+    /// not be made. No step ran, so the lake stays as it was.
+    #[error(
+        "could not copy the lake to {} before the upgrade from schema v{from} to v{to}, \
+         so no schema step ran and the lake stays as it was: {cause}",
+        path.display()
+    )]
+    Copy {
+        from: i64,
+        to: i64,
+        path: PathBuf,
+        cause: std::io::Error,
+    },
     /// A part of the lake that every open makes again could not be made.
     #[error("could not refresh {what} of the lake: {cause}")]
     Refresh {
@@ -222,24 +245,85 @@ struct Applied {
 
 /// Bring the lake behind `conn` to the schema of this build: run the steps
 /// the ledger lacks, then make again what every open makes. The caller
-/// refuses a lake of a later version first.
-pub(crate) fn run(conn: &Connection) -> Result<(), MigrationError> {
-    run_steps(conn, STEPS)?;
+/// refuses a lake of a later version first. `lake` is the file of the
+/// lake, whose writer lock the caller holds, or `None` for a lake in
+/// memory.
+pub(crate) fn run(conn: &Connection, lake: Option<&Path>) -> Result<(), MigrationError> {
+    run_steps(conn, STEPS, lake)?;
     refresh(conn)
 }
 
 /// Check the ledger against `steps`, then run, in order, each step it
-/// does not list.
-fn run_steps(conn: &Connection, steps: &'static [Step]) -> Result<(), MigrationError> {
+/// does not list. Before the first of them, copy the lake file at `lake`.
+fn run_steps(
+    conn: &Connection,
+    steps: &'static [Step],
+    lake: Option<&Path>,
+) -> Result<(), MigrationError> {
     let applied = applied(conn).map_err(|cause| MigrationError::Ledger { cause })?;
     check(&applied, steps)?;
-    for step in steps {
-        if applied.iter().any(|row| row.step == step.number) {
-            continue;
-        }
+    let pending: Vec<&'static Step> = steps
+        .iter()
+        .filter(|step| !applied.iter().any(|row| row.step == step.number))
+        .collect();
+    if let (Some(lake), Some(last)) = (lake, pending.last()) {
+        copy_lake(conn, lake, last.number)?;
+    }
+    for step in pending {
         apply(conn, step)?;
     }
     Ok(())
+}
+
+/// Copy the lake file at `lake` next to it, before the steps bring the
+/// lake to the version `to`. A new lake has no version yet and gets no
+/// copy. Then remove the copies of earlier upgrades, so that the lake
+/// keeps one copy: an older one also misses every write since, and a lake
+/// can be large. A copy that is left is logged and does not stop the open.
+fn copy_lake(conn: &Connection, lake: &Path, to: i64) -> Result<(), MigrationError> {
+    let from = stored_version(conn).map_err(|cause| MigrationError::Ledger { cause })?;
+    let Some(from) = from else {
+        return Ok(());
+    };
+    let path = crate::backup::upgrade_copy_path(lake, from, to);
+    let failed = |cause| MigrationError::Copy {
+        from,
+        to,
+        path: path.clone(),
+        cause,
+    };
+    conn.execute_batch(CHECKPOINT)
+        .map_err(|cause| failed(std::io::Error::other(cause)))?;
+    crate::backup::copy_before_upgrade(lake, &path).map_err(failed)?;
+    tracing::info!(
+        name: "lake.upgrade_copy.made",
+        {
+            lake.schema.from = from,
+            lake.schema.to = to,
+            file.path = %path.display(),
+        },
+        "copied the lake before the upgrade of its schema"
+    );
+    if let Err(error) = crate::backup::remove_older_upgrade_copies(lake, &path) {
+        tracing::warn!(
+            name: "lake.upgrade_copy.remove_failed",
+            { file.path = %lake.display(), error.message = %error },
+            "could not remove the copies of earlier upgrades of the lake"
+        );
+    }
+    Ok(())
+}
+
+/// The version in `schema_meta`, or `None` for a lake that has none yet: a
+/// new lake.
+fn stored_version(conn: &Connection) -> duckdb::Result<Option<i64>> {
+    let has_meta: bool =
+        conn.query_row(crate::sql::store::SCHEMA_META_EXISTS, [], |row| row.get(0))?;
+    if !has_meta {
+        return Ok(None);
+    }
+    conn.query_row(STORED_VERSION, [], |row| row.get(0))
+        .optional()
 }
 
 /// The rows of the ledger, in the order of the steps; none on a lake
@@ -372,6 +456,10 @@ pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         VERSION_RAISE,
         VERSION_INSERT
     ];
+    corpus.push(
+        tumult_test_utils::sql_statement!(CHECKPOINT)
+            .unlinted("sqlfluff has no grammar for CHECKPOINT"),
+    );
     corpus.extend(converge::sql_corpus());
     for step in STEPS {
         let Action::Sql(sql) = step.action else {
