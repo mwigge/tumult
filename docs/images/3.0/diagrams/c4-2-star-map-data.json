@@ -1,0 +1,394 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "C4 level 2: where the Star Map gets its data",
+    "output": "c4-2-star-map-data.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "https://github.com/mwigge/tumult",
+      "revision": "a89fa7b7a66f34fc0c4a13934836d419e14272dd"
+    },
+    "legend": {
+      "entries": {
+        "frontend": {
+          "label": "Tumult container"
+        },
+        "backend": {
+          "label": "Part of tumultd"
+        },
+        "messagebus": {
+          "label": "Background job"
+        },
+        "database": {
+          "label": "Data store"
+        },
+        "external": {
+          "label": "External system"
+        },
+        "cloud": {
+          "label": "Files you edit"
+        }
+      }
+    }
+  },
+  "components": [
+    {
+      "id": "svc",
+      "type": "external",
+      "label": "Your services",
+      "sublabel": "OTel SDK or agent",
+      "pos": [
+        40,
+        40
+      ],
+      "size": [
+        180,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-otlp/src/common.rs",
+          "line": 271,
+          "end_line": 299
+        }
+      ]
+    },
+    {
+      "id": "coll",
+      "type": "external",
+      "label": "OTel Collector",
+      "sublabel": "optional",
+      "pos": [
+        290,
+        40
+      ],
+      "size": [
+        180,
+        64
+      ],
+      "sources": [
+        {
+          "path": "docker/otel-collector-kronika.yaml",
+          "line": 1,
+          "end_line": 35
+        }
+      ]
+    },
+    {
+      "id": "files",
+      "type": "cloud",
+      "label": "org.yaml, manifests",
+      "sublabel": "files on disk",
+      "pos": [
+        1010,
+        40
+      ],
+      "size": [
+        180,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-api/src/lib.rs",
+          "line": 452,
+          "end_line": 479
+        },
+        {
+          "path": "tumult-api/src/handlers/risks.rs",
+          "line": 409,
+          "end_line": 419
+        }
+      ]
+    },
+    {
+      "id": "ingest",
+      "type": "backend",
+      "label": "OTLP ingest",
+      "sublabel": "ports 4317, 4318",
+      "tag": "real time",
+      "pos": [
+        290,
+        220
+      ],
+      "size": [
+        180,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-ingest/src/grpc.rs",
+          "line": 196,
+          "end_line": 242
+        },
+        {
+          "path": "tumult-ingest/src/http.rs",
+          "line": 96,
+          "end_line": 107
+        }
+      ]
+    },
+    {
+      "id": "jobs",
+      "type": "messagebus",
+      "label": "Register sync",
+      "sublabel": "org file every 60 s",
+      "pos": [
+        770,
+        220
+      ],
+      "size": [
+        180,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumultd/src/score_jobs.rs",
+          "line": 150,
+          "end_line": 179
+        }
+      ]
+    },
+    {
+      "id": "writer",
+      "type": "backend",
+      "label": "Single writer",
+      "sublabel": "one write at a time",
+      "pos": [
+        530,
+        300
+      ],
+      "size": [
+        180,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-ingest/src/writer.rs",
+          "line": 150,
+          "end_line": 170
+        }
+      ]
+    },
+    {
+      "id": "cli",
+      "type": "frontend",
+      "label": "tumult CLI",
+      "sublabel": "run, manual, topology",
+      "pos": [
+        40,
+        560
+      ],
+      "size": [
+        180,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-cli/src/commands/run.rs",
+          "line": 303,
+          "end_line": 343
+        },
+        {
+          "path": "tumult-cli/src/commands/topology.rs",
+          "line": 18,
+          "end_line": 34
+        }
+      ]
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "Write API",
+      "sublabel": "journals, records, risks",
+      "tag": "batch",
+      "pos": [
+        290,
+        380
+      ],
+      "size": [
+        180,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-api/src/import.rs",
+          "line": 33,
+          "end_line": 81
+        },
+        {
+          "path": "tumult-api/src/manual.rs",
+          "line": 210,
+          "end_line": 220
+        },
+        {
+          "path": "tumult-api/src/handlers/risks.rs",
+          "line": 544,
+          "end_line": 600
+        }
+      ]
+    },
+    {
+      "id": "build",
+      "type": "backend",
+      "label": "GET /api/starmap",
+      "sublabel": "builds the map",
+      "tag": "30 s cache",
+      "pos": [
+        1010,
+        380
+      ],
+      "size": [
+        180,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-api/src/handlers/starmap.rs",
+          "line": 697,
+          "end_line": 734
+        },
+        {
+          "path": "tumult-api/src/handlers/starmap_cache.rs",
+          "line": 28,
+          "end_line": 59
+        }
+      ]
+    },
+    {
+      "id": "lake",
+      "type": "database",
+      "label": "DuckDB lake",
+      "sublabel": "spans, runs, records, graph",
+      "pos": [
+        530,
+        560
+      ],
+      "size": [
+        180,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/duckdb_store/mod.rs",
+          "line": 140,
+          "end_line": 170
+        }
+      ]
+    },
+    {
+      "id": "page",
+      "type": "frontend",
+      "label": "Star Map page",
+      "sublabel": "in Krönika",
+      "pos": [
+        1010,
+        560
+      ],
+      "size": [
+        180,
+        64
+      ],
+      "sources": [
+        {
+          "path": "web/src/routes/starmap/+page.svelte",
+          "line": 88,
+          "end_line": 110
+        }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "tumultd daemon",
+      "wraps": [
+        "ingest",
+        "jobs",
+        "writer",
+        "api",
+        "build"
+      ],
+      "pad": 24
+    }
+  ],
+  "connections": [
+    {
+      "id": "svc-coll",
+      "from": "svc",
+      "to": "coll",
+      "label": "OTLP"
+    },
+    {
+      "id": "coll-ingest",
+      "from": "coll",
+      "to": "ingest",
+      "label": "spans",
+      "variant": "emphasis"
+    },
+    {
+      "id": "cli-api",
+      "from": "cli",
+      "to": "api",
+      "label": "journals, records"
+    },
+    {
+      "id": "cli-lake",
+      "from": "cli",
+      "to": "lake",
+      "label": "topology, daemon stopped",
+      "variant": "dashed"
+    },
+    {
+      "id": "ingest-writer",
+      "from": "ingest",
+      "to": "writer",
+      "variant": "emphasis"
+    },
+    {
+      "id": "api-writer",
+      "from": "api",
+      "to": "writer"
+    },
+    {
+      "id": "jobs-writer",
+      "from": "jobs",
+      "to": "writer",
+      "label": "register"
+    },
+    {
+      "id": "writer-lake",
+      "from": "writer",
+      "to": "lake",
+      "label": "writes",
+      "variant": "emphasis"
+    },
+    {
+      "id": "files-jobs",
+      "from": "files",
+      "to": "jobs",
+      "label": "functions"
+    },
+    {
+      "id": "files-build",
+      "from": "files",
+      "to": "build",
+      "label": "units, workloads"
+    },
+    {
+      "id": "lake-build",
+      "from": "lake",
+      "to": "build",
+      "label": "reads",
+      "variant": "emphasis"
+    },
+    {
+      "id": "build-page",
+      "from": "build",
+      "to": "page",
+      "label": "JSON",
+      "variant": "emphasis"
+    }
+  ]
+}
