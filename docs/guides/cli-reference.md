@@ -277,6 +277,17 @@ has is skipped, and each pair of files is committed only when both load.
 | `migrate` | | Copy the store to ClickHouse (deprecated; Tumult 3.1 removes ClickHouse) |
 | `import-legacy` | `--analytics-db <ANALYTICS_DB>`, `--kronika-db <KRONIKA_DB>`, `--store <STORE>` | Read the databases of older installs into the store; rows already there are skipped |
 
+`restore` refuses a backup of a newer schema than this build knows, and
+restores nothing:
+
+```text
+the backup holds a lake at schema v28, newer than this build supports (v27); restore it with the build that made it, or a later one
+```
+
+An older backup restores. The first open of the restored lake copies it and
+then upgrades it; see
+[a copy before an upgrade](data-portability.md#a-copy-before-an-upgrade).
+
 A backup and a Parquet export are not the same thing; read
 [Data portability and recovery](data-portability.md) before you rely on
 one. With `TUMULT_CLICKHOUSE_URL` set, `tumult run` writes to ClickHouse

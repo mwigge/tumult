@@ -22,15 +22,16 @@ pub struct Writer {
 
 impl Writer {
     /// Bring the schema up to this build's version, or refuse a lake that
-    /// a later build wrote.
-    pub(crate) fn migrate(&self) -> Result<(), StoreError> {
+    /// a later build wrote. `lake` is the file of the lake: it is copied
+    /// before the first schema step.
+    pub(crate) fn migrate(&self, lake: &std::path::Path) -> Result<(), StoreError> {
         if let Some(stored) = newer_schema(&self.conn)? {
             return Err(StoreError::SchemaTooNew {
                 stored,
                 supported: crate::CURRENT_SCHEMA_VERSION,
             });
         }
-        Ok(crate::migrate::run(&self.conn)?)
+        Ok(crate::migrate::run(&self.conn, Some(lake))?)
     }
 
     /// Have the writer read the time from `clock`: for a test of what it
