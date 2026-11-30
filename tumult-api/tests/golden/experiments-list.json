@@ -771,6 +771,58 @@
     }
   },
   {
+    "request": "q=EXP-ODD",
+    "status": 200,
+    "body": {
+      "count": 1,
+      "experiments": [
+        {
+          "id": "exp-odd",
+          "name": "o'neil_50%",
+          "started_ns": "now - 120000000000 ns",
+          "duration_ns": 5000000000,
+          "trace_id": "trace-exp-odd",
+          "target_system": "o'hare",
+          "target_technology": "postgresql",
+          "target_environment": "demo",
+          "status": "failed",
+          "deviations": "0",
+          "duration_ms": "4200",
+          "journal_only": false,
+          "faults": "injection",
+          "origin": "automated",
+          "review_status": null
+        }
+      ]
+    }
+  },
+  {
+    "request": "q=m-1",
+    "status": 200,
+    "body": {
+      "count": 1,
+      "experiments": [
+        {
+          "id": "m-1",
+          "name": "restore-drill",
+          "started_ns": "now - 7200000000000 ns",
+          "duration_ns": 90500000000,
+          "trace_id": null,
+          "target_system": "database",
+          "target_technology": null,
+          "target_environment": "prod",
+          "status": "passed",
+          "deviations": null,
+          "duration_ms": null,
+          "journal_only": false,
+          "faults": null,
+          "origin": "manual",
+          "review_status": "submitted"
+        }
+      ]
+    }
+  },
+  {
     "request": "name=pg-failover",
     "status": 200,
     "body": {

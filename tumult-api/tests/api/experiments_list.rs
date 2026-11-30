@@ -169,7 +169,7 @@ async fn server(now: i64) -> TestServer {
 
 /// The requests every answer is kept for. Each filter alone, in any case
 /// where the list reads it so, then together, and the requests it refuses.
-const REQUESTS: [&str; 23] = [
+const REQUESTS: [&str; 25] = [
     "",
     "range=24h",
     "range=7d",
@@ -182,6 +182,8 @@ const REQUESTS: [&str; 23] = [
     "q=PG",
     "q=50%25",
     "q=o'neil_",
+    "q=EXP-ODD",
+    "q=m-1",
     "name=pg-failover",
     "origin=automated",
     "origin=manual",
