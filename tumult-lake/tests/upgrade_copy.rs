@@ -421,6 +421,41 @@ fn a_temporary_file_left_by_a_copy_that_was_cut_off_does_not_stop_the_open() {
     assert!(!Path::new(&temp).exists(), "the left-over is gone");
 }
 
+/// A left-over that cannot be removed, such as a folder, is logged. The
+/// copy cannot be made then, so the open fails before any step.
+#[test]
+fn a_left_over_that_cannot_be_removed_is_logged_and_fails_the_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let lake = old_lake(dir.path(), "v26-3.0.4");
+    let before = contents(&lake);
+    let mut temp = copy_of(&lake, 26).into_os_string();
+    temp.push(".tmp");
+    let temp = PathBuf::from(temp);
+    std::fs::create_dir(&temp).unwrap();
+    std::fs::write(temp.join("in the way"), b"").unwrap();
+
+    let logs = capture_json(tracing::Level::INFO, || {
+        let error = Store::open(&lake).err().expect("the open fails");
+        assert!(
+            matches!(
+                &error,
+                StoreError::Migration(MigrationError::Copy { from: 26, .. })
+            ),
+            "{error}"
+        );
+    });
+
+    let failed = logs.named("lake.upgrade_copy.remove_failed");
+    assert_eq!(failed.len(), 1, "{}", logs.raw);
+    assert_eq!(
+        failed[0]["file.path"],
+        temp.display().to_string(),
+        "{}",
+        logs.raw
+    );
+    assert_eq!(contents(&lake), before, "no step ran");
+}
+
 /// Tumult keeps one copy of a lake: the one before its last upgrade.
 #[test]
 fn a_new_copy_replaces_the_copy_of_an_earlier_upgrade_and_no_other_file() {
