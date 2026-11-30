@@ -266,17 +266,17 @@ pub fn sparkline(values: &[f64], width: usize) -> String {
     out
 }
 
-/// Chronological (oldest→newest) success flags mapped to 0.0/1.0 for a trend.
+/// Chronological (oldest→newest) verdicts for a trend: 1.0 for a run that
+/// passed, 0.0 for a run that failed. A run that proves nothing or has not
+/// ended is left out ([`tumult_lake::run_verdict`]).
 #[must_use]
 pub fn success_series(chronological: &[ExperimentRow]) -> Vec<f64> {
     chronological
         .iter()
-        .map(|r| {
-            if StatusKind::of_run(&r.status).is_success() {
-                1.0
-            } else {
-                0.0
-            }
+        .filter_map(|r| match tumult_lake::run_verdict(&r.status)? {
+            RunVerdict::Pass => Some(1.0),
+            RunVerdict::Fail => Some(0.0),
+            RunVerdict::NoEvidence => None,
         })
         .collect()
 }
@@ -298,17 +298,16 @@ pub fn hypothesis_met_series(chronological: &[ExperimentRow]) -> Vec<f64> {
         .collect()
 }
 
-/// Overall success rate (0.0–1.0) across `rows`. Empty input yields 0.0.
+/// Overall success rate (0.0–1.0) across `rows`: the share of the runs
+/// that passed among the runs that passed or failed, as the web counts it.
+/// 0.0 when no run passed or failed.
 #[must_use]
 pub fn success_rate(rows: &[ExperimentRow]) -> f64 {
-    if rows.is_empty() {
+    let verdicts = success_series(rows);
+    if verdicts.is_empty() {
         return 0.0;
     }
-    let ok = rows
-        .iter()
-        .filter(|r| StatusKind::of_run(&r.status).is_success())
-        .count();
-    (ok as f64) / (rows.len() as f64)
+    verdicts.iter().sum::<f64>() / (verdicts.len() as f64)
 }
 
 /// Count experiments per normalised status kind, returned in a stable display
@@ -505,6 +504,23 @@ mod tests {
         ];
         assert!((success_rate(&rows) - 2.0 / 3.0).abs() < 1e-9);
         assert_eq!(success_series(&rows), vec![1.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn a_run_that_proves_nothing_is_left_out_of_the_success_rate_and_its_series() {
+        let rows = vec![
+            exp("a", "completed", 1, 1, None),
+            exp("b", "aborted", 2, 1, None),
+            exp("c", "failed", 3, 1, None),
+            exp("d", "interrupted", 4, 1, None),
+            exp("e", "running", 5, 1, None),
+        ];
+        assert!((success_rate(&rows) - 0.5).abs() < 1e-9);
+        assert_eq!(success_series(&rows), vec![1.0, 0.0]);
+
+        let nothing_judged = vec![exp("a", "aborted", 1, 1, None)];
+        assert!(success_rate(&nothing_judged).abs() < f64::EPSILON);
+        assert!(success_series(&nothing_judged).is_empty());
     }
 
     #[test]
