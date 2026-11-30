@@ -6,6 +6,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [3.0.6] - 2026-11-30
+
+A security release. The SQL guard of `/api/ask` checked only the first
+table of a FROM list, so a viewer who could steer the model could read
+tables outside the allow-list, such as the auth and webhook tables, or rows
+of another environment. Releases 2.19.0 to 3.0.5 are affected; upgrade if
+`/api/ask` is on with an LLM and viewers have access. The lake stays at
+schema v26, so there is no migration. Read the
+[3.0.6 release notes](docs/releases/3.0.6.md).
+
+### Security
+
+- `/api/ask`: the SQL guard checks and scopes every table that generated SQL names, not only the first table of a FROM list, and reads quoted names, CTEs and DuckDB's other ways to name a table as DuckDB does. A viewer can no longer read tables outside the allow-list, such as the auth and webhook tables, through a question. Releases 2.19.0 to 3.0.5 are affected.
+- `curve25519-dalek` 5.1.0 for RUSTSEC-2026-0620, a scalar multiplication bug in its AVX-512 backend. Tumult uses it through the SSH client.
+
+### Changed
+
+- `GET /readyz` of `tumultd` answers JSON when the daemon is ready: `status`, `schema` (the schema version of the lake), `engine` (the DuckDB version) and `storage` (the storage format of the lake file). The status codes are the same as before.
+- The workspace pins `duckdb` with a tilde, `~1.20000.2`, so a lockfile update cannot move the DuckDB engine. Dependabot proposes a duckdb update in a pull request of its own and never merges it by itself.
+- Dependency updates: clap 4.6.7, prost 0.14.6, clickhouse 0.15.2 and the serde and serde_json updates of the demo crates.
+
+### Added
+
+- When the lake opens, it logs `lake.store.opened` with the schema version, the DuckDB engine and the storage format of the lake file.
+
 ## [3.0.5] - 2026-11-25
 
 This release gives Krönika, the web UI, one standard look. Every colour and
