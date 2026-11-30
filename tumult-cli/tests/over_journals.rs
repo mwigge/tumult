@@ -254,7 +254,7 @@ fn compliance_counts_recovery_from_the_runs_that_watched_for_it() {
     let report = printed(&lab, &["compliance", JOURNALS, "--framework", "dora"]);
     assert!(
         report.contains(
-            "  Pass rate: 100.0%\n  \
+            "  Pass rate: 100.0% (1 passed, 0 failed, 0 with no evidence)\n  \
              Recovery within target: not measured, no run measured a recovery. \
              The verdict rests on the pass rate only (reduced assurance).\n  \
              Evidence verdict: COMPLIANT (pass-rate only)\n"
@@ -270,7 +270,7 @@ fn compliance_counts_recovery_from_the_runs_that_watched_for_it() {
     let report = printed(&lab, &["compliance", JOURNALS, "--framework", "dora"]);
     assert!(
         report.contains(
-            "  Pass rate: 100.0%\n  \
+            "  Pass rate: 100.0% (2 passed, 0 failed, 0 with no evidence)\n  \
              Recovery within target: 100.0% of the runs that measured a recovery \
              (1 of 1; 1 against their own RTO, 0 against 30s)\n  \
              Evidence verdict: COMPLIANT\n"
@@ -292,7 +292,7 @@ fn compliance_judges_each_run_against_its_own_rto_and_says_when_none_measured_a_
     assert_eq!(output.status.code(), Some(0), "{report}");
     assert!(
         report.contains(
-            "  Pass rate: 100.0%\n  \
+            "  Pass rate: 100.0% (1 passed, 0 failed, 0 with no evidence)\n  \
              Recovery within target: not measured, no run measured a recovery. \
              The verdict rests on the pass rate only (reduced assurance).\n  \
              Evidence verdict: COMPLIANT (pass-rate only)\n"
@@ -317,7 +317,7 @@ fn compliance_judges_each_run_against_its_own_rto_and_says_when_none_measured_a_
     assert_eq!(output.status.code(), Some(0), "{report}");
     assert!(
         report.contains(
-            "  Pass rate: 50.0%\n  \
+            "  Pass rate: 50.0% (1 passed, 1 failed, 0 with no evidence)\n  \
              Recovery within target: 0.0% of the runs that measured a recovery \
              (0 of 1; 1 against their own RTO, 0 against 30s). \
              Left out: 1 run(s) that measured no recovery.\n  \

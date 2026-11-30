@@ -209,21 +209,27 @@ fn html_footer_names_the_resilience_intelligence_platform() {
 #[test]
 fn compliance_verdict_requires_both_pass_and_recovery() {
     // High pass rate but weak recovery cannot be COMPLIANT.
-    assert_eq!(compliance_verdict(1.0, Some(0.80)), "PARTIAL");
-    assert_eq!(compliance_verdict(1.0, Some(0.50)), "NON-COMPLIANT");
+    assert_eq!(compliance_verdict(Some(1.0), Some(0.80)), "PARTIAL");
+    assert_eq!(compliance_verdict(Some(1.0), Some(0.50)), "NON-COMPLIANT");
     // Both strong.
-    assert_eq!(compliance_verdict(0.96, Some(0.95)), "COMPLIANT");
+    assert_eq!(compliance_verdict(Some(0.96), Some(0.95)), "COMPLIANT");
     // Partial band.
-    assert_eq!(compliance_verdict(0.85, Some(0.80)), "PARTIAL");
+    assert_eq!(compliance_verdict(Some(0.85), Some(0.80)), "PARTIAL");
     // Strong recovery but weak pass rate is not COMPLIANT.
-    assert_eq!(compliance_verdict(0.70, Some(0.99)), "NON-COMPLIANT");
+    assert_eq!(compliance_verdict(Some(0.70), Some(0.99)), "NON-COMPLIANT");
 }
 
 #[test]
 fn compliance_verdict_pass_rate_only_fallback() {
-    assert_eq!(compliance_verdict(0.96, None), "COMPLIANT (pass-rate only)");
-    assert_eq!(compliance_verdict(0.85, None), "PARTIAL (pass-rate only)");
-    assert_eq!(compliance_verdict(0.50, None), "NON-COMPLIANT");
+    assert_eq!(
+        compliance_verdict(Some(0.96), None),
+        "COMPLIANT (pass-rate only)"
+    );
+    assert_eq!(
+        compliance_verdict(Some(0.85), None),
+        "PARTIAL (pass-rate only)"
+    );
+    assert_eq!(compliance_verdict(Some(0.50), None), "NON-COMPLIANT");
 }
 
 #[test]
@@ -260,7 +266,7 @@ fn compliance_runs_over_journal_with_mttr() {
     let out = printed.stdout;
     assert!(
         out.contains(
-            "  Pass rate: 100.0%\n  \
+            "  Pass rate: 100.0% (1 passed, 0 failed, 0 with no evidence)\n  \
              Recovery within target: 100.0% of the runs that measured a recovery \
              (1 of 1; 0 against their own RTO, 1 against 30s)\n  \
              Evidence verdict: COMPLIANT\n"
