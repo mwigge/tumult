@@ -14,7 +14,7 @@
 //! restores with no files.
 //!
 //! An open that upgrades the schema of a lake first copies the lake file
-//! next to it ([`copy_before_upgrade`]), and a restore refuses a backup of
+//! next to it (`copy_before_upgrade`), and a restore refuses a backup of
 //! a later schema than this build knows.
 use crate::file_integrity::{checksum, entry_exists};
 use crate::manual::files::{bring_back, carry, FILE_HASHES_SQL};

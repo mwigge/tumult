@@ -18,7 +18,7 @@
 //!
 //! Before the first step it runs on a lake that has a version, an open
 //! copies the lake file next to it, named with the old and the new version
-//! (see [`crate::backup::copy_before_upgrade`]). A new lake gets no copy.
+//! (see `backup::copy_before_upgrade`). A new lake gets no copy.
 //!
 //! The ledger keeps a checksum of the SQL of each step. An open refuses a
 //! lake whose ledger names a step this build does not know, which a later
