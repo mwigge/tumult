@@ -16,6 +16,7 @@ use duckdb::params;
 
 use crate::error::StoreError;
 use crate::sql;
+use crate::SqlParam;
 use crate::{Reader, Writer};
 
 /// A user record (`users`).
@@ -265,7 +266,7 @@ impl Reader {
     /// # Errors
     /// Returns an error if the query fails.
     pub fn user_by_username(&self, username: &str) -> Result<Option<UserRow>, StoreError> {
-        let rows = self.query_json_rows(&sql::auth::user_by_username(username))?;
+        let rows = self.query_json_rows_bound(sql::auth::USER_BY_USERNAME, &[username])?;
         Ok(rows.first().map(row_to_user))
     }
 
@@ -274,7 +275,7 @@ impl Reader {
     /// # Errors
     /// Returns an error if the query fails.
     pub fn user_by_id(&self, id: &str) -> Result<Option<UserRow>, StoreError> {
-        let rows = self.query_json_rows(&sql::auth::user_by_id(id))?;
+        let rows = self.query_json_rows_bound(sql::auth::USER_BY_ID, &[id])?;
         Ok(rows.first().map(row_to_user))
     }
 
@@ -310,7 +311,8 @@ impl Reader {
         id_hash: &str,
         now_ns: i64,
     ) -> Result<Option<(SessionRow, UserRow)>, StoreError> {
-        let rows = self.query_json_rows(&sql::auth::session_with_user(id_hash, now_ns))?;
+        let params = [SqlParam::Text(id_hash.to_string()), SqlParam::Int(now_ns)];
+        let rows = self.query_json_rows_bound(sql::auth::SESSION_WITH_USER, &params)?;
         Ok(rows
             .first()
             .map(|r| (row_to_session(r), row_to_user_joined(r))))
@@ -328,7 +330,11 @@ impl Reader {
         token_hash: &str,
         now_ns: i64,
     ) -> Result<Option<(TokenRow, UserRow)>, StoreError> {
-        let rows = self.query_json_rows(&sql::auth::token_with_user(token_hash, now_ns))?;
+        let params = [
+            SqlParam::Text(token_hash.to_string()),
+            SqlParam::Int(now_ns),
+        ];
+        let rows = self.query_json_rows_bound(sql::auth::TOKEN_WITH_USER, &params)?;
         Ok(rows
             .first()
             .map(|r| (row_to_token(r), row_to_user_joined(r))))
@@ -340,7 +346,7 @@ impl Reader {
     /// # Errors
     /// Returns an error if the query fails.
     pub fn user_env_scopes(&self, user_id: &str) -> Result<Vec<String>, StoreError> {
-        let rows = self.query_json_rows(&sql::auth::env_scopes(user_id))?;
+        let rows = self.query_json_rows_bound(sql::auth::ENV_SCOPES, &[user_id])?;
         Ok(rows
             .iter()
             .filter_map(|r| r["environment"].as_str().map(str::to_string))

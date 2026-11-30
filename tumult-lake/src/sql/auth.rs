@@ -39,62 +39,39 @@ pub(crate) const USERS: &str = "SELECT * FROM users ORDER BY username";
 
 pub(crate) const TOKENS: &str = "SELECT * FROM tokens ORDER BY created_at_ns DESC, id DESC";
 
-/// The user with the name `username`.
-pub(crate) fn user_by_username(username: &str) -> String {
-    format!(
-        "SELECT * FROM users WHERE username = '{}'",
-        username.replace('\'', "''")
-    )
-}
+/// The user with the name `?`.
+pub(crate) const USER_BY_USERNAME: &str = "SELECT * FROM users WHERE username = ?";
 
-/// The user `id`.
-pub(crate) fn user_by_id(id: &str) -> String {
-    format!(
-        "SELECT * FROM users WHERE id = '{}'",
-        id.replace('\'', "''")
-    )
-}
+/// The user `?`.
+pub(crate) const USER_BY_ID: &str = "SELECT * FROM users WHERE id = ?";
 
-/// The session with the hash `id_hash` that is open at `now_ns`, with its
+/// The session with the hash `?` that is open at the time `?`, with its
 /// user.
-pub(crate) fn session_with_user(id_hash: &str, now_ns: i64) -> String {
-    format!(
-        "SELECT s.id_hash, s.user_id, s.created_at_ns, s.expires_at_ns, \
-                u.id AS u_id, u.username AS u_username, \
-                u.password_hash AS u_password_hash, u.role AS u_role, \
-                u.must_change AS u_must_change, u.disabled AS u_disabled, \
-                u.created_at_ns AS u_created_at_ns \
-         FROM sessions s JOIN users u ON u.id = s.user_id \
-         WHERE s.id_hash = '{}' AND s.expires_at_ns > {now_ns}",
-        id_hash.replace('\'', "''")
-    )
-}
+pub(crate) const SESSION_WITH_USER: &str =
+    "SELECT s.id_hash, s.user_id, s.created_at_ns, s.expires_at_ns, \
+            u.id AS u_id, u.username AS u_username, \
+            u.password_hash AS u_password_hash, u.role AS u_role, \
+            u.must_change AS u_must_change, u.disabled AS u_disabled, \
+            u.created_at_ns AS u_created_at_ns \
+     FROM sessions s JOIN users u ON u.id = s.user_id \
+     WHERE s.id_hash = ? AND s.expires_at_ns > ?";
 
-/// The token with the hash `token_hash` that is valid at `now_ns`, with
-/// its user.
-pub(crate) fn token_with_user(token_hash: &str, now_ns: i64) -> String {
-    format!(
-        "SELECT t.id, t.user_id, t.name, t.token_hash, t.created_at_ns, \
-                t.last_used_at_ns, t.revoked, t.expires_at_ns, \
-                u.id AS u_id, u.username AS u_username, \
-                u.password_hash AS u_password_hash, u.role AS u_role, \
-                u.must_change AS u_must_change, u.disabled AS u_disabled, \
-                u.created_at_ns AS u_created_at_ns \
-         FROM tokens t JOIN users u ON u.id = t.user_id \
-         WHERE t.token_hash = '{}' AND t.revoked = false \
-           AND (t.expires_at_ns IS NULL OR t.expires_at_ns > {now_ns})",
-        token_hash.replace('\'', "''")
-    )
-}
+/// The token with the hash `?` that is valid at the time `?`, with its
+/// user.
+pub(crate) const TOKEN_WITH_USER: &str =
+    "SELECT t.id, t.user_id, t.name, t.token_hash, t.created_at_ns, \
+            t.last_used_at_ns, t.revoked, t.expires_at_ns, \
+            u.id AS u_id, u.username AS u_username, \
+            u.password_hash AS u_password_hash, u.role AS u_role, \
+            u.must_change AS u_must_change, u.disabled AS u_disabled, \
+            u.created_at_ns AS u_created_at_ns \
+     FROM tokens t JOIN users u ON u.id = t.user_id \
+     WHERE t.token_hash = ? AND t.revoked = false \
+       AND (t.expires_at_ns IS NULL OR t.expires_at_ns > ?)";
 
-/// The environments of the user `user_id`.
-pub(crate) fn env_scopes(user_id: &str) -> String {
-    format!(
-        "SELECT environment FROM user_env_scopes WHERE user_id = '{}' \
-         ORDER BY environment",
-        user_id.replace('\'', "''")
-    )
-}
+/// The environments of the user `?`.
+pub(crate) const ENV_SCOPES: &str =
+    "SELECT environment FROM user_env_scopes WHERE user_id = ? ORDER BY environment";
 
 /// The statements of this module, for the SQL corpus.
 #[cfg(test)]
@@ -118,10 +95,10 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         COUNT_REAL_USERS,
         USERS,
         TOKENS,
-        user_by_username("ada"),
-        user_by_id("user-1"),
-        session_with_user("hash", 1_774_980_000_000_000_000),
-        token_with_user("hash", 1_774_980_000_000_000_000),
-        env_scopes("user-1")
+        USER_BY_USERNAME,
+        USER_BY_ID,
+        SESSION_WITH_USER,
+        TOKEN_WITH_USER,
+        ENV_SCOPES
     ]
 }

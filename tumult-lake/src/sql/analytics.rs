@@ -1,6 +1,8 @@
 //! The statements of the analytics store: journals, agentic runs, autopilot
 //! decisions and the export of their tables (`duckdb_store/`).
 
+use crate::RunVerdict;
+
 pub(crate) const EXPERIMENT_EXISTS: &str =
     "SELECT count(*) FROM experiments WHERE experiment_id = ?";
 
@@ -51,6 +53,28 @@ pub(crate) const COUNT_EXPERIMENTS: &str = "SELECT count(*) FROM experiments";
 
 pub(crate) const COUNT_ACTIVITIES: &str = "SELECT count(*) FROM activity_results";
 
+/// The runs of the store counted by their verdict
+/// ([`crate::run_verdict_sql`]), and their pass rate
+/// ([`crate::run_pass_rate_sql`]).
+pub(crate) fn run_tally() -> String {
+    format!(
+        "SELECT
+    count(*) FILTER (WHERE r.verdict = '{pass}') AS passed,
+    count(*) FILTER (WHERE r.verdict = '{fail}') AS failed,
+    count(*) FILTER (WHERE r.verdict = '{no_evidence}') AS no_evidence,
+    {pass_rate} AS pass_rate
+FROM (
+    SELECT {verdict} AS verdict
+    FROM experiments
+) AS r",
+        pass = RunVerdict::Pass.as_str(),
+        fail = RunVerdict::Fail.as_str(),
+        no_evidence = RunVerdict::NoEvidence.as_str(),
+        pass_rate = crate::run_pass_rate_sql("r.verdict"),
+        verdict = crate::run_verdict_sql("status"),
+    )
+}
+
 /// The statements of this module, for the SQL corpus.
 #[cfg(test)]
 pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
@@ -70,6 +94,7 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         CURRENT_DATABASE,
         TABLE_COLUMNS,
         COUNT_EXPERIMENTS,
-        COUNT_ACTIVITIES
+        COUNT_ACTIVITIES,
+        run_tally()
     ]
 }

@@ -83,9 +83,25 @@ impl LockedReader {
     /// execute — including the permission error any external-access attempt
     /// (`read_text`, `read_csv`, …) raises on this connection.
     pub fn query_json_rows(&self, sql: &str) -> Result<Vec<JsonValue>, LockedReaderError> {
+        self.query_json_rows_bound(sql, &[])
+    }
+
+    /// [`Self::query_json_rows`] with `params` bound to the placeholders
+    /// of `sql`, `$1`, `$2` and so on: a value is never part of the text.
+    ///
+    /// # Errors
+    /// As [`Self::query_json_rows`], and when the statement does not use
+    /// exactly the values given.
+    pub fn query_json_rows_bound(
+        &self,
+        sql: &str,
+        params: &[String],
+    ) -> Result<Vec<JsonValue>, LockedReaderError> {
         let fail = |e: duckdb::Error| LockedReaderError::Query(e.to_string());
         let mut stmt = self.conn.prepare(sql).map_err(fail)?;
-        let mut rows = stmt.query([]).map_err(fail)?;
+        let mut rows = stmt
+            .query(duckdb::params_from_iter(params.iter()))
+            .map_err(fail)?;
         // Column names are only available once the statement has executed.
         let names = rows
             .as_ref()
@@ -206,6 +222,19 @@ mod tests {
         let reader = LockedReader::open(&store_path(&dir)).unwrap();
         let rows = reader.query_json_rows("SELECT 42 AS n").unwrap();
         assert_eq!(rows, vec![serde_json::json!({"n": 42})]);
+    }
+
+    #[test]
+    fn a_bound_value_is_data_and_never_part_of_the_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let reader = LockedReader::open(&store_path(&dir)).unwrap();
+        let rows = reader
+            .query_json_rows_bound("SELECT $1 AS v", &["it's'; DROP TABLE spans".to_string()])
+            .unwrap();
+        assert_eq!(
+            rows,
+            vec![serde_json::json!({"v": "it's'; DROP TABLE spans"})]
+        );
     }
 
     #[test]

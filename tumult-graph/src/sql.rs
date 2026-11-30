@@ -90,16 +90,16 @@ pub const INJECTED_FAULTS: &str = "SELECT DISTINCT dst FROM graph_edges WHERE re
 pub const NODE_EXISTS: &str = "SELECT count(*) FROM graph_nodes WHERE id = ?";
 
 /// Query node summaries by kind, optionally filtering the label with a bound
-/// `ILIKE` pattern.
+/// `ILIKE` pattern, where `\` escapes a `%`, a `_` or itself.
 ///
 /// * `with_filter == false` — parameter: `kind`.
 /// * `with_filter == true` — parameters, in order: `kind`, `label_pattern`
-///   (e.g. `%latency%`).
+///   (e.g. `%latency%`, from `tumult_lake::bind::like_contains`).
 #[must_use]
 pub fn nodes_by_kind(with_filter: bool) -> String {
     let mut sql = String::from("SELECT id, kind, label FROM graph_nodes WHERE kind = ?");
     if with_filter {
-        sql.push_str(" AND label ILIKE ?");
+        sql.push_str(" AND label ILIKE ? ESCAPE '\\'");
     }
     sql.push_str(" ORDER BY id");
     sql

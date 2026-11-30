@@ -1,6 +1,6 @@
-//! Shared helpers: time windows, SQL quoting/predicates, per-user
-//! environment scoping, the read-only-reader wrapper and small row→JSON
-//! reducers used by the query handlers.
+//! Shared helpers: time windows, SQL predicates with bound values,
+//! per-user environment scoping, the read-only-reader wrapper and small
+//! row→JSON reducers used by the query handlers.
 
 use crate::error::ApiError;
 use std::collections::HashMap;
@@ -10,7 +10,8 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::Json;
 use serde_json::{json, Value};
-use tumult_lake::{scope, Reader, RunVerdict, SqlParam, Store};
+use tumult_lake::bind::{Binds, Bound};
+use tumult_lake::{scope, Reader, SqlParam, Store};
 
 // ---------------------------------------------------------------------------
 // helpers
@@ -85,11 +86,6 @@ pub(crate) fn windows(range: &str) -> Option<((i64, i64), (i64, i64))> {
     Some(((from, to), (from - secs * 1_000_000_000, from)))
 }
 
-/// Quote a user-supplied string as a SQL string literal.
-pub(crate) fn sql_string(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "''"))
-}
-
 /// How a run can end, in the spelling of the journal.
 const RUN_ENDINGS: [&str; 6] = [
     "completed",
@@ -103,18 +99,23 @@ const RUN_ENDINGS: [&str; 6] = [
 /// The predicate of the `outcome` filter on a list of runs: one of
 /// [`RUN_ENDINGS`] in any case, or `incomplete` for a run that has not
 /// ended. `span` and `log` are the aliases that
-/// [`tumult_lake::run_outcome_sql`] takes.
+/// [`tumult_lake::run_outcome_sql`] takes; the ending is bound in `binds`.
 ///
 /// # Errors
 /// The message of the `400` answer when `outcome` is neither.
-pub(crate) fn run_outcome_where(outcome: &str, span: &str, log: &str) -> Result<String, String> {
+pub(crate) fn run_outcome_where(
+    outcome: &str,
+    span: &str,
+    log: &str,
+    binds: &mut Binds,
+) -> Result<String, String> {
     let wanted = outcome.to_ascii_lowercase();
     let status = tumult_lake::run_outcome_sql(span, log);
     if wanted == "incomplete" {
         return Ok(format!("{status} IS NULL"));
     }
     if RUN_ENDINGS.contains(&wanted.as_str()) {
-        return Ok(format!("{status} = {}", sql_string(&wanted)));
+        return Ok(format!("{status} = {}", binds.text(&wanted)));
     }
     Err(format!(
         "invalid outcome {wanted:?}; expected {}|incomplete",
@@ -122,47 +123,19 @@ pub(crate) fn run_outcome_where(outcome: &str, span: &str, log: &str) -> Result<
     ))
 }
 
-/// Quote a user-supplied substring for `ILIKE … ESCAPE '\'` (contains-match).
-pub(crate) fn sql_contains(s: &str) -> String {
-    let esc = s
-        .replace('\\', "\\\\")
-        .replace('%', "\\%")
-        .replace('_', "\\_")
-        .replace('\'', "''");
-    format!("'%{esc}%'")
-}
-
-/// Quote a user-supplied string as an `ILIKE` pattern with no wildcards —
-/// a case-insensitive exact match (`%`/`_` escaped, use with `ESCAPE '\'`).
-pub(crate) fn sql_ieq(s: &str) -> String {
-    let esc = s
-        .replace('\\', "\\\\")
-        .replace('%', "\\%")
-        .replace('_', "\\_")
-        .replace('\'', "''");
-    format!("'{esc}'")
-}
-
 /// Time-window predicate on `ts_ns`.
 pub(crate) fn w(from: i64, to: i64) -> String {
     format!("ts_ns >= {from} AND ts_ns < {to}")
 }
 
-/// The run pass rate, as an SQL aggregate over runs: the share of the runs
-/// that passed among the runs that passed or failed. A run that proves
-/// nothing (aborted, interrupted) and a run that has not ended are in
-/// neither part ([`tumult_lake::run_verdict`]). `span` is the alias of a
-/// row of `run_roots` and `log` the alias of its row of `run_completions`,
-/// as for [`tumult_lake::run_outcome_sql`]. The card of the home page, its
+/// The run pass rate, as an SQL aggregate over runs, by the rule of the
+/// lake ([`tumult_lake::run_pass_rate_sql`]). `span` is the alias of a row
+/// of `run_roots` and `log` the alias of its row of `run_completions`, as
+/// for [`tumult_lake::run_outcome_sql`]. The card of the home page, its
 /// sparkline, its targets and the answer of `/api/ask` all read this one.
 pub(crate) fn run_pass_rate_sql(span: &str, log: &str) -> String {
     let verdict = tumult_lake::run_verdict_sql(&tumult_lake::run_outcome_sql(span, log));
-    format!(
-        "count(*) FILTER (WHERE {verdict} = '{pass}') \
-         / nullif(count(*) FILTER (WHERE {verdict} IN ('{pass}', '{fail}')), 0)",
-        pass = RunVerdict::Pass.as_str(),
-        fail = RunVerdict::Fail.as_str(),
-    )
+    tumult_lake::run_pass_rate_sql(&verdict)
 }
 
 /// The principal's scopes as one bound parameter: a JSON list, or null for
@@ -186,9 +159,14 @@ pub(crate) fn in_scopes(n: usize, column: &str) -> String {
 /// EXISTS predicate scoping spans/logs rows to an in-scope experiment
 /// trace: `target_environment` lives only on the root span, so child spans
 /// and log rows reach it through `trace_id` correlation. Rows with no
-/// in-scope linkage are hidden from scoped principals (fail closed).
-pub(crate) fn env_trace_exists(alias: &str, scopes: &[String]) -> Option<String> {
-    scope::in_list("se.target_environment", scopes).map(|env| {
+/// in-scope linkage are hidden from scoped principals (fail closed). The
+/// names of `scopes` are bound in `binds`.
+pub(crate) fn env_trace_exists(
+    alias: &str,
+    scopes: &[String],
+    binds: &mut Binds,
+) -> Option<String> {
+    scope::in_list("se.target_environment", scopes, binds).map(|env| {
         format!("EXISTS (SELECT 1 FROM spans se WHERE se.trace_id = {alias}.trace_id AND {env})")
     })
 }
@@ -208,11 +186,13 @@ pub(crate) fn attr_kv(s: &str) -> Option<(&str, &str)> {
 /// (`log_attrs` / `resource_attrs` columns) and — via `span_alias` — for the
 /// traces list (`EXISTS` over any span of the trace). `attr` keeps only
 /// rows where the key has exactly the value in either map; `attr_not`
-/// excludes them (NULL-safe: rows lacking the key survive `attr_not`).
+/// excludes them (NULL-safe: rows lacking the key survive `attr_not`). The
+/// keys and values are bound in `binds`.
 pub(crate) fn attr_wheres(
     attr: Option<&str>,
     attr_not: Option<&str>,
     key_cols: (&str, &str),
+    binds: &mut Binds,
 ) -> Result<Vec<String>, String> {
     let (a, b) = key_cols;
     let mut wheres = Vec::new();
@@ -220,22 +200,16 @@ pub(crate) fn attr_wheres(
         let Some((k, v)) = attr_kv(raw) else {
             return Err(format!("invalid attr {raw:?}; expected k=v"));
         };
-        wheres.push(format!(
-            "({a}[{}] = {v} OR {b}[{}] = {v})",
-            sql_string(k),
-            sql_string(k),
-            v = sql_string(v)
-        ));
+        let (k, v) = (binds.text(k), binds.text(v));
+        wheres.push(format!("({a}[{k}] = {v} OR {b}[{k}] = {v})"));
     }
     if let Some(raw) = attr_not.filter(|s| !s.is_empty()) {
         let Some((k, v)) = attr_kv(raw) else {
             return Err(format!("invalid attr_not {raw:?}; expected k=v"));
         };
+        let (k, v) = (binds.text(k), binds.text(v));
         wheres.push(format!(
-            "NOT (COALESCE({a}[{}] = {v}, false) OR COALESCE({b}[{}] = {v}, false))",
-            sql_string(k),
-            sql_string(k),
-            v = sql_string(v)
+            "NOT (COALESCE({a}[{k}] = {v}, false) OR COALESCE({b}[{k}] = {v}, false))"
         ));
     }
     Ok(wheres)
@@ -274,9 +248,16 @@ where
     .map_err(internal)
 }
 
+/// The rows of the statement `stmt`, run with its bound values.
+pub(crate) fn bound_rows(reader: &Reader, stmt: &Bound) -> Result<Vec<Value>, String> {
+    reader
+        .query_json_rows_bound(&stmt.sql, stmt.binds.params())
+        .map_err(|e| e.to_string())
+}
+
 /// First row's `v` column as `f64` (`None` when no rows or NULL).
-pub(crate) fn scalar(reader: &Reader, sql: &str) -> Result<Option<f64>, String> {
-    let rows = reader.query_json_rows(sql).map_err(|e| e.to_string())?;
+pub(crate) fn scalar(reader: &Reader, stmt: &Bound) -> Result<Option<f64>, String> {
+    let rows = bound_rows(reader, stmt)?;
     Ok(rows
         .first()
         .and_then(|r| r.get("v"))
@@ -284,8 +265,8 @@ pub(crate) fn scalar(reader: &Reader, sql: &str) -> Result<Option<f64>, String> 
 }
 
 /// `{ts, v}` rows as a JSON array (bucketed series).
-pub(crate) fn series(reader: &Reader, sql: &str) -> Result<Vec<Value>, String> {
-    let rows = reader.query_json_rows(sql).map_err(|e| e.to_string())?;
+pub(crate) fn series(reader: &Reader, stmt: &Bound) -> Result<Vec<Value>, String> {
+    let rows = bound_rows(reader, stmt)?;
     Ok(rows
         .iter()
         .filter_map(|r| {
@@ -339,7 +320,7 @@ pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         sql_fragment!(
             "SELECT count(*) AS n FROM run_roots AS s \
              LEFT JOIN run_completions AS l ON s.experiment_id = l.experiment_id WHERE {}",
-            run_outcome_where("incomplete", "s", "l").expect("an outcome")
+            run_outcome_where("incomplete", "s", "l", &mut Binds::new()).expect("an outcome")
         ),
         sql_fragment!(
             "SELECT count(*) AS n FROM run_roots WHERE {}",
@@ -356,9 +337,14 @@ pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         ),
         sql_fragment!(
             "SELECT count(*) AS n FROM logs WHERE {}",
-            attr_wheres(Some("k=v"), Some("a=b"), ("log_attrs", "resource_attrs"))
-                .expect("valid filters")
-                .join(" AND ")
+            attr_wheres(
+                Some("k=v"),
+                Some("a=b"),
+                ("log_attrs", "resource_attrs"),
+                &mut Binds::new()
+            )
+            .expect("valid filters")
+            .join(" AND ")
         ),
     ]
 }

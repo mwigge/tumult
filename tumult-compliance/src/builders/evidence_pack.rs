@@ -9,6 +9,7 @@ use tumult_core::compliance::{
     requirement_id, Requirement, EVIDENCE_DISCLAIMER, REQUIREMENTS, REQUIREMENTS_VERSION,
 };
 use tumult_core::types::TesterKind;
+use tumult_lake::bind::Binds;
 use tumult_lake::{scope, MaturityDailyRow, Reader, ScoreInputs, SqlParam};
 
 use super::dr::{self, Objectives};
@@ -511,15 +512,19 @@ pub fn build_evidence_pack(
         envs.join(",")
     );
     // Provenance joins the exact scored manual record, never a display name.
+    let mut binds = Binds::new();
+    let scope = scope::and(scope::in_list("target_environment", envs, &mut binds));
     let manual_rows = reader
-        .query_json_rows(&format!(
-            "SELECT id, experiment_name AS name, executed_at_ns, entered_by, entered_at_ns, \
-             reviewed_by, reviewed_at_ns, exercise_type, rto_target_s, \
-             recovery_time_s AS rto_measured_s, rpo_target_s, rpo_measured_s, tester_kind \
-             FROM manual_experiments \
-             WHERE status = 'verified'{} ORDER BY executed_at_ns DESC",
-            scope::and(scope::in_list("target_environment", envs)),
-        ))
+        .query_json_rows_bound(
+            &format!(
+                "SELECT id, experiment_name AS name, executed_at_ns, entered_by, entered_at_ns, \
+                 reviewed_by, reviewed_at_ns, exercise_type, rto_target_s, \
+                 recovery_time_s AS rto_measured_s, rpo_target_s, rpo_measured_s, tester_kind \
+                 FROM manual_experiments \
+                 WHERE status = 'verified'{scope} ORDER BY executed_at_ns DESC"
+            ),
+            binds.params(),
+        )
         .map_err(|e| e.to_string())?;
     let manual_by_id: BTreeMap<String, &Value> = manual_rows
         .iter()
@@ -748,16 +753,20 @@ pub fn build_evidence_pack(
     }
 
     // Attestation appendix: one entry per verified manual record.
+    let mut binds = Binds::new();
+    let scope = scope::and(scope::in_list("target_environment", envs, &mut binds));
     let attested = reader
-        .query_json_rows(&format!(
-            "SELECT id, experiment_name AS name, exercise_type, executed_at_ns, entered_by, \
-             entered_at_ns, reviewed_by, reviewed_at_ns, attestation, framework_refs, \
-             rto_target_s, recovery_time_s AS rto_measured_s, rpo_target_s, rpo_measured_s, \
-             data_verified, plan_id \
-             FROM manual_experiments WHERE status = 'verified'{} \
-             ORDER BY experiment_name, executed_at_ns DESC",
-            scope::and(scope::in_list("target_environment", envs)),
-        ))
+        .query_json_rows_bound(
+            &format!(
+                "SELECT id, experiment_name AS name, exercise_type, executed_at_ns, entered_by, \
+                 entered_at_ns, reviewed_by, reviewed_at_ns, attestation, framework_refs, \
+                 rto_target_s, recovery_time_s AS rto_measured_s, rpo_target_s, rpo_measured_s, \
+                 data_verified, plan_id \
+                 FROM manual_experiments WHERE status = 'verified'{scope} \
+                 ORDER BY experiment_name, executed_at_ns DESC"
+            ),
+            binds.params(),
+        )
         .map_err(|e| e.to_string())?;
     let dr_types = house.params.dr_exercise_types();
     if !attested.is_empty() {

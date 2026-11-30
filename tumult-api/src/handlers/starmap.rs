@@ -41,6 +41,7 @@ use tumult_graph::starmap::{
     StarMap, StarQuery, SuppressionRow, SystemRow, WorkloadRow, DEFAULT_BUDGET, MAX_BUDGET,
     MAX_DEPTH,
 };
+use tumult_lake::bind::{Binds, Bound};
 use tumult_lake::{scope, Reader, RunVerdict};
 use tumult_risk::{CoverageStatus, Inputs, Report, Risk};
 
@@ -50,7 +51,9 @@ use crate::handlers::starmap_cache::{
     CachedMap, Miss, StarMapCache, REFRESH_FLOOR, RETRY_AFTER, TTL,
 };
 use crate::handlers::{conformance, risks};
-use crate::sql_util::{invalid_range, now_ns, parse_range, with_reader, PARENT_LOOKBACK_NS};
+use crate::sql_util::{
+    bound_rows, invalid_range, now_ns, parse_range, with_reader, PARENT_LOOKBACK_NS,
+};
 use crate::ApiState;
 
 const DEFAULT_RANGE: &str = "7d";
@@ -283,19 +286,26 @@ fn capped_sql(sql: &str, limit: usize) -> String {
 }
 
 /// The framework references of the verified manual records of the window.
-fn manual_refs_sql(window: &Window) -> String {
-    let scope = scope::and(scope::in_list("m.target_environment", &window.envs));
-    format!(
+fn manual_refs_sql(window: &Window) -> Bound {
+    let mut binds = Binds::new();
+    let scope = scope::and(scope::in_list(
+        "m.target_environment",
+        &window.envs,
+        &mut binds,
+    ));
+    let sql = format!(
         "SELECT m.id AS id, unnest(m.framework_refs) AS reference \
          FROM manual_experiments m \
          WHERE m.status = 'verified' AND m.executed_at_ns >= {} \
          AND m.executed_at_ns < {}{scope}",
         window.from_ns, window.to_ns
-    )
+    );
+    Bound { sql, binds }
 }
 
 /// The graph nodes of the kind `kind`, one of the fixed kinds the Star Map
-/// reads.
+/// reads. The kind is written into the statement: it is taken only from
+/// that fixed list, never from a request.
 fn nodes_of_kind_sql(kind: &str) -> String {
     format!("SELECT id, label FROM graph_nodes WHERE kind = '{kind}'")
 }
@@ -303,10 +313,17 @@ fn nodes_of_kind_sql(kind: &str) -> String {
 /// Q1, the service catalogue: one row per distinct resource-attribute
 /// tuple. Experiment root spans are left out because their target columns
 /// name the system under test, not the system the runner belongs to.
-fn services_sql(window: &Window) -> String {
+fn services_sql(window: &Window) -> Bound {
+    // A key is written into the statement: it is taken only from the fixed
+    // attribute names below, never from a request.
     let attr = |key: &str| format!("NULLIF(resource_attrs['{key}'], '')");
-    let scope = scope::and(scope::in_list("target_environment", &window.envs));
-    format!(
+    let mut binds = Binds::new();
+    let scope = scope::and(scope::in_list(
+        "target_environment",
+        &window.envs,
+        &mut binds,
+    ));
+    let sql = format!(
         "SELECT service_name AS service, {} AS entity_id, {} AS entity_tier, \
          {} AS entity_owner, NULLIF(target_system, '') AS system, {} AS component, \
          NULLIF(target_environment, '') AS environment, {} AS k8s_namespace, \
@@ -323,7 +340,8 @@ fn services_sql(window: &Window) -> String {
         attr("k8s.deployment.name"),
         window.from_ns,
         window.to_ns,
-    )
+    );
+    Bound { sql, binds }
 }
 
 fn services(
@@ -331,7 +349,7 @@ fn services(
     window: &Window,
     levels: &BTreeMap<String, &'static str>,
 ) -> Result<Vec<ServiceRow>, String> {
-    let found = rows(reader, &services_sql(window))?;
+    let found = bound_rows(reader, &services_sql(window))?;
     Ok(found
         .iter()
         .filter_map(|row| {
@@ -361,10 +379,19 @@ fn services(
 /// the parent by the window plus [`PARENT_LOOKBACK_NS`] before it, so a
 /// call whose parent started more than an hour before the window opened
 /// is not counted.
-fn calls_sql(window: &Window) -> String {
-    let child = scope::and(scope::in_list("c.target_environment", &window.envs));
-    let parent = scope::and(scope::in_list("p.target_environment", &window.envs));
-    format!(
+fn calls_sql(window: &Window) -> Bound {
+    let mut binds = Binds::new();
+    let child = scope::and(scope::in_list(
+        "c.target_environment",
+        &window.envs,
+        &mut binds,
+    ));
+    let parent = scope::and(scope::in_list(
+        "p.target_environment",
+        &window.envs,
+        &mut binds,
+    ));
+    let sql = format!(
         "SELECT p.service_name AS client, c.service_name AS server, COUNT(*) AS calls, \
          COUNT(*) FILTER (WHERE c.status_code = 'Error') AS errors, \
          AVG(c.duration_ns) AS avg_duration_ns \
@@ -376,11 +403,12 @@ fn calls_sql(window: &Window) -> String {
         from = window.from_ns,
         to = window.to_ns,
         parent_from = window.from_ns - PARENT_LOOKBACK_NS,
-    )
+    );
+    Bound { sql, binds }
 }
 
 fn calls(reader: &Reader, window: &Window) -> Result<Vec<CallRow>, String> {
-    let found = rows(reader, &calls_sql(window))?;
+    let found = bound_rows(reader, &calls_sql(window))?;
     Ok(found
         .iter()
         .filter_map(|row| {
@@ -403,13 +431,22 @@ fn calls(reader: &Reader, window: &Window) -> Result<Vec<CallRow>, String> {
 /// sent no trace. The outcome of a run is on its root or its completion
 /// log; a run completes after it starts, so only logs since the window
 /// opened are read.
-fn runs_sql(window: &Window) -> String {
-    let span_scope = scope::and(scope::in_list("s.target_environment", &window.envs));
-    let manual_scope = scope::and(scope::in_list("m.target_environment", &window.envs));
+fn runs_sql(window: &Window) -> Bound {
+    let mut binds = Binds::new();
+    let span_scope = scope::and(scope::in_list(
+        "s.target_environment",
+        &window.envs,
+        &mut binds,
+    ));
+    let manual_scope = scope::and(scope::in_list(
+        "m.target_environment",
+        &window.envs,
+        &mut binds,
+    ));
     let (from, to) = (window.from_ns, window.to_ns);
     let status = tumult_lake::run_outcome_sql("s", "l");
     let completions = tumult_lake::run_completions_sql(Some(from));
-    format!(
+    let sql = format!(
         "SELECT s.experiment_id AS id, any_value(s.experiment_name) AS experiment, \
          any_value(s.target_system) AS system, any_value(s.target_environment) AS environment, \
          MIN(s.ts_ns) AS started_ns, \
@@ -426,7 +463,8 @@ fn runs_sql(window: &Window) -> String {
          FROM manual_experiments m \
          WHERE m.status = 'verified' AND m.outcome_status != 'inconclusive' \
            AND m.executed_at_ns >= {from} AND m.executed_at_ns < {to}{manual_scope}"
-    )
+    );
+    Bound { sql, binds }
 }
 
 /// The scorecard's rule: a run fails by its verdict
@@ -445,7 +483,7 @@ fn failed(status: Option<&str>) -> Option<bool> {
 }
 
 fn runs(reader: &Reader, window: &Window) -> Result<Vec<RunRow>, String> {
-    let found = rows(reader, &runs_sql(window))?;
+    let found = bound_rows(reader, &runs_sql(window))?;
     Ok(found
         .iter()
         .filter_map(|row| {
@@ -634,7 +672,7 @@ fn covers(reader: &Reader, window: &Window, limit: usize) -> Result<Capped<Cover
             })
         })
         .collect();
-    let manual = rows(reader, &manual_refs_sql(window))?;
+    let manual = bound_rows(reader, &manual_refs_sql(window))?;
     out.extend(manual.iter().filter_map(|row| {
         Some(CoverRow {
             from: CoverFrom::Manual(text(row, "id")?),
@@ -1310,19 +1348,23 @@ mod tests {
             to_ns: 200,
             envs: vec!["demo".into(), "o'hare".into()],
         };
-        let scope = "IN ('demo', 'o''hare')";
         let q = services_sql(&window);
-        assert!(q.contains("ts_ns >= 100 AND ts_ns < 200"));
-        assert!(q.contains(&format!("target_environment {scope}")));
-        assert!(q.contains("span_name <> 'resilience.experiment'"));
-        assert!(q.contains("resource_attrs['resilience.target.component']"));
-        assert!(!q.contains("resilience.target.name"));
+        assert!(q.sql.contains("ts_ns >= 100 AND ts_ns < 200"));
+        assert!(q.sql.contains("target_environment IN ($1, $2)"));
+        assert!(q.sql.contains("span_name <> 'resilience.experiment'"));
+        assert!(q
+            .sql
+            .contains("resource_attrs['resilience.target.component']"));
+        assert!(!q.sql.contains("resilience.target.name"));
+        assert_eq!(q.binds.params(), ["demo", "o'hare"]);
         let q = calls_sql(&window);
-        assert!(q.contains(&format!("c.target_environment {scope}")));
-        assert!(q.contains(&format!("p.target_environment {scope}")));
+        assert!(q.sql.contains("c.target_environment IN ($1, $2)"));
+        assert!(q.sql.contains("p.target_environment IN ($3, $4)"));
+        assert_eq!(q.binds.params(), ["demo", "o'hare", "demo", "o'hare"]);
         let q = runs_sql(&window);
-        assert!(q.contains(&format!("s.target_environment {scope}")));
-        assert!(q.contains(&format!("m.target_environment {scope}")));
+        assert!(q.sql.contains("s.target_environment IN ($1, $2)"));
+        assert!(q.sql.contains("m.target_environment IN ($3, $4)"));
+        assert_eq!(q.binds.params(), ["demo", "o'hare", "demo", "o'hare"]);
     }
 
     #[test]
@@ -1333,7 +1375,7 @@ mod tests {
             to_ns: 3 * hour,
             envs: vec![],
         };
-        let q = calls_sql(&window);
+        let q = calls_sql(&window).sql;
         assert!(q.contains(&format!(
             "c.ts_ns >= {} AND c.ts_ns < {}",
             2 * hour,
@@ -1343,7 +1385,7 @@ mod tests {
             q.contains(&format!("p.ts_ns >= {hour} AND p.ts_ns < {}", 3 * hour)),
             "the parent side reaches one hour before the window: {q}"
         );
-        let q = runs_sql(&window);
+        let q = runs_sql(&window).sql;
         assert!(
             q.contains(&tumult_lake::run_completions_sql(Some(2 * hour))),
             "the completion log join is bounded: {q}"
@@ -1547,7 +1589,7 @@ mod tests {
             to_ns: 200,
             envs: vec![],
         };
-        assert!(!services_sql(&open).contains("target_environment IN"));
-        assert!(!calls_sql(&open).contains(" IN ("));
+        assert!(!services_sql(&open).sql.contains("target_environment IN"));
+        assert!(!calls_sql(&open).sql.contains(" IN ("));
     }
 }

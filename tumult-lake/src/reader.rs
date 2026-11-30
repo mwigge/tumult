@@ -82,4 +82,11 @@ impl Reader {
     pub(crate) fn execute_batch(&self, sql: &str) -> Result<(), StoreError> {
         Ok(self.conn.execute_batch(sql)?)
     }
+
+    /// One statement on the read connection with `params` bound to its
+    /// placeholders, in order. Crate-internal: the lake exporter runs
+    /// `COPY ... TO ? (FORMAT PARQUET)` with the path of the file bound.
+    pub(crate) fn execute_bound(&self, sql: &str, params: &[&str]) -> Result<usize, StoreError> {
+        Ok(self.conn.execute(sql, duckdb::params_from_iter(params))?)
+    }
 }

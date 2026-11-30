@@ -8,7 +8,7 @@ use crate::query_row::QueryRow;
 use crate::sql;
 use crate::telemetry;
 
-use super::{AnalyticsStore, StoreStats};
+use super::{AnalyticsStore, RunTally, StoreStats};
 
 impl AnalyticsStore {
     /// # Errors
@@ -114,6 +114,30 @@ impl AnalyticsStore {
             // DuckDB count(*) is never negative; i64 → usize is safe on 64-bit targets.
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             activity_count: act_count as usize,
+        })
+    }
+
+    /// How the runs of the store ended, counted by their verdict, and their
+    /// pass rate: the rule the web reads too. An aborted or interrupted run
+    /// proves nothing and is neither a pass nor a failure.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the query fails.
+    #[must_use = "callers must use the returned run tally"]
+    pub fn run_tally(&self) -> Result<RunTally, AnalyticsError> {
+        let mut stmt = self.conn.prepare(&sql::analytics::run_tally())?;
+        let (passed, failed, no_evidence, pass_rate): (i64, i64, i64, Option<f64>) = stmt
+            .query_row(params![], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })?;
+        // DuckDB count(*) is never negative; i64 → usize is safe on 64-bit targets.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        Ok(RunTally {
+            passed: passed as usize,
+            failed: failed as usize,
+            no_evidence: no_evidence as usize,
+            pass_rate,
         })
     }
 
@@ -288,5 +312,72 @@ mod tests {
             )
             .unwrap();
         assert!(rows.is_empty());
+    }
+
+    /// A store with one run of each of `endings`.
+    fn store_of(endings: &[ExperimentStatus]) -> AnalyticsStore {
+        let s = AnalyticsStore::in_memory().unwrap();
+        for (n, ending) in endings.iter().enumerate() {
+            s.ingest_journal(&sample_journal(&format!("run-{n}"), ending.clone()))
+                .unwrap();
+        }
+        s
+    }
+
+    #[test]
+    fn the_runs_count_by_their_verdict_and_a_run_that_proves_nothing_is_no_failure() {
+        let s = store_of(&[
+            ExperimentStatus::Completed,
+            ExperimentStatus::Deviated,
+            ExperimentStatus::Failed,
+            ExperimentStatus::Halted,
+            ExperimentStatus::Aborted,
+            ExperimentStatus::Interrupted,
+        ]);
+
+        let tally = s.run_tally().unwrap();
+
+        assert_eq!(
+            tally,
+            crate::RunTally {
+                passed: 1,
+                failed: 3,
+                no_evidence: 2,
+                pass_rate: Some(0.25),
+            }
+        );
+        assert_eq!(
+            tally.to_string(),
+            "25% (1 passed, 3 failed, 2 with no evidence)"
+        );
+    }
+
+    #[test]
+    fn a_store_where_no_run_passed_or_failed_has_no_pass_rate() {
+        let s = store_of(&[ExperimentStatus::Aborted, ExperimentStatus::Interrupted]);
+
+        let tally = s.run_tally().unwrap();
+
+        assert_eq!(tally.pass_rate, None);
+        assert_eq!(
+            tally.to_string(),
+            "none (0 passed, 0 failed, 2 with no evidence)"
+        );
+    }
+
+    #[test]
+    fn the_pass_rate_shows_as_a_whole_percent_rounded_to_the_nearest() {
+        let s = store_of(&[
+            ExperimentStatus::Completed,
+            ExperimentStatus::Completed,
+            ExperimentStatus::Deviated,
+        ]);
+
+        let tally = s.run_tally().unwrap();
+
+        assert_eq!(
+            tally.to_string(),
+            "67% (2 passed, 1 failed, 0 with no evidence)"
+        );
     }
 }

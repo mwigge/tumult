@@ -19,6 +19,7 @@ use axum::response::IntoResponse;
 use axum::{Extension, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use tumult_lake::bind::Binds;
 use tumult_lake::scope;
 
 use crate::auth::Principal;
@@ -79,19 +80,26 @@ pub(crate) async fn topology(
     let Some((cur, _)) = windows(range) else {
         return Err(bad(invalid_range(range)));
     };
-    let (window, cwindow) = windows_sql(cur, &principal.env_scopes);
+    // A statement reads one of the two windows, and the values of that one.
+    let (mut binds, mut cbinds) = (Binds::new(), Binds::new());
+    let window = window_sql(cur, &principal.env_scopes, &mut binds);
+    let cwindow = call_window_sql(cur, &principal.env_scopes, &mut cbinds);
     let body = with_reader(&state.db_path, move |reader| {
-        let query = |sql: &str| reader.query_json_rows(sql).map_err(|e| e.to_string());
+        let query = |sql: &str, binds: &Binds| {
+            reader
+                .query_json_rows_bound(sql, binds.params())
+                .map_err(|e| e.to_string())
+        };
         // Nodes: one per service and one per tumult target, with health
         // aggregates over their spans.
-        let mut nodes = query(&service_nodes_sql(&window))?;
-        nodes.extend(query(&target_nodes_sql(&window))?);
+        let mut nodes = query(&service_nodes_sql(&window), &binds)?;
+        nodes.extend(query(&target_nodes_sql(&window), &binds)?);
 
         // Edges: parent→child service hops (a differing span name keeps
         // intra-service calls visible as self-loops), plus service→target
         // calls from the target attribute.
-        let mut edges = query(&service_edges_sql(&cwindow))?;
-        edges.extend(query(&target_edges_sql(&window))?);
+        let mut edges = query(&service_edges_sql(&cwindow), &cbinds)?;
+        edges.extend(query(&target_edges_sql(&window), &binds)?);
 
         // Busiest first, capped at 100 nodes; edges to trimmed nodes drop.
         nodes
@@ -131,23 +139,27 @@ pub(crate) async fn topology(
     Ok(Json(body))
 }
 
-/// The window `cur` in the environments `scopes`, as the conditions to
-/// append to a query of spans and to a query that joins child spans `c`
-/// to their parents `p`. Edge queries join spans to itself: qualify the
-/// window there, and bound the parent side too so the join never scans
-/// the whole table. Scoped principals see only the graph of their own
-/// environments.
-fn windows_sql(cur: (i64, i64), scopes: &[String]) -> (String, String) {
+/// The window `cur` in the environments `scopes`, bound in `binds`, as
+/// the conditions to append to a query of spans. Scoped principals see
+/// only the graph of their own environments.
+fn window_sql(cur: (i64, i64), scopes: &[String], binds: &mut Binds) -> String {
     let mut window = format!(" AND {}", w(cur.0, cur.1));
+    window.push_str(&scope::and(env_trace_exists("spans", scopes, binds)));
+    window
+}
+
+/// [`window_sql`] for a query that joins child spans `c` to their parents
+/// `p`. Edge queries join spans to itself: qualify the window there, and
+/// bound the parent side too so the join never scans the whole table.
+fn call_window_sql(cur: (i64, i64), scopes: &[String], binds: &mut Binds) -> String {
     let mut cwindow = format!(
         " AND c.ts_ns >= {} AND c.ts_ns < {to} AND p.ts_ns >= {} AND p.ts_ns < {to}",
         cur.0,
         cur.0 - PARENT_LOOKBACK_NS,
         to = cur.1,
     );
-    window.push_str(&scope::and(env_trace_exists("spans", scopes)));
-    cwindow.push_str(&scope::and(env_trace_exists("c", scopes)));
-    (window, cwindow)
+    cwindow.push_str(&scope::and(env_trace_exists("c", scopes, binds)));
+    cwindow
 }
 
 /// One node per service, with health aggregates over its spans in
@@ -207,8 +219,11 @@ fn target_edges_sql(window: &str) -> String {
 #[cfg(test)]
 pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
     let cur = (1_774_900_000_000_000_000, 1_774_986_400_000_000_000);
-    let (window, cwindow) = windows_sql(cur, &["prod".to_string()]);
-    let (open, copen) = windows_sql(cur, &[]);
+    let prod = ["prod".to_string()];
+    let window = window_sql(cur, &prod, &mut Binds::new());
+    let cwindow = call_window_sql(cur, &prod, &mut Binds::new());
+    let open = window_sql(cur, &[], &mut Binds::new());
+    let copen = call_window_sql(cur, &[], &mut Binds::new());
     tumult_test_utils::sql_statements![
         service_nodes_sql(&window),
         target_nodes_sql(&window),
