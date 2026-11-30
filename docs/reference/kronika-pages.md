@@ -826,6 +826,13 @@ of its register, and the DR detail of each manual DR record in its
 attestation appendix. The appendix names a DORA citation of a record by
 its registry id, such as `dora.art24.6`.
 
+The DORA pack also lists what each stored day was scored with: the version
+of the function register, the first 12 characters of the hash of the house
+parameters, and the version of the requirement registry. Days with the same
+inputs share a line. A day stored before Tumult 3.0.7 shows `not
+recorded`. See
+[what each stored day keeps](../guides/dora-score.md#what-each-stored-day-keeps).
+
 Under Independence, a pack counts the tests of its register that name an
 external tester. It reads the tester of each manual record. A run names
 its tester only in its journal, and the lake does not keep it, so no run
