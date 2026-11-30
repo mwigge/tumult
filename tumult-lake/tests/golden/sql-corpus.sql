@@ -1633,6 +1633,34 @@ INSERT INTO users VALUES ('legacy', 'legacy', '!', 'viewer', FALSE, TRUE, 0);
 -- is the same, but the catalog differs from a new lake. Write it again.
 ALTER TABLE approval_requests ALTER COLUMN break_glass SET DEFAULT FALSE;
 
+-- tumult-lake/migrations/V28__score_input_history.sql
+-- Step 28, DORA gap G11: keep the inputs of the score. The function
+-- register is written again on every sync, so each version of it is kept,
+-- and each set of house parameters. Each stored day names the register
+-- version, the parameters hash and the requirement registry version it
+-- was scored with. A day stored before this step reads NULL there. No key
+-- and no index, like the other tables that receive writes. Each statement
+-- is IF NOT EXISTS, like the DDL of step 26.
+CREATE TABLE IF NOT EXISTS ict_register_history (
+    version BIGINT NOT NULL,
+    content_hash VARCHAR NOT NULL,
+    register_json VARCHAR NOT NULL,
+    recorded_at_ns BIGINT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS house_params_history (
+    params_hash VARCHAR NOT NULL,
+    params_json VARCHAR NOT NULL,
+    recorded_at_ns BIGINT NOT NULL
+);
+
+ALTER TABLE requirement_status_daily ADD COLUMN IF NOT EXISTS register_version BIGINT;
+ALTER TABLE requirement_status_daily ADD COLUMN IF NOT EXISTS params_hash VARCHAR;
+ALTER TABLE requirement_status_daily ADD COLUMN IF NOT EXISTS registry_version VARCHAR;
+ALTER TABLE maturity_daily ADD COLUMN IF NOT EXISTS register_version BIGINT;
+ALTER TABLE maturity_daily ADD COLUMN IF NOT EXISTS params_hash VARCHAR;
+ALTER TABLE maturity_daily ADD COLUMN IF NOT EXISTS registry_version VARCHAR;
+
 -- tumult-lake/src/sql/analytics.rs:EXPERIMENT_EXISTS
 SELECT count(*) FROM experiments WHERE experiment_id = ?;
 
@@ -1850,19 +1878,37 @@ INSERT INTO ict_function_services (function_id, kind, pattern, position) VALUES 
 DELETE FROM requirement_status_daily WHERE as_of = DATE '1970-01-01' + CAST(? AS INTEGER) AND function_id = ? AND requirement_id = ?;
 
 -- tumult-lake/src/sql/ict.rs:INSERT_REQUIREMENT_STATUS
-INSERT INTO requirement_status_daily (as_of, function_id, requirement_id, status, value, source, computed_at_ns) VALUES (DATE '1970-01-01' + CAST(? AS INTEGER), ?, ?, ?, ?, ?, ?);
+INSERT INTO requirement_status_daily (as_of, function_id, requirement_id, status, value, source, computed_at_ns, register_version, params_hash, registry_version) VALUES (DATE '1970-01-01' + CAST(? AS INTEGER), ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- tumult-lake/src/sql/ict.rs:DELETE_MATURITY
 DELETE FROM maturity_daily WHERE as_of = DATE '1970-01-01' + CAST(? AS INTEGER) AND lei = ?;
 
 -- tumult-lake/src/sql/ict.rs:INSERT_MATURITY
-INSERT INTO maturity_daily (as_of, lei, level, index_value, unknown_share, source, computed_at_ns) VALUES (DATE '1970-01-01' + CAST(? AS INTEGER), ?, ?, ?, ?, ?, ?);
+INSERT INTO maturity_daily (as_of, lei, level, index_value, unknown_share, source, computed_at_ns, register_version, params_hash, registry_version) VALUES (DATE '1970-01-01' + CAST(? AS INTEGER), ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- tumult-lake/src/sql/ict.rs:NEWEST_REGISTER_VERSION
+SELECT version, content_hash FROM ict_register_history ORDER BY version DESC LIMIT 1;
+
+-- tumult-lake/src/sql/ict.rs:INSERT_REGISTER_VERSION
+INSERT INTO ict_register_history (version, content_hash, register_json, recorded_at_ns) VALUES (?, ?, ?, ?);
+
+-- tumult-lake/src/sql/ict.rs:PARAMS_KEPT
+SELECT count(*) > 0 FROM house_params_history WHERE params_hash = ?;
+
+-- tumult-lake/src/sql/ict.rs:INSERT_PARAMS
+INSERT INTO house_params_history (params_hash, params_json, recorded_at_ns) VALUES (?, ?, ?);
+
+-- tumult-lake/src/sql/ict.rs:PRUNE_REGISTER_HISTORY
+DELETE FROM ict_register_history WHERE recorded_at_ns < ? AND version < (SELECT max(version) FROM ict_register_history) AND version NOT IN (SELECT register_version FROM requirement_status_daily WHERE register_version IS NOT NULL) AND version NOT IN (SELECT register_version FROM maturity_daily WHERE register_version IS NOT NULL);
+
+-- tumult-lake/src/sql/ict.rs:PRUNE_PARAMS_HISTORY
+DELETE FROM house_params_history WHERE recorded_at_ns < ? AND recorded_at_ns < (SELECT max(recorded_at_ns) FROM house_params_history) AND params_hash NOT IN (SELECT params_hash FROM requirement_status_daily WHERE params_hash IS NOT NULL) AND params_hash NOT IN (SELECT params_hash FROM maturity_daily WHERE params_hash IS NOT NULL);
 
 -- tumult-lake/src/sql/ict.rs:status_between(20_500, 20_530, 1_000)
-SELECT * FROM (SELECT CAST(datediff('day', DATE '1970-01-01', as_of) AS BIGINT) AS as_of_day, function_id, requirement_id, status, value, source FROM requirement_status_daily WHERE as_of BETWEEN DATE '1970-01-01' + CAST(20500 AS INTEGER) AND DATE '1970-01-01' + CAST(20530 AS INTEGER) ORDER BY as_of DESC, function_id DESC, requirement_id DESC LIMIT 1000) AS newest ORDER BY as_of_day, function_id, requirement_id;
+SELECT * FROM (SELECT CAST(datediff('day', DATE '1970-01-01', as_of) AS BIGINT) AS as_of_day, function_id, requirement_id, status, value, source, register_version, params_hash, registry_version FROM requirement_status_daily WHERE as_of BETWEEN DATE '1970-01-01' + CAST(20500 AS INTEGER) AND DATE '1970-01-01' + CAST(20530 AS INTEGER) ORDER BY as_of DESC, function_id DESC, requirement_id DESC LIMIT 1000) AS newest ORDER BY as_of_day, function_id, requirement_id;
 
 -- tumult-lake/src/sql/ict.rs:maturity_between(20_500, 20_530)
-SELECT CAST(datediff('day', DATE '1970-01-01', as_of) AS BIGINT) AS as_of_day, lei, level, index_value, unknown_share, source FROM maturity_daily WHERE lei = ? AND as_of BETWEEN DATE '1970-01-01' + CAST(20500 AS INTEGER) AND DATE '1970-01-01' + CAST(20530 AS INTEGER) ORDER BY as_of;
+SELECT CAST(datediff('day', DATE '1970-01-01', as_of) AS BIGINT) AS as_of_day, lei, level, index_value, unknown_share, source, register_version, params_hash, registry_version FROM maturity_daily WHERE lei = ? AND as_of BETWEEN DATE '1970-01-01' + CAST(20500 AS INTEGER) AND DATE '1970-01-01' + CAST(20530 AS INTEGER) ORDER BY as_of;
 
 -- tumult-lake/src/sql/ict.rs:prune_status(20_400)
 DELETE FROM requirement_status_daily WHERE as_of < DATE '1970-01-01' + CAST(20400 AS INTEGER);
@@ -4031,6 +4077,12 @@ SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR
 
 -- tumult-lake/src/lake.rs:fingerprint_sql(maturity_daily)
 SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'maturity_daily') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM maturity_daily t);
+
+-- tumult-lake/src/lake.rs:fingerprint_sql(ict_register_history)
+SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'ict_register_history') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM ict_register_history t);
+
+-- tumult-lake/src/lake.rs:fingerprint_sql(house_params_history)
+SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'house_params_history') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM house_params_history t);
 
 -- tumult-lake/src/lake.rs:fingerprint_sql(entity_versions)
 SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'entity_versions') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM entity_versions t);

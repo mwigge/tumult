@@ -127,8 +127,8 @@ pub use forecast::{
 };
 #[cfg(feature = "duckdb")]
 pub use ict::{
-    is_critical_or_important, IctFunction, IctFunctionService, IctLegalEntity, IctRegister,
-    MaturityDailyRow, PlannedTest, RequirementStatusRow,
+    input_hash, is_critical_or_important, IctFunction, IctFunctionService, IctLegalEntity,
+    IctRegister, MaturityDailyRow, PlannedTest, RequirementStatusRow, ScoreInputs,
 };
 #[cfg(feature = "duckdb")]
 pub use lake_lock::{lock_path, LakeInUse, LakeLock, LockError};
