@@ -290,12 +290,12 @@ fn apply(conn: &Connection, step: &'static Step) -> Result<(), MigrationError> {
         name: step.name,
         cause,
     };
-    conn.execute_batch("BEGIN TRANSACTION").map_err(failed)?;
+    conn.execute_batch(crate::sql::tx::BEGIN).map_err(failed)?;
     if let Err(cause) = apply_in_tx(conn, step) {
         crate::store::rollback(conn);
         return Err(failed(cause));
     }
-    conn.execute_batch("COMMIT").map_err(failed)
+    conn.execute_batch(crate::sql::tx::COMMIT).map_err(failed)
 }
 
 /// The body of the transaction of [`apply`].
