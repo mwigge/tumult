@@ -7,6 +7,8 @@ license.workspace = true
 
 [dependencies]
 serde.workspace = true
+# The binder only: no embedded store.
+tumult-lake = { path = "../tumult-lake", default-features = false }
 serde_yaml.workspace = true
 thiserror.workspace = true
 
