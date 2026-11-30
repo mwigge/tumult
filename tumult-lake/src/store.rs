@@ -134,6 +134,7 @@ impl Store {
                 supported: schema::CURRENT_SCHEMA_VERSION,
             });
         }
+        conn.set_prepared_statement_cache_capacity(crate::writer::STATEMENT_CACHE);
         Ok(Writer {
             conn,
             clock: crate::lake::now_ns,
