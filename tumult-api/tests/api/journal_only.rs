@@ -391,6 +391,53 @@ async fn a_scoped_question_about_the_pass_rate_is_not_answered_for_every_environ
     assert_eq!(answer.get("rows"), None, "{answer}");
 }
 
+/// The one run of a lake that holds it only as a journal, and the rows of
+/// the answer of `/api/ask` to `question` there.
+async fn answered_for_a_journal(question: &str) -> (Journal, Value) {
+    let (srv, run) = one_deviated_run().await;
+    let (status, answer) = asked(&srv, question, None).await;
+    assert_eq!(status, 200, "{answer}");
+    (run, answer["rows"].clone())
+}
+
+#[tokio::test]
+async fn asked_which_experiments_failed_the_answer_names_a_run_that_sent_no_trace() {
+    let (run, rows) = answered_for_a_journal("Which experiments failed?").await;
+
+    assert_eq!(
+        rows,
+        json!([{
+            "experiment_id": run.experiment_id,
+            "experiment_name": TITLE,
+            "status": "deviated",
+        }])
+    );
+}
+
+#[tokio::test]
+async fn asked_for_the_recent_experiments_the_answer_lists_a_run_that_sent_no_trace() {
+    let (run, rows) = answered_for_a_journal("Show recent experiments").await;
+
+    assert_eq!(
+        rows,
+        json!([{
+            "experiment_id": run.experiment_id,
+            "experiment_name": TITLE,
+            "started_ns": run.started_at_ns,
+            "status": "deviated",
+        }])
+    );
+}
+
+#[tokio::test]
+async fn asked_for_the_experiments_per_day_the_answer_counts_a_run_that_sent_no_trace() {
+    let (run, rows) = answered_for_a_journal("Experiments per day").await;
+
+    let day_ns = 86_400 * NS;
+    let day_s = run.started_at_ns / day_ns * day_ns / NS;
+    assert_eq!(rows, json!([{"day_s": day_s, "experiments": 1}]));
+}
+
 #[tokio::test]
 async fn the_deviation_rate_and_its_sparkline_leave_out_a_run_that_sent_no_counter() {
     let (srv, run) = one_deviated_run().await;

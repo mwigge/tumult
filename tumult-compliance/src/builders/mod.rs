@@ -259,10 +259,11 @@ fn issue_stats(
         .query_json_rows_bound(
             &format!(
                 "SELECT s.experiment_name AS name, s.ts_ns AS ts, {} AS status \
-                 FROM run_roots s LEFT JOIN run_completions l ON s.experiment_id = l.experiment_id \
+                 FROM run_roots s {} \
                  WHERE s.experiment_name IS NOT NULL \
                    AND s.ts_ns >= {from_ns} AND s.ts_ns < {to_ns}{scope} ORDER BY s.ts_ns",
                 tumult_lake::run_outcome_sql("s", "l"),
+                tumult_lake::run_completion_join_sql("s", "l", None),
             ),
             binds.params(),
         )

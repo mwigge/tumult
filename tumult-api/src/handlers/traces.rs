@@ -253,8 +253,9 @@ fn traces_sql(span_where: &str, trace_where: &str) -> String {
                   ROW_NUMBER() OVER (PARTITION BY trace_id ORDER BY ts_ns) AS rn \
            FROM spans WHERE parent_span_id IS NULL \
          ) r ON r.trace_id = t.trace_id AND r.rn = 1 \
-         LEFT JOIN run_completions l ON t.experiment_id = l.experiment_id \
-         {trace_where} ORDER BY t.started_ns DESC LIMIT 200"
+         {} \
+         {trace_where} ORDER BY t.started_ns DESC LIMIT 200",
+        tumult_lake::run_completion_join_sql("t", "l", None)
     )
 }
 

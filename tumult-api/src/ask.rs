@@ -49,12 +49,15 @@ const QUERY_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Curated question → SQL pairs. These answer the demo's showcase questions
 /// with zero LLM involvement and double as few-shot examples in the prompt.
-/// A run is a row of `run_roots`, as the experiments card counts it. A run
-/// says how it ended by the rule of [`tumult_lake::run_outcome_sql`], and
-/// failed by its verdict ([`tumult_lake::run_verdict_sql`]). The pass rate
-/// is the one of the card ([`run_pass_rate_sql`]).
+/// A run is a row of `run_roots`, as the experiments card counts it, with
+/// or without a trace. A run says how it ended by the rule of
+/// [`tumult_lake::run_outcome_sql`], over the completion join of the lake
+/// ([`completion_join`]), and failed by its verdict
+/// ([`tumult_lake::run_verdict_sql`]). The pass rate is the one of the card
+/// ([`run_pass_rate_sql`]).
 static GOLDEN: LazyLock<[(&str, String); 6]> = LazyLock::new(|| {
     let outcome = tumult_lake::run_outcome_sql("s", "l");
+    let completions = completion_join();
     [
         (
             "how many experiments ran",
@@ -63,7 +66,7 @@ static GOLDEN: LazyLock<[(&str, String); 6]> = LazyLock::new(|| {
         (
             "what is the pass rate",
             format!(
-                "SELECT {} AS pass_rate FROM run_roots s {COMPLETION_JOIN}",
+                "SELECT {} AS pass_rate FROM run_roots s {completions}",
                 run_pass_rate_sql("s", "l")
             ),
         ),
@@ -71,9 +74,8 @@ static GOLDEN: LazyLock<[(&str, String); 6]> = LazyLock::new(|| {
             "which experiments failed",
             format!(
                 "SELECT s.experiment_id, s.experiment_name, {outcome} AS status \
-                 FROM spans s {COMPLETION_JOIN} \
-                 WHERE s.span_name = 'resilience.experiment' \
-                   AND {} = '{}' \
+                 FROM run_roots s {completions} \
+                 WHERE {} = '{}' \
                  ORDER BY s.ts_ns DESC",
                 tumult_lake::run_verdict_sql(&outcome),
                 RunVerdict::Fail.as_str()
@@ -89,8 +91,7 @@ static GOLDEN: LazyLock<[(&str, String); 6]> = LazyLock::new(|| {
         (
             "experiments per day",
             "SELECT (ts_ns // 86400000000000) * 86400000000000 // 1000000000 AS day_s, \
-             COUNT(*) AS experiments FROM spans \
-             WHERE span_name = 'resilience.experiment' \
+             COUNT(*) AS experiments FROM run_roots \
              GROUP BY 1 ORDER BY 1"
                 .into(),
         ),
@@ -99,16 +100,17 @@ static GOLDEN: LazyLock<[(&str, String); 6]> = LazyLock::new(|| {
             format!(
                 "SELECT s.experiment_id, s.experiment_name, s.ts_ns AS started_ns, \
                  {outcome} AS status \
-                 FROM spans s {COMPLETION_JOIN} \
-                 WHERE s.span_name = 'resilience.experiment' \
+                 FROM run_roots s {completions} \
                  ORDER BY s.ts_ns DESC LIMIT 20"
             ),
         ),
     ]
 });
 
-/// The join that gives the root span `s` of a run its completion log `l`.
-const COMPLETION_JOIN: &str = "LEFT JOIN run_completions l ON s.experiment_id = l.experiment_id";
+/// The join that gives the root `s` of a run its completion log `l`.
+fn completion_join() -> String {
+    tumult_lake::run_completion_join_sql("s", "l", None)
+}
 
 /// Lowercase, collapse whitespace, strip trailing punctuation.
 fn normalize(question: &str) -> String {
@@ -160,7 +162,7 @@ fn schema_prompt() -> String {
          {endings}. Runs stored by an older version say it only in their \
          completion log, as log_attrs['status'] with a capital; \
          run_completions holds the last completion log of each run. For the \
-         outcome of a run, {COMPLETION_JOIN} to the root span s and read \
+         outcome of a run, {completions} to the root span s and read \
          {outcome}. A run failed where {verdict} = '{failed}'.\n\
          - Pass/fail counters: metric_sums rows with \
          metric_name = 'tumult.experiments.total' and \
@@ -177,6 +179,7 @@ fn schema_prompt() -> String {
          EXAMPLES\n\
          {examples}",
         endings = "'completed'|'deviated'|'failed'|'aborted'|'interrupted'|'halted'",
+        completions = completion_join(),
         outcome = tumult_lake::run_outcome_sql("s", "l"),
         verdict = tumult_lake::run_verdict_sql(&tumult_lake::run_outcome_sql("s", "l")),
         failed = RunVerdict::Fail.as_str(),
