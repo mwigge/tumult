@@ -51,7 +51,7 @@ fn gameday_runs_all_experiments() {
 }
 
 #[test]
-fn gameday_score_reflects_failures() {
+fn an_aborted_run_of_a_gameday_is_left_out_of_its_pass_rate() {
     use crate::types::{GameDay, GameDayExperiment, ScoringConfig};
 
     let gameday = GameDay {
@@ -95,14 +95,68 @@ fn gameday_score_reflects_failures() {
     )
     .expect("gameday should succeed even with deviations");
 
-    assert_eq!(result.experiment_journals.len(), 2);
-    // One completed, one aborted → pass_rate = 0.5
-    assert!(result.resilience_score.pass_rate < 1.0);
-    // Compliance: ART-1 met (pass), ART-2 not met (fail) → 0.5
-    assert!(result.resilience_score.compliance_coverage < 1.0);
+    let statuses: Vec<_> = result
+        .experiment_journals
+        .iter()
+        .map(|j| &j.status)
+        .collect();
+    assert_eq!(
+        statuses,
+        [&ExperimentStatus::Completed, &ExperimentStatus::Aborted]
+    );
+    // The aborted run proves nothing: one run passed of the one judged.
+    assert_eq!(result.resilience_score.pass_rate, Some(1.0));
+    // ART-1 has a run that passed, ART-2 none.
+    assert!((result.resilience_score.compliance_coverage - 0.5).abs() < 1e-9);
     // No run watched for recovery, so the other three share its weight:
-    // (0.5*0.3 + 1.0*0.25 + 0.5*0.2) / 0.75 = 0.67 → NON-COMPLIANT
+    // (1.0*0.3 + 1.0*0.25 + 0.5*0.2) / 0.75 = 0.87, PARTIAL.
     assert_eq!(result.resilience_score.recovery_compliance, None);
+    assert!(
+        (result.resilience_score.overall - 0.65 / 0.75).abs() < 1e-9,
+        "{:?}",
+        result.resilience_score
+    );
+    assert_eq!(result.compliance_status, "PARTIAL");
+}
+
+#[test]
+fn a_gameday_where_every_run_was_aborted_has_no_pass_rate_and_scores_0() {
+    use crate::types::{GameDay, GameDayExperiment, ScoringConfig};
+
+    let gameday = GameDay {
+        title: "Aborted GameDay".into(),
+        description: None,
+        tags: vec![],
+        regulatory: None,
+        load: None,
+        experiments: vec![GameDayExperiment {
+            path: "abort.toon".into(),
+            compliance_maps: vec![],
+        }],
+        scoring: ScoringConfig::default(),
+    };
+    let mut aborts = experiment_with_hypothesis();
+    if let Some(ref mut hyp) = aborts.steady_state_hypothesis {
+        hyp.probes[0].tolerance = Some(Tolerance::Regex {
+            pattern: "^NEVER_MATCH$".into(),
+        });
+    }
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(MockExecutor::always_succeed());
+    let controls = Arc::new(ControlRegistry::new());
+
+    let result = run_gameday(&gameday, &[aborts], &executor, &controls, &default_config())
+        .expect("gameday should succeed");
+
+    assert_eq!(
+        result.experiment_journals[0].status,
+        ExperimentStatus::Aborted
+    );
+    assert_eq!(result.resilience_score.pass_rate, None);
+    assert!(
+        result.resilience_score.overall.abs() < f64::EPSILON,
+        "{:?}",
+        result.resilience_score
+    );
     assert_eq!(result.compliance_status, "NON-COMPLIANT");
 }
 
