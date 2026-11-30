@@ -11,6 +11,7 @@ use axum::response::IntoResponse;
 use axum::Json;
 use serde_json::{json, Value};
 use tumult_lake::bind::{Binds, Bound};
+use tumult_lake::query::Built;
 use tumult_lake::{scope, Reader, SqlParam, Store};
 
 // ---------------------------------------------------------------------------
@@ -252,6 +253,14 @@ where
 pub(crate) fn bound_rows(reader: &Reader, stmt: &Bound) -> Result<Vec<Value>, String> {
     reader
         .query_json_rows_bound(&stmt.sql, stmt.binds.params())
+        .map_err(|e| e.to_string())
+}
+
+/// The rows of the statement `stmt` built at run time, run with its bound
+/// values.
+pub(crate) fn built_rows(reader: &Reader, stmt: &Built) -> Result<Vec<Value>, String> {
+    reader
+        .query_json_rows_bound(&stmt.sql, &stmt.params)
         .map_err(|e| e.to_string())
 }
 
