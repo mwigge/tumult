@@ -143,7 +143,9 @@ The summary of more than one run and the summary of the store give the
 pass rate: the share of the runs that passed among the runs that passed or
 failed. An aborted or interrupted run proves nothing, so it is in neither
 part. The Overview page, the MCP tool `tumult_coverage` and the signals
-of `tumult recommend` count the runs the same way.
+of `tumult recommend` count the runs the same way. So do
+[`tumult compliance`](#tumult-compliance) and the GameDay score, which
+read journal files.
 
 ## tumult export
 
