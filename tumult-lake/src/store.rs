@@ -10,6 +10,7 @@ use duckdb::{params, AccessMode, Config, Connection};
 use crate::error::StoreError;
 use crate::reader::Reader;
 use crate::schema;
+use crate::sql;
 use crate::writer::Writer;
 
 /// Total attempts an open makes before reporting the store as locked.
@@ -68,13 +69,18 @@ pub struct Store {
 }
 
 impl Store {
-    /// Open (creating if needed) the store at `path`, run schema migrations,
-    /// and return a handle. The store directory is created with mode `0o700`.
+    /// Open (creating if needed) the store at `path`, run the schema steps
+    /// it lacks, and return a handle. The store directory is created with
+    /// mode `0o700`.
     ///
     /// # Errors
     ///
-    /// Returns [`StoreError::StoreLocked`] if another process holds the store
-    /// read-write, or another error if the file cannot be opened or migrated.
+    /// Returns [`StoreError::WriterLock`] if another process holds the
+    /// writer lock of the lake, [`StoreError::StoreLocked`] if another
+    /// process holds the store read-write, [`StoreError::SchemaTooNew`] for
+    /// a lake that a later build wrote, [`StoreError::Migration`] when a
+    /// schema step fails or the ledger of steps does not fit this build, or
+    /// another error if the file cannot be opened.
     pub fn open(path: &Path) -> Result<Self, StoreError> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
@@ -102,7 +108,6 @@ impl Store {
     }
 
     /// A handle to an existing store file WITHOUT opening any connection.
-    /// Readers in other processes require the daemon writer to be stopped.
     #[must_use]
     pub fn at(path: &Path) -> Self {
         Self {
@@ -110,17 +115,20 @@ impl Store {
         }
     }
 
-    /// Open the single-writer read-write connection.
+    /// Open the single-writer read-write connection. It takes a share of
+    /// the writer lock of the lake ([`crate::LakeLock`]) first, and holds
+    /// it as long as the writer lives. The writers of one process share
+    /// the lock; the daemon keeps one `Writer` by construction (one
+    /// channel, one task).
     ///
     /// # Errors
     ///
-    /// Returns [`StoreError::StoreLocked`] if ANOTHER PROCESS holds a
-    /// read-write connection to the same file. (Within one process,
-    /// `duckdb-rs` shares a single instance per path, so the daemon keeps
-    /// exactly one `Writer` by construction — one channel, one task.)
-    /// Returns [`StoreError::SchemaTooNew`] for a lake that a later build
-    /// wrote.
+    /// Returns [`StoreError::WriterLock`] if ANOTHER PROCESS holds the
+    /// writer lock, [`StoreError::StoreLocked`] if another process holds
+    /// the file in a way `DuckDB` refuses, and
+    /// [`StoreError::SchemaTooNew`] for a lake that a later build wrote.
     pub fn writer(&self) -> Result<Writer, StoreError> {
+        let lock = crate::LakeLock::acquire(&self.path)?;
         let conn = open_with_retry(&self.path, || Connection::open(&self.path))?;
         // Also for a writer that is opened without a migration, as the
         // ingest task does when it rebuilds its connection.
@@ -134,6 +142,7 @@ impl Store {
             conn,
             clock: crate::lake::now_ns,
             entities: crate::entities::EntityBook::default(),
+            _lock: lock,
         })
     }
 
@@ -177,12 +186,8 @@ pub struct EngineVersions {
 /// Read the [`EngineVersions`] of the lake that `conn` has open.
 pub(crate) fn engine_versions(conn: &Connection) -> Result<EngineVersions, StoreError> {
     let engine = conn.version()?;
-    let storage: Option<String> = conn.query_row(
-        "SELECT tags['storage_version'] FROM duckdb_databases() \
-         WHERE database_name = current_database()",
-        params![],
-        |row| row.get(0),
-    )?;
+    let storage: Option<String> =
+        conn.query_row(sql::store::STORAGE_VERSION, params![], |row| row.get(0))?;
     let storage = storage.ok_or_else(|| {
         StoreError::Internal("DuckDB gives no storage version for the lake file".to_string())
     })?;
@@ -235,17 +240,30 @@ pub(crate) fn with_tx<T, E: From<StoreError>>(
     conn: &Connection,
     f: impl FnOnce() -> Result<T, E>,
 ) -> Result<T, E> {
-    conn.execute_batch("BEGIN TRANSACTION")
+    conn.execute_batch(sql::tx::BEGIN)
         .map_err(StoreError::from)?;
     match f() {
         Ok(v) => {
-            conn.execute_batch("COMMIT").map_err(StoreError::from)?;
+            conn.execute_batch(sql::tx::COMMIT)
+                .map_err(StoreError::from)?;
             Ok(v)
         }
         Err(e) => {
-            let _ = conn.execute_batch("ROLLBACK");
+            rollback(conn);
             Err(e)
         }
+    }
+}
+
+/// Roll back the open transaction on `conn` after a failure. A ROLLBACK
+/// that fails as well is logged, and the caller returns the first error.
+pub(crate) fn rollback(conn: &Connection) {
+    if let Err(e) = conn.execute_batch(sql::tx::ROLLBACK) {
+        tracing::warn!(
+            name: "lake.transaction.rollback_failed",
+            { error.message = %e },
+            "could not roll back a failed transaction"
+        );
     }
 }
 
@@ -255,112 +273,17 @@ pub(crate) fn with_tx<T, E: From<StoreError>>(
 ///
 /// Tables gain columns with a version and most inserts name no columns, so
 /// an older build would fail on every write to a newer lake. The callers
-/// refuse to open one before [`migrate`] changes anything.
+/// refuse to open one before the schema steps (`crate::migrate`) change
+/// anything.
 pub(crate) fn newer_schema(conn: &Connection) -> Result<Option<i64>, duckdb::Error> {
-    let has_meta: bool = conn.query_row(
-        "SELECT count(*) > 0 FROM information_schema.tables WHERE table_name = 'schema_meta'",
-        params![],
-        |row| row.get(0),
-    )?;
+    let has_meta: bool =
+        conn.query_row(sql::store::SCHEMA_META_EXISTS, params![], |row| row.get(0))?;
     if !has_meta {
         return Ok(None);
     }
-    let mut stmt = conn.prepare("SELECT max(value) FROM schema_meta WHERE key = 'version'")?;
+    let mut stmt = conn.prepare(sql::store::NEWEST_SCHEMA_VERSION)?;
     let stored: Option<i64> = stmt.query_row(params![], |row| row.get(0))?;
     Ok(stored.filter(|version| *version > schema::CURRENT_SCHEMA_VERSION))
-}
-
-/// Shared schema migration: the full v3 DDL (telemetry + manual-evidence +
-/// analytics families), the ChaosGraph tables, the `experiment_runs` view,
-/// the static compliance-article seed, and the `schema_meta` version.
-/// Idempotent — every statement is `IF NOT EXISTS` / `ADD COLUMN IF NOT
-/// EXISTS` / upsert, and the version only advances. Used by both write
-/// paths ([`Writer::migrate`] and [`crate::duckdb_store::AnalyticsStore`]).
-pub(crate) fn migrate(conn: &Connection) -> Result<(), duckdb::Error> {
-    for ddl in schema::CREATE_TABLES {
-        conn.execute_batch(ddl)?;
-    }
-    crate::sightings::backfill(conn, crate::lake::now_ns())?;
-    // v4 → v5: rebuild the run tables index-free (crash-robustness — see
-    // schema.rs). Conditional on the stored version actually being 4: older
-    // databases have no run tables to rebuild, and fresh ones got the v5
-    // shape from CREATE_TABLES above.
-    let stored: Option<i64> = {
-        let mut stmt = conn.prepare("SELECT value FROM schema_meta WHERE key = 'version'")?;
-        stmt.query_row(params![], |row| row.get(0)).ok()
-    };
-    if stored == Some(4) {
-        conn.execute_batch(schema::MIGRATE_V5_RUN_TABLES_INDEX_FREE)?;
-    }
-    // v2–v7 → v8: rebuild `manual_experiments` index-free (same crash-
-    // robustness rule as v5 — see schema.rs). Conditional on the stored
-    // version actually being 2..=7: v0/v1 databases have no manual tables to
-    // rebuild, and fresh ones got the v8 shape from CREATE_TABLES above.
-    if stored.is_some_and(|v| (2..8).contains(&v)) {
-        conn.execute_batch(schema::MIGRATE_V8_MANUAL_EXPERIMENTS_INDEX_FREE)?;
-    }
-    // v22: the DR columns of the manual tables. After the v8 rebuild, which
-    // copies the v8 columns of `manual_experiments` by position.
-    conn.execute_batch(schema::MANUAL_V22_COLUMNS)?;
-    // v26: the plan scenarios of a record, after the v8 rebuild likewise.
-    conn.execute_batch(schema::MANUAL_V26_COLUMNS)?;
-    // < v6: seed the `legacy` backfill identity so pre-auth free-text
-    // `entered_by` / `reviewed_by` values on manual-experiment rows
-    // semantically belong to a real (but un-loginable: password_hash '!',
-    // disabled) user and the audit hash chain is never rewritten. Guarded
-    // strictly on the stored version — idempotent by version, like the v5
-    // rebuild; fresh databases (stored = None) have no legacy rows and get
-    // no legacy user.
-    if stored.is_some_and(|v| v < 6) {
-        conn.execute(
-            "INSERT INTO users VALUES ('legacy', 'legacy', '!', 'viewer', false, true, 0)",
-            [],
-        )?;
-    }
-    // ChaosGraph node/edge tables (part of schema v3): DDL lives in
-    // `tumult_graph::sql`. `IF NOT EXISTS` / `ADD COLUMN IF NOT EXISTS`
-    // make both the fresh-install DDL and the additive migration for
-    // pre-existing databases.
-    conn.execute_batch(tumult_graph::sql::CREATE_TABLES)?;
-    conn.execute_batch(tumult_graph::sql::MIGRATE_EDGES_ADD_ATTRS)?;
-    for amendment in schema::AMEND_TABLES {
-        conn.execute_batch(amendment)?;
-    }
-    for view in schema::create_views() {
-        conn.execute_batch(&view)?;
-    }
-    // Static `ComplianceArticle` nodes from the citation registry:
-    // deterministic and run-independent, seeded at migrate time.
-    // Idempotent — nodes upsert on their primary key.
-    for node in tumult_graph::compliance_article_nodes() {
-        conn.execute(
-            tumult_graph::sql::UPSERT_NODE,
-            params![
-                node.id,
-                node.kind.as_str(),
-                node.label,
-                node.attrs.to_string()
-            ],
-        )?;
-    }
-    let mut stmt = conn.prepare("SELECT value FROM schema_meta WHERE key = 'version'")?;
-    let version: Option<i64> = stmt.query_row(params![], |row| row.get(0)).ok();
-    match version {
-        None => {
-            conn.execute(
-                "INSERT INTO schema_meta (key, value) VALUES ('version', ?)",
-                params![schema::CURRENT_SCHEMA_VERSION],
-            )?;
-        }
-        Some(stored) if stored < schema::CURRENT_SCHEMA_VERSION => {
-            conn.execute(
-                "UPDATE schema_meta SET value = ? WHERE key = 'version'",
-                params![schema::CURRENT_SCHEMA_VERSION],
-            )?;
-        }
-        Some(_) => {}
-    }
-    Ok(())
 }
 
 /// Shared JSON-rows query: each row as a JSON object (`{column: value}`)
@@ -411,7 +334,7 @@ pub(crate) fn query_json_rows_bound<P: duckdb::ToSql>(
     sql: &str,
     params: &[P],
 ) -> Result<Vec<serde_json::Value>, StoreError> {
-    let wrapped = format!("SELECT row_to_json(t) AS j FROM ({sql}) AS t");
+    let wrapped = json_rows_sql(sql);
     let mut stmt = conn.prepare(&wrapped)?;
     let rows = stmt.query_map(duckdb::params_from_iter(params.iter()), |r| {
         r.get::<usize, String>(0)
@@ -421,6 +344,17 @@ pub(crate) fn query_json_rows_bound<P: duckdb::ToSql>(
         out.push(serde_json::from_str(&row?)?);
     }
     Ok(out)
+}
+
+/// The rows of the query `sql`, each as one JSON object in the column `j`.
+fn json_rows_sql(sql: &str) -> String {
+    format!("SELECT row_to_json(t) AS j FROM ({sql}) AS t")
+}
+
+/// The statements of the store itself, for the SQL corpus.
+#[cfg(test)]
+pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
+    tumult_test_utils::sql_statements![json_rows_sql("SELECT id, state FROM runs")]
 }
 
 #[cfg(test)]
@@ -466,6 +400,29 @@ mod tests {
         })
         .unwrap();
         assert!(conn.prepare("SELECT v FROM committed").is_ok());
+    }
+
+    /// A ROLLBACK that fails is logged, and the error of the closure is
+    /// the one returned.
+    #[test]
+    fn with_tx_logs_a_rollback_that_fails() {
+        let conn = Connection::open_in_memory().unwrap();
+        let logs = tumult_otel::logging::testing::capture_json(tracing::Level::WARN, || {
+            let result: Result<(), StoreError> = with_tx(&conn, || {
+                // The closure ends the transaction itself, so the ROLLBACK
+                // of `with_tx` finds none to roll back.
+                conn.execute_batch("ROLLBACK").map_err(StoreError::from)?;
+                Err(StoreError::Internal("the closure failed".into()))
+            });
+            assert!(
+                matches!(&result, Err(StoreError::Internal(m)) if m == "the closure failed"),
+                "{result:?}"
+            );
+        });
+        let failed = logs.named("lake.transaction.rollback_failed");
+        assert_eq!(failed.len(), 1, "{}", logs.raw);
+        let message = failed[0]["error.message"].as_str().unwrap_or_default();
+        assert!(message.contains("no transaction"), "{}", logs.raw);
     }
 
     #[test]

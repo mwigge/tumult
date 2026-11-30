@@ -302,13 +302,14 @@ fn a_version_from_a_span_is_stored_within_the_bounds_and_flagged() {
 }
 
 /// As a build before the rollup knew deployments left the lake: spans,
-/// and no record of a backfill.
+/// no record of a backfill and no ledger of schema steps.
 fn as_an_older_build_left_it(db: &Path) {
     duckdb::Connection::open(db)
         .unwrap()
         .execute_batch(
             "DROP TABLE IF EXISTS service_version_sightings;
-             DROP TABLE IF EXISTS sightings_backfill;",
+             DROP TABLE IF EXISTS sightings_backfill;
+             DROP TABLE IF EXISTS schema_ledger;",
         )
         .unwrap();
 }

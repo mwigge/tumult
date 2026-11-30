@@ -7,31 +7,28 @@
 //! **Thread safety:** `AnalyticsStore` wraps a single `DuckDB` `Connection` and
 //! is NOT thread-safe. For shared access, wrap in `Arc<Mutex<AnalyticsStore>>`.
 //!
-//! # Concurrency: the single-writer model
+//! # Concurrency: one writer per lake
 //!
-//! `DuckDB` is **single-writer per file**. A read-write connection takes an
-//! *exclusive* lock on the database file, so at most one process may hold the
-//! store open read-write at a time. This matters because Tumult opens the same
-//! `~/.tumult/lake.duckdb` from two places — the CLI (`tumult run` ingest,
-//! `tumult analyze`, `tumult chaosgraph`, …) and the long-running MCP server.
-//!
-//! To keep these from sabotaging each other:
+//! Tumult opens the same `~/.tumult/lake.duckdb` from many places: the
+//! daemon, the CLI (`tumult run` ingest, `tumult analyze`, `tumult
+//! chaosgraph`, …) and the MCP server. One process writes it at a time:
 //!
 //! * **Reads open read-only.** [`AnalyticsStore::open_read_only`] opens with
-//!   `access_mode = READ_ONLY`. Read-only opens do not take the exclusive write
-//!   lock, so **multiple read-only processes coexist** — the CLI can query the
-//!   store while the MCP server also holds it open for reads. Use this for every
+//!   `access_mode = READ_ONLY` and takes no writer lock, so readers work
+//!   beside a writer in another process, the daemon too. Use this for every
 //!   read path (`query`, `stats`, coverage, and the `tumult-query` domain reads).
-//! * **Writes open read-write.** [`AnalyticsStore::open`] keeps the read-write
-//!   open used by ingest and other write paths, and it also initialises/migrates
-//!   the schema.
-//! * **Two writers still conflict.** Because a read-write open is exclusive, it
-//!   blocks *every* other opener (readers included) while it is held. If a write
-//!   (or read) open fails because another process holds the store — most often
-//!   the MCP server mid-ingest — the opaque `DuckDB` lock error is mapped to the
-//!   clear [`AnalyticsError::StoreLocked`], which tells the user to stop the
-//!   server or use a separate `--store` path. A short bounded retry absorbs the
-//!   brief window while the other process finishes a write.
+//! * **Writes take the writer lock.** [`AnalyticsStore::open`] takes a share
+//!   of the writer lock of the lake ([`crate::LakeLock`]) before it opens the
+//!   file read-write, and it also initialises/migrates the schema. While
+//!   another process holds the lock, it fails at once with
+//!   [`AnalyticsError::WriterLock`], which says the lake is in use.
+//! * **`DuckDB`'s own lock is not the guard.** A read-write open takes an
+//!   `fcntl` lock on the file, but that lock belongs to the process, and a
+//!   process that closes a reader of the file drops it. When it does
+//!   conflict (a reader in another process holds the file), the opaque
+//!   `DuckDB` lock error is mapped to the clear
+//!   [`AnalyticsError::StoreLocked`]. A short bounded retry absorbs the
+//!   brief window while the other process finishes.
 //!
 //! **Encryption limitation:** `DuckDB` does not support transparent
 //! encryption-at-rest. The database file is stored in plaintext on disk.
@@ -45,6 +42,7 @@ use std::time::Duration;
 use duckdb::{params, AccessMode, Config, Connection};
 
 use crate::error::AnalyticsError;
+use crate::sql;
 
 /// Total attempts a write/read open makes before reporting the store as locked.
 /// A single retry window absorbs the brief moment another process holds the
@@ -133,6 +131,9 @@ pub(crate) use ingest::ingest_journal_with_experiment;
 /// suitable.
 pub struct AnalyticsStore {
     conn: Connection,
+    /// The share of the writer lock of a store opened for writing. Declared
+    /// last, so it is dropped after the connection has closed the file.
+    _lock: Option<crate::LakeLock>,
 }
 
 impl AnalyticsStore {
@@ -182,27 +183,28 @@ impl AnalyticsStore {
     #[must_use = "callers must handle connection or schema errors"]
     pub fn in_memory() -> Result<Self, AnalyticsError> {
         let conn = Connection::open_in_memory()?;
-        let store = Self { conn };
+        let store = Self { conn, _lock: None };
         store.init_schema()?;
         Ok(store)
     }
 
     /// Open the persistent store **read-write** (the writer path).
     ///
-    /// This takes `DuckDB`'s exclusive write lock, creates the store directory
-    /// (mode `0o700` on Unix), and initialises/migrates the schema. Use it for
-    /// ingest and every other write path.
+    /// This creates the store directory (mode `0o700` on Unix), takes a
+    /// share of the writer lock of the lake ([`crate::LakeLock`]), and
+    /// initialises/migrates the schema. Use it for ingest and every other
+    /// write path. The store holds the share until it is dropped.
     ///
-    /// Because the lock is exclusive, this fails while any other process holds
-    /// the same store open. When it does, the opaque `DuckDB` lock error is
-    /// mapped to [`AnalyticsError::StoreLocked`]. For read-only access that can
-    /// coexist with other readers, use [`AnalyticsStore::open_read_only`].
+    /// While another process holds the writer lock, this fails at once
+    /// with [`AnalyticsError::WriterLock`]. For read-only access that works
+    /// beside a writer, use [`AnalyticsStore::open_read_only`].
     ///
     /// # Errors
     ///
-    /// Returns [`AnalyticsError::StoreLocked`] if another process holds the
-    /// store, or another error if the `DuckDB` file cannot be opened or schema
-    /// initialisation fails.
+    /// Returns [`AnalyticsError::WriterLock`] if another process holds the
+    /// writer lock, [`AnalyticsError::StoreLocked`] if `DuckDB` refuses the
+    /// file to this process, or another error if the `DuckDB` file cannot be
+    /// opened or schema initialisation fails.
     #[must_use = "callers must handle file open or schema errors"]
     pub fn open(path: &Path) -> Result<Self, AnalyticsError> {
         // Ensure parent directory exists with restricted permissions
@@ -214,8 +216,12 @@ impl AnalyticsStore {
                 let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
             }
         }
+        let lock = crate::LakeLock::acquire(path)?;
         let conn = open_with_retry(path, || Connection::open(path))?;
-        let store = Self { conn };
+        let store = Self {
+            conn,
+            _lock: Some(lock),
+        };
         store.init_schema()?;
         Ok(store)
     }
@@ -246,7 +252,7 @@ impl AnalyticsStore {
             let config = Config::default().access_mode(AccessMode::ReadOnly)?;
             Connection::open_with_flags(path, config)
         })?;
-        Ok(Self { conn })
+        Ok(Self { conn, _lock: None })
     }
 
     /// Turn off every access of this connection outside the database:
@@ -262,7 +268,7 @@ impl AnalyticsStore {
     /// Returns an error if `DuckDB` refuses the setting.
     pub fn deny_external_access(&self) -> Result<(), AnalyticsError> {
         self.conn
-            .execute_batch("SET enable_external_access = false")?;
+            .execute_batch(sql::analytics::DENY_EXTERNAL_ACCESS)?;
         Ok(())
     }
 
@@ -278,7 +284,7 @@ impl AnalyticsStore {
                 supported: crate::CURRENT_SCHEMA_VERSION,
             });
         }
-        crate::migrate(&self.conn)?;
+        crate::migrate::run(&self.conn)?;
         Ok(())
     }
 
@@ -287,9 +293,7 @@ impl AnalyticsStore {
     /// Returns an error if the schema version cannot be read.
     #[must_use = "callers must use the returned schema version"]
     pub fn schema_version(&self) -> Result<i64, AnalyticsError> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT value FROM schema_meta WHERE key = 'version'")?;
+        let mut stmt = self.conn.prepare(sql::store::SCHEMA_VERSION)?;
         // Column is BIGINT — no String parse round-trip needed.
         stmt.query_row(params![], |row| row.get(0))
             .map_err(AnalyticsError::from)
@@ -356,4 +360,17 @@ pub fn sample_journal(
         }),
         regulatory: None,
     }
+}
+
+/// The statements of the analytics store, for the SQL corpus.
+#[cfg(test)]
+pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
+    [
+        autopilot::sql_corpus(),
+        ingest::sql_corpus(),
+        legacy::sql_corpus(),
+        maintenance::sql_corpus(),
+        recovery_trend::sql_corpus(),
+    ]
+    .concat()
 }

@@ -540,6 +540,37 @@ terminal. `tumult dashboard` is the same command.
 | `--store <STORE>` | the store | Store to read |
 | `--refresh-secs <REFRESH_SECS>` | `2` | Seconds between refreshes, at least 1 |
 
+## One writer per lake
+
+A lake has one writer at a time. The process that writes it holds a lock on
+a file next to it: the lake path with `.lock` added, such as
+`~/.tumult/lake.duckdb.lock`. A running `tumultd` holds the lock as long as
+it runs. The system drops the lock when the process ends, also after a
+crash or a kill, so a lock file that is left behind blocks nothing.
+
+These commands write the lake. While another process holds it, each one
+stops at once, before it changes anything:
+
+| Command | Through the daemon |
+|---|---|
+| `run`, without `--no-ingest` and `TUMULT_DAEMON_URL`. The run stops before its first step | Set `TUMULT_DAEMON_URL`: the journal goes to `POST /api/import/journal` |
+| `import`, `topology import`, `chaosgraph coverage-gaps --refresh` | None: stop the daemon first |
+| `store backup`, `store purge`, `store import-legacy`, `store migrate`, and `store restore` for the lake it writes | None: stop the daemon first |
+| `autopilot once`, `approve`, `deny` and `notify-change` | None: stop the daemon first |
+| `agentic smoke`, `run`, `replay` and `run-live` | None: stop the daemon first |
+| The tools of `tumult mcp serve` that write | None: stop the daemon first |
+| `tumultd import` and `tumultd create-admin` | An admin creates a user with `POST /api/users` |
+
+The error names the lake:
+
+```text
+the lake at ~/.tumult/lake.duckdb is in use by another Tumult process, most often a running tumultd: a lake has one writer. Stop that process, or send the change through the daemon
+```
+
+Every other command only reads the lake, and works beside the daemon:
+`store stats`, `store export`, `analyze`, `chaosgraph query`, the views of
+`topology`, `autopilot status`, `autopilot export`, `recommend` and `tui`.
+
 ## Environment variables
 
 | Variable | What it does |

@@ -152,7 +152,8 @@ pub fn cmd_store_stats() -> Result<()> {
         return Ok(());
     }
 
-    let store = AnalyticsStore::open(&db_path)?;
+    // Read-only: the stats work beside the daemon, which writes the lake.
+    let store = AnalyticsStore::open_read_only(&db_path)?;
     let stats = store.stats()?;
     let version = store.schema_version()?;
 

@@ -21,6 +21,11 @@ pub enum StoreError {
     )]
     StoreLocked { path: PathBuf },
 
+    /// Another process holds the writer lock of the lake, or the lock file
+    /// could not be taken. A lake has one writer; see [`crate::LakeLock`].
+    #[error(transparent)]
+    WriterLock(#[from] crate::LockError),
+
     #[error("duckdb error: {0}")]
     DuckDb(#[from] duckdb::Error),
 
@@ -37,6 +42,11 @@ pub enum StoreError {
          start the build that wrote it, or restore a backup taken before the upgrade"
     )]
     SchemaTooNew { stored: i64, supported: i64 },
+
+    /// A schema step of the open failed, or the ledger of steps does not
+    /// fit this build. The error names the step.
+    #[error(transparent)]
+    Migration(#[from] crate::MigrationError),
 
     #[error("internal store error: {0}")]
     Internal(String),
@@ -64,6 +74,12 @@ pub enum AnalyticsError {
     )]
     StoreLocked { path: PathBuf },
 
+    /// Another process holds the writer lock of the lake, or the lock file
+    /// could not be taken. A lake has one writer; see [`crate::LakeLock`].
+    #[cfg(feature = "duckdb")]
+    #[error(transparent)]
+    WriterLock(#[from] crate::LockError),
+
     #[cfg(feature = "duckdb")]
     #[error("parquet error: {0}")]
     Parquet(#[from] parquet::errors::ParquetError),
@@ -85,6 +101,12 @@ pub enum AnalyticsError {
          start the build that wrote it, or restore a backup taken before the upgrade"
     )]
     SchemaTooNew { stored: i64, supported: i64 },
+
+    /// A schema step of the open failed, or the ledger of steps does not
+    /// fit this build. The error names the step.
+    #[cfg(feature = "duckdb")]
+    #[error(transparent)]
+    Migration(#[from] crate::MigrationError),
 
     #[error("internal analytics error: {0}")]
     Internal(String),

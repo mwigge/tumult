@@ -1,10 +1,9 @@
-//! Cross-process concurrency tests for the `DuckDB` single-writer model.
+//! Cross-process concurrency tests for the single-writer model.
 //!
-//! `DuckDB` caches the database instance per path *within a process*, so a
-//! second same-process open of the same file shares the instance and never
-//! conflicts. The real CLI-vs-MCP-server collision — and the `StoreLocked`
-//! error that reports it — is only observable across processes. These tests
-//! therefore re-exec this test binary as a child process (via
+//! The writers of one process share the writer lock of the lake, so a
+//! second same-process open of the same file never conflicts. The real
+//! CLI-vs-MCP-server collision is only observable across processes. These
+//! tests therefore re-exec this test binary as a child process (via
 //! [`std::env::current_exe`]) while the parent holds the store open.
 
 #![cfg(feature = "duckdb")]
@@ -12,7 +11,7 @@
 use std::path::Path;
 use std::process::Command;
 
-use tumult_lake::{AnalyticsError, AnalyticsStore};
+use tumult_lake::{AnalyticsError, AnalyticsStore, LockError};
 
 /// Env var carrying the child's mode: `write` or `read`.
 const CHILD_MODE: &str = "TUMULT_STORE_CONCURRENCY_MODE";
@@ -35,6 +34,9 @@ fn concurrency_child_worker() {
     match mode.as_str() {
         "write" => match AnalyticsStore::open(path) {
             Ok(_) => println!("{MARK}WRITE_OK"),
+            Err(AnalyticsError::WriterLock(LockError::InUse(_))) => {
+                println!("{MARK}WRITE_LAKE_IN_USE");
+            }
             Err(AnalyticsError::StoreLocked { .. }) => println!("{MARK}WRITE_STORE_LOCKED"),
             Err(e) => println!("{MARK}WRITE_OTHER_ERR::{e}"),
         },
@@ -70,10 +72,10 @@ fn run_child(mode: &str, path: &Path) -> String {
 }
 
 /// A second read-WRITE open from another process, while the first writer holds
-/// the store, fails with the clear typed `StoreLocked` error — not an opaque
+/// the store, fails with the clear typed writer lock error: not an opaque
 /// `DuckDB` lock message.
 #[test]
-fn second_writer_gets_store_locked() {
+fn second_writer_gets_the_writer_lock_error() {
     let dir = tempfile::TempDir::new().unwrap();
     let db_path = dir.path().join("analytics.duckdb");
 
@@ -82,8 +84,8 @@ fn second_writer_gets_store_locked() {
 
     let outcome = run_child("write", &db_path);
     assert_eq!(
-        outcome, "WRITE_STORE_LOCKED",
-        "a second cross-process writer must report StoreLocked"
+        outcome, "WRITE_LAKE_IN_USE",
+        "a second cross-process writer must report the writer lock error"
     );
 
     drop(writer);

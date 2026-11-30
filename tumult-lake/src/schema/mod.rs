@@ -132,6 +132,12 @@
 //! (`manual.rs`), a `VARCHAR[]` like `framework_refs`, both NULL on the rows
 //! stored before. Additive ALTERs; a database at v25 migrates on open.
 //!
+//! v27 is the first step after the ledger of `crate::migrate`: it writes
+//! the default of `approval_requests.break_glass` again, which a lake first
+//! made by DuckDB 1.5 (2.19.0 to 2.22.0) keeps as `CAST('f' AS BOOLEAN)`.
+//! From v27 on, each version is one step of `crate::migrate`, and the
+//! open of 3.0.5 that brought a lake to v26 is its step 26.
+//!
 //! The DDL is split by feature area: [`telemetry`] (v1), [`manual`] (v2/v8
 //! shape), [`analytics`] (v3), [`runs`] (v4–v7), [`auth`] (v6/v9),
 //! [`table_stakes`] (v10–v13), [`migrations`] (the versioned rebuilds).
@@ -157,12 +163,15 @@ pub(crate) use dr::{dr_register_sql, dr_tests_sql};
 pub(crate) use manual::V22_COLUMNS as MANUAL_V22_COLUMNS;
 pub(crate) use manual::V26_COLUMNS as MANUAL_V26_COLUMNS;
 pub use migrations::{MIGRATE_V5_RUN_TABLES_INDEX_FREE, MIGRATE_V8_MANUAL_EXPERIMENTS_INDEX_FREE};
+pub(crate) use table_stakes::DDL as TABLE_STAKES_DDL;
 
-pub const CURRENT_SCHEMA_VERSION: i64 = 26;
+/// The schema version of this build: the number of the last step of
+/// `crate::migrate`.
+pub const CURRENT_SCHEMA_VERSION: i64 = 27;
 
 /// The full DDL, one batch per feature area, executed in order. All DDL is
-/// `IF NOT EXISTS`, so this doubles as the idempotent v0 → v1 migration on
-/// every open.
+/// `IF NOT EXISTS`. Step 26 of `crate::migrate` runs it on a new lake and
+/// on every lake made before the ledger.
 pub const CREATE_TABLES: &[&str] = &[
     telemetry::DDL,
     manual::DDL,
@@ -453,4 +462,74 @@ LEFT JOIN run_completions AS l ON s.experiment_id = l.experiment_id
 GROUP BY s.experiment_id;",
         outcome = run_outcome_sql("s", "l")
     )
+}
+
+/// The statements of the schema, in the order step 26 of `crate::migrate`
+/// and the refresh after the steps run them, for the SQL corpus.
+#[cfg(test)]
+pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
+    use tumult_test_utils::{sql_fragment, sql_statement, sql_statements};
+    let tables = sql_statements![
+        telemetry::DDL,
+        manual::DDL,
+        analytics::DDL,
+        runs::DDL,
+        auth::DDL,
+        table_stakes::DDL,
+        objectives::DDL,
+        objectives::READING_COLUMN,
+        risk::DDL,
+        perf::DDL,
+        objectives::DR_FACTS_COLUMNS,
+        objectives::SCENARIOS_COLUMN,
+        forecast::DDL,
+        ict::DDL,
+        entities::DDL,
+    ];
+    let listed: Vec<&str> = tables.iter().map(|table| table.sql.as_str()).collect();
+    assert_eq!(listed, CREATE_TABLES, "the corpus lists every table");
+    let dr_types = crate::dr::DEFAULT_DR_EXERCISE_TYPES.map(crate::ExerciseType::as_str);
+    let views = sql_statements![
+        run_roots_view(),
+        run_completions_view(),
+        experiment_runs_view(),
+        entities::VIEW,
+        dr::dr_tests_view(&dr_types),
+    ];
+    let listed: Vec<&str> = views.iter().map(|view| view.sql.as_str()).collect();
+    assert_eq!(listed, create_views(), "the corpus lists every view");
+    let rebuild_v8 = sql_statement!(MIGRATE_V8_MANUAL_EXPERIMENTS_INDEX_FREE)
+        .unprepared("it copies by position from manual_experiments as v2 to v7 left it");
+    [
+        tables,
+        vec![sql_statement!(MIGRATE_V5_RUN_TABLES_INDEX_FREE), rebuild_v8],
+        sql_statements![manual::V22_COLUMNS, manual::V26_COLUMNS],
+        sql_statements![entities::ADD_RECEIPT_COLUMN],
+        views,
+        sql_statements![
+            run_completions_sql(Some(1_774_980_000_000_000_000)),
+            dr::dr_tests_sql("list_value('backup', 'restore')"),
+            dr::dr_register_sql("list_value('backup', 'restore')", "1774980000000000000"),
+        ],
+        vec![
+            sql_fragment!(
+                "SELECT {} AS outcome FROM run_roots AS s \
+                 LEFT JOIN run_completions AS l ON s.experiment_id = l.experiment_id",
+                run_outcome_sql("s", "l")
+            ),
+            sql_fragment!(
+                "SELECT {} AS verdict FROM run_roots AS s",
+                run_verdict_sql("s.outcome_status")
+            ),
+            sql_fragment!(
+                "SELECT {} AS mean_recovery_time_s FROM run_roots AS s",
+                mean_recovery_time_sql("s")
+            ),
+            sql_fragment!(
+                "SELECT {} AS hypothesis_met FROM experiments AS e",
+                hypothesis_met_sql("e")
+            ),
+        ],
+    ]
+    .concat()
 }

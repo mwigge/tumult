@@ -556,9 +556,10 @@ fn validator_findings(validator: &serde_json::Value) -> String {
     format!(" — blockers: {blockers}")
 }
 
-/// Export the decision tables to Parquet under `dir`.
+/// Export the decision tables to Parquet under `dir`. The store is only
+/// read, so the export works beside the daemon.
 pub fn autopilot_export(store_path: &str, dir: &str) -> Result<StructuredReport, ToolError> {
-    let store = open_store(store_path)?;
+    let store = open_store_ro(store_path)?;
     store
         .export_autopilot_parquet(Path::new(dir))
         .map_err(|e| ToolError::Store(e.to_string()))?;

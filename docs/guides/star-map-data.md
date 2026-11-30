@@ -118,6 +118,8 @@ tumult run message-queue-restart.toon
 With tumultd stopped, two commands load older runs into the lake file:
 `tumult import <dir>` reads a Parquet backup that `tumult store export`
 wrote, and `tumultd import <file>` reads a journal as JSON or spans as CSV.
+While tumultd runs, both stop at once with an error that says the lake is
+in use.
 
 ### Manual records
 
@@ -147,8 +149,8 @@ curl -X POST -H "Authorization: Bearer $TOKEN" \
 ### Topology and coverage gaps
 
 These two commands write the lake file themselves, not through tumultd.
-The lake is made for one writer at a time, so stop tumultd first, then
-start it again:
+A lake has one writer: while tumultd runs, both stop at once with an error
+that says the lake is in use. Stop tumultd first, then start it again:
 
 ```sh
 tumult topology import topology.toml
