@@ -139,17 +139,16 @@ fn print_experiment_summary(store: &tumult_lake::AnalyticsStore, last_n: usize) 
     if last_n > 1 && experiments.len() > 1 {
         let agg = store.query(
             "SELECT count(*) as total, \
-             count(CASE WHEN status = 'completed' THEN 1 END) as passed, \
              avg(duration_ms) as avg_ms \
              FROM experiments",
         )?;
+        let tally = store.run_tally()?;
         if !agg.is_empty() {
             crate::outln!("\n{}", "═".repeat(60));
             crate::outln!(
-                "Store: {} experiments, {} completed, avg {}ms",
+                "Store: {} experiments, pass rate {tally}, avg {}ms",
                 agg[0][0],
-                agg[0][1],
-                agg[0][2]
+                agg[0][1]
             );
         }
     }
@@ -197,6 +196,7 @@ fn print_store_aggregate(store: &tumult_lake::AnalyticsStore) -> Result<()> {
             .collect();
         crate::outln!("  By status:   {}", status_line.join("  "));
     }
+    crate::outln!("  Pass rate:   {}", store.run_tally()?);
 
     // Duration stats
     let dur = store.query(
@@ -608,7 +608,60 @@ mod tests {
         assert!(out.contains("  Thresholds: PASS\n"), "{out}");
         // last > 1 with several experiments also prints the store aggregate.
         assert!(
-            out.contains("Store: 2 experiments, 0 completed, avg "),
+            out.contains(
+                "Store: 2 experiments, pass rate 0% (0 passed, 2 failed, 0 with no evidence), avg "
+            ),
+            "{out}"
+        );
+    }
+
+    /// A folder with one journal of each of `endings`, a minute apart.
+    fn runs_dir(endings: &[ExperimentStatus]) -> tempfile::TempDir {
+        let dir = tempfile::TempDir::new().unwrap();
+        for (n, ending) in (0_i64..).zip(endings) {
+            let mut journal = rich_journal(&format!("run-{n}"), 1_774_980_000_000_000_000);
+            journal.started_at_ns += n * 60_000_000_000;
+            journal.status = ending.clone();
+            let path = dir.path().join(format!("run-{n}.toon"));
+            tumult_core::journal::write_journal(&journal, &path).unwrap();
+        }
+        dir
+    }
+
+    /// One run passed, one failed, one was aborted and one interrupted.
+    const FOUR_ENDINGS: [ExperimentStatus; 4] = [
+        ExperimentStatus::Completed,
+        ExperimentStatus::Failed,
+        ExperimentStatus::Aborted,
+        ExperimentStatus::Interrupted,
+    ];
+
+    #[test]
+    fn the_summary_of_several_runs_leaves_a_run_that_proves_nothing_out_of_the_pass_rate() {
+        let dir = runs_dir(&FOUR_ENDINGS);
+
+        let (result, printed) = capture(|| cmd_analyze(Some(dir.path()), None, Some(4), false));
+
+        result.unwrap();
+        let out = printed.stdout;
+        assert!(
+            out.contains(
+                "Store: 4 experiments, pass rate 50% (1 passed, 1 failed, 2 with no evidence), avg "
+            ),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn the_store_summary_gives_the_pass_rate_of_the_runs_that_passed_or_failed() {
+        let dir = runs_dir(&FOUR_ENDINGS);
+
+        let (result, printed) = capture(|| cmd_analyze(Some(dir.path()), None, None, true));
+
+        result.unwrap();
+        let out = printed.stdout;
+        assert!(
+            out.contains("  Pass rate:   50% (1 passed, 1 failed, 2 with no evidence)\n"),
             "{out}"
         );
     }
