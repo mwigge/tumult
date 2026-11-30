@@ -1845,6 +1845,12 @@ export interface MaturityHistoryPoint {
     index: number | null;
     unknown_share: number | null;
     reason: string | null;
+    /** The version of the function register the day was scored with; null when not recorded. */
+    register_version: number | null;
+    /** The SHA-256 of the house parameters the day was scored with. */
+    params_hash: string | null;
+    /** The version of the requirement registry the day was scored against. */
+    registry_version: string | null;
 }
 
 /** `GET /api/maturity` */
