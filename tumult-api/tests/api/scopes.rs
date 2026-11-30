@@ -628,3 +628,241 @@ async fn evidence_editor_cannot_review_their_own_changes() {
         200
     );
 }
+
+/// A run `id` of `registry_id`, parked for approval and so active, that
+/// runs as the experiment `exp-<id>`. `approval` names the environment of
+/// its approval request, `requested` those of its request contexts in
+/// order, and `telemetry` that of its root span.
+struct Parked {
+    id: &'static str,
+    registry_id: &'static str,
+    params_json: Option<&'static str>,
+    approval: Option<&'static str>,
+    requested: &'static [&'static str],
+    telemetry: Option<&'static str>,
+}
+
+impl Parked {
+    fn store(&self, w: &tumult_lake::Writer) -> Result<(), String> {
+        let run = tumult_lake::NewRun {
+            id: self.id.into(),
+            registry_id: self.registry_id.into(),
+            params_json: self.params_json.map(Into::into),
+            queued_at_ns: now_ns(),
+            actor: None,
+        };
+        w.insert_run(&run).map_err(|e| e.to_string())?;
+        w.set_run_state(self.id, tumult_lake::run_state::PENDING_APPROVAL)
+            .map_err(|e| e.to_string())?;
+        let experiment_id = format!("exp-{}", self.id);
+        w.execute(
+            &format!(
+                "UPDATE runs SET experiment_id = '{experiment_id}' WHERE id = '{}'",
+                self.id
+            ),
+            [],
+        )
+        .map_err(|e| e.to_string())?;
+        if let Some(env) = self.approval {
+            w.insert_approval_request(&tumult_lake::ApprovalRequest {
+                run_id: self.id.into(),
+                tier: "T2".into(),
+                pin_hash: "pin".into(),
+                env: env.into(),
+                target: None,
+                quorum_required: 1,
+                requested_by: "requester".into(),
+                requested_at_ns: now_ns(),
+                expires_at_ns: now_ns() + 3600 * NS,
+            })
+            .map_err(|e| e.to_string())?;
+        }
+        for env in self.requested {
+            let detail = json!({ "env": env }).to_string();
+            w.insert_run_audit(self.id, "requested_context", Some(&detail), None)
+                .map_err(|e| e.to_string())?;
+        }
+        let Some(env) = self.telemetry else {
+            return Ok(());
+        };
+        let root = tumult_lake::SpanRow {
+            ts_ns: now_ns(),
+            trace_id: format!("trace-{}", self.id),
+            span_id: format!("span-{}", self.id),
+            span_name: "resilience.experiment".into(),
+            span_kind: "Internal".into(),
+            service_name: "tumult".into(),
+            experiment_id: Some(experiment_id),
+            target_environment: Some(env.into()),
+            events: "[]".into(),
+            ..tumult_lake::SpanRow::default()
+        };
+        w.insert_spans(&[root]).map_err(|e| e.to_string())
+    }
+}
+
+/// One run for each step of the rule for the environment of a run. In
+/// staging by the source that counts and in prod by a later one, or the
+/// other way round, or in none.
+const PARKED: [Parked; 7] = [
+    Parked {
+        id: "approved",
+        registry_id: "def-experiment",
+        params_json: None,
+        approval: Some("staging"),
+        requested: &["prod"],
+        telemetry: Some("prod"),
+    },
+    Parked {
+        id: "approved-in-prod",
+        registry_id: "def-experiment",
+        params_json: None,
+        approval: Some("prod"),
+        requested: &[],
+        telemetry: Some("staging"),
+    },
+    Parked {
+        id: "requested",
+        registry_id: "def-gameday",
+        params_json: Some(r#"{"env":"prod"}"#),
+        approval: None,
+        requested: &["staging", "prod"],
+        telemetry: Some("prod"),
+    },
+    Parked {
+        id: "gameday",
+        registry_id: "def-gameday",
+        params_json: Some(r#"{"env":"staging"}"#),
+        approval: None,
+        requested: &[],
+        telemetry: Some("prod"),
+    },
+    Parked {
+        id: "experiment",
+        registry_id: "def-experiment",
+        params_json: Some(r#"{"env":"staging"}"#),
+        approval: None,
+        requested: &[],
+        telemetry: Some("prod"),
+    },
+    Parked {
+        id: "traced",
+        registry_id: "def-experiment",
+        params_json: None,
+        approval: None,
+        requested: &[],
+        telemetry: Some("staging"),
+    },
+    Parked {
+        id: "unknown",
+        registry_id: "def-experiment",
+        params_json: None,
+        approval: None,
+        requested: &[],
+        telemetry: None,
+    },
+];
+
+/// The runs of [`PARKED`] in staging.
+const IN_STAGING: [&str; 4] = ["approved", "gameday", "requested", "traced"];
+
+/// The ids of `rows` under `key`, sorted and without repeats.
+fn ids_of(rows: &Value, key: &str) -> Vec<String> {
+    let mut ids: Vec<String> = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|row| row[key].as_str().map(str::to_string))
+        .collect();
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
+/// Every reader that confines runs to the scopes of a reader gives the
+/// same runs: the list, a run, its audit check, the audit events, the
+/// impact of a run, the global halt and the stop of one run.
+#[tokio::test]
+async fn a_scoped_reader_sees_the_same_runs_through_every_reader_of_runs() {
+    let srv = spawn_server().await;
+    let admin = add_scoped_token(&srv, "env-admin", "admin", &[]).await;
+    let scoped = add_scoped_token(&srv, "env-staging", "approver", &["staging"]).await;
+    exec_write(&srv, |w| {
+        let definition = |id: &str| tumult_lake::RegisteredDefinition {
+            id: id.into(),
+            name: id.into(),
+            definition_toon: String::new(),
+            content_hash: format!("hash-{id}"),
+            registered_at_ns: now_ns(),
+            registered_by: None,
+        };
+        w.register_definition(&definition("def-experiment"))
+            .map_err(|e| e.to_string())?;
+        w.register_gameday_definition(&definition("def-gameday"))
+            .map_err(|e| e.to_string())?;
+        PARKED.iter().try_for_each(|run| run.store(w))
+    })
+    .await;
+    let in_staging: Vec<String> = IN_STAGING.map(str::to_string).to_vec();
+
+    let (_, listed) = get_auth(&srv.base, "/api/runs", &scoped).await;
+    let (_, events) = get_auth(&srv.base, "/api/events?limit=200", &scoped).await;
+    let mut opened = Vec::new();
+    let mut verified = Vec::new();
+    let mut with_impact = Vec::new();
+    for run in &PARKED {
+        let id = run.id;
+        if get_auth(&srv.base, &format!("/api/runs/{id}"), &scoped)
+            .await
+            .0
+            == 200
+        {
+            opened.push(id.to_string());
+        }
+        let path = format!("/api/runs/{id}/audit/verify");
+        if get_auth(&srv.base, &path, &scoped).await.0 == 200 {
+            verified.push(id.to_string());
+        }
+        let (_, impact) = get_auth(&srv.base, &format!("/api/runs/{id}/impact"), &scoped).await;
+        if impact["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("no probe samples")
+        {
+            with_impact.push(id.to_string());
+        }
+    }
+    opened.sort();
+    verified.sort();
+    with_impact.sort();
+    let (_, halted) = post_auth(&srv.base, "/api/runs/stop-all", &scoped, json!({})).await;
+    let (_, after) = get_auth(&srv.base, "/api/runs", &admin).await;
+    // A run the halt stopped is over: its stop is refused, and a run out of
+    // the scopes is not found.
+    let mut authorized = Vec::new();
+    for run in &PARKED {
+        let path = format!("/api/runs/{}/stop", run.id);
+        if post_auth(&srv.base, &path, &scoped, json!({})).await.0 != 404 {
+            authorized.push(run.id.to_string());
+        }
+    }
+    authorized.sort();
+    let stopped: Vec<String> = after["runs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|run| run["state"] != "pending_approval")
+        .filter_map(|run| run["id"].as_str().map(str::to_string))
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+
+    assert_eq!(ids_of(&listed["runs"], "id"), in_staging, "{listed}");
+    assert_eq!(ids_of(&events["events"], "run_id"), in_staging, "{events}");
+    assert_eq!(opened, in_staging);
+    assert_eq!(verified, in_staging);
+    assert_eq!(with_impact, in_staging);
+    assert_eq!(halted["requested"], 4, "{halted}");
+    assert_eq!(stopped, in_staging, "{after}");
+    assert_eq!(authorized, in_staging);
+}

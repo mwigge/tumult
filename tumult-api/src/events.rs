@@ -90,10 +90,9 @@ fn events_sql(params: &ListParams, scopes: &[String], limit: u32) -> Bound {
     let sql = format!(
         "SELECT a.*, g.name AS definition_name FROM run_audit a \
          LEFT JOIN runs r ON r.id = a.run_id \
-         LEFT JOIN run_registry g ON g.id = r.registry_id \
-         LEFT JOIN (SELECT experiment_id, any_value(target_environment) AS env \
-                    FROM spans GROUP BY 1) e ON e.experiment_id = r.experiment_id \
-         {where_clause} ORDER BY a.at_ns DESC LIMIT {limit}"
+         LEFT JOIN run_registry g ON g.id = r.registry_id {} \
+         {where_clause} ORDER BY a.at_ns DESC LIMIT {limit}",
+        crate::auth::scopes::run_telemetry_join()
     );
     Bound { sql, binds }
 }
