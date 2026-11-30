@@ -1627,6 +1627,7 @@ functions:
             status: "existing".into(),
             value: Some(value),
             source: source.into(),
+            inputs: tumult_lake::ScoreInputs::default(),
         };
         store
             .writer()
@@ -1673,6 +1674,7 @@ functions:
             status: "existing".into(),
             value: Some(0.9),
             source: source.into(),
+            inputs: tumult_lake::ScoreInputs::default(),
         };
         let rows = [
             row(today - 1, PROOF_SOURCE),

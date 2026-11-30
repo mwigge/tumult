@@ -260,7 +260,8 @@ pub(crate) async fn maturity(
     let scope = scope(&state, &principal, &q, "maturity", None)?;
     document(&state, scope, move |reader, _, loaded, matrix| {
         let assessment = report::assess(matrix);
-        let history = report::history(reader, loaded, &assessment).map_err(|e| e.to_string())?;
+        let history = report::history(reader, loaded, &assessment, matrix.ctx.params)
+            .map_err(|e| e.to_string())?;
         Ok(Ok(report::maturity(loaded, &assessment, by, history)))
     })
     .await
