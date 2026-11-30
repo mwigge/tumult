@@ -75,6 +75,18 @@ mod tests {
     }
 
     #[test]
+    fn a_bound_statement_reads_as_its_text() {
+        let mut binds = Binds::new();
+        let id = binds.text("run-1");
+        let bound = Bound {
+            sql: format!("SELECT * FROM runs WHERE id = {id}"),
+            binds,
+        };
+        let text: &str = bound.as_ref();
+        assert_eq!(text, "SELECT * FROM runs WHERE id = $1");
+    }
+
+    #[test]
     fn a_like_pattern_matches_wildcards_and_the_escape_as_themselves() {
         assert_eq!(like_exact(r"50%_a\b"), r"50\%\_a\\b");
         assert_eq!(like_contains("o'neil_"), r"%o'neil\_%");
