@@ -298,7 +298,7 @@ pub fn hypothesis_met_series(chronological: &[ExperimentRow]) -> Vec<f64> {
         .collect()
 }
 
-/// Overall success rate (0.0–1.0) across `rows`: the share of the runs
+/// Overall success rate (0.0 to 1.0) across `rows`: the share of the runs
 /// that passed among the runs that passed or failed, as the web counts it.
 /// 0.0 when no run passed or failed.
 #[must_use]
