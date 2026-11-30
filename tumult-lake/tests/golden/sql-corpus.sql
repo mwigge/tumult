@@ -1620,6 +1620,10 @@ WHERE key = 'version' AND value < ?;
 -- tumult-lake/src/migrate/mod.rs:VERSION_INSERT
 INSERT INTO schema_meta (key, value) VALUES ('version', ?);
 
+-- tumult-lake/src/migrate/mod.rs:CHECKPOINT
+-- Not linted: sqlfluff has no grammar for CHECKPOINT.
+-- CHECKPOINT;
+
 -- tumult-lake/src/migrate/converge.rs:LEGACY_USER
 INSERT INTO users VALUES ('legacy', 'legacy', '!', 'viewer', FALSE, TRUE, 0);
 

@@ -95,7 +95,7 @@ impl Store {
         };
         // Open once read-write to initialise/migrate the schema.
         let writer = store.writer()?;
-        writer.migrate()?;
+        writer.migrate(path)?;
         log_opened(&writer)?;
         sweep_stale_uploads(path);
         Ok(store)

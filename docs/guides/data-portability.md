@@ -8,13 +8,15 @@ summary: "Back up, restore, export and move the lake"
 # Data portability and recovery
 
 Tumult can copy its data out in three ways. Only the full backup brings back a
-working installation; the other two are for reading and moving evidence.
+working installation; the other two are for reading and moving evidence. A
+build that upgrades the lake also copies it first, so you can go back.
 
 ```mermaid
 flowchart TD
   accTitle: Three ways to copy data out of the lake
-  accDescr: tumult store backup copies the whole lake with credentials, and tumult store restore writes it to a new database file. The lake export writes a portable Parquet archive without credentials. tumult store export writes runs and their evidence as Parquet, and tumult import reads them into another store.
+  accDescr: tumult store backup copies the whole lake with credentials, and tumult store restore writes it to a new database file. The lake export writes a portable Parquet archive without credentials. tumult store export writes runs and their evidence as Parquet, and tumult import reads them into another store. A build that upgrades the schema copies the lake file next to it first.
   lake[("Live lake<br/>lake.duckdb")]
+  lake -->|"an open that upgrades the schema"| copy["Upgrade copy<br/>lake.duckdb.v26-to-v27.bak"]
   lake -->|"tumult store backup<br/>writers stopped"| backup["Full backup<br/>store.duckdb, manifest.json<br/>with credentials"]
   backup -->|"tumult store restore"| restored[("New database file")]
   lake -->|"POST /api/lake/export<br/>or the daily lake job"| archive["Portable archive<br/>Parquet per table, _meta.json<br/>no credentials"]
@@ -27,6 +29,7 @@ flowchart TD
 | Recover the installation after a loss | Full backup and restore |
 | Give the evidence to another tool or keep it long term | Portable archive |
 | Move runs and their load and probe evidence to another store | `tumult store export` and `tumult import` |
+| Go back to the build you ran before an upgrade | The copy before an upgrade |
 
 ## Full backup and restore
 
@@ -53,6 +56,9 @@ flowchart TD
    brings the attachment files back into the `attachments` folder next to
    the new file, each checked against its SHA-256, and never writes over a
    file that is there. A backup made before 3.0.4 restores with no files.
+   Restore refuses a backup of a newer schema than this build knows, and
+   restores nothing: restore it with the build that made it, or a later one.
+   An older backup restores, and the first open upgrades it.
 4. Point `TUMULT_LAKE_PATH` at the restored file, review its schedules and
    webhooks, then start the daemon.
 
@@ -61,6 +67,32 @@ an encrypted volume and guard it like the live database. Back up separately
 what is not in the database: secrets in the environment, TLS keys, plugins,
 attachment files outside Tumult, and the portable archive. Test a restore on
 an isolated installation before you trust your backups.
+
+## A copy before an upgrade
+
+When a build opens a lake of an older schema, it first copies the lake file
+next to it, and then upgrades the lake. The name of the copy holds both
+schema versions, such as `lake.duckdb.v26-to-v27.bak`. A new lake, and a lake
+that is up to date, get no copy. The log has the event
+`lake.upgrade_copy.made` with the path of the copy.
+
+- The copy is the lake file as the older build left it, so that build opens
+  it. To go back, stop Tumult and copy the file to a new name in the same
+  folder. Point `TUMULT_LAKE_PATH` at it and start the older build.
+- Tumult keeps one copy: the one before the last upgrade. A new copy removes
+  the older one, because an older copy also misses every write since, and a
+  lake can be large.
+- The copy needs as much free disk as the lake. When the copy fails, the open
+  stops and changes nothing:
+
+  ```text
+  could not copy the lake to /srv/tumult/lake.duckdb.v26-to-v27.bak before the upgrade from schema v26 to v27, so no schema step ran and the lake stays as it was: No space left on device (os error 28)
+  ```
+
+  Free space or fix the folder of the lake, then start Tumult again.
+- The copy holds credentials, like a backup, and only its owner can read it.
+  It is on the same disk as the lake and holds no attachment files, so it
+  does not replace a backup.
 
 ## Portable archive
 

@@ -74,8 +74,11 @@ The size limits of the gRPC port are in
   `GET /report`.
 - Tumult makes the folder of the lake readable by its owner only. DuckDB
   does not encrypt the file, so keep it on an encrypted disk.
-- The schema is at version 21. A build does not write a lake that a newer
-  build made. Take `tumult store backup` before an upgrade.
+- The schema has a version, which `/readyz` shows. A build does not write a
+  lake that a newer build made. Before a build upgrades the schema of a lake,
+  it copies the lake file next to it, such as `lake.duckdb.v26-to-v27.bak`.
+  Take `tumult store backup` before an upgrade too: the copy is on the same
+  disk. See [a copy before an upgrade](../guides/data-portability.md#a-copy-before-an-upgrade).
 - Every 24 hours (`KRONIKA_LAKE_INTERVAL`) the daemon exports the lake to
   Parquet files, without the tables of users, sessions and tokens. Nothing
   is deleted by itself. See [data portability](../guides/data-portability.md).
