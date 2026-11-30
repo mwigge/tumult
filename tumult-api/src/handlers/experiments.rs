@@ -1,6 +1,6 @@
 //! `GET /api/experiments` (+ `/windows`, `/{id}`) and `GET /api/dimensions`.
 
-use crate::error::ApiError;
+use crate::error::{bad_request, ApiError};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
@@ -39,7 +39,7 @@ fn short_enough(field: &str, value: &str) -> Result<(), ApiError> {
     if value.chars().count() <= MAX_TEXT_FILTER {
         return Ok(());
     }
-    Err(crate::error::bad_request(format!(
+    Err(bad_request(format!(
         "{field} too long (max {MAX_TEXT_FILTER} chars)"
     )))
 }
@@ -75,26 +75,42 @@ pub(crate) async fn experiments(
     Extension(principal): Extension<Principal>,
     Query(params): Query<ExperimentParams>,
 ) -> Result<Json<Value>, ApiError> {
-    let bad = |msg: String| -> ApiError {
-        (StatusCode::BAD_REQUEST, Json(json!({"error": msg})))
-            .into_response()
-            .into()
+    let window = match &params.range {
+        Some(range) => Some(
+            windows(range)
+                .ok_or_else(|| bad_request(invalid_range(range)))?
+                .0,
+        ),
+        None => None,
     };
+    let stmt = experiments_sql(&params, &principal.env_scopes, window)?;
+    let rows = with_reader(&state.db_path, move |reader| bound_rows(reader, &stmt)).await?;
+    Ok(Json(json!({"count": rows.len(), "experiments": rows})))
+}
+
+/// The statement of the list for the request `params` of a user who sees
+/// the environments `scopes`. `window` is the `[from, to)` of its `range`.
+///
+/// # Errors
+///
+/// The `400` answer for a filter the list does not take.
+fn experiments_sql(
+    params: &ExperimentParams,
+    scopes: &[String],
+    window: Option<(i64, i64)>,
+) -> Result<Bound, ApiError> {
     // One set of values for the whole statement, both branches.
     let mut binds = Binds::new();
     let mut wheres = vec![tumult_lake::run_root_sql("s")];
     // Per-user environment scoping (empty scopes = all environments).
-    if let Some(env) = scope::in_list("s.target_environment", &principal.env_scopes, &mut binds) {
+    if let Some(env) = scope::in_list("s.target_environment", scopes, &mut binds) {
         wheres.push(env);
     }
-    if let Some(range) = &params.range {
-        let Some((cur, _)) = windows(range) else {
-            return Err(bad(invalid_range(range)));
-        };
+    if let Some(cur) = window {
         wheres.push(window_where_sql("s.ts_ns", cur));
     }
     if let Some(outcome) = &params.outcome {
-        wheres.push(run_outcome_where(outcome, "s", "l", &mut binds).map_err(bad)?);
+        wheres.push(run_outcome_where(outcome, "s", "l", &mut binds).map_err(bad_request)?);
     }
     if let Some(target) = &params.target {
         wheres.push(equals_sql("s.target_system", target, &mut binds));
@@ -115,7 +131,7 @@ pub(crate) async fn experiments(
     }
     if let Some(name) = &params.name {
         if name.is_empty() {
-            return Err(bad("name must not be empty".into()));
+            return Err(bad_request("name must not be empty"));
         }
         short_enough("name", name)?;
         wheres.push(equals_sql("s.experiment_name", name, &mut binds));
@@ -123,7 +139,7 @@ pub(crate) async fn experiments(
     let origin = params.origin.as_deref();
     if let Some(o) = origin {
         if o != "automated" && o != "manual" {
-            return Err(bad(format!(
+            return Err(bad_request(format!(
                 "invalid origin {o:?}; expected automated|manual"
             )));
         }
@@ -148,14 +164,10 @@ pub(crate) async fn experiments(
             binds = Binds::new();
         }
         let mut mwheres = vec!["m.status <> 'draft'".to_string()];
-        if let Some(env) = scope::in_list("m.target_environment", &principal.env_scopes, &mut binds)
-        {
+        if let Some(env) = scope::in_list("m.target_environment", scopes, &mut binds) {
             mwheres.push(env);
         }
-        if let Some(range) = &params.range {
-            let Some((cur, _)) = windows(range) else {
-                return Err(bad(invalid_range(range)));
-            };
+        if let Some(cur) = window {
             mwheres.push(window_where_sql("m.executed_at_ns", cur));
         }
         if let Some(target) = &params.target {
@@ -174,9 +186,7 @@ pub(crate) async fn experiments(
             manual_only_sql(&manual_sql)
         }
     };
-    let stmt = Bound { sql, binds };
-    let rows = with_reader(&state.db_path, move |reader| bound_rows(reader, &stmt)).await?;
-    Ok(Json(json!({"count": rows.len(), "experiments": rows})))
+    Ok(Bound { sql, binds })
 }
 
 #[derive(Deserialize)]
