@@ -234,6 +234,8 @@ fn recorded_sql() -> String {
 /// The samples of the series `$4` of the runs over `$1` to `$3`, each with
 /// its window length and its request timeout.
 fn samples_sql() -> String {
+    // A series name is written into the statement: it is taken only from
+    // the fixed names `WINDOW_SERIES` and `TIMEOUT_SERIES`.
     let beside = |series: &str| {
         format!(
             "(SELECT experiment_id, ts_ns, max(value) AS value FROM mine \
