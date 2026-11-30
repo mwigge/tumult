@@ -22,10 +22,13 @@
 //!   file read-write, and it also initialises/migrates the schema. While
 //!   another process holds the lock, it fails at once with
 //!   [`AnalyticsError::WriterLock`], which says the lake is in use.
+//! * **One database per lake in a process.** Every store that a process
+//!   opens on a lake, and every `Store` writer and reader, shares one
+//!   `DuckDB` database, so each sees what the others commit.
 //! * **`DuckDB`'s own lock is not the guard.** A read-write open takes an
 //!   `fcntl` lock on the file, but that lock belongs to the process, and a
-//!   process that closes a reader of the file drops it. When it does
-//!   conflict (a reader in another process holds the file), the opaque
+//!   process that closes another database on the file drops it. When it
+//!   does conflict (a reader in another process holds the file), the opaque
 //!   `DuckDB` lock error is mapped to the clear
 //!   [`AnalyticsError::StoreLocked`]. A short bounded retry absorbs the
 //!   brief window while the other process finishes.
@@ -39,9 +42,10 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use duckdb::{params, AccessMode, Config, Connection};
+use duckdb::{params, Connection};
 
 use crate::error::AnalyticsError;
+use crate::instance::{self, Access};
 use crate::sql;
 
 /// Total attempts a write/read open makes before reporting the store as locked.
@@ -67,10 +71,10 @@ fn is_lock_conflict(err: &duckdb::Error) -> bool {
 /// Open a `DuckDB` connection with a short bounded retry, mapping a persistent
 /// lock conflict to [`AnalyticsError::StoreLocked`]. `open` supplies the actual
 /// open (read-write or read-only); any non-lock error propagates immediately.
-fn open_with_retry(
+fn open_with_retry<T>(
     path: &Path,
-    open: impl Fn() -> Result<Connection, duckdb::Error>,
-) -> Result<Connection, AnalyticsError> {
+    open: impl Fn() -> Result<T, duckdb::Error>,
+) -> Result<T, AnalyticsError> {
     let mut attempt = 1;
     loop {
         match open() {
@@ -133,8 +137,12 @@ pub(crate) use ingest::ingest_journal_with_experiment;
 /// suitable.
 pub struct AnalyticsStore {
     conn: Connection,
+    /// The share of the database of the lake, for a store on a file.
+    /// Declared after the connection, so the connection is closed when
+    /// the share goes.
+    _share: Option<instance::Share>,
     /// The share of the writer lock of a store opened for writing. Declared
-    /// last, so it is dropped after the connection has closed the file.
+    /// last, so it is dropped after the database has closed the file.
     _lock: Option<crate::LakeLock>,
 }
 
@@ -185,7 +193,11 @@ impl AnalyticsStore {
     #[must_use = "callers must handle connection or schema errors"]
     pub fn in_memory() -> Result<Self, AnalyticsError> {
         let conn = Connection::open_in_memory()?;
-        let store = Self { conn, _lock: None };
+        let store = Self {
+            conn,
+            _share: None,
+            _lock: None,
+        };
         store.init_schema(None)?;
         Ok(store)
     }
@@ -219,9 +231,10 @@ impl AnalyticsStore {
             }
         }
         let lock = crate::LakeLock::acquire(path)?;
-        let conn = open_with_retry(path, || Connection::open(path))?;
+        let (conn, share) = open_with_retry(path, || instance::connect(path, Access::ReadWrite))?;
         let store = Self {
             conn,
+            _share: Some(share),
             _lock: Some(lock),
         };
         store.init_schema(Some(path))?;
@@ -237,6 +250,9 @@ impl AnalyticsStore {
     /// [`AnalyticsStore::stats`], coverage, the `tumult-query` domain reads
     /// (`graph_query`, `graph_neighbors`, …), and so on.
     ///
+    /// Beside a writer of this process it is a connection to the database
+    /// of that writer, and it sees each write once it is committed.
+    ///
     /// The store must already exist and have been initialised by a writer;
     /// read-only opens neither create nor migrate the schema. If the open fails
     /// because another process holds the store read-write (an exclusive lock
@@ -250,11 +266,12 @@ impl AnalyticsStore {
     /// does not exist yet).
     #[must_use = "callers must handle file open errors"]
     pub fn open_read_only(path: &Path) -> Result<Self, AnalyticsError> {
-        let conn = open_with_retry(path, || {
-            let config = Config::default().access_mode(AccessMode::ReadOnly)?;
-            Connection::open_with_flags(path, config)
-        })?;
-        Ok(Self { conn, _lock: None })
+        let (conn, share) = open_with_retry(path, || instance::connect(path, Access::ReadOnly))?;
+        Ok(Self {
+            conn,
+            _share: Some(share),
+            _lock: None,
+        })
     }
 
     /// Turn off every access of this connection outside the database:
@@ -263,7 +280,9 @@ impl AnalyticsStore {
     /// `tumult_intelligence::locked_reader` opens with). Call it before
     /// running SQL that a caller wrote. Tables already loaded stay
     /// readable, so an in-memory store can load journals first. `DuckDB`
-    /// refuses a later `SET` that turns the access back on.
+    /// refuses a later `SET` that turns the access back on. The setting
+    /// holds for the whole database: on a lake, for every store and
+    /// `Store` that this process has open on it.
     ///
     /// # Errors
     ///

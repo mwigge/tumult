@@ -9,9 +9,13 @@ use crate::rows::ExperimentRun;
 use crate::sql;
 use crate::store::{engine_versions, query_json_rows, query_json_rows_bound, EngineVersions};
 
-/// The read side of the store (read-only `DuckDB` connection).
+/// The read side of the store: a connection to the database of the lake
+/// (see [`crate::Store::read_only`]).
 pub struct Reader {
     pub(crate) conn: Connection,
+    /// The share of the database of the lake. Declared after the
+    /// connection, so the connection is closed when the share goes.
+    pub(crate) _share: crate::instance::Share,
     /// The database file, next to which the lake keeps its files.
     pub(crate) path: PathBuf,
 }
