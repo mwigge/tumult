@@ -164,10 +164,14 @@ in journal files for one regulation. The mapping is in
 | `--framework <FRAMEWORK>` | `dora`, `nis2`, `pci-dss`, `iso-22301`, `iso-27001`, `soc2` or `basel-iii` |
 | `--sources` | List each mapped control with its source URL and the date it was checked. Needs no journals |
 
-The summary gives the pass rate (the share of runs that completed) and the
-recovery share: of the runs that measured a recovery, the share that came
-back within their own `rto_target_s`, or within 30 seconds when they
-declare none. A run that measured no recovery is left out. With no run
+The summary gives the pass rate and the recovery share. The pass rate is
+the share of the runs that passed among the runs that passed or failed.
+An aborted or interrupted run proves nothing, so it is in neither part.
+The line says how many runs passed, failed or prove nothing. When no run
+passed or failed, the pass rate is `none` and the verdict is
+`NON-COMPLIANT`. The recovery share: of the runs that measured a
+recovery, the share that came back within their own `rto_target_s`, or
+within 30 seconds when they declare none. A run that measured no recovery is left out. With no run
 left, the recovery is `not measured`, and the verdict rests on the pass
 rate only. How each run counts is in
 [Objectives](objectives.md#recovery-over-many-runs).
@@ -350,7 +354,7 @@ GameDay is `COMPLIANT`, at `0.75` or more `PARTIAL`, and below that
 
 | Part | Weight | What it is |
 |---|---|---|
-| Pass rate | 0.30 | The share of runs that completed |
+| Pass rate | 0.30 | The share of the runs that passed among the runs that passed or failed. An aborted or interrupted run is in neither part |
 | Recovery | 0.25 | The recovery share, see below |
 | Load impact | 0.25 | The share of requests of the shared load without an error; 1 with no load |
 | Compliance | 0.20 | The share of the `compliance_maps` articles with a completed run; 1 with none |
@@ -363,6 +367,11 @@ late. `tumult gameday create` writes `recovery_required: true`. When no
 run is left, the recovery is `not measured` and the other three parts share
 its weight: the score is their weighted mean over `0.75`. How each run
 counts is in [Objectives](objectives.md#recovery-over-many-runs).
+
+When no run passed or failed, the pass rate is `none`. The GameDay then
+proves nothing: its score is `0` and it is `NON-COMPLIANT`. A GameDay
+journal written before 3.0.7 keeps the score it was stored with. In that
+score an aborted or interrupted run counted as a run that did not pass.
 
 ## tumult mcp serve
 
