@@ -164,7 +164,8 @@ async fn fixture_for(toon: &'static str) -> Fixture {
     .unwrap();
 
     // As the daemon does: a writer that is rebuilt after a fatal error.
-    let (ingest, _task) = IngestWriter::spawn_reconnect(store.writer().unwrap(), db_path.clone(), 64);
+    let (ingest, _task) =
+        IngestWriter::spawn_reconnect(store.writer().unwrap(), db_path.clone(), 64);
     let executed = Arc::new(Mutex::new(Vec::new()));
     // The registry write rides the same channel as production.
     exec_write(&ingest, move |writer| {
@@ -1103,7 +1104,11 @@ async fn a_refused_claim_leaves_the_run_as_it_is() {
     assert!(!claim(&fx.ingest, "run-taken").await);
 
     let run = run_row(&fx, "run-taken");
-    assert_eq!(run["state"], serde_json::json!(run_state::VALIDATING), "{run}");
+    assert_eq!(
+        run["state"],
+        serde_json::json!(run_state::VALIDATING),
+        "{run}"
+    );
     assert!(
         !audit_events(&fx, "run-taken").contains(&"execution_failed".to_string()),
         "{:?}",

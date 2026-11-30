@@ -149,9 +149,15 @@ const DUCKDB_PREFIXES: &[(&str, StoreErrorKind)] = &[
         "TransactionContext Error: Failed to commit: PRIMARY KEY or UNIQUE constraint violation",
         StoreErrorKind::Constraint,
     ),
-    ("TransactionContext Error: Conflict on ", StoreErrorKind::Conflict),
+    (
+        "TransactionContext Error: Conflict on ",
+        StoreErrorKind::Conflict,
+    ),
     ("Catalog Error: ", StoreErrorKind::Catalog),
-    ("IO Error: Could not set lock on file ", StoreErrorKind::Lock),
+    (
+        "IO Error: Could not set lock on file ",
+        StoreErrorKind::Lock,
+    ),
     ("IO Error: ", StoreErrorKind::Io),
     ("FATAL Error: ", StoreErrorKind::Fatal),
 ];

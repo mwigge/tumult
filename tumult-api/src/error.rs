@@ -164,7 +164,10 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::CONFLICT);
-        assert_eq!(body, json!({"error": "the change conflicts with stored data"}));
+        assert_eq!(
+            body,
+            json!({"error": "the change conflicts with stored data"})
+        );
 
         let (status, body) = answer(writer.claim_run("run-2").unwrap_err()).await;
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
@@ -172,7 +175,10 @@ mod tests {
 
         let (status, body) = answer(decide(&writer, "ada", "run-1")).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
-        assert!(body["error"].as_str().unwrap().contains("self-approval"), "{body}");
+        assert!(
+            body["error"].as_str().unwrap().contains("self-approval"),
+            "{body}"
+        );
 
         writer
             .insert_approval_decision(&ApprovalDecision {
@@ -185,11 +191,20 @@ mod tests {
             .unwrap();
         let (status, body) = answer(decide(&writer, "bo", "run-1")).await;
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
-        assert!(body["error"].as_str().unwrap().contains("already decided"), "{body}");
+        assert!(
+            body["error"].as_str().unwrap().contains("already decided"),
+            "{body}"
+        );
 
         let (status, body) = answer(decide(&writer, "bo", "run-9")).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
-        assert!(body["error"].as_str().unwrap().contains("no approval request"), "{body}");
+        assert!(
+            body["error"]
+                .as_str()
+                .unwrap()
+                .contains("no approval request"),
+            "{body}"
+        );
 
         let (status, body) = answer(
             writer

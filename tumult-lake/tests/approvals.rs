@@ -172,7 +172,12 @@ fn a_refused_decision_names_its_reason_in_its_type() {
         .insert_pending_approval_decision(&decision("run-1", "carol", decision::APPROVED))
         .unwrap_err();
     assert!(
-        matches!(&late, StoreError::Refused { reason: Refusal::NotAwaitingApproval }),
+        matches!(
+            &late,
+            StoreError::Refused {
+                reason: Refusal::NotAwaitingApproval
+            }
+        ),
         "{late:?}"
     );
     for refused in [&own, &twice, &late] {
