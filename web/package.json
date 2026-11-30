@@ -19,7 +19,8 @@
     "test:e2e": "playwright test",
     "test:report": "playwright test --config playwright.report.config.ts",
     "test:live": "playwright test --config playwright.live.config.ts",
-    "shots:ui-standard": "playwright test --config playwright.docs-shots.config.ts"
+    "shots:ui-standard": "playwright test --config playwright.docs-shots.config.ts ui-standard",
+    "shots:star-map": "playwright test --config playwright.docs-shots.config.ts star-map-data"
   },
   "dependencies": {
     "echarts": "6.1.0"

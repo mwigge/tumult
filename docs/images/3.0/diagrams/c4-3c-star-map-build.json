@@ -1,0 +1,443 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "C4 level 3: how the Star Map is built",
+    "output": "c4-3c-star-map-build.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "https://github.com/mwigge/tumult",
+      "revision": "a89fa7b7a66f34fc0c4a13934836d419e14272dd"
+    },
+    "legend": {
+      "entries": {
+        "frontend": {
+          "label": "Container"
+        },
+        "backend": {
+          "label": "Component"
+        },
+        "security": {
+          "label": "Check"
+        },
+        "database": {
+          "label": "Data store"
+        },
+        "cloud": {
+          "label": "Files you edit"
+        }
+      }
+    }
+  },
+  "components": [
+    {
+      "id": "files",
+      "type": "cloud",
+      "label": "org.yaml, manifests",
+      "sublabel": "files on disk",
+      "pos": [
+        40,
+        40
+      ],
+      "size": [
+        180,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-api/src/lib.rs",
+          "line": 452,
+          "end_line": 479
+        },
+        {
+          "path": "tumult-api/src/handlers/risks.rs",
+          "line": 409,
+          "end_line": 419
+        }
+      ]
+    },
+    {
+      "id": "lake",
+      "type": "database",
+      "label": "DuckDB lake",
+      "sublabel": "spans, runs, manual records, risks, graph tables",
+      "pos": [
+        290,
+        40
+      ],
+      "size": [
+        900,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/mod.rs",
+          "line": 311,
+          "end_line": 395
+        },
+        {
+          "path": "tumult-graph/src/sql.rs",
+          "line": 9,
+          "end_line": 31
+        }
+      ]
+    },
+    {
+      "id": "orgm",
+      "type": "backend",
+      "label": "Org tree",
+      "sublabel": "read at start",
+      "pos": [
+        40,
+        220
+      ],
+      "size": [
+        180,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-api/src/handlers/starmap.rs",
+          "line": 185,
+          "end_line": 210
+        },
+        {
+          "path": "tumult-compliance/src/org.rs",
+          "line": 446,
+          "end_line": 461
+        }
+      ]
+    },
+    {
+      "id": "spans",
+      "type": "backend",
+      "label": "Span reader",
+      "sublabel": "services, calls",
+      "pos": [
+        290,
+        220
+      ],
+      "size": [
+        180,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-api/src/handlers/starmap.rs",
+          "line": 280,
+          "end_line": 376
+        }
+      ]
+    },
+    {
+      "id": "runs",
+      "type": "backend",
+      "label": "Run reader",
+      "sublabel": "runs, manual records",
+      "pos": [
+        530,
+        220
+      ],
+      "size": [
+        180,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-api/src/handlers/starmap.rs",
+          "line": 378,
+          "end_line": 440
+        }
+      ]
+    },
+    {
+      "id": "risks",
+      "type": "backend",
+      "label": "Risk scan",
+      "sublabel": "systems, risks, workloads",
+      "pos": [
+        770,
+        220
+      ],
+      "size": [
+        180,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-api/src/handlers/risks.rs",
+          "line": 399,
+          "end_line": 431
+        },
+        {
+          "path": "tumult-api/src/handlers/starmap.rs",
+          "line": 450,
+          "end_line": 568
+        }
+      ]
+    },
+    {
+      "id": "graph",
+      "type": "backend",
+      "label": "Graph reader",
+      "sublabel": "articles, depends, gaps",
+      "pos": [
+        1010,
+        220
+      ],
+      "size": [
+        180,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-api/src/handlers/starmap.rs",
+          "line": 594,
+          "end_line": 695
+        }
+      ]
+    },
+    {
+      "id": "build",
+      "type": "backend",
+      "label": "Build",
+      "sublabel": "nodes and typed edges",
+      "pos": [
+        290,
+        400
+      ],
+      "size": [
+        180,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-graph/src/starmap/build.rs",
+          "line": 178,
+          "end_line": 204
+        }
+      ]
+    },
+    {
+      "id": "spine",
+      "type": "backend",
+      "label": "Owners and spine",
+      "sublabel": "who owns each node",
+      "pos": [
+        530,
+        400
+      ],
+      "size": [
+        180,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-graph/src/starmap/spine.rs",
+          "line": 9,
+          "end_line": 86
+        }
+      ]
+    },
+    {
+      "id": "overlays",
+      "type": "backend",
+      "label": "Overlays",
+      "sublabel": "risks, gaps, roll-up",
+      "pos": [
+        770,
+        400
+      ],
+      "size": [
+        180,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-graph/src/starmap/overlay.rs",
+          "line": 115,
+          "end_line": 122
+        }
+      ]
+    },
+    {
+      "id": "cut",
+      "type": "backend",
+      "label": "Scope and budget",
+      "sublabel": "environment, focus, clusters",
+      "pos": [
+        1010,
+        400
+      ],
+      "size": [
+        180,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-graph/src/starmap/mod.rs",
+          "line": 50,
+          "end_line": 103
+        }
+      ]
+    },
+    {
+      "id": "cache",
+      "type": "security",
+      "label": "Response cache",
+      "sublabel": "30 s, ETag",
+      "pos": [
+        1010,
+        580
+      ],
+      "size": [
+        180,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-api/src/handlers/starmap_cache.rs",
+          "line": 58,
+          "end_line": 76
+        },
+        {
+          "path": "tumult-api/src/handlers/starmap.rs",
+          "line": 861,
+          "end_line": 884
+        }
+      ]
+    },
+    {
+      "id": "page",
+      "type": "frontend",
+      "label": "Star Map page",
+      "sublabel": "in Krönika",
+      "pos": [
+        1010,
+        760
+      ],
+      "size": [
+        180,
+        64
+      ],
+      "sources": [
+        {
+          "path": "web/src/routes/starmap/+page.svelte",
+          "line": 88,
+          "end_line": 110
+        }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "GET /api/starmap in tumultd",
+      "wraps": [
+        "orgm",
+        "spans",
+        "runs",
+        "risks",
+        "graph",
+        "build",
+        "spine",
+        "overlays",
+        "cut",
+        "cache"
+      ],
+      "pad": 24
+    }
+  ],
+  "connections": [
+    {
+      "id": "files-orgm",
+      "from": "files",
+      "to": "orgm",
+      "label": "units, owners"
+    },
+    {
+      "id": "files-risks",
+      "from": "files",
+      "to": "risks",
+      "label": "manifests"
+    },
+    {
+      "id": "lake-spans",
+      "from": "lake",
+      "to": "spans"
+    },
+    {
+      "id": "lake-runs",
+      "from": "lake",
+      "to": "runs"
+    },
+    {
+      "id": "lake-risks",
+      "from": "lake",
+      "to": "risks"
+    },
+    {
+      "id": "lake-graph",
+      "from": "lake",
+      "to": "graph"
+    },
+    {
+      "id": "spans-build",
+      "from": "spans",
+      "to": "build"
+    },
+    {
+      "id": "runs-build",
+      "from": "runs",
+      "to": "build"
+    },
+    {
+      "id": "risks-build",
+      "from": "risks",
+      "to": "build"
+    },
+    {
+      "id": "graph-build",
+      "from": "graph",
+      "to": "build"
+    },
+    {
+      "id": "orgm-spine",
+      "from": "orgm",
+      "to": "spine",
+      "label": "owner rules"
+    },
+    {
+      "id": "build-spine",
+      "from": "build",
+      "to": "spine",
+      "variant": "emphasis"
+    },
+    {
+      "id": "spine-overlays",
+      "from": "spine",
+      "to": "overlays",
+      "variant": "emphasis"
+    },
+    {
+      "id": "overlays-cut",
+      "from": "overlays",
+      "to": "cut",
+      "variant": "emphasis"
+    },
+    {
+      "id": "cut-cache",
+      "from": "cut",
+      "to": "cache",
+      "variant": "emphasis"
+    },
+    {
+      "id": "cache-page",
+      "from": "cache",
+      "to": "page",
+      "label": "JSON",
+      "variant": "emphasis"
+    }
+  ]
+}

@@ -36,6 +36,9 @@ naming labels (`resilience.target.system`, `resilience.target.component`,
 `resilience.target.environment`, `ict.entity.id`). Without them it is
 matched to a system by its name or its `app` label.
 
+How each source gets there, how fast the map shows it, and how to update
+it in batch or in real time: [Star Map data](star-map-data.md).
+
 ## Who owns an entity
 
 Tumult places an entity under the first owner it finds:
@@ -116,5 +119,6 @@ seconds. When a graph table is too large to read whole, the answer says
 
 ## Next
 
+- [Star Map data](star-map-data.md): where the data comes from, and how to update it.
 - [DORA score](dora-score.md): the score for the same organisation.
 - [Krönika pages](../reference/kronika-pages.md): every page of the web UI.

@@ -16,6 +16,7 @@ show how to read what it says.
 | Your question | Page |
 |---|---|
 | Where are the untested parts of my organisation? | [Star Map](star-map.md) |
+| Where does the Star Map get its data, and how do I update it? | [Star Map data](star-map-data.md) |
 | How much DORA evidence do we have, and what holds the level down? | [DORA score](dora-score.md) |
 | Was each target tested for DR in time, and when is the next test due? | [Disaster recovery](disaster-recovery.md#the-dr-page) |
 | Is the new build slower than the last one? | [Performance verdicts](performance-regression.md) |
