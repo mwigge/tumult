@@ -46,7 +46,7 @@ use tumult_graph::starmap::{
 };
 use tumult_lake::bind::{Binds, Bound};
 use tumult_lake::{scope, IctRegister, Reader, RunVerdict};
-use tumult_risk::{CoverageStatus, Inputs, Report, Risk};
+use tumult_risk::{CoverageStatus, Inputs, Report, Risk, EXTERNAL_SUBJECT};
 
 use crate::auth::Principal;
 use crate::error::{bad_request, forbidden, ApiError};
@@ -89,11 +89,11 @@ pub(crate) struct StarMapParams {
 }
 
 /// The time window and environments every query is confined to.
-struct Window {
-    from_ns: i64,
-    to_ns: i64,
+pub(super) struct Window {
+    pub(super) from_ns: i64,
+    pub(super) to_ns: i64,
     /// Empty means every environment.
-    envs: Vec<String>,
+    pub(super) envs: Vec<String>,
 }
 
 /// What a valid request asks for. It carries no time: the window is
@@ -513,8 +513,8 @@ const PEER_NAME_SQL: &str = concat!(
 /// a short window skips the row groups of older spans. The client spans of the runner are left out.
 /// Errors are counted on the client span: the peer sent nothing. Every
 /// value is bound; scoped requests need the caller in an allowed
-/// environment.
-fn peers_sql(window: &Window) -> Bound {
+/// environment. The risk scan reads its untested peers from the same rows.
+pub(super) fn peers_sql(window: &Window) -> Bound {
     let mut binds = Binds::new();
     let runner = binds.text(RUNNER_SERVICE);
     let from = binds.text(&window.from_ns.to_string());
@@ -733,11 +733,21 @@ fn subjects(inputs: &Inputs) -> BTreeMap<String, RiskSubject> {
     workloads.chain(definitions).collect()
 }
 
+/// The subject of a risk about an untested external peer: its `ext`
+/// node, never a service or a system of the same name.
+fn peer_subject(risk: &Risk) -> Option<RiskSubject> {
+    let peer = risk.rule == "untested_dependency" && risk.subject == EXTERNAL_SUBJECT;
+    if !peer {
+        return None;
+    }
+    risk.target.clone().map(RiskSubject::Peer)
+}
+
 fn risk_row(risk: &Risk, subjects: &BTreeMap<String, RiskSubject>) -> RiskRow {
     RiskRow {
         target: risk.target.clone(),
         environment: risk.environment.clone(),
-        subject: subjects.get(&risk.subject).cloned(),
+        subject: peer_subject(risk).or_else(|| subjects.get(&risk.subject).cloned()),
         severity: risk.severity.as_str().to_string(),
         recommended_kind: risk.recommended_kind.clone(),
         suppression: risk.suppression.as_ref().map(|s| SuppressionRow {
@@ -893,7 +903,14 @@ fn load(
     caps: Caps,
     params: &HouseParams,
 ) -> Result<StarInputs, String> {
-    let risk_inputs = risks::gather(reader, window.to_ns, &window.envs, manifests_dir, params)?;
+    let risk_inputs = risks::gather(
+        reader,
+        window.to_ns,
+        window.from_ns,
+        &window.envs,
+        manifests_dir,
+        params,
+    )?;
     let report = tumult_risk::scan(&risk_inputs);
     let levels = conformance::levels(reader, window.from_ns, &window.envs)?;
     let (covers, cut_covers) = covers(reader, window, caps.covers)?;
