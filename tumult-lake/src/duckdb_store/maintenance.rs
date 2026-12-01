@@ -214,7 +214,7 @@ impl AnalyticsStore {
 
     /// Run `work` in one transaction: kept when it succeeds, undone when
     /// it fails.
-    fn in_transaction<T>(
+    pub(super) fn in_transaction<T>(
         &self,
         work: impl FnOnce() -> Result<T, AnalyticsError>,
     ) -> Result<T, AnalyticsError> {
