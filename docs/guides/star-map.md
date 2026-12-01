@@ -76,13 +76,22 @@ colour:
 | Lens | Ring and mark |
 |---|---|
 | Evidence (default) | Green ring and a check: every run in the range passed. Red ring and a cross: a run failed. Dashed and hollow: no evidence. Amber dash: the evidence is stale. |
-| Risk | Amber ring: an open finding. Thick red ring: a high or critical finding. Faded with a dotted ring: all findings are suppressed. |
+| Risk | Amber ring: an open finding, or a shared dependency (see below). Thick red ring: a high or critical finding. Faded with a dotted ring: all findings are suppressed. |
 | Conformance | The telemetry level of a service: `spine`, `target` or `none`. |
 
 An aborted or interrupted run proves nothing, so it does not count.
 
 A system with no evidence, or only stale evidence, is a gap. An entity or
 unit shows what sits below it, for example "5 of 6 systems untested".
+
+An external peer, such as a database, counts the critical or important
+functions of the register that reach it. A function reaches a peer when
+one of its services calls the peer, directly or through other services,
+in at most four calls. A scoped user counts only the services and calls
+in their environments. The count is in the `dora` block of the node, and
+the risk lens rings a peer that two or more functions reach. It supports
+a concentration review. It is not a count of ICT third-party providers: a
+provider is a company you have a contract with.
 
 Click a node to open its evidence: runs, verdicts, manual records and
 findings. Double-click, or press **Focus here**, to see only its
