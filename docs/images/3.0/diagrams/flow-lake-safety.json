@@ -1,0 +1,250 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "A safe lake: one writer, a copy before each upgrade",
+    "output": "flow-lake-safety.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "https://github.com/mwigge/tumult",
+      "revision": "45849ab9d85c81bd1e931428bc25b47756018fde"
+    },
+    "legend": {
+      "entries": {
+        "frontend": {
+          "label": "Command"
+        },
+        "backend": {
+          "label": "Tumult step"
+        },
+        "security": {
+          "label": "Check or stop"
+        },
+        "database": {
+          "label": "Stored data"
+        }
+      }
+    }
+  },
+  "lanes": [
+    {
+      "id": "write",
+      "label": "Open to write"
+    },
+    {
+      "id": "stop",
+      "label": "Refused",
+      "variant": "exception"
+    },
+    {
+      "id": "read",
+      "label": "Read beside it"
+    }
+  ],
+  "mainPath": [
+    "open",
+    "lock",
+    "check",
+    "copy",
+    "steps",
+    "lake"
+  ],
+  "nodes": [
+    {
+      "id": "open",
+      "lane": "write",
+      "col": 0,
+      "type": "frontend",
+      "label": "tumultd starts",
+      "sublabel": "or a CLI write",
+      "sources": [
+        {
+          "path": "tumult-lake/src/duckdb_store/mod.rs",
+          "line": 219,
+          "end_line": 238
+        }
+      ]
+    },
+    {
+      "id": "lock",
+      "lane": "write",
+      "col": 1,
+      "type": "security",
+      "label": "Writer lock",
+      "sublabel": "lake.duckdb.lock",
+      "sources": [
+        {
+          "path": "tumult-lake/src/lake_lock.rs",
+          "line": 98,
+          "end_line": 126
+        }
+      ]
+    },
+    {
+      "id": "check",
+      "lane": "write",
+      "col": 2,
+      "type": "security",
+      "label": "Schema check",
+      "sublabel": "version and ledger",
+      "sources": [
+        {
+          "path": "tumult-lake/src/duckdb_store/mod.rs",
+          "line": 295,
+          "end_line": 309
+        },
+        {
+          "path": "tumult-lake/src/migrate/mod.rs",
+          "line": 356,
+          "end_line": 375
+        }
+      ]
+    },
+    {
+      "id": "copy",
+      "lane": "write",
+      "col": 3,
+      "type": "database",
+      "label": "Copy the lake",
+      "sublabel": "v26-to-v28.bak",
+      "sources": [
+        {
+          "path": "tumult-lake/src/migrate/mod.rs",
+          "line": 290,
+          "end_line": 324
+        }
+      ]
+    },
+    {
+      "id": "steps",
+      "lane": "write",
+      "col": 4,
+      "type": "backend",
+      "label": "Schema steps",
+      "sublabel": "one transaction each",
+      "sources": [
+        {
+          "path": "tumult-lake/src/migrate/mod.rs",
+          "line": 378,
+          "end_line": 407
+        }
+      ]
+    },
+    {
+      "id": "lake",
+      "lane": "write",
+      "col": 5,
+      "type": "database",
+      "label": "DuckDB lake",
+      "sublabel": "schema v28",
+      "sources": [
+        {
+          "path": "tumult-lake/src/migrate/mod.rs",
+          "line": 43,
+          "end_line": 68
+        }
+      ]
+    },
+    {
+      "id": "inuse",
+      "lane": "stop",
+      "col": 1,
+      "type": "security",
+      "label": "Stop: in use",
+      "sublabel": "one writer per lake",
+      "sources": [
+        {
+          "path": "tumult-lake/src/lake_lock.rs",
+          "line": 38,
+          "end_line": 48
+        }
+      ]
+    },
+    {
+      "id": "toonew",
+      "lane": "stop",
+      "col": 2,
+      "type": "security",
+      "label": "Stop: too new",
+      "sublabel": "a later build's lake",
+      "sources": [
+        {
+          "path": "tumult-lake/src/error.rs",
+          "line": 38,
+          "end_line": 44
+        }
+      ]
+    },
+    {
+      "id": "reader",
+      "lane": "read",
+      "col": 5,
+      "type": "frontend",
+      "label": "Read commands",
+      "sublabel": "store stats, analyze",
+      "sources": [
+        {
+          "path": "tumult-lake/src/duckdb_store/mod.rs",
+          "line": 264,
+          "end_line": 271
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "o-l",
+      "from": "open",
+      "to": "lock",
+      "variant": "emphasis"
+    },
+    {
+      "id": "l-c",
+      "from": "lock",
+      "to": "check",
+      "variant": "emphasis"
+    },
+    {
+      "id": "c-p",
+      "from": "check",
+      "to": "copy",
+      "label": "older",
+      "variant": "emphasis"
+    },
+    {
+      "id": "p-s",
+      "from": "copy",
+      "to": "steps",
+      "variant": "emphasis"
+    },
+    {
+      "id": "s-k",
+      "from": "steps",
+      "to": "lake",
+      "variant": "emphasis"
+    },
+    {
+      "id": "l-i",
+      "from": "lock",
+      "to": "inuse",
+      "label": "held",
+      "variant": "dashed",
+      "role": "error"
+    },
+    {
+      "id": "c-t",
+      "from": "check",
+      "to": "toonew",
+      "label": "newer",
+      "variant": "dashed",
+      "role": "error"
+    },
+    {
+      "id": "r-k",
+      "from": "reader",
+      "to": "lake",
+      "label": "read-only"
+    }
+  ]
+}
