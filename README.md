@@ -47,31 +47,31 @@ cd chaos-lab && docker compose up -d --build --wait
 
 Tumult collects [chaos, load, performance and disaster recovery (DR)
 tests](https://tumult.rs/concepts/kinds-of-testing.html), drills by hand and
-telemetry. One daemon, `tumultd`, keeps it all in a DuckDB lake. The web UI
-Krönika, a CI gate (`tumult gate`) and PDF reports show what it means.
+telemetry. One daemon, `tumultd`, keeps it all in a DuckDB
+[lake](https://tumult.rs/operate/lake.html). The web UI Krönika, a CI gate
+and PDF reports show what it means.
 
-| | |
-|---|---|
 | ![The DR page](docs/images/3.0/screenshots/dr.png) | ![A DR run](docs/images/3.0/screenshots/run-dr.png) |
-| **[DR page](https://tumult.rs/guides/disaster-recovery.html).** What is due, with RTO and RPO. | **A DR run.** The time down (RTO) and the data lost (RPO). |
+|---|---|
+| **[DR page](https://tumult.rs/guides/disaster-recovery.html).** What is due, with RTO and RPO. | **A DR run.** Time down (RTO) and data lost (RPO). |
 | ![The Resilience page](docs/images/3.0/screenshots/posture.png) | ![The DORA view](docs/images/3.0/screenshots/scores-dora.png) |
-| **Resilience.** Ranked risks and test gaps. | **DORA.** Coverage per article. See [Regulations](https://tumult.rs/concepts/regulations.html). |
+| **Resilience.** Ranked risks and test gaps. | **DORA.** Coverage per article. |
 | ![The Performance page](docs/images/3.0/screenshots/performance.png) | ![A run report](docs/images/3.0/screenshots/report-html.png) |
 | **Performance.** Did the new version get slower? | **Run report.** `tumult report` makes one HTML page. |
+| ![Overview, dark](docs/images/3.0/screenshots/overview-dark.png) | ![Runs on a phone](docs/images/3.0/ui-standard/phone-menu.png) |
+| **Light or dark.** [Design tokens](https://tumult.rs/reference/ui-standard.html) with WCAG 2.2 AA contrast. | **On a phone.** The sidebar becomes a menu. |
 
 More pictures: [platform walkthrough](https://tumult.rs/guides/platform-walkthrough.html).
 
-## One look, light or dark, on any screen
+## A safe lake
 
-Krönika takes every colour and size from one set of [design
-tokens](https://tumult.rs/reference/ui-standard.html), with WCAG 2.2 AA
-contrast.
+![One writer, and a copy before each upgrade](docs/images/3.0/diagrams/flow-lake-safety.svg)
 
-| Light | Dark |
+| ![The DORA history](docs/images/3.0/screenshots/dora-history.png) | ![Pass rate per target](docs/images/3.0/screenshots/pass-rate.png) |
 |---|---|
-| ![accent](docs/images/3.0/tokens/swatch-light-accent.svg) ![ok](docs/images/3.0/tokens/swatch-light-ok.svg) ![warn](docs/images/3.0/tokens/swatch-light-warn.svg) ![fail](docs/images/3.0/tokens/swatch-light-fail.svg) ![charts](docs/images/3.0/tokens/swatch-light-chart-series.svg) | ![accent](docs/images/3.0/tokens/swatch-dark-accent.svg) ![ok](docs/images/3.0/tokens/swatch-dark-ok.svg) ![warn](docs/images/3.0/tokens/swatch-dark-warn.svg) ![fail](docs/images/3.0/tokens/swatch-dark-fail.svg) ![charts](docs/images/3.0/tokens/swatch-dark-chart-series.svg) |
-| ![Overview, light](docs/images/3.0/screenshots/overview.png) | ![Overview, dark](docs/images/3.0/screenshots/overview-dark.png) |
-| ![Runs on a phone, menu closed and open](docs/images/3.0/ui-standard/phone-menu.png) | **On a phone.** The sidebar folds into a menu.<br><br>**By keyboard.** A key opens every row a click opens. |
+| **DORA history.** Each quarter names its register version. | **One pass rate** everywhere. An aborted run proves nothing. |
+
+Every value in SQL is a bound parameter. Ingest is 9 to 22% faster.
 
 ## Safe by design
 

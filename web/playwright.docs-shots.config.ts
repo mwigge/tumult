@@ -1,8 +1,9 @@
 import { defineConfig, devices } from '@playwright/test';
 
 // The pictures of the docs, taken from mocked pages: those of
-// docs/reference/ui-standard.md from the style snapshot, and those of
-// docs/guides/star-map-data.md. They are not tests: run them by hand after a
+// docs/reference/ui-standard.md from the style snapshot, those of
+// docs/guides/star-map-data.md, and those of the safe lake section of the
+// README and the landing page. They are not tests: run them by hand after a
 // change to how Krönika looks, and commit the pictures. SHOTS_OUT names
 // another folder for them, to compare first. SHOTS_PORT moves the preview
 // server off its default port.

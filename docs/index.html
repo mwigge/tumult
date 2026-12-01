@@ -77,12 +77,34 @@ image: /images/tumult-banner.png
 </section>
 
 <!-- ════════════════════════════════════════════════════ -->
+<!-- A safe lake                                          -->
+<!-- ════════════════════════════════════════════════════ -->
+<section class="arch-section" style="padding-bottom: 1rem;">
+  <h2>A safe lake</h2>
+  <p style="color: var(--text-dim); max-width: 720px; margin: 0 auto 1.5rem;">
+    New in 3.0.7. Read
+    <a href="/operate/lake.html" style="color: var(--copper);">the lake and its upgrades</a>.
+  </p>
+  <img src="/images/3.0/diagrams/flow-lake-safety.svg" alt="One writer per lake: a second writer stops, a lake of a later build is refused, each upgrade copies the lake first, and read commands work beside the daemon">
+</section>
+<section class="shots">
+  <div class="shot-card">
+    <img src="/images/3.0/screenshots/pass-rate.png" alt="The pass rate of each target on the Overview: a target whose runs were all aborted has none">
+    <div class="caption"><b>One pass rate</b>An aborted run proves nothing. The CLI, MCP and TUI agree with the web.</div>
+  </div>
+  <div class="shot-card">
+    <img src="/images/3.0/screenshots/dora-history.png" alt="The DORA history: level and index per quarter, and the register version each quarter was scored with">
+    <div class="caption"><b>DORA history</b>Each quarter names its register version.</div>
+  </div>
+</section>
+
+<!-- ════════════════════════════════════════════════════ -->
 <!-- One look                                             -->
 <!-- ════════════════════════════════════════════════════ -->
 <section class="arch-section" style="padding-bottom: 1rem;">
   <h2>One look, light or dark, on any screen</h2>
   <p style="color: var(--text-dim); max-width: 720px; margin: 0 auto 1.5rem;">
-    New in 3.0.5: one set of design tokens for every colour and size. See the
+    One set of design tokens for every colour and size. See the
     <a href="/reference/ui-standard.html" style="color: var(--copper);">UI standard</a>.
   </p>
 </section>
@@ -103,7 +125,7 @@ image: /images/tumult-banner.png
     <img src="/images/3.0/tokens/swatch-light-chart-series.svg" alt="The chart colours of the light theme">
     <img src="/images/3.0/tokens/swatch-dark-chart-series.svg" alt="The chart colours of the dark theme">
     <img src="/images/3.0/ui-standard/focus-ring.png" alt="The focus ring of a field">
-    <div class="caption"><b>Easy to read</b>Chart colours for each theme, WCAG 2.2 AA contrast and a focus ring.</div>
+    <div class="caption"><b>Easy to read</b>Chart colours, WCAG 2.2 AA contrast and a focus ring.</div>
   </div>
 </section>
 
@@ -120,19 +142,11 @@ image: /images/tumult-banner.png
 <section class="shots">
   <div class="shot-card">
     <img src="/images/3.0/screenshots/run-dr.png" alt="A DR run: its RTO and RPO against their targets, its objectives and its steps">
-    <div class="caption"><b>A DR run</b>The time down (RTO) and the data lost (RPO).</div>
+    <div class="caption"><b>A DR run</b>Time down (RTO) and data lost (RPO).</div>
   </div>
   <div class="shot-card">
     <img src="/images/3.0/screenshots/dr.png" alt="The Disaster recovery page: the due register of each target, and its RTO and RPO over time">
     <div class="caption"><b>DR page</b>When each target is due, and its RTO and RPO.</div>
-  </div>
-  <div class="shot-card">
-    <img src="/images/3.0/screenshots/manual.png" alt="A manual failover drill: its recovery, steps, actions, file and sign-off">
-    <div class="caption"><b>Drills by hand</b>Steps, files and a sign-off by another person.</div>
-  </div>
-  <div class="shot-card">
-    <img src="/images/3.0/screenshots/report-dr-test.png" alt="A DR test report: the DR tests of one target against their RTO and RPO">
-    <div class="caption"><b>Reports for an auditor</b>Each DR test against its RTO and RPO.</div>
   </div>
 </section>
 
@@ -164,7 +178,7 @@ image: /images/tumult-banner.png
   <div class="feature-card">
     <span class="piece">Store</span>
     <h3>One lake</h3>
-    <p>The daemon keeps traces, metrics and logs from OTLP and OTel-Arrow in one DuckDB database. <a href="/guides/observability-setup.html" style="color: var(--copper);">Setup guide</a>.</p>
+    <p>Traces, metrics and logs from OTLP and OTel-Arrow, in one DuckDB file. <a href="/guides/observability-setup.html" style="color: var(--copper);">Setup guide</a>.</p>
   </div>
   <div class="feature-card">
     <span class="piece">Score</span>
@@ -295,11 +309,11 @@ Targets:
   </div>
   <div class="shot-card">
     <img src="/images/3.0/screenshots/posture.png" alt="Resilience page: ranked risks and a coverage grid">
-    <div class="caption"><b>Resilience</b>Ranked risks and the gaps in your testing.</div>
+    <div class="caption"><b>Resilience</b>Ranked risks and test gaps.</div>
   </div>
   <div class="shot-card">
     <img src="/images/3.0/screenshots/scores-dora.png" alt="Scores page: DORA coverage and maturity">
-    <div class="caption"><b>Scores &amp; DORA</b>Coverage per article, and a level.</div>
+    <div class="caption"><b>Scores &amp; DORA</b>Coverage per article.</div>
   </div>
   <div class="shot-card">
     <img src="/images/3.0/screenshots/performance.png" alt="Performance page: two versions compared, with a verdict">
@@ -311,7 +325,7 @@ Targets:
   </div>
   <div class="shot-card">
     <img src="/images/3.0/screenshots/experiment-evidence.png" alt="The evidence of a run: objectives, steps, load and probe samples">
-    <div class="caption"><b>Run evidence</b>Objectives, steps, load and probes of one run.</div>
+    <div class="caption"><b>Run evidence</b>Objectives, steps, load and probes.</div>
   </div>
   <div class="shot-card">
     <img src="/images/3.0/screenshots/approvals.png" alt="Approvals queue: an approver reviews a pending run">
