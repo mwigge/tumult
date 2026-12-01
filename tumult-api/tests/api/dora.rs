@@ -352,6 +352,7 @@ async fn maturity_history_shows_stored_days_and_no_data_for_the_rest() {
         index: 2.4,
         unknown_share: 0.25,
         source: "snapshot".into(),
+        inputs: tumult_lake::ScoreInputs::default(),
     };
     let at = now_ns();
     exec_write(&srv, move |w| {
@@ -375,6 +376,56 @@ async fn maturity_history_shows_stored_days_and_no_data_for_the_rest() {
     assert_eq!(past["state"], "no_data", "{past}");
     assert!(past["reason"].is_string(), "{past}");
     assert_eq!(body["profile_overridden"], false);
+}
+
+/// Each stored day of the history names the version of the function
+/// register, the hash of the house parameters and the version of the
+/// requirement registry it was scored with. Today names the register and
+/// the parameters in force.
+#[tokio::test]
+async fn maturity_history_names_the_register_version_and_the_params_hash_of_each_day() {
+    use tumult_compliance::dora::HouseParams;
+    use tumult_core::compliance::REQUIREMENTS_VERSION;
+
+    let srv = spawn_server().await;
+    register(&srv).await;
+    let ends = tumult_compliance::dora::report::quarter_ends(now_ns(), 4);
+    let day = ends.last().unwrap().div_euclid(DAY);
+    let params = HouseParams::default().canonical_json().unwrap();
+    let hash = tumult_lake::input_hash(&params);
+    let at = now_ns();
+    exec_write(&srv, move |w| {
+        let inputs = w
+            .record_score_inputs(&params, REQUIREMENTS_VERSION, at)
+            .map_err(|e| e.to_string())?;
+        let row = tumult_lake::MaturityDailyRow {
+            as_of_day: day,
+            lei: LEI.into(),
+            level: 2,
+            index: 2.4,
+            unknown_share: 0.25,
+            source: "snapshot".into(),
+            inputs,
+        };
+        w.upsert_maturity_daily(&[row], at)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    })
+    .await;
+
+    let (_, body) = get(&srv.base, "/api/maturity").await;
+
+    let history = list(&body["history"]);
+    assert_eq!(history[3]["state"], "stored", "{body}");
+    assert_eq!(history[3]["register_version"], 1, "{body}");
+    assert_eq!(history[3]["params_hash"], hash.as_str());
+    assert_eq!(history[3]["registry_version"], REQUIREMENTS_VERSION);
+    assert_eq!(history[2]["state"], "no_data");
+    assert_eq!(history[2]["register_version"], Value::Null);
+    assert_eq!(history[4]["state"], "today");
+    assert_eq!(history[4]["register_version"], 1);
+    assert_eq!(history[4]["params_hash"], hash.as_str());
+    assert_eq!(history[4]["registry_version"], REQUIREMENTS_VERSION);
 }
 
 /// A principal limited to some environments gets the functions its
@@ -502,6 +553,7 @@ async fn proof_days_are_left_out_and_said_so_without_the_opt_in() {
         index: 4.9,
         unknown_share: 0.0,
         source: "proof".into(),
+        inputs: tumult_lake::ScoreInputs::default(),
     };
     let status = |day: i64| tumult_lake::RequirementStatusRow {
         as_of_day: day,
@@ -510,6 +562,7 @@ async fn proof_days_are_left_out_and_said_so_without_the_opt_in() {
         status: "existing".into(),
         value: Some(1.0),
         source: "proof".into(),
+        inputs: tumult_lake::ScoreInputs::default(),
     };
     let rows = vec![status(today - 1), status(today - 2)];
     let at = now_ns();
