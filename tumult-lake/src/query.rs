@@ -10,9 +10,13 @@
 //! A fragment of SQL text with its own bound values, a [`Bound`] such as a
 //! scope predicate, joins a built statement through [`fragment`]. Its `$1`,
 //! `$2`, and so on are numbered again in the order of the whole statement.
+//! A query written as text, such as a rule of the lake, is a table of a
+//! built statement through [`table`].
 
 use duckdb::types::Value as DuckValue;
-use sea_query::{Expr, PostgresQueryBuilder, SelectStatement, Value, Values};
+use sea_query::{
+    Expr, Func, IntoIden, PostgresQueryBuilder, SelectStatement, TableRef, Value, Values,
+};
 
 use crate::bind::Bound;
 
@@ -109,6 +113,19 @@ pub fn fragment(bound: Bound) -> Expr {
     Expr::cust_with_values(bound.sql, bound.binds.params().to_vec())
 }
 
+/// The query `sql` as the table `alias` of a built statement, to read
+/// from or to join. `sql` is SQL text, with the values of its `$n`
+/// placeholders when it has any, as [`Expr::cust_with_values`] holds them;
+/// the builder numbers them again in the order of the whole statement.
+///
+/// sea-query holds no table written as text. Its Postgres builder writes a
+/// custom function with no name as its arguments in parentheses, so the
+/// table is `(sql) AS "alias"`, the way a subquery reads.
+#[must_use]
+pub fn table(sql: Expr, alias: &str) -> TableRef {
+    TableRef::FunctionCall(Func::cust("").arg(sql), alias.to_string().into_iden())
+}
+
 /// The rows where `expr` matches `pattern` in any case, as
 /// `ILIKE ... ESCAPE '\'` reads it. A pattern from
 /// [`crate::bind::like_contains`] matches its text anywhere, and a `%` or a
@@ -125,7 +142,7 @@ pub fn ilike(expr: Expr, pattern: String) -> Expr {
 mod tests {
     use super::*;
     use crate::bind::Binds;
-    use sea_query::{EnumTypeName, ExprTrait, OptionEnum, Query};
+    use sea_query::{EnumTypeName, ExprTrait, JoinType, OptionEnum, Query};
 
     /// A fresh connection to an empty lake in a temp dir.
     fn lake() -> (tempfile::TempDir, duckdb::Connection) {
@@ -301,6 +318,46 @@ mod tests {
         );
         assert_eq!(found(&conn, "o'neil_").0, ["O'Neil_run"]);
         assert_eq!(found(&conn, "HIT").0, ["cache 50% hit", "cache 500 hit"]);
+    }
+
+    #[test]
+    fn a_query_written_as_text_joins_a_built_statement_with_its_values_in_order() {
+        let (_dir, conn) = lake();
+        conn.execute_batch(
+            "CREATE TABLE runs (id VARCHAR, n BIGINT); \
+             CREATE TABLE logs (id VARCHAR, ts BIGINT); \
+             INSERT INTO runs VALUES ('a', 1), ('b', 2), ('c', 3); \
+             INSERT INTO logs VALUES ('a', 10), ('b', 20), ('c', 5)",
+        )
+        .expect("two tables");
+        let late = table(
+            Expr::cust_with_values("SELECT id, ts FROM logs WHERE ts >= $1", [10_i64]),
+            "l",
+        );
+        let statement = Query::select()
+            .expr(Expr::cust("r.id, l.ts"))
+            .from_as("runs", "r")
+            .join(JoinType::LeftJoin, late, Expr::cust("l.id = r.id"))
+            .and_where(Expr::col(("r", "n")).gte(2_i64))
+            .order_by(("r", "id"), sea_query::Order::Asc)
+            .to_owned();
+
+        let built = Built::select(&statement).expect("bound values");
+
+        assert_eq!(
+            built.sql,
+            r#"SELECT r.id, l.ts FROM "runs" AS "r" LEFT JOIN (SELECT id, ts FROM logs WHERE ts >= $1) AS "l" ON l.id = r.id WHERE "r"."n" >= $2 ORDER BY "r"."id" ASC"#
+        );
+        assert_eq!(built.params, [DuckValue::BigInt(10), DuckValue::BigInt(2)]);
+        let mut stmt = conn.prepare(&built.sql).expect("prepared");
+        let rows: Vec<(String, Option<i64>)> = stmt
+            .query_map(duckdb::params_from_iter(built.params.iter()), |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .expect("rows")
+            .collect::<Result<_, _>>()
+            .expect("the runs");
+        assert_eq!(rows, [("b".to_string(), Some(20)), ("c".to_string(), None)]);
     }
 
     #[test]

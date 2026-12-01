@@ -409,9 +409,23 @@ pub fn run_environment_sql(run: &str, telemetry: &str) -> String {
 #[must_use]
 pub fn run_telemetry_join_sql(run: &str, telemetry: &str) -> String {
     format!(
-        "LEFT JOIN (SELECT experiment_id, any_value(target_environment) AS env FROM spans GROUP BY 1) {telemetry} \
-         ON {telemetry}.experiment_id = {run}.experiment_id"
+        "LEFT JOIN ({RUN_TELEMETRY_SQL}) {telemetry} ON {}",
+        run_telemetry_on_sql(run, telemetry)
     )
+}
+
+/// The environment the telemetry of each run names, as `env` by
+/// `experiment_id`: the table that [`run_telemetry_join_sql`] joins. A
+/// statement built at run time joins it as a table, on
+/// [`run_telemetry_on_sql`].
+pub const RUN_TELEMETRY_SQL: &str =
+    "SELECT experiment_id, any_value(target_environment) AS env FROM spans GROUP BY 1";
+
+/// The condition of [`run_telemetry_join_sql`]: `telemetry` is the
+/// telemetry of the run `run`.
+#[must_use]
+pub fn run_telemetry_on_sql(run: &str, telemetry: &str) -> String {
+    format!("{telemetry}.experiment_id = {run}.experiment_id")
 }
 
 /// The root of every run, in the columns of `spans`, with `journal_only`.
@@ -522,11 +536,25 @@ fn run_completions_view() -> String {
 /// window, so the view reads every log record there is.
 #[must_use]
 pub fn run_completions_sql(since_ns: Option<i64>) -> String {
+    let Some(ns) = since_ns else {
+        return completions_where("WHERE body = 'experiment.completed'");
+    };
+    run_completions_since_sql(&ns.to_string())
+}
+
+/// The rows of the view `run_completions` from the time `since` on, as
+/// [`run_completions_sql`] reads them. `since` is SQL, such as `$1` for a
+/// bound time in a statement built at run time.
+#[must_use]
+pub fn run_completions_since_sql(since: &str) -> String {
     // A condition of two parts is laid out one part a line, as in the views.
-    let filter = since_ns.map_or_else(
-        || "WHERE body = 'experiment.completed'".to_string(),
-        |ns| format!("WHERE\n    body = 'experiment.completed'\n    AND ts_ns >= {ns}"),
-    );
+    completions_where(&format!(
+        "WHERE\n    body = 'experiment.completed'\n    AND ts_ns >= {since}"
+    ))
+}
+
+/// The last completion log of each run among the logs `filter` keeps.
+fn completions_where(filter: &str) -> String {
     format!(
         "SELECT
     ts_ns,
