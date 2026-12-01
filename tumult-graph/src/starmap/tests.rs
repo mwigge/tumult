@@ -2021,6 +2021,32 @@ fn a_called_peer_is_untested_unless_a_system_of_its_name_has_evidence() {
     assert_eq!(node(&map, "ext:queue").gap, Some(Gap::Missing));
 }
 
+#[test]
+fn a_peer_risk_belongs_to_its_external_node_and_never_to_a_service_of_its_name() {
+    let on_peer = |name: &str| RiskRow {
+        environment: None,
+        subject: Some(RiskSubject::Peer(name.to_string())),
+        ..risk(name, "medium", false)
+    };
+    let inputs = StarInputs {
+        org_units: org(),
+        services: vec![svc("checkout"), svc("payments-db"), svc("cache-db")],
+        peers: vec![peer("checkout", "payments-db", 1)],
+        // cache-db is a service on the map, and no peer of that name is.
+        risks: vec![on_peer("payments-db"), on_peer("cache-db")],
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+
+    assert_eq!(node(&map, "ext:payments-db").risks.open, 1);
+    assert_eq!(node(&map, "svc:payments-db").risks.open, 0);
+    assert_eq!(node(&map, "svc:cache-db").risks.open, 0);
+    assert_eq!(
+        map.counts.risks_unplaced, 1,
+        "the peer cache-db is not on the map"
+    );
+}
+
 fn function(id: &str, tier: &str, unit: Option<&str>, services: &[&str]) -> FunctionRow {
     FunctionRow {
         id: id.to_string(),

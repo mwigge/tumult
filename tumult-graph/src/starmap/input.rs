@@ -115,6 +115,8 @@ pub enum RiskSubject {
     Workload { namespace: String, name: String },
     /// An experiment definition, by registry id or by name.
     Definition(String),
+    /// An external peer, by name: the risk belongs to its `ext` node.
+    Peer(String),
 }
 
 /// One risk from the scanner, open or suppressed.
