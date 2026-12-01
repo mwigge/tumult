@@ -11,11 +11,18 @@
 //!
 //! The graph is always bounded in time: without a `range` it covers the
 //! last seven days.
+//!
+//! `GET /api/topology/suggest?range=` is the proposal of `tumult topology
+//! suggest`: the declared topology, with each call between services of
+//! the window that it does not declare, as a topology TOML for a person to
+//! review. A suggestion is never evidence: nothing is stored, and an edge
+//! is declared only once a person imports the file.
 
-use crate::error::ApiError;
+use crate::error::{bad_request, ApiError};
 use axum::extract::{Query, State};
+use axum::http::header::CONTENT_TYPE;
 use axum::http::StatusCode;
-use axum::response::IntoResponse;
+use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -137,6 +144,36 @@ pub(crate) async fn topology(
     })
     .await?;
     Ok(Json(body))
+}
+
+// ---------------------------------------------------------------------------
+// GET /api/topology/suggest
+
+/// The media type of a topology TOML.
+const TOML_TYPE: &str = "application/toml";
+
+/// The suggested topology of the window `range` (default the last seven
+/// days), as [`tumult_lake::Reader::suggest_topology`] writes it. Calls
+/// count only in the environments of the principal; the auth middleware
+/// refuses a scoped principal, because the declared topology belongs to
+/// no environment and an import replaces all of it.
+pub(crate) async fn suggest(
+    State(state): State<ApiState>,
+    Extension(principal): Extension<Principal>,
+    Query(params): Query<TopologyParams>,
+) -> Result<Response, ApiError> {
+    let range = params.range.unwrap_or_else(|| DEFAULT_RANGE.to_string());
+    let Some(((from_ns, to_ns), _)) = windows(&range) else {
+        return Err(bad_request(invalid_range(&range)));
+    };
+    let envs = principal.env_scopes;
+    let text = with_reader(&state.db_path, move |reader| {
+        reader
+            .suggest_topology(&range, from_ns, to_ns, &envs)
+            .map_err(|e| e.to_string())
+    })
+    .await?;
+    Ok(([(CONTENT_TYPE, TOML_TYPE)], text).into_response())
 }
 
 /// The window `cur` in the environments `scopes`, bound in `binds`, as

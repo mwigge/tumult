@@ -227,6 +227,7 @@ pub async fn auth_middleware(
                 "/api/webhooks",
                 "/api/lake",
                 "/api/import/journal",
+                "/api/topology/suggest",
             ]
             .iter()
             .any(|prefix| path == *prefix || path.starts_with(&format!("{prefix}/")));
