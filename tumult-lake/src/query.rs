@@ -108,6 +108,10 @@ fn unsupported(value: &Value) -> UnsupportedValue {
 /// its values. Each `$n` of its text names one of its own values, as
 /// [`crate::bind::Binds`] numbers them; the builder numbers them again in
 /// the order of the whole statement.
+///
+/// The builder reads text in square brackets as a quoted name, so a `$n`
+/// there is not numbered again. A map is read with `map_extract_value`,
+/// which is what `map[key]` reads.
 #[must_use]
 pub fn fragment(bound: Bound) -> Expr {
     Expr::cust_with_values(bound.sql, bound.binds.params().to_vec())
