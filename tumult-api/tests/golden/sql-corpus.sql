@@ -329,82 +329,64 @@ SELECT ts_ns, severity_text, body, trace_id, span_id, service_name, log_attrs['e
 -- tumult-api/src/handlers/logs.rs:volume(&every, &prod)
 SELECT ("ts_ns" // $1) * $2 // 1000000000 AS "ts", COALESCE(severity_text, 'UNKNOWN') AS severity, COUNT(*) AS count FROM "logs" WHERE "ts_ns" >= $3 AND "ts_ns" < $4 AND (EXISTS (SELECT 1 FROM spans se WHERE se.target_environment IN ($5) AND (se.trace_id = logs.trace_id OR se.experiment_id = logs.log_attrs['experiment_id']))) AND ("severity_text" ILIKE $6 ESCAPE '\') AND "service_name" = $7 AND ("body" ILIKE $8 ESCAPE '\') AND ((map_extract_value(log_attrs, $9) = $10 OR map_extract_value(resource_attrs, $11) = $12) AND NOT (COALESCE(map_extract_value(log_attrs, $13) = $14, false) OR COALESCE(map_extract_value(resource_attrs, $15) = $16, false))) GROUP BY 1, 2 ORDER BY 1 ASC;
 
--- tumult-api/src/handlers/metrics.rs:scoped_series_sql(action_duration_p95)
+-- tumult-api/src/handlers/metrics.rs:series_sql(action_duration_p95)
 SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS bucket_s, quantile_cont(CAST(duration_ns AS DOUBLE), 0.95) AS value
-FROM (SELECT * FROM spans WHERE target_environment IN ($2))
+FROM (SELECT * FROM spans WHERE target_environment IN ($2) AND ts_ns >= $3 AND ts_ns < $4)
 WHERE span_name = $1
-  AND ts_ns >= 1774900000000000000
-  AND ts_ns < 1774986400000000000
 GROUP BY bucket_s
 ORDER BY bucket_s;
 
--- tumult-api/src/handlers/metrics.rs:scoped_series_sql(action_duration_s)
+-- tumult-api/src/handlers/metrics.rs:series_sql(action_duration_s)
 SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS bucket_s, SUM(CAST(sum AS DOUBLE)) / NULLIF(SUM(CAST(count AS DOUBLE)), 0) AS value
-FROM (SELECT * FROM metric_histograms WHERE EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_histograms.experiment_name AND se.target_environment IN ($2)))
+FROM (SELECT * FROM metric_histograms WHERE EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_histograms.experiment_name AND se.target_environment IN ($2)) AND ts_ns >= $3 AND ts_ns < $4)
 WHERE metric_name = $1
-  AND ts_ns >= 1774900000000000000
-  AND ts_ns < 1774986400000000000
 GROUP BY bucket_s
 ORDER BY bucket_s;
 
--- tumult-api/src/handlers/metrics.rs:scoped_series_sql(coverage)
+-- tumult-api/src/handlers/metrics.rs:series_sql(coverage)
 SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS bucket_s, COUNT(DISTINCT target_system) AS value
-FROM (SELECT * FROM spans WHERE target_environment IN ($2))
+FROM (SELECT * FROM spans WHERE target_environment IN ($2) AND ts_ns >= $3 AND ts_ns < $4)
 WHERE span_name = $1
-  AND ts_ns >= 1774900000000000000
-  AND ts_ns < 1774986400000000000
 GROUP BY bucket_s
 ORDER BY bucket_s;
 
--- tumult-api/src/handlers/metrics.rs:scoped_series_sql(deviation_rate)
+-- tumult-api/src/handlers/metrics.rs:series_sql(deviation_rate)
 SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS bucket_s, COUNT(*) FILTER (WHERE metric_name = $1) / NULLIF(COUNT(*) FILTER (WHERE metric_name = $2), 0) AS value
-FROM (SELECT * FROM metric_sums WHERE EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_sums.experiment_name AND se.target_environment IN ($3)))
-WHERE ts_ns >= 1774900000000000000
-  AND ts_ns < 1774986400000000000
+FROM (SELECT * FROM metric_sums WHERE EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_sums.experiment_name AND se.target_environment IN ($3)) AND ts_ns >= $4 AND ts_ns < $5)
 GROUP BY bucket_s
 ORDER BY bucket_s;
 
--- tumult-api/src/handlers/metrics.rs:scoped_series_sql(experiment_count)
+-- tumult-api/src/handlers/metrics.rs:series_sql(experiment_count)
 SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS bucket_s, COUNT(*) AS value
-FROM (SELECT * FROM spans WHERE target_environment IN ($2))
+FROM (SELECT * FROM spans WHERE target_environment IN ($2) AND ts_ns >= $3 AND ts_ns < $4)
 WHERE span_name = $1
-  AND ts_ns >= 1774900000000000000
-  AND ts_ns < 1774986400000000000
 GROUP BY bucket_s
 ORDER BY bucket_s;
 
--- tumult-api/src/handlers/metrics.rs:scoped_series_sql(experiment_coverage)
+-- tumult-api/src/handlers/metrics.rs:series_sql(experiment_coverage)
 SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS bucket_s, COUNT(DISTINCT experiment_name) AS value
-FROM (SELECT * FROM spans WHERE target_environment IN ($2))
+FROM (SELECT * FROM spans WHERE target_environment IN ($2) AND ts_ns >= $3 AND ts_ns < $4)
 WHERE span_name = $1
-  AND ts_ns >= 1774900000000000000
-  AND ts_ns < 1774986400000000000
 GROUP BY bucket_s
 ORDER BY bucket_s;
 
--- tumult-api/src/handlers/metrics.rs:scoped_series_sql(experiment_duration_s)
+-- tumult-api/src/handlers/metrics.rs:series_sql(experiment_duration_s)
 SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS bucket_s, SUM(CAST(sum AS DOUBLE)) / NULLIF(SUM(CAST(count AS DOUBLE)), 0) AS value
-FROM (SELECT * FROM metric_histograms WHERE EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_histograms.experiment_name AND se.target_environment IN ($2)))
+FROM (SELECT * FROM metric_histograms WHERE EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_histograms.experiment_name AND se.target_environment IN ($2)) AND ts_ns >= $3 AND ts_ns < $4)
 WHERE metric_name = $1
-  AND ts_ns >= 1774900000000000000
-  AND ts_ns < 1774986400000000000
 GROUP BY bucket_s
 ORDER BY bucket_s;
 
--- tumult-api/src/handlers/metrics.rs:scoped_series_sql(hypothesis_pass_rate)
+-- tumult-api/src/handlers/metrics.rs:series_sql(hypothesis_pass_rate)
 SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS bucket_s, COUNT(*) FILTER (WHERE outcome_status = $1) / NULLIF(COUNT(*), 0) AS value
-FROM (SELECT * FROM metric_sums WHERE EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_sums.experiment_name AND se.target_environment IN ($3)))
+FROM (SELECT * FROM metric_sums WHERE EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_sums.experiment_name AND se.target_environment IN ($3)) AND ts_ns >= $4 AND ts_ns < $5)
 WHERE metric_name = $2
-  AND ts_ns >= 1774900000000000000
-  AND ts_ns < 1774986400000000000
 GROUP BY bucket_s
 ORDER BY bucket_s;
 
--- tumult-api/src/handlers/metrics.rs:scoped_series_sql(mttr)
+-- tumult-api/src/handlers/metrics.rs:series_sql(mttr)
 SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS bucket_s, AVG(recovery_time_s) AS value
-FROM (SELECT * FROM run_roots WHERE target_environment IN ($1))
-WHERE ts_ns >= 1774900000000000000
-  AND ts_ns < 1774986400000000000
+FROM (SELECT * FROM run_roots WHERE target_environment IN ($1) AND ts_ns >= $2 AND ts_ns < $3)
 GROUP BY bucket_s
 ORDER BY bucket_s;
 
@@ -415,7 +397,7 @@ SELECT metric_name, list_distinct(flatten(list(k))) AS k FROM (SELECT DISTINCT m
 SELECT 1 AS hit FROM metric_sums WHERE metric_name = $1 AND EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_sums.experiment_name AND se.target_environment IN ($2)) LIMIT 1;
 
 -- tumult-api/src/handlers/metrics.rs:points_sql(metric_sums)
-SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS ts, SUM(value) AS v, attrs[$1] AS grp FROM metric_sums WHERE metric_name = $2 AND ts_ns >= 1774900000000000000 AND ts_ns < 1774986400000000000 AND EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_sums.experiment_name AND se.target_environment IN ($3)) GROUP BY 1, 3 ORDER BY 1;
+SELECT ("ts_ns" // $1) * $2 // 1000000000 AS "ts", SUM(value) AS v, map_extract_value(attrs, $3) AS "grp" FROM "metric_sums" WHERE "metric_name" = $4 AND "ts_ns" >= $5 AND "ts_ns" < $6 AND (EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_sums.experiment_name AND se.target_environment IN ($7))) GROUP BY 1, 3 ORDER BY 1 ASC;
 
 -- tumult-api/src/handlers/metrics.rs:catalog_sql(metric_gauges)
 SELECT metric_name, list_distinct(flatten(list(k))) AS k FROM (SELECT DISTINCT metric_name, map_keys(attrs) AS k FROM metric_gauges WHERE EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_gauges.experiment_name AND se.target_environment IN ($1))) AS key_lists GROUP BY metric_name;
@@ -424,7 +406,7 @@ SELECT metric_name, list_distinct(flatten(list(k))) AS k FROM (SELECT DISTINCT m
 SELECT 1 AS hit FROM metric_gauges WHERE metric_name = $1 AND EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_gauges.experiment_name AND se.target_environment IN ($2)) LIMIT 1;
 
 -- tumult-api/src/handlers/metrics.rs:points_sql(metric_gauges)
-SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS ts, AVG(value) AS v, attrs[$1] AS grp FROM metric_gauges WHERE metric_name = $2 AND ts_ns >= 1774900000000000000 AND ts_ns < 1774986400000000000 AND EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_gauges.experiment_name AND se.target_environment IN ($3)) GROUP BY 1, 3 ORDER BY 1;
+SELECT ("ts_ns" // $1) * $2 // 1000000000 AS "ts", AVG(value) AS v, map_extract_value(attrs, $3) AS "grp" FROM "metric_gauges" WHERE "metric_name" = $4 AND "ts_ns" >= $5 AND "ts_ns" < $6 AND (EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_gauges.experiment_name AND se.target_environment IN ($7))) GROUP BY 1, 3 ORDER BY 1 ASC;
 
 -- tumult-api/src/handlers/metrics.rs:catalog_sql(metric_histograms)
 SELECT metric_name, list_distinct(flatten(list(k))) AS k FROM (SELECT DISTINCT metric_name, map_keys(attrs) AS k FROM metric_histograms WHERE EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_histograms.experiment_name AND se.target_environment IN ($1))) AS key_lists GROUP BY metric_name;
@@ -433,13 +415,13 @@ SELECT metric_name, list_distinct(flatten(list(k))) AS k FROM (SELECT DISTINCT m
 SELECT 1 AS hit FROM metric_histograms WHERE metric_name = $1 AND EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_histograms.experiment_name AND se.target_environment IN ($2)) LIMIT 1;
 
 -- tumult-api/src/handlers/metrics.rs:histogram_sql(metric_histograms)
-SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS ts, count, sum, bucket_counts, explicit_bounds, attrs[$1] AS grp FROM metric_histograms WHERE metric_name = $2 AND ts_ns >= 1774900000000000000 AND ts_ns < 1774986400000000000 AND EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_histograms.experiment_name AND se.target_environment IN ($3)) ORDER BY 1 LIMIT 10000;
+SELECT ("ts_ns" // $1) * $2 // 1000000000 AS "ts", count, sum, bucket_counts, explicit_bounds, map_extract_value(attrs, $3) AS "grp" FROM "metric_histograms" WHERE "metric_name" = $4 AND "ts_ns" >= $5 AND "ts_ns" < $6 AND (EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_histograms.experiment_name AND se.target_environment IN ($7))) ORDER BY 1 ASC LIMIT $8;
 
 -- tumult-api/src/handlers/metrics.rs:catalog_sql("metric_sums", &[])
 SELECT metric_name, list_distinct(flatten(list(k))) AS k FROM (SELECT DISTINCT metric_name, map_keys(attrs) AS k FROM metric_sums) AS key_lists GROUP BY metric_name;
 
--- tumult-api/src/handlers/metrics.rs:points_sql(&MetricQuery { table: "metric_gauges", name: "process.cpu", cur, bucket_s: 300, group_by: None, }, "gauge", &[])
-SELECT (ts_ns // 300000000000) * 300000000000 // 1000000000 AS ts, AVG(value) AS v FROM metric_gauges WHERE metric_name = $1 AND ts_ns >= 1774900000000000000 AND ts_ns < 1774986400000000000 GROUP BY 1 ORDER BY 1;
+-- tumult-api/src/handlers/metrics.rs:gauges(&[])
+SELECT ("ts_ns" // $1) * $2 // 1000000000 AS "ts", AVG(value) AS v FROM "metric_gauges" WHERE "metric_name" = $3 AND "ts_ns" >= $4 AND "ts_ns" < $5 GROUP BY 1 ORDER BY 1 ASC;
 
 -- tumult-api/src/handlers/overview.rs:KPIS[experiments].value in all
 SELECT COUNT(*) AS v FROM run_roots WHERE ts_ns >= 1774900000000000000 AND ts_ns < 1774986400000000000;
