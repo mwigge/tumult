@@ -107,6 +107,37 @@ the way your experiments do (`upstream = "api:8080"` becomes `svc:api`).
 Import again to replace the whole topology. `tumult topology discover-k8s`
 proposes a file from the Services of a cluster for you to review.
 
+### Suggest it from the calls
+
+Your services already show who calls whom: a span whose parent belongs to
+another service is a call. `tumult topology suggest` writes a topology
+file from those calls for you to review:
+
+```bash
+tumult topology suggest --output suggested.toml   # asks the daemon at TUMULT_DAEMON_URL
+tumult topology import suggested.toml             # after you have read it
+```
+
+The file keeps every declared service and dependency as it is, because an
+import replaces the whole topology. Each call that the topology does not
+declare is added to `depends_on`, with a comment that counts it:
+
+```toml
+[[service]]
+name = "checkout"
+depends_on = [
+    "ledger", # observed: 120 calls in 7d, 2 errors
+]
+```
+
+A suggestion is never evidence. Nothing is stored, and the Star Map shows
+an edge as declared only after a person imports the file. Calls to
+external peers, such as a database, are left out: an import would make
+each one a service. The daemon serves the same file at
+`GET /api/topology/suggest` (Operator). With no daemon set, the command
+reads a stopped lake. `--range` takes `24h`, `7d` (the default), `14d` or
+`30d`.
+
 ## See where compliance breaks
 
 For each control and service, the lineage gives one state:
