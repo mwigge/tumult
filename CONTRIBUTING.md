@@ -136,6 +136,12 @@ Every SQL statement a crate runs on the lake is in its SQL corpus,
   `Binds`, such as a scope, joins it through `query::fragment`. A search
   uses `query::ilike`. Its `sql_corpus()` renders it with fixed sample
   filters. All other SQL stays as text in named consts.
+- A rule of the lake that is a whole query, such as the telemetry of the
+  runs, joins a built statement as a table through `query::table`. Every
+  value of a built statement is bound, the window and the limit too.
+- The builder reads text in square brackets as a quoted name, so a `$n`
+  inside `[ ]` of a fragment is not a placeholder. Read a map with a bound
+  key as `map_extract_value(map, $1)`, which is what `map[key]` reads.
 
 Time and isolation:
 
