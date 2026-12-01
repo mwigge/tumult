@@ -182,8 +182,16 @@ fn rows_of_one_deployment_keep_the_most_alive_state_and_the_smallest_environment
 #[test]
 fn a_scoped_caller_sees_only_the_deployments_of_its_environments() {
     let inputs = StarInputs {
+        // `shop/cart` is a manifest workload in `demo`; the deployment of
+        // that name that entity events reported is in `prod`.
+        workloads: vec![manifest(
+            "cart",
+            "Deployment",
+            &[("resilience.target.environment", "demo")],
+        )],
         deployments: vec![
             deployment("shop", "checkout", Some("demo"), Liveness::Live),
+            deployment("shop", "cart", Some("prod"), Liveness::Gone),
             deployment("pay", "ledger", Some("prod"), Liveness::Live),
             deployment("ops", "agent", None, Liveness::Live),
         ],
@@ -196,7 +204,12 @@ fn a_scoped_caller_sees_only_the_deployments_of_its_environments() {
         .filter(|n| n.kind == StarKind::Workload)
         .map(|n| n.id.as_str())
         .collect();
-    assert_eq!(workloads, ["wl:shop/deployment/checkout"]);
+    assert_eq!(
+        workloads,
+        ["wl:shop/deployment/cart", "wl:shop/deployment/checkout"]
+    );
+    let cart = find(&scoped, "wl:shop/deployment/cart").unwrap();
+    assert_eq!(cart.liveness, None, "the state in prod stays hidden");
     let open = map_of(&inputs, None);
     let agent = find(&open, "wl:ops/deployment/agent").expect("every environment");
     assert_eq!(agent.env, None);
