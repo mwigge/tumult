@@ -4,6 +4,7 @@
 
 mod build;
 mod cluster;
+mod concentration;
 mod graph;
 mod ids;
 mod input;
@@ -11,6 +12,7 @@ mod model;
 mod overlay;
 mod prune;
 mod rollup;
+mod same;
 mod spine;
 #[cfg(test)]
 mod tests;
@@ -22,8 +24,9 @@ pub use input::{
     MAX_BUDGET, MAX_DEPTH,
 };
 pub use model::{
-    ClusterWorst, Counts, EdgeSource, Evidence, Flag, Gap, Posture, RiskSummary, Rollup,
-    StarCluster, StarEdge, StarKind, StarMap, StarNode, StarRel,
+    ClusterWorst, Counts, DoraSummary, EdgeSource, Evidence, Flag, Gap, PossiblySame, Posture,
+    RiskSummary, Rollup, SamePair, SameReason, SameSignal, StarCluster, StarEdge, StarKind,
+    StarMap, StarNode, StarRel,
 };
 
 /// The node id a `focus` names. Entity ids carry the lower-case form
@@ -44,8 +47,10 @@ fn focus_id(asked: &str) -> String {
 /// for the entity, then the one resolved for its experiments, else
 /// `(unassigned)`), picks one spine parent per node, attaches the overlay
 /// blocks, enforces the caller's environments, rolls counts up to
-/// entities and org units, applies `focus`/`depth` and `kinds`, clusters
-/// to the budget and sorts by id. The same inputs in any row order give
+/// entities and org units, counts the critical or important functions
+/// that reach each external peer, lists the nodes that may be one thing
+/// under two names, applies `focus`/`depth` and `kinds`, clusters to
+/// the budget and sorts by id. The same inputs in any row order give
 /// byte-identical output.
 #[must_use]
 pub fn assemble(inputs: &StarInputs, query: &StarQuery) -> StarMap {
@@ -62,6 +67,13 @@ pub fn assemble(inputs: &StarInputs, query: &StarQuery) -> StarMap {
     } = builder;
     prune::apply_scope(&mut graph, scope);
     rollup::apply(&mut graph, &facts.ent_systems);
+    // After the scope, so a hidden service or call reaches nothing; before
+    // focus and kinds, so the count does not change with them.
+    concentration::apply(&mut graph, &facts.critical_functions);
+    // After the scope, so a pair never names a node the caller may not
+    // see; before focus, kinds and the budget, so the list does not
+    // change with them. It reads the graph and changes nothing on it.
+    let possibly_same = same::pairs(&graph, &facts.svc_k8s);
 
     let before = graph.nodes.len();
     let focus = query.focus.as_deref().map(focus_id);
@@ -100,6 +112,7 @@ pub fn assemble(inputs: &StarInputs, query: &StarQuery) -> StarMap {
         nodes: graph.nodes.into_values().collect(),
         edges: graph.edges.into_values().collect(),
         clusters,
+        possibly_same,
     }
 }
 

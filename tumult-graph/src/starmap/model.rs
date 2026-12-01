@@ -267,9 +267,21 @@ pub struct RiskSummary {
     pub recommended: Vec<String>,
 }
 
+/// The `dora` block of an external peer: the critical or important
+/// functions of the register that reach it through calls. It supports a
+/// concentration review; it is not a count of ICT third-party service
+/// providers.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct DoraSummary {
+    /// How many functions reach the peer, listed or not.
+    pub critical_functions: usize,
+    /// Node ids of the functions, sorted, at most ten.
+    pub functions: Vec<String>,
+}
+
 /// One node. Every field is always present so the shape is stable; the
-/// `slo`, `dora` and `maturity` blocks are reserved for the score
-/// document's sources and stay `null` until those exist.
+/// `slo` and `maturity` blocks are reserved for the score document's
+/// sources and stay `null` until those exist.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct StarNode {
     pub id: String,
@@ -293,7 +305,9 @@ pub struct StarNode {
     pub risks: RiskSummary,
     pub slo: Option<serde_json::Value>,
     pub slo_count: u32,
-    pub dora: Option<serde_json::Value>,
+    /// Set on an external peer that a critical or important function of
+    /// the register reaches; `null` on every other node.
+    pub dora: Option<DoraSummary>,
     /// Reserved: a per-node maturity score with its layer roll-up.
     pub maturity: Option<serde_json::Value>,
     /// Two different entity ids were reported for this service.
@@ -376,6 +390,58 @@ pub struct StarCluster {
     pub worst: ClusterWorst,
 }
 
+/// Why two nodes may be one thing under two names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SameSignal {
+    /// Two services report the same Kubernetes namespace and deployment.
+    K8sDeployment,
+    /// Two services, or two external peers, have the same name once both
+    /// names are normalised.
+    Name,
+    /// A service and an external peer have the same name once both names
+    /// are normalised.
+    PeerName,
+    /// The two share most of their call neighbours. This only supports
+    /// another reason: alone it never makes a pair.
+    CallNeighbours,
+}
+
+/// One reason of a pair, with what stands behind it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SameReason {
+    pub signal: SameSignal,
+    /// What the two share: a deployment as `namespace/deployment` (the
+    /// smallest, when they share more than one) or the normalised name.
+    /// `null` for call neighbours.
+    pub value: Option<String>,
+    /// Deployments or call neighbours the two share; `null` for a name.
+    pub shared: Option<usize>,
+    /// Deployments or call neighbours either has; `null` for a name.
+    pub of: Option<usize>,
+}
+
+/// Two nodes that may be one thing under two names. It is a suggestion
+/// for a person to review, never evidence: it changes no node, edge,
+/// gap, roll-up or score, and nothing is merged.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SamePair {
+    /// The smaller of the two node ids.
+    pub a: String,
+    pub b: String,
+    /// Sorted by signal.
+    pub reasons: Vec<SameReason>,
+}
+
+/// The "possibly the same" list of a map.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct PossiblySame {
+    /// The pairs with the most reasons first, then by id; at most 100.
+    pub pairs: Vec<SamePair>,
+    /// More pairs were found than the list holds.
+    pub truncated: bool,
+}
+
 /// Totals for the legend.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Counts {
@@ -414,4 +480,8 @@ pub struct StarMap {
     pub nodes: Vec<StarNode>,
     pub edges: Vec<StarEdge>,
     pub clusters: Vec<StarCluster>,
+    /// Nodes that may be one thing under two names, for a person to
+    /// review. Found among the nodes the caller may see, before focus,
+    /// kinds and the budget, so the list does not change with them.
+    pub possibly_same: PossiblySame,
 }

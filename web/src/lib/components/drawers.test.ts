@@ -122,6 +122,58 @@ describe('the Star Map drawer', () => {
         const body = html(render(StarDrawer, { props }).body);
         expect(body).not.toContain('<dt>technology</dt>');
     });
+
+    it('counts the critical or important functions that reach an external peer', () => {
+        const functions = Array.from({ length: 10 }, (_, i) => `ent:cif-${i}`);
+        const peer: StarNode = {
+            ...node,
+            id: 'ext:payments-db',
+            kind: 'ext',
+            label: 'payments-db',
+            dora: { critical_functions: 12, functions },
+        };
+        const props = { node: peer, range: '7d', onclose: close, onfocus: close };
+        const body = html(render(StarDrawer, { props }).body);
+        expect(body).toMatch(/<dt>critical functions<\/dt>\s*<dd[^>]*>12<\/dd>/);
+        expect(body).toContain('ent:cif-0, ent:cif-1');
+        expect(body).toContain('and 2 more');
+        expect(body).toContain('not a count of providers');
+    });
+
+    it('has no critical functions line for a node that none reach', () => {
+        const props = { node, range: '7d', onclose: close, onfocus: close };
+        const body = html(render(StarDrawer, { props }).body);
+        expect(body).not.toContain('<dt>critical functions</dt>');
+    });
+
+    it('lists the nodes that may be the same as its node, and says a person decides', () => {
+        const service: StarNode = {
+            ...node,
+            id: 'svc:checkout',
+            kind: 'service',
+            label: 'checkout',
+        };
+        const same = [
+            {
+                other: 'svc:checkout-svc',
+                reasons: ['both report the Kubernetes deployment shop/checkout', 'same name'],
+            },
+        ];
+        const props = { node: service, same, range: '7d', onclose: close, onfocus: close };
+        const body = html(render(StarDrawer, { props }).body);
+        expect(body).toContain('<h3>Possibly the same</h3>');
+        expect(body).toContain('svc:checkout-svc');
+        expect(body).toContain('both report the Kubernetes deployment shop/checkout; same name');
+        expect(body).toContain('A person decides; nothing is merged.');
+    });
+
+    it('has no possibly the same list for a node in no pair', () => {
+        for (const same of [undefined, []]) {
+            const props = { node, same, range: '7d', onclose: close, onfocus: close };
+            const body = html(render(StarDrawer, { props }).body);
+            expect(body).not.toContain('Possibly the same');
+        }
+    });
 });
 
 describe('every drawer', () => {

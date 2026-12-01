@@ -357,10 +357,11 @@ export interface StarNode {
     evidence: StarEvidence;
     gap: StarGap | null;
     risks: StarRisks;
-    /** Reserved for the SLO, DORA and maturity sources; null until they exist. */
+    /** Reserved for the SLO and maturity sources; null until they exist. */
     slo: unknown;
     slo_count: number;
-    dora: unknown;
+    /** Set on an external peer that a critical or important function reaches; else null. */
+    dora: StarDora | null;
     maturity: unknown;
     conflict: boolean;
     /** `malformed_id`, `multiple_owners`, `owner_conflict`; sorted. */
@@ -370,6 +371,18 @@ export interface StarNode {
     declared: boolean;
     children: number;
     members: number | null;
+}
+
+/**
+ * The critical or important functions of the register that reach an
+ * external peer through calls. It supports a concentration review; it is
+ * not a count of ICT third-party service providers.
+ */
+export interface StarDora {
+    /** How many functions reach the peer, listed or not. */
+    critical_functions: number;
+    /** Node ids of the functions, sorted, at most ten. */
+    functions: string[];
 }
 
 export interface StarRollup {
@@ -400,6 +413,31 @@ export interface StarCluster {
     worst: { gap: StarGap | null; risk: string | null };
 }
 
+/** Why two nodes of the Star Map may be one thing under two names. */
+export type StarSameSignal = 'k8s_deployment' | 'name' | 'peer_name' | 'call_neighbours';
+
+export interface StarSameReason {
+    signal: StarSameSignal;
+    /** A `namespace/deployment` or the normalised name; null for call neighbours. */
+    value: string | null;
+    /** Deployments or call neighbours the two share; null for a name. */
+    shared: number | null;
+    /** Deployments or call neighbours either has; null for a name. */
+    of: number | null;
+}
+
+/**
+ * Two nodes that may be one thing under two names. A suggestion for a
+ * person to review, never evidence: nothing is merged.
+ */
+export interface StarSamePair {
+    /** The smaller of the two node ids. */
+    a: string;
+    b: string;
+    /** Sorted by signal. */
+    reasons: StarSameReason[];
+}
+
 /** `GET /api/starmap` */
 export interface StarMap {
     as_of_ns: number;
@@ -427,6 +465,11 @@ export interface StarMap {
     nodes: StarNode[];
     edges: StarEdge[];
     clusters: StarCluster[];
+    /**
+     * Nodes that may be one thing under two names, found before focus,
+     * kinds and the budget. At most 100 pairs, the most reasons first.
+     */
+    possibly_same: { pairs: StarSamePair[]; truncated: boolean };
 }
 
 // ---------------------------------------------------------------------------

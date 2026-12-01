@@ -18,7 +18,8 @@
     import { disciplineLabel } from '#lib/coverage.js';
     import { experimentDurationNs } from '#lib/duration.js';
     import { COMPLIANCE_SCORE, COMPLIANCE_SCORE_LINE } from '#lib/score-names.js';
-    import { flagText, rollupLines } from '#lib/starmap/style.js';
+    import { concentrationNote, flagText, rollupLines } from '#lib/starmap/style.js';
+    import type { SameLine } from '#lib/starmap/same.js';
     import { targetQuery } from '#lib/manual.js';
     import Badge from './Badge.svelte';
     import Drawer from './Drawer.svelte';
@@ -26,11 +27,14 @@
 
     let {
         node,
+        same = [],
         range,
         onclose,
         onfocus,
     }: {
         node: StarNode;
+        /** The nodes that may be one thing with this one, from the map. */
+        same?: SameLine[];
         range: string;
         onclose: () => void;
         onfocus: (id: string) => void;
@@ -52,6 +56,7 @@
     let heading: HTMLElement | undefined = $state();
     const nodeId = $derived(node.id);
     const rollup = $derived(rollupLines(node));
+    const concentration = $derived(concentrationNote(node));
 
     $effect(() => {
         // Each newly selected node announces itself; a reload of the same one does not.
@@ -175,6 +180,10 @@
                 <dt>technology</dt>
                 <dd>{node.technology}</dd>
             {/if}
+            {#if node.dora}
+                <dt>critical functions</dt>
+                <dd>{node.dora.critical_functions}</dd>
+            {/if}
             <dt>evidence</dt>
             <dd>
                 {node.evidence.runs} runs · {node.evidence.failed} failed · {node.evidence.manual}
@@ -203,6 +212,9 @@
         {#each rollup as line (line)}
             <p class="note">{line}</p>
         {/each}
+        {#if node.dora}
+            <p class="note">{concentration}</p>
+        {/if}
         {#if node.declared}
             <p class="note">Known from a declaration only; not seen in telemetry.</p>
         {/if}
@@ -231,6 +243,21 @@
             {/if}
         </div>
     </section>
+
+    {#if same.length > 0}
+        <section>
+            <h3>Possibly the same</h3>
+            <ul class="rows">
+                {#each same as line (line.other)}
+                    <li>
+                        <span class="mono">{line.other}</span>
+                        <span class="meta">{line.reasons.join('; ')}</span>
+                    </li>
+                {/each}
+            </ul>
+            <p class="note">A person decides; nothing is merged.</p>
+        </section>
+    {/if}
 
     {#if disciplines.length > 0}
         <section>

@@ -174,6 +174,7 @@ function starmap(query: URLSearchParams) {
         nodes,
         edges,
         clusters: [],
+        possibly_same: { pairs: [], truncated: false },
     };
 }
 
