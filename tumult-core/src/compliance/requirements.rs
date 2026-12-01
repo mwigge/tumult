@@ -382,6 +382,9 @@ pub struct Requirement {
     pub flag: FlagRule,
     /// How qualifying evidence is selected.
     pub selector: Selector,
+    /// A note for the reader of the row: where to look, and what does
+    /// not count. `None` for most rows.
+    pub help: Option<&'static str>,
 }
 
 impl Requirement {
@@ -556,6 +559,7 @@ const fn row(
         micro: MicroRule::Any,
         flag: FlagRule::None,
         selector,
+        help: None,
     }
 }
 
@@ -601,6 +605,11 @@ impl Requirement {
 
     const fn window(mut self, days: u32) -> Self {
         self.window_days = days;
+        self
+    }
+
+    const fn help(mut self, text: &'static str) -> Self {
+        self.help = Some(text);
         self
     }
 }
@@ -673,6 +682,28 @@ pub const REQUIREMENTS: &[Requirement] = &[
     )
     .full()
     .window(TELEMETRY),
+    // A provider is a party to a contract. An external peer of the Star
+    // Map is a technical endpoint, so the row is attested until the
+    // register of information names the providers.
+    row(
+        "dora.art8.5",
+        "8",
+        "Art. 8(5)",
+        "Processes dependent on ICT third-party service providers identified and documented; \
+         interconnections with ICT third-party service providers that support critical or \
+         important functions identified",
+        2,
+        Manual,
+        Selector::Attestation,
+    )
+    .full()
+    .house_scope()
+    .help(
+        "The external peers on the Star Map (databases, brokers and vendor APIs seen in client \
+         spans) can help you find these interconnections. A peer is a technical endpoint, not an \
+         ICT third-party service provider, and it is not counted as evidence. A verified record \
+         that cites this row is the evidence.",
+    ),
     row(
         "dora.art8.6",
         "8",
@@ -1383,7 +1414,7 @@ mod tests {
 
     /// Art. 24(1), (3), (4) and (5) bind every function. Checking them
     /// on critical or important functions only is the house's choice,
-    /// and the row says so.
+    /// and the row says so. Art. 8(5) is the fifth such row.
     #[test]
     fn the_house_restriction_of_art_24_rows_is_marked_as_such() {
         for id in [
@@ -1406,7 +1437,7 @@ mod tests {
             .filter(|r| r.scope_basis == ScopeBasis::House)
             .map(|r| r.id)
             .collect();
-        assert_eq!(house.len(), 4, "{house:?}");
+        assert_eq!(house.len(), 5, "{house:?}");
     }
 
     /// Art. 6(5): at least once a year, or periodically for a
@@ -1551,7 +1582,9 @@ mod tests {
         let simplified = ids(&profile("simplified", &["microenterprise"]));
         assert!(simplified.contains(&"rts1774.art39"));
         assert!(!simplified.contains(&"rts1774.art26"));
-        assert_eq!(REQUIREMENTS.len(), 54);
+        // 55 with Art. 8(5). The version stays 2026.12: the Art. 8 rows
+        // of 2026.12 are not released yet, so 8(5) joins the same set.
+        assert_eq!(REQUIREMENTS.len(), 55);
         assert_eq!(REQUIREMENTS_VERSION, "2026.12");
     }
 
@@ -1559,6 +1592,7 @@ mod tests {
     /// framework only. Paragraphs 3 and 7 spare microenterprises. The
     /// yearly paragraphs (1, 2 and 7) take a year; the house gives 3 and
     /// 6 a year too, and 8(4) the telemetry window of the topology rows.
+    /// Paragraph 5 binds fewer functions and has a test of its own.
     #[test]
     fn the_art_8_rows_cite_their_paragraphs_and_bind_the_full_framework_only() {
         use EvidenceClass::{Manual, Telemetry};
@@ -1599,16 +1633,63 @@ mod tests {
                 "dora.art8.2",
                 "dora.art8.3",
                 "dora.art8.4",
+                "dora.art8.5",
                 "dora.art8.6",
                 "dora.art8.7"
             ]
         );
         assert_eq!(
             art8(profile("full", &["microenterprise"])),
-            ["dora.art8.1", "dora.art8.2", "dora.art8.4", "dora.art8.6"]
+            [
+                "dora.art8.1",
+                "dora.art8.2",
+                "dora.art8.4",
+                "dora.art8.5",
+                "dora.art8.6"
+            ]
         );
         assert!(art8(profile("simplified", &[])).is_empty());
         assert!(art8(profile("simplified", &["microenterprise"])).is_empty());
+    }
+
+    /// Art. 8(5) asks to document the processes that depend on ICT
+    /// third-party service providers, and the interconnections with the
+    /// providers behind critical or important functions. A provider is a
+    /// party to a contract, and Tumult learns who they are only from the
+    /// register of information. So a verified record attests the row.
+    /// The paragraph limits the interconnections to critical or important
+    /// functions, not the processes, so that limit on the whole row is
+    /// the house's. No microenterprise carve-out: the text has none.
+    #[test]
+    fn the_art_8_5_row_is_attested_on_critical_or_important_functions_of_the_full_framework() {
+        let row = requirement("dora.art8.5").expect("the Art. 8(5) row");
+        assert_eq!((row.article, row.cite), ("8", "Art. 8(5)"));
+        assert_eq!(
+            row.title,
+            "Processes dependent on ICT third-party service providers identified and documented; \
+             interconnections with ICT third-party service providers that support critical or \
+             important functions identified"
+        );
+        assert_eq!(row.selector, Selector::Attestation);
+        assert_eq!(row.evidence, EvidenceClass::Manual);
+        assert_eq!(row.profiles, ProfileSet::Full);
+        assert_eq!(row.micro, MicroRule::Any);
+        assert_eq!(row.flag, FlagRule::None);
+        assert_eq!(row.scope, FunctionScope::CriticalImportant);
+        assert_eq!(row.scope_basis, ScopeBasis::House);
+        assert!(row.binds(true) && !row.binds(false));
+        assert_eq!(row.window_days, 365);
+        assert_eq!(row.weight, 2);
+        let help = row.help.expect("the row tells the reader where to look");
+        for words in [
+            "external peers on the Star Map",
+            "not an ICT third-party service provider",
+            "not counted as evidence",
+            "A verified record that cites this row",
+        ] {
+            assert!(help.contains(words), "{words:?} in {help:?}");
+        }
+        assert_eq!(requirement("dora.art8.4").unwrap().help, None);
     }
 
     /// Art. 28(8) asks for exit strategies for the ICT services that

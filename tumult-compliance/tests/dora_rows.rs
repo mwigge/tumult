@@ -1,7 +1,7 @@
 //! Rows of the DORA registry scored on a real lake, the way
 //! `GET /api/dora` scores them: the Art. 8 rows under the full framework
-//! and not under the simplified one, and the exit plan row of Art. 28(8)
-//! on critical or important functions only.
+//! and not under the simplified one, and the Art. 8(5) row and the exit
+//! plan row of Art. 28(8) on critical or important functions only.
 //!
 //! Each test writes a register of two functions to a lake in a temp dir.
 //! Payments is critical and runs `payments-api`; Reporting has the tier
@@ -20,11 +20,12 @@ const DAY: i64 = 86_400 * S;
 const AS_OF: i64 = 1_800_000_000 * S;
 
 /// The Art. 8 rows of the registry.
-const ART_8: [&str; 6] = [
+const ART_8: [&str; 7] = [
     "dora.art8.1",
     "dora.art8.2",
     "dora.art8.3",
     "dora.art8.4",
+    "dora.art8.5",
     "dora.art8.6",
     "dora.art8.7",
 ];
@@ -150,12 +151,44 @@ fn a_function_reviewed_100_days_ago_covers_art_8_1_and_one_reviewed_400_days_ago
     }
 }
 
+/// Art. 8(5) is attested: until a record cites it, the row is unknown.
+/// A verified record that cites it and names a service of Payments
+/// covers that critical function in full. Reporting has the tier other,
+/// so the row does not ask it for anything.
+#[test]
+fn a_verified_record_citing_art_8_5_covers_the_critical_function_in_full() {
+    let lake = Lake::new("full");
+    let params = HouseParams::default();
+    let before = lake.loaded();
+    let matrix = Matrix::build(&before.inputs, &params);
+    let row = matrix.row("dora.art8.5").expect("Art. 8(5) applies");
+    assert_eq!(
+        cells(&before, row),
+        [("cif-0001".to_string(), CellState::Unknown, 0.0)]
+    );
+    assert_eq!(
+        row.reason(None),
+        Some("no record citing dora.art8.5 on file")
+    );
+
+    lake.record("payments-api", ExerciseType::Other, 30, "dora.art8.5");
+    let loaded = lake.loaded();
+    let matrix = Matrix::build(&loaded.inputs, &params);
+    let row = matrix.row("dora.art8.5").expect("Art. 8(5) applies");
+
+    assert_eq!(
+        cells(&loaded, row),
+        [("cif-0001".to_string(), CellState::Scored, 1.0)]
+    );
+}
+
 /// Art. 16(1): Arts. 5 to 15 do not bind an entity under the simplified
 /// framework, so no Art. 8 row is scored for it, even with a record.
 #[test]
 fn a_simplified_entity_gets_not_applicable_for_every_art_8_row() {
     let lake = Lake::new("simplified");
     lake.record("payments-api", ExerciseType::Other, 100, "dora.art8.1");
+    lake.record("payments-api", ExerciseType::Other, 100, "dora.art8.5");
     let loaded = lake.loaded();
     let params = HouseParams::default();
     let matrix = Matrix::build(&loaded.inputs, &params);

@@ -1064,12 +1064,13 @@ mod tests {
         let portfolio = matrix.portfolio(None);
         // 0.05 and 0.94 before the Art. 8 rows of registry 2026.12: the
         // bank holds no record that cites them, so 8(1) is a gap on every
-        // function and the four attestation rows are unknown.
-        assert_eq!(round2(portfolio.unknown), 0.13);
+        // function and the five attestation rows are unknown. With four
+        // attestation rows, before Art. 8(5), it was 0.13 and 0.88.
+        assert_eq!(round2(portfolio.unknown), 0.15);
         // 0.96 before RTS 2024/1774 Art. 26: the bank tags no test with a
         // plan scenario, so the row is a gap on each critical or important
         // function.
-        assert_eq!(round2(portfolio.coverage.unwrap()), 0.88);
+        assert_eq!(round2(portfolio.coverage.unwrap()), 0.87);
     }
 
     #[test]
@@ -1079,7 +1080,8 @@ mod tests {
         let matrix = Matrix::build(&inputs, &params);
         let report = status::report(&matrix, None);
 
-        assert_eq!(report.rows.len(), 41, "applicable rows");
+        // 41 before Art. 8(5).
+        assert_eq!(report.rows.len(), 42, "applicable rows");
         let gaps: Vec<&str> = report
             .rows
             .iter()
@@ -1109,6 +1111,7 @@ mod tests {
                 "dora.art5.2",
                 "dora.art8.2",
                 "dora.art8.3",
+                "dora.art8.5",
                 "dora.art8.6",
                 "dora.art8.7",
                 "dora.art24.4"
@@ -1139,8 +1142,8 @@ mod tests {
         assert!((operating / total - 13.0 / 15.0).abs() < 1e-9);
 
         let portfolio = matrix.portfolio(None);
-        assert_eq!(round2(portfolio.unknown), 0.13);
-        assert_eq!(round2(portfolio.coverage.unwrap()), 0.88);
+        assert_eq!(round2(portfolio.unknown), 0.15);
+        assert_eq!(round2(portfolio.coverage.unwrap()), 0.87);
     }
 
     /// A plan in the org file makes a row Designed. Lowering what the
