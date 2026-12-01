@@ -70,7 +70,7 @@ Organizational separation of test design\/execution from service operation requi
 == Traceability matrix
 
 
-Each row is a row of the DORA requirement registry, version 2026.11.2, scored for no registered legal entity under the full profile as of 2026\-11\-20, as GET \/api\/dora scores it. The status is the evidence status of the row: none, designed, existing or operating, or unknown, no events or not applicable when it cannot be scored. The evidence is the best run or manual record behind each function the row binds. A status says what evidence is held. It is not a compliance verdict.
+Each row is a row of the DORA requirement registry, version 2026.12, scored for no registered legal entity under the full profile as of 2026\-11\-20, as GET \/api\/dora scores it. The status is the evidence status of the row: none, designed, existing or operating, or unknown, no events or not applicable when it cannot be scored. The evidence is the best run or manual record behind each function the row binds. A status says what evidence is held. It is not a compliance verdict.
 
 
 #[
@@ -95,6 +95,30 @@ Each row is a row of the DORA requirement registry, version 2026.11.2, scored fo
   [binds no function in scope],
   [Art. 6(5)],
   [ICT risk management framework reviewed and the review recorded],
+  [not applicable],
+  [binds no function in scope],
+  [Art. 8(1)],
+  [Business functions and their ICT assets classified and documented, reviewed at least yearly],
+  [not applicable],
+  [binds no function in scope],
+  [Art. 8(2)],
+  [Sources of ICT risk, cyber threats and vulnerabilities identified; risk scenarios reviewed at least yearly],
+  [not applicable],
+  [binds no function in scope],
+  [Art. 8(3)],
+  [Risk assessed upon each major change in the network and information systems or the processes],
+  [not applicable],
+  [binds no function in scope],
+  [Art. 8(4)],
+  [Links and interdependencies of the ICT assets mapped from the observed topology],
+  [not applicable],
+  [binds no function in scope],
+  [Art. 8(6)],
+  [Inventories of functions and assets updated periodically and upon each major change],
+  [not applicable],
+  [binds no function in scope],
+  [Art. 8(7)],
+  [Legacy ICT systems risk\-assessed at least yearly and before and after each new connection],
   [not applicable],
   [binds no function in scope],
   [Art. 9(1)],

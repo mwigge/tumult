@@ -18,7 +18,7 @@ use super::evidence::EvidenceStrength;
 
 /// Version of the requirement registry. Bump on any row change so a score
 /// can be traced to the rule set that produced it.
-pub const REQUIREMENTS_VERSION: &str = "2026.11.2";
+pub const REQUIREMENTS_VERSION: &str = "2026.12";
 
 /// The ELI of Regulation (EU) 2022/2554.
 const DORA_ELI: &str = "https://eur-lex.europa.eu/eli/reg/2022/2554/oj";
@@ -464,6 +464,7 @@ impl Requirement {
 pub const ARTICLES: &[(&str, &str)] = &[
     ("5", "Governance and organisation"),
     ("6", "ICT risk management framework"),
+    ("8", "Identification"),
     ("9", "Protection and prevention"),
     ("10", "Detection"),
     ("11", "Response and recovery"),
@@ -630,6 +631,69 @@ pub const REQUIREMENTS: &[Requirement] = &[
     )
     .full()
     .micro_periodic(),
+    row(
+        "dora.art8.1",
+        "8",
+        "Art. 8(1)",
+        "Business functions and their ICT assets classified and documented, reviewed at least yearly",
+        2,
+        Manual,
+        Selector::FunctionAssessed,
+    )
+    .full(),
+    row(
+        "dora.art8.2",
+        "8",
+        "Art. 8(2)",
+        "Sources of ICT risk, cyber threats and vulnerabilities identified; risk scenarios reviewed at least yearly",
+        2,
+        Manual,
+        Selector::Attestation,
+    )
+    .full(),
+    row(
+        "dora.art8.3",
+        "8",
+        "Art. 8(3)",
+        "Risk assessed upon each major change in the network and information systems or the processes",
+        2,
+        Manual,
+        Selector::Attestation,
+    )
+    .full()
+    .micro(MicroRule::Exempt),
+    row(
+        "dora.art8.4",
+        "8",
+        "Art. 8(4)",
+        "Links and interdependencies of the ICT assets mapped from the observed topology",
+        2,
+        TelemetryClass,
+        Selector::Topology,
+    )
+    .full()
+    .window(TELEMETRY),
+    row(
+        "dora.art8.6",
+        "8",
+        "Art. 8(6)",
+        "Inventories of functions and assets updated periodically and upon each major change",
+        2,
+        Manual,
+        Selector::Attestation,
+    )
+    .full(),
+    row(
+        "dora.art8.7",
+        "8",
+        "Art. 8(7)",
+        "Legacy ICT systems risk-assessed at least yearly and before and after each new connection",
+        2,
+        Manual,
+        Selector::Attestation,
+    )
+    .full()
+    .micro(MicroRule::Exempt),
     row(
         "dora.art9.1",
         "9",
@@ -1487,8 +1551,64 @@ mod tests {
         let simplified = ids(&profile("simplified", &["microenterprise"]));
         assert!(simplified.contains(&"rts1774.art39"));
         assert!(!simplified.contains(&"rts1774.art26"));
-        assert_eq!(REQUIREMENTS.len(), 48);
-        assert_eq!(REQUIREMENTS_VERSION, "2026.11.2");
+        assert_eq!(REQUIREMENTS.len(), 54);
+        assert_eq!(REQUIREMENTS_VERSION, "2026.12");
+    }
+
+    /// Art. 8 is in Chapter II, so under Art. 16(1) it binds the full
+    /// framework only. Paragraphs 3 and 7 spare microenterprises. The
+    /// yearly paragraphs (1, 2 and 7) take a year; the house gives 3 and
+    /// 6 a year too, and 8(4) the telemetry window of the topology rows.
+    #[test]
+    fn the_art_8_rows_cite_their_paragraphs_and_bind_the_full_framework_only() {
+        use EvidenceClass::{Manual, Telemetry};
+        use Selector::{Attestation, FunctionAssessed, Topology};
+        for (paragraph, selector, evidence, window) in [
+            (1, FunctionAssessed, Manual, 365),
+            (2, Attestation, Manual, 365),
+            (3, Attestation, Manual, 365),
+            (4, Topology, Telemetry, 90),
+            (6, Attestation, Manual, 365),
+            (7, Attestation, Manual, 365),
+        ] {
+            let id = format!("dora.art8.{paragraph}");
+            let row = requirement(&id).unwrap_or_else(|| panic!("missing row {id}"));
+            let cite = format!("Art. 8({paragraph})");
+            assert_eq!((row.article, row.cite), ("8", cite.as_str()), "{id}");
+            assert_eq!(row.selector, selector, "{id}");
+            assert_eq!(row.evidence, evidence, "{id}");
+            assert_eq!(row.window_days, window, "{id}");
+            assert_eq!(row.profiles, ProfileSet::Full, "{id}");
+            let exempt = matches!(paragraph, 3 | 7);
+            assert_eq!(row.micro == MicroRule::Exempt, exempt, "{id}");
+            assert_eq!(row.flag, FlagRule::None, "{id}");
+            assert_eq!(row.scope, FunctionScope::All, "{id}");
+            assert_eq!(row.weight, 2, "{id}");
+        }
+        assert_eq!(article_title("8"), Some("Identification"));
+        let art8 = |p: EntityProfile| -> Vec<&'static str> {
+            applicable(&p)
+                .map(|r| r.id)
+                .filter(|id| id.starts_with("dora.art8."))
+                .collect()
+        };
+        assert_eq!(
+            art8(profile("full", &[])),
+            [
+                "dora.art8.1",
+                "dora.art8.2",
+                "dora.art8.3",
+                "dora.art8.4",
+                "dora.art8.6",
+                "dora.art8.7"
+            ]
+        );
+        assert_eq!(
+            art8(profile("full", &["microenterprise"])),
+            ["dora.art8.1", "dora.art8.2", "dora.art8.4", "dora.art8.6"]
+        );
+        assert!(art8(profile("simplified", &[])).is_empty());
+        assert!(art8(profile("simplified", &["microenterprise"])).is_empty());
     }
 
     /// Art. 28(8) asks for exit strategies for the ICT services that

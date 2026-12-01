@@ -2017,7 +2017,9 @@ functions:
         assert_eq!(doc["disclaimer"], EVIDENCE_DISCLAIMER);
         assert_eq!(doc["portfolio"]["band"], "good");
         let coverage = doc["portfolio"]["coverage"].as_f64().unwrap();
-        assert_eq!(rounded(coverage, 2), 0.94);
+        // 0.94 before the Art. 8 rows of registry 2026.12: the bank holds
+        // no record that cites them.
+        assert_eq!(rounded(coverage, 2), 0.88);
 
         let art24 = list(&doc["articles"])
             .iter()

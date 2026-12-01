@@ -1,6 +1,7 @@
 //! Rows of the DORA registry scored on a real lake, the way
-//! `GET /api/dora` scores them: the exit plan row of Art. 28(8) on
-//! critical or important functions only.
+//! `GET /api/dora` scores them: the Art. 8 rows under the full framework
+//! and not under the simplified one, and the exit plan row of Art. 28(8)
+//! on critical or important functions only.
 //!
 //! Each test writes a register of two functions to a lake in a temp dir.
 //! Payments is critical and runs `payments-api`; Reporting has the tier
@@ -17,6 +18,16 @@ const S: i64 = 1_000_000_000;
 const DAY: i64 = 86_400 * S;
 /// The time the lake is scored at.
 const AS_OF: i64 = 1_800_000_000 * S;
+
+/// The Art. 8 rows of the registry.
+const ART_8: [&str; 6] = [
+    "dora.art8.1",
+    "dora.art8.2",
+    "dora.art8.3",
+    "dora.art8.4",
+    "dora.art8.6",
+    "dora.art8.7",
+];
 
 /// The org file of one legal entity under `profile`.
 fn org(profile: &str) -> String {
@@ -108,6 +119,58 @@ fn cells(loaded: &Loaded, row: &MatrixRow<'_>) -> Vec<(String, CellState, f64)> 
             (function, c.cell.state, c.cell.v)
         })
         .collect()
+}
+
+/// Art. 8(1) asks for a yearly review of the classified functions. A
+/// review on record 100 days ago covers the row in full; one 400 days
+/// ago is older than the year and covers it less.
+#[test]
+fn a_function_reviewed_100_days_ago_covers_art_8_1_and_one_reviewed_400_days_ago_does_not() {
+    let lake = Lake::new("full");
+    lake.record("payments-api", ExerciseType::Other, 100, "dora.art8.1");
+    lake.record("reporting-api", ExerciseType::Other, 400, "dora.art8.1");
+    let loaded = lake.loaded();
+    let params = HouseParams::default();
+    let matrix = Matrix::build(&loaded.inputs, &params);
+
+    let row = matrix.row("dora.art8.1").expect("Art. 8(1) applies");
+    let seen = cells(&loaded, row);
+
+    assert_eq!(seen.len(), 2, "8(1) binds every function: {seen:?}");
+    assert_eq!(
+        seen[0],
+        ("cif-0001".to_string(), CellState::Scored, 1.0),
+        "{seen:?}"
+    );
+    let (function, state, v) = &seen[1];
+    assert_eq!((function.as_str(), *state), ("cif-0002", CellState::Scored));
+    assert!(*v > 0.0 && *v < 1.0, "a review of 400 days ago: {v}");
+    for id in ART_8 {
+        assert!(matrix.row(id).is_some(), "{id} applies to a full entity");
+    }
+}
+
+/// Art. 16(1): Arts. 5 to 15 do not bind an entity under the simplified
+/// framework, so no Art. 8 row is scored for it, even with a record.
+#[test]
+fn a_simplified_entity_gets_not_applicable_for_every_art_8_row() {
+    let lake = Lake::new("simplified");
+    lake.record("payments-api", ExerciseType::Other, 100, "dora.art8.1");
+    let loaded = lake.loaded();
+    let params = HouseParams::default();
+    let matrix = Matrix::build(&loaded.inputs, &params);
+
+    assert!(
+        matrix.rows.iter().all(|row| row.req.article != "8"),
+        "no Art. 8 row is scored"
+    );
+    let na: Vec<&str> = matrix
+        .na
+        .iter()
+        .filter(|r| r.article == "8")
+        .map(|r| r.id)
+        .collect();
+    assert_eq!(na, ART_8);
 }
 
 /// Art. 28(8) asks for exit plans for the ICT services that support
