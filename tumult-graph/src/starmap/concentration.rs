@@ -43,10 +43,10 @@ fn reach(graph: &Graph, functions: &BTreeSet<String>) -> BTreeMap<String, BTreeS
     let implementers = implementers(graph);
     let mut reached: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for function in functions {
-        let Some(services) = implementers.get(function.as_str()) else {
+        let Some(starts) = implementers.get(function.as_str()) else {
             continue;
         };
-        for peer in peers_reached(graph, &calls, services) {
+        for peer in peers_reached(graph, &calls, starts) {
             reached.entry(peer).or_default().insert(function.clone());
         }
     }
@@ -64,19 +64,16 @@ fn calls_from(graph: &Graph) -> BTreeMap<&str, Vec<&str>> {
     calls
 }
 
-/// Entity id to the services on the map that implement it.
+/// Entity id to the nodes on the map that implement it. Of those, only
+/// services make calls, so only they lead to a peer.
 fn implementers(graph: &Graph) -> BTreeMap<&str, Vec<&str>> {
     let mut found: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for (from, rel, to) in graph.edges.keys() {
-        if *rel == StarRel::Implements && kind_of(graph, from) == Some(StarKind::Service) {
+        if *rel == StarRel::Implements {
             found.entry(to.as_str()).or_default().push(from.as_str());
         }
     }
     found
-}
-
-fn kind_of(graph: &Graph, id: &str) -> Option<StarKind> {
-    graph.nodes.get(id).map(|n| n.kind)
 }
 
 /// The external peers that at most [`MAX_CALLS`] calls lead to from
@@ -99,7 +96,11 @@ fn peers_reached<'g>(
         }
     }
     seen.into_iter()
-        .filter(|id| kind_of(graph, id) == Some(StarKind::Ext))
+        .filter(|id| is_peer(graph, id))
         .map(str::to_string)
         .collect()
+}
+
+fn is_peer(graph: &Graph, id: &str) -> bool {
+    graph.nodes.get(id).is_some_and(|n| n.kind == StarKind::Ext)
 }
