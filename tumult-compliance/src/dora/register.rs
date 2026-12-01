@@ -387,10 +387,46 @@ fn build(file: RegisterFile, org: &OrgTree) -> Result<Register, RegisterError> {
 /// Returns `Yaml` when the text does not parse and `Invalid` on the first
 /// fault of the declaration.
 pub fn parse(text: &str) -> Result<Register, RegisterError> {
+    parse_with_tree(text).map(|(register, _)| register)
+}
+
+/// The register and the org tree it was checked against.
+fn parse_with_tree(text: &str) -> Result<(Register, OrgTree), RegisterError> {
     let org = OrgTree::from_yaml(text).map_err(|e| RegisterError::Invalid(e.to_string()))?;
     let file: Option<RegisterFile> =
         serde_yaml::from_str(text).map_err(|e| RegisterError::Yaml(e.to_string()))?;
-    build(file.unwrap_or_default(), &org)
+    let register = build(file.unwrap_or_default(), &org)?;
+    Ok((register, org))
+}
+
+/// What a valid org file declares. A function with more than one licensed
+/// activity counts once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OrgCounts {
+    pub units: usize,
+    pub assignments: usize,
+    pub functions: usize,
+}
+
+/// Check an org file the way the daemon reads it, with both parsers: the
+/// org tree (units and assignments) and the function register. The check
+/// of `tumult org check` and `POST /api/org`.
+///
+/// # Errors
+/// As [`parse`]: the first fault of the tree or of the register.
+pub fn check_org_file(text: &str) -> Result<OrgCounts, RegisterError> {
+    let (register, org) = parse_with_tree(text)?;
+    let functions: BTreeSet<&str> = register
+        .ict
+        .functions
+        .iter()
+        .map(|f| f.function_id.as_str())
+        .collect();
+    Ok(OrgCounts {
+        units: org.unit_count(),
+        assignments: org.assignment_count(),
+        functions: functions.len(),
+    })
 }
 
 /// Load the register from an org file. A file that does not exist
@@ -615,6 +651,47 @@ score:
         let nodes = "nodes:\n  - {name: platform, kind: domain}\n  - {name: edge, kind: unit, parent: platform}\n";
         let again = parse(&format!("{nodes}{yaml}")).unwrap().ict;
         assert_eq!(again, declared);
+    }
+
+    /// The counts of `tumult org check` and `POST /api/org`. A function
+    /// with two licensed activities is one function.
+    #[test]
+    fn a_valid_org_file_counts_its_units_assignments_and_functions() {
+        let edge = "  - {name: edge, kind: unit, parent: platform}\n";
+        let three_units = ORG.replace(
+            edge,
+            &format!("{edge}  - {{name: core, parent: platform}}\n"),
+        );
+        let assignments =
+            "assignments:\n  - {team: edge, entities: [cif-0042]}\n  - {team: core, targets: [pg-x]}\n";
+        let counts = check_org_file(&format!("{assignments}{three_units}")).unwrap();
+        assert_eq!(
+            counts,
+            OrgCounts {
+                units: 3,
+                assignments: 2,
+                functions: 2,
+            }
+        );
+    }
+
+    /// Both parsers run: a fault of the register and a fault of the tree
+    /// are each refused with the message the daemon logs.
+    #[test]
+    fn an_org_file_with_a_fault_in_either_part_is_refused() {
+        let unknown_unit = ORG.replace("org_unit: platform/edge", "org_unit: platform/x");
+        let fault = check_org_file(&unknown_unit).unwrap_err().to_string();
+        assert!(
+            fault.contains("function 'cif-0042': org unit 'platform/x' is not in the hierarchy"),
+            "{fault}"
+        );
+
+        let twice = ORG.replace("{name: edge, kind: unit,", "{name: platform, kind: unit,");
+        let fault = check_org_file(&twice).unwrap_err().to_string();
+        assert!(
+            fault.contains("duplicate or invalid node name 'platform'"),
+            "{fault}"
+        );
     }
 
     /// The demo deployment's org file: three functions, and a critical

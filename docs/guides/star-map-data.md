@@ -24,7 +24,7 @@ time.
 | Manual records | manual counts, coverage | Batch: `tumult manual`, after the last sign-off | at once |
 | Risk suppressions | the faded, dotted ring | Batch: the Resilience page or the API | at once |
 | DR tests and plans | a risk when a DR test is late | As runs and manual records; plans with `tumult manual plans create` | with their source |
-| `org.yaml` units and assignments | org units, `OWNS` | Batch: edit the file, restart tumultd | after the restart |
+| `org.yaml` units and assignments | org units, `OWNS` | Batch: edit the file | within 60 s |
 | `org.yaml` functions | how often a DR test is due | Batch: edit the file | within 90 s |
 | Kubernetes manifests | workloads, `RUNS_ON`, declared systems and entities | Batch: files in `KRONIKA_MANIFESTS_DIR` | within 30 s |
 | Topology file | `DEPENDS_ON` | Batch: `tumult topology import`, tumultd stopped | when tumultd is back |
@@ -34,8 +34,8 @@ Risks are worked out again on each build, from the other sources.
 
 The daemon keeps a built map for 30 seconds. A write through the API (a
 journal import, a manual record, a suppression) clears it, so the next
-load shows the change. The page does not reload itself: reload it, or
-change the range.
+load shows the change. So does a changed `org.yaml` once the daemon has
+read it. The page does not reload itself: reload it, or change the range.
 
 ### Inside the build
 
@@ -65,9 +65,48 @@ assignments:
 ```
 
 1. Edit the file.
-2. Restart tumultd. The Star Map reads the units and assignments only when
-   the daemon starts. An invalid file gives an empty tree, and the log
-   says `invalid org file; using empty tree`.
+2. Wait a minute. The daemon reads the file again every minute
+   (`KRONIKA_REGISTER_RELOAD_INTERVAL`; `off` reads it at start only),
+   and the next map shows the new units and owners. No restart.
+
+A file with an error is refused as a whole, and the log says
+`org file refused` with the reason. The units, owners and functions of
+the last valid file stay in force. When there is none, as at start, the
+units of the refused file are used if they are valid on their own, else
+the tree is empty.
+
+### Check a file and load it at once
+
+Check a file before you put it in place. `tumult org check` reads it with
+the two parsers of the daemon, the org tree and the function register. It
+opens no lake, so it works next to a running daemon.
+
+```text
+$ tumult org check org.yaml
+org.yaml is valid: 3 units, 2 assignments, 2 functions
+```
+
+A file with an error exits `1` with the reason, such as
+`function 'cif-0042': org unit 'platform/x' is not in the hierarchy`.
+
+To skip the wait, an admin sends the file to the daemon:
+
+```bash
+curl -X POST --data-binary @org.yaml \
+  -H "Authorization: Bearer $TUMULT_DAEMON_TOKEN" \
+  "$TUMULT_DAEMON_URL/api/org"
+```
+
+The daemon checks the file the same way. A valid file takes the place of
+its org file, and the next map shows the new units and owners. The answer
+has the counts. The functions reach the lake at the next reload.
+
+| Answer | When | What changes |
+|---|---|---|
+| `200` | The file is valid and the org file can be written | The org file, at once |
+| `400` | The file is not valid. The answer has the reason | Nothing |
+| `403` | The caller is not an admin, or is an admin with environment scopes | Nothing |
+| `409` | The org file is read-only, as in the demo, or is not there | Nothing |
 
 ### DR test intervals
 
