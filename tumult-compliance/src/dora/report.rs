@@ -443,6 +443,7 @@ fn requirement_json(
         "standing": row_status.standing.as_str(),
         "entities": entities,
         "reason": row.reason(only),
+        "help": req.help,
     })
 }
 
@@ -612,6 +613,7 @@ fn expectation(matrix: &Matrix<'_>, row: &MatrixRow<'_>, row_status: &RowStatus)
         "days_until_operating": waiting,
         "evidence": link,
         "reason": row.reason(None),
+        "help": req.help,
     })
 }
 
@@ -1649,6 +1651,36 @@ mod tests {
         assert_eq!(by_id("dora.art6.5")["window_days"], 365);
     }
 
+    /// Art. 8(5) tells the reader where to look and what does not count.
+    /// The note comes with the row in the article document and in the
+    /// expectation table; a row without a note says null.
+    #[test]
+    fn the_art_8_5_row_carries_its_note_in_both_row_documents() {
+        let note = tumult_core::compliance::requirement("dora.art8.5")
+            .and_then(|row| row.help)
+            .expect("the Art. 8(5) row has a note");
+        let by_id = |rows: &Value, id: &str| {
+            list(rows)
+                .iter()
+                .find(|r| r["id"] == id)
+                .unwrap_or_else(|| panic!("no row {id}"))
+                .clone()
+        };
+        let art8 = article_of(bank_a(), "8");
+        assert_eq!(by_id(&art8["requirements"], "dora.art8.5")["help"], note);
+        assert_eq!(
+            by_id(&art8["requirements"], "dora.art8.4")["help"],
+            Value::Null
+        );
+
+        let doc = dora_of(bank_a(), DoraBy::Entity);
+        assert_eq!(by_id(&doc["expectations"], "dora.art8.5")["help"], note);
+        assert_eq!(
+            by_id(&doc["expectations"], "dora.art8.4")["help"],
+            Value::Null
+        );
+    }
+
     fn article_of(inputs: Inputs, key: &str) -> Value {
         let loaded = loaded(inputs);
         let params = HouseParams::default();
@@ -2017,7 +2049,9 @@ functions:
         assert_eq!(doc["disclaimer"], EVIDENCE_DISCLAIMER);
         assert_eq!(doc["portfolio"]["band"], "good");
         let coverage = doc["portfolio"]["coverage"].as_f64().unwrap();
-        assert_eq!(rounded(coverage, 2), 0.94);
+        // 0.94 before the Art. 8 rows of registry 2026.12, and 0.88
+        // before Art. 8(5): the bank holds no record that cites them.
+        assert_eq!(rounded(coverage, 2), 0.87);
 
         let art24 = list(&doc["articles"])
             .iter()

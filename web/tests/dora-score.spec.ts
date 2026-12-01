@@ -371,6 +371,29 @@ test('overridden parameters, a fallback and the register state are on the page',
     await expect(feeds).toContainText('no incident record ingested');
 });
 
+test('without the register of information only the Art. 28(3) row is named unknown', async ({
+    page,
+}) => {
+    const shown = dora(null);
+    await mockApi(page, [], {
+        dora: {
+            readiness: {
+                ...shown.readiness,
+                register: {
+                    ...shown.readiness.register,
+                    connected: false,
+                    reconciled_ns: null,
+                    rows: 0,
+                },
+            },
+        },
+    });
+    await page.goto('/scores?view=dora');
+    const register = page.locator('dl.register');
+    await expect(register).toContainText('not connected: the Art. 28(3) row is unknown');
+    await expect(register).not.toContainText('Art. 28 rows');
+});
+
 test('a refused score section is named with the reason', async ({ page }) => {
     await mockApi(page, [], {
         dora: {
