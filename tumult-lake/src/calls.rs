@@ -39,7 +39,7 @@ pub fn service_calls_sql(from_ns: i64, to_ns: i64, envs: &[String]) -> Bound {
 }
 
 /// The statements of the calls, for the SQL corpus.
-#[cfg(all(test, feature = "duckdb"))]
+#[cfg(test)]
 pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
     let prod = ["prod".to_string()];
     tumult_test_utils::sql_statements![service_calls_sql(
@@ -49,7 +49,7 @@ pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
     )]
 }
 
-#[cfg(all(test, feature = "duckdb"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::{SpanRow, Store};
