@@ -23,8 +23,11 @@ pub struct Writer {
     pub(crate) clock: fn() -> i64,
     /// What is remembered about the entity table between batches.
     pub(crate) entities: crate::entities::EntityBook,
+    /// The share of the database of the lake. Declared after the
+    /// connection, so the connection is closed when the share goes.
+    pub(crate) _share: crate::instance::Share,
     /// The share of the writer lock of the lake. Declared last, so it is
-    /// dropped after the connection has closed the file.
+    /// dropped after the database has closed the file.
     pub(crate) _lock: crate::LakeLock,
 }
 

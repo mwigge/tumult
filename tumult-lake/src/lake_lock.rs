@@ -6,6 +6,9 @@
 //! closing the reader drops every lock the process has on the file. The
 //! daemon opens a reader for each request, so a running tumultd held no
 //! lock at all, and a command in another process could write its lake.
+//! The readers of a process now share the database of its writer, but the
+//! locked reader of `/api/ask` still opens a database of its own: the lock
+//! of `DuckDB` is no guard.
 //!
 //! The writer lock is a lock on `<lake>.lock` (the lake path with `.lock`
 //! added), taken with [`File::try_lock`]: `flock` on Unix, `LockFileEx` on

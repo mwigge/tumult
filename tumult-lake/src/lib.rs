@@ -27,8 +27,13 @@
 //!   [`AnalyticsStore::open_read_only`], opened with
 //!   `access_mode = READ_ONLY`. They take no share of the writer lock, so
 //!   they work beside the daemon.
+//! * Every writer and reader that a process opens on a lake shares one
+//!   `DuckDB` database, so each sees what the others commit, and the
+//!   process holds the file lock of `DuckDB` while any of them is open.
+//!   Beside a writer that lock is shared: readers of other processes get
+//!   in, and `DuckDB` refuses them a read-write open.
 //! * `DuckDB`'s own file lock is not the guard: it belongs to the process,
-//!   and a process that closes a reader of the file drops it (see
+//!   and a process that closes another database on the file drops it (see
 //!   [`LakeLock`]). When it does conflict, the opaque `DuckDB` error is
 //!   mapped to [`StoreError::StoreLocked`] / [`AnalyticsError::StoreLocked`].
 //!
@@ -67,6 +72,8 @@ mod file_integrity;
 mod forecast;
 #[cfg(feature = "duckdb")]
 mod ict;
+#[cfg(feature = "duckdb")]
+mod instance;
 #[cfg(feature = "duckdb")]
 pub mod lake;
 #[cfg(feature = "duckdb")]

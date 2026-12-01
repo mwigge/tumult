@@ -215,10 +215,15 @@ fn store_errors_child() {
     assert_eq!(kinds.len(), 3, "the child names the kind of each open");
 }
 
+/// The parent holds the writer lock of the lake, and the exclusive lock
+/// that `DuckDB` takes for a read-write open. A writer of Tumult holds a
+/// shared lock of `DuckDB` instead, which lets readers in
+/// (`writer_lock.rs`).
 #[test]
 fn a_lake_that_another_process_holds_is_a_lock_error() {
     let (_dir, path) = lake();
-    let _writer = Store::at(&path).writer().unwrap();
+    let _lock = tumult_lake::LakeLock::acquire(&path).unwrap();
+    let _writer = duckdb::Connection::open(&path).unwrap();
     let output = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "store_errors_child", "--nocapture"])
         .env(CHILD_LAKE, &path)
