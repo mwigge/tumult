@@ -268,6 +268,9 @@ pub struct StarNode {
     pub org_kind: Option<String>,
     pub criticality_weight: f64,
     pub conformance: Option<String>,
+    /// What an external peer is, such as `postgresql`, when its callers
+    /// say so.
+    pub technology: Option<String>,
     pub last_seen_ns: Option<i64>,
     pub posture: Option<Posture>,
     pub evidence: Evidence,
@@ -306,6 +309,7 @@ impl StarNode {
             org_kind: None,
             criticality_weight: 1.0,
             conformance: None,
+            technology: None,
             last_seen_ns: None,
             posture: None,
             evidence: Evidence::default(),

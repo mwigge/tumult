@@ -1822,3 +1822,201 @@ fn experiment_owner_is_the_smallest_owned_experiment_name() {
         "a-exp has no owner, b-exp sorts before c-exp"
     );
 }
+
+fn peer(client: &str, name: &str, calls: u64) -> PeerRow {
+    PeerRow {
+        client: client.to_string(),
+        peer: name.to_string(),
+        environment: Some("demo".to_string()),
+        calls,
+        ..PeerRow::default()
+    }
+}
+
+#[test]
+fn a_called_peer_is_an_external_node_under_its_busiest_caller() {
+    let inputs = StarInputs {
+        org_units: org(),
+        services: vec![svc("checkout"), svc("ledger")],
+        calls: vec![CallRow {
+            client: "checkout".to_string(),
+            server: "ledger".to_string(),
+            calls: 9,
+            ..CallRow::default()
+        }],
+        peers: vec![
+            PeerRow {
+                errors: 1,
+                avg_duration_ns: 2_000.0,
+                technology: Some("postgresql".to_string()),
+                ..peer("checkout", "payments-db", 2)
+            },
+            PeerRow {
+                avg_duration_ns: 1_000.0,
+                ..peer("ledger", "payments-db", 3)
+            },
+        ],
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+
+    let db = node(&map, "ext:payments-db");
+    assert_eq!(db.kind, StarKind::Ext);
+    assert_eq!(db.label, "payments-db");
+    assert_eq!(db.env.as_deref(), Some("demo"));
+    assert_eq!(
+        db.parent.as_deref(),
+        Some("svc:ledger"),
+        "three calls beat two"
+    );
+    assert_eq!(db.technology.as_deref(), Some("postgresql"));
+    assert!(!db.declared);
+    let calls = edge(&map, "svc:checkout", StarRel::Calls, "ext:payments-db").expect("calls edge");
+    assert_eq!(calls.source, EdgeSource::Observed);
+    assert_eq!(
+        (calls.weight, calls.errors, calls.avg_duration_ns),
+        (Some(2), Some(1), Some(2_000.0))
+    );
+    let other = edge(&map, "svc:ledger", StarRel::Calls, "ext:payments-db").expect("calls edge");
+    assert_eq!((other.weight, other.errors), (Some(3), Some(0)));
+    assert_eq!(node(&map, "svc:checkout").technology, None);
+    assert_eq!(node(&map, "svc:ledger").children, 1);
+    assert_eq!(
+        node(&map, "svc:ledger").parent.as_deref(),
+        Some("org:(unassigned)"),
+        "a call between services moves no service"
+    );
+}
+
+#[test]
+fn a_peer_with_equal_callers_hangs_from_the_smaller_name_in_any_order() {
+    let rows = vec![
+        peer("ledger", "cache", 2),
+        peer("checkout", "cache", 1),
+        peer("checkout", "cache", 1),
+    ];
+    let mut reversed = rows.clone();
+    reversed.reverse();
+    for peers in [rows, reversed] {
+        let inputs = StarInputs {
+            org_units: org(),
+            services: vec![svc("checkout"), svc("ledger")],
+            peers,
+            ..StarInputs::default()
+        };
+        let map = build(&inputs);
+        assert_eq!(
+            node(&map, "ext:cache").parent.as_deref(),
+            Some("svc:checkout")
+        );
+        let calls = edge(&map, "svc:checkout", StarRel::Calls, "ext:cache").expect("calls edge");
+        assert_eq!(calls.weight, Some(2), "two rows of one caller add up");
+    }
+}
+
+#[test]
+fn a_peer_takes_the_smallest_environment_and_technology_of_its_calls() {
+    let inputs = StarInputs {
+        org_units: org(),
+        services: vec![svc("checkout"), svc("ledger")],
+        peers: vec![
+            PeerRow {
+                environment: Some("staging".to_string()),
+                technology: Some("postgresql".to_string()),
+                ..peer("checkout", "orders", 1)
+            },
+            PeerRow {
+                technology: Some("mysql".to_string()),
+                ..peer("ledger", "orders", 1)
+            },
+            PeerRow {
+                technology: None,
+                ..peer("ledger", "orders", 1)
+            },
+        ],
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+    let orders = node(&map, "ext:orders");
+    assert_eq!(orders.env.as_deref(), Some("demo"));
+    assert_eq!(orders.technology.as_deref(), Some("mysql"));
+}
+
+#[test]
+fn a_peer_whose_caller_is_not_on_the_map_is_left_out() {
+    let inputs = StarInputs {
+        org_units: org(),
+        services: vec![svc("checkout")],
+        peers: vec![peer("ghost", "payments-db", 4)],
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+    assert!(!has_node(&map, "ext:payments-db"), "{:?}", ids(&map));
+}
+
+#[test]
+fn a_scoped_caller_sees_a_peer_only_through_calls_in_its_environments() {
+    let inputs = StarInputs {
+        org_units: org(),
+        services: vec![
+            svc("checkout"),
+            ServiceRow {
+                environment: Some("production".to_string()),
+                ..svc("billing")
+            },
+        ],
+        peers: vec![
+            peer("checkout", "shared-db", 2),
+            PeerRow {
+                environment: Some("alpha".to_string()),
+                ..peer("checkout", "shared-db", 5)
+            },
+            PeerRow {
+                environment: Some("production".to_string()),
+                ..peer("billing", "billing-db", 1)
+            },
+        ],
+        ..StarInputs::default()
+    };
+    let query = StarQuery {
+        scope: Some(vec!["demo".to_string()]),
+        ..StarQuery::default()
+    };
+    let map = assemble(&inputs, &query);
+
+    let shared = node(&map, "ext:shared-db");
+    assert_eq!(shared.env.as_deref(), Some("demo"), "alpha is hidden");
+    assert_eq!(shared.parent.as_deref(), Some("svc:checkout"));
+    let calls = edge(&map, "svc:checkout", StarRel::Calls, "ext:shared-db").expect("calls edge");
+    assert_eq!(calls.weight, Some(2), "only the calls made in demo");
+    assert!(!has_node(&map, "ext:billing-db"), "{:?}", ids(&map));
+
+    let open = build(&inputs);
+    assert_eq!(node(&open, "ext:shared-db").env.as_deref(), Some("alpha"));
+    assert_eq!(
+        node(&open, "ext:billing-db").env.as_deref(),
+        Some("production")
+    );
+}
+
+#[test]
+fn a_called_peer_is_untested_unless_a_system_of_its_name_has_evidence() {
+    let inputs = StarInputs {
+        org_units: org(),
+        services: vec![svc("checkout")],
+        systems: vec![
+            sys("Payments-DB", &[("chaos", "covered")]),
+            sys("cache", &[("chaos", "missing")]),
+        ],
+        peers: vec![
+            peer("checkout", "payments-db", 1),
+            peer("checkout", "cache", 1),
+            peer("checkout", "queue", 1),
+        ],
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+    assert_eq!(node(&map, "ext:payments-db").gap, None, "tested by name");
+    assert_eq!(node(&map, "ext:cache").gap, Some(Gap::Missing));
+    assert_eq!(node(&map, "ext:queue").gap, Some(Gap::Missing));
+}

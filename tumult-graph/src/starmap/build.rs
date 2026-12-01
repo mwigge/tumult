@@ -6,7 +6,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::graph::Graph;
 use super::ids;
-use super::input::{CallRow, RunRow, ServiceRow, StarInputs, SystemRow, WorkloadRow, ENTITY_LABEL};
+use super::input::{
+    CallRow, PeerRow, RunRow, ServiceRow, StarInputs, SystemRow, WorkloadRow, ENTITY_LABEL,
+};
 use super::model::{EdgeSource, Flag, Gap, Posture, StarKind, StarNode, StarRel};
 
 /// Id of the organisation root.
@@ -117,6 +119,11 @@ pub(super) fn svc_id(service: &str) -> String {
     format!("svc:{}", ids::seg(service))
 }
 
+/// Id of an external peer: one node per name, whatever the environment.
+fn ext_id(peer: &str) -> String {
+    format!("ext:{}", ids::seg(peer))
+}
+
 /// Id of a definition the registry knows.
 pub(super) fn def_id(registry_id: &str) -> String {
     format!("def:{}", ids::seg(registry_id))
@@ -198,6 +205,7 @@ impl<'a> Builder<'a> {
             self.add_workload(row);
         }
         self.add_calls();
+        self.add_peers();
         self.add_depends();
         self.add_covers();
         self.add_gaps();
@@ -733,6 +741,70 @@ impl<'a> Builder<'a> {
                 Some(call.errors),
                 Some(call.avg_duration_ns),
             );
+        }
+    }
+
+    /// Calls to peers that sent no span: one `ext` node per peer name,
+    /// linked from each caller on the map with the traffic of its calls.
+    /// Calls the caller may not see are left out, so they neither show
+    /// nor lend the node their environment, which is the smallest one
+    /// left. The node hangs from its busiest caller.
+    fn add_peers(&mut self) {
+        let mut rows: Vec<&PeerRow> = self
+            .inputs
+            .peers
+            .iter()
+            .filter(|row| in_scope(self.scope, row.environment.as_deref()))
+            .collect();
+        rows.sort_by(|a, b| {
+            (&a.client, &a.peer, a.calls, a.errors).cmp(&(&b.client, &b.peer, b.calls, b.errors))
+        });
+        let mut peers = BTreeSet::new();
+        for row in rows {
+            let from = svc_id(&row.client);
+            if !self.graph.has(&from) {
+                continue;
+            }
+            let id = ext_id(&row.peer);
+            let node = self.graph.ensure(&id, StarKind::Ext, &row.peer, false);
+            keep_min(&mut node.env, row.environment.as_deref());
+            keep_min(&mut node.technology, row.technology.as_deref());
+            let edge = self
+                .graph
+                .link(&from, StarRel::Calls, &id, EdgeSource::Observed);
+            super::cluster::add_traffic(
+                edge,
+                Some(row.calls),
+                Some(row.errors),
+                Some(row.avg_duration_ns),
+            );
+            peers.insert(id);
+        }
+        self.place_peers(&peers);
+    }
+
+    /// Each peer hangs from the caller with the most calls to it; of
+    /// callers with as many, the smallest id.
+    fn place_peers(&mut self, peers: &BTreeSet<String>) {
+        let mut busiest: BTreeMap<&str, (u64, &str)> = BTreeMap::new();
+        for ((from, rel, to), edge) in &self.graph.edges {
+            if *rel != StarRel::Calls || !peers.contains(to) {
+                continue;
+            }
+            let calls = edge.weight.unwrap_or(0);
+            let held = busiest.entry(to).or_insert((calls, from));
+            if calls > held.0 {
+                *held = (calls, from);
+            }
+        }
+        let parents: Vec<(String, String)> = busiest
+            .into_iter()
+            .map(|(peer, (_, caller))| (peer.to_string(), caller.to_string()))
+            .collect();
+        for (peer, caller) in parents {
+            if let Some(node) = self.graph.nodes.get_mut(&peer) {
+                node.parent = Some(caller);
+            }
         }
     }
 

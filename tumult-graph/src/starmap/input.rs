@@ -44,6 +44,23 @@ pub struct CallRow {
     pub avg_duration_ns: f64,
 }
 
+/// Calls from a service to a peer that sent no span of its own: client
+/// spans with no child span, named by their peer attributes.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PeerRow {
+    /// The calling service.
+    pub client: String,
+    /// The name of the peer, as the caller read it from the attributes.
+    pub peer: String,
+    /// `db.system.name` of the calls: a label of the peer, never its name.
+    pub technology: Option<String>,
+    /// The smallest environment the calls were made in.
+    pub environment: Option<String>,
+    pub calls: u64,
+    pub errors: u64,
+    pub avg_duration_ns: f64,
+}
+
 /// Posture of one system, copied from the posture computation.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PostureRow {
@@ -192,6 +209,7 @@ pub struct StarInputs {
     pub experiment_owners: BTreeMap<String, String>,
     pub services: Vec<ServiceRow>,
     pub calls: Vec<CallRow>,
+    pub peers: Vec<PeerRow>,
     pub systems: Vec<SystemRow>,
     pub workloads: Vec<WorkloadRow>,
     pub risks: Vec<RiskRow>,
