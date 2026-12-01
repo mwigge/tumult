@@ -335,7 +335,11 @@ fn assert_upgrades_to_a_fresh_lake(name: &str) {
     );
     assert_eq!(
         ledger_steps(&db),
-        ["26 converge to v26", "27 break glass default"],
+        [
+            "26 converge to v26",
+            "27 break glass default",
+            "28 score input history"
+        ],
         "the steps the open of the shape {name} ran"
     );
 }

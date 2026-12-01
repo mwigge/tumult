@@ -162,6 +162,15 @@ const DUCKDB_PREFIXES: &[(&str, StoreErrorKind)] = &[
     ("FATAL Error: ", StoreErrorKind::Fatal),
 ];
 
+/// The kind of an error of `DuckDB`, for a caller that opens `DuckDB`
+/// itself: the kind that [`StoreError::kind`] gives it.
+#[cfg(feature = "duckdb")]
+impl From<&duckdb::Error> for StoreErrorKind {
+    fn from(error: &duckdb::Error) -> Self {
+        duckdb_kind(error)
+    }
+}
+
 /// The kind of a `DuckDB` error. The driver gives the type of an error
 /// only as the start of its message, so the kind is read from there.
 #[cfg(feature = "duckdb")]

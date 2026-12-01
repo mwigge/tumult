@@ -24,6 +24,7 @@
         heatmapOption,
         historyLegend,
         historyOption,
+        historyRegisterText,
         historyStateText,
         nodeTree,
         pct,
@@ -393,7 +394,13 @@
                         </div>
                         <table class="data">
                             <thead>
-                                <tr><th>Quarter</th><th>From</th><th>Level</th><th>Index</th></tr>
+                                <tr>
+                                    <th>Quarter</th>
+                                    <th>From</th>
+                                    <th>Level</th>
+                                    <th>Index</th>
+                                    <th>Register</th>
+                                </tr>
                             </thead>
                             <tbody>
                                 {#each maturity.history as h (h.quarter)}
@@ -414,6 +421,7 @@
                                                 >
                                             </td>
                                         {/if}
+                                        <td class="mono">{historyRegisterText(h)}</td>
                                     </tr>
                                 {/each}
                             </tbody>
