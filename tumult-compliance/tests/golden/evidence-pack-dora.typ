@@ -293,6 +293,15 @@ Each row is a row of the DORA requirement registry, version 2026.11.2, scored fo
 #text(size: 8pt, fill: luma(110))[Clause references should be verified against the licensed framework text before submission.]
 
 
+== Inputs of the stored days
+
+
+Each stored day of the legal entity above names what it was scored with: the version of the function register, the first 12 characters of the SHA\-256 of the house parameters, and the version of the requirement registry. Days with the same inputs share a line. The lake keeps each register version in ict\_register\_history and each set of house parameters in house\_params\_history, so the RTO, tier and weight behind a past status can be read back. A day stored before these were kept shows not recorded.
+
+
+The lake holds no stored day in this period.
+
+
 == Test register
 
 

@@ -7,7 +7,7 @@
 
 use tumult_lake::{
     IctFunction, IctFunctionService, IctLegalEntity, IctRegister, MaturityDailyRow, PlannedTest,
-    RequirementStatusRow, Store, CURRENT_SCHEMA_VERSION,
+    RequirementStatusRow, ScoreInputs, Store, CURRENT_SCHEMA_VERSION,
 };
 
 const LEI: &str = "529900T8BM49AURSDO55";
@@ -115,7 +115,7 @@ fn tables_present(store: &Store, names: &[&str]) -> Vec<String> {
 #[test]
 fn a_fresh_lake_is_current_with_the_forecast_and_the_register_tables() {
     let (_d, store) = fixture();
-    assert_eq!(CURRENT_SCHEMA_VERSION, 27);
+    assert_eq!(CURRENT_SCHEMA_VERSION, 28);
     assert_eq!(
         store.writer().unwrap().schema_version().unwrap(),
         CURRENT_SCHEMA_VERSION
@@ -326,6 +326,7 @@ fn status_snapshots_upsert_per_day_function_and_requirement() {
         status: status.into(),
         value,
         source: "snapshot".into(),
+        inputs: ScoreInputs::default(),
     };
     writer
         .upsert_requirement_status(
@@ -366,6 +367,7 @@ fn status_row(day: i64) -> RequirementStatusRow {
         status: "existing".into(),
         value: Some(1.0),
         source: "snapshot".into(),
+        inputs: ScoreInputs::default(),
     }
 }
 
@@ -400,6 +402,7 @@ fn maturity_row(day: i64, lei: &str, level: u8, index: f64) -> MaturityDailyRow 
         index,
         unknown_share: 0.25,
         source: "snapshot".into(),
+        inputs: ScoreInputs::default(),
     }
 }
 

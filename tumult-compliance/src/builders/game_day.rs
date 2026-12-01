@@ -34,8 +34,9 @@ pub(super) const MOST_SPANS: usize = 20_000;
 /// The most different lines of warnings and errors a report shows.
 const MOST_LINES: usize = 100;
 
-/// The root span of the run `id`, when it is in `envs` (empty = unscoped).
-/// `outcome` says how the run ended, by the rule of
+/// The root of the run `id` (`run_roots`), when it is in `envs` (empty =
+/// unscoped): its root span, or the root built from its journal when the
+/// run sent no trace. `outcome` says how the run ended, by the rule of
 /// [`tumult_lake::run_outcome_sql`], and is `incomplete` when the run
 /// recorded no status.
 fn root_of(reader: &Reader, id: &str, envs: &[String]) -> Result<Option<Value>, String> {
@@ -48,11 +49,13 @@ fn root_of(reader: &Reader, id: &str, envs: &[String]) -> Result<Option<Value>, 
                 "SELECT s.ts_ns, s.experiment_id, s.experiment_name, s.target_system, \
                  s.target_environment, s.fault_type, s.fault_subtype, s.fault_severity, \
                  s.blast_radius, s.hypothesis_met, s.recovery_time_s, s.service_name, \
-                 s.duration_ns, s.span_attrs, coalesce({}, 'incomplete') AS outcome \
-                 FROM spans AS s LEFT JOIN run_completions AS l ON s.experiment_id = l.experiment_id \
-                 WHERE s.span_name = 'resilience.experiment' AND s.experiment_id = {run}{scope} \
+                 s.duration_ns, s.span_attrs, s.journal_only, \
+                 coalesce({}, 'incomplete') AS outcome \
+                 FROM run_roots AS s {} \
+                 WHERE s.experiment_id = {run}{scope} \
                  ORDER BY s.ts_ns DESC LIMIT 1",
                 tumult_lake::run_outcome_sql("s", "l"),
+                tumult_lake::run_completion_join_sql("s", "l", None),
             ),
             binds.params(),
         )
@@ -91,7 +94,7 @@ fn run_tree() -> String {
                 ON run_span.trace_id = above.trace_id \
                AND run_span.parent_span_id = above.span_id \
              WHERE run_span.experiment_id = $1 \
-               AND run_span.span_name = '{RUN_SPAN}' \
+               AND {} \
                AND ( \
                    run_span.parent_span_id IS NULL \
                    OR above.span_name <> '{GAME_DAY_SPAN}' \
@@ -105,7 +108,8 @@ fn run_tree() -> String {
              INNER JOIN of_run \
                 ON below.trace_id = of_run.trace_id \
                AND below.parent_span_id = of_run.span_id \
-         )"
+         )",
+        tumult_lake::run_root_sql("run_span")
     )
 }
 
@@ -332,10 +336,13 @@ struct Rollback<'a> {
     /// Whether the report left out spans of the trace that may be of the
     /// run. The rollback may be among them.
     left_out: bool,
+    /// Whether the run sent its trace. A run stored only as a journal did
+    /// not, so the report cannot see its rollback.
+    traced: bool,
 }
 
 impl<'a> Rollback<'a> {
-    fn of(read: &'a Read) -> Self {
+    fn of(read: &'a Read, traced: bool) -> Self {
         let phases: Vec<&Span> = read.spans.iter().filter(|s| s.is_rollback()).collect();
         let steps = read
             .spans
@@ -347,6 +354,7 @@ impl<'a> Rollback<'a> {
             steps,
             read_to_the_end: !read.cut,
             left_out: read.without_parent > 0,
+            traced,
         }
     }
 
@@ -359,6 +367,9 @@ impl<'a> Rollback<'a> {
         if self.ran() {
             return "yes";
         }
+        if !self.traced {
+            return "not known";
+        }
         if !self.read_to_the_end {
             return "not read";
         }
@@ -370,6 +381,10 @@ impl<'a> Rollback<'a> {
 
     /// What the rollback ran, and whether all of it ended clean.
     fn paragraph(&self) -> String {
+        if !self.traced {
+            return "The run sent no trace, so this report cannot say whether a rollback ran."
+                .into();
+        }
         if !self.ran() && !self.read_to_the_end {
             return "This report did not read the run to its end, so it cannot say whether a \
                     rollback ran."
@@ -727,12 +742,24 @@ fn appendix(root: &Value, started: Option<&Value>) -> Block {
     Block::KeyValues(config)
 }
 
+/// What the findings say when there are none. Without a trace the report
+/// has no steps to judge.
+fn no_findings(traced: bool) -> &'static str {
+    if !traced {
+        return "The run sent no trace, so this report cannot say whether a step failed. \
+                No warning or error of the run is on record.";
+    }
+    "No step failed and no warnings or errors were logged during this run."
+}
+
 /// Build the R3 game-day report for one experiment run (tumult
 /// `experiment_id`). Returns `Ok(None)` when the id is unknown — or when
-/// `envs` is scoped and the run's root span sits outside those environments
-/// (no existence leak across scopes). The report reads the spans and logs
-/// of the run that owns the root span, so confining the root span confines
-/// the report.
+/// `envs` is scoped and the run's root sits outside those environments
+/// (no existence leak across scopes). The root is the root span of the
+/// run, or the root built from its journal when the run sent no trace;
+/// such a report says it has no steps. The report reads the spans and
+/// logs of the run that owns the root, so confining the root confines the
+/// report.
 ///
 /// # Errors
 /// Returns the store error string when a query fails.
@@ -746,9 +773,12 @@ pub fn build_game_day(
         return Ok(None);
     };
     let outcome = cell(&root, "outcome").unwrap_or_default();
+    // A run stored only as a journal sent no trace: the report has none of
+    // its steps, and says so rather than that none ran.
+    let traced = root.get("journal_only").and_then(Value::as_bool) != Some(true);
     let read = spans_of(reader, experiment_id)?;
     let spans = &read.spans;
-    let rollback = Rollback::of(&read);
+    let rollback = Rollback::of(&read, traced);
     let findings = findings(&read, logged_findings(reader, experiment_id)?);
     let started = started_attrs(reader, experiment_id)?;
 
@@ -779,9 +809,7 @@ pub fn build_game_day(
         Block::Paragraph(verdict(&root, outcome)),
         Block::H2("Findings".into()),
         if findings.is_empty() {
-            Block::Paragraph(
-                "No step failed and no warnings or errors were logged during this run.".into(),
-            )
+            Block::Paragraph(no_findings(traced).into())
         } else {
             Block::Bullets(findings)
         },
@@ -791,8 +819,9 @@ pub fn build_game_day(
         Block::H2("Configuration appendix".into()),
         appendix(&root, started.as_ref()),
         Block::Footnote(format!(
-            "Generated by Tumult v{} from the run's trace and logs.",
-            env!("CARGO_PKG_VERSION")
+            "Generated by Tumult v{} from the run's {}.",
+            env!("CARGO_PKG_VERSION"),
+            if traced { "trace and logs" } else { "journal" }
         )),
         Block::Signoff(vec![
             ("Run operator".into(), String::new()),

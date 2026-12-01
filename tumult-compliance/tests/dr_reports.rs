@@ -16,20 +16,20 @@ use tumult_compliance::builders::{
 use tumult_compliance::dora::coverage::Matrix;
 use tumult_compliance::dora::loader::{self, Request};
 use tumult_compliance::dora::params::HouseParams;
-use tumult_compliance::dora::report::{self, DoraBy};
+use tumult_compliance::dora::report::{self, DoraBy, SNAPSHOT_RETENTION_DAYS};
 use tumult_compliance::html::{fmt_date, render};
 use tumult_compliance::typst_pdf::render_pdf;
 use tumult_compliance::{Block, Cell, ReportDoc, TemplateKind};
-use tumult_core::compliance::{EVIDENCE_DISCLAIMER, REQUIREMENTS};
+use tumult_core::compliance::{EVIDENCE_DISCLAIMER, REQUIREMENTS, REQUIREMENTS_VERSION};
 use tumult_core::types::{
     Experiment, ExperimentStatus, ExperimentTarget, Journal, NfrCriticality, NfrKind, NfrOperator,
     NfrState, NfrVerdict, ObjectiveOutcome, PostResult, TestKind,
 };
 use tumult_lake::{
-    attachments_dir, ActionItem, ExerciseDetail, ExerciseStep, ExerciseType, FileUpload,
-    IctFunction, IctFunctionService, IctLegalEntity, IctRegister, ManualOutcome, NewExercisePlan,
-    NewManualExperiment, Participant, PlannedTest, Severity, SignOff, SignOffDecision, SpanRow,
-    StepResult, Store, Tester, TesterKind, Writer,
+    attachments_dir, input_hash, ActionItem, ExerciseDetail, ExerciseStep, ExerciseType,
+    FileUpload, IctFunction, IctFunctionService, IctLegalEntity, IctRegister, ManualOutcome,
+    MaturityDailyRow, NewExercisePlan, NewManualExperiment, Participant, PlannedTest, ScoreInputs,
+    Severity, SignOff, SignOffDecision, SpanRow, StepResult, Store, Tester, TesterKind, Writer,
 };
 
 const S: i64 = 1_000_000_000;
@@ -1415,6 +1415,103 @@ fn the_evidence_pack_counts_the_tests_that_name_an_external_tester() {
     );
 }
 
+/// The pack names what each stored day was scored with: the version of
+/// the function register, the hash of the house parameters and the
+/// version of the requirement registry. Days with the same inputs are one
+/// line. A day stored before these were kept says so. A partial view has
+/// no stored days, as the DORA score has none.
+#[test]
+fn the_evidence_pack_names_what_each_stored_day_was_scored_with() {
+    let lake = Lake::new();
+    {
+        let writer = lake.store.writer().unwrap();
+        let before = MaturityDailyRow {
+            as_of_day: (AS_OF - 3 * DAY).div_euclid(DAY),
+            lei: "529900T8BM49AURSDO55".into(),
+            level: 1,
+            index: 1.5,
+            unknown_share: 0.5,
+            source: "snapshot".into(),
+            inputs: ScoreInputs::default(),
+        };
+        writer
+            .upsert_maturity_daily(std::slice::from_ref(&before), AS_OF - 3 * DAY)
+            .unwrap();
+        let store_day = |at: i64| {
+            let reader = lake.store.read_only().unwrap();
+            let snapshot = report::snapshot_all(&reader, &lake.params, &[], at, false).unwrap();
+            snapshot.store(&writer, at).unwrap();
+        };
+        store_day(AS_OF - 2 * DAY);
+        store_day(AS_OF - DAY);
+        let mut changed = register();
+        changed.functions[0].rto_s = Some(600.0);
+        writer.sync_ict_register(&changed, AS_OF).unwrap();
+        store_day(AS_OF);
+        // A day older than the days a lake keeps is not in the pack.
+        let gone = MaturityDailyRow {
+            as_of_day: (AS_OF - (SNAPSHOT_RETENTION_DAYS + 1) * DAY).div_euclid(DAY),
+            ..before.clone()
+        };
+        writer.upsert_maturity_daily(&[gone], AS_OF).unwrap();
+    }
+
+    let doc = lake.dora_pack();
+
+    let (headers, rows) = table(&doc, "Inputs of the stored days");
+    assert_eq!(
+        headers,
+        [
+            "Days",
+            "Stored days",
+            "Register version",
+            "Parameters hash",
+            "Registry version"
+        ]
+    );
+    let hash = input_hash(&lake.params.canonical_json().unwrap());
+    let line = |days: String, stored: &str, version: &str, hash: &str, registry: &str| {
+        vec![
+            days,
+            stored.to_string(),
+            version.to_string(),
+            hash.to_string(),
+            registry.to_string(),
+        ]
+    };
+    let not = "not recorded";
+    assert_eq!(
+        rows,
+        [
+            line(fmt_date(AS_OF - 3 * DAY), "1", not, not, not),
+            line(
+                format!("{} to {}", fmt_date(AS_OF - 2 * DAY), fmt_date(AS_OF - DAY)),
+                "2",
+                "1",
+                &hash[..12],
+                REQUIREMENTS_VERSION
+            ),
+            line(fmt_date(AS_OF), "1", "2", &hash[..12], REQUIREMENTS_VERSION),
+        ]
+    );
+    let said = paragraphs(section(&doc, "Inputs of the stored days"));
+    assert!(said[0].contains("ict_register_history"), "{said:?}");
+
+    let reader = lake.store.read_only().unwrap();
+    let scoped = build_evidence_pack(
+        &reader,
+        "dora",
+        None,
+        AS_OF,
+        &["prod".into()],
+        &lake.house(),
+    )
+    .unwrap();
+    let blocks = section(&scoped, "Inputs of the stored days");
+    assert_eq!(paragraphs(blocks), [report::HISTORY_NOT_STORED]);
+    assert!(!blocks.iter().any(|b| matches!(b, Block::Table { .. })));
+}
+
 #[test]
 fn a_report_of_an_empty_lake_says_there_is_nothing_and_still_renders() {
     let dir = tempfile::tempdir().unwrap();
@@ -1440,6 +1537,10 @@ fn a_report_of_an_empty_lake_says_there_is_nothing_and_still_renders() {
     assert_eq!(
         paragraphs(lead(&pack, "Independence"))[0],
         "Independence verified: 0 of 0 tests name an external tester."
+    );
+    assert_eq!(
+        paragraphs(section(&pack, "Inputs of the stored days")).last(),
+        Some(&"The lake holds no stored day in this period.")
     );
     assert!(render_pdf(&pack).unwrap().starts_with(b"%PDF"));
 }

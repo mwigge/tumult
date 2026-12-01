@@ -18,9 +18,6 @@ use crate::sql_util::{
 };
 use crate::ApiState;
 
-/// Span-name predicate selecting the root span of a run.
-const ROOT: &str = "span_name = 'resilience.experiment'";
-
 /// The span the runner opens over the rollback of a run; the steps of the
 /// rollback are its children.
 const ROLLBACK: &str = "resilience.rollback";
@@ -46,10 +43,8 @@ fn roots_in(f: i64, t: i64, scopes: &[String], binds: &mut Binds) -> String {
 /// logs since `f` are read.
 fn runs_from(f: i64, t: i64, scopes: &[String], binds: &mut Binds) -> String {
     format!(
-        "FROM run_roots AS s \
-         LEFT JOIN ({}) AS l ON s.experiment_id = l.experiment_id \
-         WHERE {}",
-        tumult_lake::run_completions_sql(Some(f)),
+        "FROM run_roots AS s {} WHERE {}",
+        tumult_lake::run_completion_join_sql("s", "l", Some(f)),
         roots_in(f, t, scopes, binds)
     )
 }
@@ -59,7 +54,8 @@ fn runs_from(f: i64, t: i64, scopes: &[String], binds: &mut Binds) -> String {
 /// stored only as a journal is not one of them.
 fn traced_runs(f: i64, t: i64, scopes: &[String], binds: &mut Binds) -> String {
     format!(
-        "{ROOT} AND {}{}",
+        "{} AND {}{}",
+        tumult_lake::run_root_sql("spans"),
         w(f, t),
         scope::and(env_trace_exists("spans", scopes, binds))
     )

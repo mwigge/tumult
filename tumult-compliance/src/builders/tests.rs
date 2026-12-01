@@ -1425,6 +1425,67 @@ fn game_day_scoped_hides_out_of_scope_run() {
 }
 
 #[test]
+fn a_run_that_sent_no_trace_has_a_game_day_report_from_its_journal() {
+    use tumult_core::types::{Experiment, ExperimentStatus, ExperimentTarget};
+    let d = tempfile::TempDir::new().unwrap();
+    let store = tumult_lake::Store::open(&d.path().join("kronika.duckdb")).unwrap();
+    // A plain `tumult run` of a definition in staging: the lake holds its
+    // journal and no span.
+    let journal = tumult_core::types::Journal {
+        experiment_title: "failover".into(),
+        started_at_ns: BASE_NS,
+        ended_at_ns: BASE_NS + NS_MIN,
+        ..tumult_lake::duckdb_store::sample_journal("journal-only", ExperimentStatus::Deviated)
+    };
+    let definition = Experiment {
+        title: "failover".into(),
+        target: Some(ExperimentTarget {
+            system: "payments-api".into(),
+            technology: None,
+            environment: Some("staging".into()),
+            criticality: None,
+            namespace: None,
+            version: None,
+        }),
+        ..Experiment::default()
+    };
+    let writer = store.writer().unwrap();
+    assert!(writer.ingest_journal(&journal, Some(&definition)).unwrap());
+    let reader = store.read_only().unwrap();
+    let now = BASE_NS + DAY_NS;
+
+    let report = build_game_day(&reader, "journal-only", now, &[]).unwrap();
+    let in_staging = build_game_day(&reader, "journal-only", now, &["staging".to_string()]);
+    let in_prod = build_game_day(&reader, "journal-only", now, &["prod".to_string()]);
+
+    let doc = report.expect("a report of the run");
+    assert_eq!(doc.meta.title, "Game-day report — failover");
+    assert_eq!(value_of(&doc, "Outcome"), "deviated");
+    assert!(crate::html::render_html(&doc).contains("failover"));
+    assert!(in_staging.unwrap().is_some());
+    assert!(in_prod.unwrap().is_none());
+    // Without a trace the report has no steps: it says what it cannot see.
+    assert_eq!(value_of(&doc, "Rollback exercised"), "not known");
+    assert_eq!(
+        paragraph_under(&doc, "Rollback"),
+        "The run sent no trace, so this report cannot say whether a rollback ran."
+    );
+    assert_eq!(
+        paragraph_under(&doc, "Findings"),
+        "The run sent no trace, so this report cannot say whether a step failed. \
+         No warning or error of the run is on record."
+    );
+    let footnote = doc.blocks.iter().find_map(|b| match b {
+        Block::Footnote(text) => Some(text.as_str()),
+        _ => None,
+    });
+    assert!(
+        footnote.is_some_and(|text| text.ends_with("from the run's journal.")),
+        "{footnote:?}"
+    );
+}
+
+#[test]
 fn evidence_pack_does_not_assert_unverified_independence_or_clause_coverage() {
     let (_dir, store) = gated_fixture();
     let doc = build_evidence_pack(

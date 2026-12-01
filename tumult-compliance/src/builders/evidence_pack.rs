@@ -10,13 +10,14 @@ use tumult_core::compliance::{
 };
 use tumult_core::types::TesterKind;
 use tumult_lake::bind::Binds;
-use tumult_lake::{scope, Reader, SqlParam};
+use tumult_lake::{scope, MaturityDailyRow, Reader, ScoreInputs, SqlParam};
 
 use super::dr::{self, Objectives};
 use super::{base_meta, cell, counted, House};
 use crate::dora::coverage::{Matrix, MatrixRow};
-use crate::dora::loader::{self, Request};
-use crate::dora::report::SCOPE_NOTE;
+use crate::dora::loader::{self, Loaded, Request};
+use crate::dora::model::{day_of, format_day};
+use crate::dora::report::{HISTORY_NOT_STORED, SCOPE_NOTE, SNAPSHOT_RETENTION_DAYS};
 use crate::dora::status::{self, Status, StatusReport};
 use crate::html::fmt_date;
 use crate::model::{Block, Cell, ReportDoc, TemplateKind};
@@ -58,6 +59,15 @@ pub const CLAUSE_VERIFY_FOOTNOTE: &str = "Clause references should be verified \
 
 /// The most evidence ids a row of the DORA matrix names.
 const MOST_EVIDENCE: usize = 6;
+
+/// The heading of the inputs of the stored days of the DORA pack.
+const INPUTS_HEADING: &str = "Inputs of the stored days";
+
+/// What a stored day shows for an input it did not record.
+const NOT_RECORDED: &str = "not recorded";
+
+/// The characters of the hash of the house parameters the pack shows.
+const SHOWN_HASH_CHARS: usize = 12;
 
 /// The kind, the RTO and the RPO of each automated run of the register, by
 /// run id, with the columns of the lake view `dr_tests`.
@@ -124,13 +134,13 @@ fn matrix_row(matrix: &Matrix<'_>, report: &StatusReport, req: &Requirement) -> 
 
 /// The DORA traceability matrix: every row of the requirement registry,
 /// with the evidence status `GET /api/dora` gives it and the evidence
-/// behind it, as of `as_of_ns` in `envs`.
+/// behind it, as of `as_of_ns` in `envs`. Also the load it scored.
 fn dora_matrix(
     reader: &Reader,
     house: &House<'_>,
     as_of_ns: i64,
     envs: &[String],
-) -> Result<Vec<Block>, String> {
+) -> Result<(Vec<Block>, Loaded), String> {
     let request = Request {
         envs,
         lei: None,
@@ -175,6 +185,109 @@ fn dora_matrix(
         widths: Some(vec![1.1, 2.4, 0.9, 2.8]),
     });
     blocks.push(Block::Footnote(EVIDENCE_DISCLAIMER.into()));
+    Ok((blocks, loaded))
+}
+
+/// A run of stored days, oldest first, that were scored with the same
+/// inputs.
+struct DayRun<'a> {
+    first: i64,
+    last: i64,
+    days: usize,
+    inputs: &'a ScoreInputs,
+}
+
+/// The stored days of `rows`, oldest first, as runs of days with the
+/// same inputs.
+fn day_runs<'a>(rows: &[&'a MaturityDailyRow]) -> Vec<DayRun<'a>> {
+    let mut runs: Vec<DayRun<'a>> = Vec::new();
+    for row in rows {
+        match runs.last_mut() {
+            Some(run) if *run.inputs == row.inputs => {
+                run.last = row.as_of_day;
+                run.days += 1;
+            }
+            _ => runs.push(DayRun {
+                first: row.as_of_day,
+                last: row.as_of_day,
+                days: 1,
+                inputs: &row.inputs,
+            }),
+        }
+    }
+    runs
+}
+
+/// One line of the inputs table: the days, how many were stored, and
+/// what they were scored with.
+fn day_run_cells(run: &DayRun<'_>) -> Vec<Cell> {
+    let days = if run.first == run.last {
+        format_day(run.first)
+    } else {
+        format!("{} to {}", format_day(run.first), format_day(run.last))
+    };
+    let or_not = |text: Option<String>| text.unwrap_or_else(|| NOT_RECORDED.to_string());
+    let hash = run
+        .inputs
+        .params_hash
+        .as_deref()
+        .map(|hash| hash.chars().take(SHOWN_HASH_CHARS).collect());
+    vec![
+        Cell::text(days),
+        Cell::text(run.days.to_string()),
+        Cell::text(or_not(run.inputs.register_version.map(|v| v.to_string()))),
+        Cell::text(or_not(hash)),
+        Cell::text(or_not(run.inputs.registry_version.clone())),
+    ]
+}
+
+/// What each stored day of the legal entity of `loaded` was scored with,
+/// over the days `from_day..=to_day` (DORA gap G11). A partial view has
+/// no stored days, as the DORA score has none.
+fn stored_day_inputs(
+    reader: &Reader,
+    loaded: &Loaded,
+    (from_day, to_day): (i64, i64),
+    proof_days: bool,
+) -> Result<Vec<Block>, String> {
+    if loaded.scoped {
+        return Ok(vec![Block::Paragraph(HISTORY_NOT_STORED.into())]);
+    }
+    let mut blocks = vec![Block::Paragraph(
+        "Each stored day of the legal entity above names what it was scored with: the \
+         version of the function register, the first 12 characters of the SHA-256 of the \
+         house parameters, and the version of the requirement registry. Days with the same \
+         inputs share a line. The lake keeps each register version in ict_register_history \
+         and each set of house parameters in house_params_history, so the RTO, tier and \
+         weight behind a past status can be read back. A day stored before these were kept \
+         shows not recorded."
+            .into(),
+    )];
+    let stored = reader
+        .maturity_daily_between(&loaded.entity.lei, from_day, to_day)
+        .map_err(|e| e.to_string())?;
+    let counted: Vec<&MaturityDailyRow> = stored
+        .iter()
+        .filter(|row| loader::day_counts(&row.source, proof_days))
+        .collect();
+    if counted.is_empty() {
+        blocks.push(Block::Paragraph(
+            "The lake holds no stored day in this period.".into(),
+        ));
+        return Ok(blocks);
+    }
+    blocks.push(Block::Table {
+        headers: vec![
+            "Days".into(),
+            "Stored days".into(),
+            "Register version".into(),
+            "Parameters hash".into(),
+            "Registry version".into(),
+        ],
+        rows: day_runs(&counted).iter().map(day_run_cells).collect(),
+        numeric_cols: vec![1],
+        widths: Some(vec![2.0, 0.8, 0.9, 1.2, 1.0]),
+    });
     Ok(blocks)
 }
 
@@ -460,12 +573,26 @@ pub fn build_evidence_pack(
     blocks.extend(independence(&card, &manual_by_id));
 
     blocks.push(Block::H2("Traceability matrix".into()));
+    let mut scored = None;
     if key == "dora" {
-        blocks.extend(dora_matrix(reader, house, as_of_ns, envs)?);
+        let (matrix, loaded) = dora_matrix(reader, house, as_of_ns, envs)?;
+        blocks.extend(matrix);
+        scored = Some(loaded);
     } else {
         blocks.push(unmapped(clauses));
     }
     blocks.push(Block::Footnote(CLAUSE_VERIFY_FOOTNOTE.into()));
+    if let Some(loaded) = scored {
+        let to_day = day_of(as_of_ns);
+        let from_day = from_ns.map_or(to_day - SNAPSHOT_RETENTION_DAYS, day_of);
+        blocks.push(Block::H2(INPUTS_HEADING.into()));
+        blocks.extend(stored_day_inputs(
+            reader,
+            &loaded,
+            (from_day, to_day),
+            house.proof_days,
+        )?);
+    }
 
     blocks.push(Block::H2("Test register".into()));
     if card.experiments.is_empty() {
