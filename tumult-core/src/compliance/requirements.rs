@@ -1122,7 +1122,8 @@ pub const REQUIREMENTS: &[Requirement] = &[
             types: REHEARSAL,
             cited: true,
         },
-    ),
+    )
+    .critical_important(),
 ];
 
 #[cfg(test)]
@@ -1488,6 +1489,18 @@ mod tests {
         assert!(!simplified.contains(&"rts1774.art26"));
         assert_eq!(REQUIREMENTS.len(), 48);
         assert_eq!(REQUIREMENTS_VERSION, "2026.11.2");
+    }
+
+    /// Art. 28(8) asks for exit strategies for the ICT services that
+    /// support critical or important functions. The provision draws that
+    /// line, not the house.
+    #[test]
+    fn the_exit_plan_row_binds_critical_or_important_functions_only() {
+        let row = requirement("dora.art28.8").unwrap();
+        assert_eq!(row.scope, FunctionScope::CriticalImportant);
+        assert_eq!(row.scope_basis, ScopeBasis::Regulation);
+        assert!(row.binds(true));
+        assert!(!row.binds(false));
     }
 
     /// Each row links the act it comes from by its ELI.
