@@ -12,6 +12,7 @@ import {
     flagText,
     labelShown,
     labelText,
+    livenessText,
     relCaption,
     relName,
     relStroke,
@@ -62,6 +63,7 @@ function node(over: Partial<StarNode> = {}): StarNode {
         flags: [],
         rollup: null,
         declared: false,
+        liveness: null,
         children: 0,
         members: null,
         ...over,
@@ -159,6 +161,20 @@ describe('toItem', () => {
         expect(style.opacity).toBe(0.35);
         expect(style.borderColor).toBe(t.warn);
         expect(style.borderType).toBe('dotted');
+    });
+
+    it('draws an expired or a gone workload quiet, each with a ring of its own', () => {
+        const quiet = (liveness: StarNode['liveness']) =>
+            toItem(node({ kind: 'workload', liveness }), [0, 0], ctx()).itemStyle;
+        const expired = quiet('expired');
+        expect(expired.opacity).toBe(0.35);
+        expect(expired.borderColor).toBe(t.warn);
+        expect(expired.borderType).toEqual([6, 3]);
+        const gone = quiet('gone');
+        expect(gone.opacity).toBe(0.35);
+        expect(gone.borderColor).toBe(t.text);
+        expect(gone.borderType).toEqual([8, 4]);
+        expect(quiet('live')).toEqual(quiet(null));
     });
 
     it('does not dim a node that still has an open risk', () => {
@@ -519,6 +535,20 @@ describe('tooltipHtml', () => {
         );
         expect(html).toContain('2 open');
         expect(html).toContain('1 suppressed');
+    });
+});
+
+describe('liveness', () => {
+    it('has a sentence for every liveness', () => {
+        expect(livenessText('live')).toBe('live: entity events report it');
+        expect(livenessText('expired')).toBe('expired: no entity event in three report intervals');
+        expect(livenessText('gone')).toBe('gone: entity events reported it deleted');
+    });
+
+    it('puts the liveness of a workload in its tooltip, and nothing when there is none', () => {
+        const { html } = tooltipHtml(node({ kind: 'workload', liveness: 'gone' }), ctx());
+        expect(html).toContain(livenessText('gone'));
+        expect(tooltipHtml(node(), ctx()).html).not.toContain('entity event');
     });
 });
 

@@ -390,7 +390,11 @@ async fn serve_on(bound: Bound) -> Result<()> {
         .then(|| Arc::clone(&telemetry));
 
     let (ingest, writer_task) = IngestWriter::spawn_reconnect(writer, config.db_path.clone(), 1024);
-    let ingest = ingest.with_entity_events(entity_events(&config));
+    let entities = entity_events(&config);
+    // The Star Map follows the flag, not the store: stored entities
+    // outlive it.
+    let entities_on_map = entities.is_some();
+    let ingest = ingest.with_entity_events(entities);
 
     // The run queue's executor: the CLI's providers with the run's
     // resolved TUMULT_CONFIG_* / TUMULT_SECRET_* environment injected.
@@ -489,6 +493,7 @@ async fn serve_on(bound: Bound) -> Result<()> {
         // Secure cookies whenever the API is served beyond loopback.
         !tumult_auth::host_is_loopback(&http_addr.ip().to_string()),
     )
+    .with_entity_events(entities_on_map)
     .forecast_from_env()
     .map_err(anyhow::Error::msg)?;
     if let Some(interval) = report_interval_from_env() {

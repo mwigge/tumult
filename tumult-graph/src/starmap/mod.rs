@@ -8,6 +8,8 @@ mod concentration;
 mod graph;
 mod ids;
 mod input;
+#[cfg(test)]
+mod liveness_tests;
 mod model;
 mod overlay;
 mod prune;
@@ -18,15 +20,15 @@ mod spine;
 mod tests;
 
 pub use input::{
-    ArticleRow, CallRow, CoverFrom, CoverRow, DefinitionRow, DependsRow, ExperimentRow,
-    FunctionRow, GapRow, OrgUnitRow, PeerRow, PostureRow, RiskRow, RiskSubject, RunRow, ServiceRow,
-    StarInputs, StarQuery, SuppressionRow, SystemRow, WorkloadRow, DEFAULT_BUDGET, DEFAULT_DEPTH,
-    MAX_BUDGET, MAX_DEPTH,
+    ArticleRow, CallRow, CoverFrom, CoverRow, DefinitionRow, DependsRow, DeploymentRow,
+    ExperimentRow, FunctionRow, GapRow, OrgUnitRow, PeerRow, PostureRow, RiskRow, RiskSubject,
+    RunRow, ServiceRow, StarInputs, StarQuery, SuppressionRow, SystemRow, WorkloadRow,
+    DEFAULT_BUDGET, DEFAULT_DEPTH, MAX_BUDGET, MAX_DEPTH,
 };
 pub use model::{
-    ClusterWorst, Counts, DoraSummary, EdgeSource, Evidence, Flag, Gap, PossiblySame, Posture,
-    RiskSummary, Rollup, SamePair, SameReason, SameSignal, StarCluster, StarEdge, StarKind,
-    StarMap, StarNode, StarRel,
+    ClusterWorst, Counts, DoraSummary, EdgeSource, Evidence, Flag, Gap, Liveness, PossiblySame,
+    Posture, RiskSummary, Rollup, SamePair, SameReason, SameSignal, StarCluster, StarEdge,
+    StarKind, StarMap, StarNode, StarRel,
 };
 
 /// The node id a `focus` names. Entity ids carry the lower-case form

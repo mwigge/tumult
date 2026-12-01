@@ -97,6 +97,7 @@ const node: StarNode = {
     flags: [],
     rollup: null,
     declared: false,
+    liveness: null,
     children: 0,
     members: null,
 };
@@ -191,6 +192,18 @@ describe('every drawer', () => {
         const props = { node, range: '7d', onclose: close, onfocus: close };
         const body = html(render(StarDrawer, { props }).body);
         expect(nameOf(body)).toBe('message-queue');
+    });
+});
+
+describe('the drawer of a node', () => {
+    it('says how recently entity events reported a workload', () => {
+        const workload: StarNode = { ...node, kind: 'workload', liveness: 'expired' };
+        const props = { node: workload, range: '7d', onclose: close, onfocus: close };
+        const body = html(render(StarDrawer, { props }).body);
+        expect(body).toContain('<dt>liveness</dt>');
+        expect(body).toContain('expired: no entity event in three report intervals');
+        const plain = html(render(StarDrawer, { props: { ...props, node } }).body);
+        expect(plain).not.toContain('liveness');
     });
 });
 

@@ -234,8 +234,13 @@ names it.
 
 ![The Star Map with the tooltip of a CALLS edge: 1204 calls, 3 errors, source observed](../images/3.0/screenshots/starmap-data-edge.png)
 
-[Entity events](entity-events.md) are stored as entities, but the Star Map
-does not read them yet.
+With [entity events](entity-events.md) on, each Kubernetes deployment they
+report is a workload, `wl:<namespace>/deployment/<name>`. The services whose
+spans name its `k8s.namespace.name` and `k8s.deployment.name` run on it.
+Its `liveness` is `live`, `expired` (no report in three report intervals)
+or `gone` (deleted). The map draws an expired or a gone workload dimmed,
+and the drawer says which. With the flag off the map reads no entities,
+also none stored before. Hosts are not on the map yet.
 
 ## Check what the map knows
 
