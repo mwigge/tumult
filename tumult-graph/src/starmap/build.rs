@@ -7,7 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::graph::Graph;
 use super::ids;
 use super::input::{
-    CallRow, PeerRow, RunRow, ServiceRow, StarInputs, SystemRow, WorkloadRow, ENTITY_LABEL,
+    CallRow, FunctionRow, PeerRow, RunRow, ServiceRow, StarInputs, SystemRow, WorkloadRow,
+    ENTITY_LABEL,
 };
 use super::model::{EdgeSource, Flag, Gap, Posture, StarKind, StarNode, StarRel};
 
@@ -24,6 +25,9 @@ pub(super) struct SvcLinks {
     pub components: BTreeSet<String>,
     pub systems: BTreeSet<String>,
     pub entities: BTreeSet<String>,
+    /// Register functions that name the service. One service may serve
+    /// many functions, so these never make it a conflict.
+    pub functions: BTreeSet<String>,
 }
 
 /// Relations learned while building that are not edges themselves.
@@ -45,6 +49,8 @@ pub(super) struct Facts {
     pub def_ids: BTreeMap<String, String>,
     /// Org unit name to node id; the first path in sorted order wins.
     pub org_names: BTreeMap<String, String>,
+    /// Entity id to the org path the function register names as owner.
+    pub ent_units: BTreeMap<String, String>,
 }
 
 pub(super) struct Builder<'a> {
@@ -207,6 +213,7 @@ impl<'a> Builder<'a> {
         self.add_calls();
         self.add_peers();
         self.add_depends();
+        self.add_functions();
         self.add_covers();
         self.add_gaps();
     }
@@ -799,6 +806,28 @@ impl<'a> Builder<'a> {
             self.graph.ensure(&to, StarKind::Service, &row.to, true);
             self.graph
                 .link(&from, StarRel::DependsOn, &to, EdgeSource::Declared);
+        }
+    }
+
+    /// Each active function of the register is a declared entity with
+    /// its tier, implemented by the services the register maps to it. A
+    /// service named only by the register is a declared node.
+    fn add_functions(&mut self) {
+        let mut rows: Vec<&FunctionRow> = self.inputs.functions.iter().collect();
+        rows.sort_by(|a, b| a.id.cmp(&b.id));
+        for row in rows {
+            let entity = self.ensure_entity(&row.id, Some(&row.tier), None, true);
+            if let Some(unit) = &row.org_unit {
+                self.facts.ent_units.insert(entity.clone(), unit.clone());
+            }
+            for service in &row.services {
+                let svc = svc_id(service);
+                self.graph.ensure(&svc, StarKind::Service, service, true);
+                self.graph
+                    .link(&svc, StarRel::Implements, &entity, EdgeSource::Declared);
+                let links = self.facts.svc_links.entry(svc).or_default();
+                links.functions.insert(entity.clone());
+            }
         }
     }
 

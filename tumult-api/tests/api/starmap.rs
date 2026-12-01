@@ -1034,3 +1034,294 @@ async fn a_map_with_more_peers_than_it_reads_says_it_is_truncated() {
     assert_eq!(status, 200);
     assert_eq!(body["truncated"], true);
 }
+
+// ---------------------------------------------------------------------------
+// The function register of `org.yaml` on the map, read from the lake.
+
+/// The org tree and a register in one file. `platform/edge` owns the
+/// critical function cif-0042, which every `checkout*` service serves.
+/// cif-0043 names one service that sends nothing, a glob nothing matches
+/// and an empty name. cif-0045 has two licensed activities, so the lake
+/// keeps two rows of it.
+const REGISTER_ORG_YAML: &str = "
+nodes:
+  - {name: platform, kind: domain}
+  - {name: edge, kind: unit, parent: platform}
+  - {name: edge-team, parent: edge}
+  - {name: data, kind: unit, parent: platform}
+  - {name: data-team, parent: data}
+legal_entities:
+  - lei: 529900T8BM49AURSDO55
+    name: Demo Firm
+    profile: simplified
+functions:
+  - id: cif-0042
+    tier: critical
+    org_unit: platform/edge
+    services: [\"checkout*\"]
+  - id: cif-0043
+    tier: important
+    org_unit: platform/data
+    services: [order-archive, \"ledger*\", \"\"]
+  - id: cif-0045
+    tier: important
+    org_unit: platform/data
+    licensed_activities: [payment-services, e-money]
+";
+
+/// Write the register of the org file `yaml` to the lake, the way the
+/// daemon's reload writes it.
+async fn sync_register(srv: &TestServer, yaml: &str) {
+    let declared = tumult_compliance::dora::register::parse(yaml).unwrap();
+    let at = now_ns();
+    exec_write(srv, move |w| {
+        w.sync_ict_register(&declared.ict, at)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    })
+    .await;
+}
+
+/// A server whose org file is `yaml`, with the register of the same file
+/// in its lake.
+async fn spawn_with_register(yaml: &str) -> TestServer {
+    let srv = spawn_server_with_org(yaml).await;
+    sync_register(&srv, yaml).await;
+    srv
+}
+
+/// A server span of `service` in `env` that names no system and carries
+/// no ICT attribute.
+fn plain_span(service: &str, env: &str) -> SpanRow {
+    SpanRow {
+        resource_attrs: vec![],
+        target_system: None,
+        ..service_span(&Svc {
+            service,
+            env,
+            ..Svc::default()
+        })
+    }
+}
+
+async fn insert(srv: &TestServer, rows: Vec<SpanRow>) {
+    exec_write(srv, move |w| {
+        w.insert_spans(&rows).map_err(|e| e.to_string())
+    })
+    .await;
+}
+
+fn service_ids(body: &Value) -> Vec<String> {
+    let mut found: Vec<String> = ids(body)
+        .into_iter()
+        .filter(|id| id.starts_with("svc:"))
+        .collect();
+    found.sort();
+    found
+}
+
+#[tokio::test]
+async fn a_register_function_that_sends_nothing_is_a_declared_entity_owned_by_its_unit() {
+    let srv = spawn_with_register(REGISTER_ORG_YAML).await;
+    let (status, body) = get(&srv.base, "/api/starmap").await;
+    assert_eq!(status, 200, "{body}");
+
+    let function = node(&body, "ent:cif-0042").expect("register function on the map");
+    assert_eq!(function["kind"], "entity");
+    assert_eq!(function["declared"], true, "{function}");
+    assert_eq!(function["tier"], "critical");
+    assert_eq!(function["gap"], "missing", "nothing tests it");
+    assert_eq!(function["parent"], "org:platform/edge");
+    let owns = edge(&body, "org:platform/edge|owns|ent:cif-0042").expect("owns edge");
+    assert_eq!(owns["source"], "declared");
+
+    // `checkout*` matches no service, so it draws none.
+    let services = service_ids(&body);
+    assert!(
+        services.iter().all(|id| !id.starts_with("svc:checkout")),
+        "{services:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_service_a_register_glob_matches_implements_the_function() {
+    let srv = spawn_with_register(REGISTER_ORG_YAML).await;
+    insert(
+        &srv,
+        vec![
+            plain_span("checkout-api", "demo"),
+            plain_span("billing-api", "demo"),
+        ],
+    )
+    .await;
+    let (status, body) = get(&srv.base, "/api/starmap").await;
+    assert_eq!(status, 200, "{body}");
+
+    let implements =
+        edge(&body, "svc:checkout-api|implements|ent:cif-0042").expect("implements edge");
+    assert_eq!(implements["source"], "declared");
+    let service = node(&body, "svc:checkout-api").expect("service node");
+    assert_eq!(service["declared"], false, "seen in telemetry");
+    assert_eq!(service["parent"], "ent:cif-0042", "{service}");
+    assert!(
+        edge(&body, "svc:billing-api|implements|ent:cif-0042").is_none(),
+        "the glob is anchored at its start"
+    );
+    // The function itself is still known only from the register.
+    assert_eq!(node(&body, "ent:cif-0042").unwrap()["declared"], true);
+}
+
+#[tokio::test]
+async fn a_literal_register_service_with_no_spans_is_a_declared_service_node() {
+    let srv = spawn_with_register(REGISTER_ORG_YAML).await;
+    let (status, body) = get(&srv.base, "/api/starmap").await;
+    assert_eq!(status, 200, "{body}");
+
+    let archive = node(&body, "svc:order-archive").expect("declared service node");
+    assert_eq!(archive["kind"], "service");
+    assert_eq!(archive["declared"], true, "{archive}");
+    assert_eq!(archive["parent"], "ent:cif-0043", "{archive}");
+    let implements =
+        edge(&body, "svc:order-archive|implements|ent:cif-0043").expect("implements edge");
+    assert_eq!(implements["source"], "declared");
+    // A glob is not a name: `ledger*` with no match draws nothing, and
+    // neither does an empty name.
+    let services = service_ids(&body);
+    assert!(
+        services.iter().all(|id| !id.starts_with("svc:ledger")),
+        "{services:?}"
+    );
+    assert!(!services.contains(&"svc:".to_string()), "{services:?}");
+}
+
+#[tokio::test]
+async fn a_function_gone_from_the_register_leaves_nothing_and_one_of_two_activities_is_one_node() {
+    // An earlier version of the file declared cif-0044. The lake keeps
+    // its row, inactive, so its register code is never reused.
+    let earlier = REGISTER_ORG_YAML.replace(
+        "functions:\n",
+        "functions:\n  - {id: cif-0044, tier: critical, services: [old-batch]}\n",
+    );
+    let srv = spawn_server_with_org(REGISTER_ORG_YAML).await;
+    sync_register(&srv, &earlier).await;
+    sync_register(&srv, REGISTER_ORG_YAML).await;
+    let (status, body) = get(&srv.base, "/api/starmap").await;
+    assert_eq!(status, 200, "{body}");
+
+    assert!(node(&body, "ent:cif-0044").is_none(), "{:?}", ids(&body));
+    assert!(node(&body, "svc:old-batch").is_none(), "{:?}", ids(&body));
+
+    let all = ids(&body);
+    let count = all.iter().filter(|id| *id == "ent:cif-0045").count();
+    assert_eq!(count, 1, "{all:?}");
+    assert_eq!(node(&body, "ent:cif-0045").unwrap()["tier"], "important");
+}
+
+/// Owners from three places. edge-team is assigned cif-0051 and cif-0053;
+/// the register names a unit for all four functions.
+const OWNER_ORG_YAML: &str = "
+nodes:
+  - {name: platform, kind: domain}
+  - {name: edge, kind: unit, parent: platform}
+  - {name: edge-team, parent: edge}
+  - {name: data, kind: unit, parent: platform}
+  - {name: data-team, parent: data}
+assignments:
+  - team: edge-team
+    entities: [cif-0051, cif-0053]
+legal_entities:
+  - lei: 529900T8BM49AURSDO55
+    name: Demo Firm
+    profile: simplified
+functions:
+  - {id: cif-0051, tier: critical, org_unit: platform/data}
+  - {id: cif-0052, tier: critical, org_unit: platform/data}
+  - {id: cif-0053, tier: critical, org_unit: platform/edge}
+  - {id: cif-0054, tier: critical, org_unit: platform/data}
+";
+
+#[tokio::test]
+async fn owners_that_disagree_across_telemetry_assignments_and_the_register_are_flagged() {
+    let srv = spawn_with_register(OWNER_ORG_YAML).await;
+    insert(
+        &srv,
+        vec![
+            service_span(&Svc {
+                service: "edge-proxy",
+                system: "edge",
+                entity: "cif-0052",
+                owner: Some("edge-team"),
+                ..Svc::default()
+            }),
+            service_span(&Svc {
+                service: "store",
+                system: "store",
+                entity: "cif-0054",
+                owner: Some("data-team"),
+                ..Svc::default()
+            }),
+        ],
+    )
+    .await;
+    let (status, body) = get(&srv.base, "/api/starmap").await;
+    assert_eq!(status, 200, "{body}");
+    let placed = |id: &str| {
+        let n = node(&body, id).unwrap_or_else(|| panic!("{id} missing: {body}"));
+        (n["parent"].clone(), n["flags"].clone())
+    };
+
+    // The assignment comes before the register, and they disagree.
+    assert_eq!(
+        placed("ent:cif-0051"),
+        (
+            json!("org:platform/edge/edge-team"),
+            json!(["owner_conflict"])
+        )
+    );
+    // Telemetry comes first, and it disagrees with the register.
+    assert_eq!(
+        placed("ent:cif-0052"),
+        (
+            json!("org:platform/edge/edge-team"),
+            json!(["owner_conflict"])
+        )
+    );
+    // A team inside the register's unit agrees with it.
+    assert_eq!(
+        placed("ent:cif-0053"),
+        (json!("org:platform/edge/edge-team"), json!([]))
+    );
+    assert_eq!(
+        placed("ent:cif-0054"),
+        (json!("org:platform/data/data-team"), json!([]))
+    );
+}
+
+#[tokio::test]
+async fn a_scoped_caller_sees_a_register_function_only_through_a_service_in_its_environments() {
+    let srv = spawn_with_register(REGISTER_ORG_YAML).await;
+    insert(&srv, vec![plain_span("checkout-api", "demo")]).await;
+    let demo = add_scoped_token(&srv, "demo-only", "viewer", &["demo"]).await;
+    let admin = add_scoped_token(&srv, "everything", "viewer", &[]).await;
+
+    let (_, open) = get_auth(&srv.base, "/api/starmap", &admin).await;
+    assert!(node(&open, "ent:cif-0043").is_some(), "unscoped sees it");
+    assert!(node(&open, "svc:order-archive").is_some());
+
+    let (status, scoped) = get_auth(&srv.base, "/api/starmap", &demo).await;
+    assert_eq!(status, 200, "{scoped}");
+    assert!(
+        node(&scoped, "ent:cif-0042").is_some(),
+        "{:?}",
+        ids(&scoped)
+    );
+    assert!(edge(&scoped, "svc:checkout-api|implements|ent:cif-0042").is_some());
+    // A function nothing in the caller's environments serves is not
+    // shown, and neither is its service with no environment.
+    assert!(
+        node(&scoped, "ent:cif-0043").is_none(),
+        "{:?}",
+        ids(&scoped)
+    );
+    assert!(node(&scoped, "svc:order-archive").is_none());
+}

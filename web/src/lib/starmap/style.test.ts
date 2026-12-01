@@ -520,6 +520,7 @@ describe('flags and roll-ups', () => {
         expect(flagText('malformed_id')).toContain('agreed form');
         expect(flagText('multiple_owners')).toContain('more than one owner');
         expect(flagText('owner_conflict')).toContain('org.yaml');
+        expect(flagText('owner_conflict')).toContain('function register');
         expect(flagText('later_flag')).toBe('later_flag');
     });
 

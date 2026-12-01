@@ -16,10 +16,10 @@ mod spine;
 mod tests;
 
 pub use input::{
-    ArticleRow, CallRow, CoverFrom, CoverRow, DefinitionRow, DependsRow, ExperimentRow, GapRow,
-    OrgUnitRow, PeerRow, PostureRow, RiskRow, RiskSubject, RunRow, ServiceRow, StarInputs,
-    StarQuery, SuppressionRow, SystemRow, WorkloadRow, DEFAULT_BUDGET, DEFAULT_DEPTH, MAX_BUDGET,
-    MAX_DEPTH,
+    ArticleRow, CallRow, CoverFrom, CoverRow, DefinitionRow, DependsRow, ExperimentRow,
+    FunctionRow, GapRow, OrgUnitRow, PeerRow, PostureRow, RiskRow, RiskSubject, RunRow, ServiceRow,
+    StarInputs, StarQuery, SuppressionRow, SystemRow, WorkloadRow, DEFAULT_BUDGET, DEFAULT_DEPTH,
+    MAX_BUDGET, MAX_DEPTH,
 };
 pub use model::{
     ClusterWorst, Counts, EdgeSource, Evidence, Flag, Gap, Posture, RiskSummary, Rollup,

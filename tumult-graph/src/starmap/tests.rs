@@ -2020,3 +2020,231 @@ fn a_called_peer_is_untested_unless_a_system_of_its_name_has_evidence() {
     assert_eq!(node(&map, "ext:cache").gap, Some(Gap::Missing));
     assert_eq!(node(&map, "ext:queue").gap, Some(Gap::Missing));
 }
+
+fn function(id: &str, tier: &str, unit: Option<&str>, services: &[&str]) -> FunctionRow {
+    FunctionRow {
+        id: id.to_string(),
+        tier: tier.to_string(),
+        org_unit: unit.map(str::to_string),
+        services: services.iter().map(|s| (*s).to_string()).collect(),
+    }
+}
+
+#[test]
+fn a_register_function_is_a_declared_entity_owned_by_its_unit() {
+    let inputs = StarInputs {
+        org_units: org(),
+        functions: vec![function("cif-0042", "critical", Some("platform/edge"), &[])],
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+
+    let entity = node(&map, "ent:cif-0042");
+    assert_eq!(entity.kind, StarKind::Entity);
+    assert!(entity.declared, "known from the register only");
+    assert_eq!(entity.tier.as_deref(), Some("critical"));
+    assert_eq!(entity.gap, Some(Gap::Missing), "nothing tests it");
+    assert_eq!(entity.parent.as_deref(), Some("org:platform/edge"));
+    let owns = edge(&map, "org:platform/edge", StarRel::Owns, "ent:cif-0042").expect("owns edge");
+    assert_eq!(owns.source, EdgeSource::Declared);
+}
+
+#[test]
+fn a_register_function_is_implemented_by_the_services_the_caller_resolved() {
+    // A service of another entity, in another environment, seen later.
+    let other = ServiceRow {
+        environment: Some("aaa".to_string()),
+        last_seen_ns: 2_000,
+        ..svc_ent("other", "cif-0009")
+    };
+    let inputs = StarInputs {
+        org_units: org(),
+        services: vec![svc("checkout-api"), other],
+        functions: vec![function(
+            "cif-0042",
+            "critical",
+            None,
+            &["checkout-api", "order-archive"],
+        )],
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+
+    for service in ["svc:checkout-api", "svc:order-archive"] {
+        let implements =
+            edge(&map, service, StarRel::Implements, "ent:cif-0042").expect("implements edge");
+        assert_eq!(implements.source, EdgeSource::Declared, "{service}");
+        assert_eq!(
+            node(&map, service).parent.as_deref(),
+            Some("ent:cif-0042"),
+            "{service}"
+        );
+    }
+    assert!(
+        !node(&map, "svc:checkout-api").declared,
+        "seen in telemetry"
+    );
+    let archive = node(&map, "svc:order-archive");
+    assert_eq!(archive.kind, StarKind::Service);
+    assert!(archive.declared, "named by the register only");
+    let entity = node(&map, "ent:cif-0042");
+    assert_eq!(
+        entity.env.as_deref(),
+        Some("demo"),
+        "from its services only"
+    );
+    assert_eq!(entity.last_seen_ns, Some(1_000));
+    assert_eq!(entity.parent.as_deref(), Some("org:(unassigned)"));
+    let reported = node(&map, "ent:cif-0009");
+    assert_eq!(reported.env.as_deref(), Some("aaa"), "from its own service");
+    assert_eq!(reported.last_seen_ns, Some(2_000));
+}
+
+#[test]
+fn a_service_the_register_maps_to_two_functions_is_no_conflict() {
+    let inputs = StarInputs {
+        services: vec![svc("gateway")],
+        functions: vec![
+            function("cif-0001", "important", None, &["gateway"]),
+            function("cif-0002", "critical", None, &["gateway"]),
+        ],
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+
+    let gateway = node(&map, "svc:gateway");
+    assert!(!gateway.conflict, "one service may serve many functions");
+    assert_eq!(
+        gateway.parent.as_deref(),
+        Some("ent:cif-0002"),
+        "it hangs from the most critical"
+    );
+}
+
+#[test]
+fn the_register_unit_owns_a_function_after_telemetry_and_the_assignment() {
+    let inputs = StarInputs {
+        org_units: org(),
+        entity_owners: owners(&[("cif-0002", "platform/data/data-team")]),
+        experiment_owners: owners(&[("queue-failover", "platform/data/data-team")]),
+        services: vec![
+            ServiceRow {
+                entity_owner: Some("edge-team".to_string()),
+                ..svc_ent("a", "cif-0003")
+            },
+            ServiceRow {
+                system: Some("mq".to_string()),
+                ..svc_ent("b", "cif-0004")
+            },
+        ],
+        systems: vec![SystemRow {
+            experiments: vec![exp("queue-failover", true)],
+            ..sys("mq", &[("chaos", "covered")])
+        }],
+        functions: vec![
+            function("cif-0001", "other", Some("platform/edge"), &[]),
+            function("cif-0002", "other", Some("platform/data"), &[]),
+            function("cif-0003", "other", Some("platform/edge"), &[]),
+            function("cif-0004", "other", Some("platform/edge"), &[]),
+            function("cif-0005", "other", Some("platform/gone"), &[]),
+        ],
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+
+    let owner = |entity: &str| {
+        let parent = node(&map, entity).parent.clone().unwrap_or_default();
+        let source = edge(&map, &parent, StarRel::Owns, entity).map(|e| e.source);
+        (parent, source)
+    };
+    let declared = Some(EdgeSource::Declared);
+    assert_eq!(
+        owner("ent:cif-0001"),
+        ("org:platform/edge".into(), declared)
+    );
+    assert_eq!(
+        owner("ent:cif-0002"),
+        ("org:platform/data/data-team".into(), declared),
+        "the assignment comes first"
+    );
+    assert_eq!(
+        owner("ent:cif-0003"),
+        (
+            "org:platform/edge/edge-team".into(),
+            Some(EdgeSource::Telemetry)
+        ),
+        "telemetry comes first"
+    );
+    assert_eq!(
+        owner("ent:cif-0004"),
+        ("org:platform/edge".into(), declared),
+        "the register comes before the experiments"
+    );
+    assert_eq!(
+        owner("ent:cif-0005"),
+        ("org:(unassigned)".into(), None),
+        "a unit that is not on the map owns nothing"
+    );
+}
+
+#[test]
+fn the_register_unit_disagrees_only_with_an_owner_outside_it() {
+    let owned = |service: &str, entity: &str, owner: &str| ServiceRow {
+        entity_owner: Some(owner.to_string()),
+        ..svc_ent(service, entity)
+    };
+    let inputs = StarInputs {
+        org_units: org(),
+        entity_owners: owners(&[
+            ("cif-0001", "platform/data/data-team"),
+            ("cif-0002", "platform/edge/edge-team"),
+        ]),
+        services: vec![
+            owned("c", "cif-0003", "edge-team"),
+            owned("d", "cif-0004", "platform"),
+            owned("e", "cif-0005", "ghost-team"),
+            owned("f", "cif-0006", "data-team"),
+        ],
+        functions: vec![
+            // The assignment names a team outside the register's unit.
+            function("cif-0001", "other", Some("platform/edge"), &[]),
+            // The assignment names a team inside it.
+            function("cif-0002", "other", Some("platform/edge"), &[]),
+            // Telemetry names a team outside it.
+            function("cif-0003", "other", Some("platform/data"), &[]),
+            // Telemetry names the domain above it.
+            function("cif-0004", "other", Some("platform/data"), &[]),
+            // Telemetry names a unit nobody knows.
+            function("cif-0005", "other", Some("platform/data"), &[]),
+            // Telemetry names a team inside it.
+            function("cif-0006", "other", Some("platform/data"), &[]),
+        ],
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+
+    let flags = |id: &str| node(&map, id).flags.clone();
+    assert_eq!(flags("ent:cif-0001"), [Flag::OwnerConflict]);
+    assert!(flags("ent:cif-0002").is_empty());
+    assert_eq!(flags("ent:cif-0003"), [Flag::OwnerConflict]);
+    assert!(flags("ent:cif-0004").is_empty());
+    assert_eq!(flags("ent:cif-0005"), [Flag::OwnerConflict]);
+    assert!(flags("ent:cif-0006").is_empty());
+}
+
+#[test]
+fn inputs_list_register_functions_and_every_service_name() {
+    let inputs = StarInputs {
+        services: vec![svc_ent("checkout", "cif-0042")],
+        depends: vec![DependsRow {
+            from: "web".to_string(),
+            to: "ledger".to_string(),
+        }],
+        functions: vec![function("cif-0050", "critical", None, &[])],
+        ..StarInputs::default()
+    };
+    let entities: Vec<String> = inputs.entity_ids().into_iter().collect();
+    assert_eq!(entities, ["cif-0042", "cif-0050"]);
+    let services: Vec<String> = inputs.service_names().into_iter().collect();
+    assert_eq!(services, ["checkout", "ledger", "web"]);
+}

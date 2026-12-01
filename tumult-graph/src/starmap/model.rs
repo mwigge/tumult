@@ -196,7 +196,9 @@ pub enum Flag {
     MalformedId,
     /// Telemetry reports more than one owner for the entity.
     MultipleOwners,
-    /// Telemetry and `org.yaml` name different owners for the entity.
+    /// Telemetry and the `org.yaml` assignment name different owners for
+    /// the entity, or either names a unit outside the one the function
+    /// register names.
     OwnerConflict,
 }
 

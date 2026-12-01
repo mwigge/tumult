@@ -25,9 +25,9 @@ org file and your Kubernetes manifests.
 | Node | Comes from |
 |---|---|
 | Organisation unit | `nodes` in `org.yaml` |
-| ICT entity | `ict.entity.id` on telemetry or on a workload label |
+| ICT entity | `ict.entity.id` on telemetry or on a workload label, and each active function of the register in `org.yaml` |
 | System, component | `resilience.target.system` and `resilience.target.component` on telemetry, runs and manual records |
-| Service | `service.name` on spans in the time range |
+| Service | `service.name` on spans in the time range, and each name with no `*` in the `services` of a register function |
 | Workload | the manifests in `KRONIKA_MANIFESTS_DIR` |
 | Experiment | registered definitions and the experiments that ran |
 
@@ -46,8 +46,9 @@ Tumult places an entity under the first owner it finds:
 1. `ict.entity.owner` on its telemetry or workload, when it names a unit
    in `org.yaml`.
 2. An `entities` pattern in an `org.yaml` assignment.
-3. The `targets` pattern that matches the experiments run against it.
-4. Otherwise the `(unassigned)` unit.
+3. The `org_unit` of the function in the register.
+4. The `targets` pattern that matches the experiments run against it.
+5. Otherwise the `(unassigned)` unit.
 
 ```yaml
 assignments:
@@ -58,7 +59,8 @@ assignments:
 
 Patterns ignore case, and the first assignment that matches wins. An
 entity gets a flag when its owner is unclear: `multiple_owners`,
-`owner_conflict` (telemetry and `org.yaml` disagree) or `malformed_id`.
+`owner_conflict` (telemetry and `org.yaml` disagree, or either names a
+unit outside the register's `org_unit`) or `malformed_id`.
 
 ## Read the map
 
