@@ -310,7 +310,7 @@ fn left_out_in(rows: &[SpanRow], outside: impl Fn(i64) -> bool) -> Option<Ahead>
 /// The versioned spans stored in `(from, upto]`, named by the service,
 /// environment and version with the most of them.
 fn ahead_stored(conn: &Connection, from: i64, upto: i64) -> Result<Option<Ahead>, duckdb::Error> {
-    let mut stmt = conn.prepare(sql::sightings::AHEAD_STORED)?;
+    let mut stmt = conn.prepare_cached(sql::sightings::AHEAD_STORED)?;
     let mut rows = stmt.query(params![from, upto])?;
     let Some(row) = rows.next()? else {
         return Ok(None);
@@ -437,7 +437,7 @@ fn sights_in(rows: &[SpanRow], upto: i64) -> Vec<Sight> {
 }
 
 fn held_of(conn: &Connection, service: &str) -> Result<BTreeMap<Key, Held>, duckdb::Error> {
-    let mut stmt = conn.prepare(HELD)?;
+    let mut stmt = conn.prepare_cached(HELD)?;
     let rows = stmt.query_map(params![service], |row| {
         Ok((
             (row.get::<_, Option<String>>(0)?, row.get::<_, String>(1)?),
@@ -462,8 +462,8 @@ fn store_changed(
     before: &BTreeMap<Key, Held>,
     after: &BTreeMap<Key, Held>,
 ) -> Result<(), duckdb::Error> {
-    let mut update = conn.prepare(sql::sightings::UPDATE)?;
-    let mut insert = conn.prepare(sql::sightings::INSERT)?;
+    let mut update = conn.prepare_cached(sql::sightings::UPDATE)?;
+    let mut insert = conn.prepare_cached(sql::sightings::INSERT)?;
     for (key, row) in after {
         let (environment, version) = key;
         match before.get(key) {
@@ -540,7 +540,7 @@ enum Backfill {
 }
 
 fn backfill_state(conn: &Connection) -> Result<Backfill, duckdb::Error> {
-    let mut stmt = conn.prepare(sql::sightings::BACKFILL_STATE)?;
+    let mut stmt = conn.prepare_cached(sql::sightings::BACKFILL_STATE)?;
     let mut rows = stmt.query(params![])?;
     let Some(row) = rows.next()? else {
         return Ok(Backfill::NotStarted);
@@ -594,11 +594,9 @@ fn backfill_step(
     let Backfill::Running(cursor) = backfill_state(conn)? else {
         return Ok(true);
     };
-    let next: Option<i64> = conn.query_row(
-        sql::sightings::NEXT_VERSIONED_SPAN,
-        params![cursor],
-        |row| row.get(0),
-    )?;
+    let next: Option<i64> = conn
+        .prepare_cached(sql::sightings::NEXT_VERSIONED_SPAN)?
+        .query_row(params![cursor], |row| row.get(0))?;
     let Some(next) = next else {
         conn.execute_batch(sql::sightings::BACKFILL_DONE)?;
         return Ok(true);
@@ -630,7 +628,7 @@ fn backfill_slice(
     upto: i64,
     now_ns: i64,
 ) -> Result<(), duckdb::Error> {
-    let mut stmt = conn.prepare(sql::sightings::BACKFILL_SLICE)?;
+    let mut stmt = conn.prepare_cached(sql::sightings::BACKFILL_SLICE)?;
     let horizon_ns = horizon_of(now_ns);
     if upto > horizon_ns {
         if let Some(ahead) = ahead_stored(conn, from.max(horizon_ns), upto)? {
@@ -659,7 +657,8 @@ fn backfill_slice(
     })?;
     let sights = rows.collect::<Result<Vec<_>, _>>()?;
     record(conn, &sights, horizon_ns)?;
-    conn.execute(sql::sightings::SET_BACKFILL_CURSOR, params![upto])?;
+    conn.prepare_cached(sql::sightings::SET_BACKFILL_CURSOR)?
+        .execute(params![upto])?;
     Ok(())
 }
 

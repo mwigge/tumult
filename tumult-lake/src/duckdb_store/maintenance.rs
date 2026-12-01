@@ -289,9 +289,6 @@ impl AnalyticsStore {
 /// The staging table an import reads a file into.
 const STAGE: &str = "import_stage";
 
-/// The span a run is known by.
-const ROOT_SPAN: &str = "resilience.experiment";
-
 /// The columns of a run's root span a backup carries as they are.
 const ROOT_COLUMNS: &str = "ts_ns, trace_id, span_id, parent_span_id, span_kind, duration_ns, \
      status_code, status_message, service_name, service_version, experiment_id, \
@@ -429,13 +426,16 @@ fn pad_batch(batch: &RecordBatch, schema: &Schema) -> Result<RecordBatch, Analyt
     )?)
 }
 
-/// The root spans of the runs, with the version of the target of each.
+/// The root spans of the runs, with the version of the target of each. A
+/// run stored only as a journal has no root span: `export_tables` carries
+/// it.
 fn roots_export_sql() -> String {
     format!(
         "SELECT {ROOT_COLUMNS}, span_attrs['resilience.target.version'] AS target_version, \
          span_attrs['resilience.target.version_source'] AS version_source \
-         FROM spans WHERE span_name = '{ROOT_SPAN}' AND experiment_id IS NOT NULL \
-         ORDER BY ts_ns, span_id"
+         FROM spans WHERE {} AND experiment_id IS NOT NULL \
+         ORDER BY ts_ns, span_id",
+        crate::run_root_sql("spans")
     )
 }
 

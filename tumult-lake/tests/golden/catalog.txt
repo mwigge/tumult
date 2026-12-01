@@ -171,6 +171,10 @@ column graph_nodes 2 kind VARCHAR NOT NULL
 column graph_nodes 3 label VARCHAR NOT NULL
 column graph_nodes 4 attrs JSON NULL
 constraint graph_nodes PRIMARY KEY(id)
+table house_params_history
+column house_params_history 1 params_hash VARCHAR NOT NULL
+column house_params_history 2 params_json VARCHAR NOT NULL
+column house_params_history 3 recorded_at_ns BIGINT NOT NULL
 table ict_function_services
 column ict_function_services 1 function_id VARCHAR NOT NULL
 column ict_function_services 2 kind VARCHAR NOT NULL
@@ -208,6 +212,11 @@ column ict_legal_entities 8 feeds VARCHAR NOT NULL
 column ict_legal_entities 9 registry_signed_by VARCHAR NULL
 column ict_legal_entities 10 registry_signed_at VARCHAR NULL
 column ict_legal_entities 11 updated_at_ns BIGINT NOT NULL
+table ict_register_history
+column ict_register_history 1 version BIGINT NOT NULL
+column ict_register_history 2 content_hash VARCHAR NOT NULL
+column ict_register_history 3 register_json VARCHAR NOT NULL
+column ict_register_history 4 recorded_at_ns BIGINT NOT NULL
 table import_batches
 column import_batches 1 id VARCHAR NOT NULL
 column import_batches 2 source VARCHAR NOT NULL
@@ -387,6 +396,9 @@ column maturity_daily 4 index_value DOUBLE NOT NULL
 column maturity_daily 5 unknown_share DOUBLE NOT NULL
 column maturity_daily 6 source VARCHAR NOT NULL
 column maturity_daily 7 computed_at_ns BIGINT NOT NULL
+column maturity_daily 8 register_version BIGINT NULL
+column maturity_daily 9 params_hash VARCHAR NULL
+column maturity_daily 10 registry_version VARCHAR NULL
 table metric_gauges
 column metric_gauges 1 ts_ns BIGINT NOT NULL
 column metric_gauges 2 metric_name VARCHAR NOT NULL
@@ -472,6 +484,9 @@ column requirement_status_daily 4 status VARCHAR NOT NULL
 column requirement_status_daily 5 value DOUBLE NULL
 column requirement_status_daily 6 source VARCHAR NOT NULL
 column requirement_status_daily 7 computed_at_ns BIGINT NOT NULL
+column requirement_status_daily 8 register_version BIGINT NULL
+column requirement_status_daily 9 params_hash VARCHAR NULL
+column requirement_status_daily 10 registry_version VARCHAR NULL
 table risk_suppressions
 column risk_suppressions 1 id VARCHAR NOT NULL
 column risk_suppressions 2 risk_id VARCHAR NOT NULL
@@ -657,4 +672,4 @@ view entities_current | SELECT entity_key, environment, entity_type, entity_id, 
 view experiment_runs | SELECT s.experiment_id, any_value(s.experiment_name) AS experiment_name, min(s.ts_ns) AS started_at_ns, max((s.ts_ns + s.duration_ns)) AS ended_at_ns, max(s.duration_ns) AS duration_ns, any_value(lower(COALESCE(s.outcome_status, l.log_attrs['status']))) AS outcome_status, any_value(s.hypothesis_met) AS hypothesis_met FROM (run_roots AS s LEFT JOIN run_completions AS l ON ((s.experiment_id = l.experiment_id))) GROUP BY s.experiment_id
 view run_completions | SELECT ts_ns, log_attrs, log_attrs['experiment_id'] AS experiment_id FROM logs WHERE (body = 'experiment.completed') QUALIFY (row_number() OVER (PARTITION BY log_attrs['experiment_id'] ORDER BY ts_ns DESC) = 1)
 view run_roots | (SELECT s.ts_ns, s.trace_id, s.span_id, s.parent_span_id, s.span_name, s.span_kind, s.duration_ns, s.status_code, s.status_message, s.service_name, s.service_version, s.experiment_id, s.experiment_name, s.outcome_status, s.fault_type, s.fault_subtype, s.fault_severity, s.blast_radius, s.target_system, s.target_technology, s.target_environment, s.plugin_name, s.hypothesis_met, s.recovery_time_s, s.span_attrs, s.resource_attrs, s.events, false AS journal_only FROM spans AS s WHERE (s.span_name = 'resilience.experiment')) UNION ALL (SELECT e.started_at_ns AS ts_ns, NULL AS trace_id, NULL AS span_id, NULL AS parent_span_id, 'resilience.experiment' AS span_name, 'Internal' AS span_kind, (e.ended_at_ns - e.started_at_ns) AS duration_ns, CASE WHEN ((lower(e.status) = 'completed')) THEN ('Ok') ELSE 'Error' END AS status_code, '' AS status_message, 'tumult' AS service_name, NULL AS service_version, e.experiment_id, e.title AS experiment_name, lower(e.status) AS outcome_status, NULL AS fault_type, NULL AS fault_subtype, NULL AS fault_severity, NULL AS blast_radius, json_extract_string(g.attrs, '$.target_system') AS target_system, json_extract_string(g.attrs, '$.target_technology') AS target_technology, json_extract_string(g.attrs, '$.target_environment') AS target_environment, NULL AS plugin_name, COALESCE(e.hypothesis_after_met, CASE WHEN ((NOT e.hypothesis_before_met)) THEN (false) ELSE NULL END) AS hypothesis_met, COALESCE(e.mttr_s, e.rto_measured_s) AS recovery_time_s, NULL AS span_attrs, NULL AS resource_attrs, NULL AS events, true AS journal_only FROM (experiments AS e LEFT JOIN graph_nodes AS g ON ((g.id = ('run:' || e.experiment_id)))) WHERE (NOT EXISTS(SELECT 1 FROM spans AS r WHERE ((r.span_name = 'resilience.experiment') AND (r.experiment_id = e.experiment_id)))))
-schema_meta version 27
+schema_meta version 28

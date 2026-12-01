@@ -426,6 +426,7 @@ fn runs_sql(as_of_ns: i64, envs: &[String]) -> Bound {
     let mut binds = Binds::new();
     let scope = scope::and(scope::in_list("s.target_environment", envs, &mut binds));
     let status = tumult_lake::run_outcome_sql("s", "l");
+    let completions = tumult_lake::run_completion_join_sql("s", "l", None);
     let sql = format!(
         "SELECT COALESCE(s.experiment_id, s.span_id) AS id, s.experiment_name AS name, \
          s.ts_ns AS ts, s.target_system AS system, s.target_environment AS env, \
@@ -439,8 +440,7 @@ fn runs_sql(as_of_ns: i64, envs: &[String]) -> Bound {
          COALESCE(e.rto_measured_s, s.recovery_time_s) AS rto_measured_s, \
          e.rpo_measured_s AS rpo_measured_s, {UNRECOVERED_SQL} AS unrecovered, \
          from_json(e.dora_scenarios, '[\"VARCHAR\"]') AS scenarios \
-         FROM run_roots s \
-         LEFT JOIN run_completions l ON s.experiment_id = l.experiment_id \
+         FROM run_roots s {completions} \
          LEFT JOIN experiments e ON e.experiment_id = s.experiment_id \
          WHERE s.experiment_name IS NOT NULL \
          AND s.ts_ns <= {as_of_ns}{scope} \
@@ -468,11 +468,12 @@ fn restore_steps_sql() -> Bound {
     let defined: Vec<String> = steps
         .map(|(plugin, function)| binds.text(&format!("fault:{plugin}::{function}")))
         .collect();
+    let root = tumult_lake::run_root_sql("r");
     let sql = format!(
         "SELECT r.experiment_id AS id, a.status_code = 'Error' AS failed \
          FROM spans a \
          INNER JOIN spans r ON r.trace_id = a.trace_id \
-         WHERE r.span_name = 'resilience.experiment' AND r.experiment_id IS NOT NULL \
+         WHERE {root} AND r.experiment_id IS NOT NULL \
          AND a.span_name = 'resilience.action' \
          AND a.span_attrs['resilience.target.component'] IN ({}) \
          UNION ALL \
@@ -1632,6 +1633,7 @@ functions:
             status: "existing".into(),
             value: Some(value),
             source: source.into(),
+            inputs: tumult_lake::ScoreInputs::default(),
         };
         store
             .writer()
@@ -1678,6 +1680,7 @@ functions:
             status: "existing".into(),
             value: Some(0.9),
             source: source.into(),
+            inputs: tumult_lake::ScoreInputs::default(),
         };
         let rows = [
             row(today - 1, PROOF_SOURCE),

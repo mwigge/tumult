@@ -7,6 +7,14 @@ use crate::rows::{ImportBatch, LogRow, MetricGaugeRow, MetricHistogramRow, Metri
 use crate::sql;
 use crate::store::{attrs_json, newer_schema, query_json_rows_bound, with_tx};
 
+/// How many prepared statements the connection of a writer keeps for
+/// reuse. The statements the writer runs for every batch are prepared
+/// once and then taken from this cache, which drops the least recently
+/// used one when it is full. A test counts the statements the lake
+/// caches and holds them to this number; 32 leaves room for about half
+/// as many again as it caches.
+pub(crate) const STATEMENT_CACHE: usize = 32;
+
 /// The write side of the store. Hold at most one per process (the ingest
 /// daemon funnels every write through a channel onto a single `Writer`).
 pub struct Writer {
@@ -60,7 +68,7 @@ impl Writer {
     /// Returns an error if the batch fails to insert (the transaction is rolled back).
     pub fn insert_spans(&self, rows: &[SpanRow]) -> Result<(), StoreError> {
         with_tx(&self.conn, || {
-            let mut stmt = self.conn.prepare(sql::writer::INSERT_SPAN)?;
+            let mut stmt = self.conn.prepare_cached(sql::writer::INSERT_SPAN)?;
             for r in rows {
                 // An empty events string is not valid JSON; normalize to `[]`.
                 let events = if r.events.is_empty() {
@@ -113,7 +121,7 @@ impl Writer {
 
     /// The body of [`Writer::insert_logs`], inside the caller's transaction.
     pub(crate) fn put_logs(&self, rows: &[LogRow]) -> Result<(), StoreError> {
-        let mut stmt = self.conn.prepare(sql::writer::INSERT_LOG)?;
+        let mut stmt = self.conn.prepare_cached(sql::writer::INSERT_LOG)?;
         for r in rows {
             stmt.execute(params![
                 r.ts_ns,
@@ -160,7 +168,7 @@ impl Writer {
 
     /// [`Self::insert_metric_sums`] inside the caller's transaction.
     fn put_metric_sums(&self, rows: &[MetricSumRow]) -> Result<(), StoreError> {
-        let mut stmt = self.conn.prepare(sql::writer::INSERT_METRIC_SUM)?;
+        let mut stmt = self.conn.prepare_cached(sql::writer::INSERT_METRIC_SUM)?;
         for r in rows {
             stmt.execute(params![
                 r.ts_ns,
@@ -186,7 +194,7 @@ impl Writer {
 
     /// [`Self::insert_metric_gauges`] inside the caller's transaction.
     fn put_metric_gauges(&self, rows: &[MetricGaugeRow]) -> Result<(), StoreError> {
-        let mut stmt = self.conn.prepare(sql::writer::INSERT_METRIC_GAUGE)?;
+        let mut stmt = self.conn.prepare_cached(sql::writer::INSERT_METRIC_GAUGE)?;
         for r in rows {
             stmt.execute(params![
                 r.ts_ns,
@@ -212,7 +220,9 @@ impl Writer {
 
     /// [`Self::insert_metric_histograms`] inside the caller's transaction.
     fn put_metric_histograms(&self, rows: &[MetricHistogramRow]) -> Result<(), StoreError> {
-        let mut stmt = self.conn.prepare(sql::writer::INSERT_METRIC_HISTOGRAM)?;
+        let mut stmt = self
+            .conn
+            .prepare_cached(sql::writer::INSERT_METRIC_HISTOGRAM)?;
         for r in rows {
             stmt.execute(params![
                 r.ts_ns,
@@ -290,3 +300,6 @@ impl Writer {
         query_json_rows_bound(&self.conn, sql, params)
     }
 }
+
+#[cfg(test)]
+mod tests;

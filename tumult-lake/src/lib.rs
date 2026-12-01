@@ -135,8 +135,8 @@ pub use forecast::{
 };
 #[cfg(feature = "duckdb")]
 pub use ict::{
-    is_critical_or_important, IctFunction, IctFunctionService, IctLegalEntity, IctRegister,
-    MaturityDailyRow, PlannedTest, RequirementStatusRow,
+    input_hash, is_critical_or_important, IctFunction, IctFunctionService, IctLegalEntity,
+    IctRegister, MaturityDailyRow, PlannedTest, RequirementStatusRow, ScoreInputs,
 };
 #[cfg(feature = "duckdb")]
 pub use lake_lock::{lock_path, LakeInUse, LakeLock, LockError};
@@ -168,8 +168,9 @@ pub use runs::{rollback_status, run_state, NewRun, RegisteredDefinition};
 pub use schedules::ScheduleRow;
 #[cfg(feature = "duckdb")]
 pub use schema::{
-    hypothesis_met_sql, mean_recovery_time_sql, run_completions_sql, run_outcome_sql,
-    run_pass_rate_sql, run_verdict, run_verdict_sql, RunVerdict, CURRENT_SCHEMA_VERSION,
+    hypothesis_met_sql, mean_recovery_time_sql, run_completion_join_sql, run_completions_sql,
+    run_environment_sql, run_outcome_sql, run_pass_rate_sql, run_root_sql, run_telemetry_join_sql,
+    run_verdict, run_verdict_sql, RunVerdict, CURRENT_SCHEMA_VERSION,
 };
 #[cfg(feature = "duckdb")]
 pub use sightings::{StoredVersions, VersionSighting, REDEPLOY_GAP};

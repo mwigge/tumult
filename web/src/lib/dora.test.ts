@@ -8,6 +8,7 @@ import {
     heatmapOption,
     historyLegend,
     historyOption,
+    historyRegisterText,
     historyStateText,
     proofDaysText,
     snapshotSkippedText,
@@ -27,6 +28,9 @@ const point = (over: Partial<MaturityHistoryPoint>): MaturityHistoryPoint => ({
     index: 2.4,
     unknown_share: 0.5,
     reason: null,
+    register_version: 3,
+    params_hash: 'ab12',
+    registry_version: '2026.11.2',
     ...over,
 });
 
@@ -47,6 +51,22 @@ describe('historyStateText', () => {
         expect(historyStateText(point({ state: 'no_data', source: 'proof', as_of: null }))).toBe(
             'no data',
         );
+    });
+});
+
+describe('historyRegisterText', () => {
+    it('names the version of the register a day was scored with', () => {
+        expect(historyRegisterText(point({}))).toBe('v3');
+        expect(historyRegisterText(point({ state: 'today', register_version: 4 }))).toBe('v4');
+    });
+
+    it('says when a stored day did not record it', () => {
+        expect(historyRegisterText(point({ register_version: null }))).toBe('not recorded');
+    });
+
+    it('shows a dash for a quarter with no stored day', () => {
+        const gap = point({ state: 'no_data', as_of: null, register_version: null });
+        expect(historyRegisterText(gap)).toBe('–');
     });
 });
 

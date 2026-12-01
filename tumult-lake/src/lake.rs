@@ -80,6 +80,10 @@ const TABLES: &[&str] = &[
     "ict_function_services",
     "requirement_status_daily",
     "maturity_daily",
+    // What each stored day was scored with: each version of the register
+    // and each set of house parameters.
+    "ict_register_history",
+    "house_params_history",
     "entity_versions",
     "service_version_sightings",
 ];

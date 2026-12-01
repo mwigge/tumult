@@ -219,11 +219,10 @@ fn runs_sql(scopes: &[String], filters: [(&str, Option<&str>); 3], limit: u32) -
         filters.map(|(column, value)| equals_clause(column, value, &mut binds));
     let sql = format!(
         "SELECT r.*, g.name AS definition_name FROM runs r \
-         LEFT JOIN run_registry g ON g.id = r.registry_id \
-         LEFT JOIN (SELECT experiment_id, any_value(target_environment) AS env \
-                    FROM spans GROUP BY 1) e ON e.experiment_id = r.experiment_id \
+         LEFT JOIN run_registry g ON g.id = r.registry_id {} \
          WHERE {scope_clause} {state_clause} {gameday_clause} {registry_clause} \
-         ORDER BY r.queued_at_ns DESC LIMIT {limit}"
+         ORDER BY r.queued_at_ns DESC LIMIT {limit}",
+        crate::auth::scopes::run_telemetry_join()
     );
     Bound { sql, binds }
 }
@@ -236,11 +235,10 @@ fn run_sql(id: &str, scopes: &[String]) -> Bound {
     let scope_predicate = crate::auth::scopes::run_scope_sql(scopes, &mut binds);
     let sql = format!(
         "SELECT r.*, g.name AS definition_name FROM runs r \
-         LEFT JOIN run_registry g ON g.id = r.registry_id \
-         LEFT JOIN (SELECT experiment_id, any_value(target_environment) AS env \
-                    FROM spans GROUP BY 1) e ON e.experiment_id = r.experiment_id \
+         LEFT JOIN run_registry g ON g.id = r.registry_id {} \
          WHERE r.id = {id} \
-           AND ({scope_predicate})"
+           AND ({scope_predicate})",
+        crate::auth::scopes::run_telemetry_join()
     );
     Bound { sql, binds }
 }
@@ -251,11 +249,10 @@ fn run_id_sql(id: &str, scopes: &[String]) -> Bound {
     let id = binds.text(id);
     let scope_predicate = crate::auth::scopes::run_scope_sql(scopes, &mut binds);
     let sql = format!(
-        "SELECT r.id FROM runs r \
-         LEFT JOIN (SELECT experiment_id, any_value(target_environment) AS env \
-                    FROM spans GROUP BY 1) e ON e.experiment_id = r.experiment_id \
+        "SELECT r.id FROM runs r {} \
          WHERE r.id = {id} \
-           AND ({scope_predicate})"
+           AND ({scope_predicate})",
+        crate::auth::scopes::run_telemetry_join()
     );
     Bound { sql, binds }
 }

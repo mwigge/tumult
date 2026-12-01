@@ -614,7 +614,8 @@ impl Writer {
         self.entities.ran();
         Ok(self
             .conn
-            .execute(CAP_VERSIONS, params![as_param(keep.max(1))])?)
+            .prepare_cached(CAP_VERSIONS)?
+            .execute(params![as_param(keep.max(1))])?)
     }
 
     /// Remove every row of at most `limit` entities that are gone or
@@ -665,7 +666,8 @@ impl Writer {
     pub fn entity_version_count(&self) -> Result<u64, StoreError> {
         let rows: i64 = self
             .conn
-            .query_row(sql::entities::COUNT_VERSIONS, [], |row| row.get(0))?;
+            .prepare_cached(sql::entities::COUNT_VERSIONS)?
+            .query_row([], |row| row.get(0))?;
         Ok(u64::try_from(rows).unwrap_or(0))
     }
 }
