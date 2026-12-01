@@ -116,10 +116,12 @@ Create the first admin with `tumultd create-admin` while the service is stopped.
 
 ## Run one writer
 
-One process owns the DuckDB file: no CLI or MCP process can open it while the
-daemon has it, and a shared volume does not make two writers safe. Run one
+One process writes the lake. The daemon holds its writer lock, so a CLI or
+MCP command that writes stops with an error, and a command that only reads
+works beside it. A shared volume does not make two writers safe. Run one
 replica. With `TUMULT_DAEMON_URL` and `TUMULT_DAEMON_TOKEN` set, the CLI sends
-its journal to the daemon. Backups: [Data portability](data-portability.md).
+its journal to the daemon. See [the lake and its upgrades](../operate/lake.md#one-writer-per-lake).
+Backups: [Data portability](data-portability.md).
 
 ## Limit the impact of a run
 

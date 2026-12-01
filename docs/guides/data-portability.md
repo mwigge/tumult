@@ -33,8 +33,9 @@ flowchart TD
 
 ## Full backup and restore
 
-1. Stop `tumultd` and every other process that writes the database. DuckDB
-   lets one process own the file.
+1. Stop `tumultd` and every other process that writes the database. A
+   lake has one writer: while another process holds it, the backup stops
+   with an error that says the lake is in use.
 2. Back up to a new folder. Its parent must exist; the folder must not:
 
    ```bash
