@@ -4,9 +4,10 @@
 //!
 //! The handler only gathers rows: the service catalogue and call graph
 //! from spans, runs and manual records in the window, the risk scan (which
-//! brings coverage, posture and the manifests), the `ChaosGraph` tables
-//! and `org.yaml`. [`tumult_graph::starmap::assemble`] turns them into the
-//! response. Nothing is persisted.
+//! brings coverage, posture and the manifests), the `ChaosGraph` tables,
+//! the function register and `org.yaml`.
+//! [`tumult_graph::starmap::assemble`] turns them into the response.
+//! Nothing is persisted.
 //!
 //! Scoped principals see only their environments: every query filters on
 //! the environment, and the assembly drops what is left without one.
@@ -33,16 +34,18 @@ use axum::response::{IntoResponse, Response};
 use axum::Extension;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use tumult_compliance::dora::register::MAP_SERVICE;
 use tumult_compliance::dora::HouseParams;
+use tumult_compliance::org::glob_match;
 use tumult_compliance::OrgTree;
 use tumult_graph::starmap::{
     assemble, ArticleRow, CallRow, CoverFrom, CoverRow, DefinitionRow, DependsRow, ExperimentRow,
-    GapRow, OrgUnitRow, PostureRow, RiskRow, RiskSubject, RunRow, ServiceRow, StarInputs, StarKind,
-    StarMap, StarQuery, SuppressionRow, SystemRow, WorkloadRow, DEFAULT_BUDGET, MAX_BUDGET,
-    MAX_DEPTH,
+    FunctionRow, GapRow, OrgUnitRow, PostureRow, RiskRow, RiskSubject, RunRow, ServiceRow,
+    StarInputs, StarKind, StarMap, StarQuery, SuppressionRow, SystemRow, WorkloadRow,
+    DEFAULT_BUDGET, MAX_BUDGET, MAX_DEPTH,
 };
 use tumult_lake::bind::{Binds, Bound};
-use tumult_lake::{scope, Reader, RunVerdict};
+use tumult_lake::{scope, IctRegister, Reader, RunVerdict};
 use tumult_risk::{CoverageStatus, Inputs, Report, Risk};
 
 use crate::auth::Principal;
@@ -209,6 +212,41 @@ fn owners(
             let unit = owner(&name)?;
             Some((name, org.path_of(unit)))
         })
+        .collect()
+}
+
+/// The active functions of the register, one row each whatever the
+/// number of their licensed activities, with the services the register
+/// maps to them out of `names`.
+fn functions(register: &IctRegister, names: &BTreeSet<String>) -> Vec<FunctionRow> {
+    let mut rows: BTreeMap<&str, FunctionRow> = BTreeMap::new();
+    for function in register.functions.iter().filter(|f| f.active) {
+        let id = function.function_id.as_str();
+        rows.entry(id).or_insert_with(|| FunctionRow {
+            id: id.to_string(),
+            tier: function.tier.clone(),
+            org_unit: function.org_unit.clone(),
+            services: BTreeSet::new(),
+        });
+    }
+    let mappings = register.services.iter().filter(|m| m.kind == MAP_SERVICE);
+    for mapping in mappings {
+        if let Some(row) = rows.get_mut(mapping.function_id.as_str()) {
+            row.services.extend(services_named(&mapping.pattern, names));
+        }
+    }
+    rows.into_values().collect()
+}
+
+/// The services one register pattern names: each of `names` it matches
+/// with the one `org.yaml` matcher, and the pattern itself when it is a
+/// name, not empty and with no `*`.
+fn services_named(pattern: &str, names: &BTreeSet<String>) -> Vec<String> {
+    let literal = !pattern.is_empty() && !pattern.contains('*');
+    let matched = names.iter().filter(|name| glob_match(pattern, name));
+    matched
+        .cloned()
+        .chain(literal.then(|| pattern.to_string()))
         .collect()
 }
 
@@ -776,6 +814,8 @@ fn load(
         truncated: cut_covers || cut_articles || cut_depends || cut_gaps,
         ..StarInputs::default()
     };
+    let register = reader.ict_register().map_err(|e| e.to_string())?;
+    inputs.functions = functions(&register, &inputs.service_names());
     inputs.entity_owners = owners(org, inputs.entity_ids(), |id| org.assign_entity(id));
     inputs.experiment_owners = owners(org, inputs.experiment_names(), |name| {
         org.owner_of_experiment(name)
