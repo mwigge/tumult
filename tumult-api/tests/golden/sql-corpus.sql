@@ -424,10 +424,10 @@ SELECT metric_name, list_distinct(flatten(list(k))) AS k FROM (SELECT DISTINCT m
 SELECT ("ts_ns" // $1) * $2 // 1000000000 AS "ts", AVG(value) AS v FROM "metric_gauges" WHERE "metric_name" = $3 AND "ts_ns" >= $4 AND "ts_ns" < $5 GROUP BY 1 ORDER BY 1 ASC;
 
 -- tumult-api/src/handlers/overview.rs:KPIS[experiments].value in all
-SELECT COUNT(*) AS v FROM run_roots WHERE ts_ns >= 1774900000000000000 AND ts_ns < 1774986400000000000;
+SELECT COUNT(*) AS v FROM "run_roots" WHERE "ts_ns" >= $1 AND "ts_ns" < $2;
 
 -- tumult-api/src/handlers/overview.rs:KPIS[experiments].spark_num in all
-SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS ts, COUNT(*) AS v FROM run_roots WHERE ts_ns >= 1774900000000000000 AND ts_ns < 1774986400000000000 GROUP BY 1 ORDER BY 1;
+SELECT ("ts_ns" // $1) * $2 // 1000000000 AS "ts", COUNT(*) AS v FROM "run_roots" WHERE "ts_ns" >= $3 AND "ts_ns" < $4 GROUP BY 1 ORDER BY 1 ASC;
 
 -- tumult-api/src/handlers/overview.rs:KPIS[pass_rate].value in all
 SELECT count(*) FILTER (WHERE CASE lower(lower(coalesce(s.outcome_status, l.log_attrs['status'])))
@@ -444,22 +444,22 @@ SELECT count(*) FILTER (WHERE CASE lower(lower(coalesce(s.outcome_status, l.log_
         WHEN 'halted' THEN 'fail'
         WHEN 'aborted' THEN 'no_evidence'
         WHEN 'interrupted' THEN 'no_evidence'
-    END IN ('pass', 'fail')), 0) AS v FROM run_roots AS s LEFT JOIN (SELECT
+    END IN ('pass', 'fail')), 0) AS v FROM "run_roots" AS "s" LEFT JOIN (SELECT
     ts_ns,
     log_attrs,
     log_attrs['experiment_id'] AS experiment_id
 FROM logs
 WHERE
     body = 'experiment.completed'
-    AND ts_ns >= 1774900000000000000
+    AND ts_ns >= $1
 QUALIFY
     row_number() OVER (
         PARTITION BY log_attrs['experiment_id']
         ORDER BY ts_ns DESC
-    ) = 1) AS l ON s.experiment_id = l.experiment_id WHERE s.ts_ns >= 1774900000000000000 AND s.ts_ns < 1774986400000000000;
+    ) = 1) AS "l" ON s.experiment_id = l.experiment_id WHERE "s"."ts_ns" >= $2 AND "s"."ts_ns" < $3;
 
 -- tumult-api/src/handlers/overview.rs:KPIS[pass_rate].spark_num in all
-SELECT (s.ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS ts, count(*) FILTER (WHERE CASE lower(lower(coalesce(s.outcome_status, l.log_attrs['status'])))
+SELECT ("s"."ts_ns" // $1) * $2 // 1000000000 AS "ts", count(*) FILTER (WHERE CASE lower(lower(coalesce(s.outcome_status, l.log_attrs['status'])))
         WHEN 'completed' THEN 'pass'
         WHEN 'deviated' THEN 'fail'
         WHEN 'failed' THEN 'fail'
@@ -473,46 +473,46 @@ SELECT (s.ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS ts, count(*) 
         WHEN 'halted' THEN 'fail'
         WHEN 'aborted' THEN 'no_evidence'
         WHEN 'interrupted' THEN 'no_evidence'
-    END IN ('pass', 'fail')), 0) AS v FROM run_roots AS s LEFT JOIN (SELECT
+    END IN ('pass', 'fail')), 0) AS v FROM "run_roots" AS "s" LEFT JOIN (SELECT
     ts_ns,
     log_attrs,
     log_attrs['experiment_id'] AS experiment_id
 FROM logs
 WHERE
     body = 'experiment.completed'
-    AND ts_ns >= 1774900000000000000
+    AND ts_ns >= $3
 QUALIFY
     row_number() OVER (
         PARTITION BY log_attrs['experiment_id']
         ORDER BY ts_ns DESC
-    ) = 1) AS l ON s.experiment_id = l.experiment_id WHERE s.ts_ns >= 1774900000000000000 AND s.ts_ns < 1774986400000000000 GROUP BY 1 ORDER BY 1;
+    ) = 1) AS "l" ON s.experiment_id = l.experiment_id WHERE "s"."ts_ns" >= $4 AND "s"."ts_ns" < $5 GROUP BY 1 ORDER BY 1 ASC;
 
 -- tumult-api/src/handlers/overview.rs:KPIS[deviation_rate].value in all
-SELECT (SELECT COALESCE(SUM(CAST(value AS DOUBLE)), 0) FROM metric_sums WHERE metric_name = 'tumult.hypothesis.deviations.total' AND ts_ns >= 1774900000000000000 AND ts_ns < 1774986400000000000) / NULLIF((SELECT COUNT(*) FROM spans WHERE spans.span_name = 'resilience.experiment' AND ts_ns >= 1774900000000000000 AND ts_ns < 1774986400000000000), 0) AS v;
+SELECT (SELECT COALESCE(SUM(CAST(value AS DOUBLE)), 0) FROM "metric_sums" WHERE (metric_name = 'tumult.hypothesis.deviations.total') AND "ts_ns" >= $1 AND "ts_ns" < $2) / NULLIF((SELECT COUNT(*) FROM "spans" WHERE (spans.span_name = 'resilience.experiment') AND "ts_ns" >= $3 AND "ts_ns" < $4), 0) AS "v";
 
 -- tumult-api/src/handlers/overview.rs:KPIS[deviation_rate].spark_num in all
-SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS ts, COALESCE(SUM(CAST(value AS DOUBLE)), 0) AS v FROM metric_sums WHERE metric_name = 'tumult.hypothesis.deviations.total' AND ts_ns >= 1774900000000000000 AND ts_ns < 1774986400000000000 GROUP BY 1 ORDER BY 1;
+SELECT ("ts_ns" // $1) * $2 // 1000000000 AS "ts", COALESCE(SUM(CAST(value AS DOUBLE)), 0) AS v FROM "metric_sums" WHERE (metric_name = 'tumult.hypothesis.deviations.total') AND "ts_ns" >= $3 AND "ts_ns" < $4 GROUP BY 1 ORDER BY 1 ASC;
 
 -- tumult-api/src/handlers/overview.rs:KPIS[deviation_rate].spark_den in all
-SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS ts, COUNT(*) AS v FROM spans WHERE spans.span_name = 'resilience.experiment' AND ts_ns >= 1774900000000000000 AND ts_ns < 1774986400000000000 GROUP BY 1 ORDER BY 1;
+SELECT ("ts_ns" // $1) * $2 // 1000000000 AS "ts", COUNT(*) AS v FROM "spans" WHERE (spans.span_name = 'resilience.experiment') AND "ts_ns" >= $3 AND "ts_ns" < $4 GROUP BY 1 ORDER BY 1 ASC;
 
 -- tumult-api/src/handlers/overview.rs:KPIS[mttr_s].value in all
-SELECT avg(s.recovery_time_s) AS v FROM run_roots AS s WHERE s.ts_ns >= 1774900000000000000 AND s.ts_ns < 1774986400000000000;
+SELECT avg(s.recovery_time_s) AS v FROM "run_roots" AS "s" WHERE "s"."ts_ns" >= $1 AND "s"."ts_ns" < $2;
 
 -- tumult-api/src/handlers/overview.rs:KPIS[mttr_s].spark_num in all
-SELECT (s.ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS ts, avg(s.recovery_time_s) AS v FROM run_roots AS s WHERE s.ts_ns >= 1774900000000000000 AND s.ts_ns < 1774986400000000000 GROUP BY 1 ORDER BY 1;
+SELECT ("s"."ts_ns" // $1) * $2 // 1000000000 AS "ts", avg(s.recovery_time_s) AS v FROM "run_roots" AS "s" WHERE "s"."ts_ns" >= $3 AND "s"."ts_ns" < $4 GROUP BY 1 ORDER BY 1 ASC;
 
 -- tumult-api/src/handlers/overview.rs:KPIS[coverage].value in all
-SELECT COUNT(DISTINCT target_system) AS v FROM spans WHERE target_system IS NOT NULL AND ts_ns >= 1774900000000000000 AND ts_ns < 1774986400000000000;
+SELECT COUNT(DISTINCT target_system) AS v FROM "spans" WHERE "target_system" IS NOT NULL AND "ts_ns" >= $1 AND "ts_ns" < $2;
 
 -- tumult-api/src/handlers/overview.rs:KPIS[coverage].spark_num in all
-SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS ts, COUNT(DISTINCT target_system) AS v FROM spans WHERE target_system IS NOT NULL AND ts_ns >= 1774900000000000000 AND ts_ns < 1774986400000000000 GROUP BY 1 ORDER BY 1;
+SELECT ("ts_ns" // $1) * $2 // 1000000000 AS "ts", COUNT(DISTINCT target_system) AS v FROM "spans" WHERE "target_system" IS NOT NULL AND "ts_ns" >= $3 AND "ts_ns" < $4 GROUP BY 1 ORDER BY 1 ASC;
 
 -- tumult-api/src/handlers/overview.rs:KPIS[experiments].value in prod
-SELECT COUNT(*) AS v FROM run_roots WHERE ts_ns >= 1774900000000000000 AND ts_ns < 1774986400000000000 AND target_environment IN ($1);
+SELECT COUNT(*) AS v FROM "run_roots" WHERE "ts_ns" >= $1 AND "ts_ns" < $2 AND (target_environment IN ($3));
 
 -- tumult-api/src/handlers/overview.rs:KPIS[experiments].spark_num in prod
-SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS ts, COUNT(*) AS v FROM run_roots WHERE ts_ns >= 1774900000000000000 AND ts_ns < 1774986400000000000 AND target_environment IN ($1) GROUP BY 1 ORDER BY 1;
+SELECT ("ts_ns" // $1) * $2 // 1000000000 AS "ts", COUNT(*) AS v FROM "run_roots" WHERE "ts_ns" >= $3 AND "ts_ns" < $4 AND (target_environment IN ($5)) GROUP BY 1 ORDER BY 1 ASC;
 
 -- tumult-api/src/handlers/overview.rs:KPIS[pass_rate].value in prod
 SELECT count(*) FILTER (WHERE CASE lower(lower(coalesce(s.outcome_status, l.log_attrs['status'])))
@@ -529,22 +529,22 @@ SELECT count(*) FILTER (WHERE CASE lower(lower(coalesce(s.outcome_status, l.log_
         WHEN 'halted' THEN 'fail'
         WHEN 'aborted' THEN 'no_evidence'
         WHEN 'interrupted' THEN 'no_evidence'
-    END IN ('pass', 'fail')), 0) AS v FROM run_roots AS s LEFT JOIN (SELECT
+    END IN ('pass', 'fail')), 0) AS v FROM "run_roots" AS "s" LEFT JOIN (SELECT
     ts_ns,
     log_attrs,
     log_attrs['experiment_id'] AS experiment_id
 FROM logs
 WHERE
     body = 'experiment.completed'
-    AND ts_ns >= 1774900000000000000
+    AND ts_ns >= $1
 QUALIFY
     row_number() OVER (
         PARTITION BY log_attrs['experiment_id']
         ORDER BY ts_ns DESC
-    ) = 1) AS l ON s.experiment_id = l.experiment_id WHERE s.ts_ns >= 1774900000000000000 AND s.ts_ns < 1774986400000000000 AND s.target_environment IN ($1);
+    ) = 1) AS "l" ON s.experiment_id = l.experiment_id WHERE "s"."ts_ns" >= $2 AND "s"."ts_ns" < $3 AND (s.target_environment IN ($4));
 
 -- tumult-api/src/handlers/overview.rs:KPIS[pass_rate].spark_num in prod
-SELECT (s.ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS ts, count(*) FILTER (WHERE CASE lower(lower(coalesce(s.outcome_status, l.log_attrs['status'])))
+SELECT ("s"."ts_ns" // $1) * $2 // 1000000000 AS "ts", count(*) FILTER (WHERE CASE lower(lower(coalesce(s.outcome_status, l.log_attrs['status'])))
         WHEN 'completed' THEN 'pass'
         WHEN 'deviated' THEN 'fail'
         WHEN 'failed' THEN 'fail'
@@ -558,45 +558,45 @@ SELECT (s.ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS ts, count(*) 
         WHEN 'halted' THEN 'fail'
         WHEN 'aborted' THEN 'no_evidence'
         WHEN 'interrupted' THEN 'no_evidence'
-    END IN ('pass', 'fail')), 0) AS v FROM run_roots AS s LEFT JOIN (SELECT
+    END IN ('pass', 'fail')), 0) AS v FROM "run_roots" AS "s" LEFT JOIN (SELECT
     ts_ns,
     log_attrs,
     log_attrs['experiment_id'] AS experiment_id
 FROM logs
 WHERE
     body = 'experiment.completed'
-    AND ts_ns >= 1774900000000000000
+    AND ts_ns >= $3
 QUALIFY
     row_number() OVER (
         PARTITION BY log_attrs['experiment_id']
         ORDER BY ts_ns DESC
-    ) = 1) AS l ON s.experiment_id = l.experiment_id WHERE s.ts_ns >= 1774900000000000000 AND s.ts_ns < 1774986400000000000 AND s.target_environment IN ($1) GROUP BY 1 ORDER BY 1;
+    ) = 1) AS "l" ON s.experiment_id = l.experiment_id WHERE "s"."ts_ns" >= $4 AND "s"."ts_ns" < $5 AND (s.target_environment IN ($6)) GROUP BY 1 ORDER BY 1 ASC;
 
 -- tumult-api/src/handlers/overview.rs:KPIS[deviation_rate].value in prod
-SELECT (SELECT COALESCE(SUM(CAST(value AS DOUBLE)), 0) FROM metric_sums WHERE metric_name = 'tumult.hypothesis.deviations.total' AND ts_ns >= 1774900000000000000 AND ts_ns < 1774986400000000000 AND EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_sums.experiment_name AND se.target_environment IN ($1))) / NULLIF((SELECT COUNT(*) FROM spans WHERE spans.span_name = 'resilience.experiment' AND ts_ns >= 1774900000000000000 AND ts_ns < 1774986400000000000 AND EXISTS (SELECT 1 FROM spans se WHERE se.trace_id = spans.trace_id AND se.target_environment IN ($2))), 0) AS v;
+SELECT (SELECT COALESCE(SUM(CAST(value AS DOUBLE)), 0) FROM "metric_sums" WHERE (metric_name = 'tumult.hypothesis.deviations.total') AND "ts_ns" >= $1 AND "ts_ns" < $2 AND (EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_sums.experiment_name AND se.target_environment IN ($3)))) / NULLIF((SELECT COUNT(*) FROM "spans" WHERE (spans.span_name = 'resilience.experiment') AND "ts_ns" >= $4 AND "ts_ns" < $5 AND (EXISTS (SELECT 1 FROM spans se WHERE se.trace_id = spans.trace_id AND se.target_environment IN ($6)))), 0) AS "v";
 
 -- tumult-api/src/handlers/overview.rs:KPIS[deviation_rate].spark_num in prod
-SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS ts, COALESCE(SUM(CAST(value AS DOUBLE)), 0) AS v FROM metric_sums WHERE metric_name = 'tumult.hypothesis.deviations.total' AND ts_ns >= 1774900000000000000 AND ts_ns < 1774986400000000000 AND EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_sums.experiment_name AND se.target_environment IN ($1)) GROUP BY 1 ORDER BY 1;
+SELECT ("ts_ns" // $1) * $2 // 1000000000 AS "ts", COALESCE(SUM(CAST(value AS DOUBLE)), 0) AS v FROM "metric_sums" WHERE (metric_name = 'tumult.hypothesis.deviations.total') AND "ts_ns" >= $3 AND "ts_ns" < $4 AND (EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_sums.experiment_name AND se.target_environment IN ($5))) GROUP BY 1 ORDER BY 1 ASC;
 
 -- tumult-api/src/handlers/overview.rs:KPIS[deviation_rate].spark_den in prod
-SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS ts, COUNT(*) AS v FROM spans WHERE spans.span_name = 'resilience.experiment' AND ts_ns >= 1774900000000000000 AND ts_ns < 1774986400000000000 AND EXISTS (SELECT 1 FROM spans se WHERE se.trace_id = spans.trace_id AND se.target_environment IN ($1)) GROUP BY 1 ORDER BY 1;
+SELECT ("ts_ns" // $1) * $2 // 1000000000 AS "ts", COUNT(*) AS v FROM "spans" WHERE (spans.span_name = 'resilience.experiment') AND "ts_ns" >= $3 AND "ts_ns" < $4 AND (EXISTS (SELECT 1 FROM spans se WHERE se.trace_id = spans.trace_id AND se.target_environment IN ($5))) GROUP BY 1 ORDER BY 1 ASC;
 
 -- tumult-api/src/handlers/overview.rs:KPIS[mttr_s].value in prod
-SELECT avg(s.recovery_time_s) AS v FROM run_roots AS s WHERE s.ts_ns >= 1774900000000000000 AND s.ts_ns < 1774986400000000000 AND s.target_environment IN ($1);
+SELECT avg(s.recovery_time_s) AS v FROM "run_roots" AS "s" WHERE "s"."ts_ns" >= $1 AND "s"."ts_ns" < $2 AND (s.target_environment IN ($3));
 
 -- tumult-api/src/handlers/overview.rs:KPIS[mttr_s].spark_num in prod
-SELECT (s.ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS ts, avg(s.recovery_time_s) AS v FROM run_roots AS s WHERE s.ts_ns >= 1774900000000000000 AND s.ts_ns < 1774986400000000000 AND s.target_environment IN ($1) GROUP BY 1 ORDER BY 1;
+SELECT ("s"."ts_ns" // $1) * $2 // 1000000000 AS "ts", avg(s.recovery_time_s) AS v FROM "run_roots" AS "s" WHERE "s"."ts_ns" >= $3 AND "s"."ts_ns" < $4 AND (s.target_environment IN ($5)) GROUP BY 1 ORDER BY 1 ASC;
 
 -- tumult-api/src/handlers/overview.rs:KPIS[coverage].value in prod
-SELECT COUNT(DISTINCT target_system) AS v FROM spans WHERE target_system IS NOT NULL AND ts_ns >= 1774900000000000000 AND ts_ns < 1774986400000000000 AND EXISTS (SELECT 1 FROM spans se WHERE se.trace_id = spans.trace_id AND se.target_environment IN ($1));
+SELECT COUNT(DISTINCT target_system) AS v FROM "spans" WHERE "target_system" IS NOT NULL AND "ts_ns" >= $1 AND "ts_ns" < $2 AND (EXISTS (SELECT 1 FROM spans se WHERE se.trace_id = spans.trace_id AND se.target_environment IN ($3)));
 
 -- tumult-api/src/handlers/overview.rs:KPIS[coverage].spark_num in prod
-SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS ts, COUNT(DISTINCT target_system) AS v FROM spans WHERE target_system IS NOT NULL AND ts_ns >= 1774900000000000000 AND ts_ns < 1774986400000000000 AND EXISTS (SELECT 1 FROM spans se WHERE se.trace_id = spans.trace_id AND se.target_environment IN ($1)) GROUP BY 1 ORDER BY 1;
+SELECT ("ts_ns" // $1) * $2 // 1000000000 AS "ts", COUNT(DISTINCT target_system) AS v FROM "spans" WHERE "target_system" IS NOT NULL AND "ts_ns" >= $3 AND "ts_ns" < $4 AND (EXISTS (SELECT 1 FROM spans se WHERE se.trace_id = spans.trace_id AND se.target_environment IN ($5))) GROUP BY 1 ORDER BY 1 ASC;
 
--- tumult-api/src/handlers/overview.rs:sql_per_day(f, t, &prod)
-SELECT (ts_ns // 86400000000000) * 86400000000000 // 1000000000 AS ts, COUNT(*) AS v FROM run_roots WHERE ts_ns >= 1774900000000000000 AND ts_ns < 1774986400000000000 AND target_environment IN ($1) GROUP BY 1 ORDER BY 1;
+-- tumult-api/src/handlers/overview.rs:list(sql_per_day, &prod)
+SELECT ("ts_ns" // $1) * $2 // 1000000000 AS "ts", COUNT(*) AS v FROM "run_roots" WHERE "ts_ns" >= $3 AND "ts_ns" < $4 AND (target_environment IN ($5)) GROUP BY 1 ORDER BY 1 ASC;
 
--- tumult-api/src/handlers/overview.rs:sql_targets(f, t, &prod)
+-- tumult-api/src/handlers/overview.rs:list(sql_targets, &prod)
 SELECT s.target_system AS target, count(*) AS experiments, count(*) FILTER (WHERE CASE lower(lower(coalesce(s.outcome_status, l.log_attrs['status'])))
         WHEN 'completed' THEN 'pass'
         WHEN 'deviated' THEN 'fail'
@@ -611,25 +611,25 @@ SELECT s.target_system AS target, count(*) AS experiments, count(*) FILTER (WHER
         WHEN 'halted' THEN 'fail'
         WHEN 'aborted' THEN 'no_evidence'
         WHEN 'interrupted' THEN 'no_evidence'
-    END IN ('pass', 'fail')), 0) AS pass_rate FROM run_roots AS s LEFT JOIN (SELECT
+    END IN ('pass', 'fail')), 0) AS pass_rate FROM "run_roots" AS "s" LEFT JOIN (SELECT
     ts_ns,
     log_attrs,
     log_attrs['experiment_id'] AS experiment_id
 FROM logs
 WHERE
     body = 'experiment.completed'
-    AND ts_ns >= 1774900000000000000
+    AND ts_ns >= $1
 QUALIFY
     row_number() OVER (
         PARTITION BY log_attrs['experiment_id']
         ORDER BY ts_ns DESC
-    ) = 1) AS l ON s.experiment_id = l.experiment_id WHERE s.ts_ns >= 1774900000000000000 AND s.ts_ns < 1774986400000000000 AND s.target_environment IN ($1) AND s.target_system IS NOT NULL GROUP BY 1 ORDER BY experiments DESC LIMIT 10;
+    ) = 1) AS "l" ON s.experiment_id = l.experiment_id WHERE "s"."ts_ns" >= $2 AND "s"."ts_ns" < $3 AND (s.target_environment IN ($4)) AND "s"."target_system" IS NOT NULL GROUP BY 1 ORDER BY "experiments" DESC LIMIT $5;
 
--- tumult-api/src/handlers/overview.rs:sql_faults(f, t, &[])
-SELECT s.fault_type, COALESCE(s.fault_subtype, s.plugin_name) AS fault_subtype, COUNT(*) AS count FROM spans AS s WHERE s.fault_type IS NOT NULL AND s.fault_type <> 'observation' AND NOT EXISTS (SELECT 1 FROM spans AS r WHERE r.trace_id = s.trace_id AND r.span_id = s.parent_span_id AND r.span_name = 'resilience.rollback') AND s.ts_ns >= 1774900000000000000 AND s.ts_ns < 1774986400000000000 GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 10;
+-- tumult-api/src/handlers/overview.rs:list(sql_faults, &[])
+SELECT s.fault_type, COALESCE(s.fault_subtype, s.plugin_name) AS fault_subtype, COUNT(*) AS count FROM "spans" AS "s" WHERE (s.fault_type IS NOT NULL AND s.fault_type <> 'observation') AND (NOT EXISTS (SELECT 1 FROM spans AS r WHERE r.trace_id = s.trace_id AND r.span_id = s.parent_span_id AND r.span_name = 'resilience.rollback')) AND "s"."ts_ns" >= $1 AND "s"."ts_ns" < $2 GROUP BY 1, 2 ORDER BY 3 DESC LIMIT $3;
 
--- tumult-api/src/handlers/overview.rs:sql_faults(f, t, &prod)
-SELECT s.fault_type, COALESCE(s.fault_subtype, s.plugin_name) AS fault_subtype, COUNT(*) AS count FROM spans AS s WHERE s.fault_type IS NOT NULL AND s.fault_type <> 'observation' AND NOT EXISTS (SELECT 1 FROM spans AS r WHERE r.trace_id = s.trace_id AND r.span_id = s.parent_span_id AND r.span_name = 'resilience.rollback') AND s.ts_ns >= 1774900000000000000 AND s.ts_ns < 1774986400000000000 AND EXISTS (SELECT 1 FROM spans se WHERE se.trace_id = s.trace_id AND se.target_environment IN ($1)) GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 10;
+-- tumult-api/src/handlers/overview.rs:list(sql_faults, &prod)
+SELECT s.fault_type, COALESCE(s.fault_subtype, s.plugin_name) AS fault_subtype, COUNT(*) AS count FROM "spans" AS "s" WHERE (s.fault_type IS NOT NULL AND s.fault_type <> 'observation') AND (NOT EXISTS (SELECT 1 FROM spans AS r WHERE r.trace_id = s.trace_id AND r.span_id = s.parent_span_id AND r.span_name = 'resilience.rollback')) AND "s"."ts_ns" >= $1 AND "s"."ts_ns" < $2 AND (EXISTS (SELECT 1 FROM spans se WHERE se.trace_id = s.trace_id AND se.target_environment IN ($3))) GROUP BY 1, 2 ORDER BY 3 DESC LIMIT $4;
 
 -- tumult-api/src/handlers/perf/evidence.rs:runs_sql()
 WITH roots AS (SELECT experiment_id AS id, min(ts_ns) AS started, max(ts_ns + duration_ns) AS ended, min(target_environment) AS env, max(span_attrs['resilience.target.version']) AS span_version, max(span_attrs['resilience.target.version_source']) AS span_source FROM run_roots WHERE target_system = $1 AND experiment_id IS NOT NULL AND ts_ns >= $2 AND ($3 IS NULL OR list_contains(from_json(CAST($3 AS VARCHAR), '["VARCHAR"]'), target_environment)) GROUP BY experiment_id), runs AS (SELECT r.id, r.started, r.ended, r.env, e.status, coalesce(nullif(e.target_version, ''), nullif(r.span_version, '')) AS version, CASE WHEN nullif(e.target_version, '') IS NOT NULL THEN e.version_source ELSE r.span_source END AS version_source FROM roots AS r LEFT JOIN experiments AS e ON r.id = e.experiment_id) SELECT u.id, u.started, u.ended, u.env, u.status, u.version, u.version_source, CAST(l.aborted AS INTEGER) AS aborted, CAST(l.truncated AS INTEGER) AS truncated, l.planned_windows AS planned, l.completed_windows AS completed, l.unanswered_windows AS unanswered, l.lost_to_unanswered AS lost, l.requests_sent AS sent, l.requests_ok AS ok FROM runs AS u LEFT JOIN load_results AS l ON u.id = l.experiment_id ORDER BY u.started, u.id;
@@ -795,9 +795,6 @@ SELECT replace(replace(replace(service_name, '%', '%25'), '/', '%2F'), '|', '%7C
 
 -- tumult-api/src/sql_util.rs:env_segment_sql("target_environment")
 SELECT CASE WHEN target_environment IS NULL OR target_environment = '' THEN '-' WHEN target_environment = '-' THEN '%2D' ELSE replace(replace(replace(target_environment, '%', '%25'), '/', '%2F'), '|', '%7C') END AS env FROM spans;
-
--- tumult-api/src/sql_util.rs:bucket_of("s.ts_ns", 3_600)
-SELECT (s.ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS ts FROM spans AS s;
 
 -- tumult-api/src/sql_util.rs:attr_wheres(Some("k=v"), Some("a=b"), ("log_attrs", "resource_attrs"), &mut Binds::new()).expect("valid filters").join(" AND ")
 SELECT count(*) AS n FROM logs WHERE (map_extract_value(log_attrs, $1) = $2 OR map_extract_value(resource_attrs, $1) = $2) AND NOT (COALESCE(map_extract_value(log_attrs, $3) = $4, false) OR COALESCE(map_extract_value(resource_attrs, $3) = $4, false));

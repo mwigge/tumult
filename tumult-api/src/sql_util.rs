@@ -294,8 +294,8 @@ pub(crate) fn built_rows(reader: &Reader, stmt: &Built) -> Result<Vec<Value>, St
 }
 
 /// First row's `v` column as `f64` (`None` when no rows or NULL).
-pub(crate) fn scalar(reader: &Reader, stmt: &Bound) -> Result<Option<f64>, String> {
-    let rows = bound_rows(reader, stmt)?;
+pub(crate) fn scalar(reader: &Reader, stmt: &Built) -> Result<Option<f64>, String> {
+    let rows = built_rows(reader, stmt)?;
     Ok(rows
         .first()
         .and_then(|r| r.get("v"))
@@ -303,8 +303,8 @@ pub(crate) fn scalar(reader: &Reader, stmt: &Bound) -> Result<Option<f64>, Strin
 }
 
 /// `{ts, v}` rows as a JSON array (bucketed series).
-pub(crate) fn series(reader: &Reader, stmt: &Bound) -> Result<Vec<Value>, String> {
-    let rows = bound_rows(reader, stmt)?;
+pub(crate) fn series(reader: &Reader, stmt: &Built) -> Result<Vec<Value>, String> {
+    let rows = built_rows(reader, stmt)?;
     Ok(rows
         .iter()
         .filter_map(|r| {
@@ -346,17 +346,6 @@ pub(crate) fn bucket(column: Expr, bucket_s: i64) -> Expr {
     Expr::cust_with_exprs("($1 // $2) * $2 // 1000000000", [column, Expr::val(ns)])
 }
 
-pub(crate) fn bucket_expr(bucket_s: i64) -> String {
-    bucket_of("ts_ns", bucket_s)
-}
-
-/// [`bucket_expr`] over the time column `column`, for a query that joins
-/// two tables with a `ts_ns`.
-pub(crate) fn bucket_of(column: &str, bucket_s: i64) -> String {
-    let ns = bucket_s * 1_000_000_000;
-    format!("({column} // {ns}) * {ns} // 1000000000")
-}
-
 /// The predicates of this module in the statements that read them, for the
 /// SQL corpus. The others are in the statements of the handlers.
 #[cfg(test)]
@@ -376,10 +365,6 @@ pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         sql_fragment!(
             "SELECT {} AS env FROM spans",
             env_segment_sql("target_environment")
-        ),
-        sql_fragment!(
-            "SELECT {} AS ts FROM spans AS s",
-            bucket_of("s.ts_ns", 3_600)
         ),
         sql_fragment!(
             "SELECT count(*) AS n FROM logs WHERE {}",
