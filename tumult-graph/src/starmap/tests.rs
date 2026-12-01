@@ -2248,3 +2248,221 @@ fn inputs_list_register_functions_and_every_service_name() {
     let services: Vec<String> = inputs.service_names().into_iter().collect();
     assert_eq!(services, ["checkout", "ledger", "web"]);
 }
+
+// Concentration: the critical or important functions of the register
+// that reach an external peer through calls.
+
+fn call(client: &str, server: &str) -> CallRow {
+    CallRow {
+        client: client.to_string(),
+        server: server.to_string(),
+        calls: 1,
+        ..CallRow::default()
+    }
+}
+
+/// The `dora` block of node `id`, as the API writes it.
+fn dora(map: &StarMap, id: &str) -> serde_json::Value {
+    serde_json::to_value(&node(map, id).dora).expect("serialise")
+}
+
+fn reached_by(count: usize, functions: &[&str]) -> serde_json::Value {
+    serde_json::json!({ "critical_functions": count, "functions": functions })
+}
+
+/// Three critical functions reach `payments-db`: `orders` calls it,
+/// `checkout` calls it through `ledger`, and `billing` names its
+/// function in telemetry. A function of tier `other`, an entity the
+/// register does not hold and a declared dependency reach it too.
+fn concentrated() -> StarInputs {
+    StarInputs {
+        org_units: org(),
+        services: vec![
+            svc("orders"),
+            svc("checkout"),
+            svc("ledger"),
+            svc_ent("billing", "cif-0003"),
+            svc("reports"),
+            ServiceRow {
+                entity_tier: Some("critical".to_string()),
+                ..svc_ent("audit", "cif-0099")
+            },
+            svc("batch"),
+        ],
+        calls: vec![call("checkout", "ledger")],
+        peers: vec![
+            peer("orders", "payments-db", 1),
+            peer("ledger", "payments-db", 1),
+            peer("billing", "payments-db", 1),
+            peer("reports", "payments-db", 1),
+            peer("audit", "payments-db", 1),
+            peer("reports", "cache", 1),
+        ],
+        depends: vec![DependsRow {
+            from: "batch".to_string(),
+            to: "orders".to_string(),
+        }],
+        functions: vec![
+            function("cif-0001", "critical", None, &["orders"]),
+            function("cif-0002", "critical", None, &["checkout"]),
+            function("cif-0003", "critical", None, &[]),
+            function("cif-0004", "other", None, &["reports"]),
+            function("cif-0005", "critical", None, &["batch"]),
+        ],
+        ..StarInputs::default()
+    }
+}
+
+#[test]
+fn a_peer_counts_the_critical_register_functions_whose_services_reach_it_through_calls() {
+    let inputs = concentrated();
+    let map = build(&inputs);
+
+    let expected = reached_by(3, &["ent:cif-0001", "ent:cif-0002", "ent:cif-0003"]);
+    assert_eq!(dora(&map, "ext:payments-db"), expected);
+    assert!(
+        dora(&map, "ext:cache").is_null(),
+        "only a function of tier other reaches it"
+    );
+    for n in map.nodes.iter().filter(|n| n.kind != StarKind::Ext) {
+        assert!(n.dora.is_none(), "{} has a dora block", n.id);
+    }
+    // The count is taken before a focus or a kind filter cuts the map.
+    let focus = StarQuery {
+        focus: Some("ext:payments-db".to_string()),
+        depth: Some(1),
+        ..StarQuery::default()
+    };
+    let kinds = StarQuery {
+        kinds: Some(vec![StarKind::Ext]),
+        ..StarQuery::default()
+    };
+    for query in [focus, kinds] {
+        let cut = assemble(&inputs, &query);
+        assert_eq!(dora(&cut, "ext:payments-db"), expected, "{query:?}");
+    }
+}
+
+#[test]
+fn a_peer_counts_an_important_function_as_a_critical_or_important_one() {
+    let inputs = StarInputs {
+        services: vec![svc("gateway")],
+        peers: vec![peer("gateway", "broker", 1)],
+        functions: vec![function("cif-0007", "important", None, &["gateway"])],
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+    assert_eq!(dora(&map, "ext:broker"), reached_by(1, &["ent:cif-0007"]));
+}
+
+#[test]
+fn a_cycle_of_calls_ends_and_counts_each_function_once() {
+    // b -> a -> b is a cycle, and only a calls x.
+    let inputs = StarInputs {
+        services: vec![svc("a"), svc("b")],
+        calls: vec![call("a", "b"), call("b", "a")],
+        peers: vec![peer("a", "x", 1)],
+        functions: vec![
+            function("cif-0010", "critical", None, &["b"]),
+            function("cif-0011", "critical", None, &["a", "b"]),
+        ],
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+    assert_eq!(
+        dora(&map, "ext:x"),
+        reached_by(2, &["ent:cif-0010", "ent:cif-0011"])
+    );
+}
+
+#[test]
+fn a_function_reaches_a_peer_through_at_most_four_calls() {
+    // s1 -> s2 -> s3 -> s4 -> deep is four calls; s0 is one more.
+    let names = ["s0", "s1", "s2", "s3", "s4"];
+    let inputs = StarInputs {
+        services: names.iter().map(|name| svc(name)).collect(),
+        calls: names
+            .windows(2)
+            .map(|pair| call(pair[0], pair[1]))
+            .collect(),
+        peers: vec![peer("s4", "deep", 1)],
+        functions: vec![
+            function("cif-0020", "critical", None, &["s1"]),
+            function("cif-0021", "critical", None, &["s0"]),
+        ],
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+    assert_eq!(dora(&map, "ext:deep"), reached_by(1, &["ent:cif-0020"]));
+}
+
+#[test]
+fn a_peer_lists_at_most_ten_functions_and_counts_them_all() {
+    let names: Vec<String> = (0..12).map(|i| format!("svc-{i:02}")).collect();
+    let inputs = StarInputs {
+        services: names.iter().map(|name| svc(name)).collect(),
+        peers: names
+            .iter()
+            .map(|name| peer(name, "shared-db", 1))
+            .collect(),
+        functions: names
+            .iter()
+            .enumerate()
+            .map(|(i, name)| function(&format!("cif-{i:04}"), "critical", None, &[name]))
+            .collect(),
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+    let listed: Vec<String> = (0..10).map(|i| format!("ent:cif-{i:04}")).collect();
+    let block = dora(&map, "ext:shared-db");
+    assert_eq!(block["critical_functions"], 12);
+    assert_eq!(block["functions"], serde_json::json!(listed));
+}
+
+#[test]
+fn a_scoped_caller_counts_only_functions_it_reaches_through_services_and_calls_it_may_see() {
+    let production = |row: ServiceRow| ServiceRow {
+        environment: Some("production".to_string()),
+        ..row
+    };
+    let from_production = |row: PeerRow| PeerRow {
+        environment: Some("production".to_string()),
+        ..row
+    };
+    let inputs = StarInputs {
+        services: vec![
+            svc("orders"),
+            production(svc("billing")),
+            svc("checkout"),
+            production(svc("payments")),
+        ],
+        peers: vec![
+            peer("orders", "payments-db", 1),
+            from_production(peer("billing", "payments-db", 1)),
+            from_production(peer("payments", "payments-db", 1)),
+        ],
+        functions: vec![
+            function("cif-0001", "critical", None, &["orders"]),
+            function("cif-0002", "critical", None, &["billing"]),
+            // Seen in demo through checkout; only payments calls the database.
+            function("cif-0003", "critical", None, &["checkout", "payments"]),
+        ],
+        ..StarInputs::default()
+    };
+    let query = StarQuery {
+        scope: Some(vec!["demo".to_string()]),
+        ..StarQuery::default()
+    };
+    let scoped = assemble(&inputs, &query);
+    assert!(has_node(&scoped, "ent:cif-0003"), "{:?}", ids(&scoped));
+    assert_eq!(
+        dora(&scoped, "ext:payments-db"),
+        reached_by(1, &["ent:cif-0001"])
+    );
+
+    let open = build(&inputs);
+    assert_eq!(
+        dora(&open, "ext:payments-db"),
+        reached_by(3, &["ent:cif-0001", "ent:cif-0002", "ent:cif-0003"])
+    );
+}

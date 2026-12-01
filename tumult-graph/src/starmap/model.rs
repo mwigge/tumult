@@ -254,9 +254,21 @@ pub struct RiskSummary {
     pub recommended: Vec<String>,
 }
 
+/// The `dora` block of an external peer: the critical or important
+/// functions of the register that reach it through calls. It supports a
+/// concentration review; it is not a count of ICT third-party service
+/// providers.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct DoraSummary {
+    /// How many functions reach the peer, listed or not.
+    pub critical_functions: usize,
+    /// Node ids of the functions, sorted, at most ten.
+    pub functions: Vec<String>,
+}
+
 /// One node. Every field is always present so the shape is stable; the
-/// `slo`, `dora` and `maturity` blocks are reserved for the score
-/// document's sources and stay `null` until those exist.
+/// `slo` and `maturity` blocks are reserved for the score document's
+/// sources and stay `null` until those exist.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct StarNode {
     pub id: String,
@@ -280,7 +292,9 @@ pub struct StarNode {
     pub risks: RiskSummary,
     pub slo: Option<serde_json::Value>,
     pub slo_count: u32,
-    pub dora: Option<serde_json::Value>,
+    /// Set on an external peer that a critical or important function of
+    /// the register reaches; `null` on every other node.
+    pub dora: Option<DoraSummary>,
     /// Reserved: a per-node maturity score with its layer roll-up.
     pub maturity: Option<serde_json::Value>,
     /// Two different entity ids were reported for this service.
