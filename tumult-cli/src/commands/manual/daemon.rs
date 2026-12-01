@@ -1,6 +1,6 @@
-//! The daemon API as `tumult manual` talks to it: the URL of `--daemon-url`
-//! or `TUMULT_DAEMON_URL`, the token of `TUMULT_DAEMON_TOKEN`, as for
-//! `tumult gate` and `tumult perf`.
+//! The daemon API as `tumult manual` and `tumult topology suggest` talk to
+//! it: the URL of `--daemon-url` or `TUMULT_DAEMON_URL`, the token of
+//! `TUMULT_DAEMON_TOKEN`, as for `tumult gate` and `tumult perf`.
 
 use std::time::Duration;
 
