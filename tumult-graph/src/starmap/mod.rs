@@ -7,6 +7,8 @@ mod cluster;
 mod graph;
 mod ids;
 mod input;
+#[cfg(test)]
+mod liveness_tests;
 mod model;
 mod overlay;
 mod prune;
@@ -16,12 +18,13 @@ mod spine;
 mod tests;
 
 pub use input::{
-    ArticleRow, CallRow, CoverFrom, CoverRow, DefinitionRow, DependsRow, ExperimentRow, GapRow,
-    OrgUnitRow, PostureRow, RiskRow, RiskSubject, RunRow, ServiceRow, StarInputs, StarQuery,
-    SuppressionRow, SystemRow, WorkloadRow, DEFAULT_BUDGET, DEFAULT_DEPTH, MAX_BUDGET, MAX_DEPTH,
+    ArticleRow, CallRow, CoverFrom, CoverRow, DefinitionRow, DependsRow, DeploymentRow,
+    ExperimentRow, GapRow, OrgUnitRow, PostureRow, RiskRow, RiskSubject, RunRow, ServiceRow,
+    StarInputs, StarQuery, SuppressionRow, SystemRow, WorkloadRow, DEFAULT_BUDGET, DEFAULT_DEPTH,
+    MAX_BUDGET, MAX_DEPTH,
 };
 pub use model::{
-    ClusterWorst, Counts, EdgeSource, Evidence, Flag, Gap, Posture, RiskSummary, Rollup,
+    ClusterWorst, Counts, EdgeSource, Evidence, Flag, Gap, Liveness, Posture, RiskSummary, Rollup,
     StarCluster, StarEdge, StarKind, StarMap, StarNode, StarRel,
 };
 
