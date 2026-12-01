@@ -241,7 +241,7 @@ impl Builder<'_> {
             last_seen = last_seen.max(system.last_seen_ns);
         }
         for (service, links) in &self.facts.svc_links {
-            if !links.entities.contains(entity) {
+            if !links.entities.contains(entity) && !links.functions.contains(entity) {
                 continue;
             }
             let Some(service) = self.graph.nodes.get(service) else {

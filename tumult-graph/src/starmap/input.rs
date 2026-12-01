@@ -174,6 +174,24 @@ pub struct GapRow {
     pub label: String,
 }
 
+/// One active function of the register in `org.yaml`, as the caller read
+/// it from the lake: one row per function, whatever the number of its
+/// licensed activities.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct FunctionRow {
+    /// The function's `ict.entity.id`.
+    pub id: String,
+    /// `critical`, `important` or `other`.
+    pub tier: String,
+    /// Path of the org unit the register names as the owner.
+    pub org_unit: Option<String>,
+    /// The services the register maps to the function, resolved by the
+    /// caller: each service name of the rows one of its globs matches,
+    /// with the one matcher that reads `org.yaml`, and each name written
+    /// with no `*`, whether or not it sent anything.
+    pub services: BTreeSet<String>,
+}
+
 /// Label a manifest uses to name the entity behind a workload.
 pub(super) const ENTITY_LABEL: &str = "ict.entity.id";
 
@@ -201,6 +219,7 @@ pub struct StarInputs {
     pub articles: Vec<ArticleRow>,
     pub depends: Vec<DependsRow>,
     pub gaps: Vec<GapRow>,
+    pub functions: Vec<FunctionRow>,
     /// The caller stopped reading a table at its row limit, so rows
     /// are missing from the vectors above.
     pub truncated: bool,
@@ -216,12 +235,23 @@ impl StarInputs {
             .workloads
             .iter()
             .filter_map(|w| w.labels.get(ENTITY_LABEL).map(String::as_str));
+        let registered = self.functions.iter().map(|f| f.id.as_str());
         reported
             .chain(declared)
+            .chain(registered)
             .map(str::trim)
             .filter(|id| !id.is_empty())
             .map(str::to_string)
             .collect()
+    }
+
+    /// Every service name the rows mention: the names the caller matches
+    /// the service globs of [`StarInputs::functions`] against.
+    #[must_use]
+    pub fn service_names(&self) -> BTreeSet<String> {
+        let observed = self.services.iter().map(|s| &s.service);
+        let declared = self.depends.iter().flat_map(|d| [&d.from, &d.to]);
+        observed.chain(declared).cloned().collect()
     }
 
     /// Every experiment name the rows mention: the keys the caller
