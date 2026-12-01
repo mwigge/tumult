@@ -68,11 +68,11 @@ SELECT r.id FROM runs r LEFT JOIN (SELECT experiment_id, any_value(target_enviro
 -- tumult-api/src/auth/scopes.rs:run_in_scope_sql("run-1", &[])
 SELECT r.id FROM runs r LEFT JOIN (SELECT experiment_id, any_value(target_environment) AS env FROM spans GROUP BY 1) e ON e.experiment_id = r.experiment_id WHERE r.id = $1 AND (TRUE);
 
--- tumult-api/src/events.rs:events_sql(&none, &[], 100)
-SELECT a.*, g.name AS definition_name FROM run_audit a LEFT JOIN runs r ON r.id = a.run_id LEFT JOIN run_registry g ON g.id = r.registry_id LEFT JOIN (SELECT experiment_id, any_value(target_environment) AS env FROM spans GROUP BY 1) e ON e.experiment_id = r.experiment_id  ORDER BY a.at_ns DESC LIMIT 100;
+-- tumult-api/src/events.rs:feed(&none, &[])
+SELECT a.*, g.name AS definition_name FROM "run_audit" AS "a" LEFT JOIN "runs" AS "r" ON r.id = a.run_id LEFT JOIN "run_registry" AS "g" ON g.id = r.registry_id ORDER BY "a"."at_ns" DESC LIMIT $1;
 
--- tumult-api/src/events.rs:events_sql(&every, &["prod".to_string()], 100)
-SELECT a.*, g.name AS definition_name FROM run_audit a LEFT JOIN runs r ON r.id = a.run_id LEFT JOIN run_registry g ON g.id = r.registry_id LEFT JOIN (SELECT experiment_id, any_value(target_environment) AS env FROM spans GROUP BY 1) e ON e.experiment_id = r.experiment_id WHERE a.run_id = $1 AND a.event = $2 AND a.at_ns < 1774986400000000000 AND COALESCE((SELECT ar.env FROM approval_requests ar WHERE ar.run_id = r.id), (SELECT json_extract_string(ra.detail, '$.env') FROM run_audit ra WHERE ra.run_id = r.id AND ra.event = 'requested_context' ORDER BY ra.at_ns LIMIT 1), (CASE WHEN EXISTS (SELECT 1 FROM run_registry rg WHERE rg.id = r.registry_id AND rg.kind = 'gameday') THEN json_extract_string(r.params_json, '$.env') END), e.env) IN ($3) ORDER BY a.at_ns DESC LIMIT 100;
+-- tumult-api/src/events.rs:feed(&every, &["prod".to_string()])
+SELECT a.*, g.name AS definition_name FROM "run_audit" AS "a" LEFT JOIN "runs" AS "r" ON r.id = a.run_id LEFT JOIN "run_registry" AS "g" ON g.id = r.registry_id LEFT JOIN (SELECT experiment_id, any_value(target_environment) AS env FROM spans GROUP BY 1) AS "e" ON e.experiment_id = r.experiment_id WHERE "a"."run_id" = $1 AND "a"."event" = $2 AND "a"."at_ns" < $3 AND (COALESCE((SELECT ar.env FROM approval_requests ar WHERE ar.run_id = r.id), (SELECT json_extract_string(ra.detail, '$.env') FROM run_audit ra WHERE ra.run_id = r.id AND ra.event = 'requested_context' ORDER BY ra.at_ns LIMIT 1), (CASE WHEN EXISTS (SELECT 1 FROM run_registry rg WHERE rg.id = r.registry_id AND rg.kind = 'gameday') THEN json_extract_string(r.params_json, '$.env') END), e.env) IN ($4)) ORDER BY "a"."at_ns" DESC LIMIT $5;
 
 -- tumult-api/src/forecast/metric.rs:series_sql(action_duration_p95)
 SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS bucket_s, quantile_cont(CAST(duration_ns AS DOUBLE), 0.95) AS value
