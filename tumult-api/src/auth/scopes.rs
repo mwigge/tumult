@@ -6,7 +6,9 @@ use crate::{
     sql_util::{bound_rows, with_reader},
     ApiState,
 };
+use sea_query::{Expr, JoinType, SelectStatement};
 use tumult_lake::bind::{Binds, Bound};
+use tumult_lake::query;
 
 /// Predicate for a query with runs aliased `r` and the telemetry join
 /// [`run_telemetry_join`] aliased `e`: the environment of the run, by the
@@ -22,6 +24,25 @@ pub(crate) fn run_scope_sql(scopes: &[String], binds: &mut Binds) -> String {
 /// The join that [`run_scope_sql`] reads the telemetry of a run `r` from.
 pub(crate) fn run_telemetry_join() -> String {
     tumult_lake::run_telemetry_join_sql("r", "e")
+}
+
+/// Keep the runs `r` of the statement `select`, built at run time, to the
+/// environments `scopes`: it joins the telemetry of the runs as `e`, as
+/// [`run_telemetry_join`] does, and keeps the rows of [`run_scope_sql`].
+/// Nothing for every environment.
+pub(crate) fn scope_runs(select: &mut SelectStatement, scopes: &[String]) {
+    if scopes.is_empty() {
+        return;
+    }
+    let mut binds = Binds::new();
+    let sql = run_scope_sql(scopes, &mut binds);
+    select
+        .join(
+            JoinType::LeftJoin,
+            query::table(Expr::cust(tumult_lake::RUN_TELEMETRY_SQL), "e"),
+            Expr::cust(tumult_lake::run_telemetry_on_sql("r", "e")),
+        )
+        .and_where(query::fragment(Bound { sql, binds }));
 }
 
 pub(crate) async fn authorize_run(
