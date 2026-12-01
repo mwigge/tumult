@@ -127,10 +127,12 @@ the default ports.
 | `docker-compose.kronika-collector.yml` | An optional collector that forwards to a tumultd on the host |
 | `docker-compose.grafana-full.yml` | Tempo, Mimir, Loki and Grafana; see the [Grafana guide](../docs/guides/grafana-stack.md) |
 | `docker-compose.demo.yml` | The one-command demo of `make demo`; see the [demo README](../demo/README.md) |
+| `docker-compose.demo-check.yml` | The demo collector while `make demo-check` runs: it also sends the traces to the daemon of the check |
 | `Dockerfile.tumult`, `Dockerfile.tumult-mcp`, `Dockerfile.tumultd` | The three published images |
 | `Dockerfile.sshd` | The SSH test target `tumult-sshd:lab`, also the stress-ng of the Pumba stress steps |
 | `Dockerfile.demo-*` | The images of the demo stack |
 | `tumult-collector/config.yaml` | The collector pipeline |
+| `tumult-collector/check.yaml` | The traces pipeline that `docker-compose.demo-check.yml` adds |
 | `signoz/` | SigNoz dashboards |
 
 ## When something goes wrong

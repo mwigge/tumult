@@ -38,6 +38,11 @@
 # joins the network of the demo, and each example sends its journal and its
 # definition there, as `tumult run` does with TUMULT_DAEMON_URL. With
 # STARMAP_URL the examples report to no daemon, and the DR check is skipped.
+# While the stack is up, the collector of the demo also sends its traces to
+# that daemon: it is made again with the second traces pipeline of
+# docker/docker-compose.demo-check.yml, and without it at the end. What it
+# sends to SigNoz stays the same. The Star Map check then asks for the
+# database of the demo app as an external peer (--ext-peers).
 # The project, its names and its ports are the same for every run, so one
 # check at a time has the stack: a second one waits for the first (up to
 # STARMAP_LOCK_WAIT seconds, 900 by default) on a lock file,
@@ -132,6 +137,12 @@ OWN_DAEMON=1
 [[ -n "$STARMAP_URL" ]] && OWN_DAEMON=0
 # Whether the stack came up: empty until it is tried, then up or failed.
 KRONIKA_STATE=""
+# The collector of the demo with the pipeline to the daemon of the stack.
+CHECK_COMPOSE="${REPO_ROOT}/docker/docker-compose.demo-check.yml"
+# 1 from when the collector is made again with that pipeline until it is
+# set back; EXT_PEERS is 1 when it took the pipeline.
+TRACES_ROUTED=0
+EXT_PEERS=0
 # What `exec` gives an example run: the daemon to report to, by name, so
 # the token is on no command line. Empty while no daemon of the check is in
 # the demo network.
@@ -491,8 +502,9 @@ kronika_unlock() {
 }
 
 # Remove the check stack once, however the script ends, and let the next
-# check have its turn.
+# check have its turn. The collector lets go of its daemon first.
 kronika_cleanup() {
+  unroute_traces
   if [[ -n "$KRONIKA_WAITER" ]]; then
     kill "$KRONIKA_WAITER" 2>/dev/null || true
     KRONIKA_WAITER=""
@@ -598,6 +610,31 @@ join_demo_network() {
   pass "krönika stack: its daemon joined the network ${DEMO_NETWORK}, and the examples report to it"
 }
 
+# Let the traces of the demo reach the daemon of the stack too: the
+# collector of the demo is made again with a second traces pipeline, to
+# that daemon with the ingest token of the stack. Its other pipelines,
+# SigNoz among them, stay as they are.
+route_traces() {
+  local log
+  TRACES_ROUTED=1
+  if ! log="$($COMPOSE -f "$CHECK_COMPOSE" up -d --no-deps tumult-collector </dev/null 2>&1)"; then
+    fail "collector: it did not start with the pipeline to the daemon of the stack: ${log##*$'\n'}"
+    return 1
+  fi
+  EXT_PEERS=1
+  pass "collector: the traces of the demo go to the daemon of the stack too"
+}
+
+# Make the collector of the demo again as the demo has it.
+unroute_traces() {
+  [[ $TRACES_ROUTED -eq 1 ]] || return 0
+  TRACES_ROUTED=0
+  EXT_PEERS=0
+  if ! $COMPOSE up -d --no-deps tumult-collector </dev/null >/dev/null 2>&1; then
+    warn "collector: it still has the pipeline to the daemon of the check; run: ${COMPOSE} up -d tumult-collector"
+  fi
+}
+
 # Ask the daemon the DR examples reported to what they left there. A daemon
 # named by STARMAP_URL got no run of the examples, so nothing is asked.
 assert_dr() {
@@ -627,9 +664,10 @@ assert_dr() {
 # started and removes; a daemon named by STARMAP_URL is read, never written.
 assert_starmap() {
   local rc=0 out
-  local -a write=()
+  local -a flags=()
+  [[ $EXT_PEERS -eq 1 ]] && flags+=(--ext-peers)
   if [[ $OWN_DAEMON -eq 1 ]]; then
-    write=(--write)
+    flags+=(--write)
     # A stack that did not come up is not tried again.
     if [[ "$KRONIKA_STATE" == failed ]]; then
       fail "star map: not checked: the Krönika daemon did not come up"
@@ -638,7 +676,7 @@ assert_starmap() {
     own_daemon || return 1
   fi
   out="$(STARMAP_TOKEN="${STARMAP_TOKEN:-}" python3 "${REPO_ROOT}/scripts/starmap-check.py" \
-    "$STARMAP_URL" --wait "$STARMAP_WAIT" ${write[@]+"${write[@]}"} 2>&1)" || rc=1
+    "$STARMAP_URL" --wait "$STARMAP_WAIT" ${flags[@]+"${flags[@]}"} 2>&1)" || rc=1
   if [[ -z "$out" ]]; then
     fail "star map — the check printed nothing"
     rc=1
@@ -710,8 +748,8 @@ fi
 
 if [[ $OWN_DAEMON -eq 1 ]]; then
   echo ""
-  echo "Bringing up the Krönika demo the DR examples report to..."
-  if ! own_daemon || ! join_demo_network; then
+  echo "Bringing up the Krönika demo the DR examples and the traces of the demo report to..."
+  if ! own_daemon || ! join_demo_network || ! route_traces; then
     record_fail
   fi
 fi
