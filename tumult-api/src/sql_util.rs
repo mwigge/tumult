@@ -9,9 +9,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::Json;
+use sea_query::{Expr, ExprTrait, IntoColumnRef};
 use serde_json::{json, Value};
 use tumult_lake::bind::{Binds, Bound};
-use tumult_lake::query::Built;
+use tumult_lake::query::{fragment, Built};
 use tumult_lake::{scope, Reader, SqlParam, Store};
 
 // ---------------------------------------------------------------------------
@@ -124,9 +125,32 @@ pub(crate) fn run_outcome_where(
     ))
 }
 
+/// The `outcome` filter of [`run_outcome_where`] for a statement built at
+/// run time, its ending bound.
+///
+/// # Errors
+/// The message of the `400` answer when `outcome` is no ending of a run.
+pub(crate) fn run_outcome_filter(outcome: &str, span: &str, log: &str) -> Result<Expr, String> {
+    let mut binds = Binds::new();
+    let sql = run_outcome_where(outcome, span, log, &mut binds)?;
+    Ok(fragment(Bound { sql, binds }))
+}
+
 /// Time-window predicate on `ts_ns`.
 pub(crate) fn w(from: i64, to: i64) -> String {
     format!("ts_ns >= {from} AND ts_ns < {to}")
+}
+
+/// The rows whose time `column` falls in the window `[from, to)`, for a
+/// statement built at run time: the two ends, each bound.
+pub(crate) fn in_window<C>(column: C, (from, to): (i64, i64)) -> [Expr; 2]
+where
+    C: IntoColumnRef + Clone,
+{
+    [
+        Expr::col(column.clone()).gte(from),
+        Expr::col(column).lt(to),
+    ]
 }
 
 /// The run pass rate, as an SQL aggregate over runs, by the rule of the

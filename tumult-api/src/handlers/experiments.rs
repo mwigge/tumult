@@ -14,7 +14,7 @@ use tumult_lake::{scope, Reader, SqlParam};
 
 use crate::auth::Principal;
 use crate::sql_util::{
-    bound_rows, built_rows, env_trace_exists, internal, invalid_range, run_outcome_where, windows,
+    bound_rows, built_rows, env_trace_exists, internal, invalid_range, run_outcome_filter, windows,
     with_reader,
 };
 use crate::ApiState;
@@ -218,15 +218,13 @@ fn shared_filters(
     filters
 }
 
-/// The `outcome` filter on the runs, by the rule of [`run_outcome_where`].
+/// The `outcome` filter on the runs, by the rule of [`run_outcome_filter`].
 ///
 /// # Errors
 ///
 /// The message of the `400` answer for an outcome a run cannot have.
 fn outcome_filter(outcome: &str) -> Result<Expr, String> {
-    let mut binds = Binds::new();
-    let sql = run_outcome_where(outcome, RUNS.table, "l", &mut binds)?;
-    Ok(fragment(Bound { sql, binds }))
+    run_outcome_filter(outcome, RUNS.table, "l")
 }
 
 /// The runs whose steps injected the fault `fault`. A step carries the
