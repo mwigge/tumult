@@ -61,23 +61,21 @@ impl LockedReader {
     }
 
     /// [`Self::open`], with `pause` run before each new attempt. A test
-    /// counts the pauses through it; [`Self::open`] sleeps.
+    /// counts the pauses through it; [`Self::open`] sleeps. The attempts
+    /// are counted by the loop itself, so the open always ends.
     fn open_pausing(path: &Path, mut pause: impl FnMut()) -> Result<Self, LockedReaderError> {
-        let mut attempt = 1;
-        loop {
+        for attempt in 1..=OPEN_ATTEMPTS {
             let config = Config::default()
                 .access_mode(AccessMode::ReadOnly)
                 .and_then(|c| c.enable_external_access(false))
                 .map_err(|e| LockedReaderError::Open(e.to_string()))?;
             match Connection::open_with_flags(path, config) {
                 Ok(conn) => return Ok(Self { conn }),
-                Err(err) if is_lock_conflict(&err) && attempt < OPEN_ATTEMPTS => {
-                    pause();
-                    attempt += 1;
-                }
+                Err(err) if is_lock_conflict(&err) && attempt < OPEN_ATTEMPTS => pause(),
                 Err(err) => return Err(LockedReaderError::Open(err.to_string())),
             }
         }
+        unreachable!("the last attempt returns")
     }
 
     /// Run a read-only query and return each row as a JSON object
