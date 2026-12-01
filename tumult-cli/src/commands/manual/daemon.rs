@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
-use reqwest::{Method, RequestBuilder};
+use reqwest::{Method, RequestBuilder, StatusCode};
 use serde_json::Value;
 
 /// Env var naming the daemon base URL.
@@ -66,6 +66,17 @@ impl Daemon {
         answer(self.request(Method::GET, path).query(query), path).await
     }
 
+    /// `GET path?query`, the text of the answer, such as a TOML file.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the daemon cannot be reached or does not
+    /// answer with success.
+    pub async fn get_text(&self, path: &str, query: &[(&str, String)]) -> Result<String> {
+        let (_, text) = success(self.request(Method::GET, path).query(query), path).await?;
+        Ok(text)
+    }
+
     /// `POST path` with `body` as JSON, the JSON answer.
     ///
     /// # Errors
@@ -100,6 +111,14 @@ impl Daemon {
 /// Send `request` and read its answer: the JSON of a success, else an
 /// error with the status and what the daemon said.
 async fn answer(request: RequestBuilder, path: &str) -> Result<Value> {
+    let (status, text) = success(request, path).await?;
+    serde_json::from_str(&text)
+        .with_context(|| format!("{path} answered HTTP {status} with a body that is not JSON"))
+}
+
+/// Send `request` and read its answer: the status and text of a success,
+/// else an error with the status and what the daemon said.
+async fn success(request: RequestBuilder, path: &str) -> Result<(StatusCode, String)> {
     let resp = request
         .send()
         .await
@@ -111,8 +130,7 @@ async fn answer(request: RequestBuilder, path: &str) -> Result<Value> {
     if !status.is_success() {
         bail!("{path} answered HTTP {status}: {}", said(&text));
     }
-    serde_json::from_str(&text)
-        .with_context(|| format!("{path} answered HTTP {status} with a body that is not JSON"))
+    Ok((status, text))
 }
 
 /// What an error answer says: its `error` field, or the text itself (a

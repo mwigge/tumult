@@ -67,7 +67,7 @@ pub use mcp::{cmd_mcp_serve, Transport as McpTransportKind};
 pub use new::{cmd_new, cmd_templates};
 pub use topology::{
     cmd_topology_discover_k8s, cmd_topology_import, cmd_topology_lineage, cmd_topology_map,
-    cmd_topology_recommend,
+    cmd_topology_recommend, cmd_topology_suggest, SuggestRange,
 };
 pub use trend::{cmd_export, cmd_trend};
 pub use types::{

@@ -7,13 +7,63 @@
 //! over the same store the MCP server exposes, so operator and agent always
 //! see the same picture. `discover-k8s` drafts a *proposed* topology TOML
 //! from a live cluster's Services — it never writes the store or graph;
-//! its output is input to human review and then `import`.
+//! its output is input to human review and then `import`. `suggest` drafts
+//! a topology TOML from the calls between services: the declared topology
+//! with each call it lacks. It reads through the daemon, or a stopped lake,
+//! and never writes either.
 
 use std::path::Path;
 
 use anyhow::{anyhow, bail, Result};
 
 use super::chaosgraph::{emit, resolve_store};
+use super::manual::Daemon;
+
+/// Env var naming the daemon base URL.
+const DAEMON_URL_ENV: &str = "TUMULT_DAEMON_URL";
+/// The route of the daemon that answers `topology suggest`.
+const SUGGEST_ROUTE: &str = "/api/topology/suggest";
+/// What a suggestion beside the process that holds the lake can do instead.
+const LAKE_IN_USE_WAYS_OUT: &str = "no topology was suggested: set TUMULT_DAEMON_URL to ask the \
+     daemon that holds the lake (GET /api/topology/suggest), or stop that process first";
+
+/// The window of calls `topology suggest` reads: the ranges of the Star Map.
+#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SuggestRange {
+    #[value(name = "24h")]
+    Day,
+    #[value(name = "7d")]
+    Week,
+    #[value(name = "14d")]
+    TwoWeeks,
+    #[value(name = "30d")]
+    Month,
+}
+
+impl SuggestRange {
+    /// The range as the daemon takes it and the file names it.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Day => "24h",
+            Self::Week => "7d",
+            Self::TwoWeeks => "14d",
+            Self::Month => "30d",
+        }
+    }
+
+    /// The length of the window in seconds.
+    #[must_use]
+    pub fn seconds(self) -> i64 {
+        let days = match self {
+            Self::Day => 1,
+            Self::Week => 7,
+            Self::TwoWeeks => 14,
+            Self::Month => 30,
+        };
+        days * 86_400
+    }
+}
 
 /// `topology import`: parse and persist a declared topology TOML file,
 /// replacing the previous declared topology (idempotent).
@@ -80,6 +130,107 @@ fn emit_proposed(toml: &str, service_count: usize, output: Option<&Path>) -> Res
         }
         None => crate::out!("{toml}"),
     }
+    Ok(())
+}
+
+/// `topology suggest`: the declared topology with each call between
+/// services of `range` that it does not declare, as a topology TOML for a
+/// person to review before `topology import`, to stdout or `output`.
+///
+/// It asks the daemon at `daemon_url`, else at `TUMULT_DAEMON_URL`, with
+/// the token of `TUMULT_DAEMON_TOKEN`. Without a daemon it reads the lake
+/// at `store` read-only, which must be stopped: a lake that another
+/// process holds is refused with the way through the daemon. A suggestion
+/// is never evidence; nothing is written to the lake.
+///
+/// # Errors
+///
+/// Returns an error if the daemon refuses or cannot be reached, if the
+/// lake is missing, held or cannot be read, or if `output` cannot be
+/// written.
+pub async fn cmd_topology_suggest(
+    range: SuggestRange,
+    output: Option<&Path>,
+    daemon_url: Option<&str>,
+    store: Option<&Path>,
+) -> Result<()> {
+    let toml = match daemon_base(daemon_url, std::env::var(DAEMON_URL_ENV).ok()) {
+        Some(base) => {
+            let query = [("range", range.as_str().to_string())];
+            Daemon::connect(Some(&base))?
+                .get_text(SUGGEST_ROUTE, &query)
+                .await?
+        }
+        None => suggest_from_lake(store, range)?,
+    };
+    emit_suggestion(&toml, output)
+}
+
+/// The daemon to ask: `flag`, else `env`, when either names one.
+fn daemon_base(flag: Option<&str>, env: Option<String>) -> Option<String> {
+    flag.map(str::to_owned)
+        .or(env)
+        .filter(|base| !base.trim().is_empty())
+}
+
+/// The suggestion of the stopped lake at `store`, read as the daemon
+/// reads it, over every environment.
+fn suggest_from_lake(store: Option<&Path>, range: SuggestRange) -> Result<String> {
+    let lake = resolve_store(store)?;
+    if !lake.exists() {
+        bail!("store not found: {}", lake.display());
+    }
+    refuse_a_lake_in_use(&lake)?;
+    let reader = tumult_lake::Store::at(&lake)
+        .read_only()
+        .map_err(|e| match e {
+            tumult_lake::StoreError::StoreLocked { .. } => {
+                anyhow::Error::new(e).context(LAKE_IN_USE_WAYS_OUT)
+            }
+            other => anyhow!("cannot read the lake at {}: {other}", lake.display()),
+        })?;
+    let to_ns = tumult_lake::lake::now_ns();
+    let from_ns = to_ns - range.seconds() * 1_000_000_000;
+    reader
+        .suggest_topology(range.as_str(), from_ns, to_ns, &[])
+        .map_err(|e| {
+            anyhow!(
+                "cannot read the suggestion from the lake at {}: {e}",
+                lake.display()
+            )
+        })
+}
+
+/// Fail when another process holds the writer lock of `lake`: most often
+/// a running tumultd, which may hold changes the file does not show yet.
+/// The lock is let go at once. A lock file that cannot be opened, as in a
+/// folder this user may only read, tells nothing, and the read goes on.
+fn refuse_a_lake_in_use(lake: &Path) -> Result<()> {
+    match tumult_lake::LakeLock::acquire(lake) {
+        Err(tumult_lake::LockError::InUse(in_use)) => {
+            Err(anyhow::Error::new(in_use).context(LAKE_IN_USE_WAYS_OUT))
+        }
+        Ok(_) | Err(tumult_lake::LockError::Io { .. }) => Ok(()),
+    }
+}
+
+/// Write the suggestion to `output` and say where, or print it as it is.
+fn emit_suggestion(toml: &str, output: Option<&Path>) -> Result<()> {
+    let Some(path) = output else {
+        crate::out!("{toml}");
+        return Ok(());
+    };
+    std::fs::write(path, toml).map_err(|e| {
+        anyhow!(
+            "cannot write the suggested topology to {}: {e}",
+            path.display()
+        )
+    })?;
+    crate::outln!(
+        "suggested topology written to {}: review it, then run `tumult topology import {}`",
+        path.display(),
+        path.display()
+    );
     Ok(())
 }
 
