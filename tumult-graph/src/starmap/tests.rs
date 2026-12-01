@@ -1853,9 +1853,15 @@ fn a_register_function_is_a_declared_entity_owned_by_its_unit() {
 
 #[test]
 fn a_register_function_is_implemented_by_the_services_the_caller_resolved() {
+    // A service of another entity, in another environment, seen later.
+    let other = ServiceRow {
+        environment: Some("aaa".to_string()),
+        last_seen_ns: 2_000,
+        ..svc_ent("other", "cif-0009")
+    };
     let inputs = StarInputs {
         org_units: org(),
-        services: vec![svc("checkout-api")],
+        services: vec![svc("checkout-api"), other],
         functions: vec![function(
             "cif-0042",
             "critical",
@@ -1884,9 +1890,16 @@ fn a_register_function_is_implemented_by_the_services_the_caller_resolved() {
     assert_eq!(archive.kind, StarKind::Service);
     assert!(archive.declared, "named by the register only");
     let entity = node(&map, "ent:cif-0042");
-    assert_eq!(entity.env.as_deref(), Some("demo"), "from its services");
+    assert_eq!(
+        entity.env.as_deref(),
+        Some("demo"),
+        "from its services only"
+    );
     assert_eq!(entity.last_seen_ns, Some(1_000));
     assert_eq!(entity.parent.as_deref(), Some("org:(unassigned)"));
+    let reported = node(&map, "ent:cif-0009");
+    assert_eq!(reported.env.as_deref(), Some("aaa"), "from its own service");
+    assert_eq!(reported.last_seen_ns, Some(2_000));
 }
 
 #[test]
