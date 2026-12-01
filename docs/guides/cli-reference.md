@@ -438,7 +438,7 @@ compliance lineage and the next faults to inject. Each subcommand except
 
 | Subcommand | Flags (default) | What it does |
 |---|---|---|
-| `import <PATH>` | | Read a topology TOML (services and `depends_on`) into the store |
+| `import <PATH>` | | Read a topology TOML (services and `depends_on`) into the store. It replaces the declared services and edges: a service the file leaves out is no longer declared |
 | `discover-k8s` | `--namespace` (repeat; all but `kube-system`), `--output <OUTPUT>` | Propose a topology TOML from the Services of a live cluster. Never writes the store |
 | `suggest` | `--range` (`7d`, or `24h`, `14d`, `30d`), `--output <OUTPUT>`, `--daemon-url <DAEMON_URL>` | Propose a topology TOML from the calls between services: the declared topology, plus each call it does not declare with its counts. Asks the daemon when one is set, else reads a stopped lake. Never writes the store |
 | `map` | `--framework`, `--control`, `--format` (`text`, or `mermaid`, `json`), `--no-recommend`, `--limit` (`3`) | Draw the service map with its compliance state |

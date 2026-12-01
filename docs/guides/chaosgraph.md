@@ -104,8 +104,11 @@ tumult topology import topology.toml
 
 Every `depends_on` name must be declared in the same file. Name services
 the way your experiments do (`upstream = "api:8080"` becomes `svc:api`).
-Import again to replace the whole topology. `tumult topology discover-k8s`
-proposes a file from the Services of a cluster for you to review.
+Import again to replace the whole topology: the declared services and
+their edges. A service that the new file leaves out is no longer declared.
+Its runs and their evidence stay, and so does the service when a run
+targets it. `tumult topology discover-k8s` proposes a file from the
+Services of a cluster for you to review.
 
 ### Suggest it from the calls
 
