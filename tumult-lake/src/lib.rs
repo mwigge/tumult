@@ -107,6 +107,8 @@ mod sightings;
 mod sql;
 #[cfg(feature = "duckdb")]
 mod store;
+#[cfg(feature = "duckdb")]
+mod suggest;
 pub mod telemetry;
 #[cfg(feature = "duckdb")]
 mod version_order;
