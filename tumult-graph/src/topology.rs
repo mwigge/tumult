@@ -6,13 +6,19 @@
 //! edges come from a reviewed file (default `~/.tumult/topology.toml`), so
 //! the map's shape is as trustworthy as the repo that commits it. Service
 //! names are normalized exactly like run-derived hosts so `svc:` ids from
-//! experiment runs collide (join) with declared ones.
+//! experiment runs collide (join) with declared ones. [`suggest_topology`]
+//! drafts such a file from the calls between services for a person to
+//! review; it declares nothing.
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 use crate::model::{Edge, EdgeRel, GraphDelta, Node, NodeKind};
 use crate::service::normalize_service;
+
+mod suggest;
+
+pub use suggest::{declared_topology, suggest_topology};
 
 /// Sentinel `run_id` under which declared-topology edges are stored, so the
 /// whole topology sub-graph can be cleared and re-imported on demand.
