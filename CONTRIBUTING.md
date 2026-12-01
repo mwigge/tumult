@@ -105,44 +105,6 @@ report with its file and names the first line that differs.
 `TUMULT_BLESS=1 cargo test -p <crate>` writes the files again: read the
 difference before you commit it.
 
-### The SQL corpus
-
-Every SQL statement a crate runs on the lake is in its SQL corpus,
-`tests/golden/sql-corpus.sql`, under the file and the item that hold it.
-
-- A statement is a named const, or a function that builds it. It is never a
-  literal passed straight to `execute` or a query. In `tumult-lake` the
-  consts live in the `sql` module.
-- Each file lists its statements in a `sql_corpus()` function, with
-  `tumult_test_utils::sql_statements!`: a builder with fixed sample
-  arguments, a fragment inside a statement with `sql_fragment!`.
-- A test of the crate prepares every statement on a fresh lake, so a wrong
-  table or column fails with the name of its statement. It then compares
-  the text with the kept file: `TUMULT_BLESS=1 cargo test -p <crate> --
-  sql_corpus` writes it again.
-- CI and `make precommit` lint the files with sqlfluff and the settings in
-  `.sqlfluff-corpus`. A rule that the corpus does not follow is left out
-  there, with its reason.
-- A value from a request, a row or a file is a bound parameter, never part
-  of the text. A statement built from parts asks
-  `tumult_lake::bind::Binds` for the placeholder of each value. A search
-  binds a pattern from `like_contains` with `ILIKE ... ESCAPE '\'`.
-  `scripts/check-sql-quoting.py` fails on a value quoted into SQL by hand;
-  a file that must write a value as SQL text is listed in the script.
-- A reader whose filters or sort a request chooses builds its statement
-  with sea-query, as `GET /api/experiments` does. `tumult_lake::query`
-  renders it with the Postgres builder, which puts every name in double
-  quotes and binds every value as `$n`. A text fragment with its own
-  `Binds`, such as a scope, joins it through `query::fragment`. A search
-  uses `query::ilike`. Its `sql_corpus()` renders it with fixed sample
-  filters. All other SQL stays as text in named consts.
-- A rule of the lake that is a whole query, such as the telemetry of the
-  runs, joins a built statement as a table through `query::table`. Every
-  value of a built statement is bound, the window and the limit too.
-- The builder reads text in square brackets as a quoted name, so a `$n`
-  inside `[ ]` of a fragment is not a placeholder. Read a map with a bound
-  key as `map_extract_value(map, $1)`, which is what `map[key]` reads.
-
 Time and isolation:
 
 - No `sleep` to wait for something. Wait on the event or poll with a
@@ -164,6 +126,26 @@ Time and isolation:
 - The suite passes under both `cargo nextest run` and `cargo test`.
 - An ignored or skipped test carries a reason that names the CI job that
   runs it. `.only`, `fdescribe` and `fit` are never committed.
+
+### The SQL corpus
+
+Every SQL statement that tumult-lake, tumult-graph and tumult-api run on the
+lake is in the SQL corpus of the crate, `tests/golden/sql-corpus.sql`. The
+[SQL guide](docs/reference/sql-guide.md) says where SQL lives, how values
+are bound, the shared rules of the lake, the query builder, how to add a
+schema step and how to act on a store error.
+
+- A statement is a named const, or a function that builds it, listed in
+  the `sql_corpus()` of its file. It is never a literal passed straight
+  to `execute` or a query.
+- A value from a request, a row or a file is a bound parameter, never part
+  of the text. `scripts/check-sql-quoting.py` fails on a value quoted into
+  SQL by hand.
+- A test of the crate prepares every statement on a fresh lake, then
+  compares the text with the kept file.
+  `TUMULT_BLESS=1 cargo test -p <crate> -- sql_corpus` writes it again.
+- CI and `make precommit` lint the files with sqlfluff and the settings in
+  `.sqlfluff-corpus`.
 
 ### Mutation tests
 
