@@ -366,10 +366,25 @@ pub fn run_root_sql(span: &str) -> String {
 #[must_use]
 pub fn run_completion_join_sql(root: &str, log: &str, since_ns: Option<i64>) -> String {
     let completions = since_ns.map_or_else(
-        || "run_completions".to_string(),
+        || RUN_COMPLETIONS.to_string(),
         |ns| format!("({})", run_completions_sql(Some(ns))),
     );
-    format!("LEFT JOIN {completions} AS {log} ON {root}.experiment_id = {log}.experiment_id")
+    format!(
+        "LEFT JOIN {completions} AS {log} ON {}",
+        run_completion_on_sql(root, log)
+    )
+}
+
+/// The view of the last completion log of each run, that
+/// [`run_completion_join_sql`] joins when it reads no window. A statement
+/// built at run time joins it by name, on [`run_completion_on_sql`].
+pub const RUN_COMPLETIONS: &str = "run_completions";
+
+/// The condition of [`run_completion_join_sql`]: `log` is the completion
+/// log of the run whose root is `root`.
+#[must_use]
+pub fn run_completion_on_sql(root: &str, log: &str) -> String {
+    format!("{root}.experiment_id = {log}.experiment_id")
 }
 
 /// The SQL expression for the environment a run of the daemon ran in: the

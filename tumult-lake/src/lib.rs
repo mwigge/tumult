@@ -84,6 +84,8 @@ mod manual;
 mod migrate;
 #[cfg(feature = "duckdb")]
 mod perf;
+#[cfg(feature = "duckdb")]
+pub mod query;
 pub mod query_row;
 #[cfg(feature = "duckdb")]
 mod reader;
@@ -168,9 +170,10 @@ pub use runs::{rollback_status, run_state, NewRun, RegisteredDefinition};
 pub use schedules::ScheduleRow;
 #[cfg(feature = "duckdb")]
 pub use schema::{
-    hypothesis_met_sql, mean_recovery_time_sql, run_completion_join_sql, run_completions_sql,
-    run_environment_sql, run_outcome_sql, run_pass_rate_sql, run_root_sql, run_telemetry_join_sql,
-    run_verdict, run_verdict_sql, RunVerdict, CURRENT_SCHEMA_VERSION,
+    hypothesis_met_sql, mean_recovery_time_sql, run_completion_join_sql, run_completion_on_sql,
+    run_completions_sql, run_environment_sql, run_outcome_sql, run_pass_rate_sql, run_root_sql,
+    run_telemetry_join_sql, run_verdict, run_verdict_sql, RunVerdict, CURRENT_SCHEMA_VERSION,
+    RUN_COMPLETIONS,
 };
 #[cfg(feature = "duckdb")]
 pub use sightings::{StoredVersions, VersionSighting, REDEPLOY_GAP};

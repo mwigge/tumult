@@ -17,6 +17,7 @@ mod endpoints;
 mod entities;
 mod events;
 mod evidence;
+mod experiments_list;
 mod faults;
 mod forecast;
 mod gamedays;

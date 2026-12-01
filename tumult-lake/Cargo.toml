@@ -20,6 +20,7 @@ duckdb = [
     "dep:dirs-next",
     "dep:serde",
     "dep:serde_json",
+    "dep:sea-query",
     "dep:sha2",
     "dep:tumult-graph",
     "dep:tracing",
@@ -31,6 +32,7 @@ tumult-graph = { path = "../tumult-graph", optional = true }
 arrow = { workspace = true, optional = true }
 parquet = { workspace = true, optional = true }
 duckdb = { workspace = true, optional = true }
+sea-query = { workspace = true, optional = true }
 thiserror.workspace = true
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }

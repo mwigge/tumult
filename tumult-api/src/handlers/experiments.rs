@@ -1,25 +1,28 @@
 //! `GET /api/experiments` (+ `/windows`, `/{id}`) and `GET /api/dimensions`.
 
-use crate::error::ApiError;
+use crate::error::{bad_request, ApiError};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::{Extension, Json};
+use sea_query::{Asterisk, Expr, ExprTrait, JoinType, Order, SelectStatement, UnionType};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tumult_lake::bind::{like_contains, Binds, Bound};
+use tumult_lake::query::{fragment, ilike, Built};
 use tumult_lake::{scope, Reader, SqlParam};
 
 use crate::auth::Principal;
 use crate::sql_util::{
-    bound_rows, env_trace_exists, invalid_range, run_outcome_where, windows, with_reader,
+    bound_rows, built_rows, env_trace_exists, internal, invalid_range, run_outcome_where, windows,
+    with_reader,
 };
 use crate::ApiState;
 
 // ---------------------------------------------------------------------------
 // GET /api/experiments + /api/experiments/{id}
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 pub(crate) struct ExperimentParams {
     range: Option<String>,
     outcome: Option<String>,
@@ -39,12 +42,13 @@ fn short_enough(field: &str, value: &str) -> Result<(), ApiError> {
     if value.chars().count() <= MAX_TEXT_FILTER {
         return Ok(());
     }
-    Err(crate::error::bad_request(format!(
+    Err(bad_request(format!(
         "{field} too long (max {MAX_TEXT_FILTER} chars)"
     )))
 }
 
-/// The run-root ↔ completed-log join used by the list and detail queries.
+/// The run-root ↔ completed-log join used by the detail queries. The list
+/// builds the same join in [`runs_list`].
 /// `run_roots` holds the root span of a run, or a root built from its
 /// journal when the run sent no trace, and the join of the lake
 /// ([`tumult_lake::run_completion_join_sql`]) the last completion log of
@@ -75,108 +79,225 @@ pub(crate) async fn experiments(
     Extension(principal): Extension<Principal>,
     Query(params): Query<ExperimentParams>,
 ) -> Result<Json<Value>, ApiError> {
-    let bad = |msg: String| -> ApiError {
-        (StatusCode::BAD_REQUEST, Json(json!({"error": msg})))
-            .into_response()
-            .into()
+    let window = match &params.range {
+        Some(range) => Some(
+            windows(range)
+                .ok_or_else(|| bad_request(invalid_range(range)))?
+                .0,
+        ),
+        None => None,
     };
-    // One set of values for the whole statement, both branches.
-    let mut binds = Binds::new();
-    let mut wheres = vec![tumult_lake::run_root_sql("s")];
-    // Per-user environment scoping (empty scopes = all environments).
-    if let Some(env) = scope::in_list("s.target_environment", &principal.env_scopes, &mut binds) {
-        wheres.push(env);
-    }
-    if let Some(range) = &params.range {
-        let Some((cur, _)) = windows(range) else {
-            return Err(bad(invalid_range(range)));
-        };
-        wheres.push(window_where_sql("s.ts_ns", cur));
-    }
-    if let Some(outcome) = &params.outcome {
-        wheres.push(run_outcome_where(outcome, "s", "l", &mut binds).map_err(bad)?);
-    }
-    if let Some(target) = &params.target {
-        wheres.push(equals_sql("s.target_system", target, &mut binds));
-    }
-    if let Some(fault) = &params.fault {
-        // Child spans (actions/probes) carry the fault but not experiment_id —
-        // they correlate with the run through trace_id.
-        wheres.push(fault_where_sql(fault, &mut binds));
-    }
+    let stmt = experiments_sql(&params, &principal.env_scopes, window)?;
+    let rows = with_reader(&state.db_path, move |reader| built_rows(reader, &stmt)).await?;
+    Ok(Json(json!({"count": rows.len(), "experiments": rows})))
+}
+
+/// The most rows the list holds, the newest.
+const LIST_LIMIT: u64 = 500;
+
+/// The statement of the list for the request `params` of a user who sees
+/// the environments `scopes`. `window` is the `[from, to)` of its `range`.
+/// It is built with sea-query, and every value of the request is bound.
+///
+/// # Errors
+///
+/// The `400` answer for a filter the list does not take.
+fn experiments_sql(
+    params: &ExperimentParams,
+    scopes: &[String],
+    window: Option<(i64, i64)>,
+) -> Result<Built, ApiError> {
+    let outcome = match &params.outcome {
+        Some(outcome) => Some(outcome_filter(outcome).map_err(bad_request)?),
+        None => None,
+    };
     if let Some(q) = &params.q {
         short_enough("q", q)?;
-        wheres.push(like_sql(
-            "s.experiment_name",
-            "s.experiment_id",
-            q,
-            &mut binds,
-        ));
     }
     if let Some(name) = &params.name {
         if name.is_empty() {
-            return Err(bad("name must not be empty".into()));
+            return Err(bad_request("name must not be empty"));
         }
         short_enough("name", name)?;
-        wheres.push(equals_sql("s.experiment_name", name, &mut binds));
     }
     let origin = params.origin.as_deref();
-    if let Some(o) = origin {
-        if o != "automated" && o != "manual" {
-            return Err(bad(format!(
-                "invalid origin {o:?}; expected automated|manual"
-            )));
-        }
+    if let Some(o) = origin.filter(|o| *o != "automated" && *o != "manual") {
+        return Err(bad_request(format!(
+            "invalid origin {o:?}; expected automated|manual"
+        )));
     }
     // Manual records that are not drafts join the view unless explicitly
     // excluded; they have no tumult outcome/fault taxonomy, so those two
     // filters drop the manual branch entirely (documented behaviour).
-    let include_manual =
-        origin != Some("automated") && params.outcome.is_none() && params.fault.is_none();
-    let include_spans = origin != Some("manual");
+    let include_manual = origin != Some("automated") && outcome.is_none() && params.fault.is_none();
+    let include_runs = origin != Some("manual");
+    let filters = |branch: &Branch| shared_filters(branch, params, scopes, window);
 
-    let spans_sql = spans_list_sql(&wheres);
-
-    let sql = if !include_manual {
-        spans_only_sql(&spans_sql)
+    let mut statement = if !include_manual {
+        let mut runs = runs_list(filters(&RUNS), outcome, params.fault.as_deref());
+        runs.order_by((RUNS.table, RUNS.started), Order::Desc);
+        runs
+    } else if !include_runs {
+        let mut records = records_list(filters(&RECORDS));
+        records.order_by("started_ns", Order::Desc);
+        records
     } else {
-        // The manual branch mirrors the span columns; range/target/q filters
-        // map onto the manual columns. A draft is still being written: it
-        // is no test yet, so it is not on the list.
-        if !include_spans {
-            // The manual branch alone reads only the values it binds.
-            binds = Binds::new();
-        }
-        let mut mwheres = vec!["m.status <> 'draft'".to_string()];
-        if let Some(env) = scope::in_list("m.target_environment", &principal.env_scopes, &mut binds)
-        {
-            mwheres.push(env);
-        }
-        if let Some(range) = &params.range {
-            let Some((cur, _)) = windows(range) else {
-                return Err(bad(invalid_range(range)));
-            };
-            mwheres.push(window_where_sql("m.executed_at_ns", cur));
-        }
-        if let Some(target) = &params.target {
-            mwheres.push(equals_sql("m.target_system", target, &mut binds));
-        }
-        if let Some(q) = &params.q {
-            mwheres.push(like_sql("m.experiment_name", "m.id", q, &mut binds));
-        }
-        if let Some(name) = &params.name {
-            mwheres.push(equals_sql("m.experiment_name", name, &mut binds));
-        }
-        let manual_sql = manual_list_sql(&mwheres);
-        if include_spans {
-            both_sql(&spans_sql, &manual_sql)
-        } else {
-            manual_only_sql(&manual_sql)
-        }
+        let mut both = runs_list(filters(&RUNS), None, None);
+        both.union(UnionType::All, records_list(filters(&RECORDS)));
+        sea_query::Query::select()
+            .column(Asterisk)
+            .from_subquery(both, "u")
+            .order_by("started_ns", Order::Desc)
+            .to_owned()
     };
-    let stmt = Bound { sql, binds };
-    let rows = with_reader(&state.db_path, move |reader| bound_rows(reader, &stmt)).await?;
-    Ok(Json(json!({"count": rows.len(), "experiments": rows})))
+    statement.limit(LIST_LIMIT);
+    Built::select(&statement).map_err(|e| internal(e.to_string()))
+}
+
+/// Where a branch of the list keeps what its filters read. The target, the
+/// name and the environment of a run have the same column names in both.
+struct Branch {
+    /// The alias of the table of the branch.
+    table: &'static str,
+    /// The column of the start of a run, in epoch ns.
+    started: &'static str,
+    /// The column of the id of a run.
+    id: &'static str,
+}
+
+/// The runs the lake recorded, by their roots.
+const RUNS: Branch = Branch {
+    table: "s",
+    started: "ts_ns",
+    id: "experiment_id",
+};
+
+/// The manual records.
+const RECORDS: Branch = Branch {
+    table: "m",
+    started: "executed_at_ns",
+    id: "id",
+};
+
+impl Branch {
+    /// The column `name` of the table of the branch.
+    fn col(&self, name: &'static str) -> Expr {
+        Expr::col((self.table, name))
+    }
+}
+
+/// The filters both branches take, on the columns of `branch`: the scopes
+/// of the user, the window, the target, the search and the name. A search
+/// matches the name or the id, where `%` and `_` match only themselves.
+fn shared_filters(
+    branch: &Branch,
+    params: &ExperimentParams,
+    scopes: &[String],
+    window: Option<(i64, i64)>,
+) -> Vec<Expr> {
+    let mut filters = Vec::new();
+    let mut binds = Binds::new();
+    let env = format!("{}.target_environment", branch.table);
+    if let Some(sql) = scope::in_list(&env, scopes, &mut binds) {
+        filters.push(fragment(Bound { sql, binds }));
+    }
+    if let Some((from, to)) = window {
+        filters.push(branch.col(branch.started).gte(from));
+        filters.push(branch.col(branch.started).lt(to));
+    }
+    if let Some(target) = &params.target {
+        filters.push(branch.col("target_system").eq(target.as_str()));
+    }
+    if let Some(q) = &params.q {
+        let name = ilike(branch.col("experiment_name"), like_contains(q));
+        filters.push(name.or(ilike(branch.col(branch.id), like_contains(q))));
+    }
+    if let Some(name) = &params.name {
+        filters.push(branch.col("experiment_name").eq(name.as_str()));
+    }
+    filters
+}
+
+/// The `outcome` filter on the runs, by the rule of [`run_outcome_where`].
+///
+/// # Errors
+///
+/// The message of the `400` answer for an outcome a run cannot have.
+fn outcome_filter(outcome: &str) -> Result<Expr, String> {
+    let mut binds = Binds::new();
+    let sql = run_outcome_where(outcome, RUNS.table, "l", &mut binds)?;
+    Ok(fragment(Bound { sql, binds }))
+}
+
+/// The runs whose steps injected the fault `fault`. A step carries the
+/// fault but not the experiment id; it reaches its run through the trace.
+fn fault_filter(fault: &str) -> Expr {
+    let steps = sea_query::Query::select()
+        .expr(Expr::cust("1"))
+        .from_as("spans", "c")
+        .and_where(Expr::col(("c", "trace_id")).equals((RUNS.table, "trace_id")))
+        .and_where(Expr::col(("c", "fault_type")).eq(fault))
+        .to_owned();
+    Expr::exists(steps)
+}
+
+/// The columns of a run in the list: those of [`experiment_cols`], the
+/// faults its steps injected, and where it came from.
+fn run_list_cols() -> String {
+    format!(
+        "{}, \
+         (SELECT string_agg(DISTINCT c.fault_type, ',') FROM spans c \
+          WHERE c.trace_id = s.trace_id AND c.fault_type IS NOT NULL) AS faults, \
+         'automated' AS origin, NULL AS review_status",
+        experiment_cols()
+    )
+}
+
+/// The run roots that `filters`, the `outcome` filter and the fault
+/// `fault` keep, as rows of the list. The root of a run is joined to its
+/// completion log by the rule of the lake.
+fn runs_list(filters: Vec<Expr>, outcome: Option<Expr>, fault: Option<&str>) -> SelectStatement {
+    let mut select = sea_query::Query::select();
+    select
+        .expr(Expr::cust(run_list_cols()))
+        .from_as("run_roots", RUNS.table)
+        .join_as(
+            JoinType::LeftJoin,
+            tumult_lake::RUN_COMPLETIONS,
+            "l",
+            Expr::cust(tumult_lake::run_completion_on_sql(RUNS.table, "l")),
+        )
+        .and_where(Expr::cust(tumult_lake::run_root_sql(RUNS.table)));
+    for filter in filters.into_iter().chain(outcome) {
+        select.and_where(filter);
+    }
+    if let Some(fault) = fault {
+        select.and_where(fault_filter(fault));
+    }
+    select
+}
+
+/// The columns of a manual record in the list, in the order and with the
+/// names of [`run_list_cols`].
+const RECORD_LIST_COLS: &str = "m.id, m.experiment_name AS name, m.executed_at_ns AS started_ns, \
+     CAST(m.duration_s * 1000000000 AS BIGINT) AS duration_ns, \
+     NULL AS trace_id, m.target_system, NULL AS target_technology, \
+     m.target_environment, m.outcome_status AS status, \
+     NULL AS deviations, NULL AS duration_ms, false AS journal_only, \
+     NULL AS faults, 'manual' AS origin, m.status AS review_status";
+
+/// The manual records that `filters` keeps, as rows of the list. A draft
+/// is still being written: it is no test yet, so it is not on the list.
+fn records_list(filters: Vec<Expr>) -> SelectStatement {
+    let mut select = sea_query::Query::select();
+    select
+        .expr(Expr::cust(RECORD_LIST_COLS))
+        .from_as("manual_experiments", RECORDS.table)
+        .and_where(RECORDS.col("status").ne(Expr::cust("'draft'")));
+    for filter in filters {
+        select.and_where(filter);
+    }
+    select
 }
 
 #[derive(Deserialize)]
@@ -330,85 +451,6 @@ pub(crate) async fn dimensions(
     Ok(Json(body))
 }
 
-/// The runs whose child spans injected the fault `fault`, bound in
-/// `binds`, as a predicate on a run root `s`. Child spans (actions/probes)
-/// carry the fault but not experiment_id; they correlate with the run
-/// through trace_id.
-fn fault_where_sql(fault: &str, binds: &mut Binds) -> String {
-    format!(
-        "EXISTS (SELECT 1 FROM spans c WHERE c.trace_id = s.trace_id \
-         AND c.fault_type = {})",
-        binds.text(fault)
-    )
-}
-
-/// The rows whose `column` falls in the window `cur`, `[from, to)`.
-fn window_where_sql(column: &str, cur: (i64, i64)) -> String {
-    format!("{column} >= {} AND {column} < {}", cur.0, cur.1)
-}
-
-/// The rows whose `column` is the text `value`, bound in `binds`.
-fn equals_sql(column: &str, value: &str, binds: &mut Binds) -> String {
-    format!("{column} = {}", binds.text(value))
-}
-
-/// The rows whose column `name` or `id` holds the text `q`, bound in
-/// `binds` as a pattern where `%` and `_` match only themselves.
-fn like_sql(name: &str, id: &str, q: &str, binds: &mut Binds) -> String {
-    let like = binds.text(&like_contains(q));
-    format!(
-        "({name} ILIKE {like} ESCAPE '\\' \
-         OR {id} ILIKE {like} ESCAPE '\\')"
-    )
-}
-
-/// The run roots that `wheres` keeps, as rows of the list.
-fn spans_list_sql(wheres: &[String]) -> String {
-    format!(
-        "SELECT {}, \
-         (SELECT string_agg(DISTINCT c.fault_type, ',') FROM spans c \
-          WHERE c.trace_id = s.trace_id AND c.fault_type IS NOT NULL) AS faults, \
-         'automated' AS origin, NULL AS review_status \
-         {} WHERE {}",
-        experiment_cols(),
-        experiment_from(),
-        wheres.join(" AND ")
-    )
-}
-
-/// The manual records that `mwheres` keeps, as rows of the list.
-fn manual_list_sql(mwheres: &[String]) -> String {
-    format!(
-        "SELECT m.id, m.experiment_name AS name, m.executed_at_ns AS started_ns, \
-         CAST(m.duration_s * 1000000000 AS BIGINT) AS duration_ns, \
-         NULL AS trace_id, m.target_system, NULL AS target_technology, \
-         m.target_environment, m.outcome_status AS status, \
-         NULL AS deviations, NULL AS duration_ms, false AS journal_only, \
-         NULL AS faults, \
-         'manual' AS origin, m.status AS review_status \
-         FROM manual_experiments m WHERE {}",
-        mwheres.join(" AND ")
-    )
-}
-
-/// The newest 500 rows of [`spans_list_sql`] alone.
-fn spans_only_sql(spans_sql: &str) -> String {
-    format!("{spans_sql} ORDER BY s.ts_ns DESC LIMIT 500")
-}
-
-/// The newest 500 rows of both branches of the list.
-fn both_sql(spans_sql: &str, manual_sql: &str) -> String {
-    format!(
-        "SELECT * FROM ({spans_sql} UNION ALL {manual_sql}) \
-         ORDER BY started_ns DESC LIMIT 500"
-    )
-}
-
-/// The newest 500 rows of [`manual_list_sql`] alone.
-fn manual_only_sql(manual_sql: &str) -> String {
-    format!("{manual_sql} ORDER BY started_ns DESC LIMIT 500")
-}
-
 /// The runs overlapping `[from, to)` in the environments `scopes`. The
 /// rollup view has no environment column; scope binds through the
 /// `target_environment` of the run's root by experiment_id.
@@ -537,36 +579,35 @@ fn names_sql(scopes: &[String]) -> Bound {
 pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
     let prod = vec!["prod".to_string()];
     let cur = (1_774_900_000_000_000_000, 1_774_986_400_000_000_000);
-    let mut binds = Binds::new();
-    let wheres = vec![
-        tumult_lake::run_root_sql("s"),
-        scope::in_list("s.target_environment", &prod, &mut binds).expect("a scope"),
-        window_where_sql("s.ts_ns", cur),
-        run_outcome_where("failed", "s", "l", &mut binds).expect("an outcome"),
-        equals_sql("s.target_system", "payments", &mut binds),
-        fault_where_sql("network.latency", &mut binds),
-        like_sql(
-            "s.experiment_name",
-            "s.experiment_id",
-            "checkout",
-            &mut binds,
-        ),
-        equals_sql("s.experiment_name", "checkout-latency", &mut binds),
-    ];
-    let mwheres = vec![
-        "m.status <> 'draft'".to_string(),
-        window_where_sql("m.executed_at_ns", cur),
-        equals_sql("m.target_system", "payments", &mut binds),
-        like_sql("m.experiment_name", "m.id", "restore", &mut binds),
-        equals_sql("m.experiment_name", "restore-drill", &mut binds),
-    ];
-    let spans = spans_list_sql(&wheres);
-    let manual = manual_list_sql(&mwheres);
+    let every_filter = ExperimentParams {
+        outcome: Some("failed".into()),
+        target: Some("payments".into()),
+        fault: Some("network.latency".into()),
+        q: Some("checkout".into()),
+        name: Some("checkout-latency".into()),
+        ..ExperimentParams::default()
+    };
+    let both = ExperimentParams {
+        target: Some("payments".into()),
+        q: Some("restore".into()),
+        name: Some("restore-drill".into()),
+        ..ExperimentParams::default()
+    };
+    let records = ExperimentParams {
+        origin: Some("manual".into()),
+        target: both.target.clone(),
+        q: both.q.clone(),
+        name: both.name.clone(),
+        ..ExperimentParams::default()
+    };
+    let list = |params: &ExperimentParams| {
+        experiments_sql(params, &prod, Some(cur)).expect("a statement of the list")
+    };
     let traces = ["trace-1".to_string(), "trace-2".to_string()];
     tumult_test_utils::sql_statements![
-        spans_only_sql(&spans),
-        both_sql(&spans, &manual),
-        manual_only_sql(&manual),
+        list(&every_filter),
+        list(&records),
+        list(&both),
         run_windows_sql(1_774_900_000_000_000_000, 1_774_986_400_000_000_000, &[]),
         run_windows_sql(1_774_900_000_000_000_000, 1_774_986_400_000_000_000, &prod),
         detail_sql("run-1", &[]),
@@ -579,4 +620,66 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         faults_sql(&prod),
         names_sql(&[]),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A request of the list with these values.
+    fn request(target: &str, q: &str, name: &str, origin: Option<&str>) -> ExperimentParams {
+        ExperimentParams {
+            target: Some(target.into()),
+            q: Some(q.into()),
+            name: Some(name.into()),
+            origin: origin.map(Into::into),
+            ..ExperimentParams::default()
+        }
+    }
+
+    /// Who reads only the environment `env`.
+    fn scoped(env: &str) -> Vec<String> {
+        vec![env.to_string()]
+    }
+
+    #[test]
+    fn two_requests_that_differ_only_in_their_texts_get_one_statement_text() {
+        for origin in [None, Some("automated"), Some("manual")] {
+            let one = request("payments", "pg", "pg-failover", origin);
+            let two = request("o'hare", "50%", "x' OR '1'='1", origin);
+
+            let one = experiments_sql(&one, &scoped("prod"), None).unwrap();
+            let two = experiments_sql(&two, &scoped("dev"), None).unwrap();
+
+            assert_eq!(one.sql, two.sql, "{origin:?}");
+        }
+        let failed = ExperimentParams {
+            outcome: Some("failed".into()),
+            fault: Some("network.latency".into()),
+            ..ExperimentParams::default()
+        };
+        let aborted = ExperimentParams {
+            outcome: Some("aborted".into()),
+            fault: Some("o'hare".into()),
+            ..ExperimentParams::default()
+        };
+        assert_eq!(
+            experiments_sql(&failed, &[], None).unwrap().sql,
+            experiments_sql(&aborted, &[], None).unwrap().sql
+        );
+    }
+
+    #[test]
+    fn two_requests_over_different_windows_get_one_statement_text() {
+        let today = (1_774_900_000_000_000_000, 1_774_986_400_000_000_000);
+        let tomorrow = (1_774_986_400_000_000_000, 1_775_072_800_000_000_000);
+        for origin in [None, Some("automated"), Some("manual")] {
+            let params = request("payments", "pg", "pg-failover", origin);
+
+            let one = experiments_sql(&params, &[], Some(today)).unwrap();
+            let two = experiments_sql(&params, &[], Some(tomorrow)).unwrap();
+
+            assert_eq!(one.sql, two.sql, "{origin:?}");
+        }
+    }
 }

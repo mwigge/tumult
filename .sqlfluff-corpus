@@ -55,6 +55,9 @@ large_file_skip_byte_limit = 0
 #   table it cannot find; DuckDB prepares every statement of the corpus.
 #   RF02 and RF03 columns are qualified where a name could be read two ways;
 #   DuckDB refuses an ambiguous name when it prepares the statement.
+#   RF06 the query builder of the readers whose filters a request chooses
+#   (sea-query, tumult_lake::query) puts every name in double quotes. DuckDB
+#   reads a quoted name as the same name.
 #
 # Structure.
 #   ST05 a subquery in a FROM or a JOIN is kept where it is read once.
@@ -66,7 +69,7 @@ large_file_skip_byte_limit = 0
 #
 # Convention.
 #   CV01 `<>` and `!=` are both written; DuckDB reads them the same.
-exclude_rules = LT01, LT02, LT05, LT08, LT09, LT11, LT14, CP02, CP03, CP04, AL01, AL03, AL04, AL05, AL09, AL10, AM03, AM04, AM05, AM06, AM09, RF01, RF02, RF03, ST05, ST06, ST09, ST11, CV01
+exclude_rules = LT01, LT02, LT05, LT08, LT09, LT11, LT14, CP02, CP03, CP04, AL01, AL03, AL04, AL05, AL09, AL10, AM03, AM04, AM05, AM06, AM09, RF01, RF02, RF03, RF06, ST05, ST06, ST09, ST11, CV01
 
 [sqlfluff:templater:placeholder]
 # Two styles of bound parameter are in use: `?` and `$1`, `$2`, ... One
