@@ -1036,6 +1036,180 @@ async fn a_map_with_more_peers_than_it_reads_says_it_is_truncated() {
 }
 
 // ---------------------------------------------------------------------------
+// Untested external peers in the risk scan: a peer that nothing tests is a
+// risk of its own, and its `ext` node carries it.
+
+/// The `untested_dependency` findings of `report` about `target`.
+fn untested<'a>(report: &'a Value, target: &str) -> Vec<&'a Value> {
+    report["risks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["rule"] == "untested_dependency" && r["target"] == target)
+        .collect()
+}
+
+/// The names of the untested external peers in `report`, sorted.
+fn untested_peers(report: &Value) -> Vec<String> {
+    let mut found: Vec<String> = report["risks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["rule"] == "untested_dependency" && r["subject"] == "external")
+        .map(|r| r["target"].as_str().unwrap().to_string())
+        .collect();
+    found.sort();
+    found
+}
+
+/// The open risks the node `id` of the map `body` carries.
+fn open_risks(body: &Value, id: &str) -> Value {
+    let found = node(body, id).unwrap_or_else(|| panic!("no node {id} in {body}"));
+    found["risks"]["open"].clone()
+}
+
+#[tokio::test]
+async fn an_external_peer_that_nothing_tests_is_an_untested_dependency_of_its_own() {
+    let srv = spawn_server().await;
+    let peer = [("peer.service", "payments-db")];
+    insert_spans(&srv, vec![client_span(&checkout(), "co-1", &peer)]).await;
+
+    let (status, report) = get(&srv.base, "/api/risks").await;
+
+    assert_eq!(status, 200, "{report}");
+    let found = untested(&report, "payments-db");
+    assert_eq!(found.len(), 1, "{report}");
+    let risk = found[0];
+    assert_eq!(risk["subject"], "external");
+    assert_eq!(risk["environment"], Value::Null);
+    assert_eq!(risk["evidence"], json!(["callers=1", "calls=1"]));
+    assert_eq!(
+        risk["title"],
+        "payments-db is called by 1 service(s) but never tested"
+    );
+    let detail = risk["detail"].as_str().unwrap();
+    assert!(detail.contains("the external peer payments-db"), "{detail}");
+}
+
+#[tokio::test]
+async fn an_untested_external_peer_carries_its_risk_on_the_map() {
+    let srv = spawn_server().await;
+    let peer = [("peer.service", "payments-db")];
+    insert_spans(&srv, vec![client_span(&checkout(), "co-1", &peer)]).await;
+
+    let (status, body) = get(&srv.base, "/api/starmap").await;
+
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(open_risks(&body, "ext:payments-db"), 1, "{body}");
+    let db = node(&body, "ext:payments-db").unwrap();
+    assert_eq!(db["risks"]["worst"], "medium", "{db}");
+    assert_eq!(body["counts"]["risks_unplaced"], 0, "{body}");
+}
+
+#[tokio::test]
+async fn a_service_and_an_external_peer_of_one_name_are_two_risks_on_two_nodes() {
+    let srv = spawn_server().await;
+    // checkout calls the service payments-db; ledger calls a peer that
+    // goes by the same name and sends nothing.
+    let service = Svc {
+        service: "payments-db",
+        system: "payments",
+        parent: Some("checkout"),
+        ..Svc::default()
+    };
+    let peer = [("peer.service", "payments-db")];
+    insert_spans(
+        &srv,
+        vec![
+            service_span(&checkout()),
+            service_span(&service),
+            service_span(&ledger()),
+            client_span(&ledger(), "le-1", &peer),
+        ],
+    )
+    .await;
+
+    let (status, report) = get(&srv.base, "/api/risks").await;
+
+    assert_eq!(status, 200, "{report}");
+    let found = untested(&report, "payments-db");
+    let mut subjects: Vec<&str> = found
+        .iter()
+        .map(|r| r["subject"].as_str().unwrap())
+        .collect();
+    subjects.sort_unstable();
+    assert_eq!(subjects, ["dependency", "external"], "{report}");
+    assert_ne!(found[0]["id"], found[1]["id"]);
+    let (_, body) = get(&srv.base, "/api/starmap").await;
+    assert_eq!(open_risks(&body, "svc:payments-db"), 1, "{body}");
+    assert_eq!(open_risks(&body, "ext:payments-db"), 1, "{body}");
+    assert_eq!(body["counts"]["risks_unplaced"], 0, "{body}");
+}
+
+#[tokio::test]
+async fn a_run_against_a_system_of_the_peer_name_in_any_case_clears_the_risk_and_the_gap() {
+    let srv = spawn_server().await;
+    insert_spans(
+        &srv,
+        vec![
+            client_span(&checkout(), "co-1", &[("peer.service", "payments-db")]),
+            client_span(&checkout(), "co-2", &[("peer.service", "cache-db")]),
+            run_span("pay-1", "payments-db-failover", "Payments-DB", "demo"),
+        ],
+    )
+    .await;
+
+    let (status, report) = get(&srv.base, "/api/risks").await;
+
+    assert_eq!(status, 200, "{report}");
+    assert_eq!(untested_peers(&report), ["cache-db"]);
+    let (_, body) = get(&srv.base, "/api/starmap").await;
+    let tested = node(&body, "ext:payments-db").expect("external peer");
+    assert_eq!(tested["gap"], Value::Null, "{tested}");
+    assert_eq!(tested["risks"]["open"], 0, "{tested}");
+    let untested = node(&body, "ext:cache-db").expect("external peer");
+    assert_eq!(untested["gap"], "missing", "{untested}");
+    assert_eq!(untested["risks"]["open"], 1, "{untested}");
+}
+
+#[tokio::test]
+async fn the_risk_list_reads_peers_over_the_default_map_range_and_a_map_over_its_own() {
+    let srv = spawn_server().await;
+    let days_ago = |days: i64| Svc {
+        age_s: days * 86_400,
+        ..checkout()
+    };
+    insert_spans(
+        &srv,
+        vec![
+            // checkout is on every map, whatever its range.
+            service_span(&checkout()),
+            client_span(&days_ago(6), "co-6", &[("peer.service", "recent-db")]),
+            client_span(&days_ago(8), "co-8", &[("peer.service", "older-db")]),
+        ],
+    )
+    .await;
+
+    let (status, report) = get(&srv.base, "/api/risks").await;
+    assert_eq!(status, 200, "{report}");
+    assert_eq!(untested_peers(&report), ["recent-db"], "the last 7 days");
+
+    let (_, week) = get(&srv.base, "/api/starmap").await;
+    assert_eq!(ext_ids(&week), ["ext:recent-db"]);
+    assert_eq!(open_risks(&week, "ext:recent-db"), 1, "{week}");
+    assert_eq!(week["counts"]["risks_unplaced"], 0, "{week}");
+
+    let (_, day) = get(&srv.base, "/api/starmap?range=24h").await;
+    assert_eq!(ext_ids(&day), Vec::<String>::new());
+    assert_eq!(day["counts"]["risks_unplaced"], 0, "{day}");
+
+    let (_, month) = get(&srv.base, "/api/starmap?range=30d").await;
+    assert_eq!(ext_ids(&month), ["ext:older-db", "ext:recent-db"]);
+    assert_eq!(open_risks(&month, "ext:older-db"), 1, "{month}");
+    assert_eq!(open_risks(&month, "ext:recent-db"), 1, "{month}");
+}
+
+// ---------------------------------------------------------------------------
 // The function register of `org.yaml` on the map, read from the lake.
 
 /// The org tree and a register in one file. `platform/edge` owns the
