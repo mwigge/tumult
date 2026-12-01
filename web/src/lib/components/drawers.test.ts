@@ -145,6 +145,35 @@ describe('the Star Map drawer', () => {
         const body = html(render(StarDrawer, { props }).body);
         expect(body).not.toContain('<dt>critical functions</dt>');
     });
+
+    it('lists the nodes that may be the same as its node, and says a person decides', () => {
+        const service: StarNode = {
+            ...node,
+            id: 'svc:checkout',
+            kind: 'service',
+            label: 'checkout',
+        };
+        const same = [
+            {
+                other: 'svc:checkout-svc',
+                reasons: ['both report the Kubernetes deployment shop/checkout', 'same name'],
+            },
+        ];
+        const props = { node: service, same, range: '7d', onclose: close, onfocus: close };
+        const body = html(render(StarDrawer, { props }).body);
+        expect(body).toContain('<h3>Possibly the same</h3>');
+        expect(body).toContain('svc:checkout-svc');
+        expect(body).toContain('both report the Kubernetes deployment shop/checkout; same name');
+        expect(body).toContain('A person decides; nothing is merged.');
+    });
+
+    it('has no possibly the same list for a node in no pair', () => {
+        for (const same of [undefined, []]) {
+            const props = { node, same, range: '7d', onclose: close, onfocus: close };
+            const body = html(render(StarDrawer, { props }).body);
+            expect(body).not.toContain('Possibly the same');
+        }
+    });
 });
 
 describe('every drawer', () => {

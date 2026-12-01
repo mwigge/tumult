@@ -19,6 +19,7 @@
     import { experimentDurationNs } from '#lib/duration.js';
     import { COMPLIANCE_SCORE, COMPLIANCE_SCORE_LINE } from '#lib/score-names.js';
     import { concentrationNote, flagText, rollupLines } from '#lib/starmap/style.js';
+    import type { SameLine } from '#lib/starmap/same.js';
     import { targetQuery } from '#lib/manual.js';
     import Badge from './Badge.svelte';
     import Drawer from './Drawer.svelte';
@@ -26,11 +27,14 @@
 
     let {
         node,
+        same = [],
         range,
         onclose,
         onfocus,
     }: {
         node: StarNode;
+        /** The nodes that may be one thing with this one, from the map. */
+        same?: SameLine[];
         range: string;
         onclose: () => void;
         onfocus: (id: string) => void;
@@ -239,6 +243,21 @@
             {/if}
         </div>
     </section>
+
+    {#if same.length > 0}
+        <section>
+            <h3>Possibly the same</h3>
+            <ul class="rows">
+                {#each same as line (line.other)}
+                    <li>
+                        <span class="mono">{line.other}</span>
+                        <span class="meta">{line.reasons.join('; ')}</span>
+                    </li>
+                {/each}
+            </ul>
+            <p class="note">A person decides; nothing is merged.</p>
+        </section>
+    {/if}
 
     {#if disciplines.length > 0}
         <section>
