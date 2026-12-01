@@ -93,6 +93,23 @@ the risk lens rings a peer that two or more functions reach. It supports
 a concentration review. It is not a count of ICT third-party providers: a
 provider is a company you have a contract with.
 
+Two nodes may be one thing under two names. The drawer of such a node
+lists the other node and why, under **Possibly the same**, and the API
+lists the pairs in `possibly_same`. A pair needs one of these reasons:
+two services report the same Kubernetes namespace and deployment, two
+services or two external peers have the same name, or a service and an
+external peer have the same name. Names match when they are the same in
+lower case once the separators (`-`, `_`, `.` and a space) are left
+out and at most one of the suffixes `-svc`, `-service`, `-api`, `-app`
+and `-server` is cut off. So `checkout` and `Checkout_Service` match,
+and `api` and `api-gw` do not. When the two also share at least two
+call neighbours, and four in five of the call neighbours of either, that
+supports the pair; alone it makes none. A pair is a suggestion, never
+evidence. It changes no node, edge, gap or score, nothing is merged, and
+a person decides. A scoped user sees only pairs of nodes in their
+environments. The list holds at most 100 pairs, the most reasons first,
+and says `truncated` when there are more.
+
 Click a node to open its evidence: runs, verdicts, manual records and
 findings. Double-click, or press **Focus here**, to see only its
 neighbours.
@@ -117,10 +134,11 @@ keyboard. The old `/topology` page now opens the Star Map.
 | `budget` | `1` to `5000` nodes; deeper rings fold into `cluster:` nodes | `1500` |
 | `include` | `runs` adds one node per run | none |
 
-The answer has `nodes`, `edges`, `clusters` and `counts`. Node ids look
-like `org:platform/data`, `ent:cif-0002`, `sys:demo/message-queue`,
-`cmp:demo/api/checkout`, `svc:checkout` and `wl:default/deployment/api`:
-`sys:` and `cmp:` start with the environment.
+The answer has `nodes`, `edges`, `clusters`, `counts` and
+`possibly_same`. Node ids look like `org:platform/data`, `ent:cif-0002`,
+`sys:demo/message-queue`, `cmp:demo/api/checkout`, `svc:checkout` and
+`wl:default/deployment/api`: `sys:` and `cmp:` start with the
+environment.
 
 The daemon keeps each map for 30 seconds and sends an `ETag`. A write
 that changes the map (a suppressed risk, a manual record, an imported
