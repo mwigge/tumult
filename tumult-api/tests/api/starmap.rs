@@ -79,7 +79,7 @@ fn service_span(s: &Svc) -> SpanRow {
 
 /// `checkout` (demo, entity CIF-0042 owned by db-team) calls `ledger`
 /// (demo); `billing` runs in prod; `archive` was last seen ten days ago.
-async fn seed_services(srv: &TestServer) {
+pub(crate) async fn seed_services(srv: &TestServer) {
     let rows = vec![
         service_span(&Svc {
             service: "checkout",
@@ -519,7 +519,7 @@ async fn one_system_name_in_two_environments_keeps_its_own_coverage() {
 
 /// `shop-team` claims every `CIF-*` entity, written the way people write
 /// it; telemetry says `db-team` owns CIF-0042.
-const ENTITY_ORG_YAML: &str = "
+pub(crate) const ENTITY_ORG_YAML: &str = "
 nodes:
   - {name: data, kind: domain}
   - {name: db-team, parent: data}
@@ -555,7 +555,7 @@ async fn org_patterns_assign_entities_whatever_their_case() {
 
 /// `ENTITY_ORG_YAML` with a new unit, `pay-team`, that now claims every
 /// `CIF-*` entity.
-const PAY_TEAM_ORG_YAML: &str = "
+pub(crate) const PAY_TEAM_ORG_YAML: &str = "
 nodes:
   - {name: data, kind: domain}
   - {name: db-team, parent: data}
