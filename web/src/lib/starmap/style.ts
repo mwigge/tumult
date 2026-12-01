@@ -195,9 +195,18 @@ export type Status = 'ok' | 'warn' | 'fail';
 
 const severe = (worst: string | null) => worst === 'critical' || worst === 'high';
 
+/**
+ * Critical or important functions that must reach a node before the risk
+ * lens marks it: one function needing a peer is a plain dependency, two
+ * sharing it is a concentration.
+ */
+export const CONCENTRATION = 2;
+
+const concentrated = (n: StarNode) => (n.dora?.critical_functions ?? 0) >= CONCENTRATION;
+
 function riskStatus(n: StarNode): Status | null {
-    if (n.risks.open <= 0) return null;
-    return severe(n.risks.worst) ? 'fail' : 'warn';
+    if (n.risks.open > 0) return severe(n.risks.worst) ? 'fail' : 'warn';
+    return concentrated(n) ? 'warn' : null;
 }
 
 function conformanceStatus(n: StarNode): Status | null {
@@ -439,9 +448,17 @@ export function rollupLines(n: StarNode): string[] {
     ];
 }
 
+/** How many critical or important functions reach an external peer. */
+function concentrationLine(n: StarNode): string | null {
+    if (!n.dora) return null;
+    return `reached by ${count(n.dora.critical_functions, 'critical or important function')}`;
+}
+
 function detailLines(n: StarNode): string[] {
     const lines: string[] = [];
     if (n.tier) lines.push(`tier: ${n.tier}`);
+    const concentration = concentrationLine(n);
+    if (concentration) lines.push(concentration);
     if (n.posture) lines.push(`resilience: ${n.posture.score.toFixed(1)} (${n.posture.band})`);
     if (n.conflict) lines.push('reports more than one entity id');
     for (const flag of n.flags) lines.push(flagText(flag));
@@ -475,6 +492,20 @@ const REL_TEXT: Record<StarRel, string> = {
     covers: 'covers',
     measures: 'measures',
 };
+
+/**
+ * Which critical or important functions reach an external peer, for the
+ * drawer: the ids the API lists, then how many it left out.
+ */
+export function concentrationNote(n: StarNode): string {
+    if (!n.dora) return '';
+    const { critical_functions: total, functions } = n.dora;
+    const more = total > functions.length ? ` and ${total - functions.length} more` : '';
+    return (
+        `Reached through calls by ${functions.join(', ')}${more}. ` +
+        'It supports a concentration review; it is not a count of providers.'
+    );
+}
 
 /** Tooltip of an edge. */
 export function edgeTooltipHtml(e: StarEdge): Tip {

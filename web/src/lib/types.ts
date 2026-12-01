@@ -357,10 +357,11 @@ export interface StarNode {
     evidence: StarEvidence;
     gap: StarGap | null;
     risks: StarRisks;
-    /** Reserved for the SLO, DORA and maturity sources; null until they exist. */
+    /** Reserved for the SLO and maturity sources; null until they exist. */
     slo: unknown;
     slo_count: number;
-    dora: unknown;
+    /** Set on an external peer that a critical or important function reaches; else null. */
+    dora: StarDora | null;
     maturity: unknown;
     conflict: boolean;
     /** `malformed_id`, `multiple_owners`, `owner_conflict`; sorted. */
@@ -370,6 +371,18 @@ export interface StarNode {
     declared: boolean;
     children: number;
     members: number | null;
+}
+
+/**
+ * The critical or important functions of the register that reach an
+ * external peer through calls. It supports a concentration review; it is
+ * not a count of ICT third-party service providers.
+ */
+export interface StarDora {
+    /** How many functions reach the peer, listed or not. */
+    critical_functions: number;
+    /** Node ids of the functions, sorted, at most ten. */
+    functions: string[];
 }
 
 export interface StarRollup {

@@ -194,6 +194,25 @@ describe('toItem', () => {
         expect(ring(null)).toBe(t.axis);
     });
 
+    it('marks a node that two or more critical functions reach in the risk lens', () => {
+        const peer = (count: number) =>
+            node({
+                id: 'ext:payments-db',
+                kind: 'ext',
+                label: 'payments-db',
+                dora: { critical_functions: count, functions: [] },
+            });
+        const style = (n: StarNode) => toItem(n, [0, 0], ctx({ lens: 'risk' })).itemStyle;
+        expect(style(peer(2)).borderColor).toBe(t.warn);
+        expect(style(peer(2)).borderWidth).toBeGreaterThan(style(peer(1)).borderWidth ?? 0);
+        expect(caption(peer(2), 'risk')).toBe('! payments-db');
+        expect(style(peer(1)).borderColor).toBe(t.axis);
+        expect(statusOf(peer(1), 'risk')).toBeNull();
+        expect(statusOf(peer(3), 'evidence')).toBeNull();
+        const worse = { ...peer(3), risks: risks({ open: 1, worst: 'critical' }) };
+        expect(statusOf(worse, 'risk')).toBe('fail');
+    });
+
     it('rings services by conformance level in the conformance lens', () => {
         const ring = (conformance: string | null) =>
             toItem(node({ kind: 'service', conformance }), [0, 0], ctx({ lens: 'conformance' }))
@@ -479,6 +498,18 @@ describe('tooltipHtml', () => {
             ctx({ lens: 'conformance' }),
         );
         expect(html).toContain('conformance: target');
+    });
+
+    it('says how many critical or important functions reach an external peer', () => {
+        const peer = (count: number) =>
+            node({ kind: 'ext', dora: { critical_functions: count, functions: [] } });
+        expect(tooltipHtml(peer(3), ctx()).html).toContain(
+            'reached by 3 critical or important functions',
+        );
+        expect(tooltipHtml(peer(1), ctx()).html).toContain(
+            'reached by 1 critical or important function',
+        );
+        expect(tooltipHtml(node(), ctx()).html).not.toContain('reached by');
     });
 
     it('counts open and suppressed risks separately', () => {

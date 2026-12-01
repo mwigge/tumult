@@ -122,6 +122,29 @@ describe('the Star Map drawer', () => {
         const body = html(render(StarDrawer, { props }).body);
         expect(body).not.toContain('<dt>technology</dt>');
     });
+
+    it('counts the critical or important functions that reach an external peer', () => {
+        const functions = Array.from({ length: 10 }, (_, i) => `ent:cif-${i}`);
+        const peer: StarNode = {
+            ...node,
+            id: 'ext:payments-db',
+            kind: 'ext',
+            label: 'payments-db',
+            dora: { critical_functions: 12, functions },
+        };
+        const props = { node: peer, range: '7d', onclose: close, onfocus: close };
+        const body = html(render(StarDrawer, { props }).body);
+        expect(body).toMatch(/<dt>critical functions<\/dt>\s*<dd[^>]*>12<\/dd>/);
+        expect(body).toContain('ent:cif-0, ent:cif-1');
+        expect(body).toContain('and 2 more');
+        expect(body).toContain('not a count of providers');
+    });
+
+    it('has no critical functions line for a node that none reach', () => {
+        const props = { node, range: '7d', onclose: close, onfocus: close };
+        const body = html(render(StarDrawer, { props }).body);
+        expect(body).not.toContain('<dt>critical functions</dt>');
+    });
 });
 
 describe('every drawer', () => {
