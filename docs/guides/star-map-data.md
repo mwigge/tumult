@@ -75,6 +75,39 @@ the last valid file stay in force. When there is none, as at start, the
 units of the refused file are used if they are valid on their own, else
 the tree is empty.
 
+### Check a file and load it at once
+
+Check a file before you put it in place. `tumult org check` reads it with
+the two parsers of the daemon, the org tree and the function register. It
+opens no lake, so it works next to a running daemon.
+
+```text
+$ tumult org check org.yaml
+org.yaml is valid: 3 units, 2 assignments, 2 functions
+```
+
+A file with an error exits `1` with the reason, such as
+`function 'cif-0042': org unit 'platform/x' is not in the hierarchy`.
+
+To skip the wait, an admin sends the file to the daemon:
+
+```bash
+curl -X POST --data-binary @org.yaml \
+  -H "Authorization: Bearer $TUMULT_DAEMON_TOKEN" \
+  "$TUMULT_DAEMON_URL/api/org"
+```
+
+The daemon checks the file the same way. A valid file takes the place of
+its org file, and the next map shows the new units and owners. The answer
+has the counts. The functions reach the lake at the next reload.
+
+| Answer | When | What changes |
+|---|---|---|
+| `200` | The file is valid and the org file can be written | The org file, at once |
+| `400` | The file is not valid. The answer has the reason | Nothing |
+| `403` | The caller is not an admin, or is an admin with environment scopes | Nothing |
+| `409` | The org file is read-only, as in the demo, or is not there | Nothing |
+
 ### DR test intervals
 
 The functions in the same file are read again every minute
