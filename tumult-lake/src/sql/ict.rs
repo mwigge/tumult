@@ -42,16 +42,55 @@ pub(crate) const DELETE_REQUIREMENT_STATUS: &str = "DELETE FROM requirement_stat
 
 pub(crate) const INSERT_REQUIREMENT_STATUS: &str =
     "INSERT INTO requirement_status_daily (as_of, function_id, \
-    requirement_id, status, value, source, computed_at_ns) \
-    VALUES (DATE '1970-01-01' + CAST(? AS INTEGER), ?, ?, ?, ?, ?, ?)";
+    requirement_id, status, value, source, computed_at_ns, register_version, \
+    params_hash, registry_version) \
+    VALUES (DATE '1970-01-01' + CAST(? AS INTEGER), ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
 pub(crate) const DELETE_MATURITY: &str = "DELETE FROM maturity_daily \
     WHERE as_of = DATE '1970-01-01' + CAST(? AS INTEGER) AND lei = ?";
 
 pub(crate) const INSERT_MATURITY: &str =
     "INSERT INTO maturity_daily (as_of, lei, level, index_value, \
-    unknown_share, source, computed_at_ns) \
-    VALUES (DATE '1970-01-01' + CAST(? AS INTEGER), ?, ?, ?, ?, ?, ?)";
+    unknown_share, source, computed_at_ns, register_version, params_hash, \
+    registry_version) \
+    VALUES (DATE '1970-01-01' + CAST(? AS INTEGER), ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+
+/// The newest version of the function register the lake keeps, and its
+/// hash.
+pub(crate) const NEWEST_REGISTER_VERSION: &str =
+    "SELECT version, content_hash FROM ict_register_history ORDER BY version DESC LIMIT 1";
+
+pub(crate) const INSERT_REGISTER_VERSION: &str =
+    "INSERT INTO ict_register_history (version, content_hash, register_json, \
+    recorded_at_ns) VALUES (?, ?, ?, ?)";
+
+/// Whether the lake keeps a set of house parameters under a hash.
+pub(crate) const PARAMS_KEPT: &str =
+    "SELECT count(*) > 0 FROM house_params_history WHERE params_hash = ?";
+
+pub(crate) const INSERT_PARAMS: &str =
+    "INSERT INTO house_params_history (params_hash, params_json, recorded_at_ns) \
+    VALUES (?, ?, ?)";
+
+/// Delete the register versions recorded before a time, in nanoseconds,
+/// that no stored day names, except the newest.
+pub(crate) const PRUNE_REGISTER_HISTORY: &str = "DELETE FROM ict_register_history \
+    WHERE recorded_at_ns < ? \
+    AND version < (SELECT max(version) FROM ict_register_history) \
+    AND version NOT IN (SELECT register_version FROM requirement_status_daily \
+    WHERE register_version IS NOT NULL) \
+    AND version NOT IN (SELECT register_version FROM maturity_daily \
+    WHERE register_version IS NOT NULL)";
+
+/// Delete the sets of house parameters first recorded before a time, in
+/// nanoseconds, that no stored day names, except the newest.
+pub(crate) const PRUNE_PARAMS_HISTORY: &str = "DELETE FROM house_params_history \
+    WHERE recorded_at_ns < ? \
+    AND recorded_at_ns < (SELECT max(recorded_at_ns) FROM house_params_history) \
+    AND params_hash NOT IN (SELECT params_hash FROM requirement_status_daily \
+    WHERE params_hash IS NOT NULL) \
+    AND params_hash NOT IN (SELECT params_hash FROM maturity_daily \
+    WHERE params_hash IS NOT NULL)";
 
 /// Latest day number the day arithmetic accepts (the year 2243): keeps
 /// `DATE + INTEGER` inside the range of both types.
@@ -71,7 +110,8 @@ const DAY_NUMBER: &str = "CAST(datediff('day', DATE '1970-01-01', as_of) AS BIGI
 pub(crate) fn status_between(from_day: i64, to_day: i64, limit: usize) -> String {
     format!(
         "SELECT * FROM (SELECT {DAY_NUMBER}, function_id, requirement_id, status, value, \
-         source FROM requirement_status_daily WHERE as_of BETWEEN {} AND {} \
+         source, register_version, params_hash, registry_version \
+         FROM requirement_status_daily WHERE as_of BETWEEN {} AND {} \
          ORDER BY as_of DESC, function_id DESC, requirement_id DESC LIMIT {limit}) AS newest \
          ORDER BY as_of_day, function_id, requirement_id",
         day_sql(from_day),
@@ -82,7 +122,8 @@ pub(crate) fn status_between(from_day: i64, to_day: i64, limit: usize) -> String
 /// The maturity rows of one legal entity for the days `from_day..=to_day`.
 pub(crate) fn maturity_between(from_day: i64, to_day: i64) -> String {
     format!(
-        "SELECT {DAY_NUMBER}, lei, level, index_value, unknown_share, source \
+        "SELECT {DAY_NUMBER}, lei, level, index_value, unknown_share, source, \
+         register_version, params_hash, registry_version \
          FROM maturity_daily WHERE lei = ? AND as_of BETWEEN {} AND {} ORDER BY as_of",
         day_sql(from_day),
         day_sql(to_day)
@@ -122,6 +163,12 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         INSERT_REQUIREMENT_STATUS,
         DELETE_MATURITY,
         INSERT_MATURITY,
+        NEWEST_REGISTER_VERSION,
+        INSERT_REGISTER_VERSION,
+        PARAMS_KEPT,
+        INSERT_PARAMS,
+        PRUNE_REGISTER_HISTORY,
+        PRUNE_PARAMS_HISTORY,
         status_between(20_500, 20_530, 1_000),
         maturity_between(20_500, 20_530),
         prune_status(20_400),

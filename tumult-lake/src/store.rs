@@ -5,9 +5,10 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use duckdb::{params, AccessMode, Config, Connection};
+use duckdb::{params, Connection};
 
 use crate::error::StoreError;
+use crate::instance::{self, Access};
 use crate::reader::Reader;
 use crate::schema;
 use crate::sql;
@@ -26,10 +27,10 @@ fn is_lock_conflict(err: &duckdb::Error) -> bool {
 
 /// Open a `DuckDB` connection with a short bounded retry, mapping a persistent
 /// lock conflict to [`StoreError::StoreLocked`].
-fn open_with_retry(
+fn open_with_retry<T>(
     path: &Path,
-    open: impl Fn() -> Result<Connection, duckdb::Error>,
-) -> Result<Connection, StoreError> {
+    open: impl Fn() -> Result<T, duckdb::Error>,
+) -> Result<T, StoreError> {
     let mut attempt = 1;
     loop {
         match open() {
@@ -115,7 +116,9 @@ impl Store {
     /// the writer lock of the lake ([`crate::LakeLock`]) first, and holds
     /// it as long as the writer lives. The writers of one process share
     /// the lock; the daemon keeps one `Writer` by construction (one
-    /// channel, one task).
+    /// channel, one task). Every writer and reader that this process has
+    /// open on the lake works on one `DuckDB` database, so each sees what
+    /// the others commit.
     ///
     /// # Errors
     ///
@@ -125,43 +128,51 @@ impl Store {
     /// [`StoreError::SchemaTooNew`] for a lake that a later build wrote.
     pub fn writer(&self) -> Result<Writer, StoreError> {
         let lock = crate::LakeLock::acquire(&self.path)?;
-        let conn = open_with_retry(&self.path, || Connection::open(&self.path))?;
+        let (conn, share) = open_with_retry(&self.path, || {
+            instance::connect(&self.path, Access::ReadWrite)
+        })?;
+        let writer = Writer {
+            conn,
+            clock: crate::lake::now_ns,
+            entities: crate::entities::EntityBook::default(),
+            _share: share,
+            _lock: lock,
+        };
         // Also for a writer that is opened without a migration, as the
         // ingest task does when it rebuilds its connection.
-        if let Some(stored) = newer_schema(&conn)? {
+        if let Some(stored) = newer_schema(&writer.conn)? {
             return Err(StoreError::SchemaTooNew {
                 stored,
                 supported: schema::CURRENT_SCHEMA_VERSION,
             });
         }
-        Ok(Writer {
-            conn,
-            clock: crate::lake::now_ns,
-            entities: crate::entities::EntityBook::default(),
-            _lock: lock,
-        })
+        writer
+            .conn
+            .set_prepared_statement_cache_capacity(crate::writer::STATEMENT_CACHE);
+        Ok(writer)
     }
 
-    /// Open a read-only connection (`access_mode = READ_ONLY`). Multiple
-    /// read-only connections coexist across processes only when no process
-    /// holds a writer. Within one process they share the existing instance.
-    /// The store must already exist and be migrated.
-    ///
-    /// The connection pins its snapshot at open: it does NOT observe writes
-    /// committed afterwards — open a fresh reader per unit of work (the API
-    /// opens one per request; the lake scheduler one per run).
+    /// Open a reader. Beside a writer of this process it is a connection
+    /// to the database of that writer, so it keeps the file lock of the
+    /// writer and sees each write once it is committed. Without one, the
+    /// lake opens read-only (`access_mode = READ_ONLY`), and the reader
+    /// sees the lake as it was when it opened. Readers of several
+    /// processes coexist, also beside a writer of Tumult in another
+    /// process, which holds its lock shared on Unix. The store must
+    /// already exist and be migrated. Open a fresh reader per unit of work
+    /// (the API opens one per request; the lake scheduler one per run).
     ///
     /// # Errors
     ///
     /// Returns [`StoreError::StoreLocked`] if the open is blocked, or another
     /// error if the file does not exist yet.
     pub fn read_only(&self) -> Result<Reader, StoreError> {
-        let conn = open_with_retry(&self.path, || {
-            let config = Config::default().access_mode(AccessMode::ReadOnly)?;
-            Connection::open_with_flags(&self.path, config)
+        let (conn, share) = open_with_retry(&self.path, || {
+            instance::connect(&self.path, Access::ReadOnly)
         })?;
         Ok(Reader {
             conn,
+            _share: share,
             path: self.path.clone(),
         })
     }
@@ -494,8 +505,8 @@ mod tests {
         assert_eq!(store.path(), path);
         // `at` is a pure handle: same path, no connection opened.
         assert_eq!(Store::at(&path).path(), path);
-        // A second writer within the process succeeds (shared instance) —
-        // the cross-process lock is what open_with_retry guards.
+        // A second writer within the process succeeds: it shares the
+        // database of the lake (`instance`).
         assert!(store.writer().is_ok());
         // A read-only connection opens alongside the writer.
         assert!(store.read_only().is_ok());

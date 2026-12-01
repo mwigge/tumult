@@ -138,6 +138,13 @@
 //! From v27 on, each version is one step of `crate::migrate`, and the
 //! open of 3.0.5 that brought a lake to v26 is its step 26.
 //!
+//! v28 keeps the inputs of the DORA score (DORA gap G11), step 28 of
+//! `crate::migrate`: the tables `ict_register_history`, each version of
+//! the function register, and `house_params_history`, each set of house
+//! parameters, and on `requirement_status_daily` and `maturity_daily` the
+//! register version, the parameters hash and the requirement registry
+//! version a day was scored with, NULL on the rows stored before v28.
+//!
 //! The DDL is split by feature area: [`telemetry`] (v1), [`manual`] (v2/v8
 //! shape), [`analytics`] (v3), [`runs`] (v4–v7), [`auth`] (v6/v9),
 //! [`table_stakes`] (v10–v13), [`migrations`] (the versioned rebuilds).
@@ -167,7 +174,7 @@ pub(crate) use table_stakes::DDL as TABLE_STAKES_DDL;
 
 /// The schema version of this build: the number of the last step of
 /// `crate::migrate`.
-pub const CURRENT_SCHEMA_VERSION: i64 = 27;
+pub const CURRENT_SCHEMA_VERSION: i64 = 28;
 
 /// The full DDL, one batch per feature area, executed in order. All DDL is
 /// `IF NOT EXISTS`. Step 26 of `crate::migrate` runs it on a new lake and

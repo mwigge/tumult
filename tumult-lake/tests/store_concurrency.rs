@@ -112,3 +112,33 @@ fn two_readers_coexist_across_processes() {
     // Parent's read-only handle is still usable.
     assert_eq!(reader.experiment_count().unwrap(), 0);
 }
+
+/// A read-write open from another process, while the parent reads the store,
+/// is refused by `DuckDB` with a lock error. The store knows that error by
+/// its kind and answers with the clear store-locked error.
+#[test]
+fn a_writer_is_told_the_store_is_locked_while_another_process_reads_it() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let db_path = dir.path().join("analytics.duckdb");
+    drop(AnalyticsStore::open(&db_path).unwrap());
+
+    let reader = AnalyticsStore::open_read_only(&db_path).unwrap();
+    let outcome = run_child("write", &db_path);
+    assert_eq!(
+        outcome, "WRITE_STORE_LOCKED",
+        "a writer beside a reader of another process is told the store is locked"
+    );
+
+    drop(reader);
+}
+
+/// Only a lock conflict is a locked store: a store that is not there fails
+/// with the error of `DuckDB`.
+#[test]
+fn a_missing_store_is_not_a_locked_store() {
+    let dir = tempfile::TempDir::new().unwrap();
+    match AnalyticsStore::open_read_only(&dir.path().join("missing.duckdb")) {
+        Ok(_) => panic!("a missing store must not open"),
+        Err(error) => assert!(matches!(error, AnalyticsError::DuckDb(_)), "{error}"),
+    }
+}

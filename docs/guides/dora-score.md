@@ -273,13 +273,37 @@ a service that sends nothing. Instrument it or test it, and the cap lifts.
 Incident, SLO, register, alert-rule and forecast records are not ingested
 yet, so a live lake reaches level 3 at most.
 
+## What each stored day keeps
+
+An auditor can ask which RTO, tier or weight gave a past day its status.
+So the lake keeps the inputs of the score as a history:
+
+| What | Where | When a row is added |
+|---|---|---|
+| Each version of the function register, as JSON, with its number and time | `ict_register_history` | A sync that changes the register. A sync that changes nothing adds none |
+| Each set of house parameters, as JSON, under the SHA-256 of that JSON | `house_params_history` | The first stored day that is scored with the set |
+| The register version, the parameters hash and the requirement registry version of the day | `requirement_status_daily`, `maturity_daily` | Each stored day |
+
+A day stored before Tumult 3.0.7 has none of these and shows `not
+recorded`.
+
+The maturity history (`GET /api/maturity`) gives each day its
+`register_version`, `params_hash` and `registry_version`, and the page
+shows the register version. The evidence pack lists them for the stored
+days.
+
+A version or a set stays as long as a stored day names it. Stored days
+are kept 800 days, so the history is kept as long. The newest register
+version and the newest set always stay. The backup and the lake export
+hold both tables.
+
 ## The API
 
 | Request | Returns |
 |---|---|
 | `GET /api/dora?lei=&profile=&by=entity\|org&env=` | Coverage per article and function, the expectation table, the plan scenarios per function (`scenarios`) and register readiness |
 | `GET /api/dora/{article}?entity=&lei=&profile=&env=` | One article with every evidence row |
-| `GET /api/maturity?lei=&profile=&by=node\|entity\|org&env=` | Level, index, pillars, gates, the cap and four quarters of history |
+| `GET /api/maturity?lei=&profile=&by=node\|entity\|org&env=` | Level, index, pillars, gates, the cap and four quarters of history, each with the inputs of its day |
 
 All need the Viewer role. A user with environment scopes sees only the
 functions in those scopes.

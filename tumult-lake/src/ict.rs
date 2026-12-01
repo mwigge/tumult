@@ -9,11 +9,19 @@
 //! changed and never handed to another combination — a function removed
 //! from the declaration is kept as an inactive row so its number stays
 //! taken.
+//!
+//! The sync writes the register tables again, so the lake also keeps each
+//! version of the register (`ict_register_history`) and each set of house
+//! parameters (`house_params_history`). Each stored day names the version
+//! and the set it was scored with ([`ScoreInputs`]), so an auditor can see
+//! which RTO, tier or weight gave a past day its status (DORA gap G11).
 
 use std::collections::BTreeMap;
 
-use duckdb::params;
+use duckdb::{params, Connection, OptionalExt};
+use serde::Serialize;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use crate::error::StoreError;
 use crate::sql;
@@ -21,7 +29,7 @@ use crate::store::{query_json_rows, with_tx};
 use crate::{Reader, Writer};
 
 /// One legal entity served by the deployment.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
 pub struct IctLegalEntity {
     /// Legal Entity Identifier (ISO 17442).
     pub lei: String,
@@ -42,7 +50,7 @@ pub struct IctLegalEntity {
 }
 
 /// One test the entity plans to run for a function, with its interval.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PlannedTest {
     /// Discipline (`dr`, `chaos`, …).
     pub kind: String,
@@ -51,7 +59,7 @@ pub struct PlannedTest {
 }
 
 /// One registered function under one legal entity and licensed activity.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 pub struct IctFunction {
     /// The function's `ict.entity.id`.
     pub function_id: String,
@@ -78,7 +86,7 @@ pub struct IctFunction {
 }
 
 /// One telemetry-to-function mapping row.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct IctFunctionService {
     pub function_id: String,
     /// `entity` (an `ict.entity.id`) or `service` (a `service.name` glob).
@@ -87,11 +95,26 @@ pub struct IctFunctionService {
 }
 
 /// The whole register as declared (sync input) or stored (read output).
-#[derive(Debug, Clone, PartialEq, Default)]
+/// Its JSON, fields in this order, is the content of a version of the
+/// register.
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 pub struct IctRegister {
     pub legal_entities: Vec<IctLegalEntity>,
     pub functions: Vec<IctFunction>,
     pub services: Vec<IctFunctionService>,
+}
+
+/// What a stored day was scored with. Each is `None` on a day stored
+/// before schema v28, or by a writer that did not say.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ScoreInputs {
+    /// The version of the function register (`ict_register_history`).
+    pub register_version: Option<i64>,
+    /// The hash of the house parameters (`house_params_history`); see
+    /// [`input_hash`].
+    pub params_hash: Option<String>,
+    /// The version of the requirement registry.
+    pub registry_version: Option<String>,
 }
 
 /// One `requirement_status_daily` row.
@@ -109,6 +132,8 @@ pub struct RequirementStatusRow {
     /// `snapshot`: computed on the day it describes. Only those rows are
     /// read back as score inputs.
     pub source: String,
+    /// What the day was scored with.
+    pub inputs: ScoreInputs,
 }
 
 /// One `maturity_daily` row: what the score showed for a legal entity on
@@ -124,6 +149,8 @@ pub struct MaturityDailyRow {
     pub unknown_share: f64,
     /// `snapshot`: computed on the day it describes.
     pub source: String,
+    /// What the day was scored with.
+    pub inputs: ScoreInputs,
 }
 
 /// Key of a register-code assignment.
@@ -131,6 +158,9 @@ type CodeKey = (String, String, String);
 
 /// Codes already assigned, and the highest number used per legal entity.
 type AssignedCodes = (BTreeMap<CodeKey, String>, BTreeMap<String, u64>);
+
+/// Nanoseconds in a day.
+const DAY_NS: i64 = 86_400 * 1_000_000_000;
 
 fn code_key(function: &IctFunction) -> CodeKey {
     (
@@ -167,6 +197,14 @@ fn text(row: &Value, key: &str) -> String {
 
 fn opt_text(row: &Value, key: &str) -> Option<String> {
     row.get(key).and_then(Value::as_str).map(str::to_string)
+}
+
+fn inputs_from(row: &Value) -> ScoreInputs {
+    ScoreInputs {
+        register_version: row.get("register_version").and_then(Value::as_i64),
+        params_hash: opt_text(row, "params_hash"),
+        registry_version: opt_text(row, "registry_version"),
+    }
 }
 
 fn list(row: &Value, key: &str) -> Result<Vec<String>, StoreError> {
@@ -273,6 +311,7 @@ fn read_status(
             status: text(row, "status"),
             value: row.get("value").and_then(Value::as_f64),
             source: text(row, "source"),
+            inputs: inputs_from(row),
         })
         .collect())
 }
@@ -305,14 +344,68 @@ fn read_maturity(
                 .and_then(Value::as_f64)
                 .unwrap_or(1.0),
             source: text(row, "source"),
+            inputs: inputs_from(row),
         })
         .collect())
+}
+
+/// The hash the lake keeps an input of the score under: the SHA-256 of its
+/// JSON text, in lower-case hex.
+#[must_use]
+pub fn input_hash(json: &str) -> String {
+    Sha256::digest(json.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// The number and the hash of the newest version of the register the lake
+/// keeps, or `None` when it keeps none yet.
+fn newest_register_version(conn: &Connection) -> Result<Option<(i64, String)>, StoreError> {
+    Ok(conn
+        .query_row(sql::ict::NEWEST_REGISTER_VERSION, [], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })
+        .optional()?)
+}
+
+/// Keep the register the lake holds as a new version when the newest
+/// version holds other content, and return the number of the version that
+/// holds it. A register that goes back to earlier content is a new
+/// version too.
+fn record_register(conn: &Connection, now_ns: i64) -> Result<i64, StoreError> {
+    let json = serde_json::to_string(&read_register(conn)?)
+        .map_err(|e| StoreError::Internal(format!("ict register as JSON: {e}")))?;
+    let hash = input_hash(&json);
+    let newest = newest_register_version(conn)?;
+    if let Some((version, _)) = newest.as_ref().filter(|(_, kept)| *kept == hash) {
+        return Ok(*version);
+    }
+    let version = newest.map_or(1, |(version, _)| version + 1);
+    conn.execute(
+        sql::ict::INSERT_REGISTER_VERSION,
+        params![version, hash, json, now_ns],
+    )?;
+    Ok(version)
+}
+
+/// Keep the set of house parameters `params_json` under its hash, the
+/// first time it is used, and return the hash.
+fn record_params(conn: &Connection, params_json: &str, now_ns: i64) -> Result<String, StoreError> {
+    let hash = input_hash(params_json);
+    let kept: bool = conn.query_row(sql::ict::PARAMS_KEPT, params![hash], |row| row.get(0))?;
+    if !kept {
+        conn.execute(sql::ict::INSERT_PARAMS, params![hash, params_json, now_ns])?;
+    }
+    Ok(hash)
 }
 
 impl Writer {
     /// Replace the stored register with the declared one, keeping every
     /// `register_code` already assigned and numbering new combinations
-    /// after the highest code of their legal entity.
+    /// after the highest code of their legal entity. A sync that changes
+    /// the register keeps it as a new version; one that changes nothing
+    /// adds none.
     ///
     /// # Errors
     /// Returns an error if a statement fails (the transaction is rolled back).
@@ -320,7 +413,34 @@ impl Writer {
         with_tx(&self.conn, || {
             self.replace_legal_entities(&register.legal_entities, now_ns)?;
             self.sync_functions(&register.functions, now_ns)?;
-            self.replace_function_services(&register.services)
+            self.replace_function_services(&register.services)?;
+            record_register(&self.conn, now_ns)?;
+            Ok(())
+        })
+    }
+
+    /// Record what a day scored now is scored with, and return it for the
+    /// rows of the day: the version of the register the lake holds (kept
+    /// as a new version when no version holds it yet), the hash of the
+    /// house parameters `params_json` (kept the first time they are used),
+    /// and `registry_version`, the version of the requirement registry.
+    ///
+    /// # Errors
+    /// Returns an error if a statement fails (the transaction is rolled back).
+    pub fn record_score_inputs(
+        &self,
+        params_json: &str,
+        registry_version: &str,
+        now_ns: i64,
+    ) -> Result<ScoreInputs, StoreError> {
+        with_tx(&self.conn, || {
+            let register_version = record_register(&self.conn, now_ns)?;
+            let params_hash = record_params(&self.conn, params_json, now_ns)?;
+            Ok(ScoreInputs {
+                register_version: Some(register_version),
+                params_hash: Some(params_hash),
+                registry_version: Some(registry_version.to_string()),
+            })
         })
     }
 
@@ -493,7 +613,10 @@ impl Writer {
                         row.status,
                         row.value,
                         row.source,
-                        computed_at_ns
+                        computed_at_ns,
+                        row.inputs.register_version,
+                        row.inputs.params_hash,
+                        row.inputs.registry_version
                     ],
                 )?;
             }
@@ -524,7 +647,10 @@ impl Writer {
                         row.index,
                         row.unknown_share,
                         row.source,
-                        computed_at_ns
+                        computed_at_ns,
+                        row.inputs.register_version,
+                        row.inputs.params_hash,
+                        row.inputs.registry_version
                     ],
                 )?;
             }
@@ -533,17 +659,27 @@ impl Writer {
     }
 
     /// Delete the status and maturity rows of every day before
-    /// `before_day`. Returns the number of rows deleted.
+    /// `before_day`. Then delete the register versions and the sets of
+    /// house parameters first recorded before that day that no kept day
+    /// names, except the newest of each. Returns the number of rows
+    /// deleted.
     ///
     /// # Errors
     /// Returns an error if a statement fails (the transaction is rolled back).
     pub fn prune_score_snapshots(&self, before_day: i64) -> Result<usize, StoreError> {
+        let cut_ns = before_day.saturating_mul(DAY_NS);
         with_tx(&self.conn, || {
             let status = self.conn.execute(&sql::ict::prune_status(before_day), [])?;
             let maturity = self
                 .conn
                 .execute(&sql::ict::prune_maturity(before_day), [])?;
-            Ok(status + maturity)
+            let versions = self
+                .conn
+                .execute(sql::ict::PRUNE_REGISTER_HISTORY, params![cut_ns])?;
+            let sets = self
+                .conn
+                .execute(sql::ict::PRUNE_PARAMS_HISTORY, params![cut_ns])?;
+            Ok(status + maturity + versions + sets)
         })
     }
 
@@ -570,6 +706,15 @@ impl Reader {
     /// valid JSON.
     pub fn ict_register(&self) -> Result<IctRegister, StoreError> {
         read_register(&self.conn)
+    }
+
+    /// The number of the newest version of the register the lake keeps,
+    /// or `None` when it keeps none yet.
+    ///
+    /// # Errors
+    /// Returns an error if the table cannot be read.
+    pub fn ict_register_version(&self) -> Result<Option<i64>, StoreError> {
+        Ok(newest_register_version(&self.conn)?.map(|(version, _)| version))
     }
 
     /// Status rows of the days `from_day..=to_day` (days since the Unix

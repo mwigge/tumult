@@ -62,6 +62,76 @@ fn the_checksum_of_each_step_is_pinned() {
                 27,
                 "b851682ac0b88f2dfbd8857ae53312783a5b9396e0fd0b77dea084855da2b432".to_string()
             ),
+            (
+                28,
+                "3ce0fa29e14cc2b1908afb08520632ca8f48e146b27c48bb8e832ba55ee5cc39".to_string()
+            ),
         ]
     );
+}
+
+/// The columns of every table and view of the lake at `path`, the
+/// indexes and the version, one line each, in a stable order.
+fn catalog(path: &Path) -> Vec<String> {
+    let conn = duckdb::Connection::open(path).unwrap();
+    let mut stmt = conn
+        .prepare(
+            "SELECT concat_ws(' ', table_name, column_index, column_name, data_type, \
+             is_nullable, column_default) FROM duckdb_columns() \
+             WHERE schema_name = 'main' \
+             UNION ALL SELECT concat_ws(' ', 'index', index_name, sql) FROM duckdb_indexes() \
+             UNION ALL SELECT concat_ws(' ', 'version', value) FROM schema_meta \
+             ORDER BY 1",
+        )
+        .unwrap();
+    let lines = stmt.query_map([], |row| row.get(0)).unwrap();
+    lines.map(Result::unwrap).collect()
+}
+
+/// A lake that the build of step 27 made runs step 28 alone on its next
+/// open. The days it stored keep their values and read with no inputs,
+/// and its catalog is the catalog of a new lake.
+#[test]
+fn a_lake_at_v27_runs_step_28_and_its_stored_days_read_with_no_inputs() {
+    // A day that the build of step 27 stored, in the columns it had.
+    let v27_days = "
+        INSERT INTO requirement_status_daily (as_of, function_id, requirement_id, status,
+            value, source, computed_at_ns)
+        VALUES (DATE '2026-06-30', 'cif-0001', 'rts1774.art40', 'existing', 1.0, 'snapshot', 1);
+        INSERT INTO maturity_daily (as_of, lei, level, index_value, unknown_share, source,
+            computed_at_ns)
+        VALUES (DATE '2026-06-30', '529900T8BM49AURSDO55', 2, 2.5, 0.25, 'snapshot', 1);
+    ";
+    let dir = tempfile::TempDir::new().unwrap();
+    let old = dir.path().join("old.duckdb");
+    {
+        let conn = duckdb::Connection::open(&old).unwrap();
+        super::run_steps(&conn, &STEPS[..2], None).unwrap();
+        super::refresh(&conn).unwrap();
+        conn.execute_batch(v27_days).unwrap();
+    }
+    let fresh = dir.path().join("fresh.duckdb");
+    crate::Store::open(&fresh).unwrap();
+
+    let store = crate::Store::open(&old).unwrap();
+
+    let reader = store.read_only().unwrap();
+    let applied: Vec<i64> = super::applied(&reader.conn)
+        .unwrap()
+        .iter()
+        .map(|row| row.step)
+        .collect();
+    assert_eq!(applied, [26, 27, 28]);
+    let maturity = reader
+        .maturity_daily_between("529900T8BM49AURSDO55", 0, 30_000)
+        .unwrap();
+    assert_eq!(maturity.len(), 1);
+    assert_eq!(maturity[0].level, 2);
+    assert_eq!(maturity[0].inputs, crate::ScoreInputs::default());
+    let status = reader.requirement_status_between(0, 30_000, 10).unwrap();
+    assert_eq!(status.len(), 1);
+    assert_eq!(status[0].status, "existing");
+    assert_eq!(status[0].inputs, crate::ScoreInputs::default());
+    drop(reader);
+    assert_eq!(catalog(&old), catalog(&fresh));
 }
