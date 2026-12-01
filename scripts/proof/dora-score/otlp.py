@@ -10,6 +10,8 @@ OTLP/HTTP endpoint takes protobuf, so the message is encoded here by hand
 
 `--days-ago` backdates the span; `--num` adds a numeric span attribute;
 `--count` repeats the span on that many consecutive earlier days.
+`--kind client` sends a client span, the call a service makes to a peer
+such as a database: name the peer with `--attr server.address=payments-db`.
 """
 
 import argparse
@@ -19,6 +21,8 @@ import sys
 import time
 
 DAY_NS = 86_400 * 1_000_000_000
+# Span.kind values of OTLP.
+KINDS = {"server": 2, "client": 3}
 
 
 def varint(n):
@@ -65,12 +69,12 @@ def pairs(items):
     return out
 
 
-def span(name, start_ns, attributes):
+def span(name, kind, start_ns, attributes):
     return (
         field_bytes(1, os.urandom(16))  # trace_id
         + field_bytes(2, os.urandom(8))  # span_id
         + field_bytes(5, name.encode())  # name
-        + field_varint(6, 2)  # kind = SERVER
+        + field_varint(6, KINDS[kind])  # kind
         + field_fixed64(7, start_ns)  # start_time_unix_nano
         + field_fixed64(8, start_ns + 2_000_000)  # end_time_unix_nano
         + b"".join(field_bytes(9, kv) for kv in attributes)  # attributes
@@ -81,6 +85,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--service", required=True)
     parser.add_argument("--name", default="GET /")
+    parser.add_argument("--kind", choices=sorted(KINDS), default="server")
     parser.add_argument("--days-ago", type=float, default=0.0)
     parser.add_argument("--count", type=int, default=1)
     parser.add_argument("--resource", action="append", default=[])
@@ -97,7 +102,7 @@ def main():
     first_ns = time.time_ns() - int(args.days_ago * DAY_NS)
     spans = b"".join(
         field_bytes(
-            2, span(args.name, first_ns - day * DAY_NS, attributes)
+            2, span(args.name, args.kind, first_ns - day * DAY_NS, attributes)
         )  # ScopeSpans.spans
         for day in range(args.count)
     )
