@@ -2145,10 +2145,10 @@ INSERT INTO run_registry (id, name, definition_toon, content_hash, registered_at
 -- tumult-lake/src/sql/runs.rs:INSERT_EXECUTION_PIN
 INSERT INTO run_execution_pins (run_id, execution_hash) VALUES (?, ?);
 
--- tumult-lake/src/sql/runs.rs:SET_STATE
-UPDATE runs SET state = ? WHERE id = ? AND state NOT IN ('passed','deviated','failed','aborted','rejected','expired') AND (? <> 'queued' OR state = 'pending_approval');
+-- tumult-lake/src/sql/runs.rs:set_state()
+UPDATE runs SET state = ? WHERE id = ? AND state NOT IN ('passed', 'deviated', 'failed', 'aborted', 'rejected', 'expired') AND (? <> 'queued' OR state = 'pending_approval');
 
--- tumult-lake/src/sql/runs.rs:MARK_STARTED
+-- tumult-lake/src/sql/runs.rs:mark_started()
 UPDATE runs SET state = ?, started_at_ns = ?, experiment_id = COALESCE(?, experiment_id) WHERE id = ? AND state IN ('queued', 'validating');
 
 -- tumult-lake/src/sql/runs.rs:CLAIM
@@ -2163,14 +2163,14 @@ UPDATE approval_requests SET consumed_at_ns = ? WHERE run_id = ? AND pin_hash = 
 -- tumult-lake/src/sql/runs.rs:INSERT_RECOVERY_PLAN
 INSERT INTO run_recovery_plans (run_id, plan_json) VALUES (?, CAST(? AS JSON));
 
--- tumult-lake/src/sql/runs.rs:REQUEST_STOP
-UPDATE runs SET state = CASE WHEN started_at_ns IS NULL THEN 'aborted' ELSE 'stopping' END, ended_at_ns = CASE WHEN started_at_ns IS NULL THEN ? ELSE ended_at_ns END, rollback_status = CASE WHEN started_at_ns IS NULL THEN 'not_needed' ELSE rollback_status END, error = CASE WHEN started_at_ns IS NULL THEN 'cancelled before start' ELSE error END WHERE id = ? AND state IN ('queued','validating','running','stopping','pending_approval');
+-- tumult-lake/src/sql/runs.rs:request_stop()
+UPDATE runs SET state = CASE WHEN started_at_ns IS NULL THEN 'aborted' ELSE 'stopping' END, ended_at_ns = CASE WHEN started_at_ns IS NULL THEN ? ELSE ended_at_ns END, rollback_status = CASE WHEN started_at_ns IS NULL THEN 'not_needed' ELSE rollback_status END, error = CASE WHEN started_at_ns IS NULL THEN 'cancelled before start' ELSE error END WHERE id = ? AND state IN ('queued', 'validating', 'running', 'stopping', 'pending_approval');
 
 -- tumult-lake/src/sql/runs.rs:STATE
 SELECT state FROM runs WHERE id = ?;
 
--- tumult-lake/src/sql/runs.rs:FAIL
-UPDATE runs SET state = CASE WHEN started_at_ns IS NULL THEN 'failed' ELSE 'rollback_pending' END, error = ?, ended_at_ns = CASE WHEN started_at_ns IS NULL THEN ? ELSE ended_at_ns END WHERE id = ? AND state IN ('queued','validating','running','stopping');
+-- tumult-lake/src/sql/runs.rs:fail()
+UPDATE runs SET state = CASE WHEN started_at_ns IS NULL THEN 'failed' ELSE 'rollback_pending' END, error = ?, ended_at_ns = CASE WHEN started_at_ns IS NULL THEN ? ELSE ended_at_ns END WHERE id = ? AND state IN ('queued', 'validating', 'running', 'stopping');
 
 -- tumult-lake/src/sql/runs.rs:FINISH
 UPDATE runs SET state = ?, ended_at_ns = ?, experiment_id = COALESCE(?, experiment_id), rollback_status = ?, error = ? WHERE id = ? AND (NOT ? OR state = 'pending_approval');

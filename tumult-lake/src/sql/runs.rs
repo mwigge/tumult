@@ -20,10 +20,24 @@ pub(crate) const INSERT_GAMEDAY_DEFINITION: &str = "INSERT INTO run_registry \
 pub(crate) const INSERT_EXECUTION_PIN: &str =
     "INSERT INTO run_execution_pins (run_id, execution_hash) VALUES (?, ?)";
 
-pub(crate) const SET_STATE: &str = "UPDATE runs SET state = ? WHERE id = ? AND state NOT IN ('passed','deviated','failed','aborted','rejected','expired') AND (? <> 'queued' OR state = 'pending_approval')";
+/// Move the run `?` to the state `?`, unless it has ended. A run enters
+/// `queued` only from `pending_approval`.
+pub(crate) fn set_state() -> String {
+    format!(
+        "UPDATE runs SET state = ? WHERE id = ? AND state NOT IN ({}) \
+         AND (? <> 'queued' OR state = 'pending_approval')",
+        state_list(&run_state::TERMINAL)
+    )
+}
 
-pub(crate) const MARK_STARTED: &str = "UPDATE runs SET state = ?, started_at_ns = ?, \
-    experiment_id = COALESCE(?, experiment_id) WHERE id = ? AND state IN ('queued', 'validating')";
+/// Mark the run `?` started in the state `?`, from a state it starts from.
+pub(crate) fn mark_started() -> String {
+    format!(
+        "UPDATE runs SET state = ?, started_at_ns = ?, \
+         experiment_id = COALESCE(?, experiment_id) WHERE id = ? AND state IN ({})",
+        state_list(&run_state::STARTABLE)
+    )
+}
 
 pub(crate) const CLAIM: &str =
     "UPDATE runs SET state = 'validating' WHERE id = ? AND state = 'queued'";
@@ -36,11 +50,24 @@ pub(crate) const CONSUME_PINNED_APPROVAL: &str = "UPDATE approval_requests SET c
 pub(crate) const INSERT_RECOVERY_PLAN: &str =
     "INSERT INTO run_recovery_plans (run_id, plan_json) VALUES (?, CAST(? AS JSON))";
 
-pub(crate) const REQUEST_STOP: &str = "UPDATE runs SET state = CASE WHEN started_at_ns IS NULL THEN 'aborted' ELSE 'stopping' END, ended_at_ns = CASE WHEN started_at_ns IS NULL THEN ? ELSE ended_at_ns END, rollback_status = CASE WHEN started_at_ns IS NULL THEN 'not_needed' ELSE rollback_status END, error = CASE WHEN started_at_ns IS NULL THEN 'cancelled before start' ELSE error END WHERE id = ? AND state IN ('queued','validating','running','stopping','pending_approval')";
+/// Stop the run `?` at `?`, from a state a stop request moves it from.
+pub(crate) fn request_stop() -> String {
+    format!(
+        "UPDATE runs SET state = CASE WHEN started_at_ns IS NULL THEN 'aborted' ELSE 'stopping' END, ended_at_ns = CASE WHEN started_at_ns IS NULL THEN ? ELSE ended_at_ns END, rollback_status = CASE WHEN started_at_ns IS NULL THEN 'not_needed' ELSE rollback_status END, error = CASE WHEN started_at_ns IS NULL THEN 'cancelled before start' ELSE error END WHERE id = ? AND state IN ({})",
+        state_list(&run_state::STOPPABLE)
+    )
+}
 
 pub(crate) const STATE: &str = "SELECT state FROM runs WHERE id = ?";
 
-pub(crate) const FAIL: &str = "UPDATE runs SET state = CASE WHEN started_at_ns IS NULL THEN 'failed' ELSE 'rollback_pending' END, error = ?, ended_at_ns = CASE WHEN started_at_ns IS NULL THEN ? ELSE ended_at_ns END WHERE id = ? AND state IN ('queued','validating','running','stopping')";
+/// Record the failure `?` of the run `?` at `?`, from a state a failure
+/// moves it from.
+pub(crate) fn fail() -> String {
+    format!(
+        "UPDATE runs SET state = CASE WHEN started_at_ns IS NULL THEN 'failed' ELSE 'rollback_pending' END, error = ?, ended_at_ns = CASE WHEN started_at_ns IS NULL THEN ? ELSE ended_at_ns END WHERE id = ? AND state IN ({})",
+        state_list(&run_state::FAILABLE)
+    )
+}
 
 pub(crate) const FINISH: &str = "UPDATE runs SET state = ?, ended_at_ns = ?, \
     experiment_id = COALESCE(?, experiment_id), rollback_status = ?, error = ? \
@@ -56,10 +83,10 @@ pub(crate) const INSERT_AUDIT: &str =
 pub(crate) const EXECUTION_HASH: &str =
     "SELECT execution_hash FROM run_execution_pins WHERE run_id = ?";
 
-/// The active states of a run, as the list of an `IN`. Each is taken only
-/// from the fixed list `run_state::ACTIVE`, so it is written as text.
-fn active_states() -> String {
-    run_state::ACTIVE
+/// The states `states`, a set of `run_state`, as the list of an `IN`. Each
+/// is taken only from a fixed set, so it is written as text.
+fn state_list(states: &[&str]) -> String {
+    states
         .iter()
         .map(|s| format!("'{s}'"))
         .collect::<Vec<_>>()
@@ -68,7 +95,7 @@ fn active_states() -> String {
 
 /// The active campaign of the gameday definition `?`.
 pub(crate) fn active_campaign() -> String {
-    let states = active_states();
+    let states = state_list(&run_state::ACTIVE);
     format!(
         "SELECT r.id FROM runs r \
          WHERE r.registry_id = ? AND r.gameday_id IS NULL \
@@ -111,7 +138,7 @@ pub(crate) const AUDIT_TRAIL: &str = "SELECT * FROM run_audit WHERE run_id = ? O
 
 /// The active runs with their definitions, but for gameday campaigns.
 pub(crate) fn active_runs() -> String {
-    let states = active_states();
+    let states = state_list(&run_state::ACTIVE);
     format!(
         "SELECT r.*, g.name AS definition_name, g.definition_toon, p.plan_json AS recovery_plan_json FROM runs r \
          JOIN run_registry g ON g.id = r.registry_id \
@@ -130,15 +157,15 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         INSERT_DEFINITION,
         INSERT_GAMEDAY_DEFINITION,
         INSERT_EXECUTION_PIN,
-        SET_STATE,
-        MARK_STARTED,
+        set_state(),
+        mark_started(),
         CLAIM,
         BEGIN_EXECUTION,
         CONSUME_PINNED_APPROVAL,
         INSERT_RECOVERY_PLAN,
-        REQUEST_STOP,
+        request_stop(),
         STATE,
-        FAIL,
+        fail(),
         FINISH,
         LAST_AUDIT_HASH,
         INSERT_AUDIT,

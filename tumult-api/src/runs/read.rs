@@ -5,14 +5,16 @@
 use crate::error::ApiError;
 use axum::extract::{Path, Query, State};
 use axum::{Extension, Json};
+use sea_query::{Expr, ExprTrait, JoinType, Order};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tumult_lake::bind::{Binds, Bound};
+use tumult_lake::query::Built;
 use tumult_lake::run_state;
 
 use crate::auth::Principal;
 use crate::error::{bad_request, not_found};
-use crate::sql_util::{bound_rows, with_reader};
+use crate::sql_util::{bound_rows, built_rows, internal, with_reader};
 use crate::ApiState;
 
 /// Every valid `runs.state` value (active + terminal), for `?state=`.
@@ -52,14 +54,6 @@ fn id_filter(value: Option<String>, what: &str) -> Result<Option<String>, ApiErr
     Ok(value)
 }
 
-/// `AND <column> = $n`, with the value bound in `binds`, or nothing
-/// without a value.
-fn equals_clause(column: &str, value: Option<&str>, binds: &mut Binds) -> String {
-    value.map_or(String::new(), |v| {
-        format!("AND {column} = {}", binds.text(v))
-    })
-}
-
 /// `GET /api/runs?state=&limit=&gameday_id=&registry_id=` — runs, newest
 /// first (limit defaults to 100, capped at 500). `gameday_id` keeps the
 /// children of one campaign, `registry_id` the runs of one definition (for
@@ -83,21 +77,13 @@ pub async fn list(
     let state_filter = params.state.filter(|s| !s.is_empty());
     let gameday_filter = id_filter(params.gameday_id, "gameday")?;
     let registry_filter = id_filter(params.registry_id, "registry")?;
-    let scopes = principal.env_scopes.clone();
-    let rows = with_reader(&state.db_path, move |reader| {
-        if scopes.is_empty() && gameday_filter.is_none() && registry_filter.is_none() {
-            return reader
-                .runs(state_filter.as_deref(), limit)
-                .map_err(|e| e.to_string());
-        }
-        let filters = [
-            ("r.state", state_filter.as_deref()),
-            ("r.gameday_id", gameday_filter.as_deref()),
-            ("r.registry_id", registry_filter.as_deref()),
-        ];
-        bound_rows(reader, &runs_sql(&scopes, filters, limit))
-    })
-    .await?;
+    let filters = [
+        ("state", state_filter.as_deref()),
+        ("gameday_id", gameday_filter.as_deref()),
+        ("registry_id", registry_filter.as_deref()),
+    ];
+    let stmt = runs_sql(&principal.env_scopes, filters, limit)?;
+    let rows = with_reader(&state.db_path, move |reader| built_rows(reader, &stmt)).await?;
     Ok(Json(json!({"count": rows.len(), "runs": rows})))
 }
 
@@ -205,26 +191,35 @@ pub async fn audit_verify(
     }
 }
 
-/// The runs in the environments `scopes` whose columns hold the values of
-/// `filters`, each a column and its value when there is one, newest first.
-fn runs_sql(scopes: &[String], filters: [(&str, Option<&str>); 3], limit: u32) -> Bound {
-    let mut binds = Binds::new();
-    // The `experiments` analytics table has no env column; spans do.
-    let scope_clause = if scopes.is_empty() {
-        String::from("TRUE")
-    } else {
-        crate::auth::scopes::run_scope_sql(scopes, &mut binds)
-    };
-    let [state_clause, gameday_clause, registry_clause] =
-        filters.map(|(column, value)| equals_clause(column, value, &mut binds));
-    let sql = format!(
-        "SELECT r.*, g.name AS definition_name FROM runs r \
-         LEFT JOIN run_registry g ON g.id = r.registry_id {} \
-         WHERE {scope_clause} {state_clause} {gameday_clause} {registry_clause} \
-         ORDER BY r.queued_at_ns DESC LIMIT {limit}",
-        crate::auth::scopes::run_telemetry_join()
-    );
-    Bound { sql, binds }
+/// The runs `r` in the environments `scopes` whose columns hold the values
+/// of `filters`, each a column of `runs` and its value when there is one,
+/// the newest `limit` first, each with the name of its definition. Every
+/// value is bound. The telemetry of a run is joined only for a scope.
+fn runs_sql(
+    scopes: &[String],
+    filters: [(&'static str, Option<&str>); 3],
+    limit: u32,
+) -> Result<Built, ApiError> {
+    let mut select = sea_query::Query::select();
+    select
+        .expr(Expr::cust("r.*, g.name AS definition_name"))
+        .from_as("runs", "r")
+        .join_as(
+            JoinType::LeftJoin,
+            "run_registry",
+            "g",
+            Expr::cust("g.id = r.registry_id"),
+        );
+    crate::auth::scopes::scope_runs(&mut select, scopes);
+    for (column, value) in filters {
+        if let Some(value) = value {
+            select.and_where(Expr::col(("r", column)).eq(value));
+        }
+    }
+    select
+        .order_by(("r", "queued_at_ns"), Order::Desc)
+        .limit(u64::from(limit));
+    Built::select(&select).map_err(|e| internal(e.to_string()))
 }
 
 /// The run `id` with the name of its definition, when it is in the
@@ -261,15 +256,42 @@ fn run_id_sql(id: &str, scopes: &[String]) -> Bound {
 #[cfg(test)]
 pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
     let filters = [
-        ("r.state", Some("running")),
-        ("r.gameday_id", Some("run-0")),
-        ("r.registry_id", None),
+        ("state", Some("running")),
+        ("gameday_id", Some("run-0")),
+        ("registry_id", None),
     ];
     let prod = vec!["prod".to_string()];
+    let list = |scopes: &[String]| runs_sql(scopes, filters, 100).expect("a statement of the list");
     tumult_test_utils::sql_statements![
-        runs_sql(&[], filters, 100),
-        runs_sql(&prod, filters, 100),
+        list(&[]),
+        list(&prod),
         run_sql("run-1", &prod),
         run_id_sql("run-1", &prod),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The filters of the list, with the state `state` and the id `id`.
+    fn filters<'a>(state: &'a str, id: &'a str) -> [(&'static str, Option<&'a str>); 3] {
+        [
+            ("state", Some(state)),
+            ("gameday_id", Some(id)),
+            ("registry_id", Some(id)),
+        ]
+    }
+
+    #[test]
+    fn two_requests_of_the_list_that_differ_only_in_their_values_get_one_statement_text() {
+        let prod = vec!["prod".to_string()];
+        let dev = vec!["dev".to_string()];
+        for (one_scopes, two_scopes) in [(&vec![], &vec![]), (&prod, &dev)] {
+            let one = runs_sql(one_scopes, filters("passed", "run-1"), 100).unwrap();
+            let two = runs_sql(two_scopes, filters("failed", "x' OR '1'='1"), 5).unwrap();
+
+            assert_eq!(one.sql, two.sql, "{one_scopes:?}");
+        }
+    }
 }

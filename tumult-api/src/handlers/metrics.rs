@@ -8,14 +8,18 @@ use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::{Extension, Json};
+use sea_query::{Expr, ExprTrait, Order, SelectStatement};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tumult_lake::bind::{Binds, Bound};
+use tumult_lake::query::{self, Built};
 use tumult_lake::{scope, Reader};
+use tumult_metrics::MetricDef;
 
 use crate::auth::Principal;
 use crate::sql_util::{
-    bound_rows, bucket_expr, internal, invalid_range, parse_interval, w, windows, with_reader,
+    bound_rows, bucket, built_rows, in_window, internal, invalid_range, parse_interval, windows,
+    with_reader,
 };
 use crate::ApiState;
 
@@ -69,17 +73,11 @@ pub(crate) async fn timeseries(
             .into_response()
             .into());
     };
-    let mut binds = Binds::new();
-    let range_ns = Some((cur.0, cur.1));
-    let sql =
-        tumult_metrics::to_sql_bucketed(def, bucket_s * 1_000_000_000, &[], range_ns, &mut binds)
-            .map_err(|e| internal(e.to_string()))?;
-    let sql = scoped_series_sql(sql, &def.source_table, &principal.env_scopes, &mut binds);
-    let stmt = Bound { sql, binds };
+    let stmt = series_sql(def, bucket_s, cur, &principal.env_scopes)?;
     let description = def.description.clone();
     let unit = def.unit;
     let body = with_reader(&state.db_path, move |reader| {
-        let rows = bound_rows(reader, &stmt)?;
+        let rows = built_rows(reader, &stmt)?;
         Ok(json!({
             "metric": metric,
             "description": description,
@@ -300,7 +298,7 @@ pub(crate) async fn metrics_query(
                 bucket_s,
                 group_by: group_by.as_deref(),
             };
-            let rows = bound_rows(reader, &histogram_sql(&query, &scopes))?;
+            let rows = built_rows(reader, &histogram_sql(&query, &scopes)?)?;
             let mut cells: std::collections::BTreeMap<(i64, Option<String>), HistAcc> =
                 std::collections::BTreeMap::new();
             for row in &rows {
@@ -345,7 +343,7 @@ pub(crate) async fn metrics_query(
                 bucket_s,
                 group_by: group_by.as_deref(),
             };
-            let rows = bound_rows(reader, &points_sql(&query, kind, &scopes))?;
+            let rows = built_rows(reader, &points_sql(&query, kind, &scopes)?)?;
             for row in rows {
                 let Some(ts) = row.get("ts").and_then(Value::as_i64) else {
                     continue;
@@ -386,21 +384,46 @@ pub(crate) async fn metrics_query(
     }
 }
 
-/// The SQL of a metric, `sql`, over the rows of `table` in the
-/// environments `scopes`. Scope the source rows before aggregation: the
-/// SQL generator has no predicate hook, so the table reference becomes a
-/// filtered subquery (the source table is a validated `[a-z0-9_.]`
-/// identifier). The names of `scopes` are bound in `binds`, the values of
-/// `sql`.
-fn scoped_series_sql(sql: String, table: &str, scopes: &[String], binds: &mut Binds) -> String {
-    match scope::table_predicate(table, scopes, binds) {
-        Some(pred) => sql.replacen(
-            &format!("FROM {table}"),
-            &format!("FROM (SELECT * FROM {table} WHERE {pred})"),
-            1,
-        ),
-        None => sql,
-    }
+/// The series of the metric `def` in buckets of `bucket_s` seconds over
+/// `window`, for a user of the environments `scopes`. tumult-metrics writes
+/// the SQL of the metric with no window, and its generator has no predicate
+/// hook: the rows of its table are read through a subquery that keeps
+/// those in the scopes and the window (the table and its time column are
+/// validated `[a-z0-9_.]` identifiers). The values of the metric and of the
+/// scopes are bound in their order, then the two ends of the window. The
+/// width of a bucket stays in the text, as tumult-metrics writes it.
+///
+/// # Errors
+///
+/// The `500` answer when the metric has no SQL.
+fn series_sql(
+    def: &MetricDef,
+    bucket_s: i64,
+    window: (i64, i64),
+    scopes: &[String],
+) -> Result<Built, ApiError> {
+    let mut binds = Binds::new();
+    let sql = tumult_metrics::to_sql_bucketed(def, bucket_s * 1_000_000_000, &[], None, &mut binds)
+        .map_err(|e| internal(e.to_string()))?;
+    let (table, time) = (&def.source_table, &def.time_col);
+    let mut keep: Vec<String> = scope::table_predicate(table, scopes, &mut binds)
+        .into_iter()
+        .collect();
+    let from = binds.params().len() + 1;
+    keep.push(format!("{time} >= ${from} AND {time} < ${}", from + 1));
+    let sql = sql.replacen(
+        &format!("FROM {table}"),
+        &format!("FROM (SELECT * FROM {table} WHERE {})", keep.join(" AND ")),
+        1,
+    );
+    let mut values: Vec<sea_query::Value> = binds
+        .params()
+        .iter()
+        .map(|text| text.clone().into())
+        .collect();
+    values.extend([window.0.into(), window.1.into()]);
+    let params = query::bind(sea_query::Values(values)).map_err(|e| internal(e.to_string()))?;
+    Ok(Built { sql, params })
 }
 
 /// The metric names of `table` in the environments `scopes`, each with the
@@ -440,53 +463,76 @@ struct MetricQuery<'a> {
 }
 
 impl MetricQuery<'_> {
-    /// The group column of the SELECT, with its key bound in `binds`, or
-    /// nothing.
-    fn group_column(&self, binds: &mut Binds) -> String {
-        self.group_by.map_or(String::new(), |g| {
-            format!(", attrs[{}] AS grp", binds.text(g))
-        })
+    /// The points of the metric in its window and in the environments
+    /// `scopes`, with the start of their bucket as `ts`, the first column.
+    fn points(&self, scopes: &[String]) -> SelectStatement {
+        let mut select = sea_query::Query::select();
+        select
+            .expr_as(bucket(Expr::col("ts_ns"), self.bucket_s), "ts")
+            .from(self.table.to_string())
+            .and_where(Expr::col("metric_name").eq(self.name));
+        for bound in in_window("ts_ns", self.cur) {
+            select.and_where(bound);
+        }
+        let mut binds = Binds::new();
+        if let Some(sql) = scope::table_predicate(self.table, scopes, &mut binds) {
+            select.and_where(query::fragment(Bound { sql, binds }));
+        }
+        select
+    }
+
+    /// The group column `grp` of `select`, its key bound, when the points
+    /// are grouped. `map_extract_value` is what `attrs[key]` reads.
+    fn group_column(&self, select: &mut SelectStatement) {
+        if let Some(key) = self.group_by {
+            select.expr_as(
+                Expr::cust_with_values("map_extract_value(attrs, $1)", [key]),
+                "grp",
+            );
+        }
     }
 }
 
-/// The histogram points of a query in the environments `scopes`.
-fn histogram_sql(query: &MetricQuery<'_>, scopes: &[String]) -> Bound {
-    let mut binds = Binds::new();
-    let grp_sel = query.group_column(&mut binds);
-    let window = w(query.cur.0, query.cur.1);
-    let name_sql = binds.text(query.name);
-    let table = query.table;
-    let env = scope::and(scope::table_predicate(table, scopes, &mut binds));
-    let sql = format!(
-        "SELECT {} AS ts, count, sum, bucket_counts, explicit_bounds{grp_sel} \
-         FROM {table} WHERE metric_name = {name_sql} AND {window}{env} \
-         ORDER BY 1 LIMIT 10000",
-        bucket_expr(query.bucket_s)
-    );
-    Bound { sql, binds }
+/// The most histogram points a query reads.
+const HISTOGRAM_LIMIT: u64 = 10_000;
+
+/// The histogram points of a query in the environments `scopes`, the first
+/// by bucket. Every value is bound.
+///
+/// # Errors
+///
+/// When a value cannot be bound.
+fn histogram_sql(query: &MetricQuery<'_>, scopes: &[String]) -> Result<Built, String> {
+    let mut select = query.points(scopes);
+    select.expr(Expr::cust("count, sum, bucket_counts, explicit_bounds"));
+    query.group_column(&mut select);
+    select
+        .order_by_expr(Expr::cust("1"), Order::Asc)
+        .limit(HISTOGRAM_LIMIT);
+    Built::select(&select).map_err(|e| e.to_string())
 }
 
 /// The sum or gauge points of a query of the type `kind`, per bucket, in
-/// the environments `scopes`.
-fn points_sql(query: &MetricQuery<'_>, kind: &str, scopes: &[String]) -> Bound {
-    let mut binds = Binds::new();
-    let grp_sel = query.group_column(&mut binds);
-    let window = w(query.cur.0, query.cur.1);
-    let name_sql = binds.text(query.name);
-    let table = query.table;
-    let env = scope::and(scope::table_predicate(table, scopes, &mut binds));
+/// the environments `scopes`. Every value is bound.
+///
+/// # Errors
+///
+/// When a value cannot be bound.
+fn points_sql(query: &MetricQuery<'_>, kind: &str, scopes: &[String]) -> Result<Built, String> {
+    let mut select = query.points(scopes);
     let agg = if kind == "sum" {
-        "SUM(value)"
+        "SUM(value) AS v"
     } else {
-        "AVG(value)"
+        "AVG(value) AS v"
     };
-    let grp_by = if query.group_by.is_some() { ", 3" } else { "" };
-    let sql = format!(
-        "SELECT {} AS ts, {agg} AS v{grp_sel} FROM {table} \
-         WHERE metric_name = {name_sql} AND {window}{env} GROUP BY 1{grp_by} ORDER BY 1",
-        bucket_expr(query.bucket_s)
-    );
-    Bound { sql, binds }
+    select.expr(Expr::cust(agg));
+    query.group_column(&mut select);
+    select.add_group_by([Expr::cust("1")]);
+    if query.group_by.is_some() {
+        select.add_group_by([Expr::cust("3")]);
+    }
+    select.order_by_expr(Expr::cust("1"), Order::Asc);
+    Built::select(&select).map_err(|e| e.to_string())
 }
 
 /// The statements of the metrics, for the SQL corpus: each shipped metric
@@ -501,18 +547,9 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
     let mut out: Vec<Statement> = defs
         .iter()
         .map(|def| {
-            let mut binds = Binds::new();
-            let sql = tumult_metrics::to_sql_bucketed(
-                def,
-                3_600 * 1_000_000_000,
-                &[],
-                Some(cur),
-                &mut binds,
-            )
-            .expect("the SQL of a shipped metric");
             Statement::new(
-                format!("{}:scoped_series_sql({})", file!(), def.name),
-                scoped_series_sql(sql, &def.source_table, &prod, &mut binds),
+                format!("{}:series_sql({})", file!(), def.name),
+                series_sql(def, 3_600, cur, &prod).expect("the SQL of a shipped metric"),
             )
         })
         .collect();
@@ -535,9 +572,15 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
             ),
         ];
         let (builder, points) = if kind == "histogram" {
-            ("histogram_sql", histogram_sql(&query, &prod))
+            (
+                "histogram_sql",
+                histogram_sql(&query, &prod).expect("histogram points"),
+            )
         } else {
-            ("points_sql", points_sql(&query, kind, &prod))
+            (
+                "points_sql",
+                points_sql(&query, kind, &prod).expect("points"),
+            )
         };
         statements.push(Statement::new(
             format!("{}:{builder}({table})", file!()),
@@ -545,19 +588,77 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         ));
         out.extend(statements);
     }
+    let ungrouped = MetricQuery {
+        table: "metric_gauges",
+        name: "process.cpu",
+        cur,
+        bucket_s: 300,
+        group_by: None,
+    };
+    let gauges = |scopes: &[String]| points_sql(&ungrouped, "gauge", scopes).expect("points");
     out.extend(tumult_test_utils::sql_statements![
         catalog_sql("metric_sums", &[]),
-        points_sql(
-            &MetricQuery {
-                table: "metric_gauges",
-                name: "process.cpu",
-                cur,
-                bucket_s: 300,
-                group_by: None,
-            },
-            "gauge",
-            &[]
-        ),
+        gauges(&[]),
     ]);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TODAY: (i64, i64) = (1_774_900_000_000_000_000, 1_774_986_400_000_000_000);
+    const TOMORROW: (i64, i64) = (1_774_986_400_000_000_000, 1_775_072_800_000_000_000);
+
+    /// Who reads only the environment `env`.
+    fn scoped(env: &str) -> Vec<String> {
+        vec![env.to_string()]
+    }
+
+    /// A query of the raw metric `name` of `table` over `cur`, in buckets of
+    /// `bucket_s` seconds, grouped by `group_by`.
+    fn query<'a>(
+        table: &'a str,
+        name: &'a str,
+        cur: (i64, i64),
+        bucket_s: i64,
+        group_by: &'a str,
+    ) -> MetricQuery<'a> {
+        MetricQuery {
+            table,
+            name,
+            cur,
+            bucket_s,
+            group_by: Some(group_by),
+        }
+    }
+
+    #[test]
+    fn two_queries_of_a_raw_metric_that_differ_only_in_their_values_get_one_statement_text() {
+        for (table, kind) in METRIC_TABLES {
+            let one = query(table, "http.server.duration", TODAY, 300, "http.route");
+            let two = query(table, "x' OR '1'='1", TOMORROW, 86_400, "k8s.pod.name");
+
+            let (one, two) = if kind == "histogram" {
+                let one = histogram_sql(&one, &scoped("prod")).unwrap();
+                (one, histogram_sql(&two, &scoped("dev")).unwrap())
+            } else {
+                let one = points_sql(&one, kind, &scoped("prod")).unwrap();
+                (one, points_sql(&two, kind, &scoped("dev")).unwrap())
+            };
+
+            assert_eq!(one.sql, two.sql, "{table}");
+        }
+    }
+
+    #[test]
+    fn two_series_of_a_metric_over_different_windows_get_one_statement_text() {
+        let shipped = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../metrics");
+        for def in tumult_metrics::load_dir(&shipped).unwrap() {
+            let one = series_sql(&def, 3_600, TODAY, &scoped("prod")).unwrap();
+            let two = series_sql(&def, 3_600, TOMORROW, &scoped("dev")).unwrap();
+
+            assert_eq!(one.sql, two.sql, "{}", def.name);
+        }
+    }
 }

@@ -9,9 +9,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::Json;
+use sea_query::{Expr, ExprTrait, IntoColumnRef};
 use serde_json::{json, Value};
 use tumult_lake::bind::{Binds, Bound};
-use tumult_lake::query::Built;
+use tumult_lake::query::{fragment, Built};
 use tumult_lake::{scope, Reader, SqlParam, Store};
 
 // ---------------------------------------------------------------------------
@@ -124,9 +125,32 @@ pub(crate) fn run_outcome_where(
     ))
 }
 
+/// The `outcome` filter of [`run_outcome_where`] for a statement built at
+/// run time, its ending bound.
+///
+/// # Errors
+/// The message of the `400` answer when `outcome` is no ending of a run.
+pub(crate) fn run_outcome_filter(outcome: &str, span: &str, log: &str) -> Result<Expr, String> {
+    let mut binds = Binds::new();
+    let sql = run_outcome_where(outcome, span, log, &mut binds)?;
+    Ok(fragment(Bound { sql, binds }))
+}
+
 /// Time-window predicate on `ts_ns`.
 pub(crate) fn w(from: i64, to: i64) -> String {
     format!("ts_ns >= {from} AND ts_ns < {to}")
+}
+
+/// The rows whose time `column` falls in the window `[from, to)`, for a
+/// statement built at run time: the two ends, each bound.
+pub(crate) fn in_window<C>(column: C, (from, to): (i64, i64)) -> [Expr; 2]
+where
+    C: IntoColumnRef + Clone,
+{
+    [
+        Expr::col(column.clone()).gte(from),
+        Expr::col(column).lt(to),
+    ]
 }
 
 /// The run pass rate, as an SQL aggregate over runs, by the rule of the
@@ -188,7 +212,9 @@ pub(crate) fn attr_kv(s: &str) -> Option<(&str, &str)> {
 /// traces list (`EXISTS` over any span of the trace). `attr` keeps only
 /// rows where the key has exactly the value in either map; `attr_not`
 /// excludes them (NULL-safe: rows lacking the key survive `attr_not`). The
-/// keys and values are bound in `binds`.
+/// keys and values are bound in `binds`. A map is read with
+/// `map_extract_value`, which is what `map[key]` reads, so a statement
+/// built at run time can hold the predicates as a fragment.
 pub(crate) fn attr_wheres(
     attr: Option<&str>,
     attr_not: Option<&str>,
@@ -202,7 +228,9 @@ pub(crate) fn attr_wheres(
             return Err(format!("invalid attr {raw:?}; expected k=v"));
         };
         let (k, v) = (binds.text(k), binds.text(v));
-        wheres.push(format!("({a}[{k}] = {v} OR {b}[{k}] = {v})"));
+        wheres.push(format!(
+            "(map_extract_value({a}, {k}) = {v} OR map_extract_value({b}, {k}) = {v})"
+        ));
     }
     if let Some(raw) = attr_not.filter(|s| !s.is_empty()) {
         let Some((k, v)) = attr_kv(raw) else {
@@ -210,7 +238,8 @@ pub(crate) fn attr_wheres(
         };
         let (k, v) = (binds.text(k), binds.text(v));
         wheres.push(format!(
-            "NOT (COALESCE({a}[{k}] = {v}, false) OR COALESCE({b}[{k}] = {v}, false))"
+            "NOT (COALESCE(map_extract_value({a}, {k}) = {v}, false) \
+             OR COALESCE(map_extract_value({b}, {k}) = {v}, false))"
         ));
     }
     Ok(wheres)
@@ -265,8 +294,8 @@ pub(crate) fn built_rows(reader: &Reader, stmt: &Built) -> Result<Vec<Value>, St
 }
 
 /// First row's `v` column as `f64` (`None` when no rows or NULL).
-pub(crate) fn scalar(reader: &Reader, stmt: &Bound) -> Result<Option<f64>, String> {
-    let rows = bound_rows(reader, stmt)?;
+pub(crate) fn scalar(reader: &Reader, stmt: &Built) -> Result<Option<f64>, String> {
+    let rows = built_rows(reader, stmt)?;
     Ok(rows
         .first()
         .and_then(|r| r.get("v"))
@@ -274,8 +303,8 @@ pub(crate) fn scalar(reader: &Reader, stmt: &Bound) -> Result<Option<f64>, Strin
 }
 
 /// `{ts, v}` rows as a JSON array (bucketed series).
-pub(crate) fn series(reader: &Reader, stmt: &Bound) -> Result<Vec<Value>, String> {
-    let rows = bound_rows(reader, stmt)?;
+pub(crate) fn series(reader: &Reader, stmt: &Built) -> Result<Vec<Value>, String> {
+    let rows = built_rows(reader, stmt)?;
     Ok(rows
         .iter()
         .filter_map(|r| {
@@ -309,15 +338,12 @@ pub(crate) fn ratio_series(num: &[Value], den: &[Value]) -> Vec<Value> {
     out
 }
 
-pub(crate) fn bucket_expr(bucket_s: i64) -> String {
-    bucket_of("ts_ns", bucket_s)
-}
-
-/// [`bucket_expr`] over the time column `column`, for a query that joins
-/// two tables with a `ts_ns`.
-pub(crate) fn bucket_of(column: &str, bucket_s: i64) -> String {
+/// The start of the bucket of `bucket_s` seconds that holds the time
+/// `column`, in epoch seconds, for a statement built at run time: the
+/// width of the bucket is bound.
+pub(crate) fn bucket(column: Expr, bucket_s: i64) -> Expr {
     let ns = bucket_s * 1_000_000_000;
-    format!("({column} // {ns}) * {ns} // 1000000000")
+    Expr::cust_with_exprs("($1 // $2) * $2 // 1000000000", [column, Expr::val(ns)])
 }
 
 /// The predicates of this module in the statements that read them, for the
@@ -339,10 +365,6 @@ pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         sql_fragment!(
             "SELECT {} AS env FROM spans",
             env_segment_sql("target_environment")
-        ),
-        sql_fragment!(
-            "SELECT {} AS ts FROM spans AS s",
-            bucket_of("s.ts_ns", 3_600)
         ),
         sql_fragment!(
             "SELECT count(*) AS n FROM logs WHERE {}",

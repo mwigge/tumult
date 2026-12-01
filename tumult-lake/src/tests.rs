@@ -535,6 +535,18 @@ fn the_completion_logs_since_a_time_are_the_later_rows_of_the_view() {
     let at_the_bound = rows(crate::run_completions_sql(Some(since + 5)));
     assert_eq!(at_the_bound, later);
     assert_eq!(rows(crate::run_completions_sql(Some(since + 6))).len(), 0);
+    // The same rows with the time bound, as a built statement reads them.
+    let bound = reader
+        .query_json_rows_bound(
+            &format!(
+                "SELECT experiment_id, ts_ns, log_attrs['status'] AS status \
+                 FROM ({}) ORDER BY experiment_id",
+                crate::run_completions_since_sql("$1")
+            ),
+            &[since],
+        )
+        .unwrap();
+    assert_eq!(bound, later);
 }
 
 /// The run `id` of the definition `registry_id`, queued with
@@ -624,6 +636,37 @@ fn run_environments(store: &Store) -> Vec<(String, Option<String>)> {
         .collect()
 }
 
+/// [`run_environments`] read by a built statement, which joins the
+/// telemetry of the runs as a table.
+fn run_environments_built(store: &Store) -> Vec<(String, Option<String>)> {
+    use sea_query::{Expr, JoinType, Order, Query};
+    let statement = Query::select()
+        .expr(Expr::cust(format!(
+            "r.id, {} AS env",
+            crate::run_environment_sql("r", "e")
+        )))
+        .from_as("runs", "r")
+        .join(
+            JoinType::LeftJoin,
+            crate::query::table(Expr::cust(crate::RUN_TELEMETRY_SQL), "e"),
+            Expr::cust(crate::run_telemetry_on_sql("r", "e")),
+        )
+        .order_by(("r", "id"), Order::Asc)
+        .to_owned();
+    let built = crate::query::Built::select(&statement).unwrap();
+    let rows = store
+        .read_only()
+        .unwrap()
+        .query_json_rows_bound(&built.sql, &built.params)
+        .unwrap();
+    rows.iter()
+        .map(|row| {
+            let id = row["id"].as_str().unwrap().to_string();
+            (id, row["env"].as_str().map(str::to_string))
+        })
+        .collect()
+}
+
 #[test]
 fn the_environment_of_a_run_is_its_approval_then_its_request_then_its_gameday_then_its_telemetry() {
     let d = tempfile::TempDir::new().unwrap();
@@ -662,6 +705,7 @@ fn the_environment_of_a_run_is_its_approval_then_its_request_then_its_gameday_th
 
     let environments = run_environments(&store);
 
+    assert_eq!(environments, run_environments_built(&store));
     let staging = Some("staging".to_string());
     assert_eq!(
         environments,

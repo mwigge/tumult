@@ -6,15 +6,17 @@ use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::{Extension, Json};
+use sea_query::{Expr, ExprTrait, IntoColumnRef, JoinType, Order, SelectStatement};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tumult_lake::bind::{Binds, Bound};
+use tumult_lake::query::{self, fragment, Built};
 use tumult_lake::scope;
 
 use crate::auth::Principal;
 use crate::sql_util::{
-    bound_rows, bucket_expr, bucket_of, env_trace_exists, invalid_range, ratio_series,
-    run_pass_rate_sql, scalar, series, w, windows, with_reader,
+    bucket, built_rows, env_trace_exists, in_window, invalid_range, ratio_series,
+    run_pass_rate_sql, scalar, series, windows, with_reader,
 };
 use crate::ApiState;
 
@@ -22,43 +24,122 @@ use crate::ApiState;
 /// rollback are its children.
 const ROLLBACK: &str = "resilience.rollback";
 
-/// Environment predicate for `run_roots`: a root names its own environment.
-/// The names of `scopes` are bound in `binds`, as in every predicate here.
-fn and_root_env(scopes: &[String], binds: &mut Binds) -> String {
-    scope::and(scope::in_list("target_environment", scopes, binds))
+/// `select` rendered with its values bound.
+///
+/// # Errors
+///
+/// When a value cannot be bound.
+fn built(select: &SelectStatement) -> Result<Built, String> {
+    Built::select(select).map_err(|e| e.to_string())
 }
 
-/// The roots `s` of the runs that started in `[f, t)` in the scopes, as a
-/// predicate on `run_roots`.
-fn roots_in(f: i64, t: i64, scopes: &[String], binds: &mut Binds) -> String {
-    format!(
-        "s.ts_ns >= {f} AND s.ts_ns < {t}{}",
-        scope::and(scope::in_list("s.target_environment", scopes, binds))
-    )
+/// Keep the rows of `select` whose time `column` falls in `[f, t)`.
+fn in_range<C>(select: &mut SelectStatement, column: C, f: i64, t: i64)
+where
+    C: IntoColumnRef + Clone,
+{
+    for bound in in_window(column, (f, t)) {
+        select.and_where(bound);
+    }
 }
 
-/// The runs that started in `[f, t)` in the scopes, as the FROM and WHERE
-/// of a query: each root `s` with its completion log `l`, for
-/// [`run_pass_rate_sql`]. A run completes after it starts, so only the
-/// logs since `f` are read.
-fn runs_from(f: i64, t: i64, scopes: &[String], binds: &mut Binds) -> String {
-    format!(
-        "FROM run_roots AS s {} WHERE {}",
-        tumult_lake::run_completion_join_sql("s", "l", Some(f)),
-        roots_in(f, t, scopes, binds)
-    )
+/// Keep the rows of `select` whose environment `column` is in the scopes.
+/// The names of `scopes` are bound, as in every predicate here.
+fn in_scopes(select: &mut SelectStatement, column: &str, scopes: &[String]) {
+    let mut binds = Binds::new();
+    if let Some(sql) = scope::in_list(column, scopes, &mut binds) {
+        select.and_where(fragment(Bound { sql, binds }));
+    }
 }
 
-/// The traced runs that started in `[f, t)` in the scopes, as a predicate
-/// on `spans`. The deviation counter comes only with a trace, so a run
-/// stored only as a journal is not one of them.
-fn traced_runs(f: i64, t: i64, scopes: &[String], binds: &mut Binds) -> String {
-    format!(
-        "{} AND {}{}",
-        tumult_lake::run_root_sql("spans"),
-        w(f, t),
-        scope::and(env_trace_exists("spans", scopes, binds))
-    )
+/// Keep the spans `alias` of `select` whose trace carries an environment
+/// in the scopes.
+fn traces_in_scopes(select: &mut SelectStatement, alias: &str, scopes: &[String]) {
+    let mut binds = Binds::new();
+    if let Some(sql) = env_trace_exists(alias, scopes, &mut binds) {
+        select.and_where(fragment(Bound { sql, binds }));
+    }
+}
+
+/// `select` per bucket of `b` seconds of the time `column`: the start of
+/// the bucket is its first column, `ts`, and its rows come in its order.
+fn per_bucket(mut select: SelectStatement, column: Expr, b: i64) -> SelectStatement {
+    select
+        .expr_as(bucket(column, b), "ts")
+        .add_group_by([Expr::cust("1")])
+        .order_by_expr(Expr::cust("1"), Order::Asc);
+    select
+}
+
+/// The roots of the runs that started in `[f, t)` in the scopes. A root
+/// names its own environment.
+fn run_roots(f: i64, t: i64, scopes: &[String]) -> SelectStatement {
+    let mut select = sea_query::Query::select();
+    select.from("run_roots");
+    in_range(&mut select, "ts_ns", f, t);
+    in_scopes(&mut select, "target_environment", scopes);
+    select
+}
+
+/// The roots `s` of the runs that started in `[f, t)` in the scopes.
+fn roots_in(f: i64, t: i64, scopes: &[String]) -> SelectStatement {
+    let mut select = sea_query::Query::select();
+    select.from_as("run_roots", "s");
+    in_range(&mut select, ("s", "ts_ns"), f, t);
+    in_scopes(&mut select, "s.target_environment", scopes);
+    select
+}
+
+/// The runs that started in `[f, t)` in the scopes: each root `s` with its
+/// completion log `l`, for [`run_pass_rate_sql`]. A run completes after it
+/// starts, so only the logs since `f` are read; `f` is bound.
+fn runs_from(f: i64, t: i64, scopes: &[String]) -> SelectStatement {
+    let completions = Expr::cust_with_values(tumult_lake::run_completions_since_sql("$1"), [f]);
+    let mut select = roots_in(f, t, scopes);
+    select.join(
+        JoinType::LeftJoin,
+        query::table(completions, "l"),
+        Expr::cust(tumult_lake::run_completion_on_sql("s", "l")),
+    );
+    select
+}
+
+/// The traced runs that started in `[f, t)` in the scopes, as their root
+/// spans. The deviation counter comes only with a trace, so a run stored
+/// only as a journal is not one of them.
+fn traced_runs(f: i64, t: i64, scopes: &[String]) -> SelectStatement {
+    let mut select = sea_query::Query::select();
+    select
+        .from("spans")
+        .and_where(Expr::cust(tumult_lake::run_root_sql("spans")));
+    in_range(&mut select, "ts_ns", f, t);
+    traces_in_scopes(&mut select, "spans", scopes);
+    select
+}
+
+/// The points of the deviation counter in `[f, t)` in the scopes.
+fn deviations(f: i64, t: i64, scopes: &[String]) -> SelectStatement {
+    let mut select = sea_query::Query::select();
+    select.from("metric_sums").and_where(Expr::cust(
+        "metric_name = 'tumult.hypothesis.deviations.total'",
+    ));
+    in_range(&mut select, "ts_ns", f, t);
+    let mut binds = Binds::new();
+    if let Some(sql) = scope::table_predicate("metric_sums", scopes, &mut binds) {
+        select.and_where(fragment(Bound { sql, binds }));
+    }
+    select
+}
+
+/// The spans that name a target, in `[f, t)` in the scopes.
+fn targeted_spans(f: i64, t: i64, scopes: &[String]) -> SelectStatement {
+    let mut select = sea_query::Query::select();
+    select
+        .from("spans")
+        .and_where(Expr::col("target_system").is_not_null());
+    in_range(&mut select, "ts_ns", f, t);
+    traces_in_scopes(&mut select, "spans", scopes);
+    select
 }
 
 /// The fault injection steps of the runs in `[f, t)` in the scopes, per
@@ -67,19 +148,28 @@ fn traced_runs(f: i64, t: i64, scopes: &[String], binds: &mut Binds) -> String {
 /// plugin of the step takes its place. A step of the rollback undoes a
 /// fault and is left out. A span of a manual import counts with the type
 /// and subtype it was given.
-fn sql_faults(f: i64, t: i64, scopes: &[String]) -> Bound {
-    let mut binds = Binds::new();
-    let sql = format!(
-        "SELECT s.fault_type, COALESCE(s.fault_subtype, s.plugin_name) AS fault_subtype, \
-         COUNT(*) AS count FROM spans AS s \
-         WHERE s.fault_type IS NOT NULL AND s.fault_type <> 'observation' \
-         AND NOT EXISTS (SELECT 1 FROM spans AS r WHERE r.trace_id = s.trace_id \
-         AND r.span_id = s.parent_span_id AND r.span_name = '{ROLLBACK}') \
-         AND s.ts_ns >= {f} AND s.ts_ns < {t}{} \
-         GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 10",
-        scope::and(env_trace_exists("s", scopes, &mut binds))
-    );
-    Bound { sql, binds }
+fn sql_faults(f: i64, t: i64, scopes: &[String]) -> Result<Built, String> {
+    let mut select = sea_query::Query::select();
+    select
+        .expr(Expr::cust(
+            "s.fault_type, COALESCE(s.fault_subtype, s.plugin_name) AS fault_subtype, \
+             COUNT(*) AS count",
+        ))
+        .from_as("spans", "s")
+        .and_where(Expr::cust(
+            "s.fault_type IS NOT NULL AND s.fault_type <> 'observation'",
+        ))
+        .and_where(Expr::cust(format!(
+            "NOT EXISTS (SELECT 1 FROM spans AS r WHERE r.trace_id = s.trace_id \
+             AND r.span_id = s.parent_span_id AND r.span_name = '{ROLLBACK}')"
+        )));
+    in_range(&mut select, ("s", "ts_ns"), f, t);
+    traces_in_scopes(&mut select, "s", scopes);
+    select
+        .add_group_by([Expr::cust("1"), Expr::cust("2")])
+        .order_by_expr(Expr::cust("3"), Order::Desc)
+        .limit(10);
+    built(&select)
 }
 
 // ---------------------------------------------------------------------------
@@ -91,14 +181,16 @@ pub(crate) struct OverviewParams {
 }
 
 /// KPI single-value query builder: (from_ns, to_ns, env scopes) → SQL.
-type KpiValueSql = fn(i64, i64, &[String]) -> Bound;
+type KpiValueSql = fn(i64, i64, &[String]) -> Result<Built, String>;
 
 /// KPI sparkline query builder: (from_ns, to_ns, bucket_s, env scopes) → SQL.
-type KpiSparkSql = fn(i64, i64, i64, &[String]) -> Bound;
+type KpiSparkSql = fn(i64, i64, i64, &[String]) -> Result<Built, String>;
 
 /// SQL building blocks for one KPI card: single-value query per window, and
 /// a bucketed sparkline query (either one series or a num/den pair). Every
 /// query takes the principal's environment scopes and filters its rows.
+/// Every statement is built with sea-query, its window and the width of its
+/// buckets bound.
 struct Kpi {
     name: &'static str,
     label: &'static str,
@@ -109,124 +201,67 @@ struct Kpi {
     spark_den: Option<KpiSparkSql>,
 }
 
-fn sql_experiments_value(f: i64, t: i64, scopes: &[String]) -> Bound {
-    let mut binds = Binds::new();
-    let sql = format!(
-        "SELECT COUNT(*) AS v FROM run_roots WHERE {}{}",
-        w(f, t),
-        and_root_env(scopes, &mut binds)
-    );
-    Bound { sql, binds }
+fn sql_experiments_value(f: i64, t: i64, scopes: &[String]) -> Result<Built, String> {
+    built(run_roots(f, t, scopes).expr(Expr::cust("COUNT(*) AS v")))
 }
 
-fn sql_experiments_spark(f: i64, t: i64, b: i64, scopes: &[String]) -> Bound {
-    let mut binds = Binds::new();
-    let sql = format!(
-        "SELECT {} AS ts, COUNT(*) AS v FROM run_roots WHERE {}{} GROUP BY 1 ORDER BY 1",
-        bucket_expr(b),
-        w(f, t),
-        and_root_env(scopes, &mut binds)
-    );
-    Bound { sql, binds }
+fn sql_experiments_spark(f: i64, t: i64, b: i64, scopes: &[String]) -> Result<Built, String> {
+    let mut select = per_bucket(run_roots(f, t, scopes), Expr::col("ts_ns"), b);
+    built(select.expr(Expr::cust("COUNT(*) AS v")))
 }
 
-fn sql_pass_rate_value(f: i64, t: i64, scopes: &[String]) -> Bound {
-    let mut binds = Binds::new();
-    let sql = format!(
-        "SELECT {} AS v {}",
-        run_pass_rate_sql("s", "l"),
-        runs_from(f, t, scopes, &mut binds)
-    );
-    Bound { sql, binds }
+fn sql_pass_rate_value(f: i64, t: i64, scopes: &[String]) -> Result<Built, String> {
+    let rate = format!("{} AS v", run_pass_rate_sql("s", "l"));
+    built(runs_from(f, t, scopes).expr(Expr::cust(rate)))
 }
 
-fn sql_pass_rate_spark(f: i64, t: i64, b: i64, scopes: &[String]) -> Bound {
-    let mut binds = Binds::new();
-    let sql = format!(
-        "SELECT {} AS ts, {} AS v {} GROUP BY 1 ORDER BY 1",
-        bucket_of("s.ts_ns", b),
-        run_pass_rate_sql("s", "l"),
-        runs_from(f, t, scopes, &mut binds)
-    );
-    Bound { sql, binds }
+fn sql_pass_rate_spark(f: i64, t: i64, b: i64, scopes: &[String]) -> Result<Built, String> {
+    let rate = format!("{} AS v", run_pass_rate_sql("s", "l"));
+    let mut select = per_bucket(runs_from(f, t, scopes), Expr::col(("s", "ts_ns")), b);
+    built(select.expr(Expr::cust(rate)))
 }
 
-fn sql_deviation_value(f: i64, t: i64, scopes: &[String]) -> Bound {
-    let mut binds = Binds::new();
-    let window = w(f, t);
-    let metrics_env = scope::and(scope::table_predicate("metric_sums", scopes, &mut binds));
-    let sql = format!(
-        "SELECT (SELECT COALESCE(SUM(CAST(value AS DOUBLE)), 0) FROM metric_sums \
-         WHERE metric_name = 'tumult.hypothesis.deviations.total' AND {window}{metrics_env}) \
-         / NULLIF((SELECT COUNT(*) FROM spans WHERE {}), 0) AS v",
-        traced_runs(f, t, scopes, &mut binds)
+fn sql_deviation_value(f: i64, t: i64, scopes: &[String]) -> Result<Built, String> {
+    let mut num = deviations(f, t, scopes);
+    num.expr(Expr::cust("COALESCE(SUM(CAST(value AS DOUBLE)), 0)"));
+    let mut den = traced_runs(f, t, scopes);
+    den.expr(Expr::cust("COUNT(*)"));
+    let mut select = sea_query::Query::select();
+    select.expr_as(
+        Expr::cust_with_exprs("$1 / NULLIF($2, 0)", [Expr::from(num), Expr::from(den)]),
+        "v",
     );
-    Bound { sql, binds }
+    built(&select)
 }
 
-fn sql_traced_runs_spark(f: i64, t: i64, b: i64, scopes: &[String]) -> Bound {
-    let mut binds = Binds::new();
-    let sql = format!(
-        "SELECT {} AS ts, COUNT(*) AS v FROM spans WHERE {} GROUP BY 1 ORDER BY 1",
-        bucket_expr(b),
-        traced_runs(f, t, scopes, &mut binds)
-    );
-    Bound { sql, binds }
+fn sql_traced_runs_spark(f: i64, t: i64, b: i64, scopes: &[String]) -> Result<Built, String> {
+    let mut select = per_bucket(traced_runs(f, t, scopes), Expr::col("ts_ns"), b);
+    built(select.expr(Expr::cust("COUNT(*) AS v")))
 }
 
-fn sql_deviation_num(f: i64, t: i64, b: i64, scopes: &[String]) -> Bound {
-    let mut binds = Binds::new();
-    let sql = format!(
-        "SELECT {} AS ts, COALESCE(SUM(CAST(value AS DOUBLE)), 0) AS v FROM metric_sums \
-         WHERE metric_name = 'tumult.hypothesis.deviations.total' AND {}{} GROUP BY 1 ORDER BY 1",
-        bucket_expr(b),
-        w(f, t),
-        scope::and(scope::table_predicate("metric_sums", scopes, &mut binds))
-    );
-    Bound { sql, binds }
+fn sql_deviation_num(f: i64, t: i64, b: i64, scopes: &[String]) -> Result<Built, String> {
+    let mut select = per_bucket(deviations(f, t, scopes), Expr::col("ts_ns"), b);
+    built(select.expr(Expr::cust("COALESCE(SUM(CAST(value AS DOUBLE)), 0) AS v")))
 }
 
-fn sql_mttr_value(f: i64, t: i64, scopes: &[String]) -> Bound {
-    let mut binds = Binds::new();
-    let sql = format!(
-        "SELECT {} AS v FROM run_roots AS s WHERE {}",
-        tumult_lake::mean_recovery_time_sql("s"),
-        roots_in(f, t, scopes, &mut binds)
-    );
-    Bound { sql, binds }
+fn sql_mttr_value(f: i64, t: i64, scopes: &[String]) -> Result<Built, String> {
+    let mttr = format!("{} AS v", tumult_lake::mean_recovery_time_sql("s"));
+    built(roots_in(f, t, scopes).expr(Expr::cust(mttr)))
 }
 
-fn sql_mttr_spark(f: i64, t: i64, b: i64, scopes: &[String]) -> Bound {
-    let mut binds = Binds::new();
-    let sql = format!(
-        "SELECT {} AS ts, {} AS v FROM run_roots AS s WHERE {} GROUP BY 1 ORDER BY 1",
-        bucket_of("s.ts_ns", b),
-        tumult_lake::mean_recovery_time_sql("s"),
-        roots_in(f, t, scopes, &mut binds)
-    );
-    Bound { sql, binds }
+fn sql_mttr_spark(f: i64, t: i64, b: i64, scopes: &[String]) -> Result<Built, String> {
+    let mttr = format!("{} AS v", tumult_lake::mean_recovery_time_sql("s"));
+    let mut select = per_bucket(roots_in(f, t, scopes), Expr::col(("s", "ts_ns")), b);
+    built(select.expr(Expr::cust(mttr)))
 }
 
-fn sql_coverage_value(f: i64, t: i64, scopes: &[String]) -> Bound {
-    let mut binds = Binds::new();
-    let sql = format!(
-        "SELECT COUNT(DISTINCT target_system) AS v FROM spans WHERE target_system IS NOT NULL AND {}{}",
-        w(f, t),
-        scope::and(env_trace_exists("spans", scopes, &mut binds))
-    );
-    Bound { sql, binds }
+fn sql_coverage_value(f: i64, t: i64, scopes: &[String]) -> Result<Built, String> {
+    built(targeted_spans(f, t, scopes).expr(Expr::cust("COUNT(DISTINCT target_system) AS v")))
 }
 
-fn sql_coverage_spark(f: i64, t: i64, b: i64, scopes: &[String]) -> Bound {
-    let mut binds = Binds::new();
-    let sql = format!(
-        "SELECT {} AS ts, COUNT(DISTINCT target_system) AS v FROM spans \
-         WHERE target_system IS NOT NULL AND {}{} GROUP BY 1 ORDER BY 1",
-        bucket_expr(b),
-        w(f, t),
-        scope::and(env_trace_exists("spans", scopes, &mut binds))
-    );
-    Bound { sql, binds }
+fn sql_coverage_spark(f: i64, t: i64, b: i64, scopes: &[String]) -> Result<Built, String> {
+    let mut select = per_bucket(targeted_spans(f, t, scopes), Expr::col("ts_ns"), b);
+    built(select.expr(Expr::cust("COUNT(DISTINCT target_system) AS v")))
 }
 
 const KPIS: &[Kpi] = &[
@@ -293,13 +328,13 @@ pub(crate) async fn overview(
     let body = with_reader(&state.db_path, move |reader| {
         let mut kpis = Vec::new();
         for kpi in KPIS {
-            let value = scalar(reader, &(kpi.value)(cur.0, cur.1, &scopes))?;
-            let prev_value = scalar(reader, &(kpi.value)(prev.0, prev.1, &scopes))?;
+            let value = scalar(reader, &(kpi.value)(cur.0, cur.1, &scopes)?)?;
+            let prev_value = scalar(reader, &(kpi.value)(prev.0, prev.1, &scopes)?)?;
             let delta = value.zip(prev_value).map(|(v, p)| v - p);
-            let num = series(reader, &(kpi.spark_num)(cur.0, cur.1, bucket_s, &scopes))?;
+            let num = series(reader, &(kpi.spark_num)(cur.0, cur.1, bucket_s, &scopes)?)?;
             let spark = match kpi.spark_den {
                 Some(den_fn) => {
-                    let den = series(reader, &den_fn(cur.0, cur.1, bucket_s, &scopes))?;
+                    let den = series(reader, &den_fn(cur.0, cur.1, bucket_s, &scopes)?)?;
                     ratio_series(&num, &den)
                 }
                 None => num,
@@ -314,12 +349,12 @@ pub(crate) async fn overview(
             }));
         }
 
-        let per_day = series(reader, &sql_per_day(cur.0, cur.1, &scopes))?;
+        let per_day = series(reader, &sql_per_day(cur.0, cur.1, &scopes)?)?;
 
         // Every run of a target, and its run pass rate as the card counts it.
-        let targets = bound_rows(reader, &sql_targets(cur.0, cur.1, &scopes))?;
+        let targets = built_rows(reader, &sql_targets(cur.0, cur.1, &scopes)?)?;
 
-        let faults = bound_rows(reader, &sql_faults(cur.0, cur.1, &scopes))?;
+        let faults = built_rows(reader, &sql_faults(cur.0, cur.1, &scopes)?)?;
 
         Ok(json!({
             "range": range,
@@ -336,30 +371,25 @@ pub(crate) async fn overview(
 }
 
 /// The runs per day in `[f, t)` in the scopes.
-fn sql_per_day(f: i64, t: i64, scopes: &[String]) -> Bound {
-    let mut binds = Binds::new();
-    let sql = format!(
-        "SELECT {} AS ts, COUNT(*) AS v FROM run_roots WHERE {}{} \
-         GROUP BY 1 ORDER BY 1",
-        bucket_expr(86_400),
-        w(f, t),
-        and_root_env(scopes, &mut binds)
-    );
-    Bound { sql, binds }
+fn sql_per_day(f: i64, t: i64, scopes: &[String]) -> Result<Built, String> {
+    let mut select = per_bucket(run_roots(f, t, scopes), Expr::col("ts_ns"), 86_400);
+    built(select.expr(Expr::cust("COUNT(*) AS v")))
 }
 
 /// The ten targets with the most runs in `[f, t)` in the scopes, with the
 /// run pass rate of each.
-fn sql_targets(f: i64, t: i64, scopes: &[String]) -> Bound {
-    let mut binds = Binds::new();
-    let sql = format!(
-        "SELECT s.target_system AS target, count(*) AS experiments, \
-         {} AS pass_rate {} AND s.target_system IS NOT NULL \
-         GROUP BY 1 ORDER BY experiments DESC LIMIT 10",
-        run_pass_rate_sql("s", "l"),
-        runs_from(f, t, scopes, &mut binds)
-    );
-    Bound { sql, binds }
+fn sql_targets(f: i64, t: i64, scopes: &[String]) -> Result<Built, String> {
+    let mut select = runs_from(f, t, scopes);
+    select
+        .expr(Expr::cust(format!(
+            "s.target_system AS target, count(*) AS experiments, {} AS pass_rate",
+            run_pass_rate_sql("s", "l")
+        )))
+        .and_where(Expr::col(("s", "target_system")).is_not_null())
+        .add_group_by([Expr::cust("1")])
+        .order_by("experiments", Order::Desc)
+        .limit(10);
+    built(&select)
 }
 
 /// The statements of the overview, for the SQL corpus: the value and the
@@ -372,22 +402,25 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
     for (label, scopes) in [("all", Vec::new()), ("prod", vec!["prod".to_string()])] {
         for kpi in KPIS {
             let name = |part: &str| format!("{}:KPIS[{}].{part} in {label}", file!(), kpi.name);
-            out.push(Statement::new(name("value"), (kpi.value)(f, t, &scopes)));
-            out.push(Statement::new(
-                name("spark_num"),
-                (kpi.spark_num)(f, t, 3_600, &scopes),
-            ));
+            let value = (kpi.value)(f, t, &scopes).expect("the value of a card");
+            out.push(Statement::new(name("value"), value));
+            let num = (kpi.spark_num)(f, t, 3_600, &scopes).expect("a sparkline");
+            out.push(Statement::new(name("spark_num"), num));
             if let Some(den) = kpi.spark_den {
-                out.push(Statement::new(name("spark_den"), den(f, t, 3_600, &scopes)));
+                let den = den(f, t, 3_600, &scopes).expect("a sparkline");
+                out.push(Statement::new(name("spark_den"), den));
             }
         }
     }
     let prod = vec!["prod".to_string()];
+    let list = |statement: KpiValueSql, scopes: &[String]| {
+        statement(f, t, scopes).expect("a list of the page")
+    };
     out.extend(tumult_test_utils::sql_statements![
-        sql_per_day(f, t, &prod),
-        sql_targets(f, t, &prod),
-        sql_faults(f, t, &[]),
-        sql_faults(f, t, &prod),
+        list(sql_per_day, &prod),
+        list(sql_targets, &prod),
+        list(sql_faults, &[]),
+        list(sql_faults, &prod),
     ]);
     out
 }
@@ -401,11 +434,15 @@ mod tests {
     #[test]
     fn the_runs_of_a_window_read_the_completion_logs_since_its_start() {
         let hour = 3_600 * 1_000_000_000_i64;
-        let q = runs_from(2 * hour, 3 * hour, &[], &mut Binds::new());
+        let q = built(&runs_from(2 * hour, 3 * hour, &[])).unwrap();
         assert!(
-            q.contains(&tumult_lake::run_completions_sql(Some(2 * hour))),
-            "the completion log join is bounded: {q}"
+            q.sql
+                .contains(&tumult_lake::run_completions_since_sql("$1")),
+            "the completion log join is bounded: {}",
+            q.sql
         );
+        let since = tumult_lake::query::bind(sea_query::Values(vec![(2 * hour).into()])).unwrap();
+        assert_eq!(q.params[..1], since[..]);
     }
 
     /// The recording is what the runner sent for real runs: 78 probe
@@ -420,7 +457,7 @@ mod tests {
         let end = recorded::day_after(&journals);
         let pie = |scopes: &[&str]| {
             let scopes: Vec<String> = scopes.iter().map(ToString::to_string).collect();
-            bound_rows(&reader, &sql_faults(0, end, &scopes)).expect("the query")
+            built_rows(&reader, &sql_faults(0, end, &scopes).unwrap()).expect("the query")
         };
         let injections = |count: u64| {
             vec![json!({"fault_type": "injection", "fault_subtype": "process", "count": count})]
@@ -430,5 +467,34 @@ mod tests {
         assert_eq!(pie(&["prod"]), injections(2));
         assert_eq!(pie(&["staging"]), injections(2));
         assert_eq!(pie(&["lab"]), Vec::<Value>::new());
+    }
+
+    const TODAY: (i64, i64) = (1_774_900_000_000_000_000, 1_774_986_400_000_000_000);
+    const WEEK: (i64, i64) = (1_774_381_600_000_000_000, 1_774_986_400_000_000_000);
+
+    /// Who reads only the environment `env`.
+    fn scoped(env: &str) -> Vec<String> {
+        vec![env.to_string()]
+    }
+
+    #[test]
+    fn each_statement_over_two_windows_and_two_scopes_gets_one_statement_text() {
+        let (prod, dev) = (scoped("prod"), scoped("dev"));
+        for kpi in KPIS {
+            let one = (kpi.value)(TODAY.0, TODAY.1, &prod).unwrap();
+            let two = (kpi.value)(WEEK.0, WEEK.1, &dev).unwrap();
+            assert_eq!(one.sql, two.sql, "{}", kpi.name);
+            for spark in std::iter::once(kpi.spark_num).chain(kpi.spark_den) {
+                let one = spark(TODAY.0, TODAY.1, 3_600, &prod).unwrap();
+                let two = spark(WEEK.0, WEEK.1, 86_400, &dev).unwrap();
+                assert_eq!(one.sql, two.sql, "{}", kpi.name);
+            }
+        }
+        let lists: [KpiValueSql; 3] = [sql_per_day, sql_targets, sql_faults];
+        for list in lists {
+            let one = list(TODAY.0, TODAY.1, &prod).unwrap();
+            let two = list(WEEK.0, WEEK.1, &dev).unwrap();
+            assert_eq!(one.sql, two.sql);
+        }
     }
 }

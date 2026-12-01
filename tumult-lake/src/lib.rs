@@ -171,9 +171,9 @@ pub use schedules::ScheduleRow;
 #[cfg(feature = "duckdb")]
 pub use schema::{
     hypothesis_met_sql, mean_recovery_time_sql, run_completion_join_sql, run_completion_on_sql,
-    run_completions_sql, run_environment_sql, run_outcome_sql, run_pass_rate_sql, run_root_sql,
-    run_telemetry_join_sql, run_verdict, run_verdict_sql, RunVerdict, CURRENT_SCHEMA_VERSION,
-    RUN_COMPLETIONS,
+    run_completions_since_sql, run_completions_sql, run_environment_sql, run_outcome_sql,
+    run_pass_rate_sql, run_root_sql, run_telemetry_join_sql, run_telemetry_on_sql, run_verdict,
+    run_verdict_sql, RunVerdict, CURRENT_SCHEMA_VERSION, RUN_COMPLETIONS, RUN_TELEMETRY_SQL,
 };
 #[cfg(feature = "duckdb")]
 pub use sightings::{StoredVersions, VersionSighting, REDEPLOY_GAP};
