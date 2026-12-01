@@ -126,7 +126,7 @@ pub(super) fn svc_id(service: &str) -> String {
 }
 
 /// Id of an external peer: one node per name, whatever the environment.
-fn ext_id(peer: &str) -> String {
+pub(super) fn ext_id(peer: &str) -> String {
     format!("ext:{}", ids::seg(peer))
 }
 
