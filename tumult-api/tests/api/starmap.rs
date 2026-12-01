@@ -1325,3 +1325,77 @@ async fn a_scoped_caller_sees_a_register_function_only_through_a_service_in_its_
     );
     assert!(node(&scoped, "svc:order-archive").is_none());
 }
+
+// ---------------------------------------------------------------------------
+// Concentration: the critical or important functions of the register that
+// reach an external peer through the calls on the map.
+
+/// Three critical functions and one of tier `other`, each served by one
+/// service of its own.
+const CONCENTRATION_ORG_YAML: &str = "
+legal_entities:
+  - lei: 529900T8BM49AURSDO55
+    name: Demo Firm
+    profile: simplified
+functions:
+  - {id: cif-0101, tier: critical, services: [orders]}
+  - {id: cif-0102, tier: critical, services: [checkout]}
+  - {id: cif-0103, tier: critical, services: [billing]}
+  - {id: cif-0104, tier: other, services: [reports]}
+";
+
+/// A client span of `service` that no span answers, to the peer `peer`.
+fn call_out(service: &str, id: &str, peer: &str) -> SpanRow {
+    SpanRow {
+        span_id: format!("client-{id}"),
+        parent_span_id: Some(format!("span-{service}")),
+        span_kind: "Client".into(),
+        span_attrs: vec![("peer.service".to_string(), peer.to_string())],
+        ..plain_span(service, "demo")
+    }
+}
+
+#[tokio::test]
+async fn an_external_peer_counts_the_critical_functions_that_reach_it_through_calls() {
+    let srv = spawn_with_register(CONCENTRATION_ORG_YAML).await;
+    // checkout reaches the database through ledger.
+    let ledger = SpanRow {
+        parent_span_id: Some("span-checkout".into()),
+        ..plain_span("ledger", "demo")
+    };
+    let mut rows: Vec<SpanRow> = ["orders", "checkout", "billing", "reports"]
+        .into_iter()
+        .map(|service| plain_span(service, "demo"))
+        .collect();
+    rows.extend([
+        ledger,
+        call_out("orders", "or-1", "payments-db"),
+        call_out("ledger", "le-1", "payments-db"),
+        call_out("billing", "bi-1", "payments-db"),
+        call_out("reports", "re-1", "payments-db"),
+        call_out("reports", "re-2", "cache"),
+    ]);
+    insert(&srv, rows).await;
+
+    let (status, body) = get(&srv.base, "/api/starmap?range=24h").await;
+
+    assert_eq!(status, 200, "{body}");
+    let db = node(&body, "ext:payments-db").expect("external peer");
+    assert_eq!(
+        db["dora"],
+        json!({
+            "critical_functions": 3,
+            "functions": ["ent:cif-0101", "ent:cif-0102", "ent:cif-0103"],
+        }),
+        "{db}"
+    );
+    let cache = node(&body, "ext:cache").expect("external peer");
+    assert!(
+        cache["dora"].is_null(),
+        "only tier other reaches it: {cache}"
+    );
+    let nodes = body["nodes"].as_array().unwrap();
+    for n in nodes.iter().filter(|n| n["kind"] != "ext") {
+        assert!(n["dora"].is_null(), "{n}");
+    }
+}
