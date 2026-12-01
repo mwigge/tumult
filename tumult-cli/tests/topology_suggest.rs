@@ -1,7 +1,9 @@
 //! `tumult topology suggest` as the real binary. With a daemon it prints
 //! what the daemon's router on loopback answers at
 //! `GET /api/topology/suggest`. With no daemon it reads a stopped lake,
-//! and `tumult topology import` takes its file as it is.
+//! and `tumult topology import` takes its file as it is. An import
+//! replaces the declared services and edges, so a service that the next
+//! file leaves out is not suggested again.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -258,6 +260,7 @@ fn a_stopped_lake_suggests_a_file_that_imports_as_it_is() {
         "json",
         "--no-recommend",
     ]));
+    let again = ok(&run(&["topology", "suggest"]));
 
     assert!(
         day.contains("\"ledger\", # observed: 1 call in 24h"),
@@ -291,6 +294,121 @@ fn a_stopped_lake_suggests_a_file_that_imports_as_it_is() {
         ],
         "the declared edge and the two suggested ones"
     );
+    assert!(
+        again.contains("No call between services in the last 7d is missing"),
+        "nothing is left to suggest: {again}"
+    );
+}
+
+/// The first import: `a` depends on `b`, `c` and `d`, and `c` is the data
+/// service of a team.
+const FIRST: &str = "[[service]]\nname = \"a\"\ndepends_on = [\"b\", \"c\", \"d\"]\n\n\
+     [[service]]\nname = \"b\"\n\n\
+     [[service]]\nname = \"c\"\ntier = \"data\"\nowner = \"team-data\"\n\n\
+     [[service]]\nname = \"d\"\n";
+
+/// The next import leaves `c` and `d` out.
+const NEXT: &str = "[[service]]\nname = \"a\"\ndepends_on = [\"b\"]\n\n[[service]]\nname = \"b\"\n";
+
+/// A stopped lake in `dir` whose spans show `a` calling `d` five minutes
+/// ago, after `tumult topology import` of [`FIRST`] and then of [`NEXT`].
+fn reimported_lake(dir: &Path) -> PathBuf {
+    let lake = dir.join("lake.duckdb");
+    Store::open(&lake)
+        .expect("a new lake")
+        .writer()
+        .expect("a writer")
+        .insert_spans(&call("ad", "a", "d", 300))
+        .expect("spans");
+    for (file, topology) in [("first.toml", FIRST), ("next.toml", NEXT)] {
+        std::fs::write(dir.join(file), topology).expect("a topology");
+        ok(&tumult(dir, &lake, &["topology", "import", file])
+            .output()
+            .expect("run tumult"));
+    }
+    lake
+}
+
+#[test]
+fn a_service_the_next_import_leaves_out_leaves_the_map_and_the_suggestion() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let lake = reimported_lake(dir.path());
+    let run = |args: &[&str]| {
+        tumult(dir.path(), &lake, args)
+            .output()
+            .expect("run tumult")
+    };
+
+    let map = ok(&run(&[
+        "topology",
+        "map",
+        "--format",
+        "json",
+        "--no-recommend",
+    ]));
+    let suggested = ok(&run(&["topology", "suggest"]));
+
+    let map: serde_json::Value = serde_json::from_str(&map).expect("JSON");
+    let services: Vec<&str> = map["map"]["services"]
+        .as_array()
+        .expect("services")
+        .iter()
+        .map(|service| service["id"].as_str().expect("an id"))
+        .collect();
+    assert_eq!(services, ["svc:a", "svc:b"], "{map}");
+    assert_eq!(
+        map["map"]["depends_on"],
+        serde_json::json!([["svc:a", "svc:b"]]),
+        "{map}"
+    );
+    assert!(!suggested.contains("name = \"c\""), "{suggested}");
+    assert!(
+        suggested.contains("name = \"a\"\ndepends_on = [\n    \"b\",\n    \"d\", # observed:"),
+        "{suggested}"
+    );
+    assert!(
+        suggested.contains("not declared\n[[service]]\nname = \"d\"\n"),
+        "d is suggested from the calls, not declared: {suggested}"
+    );
+}
+
+#[test]
+fn the_star_map_shows_what_the_next_import_declares_and_what_the_spans_show() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let lake = reimported_lake(dir.path());
+    let (base, runtime) = serve(dir.path(), &lake);
+
+    let map: serde_json::Value = runtime.block_on(async {
+        reqwest::get(format!("{base}/api/starmap"))
+            .await
+            .expect("an answer")
+            .json()
+            .await
+            .expect("JSON")
+    });
+
+    let node = |id: &str| {
+        map["nodes"]
+            .as_array()
+            .expect("nodes")
+            .iter()
+            .find(|node| node["id"] == id)
+    };
+    assert!(node("svc:c").is_none(), "c is declared no more: {map}");
+    assert_eq!(node("svc:b").expect("b")["declared"], true, "{map}");
+    assert_eq!(
+        node("svc:d").expect("d is in the spans")["declared"],
+        false,
+        "{map}"
+    );
+    let depends_on: Vec<String> = map["edges"]
+        .as_array()
+        .expect("edges")
+        .iter()
+        .filter(|edge| edge["rel"] == "depends_on")
+        .map(|edge| format!("{} -> {}", edge["from"], edge["to"]))
+        .collect();
+    assert_eq!(depends_on, ["\"svc:a\" -> \"svc:b\""], "{map}");
 }
 
 #[test]
