@@ -52,6 +52,18 @@ pub mod run_state {
 
     /// Terminal states (a run in one of these can never transition again).
     pub const TERMINAL: [&str; 6] = [PASSED, DEVIATED, FAILED, ABORTED, REJECTED, EXPIRED];
+
+    /// States a run is marked started from: it has not run a step yet.
+    pub const STARTABLE: [&str; 2] = [QUEUED, VALIDATING];
+
+    /// States a stop request moves a run from: a run that has not started
+    /// is aborted, one that runs is stopping. A run that waits for its
+    /// approval is aborted too.
+    pub const STOPPABLE: [&str; 5] = [QUEUED, VALIDATING, RUNNING, STOPPING, PENDING_APPROVAL];
+
+    /// States a failure of the daemon moves a run from: a run that has not
+    /// started has failed, one that ran waits for its rollback.
+    pub const FAILABLE: [&str; 4] = [QUEUED, VALIDATING, RUNNING, STOPPING];
 }
 
 /// `runs.rollback_status` values.
@@ -250,7 +262,7 @@ impl Writer {
         crate::with_tx(&self.conn, || {
             let changed = self
                 .conn
-                .execute(sql::runs::SET_STATE, params![state, run_id, state])?;
+                .execute(&sql::runs::set_state(), params![state, run_id, state])?;
             require_transition(changed, run_id)?;
             self.insert_run_audit(run_id, audit_event.unwrap_or(state), audit_detail, actor)
         })
@@ -270,7 +282,7 @@ impl Writer {
     ) -> Result<(), StoreError> {
         crate::with_tx(&self.conn, || {
             let changed = self.conn.execute(
-                sql::runs::MARK_STARTED,
+                &sql::runs::mark_started(),
                 params![run_state::RUNNING, now_ns(), experiment_id, run_id],
             )?;
             require_transition(changed, run_id)?;
@@ -329,7 +341,7 @@ impl Writer {
         crate::with_tx(&self.conn, || {
             let changed = self
                 .conn
-                .execute(sql::runs::REQUEST_STOP, params![now_ns(), run_id])?;
+                .execute(&sql::runs::request_stop(), params![now_ns(), run_id])?;
             require_transition(changed, run_id)?;
             self.insert_run_audit(run_id, "stop_requested", None, actor)?;
             let state: String = self
@@ -348,7 +360,7 @@ impl Writer {
         crate::with_tx(&self.conn, || {
             let changed = self
                 .conn
-                .execute(sql::runs::FAIL, params![error, now_ns(), run_id])?;
+                .execute(&sql::runs::fail(), params![error, now_ns(), run_id])?;
             if changed == 0 {
                 return Ok(());
             }
