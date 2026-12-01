@@ -468,6 +468,18 @@ pub async fn spawn_server_with_org(org_yaml: &str) -> TestServer {
     .await
 }
 
+/// The test server with entity events on (`KRONIKA_ENTITY_EVENTS`): the
+/// Star Map reads the deployments they reported.
+pub async fn spawn_server_with_entity_events() -> TestServer {
+    spawn(
+        Arc::new(|_env| Arc::new(SlowNoopExecutor)),
+        ORG_YAML,
+        &[],
+        |state| state.with_entity_events(true),
+    )
+    .await
+}
+
 /// The test server scoring with the house parameters of the org file at
 /// `org_file`, read once when it starts. Score responses are not cached.
 pub async fn spawn_server_with_score_file(org_file: PathBuf) -> TestServer {

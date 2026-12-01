@@ -4,8 +4,9 @@
 //!
 //! The handler only gathers rows: the service catalogue and call graph
 //! from spans, runs and manual records in the window, the risk scan (which
-//! brings coverage, posture and the manifests), the `ChaosGraph` tables
-//! and `org.yaml`. [`tumult_graph::starmap::assemble`] turns them into the
+//! brings coverage, posture and the manifests), the `ChaosGraph` tables,
+//! `org.yaml` and, while entity events are on, the deployments they
+//! reported. [`tumult_graph::starmap::assemble`] turns them into the
 //! response. Nothing is persisted.
 //!
 //! Scoped principals see only their environments: every query filters on
@@ -36,10 +37,10 @@ use serde_json::{json, Value};
 use tumult_compliance::dora::HouseParams;
 use tumult_compliance::OrgTree;
 use tumult_graph::starmap::{
-    assemble, ArticleRow, CallRow, CoverFrom, CoverRow, DefinitionRow, DependsRow, ExperimentRow,
-    GapRow, OrgUnitRow, PostureRow, RiskRow, RiskSubject, RunRow, ServiceRow, StarInputs, StarKind,
-    StarMap, StarQuery, SuppressionRow, SystemRow, WorkloadRow, DEFAULT_BUDGET, MAX_BUDGET,
-    MAX_DEPTH,
+    assemble, ArticleRow, CallRow, CoverFrom, CoverRow, DefinitionRow, DependsRow, DeploymentRow,
+    ExperimentRow, GapRow, Liveness, OrgUnitRow, PostureRow, RiskRow, RiskSubject, RunRow,
+    ServiceRow, StarInputs, StarKind, StarMap, StarQuery, SuppressionRow, SystemRow, WorkloadRow,
+    DEFAULT_BUDGET, MAX_BUDGET, MAX_DEPTH,
 };
 use tumult_lake::bind::{Binds, Bound};
 use tumult_lake::{scope, Reader, RunVerdict};
@@ -61,6 +62,11 @@ const DEFAULT_RANGE: &str = "7d";
 const INCLUDE_RUNS: &str = "runs";
 /// Namespace a manifest without one deploys to.
 const DEFAULT_NAMESPACE: &str = "default";
+/// The entity type of a Kubernetes deployment.
+const DEPLOYMENT_TYPE: &str = "k8s.deployment";
+/// Where a deployment entity's description holds its namespace and name.
+const NAMESPACE_PATH: &str = "$.\"k8s.namespace.name\"";
+const DEPLOYMENT_PATH: &str = "$.\"k8s.deployment.name\"";
 /// Most rows read from one `ChaosGraph` table. Those tables hold the
 /// whole history, not a window, so the read is capped; a map built from
 /// a capped read says `truncated`.
@@ -368,6 +374,53 @@ fn services(
                 version: text(row, "version"),
                 spans: count(row, "spans"),
                 last_seen_ns: row.get("last_seen_ns").and_then(Value::as_i64).unwrap_or(0),
+            })
+        })
+        .collect())
+}
+
+/// The deployments entity events reported, each as its current state
+/// with its liveness, last received since the window opened. The
+/// namespace and name are read from the description, where the
+/// Collector's `k8s_cluster` receiver writes them. An entity that names
+/// no environment is in no scope, as for the entity list.
+fn deployments_sql(window: &Window) -> Bound {
+    let mut binds = Binds::new();
+    let namespace = binds.text(NAMESPACE_PATH);
+    let name = binds.text(DEPLOYMENT_PATH);
+    let entity_type = binds.text(DEPLOYMENT_TYPE);
+    let from = binds.text(&window.from_ns.to_string());
+    let scope = scope::and(scope::in_list("environment", &window.envs, &mut binds));
+    let sql = format!(
+        "SELECT json_extract_string(description, CAST({namespace} AS VARCHAR)) AS namespace, \
+         json_extract_string(description, CAST({name} AS VARCHAR)) AS name, \
+         environment, liveness \
+         FROM entities_current \
+         WHERE entity_type = CAST({entity_type} AS VARCHAR) \
+         AND last_received_ns >= CAST({from} AS BIGINT){scope}"
+    );
+    Bound { sql, binds }
+}
+
+/// The deployments of [`deployments_sql`]; none while entity events are
+/// off, whatever the store holds from a time they were on.
+fn deployments(
+    reader: &Reader,
+    window: &Window,
+    entity_events: bool,
+) -> Result<Vec<DeploymentRow>, String> {
+    if !entity_events {
+        return Ok(Vec::new());
+    }
+    let found = bound_rows(reader, &deployments_sql(window))?;
+    Ok(found
+        .iter()
+        .filter_map(|row| {
+            Some(DeploymentRow {
+                namespace: text(row, "namespace")?,
+                name: text(row, "name")?,
+                environment: text(row, "environment"),
+                liveness: Liveness::parse(row.get("liveness")?.as_str()?)?,
             })
         })
         .collect())
@@ -751,6 +804,7 @@ fn load(
     org: &OrgTree,
     caps: Caps,
     params: &HouseParams,
+    entity_events: bool,
 ) -> Result<StarInputs, String> {
     let risk_inputs = risks::gather(reader, window.to_ns, &window.envs, manifests_dir, params)?;
     let report = tumult_risk::scan(&risk_inputs);
@@ -766,6 +820,7 @@ fn load(
         calls: calls(reader, window)?,
         systems: systems(&risk_inputs, &report),
         workloads: workloads(&risk_inputs),
+        deployments: deployments(reader, window, entity_events)?,
         risks: risk_rows(&risk_inputs, &report),
         definitions: definitions(&risk_inputs),
         runs: runs(reader, window)?,
@@ -889,6 +944,7 @@ async fn build(state: &ApiState, query: StarQuery, window: Window) -> Result<Cac
     let org = Arc::clone(&state.org);
     let manifests_dir: Option<PathBuf> = state.manifests_dir().cloned();
     let params = state.score_runtime().params();
+    let entity_events = state.entity_events;
     let parent = tracing::Span::current();
     with_reader(&state.db_path, move |reader| {
         let caps = Caps::all(GRAPH_ROW_LIMIT);
@@ -899,6 +955,7 @@ async fn build(state: &ApiState, query: StarQuery, window: Window) -> Result<Cac
             &org,
             caps,
             &params,
+            entity_events,
         )?;
         let map = assemble_traced(&parent, &inputs, &query, window.envs.len());
         serde_json::to_vec(&map)
@@ -981,6 +1038,8 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         manual_refs_sql(&prod),
         capped_sql(&nodes_of_kind_sql("compliance_article"), 5_000),
         capped_sql(&nodes_of_kind_sql("coverage_gap"), 5_000),
+        deployments_sql(&open),
+        deployments_sql(&prod),
     ]
 }
 
@@ -1204,7 +1263,8 @@ mod tests {
         let org = OrgTree::empty();
         let read = |caps: Caps| {
             let params = HouseParams::default();
-            let inputs = load(&reader, &any_time(), None, &org, caps, &params).expect("load");
+            let inputs =
+                load(&reader, &any_time(), None, &org, caps, &params, false).expect("load");
             (
                 inputs.truncated,
                 assemble(&inputs, &StarQuery::default()).truncated,

@@ -45,5 +45,6 @@ mod runs_list;
 mod schedules;
 mod scopes;
 mod starmap;
+mod starmap_entities;
 mod traces_list;
 mod webhooks;
