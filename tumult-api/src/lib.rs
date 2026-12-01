@@ -67,7 +67,7 @@
 //!   compatibility view of the Star Map: nodes from `service_name` and the
 //!   target system of the naming contract (ids as on the Star Map),
 //!   edges from parent→child span joins and service→target calls.
-//! * `GET /api/topology/suggest?range=` (Operator, unscoped) — the
+//! * `GET /api/topology/suggest?range=` (Operator, unscoped): the
 //!   declared topology with the calls between services it does not
 //!   declare, as a topology TOML to review before `tumult topology
 //!   import`. Nothing is stored.
