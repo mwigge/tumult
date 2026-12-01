@@ -150,7 +150,7 @@ print(json.dumps({
 # The cells of one row of an article document: {function: (state, v)}.
 CELLS='cells=lambda doc, row: {e["entity_id"]:(e["state"], e["v"]) for r in doc["requirements"] if r["id"]==row for e in r["entities"]}'
 
-ART8='["dora.art8.1","dora.art8.2","dora.art8.3","dora.art8.4","dora.art8.6","dora.art8.7"]'
+ART8='["dora.art8.1","dora.art8.2","dora.art8.3","dora.art8.4","dora.art8.5","dora.art8.6","dora.art8.7"]'
 
 echo "[1] start tumultd on a fresh lake with a bank (full) and a firm (simplified)"
 cp "$S/org.yaml" "$WORK/org.yaml"
@@ -170,18 +170,39 @@ ids=[r["id"] for r in d["requirements"]]
 assert ids=='"$ART8"', ids
 assert cells(d,"dora.art8.1")=={"cif-0001":("known",0.0),"cif-0002":("known",0.0)}, cells(d,"dora.art8.1")
 r={r["id"]:r for r in d["requirements"]}
-for row in ["dora.art8.2","dora.art8.3","dora.art8.6","dora.art8.7"]:
+for row in ["dora.art8.2","dora.art8.3","dora.art8.5","dora.art8.6","dora.art8.7"]:
     assert r[row]["state"]=="unknown" and r[row]["reason"]==f"no record citing {row} on file", r[row]
 assert r["dora.art8.4"]["state"]=="unknown" and r["dora.art8.4"]["reason"]=="no dependency topology observed", r["dora.art8.4"]
+assert cells(d,"dora.art8.5")=={"cif-0001":("unknown",None)}, cells(d,"dora.art8.5")
 for row in r.values():
     print("     ", row["cite"], row["state"], row["status"], "|", row["title"])' <"$WORK/art8-0.json"
-pass "six rows: 8(1) scores 0 with no review on record, the attestation rows are unknown, 8(4) waits for an observed topology"
+pass "seven rows: 8(1) scores 0 with no review on record, the attestation rows are unknown, 8(4) waits for an observed topology"
 
-echo "[3] reviews of Payments 100 days ago and of Reporting 400 days ago, an exit plan drill of Payments"
+echo "[2b] the Art. 8(5) row binds the critical function, and its note says the Star Map peers are no evidence"
+py 'r=[r for r in d["requirements"] if r["id"]=="dora.art8.5"][0]
+assert r["cite"]=="Art. 8(5)" and r["title"].startswith("Processes dependent on ICT third-party service providers"), r
+assert r["scope"]=="critical,important" and r["scope_basis"]=="house", r
+assert [e["entity_id"] for e in r["entities"]]==["cif-0001"], r["entities"]
+h=r["help"]
+for words in ["external peers on the Star Map","not an ICT third-party service provider","not counted as evidence"]:
+    assert words in h, (words, h)
+assert [x["help"] for x in d["requirements"] if x["id"]!="dora.art8.5"]==[None]*6
+print("      help:", h)' <"$WORK/art8-0.json"
+curl -fs "$URL/api/dora?lei=$BANK" >"$WORK/bank-help.json"
+python3 -c '
+import json, sys
+art, doc = (json.load(open(path)) for path in sys.argv[1:])
+h=[r for r in art["requirements"] if r["id"]=="dora.art8.5"][0]["help"]
+e=[e for e in doc["expectations"] if e["id"]=="dora.art8.5"][0]
+assert e["help"]==h and e["scope_basis"]=="house", e' "$WORK/art8-0.json" "$WORK/bank-help.json"
+pass "8(5) asks only Payments; GET /api/dora/8 and the expectation table carry the same note"
+
+echo "[3] reviews of Payments 100 days ago and of Reporting 400 days ago, an exit plan drill of Payments, a record of the Payments providers"
 record payments-api other 100 dora.art8.1
 record reporting-api other 400 dora.art8.1
 record payments-api drill 30 dora.art28.8
-pass "three records entered by alice and verified by bob through the API"
+record payments-api other 30 dora.art8.5
+pass "four records entered by alice and verified by bob through the API"
 
 echo "[4] Art. 8(1) holds for the review inside the year, not for the one older than a year"
 until_true "/api/dora/8?lei=$BANK" "$WORK/art8-1.json" \
@@ -192,6 +213,15 @@ assert c["cif-0001"]==("known",1.0), c
 assert c["cif-0002"][0]=="known" and 0<c["cif-0002"][1]<1, c
 print("      dora.art8.1:", c)' <"$WORK/art8-1.json"
 pass "Payments, reviewed 100 days ago, scores 1.0; Reporting, reviewed 400 days ago, scores less"
+
+echo "[4b] Art. 8(5) holds for Payments on the verified record"
+until_true "/api/dora/8?lei=$BANK" "$WORK/art8-5.json" \
+    '[e for r in d["requirements"] if r["id"]=="dora.art8.5" for e in r["entities"] if e["v"]==1.0]'
+py "$CELLS"'
+c=cells(d,"dora.art8.5")
+assert c=={"cif-0001":("known",1.0)}, c
+print("      dora.art8.5:", c)' <"$WORK/art8-5.json"
+pass "the record covers Payments in full; Reporting, of the tier other, is not asked"
 
 echo "[5] Art. 28(8) binds only the critical function"
 until_true "/api/dora/28?lei=$BANK" "$WORK/art28.json" \
@@ -212,8 +242,8 @@ na=[r["id"] for r in d["na"]["rows"] if r["article"]=="8"]
 assert na=='"$ART8"', na
 assert not [c for c in d["cells"] if c["article"]=="8"], "no Art. 8 cell"' <"$WORK/firm.json"
 curl -fs "$URL/api/dora/8?lei=$FIRM" >"$WORK/firm-art8.json"
-py 'assert d["requirements"]==[] and d["na_rows"]==6, (d["requirements"], d["na_rows"])' <"$WORK/firm-art8.json"
-pass "no Art. 8 row is scored for the firm: all six are listed as not applicable"
+py 'assert d["requirements"]==[] and d["na_rows"]==7, (d["requirements"], d["na_rows"])' <"$WORK/firm-art8.json"
+pass "no Art. 8 row is scored for the firm: all seven are listed as not applicable"
 
 stop_daemon
 echo "ALL DORA ART. 8 PROOF CHECKS PASSED (run $RUN)"
