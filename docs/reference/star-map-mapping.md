@@ -71,10 +71,11 @@ the one in the OpenTelemetry registry in December 2026.
 
 | Order | Key | Status |
 |---|---|---|
-| 1 | `peer.service.name` | not in the registry |
-| 2 | [`peer.service`](https://opentelemetry.io/docs/specs/semconv/registry/attributes/peer/) | deprecated |
-| 3 | [`db.namespace`](https://opentelemetry.io/docs/specs/semconv/registry/attributes/db/) | stable |
-| 4 | [`server.address`](https://opentelemetry.io/docs/specs/semconv/registry/attributes/server/) | stable |
+| 1 | [`server.service.name`](https://opentelemetry.io/docs/specs/semconv/registry/attributes/server/) | development |
+| 2 | [`service.peer.name`](https://opentelemetry.io/docs/specs/semconv/registry/attributes/service/) | deprecated |
+| 3 | [`peer.service`](https://opentelemetry.io/docs/specs/semconv/registry/attributes/peer/) | deprecated |
+| 4 | [`db.namespace`](https://opentelemetry.io/docs/specs/semconv/registry/attributes/db/) | stable |
+| 5 | [`server.address`](https://opentelemetry.io/docs/specs/semconv/registry/attributes/server/) | stable |
 
 - [`db.system.name`](https://opentelemetry.io/docs/specs/semconv/registry/attributes/db/),
   such as `postgresql`, is the technology of the node, never its name. So
@@ -90,7 +91,6 @@ Tumult 3.0.8 does not read these:
 | Not read | What it is |
 |---|---|
 | `db.system`, `db.name`, `net.peer.name` | old names of `db.system.name`, `db.namespace` and `server.address` ([network](https://opentelemetry.io/docs/specs/semconv/registry/attributes/network/)) |
-| `service.peer.name`, `server.service.name` | newer names of [the peer service](https://opentelemetry.io/docs/specs/semconv/registry/attributes/server/) |
 | `PRODUCER` spans and `messaging.*` keys | a message sent to a [broker](https://opentelemetry.io/docs/specs/semconv/registry/attributes/messaging/) |
 
 ## An ext node is not a provider
