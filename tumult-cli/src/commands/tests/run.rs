@@ -640,9 +640,12 @@ method[1]:
 }
 
 /// A DR experiment on the file `up`: the method removes it and leaves a
-/// process behind that puts it back 1.5 s later. The file watches for
+/// process behind that puts it back 1.5 s after a read of the probe saw it
+/// away. A read that finds the file away adds `down` to the file `reads`
+/// next to it, and the process waits on that file. The file watches for
 /// `window_s` seconds and reads the target every tenth of a second.
 fn outage_toon(up: &Path, window_s: f64) -> String {
+    let reads = up.with_file_name("reads");
     format!(
         r#"title: The target comes back
 kind: dr
@@ -657,18 +660,37 @@ steady_state_hypothesis:
       activity_type: probe
       provider:
         type: process
-        path: test
-        arguments[2]: "-f", "{up}"
+        path: sh
+        arguments[2]: "-c", "test -f {up} || {{ echo down >> {reads}; exit 1; }}"
 method[1]:
   - name: remove the target
     activity_type: action
     provider:
       type: process
       path: sh
-      arguments[2]: "-c", "rm -f {up}; (sleep 1.5; touch {up}) >/dev/null 2>&1 &"
+      arguments[2]: "-c", "rm -f {up}; (n=0; until grep -qs down {reads} || test $n -ge 200; do sleep 0.05; n=$((n + 1)); done; sleep 1.5; touch {up}) >/dev/null 2>&1 &"
 "#,
-        up = up.display()
+        up = up.display(),
+        reads = reads.display(),
     )
+}
+
+/// The reads of the watch after the method of `journal`, in time order.
+fn watch_reads(journal: &tumult_core::types::Journal) -> Vec<&tumult_core::types::ProbeSample> {
+    journal
+        .probe_samples
+        .iter()
+        .filter(|sample| sample.phase == tumult_core::types::SamplePhase::Post)
+        .collect()
+}
+
+/// Seconds from the start of the watch of `journal` to the start of its
+/// last read.
+fn last_read_s(journal: &tumult_core::types::Journal) -> f64 {
+    let post = journal.post_result.as_ref().expect("the run watched");
+    let last = *watch_reads(journal).last().expect("a read");
+    let ns = u64::try_from(last.ts_ns - post.started_at_ns).expect("a read in the watch");
+    std::time::Duration::from_nanos(ns).as_secs_f64()
 }
 
 /// Run the outage in a lab of its own, with `--recovery-window` set to
@@ -726,9 +748,10 @@ async fn the_recovery_window_flag_overrides_the_window_of_the_file() {
         "{error}"
     );
     let journal = journal.expect("a journal");
-    let post = journal.post_result.as_ref().expect("the run watched");
-    // The round of reads that runs when the window ends finishes.
-    assert!(post.duration_s <= 1.0, "{post:?}");
+    // The watch starts no read after its window. The pause before a read
+    // may run long on a busy machine.
+    let last_read = last_read_s(&journal);
+    assert!(last_read <= 1.0, "{last_read}: {:?}", journal.post_result);
     let rto = rto_of(&journal);
     assert_eq!(rto.state, NfrState::Breached, "{rto:?}");
     assert_eq!(rto.recovered, Some(false));
@@ -740,7 +763,10 @@ async fn the_recovery_window_flag_overrides_the_window_of_the_file() {
     let journal = journal.expect("a journal");
     let post = journal.post_result.as_ref().expect("the run watched");
     assert!(post.full_recovery, "{post:?}");
-    assert!(post.duration_s < 3.9, "{post:?}");
+    // The watch stops at the first read that saw the target back.
+    let reads: Vec<bool> = watch_reads(&journal).iter().map(|read| read.ok).collect();
+    assert_eq!(reads.iter().filter(|ok| **ok).count(), 1, "{reads:?}");
+    assert_eq!(reads.last(), Some(&true), "{reads:?}");
     let rto = rto_of(&journal);
     assert_eq!(rto.state, NfrState::Met, "{rto:?}");
     let measured = rto.observed.expect("a recovery time");
