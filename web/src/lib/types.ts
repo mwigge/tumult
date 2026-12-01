@@ -339,6 +339,9 @@ export interface StarRisks {
     recommended: string[];
 }
 
+/** How recently entity events reported a node, as the store says. */
+export type StarLiveness = 'live' | 'expired' | 'gone';
+
 export interface StarNode {
     id: string;
     kind: StarKind;
@@ -366,6 +369,8 @@ export interface StarNode {
     /** Counted below an entity or an org unit; null on every other kind. */
     rollup: StarRollup | null;
     declared: boolean;
+    /** How recently entity events reported a workload; null when none did. */
+    liveness: StarLiveness | null;
     children: number;
     members: number | null;
 }
