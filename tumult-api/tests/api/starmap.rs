@@ -970,6 +970,36 @@ async fn the_client_spans_of_the_runner_name_no_peer() {
 }
 
 #[tokio::test]
+async fn the_client_spans_of_the_runner_in_the_demo_name_no_peer() {
+    let srv = spawn_server().await;
+    seed_services(&srv).await;
+    // In the demo the runner reports as `tumult-mcp`: it runs the
+    // experiments in the container of the MCP server.
+    let target = [
+        ("db.system.name", "postgresql"),
+        ("server.address", "demo-postgres"),
+    ];
+    let runner = Svc {
+        service: "tumult-mcp",
+        system: "demo-postgres",
+        ..Svc::default()
+    };
+    insert_spans(
+        &srv,
+        vec![
+            client_span(&runner, "probe", &target),
+            client_span(&checkout(), "co-1", &[("db.namespace", "orders")]),
+        ],
+    )
+    .await;
+
+    let (status, body) = get(&srv.base, "/api/starmap?range=24h").await;
+
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(ext_ids(&body), ["ext:orders"]);
+}
+
+#[tokio::test]
 async fn a_client_span_that_a_service_answers_is_a_call_and_not_a_peer() {
     let srv = spawn_server().await;
     seed_services(&srv).await;
