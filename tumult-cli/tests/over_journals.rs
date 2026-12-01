@@ -7,7 +7,7 @@
 
 mod lab;
 
-use lab::{count, experiment, heal, inject, leave_marker, step, with_block, Lab};
+use lab::{count, experiment, heal, inject, leave_marker, step, step_within, with_block, Lab};
 use serde_json::Value;
 
 /// The directory, in the lab, of the journals of the runs.
@@ -169,6 +169,25 @@ fn dr_test(title: &str, method: &str, rollbacks: &str) -> String {
     with_block(&definition, SHORT_WATCH).replacen("Probe tolerance", title, 1)
 }
 
+/// The DR test "Back": the fault holds until the probe has read `down`,
+/// then heals. The probe adds each read to the file `reads`, and the hold
+/// waits on that file. A hold of a fixed time can end before the sampler
+/// reads the probe again (one read a second while the method runs), and
+/// the run then sees no outage.
+fn back_once_the_probe_saw_the_outage() -> String {
+    let hold = step_within(
+        "hold",
+        "action",
+        "until grep -q down reads; do sleep 0.05; done",
+        30.0,
+    );
+    let method = [inject(), hold, heal()].concat();
+    let definition = dr_test("Back", &method, &leave_marker());
+    let probe = "\"cat state\"";
+    assert_eq!(definition.matches(probe).count(), 1, "{definition}");
+    definition.replacen(probe, "\"cat state | tee -a reads\"", 1)
+}
+
 /// Run `definition` and keep its journal as `journals/<name>.toon`, also
 /// when the run deviates. The exit code.
 fn run_to_journal(lab: &Lab, name: &str, definition: &str) -> Option<i32> {
@@ -188,11 +207,9 @@ fn run_to_journal(lab: &Lab, name: &str, definition: &str) -> Option<i32> {
 #[test]
 fn a_trend_of_the_rto_of_real_runs_marks_the_run_that_did_not_recover() {
     let lab = Lab::with_state("ok");
-    let hold = step("hold", "action", "sleep 1");
-    let back = [inject(), hold, heal()].concat();
     let no_effect = step("inject", "action", "true");
     let codes = [
-        run_to_journal(&lab, "a-back", &dr_test("Back", &back, &leave_marker())),
+        run_to_journal(&lab, "a-back", &back_once_the_probe_saw_the_outage()),
         run_to_journal(&lab, "b-never", &dr_test("Never back", &inject(), &heal())),
         run_to_journal(
             &lab,
