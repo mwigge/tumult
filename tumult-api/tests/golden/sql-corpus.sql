@@ -320,14 +320,14 @@ SELECT DISTINCT fault_type AS v FROM spans WHERE fault_type IS NOT NULL AND EXIS
 -- tumult-api/src/handlers/experiments.rs:names_sql(&[])
 SELECT DISTINCT experiment_name AS v FROM run_roots WHERE experiment_name IS NOT NULL ORDER BY 1;
 
--- tumult-api/src/handlers/logs.rs:logs_sql(&window, 200)
-SELECT ts_ns, severity_text, body, trace_id, span_id, service_name, log_attrs['experiment_id'] AS experiment_id, log_attrs, resource_attrs FROM logs WHERE ts_ns >= 1774900000000000000 AND ts_ns < 1774986400000000000 ORDER BY ts_ns DESC LIMIT 200;
+-- tumult-api/src/handlers/logs.rs:list(&LogFilters::default(), &[])
+SELECT ts_ns, severity_text, body, trace_id, span_id, service_name, log_attrs['experiment_id'] AS experiment_id, log_attrs, resource_attrs FROM "logs" WHERE "ts_ns" >= $1 AND "ts_ns" < $2 ORDER BY "ts_ns" DESC LIMIT $3;
 
--- tumult-api/src/handlers/logs.rs:logs_sql(&every, 200)
-SELECT ts_ns, severity_text, body, trace_id, span_id, service_name, log_attrs['experiment_id'] AS experiment_id, log_attrs, resource_attrs FROM logs WHERE ts_ns >= 1774900000000000000 AND ts_ns < 1774986400000000000 AND EXISTS (SELECT 1 FROM spans se WHERE se.target_environment IN ($1) AND (se.trace_id = logs.trace_id OR se.experiment_id = logs.log_attrs['experiment_id'])) AND severity_text ILIKE $2 ESCAPE '\' AND service_name = $3 AND body ILIKE $4 ESCAPE '\' AND (log_attrs[$5] = $6 OR resource_attrs[$5] = $6) AND NOT (COALESCE(log_attrs[$7] = $8, false) OR COALESCE(resource_attrs[$7] = $8, false)) ORDER BY ts_ns DESC LIMIT 200;
+-- tumult-api/src/handlers/logs.rs:list(&every, &prod)
+SELECT ts_ns, severity_text, body, trace_id, span_id, service_name, log_attrs['experiment_id'] AS experiment_id, log_attrs, resource_attrs FROM "logs" WHERE "ts_ns" >= $1 AND "ts_ns" < $2 AND (EXISTS (SELECT 1 FROM spans se WHERE se.target_environment IN ($3) AND (se.trace_id = logs.trace_id OR se.experiment_id = logs.log_attrs['experiment_id']))) AND ("severity_text" ILIKE $4 ESCAPE '\') AND "service_name" = $5 AND ("body" ILIKE $6 ESCAPE '\') AND ((map_extract_value(log_attrs, $7) = $8 OR map_extract_value(resource_attrs, $9) = $10) AND NOT (COALESCE(map_extract_value(log_attrs, $11) = $12, false) OR COALESCE(map_extract_value(resource_attrs, $13) = $14, false))) ORDER BY "ts_ns" DESC LIMIT $15;
 
--- tumult-api/src/handlers/logs.rs:volume_sql(3_600, &every)
-SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS ts, COALESCE(severity_text, 'UNKNOWN') AS severity, COUNT(*) AS count FROM logs WHERE ts_ns >= 1774900000000000000 AND ts_ns < 1774986400000000000 AND EXISTS (SELECT 1 FROM spans se WHERE se.target_environment IN ($1) AND (se.trace_id = logs.trace_id OR se.experiment_id = logs.log_attrs['experiment_id'])) AND severity_text ILIKE $2 ESCAPE '\' AND service_name = $3 AND body ILIKE $4 ESCAPE '\' AND (log_attrs[$5] = $6 OR resource_attrs[$5] = $6) AND NOT (COALESCE(log_attrs[$7] = $8, false) OR COALESCE(resource_attrs[$7] = $8, false)) GROUP BY 1, 2 ORDER BY 1;
+-- tumult-api/src/handlers/logs.rs:volume(&every, &prod)
+SELECT ("ts_ns" // $1) * $2 // 1000000000 AS "ts", COALESCE(severity_text, 'UNKNOWN') AS severity, COUNT(*) AS count FROM "logs" WHERE "ts_ns" >= $3 AND "ts_ns" < $4 AND (EXISTS (SELECT 1 FROM spans se WHERE se.target_environment IN ($5) AND (se.trace_id = logs.trace_id OR se.experiment_id = logs.log_attrs['experiment_id']))) AND ("severity_text" ILIKE $6 ESCAPE '\') AND "service_name" = $7 AND ("body" ILIKE $8 ESCAPE '\') AND ((map_extract_value(log_attrs, $9) = $10 OR map_extract_value(resource_attrs, $11) = $12) AND NOT (COALESCE(map_extract_value(log_attrs, $13) = $14, false) OR COALESCE(map_extract_value(resource_attrs, $15) = $16, false))) GROUP BY 1, 2 ORDER BY 1 ASC;
 
 -- tumult-api/src/handlers/metrics.rs:scoped_series_sql(action_duration_p95)
 SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS bucket_s, quantile_cont(CAST(duration_ns AS DOUBLE), 0.95) AS value
@@ -818,4 +818,4 @@ SELECT CASE WHEN target_environment IS NULL OR target_environment = '' THEN '-' 
 SELECT (s.ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS ts FROM spans AS s;
 
 -- tumult-api/src/sql_util.rs:attr_wheres(Some("k=v"), Some("a=b"), ("log_attrs", "resource_attrs"), &mut Binds::new()).expect("valid filters").join(" AND ")
-SELECT count(*) AS n FROM logs WHERE (log_attrs[$1] = $2 OR resource_attrs[$1] = $2) AND NOT (COALESCE(log_attrs[$3] = $4, false) OR COALESCE(resource_attrs[$3] = $4, false));
+SELECT count(*) AS n FROM logs WHERE (map_extract_value(log_attrs, $1) = $2 OR map_extract_value(resource_attrs, $1) = $2) AND NOT (COALESCE(map_extract_value(log_attrs, $3) = $4, false) OR COALESCE(map_extract_value(resource_attrs, $3) = $4, false));

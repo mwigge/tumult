@@ -212,7 +212,9 @@ pub(crate) fn attr_kv(s: &str) -> Option<(&str, &str)> {
 /// traces list (`EXISTS` over any span of the trace). `attr` keeps only
 /// rows where the key has exactly the value in either map; `attr_not`
 /// excludes them (NULL-safe: rows lacking the key survive `attr_not`). The
-/// keys and values are bound in `binds`.
+/// keys and values are bound in `binds`. A map is read with
+/// `map_extract_value`, which is what `map[key]` reads, so a statement
+/// built at run time can hold the predicates as a fragment.
 pub(crate) fn attr_wheres(
     attr: Option<&str>,
     attr_not: Option<&str>,
@@ -226,7 +228,9 @@ pub(crate) fn attr_wheres(
             return Err(format!("invalid attr {raw:?}; expected k=v"));
         };
         let (k, v) = (binds.text(k), binds.text(v));
-        wheres.push(format!("({a}[{k}] = {v} OR {b}[{k}] = {v})"));
+        wheres.push(format!(
+            "(map_extract_value({a}, {k}) = {v} OR map_extract_value({b}, {k}) = {v})"
+        ));
     }
     if let Some(raw) = attr_not.filter(|s| !s.is_empty()) {
         let Some((k, v)) = attr_kv(raw) else {
@@ -234,7 +238,8 @@ pub(crate) fn attr_wheres(
         };
         let (k, v) = (binds.text(k), binds.text(v));
         wheres.push(format!(
-            "NOT (COALESCE({a}[{k}] = {v}, false) OR COALESCE({b}[{k}] = {v}, false))"
+            "NOT (COALESCE(map_extract_value({a}, {k}) = {v}, false) \
+             OR COALESCE(map_extract_value({b}, {k}) = {v}, false))"
         ));
     }
     Ok(wheres)
@@ -331,6 +336,14 @@ pub(crate) fn ratio_series(num: &[Value], den: &[Value]) -> Vec<Value> {
         .collect();
     out.sort_by_key(|r| r.get("ts").and_then(Value::as_i64).unwrap_or(0));
     out
+}
+
+/// The start of the bucket of `bucket_s` seconds that holds the time
+/// `column`, in epoch seconds, for a statement built at run time: the
+/// width of the bucket is bound.
+pub(crate) fn bucket(column: Expr, bucket_s: i64) -> Expr {
+    let ns = bucket_s * 1_000_000_000;
+    Expr::cust_with_exprs("($1 // $2) * $2 // 1000000000", [column, Expr::val(ns)])
 }
 
 pub(crate) fn bucket_expr(bucket_s: i64) -> String {
