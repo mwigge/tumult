@@ -57,6 +57,7 @@ pub mod arrow_convert;
 pub mod auth;
 pub mod backend;
 pub mod bind;
+pub mod calls;
 #[cfg(feature = "duckdb")]
 mod dr;
 #[cfg(feature = "duckdb")]

@@ -12,6 +12,7 @@ fn corpus() -> Vec<Statement> {
         crate::migrate::sql_corpus(),
         super::sql_corpus(),
         crate::backup::sql_corpus(),
+        crate::calls::sql_corpus(),
         crate::dr::sql_corpus(),
         crate::duckdb_store::sql_corpus(),
         crate::entities::sql_corpus(),
