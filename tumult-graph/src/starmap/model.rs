@@ -377,6 +377,58 @@ pub struct StarCluster {
     pub worst: ClusterWorst,
 }
 
+/// Why two nodes may be one thing under two names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SameSignal {
+    /// Two services report the same Kubernetes namespace and deployment.
+    K8sDeployment,
+    /// Two services, or two external peers, have the same name once both
+    /// names are normalised.
+    Name,
+    /// A service and an external peer have the same name once both names
+    /// are normalised.
+    PeerName,
+    /// The two share most of their call neighbours. This only supports
+    /// another reason: alone it never makes a pair.
+    CallNeighbours,
+}
+
+/// One reason of a pair, with what stands behind it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SameReason {
+    pub signal: SameSignal,
+    /// What the two share: a deployment as `namespace/deployment` (the
+    /// smallest, when they share more than one) or the normalised name.
+    /// `null` for call neighbours.
+    pub value: Option<String>,
+    /// Deployments or call neighbours the two share; `null` for a name.
+    pub shared: Option<usize>,
+    /// Deployments or call neighbours either has; `null` for a name.
+    pub of: Option<usize>,
+}
+
+/// Two nodes that may be one thing under two names. It is a suggestion
+/// for a person to review, never evidence: it changes no node, edge,
+/// gap, roll-up or score, and nothing is merged.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SamePair {
+    /// The smaller of the two node ids.
+    pub a: String,
+    pub b: String,
+    /// Sorted by signal.
+    pub reasons: Vec<SameReason>,
+}
+
+/// The "possibly the same" list of a map.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct PossiblySame {
+    /// The pairs with the most reasons first, then by id; at most 100.
+    pub pairs: Vec<SamePair>,
+    /// More pairs were found than the list holds.
+    pub truncated: bool,
+}
+
 /// Totals for the legend.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Counts {
@@ -415,4 +467,8 @@ pub struct StarMap {
     pub nodes: Vec<StarNode>,
     pub edges: Vec<StarEdge>,
     pub clusters: Vec<StarCluster>,
+    /// Nodes that may be one thing under two names, for a person to
+    /// review. Found among the nodes the caller may see, before focus,
+    /// kinds and the budget, so the list does not change with them.
+    pub possibly_same: PossiblySame,
 }
