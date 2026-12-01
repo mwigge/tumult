@@ -1399,3 +1399,92 @@ async fn an_external_peer_counts_the_critical_functions_that_reach_it_through_ca
         assert!(n["dora"].is_null(), "{n}");
     }
 }
+
+// ---------------------------------------------------------------------------
+// Possibly the same: two names that may be one thing, listed for a person
+// to review. A pair changes nothing on the map.
+
+/// The register names the database `payments-db` as a service of a
+/// function, so the map has a declared service of that name.
+const SAME_ORG_YAML: &str = "
+legal_entities:
+  - lei: 529900T8BM49AURSDO55
+    name: Demo Firm
+    profile: simplified
+functions:
+  - {id: cif-0201, tier: critical, services: [payments-db]}
+";
+
+/// A server span of `service` in demo that reports the Kubernetes
+/// `namespace` and `deployment`.
+fn deployed(service: &str, namespace: &str, deployment: &str) -> SpanRow {
+    SpanRow {
+        resource_attrs: vec![
+            ("k8s.namespace.name".to_string(), namespace.to_string()),
+            ("k8s.deployment.name".to_string(), deployment.to_string()),
+        ],
+        ..plain_span(service, "demo")
+    }
+}
+
+#[tokio::test]
+async fn two_names_of_one_thing_are_listed_as_possibly_the_same_and_stay_two_nodes() {
+    let srv = spawn_with_register(SAME_ORG_YAML).await;
+    insert(
+        &srv,
+        vec![
+            deployed("checkout", "shop", "checkout"),
+            deployed("checkout-svc", "shop", "checkout"),
+            plain_span("api", "demo"),
+            plain_span("api-gw", "demo"),
+            call_out("checkout", "co-1", "payments-db"),
+        ],
+    )
+    .await;
+    let demo = add_scoped_token(&srv, "demo-only", "viewer", &["demo"]).await;
+    let admin = add_scoped_token(&srv, "everything", "viewer", &[]).await;
+
+    let (status, body) = get_auth(&srv.base, "/api/starmap?range=24h", &admin).await;
+
+    assert_eq!(status, 200, "{body}");
+    let checkout = json!({
+        "a": "svc:checkout",
+        "b": "svc:checkout-svc",
+        "reasons": [
+            {"signal": "k8s_deployment", "value": "shop/checkout", "shared": 1, "of": 1},
+            {"signal": "name", "value": "checkout", "shared": null, "of": null},
+        ],
+    });
+    let database = json!({
+        "a": "ext:payments-db",
+        "b": "svc:payments-db",
+        "reasons": [
+            {"signal": "peer_name", "value": "paymentsdb", "shared": null, "of": null},
+        ],
+    });
+    assert_eq!(
+        body["possibly_same"],
+        json!({"pairs": [checkout, database], "truncated": false})
+    );
+    // A pair is a suggestion: both names stay on the map, and no edge
+    // joins them.
+    for id in [
+        "svc:checkout",
+        "svc:checkout-svc",
+        "ext:payments-db",
+        "svc:payments-db",
+    ] {
+        assert!(node(&body, id).is_some(), "{id}: {:?}", ids(&body));
+    }
+    assert!(edge(&body, "svc:checkout|calls|svc:checkout-svc").is_none());
+    assert!(edge(&body, "svc:checkout-svc|calls|svc:checkout").is_none());
+
+    // The declared service has no environment, so a caller confined to
+    // demo sees neither it nor its pair.
+    let (status, scoped) = get_auth(&srv.base, "/api/starmap?range=24h", &demo).await;
+    assert_eq!(status, 200, "{scoped}");
+    assert_eq!(
+        scoped["possibly_same"],
+        json!({"pairs": [checkout], "truncated": false})
+    );
+}
