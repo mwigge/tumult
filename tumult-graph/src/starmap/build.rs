@@ -759,7 +759,8 @@ impl<'a> Builder<'a> {
         rows.sort_by(|a, b| {
             (&a.client, &a.peer, a.calls, a.errors).cmp(&(&b.client, &b.peer, b.calls, b.errors))
         });
-        let mut peers = BTreeSet::new();
+        // Peer id to its callers' ids, each with the calls it made.
+        let mut traffic: BTreeMap<String, BTreeMap<String, u64>> = BTreeMap::new();
         for row in rows {
             let from = svc_id(&row.client);
             if !self.graph.has(&from) {
@@ -778,32 +779,12 @@ impl<'a> Builder<'a> {
                 Some(row.errors),
                 Some(row.avg_duration_ns),
             );
-            peers.insert(id);
+            *traffic.entry(id).or_default().entry(from).or_default() += row.calls;
         }
-        self.place_peers(&peers);
-    }
-
-    /// Each peer hangs from the caller with the most calls to it; of
-    /// callers with as many, the smallest id.
-    fn place_peers(&mut self, peers: &BTreeSet<String>) {
-        let mut busiest: BTreeMap<&str, (u64, &str)> = BTreeMap::new();
-        for ((from, rel, to), edge) in &self.graph.edges {
-            if *rel != StarRel::Calls || !peers.contains(to) {
-                continue;
-            }
-            let calls = edge.weight.unwrap_or(0);
-            let held = busiest.entry(to).or_insert((calls, from));
-            if calls > held.0 {
-                *held = (calls, from);
-            }
-        }
-        let parents: Vec<(String, String)> = busiest
-            .into_iter()
-            .map(|(peer, (_, caller))| (peer.to_string(), caller.to_string()))
-            .collect();
-        for (peer, caller) in parents {
-            if let Some(node) = self.graph.nodes.get_mut(&peer) {
-                node.parent = Some(caller);
+        for (peer, callers) in &traffic {
+            let parent = busiest(callers);
+            if let Some(node) = self.graph.nodes.get_mut(peer) {
+                node.parent = parent.cloned();
             }
         }
     }
@@ -856,6 +837,15 @@ impl<'a> Builder<'a> {
             node.gap = Some(Gap::Missing);
         }
     }
+}
+
+/// The caller with the most calls; of callers with as many, the
+/// smallest id.
+fn busiest(callers: &BTreeMap<String, u64>) -> Option<&String> {
+    callers
+        .iter()
+        .max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))
+        .map(|(id, _)| id)
 }
 
 fn label<'r>(row: &'r WorkloadRow, key: &str) -> Option<&'r str> {
