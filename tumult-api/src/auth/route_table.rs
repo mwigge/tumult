@@ -26,6 +26,8 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("GET", "/api/metrics/catalog", Role::Viewer),
     ("GET", "/api/metrics/query", Role::Viewer),
     ("GET", "/api/topology", Role::Viewer),
+    // A proposal to import: for those who can change what is declared.
+    ("GET", "/api/topology/suggest", Role::Operator),
     ("GET", "/api/starmap", Role::Viewer),
     ("GET", "/api/scores", Role::Viewer),
     ("GET", "/api/scores/tree", Role::Viewer),
