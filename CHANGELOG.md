@@ -6,6 +6,81 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [3.0.7] - 2026-12-01
+
+This release puts the SQL of the lake on one standard. The lake runs its
+schema steps from a ledger, copies itself before an upgrade and has one
+writer, every value in its SQL is bound, one pass rate rule holds on every
+surface, the DORA score keeps the inputs of each stored day, and ingest is
+faster. The lake moves from schema v26 to v28 on first open, and a 3.0.6
+build refuses it after that, so back it up first. Read the
+[3.0.7 release notes](docs/releases/3.0.7.md) before you upgrade.
+
+### Added
+
+- Before an open upgrades the schema of a lake, it copies the lake file next to it, named with both versions, such as `lake.duckdb.v26-to-v28.bak`, and logs `lake.upgrade_copy.made`. The copy is the file as the older build left it, so that build opens it. Tumult keeps one copy: the one before the last upgrade. A new or up-to-date lake gets no copy, and when the copy fails, the open stops and the lake is not changed.
+- DORA score: a history of its inputs (DORA gap G11). The lake keeps each version of the function register (`ict_register_history`) and each set of house parameters (`house_params_history`). Each stored day of `requirement_status_daily` and `maturity_daily` names the register version, the parameters hash and the requirement registry version it was scored with, so an auditor can see which RTO, tier or weight gave a past day its status. Days stored before show `not recorded`.
+- `GET /api/maturity`: each `history` point has `register_version`, `params_hash` and `registry_version` (`null` for a day stored before 3.0.7), and today names the register and the parameters in force. The DORA view shows the register version of each quarter in its history table.
+- The DORA evidence pack has a section "Inputs of the stored days": runs of stored days with the register version, the first 12 characters of the parameters hash and the registry version.
+- Prune keeps every register version and parameter set that a kept day names, the newest of each, and what was first used inside the 800-day window of the daily rows. Both new tables are in the portable lake export and in the backup.
+- Docs: a page on the lake and its upgrades (Operate): the schema version of each release, the ledger, the steps, the copy before an upgrade, what to do when an upgrade fails or a lake is too new, and one writer per lake, with two diagrams.
+- Docs: a Star Map data page. It shows where each part of the Star Map comes from, whether it arrives in batch or in real time, what sends it and how soon the map shows it, with two new C4 diagrams and three pictures.
+- For developers:
+  - A SQL guide for contributors (Reference): where SQL lives, bound values, the shared rules of the lake, the query builder, how to add a schema step, the SQL corpus and store errors.
+  - A kept catalog of a fresh lake, `tumult-lake/tests/golden/catalog.txt`: a schema change is a diff of that file in review. `TUMULT_BLESS=1` writes it again.
+  - The six schema shapes that releases shipped (v8, v9, v13, v15, v21 and v26) are SQL fixtures in `tumult-lake/tests/shapes`, made from their release tags by `scripts/build-lake-shapes.py`. A test upgrades each, with seed rows, and requires the catalog of a fresh lake and every row.
+  - A SQL corpus per crate, `tests/golden/sql-corpus.sql` of tumult-lake, tumult-graph and tumult-api: every statement, prepared on a fresh lake and linted by sqlfluff in CI and `make precommit`. See CONTRIBUTING.md, "The SQL corpus".
+  - `scripts/check-sql-quoting.py` fails on a value quoted into SQL by hand. It runs in CI and `make precommit`.
+  - `tumult_lake::query` renders a sea-query statement for DuckDB and binds its values. A value of a kind it does not cover is a typed `UnsupportedValue`, never a panic.
+  - A store error has a kind (constraint, catalog, conflict, I/O, lock, fatal, not found, refused, other) and `is_fatal()`. A refused run transition and a refused approval decision are typed.
+  - `cargo run -p tumult-lake --example writer_batch_cost -- <dir>` times the four kinds of ingest batch.
+  - Krönika docs pictures: `npm run shots:star-map` and `npm run shots:safe-lake`. `SHOTS_PORT` moves the preview server off port 4174.
+  - New dependency: `sea-query ~1.0`, with no default features (no dependencies of its own, MIT or Apache-2.0, MSRV 1.88).
+
+### Changed
+
+- Lake schema v28 (from v26). Step 27 writes the default of `approval_requests.break_glass` again, so a lake first made by 2.19.0 to 2.22.0 has the same catalog as a new lake. Step 28 (`V28__score_input_history.sql`) keeps the inputs of the DORA score. A 3.0.6 build refuses a v27 or v28 lake: back it up before the upgrade.
+- The lake runs its schema steps from a ledger. The new table `schema_ledger` records each step that ran: its number, name, the SHA-256 of its SQL, when it ran and the Tumult version that ran it. An open runs only the steps the ledger lacks, each in one transaction with its ledger row and the version in `schema_meta`, so a step that fails leaves the lake as it was. The open of 3.0.5 is frozen as step 26, "converge to v26", and a new lake runs the same steps from step 26 on.
+- An open that fails a schema step names the step, its name and the cause, and the daemon and the CLI print it. An open refuses a lake whose ledger names a step this build does not know, or a step whose SQL has changed since it ran.
+- One pass rate everywhere. `tumult analyze`, the recommendations report, the MCP tool `tumult_coverage` and the TUI count runs by the run verdict, as the web does. An aborted or interrupted run proves nothing and is no longer a failure, so the CLI and MCP pass rates match the Overview page. `tumult analyze` and the recommendations report give the pass rate, and the `tumult_coverage` line reads `Pass rate: 50% (1 passed, 1 failed, 2 with no evidence)` (it read `Pass rate: 1/4`), with `pass_rate` in its structured summary.
+- `tumult compliance`, the MCP tool `tumult_compliance` and the GameDay score follow the same rule: the pass rate is the share of the runs that passed among the runs that passed or failed. The compliance line names the runs, for example `Pass rate: 50.0% (1 passed, 1 failed, 2 with no evidence)`. With no run that passed or failed, the pass rate is `none` (`null` in the MCP answer), the compliance verdict is `NON-COMPLIANT` and a GameDay scores 0. GameDay journals already stored keep the score they were written with.
+- `/api/ask` shows the scoped SQL with placeholders (`target_environment IN ($1)`) where it showed the names of the scopes.
+- The daemon stores ingest batches faster: the statements of the single writer are prepared once per connection, not once per batch. On a new lake, batches of 32 spans, logs, metric points and entity events store 9 to 14% more batches per second, and batches of 8 rows 22% more. Span batches are about 12% faster and batches with entity events about 20%; log-only batches gain under 5%.
+- The one-time sightings backfill of an older lake runs about twice as fast (a month of versioned spans: 14.5 s before, 7.4 s after).
+- README and landing page: a section "A safe lake" shows the open of a lake to write, the DORA history and the pass rate per target.
+- Docs: the architecture page names the ledger, the writer lock and the shared database of the lake. `/readyz` in the docs shows schema 28, and the deployment and backup pages say that a read works beside the daemon and that a write or a backup stops with an error.
+- For developers:
+  - Every value reaches the lake as a bound parameter. The 26 places that quoted a value by hand and the quoting helpers of the API (`sql_string`, `sql_contains`, `sql_ieq`) and of the reports are gone. A scope binds each name (`target_environment IN ($1, $2)`), and backup, export and legacy import bind their file paths (`ATTACH ?`, `COPY ... TO ?`).
+  - SQL passed straight to `execute` or a query is a named const (the `sql` module of tumult-lake, `src/sql.rs` of tumult-api), and SQL built with `format!` is a named builder function. No statement changed.
+  - The readers whose filters a request chooses build their SQL with sea-query 1.0 (Postgres builder only): the experiments list, traces, logs, runs, events, raw metrics and the overview. Time windows, bucket widths, cursors and limits are bound too, and the answers are the same.
+  - The runs list has one statement for every user, and `GET /api/timeseries` binds its window.
+  - The lake holds one rule each for the environment of a run (`run_environment_sql`), its root (`run_root_sql`) and the completion join (`run_completion_join_sql`), and the API and the compliance reports use them.
+  - The analytics store and the locked reader of `/api/ask` know a lock conflict by its kind (`StoreErrorKind::Lock`), not by its message.
+  - The transitions of a run read their state lists from the `run_state` sets.
+  - The corpus lint reads both `?` and `$1` (`.sqlfluff-corpus`). Four statements that sqlfluff 4.4.0 cannot parse (ATTACH, DETACH, COPY FROM DATABASE and the MAP literal) stay in the corpus as comment lines with their reason.
+  - The regex lint `scripts/lint-embedded-sql.sh` and its kept file are gone: the lake corpus holds every statement they covered.
+
+### Fixed
+
+- One writer per lake. A running `tumultd` holds a lock on the file next to its lake, `lake.duckdb.lock`. Every command that writes the lake stops at once with an error that says the lake is in use: `tumult run` with a local lake (before its first step), `import`, `topology import`, `chaosgraph coverage-gaps --refresh`, `store backup`, `store restore`, `store purge`, `store import-legacy`, `store migrate`, `autopilot once`, `approve`, `deny`, `notify-change`, the `agentic` commands, the write tools of `tumult mcp serve`, `tumultd import`, `tumultd create-admin` and a second `tumultd`. Before, these could write the daemon's lake and exit 0. The lock goes with the process, also on a crash.
+- `tumult store stats` and `tumult autopilot export` only read the lake, and now open it read-only, so they work beside the daemon like the other read commands.
+- One DuckDB database per lake in a process. Two writers in one process opened two databases on one file, and the writes of one could be lost. A reader beside a writer dropped the file lock of DuckDB. Readers of other processes still work beside the daemon.
+- `tumult store restore` refuses a backup of a newer schema than the build knows, with a clear error, and restores nothing. An older backup restores, and its first open upgrades it.
+- The label filter of `tumult chaosgraph query` and the MCP tool `tumult_chaosgraph_query` matches `%` and `_` as themselves. A search for `50%` also found `500`.
+- Ask: the curated answers to "Which experiments failed?", "Experiments per day" and "Show recent experiments" list a run stored only as a journal, as the experiments card counts it.
+- Performance verdicts: `GET /api/perf/{target}` and the target list of `GET /api/perf` count a load run stored only as a journal. A verdict can change where such runs exist.
+- The R3 game-day report can be made for a run stored only as a journal (it was a 404). It says that it has no steps and that the rollback is not known.
+- Approvals: a decision on a run whose approval request is gone answers 404, and a change that conflicts with stored data answers 409. Both were 500.
+- A run whose claim fails in the store is marked failed with the reason. It stayed waiting until the daemon restarted (ING-9).
+- The daemon rebuilds its lake connection after a fatal store error, also when the failed write gives only text. The "FATAL" text match is gone.
+- For developers:
+  - The first open of a lake at v4 keeps `run_registry.kind` and `runs.gameday_id`. No release shipped v4.
+  - A transaction of the lake writer whose ROLLBACK fails too logs that failure.
+
+### Security
+
+- `cross-spawn` 7.1.2 in the web toolchain for GHSA-ghv9-86vm-4v8m (command injection on Windows when it spawns batch files). It is used at build time only, and is not in the shipped binaries.
+
 ## [3.0.6] - 2026-11-30
 
 A security release. The SQL guard of `/api/ask` checked only the first
