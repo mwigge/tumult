@@ -317,6 +317,7 @@ impl ApiState {
     }
 
     /// Score with this runtime (org file, manifests, response cache).
+    /// When it reads an org file, the org tree is the runtime's too.
     #[must_use]
     pub fn with_score_runtime(mut self, runtime: Arc<score::ScoreRuntime>) -> Self {
         self.score = runtime;
@@ -327,6 +328,16 @@ impl ApiState {
     #[must_use]
     pub fn score_runtime(&self) -> &Arc<score::ScoreRuntime> {
         &self.score
+    }
+
+    /// The org tree in force. With an org file it is the score runtime's,
+    /// read at start and on each reload, so an edit to the units and
+    /// assignments shows without a restart. Without one, it is the tree
+    /// this state was built with. Take it once per request.
+    pub(crate) fn org(&self) -> Arc<tumult_compliance::OrgTree> {
+        self.score
+            .org_tree()
+            .unwrap_or_else(|| Arc::clone(&self.org))
     }
 
     /// How long a failing forecasting sidecar is skipped before it is
@@ -436,10 +447,11 @@ impl ApiState {
     }
 
     /// Daemon constructor: reports live in `<db dir>/reports`, LLM configured
-    /// from `KRONIKA_LLM_*` env vars. The org tree loads from
-    /// `KRONIKA_ORG_FILE`, defaulting to `<db dir>/org.yaml`; a missing file
-    /// means an empty tree (everything rolls up under `(unassigned)`) and an
-    /// invalid file logs a warning and falls back to empty. The autopilot
+    /// from `KRONIKA_LLM_*` env vars. The org tree is the score runtime's,
+    /// read from `KRONIKA_ORG_FILE`, defaulting to `<db dir>/org.yaml`, at
+    /// start and on each reload; a missing file means an empty tree
+    /// (everything rolls up under `(unassigned)`), and a refused file keeps
+    /// the last valid tree (see [`score::ScoreRuntime::org_tree`]). The autopilot
     /// policy gating T3 approvals loads from `KRONIKA_AUTOPILOT_POLICY`
     /// (path to a policy TOML); unset or unreadable/invalid means `None` —
     /// fail closed, T3 approvals are refused.
@@ -454,16 +466,7 @@ impl ApiState {
         let reports_dir = db_path
             .parent()
             .map_or_else(|| PathBuf::from("reports"), |d| d.join("reports"));
-        let org_path = org_file_path(&db_path);
-        let score_org_file = org_path.clone();
-        let org = org_path
-            .filter(|p| p.exists())
-            .map_or_else(tumult_compliance::OrgTree::empty, |p| {
-                tumult_compliance::OrgTree::load(&p).unwrap_or_else(|e| {
-                    tracing::warn!(path = %p.display(), error = %e, "invalid org file; using empty tree");
-                    tumult_compliance::OrgTree::empty()
-                })
-            });
+        let score_org_file = org_file_path(&db_path);
         let autopilot_policy = std::env::var_os("KRONIKA_AUTOPILOT_POLICY").and_then(|p| {
             let path = PathBuf::from(p);
             let loaded = std::fs::read_to_string(&path)
@@ -485,7 +488,8 @@ impl ApiState {
             metrics_dir,
             reports_dir,
             Arc::new(tumult_intelligence::llm::OpenAiCompatClient::from_env()),
-            org,
+            // Unused while the score runtime reads an org file.
+            tumult_compliance::OrgTree::empty(),
             ingest,
             runs,
             autopilot_policy,
