@@ -350,6 +350,8 @@ export interface StarNode {
     org_kind: string | null;
     criticality_weight: number;
     conformance: string | null;
+    /** What an external peer is, such as `postgresql`, when its callers say so. */
+    technology: string | null;
     last_seen_ns: number | null;
     posture: { score: number; band: string } | null;
     evidence: StarEvidence;

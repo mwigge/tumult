@@ -414,7 +414,7 @@ function headLine(n: StarNode): TipLine {
 const FLAG_TEXT: Record<string, string> = {
     malformed_id: 'the entity id does not follow the agreed form',
     multiple_owners: 'telemetry reports more than one owner',
-    owner_conflict: 'telemetry and org.yaml name different owners',
+    owner_conflict: 'telemetry, org.yaml and the function register name different owners',
 };
 
 /** What a flag on a node means, in words; an unknown flag is shown as is. */

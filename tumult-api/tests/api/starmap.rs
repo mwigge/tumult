@@ -77,6 +77,63 @@ fn service_span(s: &Svc) -> SpanRow {
     }
 }
 
+/// One client span of the service `s`, under its server span and in its
+/// trace, with the span attributes `attrs`. No span answers it unless a
+/// test stores one with this span as its parent.
+fn client_span(s: &Svc, id: &str, attrs: &[(&str, &str)]) -> SpanRow {
+    SpanRow {
+        span_id: format!("client-{id}"),
+        parent_span_id: Some(format!("span-{}", s.service)),
+        span_name: "query".into(),
+        span_kind: "Client".into(),
+        span_attrs: attrs
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect(),
+        ..service_span(s)
+    }
+}
+
+/// The service `checkout` as [`seed_services`] stores it.
+fn checkout() -> Svc<'static> {
+    Svc {
+        service: "checkout",
+        system: "shop",
+        entity: "CIF-0042",
+        owner: Some("db-team"),
+        component: Some("api"),
+        ..Svc::default()
+    }
+}
+
+/// The service `ledger` as [`seed_services`] stores it.
+fn ledger() -> Svc<'static> {
+    Svc {
+        service: "ledger",
+        system: "ledger",
+        entity: "cif-0043",
+        parent: Some("checkout"),
+        ..Svc::default()
+    }
+}
+
+async fn insert_spans(srv: &TestServer, rows: Vec<SpanRow>) {
+    exec_write(srv, move |w| {
+        w.insert_spans(&rows).map_err(|e| e.to_string())
+    })
+    .await;
+}
+
+/// The ids of the external peers on the map, sorted.
+fn ext_ids(body: &Value) -> Vec<String> {
+    let mut found: Vec<String> = ids(body)
+        .into_iter()
+        .filter(|id| id.starts_with("ext:"))
+        .collect();
+    found.sort();
+    found
+}
+
 /// `checkout` (demo, entity CIF-0042 owned by db-team) calls `ledger`
 /// (demo); `billing` runs in prod; `archive` was last seen ten days ago.
 pub(crate) async fn seed_services(srv: &TestServer) {
@@ -750,4 +807,571 @@ async fn topology_and_the_star_map_share_escaped_ids() {
     for id in ["sys:%2D/pay%7Cments%2Feu", "svc:edge%2Fproxy"] {
         assert!(found.iter().any(|f| f == id), "{id} not in {found:?}");
     }
+}
+
+// ---------------------------------------------------------------------------
+// External peers: a client span that no span of another service answers
+// names a database, a broker or a vendor API by its peer attributes.
+
+#[tokio::test]
+async fn a_client_span_that_nothing_answers_is_an_external_peer() {
+    let srv = spawn_server().await;
+    seed_services(&srv).await;
+    let peer = [("peer.service", "payments-db")];
+    let failed = SpanRow {
+        status_code: "Error".into(),
+        ..client_span(&checkout(), "co-2", &peer)
+    };
+    insert_spans(
+        &srv,
+        vec![
+            client_span(&checkout(), "co-1", &peer),
+            failed,
+            client_span(&ledger(), "le-1", &peer),
+            client_span(&ledger(), "le-2", &peer),
+            client_span(&ledger(), "le-3", &peer),
+        ],
+    )
+    .await;
+
+    let (status, body) = get(&srv.base, "/api/starmap?range=24h").await;
+
+    assert_eq!(status, 200, "{body}");
+    let db = node(&body, "ext:payments-db").expect("external peer");
+    assert_eq!(db["kind"], "ext");
+    assert_eq!(db["label"], "payments-db");
+    assert_eq!(db["env"], "demo", "the environment of its callers");
+    assert_eq!(db["parent"], "svc:ledger", "three calls beat two");
+    assert_eq!(db["declared"], false);
+    let calls = edge(&body, "svc:checkout|calls|ext:payments-db").expect("calls edge");
+    assert_eq!(calls["source"], "observed");
+    assert_eq!((&calls["weight"], &calls["errors"]), (&json!(2), &json!(1)));
+    let other = edge(&body, "svc:ledger|calls|ext:payments-db").expect("calls edge");
+    assert_eq!((&other["weight"], &other["errors"]), (&json!(3), &json!(0)));
+    // The call between the two services is still a call between them.
+    let services = edge(&body, "svc:checkout|calls|svc:ledger").expect("calls edge");
+    assert_eq!(services["weight"], 1);
+    assert_eq!(ext_ids(&body), ["ext:payments-db"]);
+}
+
+/// The external peers the client span of `checkout` with `attrs` gives,
+/// on a lake that holds nothing else.
+async fn peers_named_by(attrs: &[(&str, &str)]) -> Vec<String> {
+    let srv = spawn_server().await;
+    insert_spans(&srv, vec![client_span(&checkout(), "co-1", attrs)]).await;
+    let (status, body) = get(&srv.base, "/api/starmap?range=24h").await;
+    assert_eq!(status, 200, "{body}");
+    ext_ids(&body)
+}
+
+/// The peer keys after `server.service.name`, each with a value that
+/// must lose to the keys before it.
+const LATER_KEYS: [(&str, &str); 4] = [
+    ("service.peer.name", "lost-1"),
+    ("peer.service", "lost-2"),
+    ("db.namespace", "lost-3"),
+    ("server.address", "lost-4"),
+];
+
+#[tokio::test]
+async fn server_service_name_names_the_peer_first() {
+    let mut attrs = vec![("server.service.name", "orders-api")];
+    attrs.extend(LATER_KEYS);
+    assert_eq!(peers_named_by(&attrs).await, ["ext:orders-api"]);
+}
+
+#[tokio::test]
+async fn service_peer_name_names_the_peer_second() {
+    let mut attrs = vec![("service.peer.name", "billing-api")];
+    attrs.extend(&LATER_KEYS[1..]);
+    assert_eq!(peers_named_by(&attrs).await, ["ext:billing-api"]);
+}
+
+#[tokio::test]
+async fn peer_service_names_the_peer_third() {
+    let mut attrs = vec![("peer.service", "card-gateway")];
+    attrs.extend(&LATER_KEYS[2..]);
+    assert_eq!(peers_named_by(&attrs).await, ["ext:card-gateway"]);
+}
+
+#[tokio::test]
+async fn db_namespace_names_the_peer_fourth() {
+    let mut attrs = vec![("db.namespace", "orders")];
+    attrs.extend(&LATER_KEYS[3..]);
+    assert_eq!(peers_named_by(&attrs).await, ["ext:orders"]);
+}
+
+#[tokio::test]
+async fn server_address_names_the_peer_last_in_lower_case_and_without_its_port() {
+    for (address, peer) in [
+        ("payments-db", "ext:payments-db"),
+        ("Cache-1.Internal:6379", "ext:cache-1.internal"),
+        ("[FD00::1]:5432", "ext:fd00::1"),
+        ("fd00::2", "ext:fd00::2"),
+    ] {
+        let attrs = [("server.address", address)];
+        assert_eq!(peers_named_by(&attrs).await, [peer], "{address}");
+    }
+}
+
+#[tokio::test]
+async fn the_database_system_is_a_label_of_the_peer_and_names_nothing() {
+    let srv = spawn_server().await;
+    let labelled = [
+        ("db.system.name", "postgresql"),
+        ("server.address", "payments-db"),
+    ];
+    insert_spans(
+        &srv,
+        vec![
+            client_span(&checkout(), "co-1", &labelled),
+            client_span(&checkout(), "co-2", &[("db.system.name", "mysql")]),
+            client_span(&checkout(), "co-3", &[("peer.service", "card-gateway")]),
+        ],
+    )
+    .await;
+
+    let (status, body) = get(&srv.base, "/api/starmap?range=24h").await;
+
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(ext_ids(&body), ["ext:card-gateway", "ext:payments-db"]);
+    let db = node(&body, "ext:payments-db").unwrap();
+    assert_eq!(db["technology"], "postgresql");
+    assert!(node(&body, "ext:card-gateway").unwrap()["technology"].is_null());
+    assert!(!body.to_string().contains("mysql"), "a label names nothing");
+}
+
+#[tokio::test]
+async fn the_client_spans_of_the_runner_name_no_peer() {
+    let srv = spawn_server().await;
+    seed_services(&srv).await;
+    let target = [
+        ("db.system.name", "clickhouse"),
+        ("server.address", "clickhouse"),
+    ];
+    let runner = Svc {
+        service: "tumult",
+        system: "clickhouse",
+        ..Svc::default()
+    };
+    insert_spans(
+        &srv,
+        vec![
+            client_span(&runner, "probe", &target),
+            client_span(&checkout(), "co-1", &[("server.address", "warehouse")]),
+        ],
+    )
+    .await;
+
+    let (status, body) = get(&srv.base, "/api/starmap?range=24h").await;
+
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(ext_ids(&body), ["ext:warehouse"]);
+}
+
+#[tokio::test]
+async fn a_client_span_that_a_service_answers_is_a_call_and_not_a_peer() {
+    let srv = spawn_server().await;
+    seed_services(&srv).await;
+    // A guard: the server span of `ledger` answers the client span of
+    // `checkout` in the same trace, so the call is between the services.
+    let answer = SpanRow {
+        span_id: "answer".into(),
+        trace_id: "trace-checkout".into(),
+        parent_span_id: Some("client-co-1".into()),
+        ..service_span(&ledger())
+    };
+    insert_spans(
+        &srv,
+        vec![
+            client_span(&checkout(), "co-1", &[("peer.service", "ledger")]),
+            answer,
+        ],
+    )
+    .await;
+
+    let (status, body) = get(&srv.base, "/api/starmap?range=24h").await;
+
+    assert_eq!(status, 200, "{body}");
+    let calls = edge(&body, "svc:checkout|calls|svc:ledger").expect("calls edge");
+    assert_eq!(calls["source"], "observed");
+    assert_eq!(calls["weight"], 2, "the seeded call and this one");
+    assert_eq!(ext_ids(&body), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_scoped_user_sees_a_peer_only_through_calls_in_its_environments() {
+    let srv = spawn_server().await;
+    seed_services(&srv).await;
+    let billing = Svc {
+        service: "billing",
+        system: "payments",
+        env: "prod",
+        entity: "cif-0099",
+        ..Svc::default()
+    };
+    insert_spans(
+        &srv,
+        vec![
+            client_span(&checkout(), "co-1", &[("peer.service", "payments-db")]),
+            client_span(&billing, "bi-1", &[("peer.service", "billing-db")]),
+        ],
+    )
+    .await;
+    let demo = add_scoped_token(&srv, "demo-only", "viewer", &["demo"]).await;
+    let admin = add_scoped_token(&srv, "everything", "viewer", &[]).await;
+
+    let (_, open) = get_auth(&srv.base, "/api/starmap?range=24h", &admin).await;
+    let (status, scoped) = get_auth(&srv.base, "/api/starmap?range=24h", &demo).await;
+
+    assert_eq!(ext_ids(&open), ["ext:billing-db", "ext:payments-db"]);
+    let prod = node(&open, "ext:billing-db").unwrap();
+    assert_eq!(
+        (&prod["env"], &prod["parent"]),
+        (&json!("prod"), &json!("svc:billing"))
+    );
+    assert_eq!(status, 200, "{scoped}");
+    assert_eq!(ext_ids(&scoped), ["ext:payments-db"]);
+    assert_eq!(node(&scoped, "ext:payments-db").unwrap()["env"], "demo");
+    assert!(!scoped.to_string().contains("billing-db"), "{scoped}");
+}
+
+#[tokio::test]
+async fn a_peer_is_untested_until_a_system_of_its_name_has_evidence() {
+    let srv = spawn_server().await;
+    seed_services(&srv).await;
+    insert_spans(
+        &srv,
+        vec![
+            client_span(&checkout(), "co-1", &[("peer.service", "payments-db")]),
+            client_span(&checkout(), "co-2", &[("peer.service", "cache-db")]),
+            run_span("pay-1", "payments-db-failover", "payments-db", "demo"),
+        ],
+    )
+    .await;
+
+    let (status, body) = get(&srv.base, "/api/starmap?range=24h").await;
+
+    assert_eq!(status, 200, "{body}");
+    let tested = node(&body, "ext:payments-db").expect("external peer");
+    assert!(tested["gap"].is_null(), "{tested}");
+    let untested = node(&body, "ext:cache-db").expect("external peer");
+    assert_eq!(untested["gap"], "missing", "{untested}");
+}
+
+#[tokio::test]
+async fn a_map_with_more_peers_than_it_reads_says_it_is_truncated() {
+    let srv = spawn_server().await;
+    let (_, before) = get(&srv.base, "/api/starmap?range=24h").await;
+    assert_eq!(before["truncated"], false, "nothing was cut yet");
+    // One row more than the read takes: the largest node budget.
+    let addresses: Vec<String> = (0..=5_000).map(|n| format!("db-{n:04}")).collect();
+    let rows = addresses
+        .iter()
+        .enumerate()
+        .map(|(n, address)| {
+            client_span(
+                &checkout(),
+                &format!("co-{n}"),
+                &[("server.address", address.as_str())],
+            )
+        })
+        .collect();
+    insert_spans(&srv, rows).await;
+
+    let (status, body) = get(&srv.base, "/api/starmap?range=24h&budget=5000").await;
+
+    assert_eq!(status, 200);
+    assert_eq!(body["truncated"], true);
+}
+
+// ---------------------------------------------------------------------------
+// The function register of `org.yaml` on the map, read from the lake.
+
+/// The org tree and a register in one file. `platform/edge` owns the
+/// critical function cif-0042, which every `checkout*` service serves.
+/// cif-0043 names one service that sends nothing, a glob nothing matches
+/// and an empty name. cif-0045 has two licensed activities, so the lake
+/// keeps two rows of it.
+const REGISTER_ORG_YAML: &str = "
+nodes:
+  - {name: platform, kind: domain}
+  - {name: edge, kind: unit, parent: platform}
+  - {name: edge-team, parent: edge}
+  - {name: data, kind: unit, parent: platform}
+  - {name: data-team, parent: data}
+legal_entities:
+  - lei: 529900T8BM49AURSDO55
+    name: Demo Firm
+    profile: simplified
+functions:
+  - id: cif-0042
+    tier: critical
+    org_unit: platform/edge
+    services: [\"checkout*\"]
+  - id: cif-0043
+    tier: important
+    org_unit: platform/data
+    services: [order-archive, \"ledger*\", \"\"]
+  - id: cif-0045
+    tier: important
+    org_unit: platform/data
+    licensed_activities: [payment-services, e-money]
+";
+
+/// Write the register of the org file `yaml` to the lake, the way the
+/// daemon's reload writes it.
+async fn sync_register(srv: &TestServer, yaml: &str) {
+    let declared = tumult_compliance::dora::register::parse(yaml).unwrap();
+    let at = now_ns();
+    exec_write(srv, move |w| {
+        w.sync_ict_register(&declared.ict, at)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    })
+    .await;
+}
+
+/// A server whose org file is `yaml`, with the register of the same file
+/// in its lake.
+async fn spawn_with_register(yaml: &str) -> TestServer {
+    let srv = spawn_server_with_org(yaml).await;
+    sync_register(&srv, yaml).await;
+    srv
+}
+
+/// A server span of `service` in `env` that names no system and carries
+/// no ICT attribute.
+fn plain_span(service: &str, env: &str) -> SpanRow {
+    SpanRow {
+        resource_attrs: vec![],
+        target_system: None,
+        ..service_span(&Svc {
+            service,
+            env,
+            ..Svc::default()
+        })
+    }
+}
+
+async fn insert(srv: &TestServer, rows: Vec<SpanRow>) {
+    exec_write(srv, move |w| {
+        w.insert_spans(&rows).map_err(|e| e.to_string())
+    })
+    .await;
+}
+
+fn service_ids(body: &Value) -> Vec<String> {
+    let mut found: Vec<String> = ids(body)
+        .into_iter()
+        .filter(|id| id.starts_with("svc:"))
+        .collect();
+    found.sort();
+    found
+}
+
+#[tokio::test]
+async fn a_register_function_that_sends_nothing_is_a_declared_entity_owned_by_its_unit() {
+    let srv = spawn_with_register(REGISTER_ORG_YAML).await;
+    let (status, body) = get(&srv.base, "/api/starmap").await;
+    assert_eq!(status, 200, "{body}");
+
+    let function = node(&body, "ent:cif-0042").expect("register function on the map");
+    assert_eq!(function["kind"], "entity");
+    assert_eq!(function["declared"], true, "{function}");
+    assert_eq!(function["tier"], "critical");
+    assert_eq!(function["gap"], "missing", "nothing tests it");
+    assert_eq!(function["parent"], "org:platform/edge");
+    let owns = edge(&body, "org:platform/edge|owns|ent:cif-0042").expect("owns edge");
+    assert_eq!(owns["source"], "declared");
+
+    // `checkout*` matches no service, so it draws none.
+    let services = service_ids(&body);
+    assert!(
+        services.iter().all(|id| !id.starts_with("svc:checkout")),
+        "{services:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_service_a_register_glob_matches_implements_the_function() {
+    let srv = spawn_with_register(REGISTER_ORG_YAML).await;
+    insert(
+        &srv,
+        vec![
+            plain_span("checkout-api", "demo"),
+            plain_span("billing-api", "demo"),
+        ],
+    )
+    .await;
+    let (status, body) = get(&srv.base, "/api/starmap").await;
+    assert_eq!(status, 200, "{body}");
+
+    let implements =
+        edge(&body, "svc:checkout-api|implements|ent:cif-0042").expect("implements edge");
+    assert_eq!(implements["source"], "declared");
+    let service = node(&body, "svc:checkout-api").expect("service node");
+    assert_eq!(service["declared"], false, "seen in telemetry");
+    assert_eq!(service["parent"], "ent:cif-0042", "{service}");
+    assert!(
+        edge(&body, "svc:billing-api|implements|ent:cif-0042").is_none(),
+        "the glob is anchored at its start"
+    );
+    // The function itself is still known only from the register.
+    assert_eq!(node(&body, "ent:cif-0042").unwrap()["declared"], true);
+}
+
+#[tokio::test]
+async fn a_literal_register_service_with_no_spans_is_a_declared_service_node() {
+    let srv = spawn_with_register(REGISTER_ORG_YAML).await;
+    let (status, body) = get(&srv.base, "/api/starmap").await;
+    assert_eq!(status, 200, "{body}");
+
+    let archive = node(&body, "svc:order-archive").expect("declared service node");
+    assert_eq!(archive["kind"], "service");
+    assert_eq!(archive["declared"], true, "{archive}");
+    assert_eq!(archive["parent"], "ent:cif-0043", "{archive}");
+    let implements =
+        edge(&body, "svc:order-archive|implements|ent:cif-0043").expect("implements edge");
+    assert_eq!(implements["source"], "declared");
+    // A glob is not a name: `ledger*` with no match draws nothing, and
+    // neither does an empty name.
+    let services = service_ids(&body);
+    assert!(
+        services.iter().all(|id| !id.starts_with("svc:ledger")),
+        "{services:?}"
+    );
+    assert!(!services.contains(&"svc:".to_string()), "{services:?}");
+}
+
+#[tokio::test]
+async fn a_function_gone_from_the_register_leaves_nothing_and_one_of_two_activities_is_one_node() {
+    // An earlier version of the file declared cif-0044. The lake keeps
+    // its row, inactive, so its register code is never reused.
+    let earlier = REGISTER_ORG_YAML.replace(
+        "functions:\n",
+        "functions:\n  - {id: cif-0044, tier: critical, services: [old-batch]}\n",
+    );
+    let srv = spawn_server_with_org(REGISTER_ORG_YAML).await;
+    sync_register(&srv, &earlier).await;
+    sync_register(&srv, REGISTER_ORG_YAML).await;
+    let (status, body) = get(&srv.base, "/api/starmap").await;
+    assert_eq!(status, 200, "{body}");
+
+    assert!(node(&body, "ent:cif-0044").is_none(), "{:?}", ids(&body));
+    assert!(node(&body, "svc:old-batch").is_none(), "{:?}", ids(&body));
+
+    let all = ids(&body);
+    let count = all.iter().filter(|id| *id == "ent:cif-0045").count();
+    assert_eq!(count, 1, "{all:?}");
+    assert_eq!(node(&body, "ent:cif-0045").unwrap()["tier"], "important");
+}
+
+/// Owners from three places. edge-team is assigned cif-0051 and cif-0053;
+/// the register names a unit for all four functions.
+const OWNER_ORG_YAML: &str = "
+nodes:
+  - {name: platform, kind: domain}
+  - {name: edge, kind: unit, parent: platform}
+  - {name: edge-team, parent: edge}
+  - {name: data, kind: unit, parent: platform}
+  - {name: data-team, parent: data}
+assignments:
+  - team: edge-team
+    entities: [cif-0051, cif-0053]
+legal_entities:
+  - lei: 529900T8BM49AURSDO55
+    name: Demo Firm
+    profile: simplified
+functions:
+  - {id: cif-0051, tier: critical, org_unit: platform/data}
+  - {id: cif-0052, tier: critical, org_unit: platform/data}
+  - {id: cif-0053, tier: critical, org_unit: platform/edge}
+  - {id: cif-0054, tier: critical, org_unit: platform/data}
+";
+
+#[tokio::test]
+async fn owners_that_disagree_across_telemetry_assignments_and_the_register_are_flagged() {
+    let srv = spawn_with_register(OWNER_ORG_YAML).await;
+    insert(
+        &srv,
+        vec![
+            service_span(&Svc {
+                service: "edge-proxy",
+                system: "edge",
+                entity: "cif-0052",
+                owner: Some("edge-team"),
+                ..Svc::default()
+            }),
+            service_span(&Svc {
+                service: "store",
+                system: "store",
+                entity: "cif-0054",
+                owner: Some("data-team"),
+                ..Svc::default()
+            }),
+        ],
+    )
+    .await;
+    let (status, body) = get(&srv.base, "/api/starmap").await;
+    assert_eq!(status, 200, "{body}");
+    let placed = |id: &str| {
+        let n = node(&body, id).unwrap_or_else(|| panic!("{id} missing: {body}"));
+        (n["parent"].clone(), n["flags"].clone())
+    };
+
+    // The assignment comes before the register, and they disagree.
+    assert_eq!(
+        placed("ent:cif-0051"),
+        (
+            json!("org:platform/edge/edge-team"),
+            json!(["owner_conflict"])
+        )
+    );
+    // Telemetry comes first, and it disagrees with the register.
+    assert_eq!(
+        placed("ent:cif-0052"),
+        (
+            json!("org:platform/edge/edge-team"),
+            json!(["owner_conflict"])
+        )
+    );
+    // A team inside the register's unit agrees with it.
+    assert_eq!(
+        placed("ent:cif-0053"),
+        (json!("org:platform/edge/edge-team"), json!([]))
+    );
+    assert_eq!(
+        placed("ent:cif-0054"),
+        (json!("org:platform/data/data-team"), json!([]))
+    );
+}
+
+#[tokio::test]
+async fn a_scoped_caller_sees_a_register_function_only_through_a_service_in_its_environments() {
+    let srv = spawn_with_register(REGISTER_ORG_YAML).await;
+    insert(&srv, vec![plain_span("checkout-api", "demo")]).await;
+    let demo = add_scoped_token(&srv, "demo-only", "viewer", &["demo"]).await;
+    let admin = add_scoped_token(&srv, "everything", "viewer", &[]).await;
+
+    let (_, open) = get_auth(&srv.base, "/api/starmap", &admin).await;
+    assert!(node(&open, "ent:cif-0043").is_some(), "unscoped sees it");
+    assert!(node(&open, "svc:order-archive").is_some());
+
+    let (status, scoped) = get_auth(&srv.base, "/api/starmap", &demo).await;
+    assert_eq!(status, 200, "{scoped}");
+    assert!(
+        node(&scoped, "ent:cif-0042").is_some(),
+        "{:?}",
+        ids(&scoped)
+    );
+    assert!(edge(&scoped, "svc:checkout-api|implements|ent:cif-0042").is_some());
+    // A function nothing in the caller's environments serves is not
+    // shown, and neither is its service with no environment.
+    assert!(
+        node(&scoped, "ent:cif-0043").is_none(),
+        "{:?}",
+        ids(&scoped)
+    );
+    assert!(node(&scoped, "svc:order-archive").is_none());
 }

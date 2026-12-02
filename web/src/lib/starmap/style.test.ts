@@ -40,6 +40,7 @@ function node(over: Partial<StarNode> = {}): StarNode {
         org_kind: null,
         criticality_weight: 1,
         conformance: null,
+        technology: null,
         last_seen_ns: null,
         posture: null,
         evidence: { runs: 0, failed: 0, manual: 0, last_run_ns: null, by_discipline: {} },
@@ -519,6 +520,7 @@ describe('flags and roll-ups', () => {
         expect(flagText('malformed_id')).toContain('agreed form');
         expect(flagText('multiple_owners')).toContain('more than one owner');
         expect(flagText('owner_conflict')).toContain('org.yaml');
+        expect(flagText('owner_conflict')).toContain('function register');
         expect(flagText('later_flag')).toBe('later_flag');
     });
 
