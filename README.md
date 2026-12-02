@@ -45,33 +45,42 @@ cd chaos-lab && docker compose up -d --build --wait
 
 ![The evidence loop: plan, run, observe, store, score, find risks, pick the next test](docs/images/3.0/diagrams/flow-evidence-loop.svg)
 
-Tumult collects [chaos, load, performance and disaster recovery (DR)
-tests](https://tumult.rs/concepts/kinds-of-testing.html), drills by hand and
-telemetry. One daemon, `tumultd`, keeps it all in a DuckDB
-[lake](https://tumult.rs/operate/lake.html). The web UI Krönika, a CI gate
-and PDF reports show what it means.
+The daemon `tumultd` keeps [chaos, load, performance and disaster recovery
+(DR) tests](https://tumult.rs/concepts/kinds-of-testing.html), drills by hand
+and telemetry in one DuckDB [lake](https://tumult.rs/operate/lake.html). The
+web UI Krönika, a CI gate and PDF reports show what it means.
 
 | ![The DR page](docs/images/3.0/screenshots/dr.png) | ![A DR run](docs/images/3.0/screenshots/run-dr.png) |
 |---|---|
-| **[DR page](https://tumult.rs/guides/disaster-recovery.html).** What is due, with RTO and RPO. | **A DR run.** Time down (RTO) and data lost (RPO). |
+| **[DR page](https://tumult.rs/guides/disaster-recovery.html).** What is due. | **A DR run.** Time down (RTO) and data lost (RPO). |
 | ![The Resilience page](docs/images/3.0/screenshots/posture.png) | ![The DORA view](docs/images/3.0/screenshots/scores-dora.png) |
-| **Resilience.** Ranked risks and test gaps. | **DORA.** Coverage per article. |
+| **Resilience.** Ranked risks and test gaps. | **DORA.** Coverage per article, Art. 8 too. |
 | ![The Performance page](docs/images/3.0/screenshots/performance.png) | ![A run report](docs/images/3.0/screenshots/report-html.png) |
-| **Performance.** Did the new version get slower? | **Run report.** `tumult report` makes one HTML page. |
-| ![Overview, dark](docs/images/3.0/screenshots/overview-dark.png) | ![Runs on a phone](docs/images/3.0/ui-standard/phone-menu.png) |
-| **Light or dark.** [Design tokens](https://tumult.rs/reference/ui-standard.html) with WCAG 2.2 AA contrast. | **On a phone.** The sidebar becomes a menu. |
-
-More pictures: [platform walkthrough](https://tumult.rs/guides/platform-walkthrough.html).
-
-## A safe lake
-
-![One writer, and a copy before each upgrade](docs/images/3.0/diagrams/flow-lake-safety.svg)
-
+| **Performance.** Did the new version get slower? | **Run report.** One HTML page per run. |
 | ![The DORA history](docs/images/3.0/screenshots/dora-history.png) | ![Pass rate per target](docs/images/3.0/screenshots/pass-rate.png) |
-|---|---|
-| **DORA history.** Each quarter names its register version. | **One pass rate** everywhere. An aborted run proves nothing. |
+| **DORA history** per quarter. | **Pass rate.** An aborted run proves nothing. |
 
-Every value in SQL is a bound parameter. Ingest is 9 to 22% faster.
+[More pictures](https://tumult.rs/guides/platform-walkthrough.html).
+
+## The Star Map finds what you did not declare
+
+| ![An external peer and its drawer](docs/images/3.0/screenshots/starmap-ext-peer.png) | ![Possibly the same, in a drawer](docs/images/3.0/screenshots/starmap-possibly-same.png) |
+|---|---|
+| **External peers.** Databases and APIs your services call, and the critical functions that reach them. | **Possibly the same.** Two names, maybe one thing. A person decides. |
+
+```mermaid
+flowchart LR
+  accTitle: What the Star Map finds, and what a person decides
+  accDescr: Spans give external peers. org.yaml gives every function. Entity events give deployments. A suggested topology goes to a person, who may import it.
+  spans["Spans"] --> peers["External peers, a risk until tested"] --> map["Star Map"]
+  org["org.yaml, reloads with no restart"] --> fns["Every function, also a silent one"] --> map
+  events["Entity events"] --> deps["Deployments: live, expired, gone"] --> map
+  spans --> suggest["tumult topology suggest"] --> person{"A person reviews"}
+  person -->|"tumult topology import"| map
+```
+
+A suggestion is never evidence. No model runs inside: read
+[ideas from auto-ontology](https://tumult.rs/concepts/auto-ontology.html).
 
 ## Safe by design
 
@@ -81,10 +90,9 @@ Every value in SQL is a bound parameter. Ingest is 9 to 22% faster.
 - An audit trail shows any change.
 - Roles: `viewer`, `operator`, `approver`, `admin`.
 
-Chaos actions break things on purpose. Check each experiment, target and
-rollback in a test environment first. Journals keep command output, so keep
-secrets out of arguments. Reports summarise evidence; they are not legal or
-audit statements.
+Chaos actions break things on purpose: try each one and its rollback in a
+test environment first. Journals keep command output, so keep secrets out of
+arguments. Reports are not legal or audit statements.
 
 ## AI agents
 
