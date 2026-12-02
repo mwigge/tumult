@@ -49,7 +49,9 @@ The daemon reads the file again every minute
 (`KRONIKA_REGISTER_RELOAD_INTERVAL`), so a change needs no restart. A
 file with any error is refused as a whole, and the lake keeps the
 previous register. The page shows the state of the register: `ok`,
-`stale`, `invalid` or `none`.
+`stale`, `invalid` or `none`. Check a file first with `tumult org check`,
+or load it at once with `POST /api/org`; see
+[Star Map data](star-map-data.md#check-a-file-and-load-it-at-once).
 
 The profile picks the rows: under `simplified`, Art. 16 and Delegated
 Regulation 2024/1774 replace Arts. 5 to 15. An id looks like `cif-0042`.
