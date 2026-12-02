@@ -1549,3 +1549,166 @@ async fn a_scoped_caller_sees_a_register_function_only_through_a_service_in_its_
     );
     assert!(node(&scoped, "svc:order-archive").is_none());
 }
+
+// ---------------------------------------------------------------------------
+// Concentration: the critical or important functions of the register that
+// reach an external peer through the calls on the map.
+
+/// Three critical functions and one of tier `other`, each served by one
+/// service of its own.
+const CONCENTRATION_ORG_YAML: &str = "
+legal_entities:
+  - lei: 529900T8BM49AURSDO55
+    name: Demo Firm
+    profile: simplified
+functions:
+  - {id: cif-0101, tier: critical, services: [orders]}
+  - {id: cif-0102, tier: critical, services: [checkout]}
+  - {id: cif-0103, tier: critical, services: [billing]}
+  - {id: cif-0104, tier: other, services: [reports]}
+";
+
+/// A client span of `service` that no span answers, to the peer `peer`.
+fn call_out(service: &str, id: &str, peer: &str) -> SpanRow {
+    SpanRow {
+        span_id: format!("client-{id}"),
+        parent_span_id: Some(format!("span-{service}")),
+        span_kind: "Client".into(),
+        span_attrs: vec![("peer.service".to_string(), peer.to_string())],
+        ..plain_span(service, "demo")
+    }
+}
+
+#[tokio::test]
+async fn an_external_peer_counts_the_critical_functions_that_reach_it_through_calls() {
+    let srv = spawn_with_register(CONCENTRATION_ORG_YAML).await;
+    // checkout reaches the database through ledger.
+    let ledger = SpanRow {
+        parent_span_id: Some("span-checkout".into()),
+        ..plain_span("ledger", "demo")
+    };
+    let mut rows: Vec<SpanRow> = ["orders", "checkout", "billing", "reports"]
+        .into_iter()
+        .map(|service| plain_span(service, "demo"))
+        .collect();
+    rows.extend([
+        ledger,
+        call_out("orders", "or-1", "payments-db"),
+        call_out("ledger", "le-1", "payments-db"),
+        call_out("billing", "bi-1", "payments-db"),
+        call_out("reports", "re-1", "payments-db"),
+        call_out("reports", "re-2", "cache"),
+    ]);
+    insert(&srv, rows).await;
+
+    let (status, body) = get(&srv.base, "/api/starmap?range=24h").await;
+
+    assert_eq!(status, 200, "{body}");
+    let db = node(&body, "ext:payments-db").expect("external peer");
+    assert_eq!(
+        db["dora"],
+        json!({
+            "critical_functions": 3,
+            "functions": ["ent:cif-0101", "ent:cif-0102", "ent:cif-0103"],
+        }),
+        "{db}"
+    );
+    let cache = node(&body, "ext:cache").expect("external peer");
+    assert!(
+        cache["dora"].is_null(),
+        "only tier other reaches it: {cache}"
+    );
+    let nodes = body["nodes"].as_array().unwrap();
+    for n in nodes.iter().filter(|n| n["kind"] != "ext") {
+        assert!(n["dora"].is_null(), "{n}");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Possibly the same: two names that may be one thing, listed for a person
+// to review. A pair changes nothing on the map.
+
+/// The register names the database `payments-db` as a service of a
+/// function, so the map has a declared service of that name.
+const SAME_ORG_YAML: &str = "
+legal_entities:
+  - lei: 529900T8BM49AURSDO55
+    name: Demo Firm
+    profile: simplified
+functions:
+  - {id: cif-0201, tier: critical, services: [payments-db]}
+";
+
+/// A server span of `service` in demo that reports the Kubernetes
+/// `namespace` and `deployment`.
+fn deployed(service: &str, namespace: &str, deployment: &str) -> SpanRow {
+    SpanRow {
+        resource_attrs: vec![
+            ("k8s.namespace.name".to_string(), namespace.to_string()),
+            ("k8s.deployment.name".to_string(), deployment.to_string()),
+        ],
+        ..plain_span(service, "demo")
+    }
+}
+
+#[tokio::test]
+async fn two_names_of_one_thing_are_listed_as_possibly_the_same_and_stay_two_nodes() {
+    let srv = spawn_with_register(SAME_ORG_YAML).await;
+    insert(
+        &srv,
+        vec![
+            deployed("checkout", "shop", "checkout"),
+            deployed("checkout-svc", "shop", "checkout"),
+            plain_span("api", "demo"),
+            plain_span("api-gw", "demo"),
+            call_out("checkout", "co-1", "payments-db"),
+        ],
+    )
+    .await;
+    let demo = add_scoped_token(&srv, "demo-only", "viewer", &["demo"]).await;
+    let admin = add_scoped_token(&srv, "everything", "viewer", &[]).await;
+
+    let (status, body) = get_auth(&srv.base, "/api/starmap?range=24h", &admin).await;
+
+    assert_eq!(status, 200, "{body}");
+    let checkout = json!({
+        "a": "svc:checkout",
+        "b": "svc:checkout-svc",
+        "reasons": [
+            {"signal": "k8s_deployment", "value": "shop/checkout", "shared": 1, "of": 1},
+            {"signal": "name", "value": "checkout", "shared": null, "of": null},
+        ],
+    });
+    let database = json!({
+        "a": "ext:payments-db",
+        "b": "svc:payments-db",
+        "reasons": [
+            {"signal": "peer_name", "value": "paymentsdb", "shared": null, "of": null},
+        ],
+    });
+    assert_eq!(
+        body["possibly_same"],
+        json!({"pairs": [checkout, database], "truncated": false})
+    );
+    // A pair is a suggestion: both names stay on the map, and no edge
+    // joins them.
+    for id in [
+        "svc:checkout",
+        "svc:checkout-svc",
+        "ext:payments-db",
+        "svc:payments-db",
+    ] {
+        assert!(node(&body, id).is_some(), "{id}: {:?}", ids(&body));
+    }
+    assert!(edge(&body, "svc:checkout|calls|svc:checkout-svc").is_none());
+    assert!(edge(&body, "svc:checkout-svc|calls|svc:checkout").is_none());
+
+    // The declared service has no environment, so a caller confined to
+    // demo sees neither it nor its pair.
+    let (status, scoped) = get_auth(&srv.base, "/api/starmap?range=24h", &demo).await;
+    assert_eq!(status, 200, "{scoped}");
+    assert_eq!(
+        scoped["possibly_same"],
+        json!({"pairs": [checkout], "truncated": false})
+    );
+}

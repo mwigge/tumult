@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::concentration::critical_or_important;
 use super::graph::Graph;
 use super::ids;
 use super::input::{
@@ -51,6 +52,9 @@ pub(super) struct Facts {
     pub org_names: BTreeMap<String, String>,
     /// Entity id to the org path the function register names as owner.
     pub ent_units: BTreeMap<String, String>,
+    /// Entity ids of the register functions that are critical or
+    /// important.
+    pub critical_functions: BTreeSet<String>,
 }
 
 pub(super) struct Builder<'a> {
@@ -863,6 +867,9 @@ impl<'a> Builder<'a> {
             let entity = self.ensure_entity(&row.id, Some(&row.tier), None, true);
             if let Some(unit) = &row.org_unit {
                 self.facts.ent_units.insert(entity.clone(), unit.clone());
+            }
+            if critical_or_important(&row.tier) {
+                self.facts.critical_functions.insert(entity.clone());
             }
             for service in &row.services {
                 let svc = svc_id(service);
