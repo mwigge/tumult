@@ -138,6 +138,13 @@
 //!   evidence status) and the reporting-readiness facts;
 //!   `GET /api/dora/{article}?entity=` lists every evidence row behind
 //!   the cells of one article.
+//! * `POST /api/org`: the body is an org file. It is checked with the
+//!   parsers the daemon reads the file with (400 with the parser's
+//!   message), put in place of the daemon's org file in one step and read
+//!   again at once, so the next request sees the new units and owners;
+//!   answers `units`, `assignments` and `functions`. A read-only org file,
+//!   or none at the path the daemon reads, is 409 with the reason, and
+//!   nothing changes. Admin, with no environment scopes.
 //! * `GET /api/maturity?lei=&profile=&by=node|entity|org&env=` — the
 //!   internal maturity level (1–5, a house scale) with its pillars, gates
 //!   and history, and the per-node roll-up naming the nodes that cap it.
@@ -570,6 +577,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/starmap", get(handlers::starmap::starmap))
         .route("/api/ask", post(ask::ask))
         .route("/api/scores/tree", get(scores_tree))
+        .route("/api/org", post(handlers::org::load))
         .route("/api/gate/{target}", get(handlers::gate::gate))
         .route("/api/risks", get(handlers::risks::risks))
         .route("/api/risks/{id}/suppress", post(handlers::risks::suppress))
