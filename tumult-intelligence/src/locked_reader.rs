@@ -57,21 +57,25 @@ impl LockedReader {
     /// (missing file, persistent lock conflict, or the lock-down settings
     /// are rejected).
     pub fn open(path: &Path) -> Result<Self, LockedReaderError> {
-        let mut attempt = 1;
-        loop {
+        Self::open_pausing(path, || std::thread::sleep(OPEN_BACKOFF))
+    }
+
+    /// [`Self::open`], with `pause` run before each new attempt. A test
+    /// counts the pauses through it; [`Self::open`] sleeps. The attempts
+    /// are counted by the loop itself, so the open always ends.
+    fn open_pausing(path: &Path, mut pause: impl FnMut()) -> Result<Self, LockedReaderError> {
+        for attempt in 1..=OPEN_ATTEMPTS {
             let config = Config::default()
                 .access_mode(AccessMode::ReadOnly)
                 .and_then(|c| c.enable_external_access(false))
                 .map_err(|e| LockedReaderError::Open(e.to_string()))?;
             match Connection::open_with_flags(path, config) {
                 Ok(conn) => return Ok(Self { conn }),
-                Err(err) if is_lock_conflict(&err) && attempt < OPEN_ATTEMPTS => {
-                    std::thread::sleep(OPEN_BACKOFF);
-                    attempt += 1;
-                }
+                Err(err) if is_lock_conflict(&err) && attempt < OPEN_ATTEMPTS => pause(),
                 Err(err) => return Err(LockedReaderError::Open(err.to_string())),
             }
         }
+        unreachable!("the last attempt returns")
     }
 
     /// Run a read-only query and return each row as a JSON object
@@ -253,18 +257,15 @@ mod tests {
     }
 
     /// Only a lock is worth a second try: an open that fails for another
-    /// reason, such as a missing file, fails at once.
+    /// reason, such as a missing file, fails at once. The test counts the
+    /// pauses before a retry, not the time, so a slow machine cannot fail it.
     #[test]
     fn a_missing_store_is_not_tried_again() {
         let dir = tempfile::tempdir().unwrap();
-        let started = std::time::Instant::now();
-        assert!(LockedReader::open(&dir.path().join("missing.duckdb")).is_err());
-        let waited = OPEN_BACKOFF * (OPEN_ATTEMPTS - 1);
-        assert!(
-            started.elapsed() < waited,
-            "a missing store fails before the pauses of a retry: {:?}",
-            started.elapsed()
-        );
+        let mut pauses = 0;
+        let opened = LockedReader::open_pausing(&dir.path().join("missing.duckdb"), || pauses += 1);
+        assert!(opened.is_err(), "a missing store does not open");
+        assert_eq!(pauses, 0, "a missing store is opened once, with no pause");
     }
 
     #[test]

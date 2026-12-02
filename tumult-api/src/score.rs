@@ -14,6 +14,11 @@
 //! * the state of the function register: `ok` (the file is valid and
 //!   written to the lake), `stale` (valid, not yet written), `invalid`
 //!   (the lake keeps the previous register) or `none` (no org file);
+//! * the org tree: the units and assignments of the org file, read again
+//!   on each reload as the register is ([`ScoreRuntime::org_tree`]). A
+//!   refused file keeps the tree of the last valid one. With no valid
+//!   file to keep, as at start, the units of the refused file stand in
+//!   when they are valid on their own, else the empty tree does;
 //! * the workloads of the manifests directory, read when the runtime is
 //!   built and on each reload, never per request;
 //! * a short response cache. An entry is served for at most the TTL,
@@ -35,6 +40,7 @@ use serde_json::{json, Value};
 use tumult_compliance::dora::model::Workload;
 use tumult_compliance::dora::params::{HouseParams, Override};
 use tumult_compliance::dora::register;
+use tumult_compliance::OrgTree;
 use tumult_core::compliance::truncated;
 use tumult_lake::IctRegister;
 
@@ -98,6 +104,10 @@ struct Org {
     synced: Option<Vec<u8>>,
     /// The register waiting to be written.
     pending: Option<IctRegister>,
+    /// The units and assignments in force.
+    tree: Arc<OrgTree>,
+    /// Moves each time `tree` is replaced.
+    tree_version: u64,
 }
 
 impl Org {
@@ -115,6 +125,8 @@ impl Org {
             seen: None,
             synced: None,
             pending: None,
+            tree: Arc::new(OrgTree::empty()),
+            tree_version: 0,
         }
     }
 
@@ -134,19 +146,28 @@ impl Org {
         self.overridden = Vec::new();
     }
 
+    fn replace_tree(&mut self, tree: OrgTree) {
+        self.tree = Arc::new(tree);
+        self.tree_version += 1;
+    }
+
     fn absent(&mut self) {
         self.use_defaults(None);
         self.register = RegisterState::None;
         self.register_reason = Some("no org file".to_string());
         self.seen = None;
         self.pending = None;
+        self.replace_tree(OrgTree::empty());
     }
 
-    /// The file is refused. Parameters that came from a valid file stay
-    /// in force; with none to keep, the defaults stand in, flagged.
+    /// The file is refused. Parameters and units that came from a valid
+    /// file stay in force; with none to keep, the defaults stand in,
+    /// flagged, and so do the units of the refused file when they are
+    /// valid on their own.
     fn refused(&mut self, content: Option<Vec<u8>>, reason: String) {
         if self.source == SOURCE_DEFAULTS {
             self.use_defaults(Some(reason.clone()));
+            self.replace_tree(stand_in_tree(content.as_deref()));
         } else {
             self.source = SOURCE_LAST_VALID;
             self.reason = Some(reason.clone());
@@ -157,7 +178,8 @@ impl Org {
         self.pending = None;
     }
 
-    fn accepted(&mut self, content: Vec<u8>, declared: register::Register) {
+    fn accepted(&mut self, content: Vec<u8>, declared: register::Register, tree: OrgTree) {
+        self.replace_tree(tree);
         self.overridden = declared.params.overrides();
         self.params = Arc::new(declared.params);
         self.source = SOURCE_ORG_FILE;
@@ -273,6 +295,25 @@ fn snapshot_block_reason(org: &Org) -> String {
     )
 }
 
+/// The register and the org tree of an org file. `register::parse`
+/// checks the tree and drops it, so it is built again here; the second
+/// build cannot fail where the first passed.
+fn parse_org(text: &str) -> Result<(register::Register, OrgTree), String> {
+    let declared = register::parse(text).map_err(|e| e.to_string())?;
+    let tree = OrgTree::from_yaml(text).map_err(|e| e.to_string())?;
+    Ok((declared, tree))
+}
+
+/// The tree of a refused file when no valid one is kept: its own units
+/// when they are valid on their own, else the empty tree. Why the file
+/// was refused is logged by the caller.
+fn stand_in_tree(content: Option<&[u8]>) -> OrgTree {
+    content
+        .and_then(|bytes| std::str::from_utf8(bytes).ok())
+        .and_then(|text| OrgTree::from_yaml(text).ok())
+        .unwrap_or_else(OrgTree::empty)
+}
+
 /// The notes of `current` that `previous` did not already have.
 fn new_notes<'a>(previous: &[String], current: &'a [String]) -> Vec<&'a String> {
     current
@@ -363,6 +404,21 @@ impl ScoreRuntime {
         Arc::clone(&self.org().params)
     }
 
+    /// The org tree in force: the units and assignments of the last
+    /// valid org file. `None` when no org file is configured.
+    #[must_use]
+    pub fn org_tree(&self) -> Option<Arc<OrgTree>> {
+        self.org_file.as_ref()?;
+        Some(Arc::clone(&self.org().tree))
+    }
+
+    /// Moves each time the org tree is replaced, so a reader that keeps
+    /// what it built from the tree knows when to drop it.
+    #[must_use]
+    pub fn org_version(&self) -> u64 {
+        self.org().tree_version
+    }
+
     /// Where the register stands.
     #[must_use]
     pub fn register_state(&self) -> RegisterState {
@@ -371,11 +427,14 @@ impl ScoreRuntime {
 
     /// Read the org file again. Returns the register to write to the lake
     /// when the file is valid and the lake does not hold it; the caller
-    /// answers with [`Self::synced`] or [`Self::sync_failed`].
+    /// answers with [`Self::synced`] or [`Self::sync_failed`]. A valid
+    /// file that changed replaces the org tree too.
     ///
     /// An invalid file leaves the lake alone and sets the state to
-    /// `invalid`. The parameters of the last valid file stay in force;
-    /// when there never was one, the defaults do, flagged as a fallback.
+    /// `invalid`. The parameters and the org tree of the last valid file
+    /// stay in force; when there never was one, the defaults do, flagged
+    /// as a fallback, with the units of the refused file when they are
+    /// valid on their own.
     pub fn check(&self, now_ns: i64) -> Option<IctRegister> {
         let path = self.org_file.as_deref()?;
         let read = std::fs::read(path);
@@ -408,9 +467,9 @@ impl ScoreRuntime {
         }
         let parsed = String::from_utf8(content.clone())
             .map_err(|_| "the org file is not UTF-8".to_string())
-            .and_then(|text| register::parse(&text).map_err(|e| e.to_string()));
+            .and_then(|text| parse_org(&text));
         match parsed {
-            Ok(declared) => org.accepted(content, declared),
+            Ok((declared, tree)) => org.accepted(content, declared, tree),
             Err(reason) => {
                 org.refused(Some(content), reason.clone());
                 log_refused(&reason, &org);
@@ -808,6 +867,119 @@ spec:
         let doc = stamped(&runtime);
         assert_eq!(doc["params"]["fallback"], true);
         assert_eq!(doc["params"]["held"], false);
+    }
+
+    /// Units `a` and `b`, `owner` claiming the function `cif-0042`. The
+    /// function list of `REGISTER` comes last, so a test can add to it.
+    fn teams(owner: &str) -> String {
+        format!(
+            "nodes: [{{name: a}}, {{name: b}}]\nassignments:\n  - {{team: {owner}, entities: [cif-0042]}}\n{REGISTER}"
+        )
+    }
+
+    /// The unit the runtime's tree gives `cif-0042`.
+    fn owner(runtime: &ScoreRuntime) -> Option<String> {
+        let tree = runtime.org_tree().expect("an org file is configured");
+        tree.assign_entity("cif-0042")
+            .map(|unit| tree.path_of(unit))
+    }
+
+    /// An edit to the units and assignments is in force after the next
+    /// reload, as an edit to the functions is: no restart.
+    #[test]
+    fn a_reload_hands_out_the_new_units_and_assignments() {
+        let files = Files::new();
+        files.write_org(&teams("a"));
+        let runtime = files.runtime();
+        assert_eq!(owner(&runtime).as_deref(), Some("a"));
+        let before = runtime.org_version();
+
+        files.write_org(&teams("b"));
+        runtime.check(2);
+        assert_eq!(owner(&runtime).as_deref(), Some("b"));
+        let after = runtime.org_version();
+        assert!(after > before, "a reader can tell the tree was replaced");
+
+        runtime.check(3);
+        assert_eq!(
+            runtime.org_version(),
+            after,
+            "an unchanged file replaces nothing"
+        );
+    }
+
+    /// A typo must not move every entity to `(unassigned)`: a refused
+    /// file keeps the units of the last valid one, as it keeps the
+    /// register, also when only a function is at fault.
+    #[test]
+    fn a_refused_file_keeps_the_last_valid_units_and_register() {
+        let files = Files::new();
+        files.write_org(&teams("a"));
+        let runtime = files.runtime();
+        runtime.check(2).expect("a register to write");
+        runtime.synced(3);
+        let version = runtime.org_version();
+
+        // Valid units and a function at fault: the file is refused whole.
+        let bad_function = "  - {id: cif-0099, name: Broken, tier: vital}\n";
+        files.write_org(&format!("{}{bad_function}", teams("b")));
+        assert_eq!(runtime.check(4), None, "the lake keeps its register");
+        assert_eq!(runtime.register_state(), RegisterState::Invalid);
+        assert_eq!(
+            owner(&runtime).as_deref(),
+            Some("a"),
+            "the last valid units"
+        );
+        assert_eq!(runtime.org_version(), version, "nothing was replaced");
+        let reason = stamped(&runtime)["register_reason"].to_string();
+        assert!(reason.contains("unknown tier 'vital'"), "{reason}");
+
+        // Units at fault: the same.
+        files.write_org(&format!("nodes: [{{name: b}}, {{name: b}}]\n{REGISTER}"));
+        assert_eq!(runtime.check(5), None);
+        assert_eq!(owner(&runtime).as_deref(), Some("a"));
+        let reason = stamped(&runtime)["register_reason"].to_string();
+        assert!(
+            reason.contains("duplicate or invalid node name 'b'"),
+            "{reason}"
+        );
+
+        // Repaired: the units and the register come in together.
+        files.write_org(&teams("b"));
+        assert!(runtime.check(6).is_some(), "the new register to write");
+        assert_eq!(owner(&runtime).as_deref(), Some("b"));
+        assert!(runtime.org_version() > version);
+    }
+
+    /// With no valid file to keep, as at start, a refused file gives its
+    /// own units when they are valid and the empty tree when they are
+    /// not, as the daemon did before units were reloaded.
+    #[test]
+    fn with_nothing_to_keep_a_refused_file_gives_its_own_units() {
+        let files = Files::new();
+        let bad_function = "  - {id: cif-0099, name: Broken, tier: vital}\n";
+        files.write_org(&format!("{}{bad_function}", teams("a")));
+        let runtime = files.runtime();
+        assert_eq!(runtime.register_state(), RegisterState::Invalid);
+        assert_eq!(owner(&runtime).as_deref(), Some("a"));
+
+        files.write_org(&format!("nodes: [{{name: a}}, {{name: a}}]\n{REGISTER}"));
+        runtime.check(2);
+        assert_eq!(owner(&runtime), None, "the empty tree");
+        assert!(runtime.org_tree().unwrap().resolve("a").is_none());
+
+        // Taking the file away empties the tree too.
+        files.write_org(&teams("a"));
+        runtime.check(3);
+        assert_eq!(owner(&runtime).as_deref(), Some("a"));
+        let version = runtime.org_version();
+        std::fs::remove_file(files.org()).unwrap();
+        runtime.check(4);
+        assert_eq!(owner(&runtime), None);
+        assert!(runtime.org_version() > version);
+
+        // A runtime with no org file has no tree to hand out.
+        assert!(ScoreRuntime::default().org_tree().is_none());
     }
 
     /// Defaults that stand in for a file that was never valid are not

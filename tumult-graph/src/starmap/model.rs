@@ -125,6 +125,19 @@ pub enum StarRel {
 }
 
 impl StarRel {
+    /// Every relation, in declaration order.
+    pub const ALL: [Self; 9] = [
+        Self::Owns,
+        Self::Implements,
+        Self::Calls,
+        Self::RunsOn,
+        Self::DependsOn,
+        Self::TestedBy,
+        Self::Broke,
+        Self::Covers,
+        Self::Measures,
+    ];
+
     /// Wire token.
     #[must_use]
     pub fn as_str(self) -> &'static str {
