@@ -35,8 +35,8 @@ Its best parts are the rules around the model:
 - Every fact keeps its source.
 - A proposal is checked against the data before it is kept.
 - A person certifies a proposal.
-- Copies of one thing are found by rules, such as a shared key, a name or
-  shared neighbours, with a minimum count.
+- Copies of one thing are found by rules, such as a shared name or shared
+  neighbours, with a minimum count.
 
 ## Why not the software
 

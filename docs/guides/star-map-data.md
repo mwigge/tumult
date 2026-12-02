@@ -59,9 +59,9 @@ system, also from before the range. The build makes the nodes and edges,
 then gives each entity its owner: `ict.entity.owner` on telemetry first,
 then the `org.yaml` assignment, then the `org_unit` of the function in the
 register, then the owner of its experiments. Then it adds risks and gaps
-and keeps your environments. Last, it counts the critical functions that
-reach each external peer, lists the nodes that are possibly the same, and
-folds what is over the budget into clusters.
+and keeps your environments. Last, it counts the critical or important
+functions that reach each external peer, lists the nodes that are possibly
+the same, and folds what is over the budget into clusters.
 
 ## Update in batch
 
