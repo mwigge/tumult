@@ -2,10 +2,12 @@
 //! they saw, wherever the method puts the outage.
 //!
 //! The target is a file in a lab directory and the steady state is a probe
-//! that checks it is there. The method takes it away for four seconds:
-//! inside the method, or with a process it leaves behind, so that the
-//! outage outlives the method. The probes read every tenth of a second, so
-//! the clock is that close to the outage.
+//! that checks it is there. The method takes it away and brings it back
+//! four seconds after a read of the probe saw it away: inside the method,
+//! or with a process it leaves behind, so that the outage outlives the
+//! method. The probes read every tenth of a second, so the clock is that
+//! close to the outage. A method waits on what the probe saw, not on time:
+//! a read on a slow runner can come late.
 #![cfg(unix)]
 
 use std::collections::HashMap;
@@ -20,8 +22,17 @@ use tumult_core::runner::{
 };
 use tumult_core::types::*;
 
-/// How long the target is away, in seconds.
+/// How long the target is away after a read saw it away, in seconds.
 const OUTAGE_S: f64 = 4.0;
+
+/// The probe of the lab: the target is there. A read that finds it away
+/// adds `down` to the file `reads`.
+const PROBE: &str = "test -f up || { echo down >> reads; exit 1; }";
+
+/// Waits until a read of the probe saw the target away, for ten seconds
+/// at most.
+const UNTIL_SEEN: &str =
+    "n=0; until grep -qs down reads || test $n -ge 200; do sleep 0.05; n=$((n + 1)); done";
 
 /// Runs the process of a step in the directory of the lab, as a process
 /// step does.
@@ -79,7 +90,7 @@ fn dr(method: &str) -> Experiment {
         rto_target_s: Some(2.0),
         steady_state_hypothesis: Some(Hypothesis {
             title: "the target is there".into(),
-            probes: vec![step("up", ActivityType::Probe, "test -f up")],
+            probes: vec![step("up", ActivityType::Probe, PROBE)],
         }),
         method: vec![step("take the target away", ActivityType::Action, method)],
         ..Experiment::default()
@@ -88,14 +99,16 @@ fn dr(method: &str) -> Experiment {
 
 /// The outage held inside the method.
 fn inside_the_method() -> Experiment {
-    dr(&format!("rm -f up; sleep {OUTAGE_S}; touch up"))
+    dr(&format!(
+        "rm -f up; {UNTIL_SEEN}; sleep {OUTAGE_S}; touch up"
+    ))
 }
 
 /// The outage that outlives the method: a process the method leaves
 /// behind brings the target back.
 fn after_the_method() -> Experiment {
     dr(&format!(
-        "rm -f up; (sleep {OUTAGE_S}; touch up) >/dev/null 2>&1 &"
+        "rm -f up; ({UNTIL_SEEN}; sleep {OUTAGE_S}; touch up) >/dev/null 2>&1 &"
     ))
 }
 
@@ -181,12 +194,14 @@ fn an_outage_inside_the_method_and_one_that_outlives_it_measure_the_same_rto() {
 
     let inside_s = measured(&inside);
     let after_s = measured(&after);
-    assert!((3.7..4.5).contains(&inside_s), "inside: {inside_s}");
-    assert!((3.7..4.5).contains(&after_s), "after: {after_s}");
-    // Each clock is as close as one read of the probes; on a slow runner
-    // (macOS CI) a read takes about a fifth of a second, so two clocks may
-    // differ by up to two reads.
-    assert!((inside_s - after_s).abs() < 0.6, "{inside_s} and {after_s}");
+    // Each clock starts at the read that saw the target away, and stops at
+    // the first read that saw it back. The method waits up to a pause and
+    // a read after the read that saw the target away, and the read that
+    // sees it back comes up to a pause and two reads after it is back. On
+    // a slow runner (macOS CI) a read takes about a fifth of a second.
+    assert!((3.7..5.0).contains(&inside_s), "inside: {inside_s}");
+    assert!((3.7..5.0).contains(&after_s), "after: {after_s}");
+    assert!((inside_s - after_s).abs() < 1.0, "{inside_s} and {after_s}");
     says_everywhere(&inside, inside_s);
     says_everywhere(&after, after_s);
     assert_eq!(inside.status, ExperimentStatus::Deviated);
@@ -234,24 +249,31 @@ fn a_fault_with_no_visible_effect_has_an_inconclusive_rto_and_no_recovery() {
 fn a_run_that_never_recovers_breaches_its_rto_from_the_outage_seen_to_the_end_of_the_watch() {
     let lab = lab();
 
-    // The target goes away one second before the method ends and never
-    // comes back; the watch is one second.
-    let journal = run(lab.path(), &dr("rm -f up; sleep 1"), 1.0);
+    // The target goes away and never comes back. The method ends one
+    // second after a read saw it away; the watch is one second.
+    let journal = run(
+        lab.path(),
+        &dr(&format!("rm -f up; {UNTIL_SEEN}; sleep 1")),
+        1.0,
+    );
 
     let post = journal.post_result.as_ref().expect("the run watched");
     assert!(!post.full_recovery, "{post:?}");
     assert_eq!(post.impact_observed, Some(true));
-    assert!(post.outage_started_at_ns.is_some(), "{post:?}");
+    let outage = post.outage_started_at_ns.expect("the outage seen");
     assert_eq!(post.recovered_at_ns, None);
     let verdict = rto(&journal);
     assert_eq!(verdict.state, NfrState::Breached);
     assert_eq!(verdict.recovered, Some(false));
     let watched = verdict.observed.expect("a lower bound");
-    // The method second counts, as well as the watch after it.
+    // The method second counts, as well as the watch after it, up to the
+    // end of the watch.
     assert!(
-        watched > post.recovery_time_s + 0.7,
+        watched >= post.recovery_time_s + 1.0,
         "{watched} against {post:?}"
     );
-    // A slow runner (macOS CI) adds scheduling time to the watch.
-    assert!((1.6..3.0).contains(&watched), "{watched}");
+    assert!(
+        watched <= seconds(post.ended_at_ns - outage),
+        "{watched} against {post:?}"
+    );
 }
