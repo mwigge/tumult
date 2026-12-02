@@ -69,6 +69,14 @@ which framework.
 
 ![DORA and NIS2 requirements of a GameDay](../images/3.0/screenshots/gameday-detail.png)
 
+## How the Star Map grows
+
+[Ideas from auto-ontology](auto-ontology.md) says why the Star Map grows
+by rules over your data, with no model, and why a suggestion is never
+evidence.
+
+![A database on the Star Map, with its technology and the critical functions that reach it](../images/3.0/screenshots/starmap-ext-peer.png)
+
 ## Pages
 
 - [How a run works](../guides/execution-flow.md): its steps and data.
