@@ -113,12 +113,23 @@ pub struct TargetEvidence {
     pub experiments: Vec<ExperimentLatest>,
 }
 
-/// A service seen in telemetry that other services call.
+/// The subject of an `untested_dependency` finding about an external
+/// peer. A service of the same name has the subject `dependency`, so the
+/// two findings have two ids.
+pub const EXTERNAL_SUBJECT: &str = "external";
+
+/// A callee seen in telemetry: a service other services call, or an
+/// external peer that sends no span of its own.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Dependency {
+    /// The name of the service or of the peer.
     pub service: String,
     pub callers: u64,
     pub calls: u64,
+    /// `true` for an external peer: a database, a broker or a vendor API
+    /// named by the client spans that call it.
+    #[serde(default)]
+    pub external: bool,
 }
 
 /// A registered experiment definition and how often it has run.
