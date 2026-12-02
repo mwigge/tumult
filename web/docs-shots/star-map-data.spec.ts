@@ -2,7 +2,9 @@
 // the Star Map on a mocked map whose edges come from each kind of source,
 // light theme, 1440 px wide. The pictures of an external peer and of a
 // pair that is possibly the same add a peer and a second checkout service
-// to that map. Run with `npm run shots:star-map` in web/.
+// to that map. The pictures of the landing page add a critical function
+// with no telemetry, and deployments that entity events report live,
+// expired or gone. Run with `npm run shots:star-map` in web/.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { join } from 'node:path';
@@ -211,6 +213,56 @@ const PEERS: Fixture = {
             ],
         },
     ],
+};
+
+// A critical function of the register that sends no telemetry: declared,
+// a gap, with the system its manifest names below it and a service that
+// only the register names.
+const SILENT = 'ent:cif-0005';
+const SESSION_SVC = 'svc:session-store';
+const silent = node(SILENT, 'entity', 'cif-0005', 'org:platform/shop-team', {
+    tier: 'critical',
+    declared: true,
+    gap: 'missing',
+    rollup: {
+        systems: 1,
+        untested_systems: 1,
+        stale_systems: 0,
+        failed: 0,
+        risks_open: 0,
+        risks_suppressed: 0,
+        gaps: 1,
+    },
+});
+
+const REGISTER: Fixture = {
+    nodes: [
+        ...nodes.map((n) => (n.id === SILENT ? silent : n)),
+        node(SESSION_SVC, 'service', 'session-store', SILENT, { declared: true }),
+    ],
+    edges: [...edges, edge(SESSION_SVC, 'implements', SILENT, 'declared')],
+    pairs: [],
+};
+
+// Deployments that entity events report: checkout is live, the manifest
+// workload of session-cache has expired, and an old checkout-v1 that spans
+// still name is gone.
+const CHECKOUT_DEP = 'wl:shop/deployment/checkout';
+const OLD_DEP = 'wl:shop/deployment/checkout-v1';
+const expired = node(CACHE_WL, 'workload', 'session-cache', CACHE, { liveness: 'expired' });
+
+const DEPLOYMENTS: Fixture = {
+    nodes: [
+        ...nodes.map((n) => (n.id === CACHE_WL ? expired : n)),
+        node(CHECKOUT_DEP, 'workload', 'checkout', CHECKOUT_SVC, { liveness: 'live' }),
+        node(OLD_DEP, 'workload', 'checkout-v1', CHECKOUT_SVC, { liveness: 'gone' }),
+    ],
+    edges: [
+        ...edges,
+        edge(CHECKOUT_SVC, 'runs_on', CHECKOUT_DEP, 'telemetry'),
+        edge(CHECKOUT_SVC, 'runs_on', OLD_DEP, 'telemetry'),
+    ],
+    pairs: [],
 };
 
 function starmap(query: URLSearchParams, map: Fixture) {
@@ -481,4 +533,20 @@ test('two names of one service are listed as possibly the same', async ({ page }
         clip,
         animations: 'disabled',
     });
+});
+
+test('a critical function with no telemetry still shows', async ({ page }) => {
+    await open(page, `?sel=${encodeURIComponent(SILENT)}`, REGISTER);
+    const drawer = page.getByTestId('starmap-drawer');
+    await expect(drawer.getByText('critical', { exact: true })).toBeVisible();
+    await expect(drawer.getByText('1 of 1 system untested')).toBeVisible();
+    await expect(drawer.getByText('Known from a declaration only')).toBeVisible();
+    await page.screenshot({ path: join(OUT, 'starmap-register.png'), animations: 'disabled' });
+});
+
+test('a deployment that entity events report deleted says gone', async ({ page }) => {
+    await open(page, `?sel=${encodeURIComponent(OLD_DEP)}`, DEPLOYMENTS);
+    const drawer = page.getByTestId('starmap-drawer');
+    await expect(drawer.getByText('gone: entity events reported it deleted')).toBeVisible();
+    await page.screenshot({ path: join(OUT, 'starmap-deployments.png'), animations: 'disabled' });
 });
