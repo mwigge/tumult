@@ -491,37 +491,10 @@ fn deployments(
 }
 
 /// Q2, observed calls: a child span whose parent belongs to another
-/// service. Scoped requests need both ends in an allowed environment.
-/// Both sides of the join are bounded in time: the child by the window,
-/// the parent by the window plus [`PARENT_LOOKBACK_NS`] before it, so a
-/// call whose parent started more than an hour before the window opened
-/// is not counted.
+/// service, as [`tumult_lake::calls::service_calls_sql`] reads them.
+/// Scoped requests need both ends in an allowed environment.
 fn calls_sql(window: &Window) -> Bound {
-    let mut binds = Binds::new();
-    let child = scope::and(scope::in_list(
-        "c.target_environment",
-        &window.envs,
-        &mut binds,
-    ));
-    let parent = scope::and(scope::in_list(
-        "p.target_environment",
-        &window.envs,
-        &mut binds,
-    ));
-    let sql = format!(
-        "SELECT p.service_name AS client, c.service_name AS server, COUNT(*) AS calls, \
-         COUNT(*) FILTER (WHERE c.status_code = 'Error') AS errors, \
-         AVG(c.duration_ns) AS avg_duration_ns \
-         FROM spans c JOIN spans p ON c.parent_span_id = p.span_id \
-         WHERE p.service_name <> c.service_name AND p.service_name <> '' \
-         AND c.service_name <> '' AND c.ts_ns >= {from} AND c.ts_ns < {to} \
-         AND p.ts_ns >= {parent_from} AND p.ts_ns < {to}{child}{parent} \
-         GROUP BY 1, 2",
-        from = window.from_ns,
-        to = window.to_ns,
-        parent_from = window.from_ns - PARENT_LOOKBACK_NS,
-    );
-    Bound { sql, binds }
+    tumult_lake::calls::service_calls_sql(window.from_ns, window.to_ns, &window.envs)
 }
 
 fn calls(reader: &Reader, window: &Window) -> Result<Vec<CallRow>, String> {

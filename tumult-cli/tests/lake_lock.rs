@@ -254,6 +254,24 @@ fn store_restore_is_refused_while_the_daemon_holds_its_destination() {
     drop(daemon);
 }
 
+#[test]
+fn a_suggestion_beside_the_daemon_names_the_way_through_it() {
+    let lab = seeded_lab();
+    let lake = lab.path("lake.duckdb");
+    let daemon = Daemon::hold(&lake);
+
+    let output = lab.tumult(&["topology", "suggest"]);
+
+    let error = fatal_error(&output.stderr);
+    assert!(!output.status.success(), "{}", stderr(&output));
+    assert!(error.contains(IN_USE), "{error}");
+    assert!(error.contains(&lake.display().to_string()), "{error}");
+    assert!(error.contains("TUMULT_DAEMON_URL"), "{error}");
+    assert!(error.contains("GET /api/topology/suggest"), "{error}");
+    assert!(output.stdout.is_empty(), "nothing is suggested");
+    drop(daemon);
+}
+
 /// The commands that only read the lake.
 const READS: &[&[&str]] = &[
     &["store", "stats"],

@@ -180,6 +180,7 @@ const whole = (query: URLSearchParams) => ({
         gaps: 1,
     },
     clusters: [],
+    possibly_same: { pairs: [], truncated: false },
 });
 
 const run = (id: string, name: string, status: string) => ({
@@ -1022,6 +1023,38 @@ test('the drawer says a register function that sends nothing is known from a dec
     await expect(drawer).toContainText('Known from a declaration only; not seen in telemetry.');
     await expect(drawer).toContainText('critical');
     await expect(drawer).toContainText('no evidence');
+});
+
+test('the drawer of a node in a pair lists the other node, and no other place does', async ({
+    page,
+}) => {
+    const twins = [
+        node('svc:checkout', 'service', 'checkout', 'org:(unassigned)'),
+        node('svc:checkout-svc', 'service', 'checkout-svc', 'org:(unassigned)'),
+    ];
+    const pair = {
+        a: 'svc:checkout',
+        b: 'svc:checkout-svc',
+        reasons: [
+            { signal: 'k8s_deployment', value: 'shop/checkout', shared: 1, of: 1 },
+            { signal: 'name', value: 'checkout', shared: null, of: null },
+        ],
+    };
+    await mock(page, [], true, {
+        nodes: [...nodes, ...twins],
+        possibly_same: { pairs: [pair], truncated: false },
+    });
+    await page.goto('/starmap?sel=svc%3Acheckout-svc');
+    const drawer = page.getByTestId('starmap-drawer');
+    await expect(drawer.getByRole('heading', { name: 'Possibly the same' })).toBeVisible();
+    await expect(drawer).toContainText('svc:checkout');
+    await expect(drawer).toContainText('both report the Kubernetes deployment shop/checkout');
+    await expect(drawer).toContainText('A person decides; nothing is merged.');
+    await expect(page.getByText('Possibly the same')).toHaveCount(1);
+
+    await page.goto('/starmap?sel=sys%3Ademo%2Fmessage-queue');
+    await expect(page.getByTestId('starmap-drawer')).toContainText('message-queue');
+    await expect(page.getByText('Possibly the same')).toHaveCount(0);
 });
 
 test('the drawer explains flags and what an entity hides', async ({ page }) => {
