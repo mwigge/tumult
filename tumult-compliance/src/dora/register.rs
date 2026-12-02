@@ -891,6 +891,36 @@ score:
     }
 
     #[test]
+    fn a_retired_function_stays_retired_through_the_lake_and_the_export() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let store = tumult_lake::Store::open(&dir.path().join("kronika.duckdb")).unwrap();
+        let text = ORG.replace("tier: other", "tier: other\n    retired: true");
+        let declared = parse(&text).unwrap().ict;
+        store
+            .writer()
+            .unwrap()
+            .sync_ict_register(&declared, 1)
+            .unwrap();
+
+        let stored = store.read_only().unwrap().ict_register().unwrap();
+        let active: BTreeMap<&str, bool> = stored
+            .functions
+            .iter()
+            .map(|f| (f.function_id.as_str(), f.active))
+            .collect();
+        assert_eq!(
+            active,
+            BTreeMap::from([("cif-0042", true), ("ops-0003", false)])
+        );
+
+        let exported = to_yaml(&stored).unwrap();
+        assert_eq!(exported.matches("retired: true").count(), 1);
+        let hierarchy = ORG.split("legal_entities:").next().unwrap();
+        let again = parse(&format!("{hierarchy}{exported}")).unwrap().ict;
+        assert_eq!(sorted(again), sorted(declared));
+    }
+
+    #[test]
     fn register_codes_survive_a_second_sync_and_new_rows_number_on() {
         let dir = tempfile::TempDir::new().unwrap();
         let store = tumult_lake::Store::open(&dir.path().join("kronika.duckdb")).unwrap();
