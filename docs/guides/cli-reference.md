@@ -43,6 +43,7 @@ flowchart TD
 | [`mcp`](#tumult-mcp-serve) | Start the MCP server |
 | [`chaosgraph`](#tumult-chaosgraph) | Query the graph of runs, faults and services |
 | [`topology`](#tumult-topology) | Service map and compliance lineage |
+| [`org`](#tumult-org) | Check an org file before the daemon reads it |
 | [`autopilot`](#tumult-autopilot) | Decide and record the next faults, by policy |
 | [`gate`](#tumult-gate) | Pass or fail a target in CI |
 | [`perf`](#tumult-perf) | Performance regression verdict in CI |
@@ -443,6 +444,19 @@ compliance lineage and the next faults to inject. Each subcommand except
 | `map` | `--framework`, `--control`, `--format` (`text`, or `mermaid`, `json`), `--no-recommend`, `--limit` (`3`) | Draw the service map with its compliance state |
 | `lineage` | `--framework`, `--control`, `--service`, `--format` (`text`, or `json`) | Show which service gives evidence for which article |
 | `recommend` | `--framework`, `--limit` (`3`), `--format` (`text`, or `json`) | Rank the next fault injections, with reasons |
+
+## tumult org
+
+`tumult org check <FILE>` reads an org file with the two parsers of the
+daemon, the org tree and the function register, and prints how many units,
+assignments and functions it declares. It opens no lake, so it works next
+to a running daemon. A file with an error exits `1` with the reason. An
+admin loads a checked file at once with `POST /api/org`. See
+[Star Map data](star-map-data.md#check-a-file-and-load-it-at-once).
+
+| Subcommand | Flags (default) | What it does |
+|---|---|---|
+| `check <FILE>` | | Check an org file and print what it declares |
 
 ## tumult autopilot
 

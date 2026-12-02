@@ -1902,10 +1902,10 @@ INSERT INTO ict_legal_entities (lei, name, country, entity_type, competent_autho
 UPDATE ict_functions SET active = false, updated_at_ns = ? WHERE active;
 
 -- tumult-lake/src/sql/ict.rs:UPDATE_FUNCTION
-UPDATE ict_functions SET name = ?, tier = ?, is_critical_or_important = ?, reasons = ?, last_assessed = ?, rto_s = ?, rpo_s = ?, impact = ?, org_unit = ?, declared = ?, test_plan = ?, active = true, position = ?, updated_at_ns = ? WHERE function_id = ? AND lei = ? AND licensed_activity = ?;
+UPDATE ict_functions SET name = ?, tier = ?, is_critical_or_important = ?, reasons = ?, last_assessed = ?, rto_s = ?, rpo_s = ?, impact = ?, org_unit = ?, declared = ?, test_plan = ?, active = ?, position = ?, updated_at_ns = ? WHERE function_id = ? AND lei = ? AND licensed_activity = ?;
 
 -- tumult-lake/src/sql/ict.rs:INSERT_FUNCTION
-INSERT INTO ict_functions (function_id, register_code, lei, name, licensed_activity, tier, is_critical_or_important, reasons, last_assessed, rto_s, rpo_s, impact, org_unit, declared, test_plan, active, position, registered_at_ns, updated_at_ns) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, true, ?, ?, ?);
+INSERT INTO ict_functions (function_id, register_code, lei, name, licensed_activity, tier, is_critical_or_important, reasons, last_assessed, rto_s, rpo_s, impact, org_unit, declared, test_plan, active, position, registered_at_ns, updated_at_ns) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- tumult-lake/src/sql/ict.rs:DELETE_FUNCTION_SERVICES
 DELETE FROM ict_function_services;

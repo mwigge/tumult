@@ -136,7 +136,7 @@ fn ext_ids(body: &Value) -> Vec<String> {
 
 /// `checkout` (demo, entity CIF-0042 owned by db-team) calls `ledger`
 /// (demo); `billing` runs in prod; `archive` was last seen ten days ago.
-async fn seed_services(srv: &TestServer) {
+pub(crate) async fn seed_services(srv: &TestServer) {
     let rows = vec![
         service_span(&Svc {
             service: "checkout",
@@ -576,7 +576,7 @@ async fn one_system_name_in_two_environments_keeps_its_own_coverage() {
 
 /// `shop-team` claims every `CIF-*` entity, written the way people write
 /// it; telemetry says `db-team` owns CIF-0042.
-const ENTITY_ORG_YAML: &str = "
+pub(crate) const ENTITY_ORG_YAML: &str = "
 nodes:
   - {name: data, kind: domain}
   - {name: db-team, parent: data}
@@ -608,6 +608,56 @@ async fn org_patterns_assign_entities_whatever_their_case() {
     assert_eq!(shop["label"], "CIF-0042");
     assert_eq!(shop["parent"], "org:data/db-team", "{shop}");
     assert_eq!(shop["flags"], json!(["malformed_id", "owner_conflict"]));
+}
+
+/// `ENTITY_ORG_YAML` with a new unit, `pay-team`, that now claims every
+/// `CIF-*` entity.
+pub(crate) const PAY_TEAM_ORG_YAML: &str = "
+nodes:
+  - {name: data, kind: domain}
+  - {name: db-team, parent: data}
+  - {name: shop-team, parent: data}
+  - {name: pay-team, parent: data}
+assignments:
+  - team: db-team
+    targets: [\"pg-*\"]
+  - team: pay-team
+    entities: [\"CIF-*\"]
+";
+
+/// An edit to the units and assignments of the org file shows after the
+/// daemon's next reload, though the map from before it is still young
+/// enough to be served from the cache. A refused file changes nothing.
+#[tokio::test]
+async fn a_reloaded_org_file_shows_the_new_owner_on_the_map_and_the_scores_tree() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let org_file = dir.path().join("org.yaml");
+    std::fs::write(&org_file, ENTITY_ORG_YAML).unwrap();
+    let (srv, runtime) = spawn_server_with_org_file(org_file.clone()).await;
+    seed_services(&srv).await;
+    let owner = |body: &Value| node(body, "ent:cif-0043").expect("entity node")["parent"].clone();
+    let (status, body) = get(&srv.base, "/api/starmap").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(owner(&body), "org:data/shop-team");
+    let (status, _) = get(&srv.base, "/api/scores/tree?node=data/pay-team").await;
+    assert_eq!(status, 400, "no such unit yet");
+
+    std::fs::write(&org_file, PAY_TEAM_ORG_YAML).unwrap();
+    runtime.check(now_ns());
+    let (_, body) = get(&srv.base, "/api/starmap").await;
+    assert_eq!(owner(&body), "org:data/pay-team", "the cached map is gone");
+    let owns = edge(&body, "org:data/pay-team|owns|ent:cif-0043").expect("owns edge");
+    assert_eq!(owns["source"], "declared");
+    let (status, tree) = get(&srv.base, "/api/scores/tree?node=data/pay-team").await;
+    assert_eq!(status, 200, "{tree}");
+
+    // A refused file keeps the units of the last valid one.
+    std::fs::write(&org_file, "nodes: [{name: data}, {name: data}]").unwrap();
+    runtime.check(now_ns());
+    let (_, body) = get(&srv.base, "/api/starmap").await;
+    assert_eq!(owner(&body), "org:data/pay-team");
+    let (status, _) = get(&srv.base, "/api/scores/tree?node=data/pay-team").await;
+    assert_eq!(status, 200);
 }
 
 #[tokio::test]

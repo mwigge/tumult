@@ -42,6 +42,8 @@ indexmap = { workspace = true }
 # The hash of a journal, printed by `tumult run` and shown in the report.
 sha2 = { workspace = true }
 thiserror = { workspace = true }
+# The parsers of the org file, for `tumult org check`.
+tumult-compliance = { workspace = true }
 
 [dev-dependencies]
 indexmap = { workspace = true }
@@ -54,7 +56,6 @@ arrow = { workspace = true }
 # A real daemon API on loopback for the tests of `tumult manual`.
 tumult-api = { workspace = true }
 tumult-ingest = { workspace = true }
-tumult-compliance = { workspace = true }
 tumult-auth = { path = "../tumult-auth" }
 axum = { workspace = true }
 

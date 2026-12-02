@@ -293,6 +293,54 @@ fn a_removed_function_keeps_its_code_and_the_code_is_never_reused() {
     );
 }
 
+fn active_of(register: &IctRegister, id: &str) -> Vec<bool> {
+    register
+        .functions
+        .iter()
+        .filter(|f| f.function_id == id)
+        .map(|f| f.active)
+        .collect()
+}
+
+#[test]
+fn a_function_declared_inactive_is_stored_inactive() {
+    let (_d, store) = fixture();
+    let mut declared = register();
+    declared.functions[2].active = false;
+    store
+        .writer()
+        .unwrap()
+        .sync_ict_register(&declared, 1_000)
+        .unwrap();
+
+    let stored = store.read_only().unwrap().ict_register().unwrap();
+    assert_eq!(active_of(&stored, "cif-0042"), [true, true]);
+    assert_eq!(active_of(&stored, "cif-0050"), [false]);
+}
+
+#[test]
+fn a_function_retired_later_turns_inactive_and_active_again_when_brought_back() {
+    let (_d, store) = fixture();
+    let writer = store.writer().unwrap();
+    writer.sync_ict_register(&register(), 1_000).unwrap();
+
+    let mut retired = register();
+    retired.functions[2].active = false;
+    writer.sync_ict_register(&retired, 2_000).unwrap();
+    let after_retiring = writer.ict_register().unwrap();
+    assert_eq!(active_of(&after_retiring, "cif-0050"), [false]);
+    assert_eq!(active_of(&after_retiring, "cif-0042"), [true, true]);
+    assert_eq!(
+        code_of(&after_retiring, "cif-0050", "payment services"),
+        "F3"
+    );
+
+    writer.sync_ict_register(&register(), 3_000).unwrap();
+    let brought_back = writer.ict_register().unwrap();
+    assert_eq!(active_of(&brought_back, "cif-0050"), [true]);
+    assert_eq!(code_of(&brought_back, "cif-0050", "payment services"), "F3");
+}
+
 #[test]
 fn register_codes_are_numbered_per_legal_entity() {
     let (_d, store) = fixture();

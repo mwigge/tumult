@@ -32,6 +32,7 @@ mod manual_files;
 mod manual_plans;
 mod manual_signoffs;
 mod metrics_query;
+mod org;
 mod overview_answers;
 mod perf;
 mod query;
