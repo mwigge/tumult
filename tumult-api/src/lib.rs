@@ -285,6 +285,10 @@ pub struct ApiState {
     forecast_slots: Arc<tokio::sync::Semaphore>,
     /// Star Map responses of the last 30 s, by parameters and scopes.
     starmap_cache: Arc<handlers::starmap_cache::StarMapCache>,
+    /// Entity events are on (`KRONIKA_ENTITY_EVENTS`): the Star Map reads
+    /// the deployments they reported. Stored entities outlive the flag, so
+    /// the map asks the flag, not the store.
+    entity_events: bool,
 }
 
 impl ApiState {
@@ -320,6 +324,7 @@ impl ApiState {
             forecast_breaker: Arc::default(),
             forecast_slots: Arc::new(tokio::sync::Semaphore::new(forecast::SIDECAR_SLOTS)),
             starmap_cache: Arc::default(),
+            entity_events: false,
         }
     }
 
@@ -437,6 +442,16 @@ impl ApiState {
     ) -> Self {
         let cache = handlers::starmap_cache::StarMapCache::with_clock(clock);
         self.starmap_cache = Arc::new(cache);
+        self
+    }
+
+    /// Show the Kubernetes deployments that entity events reported on the
+    /// Star Map, each with its liveness. The daemon passes whether
+    /// `KRONIKA_ENTITY_EVENTS` is on; off, the default, leaves the map as
+    /// it is without them.
+    #[must_use]
+    pub fn with_entity_events(mut self, on: bool) -> Self {
+        self.entity_events = on;
         self
     }
 

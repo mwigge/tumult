@@ -10,7 +10,7 @@ const POD_A: &str = "k8s.pod|k8s.pod.uid=a";
 /// `POD_A` as one URL path segment.
 const POD_A_PATH: &str = "k8s.pod%7Ck8s.pod.uid=a";
 
-fn state(entity_type: &str, id: (&str, &str), env: &str, ts_ns: i64) -> EntityEventRow {
+pub(crate) fn state(entity_type: &str, id: (&str, &str), env: &str, ts_ns: i64) -> EntityEventRow {
     EntityEventRow {
         kind: EntityEventKind::State,
         ts_ns,
@@ -28,7 +28,7 @@ fn state(entity_type: &str, id: (&str, &str), env: &str, ts_ns: i64) -> EntityEv
     }
 }
 
-fn delete(mut of: EntityEventRow, ts_ns: i64, reason: &str) -> EntityEventRow {
+pub(crate) fn delete(mut of: EntityEventRow, ts_ns: i64, reason: &str) -> EntityEventRow {
     of.kind = EntityEventKind::Delete;
     of.ts_ns = ts_ns;
     of.received_at_ns = ts_ns;
@@ -36,13 +36,31 @@ fn delete(mut of: EntityEventRow, ts_ns: i64, reason: &str) -> EntityEventRow {
     of
 }
 
-async fn store(srv: &TestServer, events: Vec<EntityEventRow>) {
+pub(crate) async fn store(srv: &TestServer, events: Vec<EntityEventRow>) {
     exec_write(srv, move |w| {
         w.apply_entity_events(&events, &tumult_lake::EntityLimits::default())
             .map(|_| ())
             .map_err(|e| e.to_string())
     })
     .await;
+}
+
+/// The state of the Kubernetes deployment `namespace/name` in `env`,
+/// received `age_s` seconds ago. It reports every `interval_s` seconds;
+/// with `0` it never expires.
+pub(crate) fn deployment(
+    namespace: &str,
+    name: &str,
+    env: &str,
+    age_s: i64,
+    interval_s: i64,
+) -> EntityEventRow {
+    let uid = format!("{namespace}-{name}-uid");
+    let at = now_ns() - age_s * NS;
+    let mut row = state("k8s.deployment", ("k8s.deployment.uid", &uid), env, at);
+    row.description = json!({"k8s.namespace.name": namespace, "k8s.deployment.name": name});
+    row.interval_s = Some(interval_s);
+    row
 }
 
 /// Three entities in `prod` (one live, one expired, one gone), one live
@@ -119,17 +137,31 @@ fn in_one_order(body: Value) -> Value {
 }
 
 /// One read for the comparison below: status and body, the body in one
-/// order where the endpoint promises none.
-async fn read(base: &str, path: &str) -> (u16, Value) {
-    let (status, body) = get(base, path).await;
+/// order where the endpoint promises none. The Star Map is read from the
+/// lake, past its cache, and without what moves with the clock: the time
+/// it was assembled and the resilience scores, which decay.
+async fn read(srv: &TestServer, path: &str) -> (u16, Value) {
+    let starmap = path.starts_with("/api/starmap");
+    if starmap {
+        srv.starmap_ahead_ms
+            .fetch_add(60_000, std::sync::atomic::Ordering::SeqCst);
+    }
+    let (status, mut body) = get(&srv.base, path).await;
     if path == "/api/topology" {
         return (status, in_one_order(body));
+    }
+    if starmap {
+        body["as_of_ns"] = Value::Null;
+        for node in body["nodes"].as_array_mut().unwrap() {
+            node["posture"] = Value::Null;
+        }
     }
     (status, body)
 }
 
 /// Entity rows are read only by the entity endpoints: the telemetry reads
-/// answer the same with them as without.
+/// answer the same with them as without. So does the Star Map while entity
+/// events are off, also for a deployment it shows with them on.
 #[tokio::test]
 async fn entity_rows_change_no_other_read() {
     let srv = spawn_server().await;
@@ -139,15 +171,17 @@ async fn entity_rows_change_no_other_read() {
         "/api/experiments?range=30d",
         "/api/topology",
         "/api/metrics/catalog",
+        "/api/starmap?range=30d",
     ];
     let mut before = Vec::new();
     for path in paths {
-        before.push(read(&srv.base, path).await);
+        before.push(read(&srv, path).await);
     }
     seed_entities(&srv).await;
+    store(&srv, vec![deployment("shop", "checkout", "prod", 5, 0)]).await;
     for (path, expected) in paths.iter().zip(&before) {
         assert_eq!(expected.0, 200, "{path}: {}", expected.1);
-        assert_eq!(&read(&srv.base, path).await, expected, "{path}");
+        assert_eq!(&read(&srv, path).await, expected, "{path}");
     }
 }
 
