@@ -7,15 +7,24 @@
 
 mod lab;
 
-use lab::{experiment, heal, inject, leave_marker, reads, step, with_block, Lab};
+use lab::{
+    experiment, heal, hold_until_seen, inject, leave_marker, reads, seen_by_the_probe, step,
+    with_block, Lab,
+};
 use tumult_lake::lake::{committed_file, export, LakeConfig};
 use tumult_lake::{Reader, Store};
 
 /// Run `method` as the experiment `name` and store its journal; what the
 /// binary printed.
 fn run_into_the_store(lab: &Lab, name: &str, method: &str) -> String {
+    run_definition_into_the_store(lab, name, &experiment(method, &leave_marker()))
+}
+
+/// Run `experiment` as the experiment `name` and store its journal; what
+/// the binary printed.
+fn run_definition_into_the_store(lab: &Lab, name: &str, experiment: &str) -> String {
     let definition = format!("{name}.toon");
-    std::fs::write(lab.path(&definition), experiment(method, &leave_marker())).expect("experiment");
+    std::fs::write(lab.path(&definition), experiment).expect("experiment");
     let journal = format!("{name}-journal.toon");
     let output = lab.tumult(&["run", &definition, "--journal-path", &journal]);
     String::from_utf8_lossy(&output.stdout).into_owned()
@@ -126,10 +135,10 @@ fn table_rows(reader: &Reader, table: &str) -> Vec<String> {
 #[test]
 fn the_archive_of_the_store_holds_the_samples_and_the_verdict_of_a_run() {
     let lab = Lab::with_state("ok");
-    // The target is down for more than a second, so a sample of the run
-    // sees it down.
-    let method = [inject(), step("stay-down", "action", "sleep 1.2"), heal()].concat();
-    run_into_the_store(&lab, "down-and-back", &method);
+    // The target stays down until a sample of the run saw it down.
+    let method = [inject(), hold_until_seen(), heal()].concat();
+    let definition = seen_by_the_probe(&experiment(&method, &leave_marker()));
+    run_definition_into_the_store(&lab, "down-and-back", &definition);
     let store = Store::open(&lab.path("lake.duckdb")).expect("the store of the run");
     let reader = store.read_only().expect("reader");
     let archive = LakeConfig::new(lab.path("archive"), 0);
