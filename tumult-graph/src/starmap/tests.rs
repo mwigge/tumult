@@ -144,6 +144,57 @@ fn star_kinds_round_trip_and_map_to_chaosgraph() {
     assert_eq!(StarKind::Cluster.graph_kind(), None);
 }
 
+/// The variants it names, in the order given. Its match has no wildcard,
+/// so a new variant does not compile here until it is named, and the
+/// tests below then fail until the `ALL` list names it too.
+macro_rules! every {
+    ($ty:ident: $($variant:ident),+) => {{
+        let every = [$($ty::$variant),+];
+        for named in every {
+            match named {
+                $($ty::$variant)|+ => {}
+            }
+        }
+        every
+    }};
+}
+
+#[test]
+fn star_kind_all_lists_every_kind_once_in_ring_order() {
+    let every = every!(
+        StarKind: Org,
+        Entity,
+        System,
+        Component,
+        Service,
+        Workload,
+        Ext,
+        Def,
+        Run,
+        Slo,
+        Article,
+        Gap,
+        Cluster
+    );
+    assert_eq!(StarKind::ALL.as_slice(), every.as_slice());
+}
+
+#[test]
+fn star_rel_all_lists_every_relation_once() {
+    let every = every!(
+        StarRel: Owns,
+        Implements,
+        Calls,
+        RunsOn,
+        DependsOn,
+        TestedBy,
+        Broke,
+        Covers,
+        Measures
+    );
+    assert_eq!(StarRel::ALL.as_slice(), every.as_slice());
+}
+
 #[test]
 fn chaosgraph_relations_map_in_one_place() {
     use crate::EdgeRel;

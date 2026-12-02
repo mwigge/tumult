@@ -339,6 +339,9 @@ export interface StarRisks {
     recommended: string[];
 }
 
+/** How recently entity events reported a node, as the store says. */
+export type StarLiveness = 'live' | 'expired' | 'gone';
+
 export interface StarNode {
     id: string;
     kind: StarKind;
@@ -369,6 +372,8 @@ export interface StarNode {
     /** Counted below an entity or an org unit; null on every other kind. */
     rollup: StarRollup | null;
     declared: boolean;
+    /** How recently entity events reported a workload; null when none did. */
+    liveness: StarLiveness | null;
     children: number;
     members: number | null;
 }
@@ -1689,6 +1694,8 @@ export interface DoraRequirement {
     status: EvidenceStatus;
     expected: string;
     reason: string | null;
+    /** A note for the reader of the row. Absent from a daemon older than 3.0.8. */
+    help?: string | null;
     entities: DoraRequirementCell[];
 }
 
@@ -1767,6 +1774,8 @@ export interface DoraExpectation {
     days_until_operating: number | null;
     evidence: { id: string; source: string } | null;
     reason: string | null;
+    /** A note for the reader of the row. Absent from a daemon older than 3.0.8. */
+    help?: string | null;
     /** `house`: the regulation does not restrict the row this way, the house does. */
     scope_basis: 'regulation' | 'house';
     window_days: number | null;

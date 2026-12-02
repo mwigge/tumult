@@ -9,7 +9,10 @@
 
 mod lab;
 
-use lab::{experiment, heal, inject, leave_marker, step, step_within, with_block, Lab};
+use lab::{
+    experiment, heal, inject, leave_marker, seen_by_the_probe, step, step_within, with_block, Lab,
+    UNTIL_SEEN,
+};
 use sha2::{Digest, Sha256};
 use tumult_core::types::ExperimentStatus;
 
@@ -238,14 +241,14 @@ load:
 #[test]
 fn a_run_counts_its_objectives_and_names_each_one_that_was_not_met() {
     let lab = Lab::with_state("ok");
-    let method = [
-        // The probes read once a second: the read one second in sees the
-        // target down, so the RTO is measured.
-        step("inject", "action", "echo down > state; sleep 1.5"),
-        heal(),
-    ]
-    .concat();
-    let definition = with_block(&experiment(&method, &leave_marker()), OBJECTIVES_AND_LOAD);
+    // The probes read once a second. The fault holds until a read saw the
+    // target down, so the RTO is measured.
+    let fault = format!("echo down > state; {UNTIL_SEEN}");
+    let method = [step_within("inject", "action", &fault, 30.0), heal()].concat();
+    let definition = with_block(
+        &seen_by_the_probe(&experiment(&method, &leave_marker())),
+        OBJECTIVES_AND_LOAD,
+    );
 
     let printed = run(&lab, &definition);
 

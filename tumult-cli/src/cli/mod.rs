@@ -3,8 +3,9 @@
 //! Holds the `clap`-derived argument parser types (`Cli`, `Commands`, and the
 //! shared value enums). The per-command-group action enums live in the
 //! sibling modules (`agentic`, `autopilot`, `chaosgraph`, `gameday`, `mcp`,
-//! `store`, `topology`) and are re-exported here so `use crate::cli::*` keeps
-//! working. The dispatch logic lives in the crate root (`main.rs`);
+//! `org`, `store`, `topology`) and are re-exported here so
+//! `use crate::cli::*` keeps working. The dispatch logic lives in the crate
+//! root (`main.rs`);
 //! parser-behavior tests live in the `cli/tests/*` submodules.
 
 #[cfg(test)]
@@ -16,6 +17,7 @@ mod chaosgraph;
 mod gameday;
 mod manual;
 mod mcp;
+mod org;
 mod store;
 mod topology;
 
@@ -33,6 +35,7 @@ pub(crate) use chaosgraph::ChaosGraphAction;
 pub(crate) use gameday::GameDayAction;
 pub(crate) use manual::{ManualAction, ManualPlansAction};
 pub(crate) use mcp::{McpAction, McpTransport};
+pub(crate) use org::OrgAction;
 pub(crate) use store::StoreAction;
 // Used by the parser tests via `crate::cli::*`; `main.rs` only calls methods
 // on the value, so the bare re-export would warn as unused there.
@@ -382,6 +385,12 @@ pub(crate) enum Commands {
     Topology {
         #[command(subcommand)]
         action: TopologyAction,
+    },
+    /// Check an org file (units, owners and the function register) before
+    /// the daemon reads it
+    Org {
+        #[command(subcommand)]
+        action: OrgAction,
     },
     /// Policy-gated autopilot: decide, record, and (only when told to)
     /// enact the next compliance-driven fault injections

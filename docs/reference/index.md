@@ -15,3 +15,6 @@ the checks a change to it must pass.
 
 The [SQL guide](sql-guide.md) says, for contributors, how the code reads and
 writes the lake, and how to add a schema step.
+
+The [Star Map mapping](star-map-mapping.md) puts each Star Map kind and
+relation next to OpenTelemetry, Backstage, Dynatrace and the DORA register.

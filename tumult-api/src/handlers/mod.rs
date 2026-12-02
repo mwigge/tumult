@@ -9,6 +9,7 @@ pub mod experiments;
 pub mod gate;
 pub mod logs;
 pub mod metrics;
+pub(crate) mod org;
 pub mod overview;
 pub mod perf;
 pub mod recommend;

@@ -125,6 +125,19 @@ pub enum StarRel {
 }
 
 impl StarRel {
+    /// Every relation, in declaration order.
+    pub const ALL: [Self; 9] = [
+        Self::Owns,
+        Self::Implements,
+        Self::Calls,
+        Self::RunsOn,
+        Self::DependsOn,
+        Self::TestedBy,
+        Self::Broke,
+        Self::Covers,
+        Self::Measures,
+    ];
+
     /// Wire token.
     #[must_use]
     pub fn as_str(self) -> &'static str {
@@ -183,6 +196,33 @@ pub enum Gap {
     Stale,
     /// No evidence in any discipline.
     Missing,
+}
+
+/// How recently entity events reported a node, as the store's
+/// `entities_current` view says. Ordered so the less alive state is the
+/// greater one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Liveness {
+    /// Reported within three of its report intervals, or reports none.
+    Live,
+    /// Three report intervals passed without a report.
+    Expired,
+    /// Reported as deleted.
+    Gone,
+}
+
+impl Liveness {
+    /// Parse the token the store gives.
+    #[must_use]
+    pub fn parse(token: &str) -> Option<Self> {
+        match token {
+            "live" => Some(Self::Live),
+            "expired" => Some(Self::Expired),
+            "gone" => Some(Self::Gone),
+            _ => None,
+        }
+    }
 }
 
 /// Something about a node the reader should not trust at face value.
@@ -305,6 +345,9 @@ pub struct StarNode {
     pub rollup: Option<Rollup>,
     /// Known only from a declaration (manifest or topology file).
     pub declared: bool,
+    /// How recently entity events reported this workload; `None` when
+    /// none did, and always while entity events are off.
+    pub liveness: Option<Liveness>,
     /// Number of nodes whose spine parent is this node.
     pub children: usize,
     /// Collapsed node count, for clusters.
@@ -339,6 +382,7 @@ impl StarNode {
             flags: Vec::new(),
             rollup: None,
             declared: false,
+            liveness: None,
             children: 0,
             members: None,
         }

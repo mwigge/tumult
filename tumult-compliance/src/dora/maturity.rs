@@ -1062,11 +1062,15 @@ mod tests {
         assert!((m.index - 4.4381).abs() < 5e-4, "{}", m.index);
 
         let portfolio = matrix.portfolio(None);
-        assert_eq!(round2(portfolio.unknown), 0.05);
+        // 0.05 and 0.94 before the Art. 8 rows of registry 2026.12: the
+        // bank holds no record that cites them, so 8(1) is a gap on every
+        // function and the five attestation rows are unknown. With four
+        // attestation rows, before Art. 8(5), it was 0.13 and 0.88.
+        assert_eq!(round2(portfolio.unknown), 0.15);
         // 0.96 before RTS 2024/1774 Art. 26: the bank tags no test with a
         // plan scenario, so the row is a gap on each critical or important
         // function.
-        assert_eq!(round2(portfolio.coverage.unwrap()), 0.94);
+        assert_eq!(round2(portfolio.coverage.unwrap()), 0.87);
     }
 
     #[test]
@@ -1076,22 +1080,46 @@ mod tests {
         let matrix = Matrix::build(&inputs, &params);
         let report = status::report(&matrix, None);
 
-        assert_eq!(report.rows.len(), 35, "applicable rows");
+        // 41 before Art. 8(5).
+        assert_eq!(report.rows.len(), 42, "applicable rows");
         let gaps: Vec<&str> = report
             .rows
             .iter()
             .filter(|r| r.standing == Standing::Gap)
             .map(|r| r.req.id)
             .collect();
-        assert_eq!(gaps, ["dora.art11.6b", "rts1774.art26", "dora.art28.8"]);
+        // The bank declares an assessment date for each function in the
+        // org file and holds no record that cites Art. 8(1).
+        assert_eq!(
+            gaps,
+            [
+                "dora.art8.1",
+                "dora.art11.6b",
+                "rts1774.art26",
+                "dora.art28.8"
+            ]
+        );
         let unknown: Vec<&str> = report
             .rows
             .iter()
             .filter(|r| r.standing == Standing::Unknown)
             .map(|r| r.req.id)
             .collect();
-        assert_eq!(unknown, ["dora.art5.2", "dora.art24.4"]);
-        assert_eq!(report.count(Standing::Meets), 30);
+        assert_eq!(
+            unknown,
+            [
+                "dora.art5.2",
+                "dora.art8.2",
+                "dora.art8.3",
+                "dora.art8.5",
+                "dora.art8.6",
+                "dora.art8.7",
+                "dora.art24.4"
+            ]
+        );
+        // Art. 8(4) meets: the bank's topology is observed and every
+        // service of each function is seen.
+        assert_eq!(report.count(Standing::Meets), 31);
 
         let exit_plan = report.row("dora.art28.8").unwrap();
         assert_eq!(
@@ -1114,8 +1142,8 @@ mod tests {
         assert!((operating / total - 13.0 / 15.0).abs() < 1e-9);
 
         let portfolio = matrix.portfolio(None);
-        assert_eq!(round2(portfolio.unknown), 0.05);
-        assert_eq!(round2(portfolio.coverage.unwrap()), 0.94);
+        assert_eq!(round2(portfolio.unknown), 0.15);
+        assert_eq!(round2(portfolio.coverage.unwrap()), 0.87);
     }
 
     /// A plan in the org file makes a row Designed. Lowering what the

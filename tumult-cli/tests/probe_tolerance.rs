@@ -8,7 +8,7 @@
 
 mod lab;
 
-use lab::{heal, inject, leave_marker, reads, result, step, Lab};
+use lab::{heal, hold_until_seen, inject, leave_marker, reads, result, step, Lab};
 use tumult_core::types::{ActivityStatus, ExperimentStatus, NfrState};
 
 const OUTSIDE: &str = "the output is outside the tolerance";
@@ -30,18 +30,14 @@ fn a_probe_of_the_method_that_reads_the_wrong_value_deviates_the_run() {
     assert!(lab.rolled_back(), "a deviation gets its rollback");
 }
 
-/// A step that keeps the fault in for a second and a half: the steady
-/// state, read once a second, sees the outage.
-fn hold() -> String {
-    step("hold", "action", "sleep 1.5")
-}
-
 #[test]
 fn the_fault_was_applied_so_recovery_is_still_measured() {
     let lab = Lab::with_state("ok");
-    let method = [inject(), reads("during", "ok"), hold(), heal()].concat();
+    // The fault stays in until the steady state, read once a second, saw
+    // the outage.
+    let method = [inject(), reads("during", "ok"), hold_until_seen(), heal()].concat();
 
-    let (_, journal) = lab.run(&method);
+    let (_, journal) = lab.run_seen(&method);
 
     assert_eq!(journal.status, ExperimentStatus::Deviated);
     assert_eq!(journal.hypothesis_met(), Some(true));
@@ -71,9 +67,9 @@ fn a_probe_of_the_method_that_reads_what_it_expects_completes_the_run() {
 fn a_probe_of_the_method_that_cannot_run_deviates_the_run() {
     let lab = Lab::with_state("ok");
     let broken = step("during", "probe", "exit 3");
-    let method = [inject(), broken, hold(), heal()].concat();
+    let method = [inject(), broken, hold_until_seen(), heal()].concat();
 
-    let (code, journal) = lab.run(&method);
+    let (code, journal) = lab.run_seen(&method);
 
     assert_eq!(code, Some(1));
     assert_eq!(journal.status, ExperimentStatus::Deviated);

@@ -138,6 +138,13 @@
 //!   evidence status) and the reporting-readiness facts;
 //!   `GET /api/dora/{article}?entity=` lists every evidence row behind
 //!   the cells of one article.
+//! * `POST /api/org`: the body is an org file. It is checked with the
+//!   parsers the daemon reads the file with (400 with the parser's
+//!   message), put in place of the daemon's org file in one step and read
+//!   again at once, so the next request sees the new units and owners;
+//!   answers `units`, `assignments` and `functions`. A read-only org file,
+//!   or none at the path the daemon reads, is 409 with the reason, and
+//!   nothing changes. Admin, with no environment scopes.
 //! * `GET /api/maturity?lei=&profile=&by=node|entity|org&env=` — the
 //!   internal maturity level (1–5, a house scale) with its pillars, gates
 //!   and history, and the per-node roll-up naming the nodes that cap it.
@@ -278,6 +285,10 @@ pub struct ApiState {
     forecast_slots: Arc<tokio::sync::Semaphore>,
     /// Star Map responses of the last 30 s, by parameters and scopes.
     starmap_cache: Arc<handlers::starmap_cache::StarMapCache>,
+    /// Entity events are on (`KRONIKA_ENTITY_EVENTS`): the Star Map reads
+    /// the deployments they reported. Stored entities outlive the flag, so
+    /// the map asks the flag, not the store.
+    entity_events: bool,
 }
 
 impl ApiState {
@@ -313,10 +324,12 @@ impl ApiState {
             forecast_breaker: Arc::default(),
             forecast_slots: Arc::new(tokio::sync::Semaphore::new(forecast::SIDECAR_SLOTS)),
             starmap_cache: Arc::default(),
+            entity_events: false,
         }
     }
 
     /// Score with this runtime (org file, manifests, response cache).
+    /// When it reads an org file, the org tree is the runtime's too.
     #[must_use]
     pub fn with_score_runtime(mut self, runtime: Arc<score::ScoreRuntime>) -> Self {
         self.score = runtime;
@@ -327,6 +340,16 @@ impl ApiState {
     #[must_use]
     pub fn score_runtime(&self) -> &Arc<score::ScoreRuntime> {
         &self.score
+    }
+
+    /// The org tree in force. With an org file it is the score runtime's,
+    /// read at start and on each reload, so an edit to the units and
+    /// assignments shows without a restart. Without one, it is the tree
+    /// this state was built with. Take it once per request.
+    pub(crate) fn org(&self) -> Arc<tumult_compliance::OrgTree> {
+        self.score
+            .org_tree()
+            .unwrap_or_else(|| Arc::clone(&self.org))
     }
 
     /// How long a failing forecasting sidecar is skipped before it is
@@ -422,6 +445,16 @@ impl ApiState {
         self
     }
 
+    /// Show the Kubernetes deployments that entity events reported on the
+    /// Star Map, each with its liveness. The daemon passes whether
+    /// `KRONIKA_ENTITY_EVENTS` is on; off, the default, leaves the map as
+    /// it is without them.
+    #[must_use]
+    pub fn with_entity_events(mut self, on: bool) -> Self {
+        self.entity_events = on;
+        self
+    }
+
     /// Point the passive risk scanner at a directory of Kubernetes manifests.
     #[must_use]
     pub fn with_manifests_dir(mut self, dir: Option<PathBuf>) -> Self {
@@ -436,10 +469,11 @@ impl ApiState {
     }
 
     /// Daemon constructor: reports live in `<db dir>/reports`, LLM configured
-    /// from `KRONIKA_LLM_*` env vars. The org tree loads from
-    /// `KRONIKA_ORG_FILE`, defaulting to `<db dir>/org.yaml`; a missing file
-    /// means an empty tree (everything rolls up under `(unassigned)`) and an
-    /// invalid file logs a warning and falls back to empty. The autopilot
+    /// from `KRONIKA_LLM_*` env vars. The org tree is the score runtime's,
+    /// read from `KRONIKA_ORG_FILE`, defaulting to `<db dir>/org.yaml`, at
+    /// start and on each reload; a missing file means an empty tree
+    /// (everything rolls up under `(unassigned)`), and a refused file keeps
+    /// the last valid tree (see [`score::ScoreRuntime::org_tree`]). The autopilot
     /// policy gating T3 approvals loads from `KRONIKA_AUTOPILOT_POLICY`
     /// (path to a policy TOML); unset or unreadable/invalid means `None` —
     /// fail closed, T3 approvals are refused.
@@ -454,16 +488,7 @@ impl ApiState {
         let reports_dir = db_path
             .parent()
             .map_or_else(|| PathBuf::from("reports"), |d| d.join("reports"));
-        let org_path = org_file_path(&db_path);
-        let score_org_file = org_path.clone();
-        let org = org_path
-            .filter(|p| p.exists())
-            .map_or_else(tumult_compliance::OrgTree::empty, |p| {
-                tumult_compliance::OrgTree::load(&p).unwrap_or_else(|e| {
-                    tracing::warn!(path = %p.display(), error = %e, "invalid org file; using empty tree");
-                    tumult_compliance::OrgTree::empty()
-                })
-            });
+        let score_org_file = org_file_path(&db_path);
         let autopilot_policy = std::env::var_os("KRONIKA_AUTOPILOT_POLICY").and_then(|p| {
             let path = PathBuf::from(p);
             let loaded = std::fs::read_to_string(&path)
@@ -485,7 +510,8 @@ impl ApiState {
             metrics_dir,
             reports_dir,
             Arc::new(tumult_intelligence::llm::OpenAiCompatClient::from_env()),
-            org,
+            // Unused while the score runtime reads an org file.
+            tumult_compliance::OrgTree::empty(),
             ingest,
             runs,
             autopilot_policy,
@@ -566,6 +592,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/starmap", get(handlers::starmap::starmap))
         .route("/api/ask", post(ask::ask))
         .route("/api/scores/tree", get(scores_tree))
+        .route("/api/org", post(handlers::org::load))
         .route("/api/gate/{target}", get(handlers::gate::gate))
         .route("/api/risks", get(handlers::risks::risks))
         .route("/api/risks/{id}/suppress", post(handlers::risks::suppress))

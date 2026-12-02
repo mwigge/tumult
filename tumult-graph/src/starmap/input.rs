@@ -4,6 +4,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::model::Liveness;
+
 /// One unit of the organisation tree. The root has an empty `path`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct OrgUnitRow {
@@ -97,6 +99,17 @@ pub struct WorkloadRow {
     pub namespace: String,
     pub kind: String,
     pub labels: BTreeMap<String, String>,
+}
+
+/// One Kubernetes deployment that entity events reported: the current
+/// state of one `k8s.deployment` entity.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeploymentRow {
+    pub namespace: String,
+    pub name: String,
+    /// `None` when the sender named no environment.
+    pub environment: Option<String>,
+    pub liveness: Liveness,
 }
 
 /// An active suppression of one risk.
@@ -230,6 +243,9 @@ pub struct StarInputs {
     pub peers: Vec<PeerRow>,
     pub systems: Vec<SystemRow>,
     pub workloads: Vec<WorkloadRow>,
+    /// Deployments that entity events reported; empty while entity
+    /// events are off.
+    pub deployments: Vec<DeploymentRow>,
     pub risks: Vec<RiskRow>,
     pub definitions: Vec<DefinitionRow>,
     pub runs: Vec<RunRow>,

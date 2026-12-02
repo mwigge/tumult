@@ -18,7 +18,7 @@
     import { disciplineLabel } from '#lib/coverage.js';
     import { experimentDurationNs } from '#lib/duration.js';
     import { COMPLIANCE_SCORE, COMPLIANCE_SCORE_LINE } from '#lib/score-names.js';
-    import { concentrationNote, flagText, rollupLines } from '#lib/starmap/style.js';
+    import { concentrationNote, flagText, livenessText, rollupLines } from '#lib/starmap/style.js';
     import type { SameLine } from '#lib/starmap/same.js';
     import { targetQuery } from '#lib/manual.js';
     import Badge from './Badge.svelte';
@@ -197,6 +197,10 @@
             {#if node.gap}
                 <dt>gap</dt>
                 <dd>{node.gap === 'missing' ? 'no evidence' : 'stale evidence'}</dd>
+            {/if}
+            {#if node.liveness}
+                <dt>liveness</dt>
+                <dd>{livenessText(node.liveness)}</dd>
             {/if}
             {#if node.members !== null}
                 <dt>collapsed</dt>
