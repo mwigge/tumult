@@ -145,6 +145,8 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("POST", "/api/runs/{id}/break-glass", Role::Admin),
     // Admin: removing stored entities with their history.
     ("DELETE", "/api/entities", Role::Admin),
+    // Admin: replacing the org file.
+    ("POST", "/api/org", Role::Admin),
     // Admin: user and token management.
     ("POST", "/api/users", Role::Admin),
     ("POST", "/api/users/{id}/role", Role::Admin),

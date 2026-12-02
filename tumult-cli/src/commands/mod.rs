@@ -16,6 +16,7 @@ mod load;
 mod manual;
 mod mcp;
 mod new;
+mod org;
 mod perf;
 mod recommend;
 mod report;
@@ -65,6 +66,7 @@ pub use compliance::cmd_compliance;
 pub use init::cmd_init;
 pub use mcp::{cmd_mcp_serve, Transport as McpTransportKind};
 pub use new::{cmd_new, cmd_templates};
+pub use org::cmd_org_check;
 pub use topology::{
     cmd_topology_discover_k8s, cmd_topology_import, cmd_topology_lineage, cmd_topology_map,
     cmd_topology_recommend, cmd_topology_suggest, SuggestRange,

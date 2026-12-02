@@ -5,8 +5,9 @@
 //! The handler only gathers rows: the service catalogue, the call graph
 //! and the calls to external peers from spans, runs and manual records
 //! in the window, the risk scan (which brings coverage, posture and the
-//! manifests), the `ChaosGraph` tables, the function register and
-//! `org.yaml`. [`tumult_graph::starmap::assemble`] turns them into the
+//! manifests), the `ChaosGraph` tables, the function register,
+//! `org.yaml` and, while entity events are on, the deployments they
+//! reported. [`tumult_graph::starmap::assemble`] turns them into the
 //! response. Nothing is persisted.
 //!
 //! Scoped principals see only their environments: every query filters on
@@ -39,14 +40,14 @@ use tumult_compliance::dora::HouseParams;
 use tumult_compliance::org::glob_match;
 use tumult_compliance::OrgTree;
 use tumult_graph::starmap::{
-    assemble, ArticleRow, CallRow, CoverFrom, CoverRow, DefinitionRow, DependsRow, ExperimentRow,
-    FunctionRow, GapRow, OrgUnitRow, PeerRow, PostureRow, RiskRow, RiskSubject, RunRow, ServiceRow,
-    StarInputs, StarKind, StarMap, StarQuery, SuppressionRow, SystemRow, WorkloadRow,
-    DEFAULT_BUDGET, MAX_BUDGET, MAX_DEPTH,
+    assemble, ArticleRow, CallRow, CoverFrom, CoverRow, DefinitionRow, DependsRow, DeploymentRow,
+    ExperimentRow, FunctionRow, GapRow, Liveness, OrgUnitRow, PeerRow, PostureRow, RiskRow,
+    RiskSubject, RunRow, ServiceRow, StarInputs, StarKind, StarMap, StarQuery, SuppressionRow,
+    SystemRow, WorkloadRow, DEFAULT_BUDGET, MAX_BUDGET, MAX_DEPTH,
 };
 use tumult_lake::bind::{Binds, Bound};
 use tumult_lake::{scope, IctRegister, Reader, RunVerdict};
-use tumult_risk::{CoverageStatus, Inputs, Report, Risk};
+use tumult_risk::{CoverageStatus, Inputs, Report, Risk, EXTERNAL_SUBJECT};
 
 use crate::auth::Principal;
 use crate::error::{bad_request, forbidden, ApiError};
@@ -64,6 +65,11 @@ const DEFAULT_RANGE: &str = "7d";
 const INCLUDE_RUNS: &str = "runs";
 /// Namespace a manifest without one deploys to.
 const DEFAULT_NAMESPACE: &str = "default";
+/// The entity type of a Kubernetes deployment.
+const DEPLOYMENT_TYPE: &str = "k8s.deployment";
+/// Where a deployment entity's description holds its namespace and name.
+const NAMESPACE_PATH: &str = "$.\"k8s.namespace.name\"";
+const DEPLOYMENT_PATH: &str = "$.\"k8s.deployment.name\"";
 /// Most rows read from one `ChaosGraph` table. Those tables hold the
 /// whole history, not a window, so the read is capped; a map built from
 /// a capped read says `truncated`.
@@ -89,11 +95,11 @@ pub(crate) struct StarMapParams {
 }
 
 /// The time window and environments every query is confined to.
-struct Window {
-    from_ns: i64,
-    to_ns: i64,
+pub(super) struct Window {
+    pub(super) from_ns: i64,
+    pub(super) to_ns: i64,
     /// Empty means every environment.
-    envs: Vec<String>,
+    pub(super) envs: Vec<String>,
 }
 
 /// What a valid request asks for. It carries no time: the window is
@@ -435,6 +441,53 @@ fn services(
         .collect())
 }
 
+/// The deployments entity events reported, each as its current state
+/// with its liveness, last received since the window opened. The
+/// namespace and name are read from the description, where the
+/// Collector's `k8s_cluster` receiver writes them. An entity that names
+/// no environment is in no scope, as for the entity list.
+fn deployments_sql(window: &Window) -> Bound {
+    let mut binds = Binds::new();
+    let namespace = binds.text(NAMESPACE_PATH);
+    let name = binds.text(DEPLOYMENT_PATH);
+    let entity_type = binds.text(DEPLOYMENT_TYPE);
+    let from = binds.text(&window.from_ns.to_string());
+    let scope = scope::and(scope::in_list("environment", &window.envs, &mut binds));
+    let sql = format!(
+        "SELECT json_extract_string(description, CAST({namespace} AS VARCHAR)) AS namespace, \
+         json_extract_string(description, CAST({name} AS VARCHAR)) AS name, \
+         environment, liveness \
+         FROM entities_current \
+         WHERE entity_type = CAST({entity_type} AS VARCHAR) \
+         AND last_received_ns >= CAST({from} AS BIGINT){scope}"
+    );
+    Bound { sql, binds }
+}
+
+/// The deployments of [`deployments_sql`]; none while entity events are
+/// off, whatever the store holds from a time they were on.
+fn deployments(
+    reader: &Reader,
+    window: &Window,
+    entity_events: bool,
+) -> Result<Vec<DeploymentRow>, String> {
+    if !entity_events {
+        return Ok(Vec::new());
+    }
+    let found = bound_rows(reader, &deployments_sql(window))?;
+    Ok(found
+        .iter()
+        .filter_map(|row| {
+            Some(DeploymentRow {
+                namespace: text(row, "namespace")?,
+                name: text(row, "name")?,
+                environment: text(row, "environment"),
+                liveness: Liveness::parse(row.get("liveness")?.as_str()?)?,
+            })
+        })
+        .collect())
+}
+
 /// Q2, observed calls: a child span whose parent belongs to another
 /// service, as [`tumult_lake::calls::service_calls_sql`] reads them.
 /// Scoped requests need both ends in an allowed environment.
@@ -486,8 +539,8 @@ const PEER_NAME_SQL: &str = concat!(
 /// a short window skips the row groups of older spans. The client spans of the runner are left out.
 /// Errors are counted on the client span: the peer sent nothing. Every
 /// value is bound; scoped requests need the caller in an allowed
-/// environment.
-fn peers_sql(window: &Window) -> Bound {
+/// environment. The risk scan reads its untested peers from the same rows.
+pub(super) fn peers_sql(window: &Window) -> Bound {
     let mut binds = Binds::new();
     let runner = binds.text(RUNNER_SERVICE);
     let from = binds.text(&window.from_ns.to_string());
@@ -706,11 +759,21 @@ fn subjects(inputs: &Inputs) -> BTreeMap<String, RiskSubject> {
     workloads.chain(definitions).collect()
 }
 
+/// The subject of a risk about an untested external peer: its `ext`
+/// node, never a service or a system of the same name.
+fn peer_subject(risk: &Risk) -> Option<RiskSubject> {
+    let peer = risk.rule == "untested_dependency" && risk.subject == EXTERNAL_SUBJECT;
+    if !peer {
+        return None;
+    }
+    risk.target.clone().map(RiskSubject::Peer)
+}
+
 fn risk_row(risk: &Risk, subjects: &BTreeMap<String, RiskSubject>) -> RiskRow {
     RiskRow {
         target: risk.target.clone(),
         environment: risk.environment.clone(),
-        subject: subjects.get(&risk.subject).cloned(),
+        subject: peer_subject(risk).or_else(|| subjects.get(&risk.subject).cloned()),
         severity: risk.severity.as_str().to_string(),
         recommended_kind: risk.recommended_kind.clone(),
         suppression: risk.suppression.as_ref().map(|s| SuppressionRow {
@@ -865,8 +928,16 @@ fn load(
     org: &OrgTree,
     caps: Caps,
     params: &HouseParams,
+    entity_events: bool,
 ) -> Result<StarInputs, String> {
-    let risk_inputs = risks::gather(reader, window.to_ns, &window.envs, manifests_dir, params)?;
+    let risk_inputs = risks::gather(
+        reader,
+        window.to_ns,
+        window.from_ns,
+        &window.envs,
+        manifests_dir,
+        params,
+    )?;
     let report = tumult_risk::scan(&risk_inputs);
     let levels = conformance::levels(reader, window.from_ns, &window.envs)?;
     let (covers, cut_covers) = covers(reader, window, caps.covers)?;
@@ -882,6 +953,7 @@ fn load(
         peers,
         systems: systems(&risk_inputs, &report),
         workloads: workloads(&risk_inputs),
+        deployments: deployments(reader, window, entity_events)?,
         risks: risk_rows(&risk_inputs, &report),
         definitions: definitions(&risk_inputs),
         runs: runs(reader, window)?,
@@ -1004,9 +1076,10 @@ fn respond(map: &CachedMap, headers: &HeaderMap) -> Response {
 
 /// Read, assemble and serialise on the blocking pool.
 async fn build(state: &ApiState, query: StarQuery, window: Window) -> Result<CachedMap, ApiError> {
-    let org = Arc::clone(&state.org);
+    let org = state.org();
     let manifests_dir: Option<PathBuf> = state.manifests_dir().cloned();
     let params = state.score_runtime().params();
+    let entity_events = state.entity_events;
     let parent = tracing::Span::current();
     with_reader(&state.db_path, move |reader| {
         let caps = Caps {
@@ -1020,6 +1093,7 @@ async fn build(state: &ApiState, query: StarQuery, window: Window) -> Result<Cac
             &org,
             caps,
             &params,
+            entity_events,
         )?;
         let map = assemble_traced(&parent, &inputs, &query, window.envs.len());
         serde_json::to_vec(&map)
@@ -1073,6 +1147,9 @@ pub(crate) async fn starmap(
     let plan = validate(params, &principal)?;
     let key = cache_key(&plan.query, &principal.env_scopes);
     let max_age = max_age(&headers);
+    // A reload of the org file is no API write: the cache follows it here.
+    let org_version = state.score_runtime().org_version();
+    state.starmap_cache.follow_org(org_version);
     let read = |query, window| build(&state, query, window);
     let map = cached(&state.starmap_cache, &key, max_age, plan, read).await?;
     Ok(respond(&map, &headers))
@@ -1103,6 +1180,8 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         manual_refs_sql(&prod),
         capped_sql(&nodes_of_kind_sql("compliance_article"), 5_000),
         capped_sql(&nodes_of_kind_sql("coverage_gap"), 5_000),
+        deployments_sql(&open),
+        deployments_sql(&prod),
     ]
 }
 
@@ -1346,7 +1425,8 @@ mod tests {
         let org = OrgTree::empty();
         let read = |caps: Caps| {
             let params = HouseParams::default();
-            let inputs = load(&reader, &any_time(), None, &org, caps, &params).expect("load");
+            let inputs =
+                load(&reader, &any_time(), None, &org, caps, &params, false).expect("load");
             (
                 inputs.truncated,
                 assemble(&inputs, &StarQuery::default()).truncated,

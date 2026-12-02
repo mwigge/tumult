@@ -19,10 +19,12 @@ use serde_json::Value;
 use tumult_core::types::{ExperimentStatus, GameDay, GameDayJournal, Journal};
 
 /// The target `$1` says `ok` until a fault writes `down` to its state file.
-/// Once it is down it heals itself on read number `$2`.
+/// Once it is down it heals itself on read number `$2`. Each read adds a
+/// line to `$1.log`.
 const TARGET: &str = r#"state="$1.state"
 test -f "$state" || echo ok > "$state"
 cat "$state"
+echo read >> "$1.log"
 grep -q down "$state" || exit 0
 echo read >> "$1.reads"
 test "$(wc -l < "$1.reads")" -lt "$2" || echo ok > "$state"
@@ -99,12 +101,13 @@ fn journal(lab: &Lab) -> GameDayJournal {
 }
 
 /// A method that takes the target `name` down. The run reads its target
-/// once when the method starts. The fault comes half a second later, so
-/// every read of a target that is down is a read of the recovery that
-/// follows the method.
+/// once before the method and once when the method starts. The fault
+/// waits until both reads are done, so every read of a target that is
+/// down is a read of the recovery that follows the method.
 fn down(name: &str) -> String {
+    let settle = format!("until test $(wc -l < {name}.log) -ge 2; do sleep 0.05; done");
     [
-        step("settle", "action", "sleep 0.5"),
+        step_within("settle", "action", &settle, 30.0),
         step("fault", "action", &format!("echo down > {name}.state")),
     ]
     .concat()
@@ -132,7 +135,8 @@ fn the_recovery_score_is_the_share_of_runs_that_came_back_within_the_target() {
                 "stays-up",
                 experiment("stays-up", &step("fault", "action", "true"), 1),
             ),
-            // Down on the first read, back on the second, one second later.
+            // Down on the first read, back on the second, one pause of a
+            // second later: within the two seconds of the target.
             ("back-fast", experiment("back-fast", &down("back-fast"), 1)),
             (
                 "back-fast-too",
@@ -155,7 +159,7 @@ fn the_recovery_score_is_the_share_of_runs_that_came_back_within_the_target() {
     assert_eq!(recoveries[0], None, "stays-up: {recoveries:?}");
     for fast in [1, 2] {
         assert!(
-            recoveries[fast].is_some_and(|s| (0.5..1.5).contains(&s)),
+            recoveries[fast].is_some_and(|s| (0.5..2.0).contains(&s)),
             "back-fast: {recoveries:?}"
         );
     }
@@ -475,11 +479,11 @@ fn gameday_run(lab: &Lab) -> Command {
 #[test]
 fn a_game_day_waits_for_its_load_and_no_longer() {
     let lab = Lab::with_state("ok");
-    // The one run takes under a second. The load is planned for three: a
+    // The one run takes two seconds. The load is planned for three: a
     // second of two users, a second of four, a second of two again. Each
     // second is a window of its own, and a load that is stopped starts no
     // further window.
-    let fault = step("fault", "action", "sleep 0.7");
+    let fault = step("fault", "action", "sleep 2");
     let spike = "  profile:\n    type: spike\n    peak_vus: 4\n    after_s: 1.0\n    hold_s: 1.0\n";
     write_gameday(
         &lab,
@@ -492,8 +496,10 @@ fn a_game_day_waits_for_its_load_and_no_longer() {
     let printed = String::from_utf8_lossy(&output.stdout);
     assert!(output.status.success(), "{printed}");
     let journal = journal(&lab);
+    // The game day lasts as long as its load, not as the run and the load
+    // one after the other: five seconds.
     assert!(
-        (3.0..4.0).contains(&journal.duration_s),
+        (3.0..5.0).contains(&journal.duration_s),
         "the game day took {}s for a load of 3s",
         journal.duration_s
     );

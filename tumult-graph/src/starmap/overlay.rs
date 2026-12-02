@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use super::build::{def_id, in_scope, keep_max, svc_id, sys_id, Builder};
+use super::build::{def_id, ext_id, in_scope, keep_max, svc_id, sys_id, Builder};
 use super::ids;
 use super::input::{RiskRow, RiskSubject};
 use super::model::{Evidence, Gap, RiskSummary, StarKind, StarRel};
@@ -141,13 +141,15 @@ impl Builder<'_> {
     }
 
     /// The node a risk belongs to: its subject when that is a workload
-    /// or a definition, else its target system, else the service.
+    /// or a definition, else its target system, else the service. A risk
+    /// about an external peer belongs to its `ext` node or to none, never
+    /// to a service of the same name.
     fn risk_node(&self, risk: &RiskRow) -> Option<String> {
         let by_subject = risk
             .subject
             .as_ref()
             .and_then(|subject| self.subject_node(subject));
-        if by_subject.is_some() {
+        if by_subject.is_some() || matches!(risk.subject, Some(RiskSubject::Peer(_))) {
             return by_subject;
         }
         let target = risk.target.as_deref()?;
@@ -183,6 +185,10 @@ impl Builder<'_> {
                 return self.workload_named(namespace, name);
             }
             RiskSubject::Definition(definition) => definition,
+            RiskSubject::Peer(peer) => {
+                let id = ext_id(peer);
+                return self.graph.has(&id).then_some(id);
+            }
         };
         let by_id = def_id(definition);
         if self.graph.has(&by_id) {

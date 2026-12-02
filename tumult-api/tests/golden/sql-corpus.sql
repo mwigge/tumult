@@ -667,6 +667,9 @@ SELECT c.service_name AS service, COUNT(DISTINCT p.service_name) AS callers, COU
 -- tumult-api/src/handlers/risks.rs:dependencies_sql(&["prod".to_string()])
 SELECT c.service_name AS service, COUNT(DISTINCT p.service_name) AS callers, COUNT(*) AS calls FROM spans c JOIN spans p ON c.parent_span_id = p.span_id WHERE p.service_name <> c.service_name AND c.service_name <> '' AND EXISTS (SELECT 1 FROM spans se WHERE se.trace_id = c.trace_id AND se.target_environment IN ($1)) GROUP BY 1 ORDER BY 1;
 
+-- tumult-api/src/handlers/risks.rs:peer_dependencies_sql(&Window { from_ns: 0, to_ns: DAY_NS, envs: vec!["prod".to_string()], })
+SELECT p.peer AS service, COUNT(*) AS callers, CAST(SUM(p.calls) AS BIGINT) AS calls FROM (SELECT k.client AS client, k.peer AS peer, MIN(k.technology) AS technology, MIN(k.environment) AS environment, COUNT(*) AS calls, COUNT(*) FILTER (WHERE k.status_code = 'Error') AS errors, AVG(k.duration_ns) AS avg_duration_ns FROM (SELECT s.service_name AS client, COALESCE(NULLIF(trim(s.span_attrs['server.service.name']), ''), NULLIF(trim(s.span_attrs['service.peer.name']), ''), NULLIF(trim(s.span_attrs['peer.service']), ''), NULLIF(trim(s.span_attrs['db.namespace']), ''), NULLIF(lower(regexp_replace(regexp_replace(trim(s.span_attrs['server.address']), '^\[([^\]]*)\](:[0-9]+)?$', '\1'), '^([^:]*):[0-9]+$', '\1')), '')) AS peer, NULLIF(trim(s.span_attrs['db.system.name']), '') AS technology, NULLIF(s.target_environment, '') AS environment, s.status_code, s.duration_ns FROM spans s WHERE upper(s.span_kind) = 'CLIENT' AND s.service_name <> '' AND s.service_name <> $1 AND s.ts_ns >= CAST($2 AS BIGINT) AND s.ts_ns < CAST($3 AS BIGINT) AND s.target_environment IN ($5) AND NOT EXISTS (SELECT 1 FROM spans ch WHERE ch.trace_id = s.trace_id AND ch.parent_span_id = s.span_id AND ch.ts_ns >= CAST($4 AS BIGINT))) AS k WHERE k.peer IS NOT NULL GROUP BY 1, 2) AS p GROUP BY 1 ORDER BY 1;
+
 -- tumult-api/src/handlers/starmap.rs:services_sql(&open)
 SELECT service_name AS service, NULLIF(resource_attrs['ict.entity.id'], '') AS entity_id, NULLIF(resource_attrs['ict.entity.tier'], '') AS entity_tier, NULLIF(resource_attrs['ict.entity.owner'], '') AS entity_owner, NULLIF(target_system, '') AS system, NULLIF(resource_attrs['resilience.target.component'], '') AS component, NULLIF(target_environment, '') AS environment, NULLIF(resource_attrs['k8s.namespace.name'], '') AS k8s_namespace, NULLIF(resource_attrs['k8s.deployment.name'], '') AS k8s_deployment, MAX(service_version) AS version, COUNT(*) AS spans, MAX(ts_ns) AS last_seen_ns FROM spans WHERE ts_ns >= 1774900000000000000 AND ts_ns < 1774986400000000000 AND service_name <> '' AND span_name <> 'resilience.experiment' GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9;
 
@@ -723,6 +726,12 @@ SELECT id, label FROM graph_nodes WHERE kind = 'compliance_article' ORDER BY ALL
 
 -- tumult-api/src/handlers/starmap.rs:capped_sql(&nodes_of_kind_sql("coverage_gap"), 5_000)
 SELECT id, label FROM graph_nodes WHERE kind = 'coverage_gap' ORDER BY ALL LIMIT 5001;
+
+-- tumult-api/src/handlers/starmap.rs:deployments_sql(&open)
+SELECT json_extract_string(description, CAST($1 AS VARCHAR)) AS namespace, json_extract_string(description, CAST($2 AS VARCHAR)) AS name, environment, liveness FROM entities_current WHERE entity_type = CAST($3 AS VARCHAR) AND last_received_ns >= CAST($4 AS BIGINT);
+
+-- tumult-api/src/handlers/starmap.rs:deployments_sql(&prod)
+SELECT json_extract_string(description, CAST($1 AS VARCHAR)) AS namespace, json_extract_string(description, CAST($2 AS VARCHAR)) AS name, environment, liveness FROM entities_current WHERE entity_type = CAST($3 AS VARCHAR) AND last_received_ns >= CAST($4 AS BIGINT) AND environment IN ($5);
 
 -- tumult-api/src/handlers/topology.rs:service_nodes_sql(&window)
 SELECT 'svc:' || replace(replace(replace(service_name, '%', '%25'), '/', '%2F'), '|', '%7C') AS id, service_name AS name, 'service' AS type, COUNT(*) AS runs, COUNT(*) FILTER (WHERE status_code = 'Error') AS errors, AVG(duration_ns) AS avg_duration_ns FROM spans WHERE service_name <> '' AND ts_ns >= 1774900000000000000 AND ts_ns < 1774986400000000000 AND EXISTS (SELECT 1 FROM spans se WHERE se.trace_id = spans.trace_id AND se.target_environment IN ($1)) GROUP BY 1, 2;
