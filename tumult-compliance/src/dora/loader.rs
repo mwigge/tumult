@@ -1232,6 +1232,22 @@ functions:
     }
 
     #[test]
+    fn a_retired_function_is_not_scored() {
+        let org = ORG.replace("tier: important\n", "tier: important\n    retired: true\n");
+        let (_dir, store) = store_with(&org);
+        let loaded = loaded(&store, request(&[]));
+        let ids: Vec<&str> = loaded
+            .inputs
+            .functions
+            .iter()
+            .map(|f| f.id.as_str())
+            .collect();
+        assert_eq!(ids, ["cif-0001"]);
+        assert!(loaded.register.iter().all(|f| f.function_id == "cif-0001"));
+        assert_eq!(loaded.register.len(), 2);
+    }
+
+    #[test]
     fn a_declared_glob_that_matches_nothing_is_a_silent_service() {
         let (_dir, store) = store_with(ORG);
         seed(&store, &[spine_span("payments-api", NOW - DAY_NS)], &[]);
