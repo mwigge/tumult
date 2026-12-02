@@ -970,6 +970,36 @@ async fn the_client_spans_of_the_runner_name_no_peer() {
 }
 
 #[tokio::test]
+async fn the_client_spans_of_the_runner_in_the_demo_name_no_peer() {
+    let srv = spawn_server().await;
+    seed_services(&srv).await;
+    // In the demo the runner reports as `tumult-mcp`: it runs the
+    // experiments in the container of the MCP server.
+    let target = [
+        ("db.system.name", "postgresql"),
+        ("server.address", "demo-postgres"),
+    ];
+    let runner = Svc {
+        service: "tumult-mcp",
+        system: "demo-postgres",
+        ..Svc::default()
+    };
+    insert_spans(
+        &srv,
+        vec![
+            client_span(&runner, "probe", &target),
+            client_span(&checkout(), "co-1", &[("db.namespace", "orders")]),
+        ],
+    )
+    .await;
+
+    let (status, body) = get(&srv.base, "/api/starmap?range=24h").await;
+
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(ext_ids(&body), ["ext:orders"]);
+}
+
+#[tokio::test]
 async fn a_client_span_that_a_service_answers_is_a_call_and_not_a_peer() {
     let srv = spawn_server().await;
     seed_services(&srv).await;
@@ -1139,6 +1169,35 @@ async fn an_external_peer_that_nothing_tests_is_an_untested_dependency_of_its_ow
     );
     let detail = risk["detail"].as_str().unwrap();
     assert!(detail.contains("the external peer payments-db"), "{detail}");
+}
+
+#[tokio::test]
+async fn the_risk_scan_takes_no_untested_peer_from_the_runner_in_the_demo() {
+    let srv = spawn_server().await;
+    // In the demo the runner reports as `tumult-mcp`. Its probe of the
+    // database it tests is not a call of the system.
+    let runner = Svc {
+        service: "tumult-mcp",
+        system: "demo-postgres",
+        ..Svc::default()
+    };
+    let probe = [
+        ("db.system.name", "postgresql"),
+        ("server.address", "demo-postgres"),
+    ];
+    insert_spans(
+        &srv,
+        vec![
+            client_span(&runner, "probe", &probe),
+            client_span(&checkout(), "co-1", &[("db.namespace", "orders")]),
+        ],
+    )
+    .await;
+
+    let (status, report) = get(&srv.base, "/api/risks").await;
+
+    assert_eq!(status, 200, "{report}");
+    assert_eq!(untested_peers(&report), ["orders"]);
 }
 
 #[tokio::test]

@@ -79,9 +79,11 @@ const GRAPH_ROW_LIMIT: usize = 50_000;
 /// spellings (an IP, a pod name); no map shows more nodes than the
 /// largest budget, so the read stops there and the map says `truncated`.
 const PEER_ROW_LIMIT: usize = MAX_BUDGET;
-/// The service name of the runner. Its client spans are probes of the
-/// systems it tests, not calls the system makes, so they name no peer.
-const RUNNER_SERVICE: &str = "tumult";
+/// The service names the runner reports as: `tumult`, and `tumult-mcp`
+/// in the demo, where the experiments run in the container of the MCP
+/// server. Their client spans are probes of the systems they test, not
+/// calls the system makes, so they name no peer.
+const RUNNER_SERVICES: &[&str] = &["tumult", "tumult-mcp"];
 
 #[derive(Deserialize)]
 pub(crate) struct StarMapParams {
@@ -542,7 +544,11 @@ const PEER_NAME_SQL: &str = concat!(
 /// environment. The risk scan reads its untested peers from the same rows.
 pub(super) fn peers_sql(window: &Window) -> Bound {
     let mut binds = Binds::new();
-    let runner = binds.text(RUNNER_SERVICE);
+    let runners = RUNNER_SERVICES
+        .iter()
+        .map(|name| binds.text(name))
+        .collect::<Vec<_>>()
+        .join(", ");
     let from = binds.text(&window.from_ns.to_string());
     let to = binds.text(&window.to_ns.to_string());
     let child_from = binds.text(&(window.from_ns - PARENT_LOOKBACK_NS).to_string());
@@ -561,7 +567,7 @@ pub(super) fn peers_sql(window: &Window) -> Bound {
          NULLIF(s.target_environment, '') AS environment, s.status_code, s.duration_ns \
          FROM spans s \
          WHERE upper(s.span_kind) = 'CLIENT' AND s.service_name <> '' \
-         AND s.service_name <> {runner} \
+         AND s.service_name NOT IN ({runners}) \
          AND s.ts_ns >= CAST({from} AS BIGINT) AND s.ts_ns < CAST({to} AS BIGINT){scope} \
          AND NOT EXISTS (SELECT 1 FROM spans ch WHERE ch.trace_id = s.trace_id \
          AND ch.parent_span_id = s.span_id AND ch.ts_ns >= CAST({child_from} AS BIGINT))) AS k \
@@ -1589,16 +1595,17 @@ mod tests {
         assert!(q.sql.contains("m.target_environment IN ($3, $4)"));
         assert_eq!(q.binds.params(), ["demo", "o'hare", "demo", "o'hare"]);
         let q = peers_sql(&window);
-        assert!(q.sql.contains("s.service_name <> $1"));
+        assert!(q.sql.contains("s.service_name NOT IN ($1, $2)"));
         assert!(q
             .sql
-            .contains("s.ts_ns >= CAST($2 AS BIGINT) AND s.ts_ns < CAST($3 AS BIGINT)"));
-        assert!(q.sql.contains("s.target_environment IN ($5, $6)"));
+            .contains("s.ts_ns >= CAST($3 AS BIGINT) AND s.ts_ns < CAST($4 AS BIGINT)"));
+        assert!(q.sql.contains("s.target_environment IN ($6, $7)"));
         let child_from = (100 - PARENT_LOOKBACK_NS).to_string();
         assert_eq!(
             q.binds.params(),
             [
                 "tumult",
+                "tumult-mcp",
                 "100",
                 "200",
                 child_from.as_str(),
@@ -1633,12 +1640,12 @@ mod tests {
         );
         let q = peers_sql(&window);
         assert!(
-            q.sql.contains("ch.ts_ns >= CAST($4 AS BIGINT)"),
+            q.sql.contains("ch.ts_ns >= CAST($5 AS BIGINT)"),
             "{}",
             q.sql
         );
         assert_eq!(
-            q.binds.params()[3],
+            q.binds.params()[4],
             hour.to_string(),
             "the answer is looked for from one hour before the window"
         );
