@@ -11,6 +11,8 @@ docs_local/
 openspec/
 node_modules/
 **/node_modules/
+scripts/__pycache__/
+**/__pycache__/
 target-deb-cp/
 target-win/
 
