@@ -724,6 +724,12 @@ SELECT id, label FROM graph_nodes WHERE kind = 'compliance_article' ORDER BY ALL
 -- tumult-api/src/handlers/starmap.rs:capped_sql(&nodes_of_kind_sql("coverage_gap"), 5_000)
 SELECT id, label FROM graph_nodes WHERE kind = 'coverage_gap' ORDER BY ALL LIMIT 5001;
 
+-- tumult-api/src/handlers/starmap.rs:deployments_sql(&open)
+SELECT json_extract_string(description, CAST($1 AS VARCHAR)) AS namespace, json_extract_string(description, CAST($2 AS VARCHAR)) AS name, environment, liveness FROM entities_current WHERE entity_type = CAST($3 AS VARCHAR) AND last_received_ns >= CAST($4 AS BIGINT);
+
+-- tumult-api/src/handlers/starmap.rs:deployments_sql(&prod)
+SELECT json_extract_string(description, CAST($1 AS VARCHAR)) AS namespace, json_extract_string(description, CAST($2 AS VARCHAR)) AS name, environment, liveness FROM entities_current WHERE entity_type = CAST($3 AS VARCHAR) AND last_received_ns >= CAST($4 AS BIGINT) AND environment IN ($5);
+
 -- tumult-api/src/handlers/topology.rs:service_nodes_sql(&window)
 SELECT 'svc:' || replace(replace(replace(service_name, '%', '%25'), '/', '%2F'), '|', '%7C') AS id, service_name AS name, 'service' AS type, COUNT(*) AS runs, COUNT(*) FILTER (WHERE status_code = 'Error') AS errors, AVG(duration_ns) AS avg_duration_ns FROM spans WHERE service_name <> '' AND ts_ns >= 1774900000000000000 AND ts_ns < 1774986400000000000 AND EXISTS (SELECT 1 FROM spans se WHERE se.trace_id = spans.trace_id AND se.target_environment IN ($1)) GROUP BY 1, 2;
 
