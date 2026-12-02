@@ -886,7 +886,7 @@ fn respond(map: &CachedMap, headers: &HeaderMap) -> Response {
 
 /// Read, assemble and serialise on the blocking pool.
 async fn build(state: &ApiState, query: StarQuery, window: Window) -> Result<CachedMap, ApiError> {
-    let org = Arc::clone(&state.org);
+    let org = state.org();
     let manifests_dir: Option<PathBuf> = state.manifests_dir().cloned();
     let params = state.score_runtime().params();
     let parent = tracing::Span::current();
@@ -952,6 +952,9 @@ pub(crate) async fn starmap(
     let plan = validate(params, &principal)?;
     let key = cache_key(&plan.query, &principal.env_scopes);
     let max_age = max_age(&headers);
+    // A reload of the org file is no API write: the cache follows it here.
+    let org_version = state.score_runtime().org_version();
+    state.starmap_cache.follow_org(org_version);
     let read = |query, window| build(&state, query, window);
     let map = cached(&state.starmap_cache, &key, max_age, plan, read).await?;
     Ok(respond(&map, &headers))
