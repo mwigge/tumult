@@ -220,14 +220,16 @@ is refused with 400.
 ### Star Map
 
 Route `/starmap`; old `/topology` links point to it. One graph of org units,
-ICT entities, systems, components, services, workloads and definitions, with
-three lenses (evidence, risk, conformance) and an evidence drawer per node.
+ICT entities, systems, components, services, external peers, workloads and
+definitions, with three lenses (evidence, risk, conformance) and an evidence
+drawer per node.
 Read the [Star Map guide](../guides/star-map.md).
 
 ![Star Map, risk lens](../images/3.0/screenshots/starmap-risk.png)
 
 - **Evidence:** spans, runs, verified manual records, accepted risks,
-  `org.yaml` and the manifests under `KRONIKA_MANIFESTS_DIR`.
+  `org.yaml` with its function register, the manifests under
+  `KRONIKA_MANIFESTS_DIR`, and entity events when they are on.
 - **Drawer of a system:** links to its manual records and to its DR page,
   with the target and environment of the system in the URL.
 - **API:** `GET /api/starmap`, and in the drawer `GET /api/gate/{target}`

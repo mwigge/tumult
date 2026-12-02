@@ -81,8 +81,8 @@ the one in the OpenTelemetry registry in December 2026.
   such as `postgresql`, is the technology of the node, never its name. So
   two Postgres databases stay two nodes.
 - The spans of Tumult's own runner (service `tumult`: probes, SSH,
-  ClickHouse) give no ext node. What the runner tests is not a dependency
-  of your system.
+  ClickHouse, and `tumult-mcp` in the demo) give no ext node. What the
+  runner tests is not a dependency of your system.
 - An ext node follows the rule of services: one node, in the smallest
   environment of its callers. It sits under its busiest caller.
 
@@ -102,8 +102,14 @@ node is a technical peer: a database, a broker or a host. One provider can
 stand behind many ext nodes, and an ext node can be your own. So Tumult
 never counts an ext node as a DORA provider.
 
+The `dora` block of an ext node counts the critical or important functions
+of the register that reach it through calls. It supports a concentration
+review. It is not a count of providers.
+
 ## Next
 
 - [Star Map data](../guides/star-map-data.md): where each kind and relation
   comes from.
 - [DORA score](../guides/dora-score.md): the function register in `org.yaml`.
+- [Ideas from auto-ontology](../concepts/auto-ontology.md): why the map
+  grows by rules, and a suggestion is never evidence.
