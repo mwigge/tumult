@@ -15,22 +15,34 @@ time.
 
 ## Where the map gets its data
 
-![C4 container view: your services, the CLI and your files feed tumultd, which writes the lake; GET /api/starmap reads the lake and the files and serves the Star Map page](../images/3.0/diagrams/c4-2-star-map-data.svg)
+![C4 container view: your services and a Collector send spans and entity events to tumultd, the CLI and the write API send journals, records, risks and org files, and the org file reload reads org.yaml every 60 s; tumultd writes the lake; GET /api/starmap reads the lake, the org tree and the manifests and serves the Star Map page](../images/3.0/diagrams/c4-2-star-map-data.svg)
 
 | Source | Adds | Arrives | Shows |
 |---|---|---|---|
 | Spans of your services | services, systems, components, entities, `IMPLEMENTS`, `CALLS`, tier, owner | Real time: OTLP on port 4317 or 4318 | within 30 s |
+| Client spans of your services | external peers, `CALLS` to them, technology | Real time: OTLP, with the other spans | within 30 s |
 | Runs | `TESTED_BY`, `BROKE`, run counts, coverage | Real time: the spans of a run, or a run the daemon starts. Batch: a journal or a backup import | within 30 s, an import at once |
 | Manual records | manual counts, coverage | Batch: `tumult manual`, after the last sign-off | at once |
 | Risk suppressions | the faded, dotted ring | Batch: the Resilience page or the API | at once |
 | DR tests and plans | a risk when a DR test is late | As runs and manual records; plans with `tumult manual plans create` | with their source |
-| `org.yaml` units and assignments | org units, `OWNS` | Batch: edit the file | within 60 s |
-| `org.yaml` functions | how often a DR test is due | Batch: edit the file | within 90 s |
+| `org.yaml` units and assignments | org units, `OWNS` | Batch: edit the file, or send it with `POST /api/org` | within 60 s; at once with the API |
+| `org.yaml` functions | entities with their tier, `IMPLEMENTS`, `OWNS`, how often a DR test is due | Batch: edit the file, or send it with `POST /api/org` | within 90 s |
+| Entity events, when they are on | deployments as workloads, `RUNS_ON`, liveness | Real time: OTLP logs from a Collector | within 30 s |
 | Kubernetes manifests | workloads, `RUNS_ON`, declared systems and entities | Batch: files in `KRONIKA_MANIFESTS_DIR` | within 30 s |
 | Topology file | `DEPENDS_ON` | Batch: `tumult topology import`, tumultd stopped | when tumultd is back |
 | Coverage gaps | gap nodes | Batch: `tumult chaosgraph coverage-gaps --refresh`, tumultd stopped | when tumultd is back |
 
-Risks are worked out again on each build, from the other sources.
+Each build also works out these from the sources above, so they change
+when their sources do:
+
+| Worked out | From | Shows |
+|---|---|---|
+| Risks and gaps | every source above | the rings, and the risk lens |
+| Concentration | the functions of the register, `IMPLEMENTS`, and `CALLS` to external peers | the `dora` block of an external peer |
+| Possibly the same | the names, Kubernetes deployments and call neighbours of services and external peers | a list in the drawer, and `possibly_same` |
+
+`tumult topology suggest` only suggests: it writes a file and changes
+nothing on the map. See [Suggest a topology](#suggest-a-topology).
 
 The daemon keeps a built map for 30 seconds. A write through the API (a
 journal import, a manual record, a suppression) clears it, so the next
@@ -39,20 +51,30 @@ read it. The page does not reload itself: reload it, or change the range.
 
 ### Inside the build
 
-![C4 component view: readers for org.yaml, spans, runs, the risk scan and the graph tables feed the build, then owners, overlays, scope and budget, then the 30 second cache](../images/3.0/diagrams/c4-3c-star-map-build.svg)
+![C4 component view: readers of spans and peers, runs, the risk scan, the graph tables, the register and entity events feed the build; the org tree, read again every 60 s, gives the owner rules; then owners, overlays, scope, reach and pairs, focus and budget, and the 30 second cache](../images/3.0/diagrams/c4-3c-star-map-build.svg)
 
-The span and run readers take the range (7 days by default). The risk
-scan takes the latest evidence of each system, also from before the range.
-The build makes the nodes and edges, then gives each entity its owner:
-`ict.entity.owner` on telemetry first, then `org.yaml`, then the owner of
-its experiments. Last, it adds risks and gaps, keeps your environments and
+The readers of spans, client spans, runs and entity events take the range
+(7 days by default). The risk scan takes the latest evidence of each
+system, also from before the range. The build makes the nodes and edges,
+then gives each entity its owner: `ict.entity.owner` on telemetry first,
+then the `org.yaml` assignment, then the `org_unit` of the function in the
+register, then the owner of its experiments. Then it adds risks and gaps
+and keeps your environments. Last, it counts the critical functions that
+reach each external peer, lists the nodes that are possibly the same, and
 folds what is over the budget into clusters.
 
 ## Update in batch
 
-### Org units and owners
+### The org file
 
-The file is `KRONIKA_ORG_FILE`, or `org.yaml` next to the lake file.
+The file is `KRONIKA_ORG_FILE`, or `org.yaml` next to the lake file. The
+map reads three parts of it:
+
+| Part | On the map |
+|---|---|
+| `nodes` | org units |
+| `assignments` | `OWNS`: the unit that owns an entity |
+| `functions` | the register: see [Functions](#functions) |
 
 ```yaml
 nodes:
@@ -64,10 +86,13 @@ assignments:
     entities: ["cif-0002"]        # ict.entity.id values
 ```
 
-1. Edit the file.
-2. Wait a minute. The daemon reads the file again every minute
+To change it:
+
+1. Check the new file with `tumult org check`.
+2. Put it in place. The daemon reads the file again every minute
    (`KRONIKA_REGISTER_RELOAD_INTERVAL`; `off` reads it at start only),
    and the next map shows the new units and owners. No restart.
+3. Or skip the wait: an admin sends the file with `POST /api/org`.
 
 A file with an error is refused as a whole, and the log says
 `org file refused` with the reason. The units, owners and functions of
@@ -108,22 +133,33 @@ has the counts. The functions reach the lake at the next reload.
 | `403` | The caller is not an admin, or is an admin with environment scopes | Nothing |
 | `409` | The org file is read-only, as in the demo, or is not there | Nothing |
 
-### DR test intervals
+### Functions
 
-The functions in the same file are read again every minute
-(`KRONIKA_REGISTER_RELOAD_INTERVAL`), so they need no restart. A test plan
-says how often the systems that `services` names need a DR test. A late
-test is a risk on the map. The rest of a function is in
-[DORA score](dora-score.md#declare-your-functions).
+The `functions` of the same file are the register of the
+[DORA score](dora-score.md#declare-your-functions). Each active function
+is an entity on the map with its tier, also when it sends no telemetry.
+It shows as declared, and as a gap when nothing tests it.
 
 ```yaml
 functions:
   - id: cif-0002
     tier: critical
-    services: ["message-queue*"]
+    org_unit: platform/data-team
+    services: ["message-queue*", queue-archive]
     test_plan:
       - {kind: dr, interval_days: 90}
 ```
+
+| Key | On the map |
+|---|---|
+| `id`, `tier` | an entity, `ent:cif-0002`, with its tier |
+| `services` | `IMPLEMENTS` from each service on the map that a pattern matches. A name with no `*` is a declared service when it sends no spans |
+| `org_unit` | `OWNS`, after telemetry and the assignments |
+| `test_plan` | how often the systems that `services` names need a DR test. A late test is a risk |
+| `retired: true` | none: the function leaves the map and the score, and keeps its id in the register |
+
+The daemon writes the functions to the lake at each reload, so a change
+shows within 90 seconds.
 
 ### Workloads
 
@@ -199,6 +235,21 @@ tumult chaosgraph coverage-gaps --refresh
 Both write `TUMULT_LAKE_PATH`, or `~/.tumult/lake.duckdb`. Add `--store`
 when tumultd keeps its lake somewhere else.
 
+### Suggest a topology
+
+To start a topology file from what the spans show, ask for a suggestion.
+It keeps the declared topology and adds each call between services that
+it does not declare, with a comment that counts the calls:
+
+```sh
+tumult topology suggest --output suggested.toml   # asks the daemon at TUMULT_DAEMON_URL
+```
+
+Read the file, keep what is true, then import it as above. Until then the
+map shows none of it. Calls to external peers are left out, since an
+import would make each one a service. More in
+[ChaosGraph and topology](chaosgraph.md#suggest-it-from-the-calls).
+
 ## Update in real time
 
 Your services send spans over OTLP, straight or through a Collector. Set
@@ -230,9 +281,28 @@ The daemon answers an export only after it stored the spans. The map shows
 them within 30 seconds, when the kept map runs out. A request with
 `Cache-Control: no-cache` gets a map at most 2 seconds old. A service
 that sent no span in the range is not on the map, unless a topology file
-names it.
+or a function of the register names it.
 
 ![The Star Map with the tooltip of a CALLS edge: 1204 calls, 3 errors, source observed](../images/3.0/screenshots/starmap-data-edge.png)
+
+### Calls to databases and other peers
+
+A client span with no child span is a call to a peer that sends no spans
+of its own: a database, a broker or a vendor API. Most instrumentation
+libraries set these span attributes for you:
+
+| Span attribute | On the map |
+|---|---|
+| The first of `server.service.name`, `service.peer.name`, `peer.service`, `db.namespace` and `server.address` | an external peer, `ext:<name>`, with a `CALLS` edge from the service, source `observed`. An address is in lower case, with no port |
+| `db.system.name` | the technology of the peer, such as `postgresql`. Never its name, so two databases stay two nodes |
+
+- The client spans of the runner (`tumult`, and `tumult-mcp` in the demo)
+  name no peer: they are probes of what Tumult tests.
+- A map with more than 5,000 pairs of caller and peer says `truncated`.
+- The status of each key, and the keys Tumult does not read, are in
+  [Star Map mapping](../reference/star-map-mapping.md#ext-peers).
+
+### Deployments from entity events
 
 With [entity events](entity-events.md) on, each Kubernetes deployment they
 report is a workload, `wl:<namespace>/deployment/<name>`. The services whose
@@ -245,8 +315,8 @@ also none stored before. Hosts are not on the map yet.
 ## Check what the map knows
 
 In the page, hover an edge: its tooltip ends with its source. Click a
-node that only a manifest or a topology file names: its drawer says "Known
-from a declaration only; not seen in telemetry."
+node that only a manifest, a topology file or the register names: its
+drawer says "Known from a declaration only; not seen in telemetry."
 
 ![The drawer of a system that only a manifest names](../images/3.0/screenshots/starmap-data-declared.png)
 
@@ -262,10 +332,12 @@ sources give the same edge, the first one in this table wins:
 
 | `source` | Learned from |
 |---|---|
-| `telemetry` | resource attributes on spans |
-| `observed` | a parent and a child span in two services |
+| `telemetry` | resource attributes on spans, and entity events |
+| `observed` | a parent and a child span in two services, or a client span to an external peer |
 | `evidence` | runs and manual records |
-| `declared` | `org.yaml`, manifests or a topology file |
+| `declared` | `org.yaml` (units, assignments and functions), manifests or a topology file |
+
+There is no source for a suggestion: nothing suggested is on the map.
 
 ```sh
 curl -s -H "Authorization: Bearer $TOKEN" \
