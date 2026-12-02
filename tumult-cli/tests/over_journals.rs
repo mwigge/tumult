@@ -7,7 +7,10 @@
 
 mod lab;
 
-use lab::{count, experiment, heal, inject, leave_marker, step, with_block, Lab};
+use lab::{
+    count, experiment, heal, hold_until_seen, inject, leave_marker, seen_by_the_probe, step,
+    with_block, Lab,
+};
 use serde_json::Value;
 
 /// The directory, in the lab, of the journals of the runs.
@@ -169,6 +172,13 @@ fn dr_test(title: &str, method: &str, rollbacks: &str) -> String {
     with_block(&definition, SHORT_WATCH).replacen("Probe tolerance", title, 1)
 }
 
+/// The DR test "Back": the fault holds until the probe has read `down`,
+/// then heals.
+fn back_once_the_probe_saw_the_outage() -> String {
+    let method = [inject(), hold_until_seen(), heal()].concat();
+    seen_by_the_probe(&dr_test("Back", &method, &leave_marker()))
+}
+
 /// Run `definition` and keep its journal as `journals/<name>.toon`, also
 /// when the run deviates. The exit code.
 fn run_to_journal(lab: &Lab, name: &str, definition: &str) -> Option<i32> {
@@ -188,11 +198,9 @@ fn run_to_journal(lab: &Lab, name: &str, definition: &str) -> Option<i32> {
 #[test]
 fn a_trend_of_the_rto_of_real_runs_marks_the_run_that_did_not_recover() {
     let lab = Lab::with_state("ok");
-    let hold = step("hold", "action", "sleep 1");
-    let back = [inject(), hold, heal()].concat();
     let no_effect = step("inject", "action", "true");
     let codes = [
-        run_to_journal(&lab, "a-back", &dr_test("Back", &back, &leave_marker())),
+        run_to_journal(&lab, "a-back", &back_once_the_probe_saw_the_outage()),
         run_to_journal(&lab, "b-never", &dr_test("Never back", &inject(), &heal())),
         run_to_journal(
             &lab,
@@ -262,10 +270,11 @@ fn compliance_counts_recovery_from_the_runs_that_watched_for_it() {
         "{report}"
     );
 
-    // The fault holds past one read of the probes, so the run sees the
-    // outage and measures its recovery.
-    let method = [inject(), step("hold", "action", "sleep 1.5"), heal()].concat();
-    run(&lab, "watched", &experiment(&method, &leave_marker()));
+    // The fault holds until a read of the probes saw it, so the run sees
+    // the outage and measures its recovery.
+    let method = [inject(), hold_until_seen(), heal()].concat();
+    let watched = seen_by_the_probe(&experiment(&method, &leave_marker()));
+    run(&lab, "watched", &watched);
 
     let report = printed(&lab, &["compliance", JOURNALS, "--framework", "dora"]);
     assert!(

@@ -486,6 +486,19 @@ impl OrgTree {
         (0..self.nodes.len()).filter(move |&id| id != self.unassigned)
     }
 
+    /// How many units the file declares. The company root and
+    /// `(unassigned)` are not among them.
+    #[must_use]
+    pub fn unit_count(&self) -> usize {
+        self.nodes.len() - 2
+    }
+
+    /// How many assignments the file declares.
+    #[must_use]
+    pub fn assignment_count(&self) -> usize {
+        self.assignments.len()
+    }
+
     /// Aggregate one node from the full leaf list: score, band, coverage,
     /// weakest member and one level of child rollups (weakest first).
     /// The score is the criticality-weighted mean over ALL scored leaves in

@@ -8,12 +8,13 @@ const DORA_REF_PREFIX: &str = "DORA Art. ";
 /// Paragraph table for the articles of Regulation (EU) 2022/2554 the citation
 /// registry and the seeded manual records cite, as `(article, paragraphs)`.
 ///
-/// Articles 24 and 25 carry their full paragraph count (six and three). For
+/// Articles 8, 24 and 25 carry their full paragraph count (seven, six and
+/// three; Art. 8 read in the Official Journal text on 2026-12-01). For
 /// Articles 11, 12 and 26 the number is the highest paragraph confirmed
 /// against the Official Journal text in the review of 2026-11-13; raise it
 /// only after reading the paragraph in the official text. An article that is
 /// not listed is treated as not verified, so a reference to it fails.
-const DORA_PARAGRAPHS: &[(u32, u32)] = &[(11, 10), (12, 7), (24, 6), (25, 3), (26, 8)];
+const DORA_PARAGRAPHS: &[(u32, u32)] = &[(8, 7), (11, 10), (12, 7), (24, 6), (25, 3), (26, 8)];
 
 /// A parsed `DORA Art. <article>` or `DORA Art. <article>(<paragraph>)`
 /// reference.
@@ -121,6 +122,29 @@ mod tests {
         }
         assert!(!dora_ref_exists(&paragraph_ref(24, 7)));
         assert!(!dora_ref_exists(&paragraph_ref(24, 0)));
+    }
+
+    #[test]
+    fn article_8_has_seven_paragraphs() {
+        assert_eq!(dora_paragraph_count(8), Some(7));
+        assert!(dora_ref_exists("DORA Art. 8"));
+        assert!(dora_ref_exists(&paragraph_ref(8, 7)));
+        assert!(!dora_ref_exists(&paragraph_ref(8, 8)));
+    }
+
+    /// A manual record may cite an Art. 8 row by its citation text, so
+    /// every Art. 8 row must cite a paragraph the table holds.
+    #[test]
+    fn every_art_8_row_of_the_requirement_registry_cites_an_existing_paragraph() {
+        let rows: Vec<String> = crate::compliance::REQUIREMENTS
+            .iter()
+            .filter(|r| r.article == "8")
+            .map(|r| format!("DORA {}", r.cite))
+            .collect();
+        assert!(!rows.is_empty(), "the registry must hold Art. 8 rows");
+        for framework_ref in rows {
+            assert!(dora_ref_exists(&framework_ref), "{framework_ref:?}");
+        }
     }
 
     #[test]

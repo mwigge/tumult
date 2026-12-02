@@ -1,0 +1,36 @@
+# Org file of the DORA Art. 8 proof. Two legal entities: a bank under the
+# full framework, where Art. 8 applies, and a firm under the simplified
+# framework, where Art. 16(1) puts Arts. 5 to 15 out of scope.
+#
+# The bank has one critical function (Payments) and one of the tier other
+# (Reporting), so the proof can show that Art. 28(8) binds only the
+# critical one.
+nodes:
+  - {name: bank, kind: domain}
+  - {name: firm, kind: domain}
+legal_entities:
+  - lei: 506700GE1G29325QX363
+    name: Proof Bank
+    profile: full
+  - lei: 529900T8BM49AURSDO55
+    name: Proof Firm
+    profile: simplified
+functions:
+  - id: cif-0001
+    name: Payments
+    lei: 506700GE1G29325QX363
+    tier: critical
+    org_unit: bank
+    services: [payments-api]
+  - id: cif-0002
+    name: Reporting
+    lei: 506700GE1G29325QX363
+    tier: other
+    org_unit: bank
+    services: [reporting-api]
+  - id: cif-0003
+    name: Onboarding
+    lei: 529900T8BM49AURSDO55
+    tier: important
+    org_unit: firm
+    services: [onboarding-api]
