@@ -58,6 +58,8 @@ pub mod auth;
 pub mod backend;
 pub mod bind;
 #[cfg(feature = "duckdb")]
+pub mod calls;
+#[cfg(feature = "duckdb")]
 mod dr;
 #[cfg(feature = "duckdb")]
 pub mod duckdb_store;
@@ -106,6 +108,8 @@ mod sightings;
 mod sql;
 #[cfg(feature = "duckdb")]
 mod store;
+#[cfg(feature = "duckdb")]
+mod suggest;
 pub mod telemetry;
 #[cfg(feature = "duckdb")]
 mod version_order;

@@ -51,7 +51,7 @@ pub(crate) fn invalid_range(range: &str) -> String {
 
 /// How far before a window a parent span may start and still be joined to
 /// a child inside it. Bounds the parent side of the span self-joins.
-pub(crate) const PARENT_LOOKBACK_NS: i64 = 3_600 * 1_000_000_000;
+pub(crate) use tumult_lake::calls::PARENT_LOOKBACK_NS;
 
 /// SQL for one Star Map id segment of `expr`: `%`, `/` and `|` are
 /// percent-encoded, as `tumult_graph::starmap` encodes them.

@@ -230,6 +230,7 @@ pub async fn auth_middleware(
                 "/api/lake",
                 "/api/import/journal",
                 "/api/org",
+                "/api/topology/suggest",
             ]
             .iter()
             .any(|prefix| path == *prefix || path.starts_with(&format!("{prefix}/")));

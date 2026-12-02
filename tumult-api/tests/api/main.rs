@@ -47,5 +47,6 @@ mod schedules;
 mod scopes;
 mod starmap;
 mod starmap_entities;
+mod topology_suggest;
 mod traces_list;
 mod webhooks;

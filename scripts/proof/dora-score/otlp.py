@@ -12,6 +12,9 @@ OTLP/HTTP endpoint takes protobuf, so the message is encoded here by hand
 `--count` repeats the span on that many consecutive earlier days.
 `--kind client` sends a client span, the call a service makes to a peer
 such as a database: name the peer with `--attr server.address=payments-db`.
+`--trace-id`, `--span-id` and `--parent-span-id` (hex) fix the ids of one
+span, so a span of one service can be the parent of a span of another:
+that is how a call between two services shows.
 """
 
 import argparse
@@ -69,16 +72,43 @@ def pairs(items):
     return out
 
 
-def span(name, kind, start_ns, attributes):
+def span(name, kind, start_ns, attributes, ids):
+    trace_id, span_id, parent_id = ids
+    parent = field_bytes(4, parent_id) if parent_id else b""  # parent_span_id
     return (
-        field_bytes(1, os.urandom(16))  # trace_id
-        + field_bytes(2, os.urandom(8))  # span_id
+        field_bytes(1, trace_id or os.urandom(16))  # trace_id
+        + field_bytes(2, span_id or os.urandom(8))  # span_id
+        + parent
         + field_bytes(5, name.encode())  # name
         + field_varint(6, KINDS[kind])  # kind
         + field_fixed64(7, start_ns)  # start_time_unix_nano
         + field_fixed64(8, start_ns + 2_000_000)  # end_time_unix_nano
         + b"".join(field_bytes(9, kv) for kv in attributes)  # attributes
     )
+
+
+def span_ids(args):
+    """The fixed ids of the span as bytes, `None` where one is to be drawn."""
+
+    def hex_id(flag, value, size):
+        if value is None:
+            return None
+        try:
+            raw = bytes.fromhex(value)
+        except ValueError:
+            raw = b""
+        if len(raw) != size:
+            sys.exit(f"otlp.py: {flag} must be {2 * size} hex digits, got {value!r}")
+        return raw
+
+    ids = (
+        hex_id("--trace-id", args.trace_id, 16),
+        hex_id("--span-id", args.span_id, 8),
+        hex_id("--parent-span-id", args.parent_span_id, 8),
+    )
+    if args.count > 1 and ids[1] is not None:
+        sys.exit("otlp.py: --span-id names one span; it cannot go with --count")
+    return ids
 
 
 def main():
@@ -91,7 +121,11 @@ def main():
     parser.add_argument("--resource", action="append", default=[])
     parser.add_argument("--attr", action="append", default=[])
     parser.add_argument("--num", action="append", default=[])
+    parser.add_argument("--trace-id")
+    parser.add_argument("--span-id")
+    parser.add_argument("--parent-span-id")
     args = parser.parse_args()
+    ids = span_ids(args)
 
     resource = b"".join(
         field_bytes(1, string_value(k, v))  # Resource.attributes
@@ -102,7 +136,7 @@ def main():
     first_ns = time.time_ns() - int(args.days_ago * DAY_NS)
     spans = b"".join(
         field_bytes(
-            2, span(args.name, args.kind, first_ns - day * DAY_NS, attributes)
+            2, span(args.name, args.kind, first_ns - day * DAY_NS, attributes, ids)
         )  # ScopeSpans.spans
         for day in range(args.count)
     )

@@ -89,6 +89,10 @@ pub const INJECTED_FAULTS: &str = "SELECT DISTINCT dst FROM graph_edges WHERE re
 /// Does a node with this id exist? Parameter: `id`. Selects `count(*)`.
 pub const NODE_EXISTS: &str = "SELECT count(*) FROM graph_nodes WHERE id = ?";
 
+/// How many edges link a node, from it or to it? Parameters, in order:
+/// `id`, `id`. Selects `count(*)`.
+pub const NODE_EDGE_COUNT: &str = "SELECT count(*) FROM graph_edges WHERE src = ? OR dst = ?";
+
 /// Query node summaries by kind, optionally filtering the label with a bound
 /// `ILIKE` pattern, where `\` escapes a `%`, a `_` or itself.
 ///
@@ -217,6 +221,7 @@ mod tests {
             INSERT_EDGE,
             INJECTED_FAULTS,
             NODE_EXISTS,
+            NODE_EDGE_COUNT,
             nodes_by_kind(false),
             nodes_by_kind(true),
             edges_by_rels(1),

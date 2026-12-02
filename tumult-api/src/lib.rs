@@ -67,6 +67,10 @@
 //!   compatibility view of the Star Map: nodes from `service_name` and the
 //!   target system of the naming contract (ids as on the Star Map),
 //!   edges from parent→child span joins and service→target calls.
+//! * `GET /api/topology/suggest?range=` (Operator, unscoped): the
+//!   declared topology with the calls between services it does not
+//!   declare, as a topology TOML to review before `tumult topology
+//!   import`. Nothing is stored.
 //! * `GET /api/starmap?range=&env=&focus=&depth=&kinds=&budget=&include=` —
 //!   the Star Map: organisation, ICT entities, systems, components,
 //!   services, workloads and the evidence against them as one graph,
@@ -589,6 +593,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/metrics/catalog", get(metrics_catalog))
         .route("/api/metrics/query", get(metrics_query))
         .route("/api/topology", get(topology))
+        .route("/api/topology/suggest", get(handlers::topology::suggest))
         .route("/api/starmap", get(handlers::starmap::starmap))
         .route("/api/ask", post(ask::ask))
         .route("/api/scores/tree", get(scores_tree))

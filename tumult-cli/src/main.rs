@@ -412,6 +412,20 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
             TopologyAction::DiscoverK8s { namespace, output } => {
                 commands::cmd_topology_discover_k8s(&namespace, output.as_deref()).await?;
             }
+            TopologyAction::Suggest {
+                range,
+                output,
+                daemon_url,
+                store,
+            } => {
+                commands::cmd_topology_suggest(
+                    range,
+                    output.as_deref(),
+                    daemon_url.as_deref(),
+                    store.as_deref(),
+                )
+                .await?;
+            }
             TopologyAction::Map {
                 framework,
                 control,

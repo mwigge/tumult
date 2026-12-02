@@ -62,6 +62,9 @@ SELECT DISTINCT dst FROM graph_edges WHERE rel = 'injects';
 -- tumult-graph/src/sql.rs:NODE_EXISTS
 SELECT count(*) FROM graph_nodes WHERE id = ?;
 
+-- tumult-graph/src/sql.rs:NODE_EDGE_COUNT
+SELECT count(*) FROM graph_edges WHERE src = ? OR dst = ?;
+
 -- tumult-graph/src/sql.rs:nodes_by_kind(false)
 SELECT id, kind, label FROM graph_nodes WHERE kind = ? ORDER BY id;
 
