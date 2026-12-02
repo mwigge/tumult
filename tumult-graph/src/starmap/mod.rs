@@ -19,9 +19,9 @@ mod tests;
 
 pub use input::{
     ArticleRow, CallRow, CoverFrom, CoverRow, DefinitionRow, DependsRow, DeploymentRow,
-    ExperimentRow, GapRow, OrgUnitRow, PostureRow, RiskRow, RiskSubject, RunRow, ServiceRow,
-    StarInputs, StarQuery, SuppressionRow, SystemRow, WorkloadRow, DEFAULT_BUDGET, DEFAULT_DEPTH,
-    MAX_BUDGET, MAX_DEPTH,
+    ExperimentRow, FunctionRow, GapRow, OrgUnitRow, PeerRow, PostureRow, RiskRow, RiskSubject,
+    RunRow, ServiceRow, StarInputs, StarQuery, SuppressionRow, SystemRow, WorkloadRow,
+    DEFAULT_BUDGET, DEFAULT_DEPTH, MAX_BUDGET, MAX_DEPTH,
 };
 pub use model::{
     ClusterWorst, Counts, EdgeSource, Evidence, Flag, Gap, Liveness, Posture, RiskSummary, Rollup,

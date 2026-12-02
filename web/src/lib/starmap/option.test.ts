@@ -41,6 +41,7 @@ function node(id: string, kind: StarKind, parent: string | null = null): StarNod
         org_kind: null,
         criticality_weight: 1,
         conformance: null,
+        technology: null,
         last_seen_ns: null,
         posture: null,
         evidence: { runs: 0, failed: 0, manual: 0, last_run_ns: null, by_discipline: {} },

@@ -75,6 +75,7 @@ const node: StarNode = {
     org_kind: null,
     criticality_weight: 1,
     conformance: null,
+    technology: null,
     last_seen_ns: null,
     posture: null,
     evidence: { runs: 0, failed: 0, manual: 0, last_run_ns: null, by_discipline: {} },
@@ -102,6 +103,27 @@ const node: StarNode = {
 };
 
 const close = () => {};
+
+describe('the Star Map drawer', () => {
+    it('names the technology of an external peer', () => {
+        const peer: StarNode = {
+            ...node,
+            id: 'ext:payments-db',
+            kind: 'ext',
+            label: 'payments-db',
+            technology: 'postgresql',
+        };
+        const props = { node: peer, range: '7d', onclose: close, onfocus: close };
+        const body = html(render(StarDrawer, { props }).body);
+        expect(body).toMatch(/<dt>technology<\/dt>\s*<dd[^>]*>postgresql<\/dd>/);
+    });
+
+    it('has no technology line for a node that has none', () => {
+        const props = { node, range: '7d', onclose: close, onfocus: close };
+        const body = html(render(StarDrawer, { props }).body);
+        expect(body).not.toContain('<dt>technology</dt>');
+    });
+});
 
 describe('every drawer', () => {
     it('is a dialog that the name of its span names', () => {

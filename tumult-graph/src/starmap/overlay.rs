@@ -241,7 +241,7 @@ impl Builder<'_> {
             last_seen = last_seen.max(system.last_seen_ns);
         }
         for (service, links) in &self.facts.svc_links {
-            if !links.entities.contains(entity) {
+            if !links.entities.contains(entity) && !links.functions.contains(entity) {
                 continue;
             }
             let Some(service) = self.graph.nodes.get(service) else {
@@ -260,8 +260,8 @@ impl Builder<'_> {
         node.last_seen_ns = last_seen;
     }
 
-    /// A service others call, with no tested system behind it, is the
-    /// untested dependency.
+    /// A service or a peer others call, with no tested system behind it,
+    /// is the untested dependency.
     fn mark_untested_callees(&mut self) {
         let callees: BTreeSet<String> = self
             .graph
@@ -280,13 +280,35 @@ impl Builder<'_> {
         }
     }
 
-    fn has_tested_system(&self, service: &str) -> bool {
-        let Some(links) = self.facts.svc_links.get(service) else {
+    fn has_tested_system(&self, callee: &str) -> bool {
+        let peer = self
+            .graph
+            .nodes
+            .get(callee)
+            .filter(|node| node.kind == StarKind::Ext);
+        if let Some(peer) = peer {
+            return self.has_tested_system_named(&peer.label);
+        }
+        let Some(links) = self.facts.svc_links.get(callee) else {
             return false;
         };
-        links
-            .systems
+        self.any_tested(links.systems.iter())
+    }
+
+    /// A peer sends no span, so no system is linked to it: it is tested
+    /// when a system of its name is, whatever the case of the name.
+    fn has_tested_system_named(&self, name: &str) -> bool {
+        let systems = self
+            .facts
+            .sys_by_name
             .iter()
+            .filter(|(system, _)| system.eq_ignore_ascii_case(name))
+            .flat_map(|(_, found)| found);
+        self.any_tested(systems)
+    }
+
+    fn any_tested<'s>(&self, systems: impl Iterator<Item = &'s String>) -> bool {
+        systems
             .filter_map(|s| self.graph.nodes.get(s))
             .any(|system| system.gap != Some(Gap::Missing))
     }

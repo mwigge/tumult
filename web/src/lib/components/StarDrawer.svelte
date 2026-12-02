@@ -171,6 +171,10 @@
                 <dt>conformance</dt>
                 <dd>{node.conformance}</dd>
             {/if}
+            {#if node.technology}
+                <dt>technology</dt>
+                <dd>{node.technology}</dd>
+            {/if}
             <dt>evidence</dt>
             <dd>
                 {node.evidence.runs} runs · {node.evidence.failed} failed · {node.evidence.manual}

@@ -2,9 +2,10 @@
 //! the Star Map: organisation, ICT entities, systems, components,
 //! services, workloads and the evidence against them as one graph.
 //!
-//! The handler only gathers rows: the service catalogue and call graph
-//! from spans, runs and manual records in the window, the risk scan (which
-//! brings coverage, posture and the manifests), the `ChaosGraph` tables,
+//! The handler only gathers rows: the service catalogue, the call graph
+//! and the calls to external peers from spans, runs and manual records
+//! in the window, the risk scan (which brings coverage, posture and the
+//! manifests), the `ChaosGraph` tables, the function register,
 //! `org.yaml` and, while entity events are on, the deployments they
 //! reported. [`tumult_graph::starmap::assemble`] turns them into the
 //! response. Nothing is persisted.
@@ -34,16 +35,18 @@ use axum::response::{IntoResponse, Response};
 use axum::Extension;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use tumult_compliance::dora::register::MAP_SERVICE;
 use tumult_compliance::dora::HouseParams;
+use tumult_compliance::org::glob_match;
 use tumult_compliance::OrgTree;
 use tumult_graph::starmap::{
     assemble, ArticleRow, CallRow, CoverFrom, CoverRow, DefinitionRow, DependsRow, DeploymentRow,
-    ExperimentRow, GapRow, Liveness, OrgUnitRow, PostureRow, RiskRow, RiskSubject, RunRow,
-    ServiceRow, StarInputs, StarKind, StarMap, StarQuery, SuppressionRow, SystemRow, WorkloadRow,
-    DEFAULT_BUDGET, MAX_BUDGET, MAX_DEPTH,
+    ExperimentRow, FunctionRow, GapRow, Liveness, OrgUnitRow, PeerRow, PostureRow, RiskRow,
+    RiskSubject, RunRow, ServiceRow, StarInputs, StarKind, StarMap, StarQuery, SuppressionRow,
+    SystemRow, WorkloadRow, DEFAULT_BUDGET, MAX_BUDGET, MAX_DEPTH,
 };
 use tumult_lake::bind::{Binds, Bound};
-use tumult_lake::{scope, Reader, RunVerdict};
+use tumult_lake::{scope, IctRegister, Reader, RunVerdict};
 use tumult_risk::{CoverageStatus, Inputs, Report, Risk};
 
 use crate::auth::Principal;
@@ -71,6 +74,14 @@ const DEPLOYMENT_PATH: &str = "$.\"k8s.deployment.name\"";
 /// whole history, not a window, so the read is capped; a map built from
 /// a capped read says `truncated`.
 const GRAPH_ROW_LIMIT: usize = 50_000;
+/// Most rows of calls to external peers read for one map, one row per
+/// caller and peer. A peer named by an address can come in many
+/// spellings (an IP, a pod name); no map shows more nodes than the
+/// largest budget, so the read stops there and the map says `truncated`.
+const PEER_ROW_LIMIT: usize = MAX_BUDGET;
+/// The service name of the runner. Its client spans are probes of the
+/// systems it tests, not calls the system makes, so they name no peer.
+const RUNNER_SERVICE: &str = "tumult";
 
 #[derive(Deserialize)]
 pub(crate) struct StarMapParams {
@@ -218,6 +229,41 @@ fn owners(
         .collect()
 }
 
+/// The active functions of the register, one row each whatever the
+/// number of their licensed activities, with the services the register
+/// maps to them out of `names`.
+fn functions(register: &IctRegister, names: &BTreeSet<String>) -> Vec<FunctionRow> {
+    let mut rows: BTreeMap<&str, FunctionRow> = BTreeMap::new();
+    for function in register.functions.iter().filter(|f| f.active) {
+        let id = function.function_id.as_str();
+        rows.entry(id).or_insert_with(|| FunctionRow {
+            id: id.to_string(),
+            tier: function.tier.clone(),
+            org_unit: function.org_unit.clone(),
+            services: BTreeSet::new(),
+        });
+    }
+    let mappings = register.services.iter().filter(|m| m.kind == MAP_SERVICE);
+    for mapping in mappings {
+        if let Some(row) = rows.get_mut(mapping.function_id.as_str()) {
+            row.services.extend(services_named(&mapping.pattern, names));
+        }
+    }
+    rows.into_values().collect()
+}
+
+/// The services one register pattern names: each of `names` it matches
+/// with the one `org.yaml` matcher, and the pattern itself when it is a
+/// name, not empty and with no `*`.
+fn services_named(pattern: &str, names: &BTreeSet<String>) -> Vec<String> {
+    let literal = !pattern.is_empty() && !pattern.contains('*');
+    let matched = names.iter().filter(|name| glob_match(pattern, name));
+    matched
+        .cloned()
+        .chain(literal.then(|| pattern.to_string()))
+        .collect()
+}
+
 /// A non-empty string column.
 fn text(row: &Value, key: &str) -> Option<String> {
     row.get(key)
@@ -230,10 +276,6 @@ fn count(row: &Value, key: &str) -> u64 {
     row.get(key).and_then(Value::as_u64).unwrap_or(0)
 }
 
-fn rows(reader: &Reader, sql: &str) -> Result<Vec<Value>, String> {
-    reader.query_json_rows(sql).map_err(|e| e.to_string())
-}
-
 /// Rows with whether more were left unread.
 type Capped<T> = (Vec<T>, bool);
 
@@ -244,6 +286,7 @@ struct Caps {
     articles: usize,
     depends: usize,
     gaps: usize,
+    peers: usize,
 }
 
 impl Caps {
@@ -253,6 +296,7 @@ impl Caps {
             articles: limit,
             depends: limit,
             gaps: limit,
+            peers: limit,
         }
     }
 }
@@ -268,7 +312,25 @@ fn capped_rows(
     sql: &str,
     limit: usize,
 ) -> Result<Capped<Value>, String> {
-    let mut found = rows(reader, &capped_sql(sql, limit)).map_err(|error| {
+    let stmt = Bound {
+        sql: sql.to_string(),
+        binds: Binds::new(),
+    };
+    capped_bound_rows(reader, source, &stmt, limit)
+}
+
+/// [`capped_rows`] of a statement with bound values.
+fn capped_bound_rows(
+    reader: &Reader,
+    source: &str,
+    stmt: &Bound,
+    limit: usize,
+) -> Result<Capped<Value>, String> {
+    let capped = Bound {
+        sql: capped_sql(&stmt.sql, limit),
+        binds: stmt.binds.clone(),
+    };
+    let mut found = bound_rows(reader, &capped).map_err(|error| {
         tracing::warn!(source, error.message = %error, "star map source read failed");
         format!("star map source {source}: {error}")
     })?;
@@ -477,6 +539,85 @@ fn calls(reader: &Reader, window: &Window) -> Result<Vec<CallRow>, String> {
             })
         })
         .collect())
+}
+
+/// The name of the peer of the client span `s`: the first that is not
+/// blank of `server.service.name`, its older names `service.peer.name`
+/// and `peer.service`, `db.namespace` and `server.address`. An address
+/// is written in lower case and without its port: `DB-1:5432` is `db-1`,
+/// and `[FD00::1]:5432` is `fd00::1`; an IPv6 address with no brackets
+/// is kept whole.
+/// `db.system.name` names nothing: two databases of one kind stay two.
+/// The attribute names are fixed text, never a request.
+const PEER_NAME_SQL: &str = concat!(
+    "COALESCE(NULLIF(trim(s.span_attrs['server.service.name']), ''), ",
+    "NULLIF(trim(s.span_attrs['service.peer.name']), ''), ",
+    "NULLIF(trim(s.span_attrs['peer.service']), ''), ",
+    "NULLIF(trim(s.span_attrs['db.namespace']), ''), ",
+    "NULLIF(lower(regexp_replace(regexp_replace(trim(s.span_attrs['server.address']), ",
+    r"'^\[([^\]]*)\](:[0-9]+)?$', '\1'), '^([^:]*):[0-9]+$', '\1')), ''))",
+);
+
+/// Q3, calls to external peers: client spans in the window that no span
+/// answers, so the peer sent none of its own, grouped by caller and peer
+/// ([`PEER_NAME_SQL`]). A client span with a child span is a call between
+/// services, which Q2 reads. The child is looked for in the same trace
+/// and from [`PARENT_LOOKBACK_NS`] before the window opened, so a read of
+/// a short window skips the row groups of older spans. The client spans of the runner are left out.
+/// Errors are counted on the client span: the peer sent nothing. Every
+/// value is bound; scoped requests need the caller in an allowed
+/// environment.
+fn peers_sql(window: &Window) -> Bound {
+    let mut binds = Binds::new();
+    let runner = binds.text(RUNNER_SERVICE);
+    let from = binds.text(&window.from_ns.to_string());
+    let to = binds.text(&window.to_ns.to_string());
+    let child_from = binds.text(&(window.from_ns - PARENT_LOOKBACK_NS).to_string());
+    let scope = scope::and(scope::in_list(
+        "s.target_environment",
+        &window.envs,
+        &mut binds,
+    ));
+    let sql = format!(
+        "SELECT k.client AS client, k.peer AS peer, MIN(k.technology) AS technology, \
+         MIN(k.environment) AS environment, COUNT(*) AS calls, \
+         COUNT(*) FILTER (WHERE k.status_code = 'Error') AS errors, \
+         AVG(k.duration_ns) AS avg_duration_ns \
+         FROM (SELECT s.service_name AS client, {PEER_NAME_SQL} AS peer, \
+         NULLIF(trim(s.span_attrs['db.system.name']), '') AS technology, \
+         NULLIF(s.target_environment, '') AS environment, s.status_code, s.duration_ns \
+         FROM spans s \
+         WHERE upper(s.span_kind) = 'CLIENT' AND s.service_name <> '' \
+         AND s.service_name <> {runner} \
+         AND s.ts_ns >= CAST({from} AS BIGINT) AND s.ts_ns < CAST({to} AS BIGINT){scope} \
+         AND NOT EXISTS (SELECT 1 FROM spans ch WHERE ch.trace_id = s.trace_id \
+         AND ch.parent_span_id = s.span_id AND ch.ts_ns >= CAST({child_from} AS BIGINT))) AS k \
+         WHERE k.peer IS NOT NULL \
+         GROUP BY 1, 2"
+    );
+    Bound { sql, binds }
+}
+
+fn peers(reader: &Reader, window: &Window, limit: usize) -> Result<Capped<PeerRow>, String> {
+    let (found, cut) = capped_bound_rows(reader, "spans.peers", &peers_sql(window), limit)?;
+    let rows = found
+        .iter()
+        .filter_map(|row| {
+            Some(PeerRow {
+                client: text(row, "client")?,
+                peer: text(row, "peer")?,
+                technology: text(row, "technology"),
+                environment: text(row, "environment"),
+                calls: count(row, "calls"),
+                errors: count(row, "errors"),
+                avg_duration_ns: row
+                    .get("avg_duration_ns")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(0.0),
+            })
+        })
+        .collect();
+    Ok((rows, cut))
 }
 
 /// Runs and verified manual records that started inside the window. A run
@@ -813,11 +954,13 @@ fn load(
     let (articles, cut_articles) = articles(reader, caps.articles)?;
     let (depends, cut_depends) = depends(reader, caps.depends)?;
     let (gaps, cut_gaps) = gaps(reader, caps.gaps)?;
+    let (peers, cut_peers) = peers(reader, window, caps.peers)?;
     let mut inputs = StarInputs {
         as_of_ns: window.to_ns,
         org_units: org_units(org),
         services: services(reader, window, &levels)?,
         calls: calls(reader, window)?,
+        peers,
         systems: systems(&risk_inputs, &report),
         workloads: workloads(&risk_inputs),
         deployments: deployments(reader, window, entity_events)?,
@@ -828,9 +971,11 @@ fn load(
         articles,
         depends,
         gaps,
-        truncated: cut_covers || cut_articles || cut_depends || cut_gaps,
+        truncated: cut_covers || cut_articles || cut_depends || cut_gaps || cut_peers,
         ..StarInputs::default()
     };
+    let register = reader.ict_register().map_err(|e| e.to_string())?;
+    inputs.functions = functions(&register, &inputs.service_names());
     inputs.entity_owners = owners(org, inputs.entity_ids(), |id| org.assign_entity(id));
     inputs.experiment_owners = owners(org, inputs.experiment_names(), |name| {
         org.owner_of_experiment(name)
@@ -941,13 +1086,16 @@ fn respond(map: &CachedMap, headers: &HeaderMap) -> Response {
 
 /// Read, assemble and serialise on the blocking pool.
 async fn build(state: &ApiState, query: StarQuery, window: Window) -> Result<CachedMap, ApiError> {
-    let org = Arc::clone(&state.org);
+    let org = state.org();
     let manifests_dir: Option<PathBuf> = state.manifests_dir().cloned();
     let params = state.score_runtime().params();
     let entity_events = state.entity_events;
     let parent = tracing::Span::current();
     with_reader(&state.db_path, move |reader| {
-        let caps = Caps::all(GRAPH_ROW_LIMIT);
+        let caps = Caps {
+            peers: PEER_ROW_LIMIT,
+            ..Caps::all(GRAPH_ROW_LIMIT)
+        };
         let inputs = load(
             reader,
             &window,
@@ -1009,6 +1157,9 @@ pub(crate) async fn starmap(
     let plan = validate(params, &principal)?;
     let key = cache_key(&plan.query, &principal.env_scopes);
     let max_age = max_age(&headers);
+    // A reload of the org file is no API write: the cache follows it here.
+    let org_version = state.score_runtime().org_version();
+    state.starmap_cache.follow_org(org_version);
     let read = |query, window| build(&state, query, window);
     let map = cached(&state.starmap_cache, &key, max_age, plan, read).await?;
     Ok(respond(&map, &headers))
@@ -1031,6 +1182,7 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         services_sql(&open),
         services_sql(&prod),
         calls_sql(&prod),
+        capped_sql(&peers_sql(&prod).sql, 5_000),
         runs_sql(&open),
         runs_sql(&prod),
         capped_sql(crate::sql::EVIDENCE_EDGES, 5_000),
@@ -1168,8 +1320,25 @@ mod tests {
         assert!(edges.is_empty() && !cut);
     }
 
+    /// A client span of `checkout` to the peer `peer` that nothing answers.
+    fn peer_call(peer: &str) -> tumult_lake::SpanRow {
+        tumult_lake::SpanRow {
+            ts_ns: now_ns() - 1_000_000_000,
+            trace_id: format!("trace-{peer}"),
+            span_id: format!("call-{peer}"),
+            span_name: "query".into(),
+            span_kind: "Client".into(),
+            status_code: "Ok".into(),
+            service_name: "checkout".into(),
+            span_attrs: vec![("peer.service".into(), peer.into())],
+            events: "[]".into(),
+            ..tumult_lake::SpanRow::default()
+        }
+    }
+
     /// A lake whose graph holds two rows of every capped source, on
-    /// top of the compliance registry a new lake carries.
+    /// top of the compliance registry a new lake carries, and calls to
+    /// two external peers.
     fn graph_lake() -> (tempfile::TempDir, tumult_lake::Store) {
         let dir = tempfile::tempdir().expect("temp dir");
         let store = tumult_lake::Store::open(&dir.path().join("k.duckdb")).expect("store");
@@ -1184,6 +1353,9 @@ mod tests {
         for statement in seed.split(';').filter(|s| !s.trim().is_empty()) {
             writer.execute(statement, ()).expect("seed");
         }
+        writer
+            .insert_spans(&[peer_call("payments-db"), peer_call("cache")])
+            .expect("spans");
         drop(writer);
         (dir, store)
     }
@@ -1290,6 +1462,7 @@ mod tests {
                 },
             ),
             ("gaps", Caps { gaps: 1, ..whole }),
+            ("peers", Caps { peers: 1, ..whole }),
         ];
         for (source, caps) in cut {
             assert_eq!(read(caps), (true, true), "only {source} was cut");
@@ -1425,6 +1598,24 @@ mod tests {
         assert!(q.sql.contains("s.target_environment IN ($1, $2)"));
         assert!(q.sql.contains("m.target_environment IN ($3, $4)"));
         assert_eq!(q.binds.params(), ["demo", "o'hare", "demo", "o'hare"]);
+        let q = peers_sql(&window);
+        assert!(q.sql.contains("s.service_name <> $1"));
+        assert!(q
+            .sql
+            .contains("s.ts_ns >= CAST($2 AS BIGINT) AND s.ts_ns < CAST($3 AS BIGINT)"));
+        assert!(q.sql.contains("s.target_environment IN ($5, $6)"));
+        let child_from = (100 - PARENT_LOOKBACK_NS).to_string();
+        assert_eq!(
+            q.binds.params(),
+            [
+                "tumult",
+                "100",
+                "200",
+                child_from.as_str(),
+                "demo",
+                "o'hare"
+            ]
+        );
     }
 
     #[test]
@@ -1449,6 +1640,17 @@ mod tests {
         assert!(
             q.contains(&tumult_lake::run_completions_sql(Some(2 * hour))),
             "the completion log join is bounded: {q}"
+        );
+        let q = peers_sql(&window);
+        assert!(
+            q.sql.contains("ch.ts_ns >= CAST($4 AS BIGINT)"),
+            "{}",
+            q.sql
+        );
+        assert_eq!(
+            q.binds.params()[3],
+            hour.to_string(),
+            "the answer is looked for from one hour before the window"
         );
     }
 

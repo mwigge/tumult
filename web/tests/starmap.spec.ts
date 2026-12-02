@@ -1005,12 +1005,33 @@ test('the drawer opens the Manual page and the DR page on its system', async ({ 
     await expect(page.getByTestId('manual-target')).toHaveCount(0);
 });
 
+test('the drawer says a register function that sends nothing is known from a declaration only', async ({
+    page,
+}) => {
+    const silent = node('ent:cif-0042', 'entity', 'cif-0042', 'org:platform/data-team', {
+        tier: 'critical',
+        gap: 'missing',
+        declared: true,
+    });
+    await mock(page, [], true, {
+        nodes: [...nodes, silent],
+        edges: [...edges, edge('org:platform/data-team', 'owns', 'ent:cif-0042')],
+    });
+    await page.goto('/starmap?sel=ent%3Acif-0042');
+    const drawer = page.getByTestId('starmap-drawer');
+    await expect(drawer).toContainText('Known from a declaration only; not seen in telemetry.');
+    await expect(drawer).toContainText('critical');
+    await expect(drawer).toContainText('no evidence');
+});
+
 test('the drawer explains flags and what an entity hides', async ({ page }) => {
     await mock(page, []);
     await page.goto('/starmap?sel=ent%3ACIF-9');
     const drawer = page.getByTestId('starmap-drawer');
     await expect(drawer).toContainText('the entity id does not follow the agreed form');
-    await expect(drawer).toContainText('telemetry and org.yaml name different owners');
+    await expect(drawer).toContainText(
+        'telemetry, org.yaml and the function register name different owners',
+    );
     await expect(drawer).toContainText('5 of 6 systems untested');
     await expect(drawer).toContainText('5 gaps, 2 failed runs, 3 open risks, 1 suppressed');
 });

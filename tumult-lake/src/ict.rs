@@ -81,7 +81,8 @@ pub struct IctFunction {
     /// Requirement ids the entity has declared a plan or policy for.
     pub declared: Vec<String>,
     pub test_plan: Vec<PlannedTest>,
-    /// `false` once the function left the declaration.
+    /// `false` once the function left the declaration or is declared
+    /// retired.
     pub active: bool,
 }
 
@@ -520,6 +521,7 @@ impl Writer {
                 f.org_unit,
                 json_list(&f.declared)?,
                 plan_json(&f.test_plan),
+                f.active,
                 position,
                 now_ns,
                 f.function_id,
@@ -555,6 +557,7 @@ impl Writer {
                 f.org_unit,
                 json_list(&f.declared)?,
                 plan_json(&f.test_plan),
+                f.active,
                 position,
                 now_ns,
                 now_ns

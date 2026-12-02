@@ -125,6 +125,19 @@ pub enum StarRel {
 }
 
 impl StarRel {
+    /// Every relation, in declaration order.
+    pub const ALL: [Self; 9] = [
+        Self::Owns,
+        Self::Implements,
+        Self::Calls,
+        Self::RunsOn,
+        Self::DependsOn,
+        Self::TestedBy,
+        Self::Broke,
+        Self::Covers,
+        Self::Measures,
+    ];
+
     /// Wire token.
     #[must_use]
     pub fn as_str(self) -> &'static str {
@@ -223,7 +236,9 @@ pub enum Flag {
     MalformedId,
     /// Telemetry reports more than one owner for the entity.
     MultipleOwners,
-    /// Telemetry and `org.yaml` name different owners for the entity.
+    /// Telemetry and the `org.yaml` assignment name different owners for
+    /// the entity, or either names a unit outside the one the function
+    /// register names.
     OwnerConflict,
 }
 
@@ -295,6 +310,9 @@ pub struct StarNode {
     pub org_kind: Option<String>,
     pub criticality_weight: f64,
     pub conformance: Option<String>,
+    /// What an external peer is, such as `postgresql`, when its callers
+    /// say so.
+    pub technology: Option<String>,
     pub last_seen_ns: Option<i64>,
     pub posture: Option<Posture>,
     pub evidence: Evidence,
@@ -336,6 +354,7 @@ impl StarNode {
             org_kind: None,
             criticality_weight: 1.0,
             conformance: None,
+            technology: None,
             last_seen_ns: None,
             posture: None,
             evidence: Evidence::default(),

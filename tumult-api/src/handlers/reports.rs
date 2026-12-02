@@ -257,7 +257,8 @@ pub(crate) async fn scores_tree(
 ) -> Result<Json<Value>, ApiError> {
     let node = params.node.unwrap_or_default();
     let node = node.trim_matches('/').to_string();
-    if state.org.resolve(&node).is_none() {
+    let org = state.org();
+    if org.resolve(&node).is_none() {
         return Err((
             StatusCode::BAD_REQUEST,
             Json(json!({"error": format!("unknown org node {node:?}")})),
@@ -276,7 +277,6 @@ pub(crate) async fn scores_tree(
     };
     let period_ns = secs * 1_000_000_000;
     let as_of = now_ns();
-    let org = state.org.clone();
     let scopes = principal.env_scopes.clone();
 
     let payload = with_reader(&state.db_path, move |reader| {
@@ -458,7 +458,7 @@ pub(crate) async fn generate_report_v2(
     let dr = dr_params(kind, &req, generated_at).map_err(bad)?;
     let exp_id = req.experiment_id.clone();
     let framework = req.framework.clone();
-    let org = state.org.clone();
+    let org = state.org();
     let scopes = match kind {
         tumult_compliance::TemplateKind::DrTest | tumult_compliance::TemplateKind::DrExercise => {
             crate::handlers::risks::envs_for(

@@ -353,6 +353,8 @@ export interface StarNode {
     org_kind: string | null;
     criticality_weight: number;
     conformance: string | null;
+    /** What an external peer is, such as `postgresql`, when its callers say so. */
+    technology: string | null;
     last_seen_ns: number | null;
     posture: { score: number; band: string } | null;
     evidence: StarEvidence;
@@ -1649,6 +1651,8 @@ export interface DoraRequirement {
     status: EvidenceStatus;
     expected: string;
     reason: string | null;
+    /** A note for the reader of the row. Absent from a daemon older than 3.0.8. */
+    help?: string | null;
     entities: DoraRequirementCell[];
 }
 
@@ -1727,6 +1731,8 @@ export interface DoraExpectation {
     days_until_operating: number | null;
     evidence: { id: string; source: string } | null;
     reason: string | null;
+    /** A note for the reader of the row. Absent from a daemon older than 3.0.8. */
+    help?: string | null;
     /** `house`: the regulation does not restrict the row this way, the house does. */
     scope_basis: 'regulation' | 'house';
     window_days: number | null;
