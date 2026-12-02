@@ -121,6 +121,14 @@ impl Lab {
         (output.status.code(), self.journal(&output))
     }
 
+    /// Like [`Lab::run`], with a steady-state probe that a step of the
+    /// method can wait on ([`seen_by_the_probe`]).
+    pub fn run_seen(&self, method: &str) -> (Option<i32>, Journal) {
+        let definition = seen_by_the_probe(&experiment(method, &leave_marker()));
+        let output = self.run_command(&definition).output().expect("run tumult");
+        (output.status.code(), self.journal(&output))
+    }
+
     pub fn rolled_back(&self) -> bool {
         self.path("rolled-back").exists()
     }
@@ -195,6 +203,44 @@ pub fn with_block(definition: &str, block: &str) -> String {
     let steady = "steady_state_hypothesis:";
     assert!(definition.contains(steady), "{definition}");
     definition.replacen(steady, &format!("{block}\n{steady}"), 1)
+}
+
+/// The shell loop that waits until the steady-state probe has read `down`.
+/// It reads the file `reads`, which the probe of a definition passed
+/// through [`seen_by_the_probe`] adds each read to.
+pub const UNTIL_SEEN: &str = "until grep -q down reads; do sleep 0.05; done";
+
+/// A step that holds the fault until the steady-state probe has read
+/// `down` ([`UNTIL_SEEN`]). A hold of a fixed time can end before the
+/// sampler reads the probe again (one read a second while the method
+/// runs), and the run then sees no outage.
+pub fn hold_until_seen() -> String {
+    step_within("hold", "action", UNTIL_SEEN, 30.0)
+}
+
+/// `definition` with a steady-state probe that adds each read to the file
+/// `reads`, for [`UNTIL_SEEN`]. What the probe prints is the same.
+pub fn seen_by_the_probe(definition: &str) -> String {
+    let probe = "\"cat state\"";
+    let steady = definition
+        .find("steady_state_hypothesis:")
+        .unwrap_or_else(|| panic!("no steady state: {definition}"));
+    let at = steady
+        + definition[steady..]
+            .find(probe)
+            .unwrap_or_else(|| panic!("no probe of the state: {definition}"));
+    let method = definition
+        .find("\nmethod[")
+        .unwrap_or_else(|| panic!("no method: {definition}"));
+    assert!(
+        at < method,
+        "the steady state has no such probe: {definition}"
+    );
+    format!(
+        "{}\"cat state | tee -a reads\"{}",
+        &definition[..at],
+        &definition[at + probe.len()..]
+    )
 }
 
 pub fn leave_marker() -> String {

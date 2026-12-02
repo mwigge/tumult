@@ -274,5 +274,7 @@ A node has `declared: true` when only a declaration names it. The
 ## Next
 
 - [Star Map](star-map.md): read the map and its lenses.
+- [Star Map mapping](../reference/star-map-mapping.md): each kind and
+  relation next to OpenTelemetry, Backstage, Dynatrace and the DORA register.
 - [Auto-instrumentation](otel-autoinstrumentation.md): set the attributes in your services.
 - [DORA score](dora-score.md): the function register in `org.yaml`.
