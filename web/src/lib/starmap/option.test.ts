@@ -63,6 +63,7 @@ function node(id: string, kind: StarKind, parent: string | null = null): StarNod
         flags: [],
         rollup: null,
         declared: false,
+        liveness: null,
         children: 0,
         members: null,
     };

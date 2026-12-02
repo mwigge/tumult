@@ -21,14 +21,14 @@ pub(crate) const DEACTIVATE_FUNCTIONS: &str =
 pub(crate) const UPDATE_FUNCTION: &str =
     "UPDATE ict_functions SET name = ?, tier = ?, is_critical_or_important = ?, \
     reasons = ?, last_assessed = ?, rto_s = ?, rpo_s = ?, impact = ?, org_unit = ?, \
-    declared = ?, test_plan = ?, active = true, position = ?, updated_at_ns = ? \
+    declared = ?, test_plan = ?, active = ?, position = ?, updated_at_ns = ? \
     WHERE function_id = ? AND lei = ? AND licensed_activity = ?";
 
 pub(crate) const INSERT_FUNCTION: &str =
     "INSERT INTO ict_functions (function_id, register_code, lei, name, \
     licensed_activity, tier, is_critical_or_important, reasons, last_assessed, rto_s, \
     rpo_s, impact, org_unit, declared, test_plan, active, position, registered_at_ns, \
-    updated_at_ns) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, true, ?, ?, ?)";
+    updated_at_ns) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
 pub(crate) const DELETE_FUNCTION_SERVICES: &str = "DELETE FROM ict_function_services";
 

@@ -7,7 +7,7 @@
 
 import { STARMAP } from '../chart-theme.js';
 import type { chartTokens } from '../echarts.js';
-import type { StarEdge, StarKind, StarNode, StarRel } from '../types.js';
+import type { StarEdge, StarKind, StarLiveness, StarNode, StarRel } from '../types.js';
 import type { Point } from './layout.js';
 import { strong, tip } from '../tooltip';
 import type { Tip, TipLine } from '../tooltip';
@@ -269,6 +269,20 @@ function suppressedStyle(n: StarNode, c: StyleContext): Partial<ItemStyle> {
     return { opacity: DIMMED, borderColor: c.tokens.text, borderWidth: 1.5, borderType: 'dotted' };
 }
 
+/**
+ * A workload that entity events stopped reporting, or reported deleted:
+ * dimmed, with a dashed ring of its own for each.
+ */
+function livenessStyle(n: StarNode, t: Tokens): Partial<ItemStyle> {
+    if (n.liveness === 'expired') {
+        return { opacity: DIMMED, borderColor: t.warn, borderWidth: 2, borderType: [6, 3] };
+    }
+    if (n.liveness === 'gone') {
+        return { opacity: DIMMED, borderColor: t.text, borderWidth: 2, borderType: [8, 4] };
+    }
+    return {};
+}
+
 function selectedStyle(n: StarNode, c: StyleContext): Partial<ItemStyle> {
     if (n.id !== c.selected) return {};
     const accent = c.tokens.accent;
@@ -296,6 +310,7 @@ export function toItem(n: StarNode, at: Point, c: StyleContext): StarItem {
             ...ring(n, c),
             ...gapStyle(n, c.tokens),
             ...suppressedStyle(n, c),
+            ...livenessStyle(n, c.tokens),
             ...selectedStyle(n, c),
         },
         label: { show: n.id === c.selected || labelShown(n.kind, c.zoom) },
@@ -422,6 +437,17 @@ export function flagText(flag: string): string {
     return FLAG_TEXT[flag] ?? flag;
 }
 
+const LIVENESS_TEXT: Record<StarLiveness, string> = {
+    live: 'live: entity events report it',
+    expired: 'expired: no entity event in three report intervals',
+    gone: 'gone: entity events reported it deleted',
+};
+
+/** How recently entity events reported a node, in words. */
+export function livenessText(liveness: StarLiveness): string {
+    return LIVENESS_TEXT[liveness];
+}
+
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /**
@@ -447,6 +473,7 @@ function detailLines(n: StarNode): string[] {
     for (const flag of n.flags) lines.push(flagText(flag));
     lines.push(...rollupLines(n));
     if (n.declared) lines.push('declared only, not seen in telemetry');
+    if (n.liveness) lines.push(livenessText(n.liveness));
     if (n.members !== null) lines.push(`${n.members} nodes collapsed; click to expand`);
     return lines;
 }

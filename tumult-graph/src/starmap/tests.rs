@@ -144,6 +144,57 @@ fn star_kinds_round_trip_and_map_to_chaosgraph() {
     assert_eq!(StarKind::Cluster.graph_kind(), None);
 }
 
+/// The variants it names, in the order given. Its match has no wildcard,
+/// so a new variant does not compile here until it is named, and the
+/// tests below then fail until the `ALL` list names it too.
+macro_rules! every {
+    ($ty:ident: $($variant:ident),+) => {{
+        let every = [$($ty::$variant),+];
+        for named in every {
+            match named {
+                $($ty::$variant)|+ => {}
+            }
+        }
+        every
+    }};
+}
+
+#[test]
+fn star_kind_all_lists_every_kind_once_in_ring_order() {
+    let every = every!(
+        StarKind: Org,
+        Entity,
+        System,
+        Component,
+        Service,
+        Workload,
+        Ext,
+        Def,
+        Run,
+        Slo,
+        Article,
+        Gap,
+        Cluster
+    );
+    assert_eq!(StarKind::ALL.as_slice(), every.as_slice());
+}
+
+#[test]
+fn star_rel_all_lists_every_relation_once() {
+    let every = every!(
+        StarRel: Owns,
+        Implements,
+        Calls,
+        RunsOn,
+        DependsOn,
+        TestedBy,
+        Broke,
+        Covers,
+        Measures
+    );
+    assert_eq!(StarRel::ALL.as_slice(), every.as_slice());
+}
+
 #[test]
 fn chaosgraph_relations_map_in_one_place() {
     use crate::EdgeRel;
@@ -2019,6 +2070,32 @@ fn a_called_peer_is_untested_unless_a_system_of_its_name_has_evidence() {
     assert_eq!(node(&map, "ext:payments-db").gap, None, "tested by name");
     assert_eq!(node(&map, "ext:cache").gap, Some(Gap::Missing));
     assert_eq!(node(&map, "ext:queue").gap, Some(Gap::Missing));
+}
+
+#[test]
+fn a_peer_risk_belongs_to_its_external_node_and_never_to_a_service_of_its_name() {
+    let on_peer = |name: &str| RiskRow {
+        environment: None,
+        subject: Some(RiskSubject::Peer(name.to_string())),
+        ..risk(name, "medium", false)
+    };
+    let inputs = StarInputs {
+        org_units: org(),
+        services: vec![svc("checkout"), svc("payments-db"), svc("cache-db")],
+        peers: vec![peer("checkout", "payments-db", 1)],
+        // cache-db is a service on the map, and no peer of that name is.
+        risks: vec![on_peer("payments-db"), on_peer("cache-db")],
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+
+    assert_eq!(node(&map, "ext:payments-db").risks.open, 1);
+    assert_eq!(node(&map, "svc:payments-db").risks.open, 0);
+    assert_eq!(node(&map, "svc:cache-db").risks.open, 0);
+    assert_eq!(
+        map.counts.risks_unplaced, 1,
+        "the peer cache-db is not on the map"
+    );
 }
 
 fn function(id: &str, tier: &str, unit: Option<&str>, services: &[&str]) -> FunctionRow {

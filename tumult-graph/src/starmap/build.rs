@@ -7,8 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::graph::Graph;
 use super::ids;
 use super::input::{
-    CallRow, FunctionRow, PeerRow, RunRow, ServiceRow, StarInputs, SystemRow, WorkloadRow,
-    ENTITY_LABEL,
+    CallRow, DeploymentRow, FunctionRow, PeerRow, RunRow, ServiceRow, StarInputs, SystemRow,
+    WorkloadRow, ENTITY_LABEL,
 };
 use super::model::{EdgeSource, Flag, Gap, Posture, StarKind, StarNode, StarRel};
 
@@ -126,7 +126,7 @@ pub(super) fn svc_id(service: &str) -> String {
 }
 
 /// Id of an external peer: one node per name, whatever the environment.
-fn ext_id(peer: &str) -> String {
+pub(super) fn ext_id(peer: &str) -> String {
     format!("ext:{}", ids::seg(peer))
 }
 
@@ -149,6 +149,16 @@ pub(super) fn run_id(id: &str, manual: bool) -> String {
 
 pub(super) fn org_id(path: &str) -> String {
     format!("org:{}", ids::path(path))
+}
+
+/// Id of a Kubernetes workload, from a manifest or from entity events.
+fn workload_id(namespace: &str, kind: &str, name: &str) -> String {
+    format!(
+        "wl:{}/{}/{}",
+        ids::seg(namespace),
+        ids::seg(&kind.to_lowercase()),
+        ids::seg(name)
+    )
 }
 
 /// Add a flag, keeping the list sorted and free of repeats.
@@ -209,6 +219,10 @@ impl<'a> Builder<'a> {
         });
         for row in workloads {
             self.add_workload(row);
+        }
+        let inputs = self.inputs;
+        for row in &inputs.deployments {
+            self.add_deployment(row);
         }
         self.add_calls();
         self.add_peers();
@@ -689,17 +703,47 @@ impl<'a> Builder<'a> {
             .iter()
             .filter_map(|h| self.graph.nodes.get(h).and_then(|n| n.env.clone()))
             .min();
-        let id = format!(
-            "wl:{}/{}/{}",
-            ids::seg(&row.namespace),
-            ids::seg(&row.kind.to_lowercase()),
-            ids::seg(&row.name)
-        );
+        let id = workload_id(&row.namespace, &row.kind, &row.name);
         let node = self.graph.ensure(&id, StarKind::Workload, &row.name, false);
         node.env = env_label.map(str::to_string).or(host_env);
         node.parent = Some(hosts.first().cloned().unwrap_or(UNASSIGNED.to_string()));
         for host in &hosts {
             self.graph.link(host, StarRel::RunsOn, &id, source);
+        }
+    }
+
+    /// A deployment that entity events reported joins the workload of
+    /// its namespace and name: the one a manifest gave, else a new one,
+    /// run on by the services whose spans name that pair. It takes the
+    /// environment rule of services (the smallest one reported), and of
+    /// two rows of one deployment the more alive state wins.
+    fn add_deployment(&mut self, row: &DeploymentRow) {
+        let env = row.environment.as_deref();
+        if !in_scope(self.scope, env) {
+            return;
+        }
+        let id = workload_id(&row.namespace, "deployment", &row.name);
+        let pair = (row.namespace.clone(), row.name.clone());
+        let services: Vec<String> = self
+            .facts
+            .svc_k8s
+            .get(&pair)
+            .into_iter()
+            .flatten()
+            .cloned()
+            .collect();
+        let known = self.graph.has(&id);
+        let node = self.graph.ensure(&id, StarKind::Workload, &row.name, false);
+        keep_min(&mut node.env, env);
+        let held = node.liveness.unwrap_or(row.liveness);
+        node.liveness = Some(held.min(row.liveness));
+        if !known {
+            let parent = services.first().map_or(UNASSIGNED, String::as_str);
+            node.parent = Some(parent.to_string());
+        }
+        for service in &services {
+            self.graph
+                .link(service, StarRel::RunsOn, &id, EdgeSource::Telemetry);
         }
     }
 

@@ -58,9 +58,9 @@ impl Lab {
 
     /// One fault that runs `fault` in the lab, a steady state that holds
     /// while the state file says `ok`, one rollback and a declared blast
-    /// radius.
+    /// radius. The probe adds each read to the file `reads`.
     fn experiment(&self, title: &str, fault: &str) -> Experiment {
-        let mut probe = self.step("steady", ActivityType::Probe, "cat state");
+        let mut probe = self.step("steady", ActivityType::Probe, "cat state | tee -a reads");
         probe.tolerance = Some(Tolerance::Regex {
             pattern: "^ok$".into(),
         });
@@ -226,11 +226,11 @@ fn spans_in_timeline(doc: &ReportDoc, name: &str, status: &str) -> usize {
 
 #[test]
 fn the_report_of_a_completed_run_shows_what_the_run_measured() {
-    // The target is down for a tenth of a second, so the probes see an
-    // outage and its recovery.
+    // The target is down until a read of the probes saw it down, so the
+    // probes see an outage and its recovery.
     let (journal, doc) = report_of(
         "replica loss",
-        "echo down > state; sleep 0.1; echo ok > state",
+        "echo down > state; until grep -q down reads; do sleep 0.01; done; echo ok > state",
     );
     assert_eq!(journal.status, ExperimentStatus::Completed);
 

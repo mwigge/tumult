@@ -884,6 +884,9 @@ Route `/login`. Sign in, and change the password at the first sign in.
 - Entities from [entity events](../guides/entity-events.md): read them with
   `GET /api/entities`.
 - Forecast bands of semantic metrics: `GET /api/forecast`.
+- A new org file, for admins: `POST /api/org` checks it and puts it in
+  force at once. See
+  [Star Map data](../guides/star-map-data.md#check-a-file-and-load-it-at-once).
 
 ## Theme and small screens
 

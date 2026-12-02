@@ -551,7 +551,7 @@
                             report.readiness.register.reconciled_ns,
                         )}
                     {:else}
-                        not connected: Art. 28 rows are unknown
+                        not connected: the Art. 28(3) row is unknown
                     {/if}
                 </dd>
                 <dt>Signed off</dt>

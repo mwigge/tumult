@@ -42,6 +42,7 @@
             <div class="mono">{row.cite}</div>
             <div class="title" id={title}>{row.title}</div>
             <div class="dim mono">{row.id}</div>
+            {#if row.help}<div class="dim" data-testid="row-help">{row.help}</div>{/if}
         </div>
         <button onclick={onclose}>Close</button>
     </div>
