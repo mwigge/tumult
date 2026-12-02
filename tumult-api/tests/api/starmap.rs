@@ -1172,6 +1172,35 @@ async fn an_external_peer_that_nothing_tests_is_an_untested_dependency_of_its_ow
 }
 
 #[tokio::test]
+async fn the_risk_scan_takes_no_untested_peer_from_the_runner_in_the_demo() {
+    let srv = spawn_server().await;
+    // In the demo the runner reports as `tumult-mcp`. Its probe of the
+    // database it tests is not a call of the system.
+    let runner = Svc {
+        service: "tumult-mcp",
+        system: "demo-postgres",
+        ..Svc::default()
+    };
+    let probe = [
+        ("db.system.name", "postgresql"),
+        ("server.address", "demo-postgres"),
+    ];
+    insert_spans(
+        &srv,
+        vec![
+            client_span(&runner, "probe", &probe),
+            client_span(&checkout(), "co-1", &[("db.namespace", "orders")]),
+        ],
+    )
+    .await;
+
+    let (status, report) = get(&srv.base, "/api/risks").await;
+
+    assert_eq!(status, 200, "{report}");
+    assert_eq!(untested_peers(&report), ["orders"]);
+}
+
+#[tokio::test]
 async fn an_untested_external_peer_carries_its_risk_on_the_map() {
     let srv = spawn_server().await;
     let peer = [("peer.service", "payments-db")];
