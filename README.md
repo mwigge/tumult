@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/mwigge/tumult/actions/workflows/ci.yml/badge.svg)](https://github.com/mwigge/tumult/actions/workflows/ci.yml)
 [![Coverage](https://github.com/mwigge/tumult/actions/workflows/coverage.yml/badge.svg)](https://github.com/mwigge/tumult/actions/workflows/coverage.yml)
-![Version](https://img.shields.io/badge/version-3.0.7-brightgreen)
+![Version](https://img.shields.io/badge/version-3.0.8-brightgreen)
 ![Rust](https://img.shields.io/badge/rust-1.92.0%2B-orange)
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue)
 
@@ -130,12 +130,12 @@ More in the [MCP guide](https://tumult.rs/guides/mcp-guide.html).
 
 ## Upgrading
 
-Read the [3.0.7 notes](https://tumult.rs/releases/3.0.7.html) first. The
-lake moves from schema v26 to v28 the first time 3.0.7 opens it, and an
-older Tumult cannot open it after that. Stop the daemon and back up with
-`tumult store backup --output <dir>` first. Tumult also keeps a copy of
-the lake from before the upgrade. More in
-[the lake and its upgrades](https://tumult.rs/operate/lake.html).
+Read the [3.0.8 notes](https://tumult.rs/releases/3.0.8.html) first. 3.0.8
+has no schema change: the lake stays at v28, so 3.0.7 and 3.0.8 open the
+same lake. Replace the binaries and restart. A full-framework DORA entity
+gains the Art. 8 rows, so its coverage moves until records cite them.
+Coming from 3.0.6 or older, read
+[the lake and its upgrades](https://tumult.rs/operate/lake.html) first.
 
 ## Documentation
 
