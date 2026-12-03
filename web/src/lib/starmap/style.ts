@@ -35,6 +35,7 @@ export const KINDS: StarKind[] = [
     'component',
     'service',
     'workload',
+    'host',
     'ext',
     'def',
     'run',
@@ -52,6 +53,7 @@ const SIZE: Record<StarKind, number> = {
     component: 30,
     service: 34,
     workload: 30,
+    host: 30,
     ext: 34,
     def: 30,
     run: 24,
@@ -75,6 +77,7 @@ export const KIND_NAME: Record<StarKind, string> = {
     component: 'component',
     service: 'service',
     workload: 'workload',
+    host: 'host',
     ext: 'external',
     def: 'experiment',
     run: 'run',
@@ -279,7 +282,7 @@ function suppressedStyle(n: StarNode, c: StyleContext): Partial<ItemStyle> {
 }
 
 /**
- * A workload that entity events stopped reporting, or reported deleted:
+ * A workload or a host that entity events stopped reporting, or reported deleted:
  * dimmed, with a dashed ring of its own for each.
  */
 function livenessStyle(n: StarNode, t: Tokens): Partial<ItemStyle> {

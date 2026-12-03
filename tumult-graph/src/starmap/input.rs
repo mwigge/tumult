@@ -112,6 +112,27 @@ pub struct DeploymentRow {
     pub liveness: Liveness,
 }
 
+/// One host that entity events reported: the current state of one `host`
+/// entity.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HostRow {
+    /// `host.id`, the attribute that identifies the host.
+    pub id: String,
+    /// `host.name` from the description, when the sender gave one.
+    pub name: Option<String>,
+    /// `None` when the sender named no environment.
+    pub environment: Option<String>,
+    pub liveness: Liveness,
+}
+
+/// A service whose spans name a host: the resource of the spans carries
+/// that `host.id`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ServiceHostRow {
+    pub service: String,
+    pub host_id: String,
+}
+
 /// An active suppression of one risk.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SuppressionRow {
@@ -248,6 +269,12 @@ pub struct StarInputs {
     /// Deployments that entity events reported; empty while entity
     /// events are off.
     pub deployments: Vec<DeploymentRow>,
+    /// Hosts that entity events reported; empty while entity events are
+    /// off.
+    pub hosts: Vec<HostRow>,
+    /// The hosts the spans of each service name; empty while entity
+    /// events are off.
+    pub service_hosts: Vec<ServiceHostRow>,
     pub risks: Vec<RiskRow>,
     pub definitions: Vec<DefinitionRow>,
     pub runs: Vec<RunRow>,

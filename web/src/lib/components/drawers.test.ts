@@ -205,6 +205,20 @@ describe('the drawer of a node', () => {
         const plain = html(render(StarDrawer, { props: { ...props, node } }).body);
         expect(plain).not.toContain('liveness');
     });
+
+    it('names a host and says how recently entity events reported it', () => {
+        const host: StarNode = {
+            ...node,
+            id: 'host:9f2c',
+            kind: 'host',
+            label: 'node-a',
+            liveness: 'gone',
+        };
+        const props = { node: host, range: '7d', onclose: close, onfocus: close };
+        const body = html(render(StarDrawer, { props }).body);
+        expect(body).toMatch(/<dt>kind<\/dt> <dd[^>]*>host<\/dd>/);
+        expect(body).toContain('gone: entity events reported it deleted');
+    });
 });
 
 /** The Svelte and CSS files under src/, with paths from src/. */

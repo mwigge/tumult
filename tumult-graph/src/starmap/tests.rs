@@ -168,6 +168,7 @@ fn star_kind_all_lists_every_kind_once_in_ring_order() {
         Component,
         Service,
         Workload,
+        Host,
         Ext,
         Def,
         Run,

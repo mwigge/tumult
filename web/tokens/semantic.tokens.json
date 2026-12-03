@@ -163,6 +163,14 @@
           },
           "$description": "The fill of a workload."
         },
+        "host": {
+          "$value": {
+            "colorSpace": "srgb",
+            "components": [0.4941, 0.5804, 0.251],
+            "hex": "#7E9440"
+          },
+          "$description": "The fill of a host that entity events report."
+        },
         "ext": {
           "$value": {
             "colorSpace": "srgb",

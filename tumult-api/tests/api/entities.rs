@@ -1,4 +1,5 @@
 use crate::common::*;
+use crate::starmap_entities::seed_on_host;
 use serde_json::{json, Value};
 use tumult_lake::{EntityEventKind, EntityEventRow, WireForm};
 
@@ -59,6 +60,26 @@ pub(crate) fn deployment(
     let at = now_ns() - age_s * NS;
     let mut row = state("k8s.deployment", ("k8s.deployment.uid", &uid), env, at);
     row.description = json!({"k8s.namespace.name": namespace, "k8s.deployment.name": name});
+    row.interval_s = Some(interval_s);
+    row
+}
+
+/// The state of the host `id` in `env`, named `name` when one is given,
+/// received `age_s` seconds ago. It reports every `interval_s` seconds;
+/// with `0` it never expires.
+pub(crate) fn host(
+    id: &str,
+    name: Option<&str>,
+    env: &str,
+    age_s: i64,
+    interval_s: i64,
+) -> EntityEventRow {
+    let at = now_ns() - age_s * NS;
+    let mut row = state("host", ("host.id", id), env, at);
+    row.description = match name {
+        Some(name) => json!({"host.name": name, "os.type": "linux"}),
+        None => json!({"os.type": "linux"}),
+    };
     row.interval_s = Some(interval_s);
     row
 }
@@ -161,10 +182,12 @@ async fn read(srv: &TestServer, path: &str) -> (u16, Value) {
 
 /// Entity rows are read only by the entity endpoints: the telemetry reads
 /// answer the same with them as without. So does the Star Map while entity
-/// events are off, also for a deployment it shows with them on.
+/// events are off, also for a deployment and a host it shows with them on,
+/// and for a service whose spans name that host.
 #[tokio::test]
 async fn entity_rows_change_no_other_read() {
     let srv = spawn_server().await;
+    seed_on_host(&srv, "checkout", "prod", "h-2").await;
     let paths = [
         "/api/logs?range=30d",
         "/api/traces?range=30d",
@@ -178,7 +201,14 @@ async fn entity_rows_change_no_other_read() {
         before.push(read(&srv, path).await);
     }
     seed_entities(&srv).await;
-    store(&srv, vec![deployment("shop", "checkout", "prod", 5, 0)]).await;
+    store(
+        &srv,
+        vec![
+            deployment("shop", "checkout", "prod", 5, 0),
+            host("h-2", Some("node-b"), "prod", 5, 0),
+        ],
+    )
+    .await;
     for (path, expected) in paths.iter().zip(&before) {
         assert_eq!(expected.0, 200, "{path}: {}", expected.1);
         assert_eq!(&read(&srv, path).await, expected, "{path}");

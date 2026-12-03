@@ -41,6 +41,7 @@ fn is_placed(kind: StarKind) -> bool {
             | StarKind::Component
             | StarKind::Service
             | StarKind::Workload
+            | StarKind::Host
             | StarKind::Ext
     )
 }
@@ -52,9 +53,10 @@ fn is_satellite(kind: StarKind) -> bool {
     )
 }
 
-/// Enforce the caller's environments. Systems, components, services and
-/// workloads must carry an allowed environment; entities need a visible
-/// implementer; definitions, runs and articles need a visible neighbour.
+/// Enforce the caller's environments. Systems, components, services,
+/// workloads and hosts must carry an allowed environment; entities need a
+/// visible implementer; definitions, runs and articles need a visible
+/// neighbour.
 /// With no scope everything stays, including nodes with no environment.
 pub(super) fn apply_scope(graph: &mut Graph, scope: Option<&[String]>) {
     if scope.is_none() {

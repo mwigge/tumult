@@ -299,6 +299,7 @@ export type StarKind =
     | 'component'
     | 'service'
     | 'workload'
+    | 'host'
     | 'ext'
     | 'def'
     | 'run'
@@ -372,7 +373,7 @@ export interface StarNode {
     /** Counted below an entity or an org unit; null on every other kind. */
     rollup: StarRollup | null;
     declared: boolean;
-    /** How recently entity events reported a workload; null when none did. */
+    /** How recently entity events reported a workload or a host; null when none did. */
     liveness: StarLiveness | null;
     children: number;
     members: number | null;

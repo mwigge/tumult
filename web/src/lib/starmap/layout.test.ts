@@ -163,6 +163,18 @@ describe('layoutStar', () => {
         expect(radius('ext:payments-db')).toBeCloseTo(radius('wl:demo/deployment/checkout'), 1);
     });
 
+    it('puts a host on the ring of workloads, as the server does', () => {
+        const nodes = [
+            node('org:', 'org'),
+            node('svc:checkout', 'service', 'org:'),
+            node('wl:demo/deployment/checkout', 'workload', 'svc:checkout'),
+            node('host:9f2c', 'host', 'svc:checkout'),
+        ];
+        const positions = layoutStar(nodes, []);
+        const radius = (id: string) => Math.hypot(...positions.get(id)!);
+        expect(radius('host:9f2c')).toBeCloseTo(radius('wl:demo/deployment/checkout'), 1);
+    });
+
     it('keeps 500 nodes at least the minimum distance apart', () => {
         const { nodes, edges } = estate();
         expect(nodes.length).toBe(500);

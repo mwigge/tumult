@@ -35,8 +35,8 @@ const START = -Math.PI / 2;
 
 /**
  * Ring of each spine kind; org units share ring 1, split by depth. The
- * numbers follow `StarKind::ring` of the server: workloads and external
- * peers share ring 5.
+ * numbers follow `StarKind::ring` of the server: workloads, hosts and
+ * external peers share ring 5.
  */
 const RING: Record<string, number> = {
     entity: 2,
@@ -45,6 +45,7 @@ const RING: Record<string, number> = {
     component: 3.5,
     service: 4,
     workload: 5,
+    host: 5,
     ext: 5,
 };
 const DEFAULT_RING = 4;

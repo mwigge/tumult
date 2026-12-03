@@ -6,9 +6,10 @@
 //! and the calls to external peers from spans, runs and manual records
 //! in the window, the risk scan (which brings coverage, posture and the
 //! manifests), the `ChaosGraph` tables, the function register,
-//! `org.yaml` and, while entity events are on, the deployments they
-//! reported. [`tumult_graph::starmap::assemble`] turns them into the
-//! response. Nothing is persisted.
+//! `org.yaml` and, while entity events are on, the deployments and hosts
+//! they reported with the hosts the spans name.
+//! [`tumult_graph::starmap::assemble`] turns them into the response.
+//! Nothing is persisted.
 //!
 //! Scoped principals see only their environments: every query filters on
 //! the environment, and the assembly drops what is left without one.
@@ -41,9 +42,9 @@ use tumult_compliance::org::glob_match;
 use tumult_compliance::OrgTree;
 use tumult_graph::starmap::{
     assemble, ArticleRow, CallRow, CoverFrom, CoverRow, DefinitionRow, DependsRow, DeploymentRow,
-    ExperimentRow, FunctionRow, GapRow, Liveness, OrgUnitRow, PeerRow, PostureRow, RiskRow,
-    RiskSubject, RunRow, ServiceRow, StarInputs, StarKind, StarMap, StarQuery, SuppressionRow,
-    SystemRow, WorkloadRow, DEFAULT_BUDGET, MAX_BUDGET, MAX_DEPTH,
+    ExperimentRow, FunctionRow, GapRow, HostRow, Liveness, OrgUnitRow, PeerRow, PostureRow,
+    RiskRow, RiskSubject, RunRow, ServiceHostRow, ServiceRow, StarInputs, StarKind, StarMap,
+    StarQuery, SuppressionRow, SystemRow, WorkloadRow, DEFAULT_BUDGET, MAX_BUDGET, MAX_DEPTH,
 };
 use tumult_lake::bind::{Binds, Bound};
 use tumult_lake::{scope, IctRegister, Reader, RunVerdict};
@@ -70,6 +71,18 @@ const DEPLOYMENT_TYPE: &str = "k8s.deployment";
 /// Where a deployment entity's description holds its namespace and name.
 const NAMESPACE_PATH: &str = "$.\"k8s.namespace.name\"";
 const DEPLOYMENT_PATH: &str = "$.\"k8s.deployment.name\"";
+/// The entity type of a host.
+const HOST_TYPE: &str = "host";
+/// The attribute that identifies a host: in the id of a host entity, and
+/// on the resource of the spans of a service that runs on it.
+const HOST_ID_KEY: &str = "host.id";
+/// Where a host entity's description holds its name.
+const HOST_NAME_PATH: &str = "$.\"host.name\"";
+/// The name of the root span of a run.
+const RUN_ROOT_SPAN: &str = "resilience.experiment";
+/// Most hosts read for one map. No map shows more nodes than the largest
+/// budget, so the read stops there and the map says `truncated`.
+const HOST_ROW_LIMIT: usize = MAX_BUDGET;
 /// Most rows read from one `ChaosGraph` table. Those tables hold the
 /// whole history, not a window, so the read is capped; a map built from
 /// a capped read says `truncated`.
@@ -289,6 +302,9 @@ struct Caps {
     depends: usize,
     gaps: usize,
     peers: usize,
+    hosts: usize,
+    /// Pairs of a service and a host its spans name.
+    host_links: usize,
 }
 
 impl Caps {
@@ -299,6 +315,8 @@ impl Caps {
             depends: limit,
             gaps: limit,
             peers: limit,
+            hosts: limit,
+            host_links: limit,
         }
     }
 }
@@ -488,6 +506,109 @@ fn deployments(
             })
         })
         .collect())
+}
+
+/// The hosts entity events reported, each as its current state with its
+/// liveness, last received since the window opened. The id is the
+/// entity's `host.id`, and the name is read from the description, where
+/// `host_metrics` writes it. An entity that names no environment is in no
+/// scope, as for the entity list.
+fn hosts_sql(window: &Window) -> Bound {
+    let mut binds = Binds::new();
+    let id = binds.text(HOST_ID_KEY);
+    let name = binds.text(HOST_NAME_PATH);
+    let entity_type = binds.text(HOST_TYPE);
+    let from = binds.text(&window.from_ns.to_string());
+    let scope = scope::and(scope::in_list("environment", &window.envs, &mut binds));
+    let sql = format!(
+        "SELECT entity_id[CAST({id} AS VARCHAR)] AS id, \
+         json_extract_string(description, CAST({name} AS VARCHAR)) AS name, \
+         environment, liveness \
+         FROM entities_current \
+         WHERE entity_type = CAST({entity_type} AS VARCHAR) \
+         AND last_received_ns >= CAST({from} AS BIGINT){scope}"
+    );
+    Bound { sql, binds }
+}
+
+/// The hosts of [`hosts_sql`], at most `limit`; none while entity events
+/// are off, whatever the store holds from a time they were on. A host
+/// entity known by other attributes than `host.id` is left out.
+fn hosts(
+    reader: &Reader,
+    window: &Window,
+    limit: usize,
+    entity_events: bool,
+) -> Result<Capped<HostRow>, String> {
+    if !entity_events {
+        return Ok((Vec::new(), false));
+    }
+    let (found, cut) =
+        capped_bound_rows(reader, "entities_current.host", &hosts_sql(window), limit)?;
+    let hosts = found
+        .iter()
+        .filter_map(|row| {
+            Some(HostRow {
+                id: text(row, "id")?,
+                name: text(row, "name"),
+                environment: text(row, "environment"),
+                liveness: Liveness::parse(row.get("liveness")?.as_str()?)?,
+            })
+        })
+        .collect();
+    Ok((hosts, cut))
+}
+
+/// The hosts the spans of each service name in the window: the `host.id`
+/// on their resource, as `resourcedetection` writes it. Experiment root
+/// spans are left out, as from the service catalogue. A link is read only
+/// from this attribute, never guessed from a name.
+fn service_hosts_sql(window: &Window) -> Bound {
+    let mut binds = Binds::new();
+    let host = format!(
+        "resource_attrs[CAST({} AS VARCHAR)]",
+        binds.text(HOST_ID_KEY)
+    );
+    let from = binds.text(&window.from_ns.to_string());
+    let to = binds.text(&window.to_ns.to_string());
+    let root = binds.text(RUN_ROOT_SPAN);
+    let scope = scope::and(scope::in_list(
+        "target_environment",
+        &window.envs,
+        &mut binds,
+    ));
+    let sql = format!(
+        "SELECT DISTINCT service_name AS service, {host} AS host_id \
+         FROM spans WHERE ts_ns >= CAST({from} AS BIGINT) \
+         AND ts_ns < CAST({to} AS BIGINT) AND service_name <> '' \
+         AND span_name <> CAST({root} AS VARCHAR) AND {host} <> ''{scope}"
+    );
+    Bound { sql, binds }
+}
+
+/// The pairs of [`service_hosts_sql`], at most `limit`; none while entity
+/// events are off, since no host is read then.
+fn service_hosts(
+    reader: &Reader,
+    window: &Window,
+    limit: usize,
+    entity_events: bool,
+) -> Result<Capped<ServiceHostRow>, String> {
+    if !entity_events {
+        return Ok((Vec::new(), false));
+    }
+    let stmt = service_hosts_sql(window);
+    let (found, cut) = capped_bound_rows(reader, "spans.host_id", &stmt, limit)?;
+    let links = found
+        .iter()
+        .filter_map(|row| {
+            Some(ServiceHostRow {
+                service: text(row, "service")?,
+                host_id: text(row, "host_id")?,
+            })
+        })
+        .collect();
+    Ok((links, cut))
 }
 
 /// Q2, observed calls: a child span whose parent belongs to another
@@ -951,6 +1072,9 @@ fn load(
     let (depends, cut_depends) = depends(reader, caps.depends)?;
     let (gaps, cut_gaps) = gaps(reader, caps.gaps)?;
     let (peers, cut_peers) = peers(reader, window, caps.peers)?;
+    let (hosts, cut_hosts) = hosts(reader, window, caps.hosts, entity_events)?;
+    let (service_hosts, cut_host_links) =
+        service_hosts(reader, window, caps.host_links, entity_events)?;
     let mut inputs = StarInputs {
         as_of_ns: window.to_ns,
         org_units: org_units(org),
@@ -960,6 +1084,8 @@ fn load(
         systems: systems(&risk_inputs, &report),
         workloads: workloads(&risk_inputs),
         deployments: deployments(reader, window, entity_events)?,
+        hosts,
+        service_hosts,
         risks: risk_rows(&risk_inputs, &report),
         definitions: definitions(&risk_inputs),
         runs: runs(reader, window)?,
@@ -967,7 +1093,13 @@ fn load(
         articles,
         depends,
         gaps,
-        truncated: cut_covers || cut_articles || cut_depends || cut_gaps || cut_peers,
+        truncated: cut_covers
+            || cut_articles
+            || cut_depends
+            || cut_gaps
+            || cut_peers
+            || cut_hosts
+            || cut_host_links,
         ..StarInputs::default()
     };
     let register = reader.ict_register().map_err(|e| e.to_string())?;
@@ -1090,6 +1222,7 @@ async fn build(state: &ApiState, query: StarQuery, window: Window) -> Result<Cac
     with_reader(&state.db_path, move |reader| {
         let caps = Caps {
             peers: PEER_ROW_LIMIT,
+            hosts: HOST_ROW_LIMIT,
             ..Caps::all(GRAPH_ROW_LIMIT)
         };
         let inputs = load(
@@ -1188,6 +1321,10 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         capped_sql(&nodes_of_kind_sql("coverage_gap"), 5_000),
         deployments_sql(&open),
         deployments_sql(&prod),
+        capped_sql(&hosts_sql(&open).sql, 5_000),
+        capped_sql(&hosts_sql(&prod).sql, 5_000),
+        capped_sql(&service_hosts_sql(&open).sql, 5_000),
+        capped_sql(&service_hosts_sql(&prod).sql, 5_000),
     ]
 }
 
@@ -1332,9 +1469,44 @@ mod tests {
         }
     }
 
+    /// A server span of `service` whose resource names the host `host_id`.
+    fn on_host(service: &str, host_id: &str) -> tumult_lake::SpanRow {
+        tumult_lake::SpanRow {
+            ts_ns: now_ns() - 1_000_000_000,
+            trace_id: format!("trace-{service}"),
+            span_id: format!("serve-{service}"),
+            span_name: "GET /".into(),
+            span_kind: "Server".into(),
+            status_code: "Ok".into(),
+            service_name: service.into(),
+            resource_attrs: vec![(HOST_ID_KEY.into(), host_id.into())],
+            events: "[]".into(),
+            ..tumult_lake::SpanRow::default()
+        }
+    }
+
+    /// The live state of the host `id`, received now.
+    fn host_state(id: &str) -> tumult_lake::EntityEventRow {
+        tumult_lake::EntityEventRow {
+            kind: tumult_lake::EntityEventKind::State,
+            ts_ns: now_ns(),
+            received_at_ns: now_ns(),
+            entity_type: HOST_TYPE.into(),
+            entity_id: vec![(HOST_ID_KEY.into(), id.into())],
+            description: serde_json::json!({"host.name": format!("node-{id}")}),
+            relationships: serde_json::json!([]),
+            interval_s: Some(0),
+            delete_reason: None,
+            wire_form: tumult_lake::WireForm::Spec,
+            observer: "token:default".into(),
+            schema_url: None,
+            environment: String::new(),
+        }
+    }
+
     /// A lake whose graph holds two rows of every capped source, on
-    /// top of the compliance registry a new lake carries, and calls to
-    /// two external peers.
+    /// top of the compliance registry a new lake carries, calls to two
+    /// external peers, and two hosts that the spans of two services name.
     fn graph_lake() -> (tempfile::TempDir, tumult_lake::Store) {
         let dir = tempfile::tempdir().expect("temp dir");
         let store = tumult_lake::Store::open(&dir.path().join("k.duckdb")).expect("store");
@@ -1350,8 +1522,19 @@ mod tests {
             writer.execute(statement, ()).expect("seed");
         }
         writer
-            .insert_spans(&[peer_call("payments-db"), peer_call("cache")])
+            .insert_spans(&[
+                peer_call("payments-db"),
+                peer_call("cache"),
+                on_host("checkout", "h-1"),
+                on_host("cart", "h-2"),
+            ])
             .expect("spans");
+        writer
+            .apply_entity_events(
+                &[host_state("h-1"), host_state("h-2")],
+                &tumult_lake::EntityLimits::default(),
+            )
+            .expect("hosts");
         drop(writer);
         (dir, store)
     }
@@ -1431,8 +1614,7 @@ mod tests {
         let org = OrgTree::empty();
         let read = |caps: Caps| {
             let params = HouseParams::default();
-            let inputs =
-                load(&reader, &any_time(), None, &org, caps, &params, false).expect("load");
+            let inputs = load(&reader, &any_time(), None, &org, caps, &params, true).expect("load");
             (
                 inputs.truncated,
                 assemble(&inputs, &StarQuery::default()).truncated,
@@ -1440,6 +1622,12 @@ mod tests {
         };
         let whole = Caps::all(GRAPH_ROW_LIMIT);
         assert_eq!(read(whole), (false, false), "nothing was cut");
+        let both = Caps {
+            hosts: 2,
+            host_links: 2,
+            ..whole
+        };
+        assert_eq!(read(both), (false, false), "a read that fits exactly");
 
         let cut = [
             ("covers", Caps { covers: 1, ..whole }),
@@ -1459,10 +1647,50 @@ mod tests {
             ),
             ("gaps", Caps { gaps: 1, ..whole }),
             ("peers", Caps { peers: 1, ..whole }),
+            ("hosts", Caps { hosts: 1, ..whole }),
+            (
+                "host links",
+                Caps {
+                    host_links: 1,
+                    ..whole
+                },
+            ),
         ];
         for (source, caps) in cut {
             assert_eq!(read(caps), (true, true), "only {source} was cut");
         }
+    }
+
+    #[test]
+    fn hosts_are_read_by_host_id_with_their_names_only_while_entity_events_are_on() {
+        let (_dir, store) = graph_lake();
+        let reader = store.read_only().expect("reader");
+        let (rows, cut) = hosts(&reader, &any_time(), GRAPH_ROW_LIMIT, true).expect("read");
+        assert!(!cut);
+        let named: Vec<(&str, Option<&str>)> = rows
+            .iter()
+            .map(|row| (row.id.as_str(), row.name.as_deref()))
+            .collect();
+        assert_eq!(
+            named,
+            [("h-1", Some("node-h-1")), ("h-2", Some("node-h-2"))]
+        );
+        assert!(rows
+            .iter()
+            .all(|row| row.liveness == Liveness::Live && row.environment.is_none()));
+        let (links, cut) =
+            service_hosts(&reader, &any_time(), GRAPH_ROW_LIMIT, true).expect("read");
+        assert!(!cut);
+        let pairs: Vec<(&str, &str)> = links
+            .iter()
+            .map(|link| (link.service.as_str(), link.host_id.as_str()))
+            .collect();
+        assert_eq!(pairs, [("cart", "h-2"), ("checkout", "h-1")]);
+
+        let off = hosts(&reader, &any_time(), GRAPH_ROW_LIMIT, false).expect("read");
+        assert_eq!(off, (Vec::new(), false), "the store holds two hosts");
+        let off = service_hosts(&reader, &any_time(), GRAPH_ROW_LIMIT, false).expect("read");
+        assert_eq!(off, (Vec::new(), false), "the spans name two hosts");
     }
 
     #[test]
@@ -1612,6 +1840,30 @@ mod tests {
                 "demo",
                 "o'hare"
             ]
+        );
+        let q = hosts_sql(&window);
+        assert!(q.sql.contains("last_received_ns >= CAST($4 AS BIGINT)"));
+        assert!(q.sql.contains("environment IN ($5, $6)"));
+        assert_eq!(
+            q.binds.params(),
+            [
+                HOST_ID_KEY,
+                HOST_NAME_PATH,
+                HOST_TYPE,
+                "100",
+                "demo",
+                "o'hare"
+            ]
+        );
+        let q = service_hosts_sql(&window);
+        assert!(q
+            .sql
+            .contains("ts_ns >= CAST($2 AS BIGINT) AND ts_ns < CAST($3 AS BIGINT)"));
+        assert!(q.sql.contains("span_name <> CAST($4 AS VARCHAR)"));
+        assert!(q.sql.contains("target_environment IN ($5, $6)"));
+        assert_eq!(
+            q.binds.params(),
+            [HOST_ID_KEY, "100", "200", RUN_ROOT_SPAN, "demo", "o'hare"]
         );
     }
 
