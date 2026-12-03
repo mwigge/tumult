@@ -241,6 +241,64 @@ fn v4_store_migrates_to_index_free_run_tables() {
     assert!(reader.run_get("run-old").unwrap().is_some());
 }
 
+/// The columns of `table` in their order, with their types.
+fn columns_of(store: &Store, table: &str) -> Vec<serde_json::Value> {
+    store
+        .read_only()
+        .unwrap()
+        .query_json_rows(&format!(
+            "SELECT column_name, data_type FROM duckdb_columns() \
+             WHERE table_name = '{table}' ORDER BY column_index"
+        ))
+        .unwrap()
+}
+
+/// The v5 rebuild names the columns it copies. The first open of a v4
+/// lake must still end with the v12 columns `kind` and `gameday_id`, in
+/// the place a new lake has them, and not only after a second open.
+#[test]
+fn the_first_open_of_a_v4_lake_keeps_the_gameday_columns() {
+    let d = tempfile::TempDir::new().unwrap();
+    let db = d.path().join("kronika.duckdb");
+    {
+        let conn = duckdb::Connection::open(&db).unwrap();
+        conn.execute_batch(V4_RUN_TABLE_DDL).unwrap();
+        conn.execute_batch(
+            "INSERT INTO run_registry VALUES ('reg-old','old exp','title: old','h',1,NULL);
+             INSERT INTO runs (id, registry_id, state, queued_at_ns) \
+             VALUES ('run-old', 'reg-old', 'running', 1);",
+        )
+        .unwrap();
+    }
+
+    let store = Store::open(&db).unwrap();
+
+    let (_fresh_dir, fresh) = fixture();
+    for table in ["run_registry", "runs"] {
+        assert_eq!(
+            columns_of(&store, table),
+            columns_of(&fresh, table),
+            "{table}"
+        );
+    }
+    let writer = store.writer().unwrap();
+    writer
+        .register_gameday_definition(&def("gd-1", "hash-gd"))
+        .unwrap();
+    writer.set_run_gameday("run-old", "gd-1").unwrap();
+    let reader = store.read_only().unwrap();
+    let rows = reader
+        .query_json_rows(
+            "SELECT r.gameday_id, g.kind FROM runs r \
+             JOIN run_registry g ON g.id = r.gameday_id WHERE r.id = 'run-old'",
+        )
+        .unwrap();
+    assert_eq!(
+        rows,
+        vec![serde_json::json!({"gameday_id": "gd-1", "kind": "gameday"})]
+    );
+}
+
 #[test]
 fn execution_pin_is_private_and_portable_audit_remains_verifiable() {
     for gated in [false, true] {

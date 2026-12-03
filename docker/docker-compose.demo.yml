@@ -94,6 +94,8 @@ services:
       # App → collector (contract pins OTLP HTTP on 4318)
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tumult-collector:4318
       OTEL_SERVICE_NAME: demo-app
+      # The environment of the app, as the experiments of the demo name it.
+      OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=demo
       # Both servers of the pair, and the one that takes writes: after a
       # failover the app follows the standby that was promoted. The standby
       # comes first, so the app finds it without a lookup of the name of the

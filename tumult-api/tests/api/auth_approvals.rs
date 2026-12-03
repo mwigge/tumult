@@ -228,6 +228,40 @@ async fn approval_reject_makes_run_terminal() {
     assert_eq!(body["state"], "rejected", "{body}");
 }
 
+/// A run that waits for approval but has lost its approval request names
+/// a row the lake does not have: a 404, not a server error.
+#[tokio::test]
+async fn a_rejection_of_a_run_without_its_approval_request_is_not_found() {
+    let srv = spawn_server().await;
+    let (admin, anna, _, _, _) = approval_tokens(&srv).await;
+    let registry_id = register_run_def_auth(&srv.base, &admin).await;
+    let (run_id, _) = create_gated(&srv.base, &admin, &registry_id, "dev").await;
+    let id = run_id.clone();
+    exec_write(&srv, move |writer| {
+        writer
+            .execute("DELETE FROM approval_requests WHERE run_id = ?", [&id])
+            .map(drop)
+            .map_err(|e| e.to_string())
+    })
+    .await;
+
+    let (status, body) = post_auth(
+        &srv.base,
+        &format!("/api/runs/{run_id}/reject"),
+        &anna,
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, 404, "{body}");
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap()
+            .contains("no approval request"),
+        "{body}"
+    );
+}
+
 /// RBAC on the approval endpoints: viewer and operator cannot decide,
 /// break-glass is admin-only.
 #[tokio::test]

@@ -30,7 +30,10 @@ fn compliance_scans_directory_and_skips_malformed_journals() {
     // Only the one readable journal counts, and it deviated.
     assert!(out.contains("Journals analyzed: 1\n"), "{out}");
     assert!(out.contains("  deviated: 1 run(s)\n"), "{out}");
-    assert!(out.contains("  Pass rate: 0.0%\n"), "{out}");
+    assert!(
+        out.contains("  Pass rate: 0.0% (0 passed, 1 failed, 0 with no evidence)\n"),
+        "{out}"
+    );
     assert!(out.ends_with("=== End Report ===\n"), "{out}");
 }
 
@@ -80,10 +83,39 @@ fn a_run_that_only_completed_is_no_sign_of_recovery() {
     let out = printed.stdout;
     assert!(
         out.contains(
-            "  Pass rate: 100.0%\n  \
+            "  Pass rate: 100.0% (1 passed, 0 failed, 0 with no evidence)\n  \
              Recovery within target: not measured, no run measured a recovery. \
              The verdict rests on the pass rate only (reduced assurance).\n  \
              Evidence verdict: COMPLIANT (pass-rate only)\n"
+        ),
+        "{out}"
+    );
+}
+
+#[test]
+fn runs_that_prove_nothing_show_no_pass_rate_and_a_non_compliant_verdict() {
+    let dir = TempDir::new().unwrap();
+    for (name, status) in [
+        ("aborted", ExperimentStatus::Aborted),
+        ("interrupted", ExperimentStatus::Interrupted),
+    ] {
+        let mut journal = journal_with_failure();
+        journal.status = status;
+        let path = dir.path().join(format!("{name}.toon"));
+        tumult_core::journal::write_journal(&journal, &path).unwrap();
+    }
+
+    let (result, printed) =
+        capture(|| cmd_compliance(Some(dir.path()), ComplianceFramework::Dora, false));
+
+    result.unwrap();
+    let out = printed.stdout;
+    assert!(
+        out.contains(
+            "  Pass rate: none (0 passed, 0 failed, 2 with no evidence)\n  \
+             Recovery within target: not measured, no run measured a recovery. \
+             The verdict rests on the pass rate only (reduced assurance).\n  \
+             Evidence verdict: NON-COMPLIANT\n"
         ),
         "{out}"
     );

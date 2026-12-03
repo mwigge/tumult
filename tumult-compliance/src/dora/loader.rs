@@ -46,6 +46,7 @@ use std::fmt;
 use serde_json::Value;
 use tumult_core::compliance::{entity_id_is_valid, requirement_id, truncated, EntityProfile};
 use tumult_core::types::canonical_kind;
+use tumult_lake::bind::{Binds, Bound};
 use tumult_lake::{
     scope, IctFunction, IctFunctionService, IctLegalEntity, IctRegister, Reader, RunVerdict,
 };
@@ -239,13 +240,6 @@ fn num(row: &Value, key: &str) -> Option<f64> {
     row.get(key).and_then(Value::as_f64)
 }
 
-/// A statement with the values bound to its `?`, in order.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-struct Sql {
-    text: String,
-    binds: Vec<String>,
-}
-
 fn stand_in_entity() -> IctLegalEntity {
     IctLegalEntity {
         name: UNREGISTERED_NAME.to_string(),
@@ -428,10 +422,12 @@ const UNRECOVERED_SQL: &str = "EXISTS (SELECT 1 FROM nfr_verdicts v \
 
 /// The runs up to `as_of_ns`, with or without a trace: the rows of
 /// `run_roots`, as the scorecard reads them.
-fn runs_sql(as_of_ns: i64, envs: &[String]) -> String {
-    let scope = scope::and(scope::in_list("s.target_environment", envs));
+fn runs_sql(as_of_ns: i64, envs: &[String]) -> Bound {
+    let mut binds = Binds::new();
+    let scope = scope::and(scope::in_list("s.target_environment", envs, &mut binds));
     let status = tumult_lake::run_outcome_sql("s", "l");
-    format!(
+    let completions = tumult_lake::run_completion_join_sql("s", "l", None);
+    let sql = format!(
         "SELECT COALESCE(s.experiment_id, s.span_id) AS id, s.experiment_name AS name, \
          s.ts_ns AS ts, s.target_system AS system, s.target_environment AS env, \
          s.span_attrs['resilience.target.name'] AS target_name, \
@@ -444,13 +440,13 @@ fn runs_sql(as_of_ns: i64, envs: &[String]) -> String {
          COALESCE(e.rto_measured_s, s.recovery_time_s) AS rto_measured_s, \
          e.rpo_measured_s AS rpo_measured_s, {UNRECOVERED_SQL} AS unrecovered, \
          from_json(e.dora_scenarios, '[\"VARCHAR\"]') AS scenarios \
-         FROM run_roots s \
-         LEFT JOIN run_completions l ON s.experiment_id = l.experiment_id \
+         FROM run_roots s {completions} \
          LEFT JOIN experiments e ON e.experiment_id = s.experiment_id \
          WHERE s.experiment_name IS NOT NULL \
          AND s.ts_ns <= {as_of_ns}{scope} \
          ORDER BY s.ts_ns, id"
-    )
+    );
+    Bound { sql, binds }
 }
 
 /// The backup and restore steps of every run, one row a step: the id of
@@ -462,34 +458,40 @@ fn runs_sql(as_of_ns: i64, envs: &[String]) -> String {
 /// deviation was caused by, which failed. The graph has no rollbacks, and
 /// it names the actions of a halted run that did not get to them; a
 /// halted run is a failed run either way.
-fn restore_steps_sql() -> Sql {
-    let marks = vec!["?"; RESTORE_FUNCTIONS.len()].join(", ");
-    let text = format!(
+fn restore_steps_sql() -> Bound {
+    let mut binds = Binds::new();
+    let steps = RESTORE_FUNCTIONS.iter();
+    let traced: Vec<String> = steps
+        .clone()
+        .map(|(plugin, function)| binds.text(&format!("{plugin}::{function}")))
+        .collect();
+    let defined: Vec<String> = steps
+        .map(|(plugin, function)| binds.text(&format!("fault:{plugin}::{function}")))
+        .collect();
+    let root = tumult_lake::run_root_sql("r");
+    let sql = format!(
         "SELECT r.experiment_id AS id, a.status_code = 'Error' AS failed \
          FROM spans a \
          INNER JOIN spans r ON r.trace_id = a.trace_id \
-         WHERE r.span_name = 'resilience.experiment' AND r.experiment_id IS NOT NULL \
+         WHERE {root} AND r.experiment_id IS NOT NULL \
          AND a.span_name = 'resilience.action' \
-         AND a.span_attrs['resilience.target.component'] IN ({marks}) \
+         AND a.span_attrs['resilience.target.component'] IN ({}) \
          UNION ALL \
          SELECT i.run_id AS id, c.run_id IS NOT NULL AS failed \
          FROM graph_edges i \
          LEFT JOIN graph_edges c \
          ON c.run_id = i.run_id AND c.rel = 'caused_by' AND c.dst = i.dst \
-         WHERE i.rel = 'injects' AND i.dst IN ({marks})"
+         WHERE i.rel = 'injects' AND i.dst IN ({})",
+        traced.join(", "),
+        defined.join(", "),
     );
-    let steps = RESTORE_FUNCTIONS.iter();
-    let binds = steps
-        .clone()
-        .map(|(plugin, function)| format!("{plugin}::{function}"))
-        .chain(steps.map(|(plugin, function)| format!("fault:{plugin}::{function}")))
-        .collect();
-    Sql { text, binds }
+    Bound { sql, binds }
 }
 
-fn manual_sql(as_of_ns: i64, envs: &[String]) -> String {
-    let scope = scope::and(scope::in_list("m.target_environment", envs));
-    format!(
+fn manual_sql(as_of_ns: i64, envs: &[String]) -> Bound {
+    let mut binds = Binds::new();
+    let scope = scope::and(scope::in_list("m.target_environment", envs, &mut binds));
+    let sql = format!(
         "SELECT m.id AS id, m.experiment_name AS name, m.exercise_type AS exercise_type, \
          m.executed_at_ns AS ts, m.outcome_status AS status, m.target_system AS system, \
          m.target_environment AS env, m.recovery_time_s AS rto_measured_s, \
@@ -500,12 +502,13 @@ fn manual_sql(as_of_ns: i64, envs: &[String]) -> String {
          WHERE m.status = 'verified' AND m.outcome_status <> 'inconclusive' \
          AND m.executed_at_ns <= {as_of_ns}{scope} \
          ORDER BY m.executed_at_ns, m.id"
-    )
+    );
+    Bound { sql, binds }
 }
 
 /// SQL predicate: the span carries the contract key. The key comes from
-/// the org file, so it is bound: pushed onto `binds` once per `?`.
-fn carries(key: &str, binds: &mut Vec<String>) -> String {
+/// the org file, so it is bound in `binds`.
+fn carries(key: &str, binds: &mut Binds) -> String {
     let promoted = match key {
         "resilience.target.system" => Some("target_system"),
         "resilience.target.technology" => Some("target_technology"),
@@ -516,15 +519,16 @@ fn carries(key: &str, binds: &mut Vec<String>) -> String {
     if let Some(column) = promoted {
         return format!("{column} IS NOT NULL");
     }
-    binds.extend([key.to_string(), key.to_string()]);
-    "(list_contains(map_keys(resource_attrs), ?) OR list_contains(map_keys(span_attrs), ?))"
-        .to_string()
+    let key = binds.text(key);
+    format!(
+        "(list_contains(map_keys(resource_attrs), {key}) OR list_contains(map_keys(span_attrs), {key}))"
+    )
 }
 
 /// SQL expression: the attribute `key`, from the resource or the span.
 /// The key is written into the statement, so it is a compile-time name
 /// of letters, digits, dots and underscores and nothing else; a value
-/// that comes from a file or a request is bound instead ([`Sql`]).
+/// that comes from a file or a request is bound instead ([`Binds`]).
 fn attr(key: &'static str) -> String {
     let plain = !key.is_empty()
         && key
@@ -543,10 +547,10 @@ fn window_start(as_of_ns: i64, days: u32) -> i64 {
         .unwrap_or(i64::MIN)
 }
 
-fn services_sql(as_of_ns: i64, envs: &[String], params: &HouseParams) -> Sql {
-    let mut binds = Vec::new();
+fn services_sql(as_of_ns: i64, envs: &[String], params: &HouseParams) -> Bound {
+    let mut binds = Binds::new();
     let from_ns = window_start(as_of_ns, params.conformance.window_days);
-    let scope = scope::and(scope::in_list("target_environment", envs));
+    let scope = scope::and(scope::in_list("target_environment", envs, &mut binds));
     let levels: Vec<String> = params
         .conformance
         .levels()
@@ -565,8 +569,7 @@ fn services_sql(as_of_ns: i64, envs: &[String], params: &HouseParams) -> Sql {
             )
         })
         .collect();
-    // The level filters are the only placeholders, in the order pushed.
-    let text = format!(
+    let sql = format!(
         "SELECT service_name AS name, MIN(ts_ns) AS first_seen, MAX(ts_ns) AS last_seen, \
          COUNT(*) FILTER (WHERE ts_ns >= {from_ns}) AS spans, {levels}, \
          arg_max(target_system, ts_ns) AS system, \
@@ -583,28 +586,32 @@ fn services_sql(as_of_ns: i64, envs: &[String], params: &HouseParams) -> Sql {
         entity = attr("ict.entity.id"),
         tier = attr("ict.entity.tier"),
     );
-    Sql { text, binds }
+    Bound { sql, binds }
 }
 
-fn topology_sql(as_of_ns: i64, envs: &[String], params: &HouseParams) -> String {
+fn topology_sql(as_of_ns: i64, envs: &[String], params: &HouseParams) -> Bound {
     let from_ns = window_start(as_of_ns, params.conformance.window_days);
-    let scope = scope::and(scope::in_list("c.target_environment", envs));
-    format!(
+    let mut binds = Binds::new();
+    let scope = scope::and(scope::in_list("c.target_environment", envs, &mut binds));
+    let sql = format!(
         "SELECT COUNT(*) AS edges FROM ( \
          SELECT 1 AS edge FROM spans c \
          INNER JOIN spans p ON p.trace_id = c.trace_id AND p.span_id = c.parent_span_id \
          WHERE c.service_name <> p.service_name \
          AND c.ts_ns >= {from_ns} AND c.ts_ns <= {as_of_ns}{scope} \
          LIMIT 1)"
-    )
+    );
+    Bound { sql, binds }
 }
 
-fn schedules_sql(envs: &[String]) -> String {
-    let scope = scope::and(scope::in_list("env", envs));
-    format!(
+fn schedules_sql(envs: &[String]) -> Bound {
+    let mut binds = Binds::new();
+    let scope = scope::and(scope::in_list("env", envs, &mut binds));
+    let sql = format!(
         "SELECT target AS target FROM run_schedules \
          WHERE enabled AND target IS NOT NULL{scope} ORDER BY 1"
-    )
+    );
+    Bound { sql, binds }
 }
 
 /// Conformance level 0–4: the highest level whose keys, and those of
@@ -734,8 +741,10 @@ struct Loader<'a> {
 }
 
 impl Loader<'_> {
-    fn query(&self, sql: &str) -> Result<Vec<Value>, LoadError> {
-        self.reader.query_json_rows(sql).map_err(store)
+    fn query(&self, statement: &Bound) -> Result<Vec<Value>, LoadError> {
+        self.reader
+            .query_json_rows_bound(&statement.sql, statement.binds.params())
+            .map_err(store)
     }
 
     /// Functions of the entity behind a row; `None` when the row belongs
@@ -752,12 +761,7 @@ impl Loader<'_> {
     /// step succeeded, by run id. A row that does not say it succeeded is
     /// taken as failed.
     fn restore_steps(&self) -> Result<BTreeMap<String, bool>, LoadError> {
-        let sql = restore_steps_sql();
-        let binds: Vec<&str> = sql.binds.iter().map(String::as_str).collect();
-        let rows = self
-            .reader
-            .query_json_rows_bound(&sql.text, &binds)
-            .map_err(store)?;
+        let rows = self.query(&restore_steps_sql())?;
         let mut steps = BTreeMap::new();
         for row in &rows {
             let Some(id) = text(row, "id") else {
@@ -969,13 +973,13 @@ fn load_entity(
         .filter(|f| f.active && f.lei == entity.lei)
         .cloned()
         .collect();
-    let query = |sql: &str| reader.query_json_rows(sql).map_err(store);
+    let query = |statement: &Bound| {
+        reader
+            .query_json_rows_bound(&statement.sql, statement.binds.params())
+            .map_err(store)
+    };
     let run_rows = query(&runs_sql(request.as_of_ns, request.envs))?;
-    let services = services_sql(request.as_of_ns, request.envs, params);
-    let binds: Vec<&str> = services.binds.iter().map(String::as_str).collect();
-    let service_rows = reader
-        .query_json_rows_bound(&services.text, &binds)
-        .map_err(store)?;
+    let service_rows = query(&services_sql(request.as_of_ns, request.envs, params))?;
     let mut functions = registered_functions(&rows);
     if register.functions.is_empty() {
         let seen: Vec<&Value> = run_rows.iter().chain(service_rows.iter()).collect();
@@ -1225,6 +1229,22 @@ functions:
         assert_eq!(payments.test_plan.len(), 1);
         assert!(payments.registered);
         assert_eq!(loaded.register.len(), 3, "one row per licensed activity");
+    }
+
+    #[test]
+    fn a_retired_function_is_not_scored() {
+        let org = ORG.replace("tier: important\n", "tier: important\n    retired: true\n");
+        let (_dir, store) = store_with(&org);
+        let loaded = loaded(&store, request(&[]));
+        let ids: Vec<&str> = loaded
+            .inputs
+            .functions
+            .iter()
+            .map(|f| f.id.as_str())
+            .collect();
+        assert_eq!(ids, ["cif-0001"]);
+        assert!(loaded.register.iter().all(|f| f.function_id == "cif-0001"));
+        assert_eq!(loaded.register.len(), 2);
     }
 
     #[test]
@@ -1517,12 +1537,12 @@ functions:
     fn a_window_longer_than_time_opens_at_the_start_of_time() {
         let mut params = HouseParams::default();
         params.conformance.window_days = u32::MAX;
-        let sql = services_sql(NOW, &[], &params).text;
+        let sql = services_sql(NOW, &[], &params).sql;
         assert!(sql.contains(&format!("ts_ns >= {}", i64::MIN)), "{sql}");
-        let sql = topology_sql(NOW, &[], &params);
+        let sql = topology_sql(NOW, &[], &params).sql;
         assert!(sql.contains(&format!("c.ts_ns >= {}", i64::MIN)), "{sql}");
         params.conformance.window_days = 90;
-        let sql = services_sql(NOW, &[], &params).text;
+        let sql = services_sql(NOW, &[], &params).sql;
         assert!(
             sql.contains(&format!("ts_ns >= {}", NOW - 90 * DAY_NS)),
             "{sql}"
@@ -1537,13 +1557,15 @@ functions:
         let mut params = HouseParams::default();
         params.conformance.level1 = vec![KEY.to_string(), "service.version".to_string()];
         let sql = services_sql(NOW, &[], &params);
-        assert!(!sql.text.contains("it's"), "{}", sql.text);
-        assert!(!sql.text.contains("it''s"), "{}", sql.text);
-        assert_eq!(sql.binds.iter().filter(|b| *b == KEY).count(), 2, "{sql:?}");
+        assert!(!sql.sql.contains("it's"), "{}", sql.sql);
+        assert!(!sql.sql.contains("it''s"), "{}", sql.sql);
+        let bound = sql.binds.params();
+        assert_eq!(bound.iter().filter(|b| *b == KEY).count(), 1, "{sql:?}");
+        assert_eq!(bound[0], KEY, "{sql:?}");
         assert_eq!(
-            sql.text.matches('?').count(),
-            sql.binds.len(),
-            "one value per placeholder"
+            sql.sql.matches("$1").count(),
+            2,
+            "the key is read from the resource and from the span"
         );
 
         let (_dir, store) = store_with(ORG);
@@ -1627,6 +1649,7 @@ functions:
             status: "existing".into(),
             value: Some(value),
             source: source.into(),
+            inputs: tumult_lake::ScoreInputs::default(),
         };
         store
             .writer()
@@ -1673,6 +1696,7 @@ functions:
             status: "existing".into(),
             value: Some(0.9),
             source: source.into(),
+            inputs: tumult_lake::ScoreInputs::default(),
         };
         let rows = [
             row(today - 1, PROOF_SOURCE),

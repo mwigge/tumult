@@ -21,6 +21,7 @@ use serde_json::Value;
 use tumult_core::compliance::{
     check_entity_id, ENTITY_ID_ATTR, ENTITY_ID_MALFORMED_ATTR, ENTITY_ID_MAX_LEN, ENTITY_ID_PATTERN,
 };
+use tumult_lake::bind::Binds;
 use tumult_lake::scope;
 
 use crate::auth::Principal;
@@ -149,6 +150,8 @@ pub(crate) fn level_for(spans: u64, keys: &[KeyPresence]) -> (Level, Vec<String>
 
 fn sql(from_ns: i64, scope: &str) -> String {
     let promoted = |col: &str| format!("COUNT(*) FILTER (WHERE {col} IS NOT NULL)");
+    // A key is written into the statement: it is taken only from the fixed
+    // contract keys below, never from a request.
     let resource = |key: &str| {
         format!("COUNT(*) FILTER (WHERE list_contains(map_keys(resource_attrs), '{key}') OR list_contains(map_keys(span_attrs), '{key}'))")
     };
@@ -200,6 +203,8 @@ pub(crate) struct MalformedEntityId {
 /// stops one row past the limit, so neither a long id nor many ids cost
 /// more than the bound.
 fn entity_ids_sql(from_ns: i64, scope: &str) -> String {
+    // The keys and the pattern are written into the statement: they are
+    // taken only from the fixed constants of the contract.
     let attr = |key: &str| format!("COALESCE(resource_attrs['{key}'], span_attrs['{key}'])");
     format!(
         "SELECT service_name, LEFT({id}, {shown}) AS entity_id, COUNT(*) AS spans, \
@@ -241,9 +246,10 @@ pub(crate) fn levels(
     from_ns: i64,
     envs: &[String],
 ) -> Result<std::collections::BTreeMap<String, &'static str>, String> {
-    let scope = scope::and(scope::in_list("target_environment", envs));
+    let mut binds = Binds::new();
+    let scope = scope::and(scope::in_list("target_environment", envs, &mut binds));
     let rows = reader
-        .query_json_rows(&sql(from_ns, &scope))
+        .query_json_rows_bound(&sql(from_ns, &scope), binds.params())
         .map_err(|e| e.to_string())?;
     Ok(rows
         .iter()
@@ -272,14 +278,18 @@ pub(crate) async fn conformance(
         None => principal.env_scopes.clone(),
     };
     let as_of_ns = now_ns();
-    let scope = scope::and(scope::in_list("target_environment", &envs));
+    // Both statements read the same scope, so they share its values.
+    let mut binds = Binds::new();
+    let scope = scope::and(scope::in_list("target_environment", &envs, &mut binds));
     let query = sql(as_of_ns - range_ns, &scope);
     let ids_query = entity_ids_sql(as_of_ns - range_ns, &scope);
     let (services, mut malformed): (Vec<ServiceConformance>, Vec<MalformedEntityId>) =
         with_reader(&state.db_path, move |reader| {
-            let rows = reader.query_json_rows(&query).map_err(|e| e.to_string())?;
+            let rows = reader
+                .query_json_rows_bound(&query, binds.params())
+                .map_err(|e| e.to_string())?;
             let ids = reader
-                .query_json_rows(&ids_query)
+                .query_json_rows_bound(&ids_query, binds.params())
                 .map_err(|e| e.to_string())?;
             Ok((
                 rows.iter().filter_map(service_from).collect(),
@@ -311,6 +321,22 @@ pub(crate) async fn conformance(
         "malformed_entity_ids_truncated": more,
         "malformed_entity_ids_limit": MALFORMED_LIMIT,
     })))
+}
+
+/// The statements of the conformance view, for the SQL corpus.
+#[cfg(test)]
+pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
+    let prod = ["prod".to_string()];
+    let scope = scope::and(scope::in_list(
+        "target_environment",
+        &prod,
+        &mut Binds::new(),
+    ));
+    tumult_test_utils::sql_statements![
+        sql(1_774_900_000_000_000_000, ""),
+        sql(1_774_900_000_000_000_000, &scope),
+        entity_ids_sql(1_774_900_000_000_000_000, &scope),
+    ]
 }
 
 #[cfg(test)]

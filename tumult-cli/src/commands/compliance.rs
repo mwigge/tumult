@@ -95,7 +95,7 @@ pub fn cmd_compliance(
     let verdict = compliance_verdict(pass_rate, recovery_compliance);
 
     crate::outln!("\nEvidence summary (NOT a compliance determination):");
-    crate::outln!("  Pass rate: {:.1}%", pass_rate * 100.0);
+    crate::outln!("  {}", signals.pass_rate_line());
     crate::outln!("  {}", signals.recovery_line(MTTR_TARGET_S));
     crate::outln!("  Evidence verdict: {verdict}");
 

@@ -58,7 +58,9 @@ Two more scores run from 0 to 1 and belong to one run:
 - **GameDay score** (`tumult gameday run` and `analyze`). Pass rate 30 %,
   recovery 25 %, load impact 25 % and compliance coverage 20 %. Each run is
   judged against its own RTO. When no run measured a recovery, the recovery
-  is `not measured` and the other three share its weight.
+  is `not measured` and the other three share its weight. An aborted or
+  interrupted run is left out of the pass rate. When no run passed or
+  failed, the pass rate is `none` and the score is 0.
 - **Agentic score** (agentic runs). The share of contracts that passed,
   weighted by their severity.
 
@@ -218,14 +220,16 @@ is refused with 400.
 ### Star Map
 
 Route `/starmap`; old `/topology` links point to it. One graph of org units,
-ICT entities, systems, components, services, workloads and definitions, with
-three lenses (evidence, risk, conformance) and an evidence drawer per node.
+ICT entities, systems, components, services, external peers, workloads and
+definitions, with three lenses (evidence, risk, conformance) and an evidence
+drawer per node.
 Read the [Star Map guide](../guides/star-map.md).
 
 ![Star Map, risk lens](../images/3.0/screenshots/starmap-risk.png)
 
 - **Evidence:** spans, runs, verified manual records, accepted risks,
-  `org.yaml` and the manifests under `KRONIKA_MANIFESTS_DIR`.
+  `org.yaml` with its function register, the manifests under
+  `KRONIKA_MANIFESTS_DIR`, and entity events when they are on.
 - **Drawer of a system:** links to its manual records and to its DR page,
   with the target and environment of the system in the URL.
 - **API:** `GET /api/starmap`, and in the drawer `GET /api/gate/{target}`
@@ -826,6 +830,13 @@ of its register, and the DR detail of each manual DR record in its
 attestation appendix. The appendix names a DORA citation of a record by
 its registry id, such as `dora.art24.6`.
 
+The DORA pack also lists what each stored day was scored with: the version
+of the function register, the first 12 characters of the hash of the house
+parameters, and the version of the requirement registry. Days with the same
+inputs share a line. A day stored before Tumult 3.0.7 shows `not
+recorded`. See
+[what each stored day keeps](../guides/dora-score.md#what-each-stored-day-keeps).
+
 Under Independence, a pack counts the tests of its register that name an
 external tester. It reads the tester of each manual record. A run names
 its tester only in its journal, and the lake does not keep it, so no run
@@ -875,6 +886,9 @@ Route `/login`. Sign in, and change the password at the first sign in.
 - Entities from [entity events](../guides/entity-events.md): read them with
   `GET /api/entities`.
 - Forecast bands of semantic metrics: `GET /api/forecast`.
+- A new org file, for admins: `POST /api/org` checks it and puts it in
+  force at once. See
+  [Star Map data](../guides/star-map-data.md#check-a-file-and-load-it-at-once).
 
 ## Theme and small screens
 

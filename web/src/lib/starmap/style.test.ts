@@ -12,6 +12,7 @@ import {
     flagText,
     labelShown,
     labelText,
+    livenessText,
     relCaption,
     relName,
     relStroke,
@@ -40,6 +41,7 @@ function node(over: Partial<StarNode> = {}): StarNode {
         org_kind: null,
         criticality_weight: 1,
         conformance: null,
+        technology: null,
         last_seen_ns: null,
         posture: null,
         evidence: { runs: 0, failed: 0, manual: 0, last_run_ns: null, by_discipline: {} },
@@ -61,6 +63,7 @@ function node(over: Partial<StarNode> = {}): StarNode {
         flags: [],
         rollup: null,
         declared: false,
+        liveness: null,
         children: 0,
         members: null,
         ...over,
@@ -160,6 +163,20 @@ describe('toItem', () => {
         expect(style.borderType).toBe('dotted');
     });
 
+    it('draws an expired or a gone workload quiet, each with a ring of its own', () => {
+        const quiet = (liveness: StarNode['liveness']) =>
+            toItem(node({ kind: 'workload', liveness }), [0, 0], ctx()).itemStyle;
+        const expired = quiet('expired');
+        expect(expired.opacity).toBe(0.35);
+        expect(expired.borderColor).toBe(t.warn);
+        expect(expired.borderType).toEqual([6, 3]);
+        const gone = quiet('gone');
+        expect(gone.opacity).toBe(0.35);
+        expect(gone.borderColor).toBe(t.text);
+        expect(gone.borderType).toEqual([8, 4]);
+        expect(quiet('live')).toEqual(quiet(null));
+    });
+
     it('does not dim a node that still has an open risk', () => {
         const style = toItem(
             node({ risks: risks({ open: 1, suppressed: 1, worst: 'high' }) }),
@@ -191,6 +208,25 @@ describe('toItem', () => {
         expect(ring('medium')).toBe(t.warn);
         expect(ring('low')).toBe(t.warn);
         expect(ring(null)).toBe(t.axis);
+    });
+
+    it('marks a node that two or more critical functions reach in the risk lens', () => {
+        const peer = (count: number) =>
+            node({
+                id: 'ext:payments-db',
+                kind: 'ext',
+                label: 'payments-db',
+                dora: { critical_functions: count, functions: [] },
+            });
+        const style = (n: StarNode) => toItem(n, [0, 0], ctx({ lens: 'risk' })).itemStyle;
+        expect(style(peer(2)).borderColor).toBe(t.warn);
+        expect(style(peer(2)).borderWidth).toBeGreaterThan(style(peer(1)).borderWidth ?? 0);
+        expect(caption(peer(2), 'risk')).toBe('! payments-db');
+        expect(style(peer(1)).borderColor).toBe(t.axis);
+        expect(statusOf(peer(1), 'risk')).toBeNull();
+        expect(statusOf(peer(3), 'evidence')).toBeNull();
+        const worse = { ...peer(3), risks: risks({ open: 1, worst: 'critical' }) };
+        expect(statusOf(worse, 'risk')).toBe('fail');
     });
 
     it('rings services by conformance level in the conformance lens', () => {
@@ -480,6 +516,18 @@ describe('tooltipHtml', () => {
         expect(html).toContain('conformance: target');
     });
 
+    it('says how many critical or important functions reach an external peer', () => {
+        const peer = (count: number) =>
+            node({ kind: 'ext', dora: { critical_functions: count, functions: [] } });
+        expect(tooltipHtml(peer(3), ctx()).html).toContain(
+            'reached by 3 critical or important functions',
+        );
+        expect(tooltipHtml(peer(1), ctx()).html).toContain(
+            'reached by 1 critical or important function',
+        );
+        expect(tooltipHtml(node(), ctx()).html).not.toContain('reached by');
+    });
+
     it('counts open and suppressed risks separately', () => {
         const { html } = tooltipHtml(
             node({ risks: risks({ open: 2, suppressed: 1, worst: 'medium' }) }),
@@ -487,6 +535,20 @@ describe('tooltipHtml', () => {
         );
         expect(html).toContain('2 open');
         expect(html).toContain('1 suppressed');
+    });
+});
+
+describe('liveness', () => {
+    it('has a sentence for every liveness', () => {
+        expect(livenessText('live')).toBe('live: entity events report it');
+        expect(livenessText('expired')).toBe('expired: no entity event in three report intervals');
+        expect(livenessText('gone')).toBe('gone: entity events reported it deleted');
+    });
+
+    it('puts the liveness of a workload in its tooltip, and nothing when there is none', () => {
+        const { html } = tooltipHtml(node({ kind: 'workload', liveness: 'gone' }), ctx());
+        expect(html).toContain(livenessText('gone'));
+        expect(tooltipHtml(node(), ctx()).html).not.toContain('entity event');
     });
 });
 
@@ -519,6 +581,7 @@ describe('flags and roll-ups', () => {
         expect(flagText('malformed_id')).toContain('agreed form');
         expect(flagText('multiple_owners')).toContain('more than one owner');
         expect(flagText('owner_conflict')).toContain('org.yaml');
+        expect(flagText('owner_conflict')).toContain('function register');
         expect(flagText('later_flag')).toBe('later_flag');
     });
 

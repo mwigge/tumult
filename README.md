@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/mwigge/tumult/actions/workflows/ci.yml/badge.svg)](https://github.com/mwigge/tumult/actions/workflows/ci.yml)
 [![Coverage](https://github.com/mwigge/tumult/actions/workflows/coverage.yml/badge.svg)](https://github.com/mwigge/tumult/actions/workflows/coverage.yml)
-![Version](https://img.shields.io/badge/version-3.0.5-brightgreen)
+![Version](https://img.shields.io/badge/version-3.0.8-brightgreen)
 ![Rust](https://img.shields.io/badge/rust-1.92.0%2B-orange)
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue)
 
@@ -45,33 +45,42 @@ cd chaos-lab && docker compose up -d --build --wait
 
 ![The evidence loop: plan, run, observe, store, score, find risks, pick the next test](docs/images/3.0/diagrams/flow-evidence-loop.svg)
 
-Tumult collects [chaos, load, performance and disaster recovery (DR)
-tests](https://tumult.rs/concepts/kinds-of-testing.html), drills by hand and
-telemetry. One daemon, `tumultd`, keeps it all in a DuckDB lake. The web UI
-Krönika, a CI gate (`tumult gate`) and PDF reports show what it means.
+The daemon `tumultd` keeps [chaos, load, performance and disaster recovery
+(DR) tests](https://tumult.rs/concepts/kinds-of-testing.html), drills by hand
+and telemetry in one DuckDB [lake](https://tumult.rs/operate/lake.html). The
+web UI Krönika, a CI gate and PDF reports show what it means.
 
-| | |
-|---|---|
 | ![The DR page](docs/images/3.0/screenshots/dr.png) | ![A DR run](docs/images/3.0/screenshots/run-dr.png) |
-| **[DR page](https://tumult.rs/guides/disaster-recovery.html).** What is due, with RTO and RPO. | **A DR run.** The time down (RTO) and the data lost (RPO). |
-| ![The Resilience page](docs/images/3.0/screenshots/posture.png) | ![The DORA view](docs/images/3.0/screenshots/scores-dora.png) |
-| **Resilience.** Ranked risks and test gaps. | **DORA.** Coverage per article. See [Regulations](https://tumult.rs/concepts/regulations.html). |
-| ![The Performance page](docs/images/3.0/screenshots/performance.png) | ![A run report](docs/images/3.0/screenshots/report-html.png) |
-| **Performance.** Did the new version get slower? | **Run report.** `tumult report` makes one HTML page. |
-
-More pictures: [platform walkthrough](https://tumult.rs/guides/platform-walkthrough.html).
-
-## One look, light or dark, on any screen
-
-Krönika takes every colour and size from one set of [design
-tokens](https://tumult.rs/reference/ui-standard.html), with WCAG 2.2 AA
-contrast.
-
-| Light | Dark |
 |---|---|
-| ![accent](docs/images/3.0/tokens/swatch-light-accent.svg) ![ok](docs/images/3.0/tokens/swatch-light-ok.svg) ![warn](docs/images/3.0/tokens/swatch-light-warn.svg) ![fail](docs/images/3.0/tokens/swatch-light-fail.svg) ![charts](docs/images/3.0/tokens/swatch-light-chart-series.svg) | ![accent](docs/images/3.0/tokens/swatch-dark-accent.svg) ![ok](docs/images/3.0/tokens/swatch-dark-ok.svg) ![warn](docs/images/3.0/tokens/swatch-dark-warn.svg) ![fail](docs/images/3.0/tokens/swatch-dark-fail.svg) ![charts](docs/images/3.0/tokens/swatch-dark-chart-series.svg) |
-| ![Overview, light](docs/images/3.0/screenshots/overview.png) | ![Overview, dark](docs/images/3.0/screenshots/overview-dark.png) |
-| ![Runs on a phone, menu closed and open](docs/images/3.0/ui-standard/phone-menu.png) | **On a phone.** The sidebar folds into a menu.<br><br>**By keyboard.** A key opens every row a click opens. |
+| **[DR page](https://tumult.rs/guides/disaster-recovery.html).** What is due. | **A DR run.** Time down (RTO) and data lost (RPO). |
+| ![The Resilience page](docs/images/3.0/screenshots/posture.png) | ![The DORA view](docs/images/3.0/screenshots/scores-dora.png) |
+| **Resilience.** Ranked risks and test gaps. | **DORA.** Coverage per article, Art. 8 too. |
+| ![The Performance page](docs/images/3.0/screenshots/performance.png) | ![A run report](docs/images/3.0/screenshots/report-html.png) |
+| **Performance.** Did the new version get slower? | **Run report.** One HTML page per run. |
+| ![The DORA history](docs/images/3.0/screenshots/dora-history.png) | ![Pass rate per target](docs/images/3.0/screenshots/pass-rate.png) |
+| **DORA history** per quarter. | **Pass rate.** An aborted run proves nothing. |
+
+[More pictures](https://tumult.rs/guides/platform-walkthrough.html).
+
+## The Star Map finds what you did not declare
+
+| ![An external peer and its drawer](docs/images/3.0/screenshots/starmap-ext-peer.png) | ![Possibly the same, in a drawer](docs/images/3.0/screenshots/starmap-possibly-same.png) |
+|---|---|
+| **External peers.** Databases and APIs your services call, and the critical functions that reach them. | **Possibly the same.** Two names, maybe one thing. A person decides. |
+
+```mermaid
+flowchart LR
+  accTitle: What the Star Map finds, and what a person decides
+  accDescr: Spans give external peers. org.yaml gives every function. Entity events give deployments. A suggested topology goes to a person, who may import it.
+  spans["Spans"] --> peers["External peers, a risk until tested"] --> map["Star Map"]
+  org["org.yaml, reloads with no restart"] --> fns["Every function, also a silent one"] --> map
+  events["Entity events"] --> deps["Deployments: live, expired, gone"] --> map
+  spans --> suggest["tumult topology suggest"] --> person{"A person reviews"}
+  person -->|"tumult topology import"| map
+```
+
+A suggestion is never evidence. No model runs inside: read
+[ideas from auto-ontology](https://tumult.rs/concepts/auto-ontology.html).
 
 ## Safe by design
 
@@ -81,10 +90,9 @@ contrast.
 - An audit trail shows any change.
 - Roles: `viewer`, `operator`, `approver`, `admin`.
 
-Chaos actions break things on purpose. Check each experiment, target and
-rollback in a test environment first. Journals keep command output, so keep
-secrets out of arguments. Reports summarise evidence; they are not legal or
-audit statements.
+Chaos actions break things on purpose: try each one and its rollback in a
+test environment first. Journals keep command output, so keep secrets out of
+arguments. Reports are not legal or audit statements.
 
 ## AI agents
 
@@ -122,10 +130,12 @@ More in the [MCP guide](https://tumult.rs/guides/mcp-guide.html).
 
 ## Upgrading
 
-Read the [3.0.5 notes](https://tumult.rs/releases/3.0.5.html) first. The
-lake stays at schema v26, so 3.0.5 needs no migration. From 3.0.3 or
-older, the lake moves to v26, which an older Tumult cannot open: stop the
-daemon and back up with `tumult store backup --output <dir>` first.
+Read the [3.0.8 notes](https://tumult.rs/releases/3.0.8.html) first. 3.0.8
+has no schema change: the lake stays at v28, so 3.0.7 and 3.0.8 open the
+same lake. Replace the binaries and restart. A full-framework DORA entity
+gains the Art. 8 rows, so its coverage moves until records cite them.
+Coming from 3.0.6 or older, read
+[the lake and its upgrades](https://tumult.rs/operate/lake.html) first.
 
 ## Documentation
 

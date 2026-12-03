@@ -33,8 +33,11 @@
 //! performance verdict (`handlers::perf::store`). A build that such a
 //! write overtakes is answered to its own caller, and to those who
 //! asked before the write, but never stored (the generation counter),
-//! so the write is visible to the next request. Telemetry arriving over
-//! OTLP does not clear anything; it shows after at most [`TTL`].
+//! so the write is visible to the next request. A reload of the org file
+//! that replaces the org tree clears it too: the first map request after
+//! the reload sees the tree's new version and clears the cache before it
+//! reads it ([`StarMapCache::follow_org`]). Telemetry arriving over OTLP
+//! does not clear anything; it shows after at most [`TTL`].
 //!
 //! Forced refresh: a request carrying `Cache-Control: no-cache` is not
 //! allowed to read the lake without limit. It is answered from the cache
@@ -155,9 +158,17 @@ struct Shelf {
     /// Bumped by every clear; a build started under an older value is
     /// not stored.
     generation: u64,
+    /// The version of the org tree the stored responses were built from.
+    org_version: u64,
 }
 
 impl Shelf {
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.bytes = 0;
+        self.generation = self.generation.wrapping_add(1);
+    }
+
     fn remove(&mut self, key: &str) {
         let Some(entry) = self.entries.remove(key) else {
             return;
@@ -376,10 +387,20 @@ impl StarMapCache {
     /// Forget every response: something a map shows was just written.
     /// Builds already reading the lake will not be stored.
     pub(crate) fn clear(&self) {
+        self.lock().clear();
+    }
+
+    /// Forget every response when the org tree was replaced: `version` is
+    /// the version of the tree in force (`ScoreRuntime::org_version`). An
+    /// older version, read by a request from before the reload, clears
+    /// nothing. Builds already reading the lake will not be stored.
+    pub(crate) fn follow_org(&self, version: u64) {
         let mut shelf = self.lock();
-        shelf.entries.clear();
-        shelf.bytes = 0;
-        shelf.generation = shelf.generation.wrapping_add(1);
+        if version <= shelf.org_version {
+            return;
+        }
+        shelf.org_version = version;
+        shelf.clear();
     }
 
     /// Join the queue at `key`.
@@ -706,6 +727,30 @@ mod tests {
         assert_eq!(cache.get("k", TTL, start), None);
         assert_eq!(cache.len(), 0);
         assert_eq!(cache.bytes(), 0);
+    }
+
+    /// A new org tree clears the cache once. A request that read the
+    /// version before the reload clears nothing.
+    #[test]
+    fn a_new_org_tree_clears_the_cache_once() {
+        let cache = StarMapCache::default();
+        let start = Instant::now();
+        cache.follow_org(1);
+        cache.put("k".into(), map("a"), start, cache.generation());
+        cache.follow_org(1);
+        assert_eq!(cache.get("k", TTL, start), Some(map("a")), "the same tree");
+
+        let before = cache.generation();
+        cache.follow_org(2);
+        assert_eq!(cache.get("k", TTL, start), None, "a new tree");
+        assert!(!cache.put("k".into(), map("old tree"), start, before));
+        cache.put("k".into(), map("b"), start, cache.generation());
+        cache.follow_org(1);
+        assert_eq!(
+            cache.get("k", TTL, start),
+            Some(map("b")),
+            "an older version"
+        );
     }
 
     #[test]

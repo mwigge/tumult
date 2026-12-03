@@ -345,7 +345,7 @@ fn parses_compliance_structured_content() {
     });
     let c = parse_compliance_result(&result).unwrap();
     assert_eq!(c.framework, "DORA");
-    assert!((c.pass_rate - 0.875).abs() < 1e-9);
+    assert_eq!(c.pass_rate, Some(0.875));
     assert_eq!(c.recovery_compliance, Some(0.9));
     assert_eq!(c.verdict, "COMPLIANT");
     assert_eq!(c.journals_evaluated, 8);
@@ -371,6 +371,23 @@ fn compliance_pass_rate_only_has_null_recovery() {
     assert_eq!(c.recovery_compliance, None);
     assert!(c.verdict.contains("pass-rate only"));
     assert!(c.citations.is_empty());
+}
+
+#[test]
+fn compliance_with_no_run_that_passed_or_failed_has_no_pass_rate() {
+    let result = json!({
+        "structuredContent": {
+            "framework": "DORA",
+            "pass_rate": null,
+            "recovery_compliance": null,
+            "verdict": "NON-COMPLIANT",
+            "journals_evaluated": 2,
+            "disclaimer": "scope note"
+        }
+    });
+    let c = parse_compliance_result(&result).unwrap();
+    assert_eq!(c.pass_rate, None);
+    assert_eq!(c.verdict, "NON-COMPLIANT");
 }
 
 #[test]

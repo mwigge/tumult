@@ -6,13 +6,19 @@
 //! edges come from a reviewed file (default `~/.tumult/topology.toml`), so
 //! the map's shape is as trustworthy as the repo that commits it. Service
 //! names are normalized exactly like run-derived hosts so `svc:` ids from
-//! experiment runs collide (join) with declared ones.
+//! experiment runs collide (join) with declared ones. [`suggest_topology`]
+//! drafts such a file from the calls between services for a person to
+//! review; it declares nothing.
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 use crate::model::{Edge, EdgeRel, GraphDelta, Node, NodeKind};
 use crate::service::normalize_service;
+
+mod suggest;
+
+pub use suggest::{declared_topology, suggest_topology};
 
 /// Sentinel `run_id` under which declared-topology edges are stored, so the
 /// whole topology sub-graph can be cleared and re-imported on demand.
@@ -152,6 +158,30 @@ pub fn topology_delta(doc: &TopologyDoc) -> GraphDelta {
     delta
 }
 
+/// The attrs that [`topology_delta`] gives a service node.
+const DECLARED_ATTRS: [&str; 3] = ["declared", "owner", "tier"];
+
+/// The service nodes of `stored` that an earlier import declared and
+/// `next`, the delta of the next import, leaves out. Each comes back
+/// without the attrs an import gave it. The caller deletes such a node
+/// when no edge links it any more, and else writes it back as returned.
+#[must_use]
+pub fn left_out_services(stored: Vec<Node>, next: &GraphDelta) -> Vec<Node> {
+    let kept: HashSet<&str> = next.nodes.iter().map(|node| node.id.as_str()).collect();
+    stored
+        .into_iter()
+        .filter(|node| node.attrs["declared"] == true && !kept.contains(node.id.as_str()))
+        .map(|mut node| {
+            if let Some(attrs) = node.attrs.as_object_mut() {
+                for key in DECLARED_ATTRS {
+                    attrs.remove(key);
+                }
+            }
+            node
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -251,6 +281,37 @@ mod tests {
         assert_eq!(
             empty.to_string(),
             "topology document declares no [[service]] blocks"
+        );
+    }
+
+    /// A stored `service` node named `name`, with `attrs`.
+    fn stored(name: &str, attrs: serde_json::Value) -> Node {
+        Node {
+            id: format!("svc:{name}"),
+            kind: NodeKind::Service,
+            label: name.into(),
+            attrs,
+        }
+    }
+
+    #[test]
+    fn a_declared_service_the_next_import_leaves_out_loses_what_the_import_gave_it() {
+        let stored_nodes = vec![
+            stored("a", serde_json::json!({"declared": true})),
+            stored(
+                "c",
+                serde_json::json!({"declared": true, "owner": "team-data", "tier": "data", "note": "kept"}),
+            ),
+            stored("seen-in-a-run", serde_json::json!({})),
+            stored("not-declared", serde_json::json!({"declared": false})),
+        ];
+        let next = topology_delta(&parse_topology("[[service]]\nname = \"a\"\n").unwrap());
+
+        let left_out = left_out_services(stored_nodes, &next);
+
+        assert_eq!(
+            left_out,
+            vec![stored("c", serde_json::json!({"note": "kept"}))]
         );
     }
 

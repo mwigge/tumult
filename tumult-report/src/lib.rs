@@ -18,6 +18,7 @@ use serde_json::Value;
 use tumult_compliance::html::fmt_datetime;
 use tumult_compliance::svg::render_svg;
 use tumult_compliance::ChartSpec;
+use tumult_lake::bind::Binds;
 use tumult_lake::{Reader, StoreError};
 use tumult_metrics::{to_sql, to_sql_bucketed, MetricDef, MetricsError, Unit};
 
@@ -264,9 +265,10 @@ fn shown(unit: Option<Unit>, value: &Value) -> String {
 /// `tumult_metrics::to_sql` or `to_sql_bucketed` (`SELECT … FROM <table>` +
 /// optional `WHERE` + optional `GROUP BY … ORDER BY …`): appended to the
 /// existing WHERE clause or added as a fresh one, always before any GROUP
-/// BY. Unchanged when `envs` is empty (unscoped).
-fn confine_sql(sql: &str, table: &str, envs: &[String]) -> String {
-    let Some(pred) = tumult_lake::scope::table_predicate(table, envs) else {
+/// BY. The environments are bound in `binds`, beside the values of the
+/// compiled SQL. Unchanged when `envs` is empty (unscoped).
+fn confine_sql(sql: &str, table: &str, envs: &[String], binds: &mut Binds) -> String {
+    let Some(pred) = tumult_lake::scope::table_predicate(table, envs, binds) else {
         return sql.to_string();
     };
     let (head, tail) = match sql.find("\nGROUP BY") {
@@ -288,10 +290,13 @@ struct Source<'a> {
 }
 
 impl Source<'_> {
-    /// The rows of `sql`, confined to the environments of the reader.
-    fn rows(&self, sql: &str) -> Result<Vec<Value>, ReportError> {
-        let confined = confine_sql(sql, &self.def.source_table, self.envs);
-        Ok(self.reader.query_json_rows(&confined)?)
+    /// The rows of `sql` with the values `binds`, confined to the
+    /// environments of the reader.
+    fn rows(&self, sql: &str, mut binds: Binds) -> Result<Vec<Value>, ReportError> {
+        let confined = confine_sql(sql, &self.def.source_table, self.envs, &mut binds);
+        Ok(self
+            .reader
+            .query_json_rows_bound(&confined, binds.params())?)
     }
 
     /// The value of the metric over the whole of `period`, whatever its
@@ -300,7 +305,9 @@ impl Source<'_> {
     fn headline(&self, period: Option<(i64, i64)>) -> Result<Value, ReportError> {
         let mut whole = self.def.clone();
         whole.dimensions = Vec::new();
-        let rows = self.rows(&to_sql(&whole, &[], period)?)?;
+        let mut binds = Binds::new();
+        let sql = to_sql(&whole, &[], period, &mut binds)?;
+        let rows = self.rows(&sql, binds)?;
         let value = rows.first().and_then(|row| row.get("value"));
         Ok(value.cloned().unwrap_or(Value::Null))
     }
@@ -324,7 +331,9 @@ impl Source<'_> {
     /// a value is a number, not a trend: `None` below two points.
     fn trend(&self, period: Option<(i64, i64)>) -> Result<Option<Trend>, ReportError> {
         let (width, per) = trend::width_for(period);
-        let rows = self.rows(&to_sql_bucketed(self.def, width, &[], period)?)?;
+        let mut binds = Binds::new();
+        let sql = to_sql_bucketed(self.def, width, &[], period, &mut binds)?;
+        let rows = self.rows(&sql, binds)?;
         let found: Vec<(i64, f64)> = rows.iter().filter_map(trend::point_of).collect();
         let points = if trend::counts(&self.def.measure) {
             trend::filled(&found, width, period)
@@ -358,7 +367,9 @@ impl Source<'_> {
         if self.def.dimensions.is_empty() {
             return Ok(Vec::new());
         }
-        let rows = self.rows(&to_sql(self.def, &[], period)?)?;
+        let mut binds = Binds::new();
+        let sql = to_sql(self.def, &[], period, &mut binds)?;
+        let rows = self.rows(&sql, binds)?;
         let mut sections = vec![self.table(&rows)];
         sections.extend(self.bars(&rows));
         Ok(sections)
@@ -500,25 +511,31 @@ mod tests {
 
     #[test]
     fn confine_sql_is_identity_when_unscoped() {
-        let sql = to_sql(&count_def("spans", vec![]), &[], None).unwrap();
-        assert_eq!(confine_sql(&sql, "spans", &[]), sql);
+        let mut binds = Binds::new();
+        let sql = to_sql(&count_def("spans", vec![]), &[], None, &mut binds).unwrap();
+        assert_eq!(confine_sql(&sql, "spans", &[], &mut binds), sql);
+        assert!(binds.params().is_empty());
     }
 
     #[test]
     fn confine_sql_adds_where_before_group_by() {
         let envs = vec!["dev".to_string()];
         // No existing WHERE: a fresh one appears ahead of GROUP BY.
-        let sql = to_sql(&count_def("spans", vec!["target_system".into()]), &[], None).unwrap();
-        let confined = confine_sql(&sql, "spans", &envs);
+        let mut binds = Binds::new();
+        let def = count_def("spans", vec!["target_system".into()]);
+        let sql = to_sql(&def, &[], None, &mut binds).unwrap();
+        let confined = confine_sql(&sql, "spans", &envs, &mut binds);
         assert!(
-            confined.contains("\nWHERE (target_environment IN ('dev'))\nGROUP BY"),
+            confined.contains("\nWHERE (target_environment IN ($1))\nGROUP BY"),
             "{confined}"
         );
+        assert_eq!(binds.params(), ["dev"]);
         // Existing WHERE (time range): the predicate joins it with AND.
-        let sql = to_sql(&count_def("spans", vec![]), &[], Some((1, 2))).unwrap();
-        let confined = confine_sql(&sql, "spans", &envs);
+        let mut binds = Binds::new();
+        let sql = to_sql(&count_def("spans", vec![]), &[], Some((1, 2)), &mut binds).unwrap();
+        let confined = confine_sql(&sql, "spans", &envs, &mut binds);
         assert!(
-            confined.contains("\n  AND (target_environment IN ('dev'))"),
+            confined.contains("\n  AND (target_environment IN ($1))"),
             "{confined}"
         );
     }
@@ -526,16 +543,18 @@ mod tests {
     #[test]
     fn confine_sql_correlates_metric_tables_through_root_spans() {
         let envs = vec!["dev".to_string(), "staging".to_string()];
-        let sql = to_sql(&count_def("metric_sums", vec![]), &[], None).unwrap();
-        let confined = confine_sql(&sql, "metric_sums", &envs);
+        let mut binds = Binds::new();
+        let sql = to_sql(&count_def("metric_sums", vec![]), &[], None, &mut binds).unwrap();
+        let confined = confine_sql(&sql, "metric_sums", &envs, &mut binds);
         assert!(
             confined.contains(
                 "EXISTS (SELECT 1 FROM spans se \
                  WHERE se.experiment_name = metric_sums.experiment_name \
-                   AND se.target_environment IN ('dev', 'staging'))"
+                   AND se.target_environment IN ($1, $2))"
             ),
             "{confined}"
         );
+        assert_eq!(binds.params(), ["dev", "staging"]);
     }
 
     #[test]

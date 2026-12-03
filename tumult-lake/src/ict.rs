@@ -9,18 +9,27 @@
 //! changed and never handed to another combination — a function removed
 //! from the declaration is kept as an inactive row so its number stays
 //! taken.
+//!
+//! The sync writes the register tables again, so the lake also keeps each
+//! version of the register (`ict_register_history`) and each set of house
+//! parameters (`house_params_history`). Each stored day names the version
+//! and the set it was scored with ([`ScoreInputs`]), so an auditor can see
+//! which RTO, tier or weight gave a past day its status (DORA gap G11).
 
 use std::collections::BTreeMap;
 
-use duckdb::params;
+use duckdb::{params, Connection, OptionalExt};
+use serde::Serialize;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use crate::error::StoreError;
+use crate::sql;
 use crate::store::{query_json_rows, with_tx};
 use crate::{Reader, Writer};
 
 /// One legal entity served by the deployment.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
 pub struct IctLegalEntity {
     /// Legal Entity Identifier (ISO 17442).
     pub lei: String,
@@ -41,7 +50,7 @@ pub struct IctLegalEntity {
 }
 
 /// One test the entity plans to run for a function, with its interval.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PlannedTest {
     /// Discipline (`dr`, `chaos`, …).
     pub kind: String,
@@ -50,7 +59,7 @@ pub struct PlannedTest {
 }
 
 /// One registered function under one legal entity and licensed activity.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 pub struct IctFunction {
     /// The function's `ict.entity.id`.
     pub function_id: String,
@@ -72,12 +81,13 @@ pub struct IctFunction {
     /// Requirement ids the entity has declared a plan or policy for.
     pub declared: Vec<String>,
     pub test_plan: Vec<PlannedTest>,
-    /// `false` once the function left the declaration.
+    /// `false` once the function left the declaration or is declared
+    /// retired.
     pub active: bool,
 }
 
 /// One telemetry-to-function mapping row.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct IctFunctionService {
     pub function_id: String,
     /// `entity` (an `ict.entity.id`) or `service` (a `service.name` glob).
@@ -86,11 +96,26 @@ pub struct IctFunctionService {
 }
 
 /// The whole register as declared (sync input) or stored (read output).
-#[derive(Debug, Clone, PartialEq, Default)]
+/// Its JSON, fields in this order, is the content of a version of the
+/// register.
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 pub struct IctRegister {
     pub legal_entities: Vec<IctLegalEntity>,
     pub functions: Vec<IctFunction>,
     pub services: Vec<IctFunctionService>,
+}
+
+/// What a stored day was scored with. Each is `None` on a day stored
+/// before schema v28, or by a writer that did not say.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ScoreInputs {
+    /// The version of the function register (`ict_register_history`).
+    pub register_version: Option<i64>,
+    /// The hash of the house parameters (`house_params_history`); see
+    /// [`input_hash`].
+    pub params_hash: Option<String>,
+    /// The version of the requirement registry.
+    pub registry_version: Option<String>,
 }
 
 /// One `requirement_status_daily` row.
@@ -108,6 +133,8 @@ pub struct RequirementStatusRow {
     /// `snapshot`: computed on the day it describes. Only those rows are
     /// read back as score inputs.
     pub source: String,
+    /// What the day was scored with.
+    pub inputs: ScoreInputs,
 }
 
 /// One `maturity_daily` row: what the score showed for a legal entity on
@@ -123,6 +150,8 @@ pub struct MaturityDailyRow {
     pub unknown_share: f64,
     /// `snapshot`: computed on the day it describes.
     pub source: String,
+    /// What the day was scored with.
+    pub inputs: ScoreInputs,
 }
 
 /// Key of a register-code assignment.
@@ -130,6 +159,9 @@ type CodeKey = (String, String, String);
 
 /// Codes already assigned, and the highest number used per legal entity.
 type AssignedCodes = (BTreeMap<CodeKey, String>, BTreeMap<String, u64>);
+
+/// Nanoseconds in a day.
+const DAY_NS: i64 = 86_400 * 1_000_000_000;
 
 fn code_key(function: &IctFunction) -> CodeKey {
     (
@@ -166,6 +198,14 @@ fn text(row: &Value, key: &str) -> String {
 
 fn opt_text(row: &Value, key: &str) -> Option<String> {
     row.get(key).and_then(Value::as_str).map(str::to_string)
+}
+
+fn inputs_from(row: &Value) -> ScoreInputs {
+    ScoreInputs {
+        register_version: row.get("register_version").and_then(Value::as_i64),
+        params_hash: opt_text(row, "params_hash"),
+        registry_version: opt_text(row, "registry_version"),
+    }
 }
 
 fn list(row: &Value, key: &str) -> Result<Vec<String>, StoreError> {
@@ -231,48 +271,28 @@ const REGISTER_FUNCTIONS_SQL: &str = "SELECT function_id, register_code, lei, na
      ORDER BY lei, CAST(substr(register_code, 2) AS BIGINT)";
 
 fn read_register(conn: &duckdb::Connection) -> Result<IctRegister, StoreError> {
-    let legal_entities = query_json_rows(
-        conn,
-        "SELECT lei, name, country, entity_type, competent_authority, profile, flags, feeds, \
-         registry_signed_by, registry_signed_at FROM ict_legal_entities ORDER BY lei",
-    )?
-    .iter()
-    .map(legal_entity_from)
-    .collect::<Result<_, _>>()?;
+    let legal_entities = query_json_rows(conn, sql::ict::LEGAL_ENTITIES)?
+        .iter()
+        .map(legal_entity_from)
+        .collect::<Result<_, _>>()?;
     let functions = query_json_rows(conn, REGISTER_FUNCTIONS_SQL)?
         .iter()
         .map(function_from)
         .collect::<Result<_, _>>()?;
-    let services = query_json_rows(
-        conn,
-        "SELECT function_id, kind, pattern FROM ict_function_services ORDER BY position",
-    )?
-    .iter()
-    .map(|row| IctFunctionService {
-        function_id: text(row, "function_id"),
-        kind: text(row, "kind"),
-        pattern: text(row, "pattern"),
-    })
-    .collect();
+    let services = query_json_rows(conn, sql::ict::FUNCTION_SERVICES)?
+        .iter()
+        .map(|row| IctFunctionService {
+            function_id: text(row, "function_id"),
+            kind: text(row, "kind"),
+            pattern: text(row, "pattern"),
+        })
+        .collect();
     Ok(IctRegister {
         legal_entities,
         functions,
         services,
     })
 }
-
-/// Latest day number the day arithmetic accepts (the year 2243): keeps
-/// `DATE + INTEGER` inside the range of both types.
-const MAX_DAY: i64 = 100_000;
-
-fn day_sql(day: i64) -> String {
-    format!(
-        "DATE '1970-01-01' + CAST({} AS INTEGER)",
-        day.clamp(0, MAX_DAY)
-    )
-}
-
-const DAY_NUMBER: &str = "CAST(datediff('day', DATE '1970-01-01', as_of) AS BIGINT) AS as_of_day";
 
 /// Status rows of the days `from_day..=to_day`, oldest first, at most
 /// `limit` of them. Over the limit the oldest rows are left out.
@@ -282,14 +302,7 @@ fn read_status(
     to_day: i64,
     limit: usize,
 ) -> Result<Vec<RequirementStatusRow>, StoreError> {
-    let sql = format!(
-        "SELECT * FROM (SELECT {DAY_NUMBER}, function_id, requirement_id, status, value, \
-         source FROM requirement_status_daily WHERE as_of BETWEEN {} AND {} \
-         ORDER BY as_of DESC, function_id DESC, requirement_id DESC LIMIT {limit}) AS newest \
-         ORDER BY as_of_day, function_id, requirement_id",
-        day_sql(from_day),
-        day_sql(to_day)
-    );
+    let sql = sql::ict::status_between(from_day, to_day, limit);
     Ok(query_json_rows(conn, &sql)?
         .iter()
         .map(|row| RequirementStatusRow {
@@ -299,6 +312,7 @@ fn read_status(
             status: text(row, "status"),
             value: row.get("value").and_then(Value::as_f64),
             source: text(row, "source"),
+            inputs: inputs_from(row),
         })
         .collect())
 }
@@ -311,12 +325,7 @@ fn read_maturity(
     from_day: i64,
     to_day: i64,
 ) -> Result<Vec<MaturityDailyRow>, StoreError> {
-    let sql = format!(
-        "SELECT {DAY_NUMBER}, lei, level, index_value, unknown_share, source \
-         FROM maturity_daily WHERE lei = ? AND as_of BETWEEN {} AND {} ORDER BY as_of",
-        day_sql(from_day),
-        day_sql(to_day)
-    );
+    let sql = sql::ict::maturity_between(from_day, to_day);
     Ok(crate::query_json_rows_bound(conn, &sql, &[lei])?
         .iter()
         .map(|row| MaturityDailyRow {
@@ -336,14 +345,68 @@ fn read_maturity(
                 .and_then(Value::as_f64)
                 .unwrap_or(1.0),
             source: text(row, "source"),
+            inputs: inputs_from(row),
         })
         .collect())
+}
+
+/// The hash the lake keeps an input of the score under: the SHA-256 of its
+/// JSON text, in lower-case hex.
+#[must_use]
+pub fn input_hash(json: &str) -> String {
+    Sha256::digest(json.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// The number and the hash of the newest version of the register the lake
+/// keeps, or `None` when it keeps none yet.
+fn newest_register_version(conn: &Connection) -> Result<Option<(i64, String)>, StoreError> {
+    Ok(conn
+        .query_row(sql::ict::NEWEST_REGISTER_VERSION, [], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })
+        .optional()?)
+}
+
+/// Keep the register the lake holds as a new version when the newest
+/// version holds other content, and return the number of the version that
+/// holds it. A register that goes back to earlier content is a new
+/// version too.
+fn record_register(conn: &Connection, now_ns: i64) -> Result<i64, StoreError> {
+    let json = serde_json::to_string(&read_register(conn)?)
+        .map_err(|e| StoreError::Internal(format!("ict register as JSON: {e}")))?;
+    let hash = input_hash(&json);
+    let newest = newest_register_version(conn)?;
+    if let Some((version, _)) = newest.as_ref().filter(|(_, kept)| *kept == hash) {
+        return Ok(*version);
+    }
+    let version = newest.map_or(1, |(version, _)| version + 1);
+    conn.execute(
+        sql::ict::INSERT_REGISTER_VERSION,
+        params![version, hash, json, now_ns],
+    )?;
+    Ok(version)
+}
+
+/// Keep the set of house parameters `params_json` under its hash, the
+/// first time it is used, and return the hash.
+fn record_params(conn: &Connection, params_json: &str, now_ns: i64) -> Result<String, StoreError> {
+    let hash = input_hash(params_json);
+    let kept: bool = conn.query_row(sql::ict::PARAMS_KEPT, params![hash], |row| row.get(0))?;
+    if !kept {
+        conn.execute(sql::ict::INSERT_PARAMS, params![hash, params_json, now_ns])?;
+    }
+    Ok(hash)
 }
 
 impl Writer {
     /// Replace the stored register with the declared one, keeping every
     /// `register_code` already assigned and numbering new combinations
-    /// after the highest code of their legal entity.
+    /// after the highest code of their legal entity. A sync that changes
+    /// the register keeps it as a new version; one that changes nothing
+    /// adds none.
     ///
     /// # Errors
     /// Returns an error if a statement fails (the transaction is rolled back).
@@ -351,7 +414,34 @@ impl Writer {
         with_tx(&self.conn, || {
             self.replace_legal_entities(&register.legal_entities, now_ns)?;
             self.sync_functions(&register.functions, now_ns)?;
-            self.replace_function_services(&register.services)
+            self.replace_function_services(&register.services)?;
+            record_register(&self.conn, now_ns)?;
+            Ok(())
+        })
+    }
+
+    /// Record what a day scored now is scored with, and return it for the
+    /// rows of the day: the version of the register the lake holds (kept
+    /// as a new version when no version holds it yet), the hash of the
+    /// house parameters `params_json` (kept the first time they are used),
+    /// and `registry_version`, the version of the requirement registry.
+    ///
+    /// # Errors
+    /// Returns an error if a statement fails (the transaction is rolled back).
+    pub fn record_score_inputs(
+        &self,
+        params_json: &str,
+        registry_version: &str,
+        now_ns: i64,
+    ) -> Result<ScoreInputs, StoreError> {
+        with_tx(&self.conn, || {
+            let register_version = record_register(&self.conn, now_ns)?;
+            let params_hash = record_params(&self.conn, params_json, now_ns)?;
+            Ok(ScoreInputs {
+                register_version: Some(register_version),
+                params_hash: Some(params_hash),
+                registry_version: Some(registry_version.to_string()),
+            })
         })
     }
 
@@ -360,12 +450,10 @@ impl Writer {
         entities: &[IctLegalEntity],
         now_ns: i64,
     ) -> Result<(), StoreError> {
-        self.conn.execute("DELETE FROM ict_legal_entities", [])?;
+        self.conn.execute(sql::ict::DELETE_LEGAL_ENTITIES, [])?;
         for e in entities {
             self.conn.execute(
-                "INSERT INTO ict_legal_entities (lei, name, country, entity_type, \
-                 competent_authority, profile, flags, feeds, registry_signed_by, \
-                 registry_signed_at, updated_at_ns) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                sql::ict::INSERT_LEGAL_ENTITY,
                 params![
                     e.lei,
                     e.name,
@@ -398,10 +486,8 @@ impl Writer {
 
     fn sync_functions(&self, functions: &[IctFunction], now_ns: i64) -> Result<(), StoreError> {
         let (codes, mut highest) = self.assigned_codes()?;
-        self.conn.execute(
-            "UPDATE ict_functions SET active = false, updated_at_ns = ? WHERE active",
-            params![now_ns],
-        )?;
+        self.conn
+            .execute(sql::ict::DEACTIVATE_FUNCTIONS, params![now_ns])?;
         for (position, function) in functions.iter().enumerate() {
             let position = i64::try_from(position).unwrap_or(i64::MAX);
             if codes.contains_key(&code_key(function)) {
@@ -422,10 +508,7 @@ impl Writer {
         now_ns: i64,
     ) -> Result<(), StoreError> {
         self.conn.execute(
-            "UPDATE ict_functions SET name = ?, tier = ?, is_critical_or_important = ?, \
-             reasons = ?, last_assessed = ?, rto_s = ?, rpo_s = ?, impact = ?, org_unit = ?, \
-             declared = ?, test_plan = ?, active = true, position = ?, updated_at_ns = ? \
-             WHERE function_id = ? AND lei = ? AND licensed_activity = ?",
+            sql::ict::UPDATE_FUNCTION,
             params![
                 f.name,
                 f.tier,
@@ -438,6 +521,7 @@ impl Writer {
                 f.org_unit,
                 json_list(&f.declared)?,
                 plan_json(&f.test_plan),
+                f.active,
                 position,
                 now_ns,
                 f.function_id,
@@ -456,10 +540,7 @@ impl Writer {
         now_ns: i64,
     ) -> Result<(), StoreError> {
         self.conn.execute(
-            "INSERT INTO ict_functions (function_id, register_code, lei, name, \
-             licensed_activity, tier, is_critical_or_important, reasons, last_assessed, rto_s, \
-             rpo_s, impact, org_unit, declared, test_plan, active, position, registered_at_ns, \
-             updated_at_ns) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, true, ?, ?, ?)",
+            sql::ict::INSERT_FUNCTION,
             params![
                 f.function_id,
                 register_code,
@@ -476,6 +557,7 @@ impl Writer {
                 f.org_unit,
                 json_list(&f.declared)?,
                 plan_json(&f.test_plan),
+                f.active,
                 position,
                 now_ns,
                 now_ns
@@ -485,11 +567,10 @@ impl Writer {
     }
 
     fn replace_function_services(&self, services: &[IctFunctionService]) -> Result<(), StoreError> {
-        self.conn.execute("DELETE FROM ict_function_services", [])?;
+        self.conn.execute(sql::ict::DELETE_FUNCTION_SERVICES, [])?;
         for (position, s) in services.iter().enumerate() {
             self.conn.execute(
-                "INSERT INTO ict_function_services (function_id, kind, pattern, position) \
-                 VALUES (?, ?, ?, ?)",
+                sql::ict::INSERT_FUNCTION_SERVICE,
                 params![
                     s.function_id,
                     s.kind,
@@ -523,15 +604,11 @@ impl Writer {
         with_tx(&self.conn, || {
             for row in rows {
                 self.conn.execute(
-                    "DELETE FROM requirement_status_daily \
-                     WHERE as_of = DATE '1970-01-01' + CAST(? AS INTEGER) \
-                     AND function_id = ? AND requirement_id = ?",
+                    sql::ict::DELETE_REQUIREMENT_STATUS,
                     params![row.as_of_day, row.function_id, row.requirement_id],
                 )?;
                 self.conn.execute(
-                    "INSERT INTO requirement_status_daily (as_of, function_id, \
-                     requirement_id, status, value, source, computed_at_ns) \
-                     VALUES (DATE '1970-01-01' + CAST(? AS INTEGER), ?, ?, ?, ?, ?, ?)",
+                    sql::ict::INSERT_REQUIREMENT_STATUS,
                     params![
                         row.as_of_day,
                         row.function_id,
@@ -539,7 +616,10 @@ impl Writer {
                         row.status,
                         row.value,
                         row.source,
-                        computed_at_ns
+                        computed_at_ns,
+                        row.inputs.register_version,
+                        row.inputs.params_hash,
+                        row.inputs.registry_version
                     ],
                 )?;
             }
@@ -559,15 +639,10 @@ impl Writer {
     ) -> Result<(), StoreError> {
         with_tx(&self.conn, || {
             for row in rows {
+                self.conn
+                    .execute(sql::ict::DELETE_MATURITY, params![row.as_of_day, row.lei])?;
                 self.conn.execute(
-                    "DELETE FROM maturity_daily \
-                     WHERE as_of = DATE '1970-01-01' + CAST(? AS INTEGER) AND lei = ?",
-                    params![row.as_of_day, row.lei],
-                )?;
-                self.conn.execute(
-                    "INSERT INTO maturity_daily (as_of, lei, level, index_value, \
-                     unknown_share, source, computed_at_ns) \
-                     VALUES (DATE '1970-01-01' + CAST(? AS INTEGER), ?, ?, ?, ?, ?, ?)",
+                    sql::ict::INSERT_MATURITY,
                     params![
                         row.as_of_day,
                         row.lei,
@@ -575,7 +650,10 @@ impl Writer {
                         row.index,
                         row.unknown_share,
                         row.source,
-                        computed_at_ns
+                        computed_at_ns,
+                        row.inputs.register_version,
+                        row.inputs.params_hash,
+                        row.inputs.registry_version
                     ],
                 )?;
             }
@@ -584,22 +662,27 @@ impl Writer {
     }
 
     /// Delete the status and maturity rows of every day before
-    /// `before_day`. Returns the number of rows deleted.
+    /// `before_day`. Then delete the register versions and the sets of
+    /// house parameters first recorded before that day that no kept day
+    /// names, except the newest of each. Returns the number of rows
+    /// deleted.
     ///
     /// # Errors
     /// Returns an error if a statement fails (the transaction is rolled back).
     pub fn prune_score_snapshots(&self, before_day: i64) -> Result<usize, StoreError> {
-        let cut = day_sql(before_day);
+        let cut_ns = before_day.saturating_mul(DAY_NS);
         with_tx(&self.conn, || {
-            let status = self.conn.execute(
-                &format!("DELETE FROM requirement_status_daily WHERE as_of < {cut}"),
-                [],
-            )?;
-            let maturity = self.conn.execute(
-                &format!("DELETE FROM maturity_daily WHERE as_of < {cut}"),
-                [],
-            )?;
-            Ok(status + maturity)
+            let status = self.conn.execute(&sql::ict::prune_status(before_day), [])?;
+            let maturity = self
+                .conn
+                .execute(&sql::ict::prune_maturity(before_day), [])?;
+            let versions = self
+                .conn
+                .execute(sql::ict::PRUNE_REGISTER_HISTORY, params![cut_ns])?;
+            let sets = self
+                .conn
+                .execute(sql::ict::PRUNE_PARAMS_HISTORY, params![cut_ns])?;
+            Ok(status + maturity + versions + sets)
         })
     }
 
@@ -626,6 +709,15 @@ impl Reader {
     /// valid JSON.
     pub fn ict_register(&self) -> Result<IctRegister, StoreError> {
         read_register(&self.conn)
+    }
+
+    /// The number of the newest version of the register the lake keeps,
+    /// or `None` when it keeps none yet.
+    ///
+    /// # Errors
+    /// Returns an error if the table cannot be read.
+    pub fn ict_register_version(&self) -> Result<Option<i64>, StoreError> {
+        Ok(newest_register_version(&self.conn)?.map(|(version, _)| version))
     }
 
     /// Status rows of the days `from_day..=to_day` (days since the Unix
@@ -662,4 +754,10 @@ impl Reader {
 #[must_use]
 pub fn is_critical_or_important(tier: &str) -> bool {
     matches!(tier, "critical" | "important")
+}
+
+/// The statements of the function register, for the SQL corpus.
+#[cfg(test)]
+pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
+    tumult_test_utils::sql_statements![REGISTER_FUNCTIONS_SQL]
 }

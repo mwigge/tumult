@@ -20,7 +20,9 @@ use tumult_core::compliance::{
     article_title, required_by, EvidenceClass, Selector, ARTICLES, EVIDENCE_DISCLAIMER,
     REQUIREMENTS_VERSION, RTS_1774_ELI, SCENARIOS,
 };
-use tumult_lake::{MaturityDailyRow, Reader, RequirementStatusRow, StoreError, Writer};
+use tumult_lake::{
+    input_hash, MaturityDailyRow, Reader, RequirementStatusRow, ScoreInputs, StoreError, Writer,
+};
 
 use super::coverage::{
     CellState, Matrix, MatrixCell, MatrixRow, RowState, ScenarioCell, ScenarioState, Scored,
@@ -441,6 +443,7 @@ fn requirement_json(
         "standing": row_status.standing.as_str(),
         "entities": entities,
         "reason": row.reason(only),
+        "help": req.help,
     })
 }
 
@@ -610,6 +613,7 @@ fn expectation(matrix: &Matrix<'_>, row: &MatrixRow<'_>, row_status: &RowStatus)
         "days_until_operating": waiting,
         "evidence": link,
         "reason": row.reason(None),
+        "help": req.help,
     })
 }
 
@@ -1194,6 +1198,7 @@ pub fn history_point(
     level: u8,
     shown_index: f64,
     unknown_share: f64,
+    inputs: &ScoreInputs,
 ) -> Value {
     json!({
         "quarter": quarter_label(day),
@@ -1205,6 +1210,9 @@ pub fn history_point(
         "index": index(shown_index),
         "unknown_share": share(unknown_share),
         "reason": null,
+        "register_version": inputs.register_version,
+        "params_hash": inputs.params_hash,
+        "registry_version": inputs.registry_version,
     })
 }
 
@@ -1220,6 +1228,9 @@ fn no_data_point(quarter: &str, reason: Option<&str>) -> Value {
         "index": null,
         "unknown_share": null,
         "reason": reason,
+        "register_version": null,
+        "params_hash": null,
+        "registry_version": null,
     })
 }
 
@@ -1266,12 +1277,19 @@ pub fn quarter_ends(as_of_ns: i64, count: usize) -> Vec<i64> {
 /// and a profile override get `no_data` for every past quarter. A day
 /// of the proof tool is shown only with the opt-in, marked by its source.
 ///
+/// Each point names what its day was scored with: the register version,
+/// the hash of the house parameters and the registry version. A day
+/// stored before these were kept names none. Today names the newest
+/// register version the lake keeps and the hash of `params`, the
+/// parameters `today` was computed with.
+///
 /// # Errors
-/// `Store` when the stored days cannot be read.
+/// `Store` when the stored days or the register version cannot be read.
 pub fn history(
     reader: &Reader,
     loaded: &Loaded,
     today: &Assessment,
+    params: &HouseParams,
 ) -> Result<Vec<Value>, LoadError> {
     let as_of_ns = loaded.inputs.as_of_ns;
     let ends: Vec<i64> = quarter_ends(as_of_ns, HISTORY_QUARTERS)
@@ -1303,6 +1321,7 @@ pub fn history(
                     row.level,
                     row.index,
                     row.unknown_share,
+                    &row.inputs,
                 ),
                 None => no_data_point(&quarter, reason),
             }
@@ -1315,8 +1334,25 @@ pub fn history(
         today.level(),
         today.index(),
         today.unknown_share(),
+        &inputs_in_force(reader, params)?,
     ));
     Ok(points)
+}
+
+/// What a day scored now is scored with: the newest register version the
+/// lake keeps, the hash of `params` and the registry version.
+fn inputs_in_force(reader: &Reader, params: &HouseParams) -> Result<ScoreInputs, LoadError> {
+    let register_version = reader
+        .ict_register_version()
+        .map_err(|e| LoadError::Store(e.to_string()))?;
+    let params = params
+        .canonical_json()
+        .map_err(|e| LoadError::Store(format!("house parameters as JSON: {e}")))?;
+    Ok(ScoreInputs {
+        register_version,
+        params_hash: Some(input_hash(&params)),
+        registry_version: Some(REQUIREMENTS_VERSION.to_string()),
+    })
 }
 
 /// No quarter is longer than this many days.
@@ -1398,16 +1434,19 @@ pub fn snapshot_rows(matrix: &Matrix<'_>) -> Vec<RequirementStatusRow> {
             status: row.status.as_str().to_string(),
             value: row.value,
             source: SNAPSHOT_SOURCE.to_string(),
+            inputs: ScoreInputs::default(),
         })
         .collect()
 }
 
 /// What the daily job stores for one day: the status of every cell and
-/// the level shown for every legal entity.
+/// the level shown for every legal entity, and the house parameters they
+/// were scored with.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Snapshot {
     pub status: Vec<RequirementStatusRow>,
     pub maturity: Vec<MaturityDailyRow>,
+    pub params: HouseParams,
 }
 
 impl Snapshot {
@@ -1422,6 +1461,7 @@ impl Snapshot {
             index: assessment.index(),
             unknown_share: assessment.unknown_share(),
             source: SNAPSHOT_SOURCE.to_string(),
+            inputs: ScoreInputs::default(),
         });
     }
 
@@ -1443,15 +1483,39 @@ impl Snapshot {
         self.maturity.iter().map(|row| row.as_of_day).max()
     }
 
-    /// Store the day, replacing what was stored for it, and delete the
-    /// days older than [`SNAPSHOT_RETENTION_DAYS`] before it. Returns
-    /// the number of rows deleted.
+    /// Store the day, replacing what was stored for it. Each row names
+    /// what the day was scored with: the version of the register the lake
+    /// holds, the hash of [`Self::params`] and the registry version.
+    /// Then delete the days older than [`SNAPSHOT_RETENTION_DAYS`] before
+    /// it, and the register versions and parameter sets no kept day
+    /// names. Returns the number of rows deleted.
     ///
     /// # Errors
     /// Returns an error if a statement fails.
     pub fn store(&self, writer: &Writer, computed_at_ns: i64) -> Result<usize, StoreError> {
-        writer.upsert_requirement_status(&self.status, computed_at_ns)?;
-        writer.upsert_maturity_daily(&self.maturity, computed_at_ns)?;
+        let params = self
+            .params
+            .canonical_json()
+            .map_err(|e| StoreError::Internal(format!("house parameters as JSON: {e}")))?;
+        let inputs = writer.record_score_inputs(&params, REQUIREMENTS_VERSION, computed_at_ns)?;
+        let status: Vec<RequirementStatusRow> = self
+            .status
+            .iter()
+            .map(|row| RequirementStatusRow {
+                inputs: inputs.clone(),
+                ..row.clone()
+            })
+            .collect();
+        let maturity: Vec<MaturityDailyRow> = self
+            .maturity
+            .iter()
+            .map(|row| MaturityDailyRow {
+                inputs: inputs.clone(),
+                ..row.clone()
+            })
+            .collect();
+        writer.upsert_requirement_status(&status, computed_at_ns)?;
+        writer.upsert_maturity_daily(&maturity, computed_at_ns)?;
         let Some(day) = self.day() else {
             return Ok(0);
         };
@@ -1481,7 +1545,10 @@ pub fn snapshot_all(
         proof_days,
     };
     let first = loader::load(reader, request, params)?;
-    let mut snapshot = Snapshot::default();
+    let mut snapshot = Snapshot {
+        params: params.clone(),
+        ..Snapshot::default()
+    };
     snapshot.add(&first, params);
     let others = first.entities.iter().filter(|e| e.lei != first.entity.lei);
     for entity in others {
@@ -1496,7 +1563,7 @@ pub fn snapshot_all(
 
 #[cfg(test)]
 mod tests {
-    use tumult_lake::IctLegalEntity;
+    use tumult_lake::{IctLegalEntity, ScoreInputs};
 
     use super::super::model::{IncidentFeed, Inputs, Service, Tier};
     use super::super::worked::{bank_a, firm_b, ns};
@@ -1584,6 +1651,36 @@ mod tests {
         assert_eq!(by_id("dora.art6.5")["window_days"], 365);
     }
 
+    /// Art. 8(5) tells the reader where to look and what does not count.
+    /// The note comes with the row in the article document and in the
+    /// expectation table; a row without a note says null.
+    #[test]
+    fn the_art_8_5_row_carries_its_note_in_both_row_documents() {
+        let note = tumult_core::compliance::requirement("dora.art8.5")
+            .and_then(|row| row.help)
+            .expect("the Art. 8(5) row has a note");
+        let by_id = |rows: &Value, id: &str| {
+            list(rows)
+                .iter()
+                .find(|r| r["id"] == id)
+                .unwrap_or_else(|| panic!("no row {id}"))
+                .clone()
+        };
+        let art8 = article_of(bank_a(), "8");
+        assert_eq!(by_id(&art8["requirements"], "dora.art8.5")["help"], note);
+        assert_eq!(
+            by_id(&art8["requirements"], "dora.art8.4")["help"],
+            Value::Null
+        );
+
+        let doc = dora_of(bank_a(), DoraBy::Entity);
+        assert_eq!(by_id(&doc["expectations"], "dora.art8.5")["help"], note);
+        assert_eq!(
+            by_id(&doc["expectations"], "dora.art8.4")["help"],
+            Value::Null
+        );
+    }
+
     fn article_of(inputs: Inputs, key: &str) -> Value {
         let loaded = loaded(inputs);
         let params = HouseParams::default();
@@ -1626,7 +1723,148 @@ mod tests {
             index,
             unknown_share: 0.4,
             source: SNAPSHOT_SOURCE.into(),
+            inputs: ScoreInputs::default(),
         }
+    }
+
+    /// A day stored with what it was scored with, as the daily job names it.
+    fn named_inputs() -> ScoreInputs {
+        ScoreInputs {
+            register_version: Some(3),
+            params_hash: Some("ab12".into()),
+            registry_version: Some("2026.11.2".into()),
+        }
+    }
+
+    /// A stored day of the history names the register version, the
+    /// parameters hash and the registry version it was scored with. A day
+    /// stored before they were kept names none, and so does a quarter
+    /// with no stored day. Today names the register in force and the
+    /// parameters it was computed with.
+    #[test]
+    fn a_history_point_names_the_inputs_of_its_day() {
+        const ORG: &str = "
+legal_entities:
+  - {lei: 529900T8BM49AURSDO55, name: Firm One, profile: simplified}
+functions:
+  - {id: cif-0001, lei: 529900T8BM49AURSDO55, name: Payments, tier: critical}
+";
+        let dir = tempfile::TempDir::new().unwrap();
+        let store = tumult_lake::Store::open(&dir.path().join("k.duckdb")).unwrap();
+        let writer = store.writer().unwrap();
+        let declared = super::super::register::parse(ORG).unwrap();
+        writer.sync_ict_register(&declared.ict, 1).unwrap();
+        let mut named = stored_level("2026-06-20", 2, 2.4);
+        named.inputs = named_inputs();
+        writer
+            .upsert_maturity_daily(&[stored_level("2026-03-20", 1, 1.2), named], 1)
+            .unwrap();
+        drop(writer);
+        let reader = store.read_only().unwrap();
+        let mut inputs = firm_b();
+        inputs.as_of_ns = ns("2027-01-15");
+        let loaded = loaded(inputs);
+        let params = HouseParams {
+            existing_threshold: 0.8,
+            ..HouseParams::default()
+        };
+        let today = assess(&Matrix::build(&loaded.inputs, &params));
+
+        let points = history(&reader, &loaded, &today, &params).unwrap();
+
+        let inputs_of = |point: &Value| {
+            [
+                point["register_version"].clone(),
+                point["params_hash"].clone(),
+                point["registry_version"].clone(),
+            ]
+        };
+        assert_eq!(points[0]["state"], "stored");
+        assert_eq!(
+            inputs_of(&points[0]),
+            [Value::Null, Value::Null, Value::Null]
+        );
+        assert_eq!(points[1]["state"], "stored");
+        assert_eq!(
+            inputs_of(&points[1]),
+            [json!(3), json!("ab12"), json!("2026.11.2")]
+        );
+        assert_eq!(points[2]["state"], "no_data");
+        assert_eq!(
+            inputs_of(&points[2]),
+            [Value::Null, Value::Null, Value::Null]
+        );
+        assert_eq!(points[4]["state"], "today");
+        let in_force = tumult_lake::input_hash(&params.canonical_json().unwrap());
+        assert_eq!(
+            inputs_of(&points[4]),
+            [json!(1), json!(in_force), json!(REQUIREMENTS_VERSION)]
+        );
+    }
+
+    /// The daily job stores each day with what it was scored with: the
+    /// version of the register, the hash of the house parameters and the
+    /// version of the requirement registry. The parameters are kept as
+    /// JSON that reads back as the same parameters, and a change of them
+    /// is a new hash.
+    #[test]
+    fn a_stored_day_names_the_register_version_the_params_hash_and_the_registry() {
+        const ORG: &str = "
+legal_entities:
+  - {lei: 529900T8BM49AURSDO55, name: Firm One, profile: simplified}
+functions:
+  - {id: cif-0001, lei: 529900T8BM49AURSDO55, name: Payments, tier: critical}
+";
+        let dir = tempfile::TempDir::new().unwrap();
+        let store = tumult_lake::Store::open(&dir.path().join("k.duckdb")).unwrap();
+        let declared = super::super::register::parse(ORG).unwrap();
+        let now = 1_800_000_000 * 1_000_000_000_i64;
+        let writer = store.writer().unwrap();
+        writer.sync_ict_register(&declared.ict, now).unwrap();
+        let store_day = |params: &HouseParams, at: i64| {
+            let reader = store.read_only().unwrap();
+            let snapshot = snapshot_all(&reader, params, &[], at, false).unwrap();
+            snapshot.store(&writer, at).unwrap();
+            let day = day_of(at);
+            let reader = store.read_only().unwrap();
+            let maturity = reader
+                .maturity_daily_between("529900T8BM49AURSDO55", day, day)
+                .unwrap();
+            let status = reader.requirement_status_between(day, day, 10_000).unwrap();
+            (maturity, status)
+        };
+        let mut params = HouseParams::default();
+
+        let (maturity, status) = store_day(&params, now);
+
+        let json = params.canonical_json().unwrap();
+        let named = ScoreInputs {
+            register_version: Some(1),
+            params_hash: Some(tumult_lake::input_hash(&json)),
+            registry_version: Some(REQUIREMENTS_VERSION.to_string()),
+        };
+        assert_eq!(maturity.len(), 1);
+        assert_eq!(maturity[0].inputs, named);
+        assert!(!status.is_empty());
+        assert!(status.iter().all(|row| row.inputs == named));
+        let kept = store
+            .read_only()
+            .unwrap()
+            .query_json_rows("SELECT params_json FROM house_params_history")
+            .unwrap();
+        assert_eq!(kept.len(), 1);
+        let read_back: HouseParams =
+            serde_json::from_str(kept[0]["params_json"].as_str().unwrap()).unwrap();
+        assert_eq!(read_back, params);
+
+        params.existing_threshold = 0.8;
+        let (maturity, _) = store_day(&params, now + 86_400 * 1_000_000_000);
+        assert_eq!(maturity[0].inputs.register_version, Some(1));
+        assert_ne!(maturity[0].inputs.params_hash, named.params_hash);
+        assert_eq!(
+            maturity[0].inputs.params_hash,
+            Some(tumult_lake::input_hash(&params.canonical_json().unwrap()))
+        );
     }
 
     /// History is what was stored on the day, never today's register
@@ -1660,7 +1898,7 @@ mod tests {
         let params = HouseParams::default();
         let today = assess(&Matrix::build(&loaded.inputs, &params));
 
-        let points = history(&reader, &loaded, &today).unwrap();
+        let points = history(&reader, &loaded, &today, &params).unwrap();
         let seen: Vec<(&str, &str)> = points
             .iter()
             .map(|p| (p["quarter"].as_str().unwrap(), p["state"].as_str().unwrap()))
@@ -1693,7 +1931,7 @@ mod tests {
         for (scoped, overridden) in [(true, false), (false, true)] {
             loaded.scoped = scoped;
             loaded.profile_overridden = overridden;
-            let points = history(&reader, &loaded, &today).unwrap();
+            let points = history(&reader, &loaded, &today, &params).unwrap();
             assert_eq!(points.len(), 5);
             assert!(points[..4].iter().all(|p| p["state"] == "no_data"));
             assert_eq!(points[4]["state"], "today");
@@ -1811,7 +2049,9 @@ mod tests {
         assert_eq!(doc["disclaimer"], EVIDENCE_DISCLAIMER);
         assert_eq!(doc["portfolio"]["band"], "good");
         let coverage = doc["portfolio"]["coverage"].as_f64().unwrap();
-        assert_eq!(rounded(coverage, 2), 0.94);
+        // 0.94 before the Art. 8 rows of registry 2026.12, and 0.88
+        // before Art. 8(5): the bank holds no record that cites them.
+        assert_eq!(rounded(coverage, 2), 0.87);
 
         let art24 = list(&doc["articles"])
             .iter()
@@ -2128,7 +2368,15 @@ mod tests {
 
     #[test]
     fn a_history_point_carries_the_shown_level_index_and_unknown_share() {
-        let point = history_point("today", None, day_of(worked_ns()), 2, 3.4567, 0.123_45);
+        let point = history_point(
+            "today",
+            None,
+            day_of(worked_ns()),
+            2,
+            3.4567,
+            0.123_45,
+            &ScoreInputs::default(),
+        );
         assert_eq!(point["level"], 2);
         assert_eq!(point["index"], 3.457);
         assert_eq!(point["unknown_share"], 0.1235);
@@ -2271,7 +2519,7 @@ functions:
         let params = HouseParams::default();
         let today = assess(&Matrix::build(&loaded.inputs, &params));
 
-        let points = history(&reader, &loaded, &today).unwrap();
+        let points = history(&reader, &loaded, &today, &params).unwrap();
         assert_eq!(points[1]["quarter"], "2026-Q2");
         assert_eq!(points[1]["state"], "no_data");
         assert_eq!(points[1]["source"], Value::Null);
@@ -2286,7 +2534,7 @@ functions:
             counted: 3,
             ignored: 0,
         };
-        let points = history(&reader, &loaded, &today).unwrap();
+        let points = history(&reader, &loaded, &today, &params).unwrap();
         assert_eq!(points[1]["state"], "stored");
         assert_eq!(points[1]["source"], "proof");
         assert_eq!(points[1]["level"], 2);

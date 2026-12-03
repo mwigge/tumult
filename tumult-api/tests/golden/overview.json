@@ -1,0 +1,802 @@
+[
+  {
+    "request": "",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "range": "24h",
+      "from_ns": "to_ns - 86400s",
+      "to_ns": "now",
+      "kpis": [
+        {
+          "name": "experiments",
+          "label": "Experiments",
+          "unit": "count",
+          "value": 4.0,
+          "delta": 3.0,
+          "spark": [
+            {
+              "ts": "bucket of anchor +0",
+              "v": 4.0
+            }
+          ]
+        },
+        {
+          "name": "pass_rate",
+          "label": "Run pass rate",
+          "unit": "ratio",
+          "value": 0.3333333333333333,
+          "delta": 0.3333333333333333,
+          "spark": [
+            {
+              "ts": "bucket of anchor +0",
+              "v": 0.3333333333333333
+            }
+          ]
+        },
+        {
+          "name": "deviation_rate",
+          "label": "Deviation rate",
+          "unit": "ratio",
+          "value": 0.25,
+          "delta": -0.75,
+          "spark": [
+            {
+              "ts": "bucket of anchor +0",
+              "v": 0.25
+            }
+          ]
+        },
+        {
+          "name": "mttr_s",
+          "label": "Mean time to recover",
+          "unit": "seconds",
+          "value": 16.75,
+          "delta": -1.25,
+          "spark": [
+            {
+              "ts": "bucket of anchor +0",
+              "v": 16.75
+            }
+          ]
+        },
+        {
+          "name": "coverage",
+          "label": "Target coverage",
+          "unit": "count",
+          "value": 3.0,
+          "delta": 2.0,
+          "spark": [
+            {
+              "ts": "bucket of anchor +0",
+              "v": 3.0
+            }
+          ]
+        }
+      ],
+      "experiments_per_day": [
+        {
+          "ts": "bucket of anchor +0",
+          "v": 4.0
+        }
+      ],
+      "targets": [
+        {
+          "target": "database",
+          "experiments": 2,
+          "pass_rate": 1.0
+        },
+        {
+          "target": "cache",
+          "experiments": 1,
+          "pass_rate": 0.0
+        },
+        {
+          "target": "o'hare",
+          "experiments": 1,
+          "pass_rate": 0.0
+        }
+      ],
+      "faults": [
+        {
+          "fault_type": "injection",
+          "fault_subtype": "process",
+          "count": 2
+        },
+        {
+          "fault_type": "injection",
+          "fault_subtype": "kubernetes",
+          "count": 1
+        },
+        {
+          "fault_type": "network",
+          "fault_subtype": "latency",
+          "count": 1
+        }
+      ]
+    }
+  },
+  {
+    "request": "range=24h",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "range": "24h",
+      "from_ns": "to_ns - 86400s",
+      "to_ns": "now",
+      "kpis": [
+        {
+          "name": "experiments",
+          "label": "Experiments",
+          "unit": "count",
+          "value": 4.0,
+          "delta": 3.0,
+          "spark": [
+            {
+              "ts": "bucket of anchor +0",
+              "v": 4.0
+            }
+          ]
+        },
+        {
+          "name": "pass_rate",
+          "label": "Run pass rate",
+          "unit": "ratio",
+          "value": 0.3333333333333333,
+          "delta": 0.3333333333333333,
+          "spark": [
+            {
+              "ts": "bucket of anchor +0",
+              "v": 0.3333333333333333
+            }
+          ]
+        },
+        {
+          "name": "deviation_rate",
+          "label": "Deviation rate",
+          "unit": "ratio",
+          "value": 0.25,
+          "delta": -0.75,
+          "spark": [
+            {
+              "ts": "bucket of anchor +0",
+              "v": 0.25
+            }
+          ]
+        },
+        {
+          "name": "mttr_s",
+          "label": "Mean time to recover",
+          "unit": "seconds",
+          "value": 16.75,
+          "delta": -1.25,
+          "spark": [
+            {
+              "ts": "bucket of anchor +0",
+              "v": 16.75
+            }
+          ]
+        },
+        {
+          "name": "coverage",
+          "label": "Target coverage",
+          "unit": "count",
+          "value": 3.0,
+          "delta": 2.0,
+          "spark": [
+            {
+              "ts": "bucket of anchor +0",
+              "v": 3.0
+            }
+          ]
+        }
+      ],
+      "experiments_per_day": [
+        {
+          "ts": "bucket of anchor +0",
+          "v": 4.0
+        }
+      ],
+      "targets": [
+        {
+          "target": "database",
+          "experiments": 2,
+          "pass_rate": 1.0
+        },
+        {
+          "target": "cache",
+          "experiments": 1,
+          "pass_rate": 0.0
+        },
+        {
+          "target": "o'hare",
+          "experiments": 1,
+          "pass_rate": 0.0
+        }
+      ],
+      "faults": [
+        {
+          "fault_type": "injection",
+          "fault_subtype": "process",
+          "count": 2
+        },
+        {
+          "fault_type": "injection",
+          "fault_subtype": "kubernetes",
+          "count": 1
+        },
+        {
+          "fault_type": "network",
+          "fault_subtype": "latency",
+          "count": 1
+        }
+      ]
+    }
+  },
+  {
+    "request": "range=7d",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "range": "7d",
+      "from_ns": "to_ns - 604800s",
+      "to_ns": "now",
+      "kpis": [
+        {
+          "name": "experiments",
+          "label": "Experiments",
+          "unit": "count",
+          "value": 6.0,
+          "delta": 6.0,
+          "spark": [
+            {
+              "ts": "bucket of anchor -3",
+              "v": 1.0
+            },
+            {
+              "ts": "bucket of anchor -1",
+              "v": 1.0
+            },
+            {
+              "ts": "bucket of anchor +0",
+              "v": 4.0
+            }
+          ]
+        },
+        {
+          "name": "pass_rate",
+          "label": "Run pass rate",
+          "unit": "ratio",
+          "value": 0.4,
+          "delta": null,
+          "spark": [
+            {
+              "ts": "bucket of anchor -3",
+              "v": 1.0
+            },
+            {
+              "ts": "bucket of anchor -1",
+              "v": 0.0
+            },
+            {
+              "ts": "bucket of anchor +0",
+              "v": 0.3333333333333333
+            }
+          ]
+        },
+        {
+          "name": "deviation_rate",
+          "label": "Deviation rate",
+          "unit": "ratio",
+          "value": 0.3333333333333333,
+          "delta": null,
+          "spark": [
+            {
+              "ts": "bucket of anchor -3",
+              "v": 0.0
+            },
+            {
+              "ts": "bucket of anchor -1",
+              "v": 1.0
+            },
+            {
+              "ts": "bucket of anchor +0",
+              "v": 0.25
+            }
+          ]
+        },
+        {
+          "name": "mttr_s",
+          "label": "Mean time to recover",
+          "unit": "seconds",
+          "value": 20.833333333333332,
+          "delta": null,
+          "spark": [
+            {
+              "ts": "bucket of anchor -3",
+              "v": 40.0
+            },
+            {
+              "ts": "bucket of anchor -1",
+              "v": 18.0
+            },
+            {
+              "ts": "bucket of anchor +0",
+              "v": 16.75
+            }
+          ]
+        },
+        {
+          "name": "coverage",
+          "label": "Target coverage",
+          "unit": "count",
+          "value": 4.0,
+          "delta": 4.0,
+          "spark": [
+            {
+              "ts": "bucket of anchor -3",
+              "v": 1.0
+            },
+            {
+              "ts": "bucket of anchor -1",
+              "v": 1.0
+            },
+            {
+              "ts": "bucket of anchor +0",
+              "v": 3.0
+            }
+          ]
+        }
+      ],
+      "experiments_per_day": [
+        {
+          "ts": "bucket of anchor -3",
+          "v": 1.0
+        },
+        {
+          "ts": "bucket of anchor -1",
+          "v": 1.0
+        },
+        {
+          "ts": "bucket of anchor +0",
+          "v": 4.0
+        }
+      ],
+      "targets": [
+        {
+          "target": "database",
+          "experiments": 3,
+          "pass_rate": 0.5
+        },
+        {
+          "target": "cache",
+          "experiments": 1,
+          "pass_rate": 0.0
+        },
+        {
+          "target": "dns",
+          "experiments": 1,
+          "pass_rate": 1.0
+        },
+        {
+          "target": "o'hare",
+          "experiments": 1,
+          "pass_rate": 0.0
+        }
+      ],
+      "faults": [
+        {
+          "fault_type": "injection",
+          "fault_subtype": "process",
+          "count": 2
+        },
+        {
+          "fault_type": "injection",
+          "fault_subtype": "kubernetes",
+          "count": 1
+        },
+        {
+          "fault_type": "network",
+          "fault_subtype": "latency",
+          "count": 1
+        }
+      ]
+    }
+  },
+  {
+    "request": "range=30d",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "range": "30d",
+      "from_ns": "to_ns - 2592000s",
+      "to_ns": "now",
+      "kpis": [
+        {
+          "name": "experiments",
+          "label": "Experiments",
+          "unit": "count",
+          "value": 6.0,
+          "delta": 6.0,
+          "spark": [
+            {
+              "ts": "bucket of anchor -3",
+              "v": 1.0
+            },
+            {
+              "ts": "bucket of anchor -1",
+              "v": 1.0
+            },
+            {
+              "ts": "bucket of anchor +0",
+              "v": 4.0
+            }
+          ]
+        },
+        {
+          "name": "pass_rate",
+          "label": "Run pass rate",
+          "unit": "ratio",
+          "value": 0.4,
+          "delta": null,
+          "spark": [
+            {
+              "ts": "bucket of anchor -3",
+              "v": 1.0
+            },
+            {
+              "ts": "bucket of anchor -1",
+              "v": 0.0
+            },
+            {
+              "ts": "bucket of anchor +0",
+              "v": 0.3333333333333333
+            }
+          ]
+        },
+        {
+          "name": "deviation_rate",
+          "label": "Deviation rate",
+          "unit": "ratio",
+          "value": 0.3333333333333333,
+          "delta": null,
+          "spark": [
+            {
+              "ts": "bucket of anchor -3",
+              "v": 0.0
+            },
+            {
+              "ts": "bucket of anchor -1",
+              "v": 1.0
+            },
+            {
+              "ts": "bucket of anchor +0",
+              "v": 0.25
+            }
+          ]
+        },
+        {
+          "name": "mttr_s",
+          "label": "Mean time to recover",
+          "unit": "seconds",
+          "value": 20.833333333333332,
+          "delta": null,
+          "spark": [
+            {
+              "ts": "bucket of anchor -3",
+              "v": 40.0
+            },
+            {
+              "ts": "bucket of anchor -1",
+              "v": 18.0
+            },
+            {
+              "ts": "bucket of anchor +0",
+              "v": 16.75
+            }
+          ]
+        },
+        {
+          "name": "coverage",
+          "label": "Target coverage",
+          "unit": "count",
+          "value": 4.0,
+          "delta": 4.0,
+          "spark": [
+            {
+              "ts": "bucket of anchor -3",
+              "v": 1.0
+            },
+            {
+              "ts": "bucket of anchor -1",
+              "v": 1.0
+            },
+            {
+              "ts": "bucket of anchor +0",
+              "v": 3.0
+            }
+          ]
+        }
+      ],
+      "experiments_per_day": [
+        {
+          "ts": "bucket of anchor -3",
+          "v": 1.0
+        },
+        {
+          "ts": "bucket of anchor -1",
+          "v": 1.0
+        },
+        {
+          "ts": "bucket of anchor +0",
+          "v": 4.0
+        }
+      ],
+      "targets": [
+        {
+          "target": "database",
+          "experiments": 3,
+          "pass_rate": 0.5
+        },
+        {
+          "target": "cache",
+          "experiments": 1,
+          "pass_rate": 0.0
+        },
+        {
+          "target": "dns",
+          "experiments": 1,
+          "pass_rate": 1.0
+        },
+        {
+          "target": "o'hare",
+          "experiments": 1,
+          "pass_rate": 0.0
+        }
+      ],
+      "faults": [
+        {
+          "fault_type": "injection",
+          "fault_subtype": "process",
+          "count": 2
+        },
+        {
+          "fault_type": "injection",
+          "fault_subtype": "kubernetes",
+          "count": 1
+        },
+        {
+          "fault_type": "network",
+          "fault_subtype": "latency",
+          "count": 1
+        }
+      ]
+    }
+  },
+  {
+    "request": "range=1y",
+    "scopes": [],
+    "status": 400,
+    "body": {
+      "error": "invalid range \"1y\"; expected 24h|7d|14d|30d"
+    }
+  },
+  {
+    "request": "",
+    "scopes": [
+      "prod"
+    ],
+    "status": 200,
+    "body": {
+      "range": "24h",
+      "from_ns": "to_ns - 86400s",
+      "to_ns": "now",
+      "kpis": [
+        {
+          "name": "experiments",
+          "label": "Experiments",
+          "unit": "count",
+          "value": 2.0,
+          "delta": 2.0,
+          "spark": [
+            {
+              "ts": "bucket of anchor +0",
+              "v": 2.0
+            }
+          ]
+        },
+        {
+          "name": "pass_rate",
+          "label": "Run pass rate",
+          "unit": "ratio",
+          "value": 0.0,
+          "delta": null,
+          "spark": [
+            {
+              "ts": "bucket of anchor +0",
+              "v": 0.0
+            }
+          ]
+        },
+        {
+          "name": "deviation_rate",
+          "label": "Deviation rate",
+          "unit": "ratio",
+          "value": 0.0,
+          "delta": null,
+          "spark": [
+            {
+              "ts": "bucket of anchor +0",
+              "v": 0.0
+            }
+          ]
+        },
+        {
+          "name": "mttr_s",
+          "label": "Mean time to recover",
+          "unit": "seconds",
+          "value": 12.5,
+          "delta": null,
+          "spark": [
+            {
+              "ts": "bucket of anchor +0",
+              "v": 12.5
+            }
+          ]
+        },
+        {
+          "name": "coverage",
+          "label": "Target coverage",
+          "unit": "count",
+          "value": 2.0,
+          "delta": 2.0,
+          "spark": [
+            {
+              "ts": "bucket of anchor +0",
+              "v": 2.0
+            }
+          ]
+        }
+      ],
+      "experiments_per_day": [
+        {
+          "ts": "bucket of anchor +0",
+          "v": 2.0
+        }
+      ],
+      "targets": [
+        {
+          "target": "database",
+          "experiments": 1,
+          "pass_rate": null
+        },
+        {
+          "target": "o'hare",
+          "experiments": 1,
+          "pass_rate": 0.0
+        }
+      ],
+      "faults": [
+        {
+          "fault_type": "injection",
+          "fault_subtype": "kubernetes",
+          "count": 1
+        },
+        {
+          "fault_type": "injection",
+          "fault_subtype": "process",
+          "count": 1
+        }
+      ]
+    }
+  },
+  {
+    "request": "range=7d",
+    "scopes": [
+      "prod"
+    ],
+    "status": 200,
+    "body": {
+      "range": "7d",
+      "from_ns": "to_ns - 604800s",
+      "to_ns": "now",
+      "kpis": [
+        {
+          "name": "experiments",
+          "label": "Experiments",
+          "unit": "count",
+          "value": 2.0,
+          "delta": 2.0,
+          "spark": [
+            {
+              "ts": "bucket of anchor +0",
+              "v": 2.0
+            }
+          ]
+        },
+        {
+          "name": "pass_rate",
+          "label": "Run pass rate",
+          "unit": "ratio",
+          "value": 0.0,
+          "delta": null,
+          "spark": [
+            {
+              "ts": "bucket of anchor +0",
+              "v": 0.0
+            }
+          ]
+        },
+        {
+          "name": "deviation_rate",
+          "label": "Deviation rate",
+          "unit": "ratio",
+          "value": 0.5,
+          "delta": null,
+          "spark": [
+            {
+              "ts": "bucket of anchor +0",
+              "v": 0.0
+            }
+          ]
+        },
+        {
+          "name": "mttr_s",
+          "label": "Mean time to recover",
+          "unit": "seconds",
+          "value": 12.5,
+          "delta": null,
+          "spark": [
+            {
+              "ts": "bucket of anchor +0",
+              "v": 12.5
+            }
+          ]
+        },
+        {
+          "name": "coverage",
+          "label": "Target coverage",
+          "unit": "count",
+          "value": 2.0,
+          "delta": 2.0,
+          "spark": [
+            {
+              "ts": "bucket of anchor +0",
+              "v": 2.0
+            }
+          ]
+        }
+      ],
+      "experiments_per_day": [
+        {
+          "ts": "bucket of anchor +0",
+          "v": 2.0
+        }
+      ],
+      "targets": [
+        {
+          "target": "database",
+          "experiments": 1,
+          "pass_rate": null
+        },
+        {
+          "target": "o'hare",
+          "experiments": 1,
+          "pass_rate": 0.0
+        }
+      ],
+      "faults": [
+        {
+          "fault_type": "injection",
+          "fault_subtype": "kubernetes",
+          "count": 1
+        },
+        {
+          "fault_type": "injection",
+          "fault_subtype": "process",
+          "count": 1
+        }
+      ]
+    }
+  }
+]

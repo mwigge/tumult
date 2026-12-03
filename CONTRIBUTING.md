@@ -44,7 +44,7 @@ These jobs run on every pull request to `main`.
 | Documentation | `cargo doc` with warnings as errors |
 | Documentation checks | `scripts/check-docs.py`, `scripts/check-citations.py`, `scripts/check-prose.py` |
 | Web UI | Prettier, ESLint, `npm audit`, svelte-check, Vitest, the build, the report script in sync with its source, Playwright |
-| Python, SQL and distribution checks | Black, Ruff, SQLFluff, the lake SQL lint, the log message check, the [test hygiene guard](#the-test-hygiene-guard) and the tests of the scripts |
+| Python, SQL and distribution checks | Black, Ruff, SQLFluff on the schema of Postgres and on the [SQL corpus](#the-sql-corpus), the log message check, the [SQL quoting check](#the-sql-corpus), the [test hygiene guard](#the-test-hygiene-guard) and the tests of the scripts |
 | Forecast sidecar | Ruff and the unit tests of `forecastd` with a stub model |
 | Mutation tests | [Mutation tests](#mutation-tests) of the Rust lines that changed |
 | Pull request body | The [six headings](#prose-and-the-pull-request-body) |
@@ -56,7 +56,8 @@ lab) and the Chaos Lab. Coverage runs on `main` and every night, with a floor
 of 90 %.
 
 `make precommit` runs the checks of Format, Test, Demo crates, Cargo Deny and
-Documentation checks, then the mutation tests of the changed lines.
+Documentation checks and the SQL lint, then the mutation tests of the
+changed lines.
 `scripts/test-quality-gates.py` keeps it equal to `ci.yml`. The Clippy lints
 are in `[workspace.lints]` of `Cargo.toml`, and every crate reads them.
 
@@ -125,6 +126,26 @@ Time and isolation:
 - The suite passes under both `cargo nextest run` and `cargo test`.
 - An ignored or skipped test carries a reason that names the CI job that
   runs it. `.only`, `fdescribe` and `fit` are never committed.
+
+### The SQL corpus
+
+Every SQL statement that tumult-lake, tumult-graph and tumult-api run on the
+lake is in the SQL corpus of the crate, `tests/golden/sql-corpus.sql`. The
+[SQL guide](docs/reference/sql-guide.md) says where SQL lives, how values
+are bound, the shared rules of the lake, the query builder, how to add a
+schema step and how to act on a store error.
+
+- A statement is a named const, or a function that builds it, listed in
+  the `sql_corpus()` of its file. It is never a literal passed straight
+  to `execute` or a query.
+- A value from a request, a row or a file is a bound parameter, never part
+  of the text. `scripts/check-sql-quoting.py` fails on a value quoted into
+  SQL by hand.
+- A test of the crate prepares every statement on a fresh lake, then
+  compares the text with the kept file.
+  `TUMULT_BLESS=1 cargo test -p <crate> -- sql_corpus` writes it again.
+- CI and `make precommit` lint the files with sqlfluff and the settings in
+  `.sqlfluff-corpus`.
 
 ### Mutation tests
 

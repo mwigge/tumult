@@ -21,6 +21,7 @@
     import { layoutStar } from '#lib/starmap/layout.js';
     import type { Point } from '#lib/starmap/layout.js';
     import { listNodes } from '#lib/starmap/list.js';
+    import { sameAs } from '#lib/starmap/same.js';
     import {
         legendKinds,
         legendRels,
@@ -447,6 +448,7 @@
     {#if selected}
         <StarDrawer
             node={selected}
+            same={sameAs(map, selected.id)}
             {range}
             onclose={closeDrawer}
             onfocus={(id) => setParams({ focus: focusId(id) })}

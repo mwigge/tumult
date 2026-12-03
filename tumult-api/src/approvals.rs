@@ -17,7 +17,7 @@
 //! the daemon's single-writer channel — this module never opens a write
 //! connection.
 
-use crate::error::ApiError;
+use crate::error::{store_error, ApiError};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -34,7 +34,7 @@ use tumult_ingest::{Batch, RunQueue};
 use tumult_lake::approvals::decision;
 use tumult_lake::{
     rollback_status, run_state, ApprovalDecision, ExerciseType, ManualOutcome, NewManualExperiment,
-    Writer,
+    Reader, Writer,
 };
 
 use crate::auth::Principal;
@@ -70,14 +70,15 @@ fn unprocessable(body: Value) -> ApiError {
 }
 
 /// Run `f` on the daemon's single writer; the closure's own outcome travels
-/// back in a slot (the `Batch::Exec` ack itself always succeeds), so typed
-/// write failures keep their message for HTTP mapping.
-async fn exec_write<T>(
+/// back in a slot (the `Batch::Exec` ack itself always succeeds), so a
+/// write failure keeps its type for the HTTP answer ([`store_error`]).
+async fn exec_write<T, E>(
     state: &ApiState,
-    f: impl FnOnce(&Writer) -> Result<T, String> + Send + 'static,
-) -> Result<Result<T, String>, ApiError>
+    f: impl FnOnce(&Writer) -> Result<T, E> + Send + 'static,
+) -> Result<Result<T, E>, ApiError>
 where
     T: Send + 'static,
+    E: Send + 'static,
 {
     let Some(ingest) = state.ingest_handle() else {
         return Err(unavailable(
@@ -97,23 +98,6 @@ where
     match result {
         Some(r) => Ok(r),
         None => Err(internal("approval write did not run".into())),
-    }
-}
-
-/// Map a decision-write failure: self-approval → 403 (segregation of
-/// duties), a second decision by the same approver → 409, anything else 500.
-fn decision_error(msg: String) -> ApiError {
-    if msg.contains("self-approval") {
-        (StatusCode::FORBIDDEN, Json(json!({"error": msg})))
-            .into_response()
-            .into()
-    } else if msg.contains("already decided")
-        || msg.contains("not awaiting approval")
-        || msg.contains("state changed or approval unavailable")
-    {
-        conflict(json!({"error": msg}))
-    } else {
-        internal(msg)
     }
 }
 
@@ -251,16 +235,7 @@ async fn gate_check(state: &ApiState, id: &str, run: &Value) -> Result<GateCheck
         let (experiment, injected) =
             crate::runs::prepare_for_api(&definition.definition_toon, &vars)?;
         let intro = introspect(&experiment);
-        let now = now_ns();
-        let runs_today = reader
-            .query_json_rows(&format!(
-                "SELECT COUNT(*) AS n FROM runs WHERE started_at_ns > {}",
-                now - 24 * 3_600 * 1_000_000_000
-            ))
-            .map_err(|e| e.to_string())?
-            .first()
-            .and_then(|r| r["n"].as_u64())
-            .unwrap_or(0) as u32;
+        let runs_today = runs_today(reader, now_ns())?;
         let concurrent_experiments = reader.active_runs().map_err(|e| e.to_string())?.len() as u32;
         let ambient = tumult_autopilot::AmbientContext {
             open_deviation_for_target: false,
@@ -378,19 +353,17 @@ pub async fn approve(
         GateCheck::Expired => {
             let id2 = id.clone();
             let result = exec_write(&state, move |writer| {
-                writer
-                    .finish_run(
-                        &id2,
-                        run_state::EXPIRED,
-                        None,
-                        Some(rollback_status::NOT_NEEDED),
-                        Some("approval TTL lapsed"),
-                    )
-                    .map_err(|e| e.to_string())
+                writer.finish_run(
+                    &id2,
+                    run_state::EXPIRED,
+                    None,
+                    Some(rollback_status::NOT_NEEDED),
+                    Some("approval TTL lapsed"),
+                )
             })
             .await?;
             if let Err(e) = result {
-                return Err(decision_error(e));
+                return Err(store_error(e));
             }
             return Err(conflict(
                 json!({"error": "approval expired", "state": run_state::EXPIRED}),
@@ -401,13 +374,11 @@ pub async fn approve(
             let actor = principal.actor();
             let rule2 = rule.clone();
             let result = exec_write(&state, move |writer| {
-                writer
-                    .insert_run_audit(&id2, "gate_veto", Some(&rule2), actor.as_deref())
-                    .map_err(|e| e.to_string())
+                writer.insert_run_audit(&id2, "gate_veto", Some(&rule2), actor.as_deref())
             })
             .await?;
             if let Err(e) = result {
-                return Err(internal(e));
+                return Err(internal(e.to_string()));
             }
             return Err(unprocessable(json!({
                 "error": "autopilot gate vetoed this run — an approval cannot override a veto (break-glass only)",
@@ -444,16 +415,12 @@ pub async fn approve(
     let id2 = id.clone();
     let actor = principal.actor();
     let result = exec_write(&state, move |writer| {
-        writer
-            .insert_pending_approval_decision(&decision_row)
-            .map_err(|e| e.to_string())?;
-        writer
-            .insert_run_audit(&id2, "approved", detail.as_deref(), actor.as_deref())
-            .map_err(|e| e.to_string())
+        writer.insert_pending_approval_decision(&decision_row)?;
+        writer.insert_run_audit(&id2, "approved", detail.as_deref(), actor.as_deref())
     })
     .await?;
     if let Err(e) = result {
-        return Err(decision_error(e));
+        return Err(store_error(e));
     }
     dispatch_response(queue, &id, false).await
 }
@@ -486,25 +453,19 @@ pub async fn reject(
     let actor = principal.actor();
     let note = req.note.clone();
     let result = exec_write(&state, move |writer| {
-        writer
-            .insert_pending_approval_decision(&decision_row)
-            .map_err(|e| e.to_string())?;
-        writer
-            .finish_run(
-                &id2,
-                run_state::REJECTED,
-                None,
-                Some(rollback_status::NOT_NEEDED),
-                note.as_deref(),
-            )
-            .map_err(|e| e.to_string())?;
-        writer
-            .insert_run_audit(&id2, "rejected", note.as_deref(), actor.as_deref())
-            .map_err(|e| e.to_string())
+        writer.insert_pending_approval_decision(&decision_row)?;
+        writer.finish_run(
+            &id2,
+            run_state::REJECTED,
+            None,
+            Some(rollback_status::NOT_NEEDED),
+            note.as_deref(),
+        )?;
+        writer.insert_run_audit(&id2, "rejected", note.as_deref(), actor.as_deref())
     })
     .await?;
     if let Err(e) = result {
-        return Err(decision_error(e));
+        return Err(store_error(e));
     }
     Ok((
         StatusCode::OK,
@@ -550,16 +511,12 @@ pub async fn break_glass(
     let username = principal.username.clone();
     let justification = req.justification.clone();
     let result = exec_write(&state, move |writer| {
-        writer
-            .mark_pending_break_glass(&id2, &username, &justification)
-            .map_err(|e| e.to_string())?;
-        writer
-            .insert_run_audit(&id2, "overridden", Some(&justification), actor.as_deref())
-            .map_err(|e| e.to_string())
+        writer.mark_pending_break_glass(&id2, &username, &justification)?;
+        writer.insert_run_audit(&id2, "overridden", Some(&justification), actor.as_deref())
     })
     .await?;
     if let Err(e) = result {
-        return Err(decision_error(e));
+        return Err(store_error(e));
     }
 
     // The pinned request's env/target/pin flavor the retrospective record.
@@ -619,13 +576,73 @@ pub async fn break_glass(
             ..tumult_lake::ExerciseDetail::default()
         },
     };
-    let result = exec_write(&state, move |writer| {
-        writer.create_manual_draft(&new).map_err(|e| e.to_string())
-    })
-    .await?;
+    let result = exec_write(&state, move |writer| writer.create_manual_draft(&new)).await?;
     if let Err(e) = result {
-        return Err(internal(e));
+        return Err(internal(e.to_string()));
     }
 
     dispatch_response(queue, &id, true).await
+}
+
+/// How many runs started in the 24 hours before `now_ns`.
+fn runs_today(reader: &Reader, now_ns: i64) -> Result<u32, String> {
+    let rows = reader
+        .query_json_rows(&runs_since_sql(now_ns - 24 * 3_600 * 1_000_000_000))
+        .map_err(|e| e.to_string())?;
+    Ok(rows.first().and_then(|r| r["n"].as_u64()).unwrap_or(0) as u32)
+}
+
+/// How many runs started after `since_ns`.
+fn runs_since_sql(since_ns: i64) -> String {
+    format!("SELECT COUNT(*) AS n FROM runs WHERE started_at_ns > {since_ns}")
+}
+
+/// The statements of the approval gate, for the SQL corpus.
+#[cfg(test)]
+pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
+    tumult_test_utils::sql_statements![runs_since_sql(1_774_900_000_000_000_000)]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tumult_lake::{NewRun, Store};
+
+    const HOUR_NS: i64 = 3_600 * 1_000_000_000;
+
+    /// A lake with a run started `hours_ago` hours before `now` for each
+    /// item of `starts`.
+    fn lake_with_runs(now: i64, starts: &[i64]) -> (tempfile::TempDir, Store) {
+        let dir = tempfile::tempdir().expect("a directory");
+        let store = Store::open(&dir.path().join("lake.duckdb")).expect("a store");
+        let writer = store.writer().expect("a writer");
+        for (n, hours_ago) in starts.iter().enumerate() {
+            let id = format!("run-{n}");
+            let run = NewRun {
+                id: id.clone(),
+                registry_id: "reg-1".into(),
+                params_json: None,
+                queued_at_ns: 0,
+                actor: None,
+            };
+            writer.insert_run(&run).expect("a run");
+            let started = now - hours_ago * HOUR_NS;
+            writer
+                .execute(
+                    &format!("UPDATE runs SET started_at_ns = {started} WHERE id = '{id}'"),
+                    [],
+                )
+                .expect("a start");
+        }
+        (dir, store)
+    }
+
+    #[test]
+    fn the_runs_of_today_are_the_runs_that_started_in_the_last_24_hours() {
+        let now = 1_774_980_000_000_000_000;
+        let (_dir, store) = lake_with_runs(now, &[1, 23, 25, 48]);
+        let reader = store.read_only().expect("a reader");
+
+        assert_eq!(runs_today(&reader, now), Ok(2));
+    }
 }

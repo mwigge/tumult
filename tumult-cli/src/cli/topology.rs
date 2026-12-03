@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+use tumult_cli::commands::SuggestRange;
+
 /// Rendering for `topology` command output.
 ///
 /// One enum for the whole `topology` family so every view accepts the same
@@ -50,6 +52,31 @@ pub(crate) enum TopologyAction {
         /// Write the proposed TOML to this file instead of stdout
         #[arg(long)]
         output: Option<PathBuf>,
+    },
+    /// Propose a topology TOML from the calls between services, for human
+    /// review before `topology import` (never writes the store)
+    ///
+    /// The file is the declared topology, kept as it is, plus each call
+    /// between services that it does not declare, as a `depends_on` entry
+    /// with a comment that counts the calls. A suggestion is never
+    /// evidence: an edge is declared only once a person imports the file.
+    /// It asks the daemon at `--daemon-url` or `TUMULT_DAEMON_URL`. With no
+    /// daemon it reads a stopped lake read-only, and refuses a lake that a
+    /// running tumultd holds.
+    Suggest {
+        /// Window of calls to read, as the Star Map takes it
+        #[arg(long, value_enum, default_value_t = SuggestRange::Week)]
+        range: SuggestRange,
+        /// Write the proposed TOML to this file instead of stdout
+        #[arg(long)]
+        output: Option<PathBuf>,
+        /// Daemon base URL (default: `TUMULT_DAEMON_URL`)
+        #[arg(long)]
+        daemon_url: Option<String>,
+        /// Analytics store path, read when no daemon is set (default:
+        /// ~/.tumult/lake.duckdb, override with `TUMULT_LAKE_PATH`)
+        #[arg(long)]
+        store: Option<PathBuf>,
     },
     /// Render the compliance-aware service map (text, Mermaid, or JSON)
     Map {

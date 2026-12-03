@@ -52,8 +52,10 @@ The size limits of the gRPC port are in
 
 ![C4 level 3: the parts of tumultd that answer the API and build the evidence](../images/3.0/diagrams/c4-3b-intelligence-and-api.svg)
 
-- The API reads the lake on read-only connections, so a read never waits
-  for the writer.
+- The API opens a reader for each request. It shares the database of the
+  writer, so it sees each write once it is committed, and a read never
+  waits for the writer. Only `/api/ask` opens a locked, read-only
+  database of its own.
 - Scores, risks, the Star Map, performance verdicts and forecasts are worked
   out when you ask, from the stored rows, `org.yaml` and the Kubernetes
   manifests.
@@ -69,13 +71,20 @@ The size limits of the gRPC port are in
 
 - The CLI and the daemon both find the lake with `TUMULT_LAKE_PATH`. The
   default is `~/.tumult/lake.duckdb`.
-- Only one process may write the lake. While the daemon runs, go through
-  it: the CLI imports through `TUMULT_DAEMON_URL`, and a report comes from
-  `GET /report`.
+- Only one process writes the lake. It holds a lock on the file next to
+  it, `lake.duckdb.lock`, and a running daemon holds it all the time. A
+  CLI command that writes stops with an error; one that only reads works
+  beside the daemon. While the daemon runs, go through it: the CLI imports
+  through `TUMULT_DAEMON_URL`, and a report comes from `GET /report`.
 - Tumult makes the folder of the lake readable by its owner only. DuckDB
   does not encrypt the file, so keep it on an encrypted disk.
-- The schema is at version 21. A build does not write a lake that a newer
-  build made. Take `tumult store backup` before an upgrade.
+- The schema has a version, v28 in 3.0.7, which `/readyz` shows. An open
+  that writes runs the schema steps that the ledger, `schema_ledger`, does
+  not list, each in one transaction. A build does not write a lake that a
+  newer build made. Before a build upgrades the schema of a lake, it copies
+  the lake file next to it, such as `lake.duckdb.v26-to-v28.bak`. Take
+  `tumult store backup` before an upgrade too: the copy is on the same
+  disk. See [the lake and its upgrades](../operate/lake.md).
 - Every 24 hours (`KRONIKA_LAKE_INTERVAL`) the daemon exports the lake to
   Parquet files, without the tables of users, sessions and tokens. Nothing
   is deleted by itself. See [data portability](../guides/data-portability.md).
@@ -86,9 +95,10 @@ The size limits of the gRPC port are in
 | Journals | `experiments`, `activity_results`, `load_results`, `probe_samples`, `nfr_verdicts` |
 | Daemon runs | `run_registry`, `runs`, `run_audit`, `approval_requests`, `approval_decisions`, `run_schedules` |
 | Manual evidence | `manual_experiments`, `manual_experiment_audit`, `evidence_attachments`, `manual_exercise_steps`, `manual_action_items`, `manual_experiment_links`, `manual_exercise_plans`, `manual_plan_audit`, `manual_signoffs` |
-| Scores and findings | `requirement_status_daily`, `maturity_daily`, `risk_suppressions`, `perf_verdicts`, `forecasts` |
+| Scores and findings | `requirement_status_daily`, `maturity_daily`, `ict_register_history`, `house_params_history`, `risk_suppressions`, `perf_verdicts`, `forecasts` |
 | Entities | `entity_versions`, written only with `KRONIKA_ENTITY_EVENTS` set |
 | Access | `users`, `sessions`, `tokens`, `user_env_scopes` |
+| Schema | `schema_meta`, `schema_ledger` |
 
 ## Settings
 

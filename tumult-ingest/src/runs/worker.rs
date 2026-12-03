@@ -3,12 +3,12 @@ use std::collections::BTreeMap;
 use tokio_util::sync::CancellationToken;
 use tumult_core::runner::RunConfig;
 use tumult_core::types::{Experiment, ExperimentStatus, Journal};
-use tumult_lake::{approval_pin, rollback_status, run_state, CanonicalPin, Store};
+use tumult_lake::{approval_pin, rollback_status, run_state, CanonicalPin, Store, StoreError};
 
 use super::queue::build_controls;
 use super::recovery_plan::RecoveryPlan;
-use super::{exec_write, now_ns, read_run_state, ExecutorFactory, Shared, WorkItem};
-use crate::IngestWriter;
+use super::{exec_write, now_ns, read_run_state, store_write, ExecutorFactory, Shared, WorkItem};
+use crate::{IngestError, IngestWriter};
 
 /// Map the journal's experiment status onto the run state machine.
 fn terminal_state(status: &ExperimentStatus) -> &'static str {
@@ -106,13 +106,7 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
         return;
     }
 
-    let id = run_id.clone();
-    if let Err(error) = exec_write(ingest, move |writer| {
-        writer.claim_run(&id).map_err(|e| e.to_string())
-    })
-    .await
-    {
-        tracing::warn!(run_id = %run_id, %error, "run claim refused; no provider dispatched");
+    if !claim(ingest, &run_id).await {
         return;
     }
 
@@ -353,6 +347,27 @@ async fn record_completion(
         crate::daemon_metrics::run_completed();
     }
     result
+}
+
+/// Claim the queued run for this worker; `false` when no provider may run.
+/// A refused claim means that the run moved on, for example a stop came
+/// first, and the run is left as it is. Any other failure fails the run
+/// with the reason, so that it does not wait for a restart.
+pub(super) async fn claim(ingest: &IngestWriter, run_id: &str) -> bool {
+    let id = run_id.to_string();
+    let Err(error) = store_write(ingest, move |writer| writer.claim_run(&id)).await else {
+        return true;
+    };
+    if matches!(
+        error,
+        IngestError::Store(StoreError::TransitionRefused { .. })
+    ) {
+        tracing::warn!(run_id = %run_id, %error, "run claim refused; no provider dispatched");
+        return false;
+    }
+    tracing::error!(run_id = %run_id, %error, "run claim failed; no provider dispatched");
+    record_failure(ingest, run_id, &format!("run claim failed: {error}")).await;
+    false
 }
 
 async fn record_failure(ingest: &IngestWriter, run_id: &str, error: &str) {
