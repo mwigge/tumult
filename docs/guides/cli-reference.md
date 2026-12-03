@@ -43,6 +43,7 @@ flowchart TD
 | [`mcp`](#tumult-mcp-serve) | Start the MCP server |
 | [`chaosgraph`](#tumult-chaosgraph) | Query the graph of runs, faults and services |
 | [`topology`](#tumult-topology) | Service map and compliance lineage |
+| [`org`](#tumult-org) | Check an org file before the daemon reads it |
 | [`autopilot`](#tumult-autopilot) | Decide and record the next faults, by policy |
 | [`gate`](#tumult-gate) | Pass or fail a target in CI |
 | [`perf`](#tumult-perf) | Performance regression verdict in CI |
@@ -438,11 +439,37 @@ compliance lineage and the next faults to inject. Each subcommand except
 
 | Subcommand | Flags (default) | What it does |
 |---|---|---|
-| `import <PATH>` | | Read a topology TOML (services and `depends_on`) into the store |
+| `import <PATH>` | | Read a topology TOML (services and `depends_on`) into the store. It replaces the declared services and edges: a service the file leaves out is no longer declared |
 | `discover-k8s` | `--namespace` (repeat; all but `kube-system`), `--output <OUTPUT>` | Propose a topology TOML from the Services of a live cluster. Never writes the store |
+| `suggest` | `--range` (`7d`, or `24h`, `14d`, `30d`), `--output <OUTPUT>`, `--daemon-url <DAEMON_URL>` | Propose a topology TOML from the calls between services: the declared topology, plus each call it does not declare with its counts. Asks the daemon when one is set, else reads a stopped lake. Never writes the store |
 | `map` | `--framework`, `--control`, `--format` (`text`, or `mermaid`, `json`), `--no-recommend`, `--limit` (`3`) | Draw the service map with its compliance state |
 | `lineage` | `--framework`, `--control`, `--service`, `--format` (`text`, or `json`) | Show which service gives evidence for which article |
 | `recommend` | `--framework`, `--limit` (`3`), `--format` (`text`, or `json`) | Rank the next fault injections, with reasons |
+
+A suggestion is never evidence. An edge is declared only after a person
+reads the file and imports it with `topology import`, which replaces the
+whole declared topology. So the file keeps every declared service and
+edge. Calls to external peers, such as a database, are left out: an
+import would make each one a service.
+
+```bash
+export TUMULT_DAEMON_URL=http://localhost:4318
+export TUMULT_DAEMON_TOKEN=kro_...   # an operator token
+tumult topology suggest --range 7d --output suggested.toml
+```
+
+## tumult org
+
+`tumult org check <FILE>` reads an org file with the two parsers of the
+daemon, the org tree and the function register, and prints how many units,
+assignments and functions it declares. It opens no lake, so it works next
+to a running daemon. A file with an error exits `1` with the reason. An
+admin loads a checked file at once with `POST /api/org`. See
+[Star Map data](star-map-data.md#check-a-file-and-load-it-at-once).
+
+| Subcommand | Flags (default) | What it does |
+|---|---|---|
+| `check <FILE>` | | Check an org file and print what it declares |
 
 ## tumult autopilot
 
@@ -599,13 +626,18 @@ Every other command only reads the lake, and works beside the daemon:
 `store stats`, `store export`, `analyze`, `chaosgraph query`, the views of
 `topology`, `autopilot status`, `autopilot export`, `recommend` and `tui`.
 
+`topology suggest` is the one read that wants a stopped lake: the daemon
+may hold calls that the file does not show yet. Beside a running daemon it
+stops with the error above and names `TUMULT_DAEMON_URL`. Set it, and the
+command asks the daemon (`GET /api/topology/suggest`) instead.
+
 ## Environment variables
 
 | Variable | What it does |
 |---|---|
 | `TUMULT_LAKE_PATH` | Path of the store. Default `~/.tumult/lake.duckdb` |
 | `TUMULT_PLUGIN_PATH` | More script plugin folders, split by `:` |
-| `TUMULT_DAEMON_URL` | Daemon for `run`, `gate`, `perf` and `manual`, such as `http://localhost:4318` |
+| `TUMULT_DAEMON_URL` | Daemon for `run`, `gate`, `perf`, `manual` and `topology suggest`, such as `http://localhost:4318` |
 | `TUMULT_DAEMON_TOKEN` | `kro_` API token sent to that daemon |
 | `TUMULT_TRACE_UI_BASE` | Default of `report --trace-ui-base` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Where traces, metrics and logs go. Unset: they are not sent |

@@ -144,6 +144,57 @@ fn star_kinds_round_trip_and_map_to_chaosgraph() {
     assert_eq!(StarKind::Cluster.graph_kind(), None);
 }
 
+/// The variants it names, in the order given. Its match has no wildcard,
+/// so a new variant does not compile here until it is named, and the
+/// tests below then fail until the `ALL` list names it too.
+macro_rules! every {
+    ($ty:ident: $($variant:ident),+) => {{
+        let every = [$($ty::$variant),+];
+        for named in every {
+            match named {
+                $($ty::$variant)|+ => {}
+            }
+        }
+        every
+    }};
+}
+
+#[test]
+fn star_kind_all_lists_every_kind_once_in_ring_order() {
+    let every = every!(
+        StarKind: Org,
+        Entity,
+        System,
+        Component,
+        Service,
+        Workload,
+        Ext,
+        Def,
+        Run,
+        Slo,
+        Article,
+        Gap,
+        Cluster
+    );
+    assert_eq!(StarKind::ALL.as_slice(), every.as_slice());
+}
+
+#[test]
+fn star_rel_all_lists_every_relation_once() {
+    let every = every!(
+        StarRel: Owns,
+        Implements,
+        Calls,
+        RunsOn,
+        DependsOn,
+        TestedBy,
+        Broke,
+        Covers,
+        Measures
+    );
+    assert_eq!(StarRel::ALL.as_slice(), every.as_slice());
+}
+
 #[test]
 fn chaosgraph_relations_map_in_one_place() {
     use crate::EdgeRel;
@@ -1821,4 +1872,1088 @@ fn experiment_owner_is_the_smallest_owned_experiment_name() {
         Some("org:platform/edge/edge-team"),
         "a-exp has no owner, b-exp sorts before c-exp"
     );
+}
+
+fn peer(client: &str, name: &str, calls: u64) -> PeerRow {
+    PeerRow {
+        client: client.to_string(),
+        peer: name.to_string(),
+        environment: Some("demo".to_string()),
+        calls,
+        ..PeerRow::default()
+    }
+}
+
+#[test]
+fn a_called_peer_is_an_external_node_under_its_busiest_caller() {
+    let inputs = StarInputs {
+        org_units: org(),
+        services: vec![svc("checkout"), svc("ledger")],
+        calls: vec![CallRow {
+            client: "checkout".to_string(),
+            server: "ledger".to_string(),
+            calls: 9,
+            ..CallRow::default()
+        }],
+        peers: vec![
+            PeerRow {
+                errors: 1,
+                avg_duration_ns: 2_000.0,
+                technology: Some("postgresql".to_string()),
+                ..peer("checkout", "payments-db", 2)
+            },
+            PeerRow {
+                avg_duration_ns: 1_000.0,
+                ..peer("ledger", "payments-db", 3)
+            },
+        ],
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+
+    let db = node(&map, "ext:payments-db");
+    assert_eq!(db.kind, StarKind::Ext);
+    assert_eq!(db.label, "payments-db");
+    assert_eq!(db.env.as_deref(), Some("demo"));
+    assert_eq!(
+        db.parent.as_deref(),
+        Some("svc:ledger"),
+        "three calls beat two"
+    );
+    assert_eq!(db.technology.as_deref(), Some("postgresql"));
+    assert!(!db.declared);
+    let calls = edge(&map, "svc:checkout", StarRel::Calls, "ext:payments-db").expect("calls edge");
+    assert_eq!(calls.source, EdgeSource::Observed);
+    assert_eq!(
+        (calls.weight, calls.errors, calls.avg_duration_ns),
+        (Some(2), Some(1), Some(2_000.0))
+    );
+    let other = edge(&map, "svc:ledger", StarRel::Calls, "ext:payments-db").expect("calls edge");
+    assert_eq!((other.weight, other.errors), (Some(3), Some(0)));
+    assert_eq!(node(&map, "svc:checkout").technology, None);
+    assert_eq!(node(&map, "svc:ledger").children, 1);
+    assert_eq!(
+        node(&map, "svc:ledger").parent.as_deref(),
+        Some("org:(unassigned)"),
+        "a call between services moves no service"
+    );
+}
+
+#[test]
+fn a_peer_with_equal_callers_hangs_from_the_smaller_name_in_any_order() {
+    let rows = vec![
+        peer("ledger", "cache", 2),
+        peer("checkout", "cache", 1),
+        peer("checkout", "cache", 1),
+    ];
+    let mut reversed = rows.clone();
+    reversed.reverse();
+    for peers in [rows, reversed] {
+        let inputs = StarInputs {
+            org_units: org(),
+            services: vec![svc("checkout"), svc("ledger")],
+            peers,
+            ..StarInputs::default()
+        };
+        let map = build(&inputs);
+        assert_eq!(
+            node(&map, "ext:cache").parent.as_deref(),
+            Some("svc:checkout")
+        );
+        let calls = edge(&map, "svc:checkout", StarRel::Calls, "ext:cache").expect("calls edge");
+        assert_eq!(calls.weight, Some(2), "two rows of one caller add up");
+    }
+}
+
+#[test]
+fn a_peer_takes_the_smallest_environment_and_technology_of_its_calls() {
+    let inputs = StarInputs {
+        org_units: org(),
+        services: vec![svc("checkout"), svc("ledger")],
+        peers: vec![
+            PeerRow {
+                environment: Some("staging".to_string()),
+                technology: Some("postgresql".to_string()),
+                ..peer("checkout", "orders", 1)
+            },
+            PeerRow {
+                technology: Some("mysql".to_string()),
+                ..peer("ledger", "orders", 1)
+            },
+            PeerRow {
+                technology: None,
+                ..peer("ledger", "orders", 1)
+            },
+        ],
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+    let orders = node(&map, "ext:orders");
+    assert_eq!(orders.env.as_deref(), Some("demo"));
+    assert_eq!(orders.technology.as_deref(), Some("mysql"));
+}
+
+#[test]
+fn a_peer_whose_caller_is_not_on_the_map_is_left_out() {
+    let inputs = StarInputs {
+        org_units: org(),
+        services: vec![svc("checkout")],
+        peers: vec![peer("ghost", "payments-db", 4)],
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+    assert!(!has_node(&map, "ext:payments-db"), "{:?}", ids(&map));
+}
+
+#[test]
+fn a_scoped_caller_sees_a_peer_only_through_calls_in_its_environments() {
+    let inputs = StarInputs {
+        org_units: org(),
+        services: vec![
+            svc("checkout"),
+            ServiceRow {
+                environment: Some("production".to_string()),
+                ..svc("billing")
+            },
+        ],
+        peers: vec![
+            peer("checkout", "shared-db", 2),
+            PeerRow {
+                environment: Some("alpha".to_string()),
+                ..peer("checkout", "shared-db", 5)
+            },
+            PeerRow {
+                environment: Some("production".to_string()),
+                ..peer("billing", "billing-db", 1)
+            },
+        ],
+        ..StarInputs::default()
+    };
+    let query = StarQuery {
+        scope: Some(vec!["demo".to_string()]),
+        ..StarQuery::default()
+    };
+    let map = assemble(&inputs, &query);
+
+    let shared = node(&map, "ext:shared-db");
+    assert_eq!(shared.env.as_deref(), Some("demo"), "alpha is hidden");
+    assert_eq!(shared.parent.as_deref(), Some("svc:checkout"));
+    let calls = edge(&map, "svc:checkout", StarRel::Calls, "ext:shared-db").expect("calls edge");
+    assert_eq!(calls.weight, Some(2), "only the calls made in demo");
+    assert!(!has_node(&map, "ext:billing-db"), "{:?}", ids(&map));
+
+    let open = build(&inputs);
+    assert_eq!(node(&open, "ext:shared-db").env.as_deref(), Some("alpha"));
+    assert_eq!(
+        node(&open, "ext:billing-db").env.as_deref(),
+        Some("production")
+    );
+}
+
+#[test]
+fn a_called_peer_is_untested_unless_a_system_of_its_name_has_evidence() {
+    let inputs = StarInputs {
+        org_units: org(),
+        services: vec![svc("checkout")],
+        systems: vec![
+            sys("Payments-DB", &[("chaos", "covered")]),
+            sys("cache", &[("chaos", "missing")]),
+        ],
+        peers: vec![
+            peer("checkout", "payments-db", 1),
+            peer("checkout", "cache", 1),
+            peer("checkout", "queue", 1),
+        ],
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+    assert_eq!(node(&map, "ext:payments-db").gap, None, "tested by name");
+    assert_eq!(node(&map, "ext:cache").gap, Some(Gap::Missing));
+    assert_eq!(node(&map, "ext:queue").gap, Some(Gap::Missing));
+}
+
+#[test]
+fn a_peer_risk_belongs_to_its_external_node_and_never_to_a_service_of_its_name() {
+    let on_peer = |name: &str| RiskRow {
+        environment: None,
+        subject: Some(RiskSubject::Peer(name.to_string())),
+        ..risk(name, "medium", false)
+    };
+    let inputs = StarInputs {
+        org_units: org(),
+        services: vec![svc("checkout"), svc("payments-db"), svc("cache-db")],
+        peers: vec![peer("checkout", "payments-db", 1)],
+        // cache-db is a service on the map, and no peer of that name is.
+        risks: vec![on_peer("payments-db"), on_peer("cache-db")],
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+
+    assert_eq!(node(&map, "ext:payments-db").risks.open, 1);
+    assert_eq!(node(&map, "svc:payments-db").risks.open, 0);
+    assert_eq!(node(&map, "svc:cache-db").risks.open, 0);
+    assert_eq!(
+        map.counts.risks_unplaced, 1,
+        "the peer cache-db is not on the map"
+    );
+}
+
+fn function(id: &str, tier: &str, unit: Option<&str>, services: &[&str]) -> FunctionRow {
+    FunctionRow {
+        id: id.to_string(),
+        tier: tier.to_string(),
+        org_unit: unit.map(str::to_string),
+        services: services.iter().map(|s| (*s).to_string()).collect(),
+    }
+}
+
+#[test]
+fn a_register_function_is_a_declared_entity_owned_by_its_unit() {
+    let inputs = StarInputs {
+        org_units: org(),
+        functions: vec![function("cif-0042", "critical", Some("platform/edge"), &[])],
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+
+    let entity = node(&map, "ent:cif-0042");
+    assert_eq!(entity.kind, StarKind::Entity);
+    assert!(entity.declared, "known from the register only");
+    assert_eq!(entity.tier.as_deref(), Some("critical"));
+    assert_eq!(entity.gap, Some(Gap::Missing), "nothing tests it");
+    assert_eq!(entity.parent.as_deref(), Some("org:platform/edge"));
+    let owns = edge(&map, "org:platform/edge", StarRel::Owns, "ent:cif-0042").expect("owns edge");
+    assert_eq!(owns.source, EdgeSource::Declared);
+}
+
+#[test]
+fn a_register_function_is_implemented_by_the_services_the_caller_resolved() {
+    // A service of another entity, in another environment, seen later.
+    let other = ServiceRow {
+        environment: Some("aaa".to_string()),
+        last_seen_ns: 2_000,
+        ..svc_ent("other", "cif-0009")
+    };
+    let inputs = StarInputs {
+        org_units: org(),
+        services: vec![svc("checkout-api"), other],
+        functions: vec![function(
+            "cif-0042",
+            "critical",
+            None,
+            &["checkout-api", "order-archive"],
+        )],
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+
+    for service in ["svc:checkout-api", "svc:order-archive"] {
+        let implements =
+            edge(&map, service, StarRel::Implements, "ent:cif-0042").expect("implements edge");
+        assert_eq!(implements.source, EdgeSource::Declared, "{service}");
+        assert_eq!(
+            node(&map, service).parent.as_deref(),
+            Some("ent:cif-0042"),
+            "{service}"
+        );
+    }
+    assert!(
+        !node(&map, "svc:checkout-api").declared,
+        "seen in telemetry"
+    );
+    let archive = node(&map, "svc:order-archive");
+    assert_eq!(archive.kind, StarKind::Service);
+    assert!(archive.declared, "named by the register only");
+    let entity = node(&map, "ent:cif-0042");
+    assert_eq!(
+        entity.env.as_deref(),
+        Some("demo"),
+        "from its services only"
+    );
+    assert_eq!(entity.last_seen_ns, Some(1_000));
+    assert_eq!(entity.parent.as_deref(), Some("org:(unassigned)"));
+    let reported = node(&map, "ent:cif-0009");
+    assert_eq!(reported.env.as_deref(), Some("aaa"), "from its own service");
+    assert_eq!(reported.last_seen_ns, Some(2_000));
+}
+
+#[test]
+fn a_service_the_register_maps_to_two_functions_is_no_conflict() {
+    let inputs = StarInputs {
+        services: vec![svc("gateway")],
+        functions: vec![
+            function("cif-0001", "important", None, &["gateway"]),
+            function("cif-0002", "critical", None, &["gateway"]),
+        ],
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+
+    let gateway = node(&map, "svc:gateway");
+    assert!(!gateway.conflict, "one service may serve many functions");
+    assert_eq!(
+        gateway.parent.as_deref(),
+        Some("ent:cif-0002"),
+        "it hangs from the most critical"
+    );
+}
+
+#[test]
+fn the_register_unit_owns_a_function_after_telemetry_and_the_assignment() {
+    let inputs = StarInputs {
+        org_units: org(),
+        entity_owners: owners(&[("cif-0002", "platform/data/data-team")]),
+        experiment_owners: owners(&[("queue-failover", "platform/data/data-team")]),
+        services: vec![
+            ServiceRow {
+                entity_owner: Some("edge-team".to_string()),
+                ..svc_ent("a", "cif-0003")
+            },
+            ServiceRow {
+                system: Some("mq".to_string()),
+                ..svc_ent("b", "cif-0004")
+            },
+        ],
+        systems: vec![SystemRow {
+            experiments: vec![exp("queue-failover", true)],
+            ..sys("mq", &[("chaos", "covered")])
+        }],
+        functions: vec![
+            function("cif-0001", "other", Some("platform/edge"), &[]),
+            function("cif-0002", "other", Some("platform/data"), &[]),
+            function("cif-0003", "other", Some("platform/edge"), &[]),
+            function("cif-0004", "other", Some("platform/edge"), &[]),
+            function("cif-0005", "other", Some("platform/gone"), &[]),
+        ],
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+
+    let owner = |entity: &str| {
+        let parent = node(&map, entity).parent.clone().unwrap_or_default();
+        let source = edge(&map, &parent, StarRel::Owns, entity).map(|e| e.source);
+        (parent, source)
+    };
+    let declared = Some(EdgeSource::Declared);
+    assert_eq!(
+        owner("ent:cif-0001"),
+        ("org:platform/edge".into(), declared)
+    );
+    assert_eq!(
+        owner("ent:cif-0002"),
+        ("org:platform/data/data-team".into(), declared),
+        "the assignment comes first"
+    );
+    assert_eq!(
+        owner("ent:cif-0003"),
+        (
+            "org:platform/edge/edge-team".into(),
+            Some(EdgeSource::Telemetry)
+        ),
+        "telemetry comes first"
+    );
+    assert_eq!(
+        owner("ent:cif-0004"),
+        ("org:platform/edge".into(), declared),
+        "the register comes before the experiments"
+    );
+    assert_eq!(
+        owner("ent:cif-0005"),
+        ("org:(unassigned)".into(), None),
+        "a unit that is not on the map owns nothing"
+    );
+}
+
+#[test]
+fn the_register_unit_disagrees_only_with_an_owner_outside_it() {
+    let owned = |service: &str, entity: &str, owner: &str| ServiceRow {
+        entity_owner: Some(owner.to_string()),
+        ..svc_ent(service, entity)
+    };
+    let inputs = StarInputs {
+        org_units: org(),
+        entity_owners: owners(&[
+            ("cif-0001", "platform/data/data-team"),
+            ("cif-0002", "platform/edge/edge-team"),
+        ]),
+        services: vec![
+            owned("c", "cif-0003", "edge-team"),
+            owned("d", "cif-0004", "platform"),
+            owned("e", "cif-0005", "ghost-team"),
+            owned("f", "cif-0006", "data-team"),
+        ],
+        functions: vec![
+            // The assignment names a team outside the register's unit.
+            function("cif-0001", "other", Some("platform/edge"), &[]),
+            // The assignment names a team inside it.
+            function("cif-0002", "other", Some("platform/edge"), &[]),
+            // Telemetry names a team outside it.
+            function("cif-0003", "other", Some("platform/data"), &[]),
+            // Telemetry names the domain above it.
+            function("cif-0004", "other", Some("platform/data"), &[]),
+            // Telemetry names a unit nobody knows.
+            function("cif-0005", "other", Some("platform/data"), &[]),
+            // Telemetry names a team inside it.
+            function("cif-0006", "other", Some("platform/data"), &[]),
+        ],
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+
+    let flags = |id: &str| node(&map, id).flags.clone();
+    assert_eq!(flags("ent:cif-0001"), [Flag::OwnerConflict]);
+    assert!(flags("ent:cif-0002").is_empty());
+    assert_eq!(flags("ent:cif-0003"), [Flag::OwnerConflict]);
+    assert!(flags("ent:cif-0004").is_empty());
+    assert_eq!(flags("ent:cif-0005"), [Flag::OwnerConflict]);
+    assert!(flags("ent:cif-0006").is_empty());
+}
+
+#[test]
+fn inputs_list_register_functions_and_every_service_name() {
+    let inputs = StarInputs {
+        services: vec![svc_ent("checkout", "cif-0042")],
+        depends: vec![DependsRow {
+            from: "web".to_string(),
+            to: "ledger".to_string(),
+        }],
+        functions: vec![function("cif-0050", "critical", None, &[])],
+        ..StarInputs::default()
+    };
+    let entities: Vec<String> = inputs.entity_ids().into_iter().collect();
+    assert_eq!(entities, ["cif-0042", "cif-0050"]);
+    let services: Vec<String> = inputs.service_names().into_iter().collect();
+    assert_eq!(services, ["checkout", "ledger", "web"]);
+}
+
+// Concentration: the critical or important functions of the register
+// that reach an external peer through calls.
+
+fn call(client: &str, server: &str) -> CallRow {
+    CallRow {
+        client: client.to_string(),
+        server: server.to_string(),
+        calls: 1,
+        ..CallRow::default()
+    }
+}
+
+/// The `dora` block of node `id`, as the API writes it.
+fn dora(map: &StarMap, id: &str) -> serde_json::Value {
+    serde_json::to_value(&node(map, id).dora).expect("serialise")
+}
+
+fn reached_by(count: usize, functions: &[&str]) -> serde_json::Value {
+    serde_json::json!({ "critical_functions": count, "functions": functions })
+}
+
+/// Three critical functions reach `payments-db`: `orders` calls it,
+/// `checkout` calls it through `ledger`, and `billing` names its
+/// function in telemetry. A function of tier `other`, an entity the
+/// register does not hold and a declared dependency reach it too.
+fn concentrated() -> StarInputs {
+    StarInputs {
+        org_units: org(),
+        services: vec![
+            svc("orders"),
+            svc("checkout"),
+            svc("ledger"),
+            svc_ent("billing", "cif-0003"),
+            svc("reports"),
+            ServiceRow {
+                entity_tier: Some("critical".to_string()),
+                ..svc_ent("audit", "cif-0099")
+            },
+            svc("batch"),
+        ],
+        calls: vec![call("checkout", "ledger")],
+        peers: vec![
+            peer("orders", "payments-db", 1),
+            peer("ledger", "payments-db", 1),
+            peer("billing", "payments-db", 1),
+            peer("reports", "payments-db", 1),
+            peer("audit", "payments-db", 1),
+            peer("reports", "cache", 1),
+        ],
+        depends: vec![DependsRow {
+            from: "batch".to_string(),
+            to: "orders".to_string(),
+        }],
+        functions: vec![
+            function("cif-0001", "critical", None, &["orders"]),
+            function("cif-0002", "critical", None, &["checkout"]),
+            function("cif-0003", "critical", None, &[]),
+            function("cif-0004", "other", None, &["reports"]),
+            function("cif-0005", "critical", None, &["batch"]),
+        ],
+        ..StarInputs::default()
+    }
+}
+
+#[test]
+fn a_peer_counts_the_critical_register_functions_whose_services_reach_it_through_calls() {
+    let inputs = concentrated();
+    let map = build(&inputs);
+
+    let expected = reached_by(3, &["ent:cif-0001", "ent:cif-0002", "ent:cif-0003"]);
+    assert_eq!(dora(&map, "ext:payments-db"), expected);
+    assert!(
+        dora(&map, "ext:cache").is_null(),
+        "only a function of tier other reaches it"
+    );
+    for n in map.nodes.iter().filter(|n| n.kind != StarKind::Ext) {
+        assert!(n.dora.is_none(), "{} has a dora block", n.id);
+    }
+    // The count is taken before a focus or a kind filter cuts the map.
+    let focus = StarQuery {
+        focus: Some("ext:payments-db".to_string()),
+        depth: Some(1),
+        ..StarQuery::default()
+    };
+    let kinds = StarQuery {
+        kinds: Some(vec![StarKind::Ext]),
+        ..StarQuery::default()
+    };
+    for query in [focus, kinds] {
+        let cut = assemble(&inputs, &query);
+        assert_eq!(dora(&cut, "ext:payments-db"), expected, "{query:?}");
+    }
+}
+
+#[test]
+fn a_peer_counts_an_important_function_as_a_critical_or_important_one() {
+    let inputs = StarInputs {
+        services: vec![svc("gateway")],
+        peers: vec![peer("gateway", "broker", 1)],
+        functions: vec![function("cif-0007", "important", None, &["gateway"])],
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+    assert_eq!(dora(&map, "ext:broker"), reached_by(1, &["ent:cif-0007"]));
+}
+
+#[test]
+fn a_cycle_of_calls_ends_and_counts_each_function_once() {
+    // b -> a -> b is a cycle, and only a calls x.
+    let inputs = StarInputs {
+        services: vec![svc("a"), svc("b")],
+        calls: vec![call("a", "b"), call("b", "a")],
+        peers: vec![peer("a", "x", 1)],
+        functions: vec![
+            function("cif-0010", "critical", None, &["b"]),
+            function("cif-0011", "critical", None, &["a", "b"]),
+        ],
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+    assert_eq!(
+        dora(&map, "ext:x"),
+        reached_by(2, &["ent:cif-0010", "ent:cif-0011"])
+    );
+}
+
+#[test]
+fn a_function_reaches_a_peer_through_at_most_four_calls() {
+    // s1 -> s2 -> s3 -> s4 -> deep is four calls; s0 is one more.
+    let names = ["s0", "s1", "s2", "s3", "s4"];
+    let inputs = StarInputs {
+        services: names.iter().map(|name| svc(name)).collect(),
+        calls: names
+            .windows(2)
+            .map(|pair| call(pair[0], pair[1]))
+            .collect(),
+        peers: vec![peer("s4", "deep", 1)],
+        functions: vec![
+            function("cif-0020", "critical", None, &["s1"]),
+            function("cif-0021", "critical", None, &["s0"]),
+        ],
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+    assert_eq!(dora(&map, "ext:deep"), reached_by(1, &["ent:cif-0020"]));
+}
+
+#[test]
+fn a_peer_lists_at_most_ten_functions_and_counts_them_all() {
+    let names: Vec<String> = (0..12).map(|i| format!("svc-{i:02}")).collect();
+    let inputs = StarInputs {
+        services: names.iter().map(|name| svc(name)).collect(),
+        peers: names
+            .iter()
+            .map(|name| peer(name, "shared-db", 1))
+            .collect(),
+        functions: names
+            .iter()
+            .enumerate()
+            .map(|(i, name)| function(&format!("cif-{i:04}"), "critical", None, &[name]))
+            .collect(),
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+    let listed: Vec<String> = (0..10).map(|i| format!("ent:cif-{i:04}")).collect();
+    let block = dora(&map, "ext:shared-db");
+    assert_eq!(block["critical_functions"], 12);
+    assert_eq!(block["functions"], serde_json::json!(listed));
+}
+
+#[test]
+fn a_scoped_caller_counts_only_functions_it_reaches_through_services_and_calls_it_may_see() {
+    let production = |row: ServiceRow| ServiceRow {
+        environment: Some("production".to_string()),
+        ..row
+    };
+    let from_production = |row: PeerRow| PeerRow {
+        environment: Some("production".to_string()),
+        ..row
+    };
+    let inputs = StarInputs {
+        services: vec![
+            svc("orders"),
+            production(svc("billing")),
+            svc("checkout"),
+            production(svc("payments")),
+        ],
+        peers: vec![
+            peer("orders", "payments-db", 1),
+            from_production(peer("billing", "payments-db", 1)),
+            from_production(peer("payments", "payments-db", 1)),
+        ],
+        functions: vec![
+            function("cif-0001", "critical", None, &["orders"]),
+            function("cif-0002", "critical", None, &["billing"]),
+            // Seen in demo through checkout; only payments calls the database.
+            function("cif-0003", "critical", None, &["checkout", "payments"]),
+        ],
+        ..StarInputs::default()
+    };
+    let query = StarQuery {
+        scope: Some(vec!["demo".to_string()]),
+        ..StarQuery::default()
+    };
+    let scoped = assemble(&inputs, &query);
+    assert!(has_node(&scoped, "ent:cif-0003"), "{:?}", ids(&scoped));
+    assert_eq!(
+        dora(&scoped, "ext:payments-db"),
+        reached_by(1, &["ent:cif-0001"])
+    );
+
+    let open = build(&inputs);
+    assert_eq!(
+        dora(&open, "ext:payments-db"),
+        reached_by(3, &["ent:cif-0001", "ent:cif-0002", "ent:cif-0003"])
+    );
+}
+
+// Possibly the same: two nodes that may be one thing under two names,
+// listed for a person to review.
+
+fn deployed(name: &str, namespace: &str, deployment: &str) -> ServiceRow {
+    ServiceRow {
+        k8s_namespace: Some(namespace.to_string()),
+        k8s_deployment: Some(deployment.to_string()),
+        ..svc(name)
+    }
+}
+
+/// The `possibly_same` list of `map`, as the API writes it.
+fn same(map: &StarMap) -> serde_json::Value {
+    serde_json::to_value(&map.possibly_same).expect("serialise")
+}
+
+/// A reason with no counts, as the API writes it.
+fn named(signal: &str, value: &str) -> serde_json::Value {
+    serde_json::json!({ "signal": signal, "value": value, "shared": null, "of": null })
+}
+
+/// A reason with counts, as the API writes it.
+fn counted(signal: &str, value: Option<&str>, shared: usize, of: usize) -> serde_json::Value {
+    serde_json::json!({ "signal": signal, "value": value, "shared": shared, "of": of })
+}
+
+fn pair(a: &str, b: &str, reasons: &[serde_json::Value]) -> serde_json::Value {
+    serde_json::json!({ "a": a, "b": b, "reasons": reasons })
+}
+
+/// A whole list that holds every pair found.
+fn listed(pairs: &[serde_json::Value]) -> serde_json::Value {
+    serde_json::json!({ "pairs": pairs, "truncated": false })
+}
+
+#[test]
+fn two_services_with_one_deployment_and_one_name_are_one_pair_with_two_reasons() {
+    let inputs = StarInputs {
+        services: vec![
+            deployed("checkout", "shop", "checkout"),
+            deployed("checkout-svc", "shop", "checkout"),
+            deployed("checkout-svc", "shop", "checkout-canary"),
+        ],
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+    let expected = pair(
+        "svc:checkout",
+        "svc:checkout-svc",
+        &[
+            counted("k8s_deployment", Some("shop/checkout"), 1, 2),
+            named("name", "checkout"),
+        ],
+    );
+    assert_eq!(same(&map), listed(&[expected]));
+}
+
+#[test]
+fn names_that_differ_once_normalised_are_no_pair() {
+    let inputs = StarInputs {
+        services: vec![
+            svc("api"),
+            svc("api-gw"),
+            svc("orders"),
+            svc("orders-v2"),
+            // Nothing is left of these names to compare.
+            svc("-"),
+            svc("_"),
+        ],
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+    assert_eq!(same(&map), listed(&[]));
+}
+
+#[test]
+fn every_suffix_case_and_separator_of_the_list_is_left_out_of_a_name() {
+    let names = [
+        "Ledger",
+        "ledger-svc",
+        "ledger_service",
+        "LEDGER.api",
+        "ledger app",
+        "ledger-server",
+        "le-dg_er",
+    ];
+    let inputs = StarInputs {
+        services: names.iter().map(|name| svc(name)).collect(),
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+    let pairs = same(&map)["pairs"].as_array().expect("pairs").clone();
+    assert_eq!(pairs.len(), 21, "every two of seven names: {pairs:?}");
+    for found in &pairs {
+        assert_eq!(
+            found["reasons"],
+            serde_json::json!([named("name", "ledger")])
+        );
+    }
+    assert_eq!(
+        super::same::normalise("orders-api-svc").as_deref(),
+        Some("ordersapi"),
+        "one suffix only"
+    );
+}
+
+#[test]
+fn a_service_and_an_external_peer_with_one_name_are_a_pair() {
+    let inputs = StarInputs {
+        services: vec![svc("checkout")],
+        peers: vec![
+            peer("checkout", "payments-db", 1),
+            peer("checkout", "orders-db", 1),
+            peer("checkout", "orders_db", 1),
+        ],
+        // The register names the database as a service of the function.
+        functions: vec![function("cif-0001", "critical", None, &["payments-db"])],
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+    assert!(node(&map, "svc:payments-db").declared);
+    assert_eq!(
+        same(&map),
+        listed(&[
+            pair(
+                "ext:orders-db",
+                "ext:orders_db",
+                &[named("name", "ordersdb")]
+            ),
+            pair(
+                "ext:payments-db",
+                "svc:payments-db",
+                &[named("peer_name", "paymentsdb")]
+            ),
+        ])
+    );
+}
+
+#[test]
+fn shared_call_neighbours_alone_make_no_pair() {
+    let inputs = StarInputs {
+        services: ["alpha", "beta", "x1", "x2", "x3"]
+            .iter()
+            .map(|name| svc(name))
+            .collect(),
+        calls: ["x1", "x2", "x3"]
+            .iter()
+            .flat_map(|caller| [call(caller, "alpha"), call(caller, "beta")])
+            .collect(),
+        peers: vec![peer("alpha", "db", 1), peer("beta", "db", 1)],
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+    assert_eq!(same(&map), listed(&[]));
+}
+
+#[test]
+fn shared_call_neighbours_support_a_pair_from_four_in_five_and_two_of_them() {
+    let pairs = [
+        ("orders", "orders-svc"),
+        ("stock", "stock-svc"),
+        ("cart", "cart-svc"),
+        ("pay", "pay-svc"),
+    ];
+    let callers = |names: &[&str], targets: &[&str]| -> Vec<CallRow> {
+        names
+            .iter()
+            .flat_map(|caller| targets.iter().map(|target| call(caller, target)))
+            .collect()
+    };
+    let mut calls = Vec::new();
+    // orders and orders-svc share four of five neighbours.
+    calls.extend(callers(
+        &["n1", "n2", "n3", "n4"],
+        &["orders", "orders-svc"],
+    ));
+    calls.push(call("orders", "n5"));
+    // stock and stock-svc share three of four.
+    calls.extend(callers(&["m1", "m2", "m3"], &["stock", "stock-svc"]));
+    calls.push(call("m4", "stock"));
+    // cart and cart-svc share one of one.
+    calls.extend(callers(&["c1"], &["cart", "cart-svc"]));
+    // pay calls pay-svc, and both share two of two other neighbours.
+    calls.extend(callers(&["p1", "p2"], &["pay", "pay-svc"]));
+    calls.push(call("pay", "pay-svc"));
+    let mut names: Vec<&str> = pairs.iter().flat_map(|(a, b)| [*a, *b]).collect();
+    names.extend([
+        "n1", "n2", "n3", "n4", "n5", "m1", "m2", "m3", "m4", "c1", "p1", "p2",
+    ]);
+    let inputs = StarInputs {
+        services: names.iter().map(|name| svc(name)).collect(),
+        calls,
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+    let neighbours = |shared, of| counted("call_neighbours", None, shared, of);
+    assert_eq!(
+        same(&map),
+        listed(&[
+            pair(
+                "svc:orders",
+                "svc:orders-svc",
+                &[named("name", "orders"), neighbours(4, 5)]
+            ),
+            pair(
+                "svc:pay",
+                "svc:pay-svc",
+                &[named("name", "pay"), neighbours(2, 2)]
+            ),
+            pair("svc:cart", "svc:cart-svc", &[named("name", "cart")]),
+            pair("svc:stock", "svc:stock-svc", &[named("name", "stock")]),
+        ])
+    );
+}
+
+#[test]
+fn a_scoped_caller_sees_no_pair_with_a_node_it_may_not_see() {
+    let inputs = StarInputs {
+        services: vec![
+            deployed("checkout", "shop", "checkout"),
+            ServiceRow {
+                environment: Some("production".to_string()),
+                ..deployed("checkout-svc", "shop", "checkout")
+            },
+            svc("cart"),
+            svc("cart-svc"),
+        ],
+        peers: vec![peer("cart", "payments-db", 1)],
+        functions: vec![function("cif-0001", "critical", None, &["payments-db"])],
+        ..StarInputs::default()
+    };
+    let open = build(&inputs);
+    assert_eq!(
+        same(&open),
+        listed(&[
+            pair(
+                "svc:checkout",
+                "svc:checkout-svc",
+                &[
+                    counted("k8s_deployment", Some("shop/checkout"), 1, 1),
+                    named("name", "checkout"),
+                ]
+            ),
+            pair(
+                "ext:payments-db",
+                "svc:payments-db",
+                &[named("peer_name", "paymentsdb")]
+            ),
+            pair("svc:cart", "svc:cart-svc", &[named("name", "cart")]),
+        ])
+    );
+
+    // checkout-svc is in production, and the declared service has no
+    // environment, so a caller confined to demo sees neither.
+    let query = StarQuery {
+        scope: Some(vec!["demo".to_string()]),
+        ..StarQuery::default()
+    };
+    let scoped = assemble(&inputs, &query);
+    assert!(has_node(&scoped, "ext:payments-db"), "{:?}", ids(&scoped));
+    assert_eq!(
+        same(&scoped),
+        listed(&[pair("svc:cart", "svc:cart-svc", &[named("name", "cart")])])
+    );
+}
+
+#[test]
+fn the_pairs_come_in_a_stable_order_and_stop_at_one_hundred() {
+    let numbered = |count: usize| -> Vec<ServiceRow> {
+        (0..count)
+            .flat_map(|i| [svc(&format!("s{i:03}")), svc(&format!("s{i:03}-svc"))])
+            .collect()
+    };
+    // zz and zz-svc have two reasons, so they come first.
+    let strong = [
+        deployed("zz", "shop", "zz"),
+        deployed("zz-svc", "shop", "zz"),
+    ];
+
+    let mut services = numbered(100);
+    services.extend(strong.clone());
+    let inputs = StarInputs {
+        services,
+        ..StarInputs::default()
+    };
+    let map = build(&inputs);
+    let list = same(&map);
+    assert_eq!(list["truncated"], true, "101 pairs");
+    let pairs = list["pairs"].as_array().expect("pairs");
+    assert_eq!(pairs.len(), 100);
+    assert_eq!(
+        (&pairs[0]["a"], &pairs[0]["b"]),
+        (
+            &serde_json::json!("svc:zz"),
+            &serde_json::json!("svc:zz-svc")
+        )
+    );
+    assert_eq!(pairs[1]["a"], "svc:s000");
+    assert_eq!(pairs[99]["a"], "svc:s098", "s099 is cut");
+
+    let mut reversed = inputs.clone();
+    reversed.services.reverse();
+    assert_eq!(same(&build(&reversed)), list);
+
+    let mut services = numbered(99);
+    services.extend(strong);
+    let full = build(&StarInputs {
+        services,
+        ..StarInputs::default()
+    });
+    let list = same(&full);
+    assert_eq!(list["truncated"], false, "100 pairs fit");
+    assert_eq!(list["pairs"].as_array().expect("pairs").len(), 100);
+}
+
+#[test]
+fn the_list_does_not_change_with_focus_kinds_or_budget() {
+    let inputs = StarInputs {
+        services: vec![
+            deployed("checkout", "shop", "checkout"),
+            deployed("checkout-svc", "shop", "checkout"),
+        ],
+        peers: vec![peer("checkout", "payments-db", 1)],
+        ..StarInputs::default()
+    };
+    let whole = same(&build(&inputs));
+    assert_eq!(whole["pairs"].as_array().expect("pairs").len(), 1);
+    let focus = StarQuery {
+        focus: Some("ext:payments-db".to_string()),
+        depth: Some(1),
+        ..StarQuery::default()
+    };
+    let kinds = StarQuery {
+        kinds: Some(vec![StarKind::Ext]),
+        ..StarQuery::default()
+    };
+    let budget = StarQuery {
+        budget: 1,
+        ..StarQuery::default()
+    };
+    for query in [focus, kinds, budget] {
+        let cut = assemble(&inputs, &query);
+        assert!(
+            !has_node(&cut, "svc:checkout-svc"),
+            "{query:?}: {:?}",
+            ids(&cut)
+        );
+        assert_eq!(same(&cut), whole, "{query:?}");
+    }
+}
+
+#[test]
+fn a_deployment_of_a_node_the_map_does_not_hold_makes_no_pair() {
+    let mut graph = super::graph::Graph::default();
+    graph.ensure("svc:checkout", StarKind::Service, "checkout", false);
+    let services = ["svc:checkout", "svc:hidden"].map(str::to_string);
+    let k8s = BTreeMap::from([(
+        ("shop".to_string(), "checkout".to_string()),
+        services.into_iter().collect(),
+    )]);
+    assert_eq!(super::same::pairs(&graph, &k8s), PossiblySame::default());
+}
+
+#[test]
+fn a_pair_changes_no_node_edge_or_count_of_the_map() {
+    // basket and cart share two of the three deployments they report,
+    // and both their call neighbours.
+    let shared = vec![
+        svc("checkout"),
+        deployed("cart", "shop", "cart"),
+        deployed("cart", "shop", "cart-v2"),
+        deployed("basket", "shop", "basket"),
+        deployed("basket", "shop", "cart"),
+        deployed("basket", "shop", "cart-v2"),
+    ];
+    let apart: Vec<ServiceRow> = shared
+        .iter()
+        .map(|row| match row.service.as_str() {
+            "basket" => deployed("basket", "shop", "basket"),
+            _ => row.clone(),
+        })
+        .collect();
+    let with_pair = |services: Vec<ServiceRow>| StarInputs {
+        org_units: org(),
+        services,
+        calls: vec![call("checkout", "cart"), call("checkout", "basket")],
+        peers: vec![peer("cart", "db", 1), peer("basket", "db", 1)],
+        ..StarInputs::default()
+    };
+    let paired = build(&with_pair(shared));
+    let alone = build(&with_pair(apart));
+
+    assert_eq!(
+        same(&paired),
+        listed(&[pair(
+            "svc:basket",
+            "svc:cart",
+            &[
+                counted("k8s_deployment", Some("shop/cart"), 2, 3),
+                counted("call_neighbours", None, 2, 2),
+            ]
+        )])
+    );
+    assert_eq!(same(&alone), listed(&[]));
+    let rest = |map: &StarMap| {
+        let mut body = serde_json::to_value(map).expect("serialise");
+        body.as_object_mut()
+            .expect("object")
+            .remove("possibly_same");
+        body
+    };
+    assert_eq!(rest(&paired), rest(&alone));
 }

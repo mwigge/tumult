@@ -7,7 +7,10 @@
 
 mod lab;
 
-use lab::{count, experiment, heal, inject, leave_marker, step, step_within, with_block, Lab};
+use lab::{
+    count, experiment, heal, hold_until_seen, inject, leave_marker, seen_by_the_probe, step,
+    with_block, Lab,
+};
 use serde_json::Value;
 
 /// The directory, in the lab, of the journals of the runs.
@@ -170,22 +173,10 @@ fn dr_test(title: &str, method: &str, rollbacks: &str) -> String {
 }
 
 /// The DR test "Back": the fault holds until the probe has read `down`,
-/// then heals. The probe adds each read to the file `reads`, and the hold
-/// waits on that file. A hold of a fixed time can end before the sampler
-/// reads the probe again (one read a second while the method runs), and
-/// the run then sees no outage.
+/// then heals.
 fn back_once_the_probe_saw_the_outage() -> String {
-    let hold = step_within(
-        "hold",
-        "action",
-        "until grep -q down reads; do sleep 0.05; done",
-        30.0,
-    );
-    let method = [inject(), hold, heal()].concat();
-    let definition = dr_test("Back", &method, &leave_marker());
-    let probe = "\"cat state\"";
-    assert_eq!(definition.matches(probe).count(), 1, "{definition}");
-    definition.replacen(probe, "\"cat state | tee -a reads\"", 1)
+    let method = [inject(), hold_until_seen(), heal()].concat();
+    seen_by_the_probe(&dr_test("Back", &method, &leave_marker()))
 }
 
 /// Run `definition` and keep its journal as `journals/<name>.toon`, also
@@ -279,10 +270,11 @@ fn compliance_counts_recovery_from_the_runs_that_watched_for_it() {
         "{report}"
     );
 
-    // The fault holds past one read of the probes, so the run sees the
-    // outage and measures its recovery.
-    let method = [inject(), step("hold", "action", "sleep 1.5"), heal()].concat();
-    run(&lab, "watched", &experiment(&method, &leave_marker()));
+    // The fault holds until a read of the probes saw it, so the run sees
+    // the outage and measures its recovery.
+    let method = [inject(), hold_until_seen(), heal()].concat();
+    let watched = seen_by_the_probe(&experiment(&method, &leave_marker()));
+    run(&lab, "watched", &watched);
 
     let report = printed(&lab, &["compliance", JOURNALS, "--framework", "dora"]);
     assert!(

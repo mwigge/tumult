@@ -26,6 +26,8 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("GET", "/api/metrics/catalog", Role::Viewer),
     ("GET", "/api/metrics/query", Role::Viewer),
     ("GET", "/api/topology", Role::Viewer),
+    // A proposal to import: for those who can change what is declared.
+    ("GET", "/api/topology/suggest", Role::Operator),
     ("GET", "/api/starmap", Role::Viewer),
     ("GET", "/api/scores", Role::Viewer),
     ("GET", "/api/scores/tree", Role::Viewer),
@@ -143,6 +145,8 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("POST", "/api/runs/{id}/break-glass", Role::Admin),
     // Admin: removing stored entities with their history.
     ("DELETE", "/api/entities", Role::Admin),
+    // Admin: replacing the org file.
+    ("POST", "/api/org", Role::Admin),
     // Admin: user and token management.
     ("POST", "/api/users", Role::Admin),
     ("POST", "/api/users/{id}/role", Role::Admin),

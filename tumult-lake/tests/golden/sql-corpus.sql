@@ -1902,10 +1902,10 @@ INSERT INTO ict_legal_entities (lei, name, country, entity_type, competent_autho
 UPDATE ict_functions SET active = false, updated_at_ns = ? WHERE active;
 
 -- tumult-lake/src/sql/ict.rs:UPDATE_FUNCTION
-UPDATE ict_functions SET name = ?, tier = ?, is_critical_or_important = ?, reasons = ?, last_assessed = ?, rto_s = ?, rpo_s = ?, impact = ?, org_unit = ?, declared = ?, test_plan = ?, active = true, position = ?, updated_at_ns = ? WHERE function_id = ? AND lei = ? AND licensed_activity = ?;
+UPDATE ict_functions SET name = ?, tier = ?, is_critical_or_important = ?, reasons = ?, last_assessed = ?, rto_s = ?, rpo_s = ?, impact = ?, org_unit = ?, declared = ?, test_plan = ?, active = ?, position = ?, updated_at_ns = ? WHERE function_id = ? AND lei = ? AND licensed_activity = ?;
 
 -- tumult-lake/src/sql/ict.rs:INSERT_FUNCTION
-INSERT INTO ict_functions (function_id, register_code, lei, name, licensed_activity, tier, is_critical_or_important, reasons, last_assessed, rto_s, rpo_s, impact, org_unit, declared, test_plan, active, position, registered_at_ns, updated_at_ns) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, true, ?, ?, ?);
+INSERT INTO ict_functions (function_id, register_code, lei, name, licensed_activity, tier, is_critical_or_important, reasons, last_assessed, rto_s, rpo_s, impact, org_unit, declared, test_plan, active, position, registered_at_ns, updated_at_ns) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- tumult-lake/src/sql/ict.rs:DELETE_FUNCTION_SERVICES
 DELETE FROM ict_function_services;
@@ -2388,6 +2388,9 @@ INSERT INTO import_batches VALUES (?,?,?,?,?);
 -- Not prepared: it copies one attached store into the other.
 -- Not linted: sqlfluff has no grammar for COPY FROM DATABASE and DETACH.
 -- COPY FROM DATABASE source_store TO backup_store; CHECKPOINT backup_store; DETACH backup_store; DETACH source_store;
+
+-- tumult-lake/src/calls.rs:service_calls_sql(1_774_900_000_000_000_000, 1_774_986_400_000_000_000, &prod)
+SELECT p.service_name AS client, c.service_name AS server, COUNT(*) AS calls, COUNT(*) FILTER (WHERE c.status_code = 'Error') AS errors, AVG(c.duration_ns) AS avg_duration_ns FROM spans c JOIN spans p ON c.parent_span_id = p.span_id WHERE p.service_name <> c.service_name AND p.service_name <> '' AND c.service_name <> '' AND c.ts_ns >= 1774900000000000000 AND c.ts_ns < 1774986400000000000 AND p.ts_ns >= 1774896400000000000 AND p.ts_ns < 1774986400000000000 AND c.target_environment IN ($1) AND p.target_environment IN ($2) GROUP BY 1, 2;
 
 -- tumult-lake/src/dr.rs:tests_sql()
 SELECT * FROM (WITH

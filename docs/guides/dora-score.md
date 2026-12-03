@@ -49,7 +49,16 @@ The daemon reads the file again every minute
 (`KRONIKA_REGISTER_RELOAD_INTERVAL`), so a change needs no restart. A
 file with any error is refused as a whole, and the lake keeps the
 previous register. The page shows the state of the register: `ok`,
-`stale`, `invalid` or `none`.
+`stale`, `invalid` or `none`. Check a file first with `tumult org check`,
+or load it at once with `POST /api/org`; see
+[Star Map data](star-map-data.md#check-a-file-and-load-it-at-once).
+
+Each active function is also an entity on the [Star Map](star-map.md),
+with its tier, also when it sends no telemetry.
+
+A function you no longer run keeps its id with `retired: true`. At the
+next reload it leaves the score, the evidence pack and the Star Map.
+Take the line away and it comes back, with the same id.
 
 The profile picks the rows: under `simplified`, Art. 16 and Delegated
 Regulation 2024/1774 replace Arts. 5 to 15. An id looks like `cif-0042`.
@@ -77,7 +86,13 @@ is no evidence for these rows.
 Coverage of an article is the mean of these values, weighted by the row
 and by the tier of the function (critical 3, important 2, other 1.5).
 Every number comes with its unknown share, the hatched part of a cell:
-rows Tumult cannot see because no source is connected.
+rows Tumult cannot see because no source is connected. For example,
+`dora.art28.3` reads the register of information, so it is unknown until
+that feed is connected.
+
+Some rows count critical or important functions only. `dora.art28.8`
+(exit plan tested) is one: as Art. 28(8) asks, a function of the tier
+`other` does not count against it.
 
 Each cell also has an evidence status:
 
@@ -128,6 +143,37 @@ flowchart LR
   stored with an older form now counts for its row.
 - An id of another framework, such as `ISO 27001 A.5.30`, is kept as
   written. The registry holds DORA only.
+
+## Art. 8: identify functions and links
+
+Art. 8 asks you to identify your functions and ICT assets, and how they
+link. Under `full` the score has a row for each paragraph. Under
+`simplified`, Art. 16(1) replaces Art. 8, so these rows are not
+applicable.
+
+| Row | Asks for | Counts |
+|---|---|---|
+| `dora.art8.1` | Functions and their ICT assets classified and documented, reviewed at least yearly | For each function of the register, a verified record that cites the row within the year |
+| `dora.art8.2` | Sources of ICT risk, threats and weak points identified; risk scenarios reviewed yearly | A verified record that cites the row |
+| `dora.art8.3` | Risk assessed on each major change | A verified record. Not asked of a microenterprise |
+| `dora.art8.4` | Links and dependencies of the ICT assets mapped | The share of the function's services seen in telemetry. Unknown while no call between services is observed |
+| `dora.art8.5` | Processes that depend on ICT third-party providers, and the links to the providers behind critical or important functions | A verified record, for critical or important functions |
+| `dora.art8.6` | Inventories updated periodically and on each major change | A verified record |
+| `dora.art8.7` | Legacy ICT systems risk-assessed yearly, and before and after each new connection | A verified record. Not asked of a microenterprise |
+
+- `dora.art8.1` is a gap for each function that no record covers. A
+  `last_assessed` date on a function is a declaration, so it never gives
+  more than Designed.
+- The other rows that count a record are attestations: each is unknown
+  until a verified record cites it, such as
+  `framework_refs: ["dora.art8.2"]`.
+
+> **Art. 8(5) and the Star Map.** The
+> [external peers](star-map.md#external-peers) of the Star Map, such as
+> databases, brokers and vendor APIs, can help you find these links. A peer
+> is a technical endpoint, not an ICT third-party provider, and it is not
+> counted as evidence. A verified record that cites `dora.art8.5` is. The
+> DORA view shows this note in the evidence drawer of the row.
 
 ## What counts as a restore test
 

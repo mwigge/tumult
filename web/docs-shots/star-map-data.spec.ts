@@ -1,6 +1,10 @@
-// The pictures of docs/guides/star-map-data.md: the Star Map on a mocked
-// map whose edges come from each kind of source, light theme, 1440 px wide.
-// Run with `npm run shots:star-map` in web/.
+// The pictures of docs/guides/star-map-data.md and docs/guides/star-map.md:
+// the Star Map on a mocked map whose edges come from each kind of source,
+// light theme, 1440 px wide. The pictures of an external peer and of a
+// pair that is possibly the same add a peer and a second checkout service
+// to that map. The pictures of the landing page add a critical function
+// with no telemetry, and deployments that entity events report live,
+// expired or gone. Run with `npm run shots:star-map` in web/.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { join } from 'node:path';
@@ -43,10 +47,11 @@ function node(id: string, kind: string, label: string, parent: string | null, ov
         label,
         parent,
         env: ['org', 'entity', 'def'].includes(kind) ? null : 'prod',
-        tier: null,
+        tier: null as string | null,
         org_kind: kind === 'org' ? 'team' : null,
         criticality_weight: 1,
         conformance: null,
+        technology: null as string | null,
         last_seen_ns: null,
         posture: null,
         evidence: noEvidence,
@@ -54,12 +59,13 @@ function node(id: string, kind: string, label: string, parent: string | null, ov
         risks: noRisks,
         slo: null,
         slo_count: 0,
-        dora: null,
+        dora: null as { critical_functions: number; functions: string[] } | null,
         maturity: null,
         conflict: false,
         flags: [],
         rollup: null,
         declared: false,
+        liveness: null,
         children: 0,
         members: null,
         ...over,
@@ -150,7 +156,118 @@ const edges = [
     edge(LOSS, 'broke', QUEUE, 'evidence'),
 ];
 
-function starmap(query: URLSearchParams) {
+type Pair = {
+    a: string;
+    b: string;
+    reasons: { signal: string; value: string | null; shared: number | null; of: number | null }[];
+};
+
+/** What one mocked `GET /api/starmap` holds. */
+interface Fixture {
+    nodes: ReturnType<typeof node>[];
+    edges: ReturnType<typeof edge>[];
+    pairs: Pair[];
+}
+
+const BASE: Fixture = { nodes, edges, pairs: [] };
+
+// A database that two services call and no run tests, reached by two
+// functions of the register, and a second name for checkout.
+const PAYMENTS_DB = 'ext:payments-db';
+const CHECKOUT_SVC_2 = 'svc:checkout-svc';
+const important = (n: ReturnType<typeof node>) =>
+    n.id === 'ent:cif-0003' ? { ...n, tier: 'important' } : n;
+
+const PEERS: Fixture = {
+    nodes: [
+        ...nodes.map(important),
+        node(PAYMENTS_DB, 'ext', 'payments-db', CHECKOUT_SVC, {
+            technology: 'postgresql',
+            gap: 'missing',
+            dora: { critical_functions: 2, functions: ['ent:cif-0002', 'ent:cif-0003'] },
+            risks: { ...noRisks, open: 1, worst: 'medium' },
+        }),
+        node(CHECKOUT_SVC_2, 'service', 'checkout-svc', 'sys:prod/checkout', seen),
+    ],
+    edges: [
+        ...edges,
+        edge(CHECKOUT_SVC, 'calls', PAYMENTS_DB, 'observed', {
+            weight: 860,
+            errors: 2,
+            avg_duration_ns: 1_800_000,
+        }),
+        edge(QUEUE_SVC, 'calls', PAYMENTS_DB, 'observed', {
+            weight: 312,
+            errors: 0,
+            avg_duration_ns: 900_000,
+        }),
+        edge(CHECKOUT_SVC_2, 'implements', 'ent:cif-0003', 'telemetry'),
+    ],
+    pairs: [
+        {
+            a: CHECKOUT_SVC,
+            b: CHECKOUT_SVC_2,
+            reasons: [
+                { signal: 'k8s_deployment', value: 'shop/checkout', shared: 1, of: 1 },
+                { signal: 'name', value: 'checkout', shared: null, of: null },
+            ],
+        },
+    ],
+};
+
+// A critical function of the register that sends no telemetry: declared,
+// a gap, with the system its manifest names below it and a service that
+// only the register names.
+const SILENT = 'ent:cif-0005';
+const SESSION_SVC = 'svc:session-store';
+const silent = node(SILENT, 'entity', 'cif-0005', 'org:platform/shop-team', {
+    tier: 'critical',
+    declared: true,
+    gap: 'missing',
+    rollup: {
+        systems: 1,
+        untested_systems: 1,
+        stale_systems: 0,
+        failed: 0,
+        risks_open: 0,
+        risks_suppressed: 0,
+        gaps: 1,
+    },
+});
+
+const REGISTER: Fixture = {
+    nodes: [
+        ...nodes.map((n) => (n.id === SILENT ? silent : n)),
+        node(SESSION_SVC, 'service', 'session-store', SILENT, { declared: true }),
+    ],
+    edges: [...edges, edge(SESSION_SVC, 'implements', SILENT, 'declared')],
+    pairs: [],
+};
+
+// Deployments that entity events report: checkout is live, the manifest
+// workload of session-cache has expired, and an old checkout-v1 that spans
+// still name is gone.
+const CHECKOUT_DEP = 'wl:shop/deployment/checkout';
+const OLD_DEP = 'wl:shop/deployment/checkout-v1';
+const expired = node(CACHE_WL, 'workload', 'session-cache', CACHE, { liveness: 'expired' });
+
+const DEPLOYMENTS: Fixture = {
+    nodes: [
+        ...nodes.map((n) => (n.id === CACHE_WL ? expired : n)),
+        node(CHECKOUT_DEP, 'workload', 'checkout', CHECKOUT_SVC, { liveness: 'live' }),
+        node(OLD_DEP, 'workload', 'checkout-v1', CHECKOUT_SVC, { liveness: 'gone' }),
+    ],
+    edges: [
+        ...edges,
+        edge(CHECKOUT_SVC, 'runs_on', CHECKOUT_DEP, 'telemetry'),
+        edge(CHECKOUT_SVC, 'runs_on', OLD_DEP, 'telemetry'),
+    ],
+    pairs: [],
+};
+
+function starmap(query: URLSearchParams, map: Fixture) {
+    const { nodes, edges, pairs } = map;
+    const own = nodes.filter((n) => n.kind !== 'entity');
     return {
         as_of_ns: NOW_NS,
         range: query.get('range') ?? '7d',
@@ -166,14 +283,15 @@ function starmap(query: URLSearchParams) {
             edges: edges.length,
             pruned: 0,
             clustered: 0,
-            risks_open: 1,
+            risks_open: own.reduce((sum, n) => sum + n.risks.open, 0),
             risks_suppressed: 0,
             risks_unplaced: 0,
-            gaps: 2,
+            gaps: nodes.filter((n) => n.gap !== null).length,
         },
         nodes,
         edges,
         clusters: [],
+        possibly_same: { pairs, truncated: false },
     };
 }
 
@@ -235,12 +353,12 @@ class Missing {
     constructor(readonly error: string) {}
 }
 
-function answer(url: URL): unknown {
+function answer(url: URL, map: Fixture): unknown {
     const path = url.pathname;
     if (path === '/api/me') {
         return { auth_required: false, authenticated: true, username: null, role: null };
     }
-    if (path === '/api/starmap') return starmap(url.searchParams);
+    if (path === '/api/starmap') return starmap(url.searchParams, map);
     if (path === '/api/experiments') {
         const target = url.searchParams.get('target');
         const rows = target === 'message-queue' ? runs : [];
@@ -290,14 +408,14 @@ function answer(url: URL): unknown {
 }
 
 /** Open the Star Map on the mocked map, drawn and settled. */
-async function open(page: Page, query = '') {
+async function open(page: Page, query = '', map = BASE) {
     await page.addInitScript(() => localStorage.setItem('tumult.theme', 'light'));
     await installChartHooks(page);
     await page.clock.setFixedTime(NOW_MS);
     const missing: string[] = [];
     await page.route('**/api/**', async (route) => {
         const url = new URL(route.request().url());
-        const body = answer(url);
+        const body = answer(url, map);
         if (body === undefined) {
             missing.push(url.pathname);
             await route.fulfill({ status: 404, json: { error: 'no mock' } });
@@ -319,7 +437,7 @@ async function open(page: Page, query = '') {
                 return option?.series?.[0]?.data?.length ?? 0;
             }),
         )
-        .toBe(nodes.length);
+        .toBe(map.nodes.length);
     // The layout settles and the drawer loads its rows.
     await page.waitForTimeout(800);
     expect(missing).toEqual([]);
@@ -381,4 +499,54 @@ test('a system known from a manifest only says so', async ({ page }) => {
         path: join(OUT, 'starmap-data-declared.png'),
         animations: 'disabled',
     });
+});
+
+test('an external peer shows its technology and the functions that reach it', async ({ page }) => {
+    await open(page, `?sel=${encodeURIComponent(PAYMENTS_DB)}`, PEERS);
+    const drawer = page.getByTestId('starmap-drawer');
+    await expect(drawer.getByText('postgresql')).toBeVisible();
+    await expect(drawer.getByText('critical functions')).toBeVisible();
+    await expect(drawer.getByText('it is not a count of providers')).toBeVisible();
+    await page.screenshot({ path: join(OUT, 'starmap-ext-peer.png'), animations: 'disabled' });
+});
+
+test('two names of one service are listed as possibly the same', async ({ page }) => {
+    await open(page, `?sel=${encodeURIComponent(CHECKOUT_SVC)}`, PEERS);
+    const drawer = page.getByTestId('starmap-drawer');
+    const same = drawer.locator('section', {
+        has: page.getByRole('heading', { name: 'Possibly the same' }),
+    });
+    await expect(same.getByText(CHECKOUT_SVC_2)).toBeVisible();
+    await expect(same.getByText('A person decides; nothing is merged.')).toBeVisible();
+    // The picture is the drawer from its top down to the end of the list.
+    const top = await drawer.boundingBox();
+    const end = await same.boundingBox();
+    if (!top || !end) throw new Error('the drawer has no box');
+    const clip = {
+        x: top.x - 12,
+        y: top.y - 12,
+        width: top.width + 24,
+        height: end.y + end.height - top.y + 24,
+    };
+    await page.screenshot({
+        path: join(OUT, 'starmap-possibly-same.png'),
+        clip,
+        animations: 'disabled',
+    });
+});
+
+test('a critical function with no telemetry still shows', async ({ page }) => {
+    await open(page, `?sel=${encodeURIComponent(SILENT)}`, REGISTER);
+    const drawer = page.getByTestId('starmap-drawer');
+    await expect(drawer.getByText('critical', { exact: true })).toBeVisible();
+    await expect(drawer.getByText('1 of 1 system untested')).toBeVisible();
+    await expect(drawer.getByText('Known from a declaration only')).toBeVisible();
+    await page.screenshot({ path: join(OUT, 'starmap-register.png'), animations: 'disabled' });
+});
+
+test('a deployment that entity events report deleted says gone', async ({ page }) => {
+    await open(page, `?sel=${encodeURIComponent(OLD_DEP)}`, DEPLOYMENTS);
+    const drawer = page.getByTestId('starmap-drawer');
+    await expect(drawer.getByText('gone: entity events reported it deleted')).toBeVisible();
+    await page.screenshot({ path: join(OUT, 'starmap-deployments.png'), animations: 'disabled' });
 });

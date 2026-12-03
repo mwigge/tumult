@@ -6,6 +6,73 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [3.0.8] - 2026-12-02
+
+This release grows the Star Map with ideas from a study of NVIDIA
+auto-ontology, by rules and with no model. The map shows the databases,
+brokers and vendor APIs that your services call, every function of the
+register and Kubernetes deployments with their liveness. It counts the
+critical functions behind each external peer and lists nodes that may be
+one thing under two names, and a suggestion is never evidence. DORA gains
+the Art. 8 rows, and `org.yaml` loads without a restart. There is no schema
+change: the lake stays at v28, so 3.0.7 and 3.0.8 open the same lake. Read
+the [3.0.8 release notes](docs/releases/3.0.8.md).
+
+### Added
+
+- Star Map: external peers. A database, a broker or a vendor API that a service calls, but that sends no span of its own, is a node `ext:<peer>`. Each `calls` edge to it is observed, with its call and error counts. The node is in the smallest environment of its callers and under its busiest caller.
+- A client span that no span answers names its peer by the first of `server.service.name`, `service.peer.name`, `peer.service`, `db.namespace` and `server.address`, in lower case and without its port. `db.system.name` is only the technology of the peer, shown in the drawer, so two databases stay two nodes. The client spans of the runner services, `tumult` and `tumult-mcp`, name no peer. The map reads at most 5,000 pairs of caller and peer and says `truncated` when there are more.
+- A called peer is a gap on the Star Map until a system of the same name has evidence.
+- Star Map: the function register of `org.yaml`, read from the lake. Each active function is an entity with its tier, also when it sends no telemetry. It shows as declared, and as a gap when nothing tests it.
+- A service that the register names `implements` its function: each service on the map that a `services` glob matches, and each name with no `*`, shown as a declared service when it sends nothing.
+- Star Map: Kubernetes deployments from entity events, when `KRONIKA_ENTITY_EVENTS` is on. Each deployment is a workload, `wl:<namespace>/deployment/<name>`, joined to the manifest workload of that name or made new, and the services whose spans name its `k8s.namespace.name` and `k8s.deployment.name` run on it. With the flag off the map reads no entities, also none stored before. Hosts are not on the map yet.
+- A new `liveness` field on every Star Map node says `live`, `expired` or `gone`. The map draws an expired or a gone workload dimmed with a dashed ring, and the tooltip and drawer say which.
+- Star Map: concentration. An external peer counts the critical or important functions of the register that reach it: one of their services calls the peer, directly or through other services, in at most four calls. The count and up to ten function ids are in the `dora` block of the node; every other node keeps `dora: null`. The tooltip and drawer show the count, and the risk lens rings a peer that two or more of these functions reach. It supports a concentration review; it is not a count of ICT third-party providers.
+- Star Map: "possibly the same". A new `possibly_same` field of `/api/starmap` lists nodes that may be one thing under two names: two services that report the same Kubernetes namespace and deployment, or two services, two external peers, or a service and a peer, whose names match once case, separators and one suffix such as `-svc` are left out. Shared call neighbours support a pair but never make one alone. The list holds at most 100 pairs and says `truncated` when there are more.
+- The drawer of a node in such a pair lists the other node and the reasons. A pair is a suggestion, never evidence: it changes no node, edge, gap or score, nothing is merged, and a person decides.
+- Risks: an external peer that nothing tests is an `untested_dependency` with the subject `external`, such as "payments-db is called by 2 service(s) but never tested", with the evidence `callers` and `calls`. Its id differs from that of a service of the same name. A run against a system of the peer's name, in any case, clears it and the gap. `/api/risks`, `/api/posture` and `/api/risks/{id}/recommend` list it, and the risk lens puts it on the `ext` node, never on a service of the same name.
+- The risk list reads the calls to peers of the last 7 days, the default range of the Star Map. A map reads them in its own range, so a peer risk on a map always has its node.
+- `tumult topology suggest` proposes a topology TOML: the declared topology as it is, plus each call between services it does not declare as a `depends_on` entry with a comment such as `# observed: 120 calls in 7d, 2 errors`. `--range` takes `24h`, `7d` (default), `14d` or `30d`, and `--output` writes the file. Calls to external peers are left out, since an import would make them services. Nothing is stored: an edge is declared only after a person imports the file with `tumult topology import`.
+- `tumult topology suggest` asks the daemon (`--daemon-url` or `TUMULT_DAEMON_URL`, with `TUMULT_DAEMON_TOKEN`). With no daemon it reads a stopped lake read-only; beside a running `tumultd` it stops with the one-writer error and names `TUMULT_DAEMON_URL`.
+- `GET /api/topology/suggest?range=` (Operator, unscoped principals only) serves the same file as `application/toml`.
+- `tumult org check <FILE>` checks an org file offline with the two parsers of the daemon, the org tree and the function register. It prints how many units, assignments and functions the file declares, and exits `1` with the reason on an error. It opens no lake, so it works next to a running daemon.
+- `POST /api/org` (Admin, no environment scopes) takes an org file, checks it the same way (400 with the reason), puts it in place of the daemon's org file in one step and reads it at once, so the next Star Map shows the new units and owners. The answer has the counts. A read-only org file, as the demo mounts it, or no org file, answers 409 with the reason, and nothing changes. The functions reach the lake at the next register reload.
+- DORA: Art. 8 (identification) is in the requirement registry, version `2026.12`, for entities under the full framework. `dora.art8.1` asks for each registered function a verified record that cites it within the year, `dora.art8.4` reads the observed topology, and `dora.art8.2`, `dora.art8.3`, `dora.art8.5`, `dora.art8.6` and `dora.art8.7` are attestation rows. 8(3) and 8(7) spare microenterprises. Under the simplified framework every Art. 8 row is not applicable (Art. 16(1)).
+- DORA: Art. 8(5) is an attestation row on critical or important functions. A provider is a party to a contract and an external peer of the Star Map is a technical endpoint, so the peers are not counted as evidence.
+- DORA: a requirement row may carry a note for the reader. `GET /api/dora` and `GET /api/dora/{article}` return it as `help`, null for a row without one, and the evidence drawer of the DORA view shows it. The Art. 8(5) note says the Star Map peers can help find the links, but are not providers and are not evidence.
+- Demo: the demo app sends a client span for each database query, with `db.system.name=postgresql` and `db.namespace=orders`, and reports in the environment `demo`, so the demo map shows the external peer `ext:orders`.
+- Docs: a Concepts page, "Ideas from auto-ontology": what NVIDIA auto-ontology is, why Tumult took its ideas and not its software, and what 3.0.8 built.
+- Docs: a reference page, "Star Map mapping", puts each node kind and relation next to OpenTelemetry, Backstage, Dynatrace and the DORA register of information. It lists the peer keys in order, the keys 3.0.8 does not read, and why an ext node is not a DORA provider.
+- For developers:
+  - `StarRel::ALL` lists every Star Map relation. A test fails when a kind or a relation has no row on the mapping page.
+  - `scripts/proof/dora-score/otlp.py` takes `--kind client`, `--trace-id`, `--span-id` and `--parent-span-id`. Live proofs without docker: `scripts/proof/ext-peers/proof.sh`, `scripts/proof/topology-suggest/proof.sh` and `scripts/proof/dora-art8/`.
+  - `make demo-check` sends the traces of the demo to the daemon of its Krönika stack through a second traces pipeline of the demo collector (`docker/docker-compose.demo-check.yml`), and sets the collector back at the end. The pipelines to SigNoz stay as they are.
+  - `scripts/starmap-check.py --ext-peers` asks for an external peer of technology `postgresql` that a service calls, and for none that the runner calls or that is named after a system it tests. `make demo-check` passes it.
+
+### Changed
+
+- `GET /api/starmap`: every node has a `technology` and a `liveness` field, `null` unless a peer or entity events set them. An external peer that critical or important functions reach has a `dora` object. The answer has `possibly_same`, empty when there is no pair.
+- `org.yaml` units and assignments reload without a restart. The daemon reads them on each reload of the org file (every minute, `KRONIKA_REGISTER_RELOAD_INTERVAL`), as it reads the function register. An edit shows on the Star Map, in `/api/scores/tree` and in new reports, and a changed file clears the Star Map cache.
+- A refused `org.yaml` keeps the units and assignments of the last valid file, as it keeps the register. With no valid file to keep, as at start, the units of the refused file are used when they are valid on their own, else the tree is empty. The start log line `invalid org file; using empty tree` is gone; a refused file is logged once as `org file refused`, with the reason.
+- `tumult topology import` replaces the declared services too, not only the edges. A service that the new file leaves out is no longer declared, so `tumult topology map`, `tumult topology suggest` and the MCP topology tools stop showing it as declared, and its node is deleted when nothing else links to it. A service that a run targets keeps its node, its runs and their evidence, without the owner and tier of the old file.
+- Star Map owners: the register's `org_unit` owns a function after telemetry and the `org.yaml` assignment. `owner_conflict` also flags an owner outside that unit; a team inside it agrees. A service that the register maps to two functions is not flagged as reporting two entity ids.
+- DORA: `dora.art28.8` (exit plan tested) binds critical or important functions only, as Art. 28(8) does. A function of the tier `other` no longer counts against it.
+- DORA: a full-framework entity carries seven more rows from the first day scored with the registry `2026.12`, so its coverage and its unknown share move until records cite the new rows. For example, coverage 0.94 and an unknown share of 0.05 become 0.87 and 0.15, while level 4 and index 4.44 hold. Stored days keep the registry version they were scored with.
+- Docs: the Star Map guide and the Star Map data page cover the new sources, with two new pictures: an external peer with its drawer, and the "Possibly the same" list. The DORA score guide has the Art. 8 rows and the scope of `dora.art28.8`. The two C4 views and the Star Map flow show the org file reload, `POST /api/org`, entity events, the register and the peer reader.
+- README and landing page: a section "The Star Map finds what you did not declare" shows an external peer, a critical function with no telemetry, the "Possibly the same" list and a deployment that is gone.
+- For developers:
+  - The call statement of the Star Map moved to `tumult_lake::calls`, so the map and the suggestion read the same calls.
+  - The web layout puts external peers on ring 5 with workloads, as the server does.
+  - Dependencies: libc 0.2.191. CI: actions/deploy-pages 5.0.1.
+
+### Fixed
+
+- A function marked `retired: true` in `org.yaml` is stored as inactive, so the DORA view, the evidence pack and the DR history leave it out, and an export of the register writes the mark back. Before, it was stored as active. A function retired in a later edit turns inactive at the next sync, and one brought back turns active again, with the same register code.
+- `tumult topology import` runs in one transaction: an import that fails leaves the declared topology as it was.
+- The DORA view says that only the Art. 28(3) row is unknown while the register of information is not connected, not every Art. 28 row.
+- For developers:
+  - The timing tests that could fail on a slow CI runner wait on what the probe saw, not on a fixed time, and the open of a missing store counts its pauses instead of timing them.
+
 ## [3.0.7] - 2026-12-01
 
 This release puts the SQL of the lake on one standard. The lake runs its

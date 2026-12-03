@@ -220,6 +220,8 @@ pub async fn auth_middleware(
             // Global resources have no environment ownership; scoped identities
             // must not export all evidence, configure global event sinks, or
             // grant themselves broader scopes through user/token administration.
+            // Nor may they replace the org file, whose units and functions
+            // belong to every environment.
             let global_resource = [
                 "/report",
                 "/api/users",
@@ -227,6 +229,8 @@ pub async fn auth_middleware(
                 "/api/webhooks",
                 "/api/lake",
                 "/api/import/journal",
+                "/api/org",
+                "/api/topology/suggest",
             ]
             .iter()
             .any(|prefix| path == *prefix || path.starts_with(&format!("{prefix}/")));

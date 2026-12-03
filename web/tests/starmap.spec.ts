@@ -53,6 +53,7 @@ function node(id: string, kind: string, label: string, parent: string | null, ov
         flags: [],
         rollup: null,
         declared: false,
+        liveness: null,
         children: 0,
         members: null,
         ...over,
@@ -179,6 +180,7 @@ const whole = (query: URLSearchParams) => ({
         gaps: 1,
     },
     clusters: [],
+    possibly_same: { pairs: [], truncated: false },
 });
 
 const run = (id: string, name: string, status: string) => ({
@@ -1004,12 +1006,65 @@ test('the drawer opens the Manual page and the DR page on its system', async ({ 
     await expect(page.getByTestId('manual-target')).toHaveCount(0);
 });
 
+test('the drawer says a register function that sends nothing is known from a declaration only', async ({
+    page,
+}) => {
+    const silent = node('ent:cif-0042', 'entity', 'cif-0042', 'org:platform/data-team', {
+        tier: 'critical',
+        gap: 'missing',
+        declared: true,
+    });
+    await mock(page, [], true, {
+        nodes: [...nodes, silent],
+        edges: [...edges, edge('org:platform/data-team', 'owns', 'ent:cif-0042')],
+    });
+    await page.goto('/starmap?sel=ent%3Acif-0042');
+    const drawer = page.getByTestId('starmap-drawer');
+    await expect(drawer).toContainText('Known from a declaration only; not seen in telemetry.');
+    await expect(drawer).toContainText('critical');
+    await expect(drawer).toContainText('no evidence');
+});
+
+test('the drawer of a node in a pair lists the other node, and no other place does', async ({
+    page,
+}) => {
+    const twins = [
+        node('svc:checkout', 'service', 'checkout', 'org:(unassigned)'),
+        node('svc:checkout-svc', 'service', 'checkout-svc', 'org:(unassigned)'),
+    ];
+    const pair = {
+        a: 'svc:checkout',
+        b: 'svc:checkout-svc',
+        reasons: [
+            { signal: 'k8s_deployment', value: 'shop/checkout', shared: 1, of: 1 },
+            { signal: 'name', value: 'checkout', shared: null, of: null },
+        ],
+    };
+    await mock(page, [], true, {
+        nodes: [...nodes, ...twins],
+        possibly_same: { pairs: [pair], truncated: false },
+    });
+    await page.goto('/starmap?sel=svc%3Acheckout-svc');
+    const drawer = page.getByTestId('starmap-drawer');
+    await expect(drawer.getByRole('heading', { name: 'Possibly the same' })).toBeVisible();
+    await expect(drawer).toContainText('svc:checkout');
+    await expect(drawer).toContainText('both report the Kubernetes deployment shop/checkout');
+    await expect(drawer).toContainText('A person decides; nothing is merged.');
+    await expect(page.getByText('Possibly the same')).toHaveCount(1);
+
+    await page.goto('/starmap?sel=sys%3Ademo%2Fmessage-queue');
+    await expect(page.getByTestId('starmap-drawer')).toContainText('message-queue');
+    await expect(page.getByText('Possibly the same')).toHaveCount(0);
+});
+
 test('the drawer explains flags and what an entity hides', async ({ page }) => {
     await mock(page, []);
     await page.goto('/starmap?sel=ent%3ACIF-9');
     const drawer = page.getByTestId('starmap-drawer');
     await expect(drawer).toContainText('the entity id does not follow the agreed form');
-    await expect(drawer).toContainText('telemetry and org.yaml name different owners');
+    await expect(drawer).toContainText(
+        'telemetry, org.yaml and the function register name different owners',
+    );
     await expect(drawer).toContainText('5 of 6 systems untested');
     await expect(drawer).toContainText('5 gaps, 2 failed runs, 3 open risks, 1 suppressed');
 });

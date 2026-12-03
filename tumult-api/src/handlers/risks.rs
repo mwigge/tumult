@@ -32,6 +32,7 @@ use tumult_risk::{
     Report, Suppression, TargetEvidence, Verdict,
 };
 
+use super::starmap::{self, Window};
 use crate::auth::Principal;
 use crate::error::{bad_request, forbidden, not_found, unavailable, ApiError};
 use crate::sql_util::{bound_rows, env_trace_exists, internal, now_ns, with_reader};
@@ -41,6 +42,10 @@ const DAY_NS: i64 = 86_400 * 1_000_000_000;
 const MAX_REASON_CHARS: usize = 500;
 const MAX_EXPIRY_DAYS: u32 = 3650;
 const TOP_RISKS: usize = 5;
+/// How far back the risk list reads calls to external peers: the default
+/// range of the Star Map, so the list and the default map name the same
+/// peers. A map reads them in its own window.
+const PEER_WINDOW_NS: i64 = 7 * DAY_NS;
 
 #[derive(Deserialize)]
 pub(crate) struct ScopeQuery {
@@ -133,6 +138,22 @@ fn dependencies_sql(envs: &[String]) -> Bound {
          GROUP BY 1 ORDER BY 1"
     );
     Bound { sql, binds }
+}
+
+/// The external peers called in `window`, by the peer rule of the Star
+/// Map (`starmap::peers_sql`), one row per peer: how many services call
+/// it and how often.
+fn peer_dependencies_sql(window: &Window) -> Bound {
+    let peers = starmap::peers_sql(window);
+    let sql = format!(
+        "SELECT p.peer AS service, COUNT(*) AS callers, CAST(SUM(p.calls) AS BIGINT) AS calls \
+         FROM ({}) AS p GROUP BY 1 ORDER BY 1",
+        peers.sql
+    );
+    Bound {
+        sql,
+        binds: peers.binds,
+    }
 }
 
 /// Discipline of an automated run from its stored kind: chaos when the
@@ -313,7 +334,17 @@ fn targets_from(
 /// Callee services in the span call graph with how many distinct services
 /// call them and how often: the "untested dependency" rule's input.
 fn dependencies(reader: &Reader, envs: &[String]) -> Result<Vec<Dependency>, String> {
-    let rows = bound_rows(reader, &dependencies_sql(envs))?;
+    callees(reader, &dependencies_sql(envs), false)
+}
+
+/// The external peers called in `window`, as input of the same rule.
+fn peer_dependencies(reader: &Reader, window: &Window) -> Result<Vec<Dependency>, String> {
+    callees(reader, &peer_dependencies_sql(window), true)
+}
+
+/// The callee rows of `stmt`; `external` says whether they are peers.
+fn callees(reader: &Reader, stmt: &Bound, external: bool) -> Result<Vec<Dependency>, String> {
+    let rows = bound_rows(reader, stmt)?;
     Ok(rows
         .iter()
         .filter_map(|row| {
@@ -321,6 +352,7 @@ fn dependencies(reader: &Reader, envs: &[String]) -> Result<Vec<Dependency>, Str
                 service: str_of(row, "service")?,
                 callers: row.get("callers").and_then(Value::as_u64).unwrap_or(0),
                 calls: row.get("calls").and_then(Value::as_u64).unwrap_or(0),
+                external,
             })
         })
         .collect())
@@ -419,10 +451,12 @@ fn dr_register(
 
 /// Assemble the scanner inputs from the lake and the manifests directory.
 /// `params` are the house parameters in force: they give the discipline
-/// of a manual record.
+/// of a manual record. Calls to external peers are read from
+/// `peers_from_ns` to `as_of_ns`: a Star Map passes its own window.
 pub(crate) fn gather(
     reader: &Reader,
     as_of_ns: i64,
+    peers_from_ns: i64,
     envs: &[String],
     manifests_dir: Option<&FsPath>,
     params: &HouseParams,
@@ -441,10 +475,17 @@ pub(crate) fn gather(
         }
         None => (Vec::new(), Vec::new()),
     };
+    let peers = Window {
+        from_ns: peers_from_ns,
+        to_ns: as_of_ns,
+        envs: envs.to_vec(),
+    };
+    let mut called = dependencies(reader, envs)?;
+    called.extend(peer_dependencies(reader, &peers)?);
     Ok(Inputs {
         as_of_ns,
         targets: targets_from(&card.experiments, &kinds, &verdicts),
-        dependencies: dependencies(reader, envs)?,
+        dependencies: called,
         definitions: definitions(reader)?,
         workloads,
         budgets,
@@ -505,7 +546,14 @@ pub(crate) async fn scan_for(
     let manifests_dir: Option<PathBuf> = state.manifests_dir().cloned();
     let params = state.score_runtime().params();
     with_reader(&state.db_path, move |reader| {
-        let inputs = gather(reader, as_of_ns, &envs, manifests_dir.as_deref(), &params)?;
+        let inputs = gather(
+            reader,
+            as_of_ns,
+            as_of_ns - PEER_WINDOW_NS,
+            &envs,
+            manifests_dir.as_deref(),
+            &params,
+        )?;
         let report = tumult_risk::scan(&inputs);
         Ok((inputs, report))
     })
@@ -647,6 +695,11 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         verdicts_sql(&ids),
         dependencies_sql(&[]),
         dependencies_sql(&["prod".to_string()]),
+        peer_dependencies_sql(&Window {
+            from_ns: 0,
+            to_ns: DAY_NS,
+            envs: vec!["prod".to_string()],
+        }),
     ]
 }
 
@@ -875,7 +928,7 @@ functions:
         let now = now_ns();
 
         let params = HouseParams::default();
-        let inputs = gather(&reader, now, &[], None, &params).expect("risk inputs");
+        let inputs = gather(&reader, now, now - DAY_NS, &[], None, &params).expect("risk inputs");
         let request = tumult_compliance::dora::loader::Request {
             envs: &[],
             lei: None,

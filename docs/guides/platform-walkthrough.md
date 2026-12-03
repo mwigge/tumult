@@ -29,8 +29,8 @@ of faults, for the time range you pick.
 
 ### Star Map
 
-Everything in one graph: organisation, systems, services, workloads and
-experiments. Switch the lens to colour the nodes by evidence, by risk or by
+Everything in one graph: organisation, systems, services, the databases
+and other external peers they call, workloads and experiments. Switch the lens to colour the nodes by evidence, by risk or by
 telemetry quality. Double-click a node to focus on it; the drawer shows its
 evidence. More in the [Star Map guide](star-map.md).
 

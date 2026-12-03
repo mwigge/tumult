@@ -1099,8 +1099,8 @@ been cleared for every commercial, promotional, or redistributive use.</metadata
           <text x="224" y="509.3" class="t-muted" font-size="8" text-anchor="middle">org units, owners</text>
         </g>
 
-        <g id="node-lake" data-node-id="lake" data-node-label="DuckDB lake" tabindex="0" role="button" aria-label="Focus DuckDB lake, services, calls, runs, Inputs" aria-pressed="false" data-node-kind="database" data-node-sublabel="services, calls, runs" data-node-context="Inputs">
-          <title>DuckDB lake · services, calls, runs · Inputs</title>
+        <g id="node-lake" data-node-id="lake" data-node-label="DuckDB lake" tabindex="0" role="button" aria-label="Focus DuckDB lake, spans, register, runs, Inputs" aria-pressed="false" data-node-kind="database" data-node-sublabel="spans, register, runs" data-node-context="Inputs">
+          <title>DuckDB lake · spans, register, runs · Inputs</title>
           <rect x="302" y="465" width="92" height="52" rx="8" class="c-mask"/>
           <rect x="302" y="465" width="92" height="52" rx="8" class="c-database" data-animate="node" style="--step: 12; --flow-node-name: archify-relay-node-0;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(308 471) scale(0.6875)">
@@ -1108,7 +1108,7 @@ been cleared for every commercial, promotional, or redistributive use.</metadata
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
           <text data-node-label="" x="348" y="499.2" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">DuckDB lake</text>
-          <text x="348" y="512.5" class="t-muted" font-size="6.6" text-anchor="middle">services, calls, runs</text>
+          <text x="348" y="512.5" class="t-muted" font-size="6.6" text-anchor="middle">spans, register, runs</text>
         </g>
 
         <g id="node-manifests" data-node-id="manifests" data-node-label="Kubernetes manifests" tabindex="0" role="button" aria-label="Focus Kubernetes manifests, workloads, Inputs" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="workloads" data-node-context="Inputs">

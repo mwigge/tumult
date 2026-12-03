@@ -115,6 +115,42 @@ class DistributionTests(unittest.TestCase):
         standby = compose.split("    container_name: demo-postgres-standby", 1)[1]
         self.assertIn("pg_basebackup -h demo-postgres", standby.split("\n\n", 1)[0])
 
+    def test_demo_app_reports_in_the_environment_of_the_demo(self):
+        # The Star Map of demo-check reads env=demo: the calls of the app
+        # to its database show there only from an app in that environment.
+        compose = (ROOT / "docker/docker-compose.demo.yml").read_text()
+        app = compose.split("    container_name: demo-app", 1)[1].split("\n\n", 1)[0]
+        attrs = re.search(r"^\s+OTEL_RESOURCE_ATTRIBUTES: (.+)$", app, re.M)
+        self.assertIsNotNone(attrs, "demo-app sets OTEL_RESOURCE_ATTRIBUTES")
+        self.assertIn("deployment.environment.name=demo", attrs[1].split(","))
+
+    def test_the_check_collector_adds_a_traces_pipeline_and_keeps_the_others(self):
+        # demo-check makes the collector of the demo again with a second
+        # config. The collector merges it into the first, and a pipeline it
+        # names again would replace the one to SigNoz.
+        overlay = (ROOT / "docker/docker-compose.demo-check.yml").read_text()
+        service = overlay.split("  tumult-collector:\n", 1)[1]
+        self.assertIn(
+            '["--config=/etc/otelcol-contrib/config.yaml", '
+            '"--config=/etc/otelcol-contrib/check.yaml"]',
+            service,
+        )
+        self.assertIn(
+            "- ./tumult-collector/check.yaml:/etc/otelcol-contrib/check.yaml:ro",
+            service,
+        )
+        check = (ROOT / "docker/tumult-collector/check.yaml").read_text()
+        pipelines = check.split("\n  pipelines:\n", 1)[1]
+        self.assertEqual(re.findall(r"^    (\S+):$", pipelines, re.M), ["traces/check"])
+        self.assertIn("      exporters: [otlphttp/check]\n", pipelines)
+        exporters = check.split("\nexporters:\n", 1)[1].split("\n\n", 1)[0]
+        self.assertEqual(re.findall(r"^  (\S+):$", exporters, re.M), ["otlphttp/check"])
+        config = (ROOT / "docker/tumult-collector/config.yaml").read_text()
+        traces = config.split("\n    traces:\n", 1)[1].split("\n\n", 1)[0]
+        self.assertIn(
+            "exporters: [clickhouse, otlp/signoz, debug, spanmetrics]", traces
+        )
+
     def test_mcp_image_runs_the_server_under_the_init_of_its_base(self):
         # The MCP image is built on the CLI image, which installs tini.
         image = (ROOT / "docker/Dockerfile.tumult-mcp").read_text()

@@ -1,0 +1,18 @@
+# Added to config.yaml while `make demo-check` runs (see
+# docker/docker-compose.demo-check.yml): the traces also go to the daemon of
+# the check over OTLP/HTTP, with its ingest token. The collector merges this
+# file into config.yaml. It names no pipeline of config.yaml, so those stay
+# as they are.
+
+exporters:
+  otlphttp/check:
+    endpoint: ${env:CHECK_OTLP_ENDPOINT}
+    headers:
+      authorization: "Bearer ${env:CHECK_INGEST_TOKEN}"
+
+service:
+  pipelines:
+    traces/check:
+      receivers: [otlp, otelarrow]
+      processors: [memory_limiter, batch]
+      exporters: [otlphttp/check]

@@ -151,6 +151,18 @@ describe('layoutStar', () => {
         );
     });
 
+    it('puts an external peer on the ring of workloads, as the server does', () => {
+        const nodes = [
+            node('org:', 'org'),
+            node('svc:checkout', 'service', 'org:'),
+            node('wl:demo/deployment/checkout', 'workload', 'svc:checkout'),
+            node('ext:payments-db', 'ext', 'svc:checkout'),
+        ];
+        const positions = layoutStar(nodes, []);
+        const radius = (id: string) => Math.hypot(...positions.get(id)!);
+        expect(radius('ext:payments-db')).toBeCloseTo(radius('wl:demo/deployment/checkout'), 1);
+    });
+
     it('keeps 500 nodes at least the minimum distance apart', () => {
         const { nodes, edges } = estate();
         expect(nodes.length).toBe(500);

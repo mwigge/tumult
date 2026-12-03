@@ -44,7 +44,7 @@ image: /images/tumult-banner.png
     <a href="/blog/" class="btn-secondary-custom">Blog</a>
   </div>
   <p style="margin-top: 1rem; font-size: 0.95rem; color: var(--text-dim);">
-    Latest release: <a href="/releases/3.0.7.html" style="color: var(--copper);">3.0.7</a>
+    Latest release: <a href="/releases/3.0.8.html" style="color: var(--copper);">3.0.8</a>
   </p>
 </section>
 
@@ -77,12 +77,41 @@ image: /images/tumult-banner.png
 </section>
 
 <!-- ════════════════════════════════════════════════════ -->
+<!-- What you did not declare                             -->
+<!-- ════════════════════════════════════════════════════ -->
+<section class="arch-section" style="padding-bottom: 1rem;">
+  <h2>The Star Map finds what you did not declare</h2>
+  <p style="color: var(--text-dim); max-width: 720px; margin: 0 auto 1.5rem;">
+    A suggestion is never evidence: <code>tumult topology suggest</code> writes a file, and a person decides. Read
+    <a href="/concepts/auto-ontology.html" style="color: var(--copper);">ideas from auto-ontology</a>.
+  </p>
+</section>
+<section class="shots">
+  <div class="shot-card">
+    <img src="/images/3.0/screenshots/starmap-ext-peer.png" alt="The Star Map with the external peer payments-db open: its technology is postgresql, two critical functions reach it, and it has no evidence">
+    <div class="caption"><b>External peers</b>Databases and APIs your services call, and the critical functions that reach them.</div>
+  </div>
+  <div class="shot-card">
+    <img src="/images/3.0/screenshots/starmap-register.png" alt="The Star Map with the function cif-0005 open: tier critical, no evidence, known from a declaration only">
+    <div class="caption"><b>Every function</b>A critical function with no telemetry still shows.</div>
+  </div>
+  <div class="shot-card">
+    <img src="/images/3.0/screenshots/starmap-possibly-same.png" alt="The drawer of checkout: checkout-svc is possibly the same, since both report one Kubernetes deployment and their names match">
+    <div class="caption"><b>Possibly the same</b>Two names, maybe one thing. Nothing is merged.</div>
+  </div>
+  <div class="shot-card">
+    <img src="/images/3.0/screenshots/starmap-deployments.png" alt="The Star Map with the deployment checkout-v1 open: entity events reported it deleted, so it is drawn grey with a dashed ring">
+    <div class="caption"><b>Deployments</b>Live, expired or gone, from entity events.</div>
+  </div>
+</section>
+
+<!-- ════════════════════════════════════════════════════ -->
 <!-- A safe lake                                          -->
 <!-- ════════════════════════════════════════════════════ -->
 <section class="arch-section" style="padding-bottom: 1rem;">
   <h2>A safe lake</h2>
   <p style="color: var(--text-dim); max-width: 720px; margin: 0 auto 1.5rem;">
-    New in 3.0.7. Read
+    Read
     <a href="/operate/lake.html" style="color: var(--copper);">the lake and its upgrades</a>.
   </p>
   <img src="/images/3.0/diagrams/flow-lake-safety.svg" alt="One writer per lake: a second writer stops, a lake of a later build is refused, each upgrade copies the lake first, and read commands work beside the daemon">
@@ -90,7 +119,7 @@ image: /images/tumult-banner.png
 <section class="shots">
   <div class="shot-card">
     <img src="/images/3.0/screenshots/pass-rate.png" alt="The pass rate of each target on the Overview: a target whose runs were all aborted has none">
-    <div class="caption"><b>One pass rate</b>An aborted run proves nothing. The CLI, MCP and TUI agree with the web.</div>
+    <div class="caption"><b>One pass rate</b>An aborted run proves nothing.</div>
   </div>
   <div class="shot-card">
     <img src="/images/3.0/screenshots/dora-history.png" alt="The DORA history: level and index per quarter, and the register version each quarter was scored with">
@@ -104,28 +133,18 @@ image: /images/tumult-banner.png
 <section class="arch-section" style="padding-bottom: 1rem;">
   <h2>One look, light or dark, on any screen</h2>
   <p style="color: var(--text-dim); max-width: 720px; margin: 0 auto 1.5rem;">
-    One set of design tokens for every colour and size. See the
+    See the
     <a href="/reference/ui-standard.html" style="color: var(--copper);">UI standard</a>.
   </p>
 </section>
 <section class="shots">
   <div class="shot-card">
-    <img src="/images/3.0/screenshots/overview.png" alt="The Overview in the light theme">
-    <div class="caption"><b>Light</b>Pick a theme in the sidebar.</div>
-  </div>
-  <div class="shot-card">
     <img src="/images/3.0/screenshots/overview-dark.png" alt="The Overview in the dark theme">
-    <div class="caption"><b>Dark</b>The default.</div>
+    <div class="caption"><b>Light or dark</b>Pick a theme in the sidebar.</div>
   </div>
   <div class="shot-card">
     <img src="/images/3.0/ui-standard/phone-menu.png" alt="The Runs page on a phone, with the menu closed and open">
     <div class="caption"><b>On a phone</b>The sidebar folds into a menu.</div>
-  </div>
-  <div class="shot-card">
-    <img src="/images/3.0/tokens/swatch-light-chart-series.svg" alt="The chart colours of the light theme">
-    <img src="/images/3.0/tokens/swatch-dark-chart-series.svg" alt="The chart colours of the dark theme">
-    <img src="/images/3.0/ui-standard/focus-ring.png" alt="The focus ring of a field">
-    <div class="caption"><b>Easy to read</b>Chart colours, WCAG 2.2 AA contrast and a focus ring.</div>
   </div>
 </section>
 
@@ -155,7 +174,7 @@ image: /images/tumult-banner.png
 <!-- ════════════════════════════════════════════════════ -->
 <div class="section-heading">
   <h2>What you get</h2>
-  <p>Chaos testing is one source of evidence among several. Read
+  <p>Read
   <a href="/concepts/kinds-of-testing.html" style="color: var(--copper);">Kinds of testing</a> and
   <a href="/concepts/regulations.html" style="color: var(--copper);">Regulations</a>.</p>
 </div>
@@ -168,7 +187,7 @@ image: /images/tumult-banner.png
   <div class="feature-card">
     <span class="piece">Author &amp; run</span>
     <h3>Pick a fault, run it</h3>
-    <p>99 actions in 16 plugins: databases, Kafka, containers, Kubernetes, clouds, networks, hosts and clocks. A wizard writes the file.</p>
+    <p>99 actions in 16 plugins, from databases to clocks. A wizard writes the file.</p>
   </div>
   <div class="feature-card">
     <span class="piece">Govern</span>
@@ -198,12 +217,12 @@ image: /images/tumult-banner.png
   <div class="feature-card">
     <span class="piece">See it whole</span>
     <h3>Star Map</h3>
-    <p>Organisation, systems, services and workloads as <a href="/guides/star-map.html" style="color: var(--copper);">one graph</a>. Colour it by evidence, risk or telemetry quality.</p>
+    <p>Organisation, functions, services and what they call, as <a href="/guides/star-map.html" style="color: var(--copper);">one graph</a>. Colour it by evidence, risk or telemetry quality.</p>
   </div>
   <div class="feature-card">
     <span class="piece">Prove it</span>
     <h3>Reports</h3>
-    <p>PDF reports for management and audit, and an HTML page per run with <code>tumult report</code>. Evidence mapped to <a href="/concepts/regulations.html" style="color: var(--copper);">DORA, NIS2, ISO 27001, SOC 2 and more</a>. They do not certify compliance.</p>
+    <p>PDF reports for audit, and an HTML page per run. Evidence mapped to <a href="/concepts/regulations.html" style="color: var(--copper);">DORA, NIS2, ISO 27001, SOC 2 and more</a>. They do not certify compliance.</p>
   </div>
   <div class="feature-card">
     <span class="piece">Close the loop</span>
@@ -221,7 +240,7 @@ image: /images/tumult-banner.png
 <section class="features" style="padding-top: 1.5rem;">
   <div class="feature-card">
     <h3>Single binary</h3>
-    <p>The daemon holds the lake, the schedulers and the web UI in one file. The CLI is another. For macOS and Linux.</p>
+    <p>The daemon, with the lake and the web UI, is one file. The CLI is another. For macOS and Linux.</p>
   </div>
   <div class="feature-card">
     <h3>Memory safe</h3>
@@ -298,7 +317,7 @@ Targets:
 <section class="arch-section" style="padding-bottom: 1rem;">
   <h2>See it running</h2>
   <p style="color: var(--text-dim); max-width: 720px; margin: 0 auto 1.5rem;">
-    The web UI on demo data. The full tour:
+    The full tour:
     <a href="/guides/platform-walkthrough.html" style="color: var(--copper);">platform walkthrough</a>.
   </p>
 </section>
@@ -320,16 +339,8 @@ Targets:
     <div class="caption"><b>Performance</b>Did the new version get slower?</div>
   </div>
   <div class="shot-card">
-    <img src="/images/3.0/screenshots/starmap-focus.png" alt="Star Map focus: one system, its neighbours and its evidence">
-    <div class="caption"><b>Evidence drawer</b>One system: coverage, runs and gate verdict.</div>
-  </div>
-  <div class="shot-card">
     <img src="/images/3.0/screenshots/experiment-evidence.png" alt="The evidence of a run: objectives, steps, load and probe samples">
     <div class="caption"><b>Run evidence</b>Objectives, steps, load and probes.</div>
-  </div>
-  <div class="shot-card">
-    <img src="/images/3.0/screenshots/approvals.png" alt="Approvals queue: an approver reviews a pending run">
-    <div class="caption"><b>Approvals</b>Risky runs wait for a second person.</div>
   </div>
   <div class="shot-card">
     <img src="/images/3.0/screenshots/reports.png" alt="Reports page: an evidence pack as PDF">

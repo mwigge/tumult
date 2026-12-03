@@ -10,7 +10,10 @@ mod report_page;
 
 use std::path::{Path, PathBuf};
 
-use lab::{experiment, heal, inject, leave_marker, step, step_within, with_block, Lab};
+use lab::{
+    experiment, heal, inject, leave_marker, seen_by_the_probe, step, step_within, with_block, Lab,
+    UNTIL_SEEN,
+};
 use report_page::{
     between, card, card_labels, chart_script, columns, failed_rows, has_section, report,
     report_command, report_of, row, rows, section, words, written, GENERATED_TEXT,
@@ -137,14 +140,14 @@ regulatory:
 /// and its report.
 fn report_of_every_block() -> (Journal, String) {
     let lab = Lab::with_state("ok");
-    let method = [
-        // The probes read once a second: the read one second in sees the
-        // target down.
-        step("inject", "action", "echo down > state; sleep 1.5"),
-        heal(),
-    ]
-    .concat();
-    let definition = with_block(&experiment(&method, &leave_marker()), EVERY_BLOCK);
+    // The probes read once a second. The fault holds until a read saw the
+    // target down, and half a second more.
+    let fault = format!("echo down > state; {UNTIL_SEEN}; sleep 0.5");
+    let method = [step_within("inject", "action", &fault, 30.0), heal()].concat();
+    let definition = with_block(
+        &seen_by_the_probe(&experiment(&method, &leave_marker())),
+        EVERY_BLOCK,
+    );
     let output = lab
         .run_command(&definition)
         .env("TUMULT_OHA_BINARY", lab.oha_stand_in())
@@ -265,7 +268,7 @@ fn the_report_shows_the_objectives_and_the_load_of_the_run() {
     let (journal, html) = report_of_every_block();
 
     // The RTO runs from the read that saw the outage to the read after
-    // the heal: half a second or one and a half.
+    // the heal: half a second, the heal and one read.
     let objectives_of_run = journal.objectives.expect("a recovery target");
     let rto_s = objectives_of_run.rto_measured_s.expect("a measured rto");
     let measured = if rto_s < 1.0 {
