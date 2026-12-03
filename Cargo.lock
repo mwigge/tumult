@@ -8133,7 +8133,7 @@ dependencies = [
  "tumult-otlp",
  "tumult-test-utils",
  "uuid",
- "zstd 0.13.5",
+ "zstd 0.14.4",
 ]
 
 [[package]]
