@@ -377,6 +377,11 @@ fn render_agentic_report(
         .context("failed to determine analytics store path")?;
     let ingested = match tumult_lake::AnalyticsStore::open(&store_path) {
         Ok(store) => store.ingest_agentic_run(&analytics).unwrap_or(false),
+        // A lake with a writer in another process is an error to show:
+        // `false` reads as a run that the lake has already.
+        Err(tumult_lake::AnalyticsError::WriterLock(tumult_lake::LockError::InUse(in_use))) => {
+            return Err(in_use.into());
+        }
         Err(_) => false,
     };
 

@@ -11,8 +11,9 @@ summary: "Track what exists and for how long"
 An OpenTelemetry Collector can report the hosts, pods and deployments it
 sees as *entity events*. `tumultd` can store them as entities with a
 lifetime and tell you what exists, what went silent and what was deleted.
-This is off by default: the specification is still in Development, and
-the Star Map, the scores and the web UI do not read entities yet.
+This is off by default: the specification is still in Development. With
+it on, the Star Map shows each Kubernetes deployment and its liveness. The
+scores do not read entities yet.
 
 ![How entity events travel from the Collector into the lake](../images/3.0/diagrams/flow-entity-events.svg)
 

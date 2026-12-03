@@ -19,8 +19,9 @@ use tumult_forecast::ForecastError;
 use super::{nullable, number, produce, provenance_json, MS_NS, SECOND_NS};
 use crate::auth::Principal;
 use crate::error::{bad_request, not_found, ApiError};
-use crate::sql_util::{now_ns, sql_string, with_reader};
+use crate::sql_util::{bound_rows, now_ns, with_reader};
 use crate::ApiState;
+use tumult_lake::bind::{Binds, Bound};
 
 /// Observed steps in a row inside the band before a run counts as recovered.
 const STABLE_STEPS: usize = 3;
@@ -292,16 +293,7 @@ async fn load_samples(
     scopes: Vec<String>,
 ) -> Result<Option<(String, Vec<Value>)>, ApiError> {
     with_reader(&state.db_path, move |reader| {
-        let scope_predicate = crate::auth::scopes::run_scope_sql(&scopes);
-        let run = reader
-            .query_json_rows(&format!(
-                "SELECT r.experiment_id FROM runs r \
-                 LEFT JOIN (SELECT experiment_id, any_value(target_environment) AS env \
-                            FROM spans GROUP BY 1) e ON e.experiment_id = r.experiment_id \
-                 WHERE r.id = {} AND ({scope_predicate})",
-                sql_string(&run_id)
-            ))
-            .map_err(|e| e.to_string())?
+        let run = bound_rows(reader, &experiment_of_run_sql(&run_id, &scopes))?
             .into_iter()
             .next();
         let Some(run) = run else {
@@ -310,13 +302,7 @@ async fn load_samples(
         let Some(experiment_id) = run.get("experiment_id").and_then(Value::as_str) else {
             return Ok(Some((String::new(), Vec::new())));
         };
-        let rows = reader
-            .query_json_rows(&format!(
-                "SELECT probe_name, phase, ts_ns, value FROM probe_samples \
-                 WHERE experiment_id = {} ORDER BY ts_ns ASC",
-                sql_string(experiment_id)
-            ))
-            .map_err(|e| e.to_string())?;
+        let rows = bound_rows(reader, &samples_sql(experiment_id))?;
         Ok(Some((experiment_id.to_owned(), rows)))
     })
     .await
@@ -370,6 +356,40 @@ pub(crate) async fn run_impact(
         "provenance": provenance,
         "probes": probes,
     })))
+}
+
+/// The experiment of the run `run_id` when it is in the environments
+/// `scopes`.
+fn experiment_of_run_sql(run_id: &str, scopes: &[String]) -> Bound {
+    let mut binds = Binds::new();
+    let id = binds.text(run_id);
+    let scope_predicate = crate::auth::scopes::run_scope_sql(scopes, &mut binds);
+    let sql = format!(
+        "SELECT r.experiment_id FROM runs r {} \
+         WHERE r.id = {id} AND ({scope_predicate})",
+        crate::auth::scopes::run_telemetry_join()
+    );
+    Bound { sql, binds }
+}
+
+/// The probe samples of the experiment `experiment_id`, in time order.
+fn samples_sql(experiment_id: &str) -> Bound {
+    let mut binds = Binds::new();
+    let sql = format!(
+        "SELECT probe_name, phase, ts_ns, value FROM probe_samples \
+         WHERE experiment_id = {} ORDER BY ts_ns ASC",
+        binds.text(experiment_id)
+    );
+    Bound { sql, binds }
+}
+
+/// The statements of the run impact, for the SQL corpus.
+#[cfg(test)]
+pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
+    tumult_test_utils::sql_statements![
+        experiment_of_run_sql("run-1", &["prod".to_string()]),
+        samples_sql("exp-1"),
+    ]
 }
 
 #[cfg(test)]

@@ -11,14 +11,22 @@
 //!
 //! The graph is always bounded in time: without a `range` it covers the
 //! last seven days.
+//!
+//! `GET /api/topology/suggest?range=` is the proposal of `tumult topology
+//! suggest`: the declared topology, with each call between services of
+//! the window that it does not declare, as a topology TOML for a person to
+//! review. A suggestion is never evidence: nothing is stored, and an edge
+//! is declared only once a person imports the file.
 
-use crate::error::ApiError;
+use crate::error::{bad_request, ApiError};
 use axum::extract::{Query, State};
+use axum::http::header::CONTENT_TYPE;
 use axum::http::StatusCode;
-use axum::response::IntoResponse;
+use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use tumult_lake::bind::Binds;
 use tumult_lake::scope;
 
 use crate::auth::Principal;
@@ -79,61 +87,26 @@ pub(crate) async fn topology(
     let Some((cur, _)) = windows(range) else {
         return Err(bad(invalid_range(range)));
     };
-    let mut window = format!(" AND {}", w(cur.0, cur.1));
-    // Edge queries join spans to itself: qualify the window there, and
-    // bound the parent side too so the join never scans the whole table.
-    let mut cwindow = format!(
-        " AND c.ts_ns >= {} AND c.ts_ns < {to} AND p.ts_ns >= {} AND p.ts_ns < {to}",
-        cur.0,
-        cur.0 - PARENT_LOOKBACK_NS,
-        to = cur.1,
-    );
-    // Scoped principals see only the graph of their own environments.
-    window.push_str(&scope::and(env_trace_exists(
-        "spans",
-        &principal.env_scopes,
-    )));
-    cwindow.push_str(&scope::and(env_trace_exists("c", &principal.env_scopes)));
+    // A statement reads one of the two windows, and the values of that one.
+    let (mut binds, mut cbinds) = (Binds::new(), Binds::new());
+    let window = window_sql(cur, &principal.env_scopes, &mut binds);
+    let cwindow = call_window_sql(cur, &principal.env_scopes, &mut cbinds);
     let body = with_reader(&state.db_path, move |reader| {
-        let query = |sql: &str| reader.query_json_rows(sql).map_err(|e| e.to_string());
+        let query = |sql: &str, binds: &Binds| {
+            reader
+                .query_json_rows_bound(sql, binds.params())
+                .map_err(|e| e.to_string())
+        };
         // Nodes: one per service and one per tumult target, with health
         // aggregates over their spans.
-        let target_id = target_id_sql();
-        let svc = service_id_sql("service_name");
-        let (psvc, csvc) = (
-            service_id_sql("p.service_name"),
-            service_id_sql("c.service_name"),
-        );
-        let mut nodes = query(&format!(
-            "SELECT {svc} AS id, service_name AS name, 'service' AS type, \
-             COUNT(*) AS runs, COUNT(*) FILTER (WHERE status_code = 'Error') AS errors, \
-             AVG(duration_ns) AS avg_duration_ns \
-             FROM spans WHERE service_name <> ''{window} GROUP BY 1, 2"
-        ))?;
-        nodes.extend(query(&format!(
-            "SELECT {target_id} AS id, COALESCE({COMPONENT}, {TARGET_NAME}) AS name, \
-             'target' AS type, COUNT(*) AS runs, \
-             COUNT(*) FILTER (WHERE status_code = 'Error') AS errors, \
-             AVG(duration_ns) AS avg_duration_ns \
-             FROM spans WHERE {TARGET_NAME} IS NOT NULL{window} GROUP BY 1, 2"
-        ))?);
+        let mut nodes = query(&service_nodes_sql(&window), &binds)?;
+        nodes.extend(query(&target_nodes_sql(&window), &binds)?);
 
         // Edges: parent→child service hops (a differing span name keeps
         // intra-service calls visible as self-loops), plus service→target
         // calls from the target attribute.
-        let mut edges = query(&format!(
-            "SELECT {psvc} AS from_id, {csvc} AS to_id, \
-             COUNT(*) AS weight \
-             FROM spans c JOIN spans p ON c.parent_span_id = p.span_id \
-             WHERE (p.service_name <> c.service_name OR p.span_name <> c.span_name){cwindow} \
-             GROUP BY 1, 2"
-        ))?;
-        edges.extend(query(&format!(
-            "SELECT {svc} AS from_id, {target_id} AS to_id, \
-             COUNT(*) AS weight \
-             FROM spans WHERE {TARGET_NAME} IS NOT NULL AND service_name <> ''{window} \
-             GROUP BY 1, 2"
-        ))?);
+        let mut edges = query(&service_edges_sql(&cwindow), &cbinds)?;
+        edges.extend(query(&target_edges_sql(&window), &binds)?);
 
         // Busiest first, capped at 100 nodes; edges to trimmed nodes drop.
         nodes
@@ -171,4 +144,129 @@ pub(crate) async fn topology(
     })
     .await?;
     Ok(Json(body))
+}
+
+// ---------------------------------------------------------------------------
+// GET /api/topology/suggest
+
+/// The media type of a topology TOML.
+const TOML_TYPE: &str = "application/toml";
+
+/// The suggested topology of the window `range` (default the last seven
+/// days), as [`tumult_lake::Reader::suggest_topology`] writes it. Calls
+/// count only in the environments of the principal; the auth middleware
+/// refuses a scoped principal, because the declared topology belongs to
+/// no environment and an import replaces all of it.
+pub(crate) async fn suggest(
+    State(state): State<ApiState>,
+    Extension(principal): Extension<Principal>,
+    Query(params): Query<TopologyParams>,
+) -> Result<Response, ApiError> {
+    let range = params.range.unwrap_or_else(|| DEFAULT_RANGE.to_string());
+    let Some(((from_ns, to_ns), _)) = windows(&range) else {
+        return Err(bad_request(invalid_range(&range)));
+    };
+    let envs = principal.env_scopes;
+    let text = with_reader(&state.db_path, move |reader| {
+        reader
+            .suggest_topology(&range, from_ns, to_ns, &envs)
+            .map_err(|e| e.to_string())
+    })
+    .await?;
+    Ok(([(CONTENT_TYPE, TOML_TYPE)], text).into_response())
+}
+
+/// The window `cur` in the environments `scopes`, bound in `binds`, as
+/// the conditions to append to a query of spans. Scoped principals see
+/// only the graph of their own environments.
+fn window_sql(cur: (i64, i64), scopes: &[String], binds: &mut Binds) -> String {
+    let mut window = format!(" AND {}", w(cur.0, cur.1));
+    window.push_str(&scope::and(env_trace_exists("spans", scopes, binds)));
+    window
+}
+
+/// [`window_sql`] for a query that joins child spans `c` to their parents
+/// `p`. Edge queries join spans to itself: qualify the window there, and
+/// bound the parent side too so the join never scans the whole table.
+fn call_window_sql(cur: (i64, i64), scopes: &[String], binds: &mut Binds) -> String {
+    let mut cwindow = format!(
+        " AND c.ts_ns >= {} AND c.ts_ns < {to} AND p.ts_ns >= {} AND p.ts_ns < {to}",
+        cur.0,
+        cur.0 - PARENT_LOOKBACK_NS,
+        to = cur.1,
+    );
+    cwindow.push_str(&scope::and(env_trace_exists("c", scopes, binds)));
+    cwindow
+}
+
+/// One node per service, with health aggregates over its spans in
+/// `window`.
+fn service_nodes_sql(window: &str) -> String {
+    let svc = service_id_sql("service_name");
+    format!(
+        "SELECT {svc} AS id, service_name AS name, 'service' AS type, \
+         COUNT(*) AS runs, COUNT(*) FILTER (WHERE status_code = 'Error') AS errors, \
+         AVG(duration_ns) AS avg_duration_ns \
+         FROM spans WHERE service_name <> ''{window} GROUP BY 1, 2"
+    )
+}
+
+/// One node per tumult target, with health aggregates over its spans in
+/// `window`.
+fn target_nodes_sql(window: &str) -> String {
+    let target_id = target_id_sql();
+    format!(
+        "SELECT {target_id} AS id, COALESCE({COMPONENT}, {TARGET_NAME}) AS name, \
+         'target' AS type, COUNT(*) AS runs, \
+         COUNT(*) FILTER (WHERE status_code = 'Error') AS errors, \
+         AVG(duration_ns) AS avg_duration_ns \
+         FROM spans WHERE {TARGET_NAME} IS NOT NULL{window} GROUP BY 1, 2"
+    )
+}
+
+/// The parent to child service hops in `cwindow`. A differing span name
+/// keeps intra-service calls visible as self-loops.
+fn service_edges_sql(cwindow: &str) -> String {
+    let (psvc, csvc) = (
+        service_id_sql("p.service_name"),
+        service_id_sql("c.service_name"),
+    );
+    format!(
+        "SELECT {psvc} AS from_id, {csvc} AS to_id, \
+         COUNT(*) AS weight \
+         FROM spans c JOIN spans p ON c.parent_span_id = p.span_id \
+         WHERE (p.service_name <> c.service_name OR p.span_name <> c.span_name){cwindow} \
+         GROUP BY 1, 2"
+    )
+}
+
+/// The service to target calls in `window`, from the target attribute.
+fn target_edges_sql(window: &str) -> String {
+    let svc = service_id_sql("service_name");
+    let target_id = target_id_sql();
+    format!(
+        "SELECT {svc} AS from_id, {target_id} AS to_id, \
+         COUNT(*) AS weight \
+         FROM spans WHERE {TARGET_NAME} IS NOT NULL AND service_name <> ''{window} \
+         GROUP BY 1, 2"
+    )
+}
+
+/// The statements of the topology, for the SQL corpus.
+#[cfg(test)]
+pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
+    let cur = (1_774_900_000_000_000_000, 1_774_986_400_000_000_000);
+    let prod = ["prod".to_string()];
+    let window = window_sql(cur, &prod, &mut Binds::new());
+    let cwindow = call_window_sql(cur, &prod, &mut Binds::new());
+    let open = window_sql(cur, &[], &mut Binds::new());
+    let copen = call_window_sql(cur, &[], &mut Binds::new());
+    tumult_test_utils::sql_statements![
+        service_nodes_sql(&window),
+        target_nodes_sql(&window),
+        service_edges_sql(&cwindow),
+        target_edges_sql(&window),
+        service_edges_sql(&copen),
+        target_nodes_sql(&open),
+    ]
 }

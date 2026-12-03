@@ -459,6 +459,8 @@ const V21_MANUAL: &[&str] = &[
     "INSERT INTO evidence_attachments VALUES
         ('e-v21', 'm-v21', 'url', 'https://wiki.example/drill', 'log', NULL, 'alice', 1000)",
     "UPDATE schema_meta SET value = 21 WHERE key = 'version'",
+    // A lake of v21 has no ledger of schema steps.
+    "DROP TABLE schema_ledger",
 ];
 
 fn columns_of(store: &Store, table: &str) -> Vec<String> {

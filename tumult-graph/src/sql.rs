@@ -89,17 +89,21 @@ pub const INJECTED_FAULTS: &str = "SELECT DISTINCT dst FROM graph_edges WHERE re
 /// Does a node with this id exist? Parameter: `id`. Selects `count(*)`.
 pub const NODE_EXISTS: &str = "SELECT count(*) FROM graph_nodes WHERE id = ?";
 
+/// How many edges link a node, from it or to it? Parameters, in order:
+/// `id`, `id`. Selects `count(*)`.
+pub const NODE_EDGE_COUNT: &str = "SELECT count(*) FROM graph_edges WHERE src = ? OR dst = ?";
+
 /// Query node summaries by kind, optionally filtering the label with a bound
-/// `ILIKE` pattern.
+/// `ILIKE` pattern, where `\` escapes a `%`, a `_` or itself.
 ///
 /// * `with_filter == false` — parameter: `kind`.
 /// * `with_filter == true` — parameters, in order: `kind`, `label_pattern`
-///   (e.g. `%latency%`).
+///   (e.g. `%latency%`, from `tumult_lake::bind::like_contains`).
 #[must_use]
 pub fn nodes_by_kind(with_filter: bool) -> String {
     let mut sql = String::from("SELECT id, kind, label FROM graph_nodes WHERE kind = ?");
     if with_filter {
-        sql.push_str(" AND label ILIKE ?");
+        sql.push_str(" AND label ILIKE ? ESCAPE '\\'");
     }
     sql.push_str(" ORDER BY id");
     sql
@@ -202,5 +206,47 @@ mod tests {
     fn ego_nodes_selects_from_reach() {
         assert!(ego_nodes(false).contains("reach"));
         assert!(ego_nodes(false).contains("graph_nodes"));
+    }
+
+    /// Every statement of the graph, as the lake runs it.
+    fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
+        tumult_test_utils::sql_statements![
+            CREATE_TABLES,
+            MIGRATE_EDGES_ADD_ATTRS,
+            UPSERT_NODE,
+            UPSERT_NODE_MERGE_ATTRS,
+            DELETE_EDGES_FOR_RUN,
+            DELETE_NODES_BY_KIND,
+            DELETE_NODE,
+            INSERT_EDGE,
+            INJECTED_FAULTS,
+            NODE_EXISTS,
+            NODE_EDGE_COUNT,
+            nodes_by_kind(false),
+            nodes_by_kind(true),
+            edges_by_rels(1),
+            edges_by_rels(3),
+            NODE_ATTRS_BY_KIND,
+            ego_nodes(false),
+            ego_nodes(true),
+            ego_edges(false),
+            ego_edges(true),
+        ]
+    }
+
+    #[test]
+    fn every_statement_of_the_sql_corpus_prepares_on_a_fresh_lake_and_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let lake = dir.path().join("kronika.duckdb");
+        tumult_lake::Store::open(&lake).unwrap();
+        let kept =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/sql-corpus.sql");
+
+        tumult_test_utils::sql_corpus::assert_corpus(
+            &kept,
+            env!("CARGO_PKG_NAME"),
+            &lake,
+            &sql_corpus(),
+        );
     }
 }

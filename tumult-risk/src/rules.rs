@@ -12,7 +12,7 @@
 //! | `recovery_not_measured` | a target declares an RTO and its dr runs of the last 30 days all measured no recovery (none when a finding says its DR test is late: that finding names the runs) |
 //! | `rpo_missed` | the latest dr run or a verified manual record lost more data than its RPO allows |
 //! | `latest_run_failed` | the latest run of an experiment did not pass (and no breached objective already explains it) |
-//! | `untested_dependency` | a service other services call has no experiments at all |
+//! | `untested_dependency` | a service other services call, or an external peer a service calls, has no experiments at all; a peer has the subject `external` |
 //! | `never_run_definition` | a registered definition has never run |
 //! | `manual_exercise_overdue` | a planned manual exercise is past its due date (more than 30 days: high); a planned DR exercise names the runs `recovery_not_measured` would |
 //! | `dr_test_overdue` | a target with no planned DR exercise is past the interval of its DR tests (more than 30 days: high; one step more on a critical target); it names the runs `recovery_not_measured` would |
@@ -25,8 +25,9 @@ use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
 
 use crate::model::{
-    DrTestDue, ExperimentLatest, Inputs, PlannedExercise, Risk, Severity, TargetEvidence, Verdict,
-    Workload, DAY_NS, STALE_AFTER_NS, VERY_STALE_AFTER_NS,
+    Dependency, DrTestDue, ExperimentLatest, Inputs, PlannedExercise, Risk, Severity,
+    TargetEvidence, Verdict, Workload, DAY_NS, EXTERNAL_SUBJECT, STALE_AFTER_NS,
+    VERY_STALE_AFTER_NS,
 };
 
 /// Disciplines whose absence is a risk in itself. The other four only show
@@ -482,6 +483,21 @@ fn kind_const(kind: &str) -> Option<&'static str> {
     crate::model::KINDS.iter().find(|k| **k == kind).copied()
 }
 
+/// The subject of an untested callee and how its detail opens. An
+/// external peer has a subject of its own, so its risk id differs from
+/// that of a service of the same name.
+fn callee_seen(d: &Dependency) -> (&'static str, String) {
+    if d.external {
+        let seen = format!(
+            "Client spans show {} calls into the external peer {}",
+            d.calls, d.service
+        );
+        return (EXTERNAL_SUBJECT, seen);
+    }
+    let seen = format!("Telemetry shows {} calls into {}", d.calls, d.service);
+    ("dependency", seen)
+}
+
 fn untested_dependencies(inputs: &Inputs, out: &mut Vec<Risk>) {
     for d in &inputs.dependencies {
         let tested = inputs
@@ -491,6 +507,7 @@ fn untested_dependencies(inputs: &Inputs, out: &mut Vec<Risk>) {
         if tested {
             continue;
         }
+        let (subject, seen) = callee_seen(d);
         out.push(build(Draft {
             rule: "untested_dependency",
             severity: Severity::Medium,
@@ -499,13 +516,13 @@ fn untested_dependencies(inputs: &Inputs, out: &mut Vec<Risk>) {
                 d.service, d.callers
             ),
             detail: format!(
-                "Telemetry shows {} calls into {} from {} caller(s), yet no test targets it. \
+                "{seen} from {} caller(s), yet no test targets it. \
                  A failure there propagates to every caller untested.",
-                d.calls, d.service, d.callers
+                d.callers
             ),
             target: Some(&d.service),
             environment: None,
-            subject: "dependency".to_string(),
+            subject: subject.to_string(),
             recommended_kind: Some("chaos"),
             evidence: vec![
                 format!("callers={}", d.callers),
@@ -1453,11 +1470,13 @@ mod tests {
                     service: "api".into(),
                     callers: 2,
                     calls: 900,
+                    external: false,
                 },
                 Dependency {
                     service: "ledger".into(),
                     callers: 3,
                     calls: 400,
+                    external: false,
                 },
             ],
             ..Default::default()
@@ -1470,6 +1489,63 @@ mod tests {
         assert_eq!(untested.len(), 1);
         assert_eq!(untested[0].target.as_deref(), Some("ledger"));
         assert_eq!(untested[0].recommended_kind.as_deref(), Some("chaos"));
+    }
+
+    #[test]
+    fn an_external_peer_is_an_untested_dependency_with_a_subject_of_its_own() {
+        let callee = |name: &str, external: bool| Dependency {
+            service: name.into(),
+            callers: 2,
+            calls: 7,
+            external,
+        };
+        let inputs = Inputs {
+            as_of_ns: NOW,
+            targets: vec![target("CACHE-DB", None, vec![evidence("chaos", 1)])],
+            dependencies: vec![
+                callee("payments-db", false),
+                callee("payments-db", true),
+                callee("cache-db", true),
+            ],
+            ..Default::default()
+        };
+        let risks = evaluate(&inputs);
+        let untested: Vec<&Risk> = risks
+            .iter()
+            .filter(|r| r.rule == "untested_dependency")
+            .collect();
+        let found: Vec<(Option<&str>, &str)> = untested
+            .iter()
+            .map(|r| (r.target.as_deref(), r.subject.as_str()))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (Some("payments-db"), "dependency"),
+                (Some("payments-db"), "external"),
+            ],
+            "a system of its name in any case tests the peer cache-db"
+        );
+        assert_eq!(crate::EXTERNAL_SUBJECT, "external");
+        assert_ne!(untested[0].id, untested[1].id);
+        let peer = untested[1];
+        assert_eq!(peer.evidence, ["callers=2", "calls=7"]);
+        assert_eq!(
+            peer.title,
+            "payments-db is called by 2 service(s) but never tested"
+        );
+        assert_eq!(
+            peer.detail,
+            "Client spans show 7 calls into the external peer payments-db from 2 caller(s), \
+             yet no test targets it. A failure there propagates to every caller untested."
+        );
+        assert!(
+            untested[0]
+                .detail
+                .starts_with("Telemetry shows 7 calls into payments-db from 2 caller(s)"),
+            "{}",
+            untested[0].detail
+        );
     }
 
     #[test]

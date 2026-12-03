@@ -13,6 +13,7 @@ tumult-authoring = { path = "../tumult-authoring" }
 tumult-autopilot = { path = "../tumult-autopilot" }
 tumult-perf = { path = "../tumult-perf" }
 tumult-lake.workspace = true
+sea-query.workspace = true
 tumult-metrics.workspace = true
 tumult-intelligence.workspace = true
 tumult-report.workspace = true
@@ -46,6 +47,7 @@ tumult-exec = { path = "../tumult-exec" }
 # and the recording of real runs.
 tumult-test-utils = { path = "../tumult-test-utils", default-features = false, features = [
     "recorded",
+    "sql-corpus",
 ] }
 
 [lints]

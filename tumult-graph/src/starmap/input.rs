@@ -4,6 +4,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::model::Liveness;
+
 /// One unit of the organisation tree. The root has an empty `path`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct OrgUnitRow {
@@ -39,6 +41,23 @@ pub struct ServiceRow {
 pub struct CallRow {
     pub client: String,
     pub server: String,
+    pub calls: u64,
+    pub errors: u64,
+    pub avg_duration_ns: f64,
+}
+
+/// Calls from a service to a peer that sent no span of its own: client
+/// spans with no child span, named by their peer attributes.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PeerRow {
+    /// The calling service.
+    pub client: String,
+    /// The name of the peer, as the caller read it from the attributes.
+    pub peer: String,
+    /// `db.system.name` of the calls: a label of the peer, never its name.
+    pub technology: Option<String>,
+    /// The smallest environment the calls were made in.
+    pub environment: Option<String>,
     pub calls: u64,
     pub errors: u64,
     pub avg_duration_ns: f64,
@@ -82,6 +101,17 @@ pub struct WorkloadRow {
     pub labels: BTreeMap<String, String>,
 }
 
+/// One Kubernetes deployment that entity events reported: the current
+/// state of one `k8s.deployment` entity.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeploymentRow {
+    pub namespace: String,
+    pub name: String,
+    /// `None` when the sender named no environment.
+    pub environment: Option<String>,
+    pub liveness: Liveness,
+}
+
 /// An active suppression of one risk.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SuppressionRow {
@@ -98,6 +128,8 @@ pub enum RiskSubject {
     Workload { namespace: String, name: String },
     /// An experiment definition, by registry id or by name.
     Definition(String),
+    /// An external peer, by name: the risk belongs to its `ext` node.
+    Peer(String),
 }
 
 /// One risk from the scanner, open or suppressed.
@@ -174,6 +206,24 @@ pub struct GapRow {
     pub label: String,
 }
 
+/// One active function of the register in `org.yaml`, as the caller read
+/// it from the lake: one row per function, whatever the number of its
+/// licensed activities.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct FunctionRow {
+    /// The function's `ict.entity.id`.
+    pub id: String,
+    /// `critical`, `important` or `other`.
+    pub tier: String,
+    /// Path of the org unit the register names as the owner.
+    pub org_unit: Option<String>,
+    /// The services the register maps to the function, resolved by the
+    /// caller: each service name of the rows one of its globs matches,
+    /// with the one matcher that reads `org.yaml`, and each name written
+    /// with no `*`, whether or not it sent anything.
+    pub services: BTreeSet<String>,
+}
+
 /// Label a manifest uses to name the entity behind a workload.
 pub(super) const ENTITY_LABEL: &str = "ict.entity.id";
 
@@ -192,8 +242,12 @@ pub struct StarInputs {
     pub experiment_owners: BTreeMap<String, String>,
     pub services: Vec<ServiceRow>,
     pub calls: Vec<CallRow>,
+    pub peers: Vec<PeerRow>,
     pub systems: Vec<SystemRow>,
     pub workloads: Vec<WorkloadRow>,
+    /// Deployments that entity events reported; empty while entity
+    /// events are off.
+    pub deployments: Vec<DeploymentRow>,
     pub risks: Vec<RiskRow>,
     pub definitions: Vec<DefinitionRow>,
     pub runs: Vec<RunRow>,
@@ -201,6 +255,7 @@ pub struct StarInputs {
     pub articles: Vec<ArticleRow>,
     pub depends: Vec<DependsRow>,
     pub gaps: Vec<GapRow>,
+    pub functions: Vec<FunctionRow>,
     /// The caller stopped reading a table at its row limit, so rows
     /// are missing from the vectors above.
     pub truncated: bool,
@@ -216,12 +271,23 @@ impl StarInputs {
             .workloads
             .iter()
             .filter_map(|w| w.labels.get(ENTITY_LABEL).map(String::as_str));
+        let registered = self.functions.iter().map(|f| f.id.as_str());
         reported
             .chain(declared)
+            .chain(registered)
             .map(str::trim)
             .filter(|id| !id.is_empty())
             .map(str::to_string)
             .collect()
+    }
+
+    /// Every service name the rows mention: the names the caller matches
+    /// the service globs of [`StarInputs::functions`] against.
+    #[must_use]
+    pub fn service_names(&self) -> BTreeSet<String> {
+        let observed = self.services.iter().map(|s| &s.service);
+        let declared = self.depends.iter().flat_map(|d| [&d.from, &d.to]);
+        observed.chain(declared).cloned().collect()
     }
 
     /// Every experiment name the rows mention: the keys the caller

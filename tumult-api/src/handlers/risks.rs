@@ -25,21 +25,27 @@ use serde_json::{json, Value};
 use tumult_compliance::dora::HouseParams;
 use tumult_compliance::scoring::{ExperimentScore, RunState};
 use tumult_core::types::discipline;
+use tumult_lake::bind::{Binds, Bound};
 use tumult_lake::{scope, DrScope, PlanFilter, PlanStatus, Reader};
 use tumult_risk::{
     Definition, Dependency, DrTestDue, ExperimentLatest, Inputs, KindEvidence, PlannedExercise,
     Report, Suppression, TargetEvidence, Verdict,
 };
 
+use super::starmap::{self, Window};
 use crate::auth::Principal;
 use crate::error::{bad_request, forbidden, not_found, unavailable, ApiError};
-use crate::sql_util::{env_trace_exists, internal, now_ns, sql_string, with_reader};
+use crate::sql_util::{bound_rows, env_trace_exists, internal, now_ns, with_reader};
 use crate::ApiState;
 
 const DAY_NS: i64 = 86_400 * 1_000_000_000;
 const MAX_REASON_CHARS: usize = 500;
 const MAX_EXPIRY_DAYS: u32 = 3650;
 const TOP_RISKS: usize = 5;
+/// How far back the risk list reads calls to external peers: the default
+/// range of the Star Map, so the list and the default map name the same
+/// peers. A map reads them in its own window.
+const PEER_WINDOW_NS: i64 = 7 * DAY_NS;
 
 #[derive(Deserialize)]
 pub(crate) struct ScopeQuery {
@@ -79,11 +85,75 @@ fn num_of(row: &Value, key: &str) -> Option<f64> {
     row.get(key).and_then(Value::as_f64)
 }
 
-fn in_list(ids: &[String]) -> String {
+/// The ids `ids` as the list of an `IN`, each bound in `binds`.
+fn in_list(ids: &[String], binds: &mut Binds) -> String {
     ids.iter()
-        .map(|id| sql_string(id))
+        .map(|id| binds.text(id))
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+/// The kinds and recovery targets of the automated runs `ids`.
+fn automated_kinds_sql(ids: &[String]) -> Bound {
+    let mut binds = Binds::new();
+    let sql = format!(
+        "SELECT experiment_id, test_kind, rto_target_s, rto_measured_s, rpo_target_s, \
+         rpo_measured_s FROM experiments WHERE experiment_id IN ({})",
+        in_list(ids, &mut binds)
+    );
+    Bound { sql, binds }
+}
+
+/// The types and recovery targets of the manual records `ids`.
+fn manual_kinds_sql(ids: &[String]) -> Bound {
+    let mut binds = Binds::new();
+    let sql = format!(
+        "SELECT id, exercise_type, recovery_time_s, rto_target_s, rpo_target_s, \
+         rpo_measured_s FROM manual_experiments WHERE id IN ({})",
+        in_list(ids, &mut binds)
+    );
+    Bound { sql, binds }
+}
+
+/// The objective verdicts of the runs `ids`.
+fn verdicts_sql(ids: &[String]) -> Bound {
+    let mut binds = Binds::new();
+    let sql = format!(
+        "SELECT experiment_id, nfr_id, kind, state, criticality, threshold, observed, margin, \
+         recovered FROM nfr_verdicts WHERE experiment_id IN ({}) ORDER BY nfr_id",
+        in_list(ids, &mut binds)
+    );
+    Bound { sql, binds }
+}
+
+/// The callee services of the call graph in the environments `envs`.
+fn dependencies_sql(envs: &[String]) -> Bound {
+    let mut binds = Binds::new();
+    let scope = scope::and(env_trace_exists("c", envs, &mut binds));
+    let sql = format!(
+        "SELECT c.service_name AS service, COUNT(DISTINCT p.service_name) AS callers, \
+         COUNT(*) AS calls \
+         FROM spans c JOIN spans p ON c.parent_span_id = p.span_id \
+         WHERE p.service_name <> c.service_name AND c.service_name <> ''{scope} \
+         GROUP BY 1 ORDER BY 1"
+    );
+    Bound { sql, binds }
+}
+
+/// The external peers called in `window`, by the peer rule of the Star
+/// Map (`starmap::peers_sql`), one row per peer: how many services call
+/// it and how often.
+fn peer_dependencies_sql(window: &Window) -> Bound {
+    let peers = starmap::peers_sql(window);
+    let sql = format!(
+        "SELECT p.peer AS service, COUNT(*) AS callers, CAST(SUM(p.calls) AS BIGINT) AS calls \
+         FROM ({}) AS p GROUP BY 1 ORDER BY 1",
+        peers.sql
+    );
+    Bound {
+        sql,
+        binds: peers.binds,
+    }
 }
 
 /// Discipline of an automated run from its stored kind: chaos when the
@@ -117,12 +187,7 @@ fn kinds_by_evidence(
         .filter_map(|e| e.evidence_id.clone())
         .collect();
     if !automated.is_empty() {
-        let sql = format!(
-            "SELECT experiment_id, test_kind, rto_target_s, rto_measured_s, rpo_target_s, \
-             rpo_measured_s FROM experiments WHERE experiment_id IN ({})",
-            in_list(&automated)
-        );
-        for row in reader.query_json_rows(&sql).map_err(|e| e.to_string())? {
+        for row in bound_rows(reader, &automated_kinds_sql(&automated))? {
             let Some(id) = str_of(&row, "experiment_id") else {
                 continue;
             };
@@ -144,12 +209,7 @@ fn kinds_by_evidence(
         .filter_map(|e| e.evidence_id.clone())
         .collect();
     if !manual.is_empty() {
-        let sql = format!(
-            "SELECT id, exercise_type, recovery_time_s, rto_target_s, rpo_target_s, \
-             rpo_measured_s FROM manual_experiments WHERE id IN ({})",
-            in_list(&manual)
-        );
-        for row in reader.query_json_rows(&sql).map_err(|e| e.to_string())? {
+        for row in bound_rows(reader, &manual_kinds_sql(&manual))? {
             let Some(id) = str_of(&row, "id") else {
                 continue;
             };
@@ -184,12 +244,7 @@ fn verdicts_by_evidence(
     if ids.is_empty() {
         return Ok(out);
     }
-    let sql = format!(
-        "SELECT experiment_id, nfr_id, kind, state, criticality, threshold, observed, margin, \
-         recovered FROM nfr_verdicts WHERE experiment_id IN ({}) ORDER BY nfr_id",
-        in_list(&ids)
-    );
-    for row in reader.query_json_rows(&sql).map_err(|e| e.to_string())? {
+    for row in bound_rows(reader, &verdicts_sql(&ids))? {
         let Some(id) = str_of(&row, "experiment_id") else {
             continue;
         };
@@ -279,15 +334,17 @@ fn targets_from(
 /// Callee services in the span call graph with how many distinct services
 /// call them and how often: the "untested dependency" rule's input.
 fn dependencies(reader: &Reader, envs: &[String]) -> Result<Vec<Dependency>, String> {
-    let scope = scope::and(env_trace_exists("c", envs));
-    let sql = format!(
-        "SELECT c.service_name AS service, COUNT(DISTINCT p.service_name) AS callers, \
-         COUNT(*) AS calls \
-         FROM spans c JOIN spans p ON c.parent_span_id = p.span_id \
-         WHERE p.service_name <> c.service_name AND c.service_name <> ''{scope} \
-         GROUP BY 1 ORDER BY 1"
-    );
-    let rows = reader.query_json_rows(&sql).map_err(|e| e.to_string())?;
+    callees(reader, &dependencies_sql(envs), false)
+}
+
+/// The external peers called in `window`, as input of the same rule.
+fn peer_dependencies(reader: &Reader, window: &Window) -> Result<Vec<Dependency>, String> {
+    callees(reader, &peer_dependencies_sql(window), true)
+}
+
+/// The callee rows of `stmt`; `external` says whether they are peers.
+fn callees(reader: &Reader, stmt: &Bound, external: bool) -> Result<Vec<Dependency>, String> {
+    let rows = bound_rows(reader, stmt)?;
     Ok(rows
         .iter()
         .filter_map(|row| {
@@ -295,6 +352,7 @@ fn dependencies(reader: &Reader, envs: &[String]) -> Result<Vec<Dependency>, Str
                 service: str_of(row, "service")?,
                 callers: row.get("callers").and_then(Value::as_u64).unwrap_or(0),
                 calls: row.get("calls").and_then(Value::as_u64).unwrap_or(0),
+                external,
             })
         })
         .collect())
@@ -302,9 +360,7 @@ fn dependencies(reader: &Reader, envs: &[String]) -> Result<Vec<Dependency>, Str
 
 /// Registered experiment definitions (not GameDays) with their run count.
 fn definitions(reader: &Reader) -> Result<Vec<Definition>, String> {
-    let sql = "SELECT rg.id, rg.name, \
-               (SELECT COUNT(*) FROM runs r WHERE r.registry_id = rg.id) AS runs \
-               FROM run_registry rg WHERE rg.kind IS DISTINCT FROM 'gameday' ORDER BY rg.name";
+    let sql = crate::sql::DEFINITIONS;
     let rows = reader.query_json_rows(sql).map_err(|e| e.to_string())?;
     Ok(rows
         .iter()
@@ -395,10 +451,12 @@ fn dr_register(
 
 /// Assemble the scanner inputs from the lake and the manifests directory.
 /// `params` are the house parameters in force: they give the discipline
-/// of a manual record.
+/// of a manual record. Calls to external peers are read from
+/// `peers_from_ns` to `as_of_ns`: a Star Map passes its own window.
 pub(crate) fn gather(
     reader: &Reader,
     as_of_ns: i64,
+    peers_from_ns: i64,
     envs: &[String],
     manifests_dir: Option<&FsPath>,
     params: &HouseParams,
@@ -417,10 +475,17 @@ pub(crate) fn gather(
         }
         None => (Vec::new(), Vec::new()),
     };
+    let peers = Window {
+        from_ns: peers_from_ns,
+        to_ns: as_of_ns,
+        envs: envs.to_vec(),
+    };
+    let mut called = dependencies(reader, envs)?;
+    called.extend(peer_dependencies(reader, &peers)?);
     Ok(Inputs {
         as_of_ns,
         targets: targets_from(&card.experiments, &kinds, &verdicts),
-        dependencies: dependencies(reader, envs)?,
+        dependencies: called,
         definitions: definitions(reader)?,
         workloads,
         budgets,
@@ -481,7 +546,14 @@ pub(crate) async fn scan_for(
     let manifests_dir: Option<PathBuf> = state.manifests_dir().cloned();
     let params = state.score_runtime().params();
     with_reader(&state.db_path, move |reader| {
-        let inputs = gather(reader, as_of_ns, &envs, manifests_dir.as_deref(), &params)?;
+        let inputs = gather(
+            reader,
+            as_of_ns,
+            as_of_ns - PEER_WINDOW_NS,
+            &envs,
+            manifests_dir.as_deref(),
+            &params,
+        )?;
         let report = tumult_risk::scan(&inputs);
         Ok((inputs, report))
     })
@@ -611,6 +683,24 @@ pub(crate) async fn suppress(
             "new_hash": row.new_hash,
         })),
     ))
+}
+
+/// The statements of the risks, for the SQL corpus.
+#[cfg(test)]
+pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
+    let ids = vec!["run-1".to_string(), "run-2".to_string()];
+    tumult_test_utils::sql_statements![
+        automated_kinds_sql(&ids),
+        manual_kinds_sql(&ids),
+        verdicts_sql(&ids),
+        dependencies_sql(&[]),
+        dependencies_sql(&["prod".to_string()]),
+        peer_dependencies_sql(&Window {
+            from_ns: 0,
+            to_ns: DAY_NS,
+            envs: vec!["prod".to_string()],
+        }),
+    ]
 }
 
 #[cfg(test)]
@@ -838,7 +928,7 @@ functions:
         let now = now_ns();
 
         let params = HouseParams::default();
-        let inputs = gather(&reader, now, &[], None, &params).expect("risk inputs");
+        let inputs = gather(&reader, now, now - DAY_NS, &[], None, &params).expect("risk inputs");
         let request = tumult_compliance::dora::loader::Request {
             envs: &[],
             lei: None,

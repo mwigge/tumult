@@ -8,8 +8,8 @@
 use crate::common::*;
 use serde_json::{json, Value};
 use tumult_core::types::{
-    ExperimentStatus, Journal, LoadExecution, LoadResult, LoadSample, LoadTool, RequestCounts,
-    TargetVersion, VersionSource,
+    Experiment, ExperimentStatus, ExperimentTarget, Journal, LoadExecution, LoadResult, LoadSample,
+    LoadTool, RequestCounts, TargetVersion, VersionSource,
 };
 use tumult_lake::SpanRow;
 
@@ -435,6 +435,68 @@ async fn perf_compares_the_latest_two_versions_and_stores_the_verdict() {
     assert_eq!(status, 201, "{p50}");
     let (_, after) = get(&srv.base, "/api/perf/checkout").await;
     assert_eq!(after["history"].as_array().unwrap().len(), 2, "{after}");
+}
+
+/// The definition of the load runs against `checkout` in demo.
+fn checkout_definition() -> Experiment {
+    Experiment {
+        title: "checkout-perf".into(),
+        target: Some(ExperimentTarget {
+            system: "checkout".into(),
+            technology: Some("http".into()),
+            environment: Some("demo".into()),
+            criticality: None,
+            namespace: None,
+            version: None,
+        }),
+        ..Experiment::default()
+    }
+}
+
+/// A plain `tumult run --target-version` sends no trace: the lake holds
+/// the journal of the run and no root span. The run is evidence all the
+/// same, on the target its definition names.
+#[tokio::test]
+async fn perf_reads_the_load_runs_that_sent_no_trace() {
+    let srv = spawn_server().await;
+    let now = now_ns();
+    let (_, old) = declared_runs("old", "1.4.0", now - 2500 * NS, 100.0);
+    let (_, new) = declared_runs("new", "1.5.0", now - 1000 * NS, 150.0);
+    let spans = vec![
+        service_span("a1", "1.4.0", now - 3000 * NS),
+        service_span("b1", "1.5.0", now - 1500 * NS),
+    ];
+    exec_write(&srv, move |writer| {
+        writer.insert_spans(&spans).map_err(|e| e.to_string())?;
+        for journal in old.iter().chain(&new) {
+            writer
+                .ingest_journal(journal, Some(&checkout_definition()))
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    })
+    .await;
+
+    let (status, body) = get(&srv.base, "/api/perf/checkout").await;
+    let (_, listed) = get(&srv.base, "/api/perf").await;
+
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["baseline"]["version"], "1.4.0", "{body}");
+    assert_eq!(runs_of(&body["baseline"]), ["old-1", "old-2", "old-3"]);
+    assert_eq!(body["candidate"]["version"], "1.5.0", "{body}");
+    assert_eq!(runs_of(&body["candidate"]), ["new-1", "new-2", "new-3"]);
+    assert_eq!(body["verdict"], "regressed", "{body}");
+    let checkout = listed["targets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|target| target["target"] == "checkout")
+        .unwrap_or_else(|| panic!("no checkout: {listed}"));
+    assert_eq!(
+        (&checkout["runs"], &checkout["environments"]),
+        (&json!(6), &json!(["demo"])),
+        "{listed}"
+    );
 }
 
 #[tokio::test]

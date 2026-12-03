@@ -27,9 +27,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use tokio_util::sync::CancellationToken;
-use tumult_lake::{Store, Writer};
+use tumult_lake::{Store, StoreError, Writer};
 
-use crate::{Batch, IngestWriter};
+use crate::{Batch, IngestError, IngestWriter};
 
 pub use queue::{
     prepare_run, DispatchError, EnqueueError, ExecutorFactory, RunQueue, RunQueueConfig,
@@ -68,6 +68,14 @@ async fn exec_write(
         .write(Batch::Exec(Box::new(f)))
         .await
         .map_err(|e| e.to_string())
+}
+
+/// Like [`exec_write`], but the caller gets the typed store error back.
+async fn store_write(
+    ingest: &IngestWriter,
+    f: impl FnOnce(&Writer) -> Result<(), StoreError> + Send + 'static,
+) -> Result<(), IngestError> {
+    ingest.write(Batch::Store(Box::new(f))).await
 }
 
 /// Current state of one run, read on a fresh read-only connection.

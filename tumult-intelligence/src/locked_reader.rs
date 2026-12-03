@@ -6,6 +6,13 @@
 //! even a query that slipped past the guard cannot touch the server file
 //! system (`read_text`, `read_csv`, `glob`, …) or the network (`httpfs`).
 //! `/api/ask` executes exclusively through this reader.
+//!
+//! It opens a `DuckDB` database of its own, not a connection to the one
+//! that the lake shares in the process (`tumult_lake::Store::read_only`):
+//! `enable_external_access` holds for a whole database, and the writer of
+//! the daemon needs that access. Closing this database drops the file lock
+//! of `DuckDB` that the process holds; the writer lock of Tumult
+//! (`tumult_lake::LakeLock`) stays.
 
 use std::path::Path;
 use std::time::Duration;
@@ -30,13 +37,10 @@ pub enum LockedReaderError {
 }
 
 /// Whether a `DuckDB` error is the file-lock conflict raised when another
-/// process transiently blocks the open (mirrors `tumult_lake`).
+/// process transiently blocks the open: its kind is
+/// [`tumult_lake::StoreErrorKind::Lock`], as in `tumult_lake`.
 fn is_lock_conflict(err: &duckdb::Error) -> bool {
-    matches!(
-        err,
-        duckdb::Error::DuckDBFailure(_, Some(msg))
-            if msg.contains("Could not set lock") || msg.contains("Conflicting lock")
-    )
+    tumult_lake::StoreErrorKind::from(err) == tumult_lake::StoreErrorKind::Lock
 }
 
 /// A read-only `DuckDB` connection with external access disabled.
@@ -53,21 +57,25 @@ impl LockedReader {
     /// (missing file, persistent lock conflict, or the lock-down settings
     /// are rejected).
     pub fn open(path: &Path) -> Result<Self, LockedReaderError> {
-        let mut attempt = 1;
-        loop {
+        Self::open_pausing(path, || std::thread::sleep(OPEN_BACKOFF))
+    }
+
+    /// [`Self::open`], with `pause` run before each new attempt. A test
+    /// counts the pauses through it; [`Self::open`] sleeps. The attempts
+    /// are counted by the loop itself, so the open always ends.
+    fn open_pausing(path: &Path, mut pause: impl FnMut()) -> Result<Self, LockedReaderError> {
+        for attempt in 1..=OPEN_ATTEMPTS {
             let config = Config::default()
                 .access_mode(AccessMode::ReadOnly)
                 .and_then(|c| c.enable_external_access(false))
                 .map_err(|e| LockedReaderError::Open(e.to_string()))?;
             match Connection::open_with_flags(path, config) {
                 Ok(conn) => return Ok(Self { conn }),
-                Err(err) if is_lock_conflict(&err) && attempt < OPEN_ATTEMPTS => {
-                    std::thread::sleep(OPEN_BACKOFF);
-                    attempt += 1;
-                }
+                Err(err) if is_lock_conflict(&err) && attempt < OPEN_ATTEMPTS => pause(),
                 Err(err) => return Err(LockedReaderError::Open(err.to_string())),
             }
         }
+        unreachable!("the last attempt returns")
     }
 
     /// Run a read-only query and return each row as a JSON object
@@ -83,9 +91,25 @@ impl LockedReader {
     /// execute — including the permission error any external-access attempt
     /// (`read_text`, `read_csv`, …) raises on this connection.
     pub fn query_json_rows(&self, sql: &str) -> Result<Vec<JsonValue>, LockedReaderError> {
+        self.query_json_rows_bound(sql, &[])
+    }
+
+    /// [`Self::query_json_rows`] with `params` bound to the placeholders
+    /// of `sql`, `$1`, `$2` and so on: a value is never part of the text.
+    ///
+    /// # Errors
+    /// As [`Self::query_json_rows`], and when the statement does not use
+    /// exactly the values given.
+    pub fn query_json_rows_bound(
+        &self,
+        sql: &str,
+        params: &[String],
+    ) -> Result<Vec<JsonValue>, LockedReaderError> {
         let fail = |e: duckdb::Error| LockedReaderError::Query(e.to_string());
         let mut stmt = self.conn.prepare(sql).map_err(fail)?;
-        let mut rows = stmt.query([]).map_err(fail)?;
+        let mut rows = stmt
+            .query(duckdb::params_from_iter(params.iter()))
+            .map_err(fail)?;
         // Column names are only available once the statement has executed.
         let names = rows
             .as_ref()
@@ -174,6 +198,76 @@ mod tests {
         path
     }
 
+    /// Env var carrying the lake that [`locked_reader_child`] opens.
+    const CHILD_LAKE: &str = "TUMULT_LOCKED_READER_LAKE";
+    /// Prefix the child prints its outcome under, for the parent to parse.
+    const MARK: &str = "LOCKED_READER_CHILD::";
+
+    /// Not a test of its own: a second process that opens a lake the
+    /// parent holds. Run without [`CHILD_LAKE`] it does nothing. With it,
+    /// it prints how the open ended and how long it took.
+    #[test]
+    fn locked_reader_child() {
+        let Some(lake) = std::env::var_os(CHILD_LAKE) else {
+            return;
+        };
+        let started = std::time::Instant::now();
+        let outcome = match LockedReader::open(Path::new(&lake)) {
+            Ok(_) => "OPENED".to_string(),
+            Err(e) => format!("REFUSED::{}::{e}", started.elapsed().as_millis()),
+        };
+        println!("{MARK}{outcome}");
+        assert!(!outcome.is_empty(), "the child names its outcome");
+    }
+
+    /// A lake that another process holds read-write is a lock error of
+    /// `DuckDB`. The reader knows it by its kind and tries again after a
+    /// pause, twice, before it gives up.
+    #[test]
+    fn a_lake_another_process_writes_is_tried_again_before_the_open_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = store_path(&dir);
+        // `DuckDB` itself, read-write: an exclusive lock on the file.
+        let _held = duckdb::Connection::open(&path).unwrap();
+
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "locked_reader::tests::locked_reader_child",
+                "--nocapture",
+            ])
+            .env(CHILD_LAKE, &path)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let outcome = stdout
+            .lines()
+            .find_map(|line| line.split_once(MARK).map(|(_, outcome)| outcome))
+            .unwrap_or_else(|| panic!("the child printed no outcome: {stdout}"));
+        let (millis, error) = outcome
+            .strip_prefix("REFUSED::")
+            .and_then(|refused| refused.split_once("::"))
+            .unwrap_or_else(|| panic!("the open must fail: {outcome}"));
+        assert!(error.contains("Could not set lock"), "{error}");
+        let waited = OPEN_BACKOFF * (OPEN_ATTEMPTS - 1);
+        assert!(
+            millis.parse::<u128>().unwrap() >= waited.as_millis(),
+            "the open tried again for at least {waited:?}: {outcome}"
+        );
+    }
+
+    /// Only a lock is worth a second try: an open that fails for another
+    /// reason, such as a missing file, fails at once. The test counts the
+    /// pauses before a retry, not the time, so a slow machine cannot fail it.
+    #[test]
+    fn a_missing_store_is_not_tried_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut pauses = 0;
+        let opened = LockedReader::open_pausing(&dir.path().join("missing.duckdb"), || pauses += 1);
+        assert!(opened.is_err(), "a missing store does not open");
+        assert_eq!(pauses, 0, "a missing store is opened once, with no pause");
+    }
+
     #[test]
     fn opens_with_external_access_disabled() {
         let dir = tempfile::tempdir().unwrap();
@@ -206,6 +300,19 @@ mod tests {
         let reader = LockedReader::open(&store_path(&dir)).unwrap();
         let rows = reader.query_json_rows("SELECT 42 AS n").unwrap();
         assert_eq!(rows, vec![serde_json::json!({"n": 42})]);
+    }
+
+    #[test]
+    fn a_bound_value_is_data_and_never_part_of_the_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let reader = LockedReader::open(&store_path(&dir)).unwrap();
+        let rows = reader
+            .query_json_rows_bound("SELECT $1 AS v", &["it's'; DROP TABLE spans".to_string()])
+            .unwrap();
+        assert_eq!(
+            rows,
+            vec![serde_json::json!({"v": "it's'; DROP TABLE spans"})]
+        );
     }
 
     #[test]

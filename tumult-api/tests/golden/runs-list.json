@@ -1,0 +1,900 @@
+[
+  {
+    "request": "",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 8,
+      "runs": [
+        {
+          "id": "run-7",
+          "registry_id": "reg-gone",
+          "state": "expired",
+          "params_json": null,
+          "experiment_id": null,
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900008000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": null,
+          "definition_name": null
+        },
+        {
+          "id": "run-6",
+          "registry_id": "reg-a",
+          "state": "passed",
+          "params_json": null,
+          "experiment_id": null,
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900007000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": "run-gd",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "id": "run-5",
+          "registry_id": "reg-a",
+          "state": "deviated",
+          "params_json": null,
+          "experiment_id": "exp-odd",
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900006000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": "run-gd",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "id": "run-gd",
+          "registry_id": "reg-gd",
+          "state": "passed",
+          "params_json": {
+            "env": "staging"
+          },
+          "experiment_id": null,
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900005000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": null,
+          "definition_name": "gameday one"
+        },
+        {
+          "id": "run-4",
+          "registry_id": "reg-b",
+          "state": "aborted",
+          "params_json": null,
+          "experiment_id": null,
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900004000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": null,
+          "definition_name": "cache drill"
+        },
+        {
+          "id": "run-3",
+          "registry_id": "reg-b",
+          "state": "pending_approval",
+          "params_json": null,
+          "experiment_id": null,
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900003000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": null,
+          "definition_name": "cache drill"
+        },
+        {
+          "id": "run-2",
+          "registry_id": "reg-a",
+          "state": "failed",
+          "params_json": null,
+          "experiment_id": "exp-prod",
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900002000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": null,
+          "definition_name": "pg failover drill"
+        },
+        {
+          "id": "run-1",
+          "registry_id": "reg-a",
+          "state": "passed",
+          "params_json": null,
+          "experiment_id": "exp-pass",
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900001000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": null,
+          "definition_name": "pg failover drill"
+        }
+      ]
+    }
+  },
+  {
+    "request": "state=passed",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 3,
+      "runs": [
+        {
+          "id": "run-6",
+          "registry_id": "reg-a",
+          "state": "passed",
+          "params_json": null,
+          "experiment_id": null,
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900007000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": "run-gd",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "id": "run-gd",
+          "registry_id": "reg-gd",
+          "state": "passed",
+          "params_json": {
+            "env": "staging"
+          },
+          "experiment_id": null,
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900005000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": null,
+          "definition_name": "gameday one"
+        },
+        {
+          "id": "run-1",
+          "registry_id": "reg-a",
+          "state": "passed",
+          "params_json": null,
+          "experiment_id": "exp-pass",
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900001000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": null,
+          "definition_name": "pg failover drill"
+        }
+      ]
+    }
+  },
+  {
+    "request": "state=pending_approval",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 1,
+      "runs": [
+        {
+          "id": "run-3",
+          "registry_id": "reg-b",
+          "state": "pending_approval",
+          "params_json": null,
+          "experiment_id": null,
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900003000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": null,
+          "definition_name": "cache drill"
+        }
+      ]
+    }
+  },
+  {
+    "request": "state=queued",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 0,
+      "runs": []
+    }
+  },
+  {
+    "request": "limit=2",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 2,
+      "runs": [
+        {
+          "id": "run-7",
+          "registry_id": "reg-gone",
+          "state": "expired",
+          "params_json": null,
+          "experiment_id": null,
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900008000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": null,
+          "definition_name": null
+        },
+        {
+          "id": "run-6",
+          "registry_id": "reg-a",
+          "state": "passed",
+          "params_json": null,
+          "experiment_id": null,
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900007000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": "run-gd",
+          "definition_name": "pg failover drill"
+        }
+      ]
+    }
+  },
+  {
+    "request": "limit=0",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 1,
+      "runs": [
+        {
+          "id": "run-7",
+          "registry_id": "reg-gone",
+          "state": "expired",
+          "params_json": null,
+          "experiment_id": null,
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900008000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": null,
+          "definition_name": null
+        }
+      ]
+    }
+  },
+  {
+    "request": "limit=9999",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 8,
+      "runs": [
+        {
+          "id": "run-7",
+          "registry_id": "reg-gone",
+          "state": "expired",
+          "params_json": null,
+          "experiment_id": null,
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900008000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": null,
+          "definition_name": null
+        },
+        {
+          "id": "run-6",
+          "registry_id": "reg-a",
+          "state": "passed",
+          "params_json": null,
+          "experiment_id": null,
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900007000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": "run-gd",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "id": "run-5",
+          "registry_id": "reg-a",
+          "state": "deviated",
+          "params_json": null,
+          "experiment_id": "exp-odd",
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900006000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": "run-gd",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "id": "run-gd",
+          "registry_id": "reg-gd",
+          "state": "passed",
+          "params_json": {
+            "env": "staging"
+          },
+          "experiment_id": null,
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900005000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": null,
+          "definition_name": "gameday one"
+        },
+        {
+          "id": "run-4",
+          "registry_id": "reg-b",
+          "state": "aborted",
+          "params_json": null,
+          "experiment_id": null,
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900004000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": null,
+          "definition_name": "cache drill"
+        },
+        {
+          "id": "run-3",
+          "registry_id": "reg-b",
+          "state": "pending_approval",
+          "params_json": null,
+          "experiment_id": null,
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900003000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": null,
+          "definition_name": "cache drill"
+        },
+        {
+          "id": "run-2",
+          "registry_id": "reg-a",
+          "state": "failed",
+          "params_json": null,
+          "experiment_id": "exp-prod",
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900002000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": null,
+          "definition_name": "pg failover drill"
+        },
+        {
+          "id": "run-1",
+          "registry_id": "reg-a",
+          "state": "passed",
+          "params_json": null,
+          "experiment_id": "exp-pass",
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900001000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": null,
+          "definition_name": "pg failover drill"
+        }
+      ]
+    }
+  },
+  {
+    "request": "gameday_id=run-gd",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 2,
+      "runs": [
+        {
+          "id": "run-6",
+          "registry_id": "reg-a",
+          "state": "passed",
+          "params_json": null,
+          "experiment_id": null,
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900007000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": "run-gd",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "id": "run-5",
+          "registry_id": "reg-a",
+          "state": "deviated",
+          "params_json": null,
+          "experiment_id": "exp-odd",
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900006000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": "run-gd",
+          "definition_name": "pg failover drill"
+        }
+      ]
+    }
+  },
+  {
+    "request": "registry_id=reg-a",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 4,
+      "runs": [
+        {
+          "id": "run-6",
+          "registry_id": "reg-a",
+          "state": "passed",
+          "params_json": null,
+          "experiment_id": null,
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900007000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": "run-gd",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "id": "run-5",
+          "registry_id": "reg-a",
+          "state": "deviated",
+          "params_json": null,
+          "experiment_id": "exp-odd",
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900006000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": "run-gd",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "id": "run-2",
+          "registry_id": "reg-a",
+          "state": "failed",
+          "params_json": null,
+          "experiment_id": "exp-prod",
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900002000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": null,
+          "definition_name": "pg failover drill"
+        },
+        {
+          "id": "run-1",
+          "registry_id": "reg-a",
+          "state": "passed",
+          "params_json": null,
+          "experiment_id": "exp-pass",
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900001000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": null,
+          "definition_name": "pg failover drill"
+        }
+      ]
+    }
+  },
+  {
+    "request": "registry_id=reg-gd",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 1,
+      "runs": [
+        {
+          "id": "run-gd",
+          "registry_id": "reg-gd",
+          "state": "passed",
+          "params_json": {
+            "env": "staging"
+          },
+          "experiment_id": null,
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900005000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": null,
+          "definition_name": "gameday one"
+        }
+      ]
+    }
+  },
+  {
+    "request": "registry_id=nobody",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 0,
+      "runs": []
+    }
+  },
+  {
+    "request": "state=passed&gameday_id=run-gd&registry_id=reg-a",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 1,
+      "runs": [
+        {
+          "id": "run-6",
+          "registry_id": "reg-a",
+          "state": "passed",
+          "params_json": null,
+          "experiment_id": null,
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900007000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": "run-gd",
+          "definition_name": "pg failover drill"
+        }
+      ]
+    }
+  },
+  {
+    "request": "state=passed&limit=1",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 1,
+      "runs": [
+        {
+          "id": "run-6",
+          "registry_id": "reg-a",
+          "state": "passed",
+          "params_json": null,
+          "experiment_id": null,
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900007000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": "run-gd",
+          "definition_name": "pg failover drill"
+        }
+      ]
+    }
+  },
+  {
+    "request": "state=&gameday_id=&registry_id=",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 8,
+      "runs": [
+        {
+          "id": "run-7",
+          "registry_id": "reg-gone",
+          "state": "expired",
+          "params_json": null,
+          "experiment_id": null,
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900008000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": null,
+          "definition_name": null
+        },
+        {
+          "id": "run-6",
+          "registry_id": "reg-a",
+          "state": "passed",
+          "params_json": null,
+          "experiment_id": null,
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900007000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": "run-gd",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "id": "run-5",
+          "registry_id": "reg-a",
+          "state": "deviated",
+          "params_json": null,
+          "experiment_id": "exp-odd",
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900006000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": "run-gd",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "id": "run-gd",
+          "registry_id": "reg-gd",
+          "state": "passed",
+          "params_json": {
+            "env": "staging"
+          },
+          "experiment_id": null,
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900005000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": null,
+          "definition_name": "gameday one"
+        },
+        {
+          "id": "run-4",
+          "registry_id": "reg-b",
+          "state": "aborted",
+          "params_json": null,
+          "experiment_id": null,
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900004000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": null,
+          "definition_name": "cache drill"
+        },
+        {
+          "id": "run-3",
+          "registry_id": "reg-b",
+          "state": "pending_approval",
+          "params_json": null,
+          "experiment_id": null,
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900003000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": null,
+          "definition_name": "cache drill"
+        },
+        {
+          "id": "run-2",
+          "registry_id": "reg-a",
+          "state": "failed",
+          "params_json": null,
+          "experiment_id": "exp-prod",
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900002000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": null,
+          "definition_name": "pg failover drill"
+        },
+        {
+          "id": "run-1",
+          "registry_id": "reg-a",
+          "state": "passed",
+          "params_json": null,
+          "experiment_id": "exp-pass",
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900001000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": null,
+          "definition_name": "pg failover drill"
+        }
+      ]
+    }
+  },
+  {
+    "request": "state=bogus",
+    "scopes": [],
+    "status": 400,
+    "body": {
+      "error": "invalid state \"bogus\"; expected one of queued, validating, running, stopping, passed, deviated, failed, aborted, orphaned, rollback_pending, pending_approval, rejected, expired"
+    }
+  },
+  {
+    "request": "state=passed'%20OR%20'1'='1",
+    "scopes": [],
+    "status": 400,
+    "body": {
+      "error": "invalid state \"passed' OR '1'='1\"; expected one of queued, validating, running, stopping, passed, deviated, failed, aborted, orphaned, rollback_pending, pending_approval, rejected, expired"
+    }
+  },
+  {
+    "request": "gameday_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "scopes": [],
+    "status": 400,
+    "body": {
+      "error": "gameday id too long"
+    }
+  },
+  {
+    "request": "registry_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "scopes": [],
+    "status": 400,
+    "body": {
+      "error": "registry id too long"
+    }
+  },
+  {
+    "request": "",
+    "scopes": [
+      "prod"
+    ],
+    "status": 200,
+    "body": {
+      "count": 3,
+      "runs": [
+        {
+          "id": "run-5",
+          "registry_id": "reg-a",
+          "state": "deviated",
+          "params_json": null,
+          "experiment_id": "exp-odd",
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900006000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": "run-gd",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "id": "run-3",
+          "registry_id": "reg-b",
+          "state": "pending_approval",
+          "params_json": null,
+          "experiment_id": null,
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900003000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": null,
+          "definition_name": "cache drill"
+        },
+        {
+          "id": "run-2",
+          "registry_id": "reg-a",
+          "state": "failed",
+          "params_json": null,
+          "experiment_id": "exp-prod",
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900002000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": null,
+          "definition_name": "pg failover drill"
+        }
+      ]
+    }
+  },
+  {
+    "request": "state=failed",
+    "scopes": [
+      "prod"
+    ],
+    "status": 200,
+    "body": {
+      "count": 1,
+      "runs": [
+        {
+          "id": "run-2",
+          "registry_id": "reg-a",
+          "state": "failed",
+          "params_json": null,
+          "experiment_id": "exp-prod",
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900002000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": null,
+          "definition_name": "pg failover drill"
+        }
+      ]
+    }
+  },
+  {
+    "request": "limit=1",
+    "scopes": [
+      "prod"
+    ],
+    "status": 200,
+    "body": {
+      "count": 1,
+      "runs": [
+        {
+          "id": "run-5",
+          "registry_id": "reg-a",
+          "state": "deviated",
+          "params_json": null,
+          "experiment_id": "exp-odd",
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900006000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": "run-gd",
+          "definition_name": "pg failover drill"
+        }
+      ]
+    }
+  },
+  {
+    "request": "gameday_id=run-gd",
+    "scopes": [
+      "prod"
+    ],
+    "status": 200,
+    "body": {
+      "count": 1,
+      "runs": [
+        {
+          "id": "run-5",
+          "registry_id": "reg-a",
+          "state": "deviated",
+          "params_json": null,
+          "experiment_id": "exp-odd",
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900006000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": "run-gd",
+          "definition_name": "pg failover drill"
+        }
+      ]
+    }
+  },
+  {
+    "request": "registry_id=reg-b",
+    "scopes": [
+      "prod"
+    ],
+    "status": 200,
+    "body": {
+      "count": 1,
+      "runs": [
+        {
+          "id": "run-3",
+          "registry_id": "reg-b",
+          "state": "pending_approval",
+          "params_json": null,
+          "experiment_id": null,
+          "rollback_status": null,
+          "error": null,
+          "queued_at_ns": 1774900003000000000,
+          "started_at_ns": null,
+          "ended_at_ns": null,
+          "gameday_id": null,
+          "definition_name": "cache drill"
+        }
+      ]
+    }
+  }
+]

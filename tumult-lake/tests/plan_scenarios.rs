@@ -215,6 +215,8 @@ fn a_v25_lake(path: &std::path::Path) -> String {
         "CREATE UNIQUE INDEX idx_experiments_id ON experiments (experiment_id)",
         "ALTER TABLE manual_experiments DROP COLUMN scenarios",
         "UPDATE schema_meta SET value = 25 WHERE key = 'version'",
+        // A lake of v25 has no ledger of schema steps.
+        "DROP TABLE schema_ledger",
     ] {
         writer.execute(sql, []).unwrap();
     }
@@ -236,7 +238,7 @@ fn a_v25_lake_gains_the_scenario_columns_and_keeps_its_runs_and_records() {
             CURRENT_SCHEMA_VERSION
         );
     }
-    assert_eq!(CURRENT_SCHEMA_VERSION, 26);
+    assert_eq!(CURRENT_SCHEMA_VERSION, 28);
     let store = Store::open(&path).unwrap();
 
     // The rows stored before know of no scenario.

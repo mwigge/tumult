@@ -13,8 +13,11 @@ value here without updating every component that references it.
   sweep, assert spans reached the collector, check the Star Map of a Krönika
   demo, exit non-zero on any failure. The DR examples report to the daemon
   of that Krönika demo, and the check asks it for the DR view, the DR page,
-  the DR reports and the plan scenario of the restore. Used as a functional
-  smoke test in development.
+  the DR reports and the plan scenario of the restore. While that daemon is
+  up, the collector also sends it the traces of the demo
+  (`docker/docker-compose.demo-check.yml`), and its Star Map must show the
+  database of the app as an external peer. Used as a functional smoke test
+  in development.
 
 ## Docker
 - Compose file: `docker/docker-compose.demo.yml`
@@ -37,6 +40,7 @@ value here without updating every component that references it.
 ## Auth / env
 - `TUMULT_MCP_TOKEN=tumult-demo` (dev-only token, same everywhere)
 - App → collector OTLP: `OTEL_EXPORTER_OTLP_ENDPOINT=http://tumult-collector:4318`
+- App environment: `OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=demo`
 - App service name: `demo-app`; control panel service name: `demo-control-panel`
 - Postgres: db `orders`, user `demo`, password `demo` (dev-only)
 - App → Postgres: `DATABASE_URL` names both servers of the pair with `target_session_attrs=read-write`, so the app follows the standby after a failover
@@ -48,6 +52,9 @@ value here without updating every component that references it.
 - `GET /orders/:id` → one order (DB read; emits a span), 404 when there is none
 - `GET /checkout/:id` → simulated multi-step op (DB + internal work; the richest trace)
 - Every handler emits OTel spans to the collector; service name `demo-app`.
+- Each query is a client span with `db.system.name=postgresql` and
+  `db.namespace=orders`. It names `server.address` only when `DATABASE_URL`
+  names one server; the demo names two.
 
 ## Fault domains (docker-viable — NO k8s in demo)
 `demo/experiments/` holds 13 experiments targeting the demo stack.

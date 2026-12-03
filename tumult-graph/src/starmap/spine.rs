@@ -42,6 +42,11 @@ impl Builder<'_> {
         self.unit_at(self.inputs.entity_owners.get(key))
     }
 
+    /// The unit the function register names as the owner of an entity.
+    fn register_owner(&self, entity: &str) -> Option<String> {
+        self.unit_at(self.facts.ent_units.get(entity))
+    }
+
     /// The org unit an `ict.entity.owner` value names, by path or name.
     fn unit_named(&self, owner: &str) -> Option<String> {
         let by_path = org_id(owner);
@@ -67,7 +72,8 @@ impl Builder<'_> {
     }
 
     /// Owner of an entity: telemetry first, then its `org.yaml`
-    /// assignment, then the assignment of its systems' experiments.
+    /// assignment, then the unit the function register names, then the
+    /// assignment of its systems' experiments.
     fn entity_owner(&self, entity: &str) -> Option<(String, EdgeSource)> {
         let reported = self.facts.ent_owners.get(entity);
         let telemetry = reported
@@ -80,13 +86,18 @@ impl Builder<'_> {
         if let Some(unit) = self.declared_owner(entity) {
             return Some((unit, EdgeSource::Declared));
         }
+        if let Some(unit) = self.register_owner(entity) {
+            return Some((unit, EdgeSource::Declared));
+        }
         let systems = self.facts.ent_systems.get(entity)?;
         let unit = self.owner_by_experiments(systems)?;
         Some((unit, EdgeSource::Declared))
     }
 
     /// Warnings about who owns an entity: telemetry naming more than one
-    /// owner, and telemetry disagreeing with `org.yaml`. An owner value
+    /// owner, telemetry disagreeing with the `org.yaml` assignment, and
+    /// either of them naming a unit outside the one the function register
+    /// names (a team inside that unit agrees with it). An owner value
     /// that names no unit counts as itself, so it disagrees with any
     /// declared unit.
     fn owner_flags(&self, entity: &str) -> Vec<Flag> {
@@ -101,10 +112,37 @@ impl Builder<'_> {
             flags.push(Flag::MultipleOwners);
         }
         let declared = self.declared_owner(entity);
-        if declared.is_some_and(|unit| named.iter().any(|n| *n != unit)) {
+        let assigned = declared
+            .as_ref()
+            .is_some_and(|unit| named.iter().any(|n| n != unit));
+        let registered = self.register_owner(entity).is_some_and(|unit| {
+            named
+                .iter()
+                .chain(&declared)
+                .any(|other| !self.related(&unit, other))
+        });
+        if assigned || registered {
             flags.push(Flag::OwnerConflict);
         }
         flags
+    }
+
+    /// Whether one of two units holds the other: they are one unit, or
+    /// one is above the other in the org tree.
+    fn related(&self, a: &str, b: &str) -> bool {
+        self.holds(a, b) || self.holds(b, a)
+    }
+
+    /// Whether `outer` is `inner` or one of the units above it.
+    fn holds(&self, outer: &str, inner: &str) -> bool {
+        let mut at = Some(inner);
+        while let Some(id) = at {
+            if id == outer {
+                return true;
+            }
+            at = self.graph.nodes.get(id).and_then(|n| n.parent.as_deref());
+        }
+        false
     }
 
     fn set_parent(&mut self, id: &str, parent: &str) {
@@ -160,9 +198,12 @@ impl Builder<'_> {
 
     fn place_service(&mut self, service: &str) {
         let links = self.facts.svc_links.get(service);
+        let served: BTreeSet<String> = links
+            .map(|l| l.entities.union(&l.functions).cloned().collect())
+            .unwrap_or_default();
         let parent = links
             .and_then(|l| l.components.first().or(l.systems.first()).cloned())
-            .or_else(|| self.best_entity(links.map(|l| &l.entities)))
+            .or_else(|| self.best_entity(Some(&served)))
             .unwrap_or(UNASSIGNED.to_string());
         let conflict = links.is_some_and(|l| l.entities.len() > 1);
         self.set_parent(service, &parent);

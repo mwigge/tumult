@@ -102,7 +102,8 @@ mod tests {
         duckdb::Connection::open(&db)
             .expect("open")
             .execute_batch(&format!(
-                "{strip} UPDATE schema_meta SET value = {version} WHERE key = 'version';"
+                "{strip} UPDATE schema_meta SET value = {version} WHERE key = 'version'; \
+                 DROP TABLE schema_ledger;"
             ))
             .expect("the lake as it was");
 
