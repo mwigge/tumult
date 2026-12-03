@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use deadpool_postgres::{Manager, ManagerConfig, Pool, RecyclingMethod, Runtime};
-use rand::Rng;
+use rand::RngExt;
 use serde::Serialize;
 use tokio_postgres::config::Host;
 use tokio_postgres::{NoTls, Row};
