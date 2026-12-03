@@ -5,6 +5,7 @@ import type { StarEdge, StarNode } from '../types.js';
 import {
     KINDS,
     KIND_COLOR,
+    KIND_NAME,
     LENSES,
     RELS,
     REL_KEYS,
@@ -175,6 +176,20 @@ describe('toItem', () => {
         expect(gone.borderColor).toBe(t.text);
         expect(gone.borderType).toEqual([8, 4]);
         expect(quiet('live')).toEqual(quiet(null));
+    });
+
+    it('draws a host as a kind of its own next to workloads, quiet when gone', () => {
+        expect(KINDS.indexOf('host')).toBe(KINDS.indexOf('workload') + 1);
+        expect(KIND_NAME.host).toBe('host');
+        const host = (liveness: StarNode['liveness']) =>
+            toItem(node({ id: 'host:9f2c', kind: 'host', liveness }), [0, 0], ctx());
+        const workload = toItem(node({ kind: 'workload' }), [0, 0], ctx());
+        expect(host(null).category).toBe('host');
+        expect(host(null).itemStyle.color).toBe(KIND_COLOR.host);
+        expect(host(null).symbolSize).toBe(workload.symbolSize);
+        const gone = host('gone').itemStyle;
+        expect(gone.opacity).toBe(0.35);
+        expect(gone.borderType).toEqual([8, 4]);
     });
 
     it('does not dim a node that still has an open risk', () => {
