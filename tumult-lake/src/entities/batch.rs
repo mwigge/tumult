@@ -30,7 +30,7 @@ const CHUNK_ROWS: usize = 1_000;
 /// the conversion from the wire bounds them.
 const CHUNK_BYTES: usize = 4 * 1024 * 1024;
 
-const STAGING: &str = "
+pub(super) const STAGING: &str = "
 CREATE TEMP TABLE IF NOT EXISTS entity_batch_keys (
     entity_key VARCHAR,
     environment VARCHAR
@@ -206,7 +206,7 @@ impl Writer {
         let mut slots: Vec<&Slot> = slots.collect();
         slots.sort_unstable();
         slots.dedup();
-        let mut stage = self.conn.prepare(STAGE_KEYS)?;
+        let mut stage = self.conn.prepare_cached(STAGE_KEYS)?;
         let staged = slots
             .into_iter()
             .map(|(key, environment)| json!({"entity_key": key, "environment": environment}));
@@ -224,7 +224,7 @@ impl Writer {
     ) -> Result<HashMap<Slot, Latest>, StoreError> {
         self.stage_entity_keys(prepared.iter().map(|item| &item.slot))?;
         self.entities.ran();
-        let mut stmt = self.conn.prepare(LOAD_LATEST)?;
+        let mut stmt = self.conn.prepare_cached(LOAD_LATEST)?;
         let rows = stmt.query_map([], |row| {
             Ok((
                 (row.get::<_, String>(0)?, row.get::<_, String>(1)?),
@@ -254,7 +254,7 @@ impl Writer {
 
     /// Insert the rows the batch opened.
     pub(super) fn insert_versions(&self, fold: &Fold<'_>) -> Result<(), StoreError> {
-        let mut insert = self.conn.prepare(INSERT_VERSIONS)?;
+        let mut insert = self.conn.prepare_cached(INSERT_VERSIONS)?;
         let opened = fold
             .rows()
             .filter_map(|(slot, row)| version_json(slot, row));
@@ -268,7 +268,7 @@ impl Writer {
     /// Write the mutable columns of the stored rows the batch changed, in
     /// one UPDATE whatever their number.
     pub(super) fn update_versions(&self, fold: &Fold<'_>) -> Result<(), StoreError> {
-        let mut stage = self.conn.prepare(STAGE_CHANGES)?;
+        let mut stage = self.conn.prepare_cached(STAGE_CHANGES)?;
         let mut staged = false;
         let changed = fold.rows().filter_map(|(slot, row)| change_json(slot, row));
         in_chunks(changed, |chunk| {
@@ -281,9 +281,27 @@ impl Writer {
             return Ok(());
         }
         self.entities.ran();
-        self.conn.execute(UPDATE_VERSIONS, [])?;
+        self.conn.prepare_cached(UPDATE_VERSIONS)?.execute([])?;
         Ok(())
     }
+}
+
+/// The statements of a batch of entity events, for the SQL corpus. Those
+/// after the first read the temporary tables it makes.
+#[cfg(test)]
+pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
+    let staging = tumult_test_utils::sql_statement!(STAGING);
+    let staged = tumult_test_utils::sql_statements![
+        STAGE_KEYS,
+        LOAD_LATEST,
+        INSERT_VERSIONS,
+        STAGE_CHANGES,
+        UPDATE_VERSIONS,
+    ];
+    let staged = staged
+        .into_iter()
+        .map(|statement| statement.after(&staging));
+    std::iter::once(staging.clone()).chain(staged).collect()
 }
 
 #[cfg(test)]

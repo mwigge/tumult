@@ -938,6 +938,8 @@ fn a_v20_lake_gains_the_entity_table_and_the_view_and_reopens_cleanly() {
             "DROP VIEW entities_current",
             "DROP TABLE entity_versions",
             "UPDATE schema_meta SET value = 20 WHERE key = 'version'",
+            // A lake of v20 has no ledger of schema steps.
+            "DROP TABLE schema_ledger",
         ] {
             writer.execute(sql, []).unwrap();
         }
@@ -1283,6 +1285,10 @@ fn a_lake_from_before_the_receipt_column_opens_and_is_backfilled() {
             'host|host.id=old', 'prod', 'host', MAP {'host.id': 'old'}, 'h',
             '{}', '[]', 1000, 2000, 10, NULL, NULL, 'spec', 'tok:a', NULL
         )",
+        // A lake from before the receipt column has no ledger of schema
+        // steps.
+        "UPDATE schema_meta SET value = 21 WHERE key = 'version'",
+        "DROP TABLE schema_ledger",
     ] {
         writer.execute(statement, []).unwrap();
     }

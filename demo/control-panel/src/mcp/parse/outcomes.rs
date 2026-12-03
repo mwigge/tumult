@@ -93,8 +93,9 @@ pub struct ComplianceCitation {
 pub struct ComplianceOutcome {
     /// Canonical framework report id (e.g. `DORA`).
     pub framework: String,
-    /// Fraction of journals that completed (0.0-1.0).
-    pub pass_rate: f64,
+    /// Share of the runs that passed among the runs that passed or failed
+    /// (0.0-1.0); `None` when no run passed or failed.
+    pub pass_rate: Option<f64>,
     /// Share of the watched runs that recovered in time (0.0-1.0); `None`
     /// for a pass-rate-only verdict.
     pub recovery_compliance: Option<f64>,

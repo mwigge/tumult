@@ -7,7 +7,7 @@
 
 use tumult_lake::{
     IctFunction, IctFunctionService, IctLegalEntity, IctRegister, MaturityDailyRow, PlannedTest,
-    RequirementStatusRow, Store, CURRENT_SCHEMA_VERSION,
+    RequirementStatusRow, ScoreInputs, Store, CURRENT_SCHEMA_VERSION,
 };
 
 const LEI: &str = "529900T8BM49AURSDO55";
@@ -115,7 +115,7 @@ fn tables_present(store: &Store, names: &[&str]) -> Vec<String> {
 #[test]
 fn a_fresh_lake_is_current_with_the_forecast_and_the_register_tables() {
     let (_d, store) = fixture();
-    assert_eq!(CURRENT_SCHEMA_VERSION, 26);
+    assert_eq!(CURRENT_SCHEMA_VERSION, 28);
     assert_eq!(
         store.writer().unwrap().schema_version().unwrap(),
         CURRENT_SCHEMA_VERSION
@@ -140,6 +140,8 @@ fn a_v19_lake_opens_keeps_its_forecasts_and_gains_the_v20_tables() {
                 [],
             )
             .unwrap();
+        // A lake of v19 has no ledger of schema steps.
+        writer.execute("DROP TABLE schema_ledger", []).unwrap();
         drop(writer);
         assert!(
             tables_present(&store, &V20_TABLES).is_empty(),
@@ -179,6 +181,8 @@ fn a_v18_lake_opens_and_gains_the_v19_and_the_v20_tables() {
                 [],
             )
             .unwrap();
+        // A lake of v18 has no ledger of schema steps.
+        writer.execute("DROP TABLE schema_ledger", []).unwrap();
         assert_eq!(writer.schema_version().unwrap(), 18);
         drop(writer);
         assert!(
@@ -289,6 +293,54 @@ fn a_removed_function_keeps_its_code_and_the_code_is_never_reused() {
     );
 }
 
+fn active_of(register: &IctRegister, id: &str) -> Vec<bool> {
+    register
+        .functions
+        .iter()
+        .filter(|f| f.function_id == id)
+        .map(|f| f.active)
+        .collect()
+}
+
+#[test]
+fn a_function_declared_inactive_is_stored_inactive() {
+    let (_d, store) = fixture();
+    let mut declared = register();
+    declared.functions[2].active = false;
+    store
+        .writer()
+        .unwrap()
+        .sync_ict_register(&declared, 1_000)
+        .unwrap();
+
+    let stored = store.read_only().unwrap().ict_register().unwrap();
+    assert_eq!(active_of(&stored, "cif-0042"), [true, true]);
+    assert_eq!(active_of(&stored, "cif-0050"), [false]);
+}
+
+#[test]
+fn a_function_retired_later_turns_inactive_and_active_again_when_brought_back() {
+    let (_d, store) = fixture();
+    let writer = store.writer().unwrap();
+    writer.sync_ict_register(&register(), 1_000).unwrap();
+
+    let mut retired = register();
+    retired.functions[2].active = false;
+    writer.sync_ict_register(&retired, 2_000).unwrap();
+    let after_retiring = writer.ict_register().unwrap();
+    assert_eq!(active_of(&after_retiring, "cif-0050"), [false]);
+    assert_eq!(active_of(&after_retiring, "cif-0042"), [true, true]);
+    assert_eq!(
+        code_of(&after_retiring, "cif-0050", "payment services"),
+        "F3"
+    );
+
+    writer.sync_ict_register(&register(), 3_000).unwrap();
+    let brought_back = writer.ict_register().unwrap();
+    assert_eq!(active_of(&brought_back, "cif-0050"), [true]);
+    assert_eq!(code_of(&brought_back, "cif-0050", "payment services"), "F3");
+}
+
 #[test]
 fn register_codes_are_numbered_per_legal_entity() {
     let (_d, store) = fixture();
@@ -322,6 +374,7 @@ fn status_snapshots_upsert_per_day_function_and_requirement() {
         status: status.into(),
         value,
         source: "snapshot".into(),
+        inputs: ScoreInputs::default(),
     };
     writer
         .upsert_requirement_status(
@@ -362,6 +415,7 @@ fn status_row(day: i64) -> RequirementStatusRow {
         status: "existing".into(),
         value: Some(1.0),
         source: "snapshot".into(),
+        inputs: ScoreInputs::default(),
     }
 }
 
@@ -396,6 +450,7 @@ fn maturity_row(day: i64, lei: &str, level: u8, index: f64) -> MaturityDailyRow 
         index,
         unknown_share: 0.25,
         source: "snapshot".into(),
+        inputs: ScoreInputs::default(),
     }
 }
 

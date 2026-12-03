@@ -1,15 +1,16 @@
 //! Versioned schema rebuilds: table-replacement migrations executed only
-//! when the stored schema version requires them (see `store::migrate`).
+//! when the stored schema version requires them. Step 26 of
+//! `crate::migrate` runs them inside its transaction.
 
 /// v4 → v5: rebuild the run tables without primary keys / secondary indexes
 /// (see the comment above). Data copy is a plain table scan — safe even when
 /// the v4 ART indexes are desynced, since reads never touch them. Atomic:
-/// any failure rolls back and the next open retries (version stays 4).
+/// it runs in the transaction of step 26, so any failure rolls back and
+/// the next open retries (version stays 4).
 /// Explicit column lists, not SELECT *: later additive migrations (v12's
 /// gameday columns) ALTER the old table before this rebuild runs, and a
 /// wildcard then pulls more columns than the v5 table has.
 pub const MIGRATE_V5_RUN_TABLES_INDEX_FREE: &str = "
-BEGIN TRANSACTION;
 CREATE TABLE runs_v5 (
     id VARCHAR NOT NULL,
     registry_id VARCHAR NOT NULL,
@@ -55,16 +56,15 @@ FROM run_registry;
 DROP TABLE run_registry;
 ALTER TABLE run_registry_v5 RENAME TO run_registry;
 DROP INDEX IF EXISTS idx_run_audit_run;
-COMMIT;
 ";
 
 /// v2–v7 → v8: rebuild `manual_experiments` without the primary key /
 /// secondary indexes (see the comment above). Data copy is a plain table
 /// scan — safe even when the ART indexes are desynced, since reads never
-/// touch them. Atomic: any failure rolls back and the next open retries.
+/// touch them. Atomic: it runs in the transaction of step 26, so any
+/// failure rolls back and the next open retries.
 /// The INSERT-only audit / attachment tables are untouched by design.
 pub const MIGRATE_V8_MANUAL_EXPERIMENTS_INDEX_FREE: &str = "
-BEGIN TRANSACTION;
 CREATE TABLE manual_experiments_v8 (
     id VARCHAR NOT NULL,
     experiment_name VARCHAR NOT NULL,
@@ -97,5 +97,4 @@ CREATE TABLE manual_experiments_v8 (
 INSERT INTO manual_experiments_v8 SELECT * FROM manual_experiments;
 DROP TABLE manual_experiments;
 ALTER TABLE manual_experiments_v8 RENAME TO manual_experiments;
-COMMIT;
 ";

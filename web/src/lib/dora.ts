@@ -431,6 +431,13 @@ export function historyStateText(point: MaturityHistoryPoint): string {
     return point.source === 'proof' ? `${stored} by the proof tool` : stored;
 }
 
+/** The version of the register a quarter of the history was scored with, as the table shows it. */
+export function historyRegisterText(point: MaturityHistoryPoint): string {
+    if (point.state === 'no_data') return '–';
+    if (point.register_version === null) return 'not recorded';
+    return `v${point.register_version}`;
+}
+
 /** How many days the daily job left out, in words; nothing before the first. */
 export function snapshotSkippedText(skipped: number): string {
     if (skipped <= 0) return '';

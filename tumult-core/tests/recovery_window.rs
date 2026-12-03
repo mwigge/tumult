@@ -1,31 +1,44 @@
 //! The recovery window of a run is set by its experiment.
 //!
 //! The target is a file in a lab directory. The method removes it, and a
-//! process it leaves behind puts it back after a number of seconds, so the
-//! outage outlives the method and the time it takes comes from the clock.
-//! The steady state is a probe that checks the file is there. The numbers
-//! are short: a two second outage stands for the forty second one of the
-//! live proof, with the window above or below it.
+//! process it leaves behind puts it back a number of seconds after a read
+//! of the probe saw it away, so the outage outlives the method and the
+//! time it takes comes from the clock. The steady state is a probe that
+//! checks the file is there. The numbers are short: a two second outage
+//! stands for the forty second one of the live proof, with the window
+//! above or below it.
 #![cfg(unix)]
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use tumult_core::controls::ControlRegistry;
 use tumult_core::runner::{run_experiment, run_gameday, ActivityExecutor, ActivityOutcome};
 use tumult_core::runner::{RunConfig, RunnerError};
 use tumult_core::types::*;
 
-/// How long the target stays down after the method, in seconds.
+/// How long the target stays down after a read saw it away, in seconds.
 const OUTAGE_S: f64 = 2.0;
 
-/// How far a watch may run past its window: the round of reads that is
-/// running when the window ends finishes, and a slow runner (macOS CI)
-/// takes about a fifth of a second for one read of the probe.
-const ROUND_S: f64 = 0.5;
+/// How late past its window a watch may start its last read: the pause
+/// before a read may run long on a busy machine.
+const LATE_S: f64 = 0.5;
+
+/// The longest pause between two reads of a watch that reads every tenth
+/// of a second. A watch without the block pauses a second.
+const PAUSE_S: f64 = 0.5;
+
+/// The probe of the lab: the target is there. A read that finds it away
+/// adds `down` to the file `reads`.
+const PROBE: &str = "test -f up || { echo down >> reads; exit 1; }";
+
+/// Waits until a read of the probe saw the target away, for ten seconds
+/// at most.
+const UNTIL_SEEN: &str =
+    "n=0; until grep -qs down reads || test $n -ge 200; do sleep 0.05; n=$((n + 1)); done";
 
 /// Runs the process of a step in the directory of the lab, as a process
 /// step does.
@@ -75,10 +88,11 @@ fn step(name: &str, activity_type: ActivityType, command: &str) -> Activity {
     }
 }
 
-/// A DR experiment whose target is down for [`OUTAGE_S`] after the method,
-/// with an RTO of `rto_target_s` and the recovery block `recovery`.
+/// A DR experiment whose target is down for [`OUTAGE_S`] after a read saw
+/// it away, with an RTO of `rto_target_s` and the recovery block
+/// `recovery`.
 fn outage(rto_target_s: f64, recovery: RecoveryConfig) -> Experiment {
-    let restore = format!("rm -f up; (sleep {OUTAGE_S}; touch up) >/dev/null 2>&1 &");
+    let restore = format!("rm -f up; ({UNTIL_SEEN}; sleep {OUTAGE_S}; touch up) >/dev/null 2>&1 &");
     Experiment {
         title: "the target comes back after an outage".into(),
         kind: TestKind::Dr,
@@ -86,7 +100,7 @@ fn outage(rto_target_s: f64, recovery: RecoveryConfig) -> Experiment {
         recovery: Some(recovery),
         steady_state_hypothesis: Some(Hypothesis {
             title: "the target is there".into(),
-            probes: vec![step("up", ActivityType::Probe, "test -f up")],
+            probes: vec![step("up", ActivityType::Probe, PROBE)],
         }),
         method: vec![step("remove the target", ActivityType::Action, &restore)],
         ..Experiment::default()
@@ -129,6 +143,39 @@ fn rto(journal: &Journal) -> &NfrVerdict {
         .expect("a verdict on the rto")
 }
 
+fn seconds(ns: i64) -> f64 {
+    Duration::from_nanos(u64::try_from(ns).expect("a later time")).as_secs_f64()
+}
+
+/// The reads of the watch after the method of `journal`, in time order.
+fn watch_reads(journal: &Journal) -> Vec<&ProbeSample> {
+    journal
+        .probe_samples
+        .iter()
+        .filter(|sample| sample.phase == SamplePhase::Post)
+        .collect()
+}
+
+/// Seconds from the start of the watch of `journal` to the start of its
+/// last read.
+fn last_read_s(journal: &Journal) -> f64 {
+    let post = journal.post_result.as_ref().expect("the run watched");
+    let last = *watch_reads(journal).last().expect("a read");
+    seconds(last.ts_ns - post.started_at_ns)
+}
+
+/// The watch of `journal` read the target more than once, and every
+/// pause between two reads is shorter than [`PAUSE_S`].
+fn assert_read_every_tenth_of_a_second(journal: &Journal) {
+    let reads = watch_reads(journal);
+    assert!(reads.len() >= 2, "{reads:?}");
+    for pair in reads.windows(2) {
+        let took_s = Duration::from_millis(pair[0].duration_ms).as_secs_f64();
+        let pause_s = seconds(pair[1].ts_ns - pair[0].ts_ns) - took_s;
+        assert!(pause_s < PAUSE_S, "a pause of {pause_s}s: {reads:?}");
+    }
+}
+
 #[test]
 fn an_outage_shorter_than_the_window_meets_an_rto_the_window_can_watch() {
     let lab = lab();
@@ -142,12 +189,16 @@ fn an_outage_shorter_than_the_window_meets_an_rto_the_window_can_watch() {
     let verdict = rto(&journal);
     assert_eq!(verdict.state, NfrState::Met, "{verdict:?}");
     assert_eq!(verdict.recovered, Some(true));
+    // The target is back two seconds after the read that saw it away, and
+    // a read sees it back within the RTO.
     let measured = verdict.observed.expect("a recovery time");
-    assert!((1.8..2.8).contains(&measured), "{measured}");
-    // The watch stops at recovery, before the end of the window, and reads
-    // the target every tenth of a second.
-    assert!(post.duration_s < 2.9, "{post:?}");
-    assert!(post.samples >= 6, "{post:?}");
+    assert!((1.8..3.0).contains(&measured), "{measured}");
+    // The watch stops at the first read that saw the target back, before
+    // the end of the window, and reads the target every tenth of a second.
+    let reads: Vec<bool> = watch_reads(&journal).iter().map(|read| read.ok).collect();
+    assert_eq!(reads.iter().filter(|ok| **ok).count(), 1, "{reads:?}");
+    assert_eq!(reads.last(), Some(&true), "{reads:?}");
+    assert_read_every_tenth_of_a_second(&journal);
 }
 
 #[test]
@@ -160,14 +211,22 @@ fn the_same_outage_breaches_the_rto_when_the_window_ends_first() {
     assert_eq!(journal.status, ExperimentStatus::Deviated);
     let post = journal.post_result.as_ref().expect("the run watched");
     assert!(!post.full_recovery, "{post:?}");
-    // The watch ends with the window, or with the round that runs then.
-    assert!(post.duration_s <= 1.0 + ROUND_S, "{post:?}");
-    assert!(post.samples >= 4, "{post:?}");
+    // The watch starts no read after its window, and reads the target
+    // every tenth of a second.
+    let last_read = last_read_s(&journal);
+    assert!(last_read <= 1.0 + LATE_S, "{last_read}: {post:?}");
+    assert_read_every_tenth_of_a_second(&journal);
     let verdict = rto(&journal);
     assert_eq!(verdict.state, NfrState::Breached, "{verdict:?}");
     assert_eq!(verdict.recovered, Some(false));
+    // The time watched runs from the outage seen to the end of the watch
+    // at most.
     let watched = verdict.observed.expect("the time watched");
-    assert!(watched <= 1.0 + ROUND_S, "{watched}");
+    let outage = post.outage_started_at_ns.expect("the outage seen");
+    assert!(
+        watched <= seconds(post.ended_at_ns - outage),
+        "{watched}: {post:?}"
+    );
 }
 
 #[test]
@@ -200,7 +259,8 @@ fn a_game_day_watches_each_run_for_the_window_of_its_experiment() {
     let run = &journal.experiment_journals[0];
     let post = run.post_result.as_ref().expect("the run watched");
     assert!(!post.full_recovery, "{post:?}");
-    assert!(post.duration_s <= 1.0 + ROUND_S, "{post:?}");
+    let last_read = last_read_s(run);
+    assert!(last_read <= 1.0 + LATE_S, "{last_read}: {post:?}");
     assert_eq!(rto(run).state, NfrState::Breached);
 }
 

@@ -32,9 +32,9 @@ pub enum IngestError {
 /// it again: OTLP/gRPC and OTel-Arrow with [`WriteFailed::CODE`], OTLP/HTTP
 /// with [`WriteFailed::HTTP`]. The daemon itself does not retry.
 ///
-/// Every failure gets this answer: the writer hands back an untyped error,
-/// so a batch the store refuses for its own content is sent again too,
-/// until the retry budget of the sender ends.
+/// Every failure gets this answer, whatever the kind of the store error, so
+/// a batch the store refuses for its own content is sent again too, until
+/// the retry budget of the sender ends.
 pub(crate) struct WriteFailed;
 
 impl WriteFailed {

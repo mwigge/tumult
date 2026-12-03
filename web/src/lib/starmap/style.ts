@@ -7,7 +7,7 @@
 
 import { STARMAP } from '../chart-theme.js';
 import type { chartTokens } from '../echarts.js';
-import type { StarEdge, StarKind, StarNode, StarRel } from '../types.js';
+import type { StarEdge, StarKind, StarLiveness, StarNode, StarRel } from '../types.js';
 import type { Point } from './layout.js';
 import { strong, tip } from '../tooltip';
 import type { Tip, TipLine } from '../tooltip';
@@ -195,9 +195,18 @@ export type Status = 'ok' | 'warn' | 'fail';
 
 const severe = (worst: string | null) => worst === 'critical' || worst === 'high';
 
+/**
+ * Critical or important functions that must reach a node before the risk
+ * lens marks it: one function needing a peer is a plain dependency, two
+ * sharing it is a concentration.
+ */
+export const CONCENTRATION = 2;
+
+const concentrated = (n: StarNode) => (n.dora?.critical_functions ?? 0) >= CONCENTRATION;
+
 function riskStatus(n: StarNode): Status | null {
-    if (n.risks.open <= 0) return null;
-    return severe(n.risks.worst) ? 'fail' : 'warn';
+    if (n.risks.open > 0) return severe(n.risks.worst) ? 'fail' : 'warn';
+    return concentrated(n) ? 'warn' : null;
 }
 
 function conformanceStatus(n: StarNode): Status | null {
@@ -269,6 +278,20 @@ function suppressedStyle(n: StarNode, c: StyleContext): Partial<ItemStyle> {
     return { opacity: DIMMED, borderColor: c.tokens.text, borderWidth: 1.5, borderType: 'dotted' };
 }
 
+/**
+ * A workload that entity events stopped reporting, or reported deleted:
+ * dimmed, with a dashed ring of its own for each.
+ */
+function livenessStyle(n: StarNode, t: Tokens): Partial<ItemStyle> {
+    if (n.liveness === 'expired') {
+        return { opacity: DIMMED, borderColor: t.warn, borderWidth: 2, borderType: [6, 3] };
+    }
+    if (n.liveness === 'gone') {
+        return { opacity: DIMMED, borderColor: t.text, borderWidth: 2, borderType: [8, 4] };
+    }
+    return {};
+}
+
 function selectedStyle(n: StarNode, c: StyleContext): Partial<ItemStyle> {
     if (n.id !== c.selected) return {};
     const accent = c.tokens.accent;
@@ -296,6 +319,7 @@ export function toItem(n: StarNode, at: Point, c: StyleContext): StarItem {
             ...ring(n, c),
             ...gapStyle(n, c.tokens),
             ...suppressedStyle(n, c),
+            ...livenessStyle(n, c.tokens),
             ...selectedStyle(n, c),
         },
         label: { show: n.id === c.selected || labelShown(n.kind, c.zoom) },
@@ -414,12 +438,23 @@ function headLine(n: StarNode): TipLine {
 const FLAG_TEXT: Record<string, string> = {
     malformed_id: 'the entity id does not follow the agreed form',
     multiple_owners: 'telemetry reports more than one owner',
-    owner_conflict: 'telemetry and org.yaml name different owners',
+    owner_conflict: 'telemetry, org.yaml and the function register name different owners',
 };
 
 /** What a flag on a node means, in words; an unknown flag is shown as is. */
 export function flagText(flag: string): string {
     return FLAG_TEXT[flag] ?? flag;
+}
+
+const LIVENESS_TEXT: Record<StarLiveness, string> = {
+    live: 'live: entity events report it',
+    expired: 'expired: no entity event in three report intervals',
+    gone: 'gone: entity events reported it deleted',
+};
+
+/** How recently entity events reported a node, in words. */
+export function livenessText(liveness: StarLiveness): string {
+    return LIVENESS_TEXT[liveness];
 }
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -439,14 +474,23 @@ export function rollupLines(n: StarNode): string[] {
     ];
 }
 
+/** How many critical or important functions reach an external peer. */
+function concentrationLine(n: StarNode): string | null {
+    if (!n.dora) return null;
+    return `reached by ${count(n.dora.critical_functions, 'critical or important function')}`;
+}
+
 function detailLines(n: StarNode): string[] {
     const lines: string[] = [];
     if (n.tier) lines.push(`tier: ${n.tier}`);
+    const concentration = concentrationLine(n);
+    if (concentration) lines.push(concentration);
     if (n.posture) lines.push(`resilience: ${n.posture.score.toFixed(1)} (${n.posture.band})`);
     if (n.conflict) lines.push('reports more than one entity id');
     for (const flag of n.flags) lines.push(flagText(flag));
     lines.push(...rollupLines(n));
     if (n.declared) lines.push('declared only, not seen in telemetry');
+    if (n.liveness) lines.push(livenessText(n.liveness));
     if (n.members !== null) lines.push(`${n.members} nodes collapsed; click to expand`);
     return lines;
 }
@@ -475,6 +519,20 @@ const REL_TEXT: Record<StarRel, string> = {
     covers: 'covers',
     measures: 'measures',
 };
+
+/**
+ * Which critical or important functions reach an external peer, for the
+ * drawer: the ids the API lists, then how many it left out.
+ */
+export function concentrationNote(n: StarNode): string {
+    if (!n.dora) return '';
+    const { critical_functions: total, functions } = n.dora;
+    const more = total > functions.length ? ` and ${total - functions.length} more` : '';
+    return (
+        `Reached through calls by ${functions.join(', ')}${more}. ` +
+        'It supports a concentration review; it is not a count of providers.'
+    );
+}
 
 /** Tooltip of an edge. */
 export function edgeTooltipHtml(e: StarEdge): Tip {

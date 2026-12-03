@@ -52,7 +52,8 @@ The agent inherits your environment, so `ANTHROPIC_API_KEY` or
 One prompt with everything it needs, so it opens no file:
 
 1. The recommendations that `tumult recommend` made on its own.
-2. The journal signals behind them: coverage, failures and age.
+2. The journal signals behind them: coverage, the pass rate, failures and
+   age. An aborted or interrupted run is no failure.
 3. The plugin catalog, with the rule that only these actions may be used.
 4. With `--generate-experiments`, a real experiment as an example of the
    format.

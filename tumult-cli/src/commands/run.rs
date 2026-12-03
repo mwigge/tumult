@@ -157,6 +157,16 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
         return Ok(());
     }
 
+    // One writer per lake: a run whose journal would go into a lake that
+    // has a writer stops here, before it reserves a journal or touches the
+    // target.
+    if auto_ingest
+        && baseline_mode != tumult_core::runner::BaselineMode::Only
+        && ingests_into_the_lake()
+    {
+        refuse_a_lake_in_use()?;
+    }
+
     // A journal holds the evidence of exactly one run: the rule of the core
     // refuses one that is already there unless --force was given. Reserved
     // before anything runs, so a doomed run executes no fault; a dry run
@@ -286,6 +296,33 @@ const DAEMON_URL_ENV: &str = "TUMULT_DAEMON_URL";
 /// POST sends `Authorization: Bearer <token>`. Unset means no header
 /// (loopback dev daemon).
 const DAEMON_TOKEN_ENV: &str = "TUMULT_DAEMON_TOKEN";
+
+/// What a run beside a lake with a writer can do instead.
+const LAKE_IN_USE_WAYS_OUT: &str = "the run did not start: set TUMULT_DAEMON_URL to send its \
+     journal to the daemon (POST /api/import/journal), or pass --no-ingest";
+
+/// Whether the auto-ingest writes the lake file itself: no `ClickHouse`
+/// and no daemon to send the journal to.
+fn ingests_into_the_lake() -> bool {
+    !tumult_clickhouse::ClickHouseConfig::is_configured() && std::env::var(DAEMON_URL_ENV).is_err()
+}
+
+/// Fail when another process holds the writer lock of the lake the run
+/// would ingest into: tumultd, or another tumult. The lock is let go at
+/// once; the ingest takes it again when the run has ended.
+fn refuse_a_lake_in_use() -> Result<()> {
+    // Without a path, or with a lock file that cannot be opened, the
+    // ingest reports the error when it opens the same lake.
+    let Ok(db_path) = tumult_lake::AnalyticsStore::default_path() else {
+        return Ok(());
+    };
+    match tumult_lake::LakeLock::acquire(&db_path) {
+        Err(tumult_lake::LockError::InUse(in_use)) => {
+            Err(anyhow::Error::new(in_use).context(LAKE_IN_USE_WAYS_OUT))
+        }
+        Ok(_) | Err(tumult_lake::LockError::Io { .. }) => Ok(()),
+    }
+}
 
 /// Why a daemon import attempt did not succeed.
 enum DaemonPostError {

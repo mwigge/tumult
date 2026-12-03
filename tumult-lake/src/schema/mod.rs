@@ -132,6 +132,19 @@
 //! (`manual.rs`), a `VARCHAR[]` like `framework_refs`, both NULL on the rows
 //! stored before. Additive ALTERs; a database at v25 migrates on open.
 //!
+//! v27 is the first step after the ledger of `crate::migrate`: it writes
+//! the default of `approval_requests.break_glass` again, which a lake first
+//! made by DuckDB 1.5 (2.19.0 to 2.22.0) keeps as `CAST('f' AS BOOLEAN)`.
+//! From v27 on, each version is one step of `crate::migrate`, and the
+//! open of 3.0.5 that brought a lake to v26 is its step 26.
+//!
+//! v28 keeps the inputs of the DORA score (DORA gap G11), step 28 of
+//! `crate::migrate`: the tables `ict_register_history`, each version of
+//! the function register, and `house_params_history`, each set of house
+//! parameters, and on `requirement_status_daily` and `maturity_daily` the
+//! register version, the parameters hash and the requirement registry
+//! version a day was scored with, NULL on the rows stored before v28.
+//!
 //! The DDL is split by feature area: [`telemetry`] (v1), [`manual`] (v2/v8
 //! shape), [`analytics`] (v3), [`runs`] (v4–v7), [`auth`] (v6/v9),
 //! [`table_stakes`] (v10–v13), [`migrations`] (the versioned rebuilds).
@@ -157,12 +170,15 @@ pub(crate) use dr::{dr_register_sql, dr_tests_sql};
 pub(crate) use manual::V22_COLUMNS as MANUAL_V22_COLUMNS;
 pub(crate) use manual::V26_COLUMNS as MANUAL_V26_COLUMNS;
 pub use migrations::{MIGRATE_V5_RUN_TABLES_INDEX_FREE, MIGRATE_V8_MANUAL_EXPERIMENTS_INDEX_FREE};
+pub(crate) use table_stakes::DDL as TABLE_STAKES_DDL;
 
-pub const CURRENT_SCHEMA_VERSION: i64 = 26;
+/// The schema version of this build: the number of the last step of
+/// `crate::migrate`.
+pub const CURRENT_SCHEMA_VERSION: i64 = 28;
 
 /// The full DDL, one batch per feature area, executed in order. All DDL is
-/// `IF NOT EXISTS`, so this doubles as the idempotent v0 → v1 migration on
-/// every open.
+/// `IF NOT EXISTS`. Step 26 of `crate::migrate` runs it on a new lake and
+/// on every lake made before the ledger.
 pub const CREATE_TABLES: &[&str] = &[
     telemetry::DDL,
     manual::DDL,
@@ -308,6 +324,117 @@ pub fn run_verdict_sql(status: &str) -> String {
     format!("CASE lower({status}){}\n    END", arms.concat())
 }
 
+/// The SQL aggregate for the pass rate of runs: the share of the runs that
+/// passed among the runs that passed or failed. `verdict` is the verdict of
+/// each run in the spelling of [`RunVerdict::as_str`], as
+/// [`run_verdict_sql`] gives it. A run that proves nothing and a run that
+/// has not ended are in neither part. NULL when no run passed or failed.
+/// The web, `tumult analyze`, the report and the MCP tools all read this.
+#[must_use]
+pub fn run_pass_rate_sql(verdict: &str) -> String {
+    format!(
+        "count(*) FILTER (WHERE {verdict} = '{pass}') \
+         / nullif(count(*) FILTER (WHERE {verdict} IN ('{pass}', '{fail}')), 0)",
+        pass = RunVerdict::Pass.as_str(),
+        fail = RunVerdict::Fail.as_str(),
+    )
+}
+
+/// The name of the root span of a run: the span the runner opens over the
+/// whole run, which carries its id and how it ended.
+const RUN_ROOT_SPAN: &str = "resilience.experiment";
+
+/// The SQL predicate for whether `span`, the alias of a row of `spans` or
+/// the name of the table, is the root span of a run.
+///
+/// Only a run that sent its trace has a root span. A reader of runs reads
+/// the view `run_roots`, which also holds a root built from the journal of
+/// a run that sent none; every row there is a root. A reader of `spans`
+/// uses this predicate when it needs the trace of a run: its steps, a
+/// counter only a trace brings, or the root span as a backup keeps it.
+#[must_use]
+pub fn run_root_sql(span: &str) -> String {
+    format!("{span}.span_name = '{RUN_ROOT_SPAN}'")
+}
+
+/// The join that gives `root`, the alias of the root of a run, its
+/// completion log as `log`, the `log` of [`run_outcome_sql`]. Without
+/// `since_ns` it joins the view `run_completions`. With `since_ns` it joins
+/// the logs from that time on, as [`run_completions_sql`] reads them, for a
+/// reader that asks about the runs since that time. A root with no
+/// completion log keeps its row, with a NULL log.
+#[must_use]
+pub fn run_completion_join_sql(root: &str, log: &str, since_ns: Option<i64>) -> String {
+    let completions = since_ns.map_or_else(
+        || RUN_COMPLETIONS.to_string(),
+        |ns| format!("({})", run_completions_sql(Some(ns))),
+    );
+    format!(
+        "LEFT JOIN {completions} AS {log} ON {}",
+        run_completion_on_sql(root, log)
+    )
+}
+
+/// The view of the last completion log of each run, that
+/// [`run_completion_join_sql`] joins when it reads no window. A statement
+/// built at run time joins it by name, on [`run_completion_on_sql`].
+pub const RUN_COMPLETIONS: &str = "run_completions";
+
+/// The condition of [`run_completion_join_sql`]: `log` is the completion
+/// log of the run whose root is `root`.
+#[must_use]
+pub fn run_completion_on_sql(root: &str, log: &str) -> String {
+    format!("{root}.experiment_id = {log}.experiment_id")
+}
+
+/// The SQL expression for the environment a run of the daemon ran in: the
+/// first of these that names one. Its approval request, then the first
+/// `requested_context` event of its audit trail, then the parameters of a
+/// GameDay, then the telemetry of the run. What the request said comes
+/// before what a client sent. A run that names none, as a run stored before
+/// its request context was kept, has NULL, and no environment scope holds
+/// it.
+///
+/// `run` is the alias of a row of `runs`, and `telemetry` the alias that
+/// [`run_telemetry_join_sql`] gives the environment its spans name.
+#[must_use]
+pub fn run_environment_sql(run: &str, telemetry: &str) -> String {
+    format!(
+        "COALESCE(\
+        (SELECT ar.env FROM approval_requests ar WHERE ar.run_id = {run}.id), \
+        (SELECT json_extract_string(ra.detail, '$.env') FROM run_audit ra \
+         WHERE ra.run_id = {run}.id AND ra.event = 'requested_context' ORDER BY ra.at_ns LIMIT 1), \
+        (CASE WHEN EXISTS (SELECT 1 FROM run_registry rg WHERE rg.id = {run}.registry_id AND rg.kind = 'gameday') \
+         THEN json_extract_string({run}.params_json, '$.env') END), {telemetry}.env)"
+    )
+}
+
+/// The join that gives `run`, the alias of a row of `runs`, the
+/// environment its telemetry names, as `env` of the alias `telemetry`: the
+/// `target_environment` of the spans that carry its experiment id. The last
+/// source of [`run_environment_sql`].
+#[must_use]
+pub fn run_telemetry_join_sql(run: &str, telemetry: &str) -> String {
+    format!(
+        "LEFT JOIN ({RUN_TELEMETRY_SQL}) {telemetry} ON {}",
+        run_telemetry_on_sql(run, telemetry)
+    )
+}
+
+/// The environment the telemetry of each run names, as `env` by
+/// `experiment_id`: the table that [`run_telemetry_join_sql`] joins. A
+/// statement built at run time joins it as a table, on
+/// [`run_telemetry_on_sql`].
+pub const RUN_TELEMETRY_SQL: &str =
+    "SELECT experiment_id, any_value(target_environment) AS env FROM spans GROUP BY 1";
+
+/// The condition of [`run_telemetry_join_sql`]: `telemetry` is the
+/// telemetry of the run `run`.
+#[must_use]
+pub fn run_telemetry_on_sql(run: &str, telemetry: &str) -> String {
+    format!("{telemetry}.experiment_id = {run}.experiment_id")
+}
+
 /// The root of every run, in the columns of `spans`, with `journal_only`.
 ///
 /// A run that sent its trace has its `resilience.experiment` span here as it
@@ -353,14 +480,14 @@ SELECT
     s.events,
     FALSE AS journal_only
 FROM spans AS s
-WHERE s.span_name = 'resilience.experiment'
+WHERE {span_is_root}
 UNION ALL
 SELECT
     e.started_at_ns AS ts_ns,
     NULL AS trace_id,
     NULL AS span_id,
     NULL AS parent_span_id,
-    'resilience.experiment' AS span_name,
+    '{RUN_ROOT_SPAN}' AS span_name,
     'Internal' AS span_kind,
     e.ended_at_ns - e.started_at_ns AS duration_ns,
     CASE WHEN lower(e.status) = 'completed' THEN 'Ok' ELSE 'Error' END AS status_code,
@@ -389,11 +516,13 @@ LEFT JOIN graph_nodes AS g ON g.id = 'run:' || e.experiment_id
 WHERE NOT EXISTS (
     SELECT 1 FROM spans AS r
     WHERE
-        r.span_name = 'resilience.experiment'
+        {other_is_root}
         AND r.experiment_id = e.experiment_id
 );
 ",
-        hypothesis_met = hypothesis_met_sql("e")
+        hypothesis_met = hypothesis_met_sql("e"),
+        span_is_root = run_root_sql("s"),
+        other_is_root = run_root_sql("r"),
     )
 }
 
@@ -414,11 +543,25 @@ fn run_completions_view() -> String {
 /// window, so the view reads every log record there is.
 #[must_use]
 pub fn run_completions_sql(since_ns: Option<i64>) -> String {
+    let Some(ns) = since_ns else {
+        return completions_where("WHERE body = 'experiment.completed'");
+    };
+    run_completions_since_sql(&ns.to_string())
+}
+
+/// The rows of the view `run_completions` from the time `since` on, as
+/// [`run_completions_sql`] reads them. `since` is SQL, such as `$1` for a
+/// bound time in a statement built at run time.
+#[must_use]
+pub fn run_completions_since_sql(since: &str) -> String {
     // A condition of two parts is laid out one part a line, as in the views.
-    let filter = since_ns.map_or_else(
-        || "WHERE body = 'experiment.completed'".to_string(),
-        |ns| format!("WHERE\n    body = 'experiment.completed'\n    AND ts_ns >= {ns}"),
-    );
+    completions_where(&format!(
+        "WHERE\n    body = 'experiment.completed'\n    AND ts_ns >= {since}"
+    ))
+}
+
+/// The last completion log of each run among the logs `filter` keeps.
+fn completions_where(filter: &str) -> String {
     format!(
         "SELECT
     ts_ns,
@@ -449,8 +592,98 @@ SELECT
     any_value({outcome}) AS outcome_status,
     any_value(s.hypothesis_met) AS hypothesis_met
 FROM run_roots AS s
-LEFT JOIN run_completions AS l ON s.experiment_id = l.experiment_id
+{completions}
 GROUP BY s.experiment_id;",
-        outcome = run_outcome_sql("s", "l")
+        outcome = run_outcome_sql("s", "l"),
+        completions = run_completion_join_sql("s", "l", None),
     )
+}
+
+/// The statements of the schema, in the order step 26 of `crate::migrate`
+/// and the refresh after the steps run them, for the SQL corpus.
+#[cfg(test)]
+pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
+    use tumult_test_utils::{sql_fragment, sql_statement, sql_statements};
+    let tables = sql_statements![
+        telemetry::DDL,
+        manual::DDL,
+        analytics::DDL,
+        runs::DDL,
+        auth::DDL,
+        table_stakes::DDL,
+        objectives::DDL,
+        objectives::READING_COLUMN,
+        risk::DDL,
+        perf::DDL,
+        objectives::DR_FACTS_COLUMNS,
+        objectives::SCENARIOS_COLUMN,
+        forecast::DDL,
+        ict::DDL,
+        entities::DDL,
+    ];
+    let listed: Vec<&str> = tables.iter().map(|table| table.sql.as_str()).collect();
+    assert_eq!(listed, CREATE_TABLES, "the corpus lists every table");
+    let dr_types = crate::dr::DEFAULT_DR_EXERCISE_TYPES.map(crate::ExerciseType::as_str);
+    let views = sql_statements![
+        run_roots_view(),
+        run_completions_view(),
+        experiment_runs_view(),
+        entities::VIEW,
+        dr::dr_tests_view(&dr_types),
+    ];
+    let listed: Vec<&str> = views.iter().map(|view| view.sql.as_str()).collect();
+    assert_eq!(listed, create_views(), "the corpus lists every view");
+    let rebuild_v8 = sql_statement!(MIGRATE_V8_MANUAL_EXPERIMENTS_INDEX_FREE)
+        .unprepared("it copies by position from manual_experiments as v2 to v7 left it");
+    [
+        tables,
+        vec![sql_statement!(MIGRATE_V5_RUN_TABLES_INDEX_FREE), rebuild_v8],
+        sql_statements![manual::V22_COLUMNS, manual::V26_COLUMNS],
+        sql_statements![entities::ADD_RECEIPT_COLUMN],
+        views,
+        sql_statements![
+            run_completions_sql(Some(1_774_980_000_000_000_000)),
+            dr::dr_tests_sql("list_value('backup', 'restore')"),
+            dr::dr_register_sql("list_value('backup', 'restore')", "1774980000000000000"),
+        ],
+        vec![
+            sql_fragment!(
+                "SELECT {} AS outcome FROM run_roots AS s \
+                 LEFT JOIN run_completions AS l ON s.experiment_id = l.experiment_id",
+                run_outcome_sql("s", "l")
+            ),
+            sql_fragment!(
+                "SELECT {} AS verdict FROM run_roots AS s",
+                run_verdict_sql("s.outcome_status")
+            ),
+            sql_fragment!(
+                "SELECT {} AS mean_recovery_time_s FROM run_roots AS s",
+                mean_recovery_time_sql("s")
+            ),
+            sql_fragment!(
+                "SELECT {} AS hypothesis_met FROM experiments AS e",
+                hypothesis_met_sql("e")
+            ),
+            sql_fragment!(
+                "SELECT s.span_id FROM spans AS s WHERE {}",
+                run_root_sql("s")
+            ),
+            sql_fragment!(
+                "SELECT s.experiment_id, l.ts_ns FROM run_roots AS s {}",
+                run_completion_join_sql("s", "l", Some(1_774_980_000_000_000_000))
+            ),
+            tumult_test_utils::sql_corpus::Statement::new(
+                concat!(
+                    file!(),
+                    ":run_environment_sql(\"r\", \"e\") over run_telemetry_join_sql(\"r\", \"e\")"
+                ),
+                format!(
+                    "SELECT r.id, {} AS env FROM runs AS r {}",
+                    run_environment_sql("r", "e"),
+                    run_telemetry_join_sql("r", "e")
+                ),
+            ),
+        ],
+    ]
+    .concat()
 }

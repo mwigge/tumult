@@ -25,6 +25,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tumult_forecast::resample::{resample, step_for_window, RegularSeries};
 use tumult_forecast::Forecast;
+use tumult_lake::bind::{Binds, Bound};
 use tumult_lake::{
     scope, ForecastLookup, ForecastRow, ModelFilter, FORECAST_PRUNE_BATCH, FORECAST_RETENTION_NS,
     FORECAST_ROWS_PER_SERIES,
@@ -37,7 +38,7 @@ use super::{
 };
 use crate::auth::Principal;
 use crate::error::{bad_request, forbidden, not_found, ApiError};
-use crate::sql_util::{internal, now_ns, sql_string, with_reader};
+use crate::sql_util::{bound_rows, internal, now_ns, with_reader};
 use crate::ApiState;
 
 const DEFAULT_HORIZON: usize = 24;
@@ -159,9 +160,10 @@ fn window(secs: i64, now_ns: i64) -> Window {
 
 /// Predicate confining a metric definition's source rows to one target:
 /// `spans` and `run_roots` carry `target_system`; the metric tables reach
-/// it through the root span's `experiment_name`.
-fn target_table_predicate(table: &str, target: &str) -> String {
-    let t = sql_string(target);
+/// it through the root span's `experiment_name`. The target is bound in
+/// `binds`.
+fn target_table_predicate(table: &str, target: &str, binds: &mut Binds) -> String {
+    let t = binds.text(target);
     if table == "spans" || table == "run_roots" {
         return format!("target_system = {t}");
     }
@@ -173,23 +175,25 @@ fn target_table_predicate(table: &str, target: &str) -> String {
 
 /// The metric's bucketed series over the window, confined to the asked
 /// environments and target.
-fn series_sql(def: &MetricDef, asked: &Asked, window: Window) -> Result<String, ApiError> {
+fn series_sql(def: &MetricDef, asked: &Asked, window: Window) -> Result<Bound, ApiError> {
     let range = Some((window.from_ns, window.to_ns));
-    let sql = tumult_metrics::to_sql_bucketed(def, window.step_ns, &[], range)
+    let mut binds = Binds::new();
+    let sql = tumult_metrics::to_sql_bucketed(def, window.step_ns, &[], range, &mut binds)
         .map_err(|e| internal(e.to_string()))?;
     let mut preds: Vec<String> = Vec::new();
-    if let Some(env) = scope::table_predicate(&def.source_table, &asked.envs) {
+    if let Some(env) = scope::table_predicate(&def.source_table, &asked.envs, &mut binds) {
         preds.push(env);
     }
     if let Some(t) = &asked.target {
-        preds.push(target_table_predicate(&def.source_table, t));
+        preds.push(target_table_predicate(&def.source_table, t, &mut binds));
     }
     if preds.is_empty() {
-        return Ok(sql);
+        return Ok(Bound { sql, binds });
     }
     let table = &def.source_table;
     let confined = format!("FROM (SELECT * FROM {table} WHERE {})", preds.join(" AND "));
-    Ok(sql.replacen(&format!("FROM {table}"), &confined, 1))
+    let sql = sql.replacen(&format!("FROM {table}"), &confined, 1);
+    Ok(Bound { sql, binds })
 }
 
 /// The cache key of a series. A JSON array, so a metric, target or
@@ -269,12 +273,12 @@ struct CacheQuery {
 /// that window, when there is one. A lookup that fails is a miss.
 async fn load(
     state: &ApiState,
-    sql: String,
+    sql: Bound,
     window: Window,
     cache: CacheQuery,
 ) -> Result<(RegularSeries, Option<ForecastRow>), ApiError> {
     with_reader(&state.db_path, move |reader| {
-        let rows = reader.query_json_rows(&sql).map_err(|e| e.to_string())?;
+        let rows = bound_rows(reader, &sql)?;
         let series = resample(&points(&rows), window.from_ns, window.to_ns, window.step_ns);
         let lookup = ForecastLookup {
             series_key: &cache.key,
@@ -438,6 +442,35 @@ pub(crate) async fn forecast(
     )))
 }
 
+/// The statements of the metric forecasts, for the SQL corpus: the series
+/// of each shipped metric definition, of one target in one environment.
+#[cfg(test)]
+pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
+    let shipped = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../metrics");
+    let defs = tumult_metrics::load_dir(&shipped).expect("the shipped metrics");
+    let asked = Asked {
+        metric: String::new(),
+        target: Some("checkout".to_string()),
+        envs: vec!["prod".to_string()],
+        range: "24h".to_string(),
+        secs: 86_400,
+        horizon: 24,
+    };
+    let window = || Window {
+        step_ns: 3_600 * 1_000_000_000,
+        from_ns: 1_774_900_000_000_000_000,
+        to_ns: 1_774_986_400_000_000_000,
+    };
+    defs.iter()
+        .map(|def| {
+            tumult_test_utils::sql_corpus::Statement::new(
+                format!("{}:series_sql({})", file!(), def.name),
+                series_sql(def, &asked, window()).expect("the SQL of a shipped metric"),
+            )
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -460,11 +493,14 @@ mod tests {
         assert_eq!(parse_forecast_range("1h"), Some(3_600));
         assert_eq!(parse_forecast_range("90d"), Some(90 * 86_400));
         assert_eq!(parse_forecast_range("2w"), None);
+        let mut binds = Binds::new();
         assert_eq!(
-            target_table_predicate("spans", "o'db"),
-            "target_system = 'o''db'"
+            target_table_predicate("spans", "o'db", &mut binds),
+            "target_system = $1"
         );
-        assert!(target_table_predicate("metric_sums", "db").contains("metric_sums.experiment_name"));
+        assert_eq!(binds.params(), ["o'db"]);
+        assert!(target_table_predicate("metric_sums", "db", &mut binds)
+            .contains("metric_sums.experiment_name"));
     }
 
     /// A poll every second in the one-second tier would otherwise fit and

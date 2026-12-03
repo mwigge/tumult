@@ -6,11 +6,16 @@ use duckdb::Connection;
 
 use crate::error::StoreError;
 use crate::rows::ExperimentRun;
+use crate::sql;
 use crate::store::{engine_versions, query_json_rows, query_json_rows_bound, EngineVersions};
 
-/// The read side of the store (read-only `DuckDB` connection).
+/// The read side of the store: a connection to the database of the lake
+/// (see [`crate::Store::read_only`]).
 pub struct Reader {
     pub(crate) conn: Connection,
+    /// The share of the database of the lake. Declared after the
+    /// connection, so the connection is closed when the share goes.
+    pub(crate) _share: crate::instance::Share,
     /// The database file, next to which the lake keeps its files.
     pub(crate) path: PathBuf,
 }
@@ -21,11 +26,7 @@ impl Reader {
     /// # Errors
     /// Returns an error if the view cannot be queried.
     pub fn experiment_runs(&self) -> Result<Vec<ExperimentRun>, StoreError> {
-        let mut stmt = self.conn.prepare(
-            "SELECT experiment_id, experiment_name, started_at_ns, ended_at_ns,
-                    duration_ns, outcome_status, hypothesis_met
-             FROM experiment_runs ORDER BY started_at_ns",
-        )?;
+        let mut stmt = self.conn.prepare(sql::reader::EXPERIMENT_RUNS)?;
         let rows = stmt.query_map([], |r| {
             Ok(ExperimentRun {
                 experiment_id: r.get(0)?,
@@ -84,5 +85,12 @@ impl Reader {
     /// writes only parquet files, so it is valid on a read-only connection).
     pub(crate) fn execute_batch(&self, sql: &str) -> Result<(), StoreError> {
         Ok(self.conn.execute_batch(sql)?)
+    }
+
+    /// One statement on the read connection with `params` bound to its
+    /// placeholders, in order. Crate-internal: the lake exporter runs
+    /// `COPY ... TO ? (FORMAT PARQUET)` with the path of the file bound.
+    pub(crate) fn execute_bound(&self, sql: &str, params: &[&str]) -> Result<usize, StoreError> {
+        Ok(self.conn.execute(sql, duckdb::params_from_iter(params))?)
     }
 }

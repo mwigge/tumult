@@ -1,0 +1,861 @@
+[
+  {
+    "request": "",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 13,
+      "events": [
+        {
+          "run_id": "run-7",
+          "at_ns": 1774900080000000000,
+          "event": "expired",
+          "detail": "approval TTL lapsed",
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-7-80",
+          "definition_name": null
+        },
+        {
+          "run_id": "run-6",
+          "at_ns": 1774900070000000000,
+          "event": "started",
+          "detail": null,
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-6-70",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "run_id": "run-5",
+          "at_ns": 1774900060000000000,
+          "event": "started",
+          "detail": "exp-odd",
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-5-60",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "run_id": "run-gd",
+          "at_ns": 1774900050000000000,
+          "event": "enqueued",
+          "detail": null,
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-gd-50",
+          "definition_name": "gameday one"
+        },
+        {
+          "run_id": "run-4",
+          "at_ns": 1774900041000000000,
+          "event": "aborted",
+          "detail": null,
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-4-41",
+          "definition_name": "cache drill"
+        },
+        {
+          "run_id": "run-4",
+          "at_ns": 1774900040000000000,
+          "event": "requested_context",
+          "detail": "{\"env\":\"dev\"}",
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-4-40",
+          "definition_name": "cache drill"
+        },
+        {
+          "run_id": "run-3",
+          "at_ns": 1774900030000000000,
+          "event": "requested",
+          "detail": null,
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-3-30",
+          "definition_name": "cache drill"
+        },
+        {
+          "run_id": "run-2",
+          "at_ns": 1774900022000000000,
+          "event": "failed",
+          "detail": "probe failed",
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-2-22",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "run_id": "run-2",
+          "at_ns": 1774900021000000000,
+          "event": "started",
+          "detail": "exp-prod",
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-2-21",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "run_id": "run-2",
+          "at_ns": 1774900020000000000,
+          "event": "enqueued",
+          "detail": null,
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-2-20",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "run_id": "run-1",
+          "at_ns": 1774900012000000000,
+          "event": "passed",
+          "detail": null,
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-1-12",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "run_id": "run-1",
+          "at_ns": 1774900011000000000,
+          "event": "started",
+          "detail": "exp-pass",
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-1-11",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "run_id": "run-1",
+          "at_ns": 1774900010000000000,
+          "event": "enqueued",
+          "detail": null,
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-1-10",
+          "definition_name": "pg failover drill"
+        }
+      ]
+    }
+  },
+  {
+    "request": "run_id=run-1",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 3,
+      "events": [
+        {
+          "run_id": "run-1",
+          "at_ns": 1774900012000000000,
+          "event": "passed",
+          "detail": null,
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-1-12",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "run_id": "run-1",
+          "at_ns": 1774900011000000000,
+          "event": "started",
+          "detail": "exp-pass",
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-1-11",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "run_id": "run-1",
+          "at_ns": 1774900010000000000,
+          "event": "enqueued",
+          "detail": null,
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-1-10",
+          "definition_name": "pg failover drill"
+        }
+      ]
+    }
+  },
+  {
+    "request": "run_id=nobody",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 0,
+      "events": []
+    }
+  },
+  {
+    "request": "event=started",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 4,
+      "events": [
+        {
+          "run_id": "run-6",
+          "at_ns": 1774900070000000000,
+          "event": "started",
+          "detail": null,
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-6-70",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "run_id": "run-5",
+          "at_ns": 1774900060000000000,
+          "event": "started",
+          "detail": "exp-odd",
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-5-60",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "run_id": "run-2",
+          "at_ns": 1774900021000000000,
+          "event": "started",
+          "detail": "exp-prod",
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-2-21",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "run_id": "run-1",
+          "at_ns": 1774900011000000000,
+          "event": "started",
+          "detail": "exp-pass",
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-1-11",
+          "definition_name": "pg failover drill"
+        }
+      ]
+    }
+  },
+  {
+    "request": "limit=2",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 2,
+      "events": [
+        {
+          "run_id": "run-7",
+          "at_ns": 1774900080000000000,
+          "event": "expired",
+          "detail": "approval TTL lapsed",
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-7-80",
+          "definition_name": null
+        },
+        {
+          "run_id": "run-6",
+          "at_ns": 1774900070000000000,
+          "event": "started",
+          "detail": null,
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-6-70",
+          "definition_name": "pg failover drill"
+        }
+      ]
+    }
+  },
+  {
+    "request": "limit=0",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 1,
+      "events": [
+        {
+          "run_id": "run-7",
+          "at_ns": 1774900080000000000,
+          "event": "expired",
+          "detail": "approval TTL lapsed",
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-7-80",
+          "definition_name": null
+        }
+      ]
+    }
+  },
+  {
+    "request": "limit=9999",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 13,
+      "events": [
+        {
+          "run_id": "run-7",
+          "at_ns": 1774900080000000000,
+          "event": "expired",
+          "detail": "approval TTL lapsed",
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-7-80",
+          "definition_name": null
+        },
+        {
+          "run_id": "run-6",
+          "at_ns": 1774900070000000000,
+          "event": "started",
+          "detail": null,
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-6-70",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "run_id": "run-5",
+          "at_ns": 1774900060000000000,
+          "event": "started",
+          "detail": "exp-odd",
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-5-60",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "run_id": "run-gd",
+          "at_ns": 1774900050000000000,
+          "event": "enqueued",
+          "detail": null,
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-gd-50",
+          "definition_name": "gameday one"
+        },
+        {
+          "run_id": "run-4",
+          "at_ns": 1774900041000000000,
+          "event": "aborted",
+          "detail": null,
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-4-41",
+          "definition_name": "cache drill"
+        },
+        {
+          "run_id": "run-4",
+          "at_ns": 1774900040000000000,
+          "event": "requested_context",
+          "detail": "{\"env\":\"dev\"}",
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-4-40",
+          "definition_name": "cache drill"
+        },
+        {
+          "run_id": "run-3",
+          "at_ns": 1774900030000000000,
+          "event": "requested",
+          "detail": null,
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-3-30",
+          "definition_name": "cache drill"
+        },
+        {
+          "run_id": "run-2",
+          "at_ns": 1774900022000000000,
+          "event": "failed",
+          "detail": "probe failed",
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-2-22",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "run_id": "run-2",
+          "at_ns": 1774900021000000000,
+          "event": "started",
+          "detail": "exp-prod",
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-2-21",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "run_id": "run-2",
+          "at_ns": 1774900020000000000,
+          "event": "enqueued",
+          "detail": null,
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-2-20",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "run_id": "run-1",
+          "at_ns": 1774900012000000000,
+          "event": "passed",
+          "detail": null,
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-1-12",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "run_id": "run-1",
+          "at_ns": 1774900011000000000,
+          "event": "started",
+          "detail": "exp-pass",
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-1-11",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "run_id": "run-1",
+          "at_ns": 1774900010000000000,
+          "event": "enqueued",
+          "detail": null,
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-1-10",
+          "definition_name": "pg failover drill"
+        }
+      ]
+    }
+  },
+  {
+    "request": "limit=3&before=1774900060000000000",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 3,
+      "events": [
+        {
+          "run_id": "run-gd",
+          "at_ns": 1774900050000000000,
+          "event": "enqueued",
+          "detail": null,
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-gd-50",
+          "definition_name": "gameday one"
+        },
+        {
+          "run_id": "run-4",
+          "at_ns": 1774900041000000000,
+          "event": "aborted",
+          "detail": null,
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-4-41",
+          "definition_name": "cache drill"
+        },
+        {
+          "run_id": "run-4",
+          "at_ns": 1774900040000000000,
+          "event": "requested_context",
+          "detail": "{\"env\":\"dev\"}",
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-4-40",
+          "definition_name": "cache drill"
+        }
+      ]
+    }
+  },
+  {
+    "request": "limit=3&before=1774900022000000000",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 3,
+      "events": [
+        {
+          "run_id": "run-2",
+          "at_ns": 1774900021000000000,
+          "event": "started",
+          "detail": "exp-prod",
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-2-21",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "run_id": "run-2",
+          "at_ns": 1774900020000000000,
+          "event": "enqueued",
+          "detail": null,
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-2-20",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "run_id": "run-1",
+          "at_ns": 1774900012000000000,
+          "event": "passed",
+          "detail": null,
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-1-12",
+          "definition_name": "pg failover drill"
+        }
+      ]
+    }
+  },
+  {
+    "request": "before=1774900010000000000",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 0,
+      "events": []
+    }
+  },
+  {
+    "request": "before=-1",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 0,
+      "events": []
+    }
+  },
+  {
+    "request": "run_id=run-2&event=started&before=1774900030000000000",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 1,
+      "events": [
+        {
+          "run_id": "run-2",
+          "at_ns": 1774900021000000000,
+          "event": "started",
+          "detail": "exp-prod",
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-2-21",
+          "definition_name": "pg failover drill"
+        }
+      ]
+    }
+  },
+  {
+    "request": "run_id=&event=",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 13,
+      "events": [
+        {
+          "run_id": "run-7",
+          "at_ns": 1774900080000000000,
+          "event": "expired",
+          "detail": "approval TTL lapsed",
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-7-80",
+          "definition_name": null
+        },
+        {
+          "run_id": "run-6",
+          "at_ns": 1774900070000000000,
+          "event": "started",
+          "detail": null,
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-6-70",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "run_id": "run-5",
+          "at_ns": 1774900060000000000,
+          "event": "started",
+          "detail": "exp-odd",
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-5-60",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "run_id": "run-gd",
+          "at_ns": 1774900050000000000,
+          "event": "enqueued",
+          "detail": null,
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-gd-50",
+          "definition_name": "gameday one"
+        },
+        {
+          "run_id": "run-4",
+          "at_ns": 1774900041000000000,
+          "event": "aborted",
+          "detail": null,
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-4-41",
+          "definition_name": "cache drill"
+        },
+        {
+          "run_id": "run-4",
+          "at_ns": 1774900040000000000,
+          "event": "requested_context",
+          "detail": "{\"env\":\"dev\"}",
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-4-40",
+          "definition_name": "cache drill"
+        },
+        {
+          "run_id": "run-3",
+          "at_ns": 1774900030000000000,
+          "event": "requested",
+          "detail": null,
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-3-30",
+          "definition_name": "cache drill"
+        },
+        {
+          "run_id": "run-2",
+          "at_ns": 1774900022000000000,
+          "event": "failed",
+          "detail": "probe failed",
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-2-22",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "run_id": "run-2",
+          "at_ns": 1774900021000000000,
+          "event": "started",
+          "detail": "exp-prod",
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-2-21",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "run_id": "run-2",
+          "at_ns": 1774900020000000000,
+          "event": "enqueued",
+          "detail": null,
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-2-20",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "run_id": "run-1",
+          "at_ns": 1774900012000000000,
+          "event": "passed",
+          "detail": null,
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-1-12",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "run_id": "run-1",
+          "at_ns": 1774900011000000000,
+          "event": "started",
+          "detail": "exp-pass",
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-1-11",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "run_id": "run-1",
+          "at_ns": 1774900010000000000,
+          "event": "enqueued",
+          "detail": null,
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-1-10",
+          "definition_name": "pg failover drill"
+        }
+      ]
+    }
+  },
+  {
+    "request": "run_id=run-1'%20OR%20'1'='1",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 0,
+      "events": []
+    }
+  },
+  {
+    "request": "run_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "scopes": [],
+    "status": 400,
+    "body": {
+      "error": "run id too long"
+    }
+  },
+  {
+    "request": "event=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "scopes": [],
+    "status": 400,
+    "body": {
+      "error": "event name too long"
+    }
+  },
+  {
+    "request": "event=started&limit=1",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 1,
+      "events": [
+        {
+          "run_id": "run-6",
+          "at_ns": 1774900070000000000,
+          "event": "started",
+          "detail": null,
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-6-70",
+          "definition_name": "pg failover drill"
+        }
+      ]
+    }
+  },
+  {
+    "request": "",
+    "scopes": [
+      "prod"
+    ],
+    "status": 200,
+    "body": {
+      "count": 5,
+      "events": [
+        {
+          "run_id": "run-5",
+          "at_ns": 1774900060000000000,
+          "event": "started",
+          "detail": "exp-odd",
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-5-60",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "run_id": "run-3",
+          "at_ns": 1774900030000000000,
+          "event": "requested",
+          "detail": null,
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-3-30",
+          "definition_name": "cache drill"
+        },
+        {
+          "run_id": "run-2",
+          "at_ns": 1774900022000000000,
+          "event": "failed",
+          "detail": "probe failed",
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-2-22",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "run_id": "run-2",
+          "at_ns": 1774900021000000000,
+          "event": "started",
+          "detail": "exp-prod",
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-2-21",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "run_id": "run-2",
+          "at_ns": 1774900020000000000,
+          "event": "enqueued",
+          "detail": null,
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-2-20",
+          "definition_name": "pg failover drill"
+        }
+      ]
+    }
+  },
+  {
+    "request": "run_id=run-4",
+    "scopes": [
+      "prod"
+    ],
+    "status": 200,
+    "body": {
+      "count": 0,
+      "events": []
+    }
+  },
+  {
+    "request": "event=started",
+    "scopes": [
+      "prod"
+    ],
+    "status": 200,
+    "body": {
+      "count": 2,
+      "events": [
+        {
+          "run_id": "run-5",
+          "at_ns": 1774900060000000000,
+          "event": "started",
+          "detail": "exp-odd",
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-5-60",
+          "definition_name": "pg failover drill"
+        },
+        {
+          "run_id": "run-2",
+          "at_ns": 1774900021000000000,
+          "event": "started",
+          "detail": "exp-prod",
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-2-21",
+          "definition_name": "pg failover drill"
+        }
+      ]
+    }
+  },
+  {
+    "request": "limit=1&before=1774900030000000000",
+    "scopes": [
+      "prod"
+    ],
+    "status": 200,
+    "body": {
+      "count": 1,
+      "events": [
+        {
+          "run_id": "run-2",
+          "at_ns": 1774900022000000000,
+          "event": "failed",
+          "detail": "probe failed",
+          "actor": "alice",
+          "prev_hash": null,
+          "new_hash": "hash-run-2-22",
+          "definition_name": "pg failover drill"
+        }
+      ]
+    }
+  }
+]

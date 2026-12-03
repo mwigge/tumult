@@ -47,7 +47,7 @@ pub fn graph_query(
         })
     };
     let rows = if let Some(filter) = filter {
-        let pattern = format!("%{filter}%");
+        let pattern = tumult_lake::bind::like_contains(filter);
         stmt.query_map(params![kind, pattern], map_row)?
             .collect::<Result<Vec<_>, _>>()?
     } else {
@@ -261,6 +261,33 @@ mod tests {
 
         let misses = graph_query(&s, "service", Some("no-such-service")).unwrap();
         assert!(misses.is_empty());
+    }
+
+    #[test]
+    fn a_percent_and_an_underscore_in_a_label_search_match_only_themselves() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = AnalyticsStore::open(&dir.path().join("lake.duckdb")).unwrap();
+        for (id, label) in [
+            ("svc:pct", "cache 50% hit"),
+            ("svc:num", "cache 500 hit"),
+            ("svc:under", "o'neil_db"),
+            ("svc:other", "o'neilxdb"),
+        ] {
+            s.__connection()
+                .execute(sql::UPSERT_NODE, params![id, "service", label, "{}"])
+                .unwrap();
+        }
+        let ids = |filter: &str| -> Vec<String> {
+            graph_query(&s, "service", Some(filter))
+                .unwrap()
+                .into_iter()
+                .map(|node| node.id)
+                .collect()
+        };
+
+        assert_eq!(ids("50%"), ["svc:pct"]);
+        assert_eq!(ids("o'neil_"), ["svc:under"]);
+        assert!(ids("\\").is_empty());
     }
 
     #[test]

@@ -6,7 +6,7 @@
 /// `tumult_lake::schedules` docs), `webhooks` / `webhook_cursors` (v11),
 /// `webhook_dead_letters` (v13), and the v12 GameDay columns (additive
 /// ALTERs like v9).
-pub(super) const DDL: &str = "
+pub(crate) const DDL: &str = "
 CREATE TABLE IF NOT EXISTS run_schedules (
     id VARCHAR NOT NULL,   -- uuid
     name VARCHAR NOT NULL,

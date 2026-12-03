@@ -104,10 +104,10 @@ async fn advance_one(
         .unwrap_or(0.75);
     let reader = Store::at(db_path).read_only().map_err(|e| e.to_string())?;
     let children = reader
-        .query_json_rows(&format!(
-            "SELECT * FROM runs WHERE gameday_id = '{}' ORDER BY queued_at_ns",
-            parent_id.replace('\'', "''")
-        ))
+        .query_json_rows_bound(
+            "SELECT * FROM runs WHERE gameday_id = ? ORDER BY queued_at_ns",
+            &[parent_id.as_str()],
+        )
         .map_err(|e| e.to_string())?;
 
     if children.len() >= steps.len() {

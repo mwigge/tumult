@@ -297,6 +297,8 @@ fn before_the_dr_facts(version: i64) -> Vec<String> {
     sql.push(format!(
         "UPDATE schema_meta SET value = {version} WHERE key = 'version'"
     ));
+    // A lake of that version has no ledger of schema steps.
+    sql.push("DROP TABLE schema_ledger".into());
     sql
 }
 

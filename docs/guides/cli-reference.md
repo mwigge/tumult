@@ -43,6 +43,7 @@ flowchart TD
 | [`mcp`](#tumult-mcp-serve) | Start the MCP server |
 | [`chaosgraph`](#tumult-chaosgraph) | Query the graph of runs, faults and services |
 | [`topology`](#tumult-topology) | Service map and compliance lineage |
+| [`org`](#tumult-org) | Check an org file before the daemon reads it |
 | [`autopilot`](#tumult-autopilot) | Decide and record the next faults, by policy |
 | [`gate`](#tumult-gate) | Pass or fail a target in CI |
 | [`perf`](#tumult-perf) | Performance regression verdict in CI |
@@ -139,6 +140,14 @@ the store when no folder is given. The tables are in the
 | `--last <LAST>` | Summary of the last N runs (1 when there is no `--query`) |
 | `--all` | Summary of the whole store |
 
+The summary of more than one run and the summary of the store give the
+pass rate: the share of the runs that passed among the runs that passed or
+failed. An aborted or interrupted run proves nothing, so it is in neither
+part. The Overview page, the MCP tool `tumult_coverage` and the signals
+of `tumult recommend` count the runs the same way. So do
+[`tumult compliance`](#tumult-compliance) and the GameDay score, which
+read journal files.
+
 ## tumult export
 
 `tumult export <JOURNAL> [--format <FORMAT>]` turns one journal into files
@@ -164,10 +173,14 @@ in journal files for one regulation. The mapping is in
 | `--framework <FRAMEWORK>` | `dora`, `nis2`, `pci-dss`, `iso-22301`, `iso-27001`, `soc2` or `basel-iii` |
 | `--sources` | List each mapped control with its source URL and the date it was checked. Needs no journals |
 
-The summary gives the pass rate (the share of runs that completed) and the
-recovery share: of the runs that measured a recovery, the share that came
-back within their own `rto_target_s`, or within 30 seconds when they
-declare none. A run that measured no recovery is left out. With no run
+The summary gives the pass rate and the recovery share. The pass rate is
+the share of the runs that passed among the runs that passed or failed.
+An aborted or interrupted run proves nothing, so it is in neither part.
+The line says how many runs passed, failed or prove nothing. When no run
+passed or failed, the pass rate is `none` and the verdict is
+`NON-COMPLIANT`. The recovery share: of the runs that measured a
+recovery, the share that came back within their own `rto_target_s`, or
+within 30 seconds when they declare none. A run that measured no recovery is left out. With no run
 left, the recovery is `not measured`, and the verdict rests on the pass
 rate only. How each run counts is in
 [Objectives](objectives.md#recovery-over-many-runs).
@@ -271,6 +284,17 @@ has is skipped, and each pair of files is committed only when both load.
 | `migrate` | | Copy the store to ClickHouse (deprecated; Tumult 3.1 removes ClickHouse) |
 | `import-legacy` | `--analytics-db <ANALYTICS_DB>`, `--kronika-db <KRONIKA_DB>`, `--store <STORE>` | Read the databases of older installs into the store; rows already there are skipped |
 
+`restore` refuses a backup of a newer schema than this build knows, and
+restores nothing:
+
+```text
+the backup holds a lake at schema v29, newer than this build supports (v28); restore it with the build that made it, or a later one
+```
+
+An older backup restores. The first open of the restored lake copies it and
+then upgrades it; see
+[a copy before an upgrade](data-portability.md#a-copy-before-an-upgrade).
+
 A backup and a Parquet export are not the same thing; read
 [Data portability and recovery](data-portability.md) before you rely on
 one. With `TUMULT_CLICKHOUSE_URL` set, `tumult run` writes to ClickHouse
@@ -339,7 +363,7 @@ GameDay is `COMPLIANT`, at `0.75` or more `PARTIAL`, and below that
 
 | Part | Weight | What it is |
 |---|---|---|
-| Pass rate | 0.30 | The share of runs that completed |
+| Pass rate | 0.30 | The share of the runs that passed among the runs that passed or failed. An aborted or interrupted run is in neither part |
 | Recovery | 0.25 | The recovery share, see below |
 | Load impact | 0.25 | The share of requests of the shared load without an error; 1 with no load |
 | Compliance | 0.20 | The share of the `compliance_maps` articles with a completed run; 1 with none |
@@ -352,6 +376,11 @@ late. `tumult gameday create` writes `recovery_required: true`. When no
 run is left, the recovery is `not measured` and the other three parts share
 its weight: the score is their weighted mean over `0.75`. How each run
 counts is in [Objectives](objectives.md#recovery-over-many-runs).
+
+When no run passed or failed, the pass rate is `none`. The GameDay then
+proves nothing: its score is `0` and it is `NON-COMPLIANT`. A GameDay
+journal written before 3.0.7 keeps the score it was stored with. In that
+score an aborted or interrupted run counted as a run that did not pass.
 
 ## tumult mcp serve
 
@@ -410,11 +439,37 @@ compliance lineage and the next faults to inject. Each subcommand except
 
 | Subcommand | Flags (default) | What it does |
 |---|---|---|
-| `import <PATH>` | | Read a topology TOML (services and `depends_on`) into the store |
+| `import <PATH>` | | Read a topology TOML (services and `depends_on`) into the store. It replaces the declared services and edges: a service the file leaves out is no longer declared |
 | `discover-k8s` | `--namespace` (repeat; all but `kube-system`), `--output <OUTPUT>` | Propose a topology TOML from the Services of a live cluster. Never writes the store |
+| `suggest` | `--range` (`7d`, or `24h`, `14d`, `30d`), `--output <OUTPUT>`, `--daemon-url <DAEMON_URL>` | Propose a topology TOML from the calls between services: the declared topology, plus each call it does not declare with its counts. Asks the daemon when one is set, else reads a stopped lake. Never writes the store |
 | `map` | `--framework`, `--control`, `--format` (`text`, or `mermaid`, `json`), `--no-recommend`, `--limit` (`3`) | Draw the service map with its compliance state |
 | `lineage` | `--framework`, `--control`, `--service`, `--format` (`text`, or `json`) | Show which service gives evidence for which article |
 | `recommend` | `--framework`, `--limit` (`3`), `--format` (`text`, or `json`) | Rank the next fault injections, with reasons |
+
+A suggestion is never evidence. An edge is declared only after a person
+reads the file and imports it with `topology import`, which replaces the
+whole declared topology. So the file keeps every declared service and
+edge. Calls to external peers, such as a database, are left out: an
+import would make each one a service.
+
+```bash
+export TUMULT_DAEMON_URL=http://localhost:4318
+export TUMULT_DAEMON_TOKEN=kro_...   # an operator token
+tumult topology suggest --range 7d --output suggested.toml
+```
+
+## tumult org
+
+`tumult org check <FILE>` reads an org file with the two parsers of the
+daemon, the org tree and the function register, and prints how many units,
+assignments and functions it declares. It opens no lake, so it works next
+to a running daemon. A file with an error exits `1` with the reason. An
+admin loads a checked file at once with `POST /api/org`. See
+[Star Map data](star-map-data.md#check-a-file-and-load-it-at-once).
+
+| Subcommand | Flags (default) | What it does |
+|---|---|---|
+| `check <FILE>` | | Check an org file and print what it declares |
 
 ## tumult autopilot
 
@@ -540,13 +595,49 @@ terminal. `tumult dashboard` is the same command.
 | `--store <STORE>` | the store | Store to read |
 | `--refresh-secs <REFRESH_SECS>` | `2` | Seconds between refreshes, at least 1 |
 
+## One writer per lake
+
+A lake has one writer at a time. The process that writes it holds a lock on
+a file next to it: the lake path with `.lock` added, such as
+`~/.tumult/lake.duckdb.lock`. A running `tumultd` holds the lock as long as
+it runs. The system drops the lock when the process ends, also after a
+crash or a kill, so a lock file that is left behind blocks nothing.
+
+These commands write the lake. While another process holds it, each one
+stops at once, before it changes anything:
+
+| Command | Through the daemon |
+|---|---|
+| `run`, without `--no-ingest` and `TUMULT_DAEMON_URL`. The run stops before its first step | Set `TUMULT_DAEMON_URL`: the journal goes to `POST /api/import/journal` |
+| `import`, `topology import`, `chaosgraph coverage-gaps --refresh` | None: stop the daemon first |
+| `store backup`, `store purge`, `store import-legacy`, `store migrate`, and `store restore` for the lake it writes | None: stop the daemon first |
+| `autopilot once`, `approve`, `deny` and `notify-change` | None: stop the daemon first |
+| `agentic smoke`, `run`, `replay` and `run-live` | None: stop the daemon first |
+| The tools of `tumult mcp serve` that write | None: stop the daemon first |
+| `tumultd import` and `tumultd create-admin` | An admin creates a user with `POST /api/users` |
+
+The error names the lake:
+
+```text
+the lake at ~/.tumult/lake.duckdb is in use by another Tumult process, most often a running tumultd: a lake has one writer. Stop that process, or send the change through the daemon
+```
+
+Every other command only reads the lake, and works beside the daemon:
+`store stats`, `store export`, `analyze`, `chaosgraph query`, the views of
+`topology`, `autopilot status`, `autopilot export`, `recommend` and `tui`.
+
+`topology suggest` is the one read that wants a stopped lake: the daemon
+may hold calls that the file does not show yet. Beside a running daemon it
+stops with the error above and names `TUMULT_DAEMON_URL`. Set it, and the
+command asks the daemon (`GET /api/topology/suggest`) instead.
+
 ## Environment variables
 
 | Variable | What it does |
 |---|---|
 | `TUMULT_LAKE_PATH` | Path of the store. Default `~/.tumult/lake.duckdb` |
 | `TUMULT_PLUGIN_PATH` | More script plugin folders, split by `:` |
-| `TUMULT_DAEMON_URL` | Daemon for `run`, `gate`, `perf` and `manual`, such as `http://localhost:4318` |
+| `TUMULT_DAEMON_URL` | Daemon for `run`, `gate`, `perf`, `manual` and `topology suggest`, such as `http://localhost:4318` |
 | `TUMULT_DAEMON_TOKEN` | `kro_` API token sent to that daemon |
 | `TUMULT_TRACE_UI_BASE` | Default of `report --trace-ui-base` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Where traces, metrics and logs go. Unset: they are not sent |

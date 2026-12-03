@@ -7,7 +7,7 @@
 # and its lifting, the house parameters in force, the reload of the org
 # file, the parameters held from the last valid file and the day that is
 # not stored under stand-in defaults are all read back from the API. The worked examples of the model
-# (level 4 at index 4.42, level 2 at index 3.60) are fixture inputs, so
+# (level 4 at index 4.44, level 2 at index 3.60) are fixture inputs, so
 # they are asserted by running their tests. No mocks. Exit non-zero on any
 # failed expectation. Run it three times in a row before a release.
 #
@@ -457,12 +457,12 @@ pass "/scores served by the daemon with the DORA view in the bundle"
 echo "[14] the worked examples of the model (fixture inputs)"
 (cd "$REPO" && ${PROOF_CARGO:-cargo} test -p tumult-compliance --lib worked_example >"$WORK/worked.out" 2>&1) || { tail -30 "$WORK/worked.out"; fail "worked-example tests failed"; }
 for t in \
-    'dora::maturity::tests::worked_example_a_is_level_4_with_index_4_42 ... ok' \
+    'dora::maturity::tests::worked_example_a_is_level_4_with_index_4_44 ... ok' \
     'dora::maturity::tests::worked_example_b_is_level_2_with_index_3_60 ... ok' \
-    'dora::report::tests::worked_example_a_reads_level_4_index_4_42 ... ok' \
+    'dora::report::tests::worked_example_a_reads_level_4_index_4_44 ... ok' \
     'dora::report::tests::worked_example_b_reads_level_2_of_target_3_with_its_cap ... ok'; do
     grep -qF "$t" "$WORK/worked.out" || { grep 'worked_example' "$WORK/worked.out" || true; fail "missing: $t"; }
 done
-pass "example A: level 4 at index 4.42; example B: level 2 at index 3.60, level 2 of target 3 (simplified)"
+pass "example A: level 4 at index 4.44; example B: level 2 at index 3.60, level 2 of target 3 (simplified)"
 stop_daemon
 echo "ALL DORA-SCORE PROOF CHECKS PASSED (run $RUN)"

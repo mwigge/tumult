@@ -9,7 +9,9 @@ use std::collections::BTreeMap;
 use tumult_lake::approvals::{
     approval_pin, decision, ApprovalDecision, ApprovalRequest, CanonicalPin,
 };
-use tumult_lake::{run_state, NewRun, RegisteredDefinition, Store};
+use tumult_lake::{
+    run_state, NewRun, Refusal, RegisteredDefinition, Store, StoreError, StoreErrorKind,
+};
 
 fn fixture() -> (tempfile::TempDir, Store) {
     let d = tempfile::TempDir::new().unwrap();
@@ -138,6 +140,55 @@ fn self_approval_and_duplicate_decision_are_rejected() {
         .insert_approval_decision(&decision("run-9", "bob", decision::APPROVED))
         .unwrap_err();
     assert!(err.to_string().contains("no approval request"), "{err}");
+}
+
+#[test]
+fn a_refused_decision_names_its_reason_in_its_type() {
+    let (_d, store) = fixture();
+    let writer = store.writer().unwrap();
+    writer.insert_approval_request(&request("run-1")).unwrap();
+
+    let own = writer
+        .insert_approval_decision(&decision("run-1", "alice", decision::APPROVED))
+        .unwrap_err();
+    assert!(
+        matches!(&own, StoreError::Refused { reason: Refusal::SelfApproval { approver } }
+            if approver == "alice"),
+        "{own:?}"
+    );
+    writer
+        .insert_approval_decision(&decision("run-1", "bob", decision::APPROVED))
+        .unwrap();
+    let twice = writer
+        .insert_approval_decision(&decision("run-1", "bob", decision::REJECTED))
+        .unwrap_err();
+    assert!(
+        matches!(&twice, StoreError::Refused { reason: Refusal::AlreadyDecided { approver, run_id } }
+            if approver == "bob" && run_id == "run-1"),
+        "{twice:?}"
+    );
+    // The request has no run that waits for it.
+    let late = writer
+        .insert_pending_approval_decision(&decision("run-1", "carol", decision::APPROVED))
+        .unwrap_err();
+    assert!(
+        matches!(
+            &late,
+            StoreError::Refused {
+                reason: Refusal::NotAwaitingApproval
+            }
+        ),
+        "{late:?}"
+    );
+    for refused in [&own, &twice, &late] {
+        assert_eq!(refused.kind(), StoreErrorKind::Refused, "{refused}");
+    }
+
+    let missing = writer
+        .insert_approval_decision(&decision("run-9", "bob", decision::APPROVED))
+        .unwrap_err();
+    assert!(matches!(&missing, StoreError::NotFound(_)), "{missing:?}");
+    assert_eq!(missing.kind(), StoreErrorKind::NotFound);
 }
 
 #[test]

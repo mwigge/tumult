@@ -1,0 +1,238 @@
+//! One writer per lake, across processes.
+//!
+//! A process that holds a writer of the lake keeps every other process
+//! from writing it, the way the daemon does. These tests re-exec this
+//! test binary as a second process (via [`std::env::current_exe`]): a
+//! lock only shows between processes.
+
+#![cfg(feature = "duckdb")]
+
+use std::io::{BufRead, BufReader};
+use std::path::Path;
+use std::process::{Child, ChildStdout, Command, Stdio};
+
+use tumult_lake::{AnalyticsError, AnalyticsStore, LockError, Store, StoreError};
+
+/// Env var carrying the child's mode: `hold`, `write`, `write-analytics`
+/// or `read`.
+const CHILD_MODE: &str = "TUMULT_WRITER_LOCK_MODE";
+/// Env var carrying the lake path the child opens.
+const CHILD_LAKE: &str = "TUMULT_WRITER_LOCK_LAKE";
+/// Prefix the child prints its outcome under, for the parent to parse.
+const MARK: &str = "WRITER_LOCK_CHILD::";
+
+/// Open the lake at `path` as the daemon does: a writer it keeps, and a
+/// reader of its own opened and closed beside it, as for an API request.
+fn hold_like_the_daemon(path: &Path) -> (Store, tumult_lake::Writer) {
+    let store = Store::open(path).expect("the holder opens the lake");
+    let writer = store.writer().expect("the holder writes the lake");
+    drop(store.read_only().expect("the holder reads the lake"));
+    (store, writer)
+}
+
+/// The outcome of a write open of a [`Store`], as the child prints it.
+fn store_outcome<T>(opened: Result<T, StoreError>) -> String {
+    match opened {
+        Ok(_) => "WRITE_OK".to_string(),
+        Err(StoreError::WriterLock(LockError::InUse(e))) => format!("LAKE_IN_USE::{e}"),
+        Err(e) => format!("WRITE_ERR::{e}"),
+    }
+}
+
+/// The outcome of a write open of an [`AnalyticsStore`], as the child
+/// prints it.
+fn analytics_outcome<T>(opened: Result<T, AnalyticsError>) -> String {
+    match opened {
+        Ok(_) => "WRITE_OK".to_string(),
+        Err(AnalyticsError::WriterLock(LockError::InUse(e))) => format!("LAKE_IN_USE::{e}"),
+        Err(e) => format!("WRITE_ERR::{e}"),
+    }
+}
+
+/// Child entrypoint. During a normal `cargo test` run [`CHILD_MODE`] is
+/// unset, so this returns at once. When a test re-execs this binary with
+/// the env vars set, it does what the mode says and prints the outcome.
+#[test]
+fn writer_lock_child() {
+    let Some(mode) = std::env::var_os(CHILD_MODE) else {
+        return;
+    };
+    let lake = std::env::var_os(CHILD_LAKE).expect("the child is given a lake");
+    let lake = Path::new(&lake);
+    let outcome = match mode.to_str().expect("a mode in UTF-8") {
+        "hold" => {
+            let held = hold_like_the_daemon(lake);
+            println!("{MARK}HELD");
+            // Hold the lake until the parent closes stdin, or kills this
+            // process.
+            std::io::copy(&mut std::io::stdin(), &mut std::io::sink()).expect("read stdin");
+            drop(held);
+            "RELEASED".to_string()
+        }
+        "write" => store_outcome(Store::open(lake)),
+        "write-analytics" => analytics_outcome(AnalyticsStore::open(lake)),
+        "read" => match Store::at(lake).read_only() {
+            Ok(reader) => {
+                let rows = reader
+                    .query_json_rows("SELECT count(*) AS n FROM experiments")
+                    .expect("a reader can query");
+                format!("READ_OK::{}", rows[0]["n"])
+            }
+            Err(e) => format!("READ_ERR::{e}"),
+        },
+        other => panic!("unknown child mode: {other}"),
+    };
+    println!("{MARK}{outcome}");
+    assert!(!outcome.is_empty(), "the child names its outcome");
+}
+
+fn child(mode: &str, lake: &Path) -> Command {
+    let mut command = Command::new(std::env::current_exe().expect("current test exe"));
+    command
+        .args(["--exact", "writer_lock_child", "--nocapture"])
+        .env(CHILD_MODE, mode)
+        .env(CHILD_LAKE, lake);
+    command
+}
+
+/// The first outcome the child printed on `stdout`.
+fn next_outcome(stdout: impl BufRead) -> String {
+    stdout
+        .lines()
+        .map(|line| line.expect("child stdout"))
+        .find_map(|line| line.split_once(MARK).map(|(_, token)| token.to_string()))
+        .unwrap_or_else(|| panic!("the child printed no {MARK} marker"))
+}
+
+/// Run the child in `mode` against `lake` to its end; its outcome.
+fn run_child(mode: &str, lake: &Path) -> String {
+    let output = child(mode, lake).output().expect("spawn the child");
+    next_outcome(output.stdout.as_slice())
+}
+
+/// A second process that holds the lake like the daemon, until it is
+/// released or killed.
+struct Holder {
+    process: Child,
+    stdout: BufReader<ChildStdout>,
+}
+
+impl Holder {
+    fn start(lake: &Path) -> Self {
+        let mut process = child("hold", lake)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("spawn the holder");
+        let mut stdout = BufReader::new(process.stdout.take().expect("holder stdout"));
+        assert_eq!(
+            next_outcome(&mut stdout),
+            "HELD",
+            "the holder holds the lake"
+        );
+        Self { process, stdout }
+    }
+
+    /// Close the holder's stdin: it drops the lake and exits.
+    fn release(mut self) {
+        drop(self.process.stdin.take());
+        assert_eq!(next_outcome(&mut self.stdout), "RELEASED");
+        assert!(self.process.wait().expect("the holder exits").success());
+    }
+
+    /// Kill the holder, as a crash or `kill -9` ends the daemon.
+    fn kill(mut self) {
+        self.process.kill().expect("kill the holder");
+        self.process.wait().expect("the holder is gone");
+    }
+}
+
+impl Drop for Holder {
+    fn drop(&mut self) {
+        // A test that failed early: leave no holder behind.
+        if self.process.try_wait().is_ok_and(|status| status.is_none()) {
+            let _ = self.process.kill();
+            let _ = self.process.wait();
+        }
+    }
+}
+
+/// The open was refused with the typed error, and the error names the
+/// lake.
+fn assert_refused(outcome: &str, lake: &Path) {
+    assert!(
+        outcome.starts_with("LAKE_IN_USE::") && outcome.contains(&lake.display().to_string()),
+        "a second writer of {} is refused: {outcome}",
+        lake.display()
+    );
+}
+
+#[test]
+fn a_second_writer_process_is_refused_while_the_daemon_holds_the_lake() {
+    let dir = tempfile::tempdir().unwrap();
+    let lake = dir.path().join("lake.duckdb");
+    let held = hold_like_the_daemon(&lake);
+
+    assert_refused(&run_child("write", &lake), &lake);
+    assert_refused(&run_child("write-analytics", &lake), &lake);
+
+    drop(held);
+    assert_eq!(run_child("write", &lake), "WRITE_OK");
+}
+
+#[test]
+fn a_reader_process_works_beside_the_daemon() {
+    let dir = tempfile::tempdir().unwrap();
+    let lake = dir.path().join("lake.duckdb");
+    let held = hold_like_the_daemon(&lake);
+
+    assert_eq!(run_child("read", &lake), "READ_OK::0");
+
+    drop(held);
+}
+
+#[test]
+fn the_lock_is_gone_when_the_holder_exits() {
+    let dir = tempfile::tempdir().unwrap();
+    let lake = dir.path().join("lake.duckdb");
+    let holder = Holder::start(&lake);
+
+    assert_refused(&store_outcome(Store::open(&lake)), &lake);
+
+    holder.release();
+    assert!(Store::open(&lake).is_ok(), "the lake is free again");
+}
+
+#[test]
+fn a_killed_holder_leaves_a_lock_file_that_blocks_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let lake = dir.path().join("lake.duckdb");
+    let holder = Holder::start(&lake);
+    assert_refused(&analytics_outcome(AnalyticsStore::open(&lake)), &lake);
+
+    holder.kill();
+
+    assert!(
+        dir.path().join("lake.duckdb.lock").is_file(),
+        "the killed holder left its lock file"
+    );
+    assert!(
+        AnalyticsStore::open(&lake).is_ok(),
+        "the stale file blocks nothing"
+    );
+}
+
+#[test]
+fn a_lake_with_two_writers_in_one_process_stays_held_until_the_last_is_dropped() {
+    let dir = tempfile::tempdir().unwrap();
+    let lake = dir.path().join("lake.duckdb");
+    let store = Store::open(&lake).unwrap();
+    let first = store.writer().unwrap();
+    let second = store.writer().unwrap();
+
+    drop(second);
+    assert_refused(&run_child("write", &lake), &lake);
+
+    drop(first);
+    assert_eq!(run_child("write", &lake), "WRITE_OK");
+}

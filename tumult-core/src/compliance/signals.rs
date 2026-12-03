@@ -1,6 +1,6 @@
 //! Journal-derived compliance signals and the verdict thresholds.
 
-use crate::types::{ExperimentStatus, Journal, PostResult};
+use crate::types::{ExperimentStatus, Journal, PostResult, RunTally};
 
 /// Default MTTR target in seconds. Matches
 /// [`ScoringConfig`](crate::types::ScoringConfig) `mttr_target_s` default.
@@ -34,9 +34,11 @@ impl RecoveryMeasure {
 /// Journal-level compliance signals accumulated across a set of journals.
 ///
 /// They count two things that are not the same. The pass rate is the share
-/// of the runs that completed. The recovery is the share of the runs that
-/// measured a recovery and saw their target come back within its target
-/// time: the RTO of the run, or a default for a run that declares none.
+/// of the runs that passed among the runs that passed or failed: an aborted
+/// or interrupted run proves nothing and is in neither part. The recovery
+/// is the share of the runs that measured a recovery and saw their target
+/// come back within its target time: the RTO of the run, or a default for
+/// a run that declares none.
 /// A run watches for recovery when it has a post phase, and that takes a
 /// steady state to probe. A run that only completed says nothing of
 /// recovery, so it is in the pass rate and nowhere else. A run that
@@ -47,8 +49,8 @@ impl RecoveryMeasure {
 pub struct ComplianceSignals {
     /// Total journals accumulated.
     pub total_journals: usize,
-    /// Journals whose status is `completed`.
-    pub completed_journals: usize,
+    /// The runs of the journals, counted by their verdict.
+    pub runs: RunTally,
     /// Journals that declared a regulatory mapping.
     pub journals_with_regulatory: usize,
     /// What each run that measured a recovery measured.
@@ -61,9 +63,7 @@ impl ComplianceSignals {
     /// Fold one journal's signals into the accumulator.
     pub fn accumulate(&mut self, journal: &Journal) {
         self.total_journals += 1;
-        if matches!(journal.status, ExperimentStatus::Completed) {
-            self.completed_journals += 1;
-        }
+        self.runs.add(journal.status.verdict());
         if journal.regulatory.is_some() {
             self.journals_with_regulatory += 1;
         }
@@ -76,16 +76,26 @@ impl ComplianceSignals {
         }
     }
 
-    /// Fraction of accumulated journals that completed (0.0 when empty).
+    /// The share of the runs that passed among the runs that passed or
+    /// failed. `None` when no run passed or failed.
     #[must_use]
-    pub fn pass_rate(&self) -> f64 {
-        if self.total_journals == 0 {
-            return 0.0;
-        }
-        #[allow(clippy::cast_precision_loss)]
-        {
-            self.completed_journals as f64 / self.total_journals as f64
-        }
+    pub fn pass_rate(&self) -> Option<f64> {
+        self.runs.pass_rate()
+    }
+
+    /// What a report says of the pass rate, in one line: the rate with one
+    /// decimal, or `none` when no run passed or failed, then the runs it is
+    /// of.
+    #[must_use]
+    pub fn pass_rate_line(&self) -> String {
+        let rate = self.pass_rate().map_or_else(
+            || "none".to_string(),
+            |rate| format!("{:.1}%", rate * 100.0),
+        );
+        format!(
+            "Pass rate: {rate} ({} passed, {} failed, {} with no evidence)",
+            self.runs.passed, self.runs.failed, self.runs.no_evidence
+        )
     }
 
     /// How many runs saw their target recover within their own RTO, or
@@ -194,9 +204,17 @@ fn recovery_measure(journal: &Journal, post: &PostResult) -> Option<RecoveryMeas
 /// and a recovery signal. `recovery_compliance` is `None` when no run
 /// measured a recovery, in which case the verdict falls back to
 /// pass-rate-only thresholds (reduced assurance). Thresholds are aligned
-/// with `ResilienceScore::status` (0.90 / 0.75).
+/// with `ResilienceScore::status` (0.90 / 0.75). `pass_rate` is `None`
+/// when no run passed or failed: with no evidence the verdict is
+/// NON-COMPLIANT.
 #[must_use]
-pub fn compliance_verdict(pass_rate: f64, recovery_compliance: Option<f64>) -> &'static str {
+pub fn compliance_verdict(
+    pass_rate: Option<f64>,
+    recovery_compliance: Option<f64>,
+) -> &'static str {
+    let Some(pass_rate) = pass_rate else {
+        return "NON-COMPLIANT";
+    };
     match recovery_compliance {
         Some(rc) => {
             if pass_rate >= 0.95 && rc >= 0.90 {

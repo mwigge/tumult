@@ -62,7 +62,7 @@ members = [
 ]
 
 [workspace.package]
-version = "3.0.5"
+version = "3.0.8"
 edition = "2021"
 rust-version = "1.92.0"
 license = "Apache-2.0"
@@ -126,6 +126,10 @@ parquet = { version = "60", features = ["arrow", "snap", "zstd"] }
 # The tilde allows only duckdb-rs patches for that engine. A new engine can
 # bring a new storage format, so it moves in a change of its own.
 duckdb = { version = "~1.20000.2", features = ["bundled", "appender-arrow", "vtab-arrow", "json", "parquet"] }
+# The query builder of the readers whose filters and sort a request chooses
+# (tumult_lake::query). Only its Postgres builder: DuckDB reads its quoted
+# names and its `$n` placeholders. No value types beyond the plain ones.
+sea-query = { version = "~1.0", default-features = false, features = ["backend-postgres"] }
 
 # UUID
 uuid = { version = "1", features = ["v4", "serde"] }
@@ -197,7 +201,7 @@ ciborium = "0.2"
 # OTel-Arrow: IPC buffers are decompressed by the receiver itself; flatbuffers
 # builds hostile IPC messages in tests and the proof probe (same versions as
 # arrow-ipc).
-zstd = "0.13"
+zstd = "0.14"
 flatbuffers = "25.12"
 
 # Analytics reports, manual import, embedded web UI

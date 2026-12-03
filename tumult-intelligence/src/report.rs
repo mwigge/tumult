@@ -48,13 +48,18 @@ pub fn heuristic_report(store_path: &Path) -> String {
     };
 
     write_coverage(&mut output, &store, &available_actions);
+    write_pass_rate(&mut output, &store);
 
+    // A run fails by its verdict: an aborted or interrupted run proves
+    // nothing and is no failure.
     let failures = store
-        .query(
+        .query(&format!(
             "SELECT title, count(*) as fails FROM experiments \
-             WHERE status != 'completed' GROUP BY title \
+             WHERE {} = '{}' GROUP BY title \
              ORDER BY fails DESC LIMIT 5",
-        )
+            tumult_lake::run_verdict_sql("status"),
+            tumult_lake::RunVerdict::Fail.as_str()
+        ))
         .unwrap_or_default();
     if !failures.is_empty() {
         writeln!(output).ok();
@@ -132,6 +137,17 @@ fn write_coverage(
     if untested.len() > 15 {
         writeln!(output, "  ... and {} more", untested.len() - 15).ok();
     }
+}
+
+/// The pass rate of the stored runs, by the rule of the lake
+/// ([`tumult_lake::AnalyticsStore::run_tally`]). A store whose runs cannot
+/// be counted says so.
+fn write_pass_rate(output: &mut String, store: &tumult_lake::AnalyticsStore) {
+    writeln!(output).ok();
+    match store.run_tally() {
+        Ok(tally) => writeln!(output, "Pass rate: {tally}").ok(),
+        Err(e) => writeln!(output, "Pass rate could not be read: {e}").ok(),
+    };
 }
 
 pub(crate) fn plugin_catalog() -> String {

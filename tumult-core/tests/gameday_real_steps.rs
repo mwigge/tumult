@@ -21,10 +21,12 @@ use tumult_core::types::*;
 use tumult_test_utils::EnvGuard;
 
 /// The target `$1` says `ok` until a fault writes `down` to its state file.
-/// Once it is down it heals itself on read number `$2`.
+/// Once it is down it heals itself on read number `$2`. Each read adds a
+/// line to `$1.log`.
 const TARGET: &str = r#"state="$1.state"
 test -f "$state" || echo ok > "$state"
 cat "$state"
+echo read >> "$1.log"
 grep -q down "$state" || exit 0
 echo read >> "$1.reads"
 test "$(wc -l < "$1.reads")" -lt "$2" || echo ok > "$state"
@@ -103,6 +105,21 @@ fn experiment(name: &str, method: &[&str], reads: u32) -> Experiment {
     }
 }
 
+/// The steps of a method that takes the target `name` down. A run reads
+/// its target once before the method and once when the method starts. The
+/// fault waits until both reads are done, for ten seconds at most, so
+/// every read of a target that is down is a read of the recovery that
+/// follows the method.
+fn down(name: &str) -> [String; 2] {
+    [
+        format!(
+            "n=0; until test $(wc -l < {name}.log) -ge 2 || test $n -ge 200; \
+             do sleep 0.05; n=$((n + 1)); done"
+        ),
+        format!("echo down > {name}.state"),
+    ]
+}
+
 /// Run `experiments` as one game day in a new lab.
 fn run(experiments: &[Experiment], load: Option<LoadConfig>, mttr_target_s: f64) -> GameDayJournal {
     let scoring = ScoringConfig {
@@ -162,17 +179,14 @@ fn run_in(
 
 #[test]
 fn the_recovery_score_is_the_share_of_runs_that_came_back_within_the_target() {
-    // A run reads its target once when the method starts. The fault comes
-    // half a second later, so every read of a target that is down is a read
-    // of the recovery that follows the method.
-    let down = |name: &str| ["sleep 0.5".to_string(), format!("echo down > {name}.state")];
     let fast = down("back-fast");
     let slow = down("back-slow");
     let experiments = [
         // The fault changes nothing: no read sees an outage, so the run
         // measures no recovery.
         experiment("stays-up", &["true"], 1),
-        // Down on the first read, back on the second, one second later.
+        // Down on the first read, back on the second, one pause of a
+        // second later: within the two seconds of the target.
         experiment("back-fast", &[&fast[0], &fast[1]], 1),
         // Down on three reads, back on the fourth, three seconds later.
         experiment("back-slow", &[&slow[0], &slow[1]], 3),
@@ -187,7 +201,7 @@ fn the_recovery_score_is_the_share_of_runs_that_came_back_within_the_target() {
         .collect();
     assert_eq!(recoveries[0], None, "stays-up: {recoveries:?}");
     assert!(
-        recoveries[1].is_some_and(|s| (0.5..1.5).contains(&s)),
+        recoveries[1].is_some_and(|s| (0.5..2.0).contains(&s)),
         "back-fast: {recoveries:?}"
     );
     assert!(
@@ -199,15 +213,15 @@ fn the_recovery_score_is_the_share_of_runs_that_came_back_within_the_target() {
     // is not in the share.
     let score = journal.resilience_score;
     assert_eq!(score.recovery_compliance, Some(0.5), "{score:?}");
-    assert!((score.pass_rate - 1.0).abs() < 1e-9, "{score:?}");
+    assert_eq!(score.pass_rate, Some(1.0), "{score:?}");
 }
 
-/// The target `name` goes down half a second into the method, and is back
+/// The target `name` goes down in the method ([`down`]), and is back
 /// about three seconds later. The experiment declares an RTO of ten
 /// seconds. It is the short form of a failover that is back in 40 s
 /// against an RTO of 60 s, on a game day whose own target is 30 s.
 fn failover(name: &str) -> Experiment {
-    let down = ["sleep 0.5".to_string(), format!("echo down > {name}.state")];
+    let down = down(name);
     Experiment {
         rto_target_s: Some(10.0),
         ..experiment(name, &[&down[0], &down[1]], 3)
@@ -326,7 +340,7 @@ fn load(duration_s: f64, profile: Option<LoadProfile>) -> LoadConfig {
 #[test]
 fn a_game_day_waits_for_its_load_and_no_longer() {
     let _oha = oha_stand_in();
-    // The one run takes under a second. The load is planned for three: a
+    // The one run takes two seconds. The load is planned for three: a
     // second of two users, a second of four, a second of two again. Each
     // second is a window of its own, and a load that is stopped starts no
     // further window.
@@ -338,13 +352,15 @@ fn a_game_day_waits_for_its_load_and_no_longer() {
     };
 
     let journal = run(
-        &[experiment("stays-up", &["sleep 0.7"], 1)],
+        &[experiment("stays-up", &["sleep 2"], 1)],
         Some(load(3.0, Some(spike))),
         30.0,
     );
 
+    // The game day lasts as long as its load, not as the run and the load
+    // one after the other: five seconds.
     assert!(
-        (3.0..4.0).contains(&journal.duration_s),
+        (3.0..5.0).contains(&journal.duration_s),
         "the game day took {}s for a load of 3s",
         journal.duration_s
     );
