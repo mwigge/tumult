@@ -8,8 +8,8 @@ use super::concentration::critical_or_important;
 use super::graph::Graph;
 use super::ids;
 use super::input::{
-    CallRow, DeploymentRow, FunctionRow, PeerRow, RunRow, ServiceRow, StarInputs, SystemRow,
-    WorkloadRow, ENTITY_LABEL,
+    CallRow, DeploymentRow, FunctionRow, HostRow, PeerRow, RunRow, ServiceRow, StarInputs,
+    SystemRow, WorkloadRow, ENTITY_LABEL,
 };
 use super::model::{EdgeSource, Flag, Gap, Posture, StarKind, StarNode, StarRel};
 
@@ -165,6 +165,22 @@ fn workload_id(namespace: &str, kind: &str, name: &str) -> String {
     )
 }
 
+/// Id of a host that entity events reported, by its `host.id`.
+fn host_id(id: &str) -> String {
+    format!("host:{}", ids::seg(id))
+}
+
+/// The order host rows are taken in: by id, the rows that name the host
+/// before those that do not, then by name and environment.
+fn host_order(row: &HostRow) -> (&str, bool, Option<&str>, Option<&str>) {
+    (
+        &row.id,
+        row.name.is_none(),
+        row.name.as_deref(),
+        row.environment.as_deref(),
+    )
+}
+
 /// Add a flag, keeping the list sorted and free of repeats.
 pub(super) fn flag(node: &mut StarNode, flag: Flag) {
     if let Err(at) = node.flags.binary_search(&flag) {
@@ -228,6 +244,7 @@ impl<'a> Builder<'a> {
         for row in &inputs.deployments {
             self.add_deployment(row);
         }
+        self.add_hosts();
         self.add_calls();
         self.add_peers();
         self.add_depends();
@@ -746,6 +763,61 @@ impl<'a> Builder<'a> {
             node.parent = Some(parent.to_string());
         }
         for service in &services {
+            self.graph
+                .link(service, StarRel::RunsOn, &id, EdgeSource::Telemetry);
+        }
+    }
+
+    /// The hosts that entity events reported, each a node of its own.
+    /// The rows of one host are taken named ones first, so the node shows
+    /// the smallest `host.name` the caller may see, else its `host.id`.
+    fn add_hosts(&mut self) {
+        let services = self.host_services();
+        let mut rows: Vec<&HostRow> = self.inputs.hosts.iter().collect();
+        rows.sort_by(|a, b| host_order(a).cmp(&host_order(b)));
+        for row in rows {
+            self.add_host(row, services.get(&row.id));
+        }
+    }
+
+    /// `host.id` to the services on the map whose spans name it.
+    fn host_services(&self) -> BTreeMap<String, BTreeSet<String>> {
+        let mut found: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for row in &self.inputs.service_hosts {
+            let service = svc_id(&row.service);
+            if self.graph.has(&service) {
+                found
+                    .entry(row.host_id.clone())
+                    .or_default()
+                    .insert(service);
+            }
+        }
+        found
+    }
+
+    /// A host takes the rules of a deployment: the smallest environment
+    /// reported, and of two rows the more alive state. The services whose
+    /// spans name its `host.id` run on it, and it hangs from the first of
+    /// them, else from the unassigned unit.
+    fn add_host(&mut self, row: &HostRow, services: Option<&BTreeSet<String>>) {
+        let env = row.environment.as_deref();
+        if !in_scope(self.scope, env) {
+            return;
+        }
+        let id = host_id(&row.id);
+        let label = row.name.as_deref().unwrap_or(&row.id);
+        let known = self.graph.has(&id);
+        let node = self.graph.ensure(&id, StarKind::Host, label, false);
+        keep_min(&mut node.env, env);
+        let held = node.liveness.unwrap_or(row.liveness);
+        node.liveness = Some(held.min(row.liveness));
+        if known {
+            return;
+        }
+        let services: Vec<&String> = services.into_iter().flatten().collect();
+        let parent = services.first().map_or(UNASSIGNED, |s| s.as_str());
+        node.parent = Some(parent.to_string());
+        for service in services {
             self.graph
                 .link(service, StarRel::RunsOn, &id, EdgeSource::Telemetry);
         }

@@ -6,6 +6,8 @@ mod build;
 mod cluster;
 mod concentration;
 mod graph;
+#[cfg(test)]
+mod host_tests;
 mod ids;
 mod input;
 #[cfg(test)]
@@ -21,9 +23,9 @@ mod tests;
 
 pub use input::{
     ArticleRow, CallRow, CoverFrom, CoverRow, DefinitionRow, DependsRow, DeploymentRow,
-    ExperimentRow, FunctionRow, GapRow, OrgUnitRow, PeerRow, PostureRow, RiskRow, RiskSubject,
-    RunRow, ServiceRow, StarInputs, StarQuery, SuppressionRow, SystemRow, WorkloadRow,
-    DEFAULT_BUDGET, DEFAULT_DEPTH, MAX_BUDGET, MAX_DEPTH,
+    ExperimentRow, FunctionRow, GapRow, HostRow, OrgUnitRow, PeerRow, PostureRow, RiskRow,
+    RiskSubject, RunRow, ServiceHostRow, ServiceRow, StarInputs, StarQuery, SuppressionRow,
+    SystemRow, WorkloadRow, DEFAULT_BUDGET, DEFAULT_DEPTH, MAX_BUDGET, MAX_DEPTH,
 };
 pub use model::{
     ClusterWorst, Counts, DoraSummary, EdgeSource, Evidence, Flag, Gap, Liveness, PossiblySame,

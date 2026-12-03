@@ -7,8 +7,8 @@ use serde::Serialize;
 
 use crate::{EdgeRel, NodeKind};
 
-/// Node kinds the Star Map exposes. Each maps onto one `ChaosGraph`
-/// [`NodeKind`], so both graphs share a vocabulary.
+/// Node kinds the Star Map exposes. Each but a host and a cluster maps
+/// onto one `ChaosGraph` [`NodeKind`], so both graphs share a vocabulary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StarKind {
@@ -18,6 +18,7 @@ pub enum StarKind {
     Component,
     Service,
     Workload,
+    Host,
     Ext,
     Def,
     Run,
@@ -29,13 +30,14 @@ pub enum StarKind {
 
 impl StarKind {
     /// Every kind, in ring order.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Org,
         Self::Entity,
         Self::System,
         Self::Component,
         Self::Service,
         Self::Workload,
+        Self::Host,
         Self::Ext,
         Self::Def,
         Self::Run,
@@ -55,6 +57,7 @@ impl StarKind {
             Self::Component => "component",
             Self::Service => "service",
             Self::Workload => "workload",
+            Self::Host => "host",
             Self::Ext => "ext",
             Self::Def => "def",
             Self::Run => "run",
@@ -72,7 +75,8 @@ impl StarKind {
     }
 
     /// The `ChaosGraph` kind this node would be stored as. A cluster is a
-    /// rendering aggregate and has none.
+    /// rendering aggregate and has none. Nor has a host: only entity
+    /// events report one, and the `ChaosGraph` does not read them.
     #[must_use]
     pub fn graph_kind(self) -> Option<NodeKind> {
         match self {
@@ -88,12 +92,12 @@ impl StarKind {
             Self::Slo => Some(NodeKind::Slo),
             Self::Article => Some(NodeKind::ComplianceArticle),
             Self::Gap => Some(NodeKind::CoverageGap),
-            Self::Cluster => None,
+            Self::Host | Self::Cluster => None,
         }
     }
 
     /// Layout ring: 1 org, 2 entity, 3 system and component, 4 service,
-    /// 5 workload and external, 6 satellites. Articles and clusters are
+    /// 5 workload, host and external, 6 satellites. Articles and clusters are
     /// never collapsed (`0`).
     #[must_use]
     pub fn ring(self) -> u8 {
@@ -103,7 +107,7 @@ impl StarKind {
             Self::Entity => 2,
             Self::System | Self::Component => 3,
             Self::Service => 4,
-            Self::Workload | Self::Ext => 5,
+            Self::Workload | Self::Host | Self::Ext => 5,
             Self::Def | Self::Run | Self::Slo | Self::Gap => 6,
         }
     }
@@ -345,8 +349,8 @@ pub struct StarNode {
     pub rollup: Option<Rollup>,
     /// Known only from a declaration (manifest or topology file).
     pub declared: bool,
-    /// How recently entity events reported this workload; `None` when
-    /// none did, and always while entity events are off.
+    /// How recently entity events reported this workload or host; `None`
+    /// when none did, and always while entity events are off.
     pub liveness: Option<Liveness>,
     /// Number of nodes whose spine parent is this node.
     pub children: usize,
