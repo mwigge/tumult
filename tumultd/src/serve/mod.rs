@@ -609,7 +609,7 @@ async fn serve_on(bound: Bound) -> Result<()> {
                     shutdown_signal("https").await;
                     shutdown.graceful_shutdown(Some(std::time::Duration::from_secs(10)));
                 });
-                let result = axum_server::from_tcp_rustls(http_listener.into_std()?, tls_config)
+                let result = axum_server::from_tcp_rustls(http_listener.into_std()?, tls_config)?
                     .handle(handle)
                     .serve(app.into_make_service_with_connect_info::<std::net::SocketAddr>())
                     .await;
