@@ -371,6 +371,29 @@ test('overridden parameters, a fallback and the register state are on the page',
     await expect(feeds).toContainText('no incident record ingested');
 });
 
+test('without the register of information only the Art. 28(3) row is named unknown', async ({
+    page,
+}) => {
+    const shown = dora(null);
+    await mockApi(page, [], {
+        dora: {
+            readiness: {
+                ...shown.readiness,
+                register: {
+                    ...shown.readiness.register,
+                    connected: false,
+                    reconciled_ns: null,
+                    rows: 0,
+                },
+            },
+        },
+    });
+    await page.goto('/scores?view=dora');
+    const register = page.locator('dl.register');
+    await expect(register).toContainText('not connected: the Art. 28(3) row is unknown');
+    await expect(register).not.toContainText('Art. 28 rows');
+});
+
 test('a refused score section is named with the reason', async ({ page }) => {
     await mockApi(page, [], {
         dora: {
@@ -437,6 +460,23 @@ test('a quarter with no stored day is drawn as a gap and named', async ({ page }
     await expect(rows.nth(1)).toContainText('stored 2026-06-30');
     await expect(rows.nth(1)).toContainText('unknown 50 %');
     await expect(rows.nth(3)).toContainText('today');
+});
+
+test('each day of the history names the register version it was scored with', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/scores?view=dora');
+    const table = page.getByTestId('dora-history');
+    await expect(table.locator('thead th')).toHaveText([
+        'Quarter',
+        'From',
+        'Level',
+        'Index',
+        'Register',
+    ]);
+    const rows = table.locator('tbody tr');
+    await expect(rows.nth(0).locator('td').last()).toHaveText('–');
+    await expect(rows.nth(1).locator('td').last()).toHaveText('v3');
+    await expect(rows.nth(3).locator('td').last()).toHaveText('v4');
 });
 
 test('the tabs and toggles say which view is on and every chart has a name', async ({ page }) => {

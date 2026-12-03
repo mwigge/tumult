@@ -468,6 +468,18 @@ pub async fn spawn_server_with_org(org_yaml: &str) -> TestServer {
     .await
 }
 
+/// The test server with entity events on (`KRONIKA_ENTITY_EVENTS`): the
+/// Star Map reads the deployments they reported.
+pub async fn spawn_server_with_entity_events() -> TestServer {
+    spawn(
+        Arc::new(|_env| Arc::new(SlowNoopExecutor)),
+        ORG_YAML,
+        &[],
+        |state| state.with_entity_events(true),
+    )
+    .await
+}
+
 /// The test server scoring with the house parameters of the org file at
 /// `org_file`, read once when it starts. Score responses are not cached.
 pub async fn spawn_server_with_score_file(org_file: PathBuf) -> TestServer {
@@ -482,6 +494,28 @@ pub async fn spawn_server_with_score_file(org_file: PathBuf) -> TestServer {
         state.with_score_runtime(Arc::new(runtime))
     })
     .await
+}
+
+/// The test server built the way the daemon builds it on the org file at
+/// `org_file`: the org tree and the score runtime both read it at start.
+/// A call to `check` on the runtime handed back is the daemon's reload.
+pub async fn spawn_server_with_org_file(
+    org_file: PathBuf,
+) -> (TestServer, Arc<tumult_api::score::ScoreRuntime>) {
+    let org_yaml = std::fs::read_to_string(&org_file).unwrap();
+    let runtime = Arc::new(tumult_api::score::ScoreRuntime::open(
+        Some(org_file),
+        None,
+        std::time::Duration::ZERO,
+        now_ns(),
+    ));
+    let shared = Arc::clone(&runtime);
+    let factory: tumult_ingest::runs::ExecutorFactory = Arc::new(|_env| Arc::new(SlowNoopExecutor));
+    let srv = spawn(factory, &org_yaml, &[], move |state| {
+        state.with_score_runtime(shared)
+    })
+    .await;
+    (srv, runtime)
 }
 
 /// The test server scoring with the house defaults and the workloads of

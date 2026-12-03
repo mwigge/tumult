@@ -11,12 +11,14 @@
 //! compiles a definition (plus caller-supplied group-bys and a time range)
 //! into a single `SELECT`. **Every identifier is strictly validated**
 //! (`[a-z0-9_.]` only) before it is interpolated, which makes SQL injection
-//! through a metric definition impossible by construction. Literals in
-//! equality conditions are escaped when rendered.
+//! through a metric definition impossible by construction. A string in an
+//! equality condition is bound as a parameter, never written into the
+//! statement.
 
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
+use tumult_lake::bind::Binds;
 
 /// Errors from loading, validating or compiling metric definitions.
 #[derive(Debug, thiserror::Error)]
@@ -53,7 +55,8 @@ pub struct Term {
     pub conditions: Vec<Condition>,
 }
 
-/// A literal in an equality condition (rendered escaped).
+/// A literal in an equality condition. A string is bound; a number or a
+/// boolean is written as SQL.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(untagged)]
 pub enum Literal {
@@ -62,7 +65,7 @@ pub enum Literal {
     Str(String),
 }
 
-/// `column = literal`, safely rendered.
+/// `column = literal`, with a string literal bound.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Condition {
     pub column: String,
@@ -139,7 +142,7 @@ fn check_ident(s: &str) -> Result<(), MetricsError> {
     }
 }
 
-fn render_literal(literal: &Literal) -> Result<String, MetricsError> {
+fn render_literal(literal: &Literal, binds: &mut Binds) -> Result<String, MetricsError> {
     Ok(match literal {
         Literal::Bool(b) => b.to_string().to_uppercase(),
         Literal::Num(n) => n.to_string(),
@@ -147,27 +150,27 @@ fn render_literal(literal: &Literal) -> Result<String, MetricsError> {
             if s.contains('\0') {
                 return Err(MetricsError::InvalidLiteral(s.clone()));
             }
-            format!("'{}'", s.replace('\'', "''"))
+            binds.text(s)
         }
     })
 }
 
-fn render_condition(cond: &Condition) -> Result<String, MetricsError> {
+fn render_condition(cond: &Condition, binds: &mut Binds) -> Result<String, MetricsError> {
     check_ident(&cond.column)?;
     Ok(format!(
         "{} = {}",
         cond.column,
-        render_literal(&cond.equals)?
+        render_literal(&cond.equals, binds)?
     ))
 }
 
-fn render_term(term: &Term) -> Result<String, MetricsError> {
+fn render_term(term: &Term, binds: &mut Binds) -> Result<String, MetricsError> {
     let mut conds = Vec::new();
     if let Some(cond) = &term.condition {
-        conds.push(render_condition(cond)?);
+        conds.push(render_condition(cond, binds)?);
     }
     for cond in &term.conditions {
-        conds.push(render_condition(cond)?);
+        conds.push(render_condition(cond, binds)?);
     }
     let condition = if conds.is_empty() {
         None
@@ -190,7 +193,7 @@ fn render_term(term: &Term) -> Result<String, MetricsError> {
     })
 }
 
-fn render_measure(measure: &Measure) -> Result<String, MetricsError> {
+fn render_measure(measure: &Measure, binds: &mut Binds) -> Result<String, MetricsError> {
     Ok(match measure {
         Measure::Count => "COUNT(*)".to_string(),
         Measure::Sum { column } => {
@@ -206,7 +209,8 @@ fn render_measure(measure: &Measure) -> Result<String, MetricsError> {
             format!("COUNT(DISTINCT {column})")
         }
         Measure::Rate { num, den } => {
-            format!("{} / NULLIF({}, 0)", render_term(num)?, render_term(den)?)
+            let num = render_term(num, binds)?;
+            format!("{num} / NULLIF({}, 0)", render_term(den, binds)?)
         }
         Measure::Quantile { column, quantile } => {
             check_ident(column)?;
@@ -226,16 +230,18 @@ pub fn validate(def: &MetricDef) -> Result<(), MetricsError> {
     for dim in &def.dimensions {
         check_ident(dim)?;
     }
-    render_measure(&def.measure)?; // validates measure internals
+    let mut binds = Binds::new();
+    render_measure(&def.measure, &mut binds)?; // validates measure internals
     if let Some(cond) = &def.condition {
-        render_condition(cond)?;
+        render_condition(cond, &mut binds)?;
     }
     Ok(())
 }
 
 /// Compile a definition into SQL. `group_by` dimensions are caller-supplied
 /// (and equally validated); `time_range` is `[start_ns, end_ns)` on
-/// `def.time_col`.
+/// `def.time_col`. The strings of the conditions are bound in `binds`,
+/// the values to run the statement with.
 ///
 /// # Errors
 /// Returns [`MetricsError::InvalidIdentifier`] if any identifier (including
@@ -244,6 +250,7 @@ pub fn to_sql(
     def: &MetricDef,
     group_by: &[&str],
     time_range: Option<(i64, i64)>,
+    binds: &mut Binds,
 ) -> Result<String, MetricsError> {
     validate(def)?;
 
@@ -253,7 +260,7 @@ pub fn to_sql(
         dims.push((*dim).to_string());
     }
 
-    let measure_sql = render_measure(&def.measure)?;
+    let measure_sql = render_measure(&def.measure, binds)?;
     let select_dims = if dims.is_empty() {
         String::new()
     } else {
@@ -262,7 +269,7 @@ pub fn to_sql(
 
     let mut wheres = Vec::new();
     if let Some(cond) = &def.condition {
-        wheres.push(render_condition(cond)?);
+        wheres.push(render_condition(cond, binds)?);
     }
     if let Some((start, end)) = time_range {
         wheres.push(format!("{} >= {start}", def.time_col));
@@ -297,7 +304,8 @@ pub fn to_sql(
 ///
 /// The bucket expression is derived inside a subquery so the definition's own
 /// `time_col` filter still applies to raw rows; everything interpolated is
-/// either validated by [`validate`] or the integer `bucket_ns`.
+/// either validated by [`validate`] or the integer `bucket_ns`, and the
+/// strings of the conditions are bound in `binds`.
 ///
 /// # Errors
 /// Same as [`to_sql`].
@@ -306,6 +314,7 @@ pub fn to_sql_bucketed(
     bucket_ns: i64,
     group_by: &[&str],
     time_range: Option<(i64, i64)>,
+    binds: &mut Binds,
 ) -> Result<String, MetricsError> {
     validate(def)?;
     if bucket_ns <= 0 {
@@ -318,7 +327,7 @@ pub fn to_sql_bucketed(
         check_ident(dim)?;
         dims.push((*dim).to_string());
     }
-    let measure_sql = render_measure(&def.measure)?;
+    let measure_sql = render_measure(&def.measure, binds)?;
     let select_dims = if dims.is_empty() {
         String::new()
     } else {
@@ -326,7 +335,7 @@ pub fn to_sql_bucketed(
     };
     let mut wheres = Vec::new();
     if let Some(cond) = &def.condition {
-        wheres.push(render_condition(cond)?);
+        wheres.push(render_condition(cond, binds)?);
     }
     if let Some((start, end)) = time_range {
         wheres.push(format!("{} >= {start}", def.time_col));
@@ -402,10 +411,16 @@ dimensions: []
 
     #[test]
     fn rate_compiles_with_filters() {
-        let sql = to_sql(&pass_rate_def(), &[], None).unwrap();
-        assert!(sql.contains("COUNT(*) FILTER (WHERE span_name = 'resilience.experiment')"));
+        let mut binds = Binds::new();
+        let sql = to_sql(&pass_rate_def(), &[], None, &mut binds).unwrap();
+        assert!(sql.contains("SUM(CASE WHEN span_name = $1 THEN"));
+        assert!(sql.contains("COUNT(*) FILTER (WHERE span_name = $2)"));
         assert!(sql.contains("NULLIF"));
         assert!(sql.contains("FROM spans"));
+        assert_eq!(
+            binds.params(),
+            ["resilience.experiment", "resilience.experiment"]
+        );
     }
 
     #[test]
@@ -420,9 +435,11 @@ condition: { column: span_name, equals: "resilience.experiment" }
 "#,
         )
         .unwrap();
-        let sql = to_sql(&def, &["target_environment"], Some((10, 20))).unwrap();
+        let mut binds = Binds::new();
+        let sql = to_sql(&def, &["target_environment"], Some((10, 20)), &mut binds).unwrap();
         assert!(sql.contains("SELECT target_system, target_environment, COUNT(*) AS value"));
-        assert!(sql.contains("WHERE span_name = 'resilience.experiment'"));
+        assert!(sql.contains("WHERE span_name = $1"));
+        assert_eq!(binds.params(), ["resilience.experiment"]);
         assert!(sql.contains("ts_ns >= 10"));
         assert!(sql.contains("ts_ns < 20"));
         assert!(sql.contains("GROUP BY target_system, target_environment"));
@@ -448,12 +465,17 @@ measure:
 "#,
         )
         .unwrap();
-        let sql = to_sql(&def, &[], None).unwrap();
-        assert!(sql.contains(
-            "COUNT(*) FILTER (WHERE metric_name = 'tumult.hypothesis.deviations.total')"
-        ));
-        assert!(
-            sql.contains("metric_name = 'tumult.experiments.total' AND outcome_status = 'success'")
+        let mut binds = Binds::new();
+        let sql = to_sql(&def, &[], None, &mut binds).unwrap();
+        assert!(sql.contains("COUNT(*) FILTER (WHERE metric_name = $1)"));
+        assert!(sql.contains("metric_name = $2 AND outcome_status = $3"));
+        assert_eq!(
+            binds.params(),
+            [
+                "tumult.hypothesis.deviations.total",
+                "tumult.experiments.total",
+                "success"
+            ]
         );
     }
 
@@ -468,7 +490,7 @@ measure: { type: count }
         )
         .unwrap();
         assert!(matches!(
-            to_sql(&def, &[], None),
+            to_sql(&def, &[], None, &mut Binds::new()),
             Err(MetricsError::InvalidIdentifier(_))
         ));
     }
@@ -477,24 +499,35 @@ measure: { type: count }
     fn injection_in_group_by_is_rejected() {
         let def = pass_rate_def();
         assert!(matches!(
-            to_sql(&def, &["x' OR '1'='1"], None),
+            to_sql(&def, &["x' OR '1'='1"], None, &mut Binds::new()),
             Err(MetricsError::InvalidIdentifier(_))
         ));
     }
 
     #[test]
-    fn string_literals_are_escaped() {
+    fn a_string_literal_is_bound_and_never_written_into_the_statement() {
         let cond = Condition {
             column: "outcome_status".into(),
             equals: Literal::Str("it's".into()),
         };
-        assert_eq!(render_condition(&cond).unwrap(), "outcome_status = 'it''s'");
+        let mut binds = Binds::new();
+        assert_eq!(
+            render_condition(&cond, &mut binds).unwrap(),
+            "outcome_status = $1"
+        );
+        assert_eq!(binds.params(), ["it's"]);
     }
 
     #[test]
     fn bucketed_series_compiles() {
-        let sql =
-            to_sql_bucketed(&pass_rate_def(), 3_600_000_000_000, &[], Some((10, 20))).unwrap();
+        let sql = to_sql_bucketed(
+            &pass_rate_def(),
+            3_600_000_000_000,
+            &[],
+            Some((10, 20)),
+            &mut Binds::new(),
+        )
+        .unwrap();
         assert!(sql
             .contains("SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS bucket_s"));
         assert!(sql.contains("AS value\nFROM spans"));
@@ -513,7 +546,14 @@ condition: { column: span_name, equals: "resilience.experiment" }
 "#,
         )
         .unwrap();
-        let sql = to_sql_bucketed(&def, 86_400_000_000_000, &["target_system"], None).unwrap();
+        let sql = to_sql_bucketed(
+            &def,
+            86_400_000_000_000,
+            &["target_system"],
+            None,
+            &mut Binds::new(),
+        )
+        .unwrap();
         assert!(sql.contains("AS bucket_s, target_system, COUNT(*) AS value"));
         assert!(sql.contains("GROUP BY bucket_s, target_system"));
     }
@@ -547,7 +587,7 @@ measure: { type: sum, column: duration_s }
 "#,
         )
         .unwrap();
-        assert!(to_sql(&def, &[], None)
+        assert!(to_sql(&def, &[], None, &mut Binds::new())
             .unwrap()
             .contains("SUM(duration_s) AS value"));
 
@@ -559,7 +599,7 @@ measure: { type: avg, column: duration_s }
 "#,
         )
         .unwrap();
-        assert!(to_sql(&def, &[], None)
+        assert!(to_sql(&def, &[], None, &mut Binds::new())
             .unwrap()
             .contains("AVG(duration_s) AS value"));
 
@@ -571,7 +611,7 @@ measure: { type: count_distinct, column: target_system }
 "#,
         )
         .unwrap();
-        assert!(to_sql(&def, &[], None)
+        assert!(to_sql(&def, &[], None, &mut Binds::new())
             .unwrap()
             .contains("COUNT(DISTINCT target_system) AS value"));
     }
@@ -583,7 +623,7 @@ measure: { type: count_distinct, column: target_system }
             equals: Literal::Bool(true),
         };
         assert_eq!(
-            render_condition(&bool_cond).unwrap(),
+            render_condition(&bool_cond, &mut Binds::new()).unwrap(),
             "hypothesis_met = TRUE"
         );
 
@@ -591,7 +631,10 @@ measure: { type: count_distinct, column: target_system }
             column: "status_code".into(),
             equals: Literal::Num(2.5),
         };
-        assert_eq!(render_condition(&num_cond).unwrap(), "status_code = 2.5");
+        assert_eq!(
+            render_condition(&num_cond, &mut Binds::new()).unwrap(),
+            "status_code = 2.5"
+        );
     }
 
     #[test]
@@ -601,7 +644,7 @@ measure: { type: count_distinct, column: target_system }
             equals: Literal::Str("ok\0evil".into()),
         };
         assert!(matches!(
-            render_condition(&cond),
+            render_condition(&cond, &mut Binds::new()),
             Err(MetricsError::InvalidLiteral(_))
         ));
     }
@@ -610,7 +653,7 @@ measure: { type: count_distinct, column: target_system }
     fn bucketed_series_rejects_non_positive_bucket() {
         let def = pass_rate_def();
         for bucket_ns in [0, -1] {
-            let err = to_sql_bucketed(&def, bucket_ns, &[], None).unwrap_err();
+            let err = to_sql_bucketed(&def, bucket_ns, &[], None, &mut Binds::new()).unwrap_err();
             assert!(
                 matches!(err, MetricsError::InvalidIdentifier(_)),
                 "bucket_ns {bucket_ns}: got: {err:?}"
@@ -637,7 +680,7 @@ measure: { type: count_distinct, column: target_system }
 
     #[test]
     fn a_quantile_measure_compiles_to_the_quantile_of_its_column() {
-        let sql = to_sql(&quantile_def(0.95), &[], None).unwrap();
+        let sql = to_sql(&quantile_def(0.95), &[], None, &mut Binds::new()).unwrap();
 
         assert_eq!(
             sql,
@@ -656,7 +699,7 @@ measure: { type: quantile, column: duration_ns, quantile: 0.95 }
         )
         .unwrap();
 
-        assert!(to_sql(&def, &[], None)
+        assert!(to_sql(&def, &[], None, &mut Binds::new())
             .unwrap()
             .contains("quantile_cont(CAST(duration_ns AS DOUBLE), 0.95)"));
     }
@@ -751,7 +794,7 @@ measure: { type: quantile, column: duration_ns, quantile: 0.95 }
             .find(|metric| metric.name == "action_duration_p95")
             .expect("the metric");
 
-        let sql = to_sql(p95, &[], None).unwrap();
+        let sql = to_sql(p95, &[], None, &mut Binds::new()).unwrap();
 
         assert!(
             sql.contains("quantile_cont(CAST(duration_ns AS DOUBLE), 0.95)"),

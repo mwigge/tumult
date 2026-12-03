@@ -535,6 +535,260 @@ fn the_completion_logs_since_a_time_are_the_later_rows_of_the_view() {
     let at_the_bound = rows(crate::run_completions_sql(Some(since + 5)));
     assert_eq!(at_the_bound, later);
     assert_eq!(rows(crate::run_completions_sql(Some(since + 6))).len(), 0);
+    // The same rows with the time bound, as a built statement reads them.
+    let bound = reader
+        .query_json_rows_bound(
+            &format!(
+                "SELECT experiment_id, ts_ns, log_attrs['status'] AS status \
+                 FROM ({}) ORDER BY experiment_id",
+                crate::run_completions_since_sql("$1")
+            ),
+            &[since],
+        )
+        .unwrap();
+    assert_eq!(bound, later);
+}
+
+/// The run `id` of the definition `registry_id`, queued with
+/// `params_json`, that ran as the experiment `exp-<id>`.
+fn run_of(writer: &Writer, id: &str, registry_id: &str, params_json: Option<&str>) {
+    writer
+        .insert_run(&NewRun {
+            id: id.into(),
+            registry_id: registry_id.into(),
+            params_json: params_json.map(Into::into),
+            queued_at_ns: 1_774_980_000_000_000_000,
+            actor: None,
+        })
+        .unwrap();
+    let experiment_id = format!("exp-{id}");
+    writer
+        .finish_run(id, run_state::PASSED, Some(&experiment_id), None, None)
+        .unwrap();
+}
+
+/// The approval request of the run `id`, for `env`.
+fn approval_in(writer: &Writer, id: &str, env: &str) {
+    writer
+        .insert_approval_request(&ApprovalRequest {
+            run_id: id.into(),
+            tier: "T2".into(),
+            pin_hash: "pin".into(),
+            env: env.into(),
+            target: None,
+            quorum_required: 1,
+            requested_by: "alice".into(),
+            requested_at_ns: 1_774_980_000_000_000_000,
+            expires_at_ns: 1_774_990_000_000_000_000,
+        })
+        .unwrap();
+}
+
+/// A `requested_context` event of the run `id` that names `env`.
+fn requested_in(writer: &Writer, id: &str, env: &str) {
+    let detail = serde_json::json!({ "env": env }).to_string();
+    writer
+        .insert_run_audit(id, "requested_context", Some(&detail), None)
+        .unwrap();
+}
+
+/// The root span the run `id` sent, in `env`.
+fn telemetry_in(writer: &Writer, id: &str, env: &str) {
+    let span = SpanRow {
+        span_id: format!("span-{id}"),
+        target_environment: Some(env.into()),
+        ..sample_span(&format!("exp-{id}"))
+    };
+    writer.insert_spans(&[span]).unwrap();
+}
+
+/// The definition `id` in the registry: a GameDay when `gameday`, else an
+/// experiment.
+fn registered(writer: &Writer, id: &str, gameday: bool) {
+    let definition = RegisteredDefinition {
+        id: id.into(),
+        name: id.into(),
+        definition_toon: String::new(),
+        content_hash: format!("hash-{id}"),
+        registered_at_ns: 1_774_970_000_000_000_000,
+        registered_by: None,
+    };
+    if gameday {
+        writer.register_gameday_definition(&definition).unwrap();
+        return;
+    }
+    writer.register_definition(&definition).unwrap();
+}
+
+/// The environment of each run in `store`, by the rule of the lake.
+fn run_environments(store: &Store) -> Vec<(String, Option<String>)> {
+    let sql = format!(
+        "SELECT r.id, {} AS env FROM runs AS r {} ORDER BY r.id",
+        crate::run_environment_sql("r", "e"),
+        crate::run_telemetry_join_sql("r", "e"),
+    );
+    let rows = store.read_only().unwrap().query_json_rows(&sql).unwrap();
+    rows.iter()
+        .map(|row| {
+            let id = row["id"].as_str().unwrap().to_string();
+            (id, row["env"].as_str().map(str::to_string))
+        })
+        .collect()
+}
+
+/// [`run_environments`] read by a built statement, which joins the
+/// telemetry of the runs as a table.
+fn run_environments_built(store: &Store) -> Vec<(String, Option<String>)> {
+    use sea_query::{Expr, JoinType, Order, Query};
+    let statement = Query::select()
+        .expr(Expr::cust(format!(
+            "r.id, {} AS env",
+            crate::run_environment_sql("r", "e")
+        )))
+        .from_as("runs", "r")
+        .join(
+            JoinType::LeftJoin,
+            crate::query::table(Expr::cust(crate::RUN_TELEMETRY_SQL), "e"),
+            Expr::cust(crate::run_telemetry_on_sql("r", "e")),
+        )
+        .order_by(("r", "id"), Order::Asc)
+        .to_owned();
+    let built = crate::query::Built::select(&statement).unwrap();
+    let rows = store
+        .read_only()
+        .unwrap()
+        .query_json_rows_bound(&built.sql, &built.params)
+        .unwrap();
+    rows.iter()
+        .map(|row| {
+            let id = row["id"].as_str().unwrap().to_string();
+            (id, row["env"].as_str().map(str::to_string))
+        })
+        .collect()
+}
+
+#[test]
+fn the_environment_of_a_run_is_its_approval_then_its_request_then_its_gameday_then_its_telemetry() {
+    let d = tempfile::TempDir::new().unwrap();
+    let store = Store::open(&d.path().join("kronika.duckdb")).unwrap();
+    let writer = store.writer().unwrap();
+    registered(&writer, "experiment", false);
+    registered(&writer, "gameday", true);
+    // In each case the sources after the one that counts name prod.
+    // The approval request comes first.
+    run_of(&writer, "approved", "experiment", None);
+    approval_in(&writer, "approved", "staging");
+    requested_in(&writer, "approved", "prod");
+    telemetry_in(&writer, "approved", "prod");
+    // Then the first request context, before a later one and before the
+    // parameters of a GameDay.
+    run_of(&writer, "requested", "gameday", Some(r#"{"env":"prod"}"#));
+    requested_in(&writer, "requested", "staging");
+    requested_in(&writer, "requested", "prod");
+    telemetry_in(&writer, "requested", "prod");
+    // Then the parameters of a GameDay.
+    run_of(&writer, "gameday", "gameday", Some(r#"{"env":"staging"}"#));
+    telemetry_in(&writer, "gameday", "prod");
+    // The parameters of a run that is no GameDay do not count.
+    run_of(
+        &writer,
+        "experiment",
+        "experiment",
+        Some(r#"{"env":"prod"}"#),
+    );
+    telemetry_in(&writer, "experiment", "staging");
+    // Then the telemetry of the run.
+    run_of(&writer, "traced", "experiment", None);
+    telemetry_in(&writer, "traced", "staging");
+    // A run that names none has none, and no scope holds it.
+    run_of(&writer, "unknown", "experiment", None);
+
+    let environments = run_environments(&store);
+
+    assert_eq!(environments, run_environments_built(&store));
+    let staging = Some("staging".to_string());
+    assert_eq!(
+        environments,
+        [
+            ("approved".to_string(), staging.clone()),
+            ("experiment".to_string(), staging.clone()),
+            ("gameday".to_string(), staging.clone()),
+            ("requested".to_string(), staging.clone()),
+            ("traced".to_string(), staging),
+            ("unknown".to_string(), None),
+        ]
+    );
+}
+
+#[test]
+fn the_root_predicate_keeps_the_root_span_of_a_run_and_no_span_inside_it() {
+    let d = tempfile::TempDir::new().unwrap();
+    let store = Store::open(&d.path().join("kronika.duckdb")).unwrap();
+    let writer = store.writer().unwrap();
+    let step = SpanRow {
+        span_id: "span-step".into(),
+        parent_span_id: Some("span-1".into()),
+        span_name: "resilience.action".into(),
+        experiment_id: None,
+        ..sample_span("exp-1")
+    };
+    writer.insert_spans(&[sample_span("exp-1"), step]).unwrap();
+    let reader = store.read_only().unwrap();
+
+    let roots = reader
+        .query_json_rows(&format!(
+            "SELECT s.span_id FROM spans AS s WHERE {} ORDER BY 1",
+            crate::run_root_sql("s")
+        ))
+        .unwrap();
+
+    assert_eq!(roots, [serde_json::json!({"span_id": "span-1"})]);
+}
+
+/// The completion log each root in `store` joins with the completion
+/// join, read from `since_ns` when there is one.
+fn joined_logs(store: &Store, since_ns: Option<i64>) -> Vec<serde_json::Value> {
+    let sql = format!(
+        "SELECT s.experiment_id, l.log_attrs['status'] AS status FROM run_roots AS s {} \
+         ORDER BY 1",
+        crate::run_completion_join_sql("s", "l", since_ns)
+    );
+    store.read_only().unwrap().query_json_rows(&sql).unwrap()
+}
+
+#[test]
+fn the_completion_join_gives_each_root_its_last_log_and_keeps_a_root_without_one() {
+    let d = tempfile::TempDir::new().unwrap();
+    let store = Store::open(&d.path().join("kronika.duckdb")).unwrap();
+    let writer = store.writer().unwrap();
+    let silent = SpanRow {
+        span_id: "span-2".into(),
+        ..sample_span("exp-silent")
+    };
+    writer
+        .insert_spans(&[sample_span("exp-logged"), silent])
+        .unwrap();
+    let earlier = completed_log("exp-logged", "Deviated");
+    let later = LogRow {
+        ts_ns: earlier.ts_ns + 1,
+        ..completed_log("exp-logged", "Completed")
+    };
+    let since = later.ts_ns;
+    writer.insert_logs(&[earlier, later]).unwrap();
+
+    let every = joined_logs(&store, None);
+    let from_the_last = joined_logs(&store, Some(since));
+    let after_it = joined_logs(&store, Some(since + 1));
+
+    let logged = |status: Option<&str>| {
+        [
+            serde_json::json!({"experiment_id": "exp-logged", "status": status}),
+            serde_json::json!({"experiment_id": "exp-silent", "status": null}),
+        ]
+    };
+    assert_eq!(every, logged(Some("Completed")));
+    assert_eq!(from_the_last, logged(Some("Completed")));
+    assert_eq!(after_it, logged(None));
 }
 
 #[test]
@@ -892,42 +1146,10 @@ FROM run_roots AS s;"
     ]
 }
 
-/// The text of the kept file the linter reads: the SQL that functions of
-/// the schema build, as the lake runs it. Each view as `create_views` makes
-/// it, then the statements of [`reader_statements`].
-fn sql_built_by_functions() -> String {
-    let statements: Vec<String> = crate::schema::create_views()
-        .iter()
-        .map(|view| view.trim().to_string())
-        .chain(reader_statements())
-        .collect();
-    format!(
-        "-- The SQL that functions of tumult-lake/src/schema/mod.rs build, as the
--- lake runs it: each view as create_views() makes it, then a statement for
--- each function that no view uses. scripts/lint-embedded-sql.sh lints this
--- file with sqlfluff, and a test of tumult-lake keeps it the SQL of the
--- functions. Change the SQL in the functions, then write this file again
--- and read the difference:
---   TUMULT_BLESS=1 cargo test -p tumult-lake -- sql_built_by_functions
-
-{}
-",
-        statements.join("\n\n")
-    )
-}
-
+/// The statements a reader writes with the functions of the schema run on
+/// a lake and answer for the run in it.
 #[test]
-fn the_sql_built_by_functions_is_the_sql_kept_for_the_linter() {
-    let kept = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/golden/sql-built-by-functions.sql");
-
-    tumult_test_utils::assert_kept(&kept, &sql_built_by_functions());
-}
-
-/// The statements written for the linter are more than text: each runs on
-/// a lake and answers for the run in it.
-#[test]
-fn the_statements_kept_for_the_linter_run_on_a_lake() {
+fn the_statements_a_reader_writes_with_the_schema_functions_run_on_a_lake() {
     let d = tempfile::TempDir::new().unwrap();
     let store = Store::open(&d.path().join("kronika.duckdb")).unwrap();
     let writer = store.writer().unwrap();

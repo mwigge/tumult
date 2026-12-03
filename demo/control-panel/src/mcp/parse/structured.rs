@@ -45,7 +45,7 @@ pub fn parse_compliance_result(result: &Value) -> Result<ComplianceOutcome, McpE
         .unwrap_or_default();
     Ok(ComplianceOutcome {
         framework: str_field(sc, "framework"),
-        pass_rate: sc.get("pass_rate").and_then(Value::as_f64).unwrap_or(0.0),
+        pass_rate: sc.get("pass_rate").and_then(Value::as_f64),
         recovery_compliance: sc.get("recovery_compliance").and_then(Value::as_f64),
         verdict: str_field(sc, "verdict"),
         journals_evaluated: sc

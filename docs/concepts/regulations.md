@@ -116,7 +116,8 @@ flowchart LR
   `tlpt`.
 - **ICT third-party risk, Art. 28.** The DORA score has a row for a tested
   exit plan (Art. 28(8)): a manual record of the drill that names
-  `dora.art28.8`. A
+  `dora.art28.8`. The row binds critical or important functions only, as
+  Art. 28(8) does. A
   run can test what happens when a provider fails or goes insolvent: name
   the plan scenario `third_party_failure` of RTS 2024/1774 (Art. 25(2)(b),
   Art. 26(2)(b), Art. 26(4)).

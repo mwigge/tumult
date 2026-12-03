@@ -54,7 +54,7 @@ fn a_log_row_keeps_its_event_name_and_scope_attributes() {
 
 /// The `logs` table as schema v20 created it: eight columns and the
 /// timestamp index.
-const V20_LOGS: [&str; 5] = [
+const V20_LOGS: [&str; 6] = [
     "DROP TABLE logs",
     "CREATE TABLE logs (
         ts_ns BIGINT NOT NULL,
@@ -69,6 +69,8 @@ const V20_LOGS: [&str; 5] = [
     "CREATE INDEX idx_logs_ts_ns ON logs (ts_ns)",
     "INSERT INTO logs VALUES (1, 'INFO', 'old', NULL, NULL, 'svc', MAP {}, MAP {})",
     "UPDATE schema_meta SET value = 20 WHERE key = 'version'",
+    // A lake of v20 has no ledger of schema steps.
+    "DROP TABLE schema_ledger",
 ];
 
 #[test]

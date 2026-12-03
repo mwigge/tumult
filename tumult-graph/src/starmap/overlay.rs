@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use super::build::{def_id, in_scope, keep_max, svc_id, sys_id, Builder};
+use super::build::{def_id, ext_id, in_scope, keep_max, svc_id, sys_id, Builder};
 use super::ids;
 use super::input::{RiskRow, RiskSubject};
 use super::model::{Evidence, Gap, RiskSummary, StarKind, StarRel};
@@ -141,13 +141,15 @@ impl Builder<'_> {
     }
 
     /// The node a risk belongs to: its subject when that is a workload
-    /// or a definition, else its target system, else the service.
+    /// or a definition, else its target system, else the service. A risk
+    /// about an external peer belongs to its `ext` node or to none, never
+    /// to a service of the same name.
     fn risk_node(&self, risk: &RiskRow) -> Option<String> {
         let by_subject = risk
             .subject
             .as_ref()
             .and_then(|subject| self.subject_node(subject));
-        if by_subject.is_some() {
+        if by_subject.is_some() || matches!(risk.subject, Some(RiskSubject::Peer(_))) {
             return by_subject;
         }
         let target = risk.target.as_deref()?;
@@ -183,6 +185,10 @@ impl Builder<'_> {
                 return self.workload_named(namespace, name);
             }
             RiskSubject::Definition(definition) => definition,
+            RiskSubject::Peer(peer) => {
+                let id = ext_id(peer);
+                return self.graph.has(&id).then_some(id);
+            }
         };
         let by_id = def_id(definition);
         if self.graph.has(&by_id) {
@@ -241,7 +247,7 @@ impl Builder<'_> {
             last_seen = last_seen.max(system.last_seen_ns);
         }
         for (service, links) in &self.facts.svc_links {
-            if !links.entities.contains(entity) {
+            if !links.entities.contains(entity) && !links.functions.contains(entity) {
                 continue;
             }
             let Some(service) = self.graph.nodes.get(service) else {
@@ -260,8 +266,8 @@ impl Builder<'_> {
         node.last_seen_ns = last_seen;
     }
 
-    /// A service others call, with no tested system behind it, is the
-    /// untested dependency.
+    /// A service or a peer others call, with no tested system behind it,
+    /// is the untested dependency.
     fn mark_untested_callees(&mut self) {
         let callees: BTreeSet<String> = self
             .graph
@@ -280,13 +286,35 @@ impl Builder<'_> {
         }
     }
 
-    fn has_tested_system(&self, service: &str) -> bool {
-        let Some(links) = self.facts.svc_links.get(service) else {
+    fn has_tested_system(&self, callee: &str) -> bool {
+        let peer = self
+            .graph
+            .nodes
+            .get(callee)
+            .filter(|node| node.kind == StarKind::Ext);
+        if let Some(peer) = peer {
+            return self.has_tested_system_named(&peer.label);
+        }
+        let Some(links) = self.facts.svc_links.get(callee) else {
             return false;
         };
-        links
-            .systems
+        self.any_tested(links.systems.iter())
+    }
+
+    /// A peer sends no span, so no system is linked to it: it is tested
+    /// when a system of its name is, whatever the case of the name.
+    fn has_tested_system_named(&self, name: &str) -> bool {
+        let systems = self
+            .facts
+            .sys_by_name
             .iter()
+            .filter(|(system, _)| system.eq_ignore_ascii_case(name))
+            .flat_map(|(_, found)| found);
+        self.any_tested(systems)
+    }
+
+    fn any_tested<'s>(&self, systems: impl Iterator<Item = &'s String>) -> bool {
+        systems
             .filter_map(|s| self.graph.nodes.get(s))
             .any(|system| system.gap != Some(Gap::Missing))
     }

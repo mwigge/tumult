@@ -9,7 +9,9 @@ use opentelemetry_proto::tonic::collector::logs::v1::{
     ExportLogsServiceRequest, ExportLogsServiceResponse,
 };
 use tokio::sync::{mpsc, oneshot};
-use tumult_lake::{EntityEventRow, EntityLimits, EntityPurge, LogRow, SpanRow, Store, Writer};
+use tumult_lake::{
+    EntityEventRow, EntityLimits, EntityPurge, LogRow, SpanRow, Store, StoreError, Writer,
+};
 use tumult_otlp::MetricRows;
 
 use crate::entity_events::{self, EntityEvents};
@@ -19,6 +21,10 @@ use crate::error::IngestError;
 /// the manual-evidence lifecycle so API-triggered mutations ride the
 /// same single-writer channel as telemetry (never a second connection).
 pub type ExecFn = Box<dyn FnOnce(&Writer) -> Result<(), String> + Send>;
+
+/// Like [`ExecFn`], but the write keeps the typed store error, so that its
+/// caller can tell a refused change from a failed store.
+pub type StoreFn = Box<dyn FnOnce(&Writer) -> Result<(), StoreError> + Send>;
 
 /// One batch of telemetry to persist.
 pub enum Batch {
@@ -35,6 +41,8 @@ pub enum Batch {
     Metrics(MetricRows),
     /// See `ExecFn`.
     Exec(ExecFn),
+    /// See `StoreFn`.
+    Store(StoreFn),
 }
 
 /// What an operator asks to have removed from the entity table.
@@ -59,7 +67,7 @@ struct Written {
 
 struct Envelope {
     batch: Batch,
-    ack: oneshot::Sender<Result<Written, String>>,
+    ack: oneshot::Sender<Result<Written, IngestError>>,
 }
 
 /// Cheaply-cloneable handle to the background writer task.
@@ -83,9 +91,9 @@ impl IngestWriter {
     }
 
     /// Like [`IngestWriter::spawn`], but rebuilds the store connection when
-    /// a persist fails *fatally*: DuckDB invalidates the connection on
-    /// internal errors ("FATAL Error: …"), and every statement after that
-    /// fails — without a reconnect the daemon keeps acking errors forever.
+    /// a persist fails *fatally*: `DuckDB` stops the database on a fatal
+    /// error, and every statement after that fails. Without a reconnect
+    /// the daemon keeps acking errors forever.
     /// The failed batch is NOT retried (partial-batch risk): its caller gets
     /// the error and tells the sender to send the batch again
     /// (`crate::error::WriteFailed`); subsequent batches land on the
@@ -125,8 +133,9 @@ impl IngestWriter {
     /// there are any (`partial_success`).
     ///
     /// # Errors
-    /// Returns [`IngestError::Channel`] if the writer task is gone or the
-    /// store write failed; nothing of the export is stored then.
+    /// Returns [`IngestError::Channel`] if the writer task is gone, or
+    /// [`IngestError::Store`] if the store write failed; nothing of the
+    /// export is stored then.
     pub(crate) async fn export_logs(
         &self,
         request: &ExportLogsServiceRequest,
@@ -150,8 +159,9 @@ impl IngestWriter {
     /// Awaiting the channel send is the backpressure mechanism.
     ///
     /// # Errors
-    /// Returns [`IngestError::Channel`] if the writer task is gone or the
-    /// store write failed.
+    /// Returns [`IngestError::Channel`] if the writer task is gone or an
+    /// `Exec` closure failed, and [`IngestError::Store`] with the typed
+    /// error if the store refused the write.
     pub async fn write(&self, batch: Batch) -> Result<(), IngestError> {
         self.submit(batch).await.map(|_| ())
     }
@@ -165,7 +175,6 @@ impl IngestWriter {
         ack_rx
             .await
             .map_err(|_| IngestError::Channel("writer task dropped the ack".into()))?
-            .map_err(IngestError::Channel)
     }
 
     /// Remove the entities of one environment, with all their rows, on
@@ -223,15 +232,16 @@ impl IngestWriter {
     }
 }
 
-/// The writer task's receive loop. When `db_path` is set, a FATAL persist
-/// error triggers a bounded reconnect ([`reconnect`]) and the task swaps to
-/// the rebuilt writer instead of poisoning every subsequent batch.
+/// The writer task's receive loop. When `db_path` is set and a failed
+/// batch left the connection dead, the task makes a bounded reconnect
+/// ([`reconnect`]) and swaps to the rebuilt writer instead of poisoning
+/// every subsequent batch.
 async fn run_loop(mut rx: mpsc::Receiver<Envelope>, mut writer: Writer, db_path: Option<PathBuf>) {
     while let Some(envelope) = rx.recv().await {
-        let result = apply(&writer, envelope.batch).map_err(|e| e.to_string());
+        let result = apply(&writer, envelope.batch);
         if let Err(e) = &result {
             tracing::error!(error = %e, "failed to persist ingest batch");
-            if let Some(path) = db_path.as_ref().filter(|_| should_reconnect(e)) {
+            if let Some(path) = db_path.as_ref().filter(|_| connection_is_dead(&writer)) {
                 match reconnect(path, 3).await {
                     Ok(rebuilt) => {
                         tracing::warn!("ingest writer reconnected after fatal store error");
@@ -249,11 +259,14 @@ async fn run_loop(mut rx: mpsc::Receiver<Envelope>, mut writer: Writer, db_path:
     tracing::info!("ingest writer channel closed; writer task exiting");
 }
 
-/// Whether a persist error means the underlying connection is dead and must
-/// be rebuilt: DuckDB invalidates the connection on internal errors
-/// ("FATAL Error: …"), after which every subsequent statement fails.
-fn should_reconnect(error: &str) -> bool {
-    error.contains("FATAL")
+/// Whether the connection of `writer` is dead and must be rebuilt.
+/// `DuckDB` stops the database on a fatal error, and every later statement
+/// on it fails with a fatal error too. The error of the failed batch does
+/// not always say so itself: an `Exec` closure hands back only text. So
+/// the connection is asked again with a small read, and the kind of its
+/// error decides.
+fn connection_is_dead(writer: &Writer) -> bool {
+    writer.schema_version().is_err_and(|e| e.is_fatal())
 }
 
 /// Rebuild the store writer from `path` with bounded retries and linear
@@ -305,6 +318,7 @@ fn apply(writer: &Writer, batch: Batch) -> Result<Written, IngestError> {
             writer.insert_metrics(&rows.sums, &rows.gauges, &rows.histograms)?;
         }
         Batch::Exec(f) => f(writer).map_err(IngestError::Channel)?,
+        Batch::Store(f) => f(writer)?,
     }
     Ok(written)
 }
@@ -314,18 +328,6 @@ mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
 
     use super::*;
-
-    #[test]
-    fn fatal_errors_trigger_reconnect_others_do_not() {
-        assert!(should_reconnect(
-            "IO Error: FATAL Error: Failed to delete all rows from index"
-        ));
-        assert!(should_reconnect("FATAL Error: database invalidated"));
-        assert!(!should_reconnect("Constraint Error: duplicate key"));
-        assert!(!should_reconnect(
-            "fatal: lowercase is not the DuckDB marker"
-        ));
-    }
 
     #[tokio::test]
     async fn reconnect_succeeds_after_transient_failures() {
@@ -368,6 +370,13 @@ mod tests {
         }])
     }
 
+    /// Have `DuckDB` stop the database of `writer`, the way it does when a
+    /// checkpoint cannot be written. The error of that is fatal.
+    fn stop_the_database(writer: &Writer) -> Result<(), tumult_lake::StoreError> {
+        writer.execute("SET debug_checkpoint_abort = 'before_header'", [])?;
+        writer.execute("CHECKPOINT", []).map(drop)
+    }
+
     fn log_bodies(store: &Store) -> serde_json::Value {
         let rows = store
             .read_only()
@@ -389,14 +398,16 @@ mod tests {
             IngestWriter::spawn_reconnect(first.writer().unwrap(), rebuilt_path, 4);
 
         ingest.write(log("before")).await.unwrap();
+        // An `Exec` closure hands back only text, which need not name the
+        // kind of the store error.
         let err = ingest
-            .write(Batch::Exec(Box::new(|_| {
-                Err("FATAL Error: database invalidated".to_string())
+            .write(Batch::Exec(Box::new(|writer| {
+                stop_the_database(writer).map_err(|_| "the closure failed".to_string())
             })))
             .await
             .unwrap_err();
         assert!(
-            matches!(&err, IngestError::Channel(msg) if msg.contains("database invalidated")),
+            matches!(&err, IngestError::Channel(msg) if msg.ends_with("the closure failed")),
             "the failed batch is answered with its own error: {err:?}"
         );
         ingest.write(log("after")).await.unwrap();
@@ -407,6 +418,31 @@ mod tests {
         assert_eq!(log_bodies(&rebuilt), serde_json::json!(["after"]));
     }
 
+    /// The lake to reconnect to is the lake itself: a new connection
+    /// opens a new database on the file, which works again.
+    #[tokio::test]
+    async fn a_fatal_store_error_rebuilds_the_writer_of_the_same_lake() {
+        let d = tempfile::TempDir::new().unwrap();
+        let path = d.path().join("lake.duckdb");
+        let store = Store::open(&path).unwrap();
+        let (ingest, task) = IngestWriter::spawn_reconnect(store.writer().unwrap(), path, 4);
+
+        ingest.write(log("before")).await.unwrap();
+        let err = ingest
+            .write(Batch::Store(Box::new(stop_the_database)))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&err, IngestError::Store(e) if e.is_fatal()),
+            "the ack carries the typed error: {err:?}"
+        );
+        ingest.write(log("after")).await.unwrap();
+        drop(ingest);
+        task.await.unwrap();
+
+        assert_eq!(log_bodies(&store), serde_json::json!(["after", "before"]));
+    }
+
     #[tokio::test]
     async fn an_ordinary_error_keeps_the_writer_it_has() {
         let d = tempfile::TempDir::new().unwrap();
@@ -415,12 +451,18 @@ mod tests {
         let other = Store::open(&other_path).unwrap();
         let (ingest, task) = IngestWriter::spawn_reconnect(first.writer().unwrap(), other_path, 4);
 
-        ingest
-            .write(Batch::Exec(Box::new(|_| {
-                Err("Constraint Error: duplicate key".to_string())
+        let err = ingest
+            .write(Batch::Store(Box::new(|writer| {
+                writer
+                    .execute("INSERT INTO schema_meta VALUES ('version', 1)", [])
+                    .map(drop)
             })))
             .await
             .unwrap_err();
+        assert!(
+            matches!(&err, IngestError::Store(e) if e.kind() == tumult_lake::StoreErrorKind::Constraint),
+            "the ack carries the typed error: {err:?}"
+        );
         ingest.write(log("after")).await.unwrap();
         drop(ingest);
         task.await.unwrap();
@@ -566,7 +608,11 @@ mod tests {
                 ..Default::default()
             }],
         };
-        ingest.write(Batch::Metrics(rows)).await.unwrap_err();
+        let err = ingest.write(Batch::Metrics(rows)).await.unwrap_err();
+        assert!(
+            matches!(&err, IngestError::Store(e) if e.kind() == tumult_lake::StoreErrorKind::Catalog),
+            "the ack carries the typed error: {err:?}"
+        );
         // The sender retries the whole batch: nothing of it may be stored.
         let stored = store
             .read_only()

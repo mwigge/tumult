@@ -3,7 +3,7 @@
 use crate::controls::ControlRegistry;
 use crate::types::{
     Experiment, ExperimentStatus, GameDay, GameDayExperiment, GameDayJournal, Journal, LoadConfig,
-    LoadResult, ResilienceScore, ScoringConfig,
+    LoadResult, ResilienceScore, RunTally, ScoringConfig,
 };
 
 use opentelemetry::trace::{Status, TraceContextExt, Tracer};
@@ -299,18 +299,13 @@ pub fn run_gameday_with_wiring(
     let cut = !ran_all || super::activity::is_cancelled(config.cancellation_token.as_ref());
     let load_result = end_shared_load(load_guard.take(), load_executor.as_ref(), cut);
 
-    // Compute the GameDay score
-    let total = journals.len();
-    let passed = journals
+    // Compute the GameDay score. A run that proves nothing is left out of
+    // the pass rate.
+    let pass_rate = journals
         .iter()
-        .filter(|j| j.status == ExperimentStatus::Completed)
-        .count();
-    #[allow(clippy::cast_precision_loss)]
-    let pass_rate = if total > 0 {
-        passed as f64 / total as f64
-    } else {
-        0.0
-    };
+        .map(|journal| journal.status.verdict())
+        .collect::<RunTally>()
+        .pass_rate();
 
     // Recovery compliance: each run against its RTO, or the game day target
     let recovery = compute_recovery_compliance(&journals, &gameday.scoring);

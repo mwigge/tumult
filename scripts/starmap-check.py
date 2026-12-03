@@ -6,14 +6,18 @@ in demo/kronika/manifests and one run of each experiment in
 demo/kronika/experiments. `scripts/demo-check.sh` brings that up and calls
 this; `scripts/proof/starmap-step1/proof.sh` calls it against its own daemon.
 
-    scripts/starmap-check.py http://127.0.0.1:14318 [--wait 60] [--write]
+    scripts/starmap-check.py http://127.0.0.1:14318 [--wait 60] [--write] [--ext-peers]
 
 The API token, when the daemon asks for one, is read from STARMAP_TOKEN.
 The map must show at least: the organisation, 3 teams, 4 workloads with a
 `runs_on` edge, 8 experiment definitions with a `tested_by` edge, 1 gap
 node, 1 node with a failed run and 1 suppressed risk, and no retired `tgt:`
-id. Telemetry lands a moment after a run ends, so the map is read again
-until it holds or `--wait` seconds have passed.
+id. With `--ext-peers`, for a daemon that gets the traces of the demo
+app, it must also show the database of the app: an external peer of
+technology postgresql that a service calls. No external peer may be
+called by the runner or be named after a system it tests. Telemetry lands
+a moment after a run ends, so the map is read again until it holds or
+`--wait` seconds have passed.
 
 Without `--write` the check only reads. When nothing is suppressed yet the
 suppressed-risk line cannot be shown that way: it is printed as `skip` and
@@ -38,6 +42,10 @@ POLL_S = 1.0
 MIN_TEAMS = 3
 MIN_WORKLOADS = 4
 MIN_DEFINITIONS = 8
+# The service names the runner reports as. The Star Map leaves out their
+# client spans (RUNNER_SERVICES in tumult-api/src/handlers/starmap.rs).
+RUNNERS = ("tumult", "tumult-mcp")
+TECHNOLOGY = "postgresql"
 
 
 def call(base, path, token, body=None):
@@ -95,12 +103,51 @@ def structure(star):
     ]
 
 
-def settled_map(base, token, wait_s):
-    """Read the map until its structure holds or the wait is over."""
+def ext_peers(star):
+    """The external peer lines: (holds, text) per line."""
+    nodes = {n["id"]: n for n in star["nodes"]}
+    runners = {f"svc:{name}" for name in RUNNERS}
+    callers = {}
+    for e in star["edges"]:
+        if e["rel"] == "calls" and e["to"].startswith("ext:"):
+            callers.setdefault(e["to"], set()).add(e["from"])
+    peers = [n for n in nodes.values() if n["kind"] == "ext"]
+    called = sorted(
+        n["id"]
+        for n in peers
+        if n.get("technology") == TECHNOLOGY
+        and any(
+            c.startswith("svc:") and c not in runners for c in callers.get(n["id"], ())
+        )
+    )
+    tested = {
+        nodes[e["from"]]["label"] for e in star["edges"] if e["rel"] == "tested_by"
+    }
+    wrong = sorted(
+        n["id"]
+        for n in peers
+        if callers.get(n["id"], set()) & runners or n["label"] in tested
+    )
+    return [
+        (
+            bool(called),
+            f"{len(called)} external peers of technology {TECHNOLOGY} called by a "
+            f"service (at least 1) {called if called else ''}".rstrip(),
+        ),
+        (
+            not wrong,
+            "no external peer called by the runner or named after a system it "
+            f"tests {wrong if wrong else ''}".rstrip(),
+        ),
+    ]
+
+
+def settled_map(base, token, wait_s, peers):
+    """Read the map until its lines hold or the wait is over."""
     deadline = time.monotonic() + wait_s
     while True:
         star = call(base, "/api/starmap?env=demo", token)
-        lines = structure(star)
+        lines = structure(star) + (ext_peers(star) if peers else [])
         if all(holds for holds, _ in lines) or time.monotonic() >= deadline:
             return star, lines
         time.sleep(POLL_S)
@@ -156,9 +203,9 @@ UNEXPECTED = (
 MARK = {True: "ok  ", False: "FAIL", SKIPPED: "skip"}
 
 
-def checked(base, token, wait_s, write):
+def checked(base, token, wait_s, write, peers):
     """Every line of the check: (holds, text), `holds` None when skipped."""
-    star, lines = settled_map(base, token, wait_s)
+    star, lines = settled_map(base, token, wait_s, peers)
     if all(holds for holds, _ in lines):
         lines.append(suppression(base, token, star, write))
     return lines
@@ -179,11 +226,16 @@ def main():
         action="store_true",
         help="suppress one open risk when none is suppressed yet (not undone)",
     )
+    parser.add_argument(
+        "--ext-peers",
+        action="store_true",
+        help="the map must show the database of the demo app as an external peer",
+    )
     args = parser.parse_args()
     base = args.url.rstrip("/")
     token = os.environ.get("STARMAP_TOKEN", "")
     try:
-        lines = checked(base, token, args.wait, args.write)
+        lines = checked(base, token, args.wait, args.write, args.ext_peers)
     except UNEXPECTED as error:
         print(f"FAIL star map: {base} did not answer as expected: {error!r}")
         return 1

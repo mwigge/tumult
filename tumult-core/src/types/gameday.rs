@@ -84,10 +84,16 @@ pub struct GameDay {
 /// `load_impact` (0.25) + compliance (0.20). A game day where no run
 /// measured a recovery has no recovery component: the overall score is
 /// then the weighted mean of the other three, over their weights (0.75).
+/// A game day where no run passed or failed proves nothing: its overall
+/// score is 0.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ResilienceScore {
-    /// Fraction of experiments that completed successfully.
-    pub pass_rate: f64,
+    /// Of the runs that passed or failed, the share that passed. An aborted
+    /// or interrupted run proves nothing and is in neither part. `None`
+    /// when no run passed or failed. A score stored before 3.0.7 keeps the
+    /// share of the runs that completed, as it was computed then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pass_rate: Option<f64>,
     /// Recovery compliance: of the runs that measured a recovery, the
     /// share that came back within the RTO of the run, or within
     /// `scoring.mttr_target_s` for a run that declares none. `None` when
@@ -106,28 +112,45 @@ impl ResilienceScore {
     /// What a report shows of a recovery compliance that was not measured.
     pub const NOT_MEASURED: &'static str = "not measured";
 
+    /// What a report shows of a pass rate when no run passed or failed.
+    pub const NO_PASS_RATE: &'static str = "none";
+
     /// Computes the weighted overall score from the four components. A
     /// recovery that was not measured leaves the mean, and the other three
-    /// share its weight.
+    /// share its weight. With no pass rate the overall score is 0.
     #[must_use]
     pub fn compute(
-        pass_rate: f64,
+        pass_rate: Option<f64>,
         recovery: Option<f64>,
         load_impact: f64,
         compliance: f64,
     ) -> Self {
+        let score = Self {
+            pass_rate,
+            recovery_compliance: recovery,
+            load_impact_tolerance: load_impact,
+            compliance_coverage: compliance,
+            overall: 0.0,
+        };
+        let Some(pass_rate) = pass_rate else {
+            return score;
+        };
         let others = pass_rate * 0.30 + load_impact * 0.25 + compliance * 0.20;
         let overall = match recovery {
             Some(recovery) => others + recovery * 0.25,
             None => others / 0.75,
         };
-        Self {
-            pass_rate,
-            recovery_compliance: recovery,
-            load_impact_tolerance: load_impact,
-            compliance_coverage: compliance,
-            overall,
-        }
+        Self { overall, ..score }
+    }
+
+    /// The pass rate as a report shows it: two decimals, or
+    /// [`NO_PASS_RATE`](Self::NO_PASS_RATE).
+    #[must_use]
+    pub fn pass_rate_text(&self) -> String {
+        self.pass_rate.map_or_else(
+            || Self::NO_PASS_RATE.to_string(),
+            |share| format!("{share:.2}"),
+        )
     }
 
     /// The recovery compliance as a report shows it: two decimals, or
@@ -332,15 +355,15 @@ mod tests {
 
     #[test]
     fn resilience_score_round_trips() {
-        let score = ResilienceScore::compute(0.8, Some(1.0), 0.9, 0.75);
+        let score = ResilienceScore::compute(Some(0.8), Some(1.0), 0.9, 0.75);
         let decoded: ResilienceScore = toon_round_trip(&score);
         assert_eq!(decoded, score);
     }
 
     #[test]
     fn a_score_without_a_measured_recovery_shares_its_weight_among_the_other_three() {
-        let measured = ResilienceScore::compute(0.5, Some(1.0), 1.0, 1.0);
-        let not_measured = ResilienceScore::compute(0.5, None, 1.0, 1.0);
+        let measured = ResilienceScore::compute(Some(0.5), Some(1.0), 1.0, 1.0);
+        let not_measured = ResilienceScore::compute(Some(0.5), None, 1.0, 1.0);
 
         assert!((measured.overall - 0.85).abs() < 1e-9, "{measured:?}");
         assert_eq!(not_measured.recovery_compliance, None);
@@ -351,13 +374,13 @@ mod tests {
         );
         assert_eq!(measured.recovery_text(), "1.00");
         assert_eq!(not_measured.recovery_text(), "not measured");
-        let full = ResilienceScore::compute(1.0, None, 1.0, 1.0);
+        let full = ResilienceScore::compute(Some(1.0), None, 1.0, 1.0);
         assert!((full.overall - 1.0).abs() < 1e-9, "{full:?}");
     }
 
     #[test]
     fn a_score_with_no_recovery_writes_none_and_an_older_one_still_reads() {
-        let not_measured = ResilienceScore::compute(1.0, None, 1.0, 1.0);
+        let not_measured = ResilienceScore::compute(Some(1.0), None, 1.0, 1.0);
         let written = toon_format::encode_default(&not_measured).expect("encode");
         assert!(!written.contains("recovery_compliance"), "{written}");
         assert_eq!(toon_round_trip(&not_measured), not_measured);
@@ -365,6 +388,7 @@ mod tests {
         let older = "pass_rate: 1\nrecovery_compliance: 1\nload_impact_tolerance: 1\n\
                      compliance_coverage: 1\noverall: 1\n";
         let read: ResilienceScore = toon_format::decode_default(older).expect("decode");
+        assert_eq!(read.pass_rate, Some(1.0));
         assert_eq!(read.recovery_compliance, Some(1.0));
         assert!((read.overall - 1.0).abs() < f64::EPSILON);
     }
@@ -399,7 +423,7 @@ mod tests {
                 samples: vec![],
                 execution: crate::types::LoadExecution::default(),
             }),
-            resilience_score: ResilienceScore::compute(1.0, Some(1.0), 0.9, 1.0),
+            resilience_score: ResilienceScore::compute(Some(1.0), Some(1.0), 0.9, 1.0),
             compliance_status: "COMPLIANT".into(),
             regulatory: None,
         };
@@ -408,15 +432,41 @@ mod tests {
     }
 
     #[test]
+    fn a_score_with_no_pass_rate_is_0_and_non_compliant() {
+        let score = ResilienceScore::compute(None, Some(1.0), 1.0, 1.0);
+
+        assert_eq!(score.pass_rate, None);
+        assert_eq!(score.recovery_compliance, Some(1.0));
+        assert!((score.load_impact_tolerance - 1.0).abs() < f64::EPSILON);
+        assert!((score.compliance_coverage - 1.0).abs() < f64::EPSILON);
+        assert!(score.overall.abs() < f64::EPSILON, "{score:?}");
+        assert_eq!(score.status(), "NON-COMPLIANT");
+        assert_eq!(score.pass_rate_text(), "none");
+        assert_eq!(
+            ResilienceScore::compute(Some(0.5), None, 1.0, 1.0).pass_rate_text(),
+            "0.50"
+        );
+    }
+
+    #[test]
+    fn a_score_with_no_pass_rate_writes_none_and_reads_back() {
+        let score = ResilienceScore::compute(None, None, 1.0, 1.0);
+        let written = toon_format::encode_default(&score).expect("encode");
+
+        assert!(!written.contains("pass_rate"), "{written}");
+        assert_eq!(toon_round_trip(&score), score);
+    }
+
+    #[test]
     fn resilience_score_all_pass() {
-        let score = ResilienceScore::compute(1.0, Some(1.0), 1.0, 1.0);
+        let score = ResilienceScore::compute(Some(1.0), Some(1.0), 1.0, 1.0);
         assert!((score.overall - 1.0).abs() < f64::EPSILON);
         assert_eq!(score.status(), "COMPLIANT");
     }
 
     #[test]
     fn resilience_score_partial() {
-        let score = ResilienceScore::compute(0.75, Some(0.80), 0.70, 0.80);
+        let score = ResilienceScore::compute(Some(0.75), Some(0.80), 0.70, 0.80);
         assert!(score.overall >= 0.75);
         assert!(score.overall < 0.90);
         assert_eq!(score.status(), "PARTIAL");
@@ -424,7 +474,7 @@ mod tests {
 
     #[test]
     fn resilience_score_non_compliant() {
-        let score = ResilienceScore::compute(0.50, Some(0.50), 0.50, 0.50);
+        let score = ResilienceScore::compute(Some(0.50), Some(0.50), 0.50, 0.50);
         assert!(score.overall < 0.75);
         assert_eq!(score.status(), "NON-COMPLIANT");
     }

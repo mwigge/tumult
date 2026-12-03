@@ -873,6 +873,17 @@ impl HouseParams {
         Ok(())
     }
 
+    /// The parameters as JSON text: the fields in the order of this
+    /// struct and the keys of each map sorted, so one set of parameters
+    /// has one text. The lake keeps a set under the hash of this text
+    /// ([`tumult_lake::input_hash`]).
+    ///
+    /// # Errors
+    /// Returns an error if a value cannot be written as JSON.
+    pub fn canonical_json(&self) -> Result<String, serde_json::Error> {
+        serde_json::to_string(self)
+    }
+
     /// Every parameter that differs from the house default, by its
     /// dotted path in the `score:` section, sorted by path. A key the
     /// defaults have and the parameters lack shows the value `null`.

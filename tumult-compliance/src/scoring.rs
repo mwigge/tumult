@@ -13,6 +13,7 @@
 //! from scoring entirely). Draft/submitted manual records carry no score
 //! weight — they surface via [`pending_manual_leaves`] for coverage.
 
+use tumult_lake::bind::Binds;
 use tumult_lake::{scope, Reader, RunVerdict};
 
 /// Staleness threshold: a pass older than this decays from 100 to 75.
@@ -133,8 +134,10 @@ pub struct Scorecard {
 /// Latest run per experiment: (ts_ns, outcome) for the most recent run
 /// root, plus run counts. A run root is the root span of a run, or a row
 /// built from its journal when the run sent no trace (`journal_only`).
-/// `{STATUS}` takes the outcome of the run, by the rule of
-/// [`tumult_lake::run_outcome_sql`], and `{VERDICT}` its
+/// `{COMPLETIONS}` takes the completion join of the lake
+/// ([`tumult_lake::run_completion_join_sql`]), `{STATUS}` the outcome of
+/// the run, by the rule of [`tumult_lake::run_outcome_sql`], and
+/// `{VERDICT}` its
 /// [`tumult_lake::run_verdict_sql`]: a run that proves nothing is neither
 /// the latest run nor counted.
 /// Verified manual records (excluding inconclusive outcomes) are UNIONed in
@@ -150,7 +153,7 @@ const LATEST_SQL: &str = "SELECT * FROM ( \
      COUNT(*) OVER (PARTITION BY s.experiment_name, s.target_system, s.target_environment) \
      AS runs, \
      s.journal_only \
-     FROM run_roots s LEFT JOIN run_completions l ON s.experiment_id = l.experiment_id \
+     FROM run_roots s {COMPLETIONS} \
      WHERE s.experiment_name IS NOT NULL \
        AND s.ts_ns <= {AS_OF}{ENV_S} \
        AND {VERDICT} IS DISTINCT FROM '{NO_EVIDENCE}' \
@@ -245,20 +248,27 @@ pub fn portfolio_series_scoped(
 
 fn compute_as_of(reader: &Reader, as_of_ns: i64, envs: &[String]) -> Result<Scorecard, String> {
     let status = tumult_lake::run_outcome_sql("s", "l");
+    let mut binds = Binds::new();
     let sql = LATEST_SQL
+        .replace(
+            "{COMPLETIONS}",
+            &tumult_lake::run_completion_join_sql("s", "l", None),
+        )
         .replace("{VERDICT}", &tumult_lake::run_verdict_sql(&status))
         .replace("{NO_EVIDENCE}", RunVerdict::NoEvidence.as_str())
         .replace("{STATUS}", &status)
         .replace("{AS_OF}", &as_of_ns.to_string())
         .replace(
             "{ENV_S}",
-            &scope::and(scope::in_list("s.target_environment", envs)),
+            &scope::and(scope::in_list("s.target_environment", envs, &mut binds)),
         )
         .replace(
             "{ENV_M}",
-            &scope::and(scope::in_list("m.target_environment", envs)),
+            &scope::and(scope::in_list("m.target_environment", envs, &mut binds)),
         );
-    let rows = reader.query_json_rows(&sql).map_err(|e| e.to_string())?;
+    let rows = reader
+        .query_json_rows_bound(&sql, binds.params())
+        .map_err(|e| e.to_string())?;
 
     let mut experiments = Vec::new();
     for row in rows {
@@ -370,12 +380,16 @@ fn compute_as_of(reader: &Reader, as_of_ns: i64, envs: &[String]) -> Result<Scor
 /// # Errors
 /// Returns the store error string when the query fails.
 pub fn pending_manual_leaves(reader: &Reader, envs: &[String]) -> Result<Vec<String>, String> {
+    let mut binds = Binds::new();
+    let scope = scope::and(scope::in_list("target_environment", envs, &mut binds));
     let rows = reader
-        .query_json_rows(&format!(
-            "SELECT experiment_name AS name FROM manual_experiments \
-             WHERE status IN ('draft', 'submitted'){} ORDER BY experiment_name",
-            scope::and(scope::in_list("target_environment", envs))
-        ))
+        .query_json_rows_bound(
+            &format!(
+                "SELECT experiment_name AS name FROM manual_experiments \
+                 WHERE status IN ('draft', 'submitted'){scope} ORDER BY experiment_name"
+            ),
+            binds.params(),
+        )
         .map_err(|e| e.to_string())?;
     Ok(rows
         .iter()

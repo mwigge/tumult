@@ -4,7 +4,9 @@
 //!
 //! The target is a file in a lab directory and the steady state is a probe
 //! that checks it is there. The method leaves it alone, takes it away for
-//! three seconds, or takes it away for good. For the data lost, a writer
+//! three seconds after a read saw it away, or takes it away for good. A
+//! read on a slow runner can come late, so the method waits on what the
+//! probe saw, not on time. For the data lost, a writer
 //! step writes markers to a store and a probe reads back how many seconds
 //! of them the fault lost, as in the RPO test of the runner.
 #![cfg(unix)]
@@ -21,6 +23,15 @@ use tumult_core::runner::{
     run_experiment_with_sampling, ActivityExecutor, ActivityOutcome, RunConfig, SamplingConfig,
 };
 use tumult_core::types::*;
+
+/// The probe of the lab: the target is there. A read that finds it away
+/// adds `down` to the file `reads`.
+const PROBE: &str = "test -f up || { echo down >> reads; exit 1; }";
+
+/// Waits until a read of the probe saw the target away, for ten seconds
+/// at most.
+const UNTIL_SEEN: &str =
+    "n=0; until grep -qs down reads || test $n -ge 200; do sleep 0.05; n=$((n + 1)); done";
 
 /// Writes 30 markers, one every tenth of a second.
 const WRITER: &str = "t0=$(date +%s); i=0; while [ $i -lt 30 ]; do \
@@ -112,7 +123,7 @@ fn experiment(method: &str, estimate: Estimate) -> Experiment {
         title: "the target and the estimate".into(),
         steady_state_hypothesis: Some(Hypothesis {
             title: "the target is there".into(),
-            probes: vec![step("up", ActivityType::Probe, "test -f up")],
+            probes: vec![step("up", ActivityType::Probe, PROBE)],
         }),
         method: vec![step("the fault", ActivityType::Action, method)],
         estimate: Some(estimate),
@@ -184,7 +195,7 @@ fn a_recovered_estimate_of_a_run_back_in_three_seconds_is_right_and_one_second_s
 ) {
     let journal = run(
         &experiment(
-            "rm -f up; (sleep 3; touch up) >/dev/null 2>&1 &",
+            &format!("rm -f up; ({UNTIL_SEEN}; sleep 3; touch up) >/dev/null 2>&1 &"),
             estimate(ExpectedOutcome::Recovered, Some(2.0), None),
         ),
         10.0,
@@ -194,15 +205,20 @@ fn a_recovered_estimate_of_a_run_back_in_three_seconds_is_right_and_one_second_s
     let post = journal.post_result.as_ref().expect("the run watched");
     assert!(post.full_recovery, "{post:?}");
     assert_eq!(post.impact_observed, Some(true), "{post:?}");
+    // The target is back three seconds after the read that saw it away.
+    // The method waits up to a pause and a read after that read, and the
+    // read that sees the target back comes up to a pause and two reads
+    // after it is back. On a slow runner (macOS CI) a read takes about a
+    // fifth of a second.
     let rto_s = post.mttr_s.expect("a measured recovery time");
-    assert!((2.7..3.5).contains(&rto_s), "{rto_s}");
+    assert!((2.7..4.0).contains(&rto_s), "{rto_s}");
     let analysis = analysis(&journal);
     assert_eq!(analysis.estimate_accuracy, Some(1.0), "{analysis:?}");
     let delta = analysis
         .estimate_recovery_delta_s
         .expect("the recovery against the estimate");
     assert!((delta - (rto_s - 2.0)).abs() < 1e-9, "{delta} and {rto_s}");
-    assert!((0.7..1.5).contains(&delta), "{delta}");
+    assert!((0.7..2.0).contains(&delta), "{delta}");
 }
 
 #[test]

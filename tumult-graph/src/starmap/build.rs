@@ -4,9 +4,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::concentration::critical_or_important;
 use super::graph::Graph;
 use super::ids;
-use super::input::{CallRow, RunRow, ServiceRow, StarInputs, SystemRow, WorkloadRow, ENTITY_LABEL};
+use super::input::{
+    CallRow, DeploymentRow, FunctionRow, PeerRow, RunRow, ServiceRow, StarInputs, SystemRow,
+    WorkloadRow, ENTITY_LABEL,
+};
 use super::model::{EdgeSource, Flag, Gap, Posture, StarKind, StarNode, StarRel};
 
 /// Id of the organisation root.
@@ -22,6 +26,9 @@ pub(super) struct SvcLinks {
     pub components: BTreeSet<String>,
     pub systems: BTreeSet<String>,
     pub entities: BTreeSet<String>,
+    /// Register functions that name the service. One service may serve
+    /// many functions, so these never make it a conflict.
+    pub functions: BTreeSet<String>,
 }
 
 /// Relations learned while building that are not edges themselves.
@@ -43,6 +50,11 @@ pub(super) struct Facts {
     pub def_ids: BTreeMap<String, String>,
     /// Org unit name to node id; the first path in sorted order wins.
     pub org_names: BTreeMap<String, String>,
+    /// Entity id to the org path the function register names as owner.
+    pub ent_units: BTreeMap<String, String>,
+    /// Entity ids of the register functions that are critical or
+    /// important.
+    pub critical_functions: BTreeSet<String>,
 }
 
 pub(super) struct Builder<'a> {
@@ -117,6 +129,11 @@ pub(super) fn svc_id(service: &str) -> String {
     format!("svc:{}", ids::seg(service))
 }
 
+/// Id of an external peer: one node per name, whatever the environment.
+pub(super) fn ext_id(peer: &str) -> String {
+    format!("ext:{}", ids::seg(peer))
+}
+
 /// Id of a definition the registry knows.
 pub(super) fn def_id(registry_id: &str) -> String {
     format!("def:{}", ids::seg(registry_id))
@@ -136,6 +153,16 @@ pub(super) fn run_id(id: &str, manual: bool) -> String {
 
 pub(super) fn org_id(path: &str) -> String {
     format!("org:{}", ids::path(path))
+}
+
+/// Id of a Kubernetes workload, from a manifest or from entity events.
+fn workload_id(namespace: &str, kind: &str, name: &str) -> String {
+    format!(
+        "wl:{}/{}/{}",
+        ids::seg(namespace),
+        ids::seg(&kind.to_lowercase()),
+        ids::seg(name)
+    )
 }
 
 /// Add a flag, keeping the list sorted and free of repeats.
@@ -197,8 +224,14 @@ impl<'a> Builder<'a> {
         for row in workloads {
             self.add_workload(row);
         }
+        let inputs = self.inputs;
+        for row in &inputs.deployments {
+            self.add_deployment(row);
+        }
         self.add_calls();
+        self.add_peers();
         self.add_depends();
+        self.add_functions();
         self.add_covers();
         self.add_gaps();
     }
@@ -674,17 +707,47 @@ impl<'a> Builder<'a> {
             .iter()
             .filter_map(|h| self.graph.nodes.get(h).and_then(|n| n.env.clone()))
             .min();
-        let id = format!(
-            "wl:{}/{}/{}",
-            ids::seg(&row.namespace),
-            ids::seg(&row.kind.to_lowercase()),
-            ids::seg(&row.name)
-        );
+        let id = workload_id(&row.namespace, &row.kind, &row.name);
         let node = self.graph.ensure(&id, StarKind::Workload, &row.name, false);
         node.env = env_label.map(str::to_string).or(host_env);
         node.parent = Some(hosts.first().cloned().unwrap_or(UNASSIGNED.to_string()));
         for host in &hosts {
             self.graph.link(host, StarRel::RunsOn, &id, source);
+        }
+    }
+
+    /// A deployment that entity events reported joins the workload of
+    /// its namespace and name: the one a manifest gave, else a new one,
+    /// run on by the services whose spans name that pair. It takes the
+    /// environment rule of services (the smallest one reported), and of
+    /// two rows of one deployment the more alive state wins.
+    fn add_deployment(&mut self, row: &DeploymentRow) {
+        let env = row.environment.as_deref();
+        if !in_scope(self.scope, env) {
+            return;
+        }
+        let id = workload_id(&row.namespace, "deployment", &row.name);
+        let pair = (row.namespace.clone(), row.name.clone());
+        let services: Vec<String> = self
+            .facts
+            .svc_k8s
+            .get(&pair)
+            .into_iter()
+            .flatten()
+            .cloned()
+            .collect();
+        let known = self.graph.has(&id);
+        let node = self.graph.ensure(&id, StarKind::Workload, &row.name, false);
+        keep_min(&mut node.env, env);
+        let held = node.liveness.unwrap_or(row.liveness);
+        node.liveness = Some(held.min(row.liveness));
+        if !known {
+            let parent = services.first().map_or(UNASSIGNED, String::as_str);
+            node.parent = Some(parent.to_string());
+        }
+        for service in &services {
+            self.graph
+                .link(service, StarRel::RunsOn, &id, EdgeSource::Telemetry);
         }
     }
 
@@ -736,6 +799,51 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// Calls to peers that sent no span: one `ext` node per peer name,
+    /// linked from each caller on the map with the traffic of its calls.
+    /// Calls the caller may not see are left out, so they neither show
+    /// nor lend the node their environment, which is the smallest one
+    /// left. The node hangs from its busiest caller.
+    fn add_peers(&mut self) {
+        let mut rows: Vec<&PeerRow> = self
+            .inputs
+            .peers
+            .iter()
+            .filter(|row| in_scope(self.scope, row.environment.as_deref()))
+            .collect();
+        rows.sort_by(|a, b| {
+            (&a.client, &a.peer, a.calls, a.errors).cmp(&(&b.client, &b.peer, b.calls, b.errors))
+        });
+        // Peer id to its callers' ids, each with the calls it made.
+        let mut traffic: BTreeMap<String, BTreeMap<String, u64>> = BTreeMap::new();
+        for row in rows {
+            let from = svc_id(&row.client);
+            if !self.graph.has(&from) {
+                continue;
+            }
+            let id = ext_id(&row.peer);
+            let node = self.graph.ensure(&id, StarKind::Ext, &row.peer, false);
+            keep_min(&mut node.env, row.environment.as_deref());
+            keep_min(&mut node.technology, row.technology.as_deref());
+            let edge = self
+                .graph
+                .link(&from, StarRel::Calls, &id, EdgeSource::Observed);
+            super::cluster::add_traffic(
+                edge,
+                Some(row.calls),
+                Some(row.errors),
+                Some(row.avg_duration_ns),
+            );
+            *traffic.entry(id).or_default().entry(from).or_default() += row.calls;
+        }
+        for (peer, callers) in &traffic {
+            let parent = busiest(callers);
+            if let Some(node) = self.graph.nodes.get_mut(peer) {
+                node.parent = parent.cloned();
+            }
+        }
+    }
+
     fn add_depends(&mut self) {
         let mut rows: Vec<_> = self.inputs.depends.iter().collect();
         rows.sort_by(|a, b| (&a.from, &a.to).cmp(&(&b.from, &b.to)));
@@ -746,6 +854,31 @@ impl<'a> Builder<'a> {
             self.graph.ensure(&to, StarKind::Service, &row.to, true);
             self.graph
                 .link(&from, StarRel::DependsOn, &to, EdgeSource::Declared);
+        }
+    }
+
+    /// Each active function of the register is a declared entity with
+    /// its tier, implemented by the services the register maps to it. A
+    /// service named only by the register is a declared node.
+    fn add_functions(&mut self) {
+        let mut rows: Vec<&FunctionRow> = self.inputs.functions.iter().collect();
+        rows.sort_by(|a, b| a.id.cmp(&b.id));
+        for row in rows {
+            let entity = self.ensure_entity(&row.id, Some(&row.tier), None, true);
+            if let Some(unit) = &row.org_unit {
+                self.facts.ent_units.insert(entity.clone(), unit.clone());
+            }
+            if critical_or_important(&row.tier) {
+                self.facts.critical_functions.insert(entity.clone());
+            }
+            for service in &row.services {
+                let svc = svc_id(service);
+                self.graph.ensure(&svc, StarKind::Service, service, true);
+                self.graph
+                    .link(&svc, StarRel::Implements, &entity, EdgeSource::Declared);
+                let links = self.facts.svc_links.entry(svc).or_default();
+                links.functions.insert(entity.clone());
+            }
         }
     }
 
@@ -784,6 +917,15 @@ impl<'a> Builder<'a> {
             node.gap = Some(Gap::Missing);
         }
     }
+}
+
+/// The caller with the most calls; of callers with as many, the
+/// smallest id.
+fn busiest(callers: &BTreeMap<String, u64>) -> Option<&String> {
+    callers
+        .iter()
+        .max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))
+        .map(|(id, _)| id)
 }
 
 fn label<'r>(row: &'r WorkloadRow, key: &str) -> Option<&'r str> {

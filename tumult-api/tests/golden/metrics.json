@@ -1,0 +1,584 @@
+[
+  {
+    "request": "metric=deviation_rate",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "metric": "deviation_rate",
+      "description": "Fraction of experiment runs whose outcome status was 'deviated'.",
+      "unit": "ratio",
+      "interval": "1h",
+      "range": "24h",
+      "points": [
+        {
+          "bucket_s": "bucket of anchor +0",
+          "value": 0.3333333333333333
+        }
+      ]
+    }
+  },
+  {
+    "request": "metric=experiment_count&interval=5m",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "metric": "experiment_count",
+      "description": "Count of experiment runs in the window, per experiment.",
+      "unit": "count",
+      "interval": "5m",
+      "range": "24h",
+      "points": [
+        {
+          "bucket_s": "bucket of anchor +0",
+          "value": 1
+        },
+        {
+          "bucket_s": "bucket of anchor +2",
+          "value": 1
+        },
+        {
+          "bucket_s": "bucket of anchor +4",
+          "value": 1
+        },
+        {
+          "bucket_s": "bucket of anchor +6",
+          "value": 1
+        }
+      ]
+    }
+  },
+  {
+    "request": "metric=deviation_rate&range=7d&interval=1d",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "metric": "deviation_rate",
+      "description": "Fraction of experiment runs whose outcome status was 'deviated'.",
+      "unit": "ratio",
+      "interval": "1d",
+      "range": "7d",
+      "points": [
+        {
+          "bucket_s": "bucket of anchor -3",
+          "value": 0.0
+        },
+        {
+          "bucket_s": "bucket of anchor -1",
+          "value": 1.0
+        },
+        {
+          "bucket_s": "bucket of anchor +0",
+          "value": 0.3333333333333333
+        }
+      ]
+    }
+  },
+  {
+    "request": "metric=mttr&range=7d",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "metric": "mttr",
+      "description": "Mean time to recovery across experiment runs.",
+      "unit": "seconds",
+      "interval": "1h",
+      "range": "7d",
+      "points": [
+        {
+          "bucket_s": "bucket of anchor -72",
+          "value": 40.0
+        },
+        {
+          "bucket_s": "bucket of anchor -24",
+          "value": 18.0
+        },
+        {
+          "bucket_s": "bucket of anchor +0",
+          "value": 16.75
+        }
+      ]
+    }
+  },
+  {
+    "request": "metric=action_duration_p95&interval=5m",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "metric": "action_duration_p95",
+      "description": "95th percentile of the action duration, per plugin.",
+      "unit": "nanoseconds",
+      "interval": "5m",
+      "range": "24h",
+      "points": [
+        {
+          "bucket_s": "bucket of anchor +0",
+          "value": 1000000000.0
+        },
+        {
+          "bucket_s": "bucket of anchor +2",
+          "value": 1000000000.0
+        },
+        {
+          "bucket_s": "bucket of anchor +4",
+          "value": 1000000000.0
+        },
+        {
+          "bucket_s": "bucket of anchor +6",
+          "value": 1000000000.0
+        }
+      ]
+    }
+  },
+  {
+    "request": "metric=nope",
+    "scopes": [],
+    "status": 404,
+    "body": {
+      "error": "metric \"nope\" not found; available: action_duration_p95, action_duration_s, coverage, deviation_rate, experiment_count, experiment_coverage, experiment_duration_s, hypothesis_pass_rate, mttr"
+    }
+  },
+  {
+    "request": "",
+    "scopes": [],
+    "status": 400,
+    "body": {
+      "error": "missing query parameter: metric"
+    }
+  },
+  {
+    "request": "metric=deviation_rate&interval=2h",
+    "scopes": [],
+    "status": 400,
+    "body": {
+      "error": "invalid interval \"2h\"; expected 5m|1h|1d"
+    }
+  },
+  {
+    "request": "metric=deviation_rate&range=1y",
+    "scopes": [],
+    "status": 400,
+    "body": {
+      "error": "invalid range \"1y\"; expected 24h|7d|14d|30d"
+    }
+  },
+  {
+    "request": "metric=experiment_count&range=7d",
+    "scopes": [
+      "prod"
+    ],
+    "status": 200,
+    "body": {
+      "metric": "experiment_count",
+      "description": "Count of experiment runs in the window, per experiment.",
+      "unit": "count",
+      "interval": "1h",
+      "range": "7d",
+      "points": [
+        {
+          "bucket_s": "bucket of anchor +0",
+          "value": 2
+        }
+      ]
+    }
+  },
+  {
+    "request": "metric=mttr",
+    "scopes": [
+      "prod"
+    ],
+    "status": 200,
+    "body": {
+      "metric": "mttr",
+      "description": "Mean time to recovery across experiment runs.",
+      "unit": "seconds",
+      "interval": "1h",
+      "range": "24h",
+      "points": [
+        {
+          "bucket_s": "bucket of anchor +0",
+          "value": 12.5
+        }
+      ]
+    }
+  },
+  {
+    "request": "name=demo.requests",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "name": "demo.requests",
+      "type": "sum",
+      "interval": "1h",
+      "range": "24h",
+      "group_by": null,
+      "series": [
+        {
+          "group": null,
+          "points": [
+            {
+              "ts": "bucket of anchor +0",
+              "v": 38.0
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "request": "name=demo.requests&group_by=route",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "name": "demo.requests",
+      "type": "sum",
+      "interval": "1h",
+      "range": "24h",
+      "group_by": "route",
+      "series": [
+        {
+          "group": "/api",
+          "points": [
+            {
+              "ts": "bucket of anchor +0",
+              "v": 18.0
+            }
+          ]
+        },
+        {
+          "group": "/web",
+          "points": [
+            {
+              "ts": "bucket of anchor +0",
+              "v": 20.0
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "request": "name=demo.requests&interval=5m",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "name": "demo.requests",
+      "type": "sum",
+      "interval": "5m",
+      "range": "24h",
+      "group_by": null,
+      "series": [
+        {
+          "group": null,
+          "points": [
+            {
+              "ts": "bucket of anchor +0",
+              "v": 10.0
+            },
+            {
+              "ts": "bucket of anchor +1",
+              "v": 20.0
+            },
+            {
+              "ts": "bucket of anchor +2",
+              "v": 3.0
+            },
+            {
+              "ts": "bucket of anchor +5",
+              "v": 5.0
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "request": "name=demo.requests&range=7d&interval=1d&group_by=route",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "name": "demo.requests",
+      "type": "sum",
+      "interval": "1d",
+      "range": "7d",
+      "group_by": "route",
+      "series": [
+        {
+          "group": "/api",
+          "points": [
+            {
+              "ts": "bucket of anchor -3",
+              "v": 7.0
+            },
+            {
+              "ts": "bucket of anchor +0",
+              "v": 18.0
+            }
+          ]
+        },
+        {
+          "group": "/web",
+          "points": [
+            {
+              "ts": "bucket of anchor +0",
+              "v": 20.0
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "request": "name=demo.latency",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "name": "demo.latency",
+      "type": "histogram",
+      "interval": "1h",
+      "range": "24h",
+      "group_by": null,
+      "series": [
+        {
+          "group": null,
+          "points": [
+            {
+              "ts": "bucket of anchor +0",
+              "avg": 116.66666666666667,
+              "p95": 200.0
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "request": "name=demo.latency&group_by=route&interval=5m",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "name": "demo.latency",
+      "type": "histogram",
+      "interval": "5m",
+      "range": "24h",
+      "group_by": "route",
+      "series": [
+        {
+          "group": "/api",
+          "points": [
+            {
+              "ts": "bucket of anchor +1",
+              "avg": 150.0,
+              "p95": 200.0
+            }
+          ]
+        },
+        {
+          "group": "/web",
+          "points": [
+            {
+              "ts": "bucket of anchor +3",
+              "avg": 50.0,
+              "p95": 95.0
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "request": "name=demo.cpu.usage&range=7d&interval=1d",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "name": "demo.cpu.usage",
+      "type": "gauge",
+      "interval": "1d",
+      "range": "7d",
+      "group_by": null,
+      "series": [
+        {
+          "group": null,
+          "points": [
+            {
+              "ts": "bucket of anchor -3",
+              "v": 0.1
+            },
+            {
+              "ts": "bucket of anchor +0",
+              "v": 0.6
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "request": "name=demo.cpu.usage&group_by=host&interval=5m",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "name": "demo.cpu.usage",
+      "type": "gauge",
+      "interval": "5m",
+      "range": "24h",
+      "group_by": "host",
+      "series": [
+        {
+          "group": "a",
+          "points": [
+            {
+              "ts": "bucket of anchor +1",
+              "v": 0.5
+            }
+          ]
+        },
+        {
+          "group": "b",
+          "points": [
+            {
+              "ts": "bucket of anchor +3",
+              "v": 0.7
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "request": "name=tumult.experiments.total&range=7d",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "name": "tumult.experiments.total",
+      "type": "sum",
+      "interval": "1h",
+      "range": "7d",
+      "group_by": null,
+      "series": [
+        {
+          "group": null,
+          "points": [
+            {
+              "ts": "bucket of anchor -72",
+              "v": 1.0
+            },
+            {
+              "ts": "bucket of anchor -24",
+              "v": 1.0
+            },
+            {
+              "ts": "bucket of anchor +0",
+              "v": 3.0
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "request": "name=nope",
+    "scopes": [],
+    "status": 404,
+    "body": {
+      "error": "metric \"nope\" not found; see /api/metrics/catalog"
+    }
+  },
+  {
+    "request": "name=",
+    "scopes": [],
+    "status": 400,
+    "body": {
+      "error": "missing query parameter: name"
+    }
+  },
+  {
+    "request": "name=demo.requests&group_by=Route",
+    "scopes": [],
+    "status": 400,
+    "body": {
+      "error": "invalid group_by \"Route\"; expected lowercase [a-z0-9_.]+"
+    }
+  },
+  {
+    "request": "name=demo.requests&interval=2h",
+    "scopes": [],
+    "status": 400,
+    "body": {
+      "error": "invalid interval \"2h\"; expected 5m|1h|1d"
+    }
+  },
+  {
+    "request": "name=demo.requests",
+    "scopes": [
+      "prod"
+    ],
+    "status": 200,
+    "body": {
+      "name": "demo.requests",
+      "type": "sum",
+      "interval": "1h",
+      "range": "24h",
+      "group_by": null,
+      "series": [
+        {
+          "group": null,
+          "points": [
+            {
+              "ts": "bucket of anchor +0",
+              "v": 3.0
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "request": "name=tumult.experiments.total&range=7d&interval=1d",
+    "scopes": [
+      "prod"
+    ],
+    "status": 200,
+    "body": {
+      "name": "tumult.experiments.total",
+      "type": "sum",
+      "interval": "1d",
+      "range": "7d",
+      "group_by": null,
+      "series": [
+        {
+          "group": null,
+          "points": [
+            {
+              "ts": "bucket of anchor -1",
+              "v": 1.0
+            },
+            {
+              "ts": "bucket of anchor +0",
+              "v": 2.0
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "request": "name=demo.latency",
+    "scopes": [
+      "prod"
+    ],
+    "status": 404,
+    "body": {
+      "error": "metric \"demo.latency\" not found; see /api/metrics/catalog"
+    }
+  },
+  {
+    "request": "name=demo.cpu.usage",
+    "scopes": [
+      "prod"
+    ],
+    "status": 404,
+    "body": {
+      "error": "metric \"demo.cpu.usage\" not found; see /api/metrics/catalog"
+    }
+  }
+]

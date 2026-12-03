@@ -404,6 +404,7 @@ const starmap = (url: URL) => ({
         gaps: 0,
     },
     clusters: [],
+    possibly_same: { pairs: [], truncated: false },
     ...star,
 });
 

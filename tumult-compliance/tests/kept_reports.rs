@@ -361,7 +361,7 @@ fn the_report_of_a_run_that_completed_is_the_one_kept_with_the_tests() {
 }
 
 #[test]
-fn a_run_that_sent_no_trace_has_no_run_report() {
+fn a_run_that_sent_no_trace_has_a_run_report_from_its_journal() {
     let recording = Recording::new();
     let run = recording.run(
         "Billing export resumes after a restart",
@@ -374,7 +374,11 @@ fn a_run_that_sent_no_trace_has_no_run_report() {
         recording.made_at(),
         &[],
     )
-    .expect("the query of the run");
+    .expect("the query of the run")
+    .expect("a report for a run stored only as a journal");
 
-    assert!(doc.is_none(), "{doc:?}");
+    assert_eq!(
+        doc.meta.title,
+        "Game-day report — Billing export resumes after a restart"
+    );
 }

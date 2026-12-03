@@ -31,9 +31,10 @@ PROJECT = "tumult-demo-check-kronika"
 # that stands for its directory in the container: sweep for /journals, where
 # the sweep and the examples write, and gameday for the directory the demo
 # GameDay runs in. From its second time on it prints the one with `.again`
-# after its name, if there is one. A run in the demo exits FAKE_RUN_EXIT.
-# The Krönika stack comes up with the exit status FAKE_KRONIKA_UP_EXIT, and
-# a network connect exits FAKE_CONNECT_EXIT.
+# after its name, if there is one. A run in the demo takes FAKE_RUN_SECONDS
+# and exits FAKE_RUN_EXIT. The Krönika stack comes up with the exit status
+# FAKE_KRONIKA_UP_EXIT, the collector with the pipeline to its daemon with
+# FAKE_COLLECTOR_UP_EXIT, and a network connect exits FAKE_CONNECT_EXIT.
 FAKE_DOCKER = r"""
 import json, os, shutil, sys, time
 from pathlib import Path
@@ -50,6 +51,8 @@ if "up" in args:
     time.sleep(float(os.environ.get("FAKE_UP_SECONDS", "0")))
     if "tumult-demo-check-kronika" in args:
         sys.exit(int(os.environ.get("FAKE_KRONIKA_UP_EXIT", "0")))
+    if any(a.endswith("/docker-compose.demo-check.yml") for a in args):
+        sys.exit(int(os.environ.get("FAKE_COLLECTOR_UP_EXIT", "0")))
 if "run" in args and "exec" not in args:
     mount = next(a for a in args if a.endswith(":/tmp/journals"))
     for journal in (journals / "seed").iterdir():
@@ -68,6 +71,7 @@ if "exec" in args and "cat" in args:
         sys.exit(1)
     sys.stdout.write(wanted.read_text())
 if "exec" in args and "run" in args:
+    time.sleep(float(os.environ.get("FAKE_RUN_SECONDS", "0")))
     print("Status: " + os.environ.get("FAKE_RUN_EXIT", "0"))
     sys.exit(int(os.environ.get("FAKE_RUN_EXIT", "0")))
 if "exec" in args and "tumult gameday run" in args[-1]:
@@ -166,6 +170,7 @@ def node(node_id, kind, **over):
     base = {
         "id": node_id,
         "kind": kind,
+        "label": node_id.split(":", 1)[-1].rsplit("/", 1)[-1],
         "gap": False,
         "evidence": {"failed": 0},
         "risks": {"open": 0, "suppressed": 0},
@@ -200,12 +205,38 @@ def demo_map(suppressed):
     return {"nodes": nodes, "edges": edges, "counts": counts}
 
 
-class FakeDaemon:
-    """Serves a star map and a risk list; a suppress request moves the risk."""
+def ext_map(
+    suppressed=0, peer="orders", technology="postgresql", caller="svc:demo-app"
+):
+    """The demo map with an external peer of the technology, called by the
+    caller (by no node when the caller is None)."""
+    star = demo_map(suppressed)
+    star["nodes"].append(node(f"ext:{peer}", "ext", technology=technology))
+    if caller is not None:
+        star["nodes"].append(node(caller, "service"))
+        star["edges"].append({"from": caller, "rel": "calls", "to": f"ext:{peer}"})
+    return star
 
-    def __init__(self, suppressed=0, star=None):
+
+def with_peer(star, peer, caller):
+    """The map with one more external peer, called by the caller."""
+    star["nodes"].append(node(f"ext:{peer}", "ext", technology=None))
+    if not any(n["id"] == caller for n in star["nodes"]):
+        star["nodes"].append(node(caller, "service"))
+    star["edges"].append({"from": caller, "rel": "calls", "to": f"ext:{peer}"})
+    return star
+
+
+class FakeDaemon:
+    """Serves a star map and a risk list; a suppress request moves the risk.
+    A star that is a function is called with the suppressed count; `later`
+    is the star from the second read on."""
+
+    def __init__(self, suppressed=0, star=None, later=None):
         self.suppressed = suppressed
         self.star = star
+        self.later = later
+        self.reads = 0
         self.writes = []
         daemon = self
 
@@ -221,7 +252,13 @@ class FakeDaemon:
 
             def do_GET(self):
                 if self.path.startswith("/api/starmap"):
-                    self.answer(daemon.star or demo_map(daemon.suppressed))
+                    daemon.reads += 1
+                    star = daemon.star
+                    if daemon.later is not None and daemon.reads > 1:
+                        star = daemon.later
+                    if callable(star):
+                        star = star(daemon.suppressed)
+                    self.answer(star or demo_map(daemon.suppressed))
                     return
                 suppression = {"reason": "accepted"} if daemon.suppressed else None
                 self.answer({"risks": [{"id": "r_1", "suppression": suppression}]})
@@ -246,14 +283,110 @@ class FakeDaemon:
         self.thread.join()
 
 
-def check(daemon, *flags):
+def check(daemon, *flags, wait="0"):
     return subprocess.run(
-        [sys.executable, str(SCRIPT), daemon.url, "--wait", "0", *flags],
+        [sys.executable, str(SCRIPT), daemon.url, "--wait", wait, *flags],
         capture_output=True,
         text=True,
         timeout=60,
         check=False,
     )
+
+
+PEER_OK = (
+    "ok   star map: 1 external peers of technology postgresql called by a "
+    "service (at least 1) ['ext:orders']"
+)
+NO_PEER = (
+    "FAIL star map: 0 external peers of technology postgresql called by a "
+    "service (at least 1)"
+)
+RUNNER_OK = (
+    "ok   star map: no external peer called by the runner or named after a "
+    "system it tests"
+)
+RUNNER_FAIL = (
+    "FAIL star map: no external peer called by the runner or named after a "
+    "system it tests"
+)
+RUST_STARMAP = SCRIPT.parent.parent / "tumult-api" / "src" / "handlers" / "starmap.rs"
+
+
+class ExternalPeerCheckTests(unittest.TestCase):
+    def test_the_database_of_the_demo_app_is_a_peer_and_the_runner_calls_none(self):
+        with FakeDaemon(star=ext_map()) as daemon:
+            result = check(daemon, "--ext-peers")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        lines = result.stdout.splitlines()
+        self.assertIn(PEER_OK, lines)
+        self.assertIn(RUNNER_OK, lines)
+        self.assertEqual(sum(line.startswith("ok  ") for line in lines), 9, lines)
+
+    def test_without_the_flag_no_peer_is_asked_for(self):
+        # A guard: a map with no peer passes, as before.
+        with FakeDaemon() as daemon:
+            result = check(daemon)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("external peer", result.stdout)
+
+    def test_a_map_without_a_postgresql_peer_of_a_service_fails(self):
+        maps = {
+            "no peer": demo_map(0),
+            "another technology": ext_map(technology="mysql"),
+            "no technology": ext_map(technology=None),
+            "called by no one": ext_map(caller=None),
+            "called by a system": ext_map(caller="sys:demo/queue"),
+        }
+        for name, star in maps.items():
+            with self.subTest(name), FakeDaemon(star=star) as daemon:
+                result = check(daemon, "--ext-peers")
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn(NO_PEER, result.stdout.splitlines())
+
+    def test_a_peer_called_by_the_runner_fails(self):
+        for runner in ("svc:tumult", "svc:tumult-mcp"):
+            with self.subTest(runner):
+                star = with_peer(ext_map(), "demo-sshd", runner)
+                with FakeDaemon(star=star) as daemon:
+                    result = check(daemon, "--ext-peers")
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn(f"{RUNNER_FAIL} ['ext:demo-sshd']", result.stdout)
+                self.assertIn(PEER_OK, result.stdout.splitlines())
+
+    def test_a_peer_of_the_runner_alone_is_not_the_database_of_the_demo(self):
+        with FakeDaemon(star=ext_map(caller="svc:tumult-mcp")) as daemon:
+            result = check(daemon, "--ext-peers")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn(NO_PEER, result.stdout.splitlines())
+        self.assertIn(f"{RUNNER_FAIL} ['ext:orders']", result.stdout)
+
+    def test_a_peer_named_after_a_system_the_runner_tests_fails(self):
+        # sys:demo/queue has tested_by edges in the demo map.
+        star = with_peer(ext_map(), "queue", "svc:demo-app")
+        with FakeDaemon(star=star) as daemon:
+            result = check(daemon, "--ext-peers")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn(f"{RUNNER_FAIL} ['ext:queue']", result.stdout)
+
+    def test_the_map_is_read_again_until_the_peer_shows(self):
+        with FakeDaemon(star=demo_map(0), later=ext_map()) as daemon:
+            result = check(daemon, "--ext-peers", wait="30")
+            reads = daemon.reads
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(PEER_OK, result.stdout.splitlines())
+        self.assertGreaterEqual(reads, 2)
+
+    def test_the_runner_names_are_the_ones_the_star_map_leaves_out(self):
+        rust = re.search(
+            r"const RUNNER_SERVICES: &\[&str\] = &\[([^\]]*)\];",
+            RUST_STARMAP.read_text(),
+        )
+        self.assertIsNotNone(rust, "RUNNER_SERVICES in the Star Map handler")
+        python = re.search(r"^RUNNERS = \(([^)]*)\)$", SCRIPT.read_text(), re.M)
+        self.assertIsNotNone(python, "RUNNERS in starmap-check.py")
+        self.assertEqual(
+            re.findall(r'"([^"]+)"', rust[1]), re.findall(r'"([^"]+)"', python[1])
+        )
 
 
 class StarMapCheckTests(unittest.TestCase):
@@ -991,7 +1124,10 @@ class DemoCheckDrTests(unittest.TestCase):
     def test_the_examples_report_to_the_daemon_of_its_stack_and_the_dr_check_asks_it(
         self,
     ):
-        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            FakeDaemon(star=ext_map) as daemon,
+        ):
             checkout = Checkout(directory)
             status, output = checkout.full(daemon)
             calls = checkout.calls()
@@ -1033,7 +1169,10 @@ class DemoCheckDrTests(unittest.TestCase):
         self.assertNotIn("FAIL", output)
 
     def test_a_failed_dr_line_fails_the_check_and_keeps_the_journals(self):
-        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            FakeDaemon(star=ext_map) as daemon,
+        ):
             checkout = Checkout(directory)
             line = "FAIL dr: the stand-in does not hold"
             status, output = checkout.full(daemon, FAKE_DR_LINE=line)
@@ -1091,6 +1230,104 @@ class DemoCheckDrTests(unittest.TestCase):
         self.assertRegex(output, r"FAIL.*star map: not checked")
         self.assertIn("3 check(s) failed", output)
         self.assertEqual(left, [], "nothing is left behind")
+
+
+COLLECTOR_UP = ["up", "-d", "--no-deps", "tumult-collector"]
+PEER_LINE = (
+    "star map: 1 external peers of technology postgresql called by a service "
+    "(at least 1) ['ext:orders']"
+)
+
+
+def collector_steps(checkout):
+    """Where in the calls the collector of the demo was made again: with
+    the pipeline to the daemon of the stack, and without it."""
+    args = [c["args"] for c in checkout.calls()]
+    overlay = str(checkout.root / "docker" / "docker-compose.demo-check.yml")
+    routed = ["compose", "-f", "demo.yml", "-f", overlay, *COLLECTOR_UP]
+    restored = ["compose", "-f", "demo.yml", *COLLECTOR_UP]
+    return (
+        [i for i, a in enumerate(args) if a == routed],
+        [i for i, a in enumerate(args) if a == restored],
+    )
+
+
+class DemoCheckTracesTests(unittest.TestCase):
+    def test_the_traces_of_the_demo_reach_the_daemon_of_its_stack_while_it_runs(self):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            FakeDaemon(star=ext_map) as daemon,
+        ):
+            checkout = Checkout(directory)
+            status, output = checkout.full(daemon)
+            calls = checkout.calls()
+            routed, restored = collector_steps(checkout)
+        self.assertEqual(status, 0, output)
+        self.assertEqual((len(routed), len(restored)), (1, 1), output)
+        args = [c["args"] for c in calls]
+        joined = args.index(["network", "connect", "tumult-demo", DAEMON])
+        removed = max(i for i, a in enumerate(args) if PROJECT in a and "down" in a)
+        self.assertLess(joined, routed[0])
+        self.assertLess(routed[0], calls.index(example_runs(calls)[0]))
+        # The collector lets go of the daemon before the daemon goes.
+        self.assertLess(routed[0], restored[0])
+        self.assertLess(restored[0], removed)
+        up = next(c for c in calls if PROJECT in c["args"] and "up" in c["args"])
+        env = calls[routed[0]]["env"]
+        self.assertEqual(env["KRONIKA_NAME_PREFIX"], PROJECT)
+        self.assertEqual(env["KRONIKA_INGEST_TOKEN"], up["env"]["KRONIKA_INGEST_TOKEN"])
+        self.assertRegex(output, r"PASS.*collector: the traces of the demo go to")
+        self.assertIn(PEER_LINE, output)
+        self.assertNotIn("FAIL", output)
+
+    def test_a_check_of_another_daemon_leaves_the_collector_alone(self):
+        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
+            checkout = Checkout(directory)
+            status, output = checkout.sweep(daemon)
+            calls = checkout.calls()
+        self.assertEqual(status, 0, output)
+        self.assertFalse([c for c in calls if c["args"][-4:] == COLLECTOR_UP])
+        self.assertNotIn("external peer", output)
+
+    def test_a_collector_that_takes_no_pipeline_fails_the_check_and_is_set_back(self):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            FakeDaemon(star=ext_map) as daemon,
+        ):
+            checkout = Checkout(directory)
+            status, output = checkout.full(daemon, FAKE_COLLECTOR_UP_EXIT="1")
+            routed, restored = collector_steps(checkout)
+        self.assertEqual(status, 1, output)
+        self.assertEqual((len(routed), len(restored)), (1, 1), output)
+        self.assertLess(routed[0], restored[0])
+        self.assertRegex(output, r"FAIL.*collector: .*pipeline to the daemon")
+        self.assertNotIn("external peer", output, "the map is not asked for peers")
+        self.assertIn("1 check(s) failed", output)
+
+    def test_an_interrupted_check_sets_the_collector_back(self):
+        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
+            checkout = Checkout(directory)
+            port = daemon.url.rsplit(":", 1)[1]
+            process = checkout.start(
+                "--mode",
+                "full",
+                "--no-wait",
+                COMPOSE_DEMO="docker compose -f demo.yml",
+                COLLECTOR_METRICS_URL=f"{daemon.url}/metrics",
+                KRONIKA_HOST_HTTP_PORT=port,
+                FAKE_RUN_SECONDS="2",
+            )
+            deadline = time.monotonic() + 60
+            while not collector_steps(checkout)[0]:
+                self.assertIsNone(process.poll(), "it ended and never routed")
+                self.assertLess(time.monotonic(), deadline, "never routed")
+                time.sleep(0.05)
+            process.send_signal(signal.SIGTERM)
+            output, _ = process.communicate(timeout=60)
+            routed, restored = collector_steps(checkout)
+        self.assertEqual(process.returncode, 143, output)
+        self.assertEqual(len(restored), 1, output)
+        self.assertLess(routed[0], restored[0])
 
 
 class DemoCheckGameDayTests(unittest.TestCase):

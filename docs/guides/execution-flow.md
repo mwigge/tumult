@@ -124,8 +124,12 @@ flowchart TD
   imports it into the lake. `--no-ingest` skips the import.
 - With `TUMULT_DAEMON_URL` set, the daemon does the import. Without it, the
   CLI opens the lake file itself (`TUMULT_LAKE_PATH`, by default
-  `~/.tumult/lake.duckdb`). Only one process can write a lake, so use the
-  daemon when one is running.
+  `~/.tumult/lake.duckdb`).
+- Only one process can write a lake. It holds a lock on the file next to
+  the lake, `lake.duckdb.lock`, and a running daemon holds it all the time.
+  A run that would import into a lake that another process writes stops
+  before its first step, and the error says to set `TUMULT_DAEMON_URL` or to
+  pass `--no-ingest`. See [one writer per lake](cli-reference.md#one-writer-per-lake).
 - Spans, metrics and logs go out only when `OTEL_EXPORTER_OTLP_ENDPOINT` is
   set. See [observability setup](observability-setup.md).
 

@@ -1,0 +1,1558 @@
+[
+  {
+    "request": "",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 9,
+      "logs": [
+        {
+          "ts_ns": "anchor +1802s",
+          "severity_text": "INFO",
+          "body": "experiment.completed",
+          "trace_id": "trace-exp-odd",
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-odd",
+          "log_attrs": {
+            "experiment_id": "exp-odd",
+            "status": "failed",
+            "duration_ms": "4200",
+            "deviations": "0"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +1801s",
+          "severity_text": "INFO",
+          "body": "step done",
+          "trace_id": null,
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-odd",
+          "log_attrs": {
+            "experiment_id": "exp-odd"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +900s",
+          "severity_text": "error",
+          "body": "lower case error",
+          "trace_id": null,
+          "span_id": null,
+          "service_name": "checkout",
+          "experiment_id": null,
+          "log_attrs": {},
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +608s",
+          "severity_text": "INFO",
+          "body": "experiment.completed",
+          "trace_id": "trace-exp-fail",
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-fail",
+          "log_attrs": {
+            "experiment_id": "exp-fail",
+            "status": "Deviated",
+            "duration_ms": "4200",
+            "deviations": "0"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +605s",
+          "severity_text": "ERROR",
+          "body": "probe failed: timeout",
+          "trace_id": "trace-exp-fail",
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-fail",
+          "log_attrs": {
+            "experiment_id": "exp-fail"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +400s",
+          "severity_text": "INFO",
+          "body": "charge ok",
+          "trace_id": "trace-pay",
+          "span_id": null,
+          "service_name": "payments",
+          "experiment_id": null,
+          "log_attrs": {
+            "http.route": "/charge"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +130s",
+          "severity_text": "WARN",
+          "body": "target o'neil_db slow",
+          "trace_id": null,
+          "span_id": null,
+          "service_name": "chaos-agent",
+          "experiment_id": null,
+          "log_attrs": {},
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +125s",
+          "severity_text": "ERROR",
+          "body": "timeout after 50% of budget",
+          "trace_id": "trace-checkout",
+          "span_id": null,
+          "service_name": "checkout",
+          "experiment_id": null,
+          "log_attrs": {
+            "http.route": "/orders"
+          },
+          "resource_attrs": {
+            "k8s.pod.name": "api-0"
+          }
+        },
+        {
+          "ts_ns": "anchor +65s",
+          "severity_text": "INFO",
+          "body": "experiment.completed",
+          "trace_id": "trace-exp-pass",
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-pass",
+          "log_attrs": {
+            "experiment_id": "exp-pass",
+            "status": "Completed",
+            "duration_ms": "4200",
+            "deviations": "0"
+          },
+          "resource_attrs": {}
+        }
+      ]
+    }
+  },
+  {
+    "request": "range=7d",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 12,
+      "logs": [
+        {
+          "ts_ns": "anchor +1802s",
+          "severity_text": "INFO",
+          "body": "experiment.completed",
+          "trace_id": "trace-exp-odd",
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-odd",
+          "log_attrs": {
+            "experiment_id": "exp-odd",
+            "status": "failed",
+            "duration_ms": "4200",
+            "deviations": "0"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +1801s",
+          "severity_text": "INFO",
+          "body": "step done",
+          "trace_id": null,
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-odd",
+          "log_attrs": {
+            "experiment_id": "exp-odd"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +900s",
+          "severity_text": "error",
+          "body": "lower case error",
+          "trace_id": null,
+          "span_id": null,
+          "service_name": "checkout",
+          "experiment_id": null,
+          "log_attrs": {},
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +608s",
+          "severity_text": "INFO",
+          "body": "experiment.completed",
+          "trace_id": "trace-exp-fail",
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-fail",
+          "log_attrs": {
+            "experiment_id": "exp-fail",
+            "status": "Deviated",
+            "duration_ms": "4200",
+            "deviations": "0"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +605s",
+          "severity_text": "ERROR",
+          "body": "probe failed: timeout",
+          "trace_id": "trace-exp-fail",
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-fail",
+          "log_attrs": {
+            "experiment_id": "exp-fail"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +400s",
+          "severity_text": "INFO",
+          "body": "charge ok",
+          "trace_id": "trace-pay",
+          "span_id": null,
+          "service_name": "payments",
+          "experiment_id": null,
+          "log_attrs": {
+            "http.route": "/charge"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +130s",
+          "severity_text": "WARN",
+          "body": "target o'neil_db slow",
+          "trace_id": null,
+          "span_id": null,
+          "service_name": "chaos-agent",
+          "experiment_id": null,
+          "log_attrs": {},
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +125s",
+          "severity_text": "ERROR",
+          "body": "timeout after 50% of budget",
+          "trace_id": "trace-checkout",
+          "span_id": null,
+          "service_name": "checkout",
+          "experiment_id": null,
+          "log_attrs": {
+            "http.route": "/orders"
+          },
+          "resource_attrs": {
+            "k8s.pod.name": "api-0"
+          }
+        },
+        {
+          "ts_ns": "anchor +65s",
+          "severity_text": "INFO",
+          "body": "experiment.completed",
+          "trace_id": "trace-exp-pass",
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-pass",
+          "log_attrs": {
+            "experiment_id": "exp-pass",
+            "status": "Completed",
+            "duration_ms": "4200",
+            "deviations": "0"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor -86395s",
+          "severity_text": "INFO",
+          "body": "experiment.completed",
+          "trace_id": "trace-exp-prev",
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-prev",
+          "log_attrs": {
+            "experiment_id": "exp-prev",
+            "status": "Deviated",
+            "duration_ms": "4200",
+            "deviations": "0"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor -259190s",
+          "severity_text": "ERROR",
+          "body": "old timeout",
+          "trace_id": "trace-health",
+          "span_id": null,
+          "service_name": "checkout",
+          "experiment_id": null,
+          "log_attrs": {},
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor -259194s",
+          "severity_text": "INFO",
+          "body": "experiment.completed",
+          "trace_id": "trace-exp-old",
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-old",
+          "log_attrs": {
+            "experiment_id": "exp-old",
+            "status": "Completed",
+            "duration_ms": "4200",
+            "deviations": "0"
+          },
+          "resource_attrs": {}
+        }
+      ]
+    }
+  },
+  {
+    "request": "severity=error",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 3,
+      "logs": [
+        {
+          "ts_ns": "anchor +900s",
+          "severity_text": "error",
+          "body": "lower case error",
+          "trace_id": null,
+          "span_id": null,
+          "service_name": "checkout",
+          "experiment_id": null,
+          "log_attrs": {},
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +605s",
+          "severity_text": "ERROR",
+          "body": "probe failed: timeout",
+          "trace_id": "trace-exp-fail",
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-fail",
+          "log_attrs": {
+            "experiment_id": "exp-fail"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +125s",
+          "severity_text": "ERROR",
+          "body": "timeout after 50% of budget",
+          "trace_id": "trace-checkout",
+          "span_id": null,
+          "service_name": "checkout",
+          "experiment_id": null,
+          "log_attrs": {
+            "http.route": "/orders"
+          },
+          "resource_attrs": {
+            "k8s.pod.name": "api-0"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "request": "severity=WARN",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 1,
+      "logs": [
+        {
+          "ts_ns": "anchor +130s",
+          "severity_text": "WARN",
+          "body": "target o'neil_db slow",
+          "trace_id": null,
+          "span_id": null,
+          "service_name": "chaos-agent",
+          "experiment_id": null,
+          "log_attrs": {},
+          "resource_attrs": {}
+        }
+      ]
+    }
+  },
+  {
+    "request": "severity=err",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 0,
+      "logs": []
+    }
+  },
+  {
+    "request": "service=checkout",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 2,
+      "logs": [
+        {
+          "ts_ns": "anchor +900s",
+          "severity_text": "error",
+          "body": "lower case error",
+          "trace_id": null,
+          "span_id": null,
+          "service_name": "checkout",
+          "experiment_id": null,
+          "log_attrs": {},
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +125s",
+          "severity_text": "ERROR",
+          "body": "timeout after 50% of budget",
+          "trace_id": "trace-checkout",
+          "span_id": null,
+          "service_name": "checkout",
+          "experiment_id": null,
+          "log_attrs": {
+            "http.route": "/orders"
+          },
+          "resource_attrs": {
+            "k8s.pod.name": "api-0"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "request": "service=nobody",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 0,
+      "logs": []
+    }
+  },
+  {
+    "request": "q=50%25",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 1,
+      "logs": [
+        {
+          "ts_ns": "anchor +125s",
+          "severity_text": "ERROR",
+          "body": "timeout after 50% of budget",
+          "trace_id": "trace-checkout",
+          "span_id": null,
+          "service_name": "checkout",
+          "experiment_id": null,
+          "log_attrs": {
+            "http.route": "/orders"
+          },
+          "resource_attrs": {
+            "k8s.pod.name": "api-0"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "request": "q=o'neil_",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 1,
+      "logs": [
+        {
+          "ts_ns": "anchor +130s",
+          "severity_text": "WARN",
+          "body": "target o'neil_db slow",
+          "trace_id": null,
+          "span_id": null,
+          "service_name": "chaos-agent",
+          "experiment_id": null,
+          "log_attrs": {},
+          "resource_attrs": {}
+        }
+      ]
+    }
+  },
+  {
+    "request": "q=TIMEOUT",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 2,
+      "logs": [
+        {
+          "ts_ns": "anchor +605s",
+          "severity_text": "ERROR",
+          "body": "probe failed: timeout",
+          "trace_id": "trace-exp-fail",
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-fail",
+          "log_attrs": {
+            "experiment_id": "exp-fail"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +125s",
+          "severity_text": "ERROR",
+          "body": "timeout after 50% of budget",
+          "trace_id": "trace-checkout",
+          "span_id": null,
+          "service_name": "checkout",
+          "experiment_id": null,
+          "log_attrs": {
+            "http.route": "/orders"
+          },
+          "resource_attrs": {
+            "k8s.pod.name": "api-0"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "request": "attr=http.route=/orders",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 1,
+      "logs": [
+        {
+          "ts_ns": "anchor +125s",
+          "severity_text": "ERROR",
+          "body": "timeout after 50% of budget",
+          "trace_id": "trace-checkout",
+          "span_id": null,
+          "service_name": "checkout",
+          "experiment_id": null,
+          "log_attrs": {
+            "http.route": "/orders"
+          },
+          "resource_attrs": {
+            "k8s.pod.name": "api-0"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "request": "attr=k8s.pod.name=api-0",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 1,
+      "logs": [
+        {
+          "ts_ns": "anchor +125s",
+          "severity_text": "ERROR",
+          "body": "timeout after 50% of budget",
+          "trace_id": "trace-checkout",
+          "span_id": null,
+          "service_name": "checkout",
+          "experiment_id": null,
+          "log_attrs": {
+            "http.route": "/orders"
+          },
+          "resource_attrs": {
+            "k8s.pod.name": "api-0"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "request": "attr_not=http.route=/orders",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 8,
+      "logs": [
+        {
+          "ts_ns": "anchor +1802s",
+          "severity_text": "INFO",
+          "body": "experiment.completed",
+          "trace_id": "trace-exp-odd",
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-odd",
+          "log_attrs": {
+            "experiment_id": "exp-odd",
+            "status": "failed",
+            "duration_ms": "4200",
+            "deviations": "0"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +1801s",
+          "severity_text": "INFO",
+          "body": "step done",
+          "trace_id": null,
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-odd",
+          "log_attrs": {
+            "experiment_id": "exp-odd"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +900s",
+          "severity_text": "error",
+          "body": "lower case error",
+          "trace_id": null,
+          "span_id": null,
+          "service_name": "checkout",
+          "experiment_id": null,
+          "log_attrs": {},
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +608s",
+          "severity_text": "INFO",
+          "body": "experiment.completed",
+          "trace_id": "trace-exp-fail",
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-fail",
+          "log_attrs": {
+            "experiment_id": "exp-fail",
+            "status": "Deviated",
+            "duration_ms": "4200",
+            "deviations": "0"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +605s",
+          "severity_text": "ERROR",
+          "body": "probe failed: timeout",
+          "trace_id": "trace-exp-fail",
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-fail",
+          "log_attrs": {
+            "experiment_id": "exp-fail"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +400s",
+          "severity_text": "INFO",
+          "body": "charge ok",
+          "trace_id": "trace-pay",
+          "span_id": null,
+          "service_name": "payments",
+          "experiment_id": null,
+          "log_attrs": {
+            "http.route": "/charge"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +130s",
+          "severity_text": "WARN",
+          "body": "target o'neil_db slow",
+          "trace_id": null,
+          "span_id": null,
+          "service_name": "chaos-agent",
+          "experiment_id": null,
+          "log_attrs": {},
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +65s",
+          "severity_text": "INFO",
+          "body": "experiment.completed",
+          "trace_id": "trace-exp-pass",
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-pass",
+          "log_attrs": {
+            "experiment_id": "exp-pass",
+            "status": "Completed",
+            "duration_ms": "4200",
+            "deviations": "0"
+          },
+          "resource_attrs": {}
+        }
+      ]
+    }
+  },
+  {
+    "request": "limit=2",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 2,
+      "logs": [
+        {
+          "ts_ns": "anchor +1802s",
+          "severity_text": "INFO",
+          "body": "experiment.completed",
+          "trace_id": "trace-exp-odd",
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-odd",
+          "log_attrs": {
+            "experiment_id": "exp-odd",
+            "status": "failed",
+            "duration_ms": "4200",
+            "deviations": "0"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +1801s",
+          "severity_text": "INFO",
+          "body": "step done",
+          "trace_id": null,
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-odd",
+          "log_attrs": {
+            "experiment_id": "exp-odd"
+          },
+          "resource_attrs": {}
+        }
+      ]
+    }
+  },
+  {
+    "request": "limit=0",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 1,
+      "logs": [
+        {
+          "ts_ns": "anchor +1802s",
+          "severity_text": "INFO",
+          "body": "experiment.completed",
+          "trace_id": "trace-exp-odd",
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-odd",
+          "log_attrs": {
+            "experiment_id": "exp-odd",
+            "status": "failed",
+            "duration_ms": "4200",
+            "deviations": "0"
+          },
+          "resource_attrs": {}
+        }
+      ]
+    }
+  },
+  {
+    "request": "limit=5000",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 9,
+      "logs": [
+        {
+          "ts_ns": "anchor +1802s",
+          "severity_text": "INFO",
+          "body": "experiment.completed",
+          "trace_id": "trace-exp-odd",
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-odd",
+          "log_attrs": {
+            "experiment_id": "exp-odd",
+            "status": "failed",
+            "duration_ms": "4200",
+            "deviations": "0"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +1801s",
+          "severity_text": "INFO",
+          "body": "step done",
+          "trace_id": null,
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-odd",
+          "log_attrs": {
+            "experiment_id": "exp-odd"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +900s",
+          "severity_text": "error",
+          "body": "lower case error",
+          "trace_id": null,
+          "span_id": null,
+          "service_name": "checkout",
+          "experiment_id": null,
+          "log_attrs": {},
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +608s",
+          "severity_text": "INFO",
+          "body": "experiment.completed",
+          "trace_id": "trace-exp-fail",
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-fail",
+          "log_attrs": {
+            "experiment_id": "exp-fail",
+            "status": "Deviated",
+            "duration_ms": "4200",
+            "deviations": "0"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +605s",
+          "severity_text": "ERROR",
+          "body": "probe failed: timeout",
+          "trace_id": "trace-exp-fail",
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-fail",
+          "log_attrs": {
+            "experiment_id": "exp-fail"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +400s",
+          "severity_text": "INFO",
+          "body": "charge ok",
+          "trace_id": "trace-pay",
+          "span_id": null,
+          "service_name": "payments",
+          "experiment_id": null,
+          "log_attrs": {
+            "http.route": "/charge"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +130s",
+          "severity_text": "WARN",
+          "body": "target o'neil_db slow",
+          "trace_id": null,
+          "span_id": null,
+          "service_name": "chaos-agent",
+          "experiment_id": null,
+          "log_attrs": {},
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +125s",
+          "severity_text": "ERROR",
+          "body": "timeout after 50% of budget",
+          "trace_id": "trace-checkout",
+          "span_id": null,
+          "service_name": "checkout",
+          "experiment_id": null,
+          "log_attrs": {
+            "http.route": "/orders"
+          },
+          "resource_attrs": {
+            "k8s.pod.name": "api-0"
+          }
+        },
+        {
+          "ts_ns": "anchor +65s",
+          "severity_text": "INFO",
+          "body": "experiment.completed",
+          "trace_id": "trace-exp-pass",
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-pass",
+          "log_attrs": {
+            "experiment_id": "exp-pass",
+            "status": "Completed",
+            "duration_ms": "4200",
+            "deviations": "0"
+          },
+          "resource_attrs": {}
+        }
+      ]
+    }
+  },
+  {
+    "request": "range=7d&severity=error&service=checkout&q=timeout&limit=1",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 1,
+      "logs": [
+        {
+          "ts_ns": "anchor +125s",
+          "severity_text": "ERROR",
+          "body": "timeout after 50% of budget",
+          "trace_id": "trace-checkout",
+          "span_id": null,
+          "service_name": "checkout",
+          "experiment_id": null,
+          "log_attrs": {
+            "http.route": "/orders"
+          },
+          "resource_attrs": {
+            "k8s.pod.name": "api-0"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "request": "range=7d&attr_not=experiment_id=exp-fail&severity=info",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 6,
+      "logs": [
+        {
+          "ts_ns": "anchor +1802s",
+          "severity_text": "INFO",
+          "body": "experiment.completed",
+          "trace_id": "trace-exp-odd",
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-odd",
+          "log_attrs": {
+            "experiment_id": "exp-odd",
+            "status": "failed",
+            "duration_ms": "4200",
+            "deviations": "0"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +1801s",
+          "severity_text": "INFO",
+          "body": "step done",
+          "trace_id": null,
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-odd",
+          "log_attrs": {
+            "experiment_id": "exp-odd"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +400s",
+          "severity_text": "INFO",
+          "body": "charge ok",
+          "trace_id": "trace-pay",
+          "span_id": null,
+          "service_name": "payments",
+          "experiment_id": null,
+          "log_attrs": {
+            "http.route": "/charge"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +65s",
+          "severity_text": "INFO",
+          "body": "experiment.completed",
+          "trace_id": "trace-exp-pass",
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-pass",
+          "log_attrs": {
+            "experiment_id": "exp-pass",
+            "status": "Completed",
+            "duration_ms": "4200",
+            "deviations": "0"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor -86395s",
+          "severity_text": "INFO",
+          "body": "experiment.completed",
+          "trace_id": "trace-exp-prev",
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-prev",
+          "log_attrs": {
+            "experiment_id": "exp-prev",
+            "status": "Deviated",
+            "duration_ms": "4200",
+            "deviations": "0"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor -259194s",
+          "severity_text": "INFO",
+          "body": "experiment.completed",
+          "trace_id": "trace-exp-old",
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-old",
+          "log_attrs": {
+            "experiment_id": "exp-old",
+            "status": "Completed",
+            "duration_ms": "4200",
+            "deviations": "0"
+          },
+          "resource_attrs": {}
+        }
+      ]
+    }
+  },
+  {
+    "request": "range=1y",
+    "scopes": [],
+    "status": 400,
+    "body": {
+      "error": "invalid range \"1y\"; expected 24h|7d|14d|30d"
+    }
+  },
+  {
+    "request": "attr=bad",
+    "scopes": [],
+    "status": 400,
+    "body": {
+      "error": "invalid attr \"bad\"; expected k=v"
+    }
+  },
+  {
+    "request": "attr_not=bad",
+    "scopes": [],
+    "status": 400,
+    "body": {
+      "error": "invalid attr_not \"bad\"; expected k=v"
+    }
+  },
+  {
+    "request": "q=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "scopes": [],
+    "status": 400,
+    "body": {
+      "error": "q too long (max 200 chars)"
+    }
+  },
+  {
+    "request": "severity=&service=&q=",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "count": 9,
+      "logs": [
+        {
+          "ts_ns": "anchor +1802s",
+          "severity_text": "INFO",
+          "body": "experiment.completed",
+          "trace_id": "trace-exp-odd",
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-odd",
+          "log_attrs": {
+            "experiment_id": "exp-odd",
+            "status": "failed",
+            "duration_ms": "4200",
+            "deviations": "0"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +1801s",
+          "severity_text": "INFO",
+          "body": "step done",
+          "trace_id": null,
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-odd",
+          "log_attrs": {
+            "experiment_id": "exp-odd"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +900s",
+          "severity_text": "error",
+          "body": "lower case error",
+          "trace_id": null,
+          "span_id": null,
+          "service_name": "checkout",
+          "experiment_id": null,
+          "log_attrs": {},
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +608s",
+          "severity_text": "INFO",
+          "body": "experiment.completed",
+          "trace_id": "trace-exp-fail",
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-fail",
+          "log_attrs": {
+            "experiment_id": "exp-fail",
+            "status": "Deviated",
+            "duration_ms": "4200",
+            "deviations": "0"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +605s",
+          "severity_text": "ERROR",
+          "body": "probe failed: timeout",
+          "trace_id": "trace-exp-fail",
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-fail",
+          "log_attrs": {
+            "experiment_id": "exp-fail"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +400s",
+          "severity_text": "INFO",
+          "body": "charge ok",
+          "trace_id": "trace-pay",
+          "span_id": null,
+          "service_name": "payments",
+          "experiment_id": null,
+          "log_attrs": {
+            "http.route": "/charge"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +130s",
+          "severity_text": "WARN",
+          "body": "target o'neil_db slow",
+          "trace_id": null,
+          "span_id": null,
+          "service_name": "chaos-agent",
+          "experiment_id": null,
+          "log_attrs": {},
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +125s",
+          "severity_text": "ERROR",
+          "body": "timeout after 50% of budget",
+          "trace_id": "trace-checkout",
+          "span_id": null,
+          "service_name": "checkout",
+          "experiment_id": null,
+          "log_attrs": {
+            "http.route": "/orders"
+          },
+          "resource_attrs": {
+            "k8s.pod.name": "api-0"
+          }
+        },
+        {
+          "ts_ns": "anchor +65s",
+          "severity_text": "INFO",
+          "body": "experiment.completed",
+          "trace_id": "trace-exp-pass",
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-pass",
+          "log_attrs": {
+            "experiment_id": "exp-pass",
+            "status": "Completed",
+            "duration_ms": "4200",
+            "deviations": "0"
+          },
+          "resource_attrs": {}
+        }
+      ]
+    }
+  },
+  {
+    "request": "",
+    "scopes": [
+      "prod"
+    ],
+    "status": 200,
+    "body": {
+      "count": 2,
+      "logs": [
+        {
+          "ts_ns": "anchor +1802s",
+          "severity_text": "INFO",
+          "body": "experiment.completed",
+          "trace_id": "trace-exp-odd",
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-odd",
+          "log_attrs": {
+            "experiment_id": "exp-odd",
+            "status": "failed",
+            "duration_ms": "4200",
+            "deviations": "0"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +1801s",
+          "severity_text": "INFO",
+          "body": "step done",
+          "trace_id": null,
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-odd",
+          "log_attrs": {
+            "experiment_id": "exp-odd"
+          },
+          "resource_attrs": {}
+        }
+      ]
+    }
+  },
+  {
+    "request": "range=7d",
+    "scopes": [
+      "prod"
+    ],
+    "status": 200,
+    "body": {
+      "count": 2,
+      "logs": [
+        {
+          "ts_ns": "anchor +1802s",
+          "severity_text": "INFO",
+          "body": "experiment.completed",
+          "trace_id": "trace-exp-odd",
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-odd",
+          "log_attrs": {
+            "experiment_id": "exp-odd",
+            "status": "failed",
+            "duration_ms": "4200",
+            "deviations": "0"
+          },
+          "resource_attrs": {}
+        },
+        {
+          "ts_ns": "anchor +1801s",
+          "severity_text": "INFO",
+          "body": "step done",
+          "trace_id": null,
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-odd",
+          "log_attrs": {
+            "experiment_id": "exp-odd"
+          },
+          "resource_attrs": {}
+        }
+      ]
+    }
+  },
+  {
+    "request": "q=step",
+    "scopes": [
+      "prod"
+    ],
+    "status": 200,
+    "body": {
+      "count": 1,
+      "logs": [
+        {
+          "ts_ns": "anchor +1801s",
+          "severity_text": "INFO",
+          "body": "step done",
+          "trace_id": null,
+          "span_id": null,
+          "service_name": "tumult",
+          "experiment_id": "exp-odd",
+          "log_attrs": {
+            "experiment_id": "exp-odd"
+          },
+          "resource_attrs": {}
+        }
+      ]
+    }
+  },
+  {
+    "request": "",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "interval": "1h",
+      "bucket_s": 3600,
+      "rows": [
+        {
+          "ts": "bucket of anchor +0",
+          "severity": "ERROR",
+          "count": 2
+        },
+        {
+          "ts": "bucket of anchor +0",
+          "severity": "INFO",
+          "count": 5
+        },
+        {
+          "ts": "bucket of anchor +0",
+          "severity": "WARN",
+          "count": 1
+        },
+        {
+          "ts": "bucket of anchor +0",
+          "severity": "error",
+          "count": 1
+        }
+      ]
+    }
+  },
+  {
+    "request": "interval=5m",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "interval": "5m",
+      "bucket_s": 300,
+      "rows": [
+        {
+          "ts": "bucket of anchor +0",
+          "severity": "ERROR",
+          "count": 1
+        },
+        {
+          "ts": "bucket of anchor +0",
+          "severity": "INFO",
+          "count": 1
+        },
+        {
+          "ts": "bucket of anchor +0",
+          "severity": "WARN",
+          "count": 1
+        },
+        {
+          "ts": "bucket of anchor +1",
+          "severity": "INFO",
+          "count": 1
+        },
+        {
+          "ts": "bucket of anchor +2",
+          "severity": "ERROR",
+          "count": 1
+        },
+        {
+          "ts": "bucket of anchor +2",
+          "severity": "INFO",
+          "count": 1
+        },
+        {
+          "ts": "bucket of anchor +3",
+          "severity": "error",
+          "count": 1
+        },
+        {
+          "ts": "bucket of anchor +6",
+          "severity": "INFO",
+          "count": 2
+        }
+      ]
+    }
+  },
+  {
+    "request": "interval=1d",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "interval": "1d",
+      "bucket_s": 86400,
+      "rows": [
+        {
+          "ts": "bucket of anchor +0",
+          "severity": "ERROR",
+          "count": 2
+        },
+        {
+          "ts": "bucket of anchor +0",
+          "severity": "INFO",
+          "count": 5
+        },
+        {
+          "ts": "bucket of anchor +0",
+          "severity": "WARN",
+          "count": 1
+        },
+        {
+          "ts": "bucket of anchor +0",
+          "severity": "error",
+          "count": 1
+        }
+      ]
+    }
+  },
+  {
+    "request": "range=7d&interval=1d",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "interval": "1d",
+      "bucket_s": 86400,
+      "rows": [
+        {
+          "ts": "bucket of anchor -3",
+          "severity": "ERROR",
+          "count": 1
+        },
+        {
+          "ts": "bucket of anchor -3",
+          "severity": "INFO",
+          "count": 1
+        },
+        {
+          "ts": "bucket of anchor -1",
+          "severity": "INFO",
+          "count": 1
+        },
+        {
+          "ts": "bucket of anchor +0",
+          "severity": "ERROR",
+          "count": 2
+        },
+        {
+          "ts": "bucket of anchor +0",
+          "severity": "INFO",
+          "count": 5
+        },
+        {
+          "ts": "bucket of anchor +0",
+          "severity": "WARN",
+          "count": 1
+        },
+        {
+          "ts": "bucket of anchor +0",
+          "severity": "error",
+          "count": 1
+        }
+      ]
+    }
+  },
+  {
+    "request": "range=7d&interval=1h&severity=error",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "interval": "1h",
+      "bucket_s": 3600,
+      "rows": [
+        {
+          "ts": "bucket of anchor -72",
+          "severity": "ERROR",
+          "count": 1
+        },
+        {
+          "ts": "bucket of anchor +0",
+          "severity": "ERROR",
+          "count": 2
+        },
+        {
+          "ts": "bucket of anchor +0",
+          "severity": "error",
+          "count": 1
+        }
+      ]
+    }
+  },
+  {
+    "request": "interval=5m&service=checkout&q=timeout",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "interval": "5m",
+      "bucket_s": 300,
+      "rows": [
+        {
+          "ts": "bucket of anchor +0",
+          "severity": "ERROR",
+          "count": 1
+        }
+      ]
+    }
+  },
+  {
+    "request": "interval=5m&attr=http.route=/charge",
+    "scopes": [],
+    "status": 200,
+    "body": {
+      "interval": "5m",
+      "bucket_s": 300,
+      "rows": [
+        {
+          "ts": "bucket of anchor +1",
+          "severity": "INFO",
+          "count": 1
+        }
+      ]
+    }
+  },
+  {
+    "request": "interval=2h",
+    "scopes": [],
+    "status": 400,
+    "body": {
+      "error": "invalid interval \"2h\"; expected 5m|1h|1d",
+      "rows": null
+    }
+  },
+  {
+    "request": "range=1y",
+    "scopes": [],
+    "status": 400,
+    "body": {
+      "error": "invalid range \"1y\"; expected 24h|7d|14d|30d",
+      "rows": null
+    }
+  },
+  {
+    "request": "",
+    "scopes": [
+      "prod"
+    ],
+    "status": 200,
+    "body": {
+      "interval": "1h",
+      "bucket_s": 3600,
+      "rows": [
+        {
+          "ts": "bucket of anchor +0",
+          "severity": "INFO",
+          "count": 2
+        }
+      ]
+    }
+  },
+  {
+    "request": "range=7d&interval=1d",
+    "scopes": [
+      "prod"
+    ],
+    "status": 200,
+    "body": {
+      "interval": "1d",
+      "bucket_s": 86400,
+      "rows": [
+        {
+          "ts": "bucket of anchor +0",
+          "severity": "INFO",
+          "count": 2
+        }
+      ]
+    }
+  }
+]

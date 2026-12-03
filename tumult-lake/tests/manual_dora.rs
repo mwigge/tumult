@@ -358,6 +358,13 @@ fn a_v22_lake_written_before_the_dora_fields_gains_them_on_open() {
                 )
                 .unwrap();
         }
+        // A lake of v22 has no ledger of schema steps.
+        for sql in [
+            "UPDATE schema_meta SET value = 22 WHERE key = 'version'",
+            "DROP TABLE schema_ledger",
+        ] {
+            writer.execute(sql, []).unwrap();
+        }
     }
     let store = Store::open(&path).unwrap();
     let id = store

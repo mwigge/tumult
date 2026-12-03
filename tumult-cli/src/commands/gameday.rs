@@ -252,8 +252,8 @@ pub fn cmd_gameday_run(gameday_path: &std::path::Path, force: bool) -> Result<()
 
     crate::outln!("\nGameDay score: {:.2}", journal.resilience_score.overall);
     crate::outln!(
-        "  Pass rate:        {:.2}",
-        journal.resilience_score.pass_rate
+        "  Pass rate:        {}",
+        journal.resilience_score.pass_rate_text()
     );
     crate::outln!(
         "  Recovery:         {}",
@@ -331,8 +331,8 @@ pub fn cmd_gameday_analyze(gameday_path: &std::path::Path) -> Result<()> {
 
     crate::outln!("\nGameDay score: {:.2}", journal.resilience_score.overall);
     crate::outln!(
-        "  Pass rate:    {:.2}  Recovery: {}  Load: {:.2}  Compliance: {:.2}",
-        journal.resilience_score.pass_rate,
+        "  Pass rate:    {}  Recovery: {}  Load: {:.2}  Compliance: {:.2}",
+        journal.resilience_score.pass_rate_text(),
         journal.resilience_score.recovery_text(),
         journal.resilience_score.load_impact_tolerance,
         journal.resilience_score.compliance_coverage

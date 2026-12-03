@@ -339,6 +339,9 @@ export interface StarRisks {
     recommended: string[];
 }
 
+/** How recently entity events reported a node, as the store says. */
+export type StarLiveness = 'live' | 'expired' | 'gone';
+
 export interface StarNode {
     id: string;
     kind: StarKind;
@@ -350,15 +353,18 @@ export interface StarNode {
     org_kind: string | null;
     criticality_weight: number;
     conformance: string | null;
+    /** What an external peer is, such as `postgresql`, when its callers say so. */
+    technology: string | null;
     last_seen_ns: number | null;
     posture: { score: number; band: string } | null;
     evidence: StarEvidence;
     gap: StarGap | null;
     risks: StarRisks;
-    /** Reserved for the SLO, DORA and maturity sources; null until they exist. */
+    /** Reserved for the SLO and maturity sources; null until they exist. */
     slo: unknown;
     slo_count: number;
-    dora: unknown;
+    /** Set on an external peer that a critical or important function reaches; else null. */
+    dora: StarDora | null;
     maturity: unknown;
     conflict: boolean;
     /** `malformed_id`, `multiple_owners`, `owner_conflict`; sorted. */
@@ -366,8 +372,22 @@ export interface StarNode {
     /** Counted below an entity or an org unit; null on every other kind. */
     rollup: StarRollup | null;
     declared: boolean;
+    /** How recently entity events reported a workload; null when none did. */
+    liveness: StarLiveness | null;
     children: number;
     members: number | null;
+}
+
+/**
+ * The critical or important functions of the register that reach an
+ * external peer through calls. It supports a concentration review; it is
+ * not a count of ICT third-party service providers.
+ */
+export interface StarDora {
+    /** How many functions reach the peer, listed or not. */
+    critical_functions: number;
+    /** Node ids of the functions, sorted, at most ten. */
+    functions: string[];
 }
 
 export interface StarRollup {
@@ -398,6 +418,31 @@ export interface StarCluster {
     worst: { gap: StarGap | null; risk: string | null };
 }
 
+/** Why two nodes of the Star Map may be one thing under two names. */
+export type StarSameSignal = 'k8s_deployment' | 'name' | 'peer_name' | 'call_neighbours';
+
+export interface StarSameReason {
+    signal: StarSameSignal;
+    /** A `namespace/deployment` or the normalised name; null for call neighbours. */
+    value: string | null;
+    /** Deployments or call neighbours the two share; null for a name. */
+    shared: number | null;
+    /** Deployments or call neighbours either has; null for a name. */
+    of: number | null;
+}
+
+/**
+ * Two nodes that may be one thing under two names. A suggestion for a
+ * person to review, never evidence: nothing is merged.
+ */
+export interface StarSamePair {
+    /** The smaller of the two node ids. */
+    a: string;
+    b: string;
+    /** Sorted by signal. */
+    reasons: StarSameReason[];
+}
+
 /** `GET /api/starmap` */
 export interface StarMap {
     as_of_ns: number;
@@ -425,6 +470,11 @@ export interface StarMap {
     nodes: StarNode[];
     edges: StarEdge[];
     clusters: StarCluster[];
+    /**
+     * Nodes that may be one thing under two names, found before focus,
+     * kinds and the budget. At most 100 pairs, the most reasons first.
+     */
+    possibly_same: { pairs: StarSamePair[]; truncated: boolean };
 }
 
 // ---------------------------------------------------------------------------
@@ -1644,6 +1694,8 @@ export interface DoraRequirement {
     status: EvidenceStatus;
     expected: string;
     reason: string | null;
+    /** A note for the reader of the row. Absent from a daemon older than 3.0.8. */
+    help?: string | null;
     entities: DoraRequirementCell[];
 }
 
@@ -1722,6 +1774,8 @@ export interface DoraExpectation {
     days_until_operating: number | null;
     evidence: { id: string; source: string } | null;
     reason: string | null;
+    /** A note for the reader of the row. Absent from a daemon older than 3.0.8. */
+    help?: string | null;
     /** `house`: the regulation does not restrict the row this way, the house does. */
     scope_basis: 'regulation' | 'house';
     window_days: number | null;
@@ -1845,6 +1899,12 @@ export interface MaturityHistoryPoint {
     index: number | null;
     unknown_share: number | null;
     reason: string | null;
+    /** The version of the function register the day was scored with; null when not recorded. */
+    register_version: number | null;
+    /** The SHA-256 of the house parameters the day was scored with. */
+    params_hash: string | null;
+    /** The version of the requirement registry the day was scored against. */
+    registry_version: string | null;
 }
 
 /** `GET /api/maturity` */

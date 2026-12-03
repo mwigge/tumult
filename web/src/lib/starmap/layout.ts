@@ -33,7 +33,11 @@ const TURN = 2 * Math.PI;
 /** Slices start at twelve o'clock and run clockwise. */
 const START = -Math.PI / 2;
 
-/** Ring of each spine kind; org units share ring 1, split by depth. */
+/**
+ * Ring of each spine kind; org units share ring 1, split by depth. The
+ * numbers follow `StarKind::ring` of the server: workloads and external
+ * peers share ring 5.
+ */
 const RING: Record<string, number> = {
     entity: 2,
     cluster: 3,
@@ -41,7 +45,7 @@ const RING: Record<string, number> = {
     component: 3.5,
     service: 4,
     workload: 5,
-    ext: 6,
+    ext: 5,
 };
 const DEFAULT_RING = 4;
 const SATELLITE_RING = 7;
