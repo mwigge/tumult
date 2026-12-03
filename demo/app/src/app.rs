@@ -19,7 +19,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use rand::Rng;
+use rand::RngExt;
 use serde_json::{json, Value};
 
 use crate::db::{random_order, record_span_error, Order, OrderStore, StoreError};
