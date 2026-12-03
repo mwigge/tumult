@@ -220,8 +220,8 @@ is refused with 400.
 ### Star Map
 
 Route `/starmap`; old `/topology` links point to it. One graph of org units,
-ICT entities, systems, components, services, external peers, workloads and
-definitions, with three lenses (evidence, risk, conformance) and an evidence
+ICT entities, systems, components, services, external peers, workloads,
+hosts and definitions, with three lenses (evidence, risk, conformance) and an evidence
 drawer per node.
 Read the [Star Map guide](../guides/star-map.md).
 

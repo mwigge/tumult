@@ -30,6 +30,7 @@ org file and your Kubernetes manifests.
 | Service | `service.name` on spans in the time range, and each name with no `*` in the `services` of a register function |
 | External peer | a database, a broker or a vendor API that a service calls in a client span, and that sends no spans of its own |
 | Workload | the manifests in `KRONIKA_MANIFESTS_DIR`, and the Kubernetes deployments that [entity events](entity-events.md) report, when they are on |
+| Host | the hosts that [entity events](entity-events.md) report, when they are on. A service runs on a host when its spans carry that `host.id` |
 | Experiment | registered definitions and the experiments that ran |
 
 A workload joins the map without telemetry when its manifest has the
@@ -110,7 +111,7 @@ risks. Some rows show only on some nodes:
 |---|---|---|
 | technology | an external peer | what it is, such as `postgresql` |
 | critical functions | an external peer | how many critical or important functions reach it, and which |
-| liveness | a workload that entity events report | `live`, `expired` (no report in three report intervals) or `gone` (deleted). The map draws an expired or a gone workload dimmed, with a dashed ring |
+| liveness | a workload or a host that entity events report | `live`, `expired` (no report in three report intervals) or `gone` (deleted). The map draws an expired or a gone node dimmed, with a dashed ring |
 | Possibly the same | a service or an external peer in a pair | the other node, and why |
 | Known from a declaration only | a node that only a file names | it was not seen in telemetry |
 
@@ -188,8 +189,8 @@ score, and nothing is merged. A person decides.
 The answer has `nodes`, `edges`, `clusters`, `counts` and
 `possibly_same`. Node ids look like `org:platform/data`, `ent:cif-0002`,
 `sys:demo/message-queue`, `cmp:demo/api/checkout`, `svc:checkout`,
-`ext:payments-db` and `wl:default/deployment/api`: `sys:` and `cmp:` start
-with the environment. A node has `technology` and `dora` when it is an
+`ext:payments-db`, `wl:default/deployment/api` and `host:4c4c4544004d`:
+`sys:` and `cmp:` start with the environment. A node has `technology` and `dora` when it is an
 external peer, and `liveness` when entity events report it; else they are
 `null`.
 

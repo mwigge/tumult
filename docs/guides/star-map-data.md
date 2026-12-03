@@ -27,7 +27,7 @@ time.
 | DR tests and plans | a risk when a DR test is late | As runs and manual records; plans with `tumult manual plans create` | with their source |
 | `org.yaml` units and assignments | org units, `OWNS` | Batch: edit the file, or send it with `POST /api/org` | within 60 s; at once with the API |
 | `org.yaml` functions | entities with their tier, `IMPLEMENTS`, `OWNS`, how often a DR test is due | Batch: edit the file, or send it with `POST /api/org` | within 90 s |
-| Entity events, when they are on | deployments as workloads, `RUNS_ON`, liveness | Real time: OTLP logs from a Collector | within 30 s |
+| Entity events, when they are on | deployments as workloads, hosts, `RUNS_ON`, liveness | Real time: OTLP logs from a Collector | within 30 s |
 | Kubernetes manifests | workloads, `RUNS_ON`, declared systems and entities | Batch: files in `KRONIKA_MANIFESTS_DIR` | within 30 s |
 | Topology file | `DEPENDS_ON` | Batch: `tumult topology import`, tumultd stopped | when tumultd is back |
 | Coverage gaps | gap nodes | Batch: `tumult chaosgraph coverage-gaps --refresh`, tumultd stopped | when tumultd is back |
@@ -275,6 +275,7 @@ OTEL_EXPORTER_OTLP_HEADERS="authorization=Bearer <ingest-token>"
 | `ict.entity.id`, `ict.entity.tier` | an entity, linked by `IMPLEMENTS` to the service, component and system |
 | `ict.entity.owner` | the org unit that owns the entity, by path or name |
 | `k8s.namespace.name`, `k8s.deployment.name` | the workload the service runs on |
+| `host.id` | the host the service runs on, when entity events report that host |
 | A span whose parent is in another service | `CALLS`, with the calls, errors and mean time |
 
 The daemon answers an export only after it stored the spans. The map shows
@@ -302,15 +303,24 @@ libraries set these span attributes for you:
 - The status of each key, and the keys Tumult does not read, are in
   [Star Map mapping](../reference/star-map-mapping.md#ext-peers).
 
-### Deployments from entity events
+### Deployments and hosts from entity events
 
 With [entity events](entity-events.md) on, each Kubernetes deployment they
 report is a workload, `wl:<namespace>/deployment/<name>`. The services whose
 spans name its `k8s.namespace.name` and `k8s.deployment.name` run on it.
 Its `liveness` is `live`, `expired` (no report in three report intervals)
 or `gone` (deleted). The map draws an expired or a gone workload dimmed,
-and the drawer says which. With the flag off the map reads no entities,
-also none stored before. Hosts are not on the map yet.
+and the drawer says which.
+
+Each host they report is a node of its own, `host:<host.id>`, on the ring
+of workloads. Its name is its `host.name`, else its `host.id`. It has a
+liveness too, drawn the same way. A service runs on a host when the
+resource of its spans has the same `host.id`, as the `resourcedetection`
+processor of the Collector writes it. Tumult never guesses this link from
+a name. A host that no span names hangs from the unassigned unit, with no
+edge. A map with more than 5,000 hosts says `truncated`.
+
+With the flag off the map reads no entities, also none stored before.
 
 ## Check what the map knows
 
