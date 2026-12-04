@@ -74,17 +74,23 @@ pub(crate) fn invalid_range(range: &str) -> String {
 ///
 /// # Errors
 ///
-/// The message of the `400` answer for a range outside [`RANGES`] or an
-/// interval outside [`INTERVALS`].
+/// The message of the `400` answer for a range outside [`RANGES`], an
+/// interval outside [`INTERVALS`], or more than [`MAX_BUCKETS`] buckets.
 pub(crate) fn read_bucket<'a>(
     range: &str,
     interval: Option<&'a str>,
 ) -> Result<(&'a str, i64), String> {
-    let Some((_, _, own)) = RANGES.iter().find(|(token, ..)| *token == range) else {
+    let Some((_, length, own)) = RANGES.iter().find(|(token, ..)| *token == range) else {
         return Err(invalid_range(range));
     };
     let interval = interval.unwrap_or(own);
     let seconds = parse_interval(interval).ok_or_else(|| invalid_interval(interval))?;
+    let buckets = length / seconds;
+    if buckets > MAX_BUCKETS {
+        return Err(format!(
+            "interval {interval:?} over range {range:?} gives {buckets} buckets; at most {MAX_BUCKETS}"
+        ));
+    }
     Ok((interval, seconds))
 }
 
@@ -107,6 +113,10 @@ pub(crate) fn env_segment_sql(expr: &str) -> String {
         id_segment_sql(expr)
     )
 }
+
+/// The most buckets one read cuts its range into: five minutes over
+/// thirty days, the finest the API took before the short ranges.
+pub(crate) const MAX_BUCKETS: i64 = 30 * 288;
 
 /// An [`INTERVALS`] token → seconds.
 pub(crate) fn parse_interval(interval: &str) -> Option<i64> {
@@ -438,6 +448,20 @@ mod tests {
             assert!(seconds / width >= 7, "{range} in buckets of {interval}");
             assert!(seconds / width <= 72, "{range} in buckets of {interval}");
         }
+    }
+
+    #[test]
+    fn a_read_takes_at_most_as_many_buckets_as_five_minutes_over_thirty_days() {
+        assert_eq!(read_bucket("30d", Some("5m")), Ok(("5m", 300)));
+        assert_eq!(read_bucket("6h", Some("15s")), Ok(("15s", 15)));
+
+        let refused = read_bucket("30d", Some("15s")).expect_err("too many buckets");
+
+        assert_eq!(
+            refused,
+            "interval \"15s\" over range \"30d\" gives 172800 buckets; at most 8640"
+        );
+        assert!(read_bucket("7d", Some("1m")).is_err());
     }
 
     #[test]
