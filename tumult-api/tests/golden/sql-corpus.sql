@@ -75,8 +75,8 @@ SELECT a.*, g.name AS definition_name FROM "run_audit" AS "a" LEFT JOIN "runs" A
 SELECT a.*, g.name AS definition_name FROM "run_audit" AS "a" LEFT JOIN "runs" AS "r" ON r.id = a.run_id LEFT JOIN "run_registry" AS "g" ON g.id = r.registry_id LEFT JOIN (SELECT experiment_id, any_value(target_environment) AS env FROM spans GROUP BY 1) AS "e" ON e.experiment_id = r.experiment_id WHERE "a"."run_id" = $1 AND "a"."event" = $2 AND "a"."at_ns" < $3 AND (COALESCE((SELECT ar.env FROM approval_requests ar WHERE ar.run_id = r.id), (SELECT json_extract_string(ra.detail, '$.env') FROM run_audit ra WHERE ra.run_id = r.id AND ra.event = 'requested_context' ORDER BY ra.at_ns LIMIT 1), (CASE WHEN EXISTS (SELECT 1 FROM run_registry rg WHERE rg.id = r.registry_id AND rg.kind = 'gameday') THEN json_extract_string(r.params_json, '$.env') END), e.env) IN ($4)) ORDER BY "a"."at_ns" DESC LIMIT $5;
 
 -- tumult-api/src/forecast/metric.rs:series_sql(action_duration_p95)
-SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS bucket_s, quantile_cont(CAST(duration_ns AS DOUBLE), 0.95) AS value
-FROM (SELECT * FROM spans WHERE target_environment IN ($2) AND target_system = $3)
+SELECT (ts_ns // CAST($2 AS BIGINT)) * CAST($2 AS BIGINT) // 1000000000 AS bucket_s, quantile_cont(CAST(duration_ns AS DOUBLE), 0.95) AS value
+FROM (SELECT * FROM spans WHERE target_environment IN ($3) AND target_system = $4)
 WHERE span_name = $1
   AND ts_ns >= 1774900000000000000
   AND ts_ns < 1774986400000000000
@@ -84,8 +84,8 @@ GROUP BY bucket_s
 ORDER BY bucket_s;
 
 -- tumult-api/src/forecast/metric.rs:series_sql(action_duration_s)
-SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS bucket_s, SUM(CAST(sum AS DOUBLE)) / NULLIF(SUM(CAST(count AS DOUBLE)), 0) AS value
-FROM (SELECT * FROM metric_histograms WHERE EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_histograms.experiment_name AND se.target_environment IN ($2)) AND EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_histograms.experiment_name AND se.target_system = $3))
+SELECT (ts_ns // CAST($2 AS BIGINT)) * CAST($2 AS BIGINT) // 1000000000 AS bucket_s, SUM(CAST(sum AS DOUBLE)) / NULLIF(SUM(CAST(count AS DOUBLE)), 0) AS value
+FROM (SELECT * FROM metric_histograms WHERE EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_histograms.experiment_name AND se.target_environment IN ($3)) AND EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_histograms.experiment_name AND se.target_system = $4))
 WHERE metric_name = $1
   AND ts_ns >= 1774900000000000000
   AND ts_ns < 1774986400000000000
@@ -93,8 +93,8 @@ GROUP BY bucket_s
 ORDER BY bucket_s;
 
 -- tumult-api/src/forecast/metric.rs:series_sql(coverage)
-SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS bucket_s, COUNT(DISTINCT target_system) AS value
-FROM (SELECT * FROM spans WHERE target_environment IN ($2) AND target_system = $3)
+SELECT (ts_ns // CAST($2 AS BIGINT)) * CAST($2 AS BIGINT) // 1000000000 AS bucket_s, COUNT(DISTINCT target_system) AS value
+FROM (SELECT * FROM spans WHERE target_environment IN ($3) AND target_system = $4)
 WHERE span_name = $1
   AND ts_ns >= 1774900000000000000
   AND ts_ns < 1774986400000000000
@@ -102,16 +102,16 @@ GROUP BY bucket_s
 ORDER BY bucket_s;
 
 -- tumult-api/src/forecast/metric.rs:series_sql(deviation_rate)
-SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS bucket_s, COUNT(*) FILTER (WHERE metric_name = $1) / NULLIF(COUNT(*) FILTER (WHERE metric_name = $2), 0) AS value
-FROM (SELECT * FROM metric_sums WHERE EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_sums.experiment_name AND se.target_environment IN ($3)) AND EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_sums.experiment_name AND se.target_system = $4))
+SELECT (ts_ns // CAST($3 AS BIGINT)) * CAST($3 AS BIGINT) // 1000000000 AS bucket_s, COUNT(*) FILTER (WHERE metric_name = $1) / NULLIF(COUNT(*) FILTER (WHERE metric_name = $2), 0) AS value
+FROM (SELECT * FROM metric_sums WHERE EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_sums.experiment_name AND se.target_environment IN ($4)) AND EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_sums.experiment_name AND se.target_system = $5))
 WHERE ts_ns >= 1774900000000000000
   AND ts_ns < 1774986400000000000
 GROUP BY bucket_s
 ORDER BY bucket_s;
 
 -- tumult-api/src/forecast/metric.rs:series_sql(experiment_count)
-SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS bucket_s, COUNT(*) AS value
-FROM (SELECT * FROM spans WHERE target_environment IN ($2) AND target_system = $3)
+SELECT (ts_ns // CAST($2 AS BIGINT)) * CAST($2 AS BIGINT) // 1000000000 AS bucket_s, COUNT(*) AS value
+FROM (SELECT * FROM spans WHERE target_environment IN ($3) AND target_system = $4)
 WHERE span_name = $1
   AND ts_ns >= 1774900000000000000
   AND ts_ns < 1774986400000000000
@@ -119,8 +119,8 @@ GROUP BY bucket_s
 ORDER BY bucket_s;
 
 -- tumult-api/src/forecast/metric.rs:series_sql(experiment_coverage)
-SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS bucket_s, COUNT(DISTINCT experiment_name) AS value
-FROM (SELECT * FROM spans WHERE target_environment IN ($2) AND target_system = $3)
+SELECT (ts_ns // CAST($2 AS BIGINT)) * CAST($2 AS BIGINT) // 1000000000 AS bucket_s, COUNT(DISTINCT experiment_name) AS value
+FROM (SELECT * FROM spans WHERE target_environment IN ($3) AND target_system = $4)
 WHERE span_name = $1
   AND ts_ns >= 1774900000000000000
   AND ts_ns < 1774986400000000000
@@ -128,8 +128,8 @@ GROUP BY bucket_s
 ORDER BY bucket_s;
 
 -- tumult-api/src/forecast/metric.rs:series_sql(experiment_duration_s)
-SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS bucket_s, SUM(CAST(sum AS DOUBLE)) / NULLIF(SUM(CAST(count AS DOUBLE)), 0) AS value
-FROM (SELECT * FROM metric_histograms WHERE EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_histograms.experiment_name AND se.target_environment IN ($2)) AND EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_histograms.experiment_name AND se.target_system = $3))
+SELECT (ts_ns // CAST($2 AS BIGINT)) * CAST($2 AS BIGINT) // 1000000000 AS bucket_s, SUM(CAST(sum AS DOUBLE)) / NULLIF(SUM(CAST(count AS DOUBLE)), 0) AS value
+FROM (SELECT * FROM metric_histograms WHERE EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_histograms.experiment_name AND se.target_environment IN ($3)) AND EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_histograms.experiment_name AND se.target_system = $4))
 WHERE metric_name = $1
   AND ts_ns >= 1774900000000000000
   AND ts_ns < 1774986400000000000
@@ -137,8 +137,8 @@ GROUP BY bucket_s
 ORDER BY bucket_s;
 
 -- tumult-api/src/forecast/metric.rs:series_sql(hypothesis_pass_rate)
-SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS bucket_s, COUNT(*) FILTER (WHERE outcome_status = $1) / NULLIF(COUNT(*), 0) AS value
-FROM (SELECT * FROM metric_sums WHERE EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_sums.experiment_name AND se.target_environment IN ($3)) AND EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_sums.experiment_name AND se.target_system = $4))
+SELECT (ts_ns // CAST($3 AS BIGINT)) * CAST($3 AS BIGINT) // 1000000000 AS bucket_s, COUNT(*) FILTER (WHERE outcome_status = $1) / NULLIF(COUNT(*), 0) AS value
+FROM (SELECT * FROM metric_sums WHERE EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_sums.experiment_name AND se.target_environment IN ($4)) AND EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_sums.experiment_name AND se.target_system = $5))
 WHERE metric_name = $2
   AND ts_ns >= 1774900000000000000
   AND ts_ns < 1774986400000000000
@@ -146,8 +146,8 @@ GROUP BY bucket_s
 ORDER BY bucket_s;
 
 -- tumult-api/src/forecast/metric.rs:series_sql(mttr)
-SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS bucket_s, AVG(recovery_time_s) AS value
-FROM (SELECT * FROM run_roots WHERE target_environment IN ($1) AND target_system = $2)
+SELECT (ts_ns // CAST($1 AS BIGINT)) * CAST($1 AS BIGINT) // 1000000000 AS bucket_s, AVG(recovery_time_s) AS value
+FROM (SELECT * FROM run_roots WHERE target_environment IN ($2) AND target_system = $3)
 WHERE ts_ns >= 1774900000000000000
   AND ts_ns < 1774986400000000000
 GROUP BY bucket_s
@@ -330,63 +330,63 @@ SELECT ts_ns, severity_text, body, trace_id, span_id, service_name, log_attrs['e
 SELECT ("ts_ns" // $1) * $2 // 1000000000 AS "ts", COALESCE(severity_text, 'UNKNOWN') AS severity, COUNT(*) AS count FROM "logs" WHERE "ts_ns" >= $3 AND "ts_ns" < $4 AND (EXISTS (SELECT 1 FROM spans se WHERE se.target_environment IN ($5) AND (se.trace_id = logs.trace_id OR se.experiment_id = logs.log_attrs['experiment_id']))) AND ("severity_text" ILIKE $6 ESCAPE '\') AND "service_name" = $7 AND ("body" ILIKE $8 ESCAPE '\') AND ((map_extract_value(log_attrs, $9) = $10 OR map_extract_value(resource_attrs, $11) = $12) AND NOT (COALESCE(map_extract_value(log_attrs, $13) = $14, false) OR COALESCE(map_extract_value(resource_attrs, $15) = $16, false))) GROUP BY 1, 2 ORDER BY 1 ASC;
 
 -- tumult-api/src/handlers/metrics.rs:series_sql(action_duration_p95)
-SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS bucket_s, quantile_cont(CAST(duration_ns AS DOUBLE), 0.95) AS value
-FROM (SELECT * FROM spans WHERE target_environment IN ($2) AND ts_ns >= $3 AND ts_ns < $4)
+SELECT (ts_ns // CAST($2 AS BIGINT)) * CAST($2 AS BIGINT) // 1000000000 AS bucket_s, quantile_cont(CAST(duration_ns AS DOUBLE), 0.95) AS value
+FROM (SELECT * FROM spans WHERE target_environment IN ($3) AND ts_ns >= $4 AND ts_ns < $5)
 WHERE span_name = $1
 GROUP BY bucket_s
 ORDER BY bucket_s;
 
 -- tumult-api/src/handlers/metrics.rs:series_sql(action_duration_s)
-SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS bucket_s, SUM(CAST(sum AS DOUBLE)) / NULLIF(SUM(CAST(count AS DOUBLE)), 0) AS value
-FROM (SELECT * FROM metric_histograms WHERE EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_histograms.experiment_name AND se.target_environment IN ($2)) AND ts_ns >= $3 AND ts_ns < $4)
+SELECT (ts_ns // CAST($2 AS BIGINT)) * CAST($2 AS BIGINT) // 1000000000 AS bucket_s, SUM(CAST(sum AS DOUBLE)) / NULLIF(SUM(CAST(count AS DOUBLE)), 0) AS value
+FROM (SELECT * FROM metric_histograms WHERE EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_histograms.experiment_name AND se.target_environment IN ($3)) AND ts_ns >= $4 AND ts_ns < $5)
 WHERE metric_name = $1
 GROUP BY bucket_s
 ORDER BY bucket_s;
 
 -- tumult-api/src/handlers/metrics.rs:series_sql(coverage)
-SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS bucket_s, COUNT(DISTINCT target_system) AS value
-FROM (SELECT * FROM spans WHERE target_environment IN ($2) AND ts_ns >= $3 AND ts_ns < $4)
+SELECT (ts_ns // CAST($2 AS BIGINT)) * CAST($2 AS BIGINT) // 1000000000 AS bucket_s, COUNT(DISTINCT target_system) AS value
+FROM (SELECT * FROM spans WHERE target_environment IN ($3) AND ts_ns >= $4 AND ts_ns < $5)
 WHERE span_name = $1
 GROUP BY bucket_s
 ORDER BY bucket_s;
 
 -- tumult-api/src/handlers/metrics.rs:series_sql(deviation_rate)
-SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS bucket_s, COUNT(*) FILTER (WHERE metric_name = $1) / NULLIF(COUNT(*) FILTER (WHERE metric_name = $2), 0) AS value
-FROM (SELECT * FROM metric_sums WHERE EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_sums.experiment_name AND se.target_environment IN ($3)) AND ts_ns >= $4 AND ts_ns < $5)
+SELECT (ts_ns // CAST($3 AS BIGINT)) * CAST($3 AS BIGINT) // 1000000000 AS bucket_s, COUNT(*) FILTER (WHERE metric_name = $1) / NULLIF(COUNT(*) FILTER (WHERE metric_name = $2), 0) AS value
+FROM (SELECT * FROM metric_sums WHERE EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_sums.experiment_name AND se.target_environment IN ($4)) AND ts_ns >= $5 AND ts_ns < $6)
 GROUP BY bucket_s
 ORDER BY bucket_s;
 
 -- tumult-api/src/handlers/metrics.rs:series_sql(experiment_count)
-SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS bucket_s, COUNT(*) AS value
-FROM (SELECT * FROM spans WHERE target_environment IN ($2) AND ts_ns >= $3 AND ts_ns < $4)
+SELECT (ts_ns // CAST($2 AS BIGINT)) * CAST($2 AS BIGINT) // 1000000000 AS bucket_s, COUNT(*) AS value
+FROM (SELECT * FROM spans WHERE target_environment IN ($3) AND ts_ns >= $4 AND ts_ns < $5)
 WHERE span_name = $1
 GROUP BY bucket_s
 ORDER BY bucket_s;
 
 -- tumult-api/src/handlers/metrics.rs:series_sql(experiment_coverage)
-SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS bucket_s, COUNT(DISTINCT experiment_name) AS value
-FROM (SELECT * FROM spans WHERE target_environment IN ($2) AND ts_ns >= $3 AND ts_ns < $4)
+SELECT (ts_ns // CAST($2 AS BIGINT)) * CAST($2 AS BIGINT) // 1000000000 AS bucket_s, COUNT(DISTINCT experiment_name) AS value
+FROM (SELECT * FROM spans WHERE target_environment IN ($3) AND ts_ns >= $4 AND ts_ns < $5)
 WHERE span_name = $1
 GROUP BY bucket_s
 ORDER BY bucket_s;
 
 -- tumult-api/src/handlers/metrics.rs:series_sql(experiment_duration_s)
-SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS bucket_s, SUM(CAST(sum AS DOUBLE)) / NULLIF(SUM(CAST(count AS DOUBLE)), 0) AS value
-FROM (SELECT * FROM metric_histograms WHERE EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_histograms.experiment_name AND se.target_environment IN ($2)) AND ts_ns >= $3 AND ts_ns < $4)
+SELECT (ts_ns // CAST($2 AS BIGINT)) * CAST($2 AS BIGINT) // 1000000000 AS bucket_s, SUM(CAST(sum AS DOUBLE)) / NULLIF(SUM(CAST(count AS DOUBLE)), 0) AS value
+FROM (SELECT * FROM metric_histograms WHERE EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_histograms.experiment_name AND se.target_environment IN ($3)) AND ts_ns >= $4 AND ts_ns < $5)
 WHERE metric_name = $1
 GROUP BY bucket_s
 ORDER BY bucket_s;
 
 -- tumult-api/src/handlers/metrics.rs:series_sql(hypothesis_pass_rate)
-SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS bucket_s, COUNT(*) FILTER (WHERE outcome_status = $1) / NULLIF(COUNT(*), 0) AS value
-FROM (SELECT * FROM metric_sums WHERE EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_sums.experiment_name AND se.target_environment IN ($3)) AND ts_ns >= $4 AND ts_ns < $5)
+SELECT (ts_ns // CAST($3 AS BIGINT)) * CAST($3 AS BIGINT) // 1000000000 AS bucket_s, COUNT(*) FILTER (WHERE outcome_status = $1) / NULLIF(COUNT(*), 0) AS value
+FROM (SELECT * FROM metric_sums WHERE EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_sums.experiment_name AND se.target_environment IN ($4)) AND ts_ns >= $5 AND ts_ns < $6)
 WHERE metric_name = $2
 GROUP BY bucket_s
 ORDER BY bucket_s;
 
 -- tumult-api/src/handlers/metrics.rs:series_sql(mttr)
-SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS bucket_s, AVG(recovery_time_s) AS value
-FROM (SELECT * FROM run_roots WHERE target_environment IN ($1) AND ts_ns >= $2 AND ts_ns < $3)
+SELECT (ts_ns // CAST($1 AS BIGINT)) * CAST($1 AS BIGINT) // 1000000000 AS bucket_s, AVG(recovery_time_s) AS value
+FROM (SELECT * FROM run_roots WHERE target_environment IN ($2) AND ts_ns >= $3 AND ts_ns < $4)
 GROUP BY bucket_s
 ORDER BY bucket_s;
 
