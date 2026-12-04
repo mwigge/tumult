@@ -95,13 +95,29 @@ Journal SHA-256: e97edc233991dfdebf733d0af92a92e83b29c9710320016b7e814cfc2c80f47
 Ingested into persistent analytics store
 ```
 
-It exits `0` when the run completed, and `1` when it deviated, failed,
-halted, was interrupted or aborted, or the command failed. The run is
-stored in `~/.tumult/lake.duckdb` (`TUMULT_LAKE_PATH` moves it). With
-`TUMULT_DAEMON_URL` set, the journal goes to the daemon instead
-(`POST /api/import/journal`, with `TUMULT_DAEMON_TOKEN` as the bearer
-token); when no daemon answers, the CLI writes the store itself. The file
-format is in [Experiment format](experiment-format.md).
+It exits `0` when the run completed and was stored, and `1` when it
+deviated, failed, halted, was interrupted or aborted, was not stored, or
+the command failed. The run is stored in `~/.tumult/lake.duckdb`
+(`TUMULT_LAKE_PATH` moves it). With `TUMULT_DAEMON_URL` set, the journal
+goes to the daemon instead (`POST /api/import/journal`, with
+`TUMULT_DAEMON_TOKEN` as the bearer token). When no daemon answers at that
+address, the CLI writes the store itself. It does not write the store when
+the daemon refuses the journal, such as for a token without the right
+role, or when the CLI cannot trust the daemon over TLS. The file format is
+in [Experiment format](experiment-format.md).
+
+A run that was meant to be stored and was not still writes its journal.
+One line on stderr says why, and where the journal is:
+
+```text
+the run was not stored: daemon rejected journal import: HTTP 403 Forbidden: insufficient role. Its journal is at journal.toon
+```
+
+A deviation and a run that was not stored both exit `1`, and that line
+tells them apart. A run that deviated and was not stored ends with the
+error of its status, and the line still says that it was not stored.
+`--no-ingest` and `--baseline-mode only` store nothing on purpose, so the
+exit code is that of the run.
 
 ## tumult validate
 
