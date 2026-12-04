@@ -417,7 +417,7 @@ export const PAGES: SnapshotPage[] = [
         name: 'overview',
         path: '/',
         heading: 'Overview',
-        api: charts('/api/overview', '/api/experiments/windows'),
+        api: charts('/api/overview'),
     },
     {
         name: 'resilience',

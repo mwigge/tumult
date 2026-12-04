@@ -92,7 +92,9 @@ clap = { version = "4", features = ["derive"] }
 # OpenTelemetry
 opentelemetry = { version = "0.33", features = ["trace", "metrics", "logs"] }
 opentelemetry_sdk = { version = "0.33", features = ["trace", "metrics", "logs", "rt-tokio"] }
-opentelemetry-otlp = { version = "0.33", features = ["grpc-tonic", "trace", "metrics", "logs"] }
+# tls-aws-lc: an https endpoint, over rustls with the provider tonic has in
+# tumult-ingest. tls-roots: the system store of the host.
+opentelemetry-otlp = { version = "0.33", features = ["grpc-tonic", "trace", "metrics", "logs", "tls-aws-lc", "tls-roots"] }
 opentelemetry-semantic-conventions = "0.33"
 opentelemetry-stdout = { version = "0.33", features = ["trace"] }
 
@@ -102,8 +104,9 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "registry", "f
 tracing-opentelemetry = "0.34"
 opentelemetry-appender-tracing = "0.33"
 
-# HTTP
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+# HTTP. rustls with the web roots built in and the system store of the
+# host, so a daemon with a certificate from a private CA can be trusted.
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "rustls-tls-native-roots"] }
 
 # HTTP server (used by tumult-agentic's fault-injecting proxy and tumult-mcp)
 axum = "0.8"

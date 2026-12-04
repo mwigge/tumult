@@ -62,8 +62,12 @@ cat "{fixture}""#,
     env.set("CLAUDE_CODE_BIN", &bin);
 }
 
+/// Options over an empty lake in `dir`: a store that does not exist is an
+/// error.
 fn recommend_options(dir: &Path, format: OutputFormat) -> RecommendOptions {
-    let mut options = RecommendOptions::new(dir.join("no-store-here.duckdb"));
+    let lake = dir.join("lake.duckdb");
+    drop(tumult_lake::AnalyticsStore::open(&lake).expect("an empty lake"));
+    let mut options = RecommendOptions::new(lake);
     options.format = format;
     options
 }

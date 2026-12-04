@@ -377,17 +377,66 @@
       "display": "block",
       "margin": "0px 0px 12px"
     },
-    "div.shell > main[main].main > div.grid.cols-2 > div.panel > div[image] \"Count of runs per day. The bands and lin…\"": {
+    "div.shell > main[main].main > div.grid.cols-2 > div.panel > div[image] \"Count of runs per day. Each bar is split…\"": {
       "display": "block"
     },
-    "div.shell > main[main].main > div.grid.cols-2 > div.panel > div[image] \"Count of runs per day. The bands and lin…\" > div": {
+    "div.shell > main[main].main > div.grid.cols-2 > div.panel > div[image] \"Count of runs per day. Each bar is split…\" > div": {
       "display": "block"
     },
-    "div.shell > main[main].main > div.grid.cols-2 > div.panel > div[image] \"Count of runs per day. The bands and lin…\" > canvas[Canvas]": {
+    "div.shell > main[main].main > div.grid.cols-2 > div.panel > div[image] \"Count of runs per day. Each bar is split…\" > canvas[Canvas]": {
       "display": "block"
     },
-    "div.shell > main[main].main > div.grid.cols-2 > div.panel > div[image] \"Count of runs per day. The bands and lin…\" > div #2": {
+    "div.shell > main[main].main > div.grid.cols-2 > div.panel > div[image] \"Count of runs per day. Each bar is split…\" > div #2": {
       "display": "block"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > div.panel > div.legend": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "flex",
+      "margin": "8px 0px 12px",
+      "gap": "8px 16px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > div.panel > div.legend > span.item": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > div.panel > div.legend > span.item #2": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > div.panel > div.legend > span.item #2 > i.swatch.box": {
+      "display": "inline-block",
+      "background-color": "rgb(9, 120, 82)",
+      "border-top": "1px solid rgb(197, 206, 214)",
+      "border-right": "1px solid rgb(197, 206, 214)",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "border-left": "1px solid rgb(197, 206, 214)",
+      "border-radius": "2px",
+      "margin": "0px 4px 0px 0px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > div.panel > div.legend > span.item #3": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > div.panel > div.legend > span.item #3 > i.swatch.box": {
+      "display": "inline-block",
+      "background-color": "rgb(190, 55, 41)",
+      "border-top": "1px solid rgb(197, 206, 214)",
+      "border-right": "1px solid rgb(197, 206, 214)",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "border-left": "1px solid rgb(197, 206, 214)",
+      "border-radius": "2px",
+      "margin": "0px 4px 0px 0px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > div.panel > div.legend > span.item #4": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > div.panel > div.legend > span.item #4 > i.swatch.box": {
+      "display": "inline-block",
+      "background-color": "rgb(59, 71, 81)",
+      "border-top": "1px solid rgb(197, 206, 214)",
+      "border-right": "1px solid rgb(197, 206, 214)",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "border-left": "1px solid rgb(197, 206, 214)",
+      "border-radius": "2px",
+      "margin": "0px 4px 0px 0px"
     },
     "div.shell > main[main].main > div.grid.cols-2 > div.panel #2": {
       "display": "block",

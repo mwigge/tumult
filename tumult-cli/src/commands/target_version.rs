@@ -167,17 +167,18 @@ impl DaemonVersions {
     /// One question.
     async fn ask(&self, window: &RunWindow) -> Result<Vec<VersionShare>, String> {
         let (url, query) = request(&self.base, window);
-        let mut asked = reqwest::Client::new()
-            .get(&url)
-            .query(&query)
-            .timeout(TIMEOUT);
+        let client = super::daemon_client::client(TIMEOUT)
+            .map_err(|e| format!("version request to {url} failed: {e:#}"))?;
+        let mut asked = client.get(&url).query(&query);
         if let Some(token) = &self.token {
             asked = asked.bearer_auth(token);
         }
-        let answer = asked
-            .send()
-            .await
-            .map_err(|e| format!("version request to {url} failed: {e}"))?;
+        let answer = asked.send().await.map_err(|e| {
+            format!(
+                "version request to {url} failed: {}",
+                super::daemon_client::transport_error(e)
+            )
+        })?;
         let status = answer.status();
         let body: Value = answer.json().await.map_err(|e| {
             format!("version request to {url}: HTTP {status}, unreadable body: {e}")

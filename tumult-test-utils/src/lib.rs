@@ -13,6 +13,7 @@
 //! | [`MetricCapture`] | `otel` | a private meter provider whose counters, gauges and histograms can be read back |
 //! | [`action`], [`background_action`], [`minimal_experiment`] | `builders` (default) | experiment fixtures for runner tests |
 //! | [`recorded::load`] | `recorded` | the telemetry and journals of real runs, put into a store the way the daemon does |
+//! | [`TestCa`] | `tls` | a private CA and a server certificate it signed, made in the test |
 //! | [`sql_corpus::assert_corpus`], [`sql_statements!`](crate::sql_statements!), [`sql_fragment!`](crate::sql_fragment!) | `sql-corpus` | every SQL statement of a crate, prepared on a fresh lake and kept in a file for the linter |
 //!
 //! `builders` depends on `tumult-core`. Crates below `tumult-core` in the
@@ -30,6 +31,8 @@ mod otel;
 pub mod recorded;
 #[cfg(feature = "sql-corpus")]
 pub mod sql_corpus;
+#[cfg(feature = "tls")]
+mod tls;
 
 #[cfg(feature = "builders")]
 pub use builders::{action, background_action, minimal_experiment};
@@ -42,3 +45,5 @@ pub use otel::{
     attribute, capture_spans, capture_spans_async, install_recording_tracer, span_attribute,
     HistogramPoint, MetricCapture, MetricPoint,
 };
+#[cfg(feature = "tls")]
+pub use tls::{TestCa, TestCaFiles};
