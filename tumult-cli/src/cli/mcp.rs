@@ -5,7 +5,7 @@
 pub(crate) enum McpTransport {
     /// JSON-RPC over stdin/stdout (default)
     Stdio,
-    /// Streamable HTTP / SSE
+    /// MCP Streamable HTTP
     Http,
 }
 

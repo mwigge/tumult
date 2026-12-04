@@ -34,6 +34,9 @@ TUMULT_MCP_TOKEN='replace-with-a-secret' \
   tumult mcp serve --transport http --host 0.0.0.0 --port 3100
 ```
 
+Over HTTP the server speaks only Streamable HTTP, at `/mcp`. The older HTTP
+with SSE transport (`/sse` and `/messages`) is not served.
+
 Most clients take a block like this for the stdio server:
 
 ```json

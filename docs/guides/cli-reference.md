@@ -411,7 +411,7 @@ the service files are in [Production deployment](production-deployment.md).
 
 | Flag | Default | What it does |
 |---|---|---|
-| `--transport <TRANSPORT>` | `stdio` | `stdio` for a local agent, `http` for the network |
+| `--transport <TRANSPORT>` | `stdio` | `stdio` for a local agent, `http` (Streamable HTTP at `/mcp`) for the network |
 | `--host <HOST>` | `127.0.0.1` | Bind address. Another address needs `--token` or `--auth-config` |
 | `--port <PORT>` | `3100` | Port of the HTTP transport |
 | `--health-port <HEALTH_PORT>` | port + 1 | Port of `GET /health` |
