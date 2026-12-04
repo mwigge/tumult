@@ -149,7 +149,9 @@ class DistributionTests(unittest.TestCase):
         config = (ROOT / "docker/tumult-collector/config.yaml").read_text()
         base = config.split("\n  pipelines:\n", 1)[1]
         for name in names:
-            self.assertNotIn(f"\n    {name}:\n", base, f"{name} would replace a pipeline")
+            self.assertNotIn(
+                f"\n    {name}:\n", base, f"{name} would replace a pipeline"
+            )
         traces = config.split("\n    traces:\n", 1)[1].split("\n\n", 1)[0]
         self.assertIn(
             "exporters: [clickhouse, otlp/signoz, debug, spanmetrics]", traces
