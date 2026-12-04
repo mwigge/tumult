@@ -186,6 +186,43 @@ fn the_cli_prints_what_the_daemon_suggests() {
 }
 
 #[test]
+fn a_range_of_minutes_suggests_only_the_calls_of_those_minutes() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let lake = stopped_lake(dir.path());
+    let (base, _runtime) = serve(dir.path(), &lake);
+    let no_lake = dir.path().join("no-lake.duckdb");
+
+    let from_lake = ok(&tumult(
+        dir.path(),
+        &lake,
+        &["topology", "suggest", "--range", "15m"],
+    )
+    .output()
+    .expect("run tumult"));
+    let from_daemon = ok(&tumult(
+        dir.path(),
+        &no_lake,
+        &["topology", "suggest", "--range", "1h"],
+    )
+    .env("TUMULT_DAEMON_URL", &base)
+    .output()
+    .expect("run tumult"));
+
+    assert!(
+        from_lake.contains("\"ledger\", # observed: 1 call in 15m"),
+        "{from_lake}"
+    );
+    assert!(
+        !from_lake.contains("\"api\", # observed"),
+        "a call three days old is outside: {from_lake}"
+    );
+    assert!(
+        from_daemon.contains("\"ledger\", # observed: 1 call in 1h"),
+        "{from_daemon}"
+    );
+}
+
+#[test]
 fn a_viewer_is_refused_by_the_daemon() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let lake = stopped_lake(dir.path());
