@@ -1,9 +1,10 @@
 # The collector of the demo while `make demo-check` runs: scripts/demo-check.sh
 # makes it again with this file on top of docker-compose.demo.yml once the
 # daemon of its Krönika stack is in the demo network, and without it at the
-# end. The second config adds one traces pipeline to that daemon, so its
-# Star Map shows the calls of the demo app. The pipelines of config.yaml,
-# SigNoz among them, stay as they are.
+# end. The second config adds a traces pipeline and a pipeline of host entity
+# events to that daemon, so its Star Map shows the calls of the demo app and
+# the host it runs on. The pipelines of config.yaml, SigNoz among them, stay
+# as they are.
 #
 # The values come from the Krönika stack of the check (KRONIKA_NAME_PREFIX
 # names its daemon, KRONIKA_INGEST_TOKEN is its throwaway ingest token).
@@ -13,6 +14,15 @@ services:
     command: ["--config=/etc/otelcol-contrib/config.yaml", "--config=/etc/otelcol-contrib/check.yaml"]
     volumes:
       - ./tumult-collector/check.yaml:/etc/otelcol-contrib/check.yaml:ro
+      # The machine id of the Docker host, read only. The collector gives it
+      # as host.id to the host entity and to the spans (check.yaml). A Docker
+      # host without /etc/machine-id fails here; nothing is made in its place.
+      - type: bind
+        source: /etc/machine-id
+        target: /etc/machine-id
+        read_only: true
+        bind:
+          create_host_path: false
     environment:
       CHECK_OTLP_ENDPOINT: http://${KRONIKA_NAME_PREFIX:?set by scripts/demo-check.sh}-tumultd:4318
       CHECK_INGEST_TOKEN: ${KRONIKA_INGEST_TOKEN:?set by scripts/demo-check.sh}
