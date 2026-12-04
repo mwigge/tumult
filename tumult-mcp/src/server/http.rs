@@ -14,7 +14,6 @@
 //!    `Authorization: Bearer` header gets 401. The token goes on to the
 //!    session, where the tool handler checks it and its role.
 
-use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -26,7 +25,7 @@ use axum::{
         HeaderMap, HeaderValue, Method, Request, StatusCode, Uri,
     },
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::get,
     Router,
 };
 use rust_mcp_sdk::{
@@ -35,10 +34,7 @@ use rust_mcp_sdk::{
     event_store::InMemoryEventStore,
     id_generator::{FastIdGenerator, UuidGenerator},
     mcp_http::{error_response, GenericBody, GenericBodyExt, Middleware, MiddlewareNext},
-    mcp_server::{
-        error::{TransportServerError, TransportServerResult},
-        McpAppState, McpHttpHandler, McpServerHandler,
-    },
+    mcp_server::{error::TransportServerResult, McpAppState, McpHttpHandler, McpServerHandler},
     schema::{schema_utils::SdkError, InitializeResult},
     session_store::InMemorySessionStore,
     task_store::InMemoryTaskStore,
@@ -50,16 +46,8 @@ pub(super) const ALLOWED_ORIGINS_ENV: &str = "TUMULT_MCP_ALLOWED_ORIGINS";
 
 /// The path of the Streamable HTTP endpoint.
 const MCP_PATH: &str = "/mcp";
-/// The two paths of the older HTTP with SSE transport, which the SDK serves
-/// too.
-const SSE_PATH: &str = "/sse";
-const MESSAGES_PATH: &str = "/messages";
 /// How often a session pings its client: the default of the SDK's server.
 const PING_INTERVAL: Duration = Duration::from_secs(12);
-/// How long a message of the older SSE transport waits for the stream of a
-/// session that has just opened, and how often it tries again meanwhile.
-const STREAM_START_WAIT: Duration = Duration::from_secs(2);
-const STREAM_START_STEP: Duration = Duration::from_millis(5);
 /// The 401 texts, the same as the SDK's own token middleware gives.
 const MISSING_TOKEN: &str = "Missing access token in Authorization header";
 const NOT_BEARER: &str = "Invalid Authorization header format, expected 'Bearer TOKEN'";
@@ -138,8 +126,9 @@ struct Mcp {
     state: Arc<McpAppState>,
 }
 
-/// The same routes as the SDK's server: Streamable HTTP and the older SSE
-/// transport.
+/// The Streamable HTTP route, the one MCP transport over HTTP. The older
+/// HTTP with SSE transport is not served: its paths get the plain 404 of any
+/// unknown path.
 fn router(mcp: Mcp) -> Router {
     Router::new()
         .route(
@@ -148,8 +137,6 @@ fn router(mcp: Mcp) -> Router {
                 .post(streamable_http)
                 .delete(streamable_http),
         )
-        .route(SSE_PATH, get(sse_connection))
-        .route(MESSAGES_PATH, post(sse_message))
         .with_state(mcp)
 }
 
@@ -162,66 +149,6 @@ async fn streamable_http(
 ) -> Response {
     let request = McpHttpHandler::create_request(method, uri, headers, Some(&body));
     into_response(mcp.handler.handle_streamable_http(request, mcp.state).await)
-}
-
-async fn sse_connection(State(mcp): State<Mcp>, uri: Uri, headers: HeaderMap) -> Response {
-    let request = McpHttpHandler::create_request(Method::GET, uri, headers, None);
-    into_response(
-        mcp.handler
-            .handle_sse_connection(request, mcp.state, Some(MESSAGES_PATH))
-            .await,
-    )
-}
-
-/// A message of the older SSE transport. The SDK names the message endpoint
-/// of a new session before the stream of that session runs, so a client that
-/// posts at once can come too early. Such a message waits for the stream.
-async fn sse_message(
-    State(mcp): State<Mcp>,
-    uri: Uri,
-    headers: HeaderMap,
-    body: String,
-) -> Response {
-    let deliver = || {
-        let request =
-            McpHttpHandler::create_request(Method::POST, uri.clone(), headers.clone(), Some(&body));
-        mcp.handler
-            .handle_sse_message(request, Arc::clone(&mcp.state))
-    };
-    into_response(once_the_stream_runs(deliver, STREAM_START_WAIT).await)
-}
-
-/// Run `deliver` again while the stream of the session has not started, for
-/// `wait` at most, and then once more. A stream error means the message did
-/// not reach the session, so a second try cannot deliver it twice.
-async fn once_the_stream_runs<F, Fut>(
-    mut deliver: F,
-    wait: Duration,
-) -> TransportServerResult<Response<GenericBody>>
-where
-    F: FnMut() -> Fut,
-    Fut: Future<Output = TransportServerResult<Response<GenericBody>>>,
-{
-    let waited = tokio::time::timeout(wait, async {
-        loop {
-            let result = deliver().await;
-            if !stream_not_started(&result) {
-                return result;
-            }
-            tokio::time::sleep(STREAM_START_STEP).await;
-        }
-    })
-    .await;
-    match waited {
-        Ok(result) => result,
-        Err(_elapsed) => deliver().await,
-    }
-}
-
-/// Whether a message failed because the stream of its session is not there:
-/// not started yet, or already closed.
-fn stream_not_started(result: &TransportServerResult<Response<GenericBody>>) -> bool {
-    matches!(result, Err(TransportServerError::StreamIoError(_)))
 }
 
 /// The SDK's reply as an axum reply. An error becomes a 500, as in the SDK's
@@ -343,6 +270,3 @@ fn unauthorized(description: &'static str) -> Response<GenericBody> {
     }
     GenericBody::from_value(&body).into_json_response(StatusCode::UNAUTHORIZED, Some(headers))
 }
-
-#[cfg(test)]
-mod tests;

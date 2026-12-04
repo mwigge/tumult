@@ -31,7 +31,18 @@ tumult-agentic = { path = "../tumult-agentic" }
 tumult-agent-cli = { path = "../tumult-agent-cli" }
 tumult-intelligence = { path = "../tumult-intelligence" }
 tumult-auth = { path = "../tumult-auth" }
-rust-mcp-sdk = { workspace = true }
+# The default features of the SDK without `sse`: over HTTP the server speaks
+# Streamable HTTP only.
+rust-mcp-sdk = { workspace = true, features = [
+    "client",
+    "server",
+    "auth",
+    "macros",
+    "stdio",
+    "streamable-http",
+    "hyper-server",
+    "ssl",
+] }
 # The HTTP transport serves the SDK's MCP handler behind checks of its own.
 axum = { workspace = true }
 clap = { workspace = true }
