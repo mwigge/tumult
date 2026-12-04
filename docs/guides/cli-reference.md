@@ -646,6 +646,7 @@ command asks the daemon (`GET /api/topology/suggest`) instead.
 | `TUMULT_OTEL_CONSOLE` | `true` also prints spans to the console. Default `false` |
 | `RUST_LOG`, `TUMULT_LOG_FORMAT` | Log level and format; see [Logging](logging.md) |
 | `TUMULT_MCP_TOKEN`, `TUMULT_MCP_AUTH_CONFIG` | Auth of the MCP server; `--token` and `--auth-config` set them |
+| `TUMULT_MCP_ALLOWED_ORIGINS` | More browser origins the MCP server takes over HTTP, separated by commas; see [Clients and origins](mcp-guide.md#clients-and-origins) |
 | `CLAUDE_CODE_BIN`, `CODEX_BIN` | Path of an agent binary for `recommend` and `agents` |
 | `TUMULT_CLICKHOUSE_URL` | Deprecated: `run` writes to ClickHouse instead of the store |
 | Your own names | Read by the `configuration` and `secrets` blocks of an experiment |

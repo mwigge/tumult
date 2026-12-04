@@ -104,6 +104,31 @@ all. The HTTP transport limits each client session to 20 requests a second, in
 bursts of up to 60: `TUMULT_MCP_RATE_LIMIT_RPS` (`0` turns it off) and
 `TUMULT_MCP_RATE_LIMIT_BURST` change that.
 
+## Clients and origins
+
+A browser adds an `Origin` header to the requests a web page sends. Over HTTP
+the server uses it to keep web pages out:
+
+- A client that sends no `Origin`, such as an agent, a script or `curl`, is
+  checked by its token alone.
+- A request with an `Origin` is served only when that origin is allowed.
+  Any other origin gets a 403, with or without a token. This stops a web
+  page from calling the server through your browser.
+- Allowed are the address the server binds, such as
+  `http://127.0.0.1:3100`. On a loopback or `0.0.0.0` bind,
+  `http://127.0.0.1:3100` and `http://localhost:3100` are allowed too.
+- To allow a page on another name, such as a TLS proxy in front of the server,
+  list its origins in `TUMULT_MCP_ALLOWED_ORIGINS`, separated by commas. Write
+  each one in full, with scheme and port when it has one:
+
+```bash
+TUMULT_MCP_TOKEN='replace-with-a-secret' \
+TUMULT_MCP_ALLOWED_ORIGINS='https://mcp.example.org' \
+  tumult mcp serve --transport http --host 0.0.0.0 --port 3100
+```
+
+No origin is allowed beyond these, and there is no wildcard.
+
 ## Safety
 
 Every tool says whether it is read-only, destructive, idempotent and open
