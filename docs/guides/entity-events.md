@@ -16,6 +16,10 @@ it on, the Star Map shows each Kubernetes deployment and each host, with
 its liveness (see [Star Map data](star-map-data.md#deployments-and-hosts-from-entity-events)).
 The scores do not read entities yet.
 
+The Krönika demo has entity events on
+(`docker/docker-compose.kronika.yml`), and `make demo-check` sends it the
+host the demo runs on. A real install keeps the default: off.
+
 ![How entity events travel from the Collector into the lake](../images/3.0/diagrams/flow-entity-events.svg)
 
 ## Switch it on
@@ -72,6 +76,12 @@ service:
 is dropped. `metadata_collection_interval` is how often an entity
 reports. The daemon reads the default form of the Collector and the form
 of the specification (a Collector feature gate).
+
+The Star Map puts a service on a host only when the spans of the service
+carry the same `host.id`. A Collector on the same host can add it: put
+`resourcedetection` in the traces pipeline too, with `override: false`,
+so a span that names its own `host.id` keeps it. The demo does this in
+`docker/tumult-collector/check.yaml`.
 
 ## What is stored
 

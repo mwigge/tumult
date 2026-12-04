@@ -5,12 +5,22 @@
 # expectation. Run it three times in a row before a release.
 #
 #   phase off      KRONIKA_ENTITY_EVENTS unset: the records are stored in
-#                  `logs` as before and no entity row appears.
+#                  `logs` as before and no entity row appears. A span of a
+#                  service on the host gets its `host.id` from the
+#                  Collector, and the Star Map shows the service but no
+#                  host node and no `runs_on` edge.
 #   phase legacy   flag on, Collector without the feature gate, OTLP/gRPC:
 #                  one `host` entity, `live`, wire form `legacy`, exactly one
-#                  row after several heartbeats, nothing in `logs`; the
-#                  Collector is stopped and the entity is `expired` after
-#                  three report intervals.
+#                  row after several heartbeats, nothing in `logs`. The same
+#                  span makes the Star Map show the host, `live`, and a
+#                  `runs_on` edge from the service to it, learned from
+#                  telemetry. The Collector is stopped and the entity is
+#                  `expired` after three report intervals, on the Star Map
+#                  too.
+#   phase legacy-off  a copy of the lake of phase legacy under a daemon
+#                  with the flag off: the host is still listed, and the
+#                  Star Map shows the service with no host node and no
+#                  edge, so the map follows the flag and not the store.
 #   phase spec     the same with
 #                  --feature-gates=pkg.experimentalmetricmetadata.useEntityEventsSpecification:
 #                  wire form `spec`.
@@ -48,12 +58,16 @@
 # read-only root, no capabilities, no new privileges and an unprivileged
 # user. Its `host.id` is a machine id written for the run, so the entity key
 # is known in advance; the host name and OS type it detects are real and end
-# up in the run's lake under $PROOF_WORK. Two free
+# up in the run's lake under $PROOF_WORK. The span is sent as OTLP/HTTP JSON
+# to the Collector on a third loopback port, without a `host.id`; the
+# Collector adds the one of the same machine id, as the demo collector does
+# (docker/tumult-collector/check.yaml). Two free
 # loopback ports are chosen per phase, and before each phase goes on the
 # proof asks ss whether the daemon it started is the listener on both. Work
-# files and the lakes land under $PROOF_WORK/run-N (default: a temp dir),
-# which must not be inside the repository. No step waits a fixed time:
-# every wait polls for its condition.
+# files, the lakes and the empty metrics directory of the daemon land under
+# $PROOF_WORK/run-N (default: a temp dir), which must not be inside the
+# repository. No step waits a fixed time: every wait polls for its
+# condition.
 set -euo pipefail
 S="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$S/../../.." && pwd)"
@@ -77,7 +91,10 @@ COLLECTOR_IMAGE=${COLLECTOR_IMAGE:-otel/opentelemetry-collector-contrib@sha256:e
 GATE=pkg.experimentalmetricmetadata.useEntityEventsSpecification
 # The Collector's metadata_collection_interval (collector.yaml), seconds.
 INTERVAL=10
-export KRONIKA_METRICS_DIR=$REPO/metrics
+# The proof reads no metric definition, so the daemon gets an empty
+# directory of the run and has nothing of the repository to write to.
+mkdir -p "$WORK/metrics"
+export KRONIKA_METRICS_DIR=$WORK/metrics
 export KRONIKA_INGEST_TOKEN=proof-entity-token-$RUN
 unset KRONIKA_ENTITY_EVENTS KRONIKA_ENTITY_LABEL_ALLOW KRONIKA_ENTITY_ATTRIBUTE_ALLOW
 unset KRONIKA_ENTITY_MAX_PER_ENVIRONMENT
@@ -85,8 +102,10 @@ unset KRONIKA_ENTITY_MAX_PER_ENVIRONMENT
 HOST_ID=$(printf '%016x%016x' "$$" "$RUN")
 printf '%s\n' "$HOST_ID" >"$WORK/machine-id"
 ENTITY_KEY="host|host.id=$HOST_ID"
+# The service on the host whose span the Collector gives the host.id.
+SERVICE=entity-proof-app
 CONTAINER=entity-proof-$RUN-$$
-DPID=""; PHASE=""; DLOG=""; URL=""
+DPID=""; PHASE=""; DLOG=""; URL=""; SPAN_PORT=""; TRACE_ID=""
 
 pass() { echo "  ok   $1"; }
 fail() { echo "  FAIL $1"; exit 1; }
@@ -172,17 +191,19 @@ collector_log() { docker logs "$CONTAINER" >"$WORK/$PHASE/collector.log" 2>&1; }
 collector_ready() {
   collector_log && grep -q 'Everything is ready. Begin running and processing data.' "$WORK/$PHASE/collector.log"
 }
-# start_collector <exporter> [collector argument...]
+# start_collector <exporter> [collector argument...]: the Collector of the
+# phase, which takes spans on a free loopback port of its own (SPAN_PORT).
 start_collector() {
   local exporter=$1; shift
   remove_container
+  read -r SPAN_PORT < <(free_ports 1)
   docker run -d --name "$CONTAINER" \
     --network host \
     --read-only --cap-drop ALL --security-opt no-new-privileges --user 10001:10001 \
     -v "$S/collector.yaml:/etc/otelcol-contrib/config.yaml:ro" \
     -v "$WORK/machine-id:/etc/machine-id:ro" \
     -e "KRONIKA_INGEST_TOKEN=$KRONIKA_INGEST_TOKEN" -e "PROOF_GRPC_PORT=$GRPC_PORT" \
-    -e "PROOF_HTTP_PORT=$HTTP_PORT" \
+    -e "PROOF_HTTP_PORT=$HTTP_PORT" -e "PROOF_SPAN_PORT=$SPAN_PORT" \
     -e "PROOF_EXPORTER=$exporter" \
     "$COLLECTOR_IMAGE" \
     --config=/etc/otelcol-contrib/config.yaml "$@" >/dev/null
@@ -278,6 +299,66 @@ print(f"     expired {silent:.0f}s after it was last heard of")' "$ENTITY_KEY" "
   pass "Collector stopped: the entity is expired after three intervals, still one row, not deleted"
 }
 
+# send_span: one server span of $SERVICE, sent the way the SDK of a service
+# on this host sends it: OTLP/HTTP JSON to the Collector, with no host.id.
+# The Collector adds the host.id of its machine id. Sets TRACE_ID.
+send_span() {
+  TRACE_ID=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
+  python3 - "$SERVICE" "$TRACE_ID" >"$WORK/$PHASE/span.json" <<'PY'
+import json, secrets, sys, time
+service, trace_id = sys.argv[1:]
+end = time.time_ns()
+span = {
+    "traceId": trace_id,
+    "spanId": secrets.token_hex(8),
+    "name": "GET /orders",
+    "kind": 2,
+    "startTimeUnixNano": str(end - 20_000_000),
+    "endTimeUnixNano": str(end),
+}
+resource = {"attributes": [{"key": "service.name", "value": {"stringValue": service}}]}
+scope = {"scope": {"name": "entity-proof"}, "spans": [span]}
+print(json.dumps({"resourceSpans": [{"resource": resource, "scopeSpans": [scope]}]}))
+PY
+  curl -fs -m 10 -H 'Content-Type: application/json' --data-binary "@$WORK/$PHASE/span.json" \
+    "http://127.0.0.1:$SPAN_PORT/v1/traces" >/dev/null || fail "the Collector did not take the span"
+}
+# span_landed: the span of send_span is stored with the host.id of the
+# machine id, the one the host entity has.
+span_landed() {
+  fetch "/api/traces?range=24h&service=$SERVICE&attr=host.id=$HOST_ID" traces.json \
+    && py 'assert d["count"] == 1 and d["traces"][0]["trace_id"] == a[0], d' "$TRACE_ID" <"$WORK/$PHASE/traces.json"
+}
+# star_map: the Star Map as the lake holds it now, not from its cache.
+star_map() { curl -fs -m 10 -H 'Cache-Control: no-cache' "$URL/api/starmap" >"$WORK/$PHASE/starmap.json"; }
+service_on_map() {
+  star_map && py 'assert "svc:" + a[0] in {n["id"] for n in d["nodes"]}, d["counts"]' "$SERVICE" <"$WORK/$PHASE/starmap.json"
+}
+# no_host_on_map: the Star Map read last has no host node and no edge to one.
+no_host_on_map() {
+  py 'hosts = [n["id"] for n in d["nodes"] if n["kind"] == "host"]
+links = [e for e in d["edges"] if e["to"].startswith("host:")]
+assert not hosts and not links, (hosts, links)' <"$WORK/$PHASE/starmap.json"
+}
+# host_on_map <liveness>: the Star Map shows the host of the machine id with
+# that liveness, hanging from the service of the span, which runs on it by
+# one runs_on edge learned from telemetry.
+host_on_map() {
+  star_map && py 'host = {n["id"]: n for n in d["nodes"]}.get("host:" + a[0])
+assert host and host["kind"] == "host" and host["liveness"] == a[2], host
+assert host["parent"] == "svc:" + a[1], host
+links = [(e["from"], e["rel"], e["source"]) for e in d["edges"] if e["to"] == "host:" + a[0]]
+assert links == [("svc:" + a[1], "runs_on", "telemetry")], links' \
+    "$HOST_ID" "$SERVICE" "$1" <"$WORK/$PHASE/starmap.json"
+}
+# check_host_on_map <liveness>: wait for host_on_map and print the node.
+check_host_on_map() {
+  await "the host on the Star Map, $1" 30 host_on_map "$1"
+  py 'h = {n["id"]: n for n in d["nodes"]}["host:" + a[0]]
+print("     node", h["id"], h["liveness"], "label", h["label"], "parent", h["parent"])' \
+    "$HOST_ID" <"$WORK/$PHASE/starmap.json"
+}
+
 # probe <case> <pod uid> [rejected]: one hand-built entity event, sent the
 # way a Collector sends its own (OTLP/gRPC, gzip, the ingest token). The
 # daemon must answer that it rejected that many records: none unless given.
@@ -341,17 +422,42 @@ print("     logs", d["count"], "records with otel.entity.event.type=entity_state
 entity_count_is 0 "" || fail "an entity row appeared with the flag off"
 [[ "$(counter tumultd_entity_events_total opened)" == 0 ]] || fail "an entity event was applied with the flag off"
 no_drops || fail "an entity event was counted as dropped with the flag off"
+send_span
+await "the span with the host.id of the machine id" 60 span_landed
+await "the service on the Star Map" 30 service_on_map
+no_host_on_map || fail "the Star Map shows a host with the flag off"
+pass "flag off: the span carries the host.id and its service is on the Star Map, with no host node and no runs_on edge"
 alive "at the end of the phase"
 stop_collector
 stop_daemon
 pass "flag off: the records are in logs, no entity row, no entity counter moved"
 
-echo "[2] flag on, legacy wire form (no feature gate), OTLP/gRPC"
+echo "[2] flag on, legacy wire form (no feature gate), OTLP/gRPC; the host on the Star Map"
 start_daemon legacy on
 start_collector otlp/tumultd
 check_entity legacy
+send_span
+await "the span with the host.id of the machine id" 60 span_landed
+check_host_on_map live
+pass "the Star Map shows the host, live, and the service whose span carries its host.id runs on it (runs_on, telemetry)"
 check_expiry
+check_host_on_map expired
+alive "after the host expired on the Star Map"
+pass "Collector stopped: the host is expired on the Star Map too, and the service still runs on it"
 stop_daemon
+
+echo "[2b] flag off on a copy of the lake of [2]: the stored host is not on the Star Map"
+mkdir -p "$WORK/legacy-off"
+for file in lake.duckdb lake.duckdb.wal; do
+  [[ ! -e "$WORK/legacy/$file" ]] || cp -- "$WORK/legacy/$file" "$WORK/legacy-off/"
+done
+start_daemon legacy-off off
+entity_count_is 1 "" || fail "the lake of [2] does not list its host"
+await "the service on the Star Map" 30 service_on_map
+no_host_on_map || fail "the Star Map shows a stored host with the flag off"
+alive "at the end of the phase"
+stop_daemon
+pass "flag off: the lake still lists the host, and the Star Map shows its service with no host node and no runs_on edge"
 
 echo "[3] flag on, specification wire form (feature gate), OTLP/gRPC"
 start_daemon spec on

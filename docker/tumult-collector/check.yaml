@@ -1,8 +1,42 @@
 # Added to config.yaml while `make demo-check` runs (see
 # docker/docker-compose.demo-check.yml): the traces also go to the daemon of
-# the check over OTLP/HTTP, with its ingest token. The collector merges this
-# file into config.yaml. It names no pipeline of config.yaml, so those stay
-# as they are.
+# the check over OTLP/HTTP, with its ingest token, and so do the entity
+# events of the host the demo runs on. The collector merges this file into
+# config.yaml. It names no pipeline of config.yaml, so those stay as they
+# are.
+
+receivers:
+  # The host, reported as an entity every 30 seconds on a logs pipeline of
+  # its own. The receiver needs a scraper, but no metrics pipeline uses it.
+  hostmetrics/entities:
+    metadata_collection_interval: 30s
+    scrapers:
+      memory: {}
+
+processors:
+  # host.id from /etc/machine-id, a fixed demo id that
+  # docker-compose.demo-check.yml mounts. The host entity and the spans get the same id, so
+  # the Star Map shows the demo app on its host. A span that names its own
+  # host.id keeps it. The host name and the OS type are left out: in a
+  # container they are those of the container.
+  resourcedetection/host:
+    detectors: [system]
+    override: false
+    system:
+      hostname_sources: [os]
+      resource_attributes:
+        host.id:
+          enabled: true
+        host.name:
+          enabled: false
+        os.type:
+          enabled: false
+  # The host is in the environment of the demo app.
+  resource/demo:
+    attributes:
+      - key: deployment.environment.name
+        value: demo
+        action: insert
 
 exporters:
   otlphttp/check:
@@ -14,5 +48,9 @@ service:
   pipelines:
     traces/check:
       receivers: [otlp, otelarrow]
-      processors: [memory_limiter, batch]
+      processors: [memory_limiter, resourcedetection/host, batch]
+      exporters: [otlphttp/check]
+    logs/entity_events:
+      receivers: [hostmetrics/entities]
+      processors: [memory_limiter, resourcedetection/host, resource/demo, batch]
       exporters: [otlphttp/check]

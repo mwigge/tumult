@@ -6,7 +6,7 @@ in demo/kronika/manifests and one run of each experiment in
 demo/kronika/experiments. `scripts/demo-check.sh` brings that up and calls
 this; `scripts/proof/starmap-step1/proof.sh` calls it against its own daemon.
 
-    scripts/starmap-check.py http://127.0.0.1:14318 [--wait 60] [--write] [--ext-peers]
+    scripts/starmap-check.py http://127.0.0.1:14318 [--wait 60] [--write] [--ext-peers] [--hosts]
 
 The API token, when the daemon asks for one, is read from STARMAP_TOKEN.
 The map must show at least: the organisation, 3 teams, 4 workloads with a
@@ -15,9 +15,12 @@ node, 1 node with a failed run and 1 suppressed risk, and no retired `tgt:`
 id. With `--ext-peers`, for a daemon that gets the traces of the demo
 app, it must also show the database of the app: an external peer of
 technology postgresql that a service calls. No external peer may be
-called by the runner or be named after a system it tests. Telemetry lands
-a moment after a run ends, so the map is read again until it holds or
-`--wait` seconds have passed.
+called by the runner or be named after a system it tests. With `--hosts`,
+for a daemon with entity events on that gets the host entity events of the
+demo collector, it must show a host whose liveness is `live`, and a
+`runs_on` edge from the demo app to such a host. Telemetry lands a moment
+after a run ends, so the map is read again until it holds or `--wait`
+seconds have passed.
 
 Without `--write` the check only reads. When nothing is suppressed yet the
 suppressed-risk line cannot be shown that way: it is printed as `skip` and
@@ -46,6 +49,8 @@ MIN_DEFINITIONS = 8
 # client spans (RUNNER_SERVICES in tumult-api/src/handlers/starmap.rs).
 RUNNERS = ("tumult", "tumult-mcp")
 TECHNOLOGY = "postgresql"
+# The service of the demo app, as its spans name it (demo/app).
+DEMO_APP = "svc:demo-app"
 
 
 def call(base, path, token, body=None):
@@ -142,12 +147,41 @@ def ext_peers(star):
     ]
 
 
-def settled_map(base, token, wait_s, peers):
-    """Read the map until its lines hold or the wait is over."""
+def hosts(star):
+    """The host lines: (holds, text) per line."""
+    live = sorted(
+        n["id"]
+        for n in star["nodes"]
+        if n["kind"] == "host" and n.get("liveness") == "live"
+    )
+    hosting = sorted(
+        {
+            e["to"]
+            for e in star["edges"]
+            if e["rel"] == "runs_on" and e["from"] == DEMO_APP and e["to"] in live
+        }
+    )
+    return [
+        (
+            bool(live),
+            f"{len(live)} hosts with liveness live (at least 1) "
+            f"{live if live else ''}".rstrip(),
+        ),
+        (
+            bool(hosting),
+            f"{len(hosting)} live hosts that {DEMO_APP} runs on (at least 1) "
+            f"{hosting if hosting else ''}".rstrip(),
+        ),
+    ]
+
+
+def settled_map(base, token, wait_s, extras):
+    """Read the map until its lines, and those of each of `extras`, hold or
+    the wait is over."""
     deadline = time.monotonic() + wait_s
     while True:
         star = call(base, "/api/starmap?env=demo", token)
-        lines = structure(star) + (ext_peers(star) if peers else [])
+        lines = structure(star) + [line for extra in extras for line in extra(star)]
         if all(holds for holds, _ in lines) or time.monotonic() >= deadline:
             return star, lines
         time.sleep(POLL_S)
@@ -203,9 +237,9 @@ UNEXPECTED = (
 MARK = {True: "ok  ", False: "FAIL", SKIPPED: "skip"}
 
 
-def checked(base, token, wait_s, write, peers):
+def checked(base, token, wait_s, write, extras):
     """Every line of the check: (holds, text), `holds` None when skipped."""
-    star, lines = settled_map(base, token, wait_s, peers)
+    star, lines = settled_map(base, token, wait_s, extras)
     if all(holds for holds, _ in lines):
         lines.append(suppression(base, token, star, write))
     return lines
@@ -231,11 +265,18 @@ def main():
         action="store_true",
         help="the map must show the database of the demo app as an external peer",
     )
+    parser.add_argument(
+        "--hosts",
+        action="store_true",
+        help="the map must show a live host that the demo app runs on",
+    )
     args = parser.parse_args()
     base = args.url.rstrip("/")
     token = os.environ.get("STARMAP_TOKEN", "")
+    asked = ((ext_peers, args.ext_peers), (hosts, args.hosts))
+    extras = [lines_of for lines_of, wanted in asked if wanted]
     try:
-        lines = checked(base, token, args.wait, args.write, args.ext_peers)
+        lines = checked(base, token, args.wait, args.write, extras)
     except UNEXPECTED as error:
         print(f"FAIL star map: {base} did not answer as expected: {error!r}")
         return 1

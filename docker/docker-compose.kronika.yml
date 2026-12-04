@@ -94,6 +94,11 @@ services:
       # Advance GameDay campaigns every 2s (default 15s) so the seeded
       # campaign finishes within the seed.
       TUMULTD_GAMEDAY_TICK_S: "2"
+      # Entity events are on in this demo, so the Star Map shows the hosts a
+      # Collector reports (`make demo-check` sends the host of the demo).
+      # They are off by default in a real install. Set
+      # KRONIKA_ENTITY_EVENTS=off in .env to switch them off here.
+      KRONIKA_ENTITY_EVENTS: ${KRONIKA_ENTITY_EVENTS:-on}
     volumes:
       - tumult-kronika-data:/data
       - ../demo/kronika/org.yaml:/data/org.yaml:ro

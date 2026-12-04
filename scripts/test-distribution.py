@@ -141,11 +141,17 @@ class DistributionTests(unittest.TestCase):
         )
         check = (ROOT / "docker/tumult-collector/check.yaml").read_text()
         pipelines = check.split("\n  pipelines:\n", 1)[1]
-        self.assertEqual(re.findall(r"^    (\S+):$", pipelines, re.M), ["traces/check"])
+        names = re.findall(r"^    (\S+):$", pipelines, re.M)
+        self.assertEqual(names, ["traces/check", "logs/entity_events"])
         self.assertIn("      exporters: [otlphttp/check]\n", pipelines)
         exporters = check.split("\nexporters:\n", 1)[1].split("\n\n", 1)[0]
         self.assertEqual(re.findall(r"^  (\S+):$", exporters, re.M), ["otlphttp/check"])
         config = (ROOT / "docker/tumult-collector/config.yaml").read_text()
+        base = config.split("\n  pipelines:\n", 1)[1]
+        for name in names:
+            self.assertNotIn(
+                f"\n    {name}:\n", base, f"{name} would replace a pipeline"
+            )
         traces = config.split("\n    traces:\n", 1)[1].split("\n\n", 1)[0]
         self.assertIn(
             "exporters: [clickhouse, otlp/signoz, debug, spanmetrics]", traces
