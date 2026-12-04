@@ -263,35 +263,53 @@ async fn a_client_that_sends_another_scheme_than_bearer_gets_401() {
     assert!(reply.body.contains("Bearer TOKEN"), "{}", reply.body);
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_older_sse_transport_serves_a_client_without_origin() {
-    let mut env = EnvGuard::lock();
-    let server = start(&mut env, "127.0.0.1", Tokens::None, None).await;
+/// Open a session of the older SSE transport, without an Origin, and return
+/// its connection and the message endpoint it names. The session lives as
+/// long as the connection.
+async fn open_sse_session(port: u16) -> (tokio::net::TcpStream, String) {
     let open = format!(
-        "GET /sse HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAccept: text/event-stream\r\n\
-         Connection: close\r\n\r\n",
-        server.port
+        "GET /sse HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAccept: text/event-stream\r\n\
+         Connection: close\r\n\r\n"
     );
-
-    let mut connection = send(server.port, &open).await;
+    let mut connection = send(port, &open).await;
     let stream = read_reply(&mut connection, Some("sessionId=")).await;
     assert_eq!(stream.status, 200, "{}\n{}", stream.head, stream.body);
     let endpoint = stream
         .body
         .lines()
         .find_map(|line| line.strip_prefix("data: "))
-        .expect("the stream names its message endpoint");
-    let message = format!(
-        "POST {endpoint} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Type: application/json\r\n\
-         Connection: close\r\nContent-Length: {}\r\n\r\n{INITIALIZE}",
-        server.port,
-        INITIALIZE.len()
-    );
-    let accepted = exchange(server.port, &message, None).await;
-    drop(connection);
-
+        .expect("the stream names its message endpoint")
+        .to_string();
     assert!(endpoint.starts_with("/messages?sessionId="), "{endpoint}");
-    assert_eq!(accepted.status, 202, "{}\n{}", accepted.head, accepted.body);
+    (connection, endpoint)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_older_sse_transport_takes_a_message_sent_as_soon_as_its_session_opens() {
+    let mut env = EnvGuard::lock();
+    let server = start(&mut env, "127.0.0.1", Tokens::None, None).await;
+
+    // A client sends its first message the moment it reads the endpoint.
+    // Several sessions give a late start of a session stream more chances
+    // to show.
+    for session in 0..20 {
+        let (connection, endpoint) = open_sse_session(server.port).await;
+        let message = format!(
+            "POST {endpoint} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n\
+             Content-Type: application/json\r\nConnection: close\r\n\
+             Content-Length: {}\r\n\r\n{INITIALIZE}",
+            server.port,
+            INITIALIZE.len()
+        );
+        let accepted = exchange(server.port, &message, None).await;
+        drop(connection);
+
+        assert_eq!(
+            accepted.status, 202,
+            "session {session}: {}\n{}",
+            accepted.head, accepted.body
+        );
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
