@@ -64,6 +64,8 @@ fn a_comment_is_blanked_whole_to_the_end_of_its_line_or_of_its_last_close() {
         ("SELECT 1 /**/ AS load", "SELECT 1      AS load"),
         ("SELECT 1 /*/ load */ AS n", "SELECT 1             AS n"),
         ("SELECT 1 -/* load */ AS n", "SELECT 1 -           AS n"),
+        // A `/` alone starts no comment.
+        ("SELECT 4 / 2, 'load'", "SELECT 4 / 2, '    '"),
     ] {
         assert_eq!(blanked(sql), words, "{sql}");
     }
@@ -75,6 +77,8 @@ fn a_dollar_string_ends_at_its_own_tag() {
         ("SELECT $$load$$", "SELECT $      $"),
         ("SELECT $t_1$load$t_1$", "SELECT $            $"),
         ("SELECT $t$a$$b$t$ AS x", "SELECT $        $ AS x"),
+        ("SELECT $$$load$$", "SELECT $       $"),
+        ("SELECT x,$$load$$", "SELECT x,$      $"),
         ("SELECT $\u{100}$load$\u{100}$", "SELECT $          $"),
         // `$$` after a word is part of the word, and `$1` is a parameter.
         ("SELECT a$$, load, b$$", "SELECT a$$, load, b$$"),
@@ -92,6 +96,7 @@ fn a_string_after_a_number_starts_where_the_number_steps_back_to() {
     for (sql, words) in [
         // The number is `1`: `e'...'` is an E string.
         ("SELECT 1e'a\\'b'", "SELECT 1e     '"),
+        ("1e'a\\'b'", "1e     '"),
         ("SELECT 1_0e'a\\'b'", "SELECT 1_0e     '"),
         ("SELECT 1.e5e'a\\'b'", "SELECT 1.e5e     '"),
         ("SELECT .5e5e'a\\'b'", "SELECT .5e5e     '"),

@@ -57,10 +57,12 @@ pub(crate) fn check_query(sql: &str) -> Result<()> {
 /// quoted name keeps its first and last byte; every `;` stays.
 fn blank_quoted(sql: &[u8]) -> Result<String> {
     let mut out = sql.to_vec();
-    let mut next = 0;
-    for at in 0..sql.len() {
-        if at < next {
-            continue;
+    let mut at = 0;
+    // A token is at least one byte, so a query has no more tokens than
+    // bytes.
+    for _ in 0..sql.len() {
+        if at == sql.len() {
+            break;
         }
         let token = token_at(sql, at)?;
         for b in &mut out[token.blank] {
@@ -68,7 +70,7 @@ fn blank_quoted(sql: &[u8]) -> Result<String> {
                 *b = b' ';
             }
         }
-        next = token.end;
+        at = token.end;
     }
     Ok(String::from_utf8(out)?)
 }
