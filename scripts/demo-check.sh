@@ -42,7 +42,11 @@
 # that daemon: it is made again with the second traces pipeline of
 # docker/docker-compose.demo-check.yml, and without it at the end. What it
 # sends to SigNoz stays the same. The Star Map check then asks for the
-# database of the demo app as an external peer (--ext-peers).
+# database of the demo app as an external peer (--ext-peers). The daemon
+# has entity events on, whatever the caller's environment says, and the
+# collector sends it the host it runs on as an entity event too. The Star
+# Map check then also asks for that host, live, with the demo app on it
+# (--hosts).
 # The project, its names and its ports are the same for every run, so one
 # check at a time has the stack: a second one waits for the first (up to
 # STARMAP_LOCK_WAIT seconds, 900 by default) on a lock file,
@@ -140,7 +144,8 @@ KRONIKA_STATE=""
 # The collector of the demo with the pipeline to the daemon of the stack.
 CHECK_COMPOSE="${REPO_ROOT}/docker/docker-compose.demo-check.yml"
 # 1 from when the collector is made again with that pipeline until it is
-# set back; EXT_PEERS is 1 when it took the pipeline.
+# set back; EXT_PEERS is 1 when it took the pipeline, so the map can show
+# the database and the host of the demo app.
 TRACES_ROUTED=0
 EXT_PEERS=0
 # What `exec` gives an example run: the daemon to report to, by name, so
@@ -529,6 +534,9 @@ kronika_env() {
   # The daemon takes a bootstrap token only in the shape of its own tokens.
   KRONIKA_BOOTSTRAP_TOKEN="kro_$(throwaway_secret)"
   KRONIKA_INGEST_TOKEN="$(throwaway_secret)"
+  # The Star Map check asks for the host of the demo, so the daemon stores
+  # entity events, whatever the caller's environment says.
+  export KRONIKA_ENTITY_EVENTS=on
 }
 
 # Bring the Krönika demo up on a fresh volume, run its seed and compare the
@@ -665,7 +673,7 @@ assert_dr() {
 assert_starmap() {
   local rc=0 out
   local -a flags=()
-  [[ $EXT_PEERS -eq 1 ]] && flags+=(--ext-peers)
+  [[ $EXT_PEERS -eq 1 ]] && flags+=(--ext-peers --hosts)
   if [[ $OWN_DAEMON -eq 1 ]]; then
     flags+=(--write)
     # A stack that did not come up is not tried again.

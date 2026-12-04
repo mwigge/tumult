@@ -227,6 +227,28 @@ def with_peer(star, peer, caller):
     return star
 
 
+HOST = "host:4c4c4544004d"
+
+
+def with_host(star, host, liveness, service):
+    """The map with one more host of that liveness, which the service runs
+    on (no edge when the service is None)."""
+    star["nodes"].append(node(host, "host", liveness=liveness))
+    if service is None:
+        return star
+    if not any(n["id"] == service for n in star["nodes"]):
+        star["nodes"].append(node(service, "service"))
+    star["edges"].append({"from": service, "rel": "runs_on", "to": host})
+    return star
+
+
+def host_map(suppressed=0, liveness="live", service="svc:demo-app"):
+    """The map of a daemon that gets the traces of the demo and the host
+    entity events of its collector: the demo map with the database of the
+    demo app, and a host of that liveness that the service runs on."""
+    return with_host(ext_map(suppressed), HOST, liveness, service)
+
+
 class FakeDaemon:
     """Serves a star map and a risk list; a suppress request moves the risk.
     A star that is a function is called with the suppressed count; `later`
@@ -387,6 +409,76 @@ class ExternalPeerCheckTests(unittest.TestCase):
         self.assertEqual(
             re.findall(r'"([^"]+)"', rust[1]), re.findall(r'"([^"]+)"', python[1])
         )
+
+
+LIVE_HOST_OK = f"ok   star map: 1 hosts with liveness live (at least 1) ['{HOST}']"
+NO_LIVE_HOST = "FAIL star map: 0 hosts with liveness live (at least 1)"
+APP_HOST_OK = (
+    f"ok   star map: 1 live hosts that svc:demo-app runs on (at least 1) ['{HOST}']"
+)
+NO_APP_HOST = "FAIL star map: 0 live hosts that svc:demo-app runs on (at least 1)"
+
+
+class HostCheckTests(unittest.TestCase):
+    def test_a_live_host_that_the_demo_app_runs_on_holds(self):
+        with FakeDaemon(star=host_map()) as daemon:
+            result = check(daemon, "--hosts")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        lines = result.stdout.splitlines()
+        self.assertIn(LIVE_HOST_OK, lines)
+        self.assertIn(APP_HOST_OK, lines)
+        self.assertEqual(sum(line.startswith("ok  ") for line in lines), 9, lines)
+
+    def test_without_the_flag_no_host_is_asked_for(self):
+        # A guard: a map with no host passes, as before.
+        with FakeDaemon() as daemon:
+            result = check(daemon)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("host", result.stdout)
+
+    def test_a_map_without_a_live_host_that_the_demo_app_runs_on_fails(self):
+        expired_and_live = with_host(
+            host_map(liveness="expired"), "host:other", "live", None
+        )
+        maps = {
+            "no host": (demo_map(0), NO_LIVE_HOST),
+            "an expired host": (host_map(liveness="expired"), NO_LIVE_HOST),
+            "a gone host": (host_map(liveness="gone"), NO_LIVE_HOST),
+            "a host with no liveness": (host_map(liveness=None), NO_LIVE_HOST),
+            "a live host nothing runs on": (host_map(service=None), LIVE_HOST_OK),
+            "a live host of the runner only": (
+                host_map(service="svc:tumult-mcp"),
+                LIVE_HOST_OK,
+            ),
+            "the demo app on an expired host only": (
+                expired_and_live,
+                "ok   star map: 1 hosts with liveness live (at least 1) ['host:other']",
+            ),
+        }
+        for name, (star, first) in maps.items():
+            with self.subTest(name), FakeDaemon(star=star) as daemon:
+                result = check(daemon, "--hosts")
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            lines = result.stdout.splitlines()
+            self.assertIn(first, lines)
+            self.assertIn(NO_APP_HOST, lines)
+
+    def test_the_map_is_read_again_until_the_host_shows(self):
+        with FakeDaemon(star=demo_map(0), later=host_map()) as daemon:
+            result = check(daemon, "--hosts", wait="30")
+            reads = daemon.reads
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(APP_HOST_OK, result.stdout.splitlines())
+        self.assertGreaterEqual(reads, 2)
+
+    def test_the_hosts_and_the_peers_are_asked_for_together(self):
+        with FakeDaemon(star=host_map()) as daemon:
+            result = check(daemon, "--ext-peers", "--hosts")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        lines = result.stdout.splitlines()
+        self.assertIn(PEER_OK, lines)
+        self.assertIn(APP_HOST_OK, lines)
+        self.assertEqual(sum(line.startswith("ok  ") for line in lines), 11, lines)
 
 
 class StarMapCheckTests(unittest.TestCase):
@@ -706,6 +798,24 @@ class DemoCheckStarMapTests(unittest.TestCase):
         # The seed is judged by its journals, one line for each.
         self.assertRegex(output, r"PASS.*seed — one\.toon")
         self.assertRegex(output, r"PASS.*seed — two\.toon")
+
+    def test_the_daemon_of_its_stack_has_entity_events_on_whatever_the_caller_says(
+        self,
+    ):
+        for given in ({}, {"KRONIKA_ENTITY_EVENTS": "off"}):
+            with (
+                self.subTest(given=given),
+                tempfile.TemporaryDirectory() as directory,
+                FakeDaemon() as daemon,
+            ):
+                checkout = Checkout(directory)
+                port = daemon.url.rsplit(":", 1)[1]
+                process = checkout.start(KRONIKA_HOST_HTTP_PORT=port, **given)
+                output, _ = process.communicate(timeout=120)
+                calls = checkout.calls()
+            self.assertEqual(process.returncode, 0, output)
+            up = next(c for c in calls if verb(c) == "up")
+            self.assertEqual(up["env"].get("KRONIKA_ENTITY_EVENTS"), "on", output)
 
     def test_the_journals_of_the_seed_are_in_a_directory_that_is_removed(self):
         with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
@@ -1126,7 +1236,7 @@ class DemoCheckDrTests(unittest.TestCase):
     ):
         with (
             tempfile.TemporaryDirectory() as directory,
-            FakeDaemon(star=ext_map) as daemon,
+            FakeDaemon(star=host_map) as daemon,
         ):
             checkout = Checkout(directory)
             status, output = checkout.full(daemon)
@@ -1171,7 +1281,7 @@ class DemoCheckDrTests(unittest.TestCase):
     def test_a_failed_dr_line_fails_the_check_and_keeps_the_journals(self):
         with (
             tempfile.TemporaryDirectory() as directory,
-            FakeDaemon(star=ext_map) as daemon,
+            FakeDaemon(star=host_map) as daemon,
         ):
             checkout = Checkout(directory)
             line = "FAIL dr: the stand-in does not hold"
@@ -1237,6 +1347,7 @@ PEER_LINE = (
     "star map: 1 external peers of technology postgresql called by a service "
     "(at least 1) ['ext:orders']"
 )
+HOST_LINE = f"star map: 1 live hosts that svc:demo-app runs on (at least 1) ['{HOST}']"
 
 
 def collector_steps(checkout):
@@ -1256,7 +1367,7 @@ class DemoCheckTracesTests(unittest.TestCase):
     def test_the_traces_of_the_demo_reach_the_daemon_of_its_stack_while_it_runs(self):
         with (
             tempfile.TemporaryDirectory() as directory,
-            FakeDaemon(star=ext_map) as daemon,
+            FakeDaemon(star=host_map) as daemon,
         ):
             checkout = Checkout(directory)
             status, output = checkout.full(daemon)
@@ -1278,7 +1389,20 @@ class DemoCheckTracesTests(unittest.TestCase):
         self.assertEqual(env["KRONIKA_INGEST_TOKEN"], up["env"]["KRONIKA_INGEST_TOKEN"])
         self.assertRegex(output, r"PASS.*collector: the traces of the demo go to")
         self.assertIn(PEER_LINE, output)
+        self.assertIn(HOST_LINE, output)
         self.assertNotIn("FAIL", output)
+
+    def test_a_full_check_fails_on_a_map_without_the_host_of_the_demo_app(self):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            FakeDaemon(star=ext_map) as daemon,
+        ):
+            checkout = Checkout(directory)
+            status, output = checkout.full(daemon)
+        self.assertEqual(status, 1, output)
+        self.assertIn(PEER_LINE, output)
+        self.assertRegex(output, r"FAIL.*star map: 0 hosts with liveness live")
+        self.assertRegex(output, r"FAIL.*star map: 0 live hosts that svc:demo-app")
 
     def test_a_check_of_another_daemon_leaves_the_collector_alone(self):
         with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
@@ -1288,6 +1412,7 @@ class DemoCheckTracesTests(unittest.TestCase):
         self.assertEqual(status, 0, output)
         self.assertFalse([c for c in calls if c["args"][-4:] == COLLECTOR_UP])
         self.assertNotIn("external peer", output)
+        self.assertNotIn("hosts", output)
 
     def test_a_collector_that_takes_no_pipeline_fails_the_check_and_is_set_back(self):
         with (
@@ -1302,6 +1427,7 @@ class DemoCheckTracesTests(unittest.TestCase):
         self.assertLess(routed[0], restored[0])
         self.assertRegex(output, r"FAIL.*collector: .*pipeline to the daemon")
         self.assertNotIn("external peer", output, "the map is not asked for peers")
+        self.assertNotIn("hosts", output, "the map is not asked for hosts")
         self.assertIn("1 check(s) failed", output)
 
     def test_an_interrupted_check_sets_the_collector_back(self):
