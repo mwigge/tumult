@@ -173,7 +173,8 @@ in journal files for one regulation. The mapping is in
 | `--framework <FRAMEWORK>` | `dora`, `nis2`, `pci-dss`, `iso-22301`, `iso-27001`, `soc2` or `basel-iii` |
 | `--sources` | List each mapped control with its source URL and the date it was checked. Needs no journals |
 
-The summary gives the pass rate and the recovery share. The pass rate is
+The summary gives the pass rate and the recovery share. Neither is the
+[compliance score](../reference/kronika-pages.md#the-scores). The pass rate is
 the share of the runs that passed among the runs that passed or failed.
 An aborted or interrupted run proves nothing, so it is in neither part.
 The line says how many runs passed, failed or prove nothing. When no run
@@ -529,6 +530,9 @@ tumult gate payments-api --min-score 70 --max-age-days 30 --env prod
 | `--fail-on <FAIL_ON>` | `fail` | `fail`, `warn` or `never`: which verdicts exit non-zero |
 | `--json` | off | Print the daemon's JSON answer |
 
+The score is the [compliance score](../reference/kronika-pages.md#the-scores)
+of the target, the number the drawer of the Star Map and the digest R1
+show for it.
 The verdict is `fail` below the score or with no run, `warn` on stale
 evidence or a failed experiment, and `pass` otherwise. The command exits
 `0` when the verdict passes `--fail-on`, and `1` when it does not or when
