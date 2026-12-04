@@ -77,15 +77,20 @@ function placeNew(
 }
 
 /**
- * Places for the nodes of `fresh`, a fresh layout of the map after a
- * reload, given `before`, the places of the map on screen. With no node
- * in common the fresh layout is used as it is.
+ * Places for the nodes `ids` of the map after a reload, given `before`,
+ * the places of the map on screen. `layout` lays the new map out afresh.
+ * It runs only when a node is new, as it takes long on a large map. With
+ * no node in common the fresh layout is used as it is.
  */
 export function keepPlaces(
     before: Map<string, Point>,
-    fresh: Map<string, Point>,
+    ids: string[],
+    layout: () => Map<string, Point>,
 ): Map<string, Point> {
-    const ids = [...fresh.keys()];
+    if (ids.every((id) => before.has(id))) {
+        return new Map(ids.map((id): [string, Point] => [id, point(before, id)]));
+    }
+    const fresh = layout();
     const placed = new Map<string, Point>();
     for (const id of ids) {
         if (before.has(id)) placed.set(id, point(before, id));

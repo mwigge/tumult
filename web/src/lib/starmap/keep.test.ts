@@ -6,6 +6,10 @@ import type { LayoutEdge, LayoutNode, Point } from './layout.js';
 
 const map = (entries: [string, Point][]) => new Map<string, Point>(entries);
 
+/** Keep the places of `before` for the nodes of the fresh layout `fresh`. */
+const keep = (before: Map<string, Point>, fresh: Map<string, Point>) =>
+    keepPlaces(before, [...fresh.keys()], () => fresh);
+
 const at = (placed: Map<string, Point>, id: string): Point => {
     const point = placed.get(id);
     if (!point) throw new Error(`${id} is not placed`);
@@ -36,7 +40,28 @@ describe('keepPlaces', () => {
             ['org:', [-80, 30]],
             ['sys:demo/api', [400, 120]],
         ]);
-        expect(keepPlaces(before, fresh)).toEqual(before);
+        expect(keep(before, fresh)).toEqual(before);
+    });
+
+    it('lays nothing out when no node is new', () => {
+        const before = map([
+            ['org:', [0, 0]],
+            ['sys:demo/api', [240, 0]],
+            ['sys:demo/gone', [0, 240]],
+        ]);
+        let layouts = 0;
+        const layout = () => {
+            layouts += 1;
+            return map([]);
+        };
+        const placed = keepPlaces(before, ['sys:demo/api', 'org:'], layout);
+        expect(layouts).toBe(0);
+        expect(placed).toEqual(
+            map([
+                ['sys:demo/api', [240, 0]],
+                ['org:', [0, 0]],
+            ]),
+        );
     });
 
     it('drops a node that left the map', () => {
@@ -49,7 +74,7 @@ describe('keepPlaces', () => {
             ['org:', [0, 0]],
             ['sys:demo/api', [240, 0]],
         ]);
-        const placed = keepPlaces(before, fresh);
+        const placed = keep(before, fresh);
         expect([...placed.keys()].sort()).toEqual(['org:', 'sys:demo/api']);
         expect(at(placed, 'sys:demo/api')).toEqual([240, 0]);
     });
@@ -64,7 +89,7 @@ describe('keepPlaces', () => {
             ['sys:demo/db', [0, 0]],
             ['def:api-kill', [1130, 1000]],
         ]);
-        const placed = keepPlaces(before, fresh);
+        const placed = keep(before, fresh);
         expect(at(placed, 'def:api-kill')).toEqual([630, 500]);
     });
 
@@ -80,7 +105,7 @@ describe('keepPlaces', () => {
             ['below', [400, 0]],
             ['new', [0, 100]],
         ]);
-        const placed = keepPlaces(before, fresh);
+        const placed = keep(before, fresh);
         const [x, y] = at(placed, 'new');
         expect(x).toBe(0);
         expect(y).toBeGreaterThan(100);
@@ -95,7 +120,7 @@ describe('keepPlaces', () => {
             ['cmp:demo/api/web', [0, 150]],
             ['wl:demo/deployment/web', [0, 300]],
         ]);
-        const placed = keepPlaces(before, fresh);
+        const placed = keep(before, fresh);
         expect(at(placed, 'cmp:demo/api/web')).toEqual([500, 650]);
         expect(at(placed, 'wl:demo/deployment/web')).toEqual([500, 800]);
     });
@@ -106,7 +131,7 @@ describe('keepPlaces', () => {
             ['sys:demo/a', [0, 0]],
             ['sys:demo/b', [200, 0]],
         ]);
-        expect(keepPlaces(before, fresh)).toEqual(fresh);
+        expect(keep(before, fresh)).toEqual(fresh);
     });
 
     it('on a real layout, a new system and its experiment crowd no node and move none', () => {
@@ -134,7 +159,7 @@ describe('keepPlaces', () => {
             node('def:cache-flush', 'def'),
         ];
         const more = [...edges, { from: 'sys:demo/session-cache', to: 'def:cache-flush' }];
-        const placed = keepPlaces(before, lay(grown, more));
+        const placed = keep(before, lay(grown, more));
         for (const [id, p] of before) expect(at(placed, id), id).toEqual(p);
         expect(placed.size).toBe(grown.length);
         expect(closest(placed)).toBeGreaterThanOrEqual(1);
@@ -152,8 +177,8 @@ describe('keepPlaces', () => {
             ['n2', [300, 130]],
             ['n3', [150, 260]],
         ];
-        const one = keepPlaces(map(before), map(fresh));
-        const other = keepPlaces(map([...before].reverse()), map([...fresh].reverse()));
+        const one = keep(map(before), map(fresh));
+        const other = keep(map([...before].reverse()), map([...fresh].reverse()));
         for (const id of one.keys()) expect(at(other, id), id).toEqual(at(one, id));
         expect(other.size).toBe(one.size);
     });
