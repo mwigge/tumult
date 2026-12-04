@@ -18,7 +18,7 @@ use tumult_metrics::MetricDef;
 
 use crate::auth::Principal;
 use crate::sql_util::{
-    bound_rows, bucket, built_rows, in_window, internal, invalid_range, parse_interval, windows,
+    bound_rows, bucket, built_rows, in_window, internal, invalid_range, read_bucket, windows,
     with_reader,
 };
 use crate::ApiState;
@@ -46,13 +46,9 @@ pub(crate) async fn timeseries(
     let Some(metric) = params.metric.filter(|m| !m.is_empty()) else {
         return Err(bad("missing query parameter: metric".into()));
     };
-    let interval = params.interval.unwrap_or_else(|| "1h".into());
-    let Some(bucket_s) = parse_interval(&interval) else {
-        return Err(bad(format!(
-            "invalid interval {interval:?}; expected 5m|1h|1d"
-        )));
-    };
     let range = params.range.unwrap_or_else(|| "24h".into());
+    let (interval, bucket_s) = read_bucket(&range, params.interval.as_deref()).map_err(bad)?;
+    let interval = interval.to_string();
     let Some((cur, _)) = windows(&range) else {
         return Err(bad(invalid_range(&range)));
     };
@@ -257,13 +253,9 @@ pub(crate) async fn metrics_query(
     if name.len() > 200 {
         return Err(bad("metric name too long".into()));
     }
-    let interval = params.interval.unwrap_or_else(|| "1h".into());
-    let Some(bucket_s) = parse_interval(&interval) else {
-        return Err(bad(format!(
-            "invalid interval {interval:?}; expected 5m|1h|1d"
-        )));
-    };
     let range = params.range.unwrap_or_else(|| "24h".into());
+    let (interval, bucket_s) = read_bucket(&range, params.interval.as_deref()).map_err(bad)?;
+    let interval = interval.to_string();
     let Some((cur, _)) = windows(&range) else {
         return Err(bad(invalid_range(&range)));
     };
@@ -389,9 +381,9 @@ pub(crate) async fn metrics_query(
 /// the SQL of the metric with no window, and its generator has no predicate
 /// hook: the rows of its table are read through a subquery that keeps
 /// those in the scopes and the window (the table and its time column are
-/// validated `[a-z0-9_.]` identifiers). The values of the metric and of the
-/// scopes are bound in their order, then the two ends of the window. The
-/// width of a bucket stays in the text, as tumult-metrics writes it.
+/// validated `[a-z0-9_.]` identifiers). The values of the metric, the width
+/// of a bucket and the scopes are bound in their order, then the two ends
+/// of the window.
 ///
 /// # Errors
 ///
@@ -659,6 +651,17 @@ mod tests {
             let two = series_sql(&def, 3_600, TOMORROW, &scoped("dev")).unwrap();
 
             assert_eq!(one.sql, two.sql, "{}", def.name);
+        }
+    }
+
+    #[test]
+    fn two_series_of_a_metric_in_buckets_of_different_widths_get_one_statement_text() {
+        let shipped = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../metrics");
+        for def in tumult_metrics::load_dir(&shipped).unwrap() {
+            let seconds = series_sql(&def, 15, TODAY, &scoped("prod")).unwrap();
+            let days = series_sql(&def, 86_400, TODAY, &scoped("prod")).unwrap();
+
+            assert_eq!(seconds.sql, days.sql, "{}", def.name);
         }
     }
 }

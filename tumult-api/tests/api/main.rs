@@ -45,6 +45,7 @@ mod runs;
 mod runs_list;
 mod schedules;
 mod scopes;
+mod short_ranges;
 mod starmap;
 mod starmap_entities;
 mod topology_suggest;

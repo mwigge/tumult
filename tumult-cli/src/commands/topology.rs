@@ -27,9 +27,15 @@ const SUGGEST_ROUTE: &str = "/api/topology/suggest";
 const LAKE_IN_USE_WAYS_OUT: &str = "no topology was suggested: set TUMULT_DAEMON_URL to ask the \
      daemon that holds the lake (GET /api/topology/suggest), or stop that process first";
 
-/// The window of calls `topology suggest` reads: the ranges of the Star Map.
+/// The window of calls `topology suggest` reads: the ranges the API takes.
 #[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SuggestRange {
+    #[value(name = "15m")]
+    QuarterHour,
+    #[value(name = "1h")]
+    Hour,
+    #[value(name = "6h")]
+    SixHours,
     #[value(name = "24h")]
     Day,
     #[value(name = "7d")]
@@ -45,6 +51,9 @@ impl SuggestRange {
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::QuarterHour => "15m",
+            Self::Hour => "1h",
+            Self::SixHours => "6h",
             Self::Day => "24h",
             Self::Week => "7d",
             Self::TwoWeeks => "14d",
@@ -55,13 +64,15 @@ impl SuggestRange {
     /// The length of the window in seconds.
     #[must_use]
     pub fn seconds(self) -> i64 {
-        let days = match self {
-            Self::Day => 1,
-            Self::Week => 7,
-            Self::TwoWeeks => 14,
-            Self::Month => 30,
-        };
-        days * 86_400
+        match self {
+            Self::QuarterHour => 900,
+            Self::Hour => 3_600,
+            Self::SixHours => 21_600,
+            Self::Day => 86_400,
+            Self::Week => 604_800,
+            Self::TwoWeeks => 1_209_600,
+            Self::Month => 2_592_000,
+        }
     }
 }
 

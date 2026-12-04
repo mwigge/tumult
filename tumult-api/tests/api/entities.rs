@@ -418,7 +418,7 @@ async fn the_entity_list_refuses_unknown_filters_and_is_bounded() {
     assert_eq!(status, 400, "{body}");
     assert_eq!(
         body["error"],
-        "invalid range \"1y\"; expected 24h|7d|14d|30d"
+        "invalid range \"1y\"; expected 15m|1h|6h|24h|7d|14d|30d"
     );
 
     let (_, body) = get(&srv.base, "/api/entities?limit=2").await;

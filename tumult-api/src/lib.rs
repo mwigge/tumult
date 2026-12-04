@@ -9,12 +9,15 @@
 //! write paths for runs, schedules, webhooks, gamedays, users and tokens.
 //!
 //! Routes (all under `/api`; reads run against a fresh read-only
-//! connection, mutations ride the daemon's single-writer channel):
+//! connection, mutations ride the daemon's single-writer channel). Every
+//! `range` is one of `15m|1h|6h|24h|7d|14d|30d`, from one table; a
+//! bucketed read takes an `interval` of `15s|1m|5m|1h|1d`, and without one
+//! the bucket of its range (15 s for `15m` up to a day for `7d` and more):
 //!
-//! * `GET /api/overview?range=24h|7d|14d|30d` — KPI cards (value, delta vs the
+//! * `GET /api/overview?range=` — KPI cards (value, delta vs the
 //!   previous equal window, sparkline), runs per day, target-system
 //!   leaderboard, fault injection steps.
-//! * `GET /api/timeseries?metric=<name>&interval=5m|1h|1d&range=…` — any
+//! * `GET /api/timeseries?metric=<name>&interval=&range=` — any
 //!   semantic metric from the metrics directory as a bucketed series.
 //! * `GET /api/experiments?range=&outcome=&target=&fault=&q=` — experiment
 //!   list, newest first. The outcome is one of completed, deviated, failed,

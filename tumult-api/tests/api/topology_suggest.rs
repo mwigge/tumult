@@ -181,7 +181,7 @@ async fn the_range_sets_the_window_and_an_unknown_one_is_refused() {
     assert_eq!(status, 400, "{body}");
     assert_eq!(
         body["error"],
-        Value::from("invalid range \"1y\"; expected 24h|7d|14d|30d")
+        Value::from("invalid range \"1y\"; expected 15m|1h|6h|24h|7d|14d|30d")
     );
 }
 

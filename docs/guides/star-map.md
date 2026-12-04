@@ -192,7 +192,7 @@ score, and nothing is merged. A person decides.
 
 | Parameter | Values | Default |
 |---|---|---|
-| `range` | `24h`, `7d`, `14d`, `30d` | `7d` |
+| `range` | `15m`, `1h`, `6h`, `24h`, `7d`, `14d`, `30d`; the page offers `24h` and longer | `7d` |
 | `env` | one environment; `403` outside your scopes | your scopes |
 | `focus` | a node id, such as `sys:demo/message-queue` | none |
 | `depth` | `1` to `4`, with `focus` | `2` |

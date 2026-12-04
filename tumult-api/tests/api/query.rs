@@ -800,7 +800,7 @@ async fn topology_builds_service_and_target_graph() {
     let (status, body) = get(&srv.base, "/api/topology?range=1y").await;
     assert_eq!(status, 400);
     assert_eq!(
-        body["error"], "invalid range \"1y\"; expected 24h|7d|14d|30d",
+        body["error"], "invalid range \"1y\"; expected 15m|1h|6h|24h|7d|14d|30d",
         "one range table for every endpoint"
     );
     let (status, body) = get(&srv.base, "/api/topology?range=24h").await;

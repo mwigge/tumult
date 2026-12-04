@@ -9,8 +9,12 @@
     import MetaRow from '#lib/components/MetaRow.svelte';
     import Panel from '#lib/components/Panel.svelte';
     import State from '#lib/components/State.svelte';
+    import { keepRange } from '#lib/ranges.js';
 
     const id = $derived(page.params.id ?? '');
+    // The range of the page the trace was opened from: the way back and the
+    // filters of the span drawer keep it.
+    const range = $derived(page.url.searchParams.get('range'));
 
     let detail: TraceDetail | null = $state(null);
     let error: string | null = $state(null);
@@ -50,7 +54,7 @@
 <PageHeader
     title={shown ? shortId(id) : 'Trace'}
     mono={shown}
-    back={shown ? { href: '/traces', label: 'traces' } : undefined}
+    back={shown ? { href: keepRange('/traces', range), label: 'traces' } : undefined}
 >
     {#if shown && experiment?.experiment_id}
         <a href="/experiments/{experiment.experiment_id}"
@@ -104,7 +108,7 @@
     </Panel>
 
     {#if selected}
-        <SpanDrawer span={selected} logs={detail.logs} onclose={() => (selected = null)} />
+        <SpanDrawer span={selected} logs={detail.logs} {range} onclose={() => (selected = null)} />
     {/if}
 {/if}
 

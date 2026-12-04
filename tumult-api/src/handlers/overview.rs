@@ -1,7 +1,7 @@
 //! `GET /api/overview` — KPI cards, experiments per day, target
 //! leaderboard, fault injection steps.
 
-use crate::error::ApiError;
+use crate::error::{bad_request, ApiError};
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
@@ -15,7 +15,7 @@ use tumult_lake::scope;
 
 use crate::auth::Principal;
 use crate::sql_util::{
-    bucket, built_rows, env_trace_exists, in_window, invalid_range, ratio_series,
+    bucket, built_rows, env_trace_exists, in_window, invalid_range, ratio_series, read_bucket,
     run_pass_rate_sql, scalar, series, windows, with_reader,
 };
 use crate::ApiState;
@@ -321,8 +321,8 @@ pub(crate) async fn overview(
             .into_response()
             .into());
     };
-    // Short ranges get hourly sparkline buckets, longer ones daily.
-    let bucket_s: i64 = if range == "24h" { 3_600 } else { 86_400 };
+    // The sparklines have the buckets of the range.
+    let (_, bucket_s) = read_bucket(&range, None).map_err(bad_request)?;
     let scopes = principal.env_scopes.clone();
 
     let body = with_reader(&state.db_path, move |reader| {

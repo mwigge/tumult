@@ -12,10 +12,13 @@ use tumult_lake::scope;
 
 use crate::auth::Principal;
 use crate::sql_util::{
-    attr_wheres, bucket, built_rows, in_window, internal, invalid_range, parse_interval, windows,
+    attr_wheres, bucket, built_rows, in_window, internal, invalid_range, read_bucket, windows,
     with_reader,
 };
 use crate::ApiState;
+
+/// The range of a request that names none: the last day.
+const DEFAULT_RANGE: &str = "24h";
 
 // ---------------------------------------------------------------------------
 // GET /api/logs + /api/logs/volume
@@ -59,7 +62,7 @@ struct LogFilters<'a> {
 ///
 /// The message of the `400` answer for a range the API does not take.
 fn log_window(range: Option<&str>) -> Result<(i64, i64), String> {
-    let range = range.unwrap_or("24h");
+    let range = range.unwrap_or(DEFAULT_RANGE);
     windows(range)
         .map(|(cur, _)| cur)
         .ok_or_else(|| invalid_range(range))
@@ -141,13 +144,10 @@ pub(crate) async fn logs_volume(
     Extension(principal): Extension<Principal>,
     Query(params): Query<LogsVolumeParams>,
 ) -> Result<Json<Value>, ApiError> {
-    let interval = params.interval.unwrap_or_else(|| "1h".into());
-    let Some(bucket_s) = parse_interval(&interval) else {
-        return Err(bad_request(format!(
-            "invalid interval {interval:?}; expected 5m|1h|1d"
-        )));
-    };
-    let window = log_window(params.range.as_deref()).map_err(bad_request)?;
+    let range = params.range.as_deref().unwrap_or(DEFAULT_RANGE);
+    let (interval, bucket_s) =
+        read_bucket(range, params.interval.as_deref()).map_err(bad_request)?;
+    let window = log_window(Some(range)).map_err(bad_request)?;
     let filters = LogFilters {
         severity: params.severity.as_deref(),
         service: params.service.as_deref(),

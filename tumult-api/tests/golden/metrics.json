@@ -81,15 +81,15 @@
       "metric": "mttr",
       "description": "Mean time to recovery across experiment runs.",
       "unit": "seconds",
-      "interval": "1h",
+      "interval": "1d",
       "range": "7d",
       "points": [
         {
-          "bucket_s": "bucket of anchor -72",
+          "bucket_s": "bucket of anchor -3",
           "value": 40.0
         },
         {
-          "bucket_s": "bucket of anchor -24",
+          "bucket_s": "bucket of anchor -1",
           "value": 18.0
         },
         {
@@ -150,7 +150,7 @@
     "scopes": [],
     "status": 400,
     "body": {
-      "error": "invalid interval \"2h\"; expected 5m|1h|1d"
+      "error": "invalid interval \"2h\"; expected 15s|1m|5m|1h|1d"
     }
   },
   {
@@ -158,7 +158,7 @@
     "scopes": [],
     "status": 400,
     "body": {
-      "error": "invalid range \"1y\"; expected 24h|7d|14d|30d"
+      "error": "invalid range \"1y\"; expected 15m|1h|6h|24h|7d|14d|30d"
     }
   },
   {
@@ -171,7 +171,7 @@
       "metric": "experiment_count",
       "description": "Count of experiment runs in the window, per experiment.",
       "unit": "count",
-      "interval": "1h",
+      "interval": "1d",
       "range": "7d",
       "points": [
         {
@@ -451,7 +451,7 @@
     "body": {
       "name": "tumult.experiments.total",
       "type": "sum",
-      "interval": "1h",
+      "interval": "1d",
       "range": "7d",
       "group_by": null,
       "series": [
@@ -459,11 +459,11 @@
           "group": null,
           "points": [
             {
-              "ts": "bucket of anchor -72",
+              "ts": "bucket of anchor -3",
               "v": 1.0
             },
             {
-              "ts": "bucket of anchor -24",
+              "ts": "bucket of anchor -1",
               "v": 1.0
             },
             {
@@ -504,7 +504,7 @@
     "scopes": [],
     "status": 400,
     "body": {
-      "error": "invalid interval \"2h\"; expected 5m|1h|1d"
+      "error": "invalid interval \"2h\"; expected 15s|1m|5m|1h|1d"
     }
   },
   {

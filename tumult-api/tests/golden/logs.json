@@ -1016,7 +1016,7 @@
     "scopes": [],
     "status": 400,
     "body": {
-      "error": "invalid range \"1y\"; expected 24h|7d|14d|30d"
+      "error": "invalid range \"1y\"; expected 15m|1h|6h|24h|7d|14d|30d"
     }
   },
   {
@@ -1506,7 +1506,7 @@
     "scopes": [],
     "status": 400,
     "body": {
-      "error": "invalid interval \"2h\"; expected 5m|1h|1d",
+      "error": "invalid interval \"2h\"; expected 15s|1m|5m|1h|1d",
       "rows": null
     }
   },
@@ -1515,7 +1515,7 @@
     "scopes": [],
     "status": 400,
     "body": {
-      "error": "invalid range \"1y\"; expected 24h|7d|14d|30d",
+      "error": "invalid range \"1y\"; expected 15m|1h|6h|24h|7d|14d|30d",
       "rows": null
     }
   },

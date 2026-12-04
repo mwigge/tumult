@@ -304,8 +304,9 @@ pub fn to_sql(
 ///
 /// The bucket expression is derived inside a subquery so the definition's own
 /// `time_col` filter still applies to raw rows; everything interpolated is
-/// either validated by [`validate`] or the integer `bucket_ns`, and the
-/// strings of the conditions are bound in `binds`.
+/// validated by [`validate`]. The strings of the conditions and the width
+/// of a bucket are bound in `binds`, so a series of any width has one
+/// statement text.
 ///
 /// # Errors
 /// Same as [`to_sql`].
@@ -355,8 +356,9 @@ pub fn to_sql_bucketed(
             dims.join(", ")
         )
     };
+    let width = format!("CAST({} AS BIGINT)", binds.text(&bucket_ns.to_string()));
     Ok(format!(
-        "SELECT ({} // {bucket_ns}) * {bucket_ns} // 1000000000 AS bucket_s{select_dims}, \
+        "SELECT ({} // {width}) * {width} // 1000000000 AS bucket_s{select_dims}, \
          {measure_sql} AS value\nFROM {}{where_sql}{group_sql}",
         def.time_col, def.source_table
     ))
@@ -520,19 +522,39 @@ measure: { type: count }
 
     #[test]
     fn bucketed_series_compiles() {
+        let mut binds = Binds::new();
         let sql = to_sql_bucketed(
             &pass_rate_def(),
             3_600_000_000_000,
             &[],
             Some((10, 20)),
-            &mut Binds::new(),
+            &mut binds,
         )
         .unwrap();
-        assert!(sql
-            .contains("SELECT (ts_ns // 3600000000000) * 3600000000000 // 1000000000 AS bucket_s"));
+        let width = format!("CAST(${} AS BIGINT)", binds.params().len());
+        assert!(sql.contains(&format!(
+            "SELECT (ts_ns // {width}) * {width} // 1000000000 AS bucket_s"
+        )));
         assert!(sql.contains("AS value\nFROM spans"));
         assert!(sql.contains("ts_ns >= 10"));
         assert!(sql.contains("GROUP BY bucket_s\nORDER BY bucket_s"));
+    }
+
+    #[test]
+    fn the_width_of_a_bucket_is_bound_and_never_written_into_the_statement() {
+        let series = |bucket_ns: i64| {
+            let mut binds = Binds::new();
+            let sql = to_sql_bucketed(&pass_rate_def(), bucket_ns, &[], None, &mut binds).unwrap();
+            (sql, binds.params().to_vec())
+        };
+
+        let (seconds, seconds_binds) = series(15_000_000_000);
+        let (days, days_binds) = series(86_400_000_000_000);
+
+        assert_eq!(seconds, days);
+        assert!(!seconds.contains("15000000000"), "{seconds}");
+        assert_eq!(seconds_binds.last().unwrap(), "15000000000");
+        assert_eq!(days_binds.last().unwrap(), "86400000000000");
     }
 
     #[test]

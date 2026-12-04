@@ -664,17 +664,19 @@ fn visit(value: &mut Value, f: &mut impl FnMut(&str, &mut Value)) {
     }
 }
 
-/// The width in seconds of the bucket `interval` of a request, or
-/// `default` when it names none.
-pub fn interval_s(query: &str, default: i64) -> i64 {
-    let interval = query
-        .split('&')
-        .find_map(|pair| pair.strip_prefix("interval="));
-    match interval {
-        Some("5m") => 300,
-        Some("1h") => 3_600,
-        Some("1d") => 86_400,
-        _ => default,
+/// The width in seconds of the bucket `interval` of a request. A request
+/// that names none has the bucket of its range: a day for a week or more,
+/// an hour for the day of a request with no range.
+pub fn interval_s(query: &str) -> i64 {
+    let value = |key: &str| query.split('&').find_map(|pair| pair.strip_prefix(key));
+    let own = match value("range=") {
+        Some("7d" | "14d" | "30d") => "1d",
+        _ => "1h",
+    };
+    match value("interval=").unwrap_or(own) {
+        "5m" => 300,
+        "1d" => 86_400,
+        _ => 3_600,
     }
 }
 

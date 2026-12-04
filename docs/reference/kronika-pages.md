@@ -64,6 +64,48 @@ Two more scores run from 0 to 1 and belong to one run:
 - **Agentic score** (agentic runs). The share of contracts that passed,
   weighted by their severity.
 
+## Time ranges
+
+A page with a time range keeps it in the URL, such as `/traces?range=15m`,
+so a link to the page opens the same window.
+
+| Page | Ranges |
+|---|---|
+| Logs, Traces | `15m`, `1h`, `6h`, `24h`, `7d`, `14d` |
+| Overview, Experiments, Metrics, Scores | `24h`, `7d`, `14d` |
+| Star Map | `24h`, `7d`, `14d`, `30d` |
+| Performance | `24h`, `7d`, `30d`, `90d` |
+
+- Logs and Traces read the raw log records and spans, so a short range is
+  exact. A trace you open from either page keeps the range. Its link back
+  and the filters of its span drawer return to the same window.
+- The other pages show runs, scores and evidence. A run takes minutes, and
+  a few minutes hold hardly one, so these pages start at a day. The DORA
+  page, the reports and the performance baselines read days and months.
+- The Metrics page has a bucket control of its own: `5m`, `1h` or `1d`.
+
+The API takes `15m`, `1h`, `6h`, `24h`, `7d`, `14d` and `30d` on every
+endpoint with a `range`. It refuses any other range with a `400`, such as
+`invalid range "5m"; expected 15m|1h|6h|24h|7d|14d|30d`. A change against
+the period before compares a range with the range just before it, of the
+same length: the last 15 minutes with the 15 minutes before them.
+
+A chart over a range is cut into buckets. Each range has one bucket width:
+
+| Range | Bucket |
+|---|---|
+| `15m` | 15 seconds |
+| `1h` | 1 minute |
+| `6h` | 5 minutes |
+| `24h` | 1 hour |
+| `7d`, `14d`, `30d` | 1 day |
+
+`GET /api/logs/volume`, `GET /api/timeseries` and `GET /api/metrics/query`
+take an `interval` of `15s`, `1m`, `5m`, `1h` or `1d`. Without one, they use
+the bucket of the range. `GET /api/forecast` and `GET /api/perf` keep ranges
+of their own: see [Forecasting](../guides/forecasting.md) and
+[Performance regression](../guides/performance-regression.md).
+
 ## Evidence and intelligence
 
 ### Overview
@@ -727,6 +769,9 @@ log records that came in over OTLP and OTel-Arrow.
 
 ![Logs](../images/3.0/screenshots/logs.png)
 
+- **Ranges:** `15m`, `1h`, `6h`, `24h`, `7d` and `14d`. The bars of the
+  volume are 15 seconds wide over 15 minutes, 1 minute over an hour and 5
+  minutes over 6 hours. See [Time ranges](#time-ranges).
 - **API:** `GET /api/logs`, `GET /api/logs/volume`.
 
 ### Traces
@@ -736,6 +781,9 @@ table, and a waterfall per trace with a span drawer.
 
 ![Traces](../images/3.0/screenshots/traces.png)
 
+- **Ranges:** `15m`, `1h`, `6h`, `24h`, `7d` and `14d`. A trace you open
+  keeps the range: `/traces/{id}?range=15m`. Its link back and the filters
+  of its span drawer go to the traces of the same range.
 - **API:** `GET /api/traces`, `GET /api/traces/durations`,
   `GET /api/traces/{id}`, `GET /api/experiments/windows`.
 

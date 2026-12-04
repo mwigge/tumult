@@ -25,28 +25,73 @@ pub(crate) fn now_ns() -> i64 {
         .map_or(0, |d| d.as_nanos() as i64)
 }
 
-/// Every `range` the API accepts with its length in seconds. One table
-/// for every endpoint, so a page never offers a window its neighbour
-/// refuses.
-pub(crate) const RANGES: [(&str, i64); 4] = [
-    ("24h", 86_400),
-    ("7d", 7 * 86_400),
-    ("14d", 14 * 86_400),
-    ("30d", 30 * 86_400),
+/// Every `range` the API accepts, shortest first, with its length in
+/// seconds and the [`INTERVALS`] bucket a chart over it is cut into. One
+/// table for every endpoint, so a page never offers a window its
+/// neighbour refuses, and a chart of a range has the same bars on every
+/// page: from 7 bars for a week to 72 for 6 hours.
+pub(crate) const RANGES: [(&str, i64, &str); 7] = [
+    ("15m", 15 * 60, "15s"),
+    ("1h", 3_600, "1m"),
+    ("6h", 6 * 3_600, "5m"),
+    ("24h", 86_400, "1h"),
+    ("7d", 7 * 86_400, "1d"),
+    ("14d", 14 * 86_400, "1d"),
+    ("30d", 30 * 86_400, "1d"),
+];
+
+/// Every `interval` a bucketed read accepts, with its width in seconds.
+pub(crate) const INTERVALS: [(&str, i64); 5] = [
+    ("15s", 15),
+    ("1m", 60),
+    ("5m", 300),
+    ("1h", 3_600),
+    ("1d", 86_400),
 ];
 
 /// A [`RANGES`] token → seconds.
 pub(crate) fn parse_range(range: &str) -> Option<i64> {
     RANGES
         .iter()
-        .find(|(token, _)| *token == range)
-        .map(|(_, seconds)| *seconds)
+        .find(|(token, ..)| *token == range)
+        .map(|(_, seconds, _)| *seconds)
+}
+
+/// The tokens of [`RANGES`] as a refusal names them, such as `15m|1h`.
+pub(crate) fn range_tokens() -> String {
+    let accepted: Vec<&str> = RANGES.iter().map(|(token, ..)| *token).collect();
+    accepted.join("|")
 }
 
 /// The one message for a `range` outside [`RANGES`].
 pub(crate) fn invalid_range(range: &str) -> String {
-    let accepted: Vec<&str> = RANGES.iter().map(|(token, _)| *token).collect();
-    format!("invalid range {range:?}; expected {}", accepted.join("|"))
+    format!("invalid range {range:?}; expected {}", range_tokens())
+}
+
+/// The bucket of a bucketed read over `range`: the `interval` the request
+/// names, else the one [`RANGES`] gives the range. Its token and its width
+/// in seconds.
+///
+/// # Errors
+///
+/// The message of the `400` answer for a range outside [`RANGES`], an
+/// interval outside [`INTERVALS`], or more than [`MAX_BUCKETS`] buckets.
+pub(crate) fn read_bucket<'a>(
+    range: &str,
+    interval: Option<&'a str>,
+) -> Result<(&'a str, i64), String> {
+    let Some((_, length, own)) = RANGES.iter().find(|(token, ..)| *token == range) else {
+        return Err(invalid_range(range));
+    };
+    let interval = interval.unwrap_or(own);
+    let seconds = parse_interval(interval).ok_or_else(|| invalid_interval(interval))?;
+    let buckets = length / seconds;
+    if buckets > MAX_BUCKETS {
+        return Err(format!(
+            "interval {interval:?} over range {range:?} gives {buckets} buckets; at most {MAX_BUCKETS}"
+        ));
+    }
+    Ok((interval, seconds))
 }
 
 /// How far before a window a parent span may start and still be joined to
@@ -69,14 +114,25 @@ pub(crate) fn env_segment_sql(expr: &str) -> String {
     )
 }
 
-/// `5m` / `1h` / `1d` → seconds.
+/// The most buckets one read cuts its range into: five minutes over
+/// thirty days, the finest the API took before the short ranges.
+pub(crate) const MAX_BUCKETS: i64 = 30 * 288;
+
+/// An [`INTERVALS`] token → seconds.
 pub(crate) fn parse_interval(interval: &str) -> Option<i64> {
-    match interval {
-        "5m" => Some(300),
-        "1h" => Some(3_600),
-        "1d" => Some(86_400),
-        _ => None,
-    }
+    INTERVALS
+        .iter()
+        .find(|(token, _)| *token == interval)
+        .map(|(_, seconds)| *seconds)
+}
+
+/// The one message for an `interval` outside [`INTERVALS`].
+pub(crate) fn invalid_interval(interval: &str) -> String {
+    let accepted: Vec<&str> = INTERVALS.iter().map(|(token, _)| *token).collect();
+    format!(
+        "invalid interval {interval:?}; expected {}",
+        accepted.join("|")
+    )
 }
 
 /// Window `[from, to)` for `range` ending at now, and the previous equal
@@ -378,4 +434,52 @@ pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
             .join(" AND ")
         ),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_range_is_cut_into_buckets_that_give_a_chart_seven_bars_or_more() {
+        for (range, seconds, interval) in RANGES {
+            let width = parse_interval(interval).expect("a bucket of the intervals");
+
+            assert!(seconds / width >= 7, "{range} in buckets of {interval}");
+            assert!(seconds / width <= 72, "{range} in buckets of {interval}");
+        }
+    }
+
+    #[test]
+    fn a_read_takes_at_most_as_many_buckets_as_five_minutes_over_thirty_days() {
+        assert_eq!(read_bucket("30d", Some("5m")), Ok(("5m", 300)));
+        assert_eq!(read_bucket("6h", Some("15s")), Ok(("15s", 15)));
+
+        let refused = read_bucket("30d", Some("15s")).expect_err("too many buckets");
+
+        assert_eq!(
+            refused,
+            "interval \"15s\" over range \"30d\" gives 172800 buckets; at most 8640"
+        );
+        assert!(read_bucket("7d", Some("1m")).is_err());
+    }
+
+    #[test]
+    fn the_ranges_come_shortest_first() {
+        let lengths: Vec<i64> = RANGES.iter().map(|(_, seconds, _)| *seconds).collect();
+
+        assert!(lengths.is_sorted(), "{lengths:?}");
+        assert_eq!(range_tokens(), "15m|1h|6h|24h|7d|14d|30d");
+    }
+
+    #[test]
+    fn the_window_before_a_range_is_as_long_as_the_range_and_ends_where_it_starts() {
+        for (range, seconds, _) in RANGES {
+            let ((from, to), (before_from, before_to)) = windows(range).expect("a range");
+
+            assert_eq!(to - from, seconds * 1_000_000_000, "{range}");
+            assert_eq!(before_to, from, "{range}");
+            assert_eq!(before_to - before_from, seconds * 1_000_000_000, "{range}");
+        }
+    }
 }

@@ -12,7 +12,9 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::auth::Principal;
-use crate::sql_util::{internal, invalid_range, now_ns, parse_range, windows, with_reader};
+use crate::sql_util::{
+    internal, invalid_range, now_ns, parse_range, range_tokens, windows, with_reader,
+};
 use crate::ApiState;
 
 // ---------------------------------------------------------------------------
@@ -206,7 +208,7 @@ pub(crate) struct ScoresQuery {
     range: Option<String>,
 }
 
-/// `GET /api/scores?range=24h|7d|14d|30d` — compliance scorecard as of now,
+/// `GET /api/scores?range=` (`sql_util::RANGES`) — compliance scorecard as of now,
 /// with the portfolio delta against the previous equal window (`null` when
 /// nothing was on record at the start of the window). With nothing on
 /// record now, `portfolio` is `null` and `band` is `unknown`. Scoped
@@ -244,7 +246,7 @@ pub(crate) struct TreeParams {
     range: Option<String>,
 }
 
-/// `GET /api/scores/tree?node=<path>&range=24h|7d|14d|30d` — org rollup for one
+/// `GET /api/scores/tree?node=<path>&range=` (`sql_util::RANGES`) — org rollup for one
 /// node: criticality-weighted score recomputed from all leaves in its
 /// subtree, coverage, a period sparkline, and one level of child rollups.
 /// With no scored leaf, `score` is `null` and `band` is `unknown`; `delta`
@@ -430,7 +432,7 @@ pub(crate) async fn generate_report_v2(
         None => 7 * 86_400 * 1_000_000_000i64,
         Some(p) => match parse_range(p) {
             Some(secs) => secs * 1_000_000_000,
-            None => return Err(bad("period must be one of 24h|7d|14d|30d".into())),
+            None => return Err(bad(format!("period must be one of {}", range_tokens()))),
         },
     };
     if kind == tumult_compliance::TemplateKind::GameDay
