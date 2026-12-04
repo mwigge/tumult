@@ -1098,6 +1098,177 @@ test('changing the focus resets zoom and centre', async ({ page }) => {
     await expect.poll(async () => (await mirror(page))?.zoom).toBe(1);
 });
 
+// One more system, as a reload finds it after new telemetry.
+const SEARCH = 'sys:demo/search';
+const grown = {
+    nodes: [...nodes, node(SEARCH, 'system', 'search', 'ent:cif-0001')],
+    edges: [...edges, edge(SEARCH, 'implements', 'ent:cif-0001')],
+};
+
+/**
+ * The star map API answers the first load with the map of this spec, and
+ * every later load with `later` on top of it, or with a 500 when `later`
+ * is null. A later answer waits for `hold` when one is given. Returns the
+ * URL of each load.
+ */
+async function reloads(page: Page, later: object | null, hold?: Promise<void>) {
+    const loads: URL[] = [];
+    await page.route(
+        (url) => url.pathname === '/api/starmap',
+        async (route) => {
+            const url = new URL(route.request().url());
+            loads.push(url);
+            const first = loads.length === 1;
+            if (!first && hold) await hold;
+            if (!first && later === null) {
+                await route.fulfill({
+                    status: 500,
+                    contentType: 'application/json',
+                    body: JSON.stringify({ error: 'the lake is busy' }),
+                });
+                return;
+            }
+            const body = { ...starmap(url.searchParams), ...(first ? {} : later) };
+            await route.fulfill({
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify(body),
+            });
+        },
+    );
+    return loads;
+}
+
+const placesOf = async (page: Page) =>
+    new Map((await graph(page)).data.map((d) => [d.id, [d.x, d.y]]));
+
+const drawnCount = async (page: Page) => (await graph(page)).data.length;
+
+test('the refresh button reloads the map: a new node shows and the others keep their place', async ({
+    page,
+}) => {
+    await mock(page, []);
+    const loads = await reloads(page, grown);
+    await page.goto('/starmap?range=14d&lens=risk');
+    await drawn(page);
+    const before = await placesOf(page);
+    expect(before.has(SEARCH)).toBe(false);
+    const box = await page.locator('[data-chart="starmap"]').boundingBox();
+    if (!box) throw new Error('the chart has no box');
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, -600);
+    await expect.poll(async () => (await mirror(page))?.zoom ?? 1).toBeGreaterThan(1);
+
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect.poll(() => drawnCount(page)).toBe(nodes.length + 1);
+    expect(loads).toHaveLength(2);
+    expect(loads[1].searchParams.get('range')).toBe('14d');
+    const after = await placesOf(page);
+    expect(after.has(SEARCH)).toBe(true);
+    for (const [id, at] of before) expect(after.get(id), id).toEqual(at);
+    // A reload is the same view: the zoom of the user stays.
+    expect((await drawn(page)).zoom).toBeGreaterThan(1);
+});
+
+test('the refresh button is reached from the keyboard and shows a load that runs', async ({
+    page,
+}) => {
+    await mock(page, []);
+    let release = () => {};
+    const hold = new Promise<void>((done) => {
+        release = done;
+    });
+    const loads = await reloads(page, grown, hold);
+    await page.goto('/starmap');
+    await drawn(page);
+    await expect(page.getByTestId('starmap-updated')).toHaveText(/^Updated \d\d:\d\d:\d\d$/);
+
+    // The button comes after the time range in the order of the keyboard.
+    await page.getByRole('button', { name: '30d', exact: true }).focus();
+    await page.keyboard.press('Tab');
+    const refresh = page.getByRole('button', { name: 'Refresh' });
+    await expect(refresh).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(refresh).toHaveText('Refreshing…');
+    await expect(refresh).toBeDisabled();
+    await page.keyboard.press('Enter');
+    await refresh.click({ force: true });
+    expect(loads).toHaveLength(2);
+
+    release();
+    await expect.poll(() => drawnCount(page)).toBe(nodes.length + 1);
+    await expect(refresh).toHaveText('Refresh');
+    await expect(refresh).toBeEnabled();
+    await expect(refresh).toBeFocused();
+    expect(loads).toHaveLength(2);
+});
+
+test('a failed reload keeps the last map and says so quietly', async ({ page }) => {
+    await mock(page, []);
+    const loads = await reloads(page, null);
+    await page.goto('/starmap');
+    await drawn(page);
+    const updated = page.getByTestId('starmap-updated');
+    const shown = await updated.textContent();
+
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect.poll(() => loads.length).toBe(2);
+    await expect(page.getByRole('status').filter({ hasText: 'reload failed' })).toBeVisible();
+    await expect(page.getByText('Failed to load the star map')).toHaveCount(0);
+    expect(await drawnCount(page)).toBe(nodes.length);
+    await expect(updated).toHaveText(shown ?? '');
+});
+
+test('the map reloads by itself every 30 seconds, and not while the page is hidden', async ({
+    page,
+}) => {
+    await page.clock.install();
+    await mock(page, []);
+    const loads = await reloads(page, grown);
+    await page.goto('/starmap?range=30d');
+    await drawn(page);
+
+    await page.clock.runFor(30_000);
+    await expect.poll(() => drawnCount(page)).toBe(nodes.length + 1);
+    expect(loads[1].searchParams.get('range')).toBe('30d');
+
+    // A hidden page asks nothing of the daemon ...
+    const visible = (shown: boolean) =>
+        page.evaluate((hidden) => {
+            Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+            document.dispatchEvent(new Event('visibilitychange'));
+        }, !shown);
+    await visible(false);
+    await page.clock.runFor(90_000);
+    expect(loads).toHaveLength(2);
+
+    // ... and reloads at once when it is shown again.
+    await visible(true);
+    await page.clock.runFor(1);
+    await expect.poll(() => loads.length).toBe(3);
+});
+
+test('a reload keeps the selected node and its drawer, without loading the drawer again', async ({
+    page,
+}) => {
+    const seen: URL[] = [];
+    await mock(page, seen);
+    await reloads(page, grown);
+    await page.goto('/starmap?sel=sys%3Ademo%2Fmessage-queue');
+    await drawn(page);
+    const drawer = page.getByRole('dialog', { name: 'message-queue' });
+    await expect(drawer).toContainText('queue-dependency-loss');
+    const asked = () => seen.filter((u) => u.pathname === '/api/experiments').length;
+    const before = asked();
+
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect.poll(() => drawnCount(page)).toBe(nodes.length + 1);
+    await expect(drawer).toBeVisible();
+    await expect(drawer).toContainText('queue-dependency-loss');
+    await expect(page).toHaveURL(/sel=sys%3Ademo%2Fmessage-queue/);
+    expect(asked()).toBe(before);
+});
+
 test('charts are not mirrored unless a test asked for it', async ({ page }) => {
     await mock(page, [], false);
     await page.goto('/starmap');
