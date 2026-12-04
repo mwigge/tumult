@@ -326,7 +326,7 @@ PY
 # span_landed: the span of send_span is stored with the host.id of the
 # machine id, the one the host entity has.
 span_landed() {
-  fetch "/api/traces?range=1h&service=$SERVICE&attr=host.id=$HOST_ID" traces.json \
+  fetch "/api/traces?range=24h&service=$SERVICE&attr=host.id=$HOST_ID" traces.json \
     && py 'assert d["count"] == 1 and d["traces"][0]["trace_id"] == a[0], d' "$TRACE_ID" <"$WORK/$PHASE/traces.json"
 }
 # star_map: the Star Map as the lake holds it now, not from its cache.
