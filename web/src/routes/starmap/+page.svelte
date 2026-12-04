@@ -5,8 +5,10 @@
     // `layoutStar` and `spread`, so the map looks the same on every load. Range,
     // environment, lens, selection and focus live in the URL. The canvas
     // cannot be reached from the keyboard, so the same nodes are also a
-    // list of buttons below it.
-    import { onMount, tick } from 'svelte';
+    // list of buttons below it. The map reloads every 30 seconds while the
+    // page is visible, and on the Refresh button. A reload keeps each node
+    // where it was (`keepPlaces`); only a new node gets a new place.
+    import { onMount, tick, untrack } from 'svelte';
     import { page } from '$app/state';
     import { goto } from '$app/navigation';
     import { api } from '#lib/api.js';
@@ -18,6 +20,7 @@
     import { chartTheme, chartTokens, followTheme } from '#lib/echarts.js';
     import type { ChartTheme, EChartsCoreOption } from '#lib/echarts.js';
     import { spread } from '#lib/starmap/force.js';
+    import { keepPlaces } from '#lib/starmap/keep.js';
     import { layoutStar } from '#lib/starmap/layout.js';
     import type { Point } from '#lib/starmap/layout.js';
     import { listNodes } from '#lib/starmap/list.js';
@@ -32,6 +35,8 @@
     } from '#lib/starmap/option.js';
     import type { Rect } from '#lib/starmap/option.js';
     import { RANGES } from '#lib/ranges.js';
+    import { clockTime, everyWhileVisible, REFRESH_MS } from '#lib/refresh.js';
+    import type { Ticker } from '#lib/refresh.js';
     import { tipFormatter } from '#lib/tooltip.js';
     import type { Tip } from '#lib/tooltip.js';
     import { LENSES, edgeTooltipHtml, spineTooltipHtml, tooltipHtml } from '#lib/starmap/style.js';
@@ -56,6 +61,17 @@
     let map = $state<StarMap | null>(null);
     let error = $state<string | null>(null);
     let loading = $state(false);
+    // The load that runs is a reload of the timer, which the page does not show.
+    let quietly = $state(false);
+    const busy = $derived(loading && !quietly);
+    // When the map on screen was loaded, and why the last reload of it failed.
+    let loadedAt: Date | null = $state(null);
+    let stale: string | null = $state(null);
+    // The query of the map on screen, and the number of the latest load:
+    // the answer to an older load is dropped.
+    let shownKey = '';
+    let latest = 0;
+    let ticker: Ticker | null = null;
     let positions: Map<string, Point> = $state.raw(new Map());
     // Environments seen so far, so the filter keeps its choices once one is set.
     let envs: string[] = $state([]);
@@ -80,32 +96,72 @@
         return spread(nodes, edges, layoutStar(nodes, edges));
     }
 
+    const ids = (m: StarMap) => m.nodes.map((n) => n.id);
+
     function remember(m: StarMap) {
         const seen = [...envs, m.env, ...m.nodes.map((n) => n.env)];
         const known = seen.filter((e): e is string => Boolean(e));
         envs = known.filter((e, i) => known.indexOf(e) === i).sort();
     }
 
-    $effect(() => {
-        const params = { range, env, focus, depth: focus ? depth : '' };
-        let cancelled = false;
+    /** What the map is asked for: the range, environment, focus and depth of the URL. */
+    function query(): Record<string, string> {
+        return { range, env, focus, depth: focus ? depth : '' };
+    }
+
+    /**
+     * Load the map for `params`. When the screen shows the map of the same
+     * query, a node keeps its place, and a failure keeps the map and only
+     * says so. Another query lays the map out afresh. A reload of the
+     * timer (`quiet`) changes nothing on screen until its answer is in.
+     */
+    function load(params: Record<string, string>, quiet: boolean) {
+        const key = new URLSearchParams(params).toString();
+        const again = key === shownKey && error === null;
+        const ticket = ++latest;
         loading = true;
-        error = null;
+        quietly = quiet;
+        if (!quiet && !again) error = null;
+        ticker?.restart();
         api.starmap(params)
             .then((m) => {
-                if (cancelled) return;
-                positions = place(m);
+                if (ticket !== latest) return;
+                positions = again ? keepPlaces(positions, ids(m), () => place(m)) : place(m);
+                shownKey = key;
                 remember(m);
                 map = m;
+                loadedAt = new Date();
+                error = null;
+                stale = null;
                 loading = false;
             })
             .catch((e: unknown) => {
-                if (cancelled) return;
-                error = String(e);
+                if (ticket !== latest) return;
                 loading = false;
+                if (again) stale = String(e);
+                else error = String(e);
             });
+    }
+
+    /** Load the map on screen again. A load that runs already is shown, not sent twice. */
+    function reload(quiet: boolean) {
+        if (loading) {
+            if (!quiet) quietly = false;
+            return;
+        }
+        load(query(), quiet);
+    }
+
+    onMount(() => {
+        ticker = everyWhileVisible(() => reload(true), REFRESH_MS);
+        return () => ticker?.stop();
+    });
+
+    $effect(() => {
+        const params = query();
+        untrack(() => load(params, false));
         return () => {
-            cancelled = true;
+            latest += 1;
         };
     });
 
@@ -280,7 +336,7 @@
 <PageHeader title="Star Map">
     <span class="sub">
         {map ? `${plural(map.counts.nodes, 'node')} · ${plural(map.counts.edges, 'edge')}` : ''}
-        {loading && map ? '· loading' : ''}
+        {busy && map ? '· loading' : ''}
     </span>
     <div class="controls">
         <Segmented
@@ -300,6 +356,18 @@
             {/each}
         </select>
         <RangeSwitch value={range} ranges={RANGES} onchange={(r) => setParams({ range: r })} />
+        <!-- aria-disabled, not disabled: a disabled button would lose the focus. -->
+        <button class="btn" onclick={() => reload(false)} aria-disabled={busy}>
+            {busy ? 'Refreshing…' : 'Refresh'}
+        </button>
+        <span class="note">
+            {#if loadedAt}
+                <span data-testid="starmap-updated">
+                    Updated <time datetime={loadedAt.toISOString()}>{clockTime(loadedAt)}</time>
+                </span>
+            {/if}
+            <span role="status" title={stale ?? undefined}>{stale ? '· reload failed' : ''}</span>
+        </span>
     </div>
 </PageHeader>
 
@@ -463,6 +531,15 @@
         gap: var(--space-2);
         align-items: center;
         flex-wrap: wrap;
+    }
+    /* The size of the other controls in the row. */
+    .controls .btn {
+        padding: var(--space-1) var(--space-3);
+        font-size: var(--font-size-xs);
+    }
+    .controls .btn[aria-disabled='true'] {
+        opacity: 0.5;
+        cursor: progress;
     }
     select {
         background: var(--bg-panel);

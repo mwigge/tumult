@@ -102,6 +102,20 @@ The range, environment, lens and focus are in the URL, so you can share a
 view as a link. The list next to the map opens the same panel from the
 keyboard. The old `/topology` page now opens the Star Map.
 
+## Keep the map up to date
+
+The map reloads every 30 seconds while the page is open and in view. It
+stops while the tab is hidden. When you come back after 30 seconds or
+more, it reloads at once. Press **Refresh** to reload it at any time. The
+time next to the button says when the map on the screen was loaded.
+
+- A node stays where it was. Only a new node gets a new place, next to
+  the nodes it links to. A node that is gone leaves the map.
+- The node you selected stays selected, and its drawer stays open, while
+  the node is on the map.
+- When a reload fails, the page keeps the last map and says "reload
+  failed" next to the time.
+
 ## The drawer
 
 The drawer of a node shows its kind, environment, tier, evidence and

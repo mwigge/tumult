@@ -172,6 +172,33 @@
       "box-shadow": "rgb(197, 206, 214) -1px 0px 0px 0px",
       "padding": "4px 12px"
     },
+    "div.shell > main[main].main > div.page-head > div.controls > button[button].btn \"Refresh\"": {
+      "font-family": "Arial",
+      "font-size": "12px",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(233, 238, 242)",
+      "border-top": "1px solid rgb(197, 206, 214)",
+      "border-right": "1px solid rgb(197, 206, 214)",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "border-left": "1px solid rgb(197, 206, 214)",
+      "border-radius": "6px",
+      "padding": "4px 12px"
+    },
+    "div.shell > main[main].main > div.page-head > div.controls > span.note": {
+      "color": "rgb(97, 109, 121)",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.page-head > div.controls > span.note > span": {
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.page-head > div.controls > span.note > time[time]": {
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.page-head > div.controls > span.note > span[status]": {
+      "display": "inline"
+    },
     "div.shell > main[main].main > div.layout": {
       "display": "flex",
       "gap": "16px"
