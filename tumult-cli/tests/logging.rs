@@ -334,7 +334,12 @@ fn recommend_prints_its_json_document_on_stdout() {
         .unwrap_or_else(|e| panic!("stdout is not one JSON document ({e}): {document}"));
     assert_eq!(value["source"], "heuristic-fallback", "{document}");
     assert_eq!(value["goal"], "improve postgres resilience", "{document}");
-    assert_eq!(value["recommendations"][0]["rank"], 1, "{document}");
+    // One fresh passed run and no plugin: the store shows no finding.
+    assert_eq!(
+        value["recommendations"],
+        serde_json::json!([]),
+        "{document}"
+    );
     // The run above is what the recommendation read from the store.
     let context = value["heuristic_context"].as_str().unwrap_or_default();
     assert!(

@@ -1,0 +1,221 @@
+//! Recommendation items from the findings of a store: one item for each
+//! plugin with untested actions, then each failing experiment, then each
+//! stale experiment, ranked in that order. A store with no runs gets one
+//! item: run a first experiment.
+
+use indexmap::IndexMap;
+use tumult_authoring::{
+    build_experiment_toon, documented_args, encode_experiment, AuthoringError, ProbeSpec,
+    ScaffoldRequest,
+};
+
+use crate::findings::{Failing, Findings, Gap, Stale, STALE_AFTER_DAYS};
+use crate::types::RecommendationItem;
+
+/// What to check before an item that injects a fault.
+const PRECONDITIONS: [&str; 2] = [
+    "Confirm target service ownership and rollback path.",
+    "Run during an approved resilience testing window.",
+];
+
+/// The target a draft names until the operator sets the real one. It is
+/// the default target of `tumult new`.
+const DRAFT_TARGET: &str = "demo-target";
+
+/// The items for a store and the notes they leave.
+#[derive(Debug, Default)]
+pub(crate) struct Advice {
+    pub(crate) items: Vec<RecommendationItem>,
+    pub(crate) notes: Vec<String>,
+}
+
+/// The ranked items for `findings`. With `include_draft`, an item that
+/// suggests a new experiment carries a draft of it in TOON.
+pub(crate) fn advice(findings: &Findings, include_draft: bool) -> Advice {
+    let mut advice = Advice::default();
+    if findings.runs == 0 {
+        let draft = advice.draft(include_draft, "a first experiment", || {
+            encode_experiment(&tumult_authoring::starter()?)
+        });
+        advice.items.push(first_run(draft));
+        return advice.ranked();
+    }
+    for gap in &findings.gaps {
+        let draft = advice.draft(include_draft, &gap.plugin, || gap_draft(gap));
+        advice.items.push(coverage_gap(gap, draft));
+    }
+    advice.items.extend(findings.failing.iter().map(failing));
+    advice.items.extend(findings.stale.iter().map(stale));
+    if advice.items.is_empty() {
+        advice.notes.push(
+            "The store shows no untested action, failing experiment or stale experiment."
+                .to_string(),
+        );
+    }
+    advice.ranked()
+}
+
+impl Advice {
+    /// The draft `build` makes when drafts are on. A draft that cannot be
+    /// built is left out, and a note says why.
+    fn draft(
+        &mut self,
+        include_draft: bool,
+        subject: &str,
+        build: impl FnOnce() -> Result<String, AuthoringError>,
+    ) -> Option<String> {
+        if !include_draft {
+            return None;
+        }
+        match build() {
+            Ok(toon) => Some(toon),
+            Err(e) => {
+                self.notes.push(format!("No draft for {subject}: {e}"));
+                None
+            }
+        }
+    }
+
+    /// The items numbered from 1 in their order.
+    fn ranked(mut self) -> Self {
+        for (rank, item) in (1..).zip(self.items.iter_mut()) {
+            item.rank = rank;
+        }
+        self
+    }
+}
+
+fn preconditions() -> Vec<String> {
+    PRECONDITIONS.iter().map(ToString::to_string).collect()
+}
+
+fn first_run(draft: Option<String>) -> RecommendationItem {
+    RecommendationItem {
+        rank: 0,
+        title: "No runs yet: run a first experiment".to_string(),
+        rationale: "The store holds no runs yet, so it shows no gaps, failures or stale runs."
+            .to_string(),
+        plugins: Vec::new(),
+        actions: Vec::new(),
+        preconditions: Vec::new(),
+        expected_learning: Some(
+            "That runs reach the store, so the next recommendation can read them.".to_string(),
+        ),
+        kind: "first_run".to_string(),
+        subject: None,
+        next_step: "Run `tumult init` to write experiment.toon, a first experiment that reads \
+                    the system and injects no fault. Then run it with \
+                    `tumult run experiment.toon`."
+            .to_string(),
+        draft_toon: draft,
+    }
+}
+
+/// A draft that injects the first untested action of `gap`, built by the
+/// code of `tumult new`.
+fn gap_draft(gap: &Gap) -> Result<String, AuthoringError> {
+    let action = first_action(gap);
+    build_experiment_toon(&ScaffoldRequest {
+        title: format!("Test {action} of {}", gap.plugin),
+        plugin: gap.plugin.clone(),
+        action: action.to_string(),
+        args: IndexMap::new(),
+        target: DRAFT_TARGET.to_string(),
+        probe: ProbeSpec::default_for(DRAFT_TARGET),
+    })
+}
+
+fn first_action(gap: &Gap) -> &str {
+    gap.actions.first().map_or("", String::as_str)
+}
+
+/// The arguments the action of `gap` needs besides its target, as words
+/// for the next step: empty, or ` and a, b`.
+fn needed_args(gap: &Gap) -> String {
+    let needed: Vec<String> = documented_args(&gap.plugin, first_action(gap))
+        .into_iter()
+        .filter(|arg| arg.required && arg.name != "target")
+        .map(|arg| arg.name)
+        .collect();
+    if needed.is_empty() {
+        return String::new();
+    }
+    format!(" and {}", needed.join(", "))
+}
+
+fn coverage_gap(gap: &Gap, draft: Option<String>) -> RecommendationItem {
+    let plugin = &gap.plugin;
+    RecommendationItem {
+        rank: 0,
+        title: format!("Untested actions: {plugin}"),
+        rationale: format!(
+            "No stored run injected these actions of {plugin}: {}.",
+            gap.actions.join(", ")
+        ),
+        plugins: vec![plugin.clone()],
+        actions: gap.actions.clone(),
+        preconditions: preconditions(),
+        expected_learning: Some(format!(
+            "How the system copes with the faults of {plugin} that no run has tried."
+        )),
+        kind: "coverage_gap".to_string(),
+        subject: Some(plugin.clone()),
+        next_step: format!(
+            "Write an experiment that injects {plugin} {}, set its target{}, check it with \
+             `tumult validate`, then run it with `tumult run`.",
+            first_action(gap),
+            needed_args(gap)
+        ),
+        draft_toon: draft,
+    }
+}
+
+fn failing(experiment: &Failing) -> RecommendationItem {
+    let Failing {
+        title,
+        status,
+        failed,
+        judged,
+    } = experiment;
+    RecommendationItem {
+        rank: 0,
+        title: format!("Last run {status}: {title}"),
+        rationale: format!(
+            "Its last judged run {status}. {failed} of its {judged} judged runs failed. \
+             An aborted or interrupted run is not judged."
+        ),
+        plugins: Vec::new(),
+        actions: Vec::new(),
+        preconditions: preconditions(),
+        expected_learning: Some("Whether the fix holds under the same fault.".to_string()),
+        kind: "failing".to_string(),
+        subject: Some(title.clone()),
+        next_step: "Read the journal of its last run, fix the cause, then run it again with \
+                    `tumult run`."
+            .to_string(),
+        draft_toon: None,
+    }
+}
+
+fn stale(experiment: &Stale) -> RecommendationItem {
+    let Stale { title, days } = experiment;
+    RecommendationItem {
+        rank: 0,
+        title: format!("No run for {days} days: {title}"),
+        rationale: format!(
+            "Its last run started {days} days ago. An experiment is stale after more than \
+             {STALE_AFTER_DAYS} days without a run, the window of the risk scan and the \
+             compliance score."
+        ),
+        plugins: Vec::new(),
+        actions: Vec::new(),
+        preconditions: preconditions(),
+        expected_learning: Some(
+            "Whether the system still behaves as its last run showed.".to_string(),
+        ),
+        kind: "stale".to_string(),
+        subject: Some(title.clone()),
+        next_step: "Run it again with `tumult run` to renew its evidence.".to_string(),
+        draft_toon: None,
+    }
+}
