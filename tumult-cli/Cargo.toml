@@ -36,6 +36,9 @@ chrono = { workspace = true }
 toon-format = { workspace = true }
 serde_json = { workspace = true }
 reqwest = { workspace = true }
+# The reason rustls gives when the daemon certificate is refused. The
+# version reqwest uses; it brings no provider of its own.
+rustls = { version = "0.23", default-features = false }
 opentelemetry = { workspace = true }
 tokio-util = { workspace = true }
 indexmap = { workspace = true }
@@ -47,7 +50,7 @@ tumult-compliance = { workspace = true }
 
 [dev-dependencies]
 indexmap = { workspace = true }
-tumult-test-utils = { path = "../tumult-test-utils", default-features = false }
+tumult-test-utils = { path = "../tumult-test-utils", default-features = false, features = ["tls"] }
 # The k6 executor's tempfile use moved to tumult-core; the CLI now only
 # needs tempfile in tests.
 tempfile = { workspace = true }
@@ -58,6 +61,9 @@ tumult-api = { workspace = true }
 tumult-ingest = { workspace = true }
 tumult-auth = { path = "../tumult-auth" }
 axum = { workspace = true }
+# The daemon API over HTTPS, as tumultd serves it, with its provider.
+axum-server = { version = "0.9", features = ["tls-rustls"] }
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs"] }
 
 [lints]
 workspace = true

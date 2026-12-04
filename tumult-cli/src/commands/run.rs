@@ -14,7 +14,7 @@ use tumult_core::types::{Experiment, ExperimentStatus, Journal, RecoveryConfig};
 
 use tumult_exec::ProviderExecutor;
 
-use tumult_otel::logging::{err_sources, sanitize_url};
+use tumult_otel::logging::sanitize_url;
 
 use super::events::{self, EnvKey};
 use super::print_dry_run;
@@ -390,10 +390,9 @@ async fn post_journal_to_daemon(
     journal: &Journal,
     experiment: &Experiment,
 ) -> std::result::Result<bool, DaemonPostError> {
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(3))
-        .build()
-        .map_err(unreachable)?;
+    // A CA file that cannot be used stops the request before it is sent.
+    let client = super::daemon_client::client(std::time::Duration::from_secs(3))
+        .map_err(|e| DaemonPostError::Unreachable(format!("{e:#}")))?;
     let url = format!("{}/api/import/journal", base.trim_end_matches('/'));
     let mut request = client
         .post(&url)
@@ -424,9 +423,10 @@ async fn post_journal_to_daemon(
 
 /// The transport failure behind an unreachable daemon, with its cause chain
 /// and without the request URL: `TUMULT_DAEMON_URL` may carry credentials,
-/// and the caller reports the (sanitised) URL separately.
+/// and the caller reports the (sanitised) URL separately. A refused daemon
+/// certificate also says what to do.
 fn unreachable(error: reqwest::Error) -> DaemonPostError {
-    DaemonPostError::Unreachable(err_sources(&error.without_url()).to_string())
+    DaemonPostError::Unreachable(super::daemon_client::transport_error(error))
 }
 
 fn emit_store_metrics(db_path: &Path, store: &tumult_lake::AnalyticsStore) {
