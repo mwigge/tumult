@@ -14,8 +14,8 @@ receivers:
       memory: {}
 
 processors:
-  # host.id from /etc/machine-id, which docker-compose.demo-check.yml mounts
-  # from the Docker host. The host entity and the spans get the same id, so
+  # host.id from /etc/machine-id, a fixed demo id that
+  # docker-compose.demo-check.yml mounts. The host entity and the spans get the same id, so
   # the Star Map shows the demo app on its host. A span that names its own
   # host.id keeps it. The host name and the OS type are left out: in a
   # container they are those of the container.

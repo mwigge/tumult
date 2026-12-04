@@ -14,15 +14,11 @@ services:
     command: ["--config=/etc/otelcol-contrib/config.yaml", "--config=/etc/otelcol-contrib/check.yaml"]
     volumes:
       - ./tumult-collector/check.yaml:/etc/otelcol-contrib/check.yaml:ro
-      # The machine id of the Docker host, read only. The collector gives it
-      # as host.id to the host entity and to the spans (check.yaml). A Docker
-      # host without /etc/machine-id fails here; nothing is made in its place.
-      - type: bind
-        source: /etc/machine-id
-        target: /etc/machine-id
-        read_only: true
-        bind:
-          create_host_path: false
+      # A fixed machine id for the demo, read only. The collector gives it as
+      # host.id to the host entity and to the spans (check.yaml). It is not
+      # the id of the Docker host, so the check runs the same on any host and
+      # stores no real machine id.
+      - ./tumult-collector/demo-machine-id:/etc/machine-id:ro
     environment:
       CHECK_OTLP_ENDPOINT: http://${KRONIKA_NAME_PREFIX:?set by scripts/demo-check.sh}-tumultd:4318
       CHECK_INGEST_TOKEN: ${KRONIKA_INGEST_TOKEN:?set by scripts/demo-check.sh}

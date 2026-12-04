@@ -150,8 +150,9 @@ things. It exits with a code other than 0 on any failure.
    Map, and then removes the demo. The Krönika demo has entity events
    on, and the collector sends it the host the demo runs on. So the map
    must show that host as `live`, with `demo-app` on it. The collector
-   and the spans get the same `host.id` from the `/etc/machine-id` of the
-   Docker host, so the check needs a Docker host that has that file.
+   and the spans get the same `host.id` from a fixed demo machine id
+   (`docker/tumult-collector/demo-machine-id`), so the check runs the same
+   on any Docker host.
 
 `make demo` uses the same script to warm the dashboards, without failing.
 
