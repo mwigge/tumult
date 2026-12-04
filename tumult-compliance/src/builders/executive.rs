@@ -45,7 +45,7 @@ pub fn build_executive(
     generated_at_ns: i64,
     envs: &[String],
 ) -> Result<ReportDoc, String> {
-    let card = scoring::compute_scoped(reader, as_of_ns, Some(period_ns), envs)?;
+    let card = scoring::compute_scoped(reader, org, as_of_ns, Some(period_ns), envs)?;
     let from_ns = as_of_ns - period_ns;
 
     let (discovered, fixed, mttr_s) = issue_stats(reader, from_ns, as_of_ns, envs)?;
@@ -112,7 +112,7 @@ pub fn build_executive(
     )));
 
     // Score trend across the period (portfolio sampled at 10 instants).
-    let trend = scoring::portfolio_series_scoped(reader, as_of_ns, period_ns, 10, envs)?;
+    let trend = scoring::portfolio_series_scoped(reader, org, as_of_ns, period_ns, 10, envs)?;
     blocks.push(Block::H2("Score trend".into()));
     blocks.push(if trend.is_empty() {
         Block::Paragraph("No score on record in the period.".into())
@@ -137,7 +137,8 @@ pub fn build_executive(
     });
 
     // By domain: top-level org rollup (criticality-weighted mean over all
-    // leaves in each subtree; pending manual records count toward coverage).
+    // leaves in each subtree, the rule of the portfolio score; pending
+    // manual records count toward coverage).
     let mut leaves: Vec<ScoredLeaf> = card
         .experiments
         .iter()

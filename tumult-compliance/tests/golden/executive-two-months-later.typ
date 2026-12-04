@@ -50,7 +50,7 @@
 = Bottom line
 
 
-Portfolio compliance score is fair (68.8\/100) and flat (\+0.0 vs the previous period). Weakest targets: payments (50.0), billing (75.0), checkout (75.0). 2 open weaknesses need a decision: re\-run, remediate, or accept.
+Portfolio compliance score is fair (70.0\/100) and flat (\+0.0 vs the previous period). Weakest targets: payments (50.0), billing (75.0), checkout (75.0). 2 open weaknesses need a decision: re\-run, remediate, or accept.
 
 
 #grid(
@@ -64,7 +64,7 @@ Portfolio compliance score is fair (68.8\/100) and flat (\+0.0 vs the previous p
   )[
     #text(size: 7.5pt, fill: luma(100), tracking: 0.08em)[#smallcaps[Portfolio score]]
     #v(3pt)
-    #text(size: 16pt, weight: "bold")[68.8]
+    #text(size: 16pt, weight: "bold")[70.0]
     #v(2pt)
     #text(size: 8pt, fill: luma(100))[fair]
   ],
@@ -112,7 +112,7 @@ Portfolio compliance score is fair (68.8\/100) and flat (\+0.0 vs the previous p
   ],
 )
 
-The portfolio score is the compliance score. Latest run of each experiment: pass 100, pass older than 30 days 75, failure 50, never run 0. Averaged per target.
+The portfolio score is the compliance score. Latest run of each experiment: pass 100, pass older than 30 days 75, failure 50, never run 0. A target, a unit or the company is the mean of its experiments, weighted by criticality.
 
 
 == Score trend

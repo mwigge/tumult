@@ -10,6 +10,7 @@ mod auth_approvals;
 mod authoring;
 mod bound_values;
 mod common;
+mod compliance_score;
 mod dora;
 mod dr;
 mod dr_reports;

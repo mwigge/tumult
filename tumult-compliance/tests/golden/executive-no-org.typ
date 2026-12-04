@@ -50,7 +50,7 @@
 = Bottom line
 
 
-Portfolio compliance score is good (84.4\/100). There is no earlier period to compare it with. Weakest targets: payments (50.0), checkout (87.5). 2 open weaknesses need a decision: re\-run, remediate, or accept.
+Portfolio compliance score is good (85.0\/100). There is no earlier period to compare it with. Weakest targets: payments (50.0), checkout (87.5). 2 open weaknesses need a decision: re\-run, remediate, or accept.
 
 
 #grid(
@@ -64,7 +64,7 @@ Portfolio compliance score is good (84.4\/100). There is no earlier period to co
   )[
     #text(size: 7.5pt, fill: luma(100), tracking: 0.08em)[#smallcaps[Portfolio score]]
     #v(3pt)
-    #text(size: 16pt, weight: "bold")[84.4]
+    #text(size: 16pt, weight: "bold")[85.0]
     #v(2pt)
     #text(size: 8pt, fill: luma(100))[good]
   ],
@@ -114,7 +114,7 @@ Portfolio compliance score is good (84.4\/100). There is no earlier period to co
   ],
 )
 
-The portfolio score is the compliance score. Latest run of each experiment: pass 100, pass older than 30 days 75, failure 50, never run 0. Averaged per target.
+The portfolio score is the compliance score. Latest run of each experiment: pass 100, pass older than 30 days 75, failure 50, never run 0. A target, a unit or the company is the mean of its experiments, weighted by criticality.
 
 
 == Score trend
