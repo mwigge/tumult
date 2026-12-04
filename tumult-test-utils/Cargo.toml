@@ -24,6 +24,8 @@ recorded = [
 ]
 # The SQL corpus of a crate, prepared on a lake and kept in a file.
 sql-corpus = ["dep:duckdb"]
+# A private CA and a server certificate, made in the test.
+tls = ["dep:rcgen"]
 
 [dependencies]
 tumult-core = { path = "../tumult-core", optional = true }
@@ -35,6 +37,8 @@ serde_json = { workspace = true, optional = true }
 tumult-lake = { workspace = true, optional = true }
 tumult-otlp = { workspace = true, optional = true }
 duckdb = { workspace = true, optional = true }
+# aws-lc-rs: the rustls provider the daemon uses; no second one.
+rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "pem", "aws_lc_rs"], optional = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
