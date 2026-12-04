@@ -273,6 +273,20 @@ pub(crate) fn output_schema_for(tool_name: &str) -> Option<ToolOutputSchema> {
                             "actions": { "type": "array", "items": { "type": "string" } },
                             "preconditions": { "type": "array", "items": { "type": "string" } },
                             "expected_learning": { "type": ["string", "null"] },
+                            "kind": {
+                                "type": "string",
+                                "enum": ["first_run", "coverage_gap", "failing", "stale"],
+                                "description": "The finding the item comes from.",
+                            },
+                            "subject": {
+                                "type": ["string", "null"],
+                                "description": "The plugin or the experiment the item is about; null for a first run.",
+                            },
+                            "next_step": { "type": "string" },
+                            "draft_toon": {
+                                "type": ["string", "null"],
+                                "description": "A draft experiment in TOON for an item that suggests a new experiment; null when include_draft is false.",
+                            },
                         },
                     },
                 },
