@@ -302,9 +302,30 @@ and not to the store, and warns that ClickHouse is deprecated.
 
 ## tumult recommend
 
-`tumult recommend [OPTIONS]` suggests the next useful experiment from the
-gaps, failures and stale runs in the store. An agent command line can add
-its own ideas; see [Agentic recommendations](agentic-recommendations.md).
+`tumult recommend [OPTIONS]` reads the store and suggests what to do next.
+It gives one item for each finding, in this order:
+
+1. Untested actions: one item for each script plugin with actions that no
+   stored run injected. The plugins are the ones discovery finds.
+2. Failing experiments: one item for each experiment whose last judged run
+   deviated, failed or halted. An aborted or interrupted run is not judged.
+3. Stale experiments: one item for each experiment whose last run started
+   more than 30 days ago. This is the window of the risk scan and the
+   compliance score.
+
+Each item says what it is about, why, and the next step. A store with no
+runs gets one item: run a first experiment. A store path that does not
+exist is an error, and the command exits `1`.
+
+An item that suggests a new experiment carries a draft of it in TOON, which
+`tumult validate` accepts. A draft only uses actions that discovery finds.
+Set its target, and the arguments the next step names, before you run it.
+The text output prints the first draft. With `--format json`, each item has
+its draft in `draft_toon`, and its `kind` is `first_run`, `coverage_gap`,
+`failing` or `stale`.
+
+An agent command line can add its own ideas; see
+[Agentic recommendations](agentic-recommendations.md).
 
 | Flag | Default | What it does |
 |---|---|---|

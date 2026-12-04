@@ -8273,6 +8273,7 @@ version = "3.0.8"
 dependencies = [
  "async-trait",
  "duckdb",
+ "indexmap",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
@@ -8280,11 +8281,13 @@ dependencies = [
  "thiserror 2.0.19",
  "toon-format",
  "tumult-agent-cli",
+ "tumult-authoring",
  "tumult-core",
  "tumult-graph",
  "tumult-lake",
  "tumult-plugin",
  "tumult-query",
+ "tumult-risk",
  "tumult-test-utils",
 ]
 
