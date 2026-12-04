@@ -47,7 +47,9 @@ nothing on the map. See [Suggest a topology](#suggest-a-topology).
 The daemon keeps a built map for 30 seconds. A write through the API (a
 journal import, a manual record, a suppression) clears it, so the next
 load shows the change. So does a changed `org.yaml` once the daemon has
-read it. The page does not reload itself: reload it, or change the range.
+read it. The page loads the map again every 30 seconds while you can see
+it, and at once when you press **Refresh**. So a change shows on an open
+page within a minute.
 
 ### Inside the build
 
