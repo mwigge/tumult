@@ -218,7 +218,9 @@ what evidence exists; it does not say that an entity complies. Read the
 Route `/dr`. The DR tests of each target, automated and manual together,
 and when the next one is due. A DR test is a run of kind `dr`, or a
 submitted or verified manual record of a type the house counts as DR: by
-default `failover`, `drill`, `restore` and `backup`.
+default `failover`, `drill`, `restore` and `backup`. A run that was aborted
+or interrupted proves nothing, so it is no DR test. The page, the API, the
+DR test report and the due register leave it out of every list and count.
 
 ![Disaster recovery: the due register of each target, and its RTO and RPO over time](../images/3.0/screenshots/dr.png)
 
