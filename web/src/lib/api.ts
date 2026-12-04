@@ -655,11 +655,16 @@ export function fmtDelta(delta: number | null, unit: string): { text: string; cl
     if (delta === null || delta === undefined || Number.isNaN(delta)) {
         return { text: '', cls: 'flat' };
     }
-    const eps = unit === 'ratio' ? 0.0005 : 0.5;
+    // A change shows as much as its value does: a tenth of a point or of a
+    // second, or a whole count.
+    const eps = unit === 'ratio' ? 0.0005 : unit === 'seconds' ? 0.05 : 0.5;
+    const sign = delta >= 0 ? '+' : '';
     const text =
         unit === 'ratio'
-            ? `${delta >= 0 ? '+' : ''}${(delta * 100).toFixed(1)}pp`
-            : `${delta >= 0 ? '+' : ''}${Math.round(delta)}`;
+            ? `${sign}${(delta * 100).toFixed(1)}pp`
+            : unit === 'seconds'
+              ? `${sign}${delta.toFixed(1)}s`
+              : `${sign}${Math.round(delta)}`;
     return { text, cls: delta > eps ? 'up' : delta < -eps ? 'down' : 'flat' };
 }
 
