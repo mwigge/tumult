@@ -70,6 +70,19 @@ pub(crate) fn transport_error(error: reqwest::Error) -> String {
     }
 }
 
+/// Whether TLS stopped the request: the daemon certificate was refused, or
+/// the handshake failed. A daemon is there, then: it was not trusted.
+pub(crate) fn failed_in_tls(error: &reqwest::Error) -> bool {
+    let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(error);
+    while let Some(current) = cause {
+        if as_rustls_error(current).is_some() {
+            return true;
+        }
+        cause = current.source();
+    }
+    false
+}
+
 /// The reason rustls gave for refusing the daemon certificate, when that
 /// is somewhere in the causes of `error`.
 fn refused_certificate<'a>(
