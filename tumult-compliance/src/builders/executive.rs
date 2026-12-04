@@ -1,5 +1,6 @@
 //! The R1 executive resilience digest.
 
+use tumult_core::compliance::EVIDENCE_DISCLAIMER;
 use tumult_lake::Reader;
 
 use super::{
@@ -232,6 +233,7 @@ pub fn build_executive(
         env!("CARGO_PKG_VERSION"),
         fmt_date(as_of_ns)
     )));
+    blocks.push(Block::Footnote(EVIDENCE_DISCLAIMER.into()));
     blocks.push(Block::Signoff(vec![
         ("Prepared by".into(), "Tumult".into()),
         ("Approved by".into(), String::new()),
