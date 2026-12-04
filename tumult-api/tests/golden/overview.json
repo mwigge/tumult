@@ -731,7 +731,7 @@
           "name": "deviation_rate",
           "label": "Deviation rate",
           "unit": "ratio",
-          "value": 0.5,
+          "value": 0.0,
           "delta": null,
           "spark": [
             {
