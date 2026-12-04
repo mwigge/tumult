@@ -1079,12 +1079,15 @@ mod tests {
     #[test]
     fn a_ca_file_that_cannot_be_used_stops_the_export_and_says_why() {
         let mut env = EnvGuard::lock();
+        // `shutdown` resets the global meter provider.
+        let _meter_lock = crate::tests::METER_MUTEX.lock().unwrap();
         let rt = current_thread_runtime();
         let _guard = rt.enter();
         let dir = tempfile::tempdir().unwrap();
         let missing = dir.path().join("missing.pem");
         let not_pem = dir.path().join("not.pem");
-        std::fs::write(&not_pem, "not a certificate\n").unwrap();
+        // Longer than the first line of a PEM certificate, which it is not.
+        std::fs::write(&not_pem, "this file holds words and no certificate\n").unwrap();
         let config = exporting_to("https://localhost:4317");
 
         for (path, why) in [
@@ -1093,10 +1096,16 @@ mod tests {
         ] {
             env.set(CERTIFICATE, path);
             let captured = capture_json(Level::INFO, || {
-                assert!(init_logger_provider(&config).is_none());
-                assert!(init_meter_provider(&config).is_none());
+                let telemetry = super::TumultTelemetry::new(config.clone());
+                assert!(!telemetry.is_enabled(), "no span exporter");
+                telemetry.shutdown();
             });
-            assert_eq!(captured.events.len(), 2, "{}", captured.raw);
+            let signals: Vec<&str> = captured
+                .events
+                .iter()
+                .map(|event| event["otel.signal"].as_str().unwrap())
+                .collect();
+            assert_eq!(signals, ["metrics", "logs", "traces"], "{}", captured.raw);
             for event in &captured.events {
                 assert_eq!(event["event.name"], "otel.exporter.failed", "{event}");
                 let message = event["error.message"].as_str().unwrap();
