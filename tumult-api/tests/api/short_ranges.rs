@@ -150,15 +150,21 @@ async fn a_log_ten_minutes_old_is_in_the_last_fifteen_minutes_and_one_twenty_min
         vec![
             log("ten minutes ago", 600),
             log("twenty minutes ago", 1_200),
+            log("two hours ago", 7_200),
         ],
     )
     .await;
 
     let quarter = logs_in(&srv, "15m").await;
+    let hour = logs_in(&srv, "1h").await;
     let six_hours = logs_in(&srv, "6h").await;
 
     assert_eq!(quarter, ["ten minutes ago"]);
-    assert_eq!(six_hours, ["ten minutes ago", "twenty minutes ago"]);
+    assert_eq!(hour, ["ten minutes ago", "twenty minutes ago"]);
+    assert_eq!(
+        six_hours,
+        ["ten minutes ago", "twenty minutes ago", "two hours ago"]
+    );
 }
 
 #[tokio::test]
