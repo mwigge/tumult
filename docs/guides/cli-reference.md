@@ -496,8 +496,9 @@ admin loads a checked file at once with `POST /api/org`. See
 
 `tumult autopilot <SUBCOMMAND>` decides the next faults by policy and
 records each decision before anything runs. Nothing is injected without
-`--execute`. Each subcommand takes `--store <STORE>`. See
-[Autopilot](autopilot.md).
+`--execute`. Each subcommand takes `--store <STORE>`. `<ID>` is the full
+id of a decision, or its first characters when they start one id only, such
+as the 8 that `status` shows. See [Autopilot](autopilot.md).
 
 | Subcommand | Flags (default) | What it does |
 |---|---|---|
