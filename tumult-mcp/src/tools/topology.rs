@@ -15,7 +15,10 @@ use crate::tools::StructuredReport;
 /// Store access and input gathering shared by the topology tools.
 pub(crate) mod inputs;
 
-use inputs::{canonical_framework, gather_inputs, open_store, open_store_ro, recommendations_for};
+use inputs::{
+    canonical_framework, gather_inputs, open_store, open_store_ro, recommendation_report_for,
+    recommendations_for,
+};
 
 /// `topology_import`: parse a declared topology TOML (inline or from a file)
 /// and replace the store's declared-topology sub-graph with it.
@@ -211,7 +214,9 @@ pub fn compliance_lineage(
 /// `recommend_injection`: ranked, explained injection recommendations from
 /// the lineage matrix, declared topology, and plugin catalog.
 ///
-/// The structured object is `{recommendations}` in ranked order.
+/// The structured object is `{recommendations, no_fit, hint?}`: the
+/// recommendations in ranked order, the services that no fault of the
+/// catalog fits, and the hint of a catalog with no script plugin.
 ///
 /// # Errors
 ///
@@ -226,7 +231,10 @@ pub fn recommend_injection(
     let store = open_store_ro(store_path)?;
     let inputs = gather_inputs(&store)?;
     let lineage = compute_lineage(&inputs.lineage_input(), framework, None);
-    let recs = recommendations_for(&store, &inputs, &lineage, limit.unwrap_or(3) as usize)?;
+    let catalog = crate::tools::graph::fault_catalog();
+    let limit = limit.unwrap_or(3) as usize;
+    let report = recommendation_report_for(&store, &inputs, &lineage, &catalog, limit)?;
+    let recs = &report.recommendations;
 
     let mut text = format!("{} recommendation(s)\n", recs.len());
     for (index, rec) in recs.iter().enumerate() {
@@ -244,12 +252,25 @@ pub fn recommend_injection(
             let _ = writeln!(text, "   - {reason}");
         }
     }
+    if !report.no_fit.is_empty() {
+        let count = report.no_fit.len();
+        let s = if count == 1 { "" } else { "s" };
+        let _ = writeln!(text, "no fault in the catalog fits {count} service{s}:");
+        for service in &report.no_fit {
+            let _ = writeln!(text, "   - {}: {}", service.service_id, service.reason);
+        }
+    }
 
     let mut structured = serde_json::Map::new();
     structured.insert(
         "recommendations".into(),
-        serde_json::to_value(&recs).unwrap_or(serde_json::Value::Null),
+        serde_json::to_value(recs).unwrap_or(serde_json::Value::Null),
     );
+    structured.insert(
+        "no_fit".into(),
+        serde_json::to_value(&report.no_fit).unwrap_or(serde_json::Value::Null),
+    );
+    crate::tools::graph::add_catalog_hint(&catalog, &mut text, &mut structured);
 
     Ok(StructuredReport {
         text: crate::tools::cap_text(text, "reduce limit or scope with framework"),

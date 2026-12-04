@@ -14,9 +14,9 @@ use rust_mcp_sdk::schema::ToolOutputSchema;
 use serde_json::json;
 
 use schemas::{
-    autopilot_decision_schema, graph_node_summary_schema, journal_schema, journal_summary_schema,
-    lineage_cell_schema, manual_row_schema, manual_rows_schema, recommendation_schema,
-    schema_object,
+    autopilot_decision_schema, catalog_hint_schema, graph_node_summary_schema, journal_schema,
+    journal_summary_schema, lineage_cell_schema, manual_row_schema, manual_rows_schema,
+    recommendation_schema, schema_object,
 };
 
 /// Names of every tool that sets `structured_content` on its results and
@@ -543,9 +543,10 @@ pub(crate) fn output_schema_for(tool_name: &str) -> Option<ToolOutputSchema> {
             &["count", "gaps"],
             json!({
                 "count": { "type": "integer", "description": "Number of untested actions (after any domain filter)." },
+                "hint": catalog_hint_schema(),
                 "gaps": {
                     "type": "array",
-                    "description": "Untested plugin actions.",
+                    "description": "Untested faults of the catalog: script plugin actions and native plugin functions.",
                     "items": {
                         "type": "object",
                         "required": ["id", "plugin", "action", "domain"],
@@ -717,13 +718,26 @@ pub(crate) fn output_schema_for(tool_name: &str) -> Option<ToolOutputSchema> {
             }),
         )),
         "tumult_recommend_injection" => Some(schema_object(
-            &["recommendations"],
+            &["recommendations", "no_fit"],
             json!({
                 "recommendations": {
                     "type": "array",
                     "description": "Ranked, explained injection recommendations.",
                     "items": recommendation_schema(),
                 },
+                "no_fit": {
+                    "type": "array",
+                    "description": "Services that no fault of the catalog fits; they get no recommendation.",
+                    "items": {
+                        "type": "object",
+                        "required": ["service_id", "reason"],
+                        "properties": {
+                            "service_id": { "type": "string", "description": "Service node id (svc:<name>)." },
+                            "reason": { "type": "string", "description": "What was checked and did not match." },
+                        },
+                    },
+                },
+                "hint": catalog_hint_schema(),
             }),
         )),
         "tumult_autopilot_run" => Some(schema_object(

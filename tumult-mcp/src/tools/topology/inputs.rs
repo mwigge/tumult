@@ -6,7 +6,9 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use tumult_graph::lineage::{LineageCell, LineageInput};
-use tumult_graph::recommend::{recommend, Recommendation, RecommendationInput};
+use tumult_graph::recommend::{
+    recommend_report, service_facts, Recommendation, RecommendationInput, RecommendationReport,
+};
 use tumult_graph::{EdgeRecord, NodeSummary};
 
 use crate::error::ToolError;
@@ -176,10 +178,28 @@ pub(crate) fn recommendations_for(
     lineage: &[LineageCell],
     limit: usize,
 ) -> Result<Vec<Recommendation>, ToolError> {
-    let available = crate::tools::graph::available_actions();
+    let catalog = crate::tools::graph::fault_catalog();
+    let report = recommendation_report_for(store, inputs, lineage, &catalog, limit)?;
+    Ok(report.recommendations)
+}
+
+/// Ranked recommendations for a lineage matrix from the faults of
+/// `catalog`, and the services that none of them fits. What the graph knows
+/// of a service is its tier and the plugins its `observed_on` edges name.
+pub(crate) fn recommendation_report_for(
+    store: &tumult_lake::AnalyticsStore,
+    inputs: &TopologyInputs,
+    lineage: &[LineageCell],
+    catalog: &tumult_plugin::catalog::FaultCatalog,
+    limit: usize,
+) -> Result<RecommendationReport, ToolError> {
+    let available = crate::tools::graph::available_actions(catalog);
     let tested = tumult_query::tested_faults(store).map_err(|e| ToolError::Store(e.to_string()))?;
+    let observed = tumult_query::graph_edges_by_rels(store, &["observed_on"])
+        .map_err(|e| ToolError::Store(e.to_string()))?;
+    let facts = service_facts(&inputs.services_with_attrs, &observed);
     let strength = article_strength();
-    Ok(recommend(
+    Ok(recommend_report(
         &RecommendationInput {
             criticality: &criticality_from_env(),
             lineage,
@@ -187,6 +207,7 @@ pub(crate) fn recommendations_for(
             available_actions: &available,
             tested_faults: &tested,
             article_strength: &strength,
+            service_facts: &facts,
         },
         limit,
     ))
