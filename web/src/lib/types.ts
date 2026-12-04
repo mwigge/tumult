@@ -14,12 +14,20 @@ export interface Kpi {
     spark: SparkPoint[];
 }
 
+/** The runs that started on one day (`v`), and how many of them passed or failed. */
+export interface DayRuns extends SparkPoint {
+    pass: number;
+    fail: number;
+    /** Aborted, interrupted or not ended: no evidence either way. */
+    no_evidence: number;
+}
+
 export interface Overview {
     range: string;
     from_ns: number;
     to_ns: number;
     kpis: Kpi[];
-    experiments_per_day: SparkPoint[];
+    experiments_per_day: DayRuns[];
     targets: { target: string; experiments: number; pass_rate: number | null }[];
     faults: { fault_type: string; fault_subtype: string | null; count: number }[];
 }
