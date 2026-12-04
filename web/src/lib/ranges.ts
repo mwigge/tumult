@@ -1,21 +1,40 @@
 // The time ranges every ranged endpoint accepts, in one place. The API
-// keeps the same table in tumult-api/src/sql_util.rs.
+// keeps the same table in tumult-api/src/sql_util.rs, with the bucket of
+// each range: a bucketed answer says its own width in `bucket_s`.
 
+const MINUTE_S = 60;
+const HOUR_S = 3_600;
 const DAY_S = 86_400;
 
-/** Seconds per range, shortest first. */
+/** Seconds per range the API accepts, shortest first. */
 export const RANGE_SECONDS: Record<string, number> = {
+    '15m': 15 * MINUTE_S,
+    '1h': HOUR_S,
+    '6h': 6 * HOUR_S,
     '24h': DAY_S,
     '7d': 7 * DAY_S,
     '14d': 14 * DAY_S,
     '30d': 30 * DAY_S,
 };
 
-/** Every range the API accepts. */
-export const RANGES = Object.keys(RANGE_SECONDS);
+/**
+ * The ranges of a day or more, which the Star Map offers. A page of runs,
+ * scores or evidence offers no shorter one: a few minutes hold hardly a
+ * run.
+ */
+export const RANGES = Object.keys(RANGE_SECONDS).filter((range) => RANGE_SECONDS[range] >= DAY_S);
 
 /** What a page offers unless it asks for the long window too. */
 export const SHORT_RANGES = RANGES.filter((range) => range !== '30d');
+
+/** What a page that drills into traces, spans or logs offers: the last minutes and hours first. */
+export const DRILL_RANGES = Object.keys(RANGE_SECONDS).filter((range) => range !== '30d');
+
+/** `href` with the `range` of the page it leaves, when that page names one. */
+export function keepRange(href: string, range: string | null): string {
+    if (!range) return href;
+    return `${href}${href.includes('?') ? '&' : '?'}range=${encodeURIComponent(range)}`;
+}
 
 /**
  * Bounds of a time axis that shows the whole of `range` up to now. A

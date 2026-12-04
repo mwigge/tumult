@@ -3,15 +3,22 @@
     // events and correlated logs (by span_id, else overlapping the span's
     // time window on the same trace). Attribute values offer click-to-filter
     // (⊕/⊖) onto the traces list; a run overlapping the span's window links
-    // to its experiment page. It is a modal Drawer over a shade.
+    // to its experiment page. It is a modal Drawer over a shade. A link onto
+    // the traces keeps the `range` of the page, when it names one.
     import { goto } from '$app/navigation';
     import type { ExperimentWindow, LogRow, Span } from '#lib/types.js';
     import { api, fmtDuration, fmtTs } from '#lib/api.js';
+    import { keepRange } from '#lib/ranges.js';
     import { toneOf } from '#lib/tone.js';
     import Drawer from './Drawer.svelte';
     import StatusBadge from './StatusBadge.svelte';
 
-    let { span, logs, onclose }: { span: Span; logs: LogRow[]; onclose: () => void } = $props();
+    let {
+        span,
+        logs,
+        range = null,
+        onclose,
+    }: { span: Span; logs: LogRow[]; range?: string | null; onclose: () => void } = $props();
 
     const title = $props.id();
 
@@ -53,10 +60,10 @@
 
     // Click-to-filter: hand the traces list an exact k=v attr predicate.
     function filterFor(k: string, v: string) {
-        goto(`/traces?attr=${encodeURIComponent(`${k}=${v}`)}`);
+        goto(keepRange(`/traces?attr=${encodeURIComponent(`${k}=${v}`)}`, range));
     }
     function filterOut(k: string, v: string) {
-        goto(`/traces?attr_not=${encodeURIComponent(`${k}=${v}`)}`);
+        goto(keepRange(`/traces?attr_not=${encodeURIComponent(`${k}=${v}`)}`, range));
     }
 </script>
 
@@ -155,7 +162,7 @@
                     {#if log.trace_id}
                         <a
                             class="corr"
-                            href="/traces/{encodeURIComponent(log.trace_id)}"
+                            href={keepRange(`/traces/${encodeURIComponent(log.trace_id)}`, range)}
                             title="open trace">↗</a
                         >
                     {/if}

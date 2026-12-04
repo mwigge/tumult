@@ -14,6 +14,7 @@
     import Panel from '#lib/components/Panel.svelte';
     import State from '#lib/components/State.svelte';
     import { onRow } from '#lib/rows.js';
+    import { DRILL_RANGES, keepRange } from '#lib/ranges.js';
 
     const filters = $derived({
         range: page.url.searchParams.get('range') ?? '24h',
@@ -125,7 +126,9 @@
         };
     });
 
-    const traceHref = (id: string) => `/traces/${encodeURIComponent(id)}`;
+    // A trace opened from the list or the chart keeps the range of the page.
+    const traceHref = (id: string) =>
+        keepRange(`/traces/${encodeURIComponent(id)}`, page.url.searchParams.get('range'));
 
     function onPoint(params: { data?: unknown }) {
         const d = params.data as [number, number, string] | undefined;
@@ -168,7 +171,11 @@
             value={filters.min_duration_ms}
             oninput={(e) => setFilter('min_duration_ms', e.currentTarget.value)}
         />
-        <RangeSwitch value={filters.range} onchange={(r) => setFilter('range', r)} />
+        <RangeSwitch
+            value={filters.range}
+            ranges={DRILL_RANGES}
+            onchange={(r) => setFilter('range', r)}
+        />
     </div>
 </PageHeader>
 

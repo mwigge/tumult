@@ -357,6 +357,32 @@
       "border-left": "1px solid rgb(197, 206, 214)",
       "border-radius": "6px"
     },
+    "div.shell > main[main].main > div.page-head > div.controls > div[group].seg \"time range\" > button[button] \"15m\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-family": "Arial",
+      "font-size": "12px",
+      "line-height": "normal",
+      "display": "block",
+      "padding": "4px 12px"
+    },
+    "div.shell > main[main].main > div.page-head > div.controls > div[group].seg \"time range\" > button[button] \"1h\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-family": "Arial",
+      "font-size": "12px",
+      "line-height": "normal",
+      "display": "block",
+      "border-left": "1px solid rgb(197, 206, 214)",
+      "padding": "4px 12px"
+    },
+    "div.shell > main[main].main > div.page-head > div.controls > div[group].seg \"time range\" > button[button] \"6h\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-family": "Arial",
+      "font-size": "12px",
+      "line-height": "normal",
+      "display": "block",
+      "border-left": "1px solid rgb(197, 206, 214)",
+      "padding": "4px 12px"
+    },
     "div.shell > main[main].main > div.page-head > div.controls > div[group].seg \"time range\" > button[button].active \"24h\"": {
       "color": "rgb(255, 255, 255)",
       "font-family": "Arial",
@@ -364,6 +390,7 @@
       "line-height": "normal",
       "display": "block",
       "background-color": "rgb(74, 123, 164)",
+      "border-left": "1px solid rgb(197, 206, 214)",
       "padding": "4px 12px"
     },
     "div.shell > main[main].main > div.page-head > div.controls > div[group].seg \"time range\" > button[button] \"7d\"": {

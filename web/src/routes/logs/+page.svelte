@@ -9,7 +9,7 @@
     import EChart from '#lib/components/EChart.svelte';
     import { chartTheme, chartTokens, followTheme } from '#lib/echarts.js';
     import type { EChartsCoreOption } from '#lib/echarts.js';
-    import { bucketAxis } from '#lib/ranges.js';
+    import { bucketAxis, DRILL_RANGES, keepRange } from '#lib/ranges.js';
     import PageHeader from '#lib/components/PageHeader.svelte';
     import Panel from '#lib/components/Panel.svelte';
     import State from '#lib/components/State.svelte';
@@ -61,7 +61,8 @@
             api.logs(params)
                 .then((r) => !cancelled && (rows = r.logs))
                 .catch((e) => !cancelled && (error = String(e)));
-            api.logsVolume({ ...params, interval: params.range === '24h' ? '1h' : '1d' })
+            // The API cuts the range into the buckets of its one table.
+            api.logsVolume(params)
                 .then((v) => !cancelled && (volume = v))
                 .catch(() => {});
         }, 200);
@@ -165,7 +166,11 @@
             value={filters.service}
             oninput={(e) => setFilter('service', e.currentTarget.value)}
         />
-        <RangeSwitch value={filters.range} onchange={(r) => setFilter('range', r)} />
+        <RangeSwitch
+            value={filters.range}
+            ranges={DRILL_RANGES}
+            onchange={(r) => setFilter('range', r)}
+        />
     </div>
 </PageHeader>
 
@@ -243,7 +248,11 @@
                                             >
                                         {/if}
                                         {#if row.trace_id}
-                                            <a href="/traces/{row.trace_id}">trace {row.trace_id}</a
+                                            <a
+                                                href={keepRange(
+                                                    `/traces/${row.trace_id}`,
+                                                    page.url.searchParams.get('range'),
+                                                )}>trace {row.trace_id}</a
                                             >
                                         {/if}
                                         {#if !row.experiment_id && !row.trace_id}
