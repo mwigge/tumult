@@ -30,6 +30,7 @@
 //! The [`discovery`] module scans configured plugin directories for
 //! `plugin.toon` manifests and auto-registers every valid script plugin.
 
+pub mod catalog;
 pub mod discovery;
 pub mod executor;
 pub mod manifest;
