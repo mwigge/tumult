@@ -140,6 +140,23 @@ the store when no folder is given. The tables are in the
 | `--last <LAST>` | Summary of the last N runs (1 when there is no `--query`) |
 | `--all` | Summary of the whole store |
 
+The first line says what the command reads: `Reading the store: 8 run(s)`,
+or `Loaded 5 journal(s) into analytics store` for journal files.
+
+`--query` prints the names of the columns, the rows split by tabs, and the
+number of rows. A number prints its digits. A date and a time print in ISO
+form, such as `2026-01-02` and `2026-01-01 10:00:00`; a time with a zone
+prints in UTC. A list prints as `[1, 2]` and a struct as `{'a': 1}`. A
+text inside a list or a struct is quoted.
+
+The query only reads. It runs on the store opened read-only, or on the
+journal files loaded into memory, and it can read no file of the host and
+no network. A query that writes, changes the schema or a setting, or holds
+more than one statement is refused. A word inside a string, a quoted name
+or a comment does not count, so `WHERE probe_name = 'load.latency_p95_ms'`
+works. A `;` counts even inside a string: it reads as a second statement.
+A query with a Unicode space, such as a no-break space, is refused.
+
 The summary of more than one run and the summary of the store give the
 pass rate: the share of the runs that passed among the runs that passed or
 failed. An aborted or interrupted run proves nothing, so it is in neither
@@ -221,6 +238,12 @@ journal files. It reads the files, not the store.
 | `--target <TARGET>` | all runs | Only runs on this target: the system or technology the journal names, whole name, any case |
 | `--format <FORMAT>` | `text` | `text`, or `json`: the points with their flags, and the counts |
 
+The text is a table with one row per run, oldest first: when the run
+started (UTC), the first 8 characters of its run id, its status, the
+value and its title. The table fits 100 columns, so a long title is cut
+and ends with `…`. The JSON has the whole run id and the start in
+nanoseconds (`started_at_ns`).
+
 The RTO and RPO metrics come from the objectives of each run. A margin is
 the target minus what the run measured, so a margin below zero is a
 breach.
@@ -230,6 +253,13 @@ breach.
   margin. The summary leaves it out.
 - A run that saw no outage, or measured no RTO or RPO, is no point. The
   last lines count it.
+- A run with no RTO or RPO objective is no point either, and the last
+  line counts it too. A margin needs the target, so a run without
+  `rto_target_s` or `rpo_target_s` has no margin. So, as in the pass
+  rate, every run is counted once.
+
+In the JSON the counts are `runs_without_outage`, `runs_not_measured` and
+`runs_without_objective`.
 
 ## tumult init
 
