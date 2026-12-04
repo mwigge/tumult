@@ -8,6 +8,7 @@ mod analyze;
 mod autopilot;
 mod chaosgraph;
 mod compliance;
+mod daemon_client;
 mod events;
 mod gameday;
 mod gate;
