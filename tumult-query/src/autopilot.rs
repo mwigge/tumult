@@ -95,6 +95,32 @@ pub fn autopilot_decision(
     Ok(all.into_iter().find(|d| d.record.id == id))
 }
 
+/// The ids of the decisions whose id starts with a text, newest first.
+/// `starts_with` reads the text as it is, so `%` and `_` match only
+/// themselves.
+const DECISION_IDS_WITH_PREFIX: &str = "SELECT id FROM autopilot_decisions
+     WHERE starts_with(id, ?)
+     ORDER BY decided_at_ns DESC, id";
+
+/// The ids of the decisions whose id starts with `prefix`, newest first:
+/// what a person may type for a decision, such as the first 8 characters
+/// that the status shows.
+///
+/// # Errors
+///
+/// Returns an error if the query fails.
+#[must_use = "callers must use the returned decision ids"]
+pub fn autopilot_decision_ids_with_prefix(
+    store: &AnalyticsStore,
+    prefix: &str,
+) -> Result<Vec<String>, AnalyticsError> {
+    let mut stmt = store.__connection().prepare(DECISION_IDS_WITH_PREFIX)?;
+    let ids = stmt
+        .query_map(params![prefix], |row| row.get(0))?
+        .collect::<Result<Vec<String>, _>>()?;
+    Ok(ids)
+}
+
 /// Per-fault-class enactment history for the earned-autonomy ladder.
 /// Clean = an enacted decision whose latest event is `run_completed`.
 ///
@@ -328,6 +354,37 @@ mod tests {
             Some(1_300)
         );
         assert_eq!(autopilot_last_run_started_on(&s, "svc:none").unwrap(), None);
+    }
+
+    #[test]
+    fn decision_ids_that_start_with_a_prefix_come_newest_first() {
+        let s = AnalyticsStore::in_memory().unwrap();
+        for (id, decided_at_ns) in [("ab-old", 1_000), ("ab-new", 2_000), ("abc", 1_500)] {
+            let mut record = decision(id, "propose", "svc:db");
+            record.decided_at_ns = decided_at_ns;
+            s.insert_autopilot_decision(&record).unwrap();
+        }
+        s.insert_autopilot_decision(&decision("xab", "propose", "svc:db"))
+            .unwrap();
+
+        assert_eq!(
+            autopilot_decision_ids_with_prefix(&s, "ab").unwrap(),
+            ["ab-new", "abc", "ab-old"]
+        );
+        assert_eq!(
+            autopilot_decision_ids_with_prefix(&s, "abc").unwrap(),
+            ["abc"]
+        );
+        // The prefix is text, not a pattern.
+        assert!(autopilot_decision_ids_with_prefix(&s, "a%")
+            .unwrap()
+            .is_empty());
+        assert!(autopilot_decision_ids_with_prefix(&s, "_b")
+            .unwrap()
+            .is_empty());
+        assert!(autopilot_decision_ids_with_prefix(&s, "zz")
+            .unwrap()
+            .is_empty());
     }
 
     #[test]

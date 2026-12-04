@@ -14,8 +14,9 @@ pub mod graph;
 pub mod topology;
 
 pub use autopilot::{
-    autopilot_class_history, autopilot_decision, autopilot_decisions,
-    autopilot_last_run_started_on, autopilot_runs_started_since, change_events_since,
+    autopilot_class_history, autopilot_decision, autopilot_decision_ids_with_prefix,
+    autopilot_decisions, autopilot_last_run_started_on, autopilot_runs_started_since,
+    change_events_since,
 };
 pub use graph::{graph_neighbors, graph_query, tested_faults};
 pub use topology::{graph_edges_by_rels, graph_nodes_with_attrs, NodeAttrs};

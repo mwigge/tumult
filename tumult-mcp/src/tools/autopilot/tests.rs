@@ -367,6 +367,106 @@ fn respond_on_unknown_decision_is_not_found() {
     let err =
         autopilot_respond(db.to_str().unwrap(), "no-such-id", true, None, None, 0).unwrap_err();
     assert!(matches!(err, ToolError::NotFound(_)), "{err}");
+    assert_eq!(
+        err.to_string(),
+        "not found: no decision has the id or the prefix no-such-id"
+    );
+}
+
+/// A store with a waiting decision for each id, the first one the newest.
+fn store_with_waiting_decisions(dir: &std::path::Path, ids: &[&str]) -> std::path::PathBuf {
+    let db = empty_store(dir);
+    let store = tumult_lake::AnalyticsStore::open(&db).unwrap();
+    for (age, id) in (0_i64..).zip(ids) {
+        let mut record = decision(id, "propose");
+        record.decided_at_ns = 1_000_000 - age;
+        store.insert_autopilot_decision(&record).unwrap();
+    }
+    db
+}
+
+/// The latest event of each decision, in the order of `ids`.
+fn latest_events(db: &std::path::Path, ids: &[&str]) -> Vec<Option<String>> {
+    let store = tumult_lake::AnalyticsStore::open(db).unwrap();
+    ids.iter()
+        .map(|id| {
+            tumult_query::autopilot_decision(&store, id)
+                .unwrap()
+                .unwrap()
+                .last_event
+        })
+        .collect()
+}
+
+#[test]
+fn respond_takes_the_start_of_an_id_that_names_one_decision() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let db = store_with_waiting_decisions(dir.path(), &["a1b2c3d4-0001", "e5f6a7b8-0002"]);
+
+    let report = autopilot_respond(db.to_str().unwrap(), "a1b2c3d4", false, None, None, 0)
+        .expect("the start of one id names that decision");
+    assert_eq!(report.text, "human_denied: a1b2c3d4-0001");
+    assert_eq!(report.structured["decision_id"], "a1b2c3d4-0001");
+    assert_eq!(
+        latest_events(&db, &["a1b2c3d4-0001", "e5f6a7b8-0002"]),
+        [Some("human_denied".to_string()), None]
+    );
+}
+
+#[test]
+fn respond_takes_a_full_id_that_is_also_the_start_of_another() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let db = store_with_waiting_decisions(dir.path(), &["d1", "d10"]);
+
+    let report = autopilot_respond(db.to_str().unwrap(), "d1", false, None, None, 0)
+        .expect("a full id names its own decision");
+    assert_eq!(report.structured["decision_id"], "d1");
+    assert_eq!(
+        latest_events(&db, &["d1", "d10"]),
+        [Some("human_denied".to_string()), None]
+    );
+}
+
+#[test]
+fn respond_refuses_a_start_that_two_decisions_share_and_names_both() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let db = store_with_waiting_decisions(dir.path(), &["ab-new", "ab-old"]);
+
+    let err = autopilot_respond(db.to_str().unwrap(), "ab", false, None, None, 0)
+        .expect_err("a start of two ids names no decision");
+    assert!(matches!(err, ToolError::InvalidInput(_)), "{err}");
+    assert_eq!(
+        err.to_string(),
+        "invalid input: the prefix ab matches 2 decisions: ab-new, ab-old. Give more of the id"
+    );
+    assert_eq!(latest_events(&db, &["ab-new", "ab-old"]), [None, None]);
+}
+
+#[test]
+fn respond_names_the_ten_newest_matches_and_counts_the_rest() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let ids: Vec<String> = (1..=12).map(|n| format!("ab-{n:02}")).collect();
+    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+    let db = store_with_waiting_decisions(dir.path(), &ids);
+
+    let err = autopilot_respond(db.to_str().unwrap(), "ab", false, None, None, 0)
+        .expect_err("a start of twelve ids names no decision");
+    assert_eq!(
+        err.to_string(),
+        "invalid input: the prefix ab matches 12 decisions: ab-01, ab-02, ab-03, ab-04, \
+         ab-05, ab-06, ab-07, ab-08, ab-09, ab-10 and 2 more. Give more of the id"
+    );
+}
+
+#[test]
+fn respond_refuses_an_empty_id_even_with_one_decision_in_the_store() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let db = store_with_waiting_decisions(dir.path(), &["d-prop"]);
+
+    let err = autopilot_respond(db.to_str().unwrap(), "", false, None, None, 0)
+        .expect_err("an empty id names no decision");
+    assert_eq!(err.to_string(), "invalid input: a decision id is required");
+    assert_eq!(latest_events(&db, &["d-prop"]), [None]);
 }
 
 #[test]
