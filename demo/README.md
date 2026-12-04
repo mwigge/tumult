@@ -147,7 +147,11 @@ things. It exits with a code other than 0 on any failure.
      binds `demo-postgres` to.
 3. **Telemetry arrived**: the collector counts accepted spans on `:18888`.
 4. **The Star Map holds**: on the same Krönika demo, it checks the Star
-   Map, and then removes the demo.
+   Map, and then removes the demo. The Krönika demo has entity events
+   on, and the collector sends it the host the demo runs on. So the map
+   must show that host as `live`, with `demo-app` on it. The collector
+   and the spans get the same `host.id` from the `/etc/machine-id` of the
+   Docker host, so the check needs a Docker host that has that file.
 
 `make demo` uses the same script to warm the dashboards, without failing.
 
