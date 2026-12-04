@@ -1,8 +1,10 @@
 //! AI-assisted recommendation support shared by the Tumult CLI and MCP server.
 
+mod advice;
 mod agent;
 mod context;
 mod error;
+mod findings;
 mod recommend;
 mod render;
 mod report;

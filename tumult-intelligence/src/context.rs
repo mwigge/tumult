@@ -1,11 +1,11 @@
-//! Assembly of the heuristic recommendation context and its fallback output.
+//! Assembly of the heuristic recommendation context and its output.
 
 use std::path::Path;
 
+use crate::advice::Advice;
 use crate::report::{heuristic_report, plugin_catalog};
 use crate::types::{
-    RecommendOptions, RecommendationContext, RecommendationDocument, RecommendationItem,
-    RecommendationOutput,
+    RecommendOptions, RecommendationContext, RecommendationDocument, RecommendationOutput,
 };
 
 pub(crate) fn build_context(store_path: &Path) -> RecommendationContext {
@@ -32,37 +32,28 @@ pub(crate) fn build_context(store_path: &Path) -> RecommendationContext {
     }
 }
 
+/// The output for `options`: the items of `advice`, the model label, and
+/// the draft of the first item that has one.
 pub(crate) fn heuristic_output(
     options: &RecommendOptions,
     context: &RecommendationContext,
+    advice: Advice,
 ) -> RecommendationOutput {
-    let document_summary = context.document_summary();
+    let draft_toon = advice.items.iter().find_map(|item| item.draft_toon.clone());
+    let mut notes = vec![
+        "Used deterministic Tumult coverage and failure heuristics.".to_string(),
+        context.document_summary(),
+    ];
+    notes.extend(advice.notes);
     RecommendationOutput {
         source: "heuristic-fallback".to_string(),
-        model: None,
+        model: options.model.clone(),
         goal: options.goal.clone(),
-        recommendations: vec![RecommendationItem {
-            rank: 1,
-            title: "Close the largest untested action coverage gaps".to_string(),
-            rationale: "Tumult found plugin actions that have not appeared in the analytics store."
-                .to_string(),
-            plugins: Vec::new(),
-            actions: Vec::new(),
-            preconditions: vec![
-                "Confirm target service ownership and rollback path.".to_string(),
-                "Run during an approved resilience testing window.".to_string(),
-            ],
-            expected_learning: Some(
-                "Which untested failure modes produce measurable resilience gaps.".to_string(),
-            ),
-        }],
-        draft_toon: None,
+        recommendations: advice.items,
+        draft_toon,
         draft_valid: None,
         draft_validation_error: None,
-        notes: vec![
-            "Used deterministic Tumult coverage and failure heuristics.".to_string(),
-            document_summary,
-        ],
+        notes,
         heuristic_context: context.heuristic_report.clone(),
     }
 }

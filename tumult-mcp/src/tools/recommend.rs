@@ -48,8 +48,8 @@ pub struct RecommendRequest<'a> {
 /// # Errors
 ///
 /// Returns a [`ToolError`] for an invalid format, agent parameters without
-/// `agent`, an unknown adapter (listing the available ones), agent CLI
-/// failures, or unwritable experiment output.
+/// `agent`, an unknown adapter (listing the available ones), a store that
+/// cannot be read, agent CLI failures, or unwritable experiment output.
 pub fn recommend(request: &RecommendRequest<'_>) -> Result<StructuredReport, ToolError> {
     let format = match request.format {
         "text" => OutputFormat::Text,
@@ -94,7 +94,8 @@ pub fn recommend(request: &RecommendRequest<'_>) -> Result<StructuredReport, Too
         include_draft: request.include_draft,
         format,
     };
-    let heuristic = tumult_intelligence::recommend_output(&options);
+    let heuristic = tumult_intelligence::recommend_output(&options)
+        .map_err(|e| ToolError::Store(e.to_string()))?;
     let base_text = tumult_intelligence::render(&heuristic, format)
         .map_err(|e| ToolError::Execution(e.to_string()))?;
 
@@ -358,6 +359,38 @@ mod tests {
         let report = recommend(&req).unwrap();
         let parsed: serde_json::Value = serde_json::from_str(&report.text).unwrap();
         assert_eq!(parsed["source"], "heuristic-fallback");
+    }
+
+    #[test]
+    fn recommend_builds_its_items_from_the_runs_of_the_store_and_keeps_the_model() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let _env = crate::tools::test_support::catalog_guard(dir.path(), &[]);
+        let db = dir.path().join("analytics.duckdb");
+        let store = tumult_lake::AnalyticsStore::open(&db).unwrap();
+        let mut journal = tumult_lake::duckdb_store::sample_journal(
+            "run-deviated",
+            tumult_core::types::ExperimentStatus::Deviated,
+        );
+        journal.experiment_title = "Payments deviates".into();
+        store.ingest_journal(&journal).unwrap();
+        drop(store);
+
+        let mut req = request(db.to_str().unwrap(), "json");
+        req.model = Some("m1");
+        let report = recommend(&req).unwrap();
+
+        assert_eq!(report.structured["model"], "m1", "{:?}", report.structured);
+        let items = report.structured["recommendations"].as_array().unwrap();
+        let found: Vec<(&str, &str)> = items
+            .iter()
+            .map(|item| {
+                (
+                    item["kind"].as_str().unwrap_or("none"),
+                    item["subject"].as_str().unwrap_or("none"),
+                )
+            })
+            .collect();
+        assert_eq!(found, [("failing", "Payments deviates")], "{items:?}");
     }
 
     #[test]
