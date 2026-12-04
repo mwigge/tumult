@@ -79,10 +79,16 @@
             .catch((e: unknown) => live() && done({ rows: null, error: String(e) }));
     }
 
+    // The rows are loaded for the name, environment and kind of the node, so
+    // a reload of the map that keeps the node keeps its rows.
+    const nodeLabel = $derived(node.label);
+    const nodeEnv = $derived(node.env ?? '');
+    const nodeKind = $derived(node.kind);
+
     $effect(() => {
-        const target = node.label;
-        const env = node.env ?? '';
-        const kind = node.kind;
+        const target = nodeLabel;
+        const env = nodeEnv;
+        const kind = nodeKind;
         let cancelled = false;
         const live = () => !cancelled;
         runs = empty();
