@@ -32,6 +32,8 @@ tumult-agent-cli = { path = "../tumult-agent-cli" }
 tumult-intelligence = { path = "../tumult-intelligence" }
 tumult-auth = { path = "../tumult-auth" }
 rust-mcp-sdk = { workspace = true }
+# The HTTP transport serves the SDK's MCP handler behind checks of its own.
+axum = { workspace = true }
 clap = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
