@@ -844,6 +844,9 @@ fn an_approved_broken_control_decision_runs_once_the_hold_that_kept_it_back_has_
         let mut earlier = decision("d-earlier", "enact");
         earlier.decided_at_ns = last_run;
         store.insert_autopilot_decision(&earlier).unwrap();
+        store
+            .append_autopilot_event("d-earlier", last_run, "run_started", &serde_json::json!({}))
+            .unwrap();
     }
     let (id, verdict) = record_broken_control_decision(&db, &policy_path, last_run + HOUR_NS);
     let Verdict::Downgrade { reasons } = verdict else {
@@ -966,6 +969,117 @@ fn a_new_approve_after_a_refused_re_gate_is_accepted_and_judged_again() {
         .unwrap()
         .unwrap();
     assert_eq!(status.last_event.as_deref(), Some("run_completed"));
+}
+
+// ── Which runs count for the budget and the cooldown ──────────
+
+/// A store where service `db` (tier `data`) changed an hour ago, and a
+/// policy whose trusted playbook checks it again. `limits` goes into the
+/// `[autopilot]` table.
+fn changed_db_with_policy(
+    dir: &std::path::Path,
+    limits: &str,
+) -> (std::path::PathBuf, LoadedPolicy) {
+    let db = empty_store(dir);
+    crate::tools::topology_import(db.to_str().unwrap(), Some(TOPOLOGY_TOML), None).unwrap();
+    let mut exp = guarded_playbook();
+    exp.regulatory = Some(RegulatoryMapping {
+        frameworks: vec!["DORA".into()],
+        requirements: vec![RegulatoryRequirement {
+            id: "Art. 25".into(),
+            description: "Testing of ICT tools and systems".into(),
+            evidence: "scenario-based fault injection".into(),
+        }],
+        tester: None,
+        scenarios: Vec::new(),
+    });
+    let playbook = write_playbook(dir, "regulated.toon", &exp);
+    let policy = LoadedPolicy::parse(&format!(
+        "[autopilot]\nenabled = true\nenact_tiers = [\"data\"]\n{limits}\n\
+         [[autopilot.playbook]]\nplugin = \"tumult-db\"\naction = \"kill-primary\"\n\
+         service = \"db\"\nexperiment = \"{playbook}\"\n\n\
+         [[autopilot.pretrusted]]\nplugin = \"tumult-db\"\naction = \"kill-primary\"\n\
+         tier = \"data\"\n"
+    ))
+    .unwrap();
+    let store = tumult_lake::AnalyticsStore::open(&db).unwrap();
+    store
+        .record_change_event("db", now_ns() - HOUR_NS, "deploy", None)
+        .unwrap();
+    (db, policy)
+}
+
+/// Store an enact decision on `service` from `hours_ago`. With `started`,
+/// its run started at that time too.
+fn past_enact(db: &std::path::Path, id: &str, service: &str, hours_ago: i64, started: bool) {
+    let at = now_ns() - hours_ago * HOUR_NS;
+    let store = tumult_lake::AnalyticsStore::open(db).unwrap();
+    let mut record = decision(id, "enact");
+    record.service_id = service.into();
+    record.decided_at_ns = at;
+    store.insert_autopilot_decision(&record).unwrap();
+    if started {
+        store
+            .append_autopilot_event(id, at, "run_started", &serde_json::json!({}))
+            .unwrap();
+    }
+}
+
+/// The verdict the gate gives the change on `db` now.
+fn verdict_on_db(db: &std::path::Path, policy: &LoadedPolicy) -> Verdict {
+    let store = tumult_lake::AnalyticsStore::open(db).unwrap();
+    engine::assemble_candidates(&store, policy, now_ns(), true, 3, 0)
+        .unwrap()
+        .into_iter()
+        .find(|a| a.candidate.service_id == "svc:db")
+        .expect("the change on db yields a candidate")
+        .decision
+        .verdict
+}
+
+#[test]
+fn only_a_run_that_started_in_the_last_day_spends_the_daily_budget() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let (db, policy) =
+        changed_db_with_policy(dir.path(), "max_runs_per_day = 1\ncooldown_hours = 0\n");
+    past_enact(&db, "recorded-only", "svc:api", 1, false);
+    past_enact(&db, "ran-yesterday", "svc:api", 25, true);
+    assert_eq!(verdict_on_db(&db, &policy), Verdict::Enact);
+
+    past_enact(&db, "ran-today", "svc:api", 2, true);
+    assert_eq!(
+        verdict_on_db(&db, &policy),
+        Verdict::Veto {
+            rule: tumult_autopilot::gate::RULE_DAILY_BUDGET.into()
+        }
+    );
+}
+
+#[test]
+fn only_a_run_that_started_on_the_service_starts_its_cooldown() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let (db, policy) = changed_db_with_policy(dir.path(), "cooldown_hours = 12\n");
+    past_enact(&db, "recorded-only", "svc:db", 1, false);
+    past_enact(&db, "ran-on-api", "svc:api", 1, true);
+    assert_eq!(verdict_on_db(&db, &policy), Verdict::Enact);
+
+    // An approved decision is a propose or a downgrade, and its run counts.
+    let at = now_ns() - 2 * HOUR_NS;
+    let store = tumult_lake::AnalyticsStore::open(&db).unwrap();
+    let mut approved = decision("approved", "downgrade");
+    approved.decided_at_ns = at - HOUR_NS;
+    store.insert_autopilot_decision(&approved).unwrap();
+    store
+        .append_autopilot_event("approved", at, "run_started", &serde_json::json!({}))
+        .unwrap();
+    drop(store);
+    let Verdict::Downgrade { reasons } = verdict_on_db(&db, &policy) else {
+        panic!("the approved run must hold the next one back");
+    };
+    assert_eq!(
+        reasons,
+        ["cooldown active: 2.0h since the last autopilot run on svc:db, policy requires 12h"]
+    );
 }
 
 // ── What a playbook is, as the gate reads it ──────────────────

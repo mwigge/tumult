@@ -144,42 +144,55 @@ pub fn autopilot_class_history(
     Ok(rows)
 }
 
-/// Count of decisions made since `since_ns` (the daily budget input).
+/// The runs the autopilot started since a time. A run started when its
+/// decision got a `run_started` event: the autopilot writes it just before
+/// it hands the playbook to the runner, for an enact verdict run with
+/// `--execute` and for an approved decision alike. A decision that was only
+/// recorded started no run.
+const RUNS_STARTED_SINCE: &str =
+    "SELECT COUNT(*) FROM autopilot_events WHERE kind = 'run_started' AND at_ns >= ?";
+
+/// When the autopilot last started a run on a service.
+const LAST_RUN_STARTED_ON: &str = "SELECT MAX(e.at_ns)
+     FROM autopilot_events e
+     JOIN autopilot_decisions d ON d.id = e.decision_id
+     WHERE e.kind = 'run_started' AND d.service_id = ?";
+
+/// Count of the runs the autopilot started since `since_ns` (the daily
+/// budget input). Only a run that started counts.
 ///
 /// # Errors
 ///
 /// Returns an error if the query fails, or the count does not fit a `u32`.
-#[must_use = "callers must use the returned decision count"]
-pub fn autopilot_decisions_since(
+#[must_use = "callers must use the returned run count"]
+pub fn autopilot_runs_started_since(
     store: &AnalyticsStore,
     since_ns: i64,
 ) -> Result<u32, AnalyticsError> {
-    let n: i64 = store.__connection().query_row(
-        "SELECT COUNT(*) FROM autopilot_decisions WHERE decided_at_ns >= ? AND verdict = 'enact'",
-        params![since_ns],
-        |r| r.get(0),
-    )?;
+    let n: i64 = store
+        .__connection()
+        .query_row(RUNS_STARTED_SINCE, params![since_ns], |r| r.get(0))?;
     u32::try_from(n).map_err(|error| {
-        AnalyticsError::Internal(format!("autopilot decision count is outside u32: {error}"))
+        AnalyticsError::Internal(format!("autopilot run count is outside u32: {error}"))
     })
 }
 
-/// Most recent enacted decision timestamp for a service, for cooldowns.
+/// When the autopilot last started a run on a service, for cooldowns. Only
+/// a run that started counts.
 ///
 /// # Errors
 ///
 /// Returns an error if the query fails.
 #[must_use = "callers must use the returned timestamp"]
-pub fn autopilot_last_enacted_on(
+pub fn autopilot_last_run_started_on(
     store: &AnalyticsStore,
     service_id: &str,
 ) -> Result<Option<i64>, AnalyticsError> {
-    let ts = store.__connection().query_row(
-        "SELECT MAX(decided_at_ns) FROM autopilot_decisions
-             WHERE service_id = ? AND verdict = 'enact'",
-        params![service_id],
-        |r| r.get::<_, Option<i64>>(0),
-    )?;
+    let ts = store
+        .__connection()
+        .query_row(LAST_RUN_STARTED_ON, params![service_id], |r| {
+            r.get::<_, Option<i64>>(0)
+        })?;
     Ok(ts)
 }
 
@@ -269,7 +282,7 @@ mod tests {
     }
 
     #[test]
-    fn queue_filter_budget_and_cooldown_queries() {
+    fn queue_filter_and_decision_lookup() {
         let s = AnalyticsStore::in_memory().unwrap();
         s.insert_autopilot_decision(&decision("d1", "propose", "svc:db"))
             .unwrap();
@@ -280,14 +293,41 @@ mod tests {
             autopilot_decisions(&s, Some("propose"), 10).unwrap().len(),
             1
         );
-        assert_eq!(autopilot_decisions_since(&s, 0).unwrap(), 1);
-        assert_eq!(
-            autopilot_last_enacted_on(&s, "svc:db").unwrap(),
-            Some(1_000)
-        );
-        assert_eq!(autopilot_last_enacted_on(&s, "svc:none").unwrap(), None);
         assert!(autopilot_decision(&s, "d1").unwrap().is_some());
         assert!(autopilot_decision(&s, "nope").unwrap().is_none());
+    }
+
+    #[test]
+    fn only_a_run_that_started_counts_for_the_budget_and_the_cooldown() {
+        let s = AnalyticsStore::in_memory().unwrap();
+        // An enact verdict of a pass without --execute: no run started.
+        s.insert_autopilot_decision(&decision("recorded", "enact", "svc:db"))
+            .unwrap();
+        assert_eq!(autopilot_runs_started_since(&s, 0).unwrap(), 0);
+        assert_eq!(autopilot_last_run_started_on(&s, "svc:db").unwrap(), None);
+
+        // A run of an enact verdict, and a run a person approved.
+        s.insert_autopilot_decision(&decision("enacted", "enact", "svc:db"))
+            .unwrap();
+        s.append_autopilot_event("enacted", 1_100, "run_started", &serde_json::json!({}))
+            .unwrap();
+        s.append_autopilot_event("enacted", 1_150, "run_completed", &serde_json::json!({}))
+            .unwrap();
+        s.insert_autopilot_decision(&decision("approved", "propose", "svc:db"))
+            .unwrap();
+        s.append_autopilot_event("approved", 1_200, "human_approved", &serde_json::json!({}))
+            .unwrap();
+        s.append_autopilot_event("approved", 1_300, "run_started", &serde_json::json!({}))
+            .unwrap();
+
+        assert_eq!(autopilot_runs_started_since(&s, 0).unwrap(), 2);
+        assert_eq!(autopilot_runs_started_since(&s, 1_300).unwrap(), 1);
+        assert_eq!(autopilot_runs_started_since(&s, 1_301).unwrap(), 0);
+        assert_eq!(
+            autopilot_last_run_started_on(&s, "svc:db").unwrap(),
+            Some(1_300)
+        );
+        assert_eq!(autopilot_last_run_started_on(&s, "svc:none").unwrap(), None);
     }
 
     #[test]
