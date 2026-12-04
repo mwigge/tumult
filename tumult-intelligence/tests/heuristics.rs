@@ -345,9 +345,9 @@ fn corrupt_store_file_degrades_to_message_not_panic() {
 // ── recommend ─────────────────────────────────────────────────
 
 #[test]
-fn recommend_text_falls_back_to_heuristics_when_store_is_missing() {
+fn recommend_text_over_an_empty_store_asks_for_a_first_run() {
     let dir = tempfile::TempDir::new().unwrap();
-    let mut options = RecommendOptions::new(dir.path().join("missing.duckdb"));
+    let mut options = RecommendOptions::new(build_store(dir.path(), &[]));
     options.goal = Some("harden checkout flow".to_string());
 
     let text = recommend(&options).expect("recommend renders");
@@ -359,17 +359,17 @@ fn recommend_text_falls_back_to_heuristics_when_store_is_missing() {
     assert!(text.contains("Source: heuristic-fallback"), "text: {text}");
     assert!(text.contains("Goal: harden checkout flow"), "text: {text}");
     assert!(
-        text.contains("1. Close the largest untested action coverage gaps"),
-        "fallback must still produce an actionable recommendation: {text}"
+        text.contains("1. No runs yet: run a first experiment\n"),
+        "an empty store asks for a first run: {text}"
     );
-    assert!(text.contains("Preconditions:"), "text: {text}");
+    assert!(text.contains("Next step:"), "text: {text}");
     assert!(text.contains("Notes:"), "text: {text}");
 }
 
 #[test]
 fn recommend_json_exposes_full_output_shape() {
     let dir = tempfile::TempDir::new().unwrap();
-    let mut options = RecommendOptions::new(dir.path().join("missing.duckdb"));
+    let mut options = RecommendOptions::new(build_store(dir.path(), &[]));
     options.goal = Some("cover database failover".to_string());
     options.format = OutputFormat::Json;
 
@@ -378,15 +378,18 @@ fn recommend_json_exposes_full_output_shape() {
 
     assert_eq!(value["source"], "heuristic-fallback");
     assert_eq!(value["goal"], "cover database failover");
-    assert_eq!(value["recommendations"][0]["rank"], 1);
-    assert!(value["recommendations"][0]["preconditions"]
-        .as_array()
-        .is_some_and(|p| !p.is_empty()));
-    assert!(value["draft_toon"].is_null());
-    assert!(value["draft_valid"].is_null());
+    let item = &value["recommendations"][0];
+    assert_eq!(item["rank"], 1);
+    assert_eq!(item["kind"], "first_run");
+    assert!(item["subject"].is_null());
+    assert!(item["next_step"].as_str().is_some_and(|s| !s.is_empty()));
+    assert!(item["draft_toon"].is_string());
+    assert_eq!(value["draft_toon"], item["draft_toon"]);
+    assert_eq!(value["draft_valid"], true);
+    assert!(value["draft_validation_error"].is_null());
     assert!(value["heuristic_context"]
         .as_str()
-        .is_some_and(|c| c.contains("No analytics store found")));
+        .is_some_and(|c| c.contains("Coverage: ")));
 }
 
 #[test]

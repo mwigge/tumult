@@ -14,6 +14,21 @@ pub enum RecommendError {
     #[error("encode JSON: {0}")]
     Json(#[from] serde_json::Error),
 
+    /// No store is at the path to read.
+    #[error(
+        "no analytics store at {}: run an experiment first, or give the path of a store \
+         that exists",
+        path.display()
+    )]
+    StoreNotFound { path: PathBuf },
+
+    /// The store could not be opened or read.
+    #[error("read analytics store {}: {source}", path.display())]
+    StoreRead {
+        path: PathBuf,
+        source: tumult_lake::AnalyticsError,
+    },
+
     /// The experiment output directory could not be created.
     #[error("create experiment output dir {}: {source}", path.display())]
     CreateOutputDir {

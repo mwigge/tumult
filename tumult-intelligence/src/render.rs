@@ -19,6 +19,9 @@ pub(crate) fn render_text(output: &RecommendationOutput) -> String {
     for recommendation in &output.recommendations {
         writeln!(text, "{}. {}", recommendation.rank, recommendation.title).ok();
         writeln!(text, "   Rationale: {}", recommendation.rationale).ok();
+        if !recommendation.next_step.is_empty() {
+            writeln!(text, "   Next step: {}", recommendation.next_step).ok();
+        }
         if !recommendation.plugins.is_empty() {
             writeln!(text, "   Plugins: {}", recommendation.plugins.join(", ")).ok();
         }
@@ -35,6 +38,9 @@ pub(crate) fn render_text(output: &RecommendationOutput) -> String {
         }
         if let Some(learning) = &recommendation.expected_learning {
             writeln!(text, "   Expected learning: {learning}").ok();
+        }
+        if let Some(draft) = &recommendation.draft_toon {
+            writeln!(text, "   Draft: {}", draft_place(output, draft)).ok();
         }
         writeln!(text).ok();
     }
@@ -66,4 +72,13 @@ pub(crate) fn render_text(output: &RecommendationOutput) -> String {
     }
 
     text
+}
+
+/// Where the text output shows the draft of an item: the first draft is
+/// printed below the items, the others are in the JSON output.
+fn draft_place(output: &RecommendationOutput, draft: &str) -> &'static str {
+    if output.draft_toon.as_deref() == Some(draft) {
+        return "printed below";
+    }
+    "in the JSON output (--format json)"
 }
