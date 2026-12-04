@@ -860,6 +860,47 @@ mod tests {
         }
     }
 
+    #[test]
+    fn what_recommend_injection_returns_has_the_types_and_item_keys_its_schema_declares() {
+        let dir = tempfile::TempDir::new().unwrap();
+        // No script plugin, so the answer carries the hint too.
+        let _env = crate::tools::test_support::catalog_guard(dir.path(), &[]);
+        let db = dir.path().join("analytics.duckdb");
+        drop(tumult_lake::AnalyticsStore::open(&db).unwrap());
+        let db = db.to_str().unwrap();
+        let topology = "[[service]]\nname = \"api\"\ndepends_on = [\"db\"]\n\n\
+                        [[service]]\nname = \"db\"\n\n[[service]]\nname = \"island\"\n";
+        crate::tools::topology_import(db, Some(topology), None).unwrap();
+
+        let result = crate::tools::recommend_injection(db, Some("nis2"), Some(5)).unwrap();
+
+        let schema = output_schema_for("tumult_recommend_injection").unwrap();
+        let declared = schema.properties.as_ref().unwrap();
+        for name in &schema.required {
+            assert!(result.structured.contains_key(name), "{name}");
+        }
+        assert!(result.structured.contains_key("hint"));
+        for (name, value) in &result.structured {
+            let property = declared
+                .get(name)
+                .unwrap_or_else(|| panic!("{name} is not in the schema"));
+            assert!(is_of(value, &property["type"]), "{name}: {value}");
+            let Some(items) = value.as_array() else {
+                continue;
+            };
+            assert!(!items.is_empty(), "{name}: {value}");
+            let keys = property["items"]["required"]
+                .as_array()
+                .unwrap_or_else(|| panic!("the items of {name} declare no keys"));
+            for item in items {
+                for key in keys {
+                    let key = key.as_str().unwrap();
+                    assert!(item.get(key).is_some(), "{name} lacks {key}: {item}");
+                }
+            }
+        }
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn what_a_trend_returns_is_of_the_types_its_schema_declares() {
         let journals = tempfile::TempDir::new().unwrap();
