@@ -701,6 +701,63 @@ async fn a_run_that_did_not_recover_says_the_least_its_rto_was_when_a_later_test
     );
 }
 
+/// A DR run `id` against `target` in `prod` that started at
+/// `started_at_ns` and ended with `status` before its method: no fault
+/// ran, so it read no objective and watched no recovery.
+fn stopped_run(
+    id: &str,
+    target: &str,
+    started_at_ns: i64,
+    status: ExperimentStatus,
+) -> (Journal, Experiment) {
+    let (mut journal, definition) = dr_run(id, target, "prod", started_at_ns, Seen::Met);
+    journal.status = status;
+    journal.method_results.clear();
+    journal.objectives = None;
+    journal.post_result = None;
+    (journal, definition)
+}
+
+#[tokio::test]
+async fn an_aborted_run_is_no_dr_test_so_the_count_and_the_due_state_agree() {
+    let srv = spawn_server().await;
+    let now = now_ns();
+    let runs = vec![
+        dr_run("orders-met", "orders", "prod", now - 3 * DAY, Seen::Met),
+        dr_run("orders-late", "orders", "prod", now - 2 * DAY, Seen::Late),
+        stopped_run(
+            "orders-aborted",
+            "orders",
+            now - DAY,
+            ExperimentStatus::Aborted,
+        ),
+    ];
+    exec_write(&srv, move |w| {
+        for (journal, definition) in &runs {
+            w.ingest_journal(journal, Some(definition))
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    })
+    .await;
+
+    let (status, view) = get(&srv.base, "/api/dr").await;
+
+    assert_eq!(status, 200, "{view}");
+    assert_eq!(
+        test_ids(&view),
+        ["automated:orders-late", "automated:orders-met"],
+        "a run that proves nothing is no DR test"
+    );
+    assert_eq!(view["total"], 2, "{view}");
+    assert_eq!(view["summary"], summary([1, 0, 0, 0], [1, 1, 0, 0], [0; 4]));
+    assert_eq!(
+        target_of(&view, "orders")["last_test"]["id"],
+        view["tests"][0]["test_id"],
+        "the last test of the due state is the newest test counted: {view}"
+    );
+}
+
 #[tokio::test]
 async fn a_period_keeps_the_tests_that_ran_inside_it_and_not_the_targets() {
     let srv = spawn_server().await;

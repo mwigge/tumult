@@ -995,7 +995,16 @@ automated AS (
     FROM experiments AS e
     LEFT JOIN roots AS r ON e.experiment_id = r.experiment_id
     LEFT JOIN rto AS v ON e.experiment_id = v.experiment_id
-    WHERE e.test_kind = 'dr'
+    WHERE
+        e.test_kind = 'dr'
+        AND CASE lower(e.status)
+        WHEN 'completed' THEN 'pass'
+        WHEN 'deviated' THEN 'fail'
+        WHEN 'failed' THEN 'fail'
+        WHEN 'halted' THEN 'fail'
+        WHEN 'aborted' THEN 'no_evidence'
+        WHEN 'interrupted' THEN 'no_evidence'
+    END IS DISTINCT FROM 'no_evidence'
 ),
 
 manual AS (
@@ -1131,7 +1140,16 @@ automated AS (
     FROM experiments AS e
     LEFT JOIN roots AS r ON e.experiment_id = r.experiment_id
     LEFT JOIN rto AS v ON e.experiment_id = v.experiment_id
-    WHERE e.test_kind = 'dr'
+    WHERE
+        e.test_kind = 'dr'
+        AND CASE lower(e.status)
+        WHEN 'completed' THEN 'pass'
+        WHEN 'deviated' THEN 'fail'
+        WHEN 'failed' THEN 'fail'
+        WHEN 'halted' THEN 'fail'
+        WHEN 'aborted' THEN 'no_evidence'
+        WHEN 'interrupted' THEN 'no_evidence'
+    END IS DISTINCT FROM 'no_evidence'
 ),
 
 manual AS (
@@ -1254,7 +1272,16 @@ dr_tests AS (
         FROM experiments AS e
         LEFT JOIN roots AS r ON e.experiment_id = r.experiment_id
         LEFT JOIN rto AS v ON e.experiment_id = v.experiment_id
-        WHERE e.test_kind = 'dr'
+        WHERE
+            e.test_kind = 'dr'
+            AND CASE lower(e.status)
+            WHEN 'completed' THEN 'pass'
+            WHEN 'deviated' THEN 'fail'
+            WHEN 'failed' THEN 'fail'
+            WHEN 'halted' THEN 'fail'
+            WHEN 'aborted' THEN 'no_evidence'
+            WHEN 'interrupted' THEN 'no_evidence'
+        END IS DISTINCT FROM 'no_evidence'
     ),
 
     manual AS (
@@ -1341,7 +1368,7 @@ counted AS (
     WHERE
         target_system IS NOT NULL
         AND executed_at_ns <= 1774980000000000000
-        AND outcome NOT IN ('aborted', 'interrupted', 'inconclusive')
+        AND outcome NOT IN ('inconclusive')
         AND NOT coalesce(no_outage, FALSE)
 ),
 
@@ -1375,7 +1402,7 @@ declared AS (
         r.target_environment
     FROM experiments AS e
     INNER JOIN run_roots AS r ON e.experiment_id = r.experiment_id
-    WHERE e.rto_target_s IS NOT NULL
+    WHERE e.rto_target_s IS NOT NULL OR e.test_kind = 'dr'
     UNION
     SELECT
         target_system,
@@ -2437,7 +2464,16 @@ automated AS (
     FROM experiments AS e
     LEFT JOIN roots AS r ON e.experiment_id = r.experiment_id
     LEFT JOIN rto AS v ON e.experiment_id = v.experiment_id
-    WHERE e.test_kind = 'dr'
+    WHERE
+        e.test_kind = 'dr'
+        AND CASE lower(e.status)
+        WHEN 'completed' THEN 'pass'
+        WHEN 'deviated' THEN 'fail'
+        WHEN 'failed' THEN 'fail'
+        WHEN 'halted' THEN 'fail'
+        WHEN 'aborted' THEN 'no_evidence'
+        WHEN 'interrupted' THEN 'no_evidence'
+    END IS DISTINCT FROM 'no_evidence'
 ),
 
 manual AS (
@@ -2560,7 +2596,16 @@ dr_tests AS (
         FROM experiments AS e
         LEFT JOIN roots AS r ON e.experiment_id = r.experiment_id
         LEFT JOIN rto AS v ON e.experiment_id = v.experiment_id
-        WHERE e.test_kind = 'dr'
+        WHERE
+            e.test_kind = 'dr'
+            AND CASE lower(e.status)
+            WHEN 'completed' THEN 'pass'
+            WHEN 'deviated' THEN 'fail'
+            WHEN 'failed' THEN 'fail'
+            WHEN 'halted' THEN 'fail'
+            WHEN 'aborted' THEN 'no_evidence'
+            WHEN 'interrupted' THEN 'no_evidence'
+        END IS DISTINCT FROM 'no_evidence'
     ),
 
     manual AS (
@@ -2647,7 +2692,7 @@ counted AS (
     WHERE
         target_system IS NOT NULL
         AND executed_at_ns <= $2
-        AND outcome NOT IN ('aborted', 'interrupted', 'inconclusive')
+        AND outcome NOT IN ('inconclusive')
         AND NOT coalesce(no_outage, FALSE)
 ),
 
@@ -2681,7 +2726,7 @@ declared AS (
         r.target_environment
     FROM experiments AS e
     INNER JOIN run_roots AS r ON e.experiment_id = r.experiment_id
-    WHERE e.rto_target_s IS NOT NULL
+    WHERE e.rto_target_s IS NOT NULL OR e.test_kind = 'dr'
     UNION
     SELECT
         target_system,
@@ -2909,7 +2954,16 @@ automated AS (
     FROM experiments AS e
     LEFT JOIN roots AS r ON e.experiment_id = r.experiment_id
     LEFT JOIN rto AS v ON e.experiment_id = v.experiment_id
-    WHERE e.test_kind = 'dr'
+    WHERE
+        e.test_kind = 'dr'
+        AND CASE lower(e.status)
+        WHEN 'completed' THEN 'pass'
+        WHEN 'deviated' THEN 'fail'
+        WHEN 'failed' THEN 'fail'
+        WHEN 'halted' THEN 'fail'
+        WHEN 'aborted' THEN 'no_evidence'
+        WHEN 'interrupted' THEN 'no_evidence'
+    END IS DISTINCT FROM 'no_evidence'
 ),
 
 manual AS (
@@ -3030,7 +3084,16 @@ automated AS (
     FROM experiments AS e
     LEFT JOIN roots AS r ON e.experiment_id = r.experiment_id
     LEFT JOIN rto AS v ON e.experiment_id = v.experiment_id
-    WHERE e.test_kind = 'dr'
+    WHERE
+        e.test_kind = 'dr'
+        AND CASE lower(e.status)
+        WHEN 'completed' THEN 'pass'
+        WHEN 'deviated' THEN 'fail'
+        WHEN 'failed' THEN 'fail'
+        WHEN 'halted' THEN 'fail'
+        WHEN 'aborted' THEN 'no_evidence'
+        WHEN 'interrupted' THEN 'no_evidence'
+    END IS DISTINCT FROM 'no_evidence'
 ),
 
 manual AS (
@@ -3151,7 +3214,16 @@ automated AS (
     FROM experiments AS e
     LEFT JOIN roots AS r ON e.experiment_id = r.experiment_id
     LEFT JOIN rto AS v ON e.experiment_id = v.experiment_id
-    WHERE e.test_kind = 'dr'
+    WHERE
+        e.test_kind = 'dr'
+        AND CASE lower(e.status)
+        WHEN 'completed' THEN 'pass'
+        WHEN 'deviated' THEN 'fail'
+        WHEN 'failed' THEN 'fail'
+        WHEN 'halted' THEN 'fail'
+        WHEN 'aborted' THEN 'no_evidence'
+        WHEN 'interrupted' THEN 'no_evidence'
+    END IS DISTINCT FROM 'no_evidence'
 ),
 
 manual AS (
@@ -3274,7 +3346,16 @@ dr_tests AS (
         FROM experiments AS e
         LEFT JOIN roots AS r ON e.experiment_id = r.experiment_id
         LEFT JOIN rto AS v ON e.experiment_id = v.experiment_id
-        WHERE e.test_kind = 'dr'
+        WHERE
+            e.test_kind = 'dr'
+            AND CASE lower(e.status)
+            WHEN 'completed' THEN 'pass'
+            WHEN 'deviated' THEN 'fail'
+            WHEN 'failed' THEN 'fail'
+            WHEN 'halted' THEN 'fail'
+            WHEN 'aborted' THEN 'no_evidence'
+            WHEN 'interrupted' THEN 'no_evidence'
+        END IS DISTINCT FROM 'no_evidence'
     ),
 
     manual AS (
@@ -3361,7 +3442,7 @@ counted AS (
     WHERE
         target_system IS NOT NULL
         AND executed_at_ns <= $2
-        AND outcome NOT IN ('aborted', 'interrupted', 'inconclusive')
+        AND outcome NOT IN ('inconclusive')
         AND NOT coalesce(no_outage, FALSE)
 ),
 
@@ -3395,7 +3476,7 @@ declared AS (
         r.target_environment
     FROM experiments AS e
     INNER JOIN run_roots AS r ON e.experiment_id = r.experiment_id
-    WHERE e.rto_target_s IS NOT NULL
+    WHERE e.rto_target_s IS NOT NULL OR e.test_kind = 'dr'
     UNION
     SELECT
         target_system,
@@ -3620,7 +3701,16 @@ automated AS (
     FROM experiments AS e
     LEFT JOIN roots AS r ON e.experiment_id = r.experiment_id
     LEFT JOIN rto AS v ON e.experiment_id = v.experiment_id
-    WHERE e.test_kind = 'dr'
+    WHERE
+        e.test_kind = 'dr'
+        AND CASE lower(e.status)
+        WHEN 'completed' THEN 'pass'
+        WHEN 'deviated' THEN 'fail'
+        WHEN 'failed' THEN 'fail'
+        WHEN 'halted' THEN 'fail'
+        WHEN 'aborted' THEN 'no_evidence'
+        WHEN 'interrupted' THEN 'no_evidence'
+    END IS DISTINCT FROM 'no_evidence'
 ),
 
 manual AS (
