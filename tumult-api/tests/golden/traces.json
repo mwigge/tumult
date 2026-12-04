@@ -1085,7 +1085,7 @@
     "scopes": [],
     "status": 400,
     "body": {
-      "error": "invalid range \"1y\"; expected 24h|7d|14d|30d"
+      "error": "invalid range \"1y\"; expected 15m|1h|6h|24h|7d|14d|30d"
     }
   },
   {
@@ -1459,7 +1459,7 @@
     "scopes": [],
     "status": 400,
     "body": {
-      "error": "invalid range \"1y\"; expected 24h|7d|14d|30d"
+      "error": "invalid range \"1y\"; expected 15m|1h|6h|24h|7d|14d|30d"
     }
   },
   {

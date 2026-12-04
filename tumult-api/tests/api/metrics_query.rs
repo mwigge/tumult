@@ -49,8 +49,7 @@ const SCOPED_QUERY: [&str; 4] = [
 #[tokio::test]
 async fn every_kept_request_of_the_metrics_gets_its_kept_answer() {
     let lake = KeptLake::start().await;
-    let show =
-        |query: &str, body| lake.buckets(body, &["bucket_s", "ts"], interval_s(query, 3_600));
+    let show = |query: &str, body| lake.buckets(body, &["bucket_s", "ts"], interval_s(query));
 
     let mut answers = lake
         .answers("/api/timeseries", &SERIES, &SCOPED_SERIES, show)

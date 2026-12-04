@@ -79,7 +79,7 @@ async fn every_kept_request_of_the_logs_gets_its_kept_answer() {
             "/api/logs/volume",
             &VOLUME,
             &SCOPED_VOLUME,
-            |query, body| lake.buckets(by_severity(body), &["ts"], interval_s(query, 3_600)),
+            |query, body| lake.buckets(by_severity(body), &["ts"], interval_s(query)),
         )
         .await,
     );
