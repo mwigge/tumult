@@ -441,7 +441,7 @@ compliance lineage and the next faults to inject. Each subcommand except
 |---|---|---|
 | `import <PATH>` | | Read a topology TOML (services and `depends_on`) into the store. It replaces the declared services and edges: a service the file leaves out is no longer declared |
 | `discover-k8s` | `--namespace` (repeat; all but `kube-system`), `--output <OUTPUT>` | Propose a topology TOML from the Services of a live cluster. Never writes the store |
-| `suggest` | `--range` (`7d`, or `24h`, `14d`, `30d`), `--output <OUTPUT>`, `--daemon-url <DAEMON_URL>` | Propose a topology TOML from the calls between services: the declared topology, plus each call it does not declare with its counts. Asks the daemon when one is set, else reads a stopped lake. Never writes the store |
+| `suggest` | `--range` (`7d`, or `15m`, `1h`, `6h`, `24h`, `14d`, `30d`), `--output <OUTPUT>`, `--daemon-url <DAEMON_URL>` | Propose a topology TOML from the calls between services: the declared topology, plus each call it does not declare with its counts. Asks the daemon when one is set, else reads a stopped lake. Never writes the store |
 | `map` | `--framework`, `--control`, `--format` (`text`, or `mermaid`, `json`), `--no-recommend`, `--limit` (`3`) | Draw the service map with its compliance state |
 | `lineage` | `--framework`, `--control`, `--service`, `--format` (`text`, or `json`) | Show which service gives evidence for which article |
 | `recommend` | `--framework`, `--limit` (`3`), `--format` (`text`, or `json`) | Rank the next fault injections, with reasons |
