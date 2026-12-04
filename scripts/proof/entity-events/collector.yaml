@@ -2,12 +2,19 @@
 # the host_metrics receiver reports the `host` entity every ten seconds on a
 # logs pipeline of its own, resourcedetection adds `host.id`, and the export
 # goes to tumultd over OTLP/gRPC, OTLP/HTTP or OTel-Arrow (PROOF_EXPORTER).
+# The spans of a service on the same host come in over OTLP/HTTP on
+# PROOF_SPAN_PORT and go to tumultd over OTLP/gRPC with the same `host.id`,
+# as the demo collector gives it (docker/tumult-collector/check.yaml).
 receivers:
   host_metrics:
     collection_interval: 30s
     metadata_collection_interval: 10s
     scrapers:
       memory:
+  otlp:
+    protocols:
+      http:
+        endpoint: 127.0.0.1:${env:PROOF_SPAN_PORT}
 
 processors:
   resourcedetection:
@@ -17,6 +24,19 @@ processors:
       resource_attributes:
         host.id:
           enabled: true
+  # Only the host.id, and a span that names its own keeps it.
+  resourcedetection/host:
+    detectors: [system]
+    override: false
+    system:
+      hostname_sources: [os]
+      resource_attributes:
+        host.id:
+          enabled: true
+        host.name:
+          enabled: false
+        os.type:
+          enabled: false
   batch:
     timeout: 200ms
 
@@ -64,3 +84,7 @@ service:
       receivers: [host_metrics]
       processors: [resourcedetection, batch]
       exporters: ["${env:PROOF_EXPORTER}"]
+    traces/service:
+      receivers: [otlp]
+      processors: [resourcedetection/host, batch]
+      exporters: [otlp/tumultd]
