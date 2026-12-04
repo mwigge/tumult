@@ -639,8 +639,10 @@ command asks the daemon (`GET /api/topology/suggest`) instead.
 | `TUMULT_PLUGIN_PATH` | More script plugin folders, split by `:` |
 | `TUMULT_DAEMON_URL` | Daemon for `run`, `gate`, `perf`, `manual` and `topology suggest`, such as `http://localhost:4318` |
 | `TUMULT_DAEMON_TOKEN` | `kro_` API token sent to that daemon |
+| `TUMULT_DAEMON_CA_FILE` | PEM file of the CA of a daemon on `https://` with a private CA. Trusted as well as the system store; see [Clients of a TLS daemon](production-deployment.md#clients-of-a-tls-daemon) |
 | `TUMULT_TRACE_UI_BASE` | Default of `report --trace-ui-base` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Where traces, metrics and logs go. Unset: they are not sent |
+| `OTEL_EXPORTER_OTLP_CERTIFICATE` | PEM file of the CA of an `https://` endpoint. Trusted in place of the system store |
 | `OTEL_SERVICE_NAME` | Service name of the telemetry. Default `tumult` |
 | `TUMULT_OTEL_ENABLED` | `false` or `0` turns telemetry off. Default `true` |
 | `TUMULT_OTEL_CONSOLE` | `true` also prints spans to the console. Default `false` |
