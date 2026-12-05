@@ -252,8 +252,9 @@ async fn failing_endpoint_is_dead_lettered_and_the_cursor_advances_past_the_loss
     assert_eq!(letters[0]["run_id"], serde_json::json!("run-1"));
     assert_eq!(letters[0]["event"], serde_json::json!("enqueued"));
     assert_eq!(letters[0]["attempts"], serde_json::json!(2));
-    assert!(
-        letters[0]["error"].as_str().unwrap().contains("500"),
+    assert_eq!(
+        letters[0]["error"],
+        serde_json::json!("rejected: HTTP 500 Internal Server Error"),
         "{letters:?}"
     );
 
