@@ -42,7 +42,7 @@ COMPARED = (
     "rollbacks",
     "rollback_failures",
 )
-SCORE = ("status", "recovery_compliance")
+SCORE = ("overall", "recovery_compliance")
 
 
 class Lines:
@@ -328,7 +328,8 @@ def two_decimals(value):
 def score_differences(wanted, journal):
     """One line per part of the GameDay score that is not the one expected.
 
-    A recovery that was not measured has no key in the journal: null.
+    Both parts are compared to two decimals. A recovery that was not
+    measured has no key in the journal: null.
     """
     if wanted is None:
         return []
@@ -336,10 +337,7 @@ def score_differences(wanted, journal):
     if missing:
         return [f"score expectation has no {', '.join(missing)}"]
     score = journal.get("resilience_score") or {}
-    seen = {
-        "status": journal.get("compliance_status"),
-        "recovery_compliance": two_decimals(score.get("recovery_compliance")),
-    }
+    seen = {name: two_decimals(score.get(name)) for name in SCORE}
     return [
         f"score {name}: expected {shown(wanted[name])}, journal has {shown(seen[name])}"
         for name in SCORE

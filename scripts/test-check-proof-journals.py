@@ -678,8 +678,7 @@ class GameDayLoadTests(ProofSetCase):
 class GameDayScoreTests(ProofSetCase):
     SCORE = (
         "resilience_score:\n  pass_rate: 0.5\n  recovery_compliance: 0.5\n"
-        "  load_impact_tolerance: 1\n  compliance_coverage: 1\n  overall: 0.775\n"
-        "compliance_status: PARTIAL\n"
+        "  load_impact_tolerance: 1\n  compliance_coverage: 1\n  overall: 0.8125\n"
     )
 
     def body(self, score):
@@ -696,29 +695,37 @@ class GameDayScoreTests(ProofSetCase):
         return GAMEDAY_JOURNAL.replace("compliance_status: COMPLIANT\n", score_block)
 
     def test_a_gameday_with_the_expected_score_is_ok(self):
-        score = {"status": "PARTIAL", "recovery_compliance": 0.5}
+        score = {"overall": 0.81, "recovery_compliance": 0.5}
         self.assertEqual(
             self.gameday_line(score, self.scored(self.SCORE)),
             ("ok", "q2.gameday.toon", []),
         )
 
-    def test_a_gameday_with_another_status_and_recovery_fails_with_both(self):
-        score = {"status": "COMPLIANT", "recovery_compliance": 1.0}
+    def test_a_gameday_with_another_score_and_recovery_fails_with_both(self):
+        score = {"overall": 0.95, "recovery_compliance": 1.0}
         self.assertEqual(
             self.gameday_line(score, self.scored(self.SCORE)),
             (
                 "FAIL",
                 "q2.gameday.toon",
                 [
-                    "score status: expected COMPLIANT, journal has PARTIAL",
+                    "score overall: expected 0.95, journal has 0.81",
                     "score recovery_compliance: expected 1.0, journal has 0.5",
                 ],
             ),
         )
 
+    def test_an_old_journal_with_a_verdict_word_is_checked_by_its_score(self):
+        old = self.SCORE + "compliance_status: PARTIAL\n"
+        score = {"overall": 0.81, "recovery_compliance": 0.5}
+        self.assertEqual(
+            self.gameday_line(score, self.scored(old)),
+            ("ok", "q2.gameday.toon", []),
+        )
+
     def test_a_recovery_that_was_not_measured_is_null(self):
         unmeasured = self.SCORE.replace("  recovery_compliance: 0.5\n", "")
-        score = {"status": "PARTIAL", "recovery_compliance": None}
+        score = {"overall": 0.81, "recovery_compliance": None}
         self.assertEqual(
             self.gameday_line(score, self.scored(unmeasured)),
             ("ok", "q2.gameday.toon", []),
@@ -728,15 +735,15 @@ class GameDayScoreTests(ProofSetCase):
         thirds = self.SCORE.replace(
             "recovery_compliance: 0.5", "recovery_compliance: 0.6666666666666666"
         )
-        score = {"status": "PARTIAL", "recovery_compliance": 0.67}
+        score = {"overall": 0.81, "recovery_compliance": 0.67}
         self.assertEqual(
             self.gameday_line(score, self.scored(thirds)),
             ("ok", "q2.gameday.toon", []),
         )
 
-    def test_a_score_expectation_must_name_the_status_and_the_recovery(self):
+    def test_a_score_expectation_must_name_the_score_and_the_recovery(self):
         self.assertEqual(
-            self.gameday_line({"status": "PARTIAL"}, self.scored(self.SCORE)),
+            self.gameday_line({"overall": 0.81}, self.scored(self.SCORE)),
             (
                 "FAIL",
                 "q2.gameday.toon",
