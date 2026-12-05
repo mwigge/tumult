@@ -2,12 +2,134 @@
 //! crate-wide — `(StatusCode, Json({"error": msg}))` wrapped in a small [`ApiError`].
 //! (`sql_util::internal` covers the 500 case, where the client gets a
 //! fixed generic body and the detail is logged server-side.)
+//!
+//! The answers that no handler gives have the same shape: [`no_route`]
+//! for a path that no route takes, [`method_not_allowed`] for a method
+//! that a path does not take, and [`json_refusals`] for a body, a query
+//! or a path that an extractor refuses.
 
-use axum::http::StatusCode;
+use axum::body::Body;
+use axum::extract::{MatchedPath, Request};
+use axum::http::{header, HeaderValue, Method, StatusCode, Uri};
+use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use axum::Json;
+use axum::routing::any;
+use axum::{Json, Router};
 use serde_json::json;
 use tumult_lake::{Refusal, StoreError, StoreErrorKind};
+
+/// The prefixes that the daemon keeps for its routes behind the API's
+/// auth: the API, the live report and the ops paths. `/v1` has its own,
+/// on the ingest router.
+const RESERVED: [&str; 5] = ["/api", "/report", "/healthz", "/readyz", "/metrics"];
+
+/// The catch-all segment of the routes that `with_unrouted` adds.
+const UNROUTED: &str = "{*unrouted}";
+
+/// The most of a plain-text refusal that is read to wrap it. The
+/// refusals of axum name a field and a place in far fewer bytes.
+const REFUSAL_BYTES: usize = 16 * 1024;
+
+/// `router` with routes that answer [`no_route`] for every method: on
+/// `/api` itself, and on `<prefix>/` and every path below it that no
+/// other route takes, for each reserved prefix. Without them, the daemon
+/// answers such a path with the web page.
+pub(crate) fn with_unrouted<S>(router: Router<S>) -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+{
+    let router = router.route("/api", any(no_route));
+    RESERVED.iter().fold(router, |router, prefix| {
+        router
+            .route(&format!("{prefix}/"), any(no_route))
+            .route(&format!("{prefix}/{UNROUTED}"), any(no_route))
+    })
+}
+
+/// Whether the router took `req` to a route of `with_unrouted`. Such a
+/// route reads nothing, so no role or scope applies to it.
+pub(crate) fn is_unrouted(req: &Request) -> bool {
+    req.extensions()
+        .get::<MatchedPath>()
+        .is_some_and(|matched| is_unrouted_template(matched.as_str()))
+}
+
+/// Whether `template` is the path of a route of `with_unrouted`.
+fn is_unrouted_template(template: &str) -> bool {
+    if template == "/api" {
+        return true;
+    }
+    RESERVED.iter().any(|prefix| {
+        template
+            .strip_prefix(prefix)
+            .and_then(|rest| rest.strip_prefix('/'))
+            .is_some_and(|rest| rest.is_empty() || rest == UNROUTED)
+    })
+}
+
+/// 404 in the JSON error shape: no route takes this path.
+pub async fn no_route(method: Method, uri: Uri) -> Response {
+    not_found(format!("no route for {method} {}", uri.path())).into_response()
+}
+
+/// 405 in the JSON error shape: the path does not take this method. The
+/// router adds `Allow` with the methods it takes.
+pub async fn method_not_allowed(method: Method, uri: Uri) -> Response {
+    let msg = format!("{method} is not allowed on {}", uri.path());
+    error(StatusCode::METHOD_NOT_ALLOWED, msg).into_response()
+}
+
+/// Answers every refusal in the JSON error shape, in one place. The
+/// extractors of axum (`Json`, `Query`, `Path`, `Bytes`) refuse a body, a
+/// query or a path that they cannot read with a client error in plain
+/// text, and the text names the field. This keeps the status and the
+/// words, and puts the words in `error`. Any other answer passes as it is.
+pub async fn json_refusals(req: Request, next: Next) -> Response {
+    let response = next.run(req).await;
+    if !is_plain_client_error(&response) {
+        return response;
+    }
+    let (mut parts, body) = response.into_parts();
+    let reason = refusal_text(parts.status, body).await;
+    parts.headers.remove(header::CONTENT_LENGTH);
+    parts.headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
+    let body = Body::from(json!({ "error": reason }).to_string());
+    Response::from_parts(parts, body)
+}
+
+/// Whether `response` is a client error with a plain-text body.
+fn is_plain_client_error(response: &Response) -> bool {
+    response.status().is_client_error()
+        && response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.starts_with("text/plain"))
+}
+
+/// The words of a plain-text refusal. A refusal without words, or with
+/// more than [`REFUSAL_BYTES`], says the name of its status.
+async fn refusal_text(status: StatusCode, body: Body) -> String {
+    let named = status.canonical_reason().unwrap_or("refused").to_owned();
+    let bytes = match axum::body::to_bytes(body, REFUSAL_BYTES).await {
+        Ok(bytes) => bytes,
+        Err(e) => {
+            tracing::warn!(
+                error.message = %e,
+                "a plain-text refusal could not be read; it is answered with its status"
+            );
+            return named;
+        }
+    };
+    let text = String::from_utf8_lossy(&bytes).trim().to_owned();
+    if text.is_empty() {
+        return named;
+    }
+    text
+}
 
 /// A small error value that preserves the original HTTP response verbatim.
 #[derive(Debug)]
@@ -237,5 +359,130 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(body.as_ref(), b"unchanged body");
+    }
+
+    /// Routes that answer as a handler or an extractor may, behind
+    /// [`json_refusals`], on a loopback port. Returns the base URL.
+    async fn behind_json_refusals() -> String {
+        use axum::routing::get;
+        let long = "x".repeat(REFUSAL_BYTES + 1);
+        let app = Router::new()
+            .route(
+                "/refused",
+                get(|| async {
+                    let id = [("x-request-id", "request-7")];
+                    (StatusCode::UNPROCESSABLE_ENTITY, id, "missing field `kind`")
+                }),
+            )
+            .route("/empty", get(|| async { (StatusCode::BAD_REQUEST, "  ") }))
+            .route(
+                "/long",
+                get(|| async move { (StatusCode::BAD_REQUEST, long) }),
+            )
+            .route("/ok", get(|| async { "plain success" }))
+            .route(
+                "/failed",
+                get(|| async { (StatusCode::INTERNAL_SERVER_ERROR, "plain failure") }),
+            )
+            .route("/json", get(|| async { not_found("already JSON") }))
+            .route(
+                "/html",
+                get(|| async { (StatusCode::NOT_FOUND, axum::response::Html("<p>gone</p>")) }),
+            )
+            .layer(axum::middleware::from_fn(json_refusals));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        base
+    }
+
+    /// The status, the `Content-Type`, the `x-request-id` and the body of
+    /// `GET base path`.
+    async fn fetch(base: &str, path: &str) -> (u16, String, String, String) {
+        let resp = reqwest::get(format!("{base}{path}")).await.unwrap();
+        let header = |name: &str| {
+            resp.headers()
+                .get(name)
+                .map(|v| v.to_str().unwrap().to_owned())
+                .unwrap_or_default()
+        };
+        let (status, kind, id) = (
+            resp.status().as_u16(),
+            header("content-type"),
+            header("x-request-id"),
+        );
+        (status, kind, id, resp.text().await.unwrap())
+    }
+
+    #[tokio::test]
+    async fn a_plain_text_client_error_is_answered_in_the_json_shape_with_its_status() {
+        let base = behind_json_refusals().await;
+        let (status, kind, id, body) = fetch(&base, "/refused").await;
+        assert_eq!(status, 422);
+        assert_eq!(kind, "application/json");
+        assert_eq!(id, "request-7", "the other headers are kept");
+        let body: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(body, json!({"error": "missing field `kind`"}));
+        for path in ["/empty", "/long"] {
+            let (status, kind, _, body) = fetch(&base, path).await;
+            assert_eq!(status, 400, "{path}");
+            assert_eq!(kind, "application/json", "{path}");
+            let body: serde_json::Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(body, json!({"error": "Bad Request"}), "{path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_answer_that_is_not_a_plain_text_client_error_passes_unchanged() {
+        let base = behind_json_refusals().await;
+        for (path, status, kind, body) in [
+            ("/ok", 200, "text/plain; charset=utf-8", "plain success"),
+            ("/failed", 500, "text/plain; charset=utf-8", "plain failure"),
+            (
+                "/json",
+                404,
+                "application/json",
+                r#"{"error":"already JSON"}"#,
+            ),
+            ("/html", 404, "text/html; charset=utf-8", "<p>gone</p>"),
+        ] {
+            let answer = fetch(&base, path).await;
+            assert_eq!(
+                (answer.0, answer.1.as_str(), answer.3.as_str()),
+                (status, kind, body),
+                "{path}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_the_paths_that_with_unrouted_adds_are_unrouted() {
+        for template in [
+            "/api",
+            "/api/",
+            "/api/{*unrouted}",
+            "/report/",
+            "/report/{*unrouted}",
+            "/healthz/",
+            "/readyz/{*unrouted}",
+            "/metrics/",
+        ] {
+            assert!(is_unrouted_template(template), "{template}");
+        }
+        for template in [
+            "/api/overview",
+            "/api/{id}",
+            "/api/x/",
+            "/apix/",
+            "/report",
+            "/healthz",
+            "/metrics/{*rest}",
+            "/v1/",
+            "/v1/{*unrouted}",
+            "/",
+            "",
+        ] {
+            assert!(!is_unrouted_template(template), "{template}");
+        }
     }
 }
