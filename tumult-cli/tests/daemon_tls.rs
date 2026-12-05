@@ -345,6 +345,52 @@ fn a_ca_file_that_cannot_be_used_is_named_in_the_error() {
 }
 
 #[test]
+fn a_run_that_cannot_trust_its_daemon_is_not_written_to_the_lake_and_exits_1() {
+    let daemon = TlsDaemon::start(&["127.0.0.1"]);
+    let lab = Lab::with_state("ok");
+    std::fs::write(
+        lab.path("experiment.toon"),
+        experiment(&[inject(), heal()].concat(), &leave_marker()),
+    )
+    .expect("experiment");
+    let missing = lab.path("missing.pem");
+
+    // No CA file: the daemon certificate is refused. A CA file that cannot
+    // be read: the journal is never sent.
+    for (ca, reason) in [
+        (None, "UnknownIssuer"),
+        (Some(missing.as_path()), "cannot read"),
+    ] {
+        let output = tumult(
+            &lab,
+            &daemon,
+            ca,
+            &[
+                "run",
+                "experiment.toon",
+                "--journal-path",
+                "journal.toon",
+                "--force",
+            ],
+        );
+
+        let why = stderr(&output);
+        assert_eq!(output.status.code(), Some(1), "{why}");
+        let line = why
+            .lines()
+            .find(|line| line.starts_with("the run was not stored"))
+            .unwrap_or_else(|| panic!("no line says the run was not stored: {why}"));
+        assert!(line.contains(reason), "{line}");
+        assert!(line.ends_with("Its journal is at journal.toon"), "{line}");
+        assert!(
+            !lab.path("lake.duckdb").exists(),
+            "the journal went to the local lake: {why}"
+        );
+    }
+    assert!(!daemon.saw("/api/import/journal"));
+}
+
+#[test]
 fn the_target_version_request_says_why_the_daemon_certificate_was_refused() {
     let daemon = TlsDaemon::start(&["127.0.0.1"]);
     let lab = Lab::with_state("ok");
