@@ -67,6 +67,14 @@ fn run_ending(lab: &Lab, name: &str, definition: &str, code: i32) -> Value {
     serde_json::from_str(&stdout).unwrap_or_else(|e| panic!("stdout is not JSON ({e}):\n{stdout}"))
 }
 
+/// Whether `report` holds a word of a compliance verdict. Tumult shows
+/// evidence, not a verdict.
+fn has_verdict_word(report: &str) -> bool {
+    ["COMPLIANT", "PARTIAL", "verdict"]
+        .iter()
+        .any(|word| report.contains(word))
+}
+
 /// What `tumult <args>` prints.
 fn printed(lab: &Lab, args: &[&str]) -> String {
     let output = lab.tumult(args);
@@ -264,9 +272,7 @@ fn compliance_counts_recovery_from_the_runs_that_watched_for_it() {
     assert!(
         report.contains(
             "  Pass rate: 100.0% (1 passed, 0 failed, 0 with no evidence)\n  \
-             Recovery within target: not measured, no run measured a recovery. \
-             The verdict rests on the pass rate only (reduced assurance).\n  \
-             Evidence verdict: COMPLIANT (pass-rate only)\n"
+             Recovery within target: not measured, no run measured a recovery.\n"
         ),
         "{report}"
     );
@@ -282,11 +288,11 @@ fn compliance_counts_recovery_from_the_runs_that_watched_for_it() {
         report.contains(
             "  Pass rate: 100.0% (2 passed, 0 failed, 0 with no evidence)\n  \
              Recovery within target: 100.0% of the runs that measured a recovery \
-             (1 of 1; 1 against their own RTO, 0 against 30s)\n  \
-             Evidence verdict: COMPLIANT\n"
+             (1 of 1; 1 against their own RTO, 0 against 30s)\n"
         ),
         "{report}"
     );
+    assert!(!has_verdict_word(&report), "{report}");
 }
 
 #[test]
@@ -303,9 +309,7 @@ fn compliance_judges_each_run_against_its_own_rto_and_says_when_none_measured_a_
     assert!(
         report.contains(
             "  Pass rate: 100.0% (1 passed, 0 failed, 0 with no evidence)\n  \
-             Recovery within target: not measured, no run measured a recovery. \
-             The verdict rests on the pass rate only (reduced assurance).\n  \
-             Evidence verdict: COMPLIANT (pass-rate only)\n"
+             Recovery within target: not measured, no run measured a recovery.\n"
         ),
         "{report}"
     );
@@ -330,9 +334,29 @@ fn compliance_judges_each_run_against_its_own_rto_and_says_when_none_measured_a_
             "  Pass rate: 50.0% (1 passed, 1 failed, 0 with no evidence)\n  \
              Recovery within target: 0.0% of the runs that measured a recovery \
              (0 of 1; 1 against their own RTO, 0 against 30s). \
-             Left out: 1 run(s) that measured no recovery.\n  \
-             Evidence verdict: NON-COMPLIANT\n"
+             Left out: 1 run(s) that measured no recovery.\n"
         ),
         "{report}"
     );
+    assert!(!has_verdict_word(&report), "{report}");
+}
+
+#[test]
+fn compliance_over_a_folder_with_no_journal_exits_1_and_says_there_is_nothing_to_count() {
+    let lab = Lab::with_state("ok");
+    std::fs::create_dir_all(lab.path(JOURNALS)).expect("journals directory");
+    // A file that is not a journal is no evidence either.
+    std::fs::write(lab.path(&format!("{JOURNALS}/notes.txt")), "hello").expect("notes");
+
+    let output = lab.tumult(&["compliance", JOURNALS, "--framework", "dora"]);
+
+    let report = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "{report}");
+    assert_eq!(
+        lab::fatal_error(&output.stderr),
+        "no journal to count in journals: run an experiment first, \
+         or name a folder that holds its .toon journal"
+    );
+    assert!(!report.contains("Pass rate"), "{report}");
+    assert!(!has_verdict_word(&report), "{report}");
 }

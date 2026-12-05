@@ -86,9 +86,10 @@ pub struct ComplianceCitation {
 }
 
 /// Result of a `tumult_compliance` call: an *evidence* summary toward a
-/// regulatory framework's controls — pass rate, recovery-compliance proxy, an
-/// evidence verdict, and the scope disclaimer. Read from the tool's
-/// `structuredContent`.
+/// regulatory framework's controls: pass rate, recovery-compliance proxy and
+/// the scope disclaimer. Read from the tool's `structuredContent`. The
+/// `verdict` word the tool still sends is not read: the panel shows
+/// evidence, not a verdict.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct ComplianceOutcome {
     /// Canonical framework report id (e.g. `DORA`).
@@ -97,11 +98,8 @@ pub struct ComplianceOutcome {
     /// (0.0-1.0); `None` when no run passed or failed.
     pub pass_rate: Option<f64>,
     /// Share of the watched runs that recovered in time (0.0-1.0); `None`
-    /// for a pass-rate-only verdict.
+    /// when no run measured a recovery.
     pub recovery_compliance: Option<f64>,
-    /// Evidence-strength verdict (`COMPLIANT` / `PARTIAL` / `NON-COMPLIANT`,
-    /// possibly with a `(pass-rate only)` suffix). NOT a compliance attestation.
-    pub verdict: String,
     pub journals_evaluated: u64,
     /// Scope disclaimer the tool ships: evidence toward controls, not a
     /// compliance determination.

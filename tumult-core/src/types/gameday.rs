@@ -163,16 +163,27 @@ impl ResilienceScore {
         )
     }
 
-    /// Interprets the overall score as a compliance status string.
+    /// The overall score a game day needs for `tumult gameday run` to exit
+    /// 0. It is the one threshold of a game day, and no compliance verdict.
+    pub const SCORE_BAR: f64 = 0.90;
+
+    /// Whether the overall score is [`SCORE_BAR`](Self::SCORE_BAR) or more.
     #[must_use]
-    pub fn status(&self) -> &'static str {
-        if self.overall >= 0.90 {
-            "COMPLIANT"
-        } else if self.overall >= 0.75 {
-            "PARTIAL"
+    pub fn reaches_bar(&self) -> bool {
+        self.overall >= Self::SCORE_BAR
+    }
+
+    /// The overall score against [`SCORE_BAR`](Self::SCORE_BAR), as a report
+    /// shows it: `score 0.92 is at or above 0.90` or `score 0.86 is below
+    /// 0.90`.
+    #[must_use]
+    pub fn bar_text(&self) -> String {
+        let side = if self.reaches_bar() {
+            "is at or above"
         } else {
-            "NON-COMPLIANT"
-        }
+            "is below"
+        };
+        format!("score {:.2} {side} {:.2}", self.overall, Self::SCORE_BAR)
     }
 }
 
@@ -187,7 +198,14 @@ pub struct GameDayJournal {
     pub experiment_journals: Vec<Journal>,
     pub load_result: Option<LoadResult>,
     pub resilience_score: ResilienceScore,
-    pub compliance_status: String,
+    /// The verdict word (`COMPLIANT`, `PARTIAL` or `NON-COMPLIANT`) that a
+    /// journal written before 3.0.9 holds. It is read so that such a
+    /// journal still opens, and nothing shows it. A new journal does not
+    /// write it: Tumult gives evidence, not a compliance verdict. The
+    /// score and [`ResilienceScore::bar_text`] say the same for every
+    /// journal, old or new.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compliance_status: Option<String>,
     pub regulatory: Option<RegulatoryMapping>,
 }
 
@@ -424,15 +442,75 @@ mod tests {
                 execution: crate::types::LoadExecution::default(),
             }),
             resilience_score: ResilienceScore::compute(Some(1.0), Some(1.0), 0.9, 1.0),
-            compliance_status: "COMPLIANT".into(),
+            compliance_status: None,
             regulatory: None,
         };
         let decoded: GameDayJournal = toon_round_trip(&journal);
         assert_eq!(decoded, journal);
     }
 
+    /// A small game day journal, as `compliance_status` and the score make it.
+    fn small_journal(compliance_status: Option<&str>) -> GameDayJournal {
+        GameDayJournal {
+            gameday_id: "gd-old".into(),
+            title: "Old game day".into(),
+            started_at_ns: 1_774_980_000_000_000_000,
+            ended_at_ns: 1_774_981_000_000_000_000,
+            duration_s: 10.0,
+            experiment_journals: vec![],
+            load_result: None,
+            resilience_score: ResilienceScore::compute(Some(0.5), Some(1.0), 1.0, 1.0),
+            compliance_status: compliance_status.map(String::from),
+            regulatory: None,
+        }
+    }
+
     #[test]
-    fn a_score_with_no_pass_rate_is_0_and_non_compliant() {
+    fn a_new_game_day_journal_writes_no_verdict_word() {
+        let written = toon_format::encode_default(&small_journal(None)).expect("encode");
+
+        assert!(!written.contains("compliance_status"), "{written}");
+        for word in ["COMPLIANT", "PARTIAL"] {
+            assert!(!written.contains(word), "{written}");
+        }
+    }
+
+    #[test]
+    fn a_game_day_journal_stored_with_a_verdict_word_still_reads() {
+        let old = toon_format::encode_default(&small_journal(Some("PARTIAL"))).expect("encode");
+        assert!(old.contains("compliance_status: PARTIAL"), "{old}");
+
+        let read: GameDayJournal = toon_format::decode_default(&old).expect("decode");
+
+        assert_eq!(read.compliance_status.as_deref(), Some("PARTIAL"));
+        assert!((read.resilience_score.overall - 0.85).abs() < 1e-9);
+        assert_eq!(read.resilience_score.bar_text(), "score 0.85 is below 0.90");
+    }
+
+    #[test]
+    fn a_score_of_0_90_or_more_reaches_the_bar_of_the_run() {
+        let at_bar = ResilienceScore {
+            overall: 0.90,
+            ..ResilienceScore::compute(Some(1.0), Some(1.0), 1.0, 1.0)
+        };
+        let below = ResilienceScore {
+            overall: 0.899,
+            ..at_bar.clone()
+        };
+
+        assert!((ResilienceScore::SCORE_BAR - 0.90).abs() < f64::EPSILON);
+        assert!(at_bar.reaches_bar());
+        assert_eq!(at_bar.bar_text(), "score 0.90 is at or above 0.90");
+        assert!(!below.reaches_bar());
+        assert!(ResilienceScore::compute(Some(1.0), Some(1.0), 1.0, 1.0).reaches_bar());
+        assert_eq!(
+            ResilienceScore::compute(Some(0.5), Some(0.5), 0.5, 0.5).bar_text(),
+            "score 0.50 is below 0.90"
+        );
+    }
+
+    #[test]
+    fn a_score_with_no_pass_rate_is_0_and_below_the_bar() {
         let score = ResilienceScore::compute(None, Some(1.0), 1.0, 1.0);
 
         assert_eq!(score.pass_rate, None);
@@ -440,7 +518,7 @@ mod tests {
         assert!((score.load_impact_tolerance - 1.0).abs() < f64::EPSILON);
         assert!((score.compliance_coverage - 1.0).abs() < f64::EPSILON);
         assert!(score.overall.abs() < f64::EPSILON, "{score:?}");
-        assert_eq!(score.status(), "NON-COMPLIANT");
+        assert!(!score.reaches_bar());
         assert_eq!(score.pass_rate_text(), "none");
         assert_eq!(
             ResilienceScore::compute(Some(0.5), None, 1.0, 1.0).pass_rate_text(),
@@ -461,22 +539,15 @@ mod tests {
     fn resilience_score_all_pass() {
         let score = ResilienceScore::compute(Some(1.0), Some(1.0), 1.0, 1.0);
         assert!((score.overall - 1.0).abs() < f64::EPSILON);
-        assert_eq!(score.status(), "COMPLIANT");
+        assert!(score.reaches_bar());
     }
 
     #[test]
-    fn resilience_score_partial() {
+    fn resilience_score_between_0_75_and_0_90_is_below_the_bar() {
         let score = ResilienceScore::compute(Some(0.75), Some(0.80), 0.70, 0.80);
         assert!(score.overall >= 0.75);
         assert!(score.overall < 0.90);
-        assert_eq!(score.status(), "PARTIAL");
-    }
-
-    #[test]
-    fn resilience_score_non_compliant() {
-        let score = ResilienceScore::compute(Some(0.50), Some(0.50), 0.50, 0.50);
-        assert!(score.overall < 0.75);
-        assert_eq!(score.status(), "NON-COMPLIANT");
+        assert!(!score.reaches_bar());
     }
 
     #[test]

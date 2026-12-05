@@ -601,16 +601,16 @@
         <!-- ── Compliance ───────────────────────────────────── -->
         <section class="view" data-view="compliance" id="view-compliance">
           <h1>Compliance evidence</h1>
-          <p class="lede">Regulatory <em>evidence</em> over the run corpus — pass rate, recovery proxy, an evidence
-            verdict and sourced citations (<code>tumult_compliance</code>). Read-only.</p>
+          <p class="lede">Regulatory <em>evidence</em> over the run corpus: pass rate, recovery proxy and
+            sourced citations (<code>tumult_compliance</code>). Evidence, not a verdict. Read-only.</p>
           <section class="grid">
             <div class="card payoff-card wide" id="card-compliance">
               <div class="head">
                 <h2>Compliance</h2>
                 <span class="badge tool" title="MCP tool">tumult_compliance</span>
               </div>
-              <p class="desc">Evidence summary over the sweep's journals: pass rate, recovery proxy, an evidence
-                verdict and sourced control citations for <span id="comp-fw">DORA</span>.</p>
+              <p class="desc">Evidence summary over the sweep's journals: pass rate, recovery proxy and
+                sourced control citations for <span id="comp-fw">DORA</span>.</p>
               <div class="foot">
                 <button class="run" id="btn-compliance">Check compliance</button>
                 <div class="state idle"><span class="lamp"></span><span class="label">idle</span></div>
@@ -914,12 +914,6 @@
 
     // ── Payoff cards: compliance · analytics · chaosgraph ────
     function pct(x) { return `${(Number(x) * 100).toFixed(1)}%`; }
-    function verdictClass(v) {
-      const u = (v || '').toUpperCase();
-      if (u.startsWith('NON-COMPLIANT')) return 'fail';
-      if (u.startsWith('COMPLIANT')) return 'ok';
-      return 'warn';
-    }
 
     async function loadCard(cardId, url, render) {
       const card = document.getElementById(cardId);
@@ -948,8 +942,7 @@
       const c = body.compliance || {};
       root.append(
         el('div', {},
-          el('span', { class: 'verdict-badge ' + verdictClass(c.verdict) }, c.verdict || '—'),
-          el('span', { class: 'muted', style: 'margin-left:8px' }, `${c.framework || ''} · ${c.journals_evaluated ?? 0} journals`),
+          el('span', { class: 'muted' }, `${c.framework || ''} · ${c.journals_evaluated ?? 0} journals`),
         ),
       );
       const metrics = el('div', { class: 'metrics' },

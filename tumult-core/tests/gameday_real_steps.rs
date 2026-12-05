@@ -257,7 +257,8 @@ fn a_step_is_judged_against_its_own_rto_and_a_step_whose_fault_had_no_effect_is_
     let score = &journal.resilience_score;
     assert_eq!(score.recovery_compliance, Some(1.0), "{score:?}");
     assert!((score.overall - 1.0).abs() < 1e-9, "{score:?}");
-    assert_eq!(journal.compliance_status, "COMPLIANT");
+    assert!(score.reaches_bar(), "{score:?}");
+    assert_eq!(journal.compliance_status, None);
 }
 
 #[test]
@@ -272,7 +273,7 @@ fn a_step_that_measured_no_recovery_fails_a_game_day_that_requires_recovery() {
     assert_eq!(score.recovery_compliance, Some(0.5), "{score:?}");
     // 0.30 pass rate + 0.25 * 0.5 recovery + 0.25 load + 0.20 compliance.
     assert!((score.overall - 0.875).abs() < 1e-9, "{score:?}");
-    assert_eq!(journal.compliance_status, "PARTIAL");
+    assert!(!score.reaches_bar(), "{score:?}");
 }
 
 #[test]
@@ -292,7 +293,7 @@ fn a_game_day_where_no_step_watched_for_recovery_has_no_recovery_score() {
     assert_eq!(score.recovery_compliance, None, "{score:?}");
     // The other three share the weight: (0.30 * 0.5 + 0.25 + 0.20) / 0.75.
     assert!((score.overall - 0.8).abs() < 1e-9, "{score:?}");
-    assert_eq!(journal.compliance_status, "PARTIAL");
+    assert!(!score.reaches_bar(), "{score:?}");
 }
 
 /// A stand-in for the `oha` binary, which the machines that run these tests
