@@ -32,7 +32,9 @@ flowchart TD
 2. **Dry run.** `POST /api/runs/dry-run` shows the steps with every value
    filled in.
 3. **Ask.** `POST /api/runs` gives the run a risk tier. A T0 run goes to the
-   queue; any other run waits for approval.
+   queue; any other run waits for approval. A GameDay is not one run: a run,
+   a dry run or a schedule of it gets HTTP 422, and it starts on its own
+   page (`POST /api/gamedays/{id}/runs`).
 4. **Run.** A worker runs the experiment with the same code as the CLI. The
    telemetry of the run goes to the daemon's own ingest, so it shows like a
    run from the CLI.
@@ -71,6 +73,33 @@ The highest rule that matches sets the tier.
 ![A run waiting for approval](../images/3.0/screenshots/run-pending-approval.png)
 
 ![The approver reviews the request](../images/3.0/screenshots/approvals.png)
+
+### When no approval can release a run
+
+The queue releases a run when its approvals are in before the request
+expires. An approval counts when it comes from an approver or an admin who
+may act in the environment of the run and who did not ask for it. So no
+approval can release a run when:
+
+- its request expired;
+- it is tier T3, and the daemon has no autopilot policy;
+- fewer people may approve it than the approvals it still needs, for
+  example a T3 run with no second approver.
+
+The API says so in `cannot_approve`: in each row of `GET /api/approvals`, in
+`approval` of `GET /api/runs/{id}`, and in `execution_context` of the dry
+run. It holds a `reason` and a `hint` that says what to do. The pages show
+the hint and no **Approve** button. **Reject** and break-glass still work.
+The hint names no person.
+
+| `reason` | What to do |
+|---|---|
+| `expired` | Start the run again. |
+| `execution_binding` | An admin adds the [execution binding](../guides/execution-bindings.md). Reject the request and start the run again. |
+| `autopilot_policy` | An admin sets `KRONIKA_AUTOPILOT_POLICY`. |
+| `approvers` | An admin gives the approver role to more users who may act in that environment. |
+
+An admin can also use break-glass for each of them.
 
 Each change of a run goes into `run_audit` with the user who made it, in a
 hash chain. `GET /api/runs/{id}/audit/verify` checks the chain.
