@@ -269,11 +269,18 @@ fn groups(loaded: &Loaded, by: DoraBy) -> Vec<Group> {
 }
 
 /// Evidence status of one article over some functions: the weakest
-/// observable cell, and how many rows fall short of their expectation.
-fn article_cell_status(matrix: &Matrix<'_>, article: &str, functions: &[usize]) -> (Status, usize) {
+/// observable cell, the status in words, and how many rows fall short of
+/// their expectation. Like a row, the article reads `insufficient` for a
+/// status of `none` while any of its cells holds evidence.
+fn article_cell_status(
+    matrix: &Matrix<'_>,
+    article: &str,
+    functions: &[usize],
+) -> (Status, &'static str, usize) {
     let params = matrix.ctx.params;
     let mut weakest: Option<u8> = None;
     let mut unknown = false;
+    let mut held = false;
     let mut short = 0;
     for row in matrix.rows.iter().filter(|r| r.req.article == article) {
         let expected = status::expected_rank(row.req, matrix);
@@ -281,6 +288,7 @@ fn article_cell_status(matrix: &Matrix<'_>, article: &str, functions: &[usize]) 
         for cell in row.among(functions) {
             let cell_status = status::cell_status(cell, params);
             unknown |= cell_status == Status::Unknown;
+            held |= status::holds_evidence(cell);
             let Some(rank) = cell_status.rank() else {
                 continue;
             };
@@ -294,7 +302,7 @@ fn article_cell_status(matrix: &Matrix<'_>, article: &str, functions: &[usize]) 
         None if unknown => Status::Unknown,
         None => Status::NoEvents,
     };
-    (status, short)
+    (status, status.words(held), short)
 }
 
 fn status_of_rank(rank: u8) -> Status {
@@ -314,7 +322,7 @@ fn cells(matrix: &Matrix<'_>, groups: &[Group]) -> Vec<Value> {
             if state == RowState::Na {
                 continue;
             }
-            let (status, short) = article_cell_status(matrix, article, &group.functions);
+            let (status, words, short) = article_cell_status(matrix, article, &group.functions);
             out.push(json!({
                 "article": article,
                 "entity_id": group.id,
@@ -322,6 +330,7 @@ fn cells(matrix: &Matrix<'_>, groups: &[Group]) -> Vec<Value> {
                 "unknown": share(ratio.unknown),
                 "state": state.as_str(),
                 "status": status.as_str(),
+                "status_text": words,
                 "status_rank": status.rank(),
                 "gaps": short,
             }));
@@ -373,6 +382,7 @@ fn entity_json(matrix: &Matrix<'_>, cell: &MatrixCell<'_>, evidence: Option<Vec<
         "evidence_id": best.map(|b| b.evidence.id.as_str()),
         "source": best.map(|b| b.evidence.source.as_str()),
         "status": status.as_str(),
+        "status_text": status.words(status::holds_evidence(cell)),
         "streak_days": cell.streak_days,
         "days_until_operating": (status == Status::Existing)
             .then(|| status::days_until_operating(cell.streak_days, params)),
@@ -438,6 +448,7 @@ fn requirement_json(
         "coverage": opt_share(row_coverage(matrix, row)),
         "state": row.state(only).as_str(),
         "status": row_status.status.as_str(),
+        "status_text": row_status.words(),
         "expected": status::rank_name(row_status.expected),
         "gap": row_status.gap,
         "standing": row_status.standing.as_str(),
@@ -600,6 +611,7 @@ fn expectation(matrix: &Matrix<'_>, row: &MatrixRow<'_>, row_status: &RowStatus)
         "window_days": req.window_for(&inputs.entity),
         "expected": status::rank_name(row_status.expected),
         "actual": row_status.status.as_str(),
+        "actual_text": row_status.words(),
         "gap": row_status.gap,
         "standing": row_status.standing.as_str(),
         "criticality": criticality,
