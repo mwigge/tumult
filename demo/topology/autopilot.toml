@@ -23,15 +23,17 @@ NIS2 = 120
 # the demo data tier. Everything else must earn autonomy: an approval
 # does not stand in for it.
 [[autopilot.pretrusted]]
-plugin = "tumult-containers"
-action = "kill-container"
+plugin = "tumult-db-postgres"
+action = "kill-connections"
 tier = "data"
 
 # Curated playbooks: what actually runs when the recommender asks for a
-# fault class. The experiment is reviewed; autopilot only selects it.
+# fault class. The experiment is reviewed; autopilot only selects it. The
+# recommender picks tumult-db-postgres for demo-postgres: its name says
+# postgres.
 [[autopilot.playbook]]
-plugin = "tumult-containers"
-action = "kill-container"
+plugin = "tumult-db-postgres"
+action = "kill-connections"
 service = "demo-postgres"
 experiment = "demo/experiments/demo-topo-recommended.toon"
 

@@ -98,6 +98,7 @@ mod query;
 mod recovery_trend;
 mod topology;
 mod types;
+mod value_text;
 
 pub use recovery_trend::{RecoveryMetric, RecoveryPoint, RecoveryTrend};
 pub use types::{

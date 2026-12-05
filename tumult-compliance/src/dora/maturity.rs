@@ -663,8 +663,13 @@ impl Gate<'_, '_> {
                 continue;
             };
             if rank < 2 {
+                let evidence = if cell.words() == status::INSUFFICIENT {
+                    status::INSUFFICIENT
+                } else {
+                    "no current"
+                };
                 self.failing.push(format!(
-                    "{} has no current evidence for {}",
+                    "{} has {evidence} evidence for {}",
                     req.cite, function.id
                 ));
                 continue;
@@ -977,7 +982,7 @@ pub fn assess(matrix: &Matrix<'_>, scope: Scope) -> Maturity {
 mod tests {
     use tumult_core::compliance::EntityProfile;
 
-    use super::super::model::{round2, Evidence, Inputs, Tier};
+    use super::super::model::{round2, Evidence, Inputs, Outcome, Tier};
     use super::super::worked::{bank_a, firm_b, ns};
     use super::*;
 
@@ -1397,6 +1402,37 @@ mod tests {
         assert!(
             checks.iter().all(|check| !check.passed),
             "no gate opens on nothing: {checks:?}"
+        );
+    }
+
+    /// The level 3 gate names a gating row below Existing in the words of
+    /// its status: a failed test is insufficient evidence, and no test is
+    /// no current evidence.
+    #[test]
+    fn the_level_3_gate_names_a_failed_test_insufficient_evidence() {
+        let mut inputs = Inputs::empty(ns("2026-11-13"), EntityProfile::full());
+        inputs.functions = vec![Function::new("cif-0001", Tier::Critical)];
+        let mut failed = Evidence::run("run-chaos", "cif-0001", "chaos", ns("2026-11-01"));
+        failed.outcome = Outcome::Failed;
+        inputs.evidence = vec![failed];
+        let params = HouseParams::default();
+        let yearly_test = |inputs: &Inputs| {
+            let matrix = Matrix::build(inputs, &params);
+            let level_3 = assess(&matrix, Scope::Entity).gates[1].clone();
+            level_3
+                .failing
+                .into_iter()
+                .find(|line| line.starts_with("Art. 24(6) "))
+        };
+        assert_eq!(
+            yearly_test(&inputs).as_deref(),
+            Some("Art. 24(6) has insufficient evidence for cif-0001")
+        );
+
+        inputs.evidence.clear();
+        assert_eq!(
+            yearly_test(&inputs).as_deref(),
+            Some("Art. 24(6) has no current evidence for cif-0001")
         );
     }
 

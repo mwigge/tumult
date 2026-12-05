@@ -61,7 +61,10 @@ xPXAffHX6Z04foGNwjzXeg==
 -----END PRIVATE KEY-----
 ";
 
+/// A config with this TLS pair. The test process gets its TLS crypto
+/// provider here, as the daemon gets it at the start of `main`.
 fn config_with_tls(cert: Option<&std::path::Path>, key: Option<&std::path::Path>) -> Config {
+    tumult_otel::tls::install_crypto_provider();
     Config {
         db_path: PathBuf::from("/tmp/db.duckdb"),
         otlp_grpc_addr: "127.0.0.1:4317".parse().unwrap(),
@@ -1007,6 +1010,8 @@ fn https_client(ca_pem: &str, version: reqwest::tls::Version) -> reqwest::Client
 /// it is refused, and SIGTERM ends the server.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn serve_over_https_answers_a_client_that_trusts_its_ca_and_stops_on_sigterm() {
+    // The provider the daemon installs at the start of `main`.
+    tumult_otel::tls::install_crypto_provider();
     let mut env = EnvGuard::lock();
     let dir = tempfile::tempdir().unwrap();
     let ca = tumult_test_utils::TestCa::new(&["127.0.0.1"]);

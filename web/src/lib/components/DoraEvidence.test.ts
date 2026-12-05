@@ -12,6 +12,7 @@ const row = (over: Partial<DoraExpectation> = {}): DoraExpectation => ({
     weight: 2,
     expected: 'existing',
     actual: 'unknown',
+    actual_text: 'unknown',
     gap: 0,
     standing: 'unknown',
     criticality: 4,

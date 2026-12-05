@@ -125,6 +125,8 @@ fn is_valid_env_identifier(name: &str) -> bool {
 
 /// Resolve secret values by reading environment variables or files.
 ///
+/// A file secret is the text of the file without its last line ending.
+///
 /// # Errors
 ///
 /// Returns [`EngineError::SecretResolutionFailed`] if a required environment variable is not set.
@@ -152,11 +154,14 @@ pub fn resolve_secrets(
                             path: path.display().to_string(),
                         });
                     }
-                    std::fs::read_to_string(path).map_err(|_| EngineError::SecretFileNotFound {
-                        group: group.clone(),
-                        key: key.clone(),
-                        path: path.display().to_string(),
-                    })?
+                    let text = std::fs::read_to_string(path).map_err(|_| {
+                        EngineError::SecretFileNotFound {
+                            group: group.clone(),
+                            key: key.clone(),
+                            path: path.display().to_string(),
+                        }
+                    })?;
+                    without_last_line_ending(&text).to_string()
                 }
             };
             group_resolved.insert(key.clone(), val);
@@ -164,6 +169,17 @@ pub fn resolve_secrets(
         resolved.insert(group.clone(), group_resolved);
     }
     Ok(resolved)
+}
+
+/// `text` without one `\r\n` or `\n` at its end.
+///
+/// Most editors and `echo` end a file with a newline that is not part of the
+/// secret. Only one line ending goes, so a secret that must end with a
+/// newline is a file that ends with two.
+fn without_last_line_ending(text: &str) -> &str {
+    text.strip_suffix("\r\n")
+        .or_else(|| text.strip_suffix('\n'))
+        .unwrap_or(text)
 }
 
 #[cfg(test)]
@@ -253,6 +269,44 @@ mod tests {
         )]);
         let resolved = resolve_secrets(&secrets).unwrap();
         assert_eq!(resolved["api"]["token"], "my-token-123");
+    }
+
+    /// The value of a `file` secret whose file holds `text`.
+    fn file_secret_of(text: &str) -> String {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("token.txt");
+        std::fs::write(&path, text).unwrap();
+        let secrets = IndexMap::from([(
+            "api".into(),
+            IndexMap::from([("token".into(), SecretValue::File { path })]),
+        )]);
+        let mut resolved = resolve_secrets(&secrets).unwrap();
+        resolved
+            .remove("api")
+            .and_then(|mut group| group.remove("token"))
+            .unwrap()
+    }
+
+    #[test]
+    fn a_file_secret_loses_the_newline_that_ends_the_file() {
+        assert_eq!(file_secret_of("s3cr3t\n"), "s3cr3t");
+    }
+
+    #[test]
+    fn a_file_secret_loses_a_windows_line_ending_at_the_end() {
+        assert_eq!(file_secret_of("s3cr3t\r\n"), "s3cr3t");
+    }
+
+    #[test]
+    fn a_file_secret_loses_only_one_newline_so_a_second_one_stays() {
+        assert_eq!(file_secret_of("s3cr3t\n\n"), "s3cr3t\n");
+        assert_eq!(file_secret_of("line one\nline two\n"), "line one\nline two");
+    }
+
+    #[test]
+    fn a_file_secret_keeps_a_carriage_return_without_a_newline() {
+        assert_eq!(file_secret_of("s3cr3t\r"), "s3cr3t\r");
+        assert_eq!(file_secret_of("s3cr3t\n\r"), "s3cr3t\n\r");
     }
 
     #[test]
