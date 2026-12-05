@@ -97,20 +97,25 @@ ended. OTLP log records carry the trace and span id. See
 
 ## Metrics
 
-A `resilience.outcome.status` label is `success` or `failure`.
+A `resilience.outcome.status` label is `success` or `failure`. A
+`resilience.target.environment` label is the environment of the target
+of the run. It is there only when the definition names one, and it has
+as many values as you have environments. A user with environment scopes
+sees these points in that environment, see
+[environment scopes](../architecture/runs-and-approvals.md#environment-scopes).
 
 | Metric | Kind | Labels, or what it counts |
 |---|---|---|
-| `tumult.experiments.total` | counter | `resilience.outcome.status`; only a completed run is `success` |
+| `tumult.experiments.total` | counter | `resilience.outcome.status`, `resilience.target.environment`; only a completed run is `success` |
 | `tumult.actions.total` | counter | `resilience.plugin.name`, `resilience.action.name`, `resilience.outcome.status` |
 | `tumult.probes.total` | counter | `resilience.plugin.name`, `resilience.probe.name`, `resilience.outcome.status` |
-| `tumult.hypothesis.deviations.total` | counter | `resilience.experiment.name` |
+| `tumult.hypothesis.deviations.total` | counter | `resilience.experiment.name`, `resilience.target.environment` |
 | `tumult.plugin.script.executions.total` | counter | `script.success` |
 | `tumult.rollbacks.total` | counter | `resilience.action.name`, `resilience.outcome.status` |
 | `tumult.plugin.errors.total` | counter | as the actions or probes counter |
 | `tumult.action.duration` | histogram, seconds | as `tumult.actions.total` |
 | `tumult.probe.duration` | histogram, seconds | as `tumult.probes.total` |
-| `tumult.experiment.duration` | histogram, seconds | `resilience.outcome.status` |
+| `tumult.experiment.duration` | histogram, seconds | `resilience.outcome.status`, `resilience.target.environment` |
 | `resilience.store.experiments` | gauge | runs in the store |
 | `resilience.store.activities` | gauge | steps in the store |
 | `resilience.store.size_bytes` | gauge | size of the store file |
