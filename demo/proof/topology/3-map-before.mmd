@@ -7,11 +7,11 @@ graph TD
   svc_demo_traffic --> svc_demo_app
   cause_svc_demo_postgres_0["fault: fault:pause-database<br/>guard: app-health-guard"]
   cause_svc_demo_postgres_0 -.-> svc_demo_postgres
-  rec_0["⚡ tumult-containers::kill-container<br/>for compliance:DORA/Art.11"]
+  rec_0["⚡ tumult-db-postgres::kill-connections<br/>for compliance:DORA/Art.11"]
   rec_0 -.-> svc_demo_postgres
-  rec_1["⚡ tumult-containers::kill-container<br/>for compliance:Basel-III/OpResPrinciple4"]
+  rec_1["⚡ tumult-db-postgres::kill-connections<br/>for compliance:Basel-III/OpResPrinciple4"]
   rec_1 -.-> svc_demo_postgres
-  rec_2["⚡ tumult-containers::kill-container<br/>for compliance:DORA/Art.25"]
+  rec_2["⚡ tumult-db-postgres::kill-connections<br/>for compliance:DORA/Art.25"]
   rec_2 -.-> svc_demo_postgres
   classDef evidenced fill:#2e7d32,color:#fff
   classDef broken fill:#c62828,color:#fff

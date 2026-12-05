@@ -2,8 +2,8 @@
   "recommendations": [
     {
       "service_id": "svc:demo-postgres",
-      "plugin": "tumult-containers",
-      "action": "kill-container",
+      "plugin": "tumult-db-postgres",
+      "action": "kill-connections",
       "article_id": "compliance:DORA/Art.11",
       "strength": "direct",
       "score": 2.5,
@@ -12,13 +12,14 @@
         "citation strength for compliance:DORA/Art.11 is direct",
         "1 service depend on svc:demo-postgres",
         "svc:demo-postgres itself has a broken control",
-        "action tumult-containers::kill-container never tested"
+        "action tumult-db-postgres::kill-connections never tested",
+        "fits: the name of svc:demo-postgres says postgres, and so does tumult-db-postgres"
       ]
     },
     {
       "service_id": "svc:demo-postgres",
-      "plugin": "tumult-containers",
-      "action": "kill-container",
+      "plugin": "tumult-db-postgres",
+      "action": "kill-connections",
       "article_id": "compliance:Basel-III/OpResPrinciple4",
       "strength": "direct",
       "score": 1.5,
@@ -27,13 +28,14 @@
         "citation strength for compliance:Basel-III/OpResPrinciple4 is direct",
         "1 service depend on svc:demo-postgres",
         "svc:demo-postgres itself has a broken control",
-        "action tumult-containers::kill-container never tested"
+        "action tumult-db-postgres::kill-connections never tested",
+        "fits: the name of svc:demo-postgres says postgres, and so does tumult-db-postgres"
       ]
     },
     {
       "service_id": "svc:demo-postgres",
-      "plugin": "tumult-containers",
-      "action": "kill-container",
+      "plugin": "tumult-db-postgres",
+      "action": "kill-connections",
       "article_id": "compliance:DORA/Art.25",
       "strength": "direct",
       "score": 1.5,
@@ -42,13 +44,14 @@
         "citation strength for compliance:DORA/Art.25 is direct",
         "1 service depend on svc:demo-postgres",
         "svc:demo-postgres itself has a broken control",
-        "action tumult-containers::kill-container never tested"
+        "action tumult-db-postgres::kill-connections never tested",
+        "fits: the name of svc:demo-postgres says postgres, and so does tumult-db-postgres"
       ]
     },
     {
       "service_id": "svc:demo-postgres",
-      "plugin": "tumult-containers",
-      "action": "kill-container",
+      "plugin": "tumult-db-postgres",
+      "action": "kill-connections",
       "article_id": "compliance:ISO-22301/Clause8.5",
       "strength": "direct",
       "score": 1.5,
@@ -57,13 +60,14 @@
         "citation strength for compliance:ISO-22301/Clause8.5 is direct",
         "1 service depend on svc:demo-postgres",
         "svc:demo-postgres itself has a broken control",
-        "action tumult-containers::kill-container never tested"
+        "action tumult-db-postgres::kill-connections never tested",
+        "fits: the name of svc:demo-postgres says postgres, and so does tumult-db-postgres"
       ]
     },
     {
       "service_id": "svc:demo-postgres",
-      "plugin": "tumult-containers",
-      "action": "kill-container",
+      "plugin": "tumult-db-postgres",
+      "action": "kill-connections",
       "article_id": "compliance:ISO-27001/A.5.30",
       "strength": "direct",
       "score": 1.5,
@@ -72,13 +76,14 @@
         "citation strength for compliance:ISO-27001/A.5.30 is direct",
         "1 service depend on svc:demo-postgres",
         "svc:demo-postgres itself has a broken control",
-        "action tumult-containers::kill-container never tested"
+        "action tumult-db-postgres::kill-connections never tested",
+        "fits: the name of svc:demo-postgres says postgres, and so does tumult-db-postgres"
       ]
     },
     {
       "service_id": "svc:demo-postgres",
-      "plugin": "tumult-containers",
-      "action": "kill-container",
+      "plugin": "tumult-db-postgres",
+      "action": "kill-connections",
       "article_id": "compliance:NIS2/Art.21(2)(c)",
       "strength": "direct",
       "score": 1.5,
@@ -87,8 +92,15 @@
         "citation strength for compliance:NIS2/Art.21(2)(c) is direct",
         "1 service depend on svc:demo-postgres",
         "svc:demo-postgres itself has a broken control",
-        "action tumult-containers::kill-container never tested"
+        "action tumult-db-postgres::kill-connections never tested",
+        "fits: the name of svc:demo-postgres says postgres, and so does tumult-db-postgres"
       ]
+    }
+  ],
+  "no_fit": [
+    {
+      "service_id": "svc:demo-sshd",
+      "reason": "no stored run used a plugin on it, its name and tier match no plugin, and it has no depends_on link"
     }
   ]
 }

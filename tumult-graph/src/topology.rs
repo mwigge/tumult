@@ -24,8 +24,10 @@ pub use suggest::{declared_topology, suggest_topology};
 /// whole topology sub-graph can be cleared and re-imported on demand.
 pub const TOPOLOGY_RUN_ID: &str = "__topology__";
 
-/// A parsed topology document.
+/// A parsed topology document. A key it does not know is an error, so a
+/// misspelt key cannot drop a service, an edge or a tier without a word.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TopologyDoc {
     #[serde(default, rename = "service")]
     pub services: Vec<TopologyService>,
@@ -33,6 +35,7 @@ pub struct TopologyDoc {
 
 /// One declared service.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TopologyService {
     /// Service name; normalized to the same form run-derived services use.
     pub name: String,
@@ -84,12 +87,12 @@ impl std::error::Error for TopologyError {}
 ///
 /// # Errors
 ///
-/// Returns [`TopologyError`] when the document is invalid TOML, contains no
-/// services, repeats a normalized service name, or references an undeclared
-/// dependency.
+/// Returns [`TopologyError`] when the document is invalid TOML, holds a key
+/// it does not know, contains no services, repeats a normalized service
+/// name, or references an undeclared dependency.
 pub fn parse_topology(toml_text: &str) -> Result<TopologyDoc, TopologyError> {
-    let mut doc: TopologyDoc =
-        toml::from_str(toml_text).map_err(|err| TopologyError::Parse(err.to_string()))?;
+    let mut doc: TopologyDoc = toml::from_str(toml_text)
+        .map_err(|err| TopologyError::Parse(parse_message(toml_text, &err)))?;
     if doc.services.is_empty() {
         return Err(TopologyError::Empty);
     }
@@ -118,6 +121,18 @@ pub fn parse_topology(toml_text: &str) -> Result<TopologyDoc, TopologyError> {
         }
     }
     Ok(doc)
+}
+
+/// A TOML error of `text` on one line: the line it points at, then what is
+/// wrong. For an unknown key that names the key and the keys allowed.
+fn parse_message(text: &str, err: &toml::de::Error) -> String {
+    let message = err.message().trim().replace('\n', " ");
+    let Some(span) = err.span() else {
+        return message;
+    };
+    let before = text.get(..span.start).unwrap_or(text);
+    let line = before.matches('\n').count() + 1;
+    format!("line {line}: {message}")
 }
 
 /// Turn a validated document into graph rows: one `svc:` node per service
@@ -258,6 +273,43 @@ mod tests {
             parse_topology(not_toml),
             Err(TopologyError::Parse(_))
         ));
+    }
+
+    #[test]
+    fn an_unknown_key_of_a_service_is_an_error_with_the_key_its_line_and_the_keys_allowed() {
+        let typo = "[[service]]\nname = \"checkout\"\ndepend_on = [\"ledger\"]\n\n\
+                    [[service]]\nname = \"ledger\"\n";
+
+        let err = parse_topology(typo).unwrap_err();
+
+        assert_eq!(
+            err.to_string(),
+            "topology TOML parse error: line 3: unknown field `depend_on`, \
+             expected one of `name`, `depends_on`, `owner`, `tier`"
+        );
+    }
+
+    #[test]
+    fn an_unknown_table_is_an_error_with_the_table_its_line_and_the_table_allowed() {
+        let typo = "[[service]]\nname = \"checkout\"\n\n[[services]]\nname = \"lost\"\n";
+
+        let err = parse_topology(typo).unwrap_err();
+
+        assert_eq!(
+            err.to_string(),
+            "topology TOML parse error: line 4: unknown field `services`, expected `service`"
+        );
+    }
+
+    #[test]
+    fn an_error_on_the_first_line_says_line_1() {
+        let err = parse_topology("teir = \"data\"\n").unwrap_err();
+
+        assert!(
+            err.to_string()
+                .starts_with("topology TOML parse error: line 1: unknown field `teir`"),
+            "{err}"
+        );
     }
 
     #[test]

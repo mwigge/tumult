@@ -19,6 +19,7 @@ mod mcp;
 mod new;
 mod org;
 mod perf;
+mod query_guard;
 mod recommend;
 mod report;
 mod run;

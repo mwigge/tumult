@@ -49,33 +49,14 @@ impl ResourceKind {
     }
 }
 
-/// Classify a workspace `.toon` file. `.gameday.toon` wins on the file
-/// name; otherwise journals are recognized by their `experiment_title:`
-/// field before experiments are recognized by `title:` (a journal may embed
-/// nested hypothesis `title:` lines), and unreadable/ambiguous files fall
-/// back to journal — mirroring `tumult_list_journals`, which lists every
-/// `.toon` file.
+/// Classify a workspace `.toon` file the way the list tools do (see
+/// `tools::toon_kind`).
 pub(crate) fn classify(path: &Path) -> ResourceKind {
-    if path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .is_some_and(|s| s.ends_with(".gameday"))
-    {
-        return ResourceKind::Gameday;
+    match tools::toon_kind(path) {
+        tools::ToonKind::Journal => ResourceKind::Journal,
+        tools::ToonKind::Experiment => ResourceKind::Experiment,
+        tools::ToonKind::Gameday => ResourceKind::Gameday,
     }
-    let Ok(content) = std::fs::read_to_string(path) else {
-        return ResourceKind::Journal;
-    };
-    if content
-        .lines()
-        .any(|line| line.trim_start().starts_with("experiment_title:"))
-    {
-        return ResourceKind::Journal;
-    }
-    if tools::extract_title(&content).is_some() {
-        return ResourceKind::Experiment;
-    }
-    ResourceKind::Journal
 }
 
 /// Parse a `tumult://{kind}/{filename}` URI. The filename tail must be a

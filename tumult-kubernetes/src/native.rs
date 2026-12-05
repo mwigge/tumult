@@ -4,7 +4,9 @@
 //! [`crate::probes`]. A `kube` client is built from the ambient credentials
 //! (in-cluster service account, `KUBECONFIG`, or `~/.kube/config`) per call.
 
-use tumult_plugin::native::{arg_num, arg_str, NativeArgs, NativeError, NativeExecutor};
+use tumult_plugin::native::{
+    arg_num, arg_opt_str, arg_str, NativeArgs, NativeError, NativeExecutor,
+};
 
 use crate::inject::{self, StressKind};
 use crate::{actions, probes};
@@ -28,11 +30,6 @@ const FUNCTIONS: &[&str] = &[
     "count_pods_in_phase",
 ];
 
-/// Read an optional string argument, returning `None` when absent or non-string.
-fn opt_str<'a>(args: &'a NativeArgs, key: &str) -> Option<&'a str> {
-    args.get(key).and_then(serde_json::Value::as_str)
-}
-
 /// Resolve the target pod for an in-pod fault: use the explicit `pod` argument,
 /// else resolve the first pod matching `label_selector` (reporting how many
 /// pods matched, so a wide selector's arbitrary victim is visible).
@@ -41,8 +38,8 @@ async fn resolve_pod(
     args: &NativeArgs,
     namespace: &str,
 ) -> Result<inject::ResolvedPod, NativeError> {
-    let pod = opt_str(args, "pod");
-    let selector = opt_str(args, "label_selector");
+    let pod = arg_opt_str(args, "pod")?;
+    let selector = arg_opt_str(args, "label_selector")?;
     if pod.is_none() && selector.is_none() {
         return Err(NativeError::MissingArgument {
             argument: "pod (or label_selector)".to_string(),
@@ -56,8 +53,8 @@ async fn resolve_pod(
 /// Parse the stress kind from arguments. Exactly one of `cpu_workers` or
 /// `mem_bytes` must be present.
 fn stress_kind(args: &NativeArgs) -> Result<StressKind, NativeError> {
-    let cpu = arg_num::<u32>(args, "cpu_workers");
-    let mem = args.get("mem_bytes").and_then(serde_json::Value::as_u64);
+    let cpu = arg_num::<u32>(args, "cpu_workers")?;
+    let mem = arg_num::<u64>(args, "mem_bytes")?;
     match (cpu, mem) {
         (Some(_), Some(_)) => Err(NativeError::invalid_argument(
             "cpu_workers",
@@ -104,7 +101,7 @@ impl NativeExecutor for KubernetesExecutor {
             "delete_pod" => {
                 let ns = arg_str(args, "namespace")?;
                 let name = arg_str(args, "name")?;
-                let grace = arg_num::<u32>(args, "grace_period_seconds");
+                let grace = arg_num::<u32>(args, "grace_period_seconds")?;
                 actions::delete_pod(client, ns, name, grace)
                     .await
                     .map_err(NativeError::execution)
@@ -112,7 +109,7 @@ impl NativeExecutor for KubernetesExecutor {
             "scale_deployment" => {
                 let ns = arg_str(args, "namespace")?;
                 let name = arg_str(args, "name")?;
-                let replicas = arg_num::<i32>(args, "replicas").ok_or_else(|| {
+                let replicas = arg_num::<i32>(args, "replicas")?.ok_or_else(|| {
                     NativeError::MissingArgument {
                         argument: "replicas".to_string(),
                     }
@@ -135,7 +132,7 @@ impl NativeExecutor for KubernetesExecutor {
             }
             "drain_node" => {
                 let name = arg_str(args, "name")?;
-                let grace = arg_num::<u32>(args, "grace_period_seconds");
+                let grace = arg_num::<u32>(args, "grace_period_seconds")?;
                 let result = actions::drain_node(client, name, grace)
                     .await
                     .map_err(NativeError::execution)?;
@@ -166,15 +163,15 @@ impl NativeExecutor for KubernetesExecutor {
             "pod_network_latency" => {
                 let ns = arg_str(args, "namespace")?;
                 let pod = resolve_pod(client.clone(), args, ns).await?;
-                let delay_ms = arg_num::<u32>(args, "delay_ms").ok_or_else(|| {
+                let delay_ms = arg_num::<u32>(args, "delay_ms")?.ok_or_else(|| {
                     NativeError::MissingArgument {
                         argument: "delay_ms".to_string(),
                     }
                 })?;
-                let jitter_ms = arg_num::<u32>(args, "jitter_ms").unwrap_or(0);
-                let duration_s = arg_num::<u32>(args, "duration_s").unwrap_or(30);
-                let iface = opt_str(args, "iface").unwrap_or(inject::DEFAULT_IFACE);
-                let image = opt_str(args, "image").unwrap_or(inject::DEFAULT_NETEM_IMAGE);
+                let jitter_ms = arg_num::<u32>(args, "jitter_ms")?.unwrap_or(0);
+                let duration_s = arg_num::<u32>(args, "duration_s")?.unwrap_or(30);
+                let iface = arg_opt_str(args, "iface")?.unwrap_or(inject::DEFAULT_IFACE);
+                let image = arg_opt_str(args, "image")?.unwrap_or(inject::DEFAULT_NETEM_IMAGE);
                 let out = inject::pod_network_latency(
                     client, ns, &pod.name, delay_ms, jitter_ms, duration_s, iface, image,
                 )
@@ -185,10 +182,10 @@ impl NativeExecutor for KubernetesExecutor {
             "pod_stress" => {
                 let ns = arg_str(args, "namespace")?;
                 let pod = resolve_pod(client.clone(), args, ns).await?;
-                let duration_s = arg_num::<u32>(args, "duration_s").unwrap_or(30);
+                let duration_s = arg_num::<u32>(args, "duration_s")?.unwrap_or(30);
                 let kind = stress_kind(args)?;
-                let target_container = opt_str(args, "target_container");
-                let image = opt_str(args, "image").unwrap_or(inject::DEFAULT_STRESS_IMAGE);
+                let target_container = arg_opt_str(args, "target_container")?;
+                let image = arg_opt_str(args, "image")?.unwrap_or(inject::DEFAULT_STRESS_IMAGE);
                 let out = inject::pod_stress(
                     client,
                     ns,

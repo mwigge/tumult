@@ -43,10 +43,15 @@ secrets:
 | Section | Entry types |
 |---|---|
 | `configuration` | `env` (read the variable `key`) or `inline` (the `value` itself) |
-| `secrets` | `env` (read the variable `key`) or `file` (read the file at `path`) |
+| `secrets` | `env` (read the variable `key`) or `file` (read the file at `path`, without its last line ending) |
 
 The values are read when the run starts. A missing variable or file stops the
 run before any step runs.
+
+A `file` secret is the text of the file without its last line ending. Most
+editors and `echo` end a file with a newline that is not part of the secret,
+so Tumult drops one `\n` or one `\r\n` at the end, and nothing more. For a
+secret that must end with a newline, end the file with two.
 
 ## Use them
 

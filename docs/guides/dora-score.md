@@ -94,14 +94,29 @@ Some rows count critical or important functions only. `dora.art28.8`
 (exit plan tested) is one: as Art. 28(8) asks, a function of the tier
 `other` does not count against it.
 
+`dora.art25.1` asks for more than one kind of test. It counts the four
+disciplines: chaos, performance, robustness and security. A DR run or a
+manual DR exercise counts as robustness, as in the test coverage pillar
+of the maturity and on the Resilience page. So a robustness run and a DR
+run of one function are one discipline, and the row needs one more.
+
 Each cell also has an evidence status:
 
 | Status | Rule |
 |---|---|
-| None | No evidence and nothing declared |
-| Designed | A plan, schedule or target is declared, but there is no evidence. A declaration never gives more |
+| None | Nothing declared, and no value of 0.75 or more |
+| Designed | A plan, schedule or target is declared, but no value is 0.75 or more. A declaration never gives more |
 | Existing | Value of 0.75 or more today |
 | Operating | Value of 0.75 or more today and on each of the last 180 stored days |
+
+A status of None reads **insufficient** when a run or a record is held:
+the evidence is there, but its value is below 0.75, for example a failed
+run. A row takes the weakest of its functions, so it also reads
+insufficient when one function has evidence and another has none. With
+nothing held it reads none. The API keeps the value `none` in `status`
+(`actual` in the expectation table), and gives the words in
+`status_text` (`actual_text`). The page and the evidence pack show the
+words.
 
 The daemon stores each day's status (`KRONIKA_SCORE_SNAPSHOT_INTERVAL`,
 default `24h`). Only stored days count, and a missed day starts the

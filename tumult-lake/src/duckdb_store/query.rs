@@ -8,6 +8,7 @@ use crate::query_row::QueryRow;
 use crate::sql;
 use crate::telemetry;
 
+use super::value_text::cell;
 use super::{AnalyticsStore, RunTally, StoreStats};
 
 impl AnalyticsStore {
@@ -29,7 +30,7 @@ impl AnalyticsStore {
             for i in 0..column_count {
                 let val: String = row
                     .get::<_, duckdb::types::Value>(i)
-                    .map_or_else(|_| "NULL".to_string(), |v| format_value(&v));
+                    .map_or_else(|_| "NULL".to_string(), |v| cell(&v));
                 values.push(val);
             }
             result.push(QueryRow::from(values));
@@ -66,7 +67,7 @@ impl AnalyticsStore {
             for i in 0..column_count {
                 let val: String = row
                     .get::<_, duckdb::types::Value>(i)
-                    .map_or_else(|_| "NULL".to_string(), |v| format_value(&v));
+                    .map_or_else(|_| "NULL".to_string(), |v| cell(&v));
                 values.push(val);
             }
             result.push(QueryRow::from(values));
@@ -159,22 +160,6 @@ impl AnalyticsStore {
             let schema = batches[0].schema();
             Ok(arrow::compute::concat_batches(&schema, &batches)?)
         }
-    }
-}
-
-fn format_value(v: &duckdb::types::Value) -> String {
-    match v {
-        duckdb::types::Value::Null => "NULL".to_string(),
-        duckdb::types::Value::Boolean(b) => b.to_string(),
-        duckdb::types::Value::TinyInt(n) => n.to_string(),
-        duckdb::types::Value::SmallInt(n) => n.to_string(),
-        duckdb::types::Value::Int(n) => n.to_string(),
-        duckdb::types::Value::BigInt(n) => n.to_string(),
-        duckdb::types::Value::UBigInt(n) => n.to_string(),
-        duckdb::types::Value::Float(f) => format!("{f:.2}"),
-        duckdb::types::Value::Double(f) => format!("{f:.4}"),
-        duckdb::types::Value::Text(s) => s.clone(),
-        _ => format!("{v:?}"),
     }
 }
 
@@ -378,6 +363,187 @@ mod tests {
         assert_eq!(
             tally.to_string(),
             "67% (2 passed, 1 failed, 0 with no evidence)"
+        );
+    }
+
+    /// The cells of the one row that `sql` gives on a new store.
+    fn cells(sql: &str) -> Vec<String> {
+        let s = AnalyticsStore::in_memory().unwrap();
+        let mut rows = s.query(sql).unwrap();
+        assert_eq!(rows.len(), 1, "{sql}");
+        rows.remove(0).into()
+    }
+
+    #[test]
+    fn a_sum_a_decimal_a_list_a_date_and_a_time_print_as_a_person_reads_them() {
+        let row = cells(
+            "SELECT sum(x) AS s, CAST(1.5 AS DECIMAL(5,2)) AS dec, [1, 2] AS l, \
+             DATE '2026-01-02' AS d, TIMESTAMP '2026-01-01 10:00:00' AS ts \
+             FROM (VALUES (34000), (142)) AS t(x)",
+        );
+
+        assert_eq!(
+            row,
+            [
+                "34142",
+                "1.50",
+                "[1, 2]",
+                "2026-01-02",
+                "2026-01-01 10:00:00"
+            ]
+        );
+    }
+
+    #[test]
+    fn every_whole_number_type_prints_its_digits() {
+        let row = cells(
+            "SELECT -1::TINYINT, -2::SMALLINT, -3::INTEGER, -4::BIGINT, \
+             -170141183460469231731687303715884105727::HUGEINT, 255::UTINYINT, \
+             65535::USMALLINT, 4294967295::UINTEGER, 18446744073709551615::UBIGINT, \
+             340282366920938463463374607431768211455::UHUGEINT",
+        );
+
+        assert_eq!(
+            row,
+            [
+                "-1",
+                "-2",
+                "-3",
+                "-4",
+                "-170141183460469231731687303715884105727",
+                "255",
+                "65535",
+                "4294967295",
+                "18446744073709551615",
+                "340282366920938463463374607431768211455",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_decimal_keeps_its_scale_and_its_sign() {
+        let row = cells(
+            "SELECT CAST(-0.05 AS DECIMAL(4,3)), CAST(12.5 AS DECIMAL(18,4)), \
+             CAST(123 AS DECIMAL(38,0))",
+        );
+
+        assert_eq!(row, ["-0.050", "12.5000", "123"]);
+    }
+
+    #[test]
+    fn a_point_in_time_prints_as_an_iso_date_and_time() {
+        let row = cells(
+            "SELECT TIMESTAMP '2026-01-01 10:00:00.25', \
+             TIMESTAMP '1969-12-31 23:59:59.5', \
+             CAST(TIMESTAMP '2026-01-01 10:00:07' AS TIMESTAMP_S), \
+             CAST(TIMESTAMP '2026-01-01 10:00:00.125' AS TIMESTAMP_MS), \
+             CAST('2026-01-01 10:00:00.123456789' AS TIMESTAMP_NS), \
+             TIMESTAMPTZ '2026-01-01 10:00:00+00', \
+             DATE '1969-07-20'",
+        );
+
+        assert_eq!(
+            row,
+            [
+                "2026-01-01 10:00:00.25",
+                "1969-12-31 23:59:59.5",
+                "2026-01-01 10:00:07",
+                "2026-01-01 10:00:00.125",
+                "2026-01-01 10:00:00.123456789",
+                "2026-01-01 10:00:00",
+                "1969-07-20",
+            ]
+        );
+    }
+
+    #[test]
+    fn an_endless_or_far_date_or_time_prints_as_a_word_or_a_count() {
+        let row = cells(
+            "SELECT DATE 'infinity', DATE '-infinity', TIMESTAMP 'infinity', \
+             TIMESTAMP '-infinity', DATE '5000000-01-01', TIMESTAMP '290000-01-01 00:00:00'",
+        );
+
+        assert_eq!(
+            row,
+            [
+                "infinity",
+                "-infinity",
+                "infinity",
+                "-infinity",
+                "1825492972 days from 1970-01-01",
+                "9089348860800000000 microseconds from 1970-01-01",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_time_of_day_and_an_interval_print_as_a_clock_and_parts() {
+        let row = cells(
+            "SELECT TIME '10:20:30.25', TIME '00:00:00', \
+             INTERVAL '1 year 2 months 3 days 4 hours 5 minutes 6 seconds', \
+             INTERVAL '1 month', INTERVAL '0 seconds', INTERVAL '-90 minutes', \
+             INTERVAL '25 months 1 day', INTERVAL '1 day 0.5 seconds'",
+        );
+
+        assert_eq!(
+            row,
+            [
+                "10:20:30.25",
+                "00:00:00",
+                "1 year 2 months 3 days 04:05:06",
+                "1 month",
+                "00:00:00",
+                "-01:30:00",
+                "2 years 1 month 1 day",
+                "1 day 00:00:00.5",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_list_a_struct_and_a_map_print_their_items() {
+        let row = cells(
+            "SELECT [1, NULL, 3], ['a', 'it''s'], {'a': 1, 'b': 'x'}, MAP {'k': 2}, \
+             [[1.5::DOUBLE, 2.0::DOUBLE]], array_value(1, 2), []::INTEGER[]",
+        );
+
+        assert_eq!(
+            row,
+            [
+                "[1, NULL, 3]",
+                "['a', 'it''s']",
+                "{'a': 1, 'b': 'x'}",
+                "{'k'=2}",
+                "[[1.5000, 2.0000]]",
+                "[1, 2]",
+                "[]",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_text_a_blob_an_enum_a_boolean_and_a_union_print_plainly() {
+        let row = cells(
+            "SELECT 'plain', '\\xAAA\\x5C'::BLOB, CAST('b' AS ENUM('a', 'b')), true, NULL, \
+             union_value(n := 3), union_value(t := 'x'), [union_value(t := 'y')], \
+             '00000000-0000-0000-0000-000000000001'::UUID, 1.25::FLOAT, 2.5::DOUBLE",
+        );
+
+        assert_eq!(
+            row,
+            [
+                "plain",
+                "\\xAAA\\x5C",
+                "b",
+                "true",
+                "NULL",
+                "3",
+                "x",
+                "['y']",
+                "00000000-0000-0000-0000-000000000001",
+                "1.25",
+                "2.5000",
+            ]
         );
     }
 }

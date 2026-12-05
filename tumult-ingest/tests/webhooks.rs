@@ -2,8 +2,11 @@
 //! webhooks with a correct HMAC-SHA256 signature; the cursor advances past
 //! delivered (and filtered) events; a failing endpoint is retried under
 //! exponential backoff and dead-lettered after `max_attempts`; and one
-//! hung endpoint cannot stall the others.
+//! hung endpoint cannot stall the others. The address rule holds at each
+//! delivery: names are looked up and checked, the connection goes to a
+//! checked address, no proxy is used, and a redirect is a failed delivery.
 
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
@@ -249,8 +252,9 @@ async fn failing_endpoint_is_dead_lettered_and_the_cursor_advances_past_the_loss
     assert_eq!(letters[0]["run_id"], serde_json::json!("run-1"));
     assert_eq!(letters[0]["event"], serde_json::json!("enqueued"));
     assert_eq!(letters[0]["attempts"], serde_json::json!(2));
-    assert!(
-        letters[0]["error"].as_str().unwrap().contains("500"),
+    assert_eq!(
+        letters[0]["error"],
+        serde_json::json!("rejected: HTTP 500 Internal Server Error"),
         "{letters:?}"
     );
 
@@ -338,4 +342,274 @@ async fn one_hung_endpoint_does_not_block_the_others() {
     let reader = Store::at(&db_path).read_only().unwrap();
     assert_eq!(reader.webhook_cursor("w-hung").unwrap(), Some(1));
     assert!(reader.webhook_cursor("w-good").unwrap().unwrap() > 2);
+}
+
+/// The reason the address rule gives.
+const LOCAL_REFUSED: &str =
+    "loopback, private and link-local addresses are not allowed (TUMULTD_WEBHOOK_ALLOW_LOCAL=1 permits them)";
+
+const LOOPBACK: IpAddr = IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
+
+/// Answers name lookups from a fixed table, so no test asks a name server.
+struct FixedLookup(Vec<(&'static str, IpAddr)>);
+
+impl tumult_ingest::webhooks::HostLookup for FixedLookup {
+    fn lookup(&self, host: &str) -> std::io::Result<Vec<IpAddr>> {
+        let found: Vec<IpAddr> = self
+            .0
+            .iter()
+            .filter(|(name, _)| *name == host)
+            .map(|(_, ip)| *ip)
+            .collect();
+        if found.is_empty() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("unknown name {host}"),
+            ));
+        }
+        Ok(found)
+    }
+}
+
+/// The environment of the address rule tests: plain http is allowed (the
+/// receivers are local), the local setting is as given, and no proxy is
+/// set unless a test sets one.
+fn address_rule_env(allow_local: bool) -> EnvGuard {
+    let mut env = EnvGuard::lock();
+    env.set("TUMULTD_WEBHOOK_ALLOW_INSECURE", "1");
+    if allow_local {
+        env.set("TUMULTD_WEBHOOK_ALLOW_LOCAL", "1");
+    } else {
+        env.remove("TUMULTD_WEBHOOK_ALLOW_LOCAL");
+    }
+    for key in [
+        "HTTP_PROXY",
+        "http_proxy",
+        "HTTPS_PROXY",
+        "https_proxy",
+        "ALL_PROXY",
+        "all_proxy",
+        "NO_PROXY",
+        "no_proxy",
+    ] {
+        env.remove(key);
+    }
+    env
+}
+
+/// A dispatcher whose client looks names up in `table`. One failing tick
+/// dead-letters, so the reason is in the store at once. Build it after the
+/// environment is set: the client reads it.
+fn dispatcher_with_names(
+    table: Vec<(&'static str, IpAddr)>,
+) -> tumult_ingest::webhooks::Dispatcher {
+    let client = tumult_ingest::webhooks::delivery_client(Arc::new(FixedLookup(table))).unwrap();
+    tumult_ingest::webhooks::Dispatcher::new(client, 1, std::time::Duration::from_secs(30))
+}
+
+/// The URL of `receiver` with its loopback address replaced by `name`.
+fn named_url(receiver: &Receiver, name: &str) -> String {
+    let port = reqwest::Url::parse(&receiver.url).unwrap().port().unwrap();
+    format!("http://{name}:{port}/hook")
+}
+
+/// The `error` of every dead letter.
+fn dead_letter_errors(db_path: &std::path::Path) -> Vec<String> {
+    Store::at(db_path)
+        .read_only()
+        .unwrap()
+        .query_json_rows("SELECT error FROM webhook_dead_letters")
+        .unwrap()
+        .iter()
+        .map(|row| row["error"].as_str().unwrap_or_default().to_string())
+        .collect()
+}
+
+/// The webhook of the test is still stored and still turned on.
+fn assert_webhook_kept(db_path: &std::path::Path) {
+    let hooks = Store::at(db_path)
+        .read_only()
+        .unwrap()
+        .list_webhooks()
+        .unwrap();
+    assert_eq!(hooks.len(), 1, "{hooks:?}");
+    assert!(hooks[0].enabled, "{hooks:?}");
+}
+
+/// A listener that counts every request on any path: a stand-in proxy.
+async fn spawn_stand_in_proxy() -> (String, Arc<Mutex<usize>>) {
+    let seen = Arc::new(Mutex::new(0usize));
+    let app = {
+        let seen = Arc::clone(&seen);
+        axum::Router::new().fallback(move || {
+            let seen = Arc::clone(&seen);
+            async move {
+                *seen.lock().unwrap() += 1;
+                "ok"
+            }
+        })
+    };
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (url, seen)
+}
+
+/// A receiver whose `/hook` answers with a redirect to `/landing`. It
+/// records the path of every request it gets.
+async fn spawn_redirecting_receiver() -> (String, Arc<Mutex<Vec<&'static str>>>) {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let app = {
+        let (on_hook, on_landing) = (Arc::clone(&seen), Arc::clone(&seen));
+        axum::Router::new()
+            .route(
+                "/hook",
+                axum::routing::post(move || {
+                    let seen = Arc::clone(&on_hook);
+                    async move {
+                        seen.lock().unwrap().push("hook");
+                        axum::response::Redirect::temporary("/landing")
+                    }
+                }),
+            )
+            .route(
+                "/landing",
+                axum::routing::post(move || {
+                    let seen = Arc::clone(&on_landing);
+                    async move {
+                        seen.lock().unwrap().push("landing");
+                        "ok"
+                    }
+                }),
+            )
+    };
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/hook", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (url, seen)
+}
+
+#[tokio::test]
+async fn a_name_that_points_at_a_loopback_address_is_not_delivered() {
+    let _env = address_rule_env(false);
+    let receiver = spawn_receiver().await;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let db_path = tmp.path().join("kronika.duckdb");
+    let store = Store::open(&db_path).unwrap();
+    let (ingest, _task) = IngestWriter::spawn(store.writer().unwrap(), 64);
+    let url = named_url(&receiver, "hooks.example.test");
+    seed(&ingest, &webhook(&url, vec![])).await;
+
+    let mut d = dispatcher_with_names(vec![("hooks.example.test", LOOPBACK)]);
+    assert_eq!(d.dispatch_pending(&db_path, &ingest).await.unwrap(), 0);
+
+    assert!(
+        receiver.hits.lock().unwrap().is_empty(),
+        "nothing reaches the receiver"
+    );
+    assert_eq!(
+        dead_letter_errors(&db_path),
+        vec![format!(
+            "host name hooks.example.test points at 127.0.0.1: {LOCAL_REFUSED}"
+        )]
+    );
+    assert_webhook_kept(&db_path);
+}
+
+#[tokio::test]
+async fn a_name_is_delivered_to_the_address_its_lookup_gave() {
+    // With the local setting the loopback answer is allowed. The receiver
+    // can only be reached through the address of the lookup table.
+    let _env = address_rule_env(true);
+    let receiver = spawn_receiver().await;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let db_path = tmp.path().join("kronika.duckdb");
+    let store = Store::open(&db_path).unwrap();
+    let (ingest, _task) = IngestWriter::spawn(store.writer().unwrap(), 64);
+    let url = named_url(&receiver, "hooks.example.test");
+    seed(&ingest, &webhook(&url, vec![])).await;
+
+    let mut d = dispatcher_with_names(vec![("hooks.example.test", LOOPBACK)]);
+    assert_eq!(d.dispatch_pending(&db_path, &ingest).await.unwrap(), 1);
+
+    assert_eq!(receiver.hits.lock().unwrap().len(), 1);
+    assert!(dead_letter_errors(&db_path).is_empty());
+}
+
+#[tokio::test]
+async fn deliveries_do_not_use_a_proxy_from_the_environment() {
+    let mut env = address_rule_env(false);
+    let (proxy_url, proxy_seen) = spawn_stand_in_proxy().await;
+    env.set("HTTP_PROXY", &proxy_url);
+    let receiver = spawn_receiver().await;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let db_path = tmp.path().join("kronika.duckdb");
+    let store = Store::open(&db_path).unwrap();
+    let (ingest, _task) = IngestWriter::spawn(store.writer().unwrap(), 64);
+    let url = named_url(&receiver, "hooks.example.test");
+    seed(&ingest, &webhook(&url, vec![])).await;
+
+    let mut d = dispatcher_with_names(vec![("hooks.example.test", LOOPBACK)]);
+    assert_eq!(d.dispatch_pending(&db_path, &ingest).await.unwrap(), 0);
+
+    assert_eq!(*proxy_seen.lock().unwrap(), 0, "the proxy got no request");
+    assert!(receiver.hits.lock().unwrap().is_empty());
+    assert_eq!(
+        dead_letter_errors(&db_path),
+        vec![format!(
+            "host name hooks.example.test points at 127.0.0.1: {LOCAL_REFUSED}"
+        )]
+    );
+}
+
+#[tokio::test]
+async fn a_redirect_answer_is_a_failed_delivery_and_is_not_followed() {
+    let mut env = address_rule_env(true);
+    env.set("TUMULTD_WEBHOOK_MAX_ATTEMPTS", "1");
+    let (url, seen) = spawn_redirecting_receiver().await;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let db_path = tmp.path().join("kronika.duckdb");
+    let store = Store::open(&db_path).unwrap();
+    let (ingest, _task) = IngestWriter::spawn(store.writer().unwrap(), 64);
+    seed(&ingest, &webhook(&url, vec![])).await;
+
+    // The dispatcher of the daemon, built from the environment.
+    let mut d = tumult_ingest::webhooks::Dispatcher::from_env().unwrap();
+    assert_eq!(d.dispatch_pending(&db_path, &ingest).await.unwrap(), 0);
+
+    assert_eq!(
+        *seen.lock().unwrap(),
+        vec!["hook"],
+        "the redirect is not followed"
+    );
+    assert_eq!(
+        dead_letter_errors(&db_path),
+        vec![
+            "the receiver answered with a redirect (HTTP 307 Temporary Redirect); webhooks do not follow redirects"
+                .to_string()
+        ]
+    );
+    assert_webhook_kept(&db_path);
+}
+
+#[tokio::test]
+async fn a_stored_webhook_whose_url_is_refused_fails_each_delivery_and_stays_stored() {
+    // A row stored before the rule refused the localhost name.
+    let _env = address_rule_env(false);
+    let tmp = tempfile::TempDir::new().unwrap();
+    let db_path = tmp.path().join("kronika.duckdb");
+    let store = Store::open(&db_path).unwrap();
+    let (ingest, _task) = IngestWriter::spawn(store.writer().unwrap(), 64);
+    seed(&ingest, &webhook("https://localhost/hook", vec![])).await;
+
+    // The lookup table knows no name: a delivery that got as far as a
+    // lookup would fail with another reason.
+    let mut d = dispatcher_with_names(Vec::new());
+    assert_eq!(d.dispatch_pending(&db_path, &ingest).await.unwrap(), 0);
+
+    assert_eq!(
+        dead_letter_errors(&db_path),
+        vec![LOCAL_REFUSED.to_string()]
+    );
+    assert_webhook_kept(&db_path);
 }

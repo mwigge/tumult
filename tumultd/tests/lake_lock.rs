@@ -63,20 +63,47 @@ fn http_get(port: u16, path: &str) -> std::io::Result<String> {
     Ok(answer)
 }
 
+/// How often a daemon is started on fresh ports. A port that was free
+/// when the test picked it can be taken by another process before the
+/// daemon binds it.
+const START_TRIES: u32 = 5;
+
+/// What a daemon writes when one of its ports was taken.
+const PORT_TAKEN: &str = "Address already in use";
+
 /// A running `tumultd serve`.
 struct Daemon {
     process: Child,
 }
 
 impl Daemon {
-    /// Start the daemon on the lake in `dir` and wait until it serves.
+    /// Start the daemon on the lake in `dir` and wait until it serves. A
+    /// start that lost a port to another process is tried again on new
+    /// ports.
     fn start(dir: &Path) -> Self {
         std::fs::create_dir_all(dir.join("metrics")).expect("a metrics folder");
+        let mut tries = 1;
+        loop {
+            match Self::try_start(dir) {
+                Ok(daemon) => return daemon,
+                Err(written) if written.contains(PORT_TAKEN) && tries < START_TRIES => {
+                    tries += 1;
+                }
+                Err(written) => panic!("the daemon exited before it served: {written}"),
+            }
+        }
+    }
+
+    /// Start the daemon once and wait until it serves. When it exits
+    /// first, what it wrote to stderr.
+    fn try_start(dir: &Path) -> Result<Self, String> {
         let http_port = free_port();
+        let stderr_path = dir.join("tumultd.stderr");
+        let stderr = std::fs::File::create(&stderr_path).expect("a file for the daemon stderr");
         let process = tumultd(dir, &["serve"])
             .env("KRONIKA_OTLP_HTTP_ADDR", format!("127.0.0.1:{http_port}"))
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(stderr)
             .spawn()
             .expect("start tumultd");
         let mut daemon = Self { process };
@@ -85,16 +112,16 @@ impl Daemon {
             // An API request opens a reader of the daemon's own, as the
             // web UI does all the time.
             if http_get(http_port, "/api/experiments").is_ok_and(|a| a.contains(" 200 OK")) {
-                return daemon;
+                return Ok(daemon);
             }
-            let exited = daemon.process.try_wait().expect("the daemon process");
-            assert!(
-                exited.is_none(),
-                "the daemon exited before it served: {exited:?}"
-            );
+            if let Some(status) = daemon.process.try_wait().expect("the daemon process") {
+                let written = std::fs::read_to_string(&stderr_path).unwrap_or_default();
+                return Err(format!("{status}: {written}"));
+            }
             assert!(
                 Instant::now() < deadline,
-                "the daemon did not serve within 60 s"
+                "the daemon did not serve within 60 s: {}",
+                std::fs::read_to_string(&stderr_path).unwrap_or_default()
             );
             // sleep: poll interval of a bounded wait for the daemon to serve.
             std::thread::sleep(Duration::from_millis(100));

@@ -132,8 +132,9 @@ async fn success(request: RequestBuilder, path: &str) -> Result<(StatusCode, Str
     Ok((status, text))
 }
 
-/// What an error answer says: its `error` field, or the text itself (a
-/// body the API could not read is refused in plain text).
+/// What an error answer says: its `error` field. The daemon answers every
+/// error as JSON; a body that is not, such as one from a proxy in front of
+/// the daemon, is given as its text.
 fn said(text: &str) -> String {
     serde_json::from_str::<Value>(text)
         .ok()

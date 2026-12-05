@@ -27,6 +27,14 @@
 //!   unreachable): blast-radius neighbours of a known break come first.
 //! * **novelty** — 1.25 when no stored run injected the action (see
 //!   [`TestedFaults`]).
+//!
+//! # The fault of a service
+//!
+//! Each service gets one fault that fits it, by the rules of the `fit`
+//! module: a plugin a stored run used on it, a plugin its name names, the
+//! family its tier calls for, or a network plugin for a `depends_on` link.
+//! A service that no plugin fits gets no recommendation; it is listed in
+//! [`RecommendationReport::no_fit`] instead.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
@@ -34,6 +42,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::coverage::{AvailableAction, TestedFaults};
 use crate::lineage::{ControlServiceStatus, LineageCell};
+
+mod fit;
+
+pub use fit::{service_facts, ServiceFacts};
 
 /// Undirected `depends_on` distance assigned when no broken service is
 /// reachable from a candidate — far, but not a total veto.
@@ -55,6 +67,28 @@ pub struct RecommendationInput<'a> {
     /// Empty map = factor neutral. Values are relative; only the ratio to
     /// the maximum matters.
     pub criticality: &'a HashMap<String, f64>,
+    /// What the graph knows about each service id, for the fault that fits
+    /// it (see [`service_facts`]). A service with no entry has no tier and
+    /// no plugin used on it.
+    pub service_facts: &'a HashMap<String, ServiceFacts>,
+}
+
+/// A service that no fault of the catalog fits, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoFit {
+    /// The service that gets no recommendation.
+    pub service_id: String,
+    /// What was checked and did not match.
+    pub reason: String,
+}
+
+/// The ranked recommendations, and the services that no fault fits.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RecommendationReport {
+    /// Ranked, explained recommendations, at most the limit asked for.
+    pub recommendations: Vec<Recommendation>,
+    /// Every service with a candidate cell that no fault fits, by id.
+    pub no_fit: Vec<NoFit>,
 }
 
 /// One ranked, explained injection recommendation.
@@ -76,21 +110,28 @@ pub struct Recommendation {
     pub reasons: Vec<String>,
 }
 
-/// Rank injection candidates; deterministic, truncated to `limit`.
-///
-/// One candidate per `(service, article)`: the first (sorted by
-/// `plugin::action`) never-tested action is preferred — all non-novelty
-/// factors are identical across actions for a fixed pair, so among untested
-/// actions the sorted-first one is the canonical highest scorer; when every
-/// action is tested the first sorted action is used. Final order is
-/// `(score desc, service_id, plugin::action, article_id)`.
+/// Rank injection candidates; deterministic, truncated to `limit`. The
+/// recommendations of [`recommend_report`].
 #[must_use]
 pub fn recommend(input: &RecommendationInput<'_>, limit: usize) -> Vec<Recommendation> {
+    recommend_report(input, limit).recommendations
+}
+
+/// Rank injection candidates, and name the services that no fault fits.
+///
+/// One candidate per `(service, article)`, with the one fault that fits the
+/// service: of the plugins that fit it, the first action no stored run
+/// injected, in the order the plugin lists its actions. All non-novelty
+/// factors are the same across the actions of a pair, so that action is the
+/// highest scorer. When every fitting action was injected, the first is used.
+/// Final order is `(score desc, service_id, plugin::action, article_id)`.
+#[must_use]
+pub fn recommend_report(input: &RecommendationInput<'_>, limit: usize) -> RecommendationReport {
+    // A stable sort by plugin keeps each plugin's own order of actions.
     let mut actions: Vec<&AvailableAction> = input.available_actions.iter().collect();
-    actions.sort_by(|a, b| (&a.plugin, &a.action).cmp(&(&b.plugin, &b.action)));
-    if actions.is_empty() {
-        return Vec::new();
-    }
+    actions.sort_by(|a, b| a.plugin.cmp(&b.plugin));
+    let mut plugins: Vec<&str> = actions.iter().map(|a| a.plugin.as_str()).collect();
+    plugins.dedup();
 
     let (in_degree, max_in_degree) = in_degrees(input.depends_on);
     let broken_services: HashSet<&str> = input
@@ -115,14 +156,17 @@ pub fn recommend(input: &RecommendationInput<'_>, limit: usize) -> Vec<Recommend
         }
     }
 
+    // The fault of each service, picked once for all its articles.
+    let mut picks: BTreeMap<&str, Result<(&AvailableAction, String), &str>> = BTreeMap::new();
     let mut out: Vec<Recommendation> = Vec::new();
     for ((service, article), status) in candidates {
-        let action = actions
-            .iter()
-            .find(|a| !input.tested_faults.contains(a))
-            .or(actions.first())
-            .copied();
-        let Some(action) = action else { continue };
+        let pick = picks
+            .entry(service)
+            .or_insert_with(|| pick_fault(input, &actions, &plugins, service));
+        let Ok((action, fit_reason)) = pick else {
+            continue;
+        };
+        let action = *action;
 
         let mut score = 1.0;
         let mut reasons = Vec::new();
@@ -199,6 +243,7 @@ pub fn recommend(input: &RecommendationInput<'_>, limit: usize) -> Vec<Recommend
                 }
             }
         }
+        reasons.push(fit_reason.clone());
 
         out.push(Recommendation {
             service_id: service.to_string(),
@@ -219,7 +264,48 @@ pub fn recommend(input: &RecommendationInput<'_>, limit: usize) -> Vec<Recommend
             .then_with(|| a.article_id.cmp(&b.article_id))
     });
     out.truncate(limit);
-    out
+    let no_fit = picks
+        .into_iter()
+        .filter_map(|(service, pick)| pick.err().map(|reason| (service, reason)))
+        .map(|(service, reason)| NoFit {
+            service_id: service.to_string(),
+            reason: reason.to_string(),
+        })
+        .collect();
+    RecommendationReport {
+        recommendations: out,
+        no_fit,
+    }
+}
+
+/// The fault that fits `service`, with the reason that says why; else why
+/// none fits. `actions` are sorted by plugin and `plugins` are their names.
+fn pick_fault<'a>(
+    input: &RecommendationInput<'_>,
+    actions: &[&'a AvailableAction],
+    plugins: &[&str],
+    service: &str,
+) -> Result<(&'a AvailableAction, String), &'static str> {
+    if actions.is_empty() {
+        return Err(fit::EMPTY_CATALOG);
+    }
+    let links = input
+        .depends_on
+        .iter()
+        .filter(|(src, dst)| src == service || dst == service)
+        .count();
+    let facts = input.service_facts.get(service);
+    let (rule, fitting) = fit::fitting(service, facts, links, plugins).ok_or(fit::NO_FIT)?;
+    let mut candidates = actions
+        .iter()
+        .copied()
+        .filter(|action| fitting.contains(&action.plugin.as_str()));
+    let action = candidates
+        .clone()
+        .find(|action| !input.tested_faults.contains(action))
+        .or_else(|| candidates.next())
+        .ok_or(fit::NO_FIT)?;
+    Ok((action, rule.reason(&action.plugin, service)))
 }
 
 /// Citation-strength factor; unknown labels degrade to the indirect weight
