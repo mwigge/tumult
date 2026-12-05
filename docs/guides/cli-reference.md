@@ -463,7 +463,7 @@ the service files are in [Production deployment](production-deployment.md).
 | `--port <PORT>` | `3100` | Port of the HTTP transport |
 | `--health-port <HEALTH_PORT>` | port + 1 | Port of `GET /health` |
 | `--token <TOKEN>` | none | Require this bearer token (the `operator` role) |
-| `--auth-config <AUTH_CONFIG>` | none | TOML file that gives each token a role; wins over `--token` |
+| `--auth-config <AUTH_CONFIG>` | none | TOML file that gives each token a role (`viewer`, `operator`, `approver` or `admin`); wins over `--token` |
 
 ## tumult-mcp
 

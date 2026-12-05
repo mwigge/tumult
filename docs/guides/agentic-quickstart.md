@@ -101,7 +101,9 @@ small replay to copy.
   protection, not a failure.
 
 The MCP server runs the same checks as `tumult_agentic_smoke` and
-`tumult_agentic_run_experiment`.
+`tumult_agentic_run_experiment`. `tumult_agentic_list_scenarios` gives the
+adapters and faults of each pack, and the run takes any of them. The
+[MCP guide](mcp-guide.md) has the details.
 
 ## Next
 
