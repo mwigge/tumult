@@ -219,7 +219,9 @@ pub(crate) fn collect_during_samples(
 /// Collect post-phase probe samples, one round every `interval`, until every
 /// probe passes its tolerance (recovery detected), `timeout` elapses, or the
 /// run is cancelled. Always takes at least one round, so a system that has
-/// already recovered is observed without any added latency.
+/// already recovered is observed without any added latency. When `timeout`
+/// ends before the next round is due, the pause is cut short and the last
+/// round starts when `timeout` ends: a system back by then is seen back.
 pub(crate) fn collect_post_samples(
     hypothesis: &Hypothesis,
     executor: &dyn ActivityExecutor,
@@ -235,10 +237,15 @@ pub(crate) fn collect_post_samples(
         append_round(&mut per_probe, samples);
 
         let cancelled = cancellation_token.is_some_and(CancellationToken::is_cancelled);
-        if recovered || cancelled || Instant::now() + interval > deadline {
+        if recovered || cancelled {
             break;
         }
-        std::thread::sleep(interval);
+        // Once the window has ended, the round just taken was the last.
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            break;
+        }
+        std::thread::sleep(interval.min(left));
     }
 
     per_probe.into_iter().collect()

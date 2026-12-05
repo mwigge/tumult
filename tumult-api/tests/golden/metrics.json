@@ -512,24 +512,9 @@
     "scopes": [
       "prod"
     ],
-    "status": 200,
+    "status": 404,
     "body": {
-      "name": "demo.requests",
-      "type": "sum",
-      "interval": "1h",
-      "range": "24h",
-      "group_by": null,
-      "series": [
-        {
-          "group": null,
-          "points": [
-            {
-              "ts": "bucket of anchor +0",
-              "v": 3.0
-            }
-          ]
-        }
-      ]
+      "error": "metric \"demo.requests\" not found; see /api/metrics/catalog"
     }
   },
   {
@@ -537,28 +522,9 @@
     "scopes": [
       "prod"
     ],
-    "status": 200,
+    "status": 404,
     "body": {
-      "name": "tumult.experiments.total",
-      "type": "sum",
-      "interval": "1d",
-      "range": "7d",
-      "group_by": null,
-      "series": [
-        {
-          "group": null,
-          "points": [
-            {
-              "ts": "bucket of anchor -1",
-              "v": 1.0
-            },
-            {
-              "ts": "bucket of anchor +0",
-              "v": 2.0
-            }
-          ]
-        }
-      ]
+      "error": "metric \"tumult.experiments.total\" not found; see /api/metrics/catalog"
     }
   },
   {

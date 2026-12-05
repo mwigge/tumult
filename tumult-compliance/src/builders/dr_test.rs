@@ -44,6 +44,7 @@ fn scope_paragraph(request: &DrTestRequest<'_>, envs: &[String], dr_types: &[Str
     format!(
         "This report lists the DR tests of {} in {} from {} to {}: the runs of kind dr, and the \
          manual exercises of a type the house counts as DR ({}) that are submitted or verified. \
+         A run that was aborted or interrupted proves nothing and is left out. \
          Each test is set against the RTO and the RPO it planned. A test that did not recover, \
          and a run whose probes saw no outage, say so. The report holds evidence only. It is \
          not a compliance verdict.",

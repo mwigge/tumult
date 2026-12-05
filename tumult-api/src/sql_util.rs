@@ -3,7 +3,6 @@
 //! row→JSON reducers used by the query handlers.
 
 use crate::error::ApiError;
-use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::http::StatusCode;
@@ -11,9 +10,10 @@ use axum::response::IntoResponse;
 use axum::Json;
 use sea_query::{Expr, ExprTrait, IntoColumnRef};
 use serde_json::{json, Value};
+use tumult_core::types::ExperimentStatus;
 use tumult_lake::bind::{Binds, Bound};
 use tumult_lake::query::{fragment, Built};
-use tumult_lake::{scope, Reader, SqlParam, Store};
+use tumult_lake::{scope, Reader, RunVerdict, SqlParam, Store};
 
 // ---------------------------------------------------------------------------
 // helpers
@@ -219,6 +219,24 @@ pub(crate) fn run_pass_rate_sql(span: &str, log: &str) -> String {
     tumult_lake::run_pass_rate_sql(&verdict)
 }
 
+/// The deviation rate, as an SQL aggregate over runs: the share of the
+/// runs that deviated among the runs that passed or failed, the runs of
+/// [`run_pass_rate_sql`]. It reads the status each run ended with, so a
+/// run stored only as a journal counts as much as a run that sent its
+/// trace. A failed or halted run is a fail but no deviation. NULL when no
+/// run passed or failed. `span` and `log` are as for [`run_pass_rate_sql`].
+pub(crate) fn run_deviation_rate_sql(span: &str, log: &str) -> String {
+    let outcome = tumult_lake::run_outcome_sql(span, log);
+    let verdict = tumult_lake::run_verdict_sql(&outcome);
+    format!(
+        "count(*) FILTER (WHERE {outcome} = '{deviated}') \
+         / nullif(count(*) FILTER (WHERE {verdict} IN ('{pass}', '{fail}')), 0)",
+        deviated = ExperimentStatus::Deviated,
+        pass = RunVerdict::Pass.as_str(),
+        fail = RunVerdict::Fail.as_str(),
+    )
+}
+
 /// The principal's scopes as one bound parameter: a JSON list, or null for
 /// every environment. Read in the statement with [`in_scopes`].
 pub(crate) fn scopes_param(scopes: &[String]) -> SqlParam {
@@ -369,29 +387,6 @@ pub(crate) fn series(reader: &Reader, stmt: &Built) -> Result<Vec<Value>, String
             Some(json!({"ts": ts, "v": v}))
         })
         .collect())
-}
-
-/// Divide two aligned bucketed series pointwise (missing numerator → 0,
-/// missing/zero denominator → point dropped).
-pub(crate) fn ratio_series(num: &[Value], den: &[Value]) -> Vec<Value> {
-    let den: HashMap<i64, f64> = den
-        .iter()
-        .filter_map(|r| Some((r.get("ts")?.as_i64()?, r.get("v")?.as_f64()?)))
-        .collect();
-    let mut out: Vec<Value> = den
-        .iter()
-        .filter(|(_, d)| **d > 0.0)
-        .map(|(ts, d)| {
-            let n = num
-                .iter()
-                .find(|r| r.get("ts").and_then(Value::as_i64) == Some(*ts))
-                .and_then(|r| r.get("v").and_then(Value::as_f64))
-                .unwrap_or(0.0);
-            json!({"ts": ts, "v": n / d})
-        })
-        .collect();
-    out.sort_by_key(|r| r.get("ts").and_then(Value::as_i64).unwrap_or(0));
-    out
 }
 
 /// The start of the bucket of `bucket_s` seconds that holds the time

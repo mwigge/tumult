@@ -44,6 +44,7 @@ mod risks;
 mod runs;
 mod runs_list;
 mod schedules;
+mod scoped_telemetry;
 mod scopes;
 mod short_ranges;
 mod starmap;
