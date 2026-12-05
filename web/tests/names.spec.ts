@@ -16,7 +16,7 @@ const FIELDS = ['input', 'select', 'textarea'];
 
 /** The title of the tab of a page: its heading, or what the login page asks for. */
 const titleOf = (target: SnapshotPage) =>
-    `${target.name === 'login' ? 'Sign in' : target.heading} · Krönika`;
+    `${target.path === '/login' ? 'Sign in' : target.heading} · Krönika`;
 
 for (const target of [...PAGES, ...STATES]) {
     const title = target.shows ? `${target.path} with ${target.shows}` : target.path;
