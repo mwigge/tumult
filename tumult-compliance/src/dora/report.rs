@@ -1575,9 +1575,10 @@ pub fn snapshot_all(
 
 #[cfg(test)]
 mod tests {
+    use tumult_core::compliance::EntityProfile;
     use tumult_lake::{IctLegalEntity, ScoreInputs};
 
-    use super::super::model::{IncidentFeed, Inputs, Service, Tier};
+    use super::super::model::{Evidence, IncidentFeed, Inputs, Outcome, Service, Tier};
     use super::super::worked::{bank_a, firm_b, ns};
     use super::*;
 
@@ -2052,6 +2053,57 @@ functions:
         assert_eq!(hatched["state"], "unknown");
         assert_eq!(hatched["unknown"], 1.0);
         assert_eq!(hatched["status"], "unknown");
+    }
+
+    /// A failed run of one function holds evidence below the threshold.
+    /// Each document gives its status `none` in words: `insufficient` for
+    /// the cell of that function, for the row, for the expectation and for
+    /// the article cell of the heatmap, and `none` for the function with
+    /// nothing.
+    #[test]
+    fn every_document_says_insufficient_for_none_with_evidence_held() {
+        let mut inputs = Inputs::empty(worked_ns(), EntityProfile::full());
+        inputs.functions = vec![
+            Function::new("cif-0001", Tier::Critical),
+            Function::new("cif-0002", Tier::Important),
+        ];
+        let mut failed = Evidence::run("run-chaos", "cif-0001", "chaos", ns("2026-11-01"));
+        failed.outcome = Outcome::Failed;
+        inputs.evidence = vec![failed];
+        let words = |value: &Value| {
+            (
+                value["status"].as_str().unwrap().to_owned(),
+                value["status_text"].as_str().unwrap().to_owned(),
+            )
+        };
+        let pair = |status: &str, text: &str| (status.to_owned(), text.to_owned());
+
+        let art25 = article_of(inputs.clone(), "25");
+        let row = list(&art25["requirements"])
+            .iter()
+            .find(|r| r["id"] == "dora.art25.1")
+            .unwrap();
+        assert_eq!(words(row), pair("none", "insufficient"));
+        let cells: Vec<_> = list(&row["entities"]).iter().map(words).collect();
+        assert_eq!(cells, [pair("none", "insufficient"), pair("none", "none")]);
+
+        let doc = dora_of(inputs, DoraBy::Entity);
+        let expectation = list(&doc["expectations"])
+            .iter()
+            .find(|e| e["id"] == "dora.art25.1")
+            .unwrap();
+        assert_eq!(
+            (&expectation["actual"], &expectation["actual_text"]),
+            (&json!("none"), &json!("insufficient"))
+        );
+        assert_eq!(
+            words(cell(&doc, "25", "cif-0001").unwrap()),
+            pair("none", "insufficient")
+        );
+        assert_eq!(
+            words(cell(&doc, "25", "cif-0002").unwrap()),
+            pair("none", "none")
+        );
     }
 
     #[test]
