@@ -12,6 +12,8 @@
 #   TUMULT_DNS_REDIRECT - IP to redirect to (default: 127.0.0.1)
 set -eu
 
+. "$(dirname "$0")/../../lib/validate.sh"
+
 DOMAIN="${TUMULT_DNS_DOMAIN:?TUMULT_DNS_DOMAIN required}"
 REDIRECT_IP="${TUMULT_DNS_REDIRECT:-127.0.0.1}"
 MARKER="# tumult-dns-redirect"
@@ -20,6 +22,10 @@ MARKER="# tumult-dns-redirect"
 case "$DOMAIN" in
     *[!a-zA-Z0-9.-]*) echo "error: invalid domain: ${DOMAIN}" >&2; exit 1 ;;
 esac
+
+# The address starts a line of /etc/hosts: a space or a new line in it would
+# add a name or a line that the rollback does not remove.
+validate_ip "TUMULT_DNS_REDIRECT" "${REDIRECT_IP}"
 
 echo "redirecting ${DOMAIN} → ${REDIRECT_IP} via /etc/hosts"
 

@@ -114,6 +114,28 @@ fi
 echo "$CONNECTIONS"
 ```
 
+### Take values as data
+
+A value can hold any text: a space, a quote, a `;` or a new line. Use it
+as data, never as shell code:
+
+- Quote every expansion: `"$TUMULT_HOST"`, not `$TUMULT_HOST`.
+- Give a value to a tool as one argument of its own. Never put it in a
+  string that a second shell reads, such as `sh -c "..."`, `eval`, `ssh`
+  or `docker exec ... sh -c "..."`. When you need a second shell, give it
+  the value as an argument: `sh -c 'nslookup "$1"' sh "$TARGET"`.
+- Build a list of arguments with `set --`, never in one string.
+- Check a value that has a known form before you use it, such as a host
+  name, a port, a number or a duration. The checks in
+  `plugins/lib/validate.sh` refuse any other text. They also refuse a `-`
+  first where a tool would read the value as an option. Check with a
+  `case` pattern, not with `echo | grep`: `grep` reads a value line by
+  line, so it takes a value whose first line alone is good.
+- Put a value in SQL, a config file or a `sed` program only after such a
+  check.
+- When a value is a command on purpose, say so in the README. Give it to
+  the shell that runs it as one argument.
+
 ## 4. Test it
 
 Put the folder in `./plugins/` next to your experiment and run `tumult`

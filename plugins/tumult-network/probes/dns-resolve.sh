@@ -6,7 +6,10 @@
 #   TUMULT_TARGET_HOST - Hostname to resolve (required)
 set -eu
 
+. "$(dirname "$0")/../../lib/validate.sh"
+
 TARGET="${TUMULT_TARGET_HOST:?TUMULT_TARGET_HOST is required}"
+validate_host "TUMULT_TARGET_HOST" "${TARGET}"
 
 if command -v dig >/dev/null 2>&1; then
     RESULT=$(dig +short "${TARGET}" 2>/dev/null | head -1)

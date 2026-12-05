@@ -18,6 +18,8 @@ PING_HOST="${TUMULT_PING_HOST:-8.8.8.8}"
 PING_COUNT="${TUMULT_PING_COUNT:-3}"
 
 validate_integer "TUMULT_PING_COUNT" "$PING_COUNT"
+validate_container "TUMULT_CONTAINER" "$CONTAINER"
+validate_host "TUMULT_PING_HOST" "$PING_HOST"
 
 # Run ping inside the target container
 RESULT=$(docker exec "${CONTAINER}" ping -c "${PING_COUNT}" -W 5 "${PING_HOST}" 2>&1) || {
