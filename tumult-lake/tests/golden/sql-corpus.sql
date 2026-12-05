@@ -4321,7 +4321,10 @@ WHERE latest.baseline_n = ? AND latest.candidate_n = ?
 SELECT count(*) AS n FROM run_roots WHERE TRUE AND target_environment IN ($1, $2);
 
 -- tumult-lake/src/scope.rs:and(table_predicate("metric_sums", &envs, &mut Binds::new()))
-SELECT count(*) AS n FROM metric_sums WHERE TRUE AND EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = metric_sums.experiment_name AND se.target_environment IN ($1, $2));
+SELECT count(*) AS n FROM metric_sums WHERE TRUE AND COALESCE(map_extract_value(metric_sums.attrs, $1), map_extract_value(metric_sums.resource_attrs, $2), map_extract_value(metric_sums.resource_attrs, $3)) IN ($4, $5);
+
+-- tumult-lake/src/scope.rs:and(named_in("logs", "log_attrs", &envs, &mut Binds::new()))
+SELECT count(*) AS n FROM logs WHERE TRUE AND COALESCE(map_extract_value(logs.log_attrs, $1), map_extract_value(logs.resource_attrs, $2), map_extract_value(logs.resource_attrs, $3)) IN ($4, $5);
 
 -- tumult-lake/src/sightings.rs:HELD
 SELECT

@@ -29,23 +29,53 @@ pub fn and(predicate: Option<String>) -> String {
     predicate.map_or_else(String::new, |p| format!(" AND {p}"))
 }
 
+/// The key a metric point or a log record names its own environment with,
+/// in its own attributes.
+const OWN_ENVIRONMENT_KEY: &str = "resilience.target.environment";
+
+/// The keys the resource of a metric point or a log record names its
+/// environment with: the OTel key, then its older name.
+const RESOURCE_ENVIRONMENT_KEYS: [&str; 2] =
+    ["deployment.environment.name", "deployment.environment"];
+
 /// The scope of the rows of `table`, one of `spans`, `run_roots` and the
 /// `metric_*` tables. `spans` binds its own `target_environment` (it lives
 /// on the root span), and so does `run_roots`, where a run stored only as a
-/// journal has no span; a metric point has no environment, so it reaches
-/// the one of the root spans of its experiment through `experiment_name`.
-/// `table` is a name from that fixed list, written into the statement;
-/// the names in `envs` are bound in `binds`. `None` when `envs` is empty.
+/// journal has no span. A metric point names its environment in its
+/// attributes `attrs` (see [`named_in`]). `table` is a name from that fixed
+/// list, written into the statement; the names in `envs` are bound in
+/// `binds`. `None` when `envs` is empty.
 #[must_use]
 pub fn table_predicate(table: &str, envs: &[String], binds: &mut Binds) -> Option<String> {
     if table == "spans" || table == "run_roots" {
         return in_list("target_environment", envs, binds);
     }
-    in_list("se.target_environment", envs, binds).map(|env| {
+    named_in(table, "attrs", envs, binds)
+}
+
+/// The rows of `table` that name one of `envs` as their environment, for a
+/// metric point or a log record. Its environment is the first one it
+/// stores: its own `resilience.target.environment`, in the map `own`, then
+/// the `deployment.environment.name` of its resource, then the older
+/// `deployment.environment`. A row that names none is in no list. `table`
+/// and `own` are names from the code; the keys and the names in `envs` are
+/// bound in `binds`. `None` when `envs` is empty.
+#[must_use]
+pub fn named_in(table: &str, own: &str, envs: &[String], binds: &mut Binds) -> Option<String> {
+    if envs.is_empty() {
+        return None;
+    }
+    let mut keys = vec![format!(
+        "map_extract_value({table}.{own}, {})",
+        binds.text(OWN_ENVIRONMENT_KEY)
+    )];
+    keys.extend(RESOURCE_ENVIRONMENT_KEYS.iter().map(|key| {
         format!(
-            "EXISTS (SELECT 1 FROM spans se WHERE se.experiment_name = {table}.experiment_name AND {env})"
+            "map_extract_value({table}.resource_attrs, {})",
+            binds.text(key)
         )
-    })
+    }));
+    in_list(&format!("COALESCE({})", keys.join(", ")), envs, binds)
 }
 
 /// The predicates of a scope in the statements that read them, for the SQL
@@ -62,6 +92,10 @@ pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         sql_fragment!(
             "SELECT count(*) AS n FROM metric_sums WHERE TRUE{}",
             and(table_predicate("metric_sums", &envs, &mut Binds::new()))
+        ),
+        sql_fragment!(
+            "SELECT count(*) AS n FROM logs WHERE TRUE{}",
+            and(named_in("logs", "log_attrs", &envs, &mut Binds::new()))
         ),
     ]
 }
@@ -80,6 +114,7 @@ mod tests {
         assert_eq!(in_list("target_environment", &[], &mut binds), None);
         assert_eq!(table_predicate("spans", &[], &mut binds), None);
         assert_eq!(table_predicate("metric_sums", &[], &mut binds), None);
+        assert_eq!(named_in("logs", "log_attrs", &[], &mut binds), None);
         assert!(binds.params().is_empty());
     }
 
@@ -129,17 +164,42 @@ mod tests {
     }
 
     #[test]
-    fn a_metric_table_reaches_the_environment_through_the_root_spans() {
+    fn a_metric_point_names_its_environment_itself_then_through_its_resource() {
         let mut binds = Binds::new();
         assert_eq!(
             table_predicate("metric_sums", &envs(&["dev", "staging"]), &mut binds).as_deref(),
             Some(
-                "EXISTS (SELECT 1 FROM spans se \
-                 WHERE se.experiment_name = metric_sums.experiment_name \
-                 AND se.target_environment IN ($1, $2))"
+                "COALESCE(map_extract_value(metric_sums.attrs, $1), \
+                 map_extract_value(metric_sums.resource_attrs, $2), \
+                 map_extract_value(metric_sums.resource_attrs, $3)) IN ($4, $5)"
             )
         );
-        assert_eq!(binds.params(), ["dev", "staging"]);
+        assert_eq!(
+            binds.params(),
+            [
+                "resilience.target.environment",
+                "deployment.environment.name",
+                "deployment.environment",
+                "dev",
+                "staging"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_log_record_names_its_environment_in_its_own_attributes_first() {
+        let mut binds = Binds::new();
+        assert_eq!(
+            named_in("logs", "log_attrs", &envs(&["prod"]), &mut binds).as_deref(),
+            Some(
+                "COALESCE(map_extract_value(logs.log_attrs, $1), \
+                 map_extract_value(logs.resource_attrs, $2), \
+                 map_extract_value(logs.resource_attrs, $3)) IN ($4)"
+            )
+        );
+        assert_eq!(binds.params()[3], "prod");
+        assert_eq!(named_in("logs", "log_attrs", &[], &mut binds), None);
+        assert_eq!(binds.params().len(), 4);
     }
 
     #[test]
