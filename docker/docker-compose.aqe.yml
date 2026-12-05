@@ -20,7 +20,7 @@ services:
       TUMULT_MCP_TOKEN: ${TUMULT_MCP_TOKEN:-tumult-dev}
 
       # Observability endpoints (for trace correlation)
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tumult-collector:4317
       SIGNOZ_URL: http://signoz:8080
 
       # Chaos target info

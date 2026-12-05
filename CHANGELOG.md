@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
-## [3.0.8] - 2026-12-02
+## [3.0.8] - 2026-12-03
 
 This release grows the Star Map with ideas from a study of NVIDIA
 auto-ontology, by rules and with no model. The map shows the databases,

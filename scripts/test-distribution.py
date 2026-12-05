@@ -420,6 +420,251 @@ class DistributionTests(unittest.TestCase):
         self.assertNotIn("Docker targets started", result.stdout)
         self.assertNotIn("stale-binary-executed", calls)
 
+    def test_installer_hints_name_the_clone_and_only_lab_examples(self):
+        result, _ = self.run_installer("")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        hints = result.stdout.split("Quick start:", 1)[1]
+        self.assertIn("  cd ", hints)
+        self.assertNotIn("postgres-failover", hints)
+        self.assertIn("https://tumult.rs", hints)
+        self.assertNotIn("github.io", hints)
+
+
+def service(compose, name):
+    """The text of one service of a compose file."""
+    match = re.search(
+        rf"^  {re.escape(name)}:\n(.*?)(?=^  \S|^\S|\Z)", compose, re.M | re.S
+    )
+    assert match, f"no service {name}"
+    return match[1]
+
+
+def run_start(*args, with_aqe=False):
+    """Run start.sh from a copy of the repository root with a docker that
+    only logs its calls."""
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        repo = root / "repo"
+        (repo / "docker").mkdir(parents=True)
+        shutil.copy(ROOT / "start.sh", repo / "start.sh")
+        if with_aqe:
+            (root / "agentic-qe").mkdir()
+        stub = root / "bin"
+        stub.mkdir()
+        docker = stub / "docker"
+        docker.write_text('#!/bin/sh\necho "docker $*" >> "$STUB_LOG"\n')
+        docker.chmod(0o755)
+        log = root / "calls.log"
+        log.write_text("")
+        result = subprocess.run(
+            ["sh", str(repo / "start.sh"), *args],
+            env={
+                **os.environ,
+                "PATH": f"{stub}:{os.environ['PATH']}",
+                "STUB_LOG": str(log),
+            },
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        return result, log.read_text()
+
+
+class LabTests(unittest.TestCase):
+    def test_start_all_without_agentic_qe_starts_the_rest_and_says_it_is_ready(self):
+        result, calls = run_start("all")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("docker-compose.tumult.yml up -d", calls)
+        self.assertNotIn("docker-compose.aqe.yml", calls)
+        self.assertIn("Skipping Agentic QE", result.stdout)
+        self.assertIn("Full stack ready", result.stdout)
+
+    def test_start_all_with_agentic_qe_starts_it_too(self):
+        result, calls = run_start("all", with_aqe=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("docker-compose.aqe.yml up -d", calls)
+
+    def test_start_names_every_command_it_takes(self):
+        result, _ = run_start("nonsense")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("status", result.stdout.split("Available:", 1)[1])
+        self.assertIn("./start.sh status", (ROOT / "start.sh").read_text())
+
+    def test_lab_collector_has_no_health_check_its_image_cannot_run(self):
+        # The collector-contrib image has no shell, wget or curl.
+        compose = (ROOT / "docker/docker-compose.observability.yml").read_text()
+        collector = service(compose, "tumult-collector")
+        self.assertNotRegex(collector, re.compile(r"^    healthcheck:", re.M))
+
+    def test_lab_bundles_send_spans_to_the_collector_of_the_observe_bundle(self):
+        compose = (ROOT / "docker/docker-compose.observability.yml").read_text()
+        service(compose, "tumult-collector")
+        for name in ("docker-compose.tumult.yml", "docker-compose.aqe.yml"):
+            text = (ROOT / "docker" / name).read_text()
+            endpoint = re.search(r"OTEL_EXPORTER_OTLP_ENDPOINT: (.+)", text)[1]
+            with self.subTest(compose=name):
+                self.assertIn("http://tumult-collector:4317", endpoint)
+        scrape = (ROOT / "docker/prometheus.yml").read_text()
+        self.assertIn('targets: ["tumult-collector:8889"]', scrape)
+
+    def test_make_down_stops_and_keeps_the_data(self):
+        makefile = (ROOT / "Makefile").read_text()
+        down = re.search(r"^down:.*\n((?:\t.*\n)*)", makefile, re.M)[1]
+        self.assertNotIn(" -v", down)
+        self.assertNotIn("--volumes", down)
+
+    def test_one_dashboard_import_script_and_the_docs_name_it(self):
+        scripts = sorted(
+            str(path.relative_to(ROOT))
+            for path in (ROOT / "docker/signoz").rglob("import-dashboards.sh")
+        )
+        self.assertEqual(scripts, ["docker/signoz/dashboards/import-dashboards.sh"])
+        readme = (ROOT / "docker/signoz/README.md").read_text()
+        self.assertIn("dashboards/import-dashboards.sh", readme)
+        self.assertIn("SIGNOZ_EMAIL", readme)
+
+    def test_dashboard_import_signs_in_on_signoz_0_87(self):
+        result, requests = import_dashboards("v1")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        login = [body for path, _, body in requests if path == "/api/v1/login"]
+        self.assertEqual(
+            login, [{"email": "you@example.com", "password": 'a "quoted" pass'}]
+        )
+        self.assert_every_dashboard_sent_with(requests, "Bearer jwt-v1")
+
+    def test_dashboard_import_falls_back_to_the_v2_sessions_sign_in(self):
+        result, requests = import_dashboards("v2")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assert_every_dashboard_sent_with(requests, "Bearer token-v2")
+
+    def test_dashboard_import_stops_on_a_refused_sign_in(self):
+        result, requests = import_dashboards("v1", password="wrong")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("does not exist", result.stderr)
+        self.assertFalse([r for r in requests if r[0] == "/api/v1/dashboards"])
+
+    def test_dashboard_import_says_when_no_sign_in_endpoint_answers(self):
+        result, requests = import_dashboards("none")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no sign-in endpoint", result.stderr)
+        self.assertNotIn("<!doctype", result.stderr)
+        self.assertFalse([r for r in requests if r[0] == "/api/v1/dashboards"])
+
+    def assert_every_dashboard_sent_with(self, requests, token):
+        dashboards = sorted((ROOT / "docker/signoz/dashboards").glob("*.json"))
+        posts = [r for r in requests if r[0] == "/api/v1/dashboards"]
+        self.assertEqual(len(posts), len(dashboards))
+        for _, authorization, _ in posts:
+            self.assertEqual(authorization, token)
+
+
+PAGE = b"<!doctype html><html><body>SigNoz</body></html>"
+
+
+def import_dashboards(sign_in, password='a "quoted" pass'):
+    """Run the import against a stand-in SigNoz on 127.0.0.1. sign_in names
+    the endpoint that answers in JSON: "v1" (/api/v1/login, as SigNoz
+    0.87), "v2" (/api/v2/sessions/email_password) or "none". Other paths
+    answer with the web page, as SigNoz does for a route it does not have."""
+    requests = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", 0))
+            raw = self.rfile.read(length)
+            body = None if self.path == "/api/v1/dashboards" else json.loads(raw)
+            requests.append((self.path, self.headers.get("Authorization"), body))
+            if self.path == "/api/v1/login" and sign_in == "v1":
+                self.login_v1(body)
+            elif self.path == "/api/v2/sessions/email_password" and sign_in == "v2":
+                self.answer(
+                    200, {"status": "success", "data": {"accessToken": "token-v2"}}
+                )
+            elif self.path == "/api/v1/login" and sign_in == "v2":
+                self.answer(404, None)
+            elif self.path == "/api/v1/dashboards":
+                good = self.headers.get("Authorization") in (
+                    "Bearer jwt-v1",
+                    "Bearer token-v2",
+                )
+                self.answer(
+                    201 if good else 401, {"status": "success" if good else "error"}
+                )
+            else:
+                self.answer(200, None)
+
+        def login_v1(self, body):
+            if body["password"] != 'a "quoted" pass':
+                error = {
+                    "code": "invalid_input",
+                    "message": "user with email: x does not exist",
+                }
+                self.answer(400, {"status": "error", "error": error})
+                return
+            jwt = {"accessJwt": "jwt-v1", "accessJwtExpiry": 0, "refreshJwt": "r"}
+            self.answer(200, {"status": "success", "data": {**jwt, "userId": "u1"}})
+
+        def answer(self, code, payload):
+            data = PAGE if payload is None else json.dumps(payload).encode()
+            kind = "text/html" if payload is None else "application/json"
+            self.send_response(code)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *_args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        result = subprocess.run(
+            [
+                "bash",
+                str(ROOT / "docker/signoz/dashboards/import-dashboards.sh"),
+                f"http://127.0.0.1:{server.server_port}",
+            ],
+            env={
+                **os.environ,
+                "NO_PROXY": "127.0.0.1",
+                "no_proxy": "127.0.0.1",
+                "SIGNOZ_EMAIL": "you@example.com",
+                "SIGNOZ_PASSWORD": password,
+            },
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+    return result, requests
+
+
+class LabDocsTests(unittest.TestCase):
+    def test_first_experiment_starts_the_dependency_again_after_a_passing_run(self):
+        page = (ROOT / "docs/get-started/first-experiment.md").read_text()
+        runs = re.findall(r"^tumult run my-experiment\.toon(.*)$", page, re.M)
+        real = [run for run in runs if "--dry-run" not in run]
+        self.assertTrue(real)
+        for run in real:
+            self.assertIn("--rollback-strategy always", run)
+
+    def test_lab_readme_runs_no_demo_stack_example(self):
+        readme = (ROOT / "docker/README.md").read_text()
+        self.assertNotIn("tumult run examples/postgres-failover.toon", readme)
+
+    def test_kronika_setup_names_the_password_and_the_value_rules(self):
+        page = (ROOT / "docs/get-started/other-ways-to-run.md").read_text()
+        self.assertIn("KRONIKA_BOOTSTRAP_ADMIN_PASSWORD", page)
+        for name in ("docs/get-started/other-ways-to-run.md", ".env.example"):
+            text = (ROOT / name).read_text()
+            with self.subTest(file=name):
+                self.assertIn("12 characters", text)
+                self.assertIn("20 characters", text)
+
 
 if __name__ == "__main__":
     unittest.main()

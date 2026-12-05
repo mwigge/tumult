@@ -1,4 +1,4 @@
-# Tumult Demo — Interface Contract (2.21)
+# Tumult demo interface contract
 
 This file is the shared contract for the one-command demo. All demo components
 build to these names/ports so they compose without collision. Do not change a

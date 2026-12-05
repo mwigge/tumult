@@ -6,8 +6,9 @@
 #   ./start.sh infra            # chaos targets only
 #   ./start.sh infra observe    # targets + observability
 #   ./start.sh tumult           # MCP server (needs infra)
-#   ./start.sh all              # everything
-#   ./start.sh down             # stop all
+#   ./start.sh all              # everything; skips aqe without ../agentic-qe
+#   ./start.sh status           # list the containers
+#   ./start.sh down             # stop all, keep the data
 #
 # Bundles:
 #   infra   — PostgreSQL, Redis, Kafka, SSH (chaos targets)
@@ -60,7 +61,7 @@ start_bundle() {
             ;;
         *)
             echo "Unknown bundle: $1"
-            echo "Available: infra, observe, tumult, aqe, all, down"
+            echo "Available: infra, observe, tumult, aqe, all, status, down"
             exit 1
             ;;
     esac
@@ -79,7 +80,11 @@ elif [ "$1" = "all" ]; then
     start_bundle infra
     start_bundle observe
     start_bundle tumult
-    start_bundle aqe
+    if [ -d "${PROJECT_DIR}/../agentic-qe" ]; then
+        start_bundle aqe
+    else
+        echo "Skipping Agentic QE: no clone in ../agentic-qe."
+    fi
     echo ""
     echo "Full stack ready:"
     echo "  Chaos targets:  PG :15432  Redis :16379  Kafka :19092  SSH :12222"

@@ -48,7 +48,7 @@ command -v make >/dev/null 2>&1 || fail "make is required. Install your system's
 # Check Docker is running
 docker info >/dev/null 2>&1 || fail "Docker daemon is not running. Start Docker Desktop or 'colima start'."
 
-ok "Prerequisites: git, cargo, docker — all present"
+ok "Prerequisites: git, cargo, docker and make are present"
 
 # ── Clone or detect repo ───────────────────────────────────────
 
@@ -125,11 +125,12 @@ ok "  Tumult is ready!"
 ok "========================================="
 echo ""
 info "Quick start:"
-echo "  tumult discover                       — list plugins and actions"
-echo "  tumult run examples/redis-chaos.toon  — run Redis connectivity smoke test"
-echo "  tumult run examples/postgres-failover.toon — run PG failover test"
-echo "  tumult analyze --query 'SELECT * FROM experiments' — SQL analytics"
-echo "  tumult init                           — create your own experiment"
+echo "  cd $TUMULT_DIR    # the examples and plugins are in the clone"
+echo "  tumult discover                              # list plugins and actions"
+echo "  tumult run examples/redis-chaos.toon         # pause Redis, read the key back"
+echo "  tumult run gamedays/pg-connection-kill.toon  # kill PostgreSQL connections"
+echo "  tumult analyze --query 'SELECT * FROM experiments'  # SQL analytics"
+echo "  tumult init                                  # create your own experiment"
 echo ""
 info "Docker targets:"
 echo "  PostgreSQL:  localhost:15432  (tumult/tumult_test)"
@@ -137,5 +138,5 @@ echo "  Redis:       localhost:16379"
 echo "  Kafka:       localhost:19092"
 echo "  SSH:         localhost:12222  (key: /tmp/tumult-test-key)"
 echo ""
-info "Docs: https://mwigge.github.io/tumult/"
+info "Docs: https://tumult.rs"
 echo ""
