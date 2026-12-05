@@ -974,6 +974,9 @@ Route `/webhooks`, for admins. Sinks for run events.
 
 - **API:** `GET /api/webhooks`, `POST /api/webhooks`,
   `POST /api/webhooks/{id}/enable`, `POST /api/webhooks/{id}/delete`.
+- **Addresses:** a webhook may not reach loopback, private or link-local
+  addresses, and it does not follow redirects. See
+  [Webhook addresses](../operate/daemon-settings.md#webhook-addresses).
 
 ### Login
 

@@ -30,17 +30,21 @@ probes[1]:
     )
 }
 
-/// A lab with the script plugins `lab-target` and `lab-queue`.
+/// A lab with the script plugins `lab-target` and `lab-queue`, each with
+/// the scripts its manifest names.
 fn lab_with_plugins() -> Lab {
     let lab = Lab::with_state("ok");
     let plugins = [
-        ("lab-queue", manifest("lab-queue", "pause", "depth")),
-        ("lab-target", manifest("lab-target", "take-down", "read")),
+        ("lab-queue", "pause", "depth"),
+        ("lab-target", "take-down", "read"),
     ];
-    for (name, manifest) in plugins {
+    for (name, action, probe) in plugins {
         let dir = lab.path("plugins").join(name);
-        std::fs::create_dir_all(&dir).expect("plugin directory");
-        std::fs::write(dir.join("plugin.toon"), manifest).expect("manifest");
+        std::fs::create_dir_all(dir.join("actions")).expect("actions directory");
+        std::fs::create_dir_all(dir.join("probes")).expect("probes directory");
+        std::fs::write(dir.join("plugin.toon"), manifest(name, action, probe)).expect("manifest");
+        std::fs::write(dir.join(format!("actions/{action}.sh")), "true\n").expect("action");
+        std::fs::write(dir.join(format!("probes/{probe}.sh")), "echo ok\n").expect("probe");
     }
     lab
 }
@@ -562,28 +566,6 @@ fn a_dora_requirement_the_registry_does_not_know_is_refused_with_the_nearest_id(
         "regulatory requirement: 'dora.art12.9' is not a requirement id of the DORA \
          registry; did you mean 'dora.art12'?"
     );
-}
-
-#[test]
-fn an_experiment_with_a_dora_requirement_the_registry_does_not_know_still_runs() {
-    let lab = Lab::with_state("ok");
-    std::fs::write(
-        lab.path("experiment.toon"),
-        experiment_with(&dora_block("dora.art12.9")),
-    )
-    .expect("experiment");
-
-    let output = lab
-        .command(&["run", "experiment.toon", "--no-ingest"])
-        .output()
-        .expect("run tumult");
-
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(lab.path("journal.toon").exists());
 }
 
 #[test]

@@ -20,12 +20,14 @@ use tumult_core::types::{ExperimentStatus, GameDay, GameDayJournal, Journal};
 
 /// The target `$1` says `ok` until a fault writes `down` to its state file.
 /// Once it is down it heals itself on read number `$2`. Each read adds a
-/// line to `$1.log`.
+/// line to `$1.log`. A read looks at the state file once: a fault written
+/// while a read that saw `ok` is still running counts from the next read.
 const TARGET: &str = r#"state="$1.state"
 test -f "$state" || echo ok > "$state"
-cat "$state"
+seen=$(cat "$state")
+echo "$seen"
 echo read >> "$1.log"
-grep -q down "$state" || exit 0
+test "$seen" = down || exit 0
 echo read >> "$1.reads"
 test "$(wc -l < "$1.reads")" -lt "$2" || echo ok > "$state"
 "#;

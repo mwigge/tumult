@@ -40,7 +40,7 @@ pub(super) fn agentic_smoke(params: &CallToolRequestParams) -> Dispatched {
     let _guard = tool.context().clone().attach();
     let result = tokio::task::block_in_place(|| {
         tools::agentic_smoke(
-            &args.adapter,
+            args.adapter.as_deref(),
             &args.scenario,
             args.fault.as_deref(),
             args.contract.as_deref(),
@@ -62,7 +62,7 @@ pub(super) fn agentic_run_experiment(params: &CallToolRequestParams) -> Dispatch
     let _guard = tool.context().clone().attach();
     let result = tokio::task::block_in_place(|| {
         tools::agentic_run_experiment(
-            &args.adapter,
+            args.adapter.as_deref(),
             &args.scenario,
             args.fault.as_deref(),
             args.contract.as_deref(),

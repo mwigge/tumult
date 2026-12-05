@@ -5,7 +5,7 @@ use std::path::Path;
 use anyhow::{bail, Result};
 
 use tumult_authoring::{build_catalog, encode_experiment};
-use tumult_core::types::{Experiment, ExperimentTarget, LoadConfig, LoadProfile};
+use tumult_core::types::{Experiment, ExperimentTarget, LoadConfig, LoadProfile, Provider};
 
 // ── Init command ──────────────────────────────────────────────
 
@@ -128,6 +128,20 @@ fn load_line(load: &LoadConfig) -> String {
     )
 }
 
+/// What a provider calls: the program of a process, or the plugin and the
+/// function of a script or a native provider.
+fn called(provider: &Provider) -> String {
+    match provider {
+        Provider::Process { path, .. } => format!("process {path}"),
+        Provider::Script {
+            plugin, function, ..
+        } => format!("script {plugin}::{function}"),
+        Provider::Native {
+            plugin, function, ..
+        } => format!("native {plugin}::{function}"),
+    }
+}
+
 pub(crate) fn print_dry_run(experiment: &Experiment) {
     crate::outln!("=== DRY RUN ===\n");
     crate::outln!("Experiment: {}", experiment.title);
@@ -173,6 +187,17 @@ pub(crate) fn print_dry_run(experiment: &Experiment) {
                 guard.probe.name,
                 counted(guard.min_breaches, "breach", "breaches")
             );
+        }
+        crate::outln!();
+    }
+
+    if !experiment.controls.is_empty() {
+        crate::outln!(
+            "Controls ({}), called at each event of the run:",
+            experiment.controls.len()
+        );
+        for control in &experiment.controls {
+            crate::outln!("  - {}: {}", control.name, called(&control.provider));
         }
         crate::outln!();
     }

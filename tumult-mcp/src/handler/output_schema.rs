@@ -196,6 +196,10 @@ pub(crate) fn output_schema_for(tool_name: &str) -> Option<ToolOutputSchema> {
                     "type": "integer",
                     "description": "Recovery metrics only: runs left out because they declare the target and measured nothing.",
                 },
+                "runs_without_objective": {
+                    "type": "integer",
+                    "description": "Recovery metrics only: runs left out because they have no objective of the metric, such as no RTO target.",
+                },
                 "target": { "type": ["string", "null"], "description": "Target asked for, if any: the system or the technology the journal names." },
                 "journals_without_target": {
                     "type": "integer",
@@ -429,6 +433,7 @@ pub(crate) fn output_schema_for(tool_name: &str) -> Option<ToolOutputSchema> {
                 "expected",
                 "actual",
                 "resilience_score",
+                "faults_injected",
                 "raw_payloads_captured",
                 "next_diagnostic_command",
             ],
@@ -441,6 +446,11 @@ pub(crate) fn output_schema_for(tool_name: &str) -> Option<ToolOutputSchema> {
                 "expected": { "type": "string" },
                 "actual": { "type": "string" },
                 "resilience_score": { "type": "number" },
+                "faults_injected": {
+                    "type": "array",
+                    "description": "The faults of the pack the run injected.",
+                    "items": { "type": "string" },
+                },
                 "raw_payloads_captured": { "type": "boolean" },
                 "next_diagnostic_command": { "type": "string" },
             }),
