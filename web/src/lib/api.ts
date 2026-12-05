@@ -112,8 +112,8 @@ export class ApiError extends Error {
 }
 
 /** The error of an answer that is not ok: the `error` of a JSON body, else
-    the text of a plain body (axum answers a body it cannot read in plain
-    text), else the status. */
+    the text of a plain body (a proxy, or a daemon older than 3.0.9, answers
+    in plain text), else the status. */
 async function failure(resp: Response, path: string): Promise<ApiError> {
     redirectOnUnauthorized(resp, path);
     const text = (await resp.text().catch(() => '')).trim();

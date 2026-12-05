@@ -86,6 +86,12 @@ happened since the last one.
 | OTel-Arrow (OTAP) | `:4317`, same listener | `KRONIKA_OTLP_GRPC_ADDR` |
 | OTLP HTTP (`/v1/traces`, `/v1/metrics`, `/v1/logs`) | `:4318`, with the API | `KRONIKA_OTLP_HTTP_ADDR` |
 
+OTLP HTTP takes protobuf only: send `Content-Type: application/x-protobuf`,
+the `http/protobuf` protocol of the OpenTelemetry SDKs. A body in JSON
+(`http/json`) or in another type gets 415, and the answer says protobuf
+only. A path under `/v1` other than the three routes gets 404, so a
+sender with a wrong path sees an error and not a success.
+
 Set `KRONIKA_INGEST_TOKEN`, and send it as a bearer token. The daemon
 does not start on an open address without one. Point your services at a
 Collector, and let the Collector send to the daemon:
