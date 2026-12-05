@@ -193,7 +193,8 @@
             <div class="campaign">
                 Campaign <a href="/runs/{campaign.id}" class="mono">{campaign.id.slice(0, 8)}</a>
                 <StatusBadge status={campaign.state} />
-                · {passedCount}/{children.length || day.experiments.length} steps passed
+                <!-- Every step of the plan counts: a step still waiting has no run yet. -->
+                · {passedCount}/{day.experiments.length} steps passed
             </div>
         {/if}
         {#if !canRun}
