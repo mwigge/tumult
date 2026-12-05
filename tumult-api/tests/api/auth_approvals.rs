@@ -570,6 +570,12 @@ fn env_root(id: &str, name: &str, env: &str, ts: i64) -> SpanRow {
     }
 }
 
+/// The resource of a service in `env`: the environment its metric points
+/// name.
+fn env_resource(env: &str) -> Vec<(String, String)> {
+    vec![("deployment.environment.name".to_string(), env.to_string())]
+}
+
 /// The reads the sweep below covers: the admin user list and the DR view.
 const SWEPT_READS: [&str; 2] = ["/api/users", "/api/dr"];
 
@@ -1541,6 +1547,7 @@ async fn env_scoping_filters_telemetry_reads() {
                 metric_name: "demo.env.requests".into(),
                 value: 1.0,
                 experiment_name: Some("stg-exp".into()),
+                resource_attrs: env_resource("staging"),
                 ..MetricSumRow::default()
             },
             MetricSumRow {
@@ -1548,6 +1555,7 @@ async fn env_scoping_filters_telemetry_reads() {
                 metric_name: "demo.env.requests".into(),
                 value: 100.0,
                 experiment_name: Some("prd-exp".into()),
+                resource_attrs: env_resource("prod"),
                 ..MetricSumRow::default()
             },
         ])
@@ -1612,7 +1620,7 @@ async fn env_scoping_filters_telemetry_reads() {
     let resp = scoped_get("/api/traces/trace-exp-prd").await.unwrap();
     assert_eq!(resp.status().as_u16(), 404);
 
-    // Metrics query: only the staging experiment's points come back.
+    // Metrics query: only the points that name staging come back.
     let resp = scoped_get("/api/metrics/query?name=demo.env.requests&interval=1d")
         .await
         .unwrap();
@@ -1727,6 +1735,7 @@ async fn a_scoped_reader_finds_its_metrics_behind_others_and_not_those_of_other_
                 metric_name: "demo.stg.busy".into(),
                 value: 1.0,
                 experiment_name: Some("stg-exp".into()),
+                resource_attrs: env_resource("staging"),
                 ..MetricSumRow::default()
             })
             .collect();
@@ -1738,6 +1747,7 @@ async fn a_scoped_reader_finds_its_metrics_behind_others_and_not_those_of_other_
                 value: 3.0,
                 experiment_name: Some("stg-exp".into()),
                 attrs: vec![("zone".to_string(), "a".to_string())],
+                resource_attrs: env_resource("staging"),
                 ..MetricSumRow::default()
             },
             MetricSumRow {
@@ -1745,6 +1755,7 @@ async fn a_scoped_reader_finds_its_metrics_behind_others_and_not_those_of_other_
                 metric_name: "demo.prd.only".into(),
                 value: 100.0,
                 experiment_name: Some("prd-exp".into()),
+                resource_attrs: env_resource("prod"),
                 ..MetricSumRow::default()
             },
         ])
@@ -1777,7 +1788,7 @@ async fn a_scoped_reader_finds_its_metrics_behind_others_and_not_those_of_other_
     assert_eq!(total, 3.0, "{body}");
 
     // The catalog holds the two staging metrics and nothing else: the
-    // seed metrics name no staging experiment.
+    // seed metrics name no environment.
     let resp = scoped_get("/api/metrics/catalog").await.unwrap();
     assert_eq!(resp.status().as_u16(), 200);
     let body: Value = resp.json().await.unwrap();
@@ -1820,6 +1831,7 @@ async fn a_scoped_reader_reads_a_name_from_the_table_that_holds_it_in_its_enviro
             metric_name: "demo.split".into(),
             value: 100.0,
             experiment_name: Some("prd-exp".into()),
+            resource_attrs: env_resource("prod"),
             ..MetricSumRow::default()
         }])
         .map_err(|e| e.to_string())?;
@@ -1828,6 +1840,7 @@ async fn a_scoped_reader_reads_a_name_from_the_table_that_holds_it_in_its_enviro
             metric_name: "demo.split".into(),
             value: 0.25,
             experiment_name: Some("stg-exp".into()),
+            resource_attrs: env_resource("staging"),
             ..Default::default()
         }])
         .map_err(|e| e.to_string())

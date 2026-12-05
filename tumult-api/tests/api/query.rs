@@ -1487,16 +1487,22 @@ async fn the_rates_of_the_home_page_keep_to_the_window_and_have_a_point_for_each
         [(&json!("queue"), &json!(4), &json!(0.5))],
         "{overview}"
     );
-    // One deviation over the five traced runs of the window.
+    // No run of the window deviated: a failed run is a fail but no
+    // deviation, and a counter point is not a run. One of the two runs of
+    // the day before deviated.
     let deviation_rate = card(&overview, "deviation_rate");
-    assert_eq!(deviation_rate["value"], 0.2, "{deviation_rate}");
+    assert_eq!(
+        (&deviation_rate["value"], &deviation_rate["delta"]),
+        (&json!(0.0), &json!(-0.5)),
+        "{deviation_rate}"
+    );
 }
 
 #[tokio::test]
 async fn a_scoped_reader_gets_the_rates_of_the_runs_of_its_environments() {
     let srv = spawn_server().await;
     // The seed holds two runs in `demo`, and one of them deviated. Two runs
-    // in `staging` completed, with one deviation counted for them.
+    // in `staging` completed, and a deviation counter point names them.
     let at = now_ns() - 300 * NS;
     let in_staging = |id: &str| SpanRow {
         ts_ns: at,
@@ -1505,9 +1511,13 @@ async fn a_scoped_reader_gets_the_rates_of_the_runs_of_its_environments() {
         ..root_span(id, Some("completed"))
     };
     let spans = [in_staging("staging-1"), in_staging("staging-2")];
+    let deviation = tumult_lake::MetricSumRow {
+        resource_attrs: vec![("deployment.environment.name".into(), "staging".into())],
+        ..deviation_of("staging-drill")
+    };
     exec_write(&srv, move |w| {
         w.insert_spans(&spans).map_err(|e| e.to_string())?;
-        w.insert_metric_sums(&[deviation_of("staging-drill")])
+        w.insert_metric_sums(&[deviation])
             .map_err(|e| e.to_string())
     })
     .await;
@@ -1528,12 +1538,13 @@ async fn a_scoped_reader_gets_the_rates_of_the_runs_of_its_environments() {
         [(&json!("queue"), &json!(2), &one)],
         "{scoped}"
     );
-    // One deviation over the two traced runs of staging.
+    // Both runs of staging completed. The deviated run of `demo` is not
+    // counted, and the counter point of staging is not a run.
     let deviation_rate = card(&scoped, "deviation_rate");
-    let half = json!(0.5);
+    let none = json!(0.0);
     assert_eq!(
         (&deviation_rate["value"], points(deviation_rate)),
-        (&half, vec![&half]),
+        (&none, vec![&none]),
         "{deviation_rate}"
     );
 }

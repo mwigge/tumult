@@ -95,9 +95,28 @@ The API asks for a login once the first user exists.
 - A browser session lasts 12 hours. Scripts use API tokens that start with
   `kro_`. Passwords are hashed with argon2id; sessions and tokens are stored
   only as hashes.
-- An admin can limit a user to some environments.
+- An admin can limit a user to some environments. See
+  [environment scopes](#environment-scopes).
 - A route that is missing from the route table needs `admin`.
 - On an address other than localhost, the daemon does not start without
   sign-in, and it needs `KRONIKA_INGEST_TOKEN` for telemetry.
+
+### Environment scopes
+
+A user with environment scopes sees only the data of those environments.
+A user with no scopes sees the data of every environment.
+
+| Data | Its environment |
+|---|---|
+| A span | Its `resilience.target.environment`, else the one of its resource, else the `deployment.environment.name` of its resource, else the older `deployment.environment` |
+| A metric point | Its own `resilience.target.environment`, else the `deployment.environment.name` of its resource, else the older `deployment.environment` |
+| A log record | The same keys as a metric point |
+
+- Data that names no environment is hidden from a user with scopes.
+- A user also sees the logs of a trace or a run that has a span in one
+  of their environments.
+- Set `deployment.environment.name` on the resource of each service, so a
+  user with scopes sees its metrics and logs. Tumult reads its own from
+  `TUMULT_ENVIRONMENT` (see [logging](../guides/logging.md)).
 
 More for a real install: [production deployment](../guides/production-deployment.md).

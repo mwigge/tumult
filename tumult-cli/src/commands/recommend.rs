@@ -39,19 +39,22 @@ pub struct AgentArgs {
 /// # Errors
 ///
 /// Returns an error for an unknown adapter name (listing the available
-/// adapters), any agent CLI failure (missing binary, auth, timeout,
-/// unparseable output), an unwritable output directory, or JSON encoding
-/// failures.
+/// adapters), a store that does not exist or cannot be read, any agent CLI
+/// failure (missing binary, auth, timeout, unparseable output), an
+/// unwritable output directory, or JSON encoding failures.
 pub fn cmd_recommend(options: &RecommendOptions, agent: Option<&AgentArgs>) -> Result<String> {
     let Some(args) = agent else {
         return Ok(tumult_intelligence::recommend(options)?);
     };
 
-    let heuristic = tumult_intelligence::recommend_output(options);
-    let base = tumult_intelligence::render(&heuristic, options.format)?;
-
+    // The adapter name is checked before the store is read, so a typo is
+    // reported whatever the store holds.
     let registry = AdapterRegistry::builtin();
     let adapter = registry.get(&args.agent)?;
+
+    let heuristic = tumult_intelligence::recommend_output(options)?;
+    let base = tumult_intelligence::render(&heuristic, options.format)?;
+
     let agent_options = AgentOptions {
         model: args.model.clone(),
         timeout: Duration::from_secs(args.timeout_secs),

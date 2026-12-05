@@ -44,10 +44,12 @@ serde_json.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
-tumult-test-utils = { path = "../tumult-test-utils", default-features = false }
+tumult-test-utils = { path = "../tumult-test-utils", default-features = false, features = ["tls"] }
 # The paused clock, for tests that only wait on tasks.
 tokio = { workspace = true, features = ["test-util"] }
 async-trait.workspace = true
+# A client of the HTTPS server, held to one TLS version.
+reqwest.workspace = true
 
 [lints]
 workspace = true

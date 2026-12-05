@@ -28,17 +28,15 @@ impl Daemon {
     ///
     /// # Errors
     ///
-    /// Returns an error when neither names a daemon.
+    /// Returns an error when neither names a daemon, or when the CA file
+    /// of `TUMULT_DAEMON_CA_FILE` cannot be used.
     pub fn connect(url: Option<&str>) -> Result<Self> {
         let base = url
             .map(str::to_owned)
             .or_else(|| std::env::var(DAEMON_URL_ENV).ok())
             .filter(|s| !s.is_empty())
             .with_context(|| format!("no daemon URL: pass --daemon-url or set {DAEMON_URL_ENV}"))?;
-        let client = reqwest::Client::builder()
-            .timeout(TIMEOUT)
-            .build()
-            .context("failed to build HTTP client")?;
+        let client = crate::commands::daemon_client::client(TIMEOUT)?;
         Ok(Self {
             base: base.trim_end_matches('/').to_owned(),
             token: std::env::var(DAEMON_TOKEN_ENV)
@@ -122,6 +120,7 @@ async fn success(request: RequestBuilder, path: &str) -> Result<(StatusCode, Str
     let resp = request
         .send()
         .await
+        .map_err(|e| anyhow::Error::msg(crate::commands::daemon_client::transport_error(e)))
         .with_context(|| format!("request to {path} failed"))?;
     let status = resp.status();
     let text = resp.text().await.with_context(|| {

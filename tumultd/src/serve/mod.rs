@@ -316,10 +316,11 @@ async fn serve_on(bound: Bound) -> Result<()> {
     warn_if_plaintext_on_network(&config, tls.is_some());
     crate::events::starting(&config, tls.is_some());
 
-    // With gRPC TLS enabled, the daemon's own exporter cannot speak TLS back
-    // to it (the opentelemetry-otlp client here is built without TLS), so it
-    // exports to a plaintext listener on an ephemeral loopback port instead:
-    // network-facing ingest stays TLS-only while self-telemetry keeps working.
+    // With gRPC TLS enabled, the daemon's own exporter does not dial its
+    // public TLS listener: the certificate need not name a loopback address,
+    // nor the daemon trust the CA that signed it. It exports to a plaintext
+    // listener on an ephemeral loopback port instead: network-facing ingest
+    // stays TLS-only while self-telemetry keeps working.
     // An unspecified public bind (0.0.0.0) exports via localhost.
     let internal_grpc_listener = if tls.is_some() {
         Some(

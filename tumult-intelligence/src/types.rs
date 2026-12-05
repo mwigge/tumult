@@ -54,6 +54,21 @@ pub struct RecommendationItem {
     pub preconditions: Vec<String>,
     #[serde(default)]
     pub expected_learning: Option<String>,
+    /// The finding the item comes from: `first_run`, `coverage_gap`,
+    /// `failing` or `stale`.
+    #[serde(default)]
+    pub kind: String,
+    /// The plugin or the experiment the item is about. None for a first
+    /// run.
+    #[serde(default)]
+    pub subject: Option<String>,
+    /// What to do next.
+    #[serde(default)]
+    pub next_step: String,
+    /// A draft experiment in TOON, for an item that suggests a new
+    /// experiment while drafts are on.
+    #[serde(default)]
+    pub draft_toon: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
