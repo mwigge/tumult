@@ -21,7 +21,7 @@
 //! threshold, or another function of the row has none. The API, the
 //! evidence pack and the web all show these words.
 
-use tumult_core::compliance::{Requirement, ARTICLES, EXPECTED_STATUS_EXISTING};
+use tumult_core::compliance::{requirement_id, Requirement, ARTICLES, EXPECTED_STATUS_EXISTING};
 
 use super::coverage::{CellState, Matrix, MatrixCell, MatrixRow, RowState};
 use super::params::{reaches, HouseParams};
@@ -186,11 +186,15 @@ pub fn row_status(matrix: &Matrix<'_>, row: &MatrixRow<'_>, scope: Option<usize>
 /// what an expectation is met with.
 #[must_use]
 pub fn expected_rank(req: &Requirement, matrix: &Matrix<'_>) -> u8 {
-    matrix
-        .ctx
-        .params
-        .expected_status
-        .get(req.id)
+    let set = &matrix.ctx.params.expected_status;
+    // An org file may set the row by an old id of it.
+    let old = || {
+        set.iter()
+            .find(|(id, _)| requirement_id(id).as_deref() == Some(req.id))
+            .map(|(_, rank)| rank)
+    };
+    set.get(req.id)
+        .or_else(old)
         .copied()
         .unwrap_or_else(|| req.expected_status(&matrix.ctx.inputs.entity))
         .max(EXPECTED_STATUS_EXISTING)
@@ -708,6 +712,17 @@ mod tests {
         let matrix = Matrix::build(&inputs, &params);
         let row = row_report(&matrix, matrix.row("dora.art12.2").unwrap(), None);
         assert_eq!((row.standing, row.gap), (Standing::Meets, 0));
+    }
+
+    /// An org file may set the expectation of a row by its old id.
+    #[test]
+    fn an_expected_status_under_an_old_row_id_sets_the_row_of_today() {
+        let inputs = restore_tested(day("2026-11-13"), 30);
+        let mut params = HouseParams::default();
+        params.expected_status.insert("dora.art11.6a".into(), 2);
+        let matrix = Matrix::build(&inputs, &params);
+        let row = row_report(&matrix, matrix.row("dora.art11.6.a").unwrap(), None);
+        assert_eq!(row.expected, 2);
     }
 
     #[test]

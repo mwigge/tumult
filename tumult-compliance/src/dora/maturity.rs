@@ -24,7 +24,7 @@
 
 use std::collections::BTreeMap;
 
-use tumult_core::compliance::{Requirement, CORE_WEIGHT_MIN, GATING_WEIGHT};
+use tumult_core::compliance::{requirement_id, Requirement, CORE_WEIGHT_MIN, GATING_WEIGHT};
 use tumult_core::types::discipline;
 
 use super::coverage::{recovery_met, CellState, Ctx, Matrix};
@@ -757,7 +757,13 @@ impl Gate<'_, '_> {
         let ctx = &self.matrix.ctx;
         let as_of_ns = ctx.inputs.as_of_ns;
         let window = i64::from(ctx.params.test_window_days);
-        let rows = &ctx.params.management_report_rows;
+        // An org file may name a row by an old id of it.
+        let rows: Vec<String> = ctx
+            .params
+            .management_report_rows
+            .iter()
+            .map(|row| requirement_id(row).unwrap_or_else(|| row.clone()))
+            .collect();
         let recorded = ctx.inputs.evidence.iter().any(|e| {
             e.at_ns <= as_of_ns
                 && day_of(as_of_ns) - day_of(e.at_ns) <= window
@@ -850,7 +856,7 @@ impl Gate<'_, '_> {
 fn gating_noun(req: &Requirement) -> &'static str {
     match req.id {
         "rts1774.art40" => "restore-test",
-        "dora.art11.6.switchover" => "switchover-test",
+        "dora.art11.6.sub2" => "switchover-test",
         "dora.art12.6" => "recovery",
         "dora.art25.3" => "planned-test",
         "dora.art26.1" => "threat-led penetration test",
@@ -1099,7 +1105,7 @@ mod tests {
             gaps,
             [
                 "dora.art8.1",
-                "dora.art11.6b",
+                "dora.art11.6.b",
                 "rts1774.art26",
                 "dora.art28.8"
             ]
@@ -1500,6 +1506,35 @@ mod tests {
         };
         assert!(tlpt_fails("pentest"), "a pentest record opened the fact");
         assert!(!tlpt_fails("tlpt"));
+    }
+
+    /// An org file may name a house row by an old id. The gate reads it
+    /// as the row of today, which records cite by its id of today.
+    #[test]
+    fn a_house_row_named_by_an_old_id_is_the_row_of_today() {
+        let report_missing = |rows: &[&str]| {
+            let mut inputs = bank_a();
+            for held in &mut inputs.evidence {
+                held.cited.clear();
+            }
+            let at = inputs.as_of_ns - 60 * 86_400_000_000_000;
+            let mut record = Evidence::manual("man-report", &[], "other", at);
+            record.cited = vec!["dora.art11.6.a".to_string()];
+            inputs.evidence.push(record);
+            let params = HouseParams {
+                management_report_rows: rows.iter().map(|r| (*r).to_string()).collect(),
+                ..HouseParams::default()
+            };
+            let matrix = Matrix::build(&inputs, &params);
+            assess(&matrix, Scope::Entity)
+                .gates
+                .iter()
+                .flat_map(|gate| gate.failing.iter())
+                .any(|f| f.contains("management-body report"))
+        };
+        assert!(report_missing(&["dora.art13.5"]));
+        assert!(!report_missing(&["dora.art11.6a"]));
+        assert!(!report_missing(&["dora.art11.6.a"]));
     }
 
     #[test]
