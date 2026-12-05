@@ -260,6 +260,23 @@ fn a_dry_run_shows_the_controls_and_what_each_one_calls() {
 }
 
 #[test]
+fn a_dry_run_shows_the_plan_with_the_values_of_the_configuration_filled_in() {
+    let lab = Lab::with_state("ok");
+    let configuration = "configuration:\n  zone:\n    type: inline\n    value: north\n";
+    let definition = with_block(&experiment(&inject(), &leave_marker()), configuration).replacen(
+        "title: Probe tolerance",
+        "title: Probe tolerance in ${config.zone}",
+        1,
+    );
+
+    let (passed, stdout) = dry_run(&lab, &definition);
+
+    assert!(passed, "{stdout}");
+    let title = "\nExperiment: Probe tolerance in north\n";
+    assert!(stdout.contains(title), "no {title:?} in:\n{stdout}");
+}
+
+#[test]
 fn a_dry_run_runs_no_step_and_leaves_no_journal_and_no_store() {
     let lab = Lab::with_state("ok");
     // A run of this method leaves the target down.
