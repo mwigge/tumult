@@ -2,6 +2,7 @@
 
 mod compliance;
 mod trend;
+mod trend_table;
 
 pub use compliance::compliance;
 pub use trend::trend;
