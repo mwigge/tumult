@@ -22,3 +22,19 @@ export function listNodes(nodes: StarNode[], filter: string): StarNode[] {
     const has = (text: string) => text.toLowerCase().includes(wanted);
     return nodes.filter((n) => has(n.label) || has(n.id) || has(n.kind)).sort(before);
 }
+
+/**
+ * The environment of each node that shares its kind and name with another
+ * node, by id, so the list can tell the two apart: a system `cdn` of the
+ * manifests in production and one of a manual record in demo.
+ */
+export function twinEnvs(nodes: StarNode[]): Map<string, string> {
+    const key = (n: StarNode) => `${n.kind}\u0000${n.label}`;
+    const seen = new Map<string, number>();
+    for (const n of nodes) seen.set(key(n), (seen.get(key(n)) ?? 0) + 1);
+    return new Map(
+        nodes
+            .filter((n) => (seen.get(key(n)) ?? 0) > 1)
+            .map((n) => [n.id, n.env ?? 'no environment']),
+    );
+}

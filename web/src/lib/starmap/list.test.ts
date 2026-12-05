@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { StarNode } from '../types.js';
-import { listNodes } from './list.js';
+import { listNodes, twinEnvs } from './list.js';
 
 const node = (id: string, kind: string, label: string) => ({ id, kind, label }) as StarNode;
 
@@ -34,5 +34,31 @@ describe('listNodes', () => {
         const before = nodes.map((n) => n.id);
         listNodes(nodes, '');
         expect(nodes.map((n) => n.id)).toEqual(before);
+    });
+});
+
+describe('twinEnvs', () => {
+    const at = (id: string, kind: string, label: string, env: string | null) =>
+        ({ ...node(id, kind, label), env }) as StarNode;
+
+    it('names the environment of each node that shares its kind and name with another', () => {
+        const twins = twinEnvs([
+            at('sys:production/cdn', 'system', 'cdn', 'production'),
+            at('sys:demo/cdn', 'system', 'cdn', 'demo'),
+            at('sys:demo/ledger', 'system', 'ledger', 'demo'),
+            at('svc:demo/cdn', 'service', 'cdn', 'demo'),
+        ]);
+        expect(Object.fromEntries(twins)).toEqual({
+            'sys:production/cdn': 'production',
+            'sys:demo/cdn': 'demo',
+        });
+    });
+
+    it('says so when a twin has no environment', () => {
+        const twins = twinEnvs([
+            at('sys:cdn', 'system', 'cdn', null),
+            at('sys:demo/cdn', 'system', 'cdn', 'demo'),
+        ]);
+        expect(twins.get('sys:cdn')).toBe('no environment');
     });
 });

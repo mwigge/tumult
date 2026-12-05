@@ -4,7 +4,7 @@
     // the record: its DR detail, sign-offs, audit trail and verify, and its
     // evidence. The API enforces who may sign off; the page shows its reason.
     import { api, fmtTs } from '#lib/api.js';
-    import { errorText, ofTarget, type TargetFilter } from '#lib/manual.js';
+    import { errorText, ofTarget, REVIEW_STATUSES, type TargetFilter } from '#lib/manual.js';
     import type { ManualDetail, ManualExperiment, ManualPlan } from '#lib/types.js';
     import Badge from './Badge.svelte';
     import ManualRecordDetail from './ManualRecordDetail.svelte';
@@ -19,6 +19,8 @@
         canEdit,
         filter = { target: '', environment: '' },
         record = null,
+        statusFilter = '',
+        onstatus,
         onedit,
     }: {
         tab: string;
@@ -29,10 +31,11 @@
         filter?: TargetFilter;
         /** The id of the record that is open when the list is shown. */
         record?: string | null;
+        /** The status the list of all records shows; empty shows every status. */
+        statusFilter?: string;
+        onstatus: (status: string) => void;
         onedit: (id: string) => Promise<void>;
     } = $props();
-
-    let statusFilter = $state('');
     let records: ManualExperiment[] | null = $state(null);
     let recordsError: string | null = $state(null);
     let openId: string | null = $state(null);
@@ -104,9 +107,13 @@
     <div class="records-head">
         <h2>{queue ? 'Submitted records awaiting sign-off' : 'All manual records'}</h2>
         {#if !queue}
-            <select aria-label="Status" bind:value={statusFilter}>
+            <select
+                aria-label="Status"
+                value={statusFilter}
+                onchange={(e) => onstatus(e.currentTarget.value)}
+            >
                 <option value="">all statuses</option>
-                {#each ['draft', 'submitted', 'verified', 'rejected'] as s (s)}
+                {#each REVIEW_STATUSES.slice(1) as s (s)}
                     <option value={s}>{s}</option>
                 {/each}
             </select>

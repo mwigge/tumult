@@ -43,7 +43,19 @@
     import Segmented from './Segmented.svelte';
     import State from './State.svelte';
 
-    let { lei, onlei }: { lei: string; onlei: (lei: string) => void } = $props();
+    type HeatmapRows = 'entity' | 'org';
+    let {
+        lei,
+        onlei,
+        by = 'entity',
+        onby,
+    }: {
+        lei: string;
+        onlei: (lei: string) => void;
+        /** The rows of the heatmap: functions, or org units. */
+        by?: HeatmapRows;
+        onby: (by: HeatmapRows) => void;
+    } = $props();
 
     let report = $state<DoraReport | null>(null);
     let maturity = $state<MaturityReport | null>(null);
@@ -53,6 +65,10 @@
         { value: 'coverage', label: 'Coverage' },
         { value: 'status', label: 'Evidence status' },
     ];
+    const HEATMAP_ROWS: { value: HeatmapRows; label: string }[] = [
+        { value: 'entity', label: 'Functions' },
+        { value: 'org', label: 'Org units' },
+    ];
     /** The row whose evidence the drawer shows. */
     let opened = $state<DoraExpectation | null>(null);
 
@@ -61,10 +77,11 @@
 
     $effect(() => {
         const selected = lei;
+        const rows = by;
         let cancelled = false;
         error = null;
         opened = null;
-        Promise.all([api.dora(selected), api.maturity(selected, 'node')])
+        Promise.all([api.dora(selected, rows), api.maturity(selected, 'node')])
             .then(([d, m]) => {
                 if (cancelled) return;
                 report = d;
@@ -186,19 +203,35 @@
         <section class="panel" data-testid="dora-heatmap" data-scroll>
             <div class="panel-head">
                 <h2>Articles × {report.by === 'org' ? 'org units' : 'functions'}</h2>
-                <Segmented
-                    label="heatmap value"
-                    class="toggle"
-                    selectedClass="on"
-                    options={HEATMAP_VALUES}
-                    value={mode}
-                    onchange={(next) => (mode = next)}
-                />
+                <div class="heatmap-controls">
+                    <Segmented
+                        label="heatmap rows"
+                        class="toggle"
+                        selectedClass="on"
+                        options={HEATMAP_ROWS}
+                        value={by}
+                        onchange={onby}
+                    />
+                    <Segmented
+                        label="heatmap value"
+                        class="toggle"
+                        selectedClass="on"
+                        options={HEATMAP_VALUES}
+                        value={mode}
+                        onchange={(next) => (mode = next)}
+                    />
+                </div>
             </div>
             {#if report.rows.length === 0 || report.articles.length === 0}
                 <State kind="empty">
-                    No functions on record. Declare them under <span class="mono">functions:</span> in
-                    org.yaml.
+                    {#if by === 'org'}
+                        No org units on record. Give each function an
+                        <span class="mono">org_unit:</span> in org.yaml.
+                    {:else}
+                        No functions on record. Declare them under <span class="mono"
+                            >functions:</span
+                        > in org.yaml.
+                    {/if}
                 </State>
             {:else if heatmap}
                 <EChart
@@ -641,6 +674,12 @@
         align-items: center;
         justify-content: space-between;
         gap: var(--space-3);
+        flex-wrap: wrap;
+    }
+    .heatmap-controls {
+        display: flex;
+        gap: var(--space-2);
+        flex-wrap: wrap;
     }
     .link {
         background: none;

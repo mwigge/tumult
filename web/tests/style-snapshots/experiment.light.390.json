@@ -1279,7 +1279,7 @@
       "padding": "16px",
       "margin": "0px 0px 16px"
     },
-    "div.shell > main[main].main > div.panel > h2[heading] \"TRACE WATERFALL — 0 SPANS\"": {
+    "div.shell > main[main].main > div.panel > h2[heading] \"TRACE WATERFALL\"": {
       "color": "rgb(59, 71, 81)",
       "font-size": "12px",
       "font-weight": "600",

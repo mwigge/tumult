@@ -5,6 +5,7 @@
 import type { EChartsCoreOption } from './echarts';
 import { chartTokens, PALETTE } from './echarts';
 import type { ChartTheme } from './chart-theme';
+import { recordHref } from './manual';
 import { strong, tip, tipFormatter } from './tooltip';
 import type { DrLastTest, DrQuery, DrState, DrTarget, DrTest, DrVerdict, DrView } from './types';
 
@@ -15,9 +16,6 @@ export const DR_GUIDE_URL = 'https://tumult.rs/guides/disaster-recovery.html';
 
 /** The plans of manual exercises on the Manual page. */
 export const PLANS_HREF = '/manual?tab=plans';
-
-/** One manual record, open among the records of the Manual page. */
-const recordHref = (id: string) => `/manual?tab=records&record=${encodeURIComponent(id)}`;
 
 /** The tests of one page of the table. */
 export const PAGE_SIZE = 20;
