@@ -843,12 +843,27 @@ HTML preview and a PDF download, and quick metric digests.
 
 - **API:** `GET /api/reports/v2`, `POST /api/reports/v2/generate`,
   `GET /api/reports`, `POST /api/reports/generate`, `GET /api/experiments`,
-  `GET /api/metrics`, `GET /api/dr`, `GET /api/manual/experiments`.
+  `GET /api/metrics`, `GET /api/dr`.
 
-The page makes all five. For R4, pick a target of the DR register and a
-period of 90 days, 1 year or 3 years. For R5, pick a submitted or verified
-manual record. The API and `tumultd report` make them too. Each report
-states the SHA-256 of its PDF and the time it was built.
+The page makes all five, and it offers only what the API takes:
+
+- R1 and R2: a period of 24 hours, 7 days, 14 days or 30 days.
+- R3: a run. The page lists the newest 500 runs on record, of any age. A
+  manual record is not a run, so it is not in the list.
+- R4: a target of the DR register and a period of 90 days, 1 year or 3
+  years.
+- R5: a manual DR exercise. The page lists the manual tests of the DR view
+  of all time. Each one is a submitted or verified record of a type that
+  your house counts as DR, in one of your environments.
+
+The API and `tumultd report` make them too. Each report states the SHA-256
+of its PDF and the time it was built.
+
+Quick digests are listed newest first. Each digest shows one metric of the
+metrics folder of tumultd. When that folder is missing or holds no metric
+definition, the panel says so, and `GET /api/metrics` gives the same words
+in `notice`. To fix it, set `KRONIKA_METRICS_DIR` to the folder of your
+metric definitions, or start tumultd in the folder that holds `metrics/`.
 
 #### DR test report (R4)
 
