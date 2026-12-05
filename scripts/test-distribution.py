@@ -420,6 +420,172 @@ class DistributionTests(unittest.TestCase):
         self.assertNotIn("Docker targets started", result.stdout)
         self.assertNotIn("stale-binary-executed", calls)
 
+    def test_installer_hints_name_the_clone_and_only_lab_examples(self):
+        result, _ = self.run_installer("")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        hints = result.stdout.split("Quick start:", 1)[1]
+        self.assertIn("  cd ", hints)
+        self.assertNotIn("postgres-failover", hints)
+        self.assertIn("https://tumult.rs", hints)
+        self.assertNotIn("github.io", hints)
+
+
+def service(compose, name):
+    """The text of one service of a compose file."""
+    match = re.search(
+        rf"^  {re.escape(name)}:\n(.*?)(?=^  \S|^\S|\Z)", compose, re.M | re.S
+    )
+    assert match, f"no service {name}"
+    return match[1]
+
+
+def run_start(*args, with_aqe=False):
+    """Run start.sh from a copy of the repository root with a docker that
+    only logs its calls."""
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        repo = root / "repo"
+        (repo / "docker").mkdir(parents=True)
+        shutil.copy(ROOT / "start.sh", repo / "start.sh")
+        if with_aqe:
+            (root / "agentic-qe").mkdir()
+        stub = root / "bin"
+        stub.mkdir()
+        docker = stub / "docker"
+        docker.write_text('#!/bin/sh\necho "docker $*" >> "$STUB_LOG"\n')
+        docker.chmod(0o755)
+        log = root / "calls.log"
+        log.write_text("")
+        result = subprocess.run(
+            ["sh", str(repo / "start.sh"), *args],
+            env={
+                **os.environ,
+                "PATH": f"{stub}:{os.environ['PATH']}",
+                "STUB_LOG": str(log),
+            },
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        return result, log.read_text()
+
+
+class LabTests(unittest.TestCase):
+    def test_start_all_without_agentic_qe_starts_the_rest_and_says_it_is_ready(self):
+        result, calls = run_start("all")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("docker-compose.tumult.yml up -d", calls)
+        self.assertNotIn("docker-compose.aqe.yml", calls)
+        self.assertIn("Skipping Agentic QE", result.stdout)
+        self.assertIn("Full stack ready", result.stdout)
+
+    def test_start_all_with_agentic_qe_starts_it_too(self):
+        result, calls = run_start("all", with_aqe=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("docker-compose.aqe.yml up -d", calls)
+
+    def test_start_names_every_command_it_takes(self):
+        result, _ = run_start("nonsense")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("status", result.stdout.split("Available:", 1)[1])
+        self.assertIn("./start.sh status", (ROOT / "start.sh").read_text())
+
+    def test_lab_collector_has_no_health_check_its_image_cannot_run(self):
+        # The collector-contrib image has no shell, wget or curl.
+        compose = (ROOT / "docker/docker-compose.observability.yml").read_text()
+        collector = service(compose, "tumult-collector")
+        self.assertNotRegex(collector, re.compile(r"^    healthcheck:", re.M))
+
+    def test_lab_bundles_send_spans_to_the_collector_of_the_observe_bundle(self):
+        compose = (ROOT / "docker/docker-compose.observability.yml").read_text()
+        service(compose, "tumult-collector")
+        for name in ("docker-compose.tumult.yml", "docker-compose.aqe.yml"):
+            text = (ROOT / "docker" / name).read_text()
+            endpoint = re.search(r"OTEL_EXPORTER_OTLP_ENDPOINT: (.+)", text)[1]
+            with self.subTest(compose=name):
+                self.assertIn("http://tumult-collector:4317", endpoint)
+        scrape = (ROOT / "docker/prometheus.yml").read_text()
+        self.assertIn('targets: ["tumult-collector:8889"]', scrape)
+
+    def test_make_down_stops_and_keeps_the_data(self):
+        makefile = (ROOT / "Makefile").read_text()
+        down = re.search(r"^down:.*\n((?:\t.*\n)*)", makefile, re.M)[1]
+        self.assertNotIn(" -v", down)
+        self.assertNotIn("--volumes", down)
+
+    def test_one_dashboard_import_script_and_the_docs_name_it(self):
+        scripts = sorted(
+            str(path.relative_to(ROOT))
+            for path in (ROOT / "docker/signoz").rglob("import-dashboards.sh")
+        )
+        self.assertEqual(scripts, ["docker/signoz/dashboards/import-dashboards.sh"])
+        readme = (ROOT / "docker/signoz/README.md").read_text()
+        self.assertIn("dashboards/import-dashboards.sh", readme)
+        self.assertIn("SIGNOZ_EMAIL", readme)
+
+    def test_dashboard_import_signs_in_and_sends_the_token(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            curl = root / "curl"
+            curl.write_text(
+                "#!/bin/sh\n"
+                'echo "curl $*" >> "$STUB_LOG"\n'
+                'case "$*" in\n'
+                "  *sessions/email_password*)"
+                ' echo \'{"data":{"accessToken":"tok123"}}\' ;;\n'
+                "  *) printf 200 ;;\n"
+                "esac\n"
+            )
+            curl.chmod(0o755)
+            log = root / "calls.log"
+            result = subprocess.run(
+                [
+                    "bash",
+                    str(ROOT / "docker/signoz/dashboards/import-dashboards.sh"),
+                    "http://signoz.invalid:3301",
+                ],
+                env={
+                    **os.environ,
+                    "PATH": f"{root}:{os.environ['PATH']}",
+                    "STUB_LOG": str(log),
+                    "SIGNOZ_EMAIL": "you@example.com",
+                    "SIGNOZ_PASSWORD": 'a "quoted" password',
+                },
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            calls = log.read_text().splitlines()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        dashboards = sorted((ROOT / "docker/signoz/dashboards").glob("*.json"))
+        posts = [call for call in calls if "/api/v1/dashboards" in call]
+        self.assertEqual(len(posts), len(dashboards))
+        for call in posts:
+            self.assertIn("Authorization: Bearer tok123", call)
+
+
+class LabDocsTests(unittest.TestCase):
+    def test_first_experiment_starts_the_dependency_again_after_a_passing_run(self):
+        page = (ROOT / "docs/get-started/first-experiment.md").read_text()
+        runs = re.findall(r"^tumult run my-experiment\.toon(.*)$", page, re.M)
+        real = [run for run in runs if "--dry-run" not in run]
+        self.assertTrue(real)
+        for run in real:
+            self.assertIn("--rollback-strategy always", run)
+
+    def test_lab_readme_runs_no_demo_stack_example(self):
+        readme = (ROOT / "docker/README.md").read_text()
+        self.assertNotIn("tumult run examples/postgres-failover.toon", readme)
+
+    def test_kronika_setup_names_the_password_and_the_value_rules(self):
+        page = (ROOT / "docs/get-started/other-ways-to-run.md").read_text()
+        self.assertIn("KRONIKA_BOOTSTRAP_ADMIN_PASSWORD", page)
+        for name in ("docs/get-started/other-ways-to-run.md", ".env.example"):
+            text = (ROOT / name).read_text()
+            with self.subTest(file=name):
+                self.assertIn("12 characters", text)
+                self.assertIn("20 characters", text)
+
 
 if __name__ == "__main__":
     unittest.main()
