@@ -1269,6 +1269,51 @@ test('a reload keeps the selected node and its drawer, without loading the drawe
     expect(asked()).toBe(before);
 });
 
+test('on a phone the drawer of a system fits, and its objective verdicts are rounded', async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await mock(page, []);
+    // The verdict on the RTO of a run that did not recover: the observed
+    // value is the time it watched, as the lake keeps it.
+    const rto = {
+        target: 'message-queue',
+        environment: 'demo',
+        experiment: 'queue-dependency-loss',
+        nfr_id: 'rto',
+        kind: 'rto',
+        state: 'breached',
+        criticality: 'blocking',
+        threshold: 5,
+        observed: 2.5174061799999996,
+        margin: null,
+    };
+    await page.route(
+        (url) => url.pathname === '/api/posture',
+        (route) =>
+            route.fulfill({
+                json: {
+                    as_of_ns: NOW_NS,
+                    posture: { score: 41.5, band: 'poor', targets: [] },
+                    summary: { total: 0, critical: 0, high: 0, medium: 0, low: 0, suppressed: 0 },
+                    coverage: { kinds: [], targets: [], portfolio: [] },
+                    top_risks: [],
+                    nfrs: [rto],
+                },
+            }),
+    );
+    await page.goto('/starmap?sel=sys%3Ademo%2Fmessage-queue');
+
+    const drawer = page.getByTestId('starmap-drawer');
+    await expect(drawer).toContainText(
+        'threshold 5 · observed 2.517 · margin — · queue-dependency-loss',
+    );
+    const past = await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(past, 'the page scrolls sideways').toBeLessThanOrEqual(0);
+});
+
 test('charts are not mirrored unless a test asked for it', async ({ page }) => {
     await mock(page, [], false);
     await page.goto('/starmap');
