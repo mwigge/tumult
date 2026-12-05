@@ -198,6 +198,14 @@ wrote, and `tumultd import <file>` reads a journal as JSON or spans as CSV.
 While tumultd runs, both stop at once with an error that says the lake is
 in use.
 
+An imported journal keeps the same things on both paths: the run, its
+outcome, its activities and the target system and environment the journal
+records. The map shows the run under that system. When the definition is
+sent too and names another target, the journal wins, as it records what
+ran. A journal written before 3.0.2 names no target. It imports as a run
+with no system; send it with its definition to `POST /api/import/journal`
+to place it on the map.
+
 ### Manual records
 
 A record counts once it is verified, after its last sign-off. Someone
