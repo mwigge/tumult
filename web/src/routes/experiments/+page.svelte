@@ -4,6 +4,7 @@
     import { onMount } from 'svelte';
     import { api, fmtAgo, fmtDuration, shortId } from '#lib/api.js';
     import { experimentDurationNs } from '#lib/duration.js';
+    import { recordHref, reviewLabel } from '#lib/manual.js';
     import type { Dimensions, ExperimentRow } from '#lib/types.js';
     import Badge from '#lib/components/Badge.svelte';
     import StatusBadge from '#lib/components/StatusBadge.svelte';
@@ -133,16 +134,17 @@
             <tbody>
                 {#each rows as row (row.id)}
                     {#if row.origin === 'manual'}
-                        <!-- Manual records have no span waterfall; they live under /manual. -->
-                        <tr title="manual evidence record — see the Manual page">
+                        <!-- Manual records have no span waterfall; they open on the Manual page. -->
+                        <tr class="clickable" onclick={onRow(() => goto(recordHref(row.id)))}>
                             <td><StatusBadge status={row.status} /></td>
                             <td>
-                                {row.name ?? '—'}
+                                <a class="row-link" href={recordHref(row.id)}>{row.name ?? '—'}</a>
                                 <Badge
-                                    tone="neutral"
+                                    kind="review"
+                                    value={row.review_status}
                                     class="origin"
                                     title="review status: {row.review_status ?? 'unknown'}"
-                                    label="manual"
+                                    label={reviewLabel(row.review_status)}
                                 />
                             </td>
                             <td class="mono" style="color: var(--text-dim)">{shortId(row.id)}</td>
