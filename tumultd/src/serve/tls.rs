@@ -21,10 +21,8 @@ pub(super) async fn load_tls(config: &Config) -> Result<Option<TlsMaterials>> {
     let (Some(cert), Some(key)) = (config.tls_cert.as_deref(), config.tls_key.as_deref()) else {
         return Ok(None);
     };
-    // rustls has both the ring and aws-lc-rs providers compiled in via the
-    // wider dependency graph; without an explicit process default, building a
-    // `ServerConfig` panics on the ambiguity. Ignore "already installed".
-    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    // The TLS crypto provider of the process is in place since the start of
+    // `main` (`tumult_otel::tls`).
     let http = axum_server::tls_rustls::RustlsConfig::from_pem_file(cert, key)
         .await
         .with_context(|| {
