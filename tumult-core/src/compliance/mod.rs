@@ -29,7 +29,8 @@ pub use ids::{
     ENTITY_ID_MALFORMED_ATTR, ENTITY_ID_MAX_LEN, ENTITY_ID_PATTERN, ENTITY_ID_TRUNCATION_MARK,
 };
 pub use refs::{
-    check_reference, check_run_requirement, citation_of, requirement_id, run_requirement_id,
+    article_key, check_reference, check_run_requirement, citation_of, requirement_id,
+    run_requirement_id,
     UnknownRequirement,
 };
 pub use requirements::{
