@@ -74,6 +74,30 @@ fn days(ns: i64) -> i64 {
     ns / DAY_NS
 }
 
+/// A number in the text of a finding, as short as a person reads it: four
+/// digits that count, or the whole number from 1000 up. It is the rule of
+/// `fmtValue`, which rounds the numbers of the web pages, so a finding and
+/// the page of its run give the same number. The text is built here and
+/// shown as it is, so the number is rounded here.
+fn number(value: f64) -> String {
+    if value == 0.0 {
+        return "0".to_string();
+    }
+    // The place of the first digit that counts: 0 in 2.5, 3 in 2467 and
+    // -2 in 0.05. A finite number has a place far inside an i32.
+    #[allow(clippy::cast_possible_truncation)]
+    let first = value.abs().log10().floor() as i32;
+    let decimals = usize::try_from(3 - first).unwrap_or(0);
+    let written = format!("{value:.decimals$}");
+    if decimals == 0 {
+        return written;
+    }
+    written
+        .trim_end_matches('0')
+        .trim_end_matches('.')
+        .to_string()
+}
+
 struct Draft<'a> {
     rule: &'static str,
     severity: Severity,
@@ -229,12 +253,13 @@ fn experiment_rules(t: &TargetEvidence, out: &mut Vec<Risk>) {
 fn breach_detail(e: &ExperimentLatest, v: &Verdict) -> String {
     let against = format!(
         "against a threshold of {} ({} objective)",
-        v.threshold, v.criticality
+        number(v.threshold),
+        v.criticality
     );
     if v.not_recovered() {
-        let watched = v
-            .observed
-            .map_or_else(String::new, |o| format!(", at least {o}s after the outage"));
+        let watched = v.observed.map_or_else(String::new, |o| {
+            format!(", at least {}s after the outage", number(o))
+        });
         return format!(
             "The latest run of {} was not recovered when its watch ended{watched}, {against}.",
             e.name
@@ -242,7 +267,7 @@ fn breach_detail(e: &ExperimentLatest, v: &Verdict) -> String {
     }
     let observed = v
         .observed
-        .map_or_else(|| "no observation".to_string(), |o| format!("{o}"));
+        .map_or_else(|| "no observation".to_string(), number);
     format!(
         "The latest run of {} observed {observed} {against}.",
         e.name
@@ -278,30 +303,31 @@ fn on_target(severity: Severity, t: Option<&TargetEvidence>) -> Severity {
 /// did not recover at all.
 fn recovery_target_missed(t: &TargetEvidence, e: &ExperimentLatest) -> Option<Risk> {
     let target_s = e.rto_target_s?;
+    let target = number(target_s);
     let (title, detail) = match (e.rto_measured_s, e.unrecovered()) {
-        (Some(measured_s), _) if measured_s > target_s => (
-            format!(
-                "{} recovered in {measured_s:.1}s against an RTO of {target_s:.1}s",
-                named(e)
-            ),
-            format!(
-                "{} measured a recovery time of {measured_s:.1}s; the declared recovery time \
-                 objective is {target_s:.1}s.",
-                source(e)
-            ),
-        ),
-        (None, Some(v)) => {
-            let watched = v.observed.map_or_else(String::new, |o| {
-                format!(", at least {o:.1}s after the outage")
-            });
+        (Some(measured_s), _) if measured_s > target_s => {
+            let measured = number(measured_s);
             (
                 format!(
-                    "{} did not recover against an RTO of {target_s:.1}s",
+                    "{} recovered in {measured}s against an RTO of {target}s",
                     named(e)
                 ),
                 format!(
+                    "{} measured a recovery time of {measured}s; the declared recovery time \
+                     objective is {target}s.",
+                    source(e)
+                ),
+            )
+        }
+        (None, Some(v)) => {
+            let watched = v.observed.map_or_else(String::new, |o| {
+                format!(", at least {}s after the outage", number(o))
+            });
+            (
+                format!("{} did not recover against an RTO of {target}s", named(e)),
+                format!(
                     "{} was not recovered when its watch ended{watched}; the declared recovery \
-                     time objective is {target_s:.1}s.",
+                     time objective is {target}s.",
                     source(e)
                 ),
             )
@@ -327,17 +353,18 @@ fn rpo_missed(t: &TargetEvidence, e: &ExperimentLatest) -> Option<Risk> {
     if measured_s <= target_s {
         return None;
     }
+    let (measured, target) = (number(measured_s), number(target_s));
     Some(build(Draft {
         rule: "rpo_missed",
         severity: on_target(Severity::High, Some(t)),
         title: format!(
-            "{} lost {measured_s:.1}s of data against an RPO of {target_s:.1}s",
+            "{} lost {measured}s of data against an RPO of {target}s",
             named(e)
         ),
         detail: format!(
-            "{} measured a recovery point of {measured_s:.1}s: the writes of the last \
-             {measured_s:.1}s before the outage were lost. The declared recovery point objective \
-             is {target_s:.1}s.",
+            "{} measured a recovery point of {measured}s: the writes of the last \
+             {measured}s before the outage were lost. The declared recovery point objective \
+             is {target}s.",
             source(e)
         ),
         target: Some(&t.target),
@@ -1210,7 +1237,7 @@ mod tests {
         assert_eq!(missed.evidence, ["run-failover".to_string()]);
         assert!(missed.title.contains("did not recover"), "{}", missed.title);
         assert!(
-            missed.detail.contains("at least 29.1s") && missed.detail.contains("2.0s"),
+            missed.detail.contains("at least 29.1s") && missed.detail.contains("objective is 2s."),
             "{}",
             missed.detail
         );
@@ -1221,6 +1248,76 @@ mod tests {
             breached.detail
         );
         assert!(!breached.detail.contains("observed"), "{}", breached.detail);
+    }
+
+    #[test]
+    fn the_findings_of_a_run_that_did_not_recover_round_the_time_it_watched() {
+        let mut t = target("ledger", None, vec![evidence("robustness", 1)]);
+        let watched = 2.517_406_179_999_999_6;
+        let mut run = dr_run("failover", 5.0, 1, vec![not_recovered(5.0, watched)]);
+        run.passed = false;
+        t.experiments.push(run);
+
+        let risks = scan_one(t);
+
+        let breached = one_of(&risks, "objective_breached");
+        assert_eq!(
+            breached.detail,
+            "The latest run of failover was not recovered when its watch ended, at least \
+             2.517s after the outage, against a threshold of 5 (blocking objective)."
+        );
+        let missed = one_of(&risks, "recovery_target_missed");
+        assert_eq!(missed.title, "failover did not recover against an RTO of 5s");
+        assert_eq!(
+            missed.detail,
+            "The latest disaster-recovery run of failover was not recovered when its watch \
+             ended, at least 2.517s after the outage; the declared recovery time objective \
+             is 5s."
+        );
+    }
+
+    #[test]
+    fn a_breached_objective_gives_its_numbers_as_short_as_a_person_reads_them() {
+        let mut t = target("db", None, vec![evidence("robustness", 1)]);
+        t.experiments.push(experiment(
+            "checkout",
+            false,
+            vec![Verdict {
+                threshold: 0.000_1 + 0.000_2,
+                observed: Some(0.000_456_789),
+                ..verdict("errors", "breached", "blocking")
+            }],
+        ));
+
+        let risks = scan_one(t);
+
+        assert_eq!(
+            one_of(&risks, "objective_breached").detail,
+            "The latest run of checkout observed 0.0004568 against a threshold of 0.0003 \
+             (blocking objective)."
+        );
+    }
+
+    #[test]
+    fn a_number_in_a_finding_has_four_digits_that_count_as_on_the_pages() {
+        // The cases of fmtValue in web/src/lib/evidence.test.ts, and a few
+        // more at the edges.
+        for (value, shown) in [
+            (40.0, "40"),
+            (0.0, "0"),
+            (-0.0, "0"),
+            (13.333_333, "13.33"),
+            (0.050_000_000_000_000_044, "0.05"),
+            (-0.5, "-0.5"),
+            (999.96, "1000"),
+            (2_466.927_934_954_826, "2467"),
+            (122_684.0, "122684"),
+            (122_680.0, "122680"),
+            (-1_000.4, "-1000"),
+            (0.000_456_789, "0.0004568"),
+        ] {
+            assert_eq!(number(value), shown, "{value}");
+        }
     }
 
     #[test]
@@ -1409,12 +1506,12 @@ mod tests {
         assert_eq!(ledger.evidence, ["run-restore".to_string()]);
         assert_eq!(ledger.recommended_kind.as_deref(), Some("dr"));
         assert!(
-            ledger.title.contains("2.0s") && ledger.title.contains("1.0s"),
+            ledger.title.contains("lost 2.035s of data against an RPO of 1s"),
             "{}",
             ledger.title
         );
         assert!(
-            ledger.detail.contains("2.0s") && ledger.detail.contains("1.0s"),
+            ledger.detail.contains("point of 2.035s") && ledger.detail.contains("objective is 1s."),
             "{}",
             ledger.detail
         );
@@ -1447,13 +1544,13 @@ mod tests {
         }
         let rto = one_of(&risks, "recovery_target_missed");
         assert!(
-            rto.detail.contains("4100.0s") && rto.detail.contains("3600.0s"),
+            rto.detail.contains("time of 4100s") && rto.detail.contains("objective is 3600s."),
             "{}",
             rto.detail
         );
         let rpo = one_of(&risks, "rpo_missed");
         assert!(
-            rpo.detail.contains("420.0s") && rpo.detail.contains("300.0s"),
+            rpo.detail.contains("point of 420s") && rpo.detail.contains("objective is 300s."),
             "{}",
             rpo.detail
         );
