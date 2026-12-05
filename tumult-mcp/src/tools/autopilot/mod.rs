@@ -294,8 +294,9 @@ fn veto_detail(rule: &str, candidate: &Candidate) -> String {
 
 /// Approve or deny a proposed/downgraded decision. Approval runs the
 /// playbook only when the re-gate answers enact; both outcomes are appended
-/// as human events (the veto feedback the autonomy ladder consumes). A deny
-/// is final; an approval the re-gate refused may be given again.
+/// as human events for the audit trail. A deny does not change the autonomy
+/// a fault class earns: that counts enacted runs only. A deny is final; an
+/// approval the re-gate refused may be given again.
 ///
 /// Approval is never stale: before the playbook runs, the full gate is
 /// re-evaluated against CURRENT state (policy supplied via `policy_path`,
