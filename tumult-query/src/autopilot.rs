@@ -3,10 +3,26 @@
 //! consumes. The tables are INSERT-ONLY; the write side (decision/event
 //! persistence) stays on [`tumult_lake::AnalyticsStore`].
 
-use duckdb::params;
+use duckdb::{params, OptionalExt};
 use tumult_lake::{
     AnalyticsError, AnalyticsStore, ChangeEventRecord, ClassHistory, DecisionRecord, DecisionStatus,
 };
+
+/// The decisions with their latest event, before a `WHERE` part of the
+/// caller.
+const DECISIONS_WITH_LATEST_EVENT: &str =
+    "SELECT d.id, d.decided_at_ns, d.trigger, d.service_id, d.tier, d.plugin,
+                d.action, d.article_id, d.score, CAST(d.reasons AS VARCHAR),
+                d.confidence, d.playbook, CAST(d.validator AS VARCHAR), d.verdict,
+                CAST(d.gate_rules AS VARCHAR), CAST(d.gate_detail AS VARCHAR),
+                d.policy_hash, d.autonomy_score,
+                e.kind, CAST(e.detail AS VARCHAR)
+         FROM autopilot_decisions d
+         LEFT JOIN (
+             SELECT decision_id, kind, detail,
+                    row_number() OVER (PARTITION BY decision_id ORDER BY at_ns DESC) rn
+             FROM autopilot_events) e
+           ON e.decision_id = d.id AND e.rn = 1";
 
 /// Decisions newest first with their latest event, optionally filtered
 /// to one verdict (e.g. `propose` for the approval queue).
@@ -21,18 +37,7 @@ pub fn autopilot_decisions(
     limit: u64,
 ) -> Result<Vec<DecisionStatus>, AnalyticsError> {
     let sql = format!(
-        "SELECT d.id, d.decided_at_ns, d.trigger, d.service_id, d.tier, d.plugin,
-                d.action, d.article_id, d.score, CAST(d.reasons AS VARCHAR),
-                d.confidence, d.playbook, CAST(d.validator AS VARCHAR), d.verdict,
-                CAST(d.gate_rules AS VARCHAR), CAST(d.gate_detail AS VARCHAR),
-                d.policy_hash, d.autonomy_score,
-                e.kind, CAST(e.detail AS VARCHAR)
-         FROM autopilot_decisions d
-         LEFT JOIN (
-             SELECT decision_id, kind, detail,
-                    row_number() OVER (PARTITION BY decision_id ORDER BY at_ns DESC) rn
-             FROM autopilot_events) e
-           ON e.decision_id = d.id AND e.rn = 1
+        "{DECISIONS_WITH_LATEST_EVENT}
          {} ORDER BY d.decided_at_ns DESC LIMIT ?",
         if verdict.is_some() {
             "WHERE d.verdict = ?"
@@ -41,47 +46,50 @@ pub fn autopilot_decisions(
         }
     );
     let mut stmt = store.__connection().prepare(&sql)?;
-    let map_row = |row: &duckdb::Row<'_>| {
-        let json = |i: usize| -> duckdb::Result<serde_json::Value> {
-            let text: String = row.get(i)?;
-            Ok(serde_json::from_str(&text).unwrap_or(serde_json::Value::Null))
-        };
-        Ok(DecisionStatus {
-            record: DecisionRecord {
-                id: row.get(0)?,
-                decided_at_ns: row.get(1)?,
-                trigger: row.get(2)?,
-                service_id: row.get(3)?,
-                tier: row.get(4)?,
-                plugin: row.get(5)?,
-                action: row.get(6)?,
-                article_id: row.get(7)?,
-                score: row.get(8)?,
-                reasons: json(9)?,
-                confidence: row.get(10)?,
-                playbook: row.get(11)?,
-                validator: json(12)?,
-                verdict: row.get(13)?,
-                gate_rules: json(14)?,
-                gate_detail: json(15)?,
-                policy_hash: row.get(16)?,
-                autonomy_score: row.get(17)?,
-            },
-            last_event: row.get(18)?,
-            last_event_detail: row.get(19)?,
-        })
-    };
     let rows = if let Some(v) = verdict {
-        stmt.query_map(params![v, limit], map_row)?
+        stmt.query_map(params![v, limit], decision_status)?
             .collect::<Result<Vec<_>, _>>()?
     } else {
-        stmt.query_map(params![limit], map_row)?
+        stmt.query_map(params![limit], decision_status)?
             .collect::<Result<Vec<_>, _>>()?
     };
     Ok(rows)
 }
 
-/// One decision by id, with latest event.
+/// A row of [`DECISIONS_WITH_LATEST_EVENT`] as a decision status.
+fn decision_status(row: &duckdb::Row<'_>) -> duckdb::Result<DecisionStatus> {
+    let json = |i: usize| -> duckdb::Result<serde_json::Value> {
+        let text: String = row.get(i)?;
+        Ok(serde_json::from_str(&text).unwrap_or(serde_json::Value::Null))
+    };
+    Ok(DecisionStatus {
+        record: DecisionRecord {
+            id: row.get(0)?,
+            decided_at_ns: row.get(1)?,
+            trigger: row.get(2)?,
+            service_id: row.get(3)?,
+            tier: row.get(4)?,
+            plugin: row.get(5)?,
+            action: row.get(6)?,
+            article_id: row.get(7)?,
+            score: row.get(8)?,
+            reasons: json(9)?,
+            confidence: row.get(10)?,
+            playbook: row.get(11)?,
+            validator: json(12)?,
+            verdict: row.get(13)?,
+            gate_rules: json(14)?,
+            gate_detail: json(15)?,
+            policy_hash: row.get(16)?,
+            autonomy_score: row.get(17)?,
+        },
+        last_event: row.get(18)?,
+        last_event_detail: row.get(19)?,
+    })
+}
+
+/// One decision by id, with latest event. It finds any decision, however
+/// old.
 ///
 /// # Errors
 ///
@@ -91,8 +99,12 @@ pub fn autopilot_decision(
     store: &AnalyticsStore,
     id: &str,
 ) -> Result<Option<DecisionStatus>, AnalyticsError> {
-    let all = autopilot_decisions(store, None, 10_000)?;
-    Ok(all.into_iter().find(|d| d.record.id == id))
+    let sql = format!("{DECISIONS_WITH_LATEST_EVENT} WHERE d.id = ?");
+    let status = store
+        .__connection()
+        .query_row(&sql, params![id], decision_status)
+        .optional()?;
+    Ok(status)
 }
 
 /// The ids of the decisions whose id starts with a text, newest first.
@@ -121,8 +133,29 @@ pub fn autopilot_decision_ids_with_prefix(
     Ok(ids)
 }
 
-/// Per-fault-class enactment history for the earned-autonomy ladder.
-/// Clean = an enacted decision whose latest event is `run_completed`.
+/// The samples of the ladder per fault class, and how many are clean. The
+/// binds: the latest event of a clean sample, the verdict of a sample, and
+/// the event that shows its run started.
+const CLASS_HISTORY: &str =
+    "SELECT d.plugin || '::' || d.action || '@' || COALESCE(d.tier, '-') AS class_key,
+                COUNT(*) AS total,
+                SUM(CASE WHEN e.kind = ? THEN 1 ELSE 0 END) AS clean
+         FROM autopilot_decisions d
+         LEFT JOIN (
+             SELECT decision_id, kind,
+                    row_number() OVER (PARTITION BY decision_id ORDER BY at_ns DESC) rn
+             FROM autopilot_events) e
+           ON e.decision_id = d.id AND e.rn = 1
+         WHERE d.verdict = ?
+           AND EXISTS (
+               SELECT 1 FROM autopilot_events s
+               WHERE s.decision_id = d.id AND s.kind = ?)
+         GROUP BY 1 ORDER BY 1";
+
+/// Per-fault-class enactment history for the earned-autonomy ladder. A
+/// sample is an `enact` decision whose run started: a decision of a pass
+/// without `--execute` ran nothing and is no sample. A sample is clean when
+/// its latest event is `run_completed`.
 ///
 /// # Errors
 ///
@@ -131,21 +164,9 @@ pub fn autopilot_decision_ids_with_prefix(
 pub fn autopilot_class_history(
     store: &AnalyticsStore,
 ) -> Result<Vec<ClassHistory>, AnalyticsError> {
-    let mut stmt = store.__connection().prepare(
-        "SELECT d.plugin || '::' || d.action || '@' || COALESCE(d.tier, '-') AS class_key,
-                COUNT(*) AS total,
-                SUM(CASE WHEN e.kind = 'run_completed' THEN 1 ELSE 0 END) AS clean
-         FROM autopilot_decisions d
-         LEFT JOIN (
-             SELECT decision_id, kind,
-                    row_number() OVER (PARTITION BY decision_id ORDER BY at_ns DESC) rn
-             FROM autopilot_events) e
-           ON e.decision_id = d.id AND e.rn = 1
-         WHERE d.verdict = 'enact'
-         GROUP BY 1 ORDER BY 1",
-    )?;
+    let mut stmt = store.__connection().prepare(CLASS_HISTORY)?;
     let rows = stmt
-        .query_map([], |row| {
+        .query_map(params!["run_completed", "enact", "run_started"], |row| {
             let enacted_total = u32::try_from(row.get::<_, i64>(1)?).map_err(|error| {
                 duckdb::Error::FromSqlConversionFailure(
                     1,
@@ -305,6 +326,30 @@ mod tests {
             history[0].class_key,
             "tumult-postgres::kill-connections@data"
         );
+    }
+
+    #[test]
+    fn an_enact_decision_that_started_no_run_is_no_sample_of_the_ladder() {
+        let s = AnalyticsStore::in_memory().unwrap();
+        s.insert_autopilot_decision(&decision("recorded", "enact", "svc:db"))
+            .unwrap();
+        assert!(autopilot_class_history(&s).unwrap().is_empty());
+
+        s.insert_autopilot_decision(&decision("clean", "enact", "svc:db"))
+            .unwrap();
+        s.append_autopilot_event("clean", 1_100, "run_started", &serde_json::json!({}))
+            .unwrap();
+        s.append_autopilot_event("clean", 1_200, "run_completed", &serde_json::json!({}))
+            .unwrap();
+        s.insert_autopilot_decision(&decision("cut-short", "enact", "svc:db"))
+            .unwrap();
+        s.append_autopilot_event("cut-short", 1_300, "run_started", &serde_json::json!({}))
+            .unwrap();
+
+        let history = autopilot_class_history(&s).unwrap();
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].enacted_total, 2);
+        assert_eq!(history[0].enacted_clean, 1);
     }
 
     #[test]
