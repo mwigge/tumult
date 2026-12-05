@@ -443,6 +443,41 @@ fn validate_target_version(experiment: &Experiment) -> Result<(), EngineError> {
 /// [`EngineError::UnknownScenario`] with the nearest scenario id if a
 /// scenario is not one of the set, and [`EngineError::RegulatoryInvalid`]
 /// if the tester has no name.
+/// Check the DORA ids of a game day as it is written: every requirement
+/// of its regulatory block, as [`validate_regulatory`] checks one of an
+/// experiment, and every `compliance_maps` id of its experiments, read
+/// under the frameworks of that block. `tumult gameday run` and
+/// `POST /api/gamedays/validate` run it before any experiment runs.
+///
+/// # Errors
+///
+/// [`EngineError::UnknownRequirement`] for a requirement of the block and
+/// [`EngineError::UnknownComplianceMap`] for a `compliance_maps` id, each
+/// with the id it is read as.
+pub fn validate_gameday_requirements(gameday: &crate::types::GameDay) -> Result<(), EngineError> {
+    let frameworks = gameday
+        .regulatory
+        .as_ref()
+        .map_or(&[][..], |mapping| mapping.frameworks.as_slice());
+    if let Some(mapping) = &gameday.regulatory {
+        for requirement in &mapping.requirements {
+            crate::compliance::check_run_requirement(frameworks, &requirement.id)
+                .map_err(EngineError::UnknownRequirement)?;
+        }
+    }
+    for step in &gameday.experiments {
+        for id in &step.compliance_maps {
+            crate::compliance::check_run_requirement(frameworks, id).map_err(|source| {
+                EngineError::UnknownComplianceMap {
+                    path: step.path.display().to_string(),
+                    source,
+                }
+            })?;
+        }
+    }
+    Ok(())
+}
+
 pub fn validate_regulatory(experiment: &Experiment) -> Result<(), EngineError> {
     let Some(mapping) = experiment.regulatory.as_ref() else {
         return Ok(());
