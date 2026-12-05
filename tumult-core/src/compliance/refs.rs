@@ -182,7 +182,10 @@ fn dora_exact(rest: &str) -> Option<String> {
     if let Some(row) = row {
         return Some(row.id.to_owned());
     }
-    canonical(&dora_dotted(rest))
+    // `DORA-25` names no article: an article is always written `Art.`.
+    rest.starts_with("art")
+        .then(|| canonical(&dora_dotted(rest)))
+        .flatten()
 }
 
 /// The article of the registry a DORA skeleton such as `art24(2)` falls
