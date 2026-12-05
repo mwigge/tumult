@@ -12,9 +12,10 @@ use crate::tools;
 use super::{parse_args, Dispatched, ToolOutput};
 
 /// Dispatch `tumult_autopilot_run`: run one autopilot decision-loop pass over
-/// a policy TOML in the workspace. With `execute=true` this is an enact path and must hold the
-/// server-wide `EnactLock` slot; without the slot the gate evaluation reads
-/// the in-flight count so concurrent enactments are vetoed, never queued.
+/// a policy TOML in the workspace. With `execute=true` this is an enact path
+/// and must hold the server-wide `EnactLock` slot; without the slot the gate
+/// evaluation reads the in-flight count so concurrent enactments are vetoed,
+/// never queued.
 pub(super) fn autopilot_run(handler: &TumultHandler, params: &CallToolRequestParams) -> Dispatched {
     let args: AutopilotRunTool = parse_args(params)?;
     let store_path = handler.confined_store_path(&args.store_path)?;
