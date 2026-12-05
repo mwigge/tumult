@@ -10,6 +10,7 @@ use tumult_plugin::native::{arg_num, arg_str, NativeArgs, NativeError, NativeExe
 
 use crate::actions;
 use crate::config::FaultProfile;
+use crate::probes;
 
 /// Functions `tumult-net` provides to the experiment runner.
 const FUNCTIONS: &[&str] = &[
@@ -20,7 +21,13 @@ const FUNCTIONS: &[&str] = &[
     "fragment_stream",
     "corrupt_bytes",
     "terminate_connections",
+    "reachable",
+    "measured_latency",
 ];
+
+/// The functions of [`FUNCTIONS`] that only read: they take `host` and
+/// `port`, not the proxy addresses.
+const PROBES: &[&str] = &["reachable", "measured_latency"];
 
 /// [`NativeExecutor`] for the `tumult-net` TCP chaos-proxy plugin.
 pub struct NetExecutor;
@@ -35,6 +42,10 @@ impl NativeExecutor for NetExecutor {
         FUNCTIONS
     }
 
+    fn probes(&self) -> &'static [&'static str] {
+        PROBES
+    }
+
     async fn execute(&self, function: &str, args: &NativeArgs) -> Result<String, NativeError> {
         // Validate the function name before touching arguments, so typos
         // fail with the available-function list instead of argument errors.
@@ -44,6 +55,10 @@ impl NativeExecutor for NetExecutor {
                 function,
                 FUNCTIONS,
             ));
+        }
+
+        if self.is_probe(function) {
+            return probe(function, args).await;
         }
 
         let listen = arg_addr(args, "listen")?;
@@ -117,6 +132,26 @@ impl NativeExecutor for NetExecutor {
     }
 }
 
+/// Run the probe `function` against the `host` and `port` arguments.
+/// `reachable` gives `true` or `false`; `measured_latency` gives the
+/// handshake time in milliseconds.
+async fn probe(function: &str, args: &NativeArgs) -> Result<String, NativeError> {
+    let host = arg_str(args, "host")?;
+    let port = arg_num::<u16>(args, "port").ok_or_else(|| NativeError::MissingArgument {
+        argument: "port".to_string(),
+    })?;
+    if function == "reachable" {
+        return probes::reachable(host, port)
+            .await
+            .map(|up| up.to_string())
+            .map_err(NativeError::execution);
+    }
+    probes::measured_latency(host, port)
+        .await
+        .map(|millis| millis.to_string())
+        .map_err(NativeError::execution)
+}
+
 /// Extract a socket-address argument.
 fn arg_addr(args: &NativeArgs, key: &str) -> Result<SocketAddr, NativeError> {
     // Resolve via `to_socket_addrs` rather than a bare `SocketAddr` parse so a
@@ -141,6 +176,67 @@ mod tests {
         assert_eq!(executor.name(), "tumult-net");
         assert!(executor.functions().contains(&"start_proxy"));
         assert!(executor.functions().contains(&"stop_proxy"));
+    }
+
+    #[test]
+    fn reachable_and_measured_latency_are_registered_probes() {
+        let executor = NetExecutor;
+        assert_eq!(executor.probes(), ["reachable", "measured_latency"]);
+        for probe in executor.probes() {
+            assert!(executor.functions().contains(probe), "{probe}");
+        }
+    }
+
+    fn host_and_port(port: u16) -> NativeArgs {
+        NativeArgs::from([
+            ("host".into(), serde_json::json!("127.0.0.1")),
+            ("port".into(), serde_json::json!(port)),
+        ])
+    }
+
+    #[tokio::test]
+    async fn reachable_says_true_for_a_listener_on_this_machine() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+
+        let output = NetExecutor
+            .execute("reachable", &host_and_port(port))
+            .await
+            .unwrap();
+
+        assert_eq!(output, "true");
+    }
+
+    #[tokio::test]
+    async fn measured_latency_gives_the_handshake_time_in_milliseconds() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+
+        let output = NetExecutor
+            .execute("measured_latency", &host_and_port(port))
+            .await
+            .unwrap();
+
+        let millis: f64 = output.parse().expect("a number of milliseconds");
+        assert!((0.0..5000.0).contains(&millis), "{millis}");
+    }
+
+    #[tokio::test]
+    async fn a_probe_without_a_port_names_the_missing_argument() {
+        let args = NativeArgs::from([("host".into(), serde_json::json!("127.0.0.1"))]);
+        for probe in ["reachable", "measured_latency"] {
+            let err = NetExecutor.execute(probe, &args).await.unwrap_err();
+            assert_eq!(err.to_string(), "missing or invalid argument: port");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_probe_without_a_host_names_the_missing_argument() {
+        let args = NativeArgs::from([("port".into(), serde_json::json!(80))]);
+        for probe in ["reachable", "measured_latency"] {
+            let err = NetExecutor.execute(probe, &args).await.unwrap_err();
+            assert_eq!(err.to_string(), "missing or invalid argument: host");
+        }
     }
 
     #[tokio::test]
