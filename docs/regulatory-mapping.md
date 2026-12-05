@@ -68,6 +68,11 @@ trace. A run without telemetry has an empty `trace_id`.
 | Art. 11, response and recovery | direct | Recovery measured against a declared recovery time objective, and the rollbacks that ran | journal `post_result`, `objectives` (`rto_target_s`, `rto_measured_s`), `rollback_results` |
 | Art. 12, backup and restoration | supporting | Only a run that restores something: the restore, and an integrity probe you declare, read after the fault | journal `post_result.probes` (`returned_to_baseline`) |
 
+Art. 25(1) names kinds of test, such as scenario tests and performance
+tests. The [DORA score](guides/dora-score.md#coverage) reads it as tests of
+at least two disciplines for each function: chaos, performance, robustness
+and security. A DR run counts as robustness.
+
 ## NIS2
 
 | Control | Strength | What a run shows | Where Tumult keeps it |
