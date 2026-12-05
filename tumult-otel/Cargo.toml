@@ -22,6 +22,9 @@ serde_json = { workspace = true }
 chrono = { workspace = true }
 tracing-log = "0.2"
 thiserror = { workspace = true }
+# The TLS crypto provider each binary installs at start (`tls`): aws-lc-rs,
+# the one the OTLP exporter and the daemon's servers use.
+rustls = { version = "0.23", default-features = false, features = ["std", "aws-lc-rs"] }
 
 [dev-dependencies]
 # Required for ManualReader and SdkMeterProvider in behavioral metric tests (TEST-01).

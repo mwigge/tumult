@@ -86,6 +86,7 @@ impl From<Cli> for ServeOptions {
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    tumult_otel::tls::install_crypto_provider();
     let cli = Cli::parse();
 
     // Logs go to stderr, always: stdout carries the JSON-RPC framing of the

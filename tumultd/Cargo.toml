@@ -23,10 +23,6 @@ tumult-otel = { path = "../tumult-otel" }
 tumult-auth = { path = "../tumult-auth" }
 axum.workspace = true
 axum-server = { version = "0.9", features = ["tls-rustls"] }
-# The workspace dependency graph compiles both rustls crypto providers
-# (ring + aws-lc-rs); tumultd installs aws-lc-rs as the process default so
-# ServerConfig construction is unambiguous.
-rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "aws-lc-rs"] }
 tonic.workspace = true
 tokio-stream = { version = "0.1", features = ["net"] }
 clap.workspace = true
