@@ -110,7 +110,7 @@ step.
 | `provider` | How the step runs, see the next table |
 | `tolerance` | What a probe must read |
 | `pause_before_s`, `pause_after_s` | Seconds to wait before or after the step |
-| `background` | `true` runs the step while the next steps run |
+| `background` | In `method` only. `true` runs the step while the next steps run, see [Background steps](#background-steps) |
 
 | Provider `type` | Fields | Runs |
 |---|---|---|
@@ -127,6 +127,26 @@ A step runs on the machine that runs Tumult. To reach a remote host, use
 [tumult-ssh](../plugins/tumult-ssh.md) (function `execute`). For a container,
 use `docker exec` or the `tumult-containers` plugin, and for a pod,
 [tumult-kubernetes](../plugins/tumult-kubernetes.md).
+
+### Background steps
+
+The method runs its steps in list order. Each step starts when the steps
+before it have ended. A step with `background: true` starts the same way, at
+its place in the list. The run does not wait for it: the next step starts at
+once, and the two run at the same time.
+
+- To run a step for the whole method, such as load, put it first.
+- The pauses of a background step delay only that step.
+- `max_concurrent_faults` caps how many background steps run at once. A step
+  over the cap waits for a free place.
+- The method ends when every step has ended, background steps too. Then the
+  run measures recovery.
+- A guard breach or a stop ends a background step as it ends the others, see
+  [How a run ends](execution-flow.md#how-a-run-ends).
+- The journal lists the other steps of the method first, then the background
+  steps, each in list order.
+- In `rollbacks` and in the probes of the steady state, `background` does
+  nothing: those steps run one after another.
 
 ## Tolerances
 

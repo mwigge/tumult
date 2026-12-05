@@ -36,7 +36,8 @@ pub struct Activity {
     /// Pause in seconds after the activity completes.
     #[serde(default)]
     pub pause_after_s: Option<f64>,
-    /// Run concurrently with the method instead of sequentially.
+    /// In the method, start the step at its place in the list and go on to
+    /// the next step at once, so it runs while the next steps run.
     #[serde(default)]
     pub background: bool,
     /// Optional label selector for targeting specific pods or containers by labels.
