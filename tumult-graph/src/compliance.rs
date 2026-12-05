@@ -9,7 +9,7 @@
 
 use tumult_core::compliance::{
     article_key, citation_of, requirement, run_requirement_id, Citation, ComplianceFramework,
-    ARTICLES, CITATIONS, REQUIREMENTS,
+    Requirement, ARTICLES, CITATIONS, REQUIREMENTS,
 };
 use tumult_core::types::RegulatoryMapping;
 
@@ -69,7 +69,7 @@ fn table_article_node(id: String, control: &str, title: &str) -> Node {
     let source_url = REQUIREMENTS
         .iter()
         .find(|row| rows.contains(&row.id))
-        .map(|row| row.source_url());
+        .map(Requirement::source_url);
     Node {
         id,
         kind: NodeKind::ComplianceArticle,

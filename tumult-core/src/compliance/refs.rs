@@ -471,7 +471,7 @@ mod tests {
         assert_eq!(requirement_id("RTS 2024/1774 Art. 99"), None);
     }
 
-    /// Every id form a stored record, a journal, a GameDay or an org file
+    /// Every id form a stored record, a journal, a game day or an org file
     /// may hold reads as the same row it named when it was written.
     #[test]
     fn every_old_id_reads_as_the_row_it_named() {

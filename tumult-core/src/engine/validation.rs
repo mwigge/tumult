@@ -429,20 +429,6 @@ fn validate_target_version(experiment: &Experiment) -> Result<(), EngineError> {
     })
 }
 
-/// Check the regulatory block of an experiment as it is written: every
-/// DORA requirement names a row or an article of the requirement registry
-/// (in its registry id or an older form of it), every plan scenario is one
-/// of RTS 2024/1774, and a tester has a name. `tumult validate` runs it. A
-/// run does not: an experiment that names an id the registry does not know
-/// still runs, as it did before the check.
-///
-/// # Errors
-///
-/// Returns [`EngineError::UnknownRequirement`] with the nearest registry id
-/// if a DORA requirement is not in the registry,
-/// [`EngineError::UnknownScenario`] with the nearest scenario id if a
-/// scenario is not one of the set, and [`EngineError::RegulatoryInvalid`]
-/// if the tester has no name.
 /// Check the DORA ids of a game day as it is written: every requirement
 /// of its regulatory block, as [`validate_regulatory`] checks one of an
 /// experiment, and every `compliance_maps` id of its experiments, read
@@ -478,6 +464,20 @@ pub fn validate_gameday_requirements(gameday: &crate::types::GameDay) -> Result<
     Ok(())
 }
 
+/// Check the regulatory block of an experiment as it is written: every
+/// DORA requirement names a row or an article of the requirement registry
+/// (in its registry id or an older form of it), every plan scenario is one
+/// of RTS 2024/1774, and a tester has a name. `tumult validate` runs it. A
+/// run does not: an experiment that names an id the registry does not know
+/// still runs, as it did before the check.
+///
+/// # Errors
+///
+/// Returns [`EngineError::UnknownRequirement`] with the nearest registry id
+/// if a DORA requirement is not in the registry,
+/// [`EngineError::UnknownScenario`] with the nearest scenario id if a
+/// scenario is not one of the set, and [`EngineError::RegulatoryInvalid`]
+/// if the tester has no name.
 pub fn validate_regulatory(experiment: &Experiment) -> Result<(), EngineError> {
     let Some(mapping) = experiment.regulatory.as_ref() else {
         return Ok(());
