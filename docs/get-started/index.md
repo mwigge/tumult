@@ -124,7 +124,8 @@ page.
 
 ## Stop
 
-`make down` stops the targets.
+`make down` stops the targets and keeps their data. `make wipe` stops them
+and deletes the data too, the SigNoz account and dashboards included.
 
 ## Next
 
