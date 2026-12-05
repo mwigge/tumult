@@ -50,6 +50,33 @@ one more choice: the lake the server is set up with (`TUMULT_LAKE_PATH`, or
 the workspace, and no other. `/health` answers on the next port (3101 by
 default, `--health-port` sets it).
 
+### File arguments
+
+The workspace is the folder the server starts in. One rule holds for every
+argument that names a file or a folder: it must stay in the workspace. A
+relative path starts at the workspace. A path that leaves it, also through a
+link, is refused before the server reads or writes anything.
+
+| Tool | Argument | The server |
+|------|----------|------------|
+| `tumult_run_experiment`, `tumult_validate` | `experiment_path` | reads it |
+| `tumult_read_journal`, `tumult_query_traces`, `tumult_report` | `journal_path` | reads it |
+| `tumult_analyze`, `tumult_compliance`, `tumult_trend` | `journals_path` | reads it |
+| `tumult_list_journals`, `tumult_list_experiments`, `tumult_gameday_list` | `path` | reads the folder |
+| `tumult_gameday_run`, `tumult_gameday_analyze` | `gameday_path` | reads it |
+| `tumult_topology_import` | `path` | reads it |
+| `tumult_autopilot_run`, `tumult_autopilot_respond` | `policy_path` | reads it |
+| `tumult_run_experiment` | `journal_path` | writes it |
+| `tumult_create_experiment` | `output_path` | writes it |
+| `tumult_report` | `output_path` | writes it |
+| `tumult_recommend` | `generate_experiments_dir` | writes into it |
+| `tumult_gameday_create` | `name` | writes `<name>.gameday.toon` |
+| `tumult_autopilot_export` | `dir` | writes into it |
+
+When the server writes a file or a folder, the folder that holds it must
+already exist in the workspace. The `store_path` of a tool follows the rule above, with the one
+more choice of the lake the server is set up with.
+
 ## The tools
 
 | Group | Tools |
