@@ -371,6 +371,12 @@ run of the resolved plan before you start it.
 
 ![New run with a dry run](../images/3.0/screenshots/runs-new.png)
 
+- **Definitions:** the experiments the run queue can run. A GameDay is not
+  on the list: it starts on its own page.
+- **Approval:** when no one could approve the run, the dry run says why and
+  what to do. See
+  [when no approval can release a run](../architecture/runs-and-approvals.md#when-no-approval-can-release-a-run).
+
 - **API:** `GET /api/registry`, `GET /api/registry/{id}`,
   `POST /api/runs/dry-run`, `POST /api/runs`.
 
@@ -418,12 +424,17 @@ is pinned to the hash of its content.
 
 ![Approvals](../images/3.0/screenshots/approvals.png)
 
+- **No approval can release it:** the row says why and what to do, and has
+  no **Approve** button. **Reject** stays. The run page says the same.
+
 - **API:** `GET /api/approvals`, `POST /api/runs/{id}/approve`,
   `POST /api/runs/{id}/reject`.
 
 ### Schedules
 
 Route `/schedules`, for operators. Recurring runs of registered definitions.
+The list of definitions has no GameDay: a GameDay does not run on a
+schedule.
 
 ![Schedules](../images/3.0/screenshots/schedules.png)
 

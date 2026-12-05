@@ -1274,6 +1274,8 @@ export type DryRunResponse =
               target?: string | null;
               tier?: string;
               error?: string | null;
+              /** Why no one could approve the run, or null when an approval could. */
+              cannot_approve?: CannotApprove | null;
           } | null;
       }
     | { valid: false; error: string };
@@ -1338,8 +1340,18 @@ export interface ApprovalRequest {
     approved_count: number;
 }
 
-/** `GET /api/approvals` queue row — same shape as the embedded request. */
-export type ApprovalQueueRow = ApprovalRequest;
+/**
+ * Why no approval can release a gated run, as the API says it: a reason a
+ * client can act on (`expired`, `execution_binding`, `autopilot_policy`
+ * or `approvers`) and a hint in plain words that says what to do.
+ */
+export interface CannotApprove {
+    reason: string;
+    hint: string;
+}
+
+/** `GET /api/approvals` queue row: the embedded request, and whether an approval can release it. */
+export type ApprovalQueueRow = ApprovalRequest & { cannot_approve?: CannotApprove | null };
 
 /** One approver decision, oldest first in `approval.decisions`. */
 export interface ApprovalDecision {
@@ -1357,6 +1369,8 @@ export interface RunDetail {
     approval: {
         request: ApprovalRequest | null;
         decisions: ApprovalDecision[];
+        /** Why no approval can release the waiting run; null when one can. */
+        cannot_approve?: CannotApprove | null;
     };
 }
 

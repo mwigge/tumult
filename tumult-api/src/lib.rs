@@ -232,6 +232,7 @@ pub mod manual;
 pub mod manual_files;
 pub mod manual_plans;
 pub mod registry;
+mod release;
 pub mod runs;
 pub mod schedules;
 pub mod score;
