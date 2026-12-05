@@ -156,6 +156,19 @@ async fn a_metrics_folder_with_no_definition_gives_an_empty_list_that_says_what_
 }
 
 #[tokio::test]
+async fn a_metrics_path_that_is_a_file_is_a_server_error_and_not_a_missing_folder() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let file = tmp.path().join("metrics");
+    std::fs::write(&file, "not a folder").unwrap();
+    let base = spawn_with_metrics_dir(&tmp, file).await;
+
+    let (status, body) = get(&base, "/api/metrics").await;
+
+    assert_eq!(status, 500, "{body}");
+    assert_eq!(body, json!({"error": "internal error"}));
+}
+
+#[tokio::test]
 async fn a_metric_list_with_definitions_has_no_notice() {
     let srv = spawn_server().await;
 
