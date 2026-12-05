@@ -298,7 +298,7 @@
                                     {#if e.reason}<div class="dim">{e.reason}</div>{/if}
                                 </td>
                                 <td>{e.expected}</td>
-                                <td>{e.actual.replace('_', ' ')}</td>
+                                <td>{e.actual_text}</td>
                                 <td>
                                     <Badge
                                         kind="standing"

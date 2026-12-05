@@ -925,7 +925,9 @@ The DORA pack builds its traceability matrix from the DORA requirement
 registry, as the DORA score of `/api/dora` reads it. Each row is one
 paragraph, with its evidence status and the ids of the runs and records
 behind it. A status says what evidence is held. It is not a compliance
-verdict. Every pack also gives the kind, the RTO and the RPO of each test
+verdict. A row of status none that holds a run or a record reads
+`insufficient`: the evidence is below the threshold, or a function of the
+row has none. Every pack also gives the kind, the RTO and the RPO of each test
 of its register, and the DR detail of each manual DR record in its
 attestation appendix. The appendix names a DORA citation of a record by
 its registry id, such as `dora.art24.6`.
