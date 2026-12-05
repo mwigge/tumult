@@ -8,13 +8,18 @@
 //! | `na`        | the profile excludes the row                                |
 //! | `unknown`   | the evidence class is not connected                         |
 //! | `no_events` | the feed is connected and nothing happened                  |
-//! | `none`      | observable, no declaration and no evidence                  |
+//! | `none`      | observable, nothing declared and `v` below the threshold    |
 //! | `designed`  | a target, plan, schedule or policy is declared              |
 //! | `existing`  | `v` is at or above the Existing threshold today             |
 //! | `operating` | `v` has held at or above it for the whole Operating window  |
 //!
 //! A status is a statement about evidence held against a house
 //! expectation. It is never a statement about compliance.
+//!
+//! In words ([`Status::words`]) a `none` that holds evidence reads
+//! `insufficient`: a run or a record is there, but its value is below the
+//! threshold, or another function of the row has none. The API, the
+//! evidence pack and the web all show these words.
 
 use tumult_core::compliance::{Requirement, ARTICLES, EXPECTED_STATUS_EXISTING};
 
@@ -68,6 +73,28 @@ impl Status {
             _ => Self::Operating,
         }
     }
+
+    /// The status in words for a reader. `held` says whether a run or a
+    /// record set a value behind the status. The machine value of
+    /// [`Self::as_str`] does not change.
+    #[must_use]
+    pub fn words(self, held: bool) -> &'static str {
+        match self {
+            Self::None if held => INSUFFICIENT,
+            Self::Na => "not applicable",
+            Self::NoEvents => "no events",
+            other => other.as_str(),
+        }
+    }
+}
+
+/// What a status of `none` reads as while evidence is held.
+pub const INSUFFICIENT: &str = "insufficient";
+
+/// Whether a cell holds evidence: a run or a record set its value.
+#[must_use]
+pub fn holds_evidence(cell: &MatrixCell<'_>) -> bool {
+    cell.cell.best.is_some()
 }
 
 /// Unbroken stored days before `today` on which the value held at or
@@ -208,6 +235,16 @@ pub struct CellStatus {
     pub streak_days: u32,
     /// Days until Operating, for a cell that is Existing.
     pub days_until_operating: Option<u32>,
+    /// Whether a run or a record set the value of the cell.
+    pub held: bool,
+}
+
+impl CellStatus {
+    /// The status in words.
+    #[must_use]
+    pub fn words(&self) -> &'static str {
+        self.status.words(self.held)
+    }
 }
 
 /// One row's status against its expectation.
@@ -220,6 +257,16 @@ pub struct RowStatus {
     pub gap: u8,
     pub standing: Standing,
     pub cells: Vec<CellStatus>,
+    /// Whether any function in scope holds evidence for the row.
+    pub held: bool,
+}
+
+impl RowStatus {
+    /// The status in words.
+    #[must_use]
+    pub fn words(&self) -> &'static str {
+        self.status.words(self.held)
+    }
 }
 
 /// Row counts of one article, and the same split weighted by the
@@ -293,6 +340,7 @@ fn cell_statuses(
                 streak_days: cell.streak_days,
                 days_until_operating: (status == Status::Existing)
                     .then(|| days_until_operating(cell.streak_days, params)),
+                held: holds_evidence(cell),
             }
         })
         .collect()
@@ -304,13 +352,16 @@ pub fn row_report(matrix: &Matrix<'_>, row: &MatrixRow<'_>, scope: Option<usize>
     let status = row_status(matrix, row, scope);
     let expected = expected_rank(row.req, matrix);
     let (standing, gap) = standing(status, expected);
+    let cells = cell_statuses(row, scope, matrix.ctx.params);
+    let held = cells.iter().any(|cell| cell.held);
     RowStatus {
         req: row.req,
         status,
         expected,
         gap,
         standing,
-        cells: cell_statuses(row, scope, matrix.ctx.params),
+        cells,
+        held,
     }
 }
 
@@ -403,7 +454,7 @@ mod tests {
     use tumult_core::compliance::EntityProfile;
 
     use super::super::model::{
-        format_day, parse_day, Evidence, Function, Inputs, PlannedTest, Tier, DAY_NS,
+        format_day, parse_day, Evidence, Function, Inputs, Outcome, PlannedTest, Tier, DAY_NS,
     };
     use super::super::worked::with_stored_days;
     use super::*;
@@ -572,6 +623,73 @@ mod tests {
             interval_days: 365,
         }];
         assert_eq!(restore_status(&inputs).status, Status::Designed);
+    }
+
+    /// A failed restore test is evidence below the Existing threshold: the
+    /// cell is `none` and reads `insufficient`. A function with nothing
+    /// reads `none`. The row is its weakest cell and reads `insufficient`
+    /// while any function holds evidence.
+    #[test]
+    fn none_reads_insufficient_while_evidence_is_held() {
+        let today = day("2026-11-13");
+        let mut inputs = restore_tested(today, 10);
+        inputs.evidence[0].outcome = Outcome::Failed;
+        inputs
+            .functions
+            .push(Function::new("cif-0043", Tier::Important));
+        let params = HouseParams::default();
+        let words = |inputs: &Inputs| {
+            let matrix = Matrix::build(inputs, &params);
+            let row = row_report(&matrix, matrix.row("dora.art12.2").unwrap(), None);
+            let cells: Vec<(Status, &str)> =
+                row.cells.iter().map(|c| (c.status, c.words())).collect();
+            ((row.status, row.words()), cells)
+        };
+        assert_eq!(
+            words(&inputs),
+            (
+                (Status::None, "insufficient"),
+                vec![(Status::None, "insufficient"), (Status::None, "none")]
+            )
+        );
+
+        inputs.evidence.clear();
+        assert_eq!(
+            words(&inputs),
+            (
+                (Status::None, "none"),
+                vec![(Status::None, "none"), (Status::None, "none")]
+            )
+        );
+    }
+
+    #[test]
+    fn a_status_in_words_keeps_its_name_but_none_with_evidence_held() {
+        let all = [
+            Status::Na,
+            Status::Unknown,
+            Status::NoEvents,
+            Status::None,
+            Status::Designed,
+            Status::Existing,
+            Status::Operating,
+        ];
+        let words: Vec<(&str, &str)> = all
+            .iter()
+            .map(|s| (s.words(false), s.words(true)))
+            .collect();
+        assert_eq!(
+            words,
+            [
+                ("not applicable", "not applicable"),
+                ("unknown", "unknown"),
+                ("no events", "no events"),
+                ("none", "insufficient"),
+                ("designed", "designed"),
+                ("existing", "existing"),
+                ("operating", "operating"),
+            ]
+        );
     }
 
     #[test]

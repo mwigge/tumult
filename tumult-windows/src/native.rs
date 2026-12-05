@@ -8,7 +8,7 @@
 
 use std::time::Duration;
 
-use tumult_plugin::native::{arg_num, NativeArgs, NativeError, NativeExecutor};
+use tumult_plugin::native::{arg_num, arg_opt_str, NativeArgs, NativeError, NativeExecutor};
 
 use crate::error::WindowsError;
 use crate::{commands::BlackholeTarget, faults};
@@ -26,11 +26,6 @@ const DEFAULT_CPU_DURATION_SECS: u64 = 10;
 
 /// [`NativeExecutor`] for the `tumult-windows` native-fault plugin.
 pub struct WindowsExecutor;
-
-/// Read an optional string argument, returning `None` when absent or non-string.
-fn opt_str<'a>(args: &'a NativeArgs, key: &str) -> Option<&'a str> {
-    args.get(key).and_then(serde_json::Value::as_str)
-}
 
 /// Convert a crate [`WindowsError`] into the plugin-facing [`NativeError`].
 ///
@@ -70,13 +65,13 @@ impl NativeExecutor for WindowsExecutor {
 
         match function {
             "process_kill" => {
-                let image = opt_str(args, "image");
-                let pid = arg_num::<u32>(args, "pid");
+                let image = arg_opt_str(args, "image")?;
+                let pid = arg_num::<u32>(args, "pid")?;
                 let report = faults::process_kill(image, pid).map_err(to_native)?;
                 Ok(report.to_json().to_string())
             }
             "cpu_stress" => {
-                let requested = arg_num::<u32>(args, "workers")
+                let requested = arg_num::<u32>(args, "workers")?
                     .and_then(|w| usize::try_from(w).ok())
                     .unwrap_or_else(faults::default_workers);
                 // Clamp to a sane maximum — an unbounded worker count would
@@ -84,7 +79,7 @@ impl NativeExecutor for WindowsExecutor {
                 let max = faults::max_workers();
                 let clamped = requested > max;
                 let workers = requested.min(max);
-                let duration_secs = arg_num::<u32>(args, "duration_secs")
+                let duration_secs = arg_num::<u32>(args, "duration_secs")?
                     .map_or(DEFAULT_CPU_DURATION_SECS, u64::from);
                 let report = faults::cpu_stress(workers, Duration::from_secs(duration_secs));
                 let mut json = report.to_json();
@@ -97,15 +92,15 @@ impl NativeExecutor for WindowsExecutor {
                 Ok(json.to_string())
             }
             "network_blackhole" => {
-                let port = arg_num::<u16>(args, "port");
-                let remote_host = opt_str(args, "remote_host");
+                let port = arg_num::<u16>(args, "port")?;
+                let remote_host = arg_opt_str(args, "remote_host")?;
                 let target = BlackholeTarget::from_args(port, remote_host).map_err(to_native)?;
                 let report = faults::network_blackhole(&target).map_err(to_native)?;
                 Ok(report.to_json().to_string())
             }
             "network_blackhole_rollback" => {
-                let port = arg_num::<u16>(args, "port");
-                let remote_host = opt_str(args, "remote_host");
+                let port = arg_num::<u16>(args, "port")?;
+                let remote_host = arg_opt_str(args, "remote_host")?;
                 let target = BlackholeTarget::from_args(port, remote_host).map_err(to_native)?;
                 let removed = faults::remove_network_blackhole(&target).map_err(to_native)?;
                 let json = serde_json::json!({
@@ -166,6 +161,64 @@ mod tests {
             matches!(err, NativeError::InvalidArgument { .. }),
             "expected InvalidArgument, got: {err:?}"
         );
+    }
+
+    /// Each case runs nothing on the host: before the type check, the
+    /// value was dropped and the step failed on a missing selector, or the
+    /// stress ran for no time.
+    #[tokio::test]
+    async fn an_argument_of_the_wrong_type_names_the_argument_the_type_and_the_value() {
+        let cases = [
+            (
+                "process_kill",
+                "pid",
+                serde_json::json!("123"),
+                "a whole number from 0 to 4294967295, got the text \"123\"",
+            ),
+            (
+                "process_kill",
+                "image",
+                serde_json::json!(42),
+                "text, got 42",
+            ),
+            (
+                "network_blackhole",
+                "port",
+                serde_json::json!("8080"),
+                "a whole number from 0 to 65535, got the text \"8080\"",
+            ),
+            (
+                "network_blackhole_rollback",
+                "remote_host",
+                serde_json::json!(10),
+                "text, got 10",
+            ),
+            (
+                "cpu_stress",
+                "workers",
+                serde_json::json!("4"),
+                "a whole number from 0 to 4294967295, got the text \"4\"",
+            ),
+        ];
+        for (function, key, value, expected) in cases {
+            let args = NativeArgs::from([
+                (key.into(), value),
+                ("duration_secs".into(), serde_json::json!(0)),
+            ]);
+            let err = WindowsExecutor
+                .execute(function, &args)
+                .await
+                .expect_err("a value of the wrong type must be refused");
+            assert!(
+                matches!(err, NativeError::InvalidArgument { .. }),
+                "{function}: expected InvalidArgument, got: {err:?}"
+            );
+            assert_eq!(
+                err.to_string(),
+                format!("invalid argument `{key}`: expected {expected}"),
+                "{function}"
+            );
+        }
     }
 
     #[tokio::test]

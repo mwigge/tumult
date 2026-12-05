@@ -21,6 +21,8 @@ const me = {
 interface Overrides {
     dora?: Record<string, unknown>;
     maturity?: Record<string, unknown>;
+    /** The document of Art. 24, in place of the fixture. */
+    article?: Record<string, unknown>;
     /** Paths the API fails on, with the status it answers. */
     failing?: Record<string, number>;
 }
@@ -39,7 +41,7 @@ async function mockApi(page: Page, requested: string[] = [], over: Overrides = {
         if (url.pathname === '/api/me') body = me;
         else if (url.pathname === '/api/dora')
             body = { ...dora(url.searchParams.get('lei')), ...over.dora };
-        else if (url.pathname === '/api/dora/24') body = article24;
+        else if (url.pathname === '/api/dora/24') body = over.article ?? article24;
         else if (url.pathname === '/api/maturity') body = { ...maturity, ...over.maturity };
         else if (url.pathname === '/api/scores/tree') body = tree;
         await route.fulfill({
@@ -210,6 +212,46 @@ test('the evidence drawer opens from the keyboard, and Escape gives the focus ba
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('evidence-drawer')).toHaveCount(0);
     await expect(opener).toBeFocused();
+});
+
+test('a status of none with evidence held reads insufficient in the table and the drawer', async ({
+    page,
+}) => {
+    const base = dora(null);
+    const [requirement] = article24.requirements;
+    const [held, empty] = requirement.entities;
+    await mockApi(page, [], {
+        dora: {
+            expectations: base.expectations.map((e) =>
+                e.id === 'dora.art24.1' ? { ...e, actual: 'none', actual_text: 'insufficient' } : e,
+            ),
+        },
+        article: {
+            ...article24,
+            requirements: [
+                {
+                    ...requirement,
+                    status: 'none',
+                    status_text: 'insufficient',
+                    entities: [
+                        { ...held, status: 'none', status_text: 'insufficient' },
+                        { ...empty, state: 'known', status: 'none', status_text: 'none' },
+                    ],
+                },
+            ],
+        },
+    });
+    await page.goto('/scores?view=dora');
+    const row = page.getByTestId('dora-expectations').locator('tbody tr').nth(0);
+    await expect(row.locator('td').nth(2)).toHaveText('insufficient');
+
+    await row.getByRole('button', { name: 'ev-dora.art24.1' }).click();
+    const drawer = page.getByRole('dialog', { name: 'Requirement dora.art24.1' });
+    await expect(drawer).toContainText('expected operating · actual insufficient ·');
+    await expect(drawer.locator('h3.function')).toHaveText([
+        /^cif-0001\s*critical\s*insufficient$/,
+        /^cif-0002\s*important\s*none$/,
+    ]);
 });
 
 test('a label with markup is shown as text in the heatmap tooltip', async ({ page }) => {
@@ -571,7 +613,7 @@ test('the charts name their axes and say what each colour is', async ({ page }) 
     await page.getByRole('button', { name: 'Evidence status' }).click();
     await expect(heatmap).toHaveText([
         'cell = evidence status',
-        '0 none',
+        '0 none or insufficient',
         '1 designed',
         '2 existing',
         '3 operating',

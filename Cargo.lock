@@ -8342,6 +8342,7 @@ name = "tumult-mcp"
 version = "3.0.8"
 dependencies = [
  "async-trait",
+ "axum",
  "chrono",
  "clap",
  "dirs-next",

@@ -135,11 +135,12 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                 recovery_window,
             )
             .await;
-            // A run that did not complete wrote a journal too. Any other
-            // error ended the run before it had one.
-            let wrote_journal = ended
-                .as_ref()
-                .map_or_else(anyhow::Error::is::<commands::NotCompleted>, |()| true);
+            // A run that did not complete, or was not stored, wrote a
+            // journal too. Any other error ended the run before it had one.
+            let wrote_journal = ended.as_ref().map_or_else(
+                |error| error.is::<commands::NotCompleted>() || error.is::<commands::NotStored>(),
+                |()| true,
+            );
             if json && wrote_journal {
                 print_journal_json(&journal_path)?;
             }
