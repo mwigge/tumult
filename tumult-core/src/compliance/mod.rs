@@ -30,8 +30,7 @@ pub use ids::{
 };
 pub use refs::{
     article_key, check_reference, check_run_requirement, citation_of, requirement_id,
-    run_requirement_id,
-    UnknownRequirement,
+    run_requirement_id, UnknownRequirement,
 };
 pub use requirements::{
     applicable, article_title, requirement, EntityFlags, EntityProfile, EvidenceClass, Feed,
