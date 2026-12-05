@@ -365,7 +365,9 @@ mod tests {
     /// [`json_refusals`], on a loopback port. Returns the base URL.
     async fn behind_json_refusals() -> String {
         use axum::routing::get;
-        let long = "x".repeat(REFUSAL_BYTES + 1);
+        // 16 KiB of words are read, one byte more is not.
+        let at_the_limit = "y".repeat(16 * 1024);
+        let long = "x".repeat(16 * 1024 + 1);
         let app = Router::new()
             .route(
                 "/refused",
@@ -375,6 +377,10 @@ mod tests {
                 }),
             )
             .route("/empty", get(|| async { (StatusCode::BAD_REQUEST, "  ") }))
+            .route(
+                "/at-the-limit",
+                get(|| async move { (StatusCode::BAD_REQUEST, at_the_limit) }),
+            )
             .route(
                 "/long",
                 get(|| async move { (StatusCode::BAD_REQUEST, long) }),
@@ -423,6 +429,9 @@ mod tests {
         assert_eq!(id, "request-7", "the other headers are kept");
         let body: serde_json::Value = serde_json::from_str(&body).unwrap();
         assert_eq!(body, json!({"error": "missing field `kind`"}));
+        let (_, _, _, body) = fetch(&base, "/at-the-limit").await;
+        let body: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(body["error"].as_str().map(str::len), Some(16 * 1024));
         for path in ["/empty", "/long"] {
             let (status, kind, _, body) = fetch(&base, path).await;
             assert_eq!(status, 400, "{path}");
