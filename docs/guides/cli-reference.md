@@ -95,6 +95,10 @@ Journal SHA-256: e97edc233991dfdebf733d0af92a92e83b29c9710320016b7e814cfc2c80f47
 Ingested into persistent analytics store
 ```
 
+A load that measured no request prints `no requests measured` in place
+of its numbers. A load that a guard or an interrupt ended early adds
+`cut before its planned end`.
+
 It exits `0` when the run completed and was stored, and `1` when it
 deviated, failed, halted, was interrupted or aborted, was not stored, or
 the command failed. The run is stored in `~/.tumult/lake.duckdb`
