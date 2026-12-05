@@ -432,9 +432,10 @@ fn validate_target_version(experiment: &Experiment) -> Result<(), EngineError> {
 /// Check the regulatory block of an experiment as it is written: every
 /// DORA requirement names a row or an article of the requirement registry
 /// (in its registry id or an older form of it), every plan scenario is one
-/// of RTS 2024/1774, and a tester has a name. `tumult validate` runs it. A
-/// run does not: an experiment that names an id the registry does not know
-/// still runs, as it did before the check.
+/// of RTS 2024/1774, and a tester has a name. `tumult validate` and
+/// `tumult run` run it before the first step. [`validate_experiment`] does
+/// not, so a run of the daemon or the MCP server still runs an experiment
+/// that names an id the registry does not know.
 ///
 /// # Errors
 ///
