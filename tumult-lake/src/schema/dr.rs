@@ -1,10 +1,11 @@
 //! v25 DR history: the view `dr_tests` and the SQL of the due register.
 //!
 //! `dr_tests` holds one row per DR test. An automated one is a run of kind
-//! `dr`, placed on its target by the root of the run. A manual one is a
-//! submitted or verified record of an exercise type that counts as DR. The
-//! view counts the types of the default house parameters; a reader that
-//! knows the house passes its own list (see `crate::dr`).
+//! `dr`, placed on its target by the root of the run. A run that was
+//! aborted or interrupted proves nothing, so it is no DR test. A manual one
+//! is a submitted or verified record of an exercise type that counts as
+//! DR. The view counts the types of the default house parameters; a reader
+//! that knows the house passes its own list (see `crate::dr`).
 //!
 //! The due register is a query over the same rows, not a view: it is read
 //! as of a time and with the DR types of the house, which a view cannot
@@ -23,10 +24,10 @@ const DUE_WITHIN_DAYS: i64 = 30;
 /// as the longest interval a plan takes. A longer one counts as ten years.
 const MAX_INTERVAL_DAYS: i64 = 3650;
 
-/// The outcomes of a test that prove nothing either way: a run aborted or
-/// interrupted before its method (`RunVerdict::NoEvidence`), and an
-/// inconclusive manual record. They are no last test of a target.
-const NO_EVIDENCE_OUTCOMES: [&str; 3] = ["aborted", "interrupted", "inconclusive"];
+/// The outcomes of a DR test that prove nothing either way: an
+/// inconclusive manual record. It is no last test of a target. A run that
+/// proves nothing is no DR test at all (see [`dr_tests_sql`]).
+const NO_EVIDENCE_OUTCOMES: [&str; 1] = ["inconclusive"];
 
 /// `items` as a list of SQL text literals. Each item is a constant of
 /// this crate, never a value from outside.
@@ -55,7 +56,12 @@ pub(super) fn dr_tests_view(default_types: &[&str]) -> String {
 /// says that the probes of a run saw no outage, so it measured no
 /// recovery; it is empty for a run stored before v24 and for a manual
 /// record.
+///
+/// A run whose `run_verdict_sql` is `no_evidence`, aborted or interrupted,
+/// is no row: it proves nothing, so no count, list or rate holds it.
 pub(crate) fn dr_tests_sql(manual_types: &str) -> String {
+    let verdict = super::run_verdict_sql("e.status");
+    let no_evidence = super::RunVerdict::NoEvidence.as_str();
     format!(
         "WITH
 rto AS (
@@ -101,7 +107,9 @@ automated AS (
     FROM experiments AS e
     LEFT JOIN roots AS r ON e.experiment_id = r.experiment_id
     LEFT JOIN rto AS v ON e.experiment_id = v.experiment_id
-    WHERE e.test_kind = 'dr'
+    WHERE
+        e.test_kind = 'dr'
+        AND {verdict} IS DISTINCT FROM '{no_evidence}'
 ),
 
 manual AS (
@@ -184,11 +192,12 @@ FROM judged"
 /// [`dr_tests_sql`].
 ///
 /// The targets are those with a DR test, those that declare an RTO (a run
-/// of any kind, a submitted or verified record, a planned plan) and those
-/// of a planned DR plan. The last test is the latest DR test up to
-/// `as_of_ns` that proves something: not a run aborted or interrupted
-/// before its method, not an inconclusive manual record, and not a run
-/// whose probes saw no outage. The next one is due one interval
+/// of any kind, a submitted or verified record, a planned plan), those of
+/// a run of kind `dr`, which must declare one, also when it was aborted
+/// before its objectives were read, and those of a planned DR plan. The
+/// last test is the latest DR test up to `as_of_ns` that proves something:
+/// not an inconclusive manual record, and not a run whose probes saw no
+/// outage. The next one is due one interval
 /// after it: the interval of a planned DR plan that covers the target,
 /// else of the DR test plan of a function of the register the target
 /// binds to, else [`DEFAULT_INTERVAL_DAYS`]. A plan covers the target of
@@ -258,7 +267,7 @@ declared AS (
         r.target_environment
     FROM experiments AS e
     INNER JOIN run_roots AS r ON e.experiment_id = r.experiment_id
-    WHERE e.rto_target_s IS NOT NULL
+    WHERE e.rto_target_s IS NOT NULL OR e.test_kind = 'dr'
     UNION
     SELECT
         target_system,
