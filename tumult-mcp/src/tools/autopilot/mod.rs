@@ -312,6 +312,8 @@ pub fn autopilot_respond(
     concurrent_experiments: u32,
 ) -> Result<StructuredReport, ToolError> {
     let store = open_store(store_path)?;
+    let decision_id = resolve_decision_id(&store, decision_id)?;
+    let decision_id = decision_id.as_str();
     let Some(status) = tumult_query::autopilot_decision(&store, decision_id)
         .map_err(|e| ToolError::Store(e.to_string()))?
     else {
@@ -423,6 +425,47 @@ pub fn autopilot_respond(
     structured.insert("decision_id".into(), serde_json::json!(decision_id));
     structured.insert("action".into(), serde_json::json!(kind));
     Ok(StructuredReport { text, structured })
+}
+
+/// How many ids the error about a prefix of many decisions names.
+const NAMED_MATCHES: usize = 10;
+
+/// The full id of the decision that `id` names: the decision with that id,
+/// else the one decision whose id starts with it, such as the first 8
+/// characters that the status shows. A prefix of no id, or of more than
+/// one, is an error that says so.
+fn resolve_decision_id(store: &tumult_lake::AnalyticsStore, id: &str) -> Result<String, ToolError> {
+    if id.is_empty() {
+        return Err(ToolError::InvalidInput("a decision id is required".into()));
+    }
+    let matches = tumult_query::autopilot_decision_ids_with_prefix(store, id)
+        .map_err(|e| ToolError::Store(e.to_string()))?;
+    if matches.iter().any(|m| m == id) {
+        return Ok(id.to_string());
+    }
+    match matches.as_slice() {
+        [] => Err(ToolError::NotFound(format!(
+            "no decision has the id or the prefix {id}"
+        ))),
+        [only] => Ok(only.clone()),
+        _ => Err(ToolError::InvalidInput(many_matches(id, &matches))),
+    }
+}
+
+/// The error for a prefix of many decisions: the newest ids, and how many
+/// more there are.
+fn many_matches(prefix: &str, matches: &[String]) -> String {
+    let named = matches[..NAMED_MATCHES.min(matches.len())].join(", ");
+    let more = matches.len().saturating_sub(NAMED_MATCHES);
+    let rest = if more > 0 {
+        format!(" and {more} more")
+    } else {
+        String::new()
+    };
+    format!(
+        "the prefix {prefix} matches {} decisions: {named}{rest}. Give more of the id",
+        matches.len()
+    )
 }
 
 /// One-line summary of why a re-gated decision must not run.

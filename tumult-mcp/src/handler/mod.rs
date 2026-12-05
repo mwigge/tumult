@@ -148,7 +148,7 @@ impl TumultHandler {
     /// Resolve the caller's Authorization value from the two supported
     /// channels: an explicit `_meta.authorization` always wins; otherwise
     /// fall back to the HTTP `Authorization: Bearer` header the transport
-    /// captured onto the session runtime (see `server::HeaderCaptureProvider`).
+    /// captured onto the session runtime (see `TokenCapture` in `server::http`).
     /// Stdio runtimes carry no header and yield `None`.
     async fn resolve_authorization(
         meta_authorization: Option<String>,

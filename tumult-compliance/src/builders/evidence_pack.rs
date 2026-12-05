@@ -504,7 +504,15 @@ pub fn build_evidence_pack(
     };
 
     let as_of_ns = generated_at_ns;
-    let card = scoring::compute_scoped(reader, as_of_ns, period_ns, envs)?;
+    // The pack lists the experiments of the card, not its rollups, so no
+    // org file weighs them.
+    let card = scoring::compute_scoped(
+        reader,
+        &crate::org::OrgTree::empty(),
+        as_of_ns,
+        period_ns,
+        envs,
+    )?;
     let from_ns = period_ns.map(|p| as_of_ns - p);
 
     let seed = format!(
