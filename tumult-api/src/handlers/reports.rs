@@ -88,10 +88,19 @@ pub(crate) async fn list_reports(
             }
         }
     }
-    // Timestamp-prefixed names sort newest first, lexicographically.
-    reports.sort_by_key(|r| r.get("name").and_then(Value::as_str).map(str::to_owned));
-    reports.reverse();
+    reports.sort_by(newest_first);
     Json(json!({"reports": reports}))
+}
+
+/// The order of the digest list: newest first by the time each digest was
+/// written, which the page shows. Of two written in the same second, the
+/// later name comes first. The names alone do not say which is newer: a
+/// scheduled `report_<epoch>` sorts after every `manual_<metric>_<epoch>`.
+fn newest_first(a: &Value, b: &Value) -> std::cmp::Ordering {
+    let written = |report: &Value| report["modified_s"].as_i64();
+    written(b)
+        .cmp(&written(a))
+        .then_with(|| b["name"].as_str().cmp(&a["name"].as_str()))
 }
 
 pub(crate) async fn get_report(
