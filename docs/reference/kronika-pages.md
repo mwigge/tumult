@@ -256,9 +256,12 @@ what evidence exists; it does not say that an entity complies. Read the
 
 ![DORA: maturity level, gates and nodes](../images/3.0/screenshots/scores-maturity.png)
 
+- **Heatmap rows:** **Functions** or **Org units**. The URL keeps the
+  choice: `/scores?view=dora&by=org` opens the heatmap by org unit.
 - **Evidence:** runs and manual records matched to the DORA requirements,
   the daily snapshots, and the function register in `org.yaml`.
-- **API:** `GET /api/dora`, `GET /api/dora/{article}`, `GET /api/maturity`.
+- **API:** `GET /api/dora` (with `by=entity` or `by=org`),
+  `GET /api/dora/{article}`, `GET /api/maturity`.
 
 ### Disaster recovery
 
@@ -323,6 +326,8 @@ Read the [Star Map guide](../guides/star-map.md).
   `KRONIKA_MANIFESTS_DIR`, and entity events when they are on.
 - **Drawer of a system:** links to its manual records and to its DR page,
   with the target and environment of the system in the URL.
+- **Node list:** two nodes of the same kind and name show their
+  environment, such as `system cdn · demo` and `system cdn · production`.
 - **API:** `GET /api/starmap`, and in the drawer `GET /api/gate/{target}`
   and `GET /api/experiments`.
 
@@ -338,6 +343,8 @@ duration, faults and target.
 - **Evidence:** the newest 500 runs in the lake, from the CLI, MCP, the
   daemon or a manual record. A draft is not on the list. A submitted record
   is, as waiting for review.
+- **A manual record** opens on the Manual page, among its records:
+  `/manual?tab=records&record=<id>`.
 - **API:** `GET /api/experiments`, `GET /api/dimensions`.
 
 ### Experiment detail
@@ -352,13 +359,18 @@ metric points.
   measured. A run that did not recover shows `at least N s, not recovered`,
   and a run that measured no RTO shows the reason, such as
   `no outage observed`.
+- **No trace:** a run that is a journal only says it sent no trace, and
+  counts no spans.
+- **Not found:** an id that is not in the lake shows the reason, and the
+  link back to the list.
 - **Evidence:** the journal of the run as the lake keeps it, and the spans
   and metric points of the run.
 - **API:** `GET /api/experiments/{id}`, `GET /api/experiments/windows`.
 
 ### Runs
 
-Route `/runs`. Daemon runs with state filters and a two-step **Halt all**.
+Route `/runs`. Daemon runs with a state filter and a two-step **Halt all**.
+The URL keeps the filter: `/runs?state=failed`.
 
 ![Runs](../images/3.0/screenshots/runs.png)
 
@@ -393,7 +405,8 @@ The Impact panel is the only chart of a forecast; see
 ### Author
 
 Routes `/author` and `/author/new`. The fault catalog of the mounted plugins
-and a wizard that writes a TOON experiment.
+and a wizard that writes a TOON experiment. The wizard opens from an action
+of the catalog. Opened with no action, it links back to the catalog.
 
 ![Author: the fault catalog](../images/3.0/screenshots/author.png)
 
@@ -404,6 +417,8 @@ and a wizard that writes a TOON experiment.
 
 Routes `/gamedays` and `/gamedays/{id}`. Campaigns and a form to register
 one; a campaign with its child runs and the **Environment** it runs in.
+The campaign line counts the steps that passed against every step of the
+plan, so a step that waits for its turn counts too.
 
 ![One GameDay with its regulatory mapping](../images/3.0/screenshots/gameday-detail.png)
 
@@ -451,7 +466,9 @@ The page has five tabs:
 the URL: `/manual?tab=records&target=payments-db&environment=production`.
 The Star Map drawer opens the page this way. **Show every target** clears it.
 A link can also open one record in the list: `/manual?tab=records&record=<id>`.
-The DR page links to a manual DR test this way.
+The DR page and the Experiments page link to a manual record this way.
+The status filter of **All records** is in the URL too:
+`/manual?tab=records&status=verified`.
 
 When the API refuses a change, the page shows the reason the API gives.
 
@@ -948,7 +965,8 @@ is counted.
 
 ### Events
 
-Route `/events`. Run lifecycle events with their actor, newest first.
+Route `/events`. Run lifecycle events with their actor, newest first. A
+filter shows one kind of event, and the URL keeps it: `/events?kind=failed`.
 
 ![Events](../images/3.0/screenshots/events.png)
 
