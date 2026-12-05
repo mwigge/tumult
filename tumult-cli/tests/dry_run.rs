@@ -233,6 +233,32 @@ fn load_none_on_the_command_line_takes_the_load_of_the_file_away() {
     assert_eq!(none, Vec::<String>::new());
 }
 
+/// A control that runs a program, and one of a native plugin.
+const CONTROLS: &str = r#"controls[2]:
+  - name: audit
+    provider:
+      type: process
+      path: "true"
+  - name: remote
+    provider:
+      type: native
+      plugin: tumult-ssh
+      function: execute
+"#;
+
+#[test]
+fn a_dry_run_shows_the_controls_and_what_each_one_calls() {
+    let lab = Lab::with_state("ok");
+    let definition = with_block(&experiment(&inject(), &leave_marker()), CONTROLS);
+
+    let (passed, stdout) = dry_run(&lab, &definition);
+
+    assert!(passed, "{stdout}");
+    let controls = "\n\nControls (2), called at each event of the run:\n  \
+                    - audit: process true\n  - remote: native tumult-ssh::execute\n\nPhase 2 ";
+    assert!(stdout.contains(controls), "no {controls:?} in:\n{stdout}");
+}
+
 #[test]
 fn a_dry_run_runs_no_step_and_leaves_no_journal_and_no_store() {
     let lab = Lab::with_state("ok");
