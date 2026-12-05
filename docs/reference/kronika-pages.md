@@ -202,6 +202,9 @@ A run did not recover when the runner marked the verdict on its RTO so.
 The lake keeps that mark, and the risk scan, the DORA score and the DR page
 read it.
 
+The text of a finding gives each number with four digits that count, as
+the run page does: `at least 2.517s`, and an RTO of `5s`.
+
 A late DR test is one finding. When the target also has DR runs of the
 last 30 days that measured no recovery, the finding of the late test names
 them, and the target gets no `recovery_not_measured`. When a planned DR

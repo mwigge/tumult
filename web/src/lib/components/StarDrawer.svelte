@@ -17,6 +17,7 @@
     } from '#lib/types.js';
     import { disciplineLabel } from '#lib/coverage.js';
     import { experimentDurationNs } from '#lib/duration.js';
+    import { verdictNumbers } from '#lib/evidence.js';
     import { COMPLIANCE_SCORE, COMPLIANCE_SCORE_LINE } from '#lib/score-names.js';
     import { concentrationNote, flagText, livenessText, rollupLines } from '#lib/starmap/style.js';
     import type { SameLine } from '#lib/starmap/same.js';
@@ -350,10 +351,7 @@
                         <li>
                             <Badge kind="verdict" value={n.state} />
                             <span>{n.nfr_id}</span>
-                            <span class="meta">
-                                threshold {n.threshold} · observed {n.observed ?? '–'} · margin
-                                {n.margin ?? '–'} · {n.experiment}
-                            </span>
+                            <span class="meta">{verdictNumbers(n)} · {n.experiment}</span>
                         </li>
                     {/each}
                 </ul>

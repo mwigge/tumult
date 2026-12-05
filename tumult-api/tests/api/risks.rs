@@ -863,7 +863,7 @@ async fn recovery_findings_and_scores_read_what_the_runs_and_records_measured() 
     let lossy = finding(&risks, "ledger", "rpo_missed");
     assert_eq!(lossy["subject"], "ledger-restore/rpo");
     assert!(
-        text(lossy, "title").contains("2.0s") && text(lossy, "title").contains("1.0s"),
+        text(lossy, "title").contains("lost 2.035s of data against an RPO of 1s"),
         "{lossy}"
     );
     let drill = finding(&risks, "payments-db", "recovery_target_missed");
@@ -871,7 +871,7 @@ async fn recovery_findings_and_scores_read_what_the_runs_and_records_measured() 
         text(drill, "title").starts_with("Manual record payments-db-failover"),
         "{drill}"
     );
-    assert!(text(drill, "detail").contains("4100.0s"), "{drill}");
+    assert!(text(drill, "detail").contains("time of 4100s"), "{drill}");
     let catalog = findings_of(&risks, "catalog");
     assert!(
         catalog
