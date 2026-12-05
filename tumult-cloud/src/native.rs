@@ -12,6 +12,9 @@ use crate::azure::ChaosClient;
 use crate::creds::{azure_token_from_env, gcp_token_from_env, region_from_env, AwsCredentials};
 use crate::gcp::ComputeClient;
 
+/// The functions of [`FUNCTIONS`] that only read the state of an experiment.
+const PROBES: &[&str] = &["aws_fis_experiment_status", "azure_chaos_status"];
+
 /// Functions `tumult-cloud` provides to the experiment runner.
 const FUNCTIONS: &[&str] = &[
     "aws_fis_start_experiment",
@@ -131,6 +134,10 @@ impl NativeExecutor for CloudExecutor {
 
     fn functions(&self) -> &'static [&'static str] {
         FUNCTIONS
+    }
+
+    fn probes(&self) -> &'static [&'static str] {
+        PROBES
     }
 
     async fn execute(&self, function: &str, args: &NativeArgs) -> Result<String, NativeError> {
@@ -266,6 +273,14 @@ mod tests {
         assert!(executor.functions().contains(&"aws_fis_start_experiment"));
         assert!(executor.functions().contains(&"azure_chaos_start"));
         assert!(executor.functions().contains(&"gcp_compute_stop_instance"));
+    }
+
+    #[test]
+    fn the_two_status_functions_are_probes() {
+        assert_eq!(
+            CloudExecutor.probes(),
+            ["aws_fis_experiment_status", "azure_chaos_status"]
+        );
     }
 
     #[tokio::test]
