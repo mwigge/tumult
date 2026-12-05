@@ -509,8 +509,8 @@ Name a DORA requirement by its registry id: `dora.art12.1` for Art. 12(1),
 [DORA score](../guides/dora-score.md#requirement-ids) explains the ids.
 
 - A DORA id the registry does not know is refused with 422, and nothing is
-  stored. The answer names the nearest registry id:
-  `'dora.art12.9' is not a requirement id of the DORA registry; did you mean 'dora.art12.1'?`.
+  stored. The answer names the id it is read as, never another row:
+  `'dora.art12.9' is not a requirement id of the DORA registry; did you mean 'dora.art12'?`.
   A reference that names no framework, such as a bare `Art. 12(1)`, is
   refused the same way. The same check runs on a draft edit, an import and
   a draft over MCP.
