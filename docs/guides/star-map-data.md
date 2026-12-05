@@ -335,7 +335,8 @@ drawer says "Known from a declaration only; not seen in telemetry."
 For a system, the drawer lists the rows behind it: runs, the gate verdict,
 objective verdicts, manual records and risks. It reads them from
 `GET /api/experiments`, `GET /api/gate/{target}`, `GET /api/posture`,
-`GET /api/manual/experiments` and `GET /api/risks`.
+`GET /api/manual/experiments` and `GET /api/risks`. The numbers of an
+objective verdict have four digits that count, as on the run page.
 
 ![The drawer of a system, scrolled to its runs, gate verdict, objective verdicts, manual records and risks](../images/3.0/screenshots/starmap-data-drawer.png)
 
