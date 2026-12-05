@@ -28,7 +28,8 @@ pub struct DryRunRequest {
 /// the CLI's `--dry-run` output, with server-derived values masked. The
 /// additive `scope` block summarizes the
 /// blast radius for the launch preview: declared note, targeted fault
-/// actions, guards and the concurrent-fault cap.
+/// actions, guards and the concurrent-fault cap. A GameDay is a 422: it
+/// starts on its own page.
 pub async fn dry_run(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
@@ -44,6 +45,7 @@ pub async fn dry_run(
         ));
     }
     let def = super::registry_or_404(&state, &req.registry_id).await?;
+    super::require_runnable(&state, &def).await?;
     match crate::runs::prepare_for_api(&def.definition_toon, &req.vars) {
         Err(e) => Ok(Json(json!({"valid": false, "error": e}))),
         Ok((resolved, injected)) => {
