@@ -59,6 +59,16 @@ In a JUnit report (`tumult report --format junit`) each objective is a test
 case. A breached `blocking` objective fails it, as it fails the run. An
 `inconclusive` objective is skipped.
 
+A run that did not recover has no recovery time, only the time it watched.
+Every report says it the same way, with that time as a lower bound:
+
+- The HTML report: `at least 29.0 s, not recovered` as the RTO measured,
+  and `at least 29.023, not recovered` in the row of the objective.
+- The summary of `tumult run` and the message of the JUnit case:
+  `observed at least 29.023, not recovered`.
+- The game-day report (R3): `at least 29.0s, not recovered` as the
+  recovery time.
+
 ## Metrics
 
 | Metric | Comes from |
