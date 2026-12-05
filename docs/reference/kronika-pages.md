@@ -44,11 +44,18 @@ an approval request that was rejected or expired.
 
 ## The scores
 
-The compliance and resilience scores run from 0 to 100 and belong to a target.
+The compliance and resilience scores run from 0 to 100.
 
-- **Compliance score** (Scores page, the gate, the digest). The latest run of
-  each experiment: pass 100, pass older than 30 days 75, failure 50, never
-  run 0. Averaged per target.
+- **Compliance score** (the Scores page, the trend on the Resilience page,
+  the gate, the drawer of the Star Map and the digest R1). Each experiment
+  scores its latest run: pass 100, pass older than 30 days 75, failure 50,
+  never run 0. A target, a unit of `org.yaml` and the company follow one
+  rule: the mean of their experiments, weighted by criticality. An
+  experiment marked `critical` in `org.yaml` counts 3 times, `high` 2
+  times, any other once. With no `org.yaml`, each experiment counts once.
+  The company score is `portfolio` in `GET /api/scores` and the top node of
+  `GET /api/scores/tree`, so both give the same number. The digest calls it
+  the portfolio score.
 - **Resilience score** (Resilience page). A continuous score from objective
   margins, discipline coverage, evidence freshness and recovery against
   target, per target and weighted by criticality.
@@ -63,6 +70,20 @@ Two more scores run from 0 to 1 and belong to one run:
   failed, the pass rate is `none` and the score is 0.
 - **Agentic score** (agentic runs). The share of contracts that passed,
   weighted by their severity.
+
+Three more numbers are shares, not scores:
+
+- **Pass rate** (the Overview, `tumult compliance` and the MCP tool
+  `tumult_compliance`). Of the runs that passed or failed, the share that
+  passed. An aborted or interrupted run is in neither part. The Overview
+  counts the runs of its window in the lake. `tumult compliance` counts the
+  journals in a folder.
+- **Recovery share** (`tumult compliance` prints it as "Recovery within
+  target", the MCP tool `tumult_compliance` as `recovery_compliance`). Of
+  the runs that measured a recovery, the share that came back within their
+  RTO. Read [Recovery over many runs](../guides/objectives.md#recovery-over-many-runs).
+- **DORA coverage** (the DORA view). How well the evidence covers each DORA
+  requirement, from 0 to 1. Read [Coverage](../guides/dora-score.md#coverage).
 
 ## Time ranges
 
@@ -147,8 +168,9 @@ Each card counts the runs that started in the range you pick:
 
 Route `/resilience`; old `/posture` links open it. Top risks with an inline
 accept, accepted risks, a coverage heatmap and radar of the four
-disciplines, an objectives heatmap coloured by margin, the compliance score
-over 14 days, the telemetry contract and the resilience score per target.
+disciplines, an objectives heatmap coloured by margin, the
+[compliance score](#the-scores) over 14 days, the telemetry contract and
+the resilience score per target.
 
 ![Resilience: objectives, telemetry contract and resilience score](../images/3.0/screenshots/posture-score.png)
 
@@ -218,7 +240,8 @@ between **Org scores** and **DORA and maturity**.
 ![Scores: one unit and its members](../images/3.0/screenshots/scores-teams.png)
 
 - **Evidence:** the latest run of each experiment, rolled up through the
-  `org.yaml` hierarchy, with coverage against expected evidence.
+  `org.yaml` hierarchy, with coverage against expected evidence. Each node
+  shows the [compliance score](#the-scores) of its experiments.
 - **API:** `GET /api/scores/tree`.
 
 ### DORA
@@ -837,7 +860,10 @@ query is read only.
 ### Reports
 
 Route `/reports`. Compliance reports R1 to R5 with their SHA-256, an
-HTML preview and a PDF download, and quick metric digests.
+HTML preview and a PDF download, and quick metric digests. R1 gives the
+[compliance score](#the-scores) of the company, of each target and of each
+domain. R1, R2, R4 and R5 end with the same note: the report holds
+evidence, and it is not a compliance verdict.
 
 ![Reports](../images/3.0/screenshots/reports.png)
 
