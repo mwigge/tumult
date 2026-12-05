@@ -95,6 +95,10 @@ Journal SHA-256: e97edc233991dfdebf733d0af92a92e83b29c9710320016b7e814cfc2c80f47
 Ingested into persistent analytics store
 ```
 
+A load that measured no request prints `no requests measured` in place
+of its numbers. A load that a guard or an interrupt ended early adds
+`cut before its planned end`.
+
 It exits `0` when the run completed and was stored, and `1` when it
 deviated, failed, halted, was interrupted or aborted, was not stored, or
 the command failed. The run is stored in `~/.tumult/lake.duckdb`
@@ -543,8 +547,9 @@ admin loads a checked file at once with `POST /api/org`. See
 
 `tumult autopilot <SUBCOMMAND>` decides the next faults by policy and
 records each decision before anything runs. Nothing is injected without
-`--execute`. Each subcommand takes `--store <STORE>`. See
-[Autopilot](autopilot.md).
+`--execute`. Each subcommand takes `--store <STORE>`. `<ID>` is the full
+id of a decision, or its first characters when they start one id only, such
+as the 8 that `status` shows. See [Autopilot](autopilot.md).
 
 | Subcommand | Flags (default) | What it does |
 |---|---|---|

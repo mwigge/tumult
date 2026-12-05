@@ -925,7 +925,9 @@ The DORA pack builds its traceability matrix from the DORA requirement
 registry, as the DORA score of `/api/dora` reads it. Each row is one
 paragraph, with its evidence status and the ids of the runs and records
 behind it. A status says what evidence is held. It is not a compliance
-verdict. Every pack also gives the kind, the RTO and the RPO of each test
+verdict. A row of status none that holds a run or a record reads
+`insufficient`: the evidence is below the threshold, or a function of the
+row has none. Every pack also gives the kind, the RTO and the RPO of each test
 of its register, and the DR detail of each manual DR record in its
 attestation appendix. The appendix names a DORA citation of a record by
 its registry id, such as `dora.art24.6`.
@@ -972,10 +974,24 @@ Route `/webhooks`, for admins. Sinks for run events.
 
 - **API:** `GET /api/webhooks`, `POST /api/webhooks`,
   `POST /api/webhooks/{id}/enable`, `POST /api/webhooks/{id}/delete`.
+- **Addresses:** a webhook may not reach loopback, private or link-local
+  addresses, and it does not follow redirects. See
+  [Webhook addresses](../operate/daemon-settings.md#webhook-addresses).
 
 ### Login
 
 Route `/login`. Sign in, and change the password at the first sign in.
+
+When a page finds that you are not signed in, it sends you here. The link
+holds the page you were on, with its filters, and you go back to it after
+you sign in. Only a path of this site counts: it starts with one `/`, not
+two, and has no backslash. Any other link, and a link back to this page,
+takes you to the Overview.
+
+A password change ends every session of the user, this one too, and
+revokes the API tokens of the user. So after the change, the page shows
+the sign-in form again with a note. Sign in with the new password, and you
+go on to the page you came from.
 
 ![Login](../images/3.0/screenshots/login.png)
 
