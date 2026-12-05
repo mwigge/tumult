@@ -87,8 +87,8 @@ form for each action:
 | [tumult-ssh](tumult-ssh.md) | Runs a command on a remote host over SSH |
 | [tumult-kubernetes](tumult-kubernetes.md) | Deletes pods, scales deployments, drains nodes, adds latency or stress inside a pod |
 | [tumult-windows](tumult-windows.md) | Kills a process, loads the CPU or blocks traffic on a Windows host |
-| tumult-net ([blog post](../blog/19-net-chaos-proxy.md)) | A TCP proxy that adds latency, limits bandwidth, splits, corrupts or cuts connections |
-| tumult-cloud ([README](https://github.com/mwigge/tumult/blob/main/tumult-cloud/README.md)) | Starts and stops AWS FIS and Azure Chaos Studio experiments, stops EC2 and GCP instances |
+| [tumult-net](tumult-net.md) | A TCP proxy that adds latency, limits bandwidth, splits, corrupts or cuts connections |
+| [tumult-cloud](tumult-cloud.md) | Starts and stops AWS FIS and Azure Chaos Studio experiments, stops EC2 and GCP instances |
 
 ### Script (11)
 
@@ -102,7 +102,7 @@ form for each action:
 | [tumult-process](tumult-process.md) | Kills, suspends or resumes a process |
 | [tumult-pumba](tumult-pumba.md) | Network faults, kills and stress for one container, through Pumba |
 | [tumult-stress](tumult-stress.md) | CPU, memory and disk load with `stress-ng` |
-| tumult-timewarp ([README](https://github.com/mwigge/tumult/blob/main/plugins/tumult-timewarp/README.md)) | Clock skew, certificate and token expiry, load on the random number generator |
+| [tumult-timewarp](tumult-timewarp.md) | Clock skew, certificate and token expiry, load on the random number generator |
 
 ## Next
 
