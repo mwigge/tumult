@@ -81,7 +81,7 @@ pub use validate::{cmd_discover, cmd_validate};
 
 // Crate-internal helpers referenced by sibling submodules via `super::…`.
 pub(crate) use init::print_dry_run;
-pub(crate) use validate::validate_path_no_symlink;
+pub(crate) use validate::{check_experiment, read_experiment, validate_path_no_symlink};
 
 #[cfg(test)]
 pub(crate) use tumult_exec::native_registry;
