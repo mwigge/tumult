@@ -1,10 +1,9 @@
 //! Journal export and metric-trend command handlers.
 
-use std::fmt::Write as _;
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
-use tumult_lake::{RecoveryMetric, RecoveryTrend};
+use tumult_lake::{QueryRow, RecoveryMetric, RecoveryTrend};
 
 use super::ExportFormat;
 
@@ -200,12 +199,78 @@ fn load_in_scope(
     Ok(count)
 }
 
-/// One line of a table: each cell in a column 20 wide.
-fn table_line(cells: &[String]) -> String {
-    cells.iter().fold(String::new(), |mut line, cell| {
-        let _ = write!(line, "{cell:<20}");
-        line
-    })
+/// The widest line of a trend table, in characters: it fits a terminal of
+/// 100 columns.
+const TABLE_WIDTH: usize = 100;
+
+/// The space between two columns of a trend table.
+const GAP: &str = "  ";
+
+/// The characters of a run id that a trend table shows. A run id is a
+/// UUID, and its first 8 characters tell the runs of a trend apart.
+/// `--format json` has the whole id.
+const SHORT_ID: usize = 8;
+
+/// The lines of a table of `rows` under `headers`, the title last: each
+/// column as wide as its widest cell, [`GAP`] apart. The title is cut, and
+/// ends with `…`, so that a line fits [`TABLE_WIDTH`].
+fn table_lines(headers: &[&str], rows: &[Vec<String>]) -> Vec<String> {
+    let header: Vec<String> = headers.iter().map(|h| (*h).to_string()).collect();
+    let mut widths: Vec<usize> = header.iter().map(|h| h.chars().count()).collect();
+    for row in rows {
+        for (width, cell) in widths.iter_mut().zip(row) {
+            *width = (*width).max(cell.chars().count());
+        }
+    }
+    let title = widths.len() - 1;
+    let others: usize = widths[..title].iter().map(|w| w + GAP.len()).sum();
+    let room = TABLE_WIDTH
+        .saturating_sub(others)
+        .max(header[title].chars().count());
+    widths[title] = widths[title].min(room);
+
+    let line = |cells: &[String]| {
+        let cells: Vec<String> = cells
+            .iter()
+            .zip(&widths)
+            .map(|(cell, &width)| format!("{:<width$}", cut(cell, width)))
+            .collect();
+        cells.join(GAP).trim_end().to_string()
+    };
+    let rule: Vec<String> = widths.iter().map(|&w| "-".repeat(w)).collect();
+    let mut lines = vec![line(&header), rule.join(GAP)];
+    lines.extend(rows.iter().map(|row| line(row)));
+    lines
+}
+
+/// `text`, cut to `width` characters. When it is cut, its last character
+/// is `…`.
+fn cut(text: &str, width: usize) -> String {
+    if text.chars().count() <= width {
+        return text.to_string();
+    }
+    let mut cut: String = text.chars().take(width.saturating_sub(1)).collect();
+    cut.push('…');
+    cut
+}
+
+/// When a run started, in UTC, to the second.
+fn started(started_at_ns: i64) -> String {
+    chrono::DateTime::from_timestamp_nanos(started_at_ns)
+        .format("%Y-%m-%d %H:%M:%S")
+        .to_string()
+}
+
+/// The first [`SHORT_ID`] characters of the id of a run.
+fn short_id(id: &str) -> String {
+    id.chars().take(SHORT_ID).collect()
+}
+
+/// The start of the run of a row of [`trend_queries`], in nanoseconds.
+fn start_of(row: &QueryRow) -> Result<i64> {
+    row[4]
+        .parse()
+        .with_context(|| format!("the start of {} is no number: {}", row[0], row[4]))
 }
 
 /// The number of runs, the smallest, the largest and the mean of `values`.
@@ -234,8 +299,16 @@ fn measured_values(trend: &RecoveryTrend) -> Vec<f64> {
         .collect()
 }
 
-/// The lines that count the runs a recovery trend of `metric` left out.
-fn left_out_lines(metric: RecoveryMetric, trend: &RecoveryTrend) -> Vec<String> {
+/// The runs of the `runs` in the store that a recovery trend has no point
+/// or count of: the runs with no objective it can read, such as a run with
+/// no RTO target for a margin of the RTO.
+fn without_objective(trend: &RecoveryTrend, runs: usize) -> usize {
+    runs.saturating_sub(trend.points.len() + trend.no_outage + trend.not_measured)
+}
+
+/// The lines that count the runs a recovery trend of `metric` left out,
+/// of the `runs` in the store.
+fn left_out_lines(metric: RecoveryMetric, trend: &RecoveryTrend, runs: usize) -> Vec<String> {
     let objective = if metric.is_rto() { "RTO" } else { "RPO" };
     let mut lines = Vec::new();
     if trend.no_outage > 0 {
@@ -246,6 +319,10 @@ fn left_out_lines(metric: RecoveryMetric, trend: &RecoveryTrend) -> Vec<String> 
             "{} run(s) measured no {objective}",
             trend.not_measured
         ));
+    }
+    let without = without_objective(trend, runs);
+    if without > 0 {
+        lines.push(format!("{without} run(s) have no {objective} objective"));
     }
     lines
 }
@@ -258,7 +335,6 @@ fn print_column_trend(
     points_sql: &str,
     summary_sql: &str,
 ) -> Result<()> {
-    let columns = store.query_columns(points_sql)?;
     let rows = store.query(points_sql)?;
 
     if rows.is_empty() {
@@ -267,10 +343,19 @@ fn print_column_trend(
     }
 
     crate::outln!("Trend: {} ({} data points)\n", metric, rows.len());
-    crate::outln!("{}", table_line(&columns));
-    crate::outln!("{}", "-".repeat(columns.len() * 20));
+    let mut cells = Vec::with_capacity(rows.len());
     for row in &rows {
-        crate::outln!("{}", table_line(row));
+        cells.push(vec![
+            started(start_of(row)?),
+            short_id(&row[0]),
+            row[2].clone(),
+            row[3].clone(),
+            row[1].clone(),
+        ]);
+    }
+    let headers = ["started (UTC)", "run", "status", metric, "title"];
+    for line in table_lines(&headers, &cells) {
+        crate::outln!("{line}");
     }
 
     let summary = store.query(summary_sql)?;
@@ -287,10 +372,11 @@ fn print_column_trend(
 }
 
 /// Print a recovery trend: a table of its points, oldest first, the
-/// summary of the values they measured, and the runs it left out.
-fn print_recovery_trend(metric: RecoveryMetric, trend: &RecoveryTrend) {
+/// summary of the values they measured, and the runs it left out of the
+/// `runs` in the store.
+fn print_recovery_trend(metric: RecoveryMetric, trend: &RecoveryTrend, runs: usize) {
     print_recovery_points(metric, trend);
-    for line in left_out_lines(metric, trend) {
+    for line in left_out_lines(metric, trend, runs) {
         crate::outln!("{line}");
     }
 }
@@ -305,30 +391,27 @@ fn print_recovery_points(metric: RecoveryMetric, trend: &RecoveryTrend) {
         return;
     }
     crate::outln!("Trend: {name} ({} data points)\n", trend.points.len());
-    let columns = [
-        "experiment_id",
-        "title",
-        "status",
-        name,
-        "started_at_ns",
-        "note",
-    ];
-    crate::outln!("{}", table_line(&columns.map(String::from)));
-    crate::outln!("{}", "-".repeat(columns.len() * 20));
-    for point in &trend.points {
-        let (value, note) = match point.bound {
-            Some(bound) => (format!("{bound} {:.4}", point.value), "not recovered"),
-            None => (format!("{:.4}", point.value), ""),
-        };
-        let cells = [
-            point.experiment_id.clone(),
-            point.title.clone(),
-            point.status.clone(),
-            value,
-            point.started_at_ns.to_string(),
-            note.to_string(),
-        ];
-        crate::outln!("{}", table_line(&cells));
+    let rows: Vec<Vec<String>> = trend
+        .points
+        .iter()
+        .map(|point| {
+            let (value, note) = match point.bound {
+                Some(bound) => (format!("{bound} {:.4}", point.value), "not recovered"),
+                None => (format!("{:.4}", point.value), ""),
+            };
+            vec![
+                started(point.started_at_ns),
+                short_id(&point.experiment_id),
+                point.status.clone(),
+                value,
+                note.to_string(),
+                point.title.clone(),
+            ]
+        })
+        .collect();
+    let headers = ["started (UTC)", "run", "status", name, "note", "title"];
+    for line in table_lines(&headers, &rows) {
+        crate::outln!("{line}");
     }
     crate::outln!();
     let measured = measured_values(trend);
@@ -382,9 +465,7 @@ fn json_column_trend(
         let value: f64 = row[3]
             .parse()
             .with_context(|| format!("the {metric} of {} is no number: {}", row[0], row[3]))?;
-        let started_at_ns: i64 = row[4]
-            .parse()
-            .with_context(|| format!("the start of {} is no number: {}", row[0], row[4]))?;
+        let started_at_ns = start_of(&row)?;
         points.push(json_point(&row[0], &row[1], &row[2], started_at_ns, value).into());
         values.push(value);
     }
@@ -393,11 +474,12 @@ fn json_column_trend(
     Ok(())
 }
 
-/// The points, the summary and the runs left out of a recovery trend, as
-/// JSON. A point says whether its run recovered (the RTO only), and the
-/// bound of a run that did not.
+/// The points, the summary and the runs left out of a recovery trend over
+/// `runs` runs, as JSON. A point says whether its run recovered (the RTO
+/// only), and the bound of a run that did not.
 fn json_recovery_trend(
     recovery: &RecoveryTrend,
+    runs: usize,
     trend: &mut serde_json::Map<String, serde_json::Value>,
 ) {
     let points = recovery.points.iter().map(|p| {
@@ -420,6 +502,10 @@ fn json_recovery_trend(
     trend.insert("summary".into(), json_summary(&measured_values(recovery)));
     trend.insert("runs_without_outage".into(), recovery.no_outage.into());
     trend.insert("runs_not_measured".into(), recovery.not_measured.into());
+    trend.insert(
+        "runs_without_objective".into(),
+        without_objective(recovery, runs).into(),
+    );
 }
 
 /// Print the trend of `series` over the runs in `scope` as JSON: what it
@@ -446,7 +532,8 @@ fn print_json_trend(
             json_column_trend(store, metric, points_sql, &mut trend)?;
         }
         Series::Recovery(recovery) => {
-            json_recovery_trend(&store.recovery_trend(*recovery)?, &mut trend);
+            let runs = store.experiment_count()?;
+            json_recovery_trend(&store.recovery_trend(*recovery)?, runs, &mut trend);
         }
     }
     crate::outln!("{}", serde_json::to_string_pretty(&trend)?);
@@ -487,7 +574,8 @@ pub fn cmd_trend(
             print_column_trend(&store, metric, points_sql, summary_sql)
         }
         Series::Recovery(recovery) => {
-            print_recovery_trend(recovery, &store.recovery_trend(recovery)?);
+            let runs = store.experiment_count()?;
+            print_recovery_trend(recovery, &store.recovery_trend(recovery)?, runs);
             Ok(())
         }
     }

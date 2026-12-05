@@ -156,6 +156,23 @@ the store when no folder is given. The tables are in the
 | `--last <LAST>` | Summary of the last N runs (1 when there is no `--query`) |
 | `--all` | Summary of the whole store |
 
+The first line says what the command reads: `Reading the store: 8 run(s)`,
+or `Loaded 5 journal(s) into analytics store` for journal files.
+
+`--query` prints the names of the columns, the rows split by tabs, and the
+number of rows. A number prints its digits. A date and a time print in ISO
+form, such as `2026-01-02` and `2026-01-01 10:00:00`; a time with a zone
+prints in UTC. A list prints as `[1, 2]` and a struct as `{'a': 1}`. A
+text inside a list or a struct is quoted.
+
+The query only reads. It runs on the store opened read-only, or on the
+journal files loaded into memory, and it can read no file of the host and
+no network. A query that writes, changes the schema or a setting, or holds
+more than one statement is refused. A word inside a string, a quoted name
+or a comment does not count, so `WHERE probe_name = 'load.latency_p95_ms'`
+works. A `;` counts even inside a string: it reads as a second statement.
+A query with a Unicode space, such as a no-break space, is refused.
+
 The summary of more than one run and the summary of the store give the
 pass rate: the share of the runs that passed among the runs that passed or
 failed. An aborted or interrupted run proves nothing, so it is in neither
@@ -238,6 +255,12 @@ journal files. It reads the files, not the store.
 | `--target <TARGET>` | all runs | Only runs on this target: the system or technology the journal names, whole name, any case |
 | `--format <FORMAT>` | `text` | `text`, or `json`: the points with their flags, and the counts |
 
+The text is a table with one row per run, oldest first: when the run
+started (UTC), the first 8 characters of its run id, its status, the
+value and its title. The table fits 100 columns, so a long title is cut
+and ends with `…`. The JSON has the whole run id and the start in
+nanoseconds (`started_at_ns`).
+
 The RTO and RPO metrics come from the objectives of each run. A margin is
 the target minus what the run measured, so a margin below zero is a
 breach.
@@ -247,6 +270,13 @@ breach.
   margin. The summary leaves it out.
 - A run that saw no outage, or measured no RTO or RPO, is no point. The
   last lines count it.
+- A run with no RTO or RPO objective is no point either, and the last
+  line counts it too. A margin needs the target, so a run without
+  `rto_target_s` or `rpo_target_s` has no margin. So, as in the pass
+  rate, every run is counted once.
+
+In the JSON the counts are `runs_without_outage`, `runs_not_measured` and
+`runs_without_objective`.
 
 ## tumult init
 
@@ -466,7 +496,7 @@ services and journals in the store. Each subcommand takes `--format`
 |---|---|---|
 | `query` | `--kind <KIND>`, `--filter <FILTER>` | List the nodes of one kind, such as `experiment`, `fault`, `service` or `journal`; the filter matches the label, any case |
 | `neighbors` | `--node <NODE>`, `--rel <REL>`, `--depth` (`1`) | Show the nodes around one node, such as `exp:My experiment`, along one relation when `--rel` is given |
-| `coverage-gaps` | `--framework <FRAMEWORK>`, `--domain <DOMAIN>`, `--refresh` | List actions no tested run has used. `--refresh` also writes the gaps into the store, which takes the write lock |
+| `coverage-gaps` | `--framework <FRAMEWORK>`, `--domain <DOMAIN>`, `--refresh` | List the faults of the catalog, script and native, that no tested run has used. With no script plugin found, a hint names the folders looked in. `--refresh` also writes the gaps into the store, which takes the write lock |
 
 ## tumult topology
 
@@ -477,12 +507,12 @@ compliance lineage and the next faults to inject. Each subcommand except
 
 | Subcommand | Flags (default) | What it does |
 |---|---|---|
-| `import <PATH>` | | Read a topology TOML (services and `depends_on`) into the store. It replaces the declared services and edges: a service the file leaves out is no longer declared |
+| `import <PATH>` | | Read a topology TOML (services and `depends_on`) into the store. It replaces the declared services and edges: a service the file leaves out is no longer declared. A key it does not know is an error that names the key, its line and the keys allowed |
 | `discover-k8s` | `--namespace` (repeat; all but `kube-system`), `--output <OUTPUT>` | Propose a topology TOML from the Services of a live cluster. Never writes the store |
 | `suggest` | `--range` (`7d`, or `15m`, `1h`, `6h`, `24h`, `14d`, `30d`), `--output <OUTPUT>`, `--daemon-url <DAEMON_URL>` | Propose a topology TOML from the calls between services: the declared topology, plus each call it does not declare with its counts. Asks the daemon when one is set, else reads a stopped lake. Never writes the store |
 | `map` | `--framework`, `--control`, `--format` (`text`, or `mermaid`, `json`), `--no-recommend`, `--limit` (`3`) | Draw the service map with its compliance state |
 | `lineage` | `--framework`, `--control`, `--service`, `--format` (`text`, or `json`) | Show which service gives evidence for which article |
-| `recommend` | `--framework`, `--limit` (`3`), `--format` (`text`, or `json`) | Rank the next fault injections, with reasons |
+| `recommend` | `--framework`, `--limit` (`3`), `--format` (`text`, or `json`) | Rank the next fault injections, with reasons. Each names a fault that fits its service and says why; a service that no fault fits is listed apart |
 
 A suggestion is never evidence. An edge is declared only after a person
 reads the file and imports it with `topology import`, which replaces the
@@ -513,8 +543,9 @@ admin loads a checked file at once with `POST /api/org`. See
 
 `tumult autopilot <SUBCOMMAND>` decides the next faults by policy and
 records each decision before anything runs. Nothing is injected without
-`--execute`. Each subcommand takes `--store <STORE>`. See
-[Autopilot](autopilot.md).
+`--execute`. Each subcommand takes `--store <STORE>`. `<ID>` is the full
+id of a decision, or its first characters when they start one id only, such
+as the 8 that `status` shows. See [Autopilot](autopilot.md).
 
 | Subcommand | Flags (default) | What it does |
 |---|---|---|

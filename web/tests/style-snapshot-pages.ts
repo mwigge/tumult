@@ -639,6 +639,17 @@ const verify = async (page: Page) => {
     await expect(page.locator('.verdict')).toBeVisible();
 };
 
+/** Sign in with a one-time password, set a new one, and wait for the note. */
+const changePassword = async (page: Page) => {
+    await page.getByLabel('Username').fill('bob');
+    await page.getByLabel('Password', { exact: true }).fill('a one-time password');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await page.getByLabel('New password', { exact: true }).fill('a new password of bob');
+    await page.getByLabel('Confirm new password').fill('a new password of bob');
+    await page.getByRole('button', { name: 'Set new password' }).click();
+    await expect(page.getByRole('status')).toBeVisible();
+};
+
 const logs: LogRow[] = [
     {
         ts_ns: NOW_NS - HOUR_NS,
@@ -819,6 +830,16 @@ export const STATES: SnapshotPage[] = [
         heading: 'Trace',
         shows: 'its data on the way',
         api: { '/api/traces/t-1': PENDING },
+    }),
+    stateOf('login', {
+        name: 'login-changed',
+        path: '/login',
+        shows: 'the note after a password change',
+        api: {
+            '/api/auth/login': { username: 'bob', role: 'viewer', must_change: true },
+            '/api/auth/change-password': { changed: true },
+        },
+        open: changePassword,
     }),
 ];
 

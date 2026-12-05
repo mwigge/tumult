@@ -249,7 +249,8 @@ fn a_trend_of_the_rto_of_real_runs_marks_the_run_that_did_not_recover() {
         .find(|line| line.contains("Never back"))
         .unwrap_or_else(|| panic!("{text}"));
     assert!(never.contains(" at least "), "{text}");
-    assert!(never.trim_end().ends_with("not recovered"), "{text}");
+    // The note comes before the title, the last column.
+    assert!(never.ends_with("  not recovered  Never back"), "{text}");
     assert!(text.ends_with("\n1 run(s) saw no outage\n"), "{text}");
 }
 
