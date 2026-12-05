@@ -8432,8 +8432,11 @@ dependencies = [
 name = "tumult-otlp"
 version = "3.0.8"
 dependencies = [
+ "opentelemetry",
  "opentelemetry-proto",
+ "opentelemetry_sdk",
  "serde_json",
+ "tempfile",
  "tracing",
  "tumult-core",
  "tumult-lake",
