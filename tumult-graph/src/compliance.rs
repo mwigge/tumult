@@ -282,6 +282,24 @@ mod tests {
         }
     }
 
+    /// A node of the table lists the rows of its article and no other.
+    #[test]
+    fn a_table_article_node_lists_the_rows_of_its_article() {
+        let rows = |id: &str| {
+            let nodes = compliance_article_nodes();
+            let node = nodes.into_iter().find(|n| n.id == id).unwrap();
+            node.attrs["rows"].clone()
+        };
+        assert_eq!(
+            rows("compliance:DORA/Art.5"),
+            serde_json::json!(["dora.art5.2"])
+        );
+        assert_eq!(
+            rows("compliance:DORA/RTS2024/1774Art.40"),
+            serde_json::json!(["rts1774.art40"])
+        );
+    }
+
     #[test]
     fn a_row_id_falls_under_the_node_of_its_paragraph_or_article() {
         for (id, node) in [

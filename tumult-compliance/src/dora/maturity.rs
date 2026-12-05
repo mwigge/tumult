@@ -1508,6 +1508,16 @@ mod tests {
         assert!(!tlpt_fails("tlpt"));
     }
 
+    /// A blocked-by reason names the evidence of the gating row.
+    #[test]
+    fn a_gating_row_is_named_by_its_evidence() {
+        let noun = |id: &str| gating_noun(tumult_core::compliance::requirement(id).unwrap());
+        assert_eq!(noun("dora.art11.6.sub2"), "switchover-test");
+        assert_eq!(noun("dora.art11.6.switchover"), "switchover-test");
+        assert_eq!(noun("rts1774.art40"), "restore-test");
+        assert_eq!(noun("dora.art24.6"), "test");
+    }
+
     /// An org file may name a house row by an old id. The gate reads it
     /// as the row of today, which records cite by its id of today.
     #[test]
