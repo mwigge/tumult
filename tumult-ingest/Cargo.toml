@@ -61,6 +61,9 @@ flatbuffers.workspace = true
 tumult-otel = { path = "../tumult-otel" }
 # `EnvGuard` for the tests that read configuration from the environment.
 tumult-test-utils = { path = "../tumult-test-utils", default-features = false }
+# The check and the providers of the daemon, for the run queue tests.
+tumult-exec = { path = "../tumult-exec" }
+tumult-plugin = { path = "../tumult-plugin" }
 
 [[example]]
 name = "otap_probe"

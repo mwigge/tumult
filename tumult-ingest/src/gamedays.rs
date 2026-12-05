@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
-use tumult_lake::{rollback_status, run_state, Store};
+use tumult_lake::{rollback_status, run_state, Reader, Store};
 
 use crate::approvals::Tier;
 use crate::execution_policy::classify_execution;
@@ -120,6 +120,12 @@ async fn advance_one(
     if children.last().is_some_and(|c| !is_terminal(c)) {
         return Ok(0); // current step still executing (or parked for approval)
     }
+    if children.is_empty() {
+        if let Err(reason) = check_every_step(&reader, runs, &steps) {
+            fail_parent(ingest, &parent_id, reason).await?;
+            return Ok(0);
+        }
+    }
 
     // Enqueue the next step through the normal run path.
     let registry_id = steps[children.len()]["registry_id"]
@@ -197,6 +203,33 @@ async fn advance_one(
         .await
         .map_err(|e| e.to_string())?;
     Ok(1)
+}
+
+/// The check of every experiment of a campaign, as each run of them gets
+/// it, before the first one starts. The error names the experiment that
+/// fails it.
+fn check_every_step(reader: &Reader, runs: &RunQueue, steps: &[Value]) -> Result<(), String> {
+    for step in steps {
+        let registry_id = step["registry_id"].as_str().unwrap_or_default();
+        let def = reader
+            .registry_definition(registry_id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("campaign step registry row {registry_id} missing"))?;
+        runs.check_definition(&def.definition_toon, &HashMap::new())
+            .map_err(|e| format!("experiment '{}' ({registry_id}): {e}", def.name))?;
+    }
+    Ok(())
+}
+
+/// Fail a campaign that did not start, with `reason`.
+async fn fail_parent(ingest: &IngestWriter, parent_id: &str, reason: String) -> Result<(), String> {
+    let id = parent_id.to_string();
+    ingest
+        .write(crate::Batch::Exec(Box::new(move |writer| {
+            writer.fail_run(&id, &reason).map_err(|e| e.to_string())
+        })))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Whether a child run is done (any terminal state counts — the campaign
