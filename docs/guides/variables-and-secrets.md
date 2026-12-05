@@ -71,7 +71,8 @@ is skipped, with a warning. `native` steps get none.
 
 `tumult validate` refuses a `${...}` that nothing fills, so no run sends one
 to a step as it stands. Give it the values of the run:
-`tumult validate --var name=value experiment.toon`.
+`tumult validate --var name=value experiment.toon`. `tumult run` makes the
+same check before its first step.
 
 - With a `--var`, a `configuration` or a `secrets` section, every `${...}`
   needs a value, as in the run. A declared entry fills its `${config.*}` or
