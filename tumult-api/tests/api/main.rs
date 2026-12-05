@@ -41,6 +41,7 @@ mod query;
 mod real_runs;
 mod recovery;
 mod reports;
+mod reports_page;
 mod risks;
 mod runs;
 mod runs_list;
