@@ -12,7 +12,7 @@ Short notes for each release: what is new and what to do before you upgrade.
 
 | Version | Date | In one line |
 |---|---|---|
-| [3.0.8](3.0.8.md) | 2026-12-02 | A fuller Star Map, built by rules with no model: databases and vendor APIs, every function of the register and deployments with their liveness, plus DORA Art. 8 |
+| [3.0.8](3.0.8.md) | 2026-12-03 | A fuller Star Map, built by rules with no model: databases and vendor APIs, every function of the register and deployments with their liveness, plus DORA Art. 8 |
 | [3.0.7](3.0.7.md) | 2026-12-01 | A safe lake: one writer, a copy before each upgrade, bound SQL values and one pass rate everywhere |
 | [3.0.6](3.0.6.md) | 2026-11-30 | Security fix: the SQL guard of the ask endpoint checks every table a query names |
 | [3.0.5](3.0.5.md) | 2026-11-25 | One standard look for Krönika, with readable colours in light and dark, even sizes, a phone layout and keyboard access |
