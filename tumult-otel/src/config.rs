@@ -42,6 +42,8 @@ impl TelemetryConfig {
     ///
     /// `otlp_headers` starts `None`; the `OTEL_EXPORTER_OTLP_HEADERS` env var
     /// is read by the exporter builders themselves (explicit config wins).
+    /// So is `OTEL_EXPORTER_OTLP_CERTIFICATE`, the CA file of an `https`
+    /// endpoint.
     #[must_use]
     pub fn from_env() -> Self {
         Self {

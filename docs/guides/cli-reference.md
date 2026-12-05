@@ -95,13 +95,29 @@ Journal SHA-256: e97edc233991dfdebf733d0af92a92e83b29c9710320016b7e814cfc2c80f47
 Ingested into persistent analytics store
 ```
 
-It exits `0` when the run completed, and `1` when it deviated, failed,
-halted, was interrupted or aborted, or the command failed. The run is
-stored in `~/.tumult/lake.duckdb` (`TUMULT_LAKE_PATH` moves it). With
-`TUMULT_DAEMON_URL` set, the journal goes to the daemon instead
-(`POST /api/import/journal`, with `TUMULT_DAEMON_TOKEN` as the bearer
-token); when no daemon answers, the CLI writes the store itself. The file
-format is in [Experiment format](experiment-format.md).
+It exits `0` when the run completed and was stored, and `1` when it
+deviated, failed, halted, was interrupted or aborted, was not stored, or
+the command failed. The run is stored in `~/.tumult/lake.duckdb`
+(`TUMULT_LAKE_PATH` moves it). With `TUMULT_DAEMON_URL` set, the journal
+goes to the daemon instead (`POST /api/import/journal`, with
+`TUMULT_DAEMON_TOKEN` as the bearer token). When no daemon answers at that
+address, the CLI writes the store itself. It does not write the store when
+the daemon refuses the journal, such as for a token without the right
+role, or when the CLI cannot trust the daemon over TLS. The file format is
+in [Experiment format](experiment-format.md).
+
+A run that was meant to be stored and was not still writes its journal.
+One line on stderr says why, and where the journal is:
+
+```text
+the run was not stored: daemon rejected journal import: HTTP 403 Forbidden: insufficient role. Its journal is at journal.toon
+```
+
+A deviation and a run that was not stored both exit `1`, and that line
+tells them apart. A run that deviated and was not stored ends with the
+error of its status, and the line still says that it was not stored.
+`--no-ingest` and `--baseline-mode only` store nothing on purpose, so the
+exit code is that of the run.
 
 ## tumult validate
 
@@ -190,7 +206,8 @@ in journal files for one regulation. The mapping is in
 | `--framework <FRAMEWORK>` | `dora`, `nis2`, `pci-dss`, `iso-22301`, `iso-27001`, `soc2` or `basel-iii` |
 | `--sources` | List each mapped control with its source URL and the date it was checked. Needs no journals |
 
-The summary gives the pass rate and the recovery share. The pass rate is
+The summary gives the pass rate and the recovery share. Neither is the
+[compliance score](../reference/kronika-pages.md#the-scores). The pass rate is
 the share of the runs that passed among the runs that passed or failed.
 An aborted or interrupted run proves nothing, so it is in neither part.
 The line says how many runs passed, failed or prove nothing. When no run
@@ -441,7 +458,7 @@ the service files are in [Production deployment](production-deployment.md).
 
 | Flag | Default | What it does |
 |---|---|---|
-| `--transport <TRANSPORT>` | `stdio` | `stdio` for a local agent, `http` for the network |
+| `--transport <TRANSPORT>` | `stdio` | `stdio` for a local agent, `http` (Streamable HTTP at `/mcp`) for the network |
 | `--host <HOST>` | `127.0.0.1` | Bind address. Another address needs `--token` or `--auth-config` |
 | `--port <PORT>` | `3100` | Port of the HTTP transport |
 | `--health-port <HEALTH_PORT>` | port + 1 | Port of `GET /health` |
@@ -559,6 +576,9 @@ tumult gate payments-api --min-score 70 --max-age-days 30 --env prod
 | `--fail-on <FAIL_ON>` | `fail` | `fail`, `warn` or `never`: which verdicts exit non-zero |
 | `--json` | off | Print the daemon's JSON answer |
 
+The score is the [compliance score](../reference/kronika-pages.md#the-scores)
+of the target, the number the drawer of the Star Map and the digest R1
+show for it.
 The verdict is `fail` below the score or with no run, `warn` on stale
 evidence or a failed experiment, and `pass` otherwise. The command exits
 `0` when the verdict passes `--fail-on`, and `1` when it does not or when
@@ -690,13 +710,16 @@ command asks the daemon (`GET /api/topology/suggest`) instead.
 | `TUMULT_PLUGIN_PATH` | More script plugin folders, split by `:` |
 | `TUMULT_DAEMON_URL` | Daemon for `run`, `gate`, `perf`, `manual` and `topology suggest`, such as `http://localhost:4318` |
 | `TUMULT_DAEMON_TOKEN` | `kro_` API token sent to that daemon |
+| `TUMULT_DAEMON_CA_FILE` | PEM file of the CA of a daemon on `https://` with a private CA. Trusted as well as the system store; see [Clients of a TLS daemon](production-deployment.md#clients-of-a-tls-daemon) |
 | `TUMULT_TRACE_UI_BASE` | Default of `report --trace-ui-base` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Where traces, metrics and logs go. Unset: they are not sent |
+| `OTEL_EXPORTER_OTLP_CERTIFICATE` | PEM file of the CA of an `https://` endpoint. Trusted in place of the system store |
 | `OTEL_SERVICE_NAME` | Service name of the telemetry. Default `tumult` |
 | `TUMULT_OTEL_ENABLED` | `false` or `0` turns telemetry off. Default `true` |
 | `TUMULT_OTEL_CONSOLE` | `true` also prints spans to the console. Default `false` |
 | `RUST_LOG`, `TUMULT_LOG_FORMAT` | Log level and format; see [Logging](logging.md) |
 | `TUMULT_MCP_TOKEN`, `TUMULT_MCP_AUTH_CONFIG` | Auth of the MCP server; `--token` and `--auth-config` set them |
+| `TUMULT_MCP_ALLOWED_ORIGINS` | More browser origins the MCP server takes over HTTP, separated by commas; see [Clients and origins](mcp-guide.md#clients-and-origins) |
 | `CLAUDE_CODE_BIN`, `CODEX_BIN` | Path of an agent binary for `recommend` and `agents` |
 | `TUMULT_CLICKHOUSE_URL` | Deprecated: `run` writes to ClickHouse instead of the store |
 | Your own names | Read by the `configuration` and `secrets` blocks of an experiment |

@@ -1,0 +1,122 @@
+//! The HTTP client of every command that asks the daemon: the journal of
+//! `run`, the target version of a run, `gate`, `perf`, `manual` and
+//! `topology suggest`.
+//!
+//! It trusts the system store and the web roots built into the binary.
+//! When `TUMULT_DAEMON_CA_FILE` names a PEM file, it trusts the CA
+//! certificates in that file as well: a daemon with a certificate from a
+//! private CA. When the daemon certificate is refused, the error gives the
+//! reason and what to do.
+
+use std::path::Path;
+use std::time::Duration;
+
+use anyhow::{bail, Context, Result};
+use rustls::CertificateError;
+use tumult_otel::logging::err_sources;
+
+/// Env var naming a PEM file of CA certificates the client trusts as well
+/// as the system store.
+const CA_FILE_ENV: &str = "TUMULT_DAEMON_CA_FILE";
+
+/// What to do when the daemon certificate comes from an unknown CA.
+const UNKNOWN_ISSUER_HINT: &str = "the daemon certificate is not signed by a CA this client \
+     trusts; set TUMULT_DAEMON_CA_FILE to the PEM file of its CA";
+
+/// What to do when the daemon certificate is for another host.
+const WRONG_HOST_HINT: &str = "the daemon certificate does not name the host of the daemon \
+     URL; use a host name or address that the certificate names";
+
+/// A client for the daemon API whose requests time out after `timeout`.
+///
+/// # Errors
+///
+/// Returns an error when the file of `TUMULT_DAEMON_CA_FILE` cannot be
+/// read or holds no certificate, or when the client cannot be built.
+pub(crate) fn client(timeout: Duration) -> Result<reqwest::Client> {
+    let mut builder = reqwest::Client::builder().timeout(timeout);
+    for certificate in private_ca()? {
+        builder = builder.add_root_certificate(certificate);
+    }
+    builder.build().context("failed to build HTTP client")
+}
+
+/// The certificates in the file of `TUMULT_DAEMON_CA_FILE`; none when it
+/// is unset or empty.
+fn private_ca() -> Result<Vec<reqwest::Certificate>> {
+    let Some(path) = std::env::var_os(CA_FILE_ENV).filter(|path| !path.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    let path = Path::new(&path);
+    let pem = std::fs::read(path)
+        .with_context(|| format!("{CA_FILE_ENV}: cannot read {}", path.display()))?;
+    let certificates = reqwest::Certificate::from_pem_bundle(&pem)
+        .with_context(|| format!("{CA_FILE_ENV}: cannot parse {}", path.display()))?;
+    if certificates.is_empty() {
+        bail!("{CA_FILE_ENV}: {} holds no PEM certificate", path.display());
+    }
+    Ok(certificates)
+}
+
+/// Why a request to the daemon got no answer: the cause chain, without the
+/// URL, which may carry credentials. When the daemon certificate was
+/// refused, what to do follows the reason.
+pub(crate) fn transport_error(error: reqwest::Error) -> String {
+    let hint = refused_certificate(&error).and_then(hint_for);
+    let chain = err_sources(&error.without_url()).to_string();
+    match hint {
+        Some(hint) => format!("{chain}: {hint}"),
+        None => chain,
+    }
+}
+
+/// Whether TLS stopped the request: the daemon certificate was refused, or
+/// the handshake failed. A daemon is there, then: it was not trusted.
+pub(crate) fn failed_in_tls(error: &reqwest::Error) -> bool {
+    let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(error);
+    while let Some(current) = cause {
+        if as_rustls_error(current).is_some() {
+            return true;
+        }
+        cause = current.source();
+    }
+    false
+}
+
+/// The reason rustls gave for refusing the daemon certificate, when that
+/// is somewhere in the causes of `error`.
+fn refused_certificate<'a>(
+    error: &'a (dyn std::error::Error + 'static),
+) -> Option<&'a CertificateError> {
+    let mut cause = Some(error);
+    while let Some(current) = cause {
+        if let Some(rustls::Error::InvalidCertificate(reason)) = as_rustls_error(current) {
+            return Some(reason);
+        }
+        cause = current.source();
+    }
+    None
+}
+
+/// `error` as a rustls error, also when an I/O error carries it. The TLS
+/// connector wraps the I/O error of the handshake in another one, and the
+/// `source` of an I/O error skips the error it carries.
+fn as_rustls_error<'a>(error: &'a (dyn std::error::Error + 'static)) -> Option<&'a rustls::Error> {
+    if let Some(found) = error.downcast_ref::<rustls::Error>() {
+        return Some(found);
+    }
+    let carried = error.downcast_ref::<std::io::Error>()?.get_ref()?;
+    as_rustls_error(carried)
+}
+
+/// What to do about a certificate refused for `reason`, when there is a
+/// plain answer.
+fn hint_for(reason: &CertificateError) -> Option<&'static str> {
+    match reason {
+        CertificateError::UnknownIssuer => Some(UNKNOWN_ISSUER_HINT),
+        CertificateError::NotValidForName | CertificateError::NotValidForNameContext { .. } => {
+            Some(WRONG_HOST_HINT)
+        }
+        _ => None,
+    }
+}

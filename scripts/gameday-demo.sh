@@ -11,7 +11,7 @@
 #
 # What happens:
 #   1. Starts chaos targets (PostgreSQL, Redis, Kafka, SSH)
-#   2. Starts tumult-mcp server (HTTP/SSE on :3100)
+#   2. Starts tumult-mcp server (Streamable HTTP on :3100)
 #   3. Connects as an MCP client (simulating an agent)
 #   4. Discovers available plugins and actions
 #   5. Runs Q2 PostgreSQL Resilience GameDay (4 experiments)
@@ -93,7 +93,7 @@ echo ""
 
 # ── Step 1: Start MCP server ────────────────────────────────
 
-echo "── Starting MCP server (HTTP/SSE on :${PORT}) ──────────────────────"
+echo "── Starting MCP server (Streamable HTTP on :${PORT}) ───────────────"
 
 if [ -f "./target/release/tumult-mcp" ]; then
     ./target/release/tumult-mcp --transport http --port "$PORT" &
@@ -170,7 +170,7 @@ echo "╠═══════════════════════�
 echo "║                                                                     ║"
 echo "║  Pipeline:  Agent → MCP HTTP → tumult-core → plugins → targets     ║"
 echo "║  GameDay:   Q2 PostgreSQL Resilience Programme                      ║"
-echo "║  Transport: MCP Streamable HTTP/SSE on :${PORT}                      ║"
+echo "║  Transport: MCP Streamable HTTP on :${PORT}                          ║"
 echo "║  Store:     DuckDB persistent analytics                             ║"
 echo "║                                                                     ║"
 echo "║  Compliance frameworks:                                             ║"
