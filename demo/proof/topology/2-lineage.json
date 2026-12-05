@@ -14,11 +14,11 @@
       "status": "broken",
       "evidence_strength": null,
       "cause": {
-        "deviation_id": "dev:039017f7-d361-44a8-b77d-aa33347431d0",
+        "deviation_id": "dev:a1d8206c-24cb-444f-8b6b-d9d5598e8c26",
         "fault_id": "fault:pause-database",
         "guard_name": "app-health-guard",
         "failing_actions": [],
-        "run_id": "039017f7-d361-44a8-b77d-aa33347431d0"
+        "run_id": "a1d8206c-24cb-444f-8b6b-d9d5598e8c26"
       },
       "experiments": [
         "exp:Demo — auto-halt guardrail pulls the plug when demo-app goes unhealthy"
@@ -34,6 +34,38 @@
     },
     {
       "article_id": "compliance:DORA/Art.11",
+      "service_id": "svc:demo-traffic",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.12",
+      "service_id": "svc:demo-app",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.12",
+      "service_id": "svc:demo-postgres",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.12",
+      "service_id": "svc:demo-sshd",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.12",
       "service_id": "svc:demo-traffic",
       "status": "untested",
       "evidence_strength": null,
@@ -66,6 +98,38 @@
     },
     {
       "article_id": "compliance:DORA/Art.24",
+      "service_id": "svc:demo-traffic",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.24(6)",
+      "service_id": "svc:demo-app",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.24(6)",
+      "service_id": "svc:demo-postgres",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.24(6)",
+      "service_id": "svc:demo-sshd",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.24(6)",
       "service_id": "svc:demo-traffic",
       "status": "untested",
       "evidence_strength": null,
@@ -142,6 +206,6 @@
   "counts": {
     "evidenced": 1,
     "broken": 1,
-    "untested": 14
+    "untested": 22
   }
 }
