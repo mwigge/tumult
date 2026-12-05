@@ -423,6 +423,79 @@ async fn dispatch_validates_action_arguments_before_any_api_call() {
 }
 
 #[tokio::test]
+async fn dispatch_refuses_an_argument_of_the_wrong_type_before_any_api_call() {
+    /// `base` with one more argument.
+    fn with<'a>(base: &[(&'a str, Value)], key: &'a str, value: Value) -> Vec<(&'a str, Value)> {
+        let mut pairs = base.to_vec();
+        pairs.push((key, value));
+        pairs
+    }
+    let deployment = [("namespace", json!("prod")), ("name", json!("web"))];
+    let pod = [("namespace", json!("prod")), ("pod", json!("web-0"))];
+    let cases = vec![
+        case(
+            "scale_deployment",
+            &with(&deployment, "replicas", json!("3")),
+            Expected::Invalid("replicas"),
+        ),
+        case(
+            "scale_deployment",
+            &with(&deployment, "replicas", json!(2.5)),
+            Expected::Invalid("replicas"),
+        ),
+        case(
+            "delete_pod",
+            &[("namespace", json!(7))],
+            Expected::Invalid("namespace"),
+        ),
+        case(
+            "pod_network_latency",
+            &[("namespace", json!("prod")), ("pod", json!(42))],
+            Expected::Invalid("pod"),
+        ),
+        case(
+            "pod_network_latency",
+            &with(&pod, "delay_ms", json!("100")),
+            Expected::Invalid("delay_ms"),
+        ),
+        case(
+            "pod_stress",
+            &with(&pod, "cpu_workers", json!("2")),
+            Expected::Invalid("cpu_workers"),
+        ),
+        case(
+            "pod_stress",
+            &with(&pod, "mem_bytes", json!("1Gi")),
+            Expected::Invalid("mem_bytes"),
+        ),
+    ];
+    assert_rejected_before_any_api_call(cases).await;
+}
+
+#[tokio::test]
+async fn a_replica_count_written_as_text_names_the_argument_the_type_and_the_value() {
+    install_crypto_provider();
+    let kubeconfig = write_kubeconfig("http://127.0.0.1:1"); // unreachable; never dialed
+    let _env = KubeconfigEnv::point_at(&kubeconfig);
+    let args = native_args(&[
+        ("namespace", json!("prod")),
+        ("name", json!("web")),
+        ("replicas", json!("3")),
+    ]);
+
+    let err = KubernetesExecutor
+        .execute("scale_deployment", &args)
+        .await
+        .expect_err("a replica count written as text must be refused");
+
+    assert_eq!(
+        err.to_string(),
+        "invalid argument `replicas`: expected a whole number from -2147483648 \
+         to 2147483647, got the text \"3\""
+    );
+}
+
+#[tokio::test]
 async fn dispatch_validates_probe_arguments_before_any_api_call() {
     let cases = vec![
         case("pod_is_ready", &[], Expected::Missing("namespace")),

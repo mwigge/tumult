@@ -6,7 +6,7 @@
 
 use std::net::{SocketAddr, ToSocketAddrs};
 
-use tumult_plugin::native::{arg_num, arg_str, NativeArgs, NativeError, NativeExecutor};
+use tumult_plugin::native::{arg_float, arg_num, arg_str, NativeArgs, NativeError, NativeExecutor};
 
 use crate::actions;
 use crate::config::FaultProfile;
@@ -56,52 +56,51 @@ impl NativeExecutor for NetExecutor {
         }
 
         let upstream = arg_addr(args, "upstream")?;
-        let seed = u64::from(arg_num::<u32>(args, "seed").unwrap_or(0));
+        let seed = u64::from(arg_num::<u32>(args, "seed")?.unwrap_or(0));
+        let as_ms =
+            |key: &str| Ok::<_, NativeError>(u64::from(arg_num::<u32>(args, key)?.unwrap_or(0)));
         let as_usize = |key: &str| {
-            usize::try_from(arg_num::<u32>(args, key).unwrap_or(0)).unwrap_or(usize::MAX)
+            let value = arg_num::<u32>(args, key)?.unwrap_or(0);
+            Ok::<_, NativeError>(usize::try_from(value).unwrap_or(usize::MAX))
         };
-        let as_prob = |key: &str| {
-            args.get(key)
-                .and_then(serde_json::Value::as_f64)
-                .unwrap_or(0.0)
-        };
+        let as_prob = |key: &str| Ok::<_, NativeError>(arg_float(args, key)?.unwrap_or(0.0));
 
         match function {
             "inject_latency" => {
-                let delay_ms = u64::from(arg_num::<u32>(args, "delay_ms").unwrap_or(0));
-                let jitter_ms = u64::from(arg_num::<u32>(args, "jitter_ms").unwrap_or(0));
+                let delay_ms = as_ms("delay_ms")?;
+                let jitter_ms = as_ms("jitter_ms")?;
                 actions::inject_latency(listen, upstream, delay_ms, jitter_ms, seed)
                     .await
                     .map_err(NativeError::execution)
             }
             "throttle_bandwidth" => {
-                actions::throttle_bandwidth(listen, upstream, as_usize("rate_bps"))
+                actions::throttle_bandwidth(listen, upstream, as_usize("rate_bps")?)
                     .await
                     .map_err(NativeError::execution)
             }
             "fragment_stream" => {
-                actions::fragment_stream(listen, upstream, as_usize("slice_bytes"))
+                actions::fragment_stream(listen, upstream, as_usize("slice_bytes")?)
                     .await
                     .map_err(NativeError::execution)
             }
             "corrupt_bytes" => {
-                actions::corrupt_bytes(listen, upstream, as_prob("probability"), seed)
+                actions::corrupt_bytes(listen, upstream, as_prob("probability")?, seed)
                     .await
                     .map_err(NativeError::execution)
             }
             "terminate_connections" => {
-                actions::terminate_connections(listen, upstream, as_prob("probability"), seed)
+                actions::terminate_connections(listen, upstream, as_prob("probability")?, seed)
                     .await
                     .map_err(NativeError::execution)
             }
             "start_proxy" => {
                 let profile = FaultProfile {
-                    delay_ms: u64::from(arg_num::<u32>(args, "delay_ms").unwrap_or(0)),
-                    jitter_ms: u64::from(arg_num::<u32>(args, "jitter_ms").unwrap_or(0)),
-                    rate_bps: as_usize("rate_bps"),
-                    slice_bytes: as_usize("slice_bytes"),
-                    corrupt_prob: as_prob("corrupt_prob"),
-                    terminate_prob: as_prob("terminate_prob"),
+                    delay_ms: as_ms("delay_ms")?,
+                    jitter_ms: as_ms("jitter_ms")?,
+                    rate_bps: as_usize("rate_bps")?,
+                    slice_bytes: as_usize("slice_bytes")?,
+                    corrupt_prob: as_prob("corrupt_prob")?,
+                    terminate_prob: as_prob("terminate_prob")?,
                     seed,
                 };
                 actions::start_proxy(listen, upstream, profile)
@@ -242,5 +241,93 @@ mod tests {
             "expected InvalidArgument, got: {err:?}"
         );
         assert!(err.to_string().contains("upstream"));
+    }
+
+    /// Each fault refuses a number of the wrong type before it starts a
+    /// proxy, so the value is not read as 0. The proxy loop of
+    /// `proxy_loop_args` would fail the call later, without the check.
+    #[tokio::test]
+    async fn a_number_of_the_wrong_type_is_refused_and_not_read_as_zero() {
+        let whole = "a whole number from 0 to 4294967295";
+        let cases = [
+            (
+                "inject_latency",
+                "delay_ms",
+                serde_json::json!("10"),
+                format!("{whole}, got the text \"10\""),
+            ),
+            (
+                "inject_latency",
+                "jitter_ms",
+                serde_json::json!(-5),
+                format!("{whole}, got -5"),
+            ),
+            (
+                "start_proxy",
+                "seed",
+                serde_json::json!("42"),
+                format!("{whole}, got the text \"42\""),
+            ),
+            (
+                "throttle_bandwidth",
+                "rate_bps",
+                serde_json::json!(1.5),
+                format!("{whole}, got 1.5"),
+            ),
+            (
+                "fragment_stream",
+                "slice_bytes",
+                serde_json::json!([64]),
+                format!("{whole}, got a list"),
+            ),
+            (
+                "corrupt_bytes",
+                "probability",
+                serde_json::json!("0.5"),
+                "a number, got the text \"0.5\"".to_string(),
+            ),
+            (
+                "terminate_connections",
+                "probability",
+                serde_json::json!({"p": 0.2}),
+                "a number, got an object".to_string(),
+            ),
+            (
+                "start_proxy",
+                "corrupt_prob",
+                serde_json::json!(true),
+                "a number, got true".to_string(),
+            ),
+            (
+                "start_proxy",
+                "terminate_prob",
+                serde_json::json!("0.2"),
+                "a number, got the text \"0.2\"".to_string(),
+            ),
+        ];
+        for (function, key, value, expected) in cases {
+            let mut args = proxy_loop_args();
+            args.insert(key.into(), value);
+            let err = NetExecutor.execute(function, &args).await.unwrap_err();
+            assert!(
+                matches!(err, NativeError::InvalidArgument { .. }),
+                "{function} {key}: expected InvalidArgument, got: {err:?}"
+            );
+            assert_eq!(
+                err.to_string(),
+                format!("invalid argument `{key}`: expected {expected}"),
+                "{function}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_listen_address_that_is_not_text_names_the_value_given() {
+        let args = NativeArgs::from([("listen".into(), serde_json::json!(8080))]);
+        let err = NetExecutor.execute("stop_proxy", &args).await.unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "invalid argument `listen`: expected text, got 8080"
+        );
     }
 }
