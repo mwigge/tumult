@@ -112,8 +112,8 @@ impl ComplianceSignals {
     /// recover within its target (see
     /// [`recovered_within`](Self::recovered_within)). A run that watched to
     /// the end and saw no recovery is not within it. A run that measured
-    /// none is left out. `None` when no run measured a recovery: the
-    /// verdict then rests on the pass rate only (reduced assurance).
+    /// none is left out. `None` when no run measured a recovery: not
+    /// measured.
     #[must_use]
     pub fn recovery_compliance(&self, default_target_s: f64) -> Option<f64> {
         self.share_within(default_target_s, self.recoveries.len())
@@ -148,9 +148,7 @@ impl ComplianceSignals {
     #[must_use]
     pub fn recovery_line(&self, default_target_s: f64) -> String {
         let Some(share) = self.recovery_compliance(default_target_s) else {
-            return "Recovery within target: not measured, no run measured a recovery. \
-                    The verdict rests on the pass rate only (reduced assurance)."
-                .to_string();
+            return "Recovery within target: not measured, no run measured a recovery.".to_string();
         };
         let own = self
             .recoveries
@@ -198,15 +196,18 @@ fn recovery_measure(journal: &Journal, post: &PostResult) -> Option<RecoveryMeas
     })
 }
 
-/// Recovery-aware compliance verdict.
+/// Recovery-aware compliance verdict word.
 ///
-/// The COMPLIANT / PARTIAL / NON-COMPLIANT verdict requires BOTH a pass rate
+/// No report prints it: `tumult compliance` and the text of the MCP tool
+/// give the numbers only. The structured answer of the MCP tool
+/// `tumult_compliance` still carries it as `verdict`, for clients that
+/// read that field.
+///
+/// The COMPLIANT / PARTIAL / NON-COMPLIANT word requires BOTH a pass rate
 /// and a recovery signal. `recovery_compliance` is `None` when no run
-/// measured a recovery, in which case the verdict falls back to
-/// pass-rate-only thresholds (reduced assurance). Thresholds are aligned
-/// with `ResilienceScore::status` (0.90 / 0.75). `pass_rate` is `None`
-/// when no run passed or failed: with no evidence the verdict is
-/// NON-COMPLIANT.
+/// measured a recovery, in which case the word falls back to
+/// pass-rate-only thresholds. `pass_rate` is `None` when no run passed or
+/// failed: with no evidence the word is NON-COMPLIANT.
 #[must_use]
 pub fn compliance_verdict(
     pass_rate: Option<f64>,

@@ -183,9 +183,9 @@ fn the_recovery_score_is_the_share_of_runs_that_came_back_within_the_target() {
         (score.overall - (0.75 + 0.25 * 2.0 / 3.0)).abs() < 1e-9,
         "{score:?}"
     );
-    assert_eq!(journal.compliance_status, "COMPLIANT");
+    assert_eq!(journal.compliance_status, None);
     for line in [
-        "Status:  4/4 PASS (COMPLIANT)\n",
+        "Status:  4/4 PASS (score 0.92 is at or above 0.90)\n",
         "\nGameDay score: 0.92\n",
         "  Pass rate:        1.00\n",
         "  Recovery:         0.67\n",
@@ -200,14 +200,38 @@ fn the_recovery_score_is_the_share_of_runs_that_came_back_within_the_target() {
         analysed.contains(
             "\nGameDay score: 0.92\n  \
              Pass rate:    1.00  Recovery: 0.67  Load: 1.00  Compliance: 1.00\n  \
-             Status: COMPLIANT\n"
+             Status: score 0.92 is at or above 0.90\n"
         ),
+        "{analysed}"
+    );
+    assert!(
+        analysed.starts_with("GameDay: Lab game day\nStatus:  score 0.92 is at or above 0.90 ("),
         "{analysed}"
     );
 }
 
 #[test]
-fn a_game_day_that_is_not_compliant_ends_with_an_error_after_it_wrote_its_journal() {
+fn a_game_day_journal_stored_with_a_verdict_word_reads_and_shows_its_score_instead() {
+    let lab = Lab::with_state("ok");
+    let stored = workspace_file("gamedays/q2-postgres-resilience.gameday.journal.toon");
+    assert!(stored.contains("\ncompliance_status: COMPLIANT\n"));
+    std::fs::write(lab.path("lab.gameday.journal.toon"), stored).expect("journal");
+
+    let analysed = gameday(&lab, "analyze", &[]);
+
+    assert!(
+        analysed.contains("\nStatus:  score 1.00 is at or above 0.90 ("),
+        "{analysed}"
+    );
+    assert!(
+        analysed.ends_with("\n  Status: score 1.00 is at or above 0.90\n"),
+        "{analysed}"
+    );
+    assert!(!analysed.contains("COMPLIANT"), "{analysed}");
+}
+
+#[test]
+fn a_game_day_below_the_score_bar_ends_with_exit_code_1_after_it_wrote_its_journal() {
     let lab = Lab::with_state("ok");
     // Stays-up sees no outage, so only back-slow measured a recovery, and
     // it does not come back within the target: a recovery score of 0, and
@@ -233,17 +257,18 @@ fn a_game_day_that_is_not_compliant_ends_with_an_error_after_it_wrote_its_journa
     assert_eq!(output.status.code(), Some(1), "{printed}");
     assert_eq!(
         fatal_error(&output.stderr),
-        "game day finished with status: PARTIAL"
+        "game day score 0.75 is below 0.90"
     );
     assert!(
-        printed.contains("Status:  2/2 PASS (PARTIAL)\n"),
+        printed.contains("Status:  2/2 PASS (score 0.75 is below 0.90)\n"),
         "{printed}"
     );
     assert!(
         printed.ends_with("\nJournal: lab.gameday.journal.toon\n"),
         "{printed}"
     );
-    assert_eq!(journal(&lab).compliance_status, "PARTIAL");
+    assert!(!printed.contains("COMPLIANT"), "{printed}");
+    assert_eq!(journal(&lab).compliance_status, None);
 }
 
 /// A failover of the target `name`: down for about three seconds after the
@@ -287,7 +312,7 @@ fn a_step_is_judged_against_its_own_rto_and_a_step_whose_fault_had_no_effect_is_
         "failover: {back:?}"
     );
     for line in [
-        "Status:  2/2 PASS (COMPLIANT)\n",
+        "Status:  2/2 PASS (score 1.00 is at or above 0.90)\n",
         "\nGameDay score: 1.00\n",
         "  Recovery:         1.00\n",
     ] {
@@ -315,10 +340,10 @@ fn a_game_day_that_requires_recovery_fails_a_step_that_measured_none() {
     assert_eq!(output.status.code(), Some(1), "{printed}");
     assert_eq!(
         fatal_error(&output.stderr),
-        "game day finished with status: PARTIAL"
+        "game day score 0.88 is below 0.90"
     );
     for line in [
-        "Status:  2/2 PASS (PARTIAL)\n",
+        "Status:  2/2 PASS (score 0.88 is below 0.90)\n",
         "  Recovery:         0.50\n",
     ] {
         assert!(printed.contains(line), "no {line:?} in:\n{printed}");
@@ -335,7 +360,7 @@ fn a_game_day_where_no_step_measured_a_recovery_says_not_measured() {
     let printed = gameday(&lab, "run", &[]);
 
     for line in [
-        "Status:  1/1 PASS (COMPLIANT)\n",
+        "Status:  1/1 PASS (score 1.00 is at or above 0.90)\n",
         "\nGameDay score: 1.00\n",
         "  Recovery:         not measured\n",
     ] {
@@ -367,10 +392,10 @@ fn a_game_day_where_no_step_measured_a_recovery_says_not_measured() {
     assert_eq!(output.status.code(), Some(1), "{printed}");
     assert_eq!(
         fatal_error(&output.stderr),
-        "game day finished with status: PARTIAL"
+        "game day score 0.80 is below 0.90"
     );
     for line in [
-        "Status:  1/2 PASS (PARTIAL)\n",
+        "Status:  1/2 PASS (score 0.80 is below 0.90)\n",
         "\nGameDay score: 0.80\n",
         "  Recovery:         not measured\n",
     ] {
@@ -629,13 +654,13 @@ fn a_game_day_that_gets_sigint_stops_its_step_and_cuts_its_load() {
     assert_eq!(output.status.code(), Some(1), "{printed}");
     assert_eq!(
         fatal_error(&output.stderr),
-        "game day finished with status: NON-COMPLIANT"
+        "game day score 0.00 is below 0.90"
     );
     let ended = ended_with_its_load_cut(&lab, started);
     assert_eq!(ended, [ExperimentStatus::Interrupted]);
     assert!(!is_running(&lab, "sleep.pid"), "the step runs on");
     assert!(
-        printed.contains("Status:  0/1 PASS (NON-COMPLIANT)\n"),
+        printed.contains("Status:  0/1 PASS (score 0.00 is below 0.90)\n"),
         "{printed}"
     );
     // The interrupted run proves nothing, so the game day has no pass rate.
@@ -688,7 +713,7 @@ fn a_game_day_that_gets_sigint_while_it_waits_for_its_load_cuts_the_load() {
     let ended = ended_with_its_load_cut(&lab, started);
     assert_eq!(ended, [ExperimentStatus::Completed]);
     assert!(
-        printed.contains("Status:  1/1 PASS (COMPLIANT)\n"),
+        printed.contains("Status:  1/1 PASS (score 1.00 is at or above 0.90)\n"),
         "{printed}"
     );
     assert!(printed.contains(CUT), "{printed}");
@@ -792,7 +817,7 @@ fn the_demo_gameday_scores_what_its_expectations_say() {
     let score = &gameday.resilience_score;
     assert_eq!(
         serde_json::json!({
-            "status": gameday.compliance_status,
+            "overall": (score.overall * 100.0).round() / 100.0,
             "recovery_compliance": score.recovery_compliance.map(|share| (share * 100.0).round() / 100.0),
         }),
         expectations["gamedays"]["platform-resilience.gameday.toon"]["expect"]["score"],
