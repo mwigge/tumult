@@ -58,7 +58,7 @@ impl RecoveryPlan {
     }
 }
 
-fn preparation_error(stage: &str) -> String {
+pub(super) fn preparation_error(stage: &str) -> String {
     format!("{stage}: execution inputs could not be prepared; check the definition and configured sources")
 }
 

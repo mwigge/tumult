@@ -139,6 +139,9 @@ pub fn cmd_gameday_run(gameday_path: &std::path::Path, force: bool) -> Result<()
             .with_context(|| format!("failed to read experiment: {}", exp_path.display()))?;
         let experiment = parse_experiment(&exp_content)
             .with_context(|| format!("failed to parse: {}", exp_path.display()))?;
+        // Every check of `tumult run`, before any experiment of the day runs.
+        super::check_experiment(&experiment, &no_vars)
+            .with_context(|| format!("invalid experiment: {}", exp_path.display()))?;
 
         let config = resolve_config(&experiment.configuration)
             .with_context(|| format!("failed to resolve configuration: {}", exp_path.display()))?;

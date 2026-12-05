@@ -417,3 +417,29 @@ async fn campaign_parent_survives_a_daemon_restart() {
         "campaign completes after restart"
     );
 }
+
+#[tokio::test]
+async fn a_campaign_whose_second_experiment_fails_the_check_fails_before_the_first_starts() {
+    let fx = fixture().await;
+    let unfilled = PROBE_TOON.replace("title: campaign probe", "title: campaign ${MISSING}");
+    seed_campaign(&fx, &[("probe one", PROBE_TOON), ("probe two", &unfilled)]).await;
+
+    let enqueued = tumult_ingest::gamedays::advance_campaigns(&fx.db_path, &fx.ingest, &fx.runs)
+        .await
+        .unwrap();
+
+    assert_eq!(enqueued, 0);
+    assert!(children_of(&fx, "parent-1").is_empty(), "a step started");
+    let parent = Store::at(&fx.db_path)
+        .read_only()
+        .unwrap()
+        .run_get("parent-1")
+        .unwrap()
+        .unwrap();
+    assert_eq!(parent["state"], "failed");
+    let error = parent["error"].as_str().unwrap_or_default();
+    assert!(
+        error.starts_with("experiment 'probe two' (reg-step-1): nothing fills ${MISSING}"),
+        "{error}"
+    );
+}

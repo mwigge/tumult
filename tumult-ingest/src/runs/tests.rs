@@ -656,6 +656,7 @@ fn shared(fx: &Fixture) -> Shared {
         db_path: fx.db_path.clone(),
         ingest: fx.ingest.clone(),
         tokens: Mutex::new(HashMap::new()),
+        check: queue::definition_check(),
         shutdown: CancellationToken::new(),
     }
 }
@@ -1962,4 +1963,131 @@ async fn a_stored_run_whose_load_can_no_longer_run_is_still_rolled_back() {
         fx.executed.lock().unwrap().as_slice(),
         ["rollback-1", "rollback-1"]
     );
+}
+
+/// The script plugin `lab-target` in the folder `plugins` of `dir`. The
+/// script of its action `vanish` is not there.
+fn plugin_without_its_script(dir: &std::path::Path) -> PathBuf {
+    let plugins = dir.join("plugins");
+    let folder = plugins.join("lab-target");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join("plugin.toon"),
+        "name: lab-target\nversion: 0.1.0\ndescription: a plugin of the lab\nauthor: lab\n\
+         actions[1]:\n  - name: vanish\n    script: actions/vanish.sh\n    \
+         description: a script that is not there\nprobes[0]:\n",
+    )
+    .unwrap();
+    let found = tumult_plugin::discovery::discover_plugins_in_dir(&plugins);
+    assert!(found.warnings.is_empty(), "{:?}", found.warnings);
+    plugins
+}
+
+/// The check of the daemon, with the script plugins of `plugins` only.
+fn real_check(plugins: PathBuf) -> RunCheck {
+    Arc::new(move |experiment, vars| {
+        let found = tumult_plugin::discovery::discover_plugins_in_dir(&plugins).plugins;
+        tumult_exec::check::check_experiment(experiment, vars, &found).map_err(|e| e.to_string())
+    })
+}
+
+/// A queue with the real providers and `check`.
+fn real_queue(fx: &Fixture, check: RunCheck) -> RunQueue {
+    let factory: ExecutorFactory = Arc::new(|env| {
+        Arc::new(tumult_exec::ProviderExecutor::with_injected_env(env)) as Arc<dyn ActivityExecutor>
+    });
+    RunQueue::spawn_with_check(
+        fx.ingest.clone(),
+        fx.db_path.clone(),
+        RunQueueConfig {
+            concurrency: 1,
+            queue_depth: 4,
+            sweep_interval: Duration::from_secs(3600),
+        },
+        factory,
+        check,
+    )
+}
+
+/// A definition whose first step touches `marker`, then `fault`.
+fn touch_then(marker: &std::path::Path, fault: &str) -> String {
+    format!(
+        "title: checked at dispatch\nmethod[2]:\n  - name: first\n    activity_type: action\n    \
+         provider:\n      type: process\n      path: touch\n      arguments[1]: {}\n  - name: fault\n    \
+         activity_type: action\n    provider:\n{fault}",
+        marker.display()
+    )
+}
+
+fn checked_request(definition_toon: String) -> RunRequest {
+    RunRequest {
+        definition_toon,
+        ..request()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_queued_run_whose_script_is_not_in_its_plugin_folder_fails_with_the_check_error() {
+    let fx = fixture().await;
+    let dir = fx.db_path.parent().unwrap().to_path_buf();
+    let plugins = plugin_without_its_script(&dir);
+    let marker = dir.join("first-step-ran");
+    let queue = real_queue(&fx, real_check(plugins.clone()));
+    let fault = "      type: script\n      plugin: lab-target\n      function: vanish\n";
+
+    let run_id = queue
+        .enqueue(checked_request(touch_then(&marker, fault)), None)
+        .await
+        .unwrap();
+
+    assert_eq!(await_terminal(&fx, &run_id).await, run_state::FAILED);
+    let folder = std::fs::canonicalize(plugins.join("lab-target")).unwrap();
+    assert_eq!(
+        run_row(&fx, &run_id)["error"],
+        format!(
+            "1 step names something this binary cannot run:\n  activity 'fault' uses \
+             lab-target::vanish: script not found: {}/actions/vanish.sh",
+            folder.display()
+        )
+    );
+    assert!(!marker.exists(), "the first step ran");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_queued_run_that_passes_the_check_runs_its_steps() {
+    let fx = fixture().await;
+    let dir = fx.db_path.parent().unwrap().to_path_buf();
+    let marker = dir.join("first-step-ran");
+    let queue = real_queue(&fx, real_check(plugin_without_its_script(&dir)));
+    let fault = "      type: process\n      path: \"true\"\n";
+
+    let run_id = queue
+        .enqueue(checked_request(touch_then(&marker, fault)), None)
+        .await
+        .unwrap();
+
+    assert_eq!(await_terminal(&fx, &run_id).await, run_state::PASSED);
+    assert!(marker.exists(), "the first step did not run");
+}
+
+#[tokio::test]
+async fn the_check_of_a_plain_queue_refuses_a_placeholder_that_nothing_fills() {
+    let fx = fixture().await;
+    let queue = RunQueue::spawn(
+        fx.ingest.clone(),
+        fx.db_path.clone(),
+        RunQueueConfig::default(),
+        recording_factory(&fx.executed, Duration::ZERO),
+    );
+    let definition = TEST_TOON.replacen("function: noop", "function: \"${MISSING}\"", 1);
+
+    let run_id = queue
+        .enqueue(checked_request(definition), None)
+        .await
+        .unwrap();
+
+    assert_eq!(await_terminal(&fx, &run_id).await, run_state::FAILED);
+    let error = run_row(&fx, &run_id)["error"].as_str().unwrap().to_string();
+    assert!(error.starts_with("nothing fills ${MISSING}"), "{error}");
+    assert!(fx.executed.lock().unwrap().is_empty());
 }
