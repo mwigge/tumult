@@ -142,13 +142,13 @@ fn a_run_names_the_environment_of_its_target_on_each_run_counter() {
     let deviated = [(ENVIRONMENT, "prod"), (NAME, "payments fail over in prod")];
     assert_eq!(
         (
+            capture.total("tumult.experiments.total", &in_prod),
             capture.total("tumult.experiments.total", &failed_in_prod),
             capture.total("tumult.hypothesis.deviations.total", &deviated),
             timed(capture, &failed_in_prod),
         ),
-        (1.0, 1.0, 1)
+        (1.0, 1.0, 1.0, 1)
     );
-    assert_eq!(capture.total("tumult.experiments.total", &in_prod), 1.0);
 }
 
 #[test]
