@@ -1,0 +1,370 @@
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+use tumult_core::types::{
+    Activity, ActivityType, Control, Experiment, Guard, Hypothesis, Provider, Tolerance,
+};
+use tumult_plugin::discovery::{discover_plugins_in_dir, DiscoveredPlugin};
+
+use super::{check_experiment, refuse_steps_that_cannot_run, CheckError};
+
+/// The manifest of the script plugin `lab-target`. The script of `vanish`
+/// is not in the plugin folder, and the script of `escape` is outside it.
+const MANIFEST: &str = "name: lab-target
+version: 0.1.0
+description: a plugin of the lab
+author: lab
+
+actions[3]:
+  - name: take-down
+    script: actions/take-down.sh
+    description: change the target
+  - name: vanish
+    script: actions/vanish.sh
+    description: a script that is not there
+  - name: escape
+    script: ../escape.sh
+    description: a script outside the plugin folder
+
+probes[1]:
+  - name: read
+    script: probes/read.sh
+    description: read the target
+";
+
+/// The plugin `lab-target` in a folder of its own, as discovery finds it.
+struct Lab {
+    _dir: tempfile::TempDir,
+    folder: PathBuf,
+    plugins: Vec<DiscoveredPlugin>,
+}
+
+fn lab() -> Lab {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("plugins");
+    let folder = root.join("lab-target");
+    for (name, content) in [
+        ("plugin.toon", MANIFEST),
+        ("actions/take-down.sh", "true\n"),
+        ("probes/read.sh", "true\n"),
+        ("../escape.sh", "true\n"),
+    ] {
+        let file = folder.join(name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, content).unwrap();
+    }
+    let report = discover_plugins_in_dir(&root);
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let folder = std::fs::canonicalize(&folder).unwrap();
+    Lab {
+        _dir: dir,
+        folder,
+        plugins: report.plugins,
+    }
+}
+
+fn native(plugin: &str, function: &str) -> Provider {
+    Provider::Native {
+        plugin: plugin.into(),
+        function: function.into(),
+        arguments: HashMap::new(),
+    }
+}
+
+fn script(function: &str, arguments: &[(&str, &str)]) -> Provider {
+    Provider::Script {
+        plugin: "lab-target".into(),
+        function: function.into(),
+        arguments: arguments
+            .iter()
+            .map(|(name, value)| ((*name).to_string(), serde_json::json!(value)))
+            .collect(),
+        timeout_s: None,
+    }
+}
+
+fn process() -> Provider {
+    Provider::Process {
+        path: "true".into(),
+        arguments: vec![],
+        env: HashMap::new(),
+        timeout_s: None,
+    }
+}
+
+fn step(name: &str, provider: Provider) -> Activity {
+    Activity {
+        name: name.into(),
+        activity_type: ActivityType::Action,
+        provider,
+        ..Default::default()
+    }
+}
+
+fn probe(name: &str, provider: Provider) -> Activity {
+    Activity {
+        activity_type: ActivityType::Probe,
+        tolerance: Some(Tolerance::Exact {
+            value: serde_json::json!("ok"),
+        }),
+        ..step(name, provider)
+    }
+}
+
+/// An experiment whose only method step, `fault`, runs through `provider`.
+fn with_step(provider: Provider) -> Experiment {
+    Experiment {
+        title: "checked".into(),
+        method: vec![step("fault", provider)],
+        ..Default::default()
+    }
+}
+
+/// The refusal of `experiment` with the plugins of `lab`.
+fn refusal(lab: &Lab, experiment: &Experiment) -> String {
+    let no_vars: HashMap<String, String> = HashMap::new();
+    check_experiment(experiment, &no_vars, &lab.plugins)
+        .unwrap_err()
+        .to_string()
+}
+
+/// The error of a file whose step `fault` cannot run, for `reason`.
+fn cannot_run(reason: &str) -> String {
+    format!("1 step names something this binary cannot run:\n  activity 'fault' uses {reason}")
+}
+
+fn a_native_plugin() -> (String, String) {
+    let registry = crate::native_registry();
+    let plugin = registry.plugin_names()[0].to_string();
+    let function = registry.get(&plugin).unwrap().functions()[0].to_string();
+    (plugin, function)
+}
+
+#[test]
+fn a_file_whose_steps_can_all_run_passes() {
+    let lab = lab();
+    let (plugin, function) = a_native_plugin();
+    let mut experiment = with_step(script("take-down", &[("worker_pid", "1")]));
+    experiment
+        .method
+        .push(step("native", native(&plugin, &function)));
+    experiment.method.push(step("process", process()));
+    experiment.method.push(probe("read", script("read", &[])));
+
+    let no_vars: HashMap<String, String> = HashMap::new();
+    let checked = check_experiment(&experiment, &no_vars, &lab.plugins);
+
+    assert!(checked.is_ok(), "{checked:?}");
+}
+
+#[test]
+fn a_file_that_fails_a_check_of_the_file_gets_the_error_of_that_check() {
+    let lab = lab();
+    let mut experiment = with_step(native("tumult-nope", "execute"));
+    experiment.title = "${MISSING}".into();
+
+    let no_vars: HashMap<String, String> = HashMap::new();
+    let error = check_experiment(&experiment, &no_vars, &lab.plugins).unwrap_err();
+
+    assert!(matches!(error, CheckError::Definition(_)), "{error:?}");
+    assert!(
+        error.to_string().starts_with("nothing fills ${MISSING}"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_native_plugin_that_is_not_built_in_is_refused() {
+    let error = refusal(&lab(), &with_step(native("tumult-nope", "execute")));
+
+    let expected = cannot_run("unknown native plugin 'tumult-nope' (available: ");
+    assert!(error.starts_with(&expected), "{error}");
+    assert!(error.contains(&a_native_plugin().0), "{error}");
+}
+
+#[test]
+fn a_function_a_native_plugin_does_not_have_is_refused() {
+    let (plugin, function) = a_native_plugin();
+
+    let error = refusal(&lab(), &with_step(native(&plugin, "no_such_function")));
+
+    let expected = cannot_run(&format!(
+        "unknown function '{plugin}::no_such_function' (available: {function}"
+    ));
+    assert!(error.starts_with(&expected), "{error}");
+}
+
+#[test]
+fn a_script_plugin_that_is_not_there_is_refused_with_the_plugins_there_are() {
+    let step = Provider::Script {
+        plugin: "no-such-plugin".into(),
+        function: "take-down".into(),
+        arguments: HashMap::new(),
+        timeout_s: None,
+    };
+
+    let error = refusal(&lab(), &with_step(step));
+
+    assert_eq!(
+        error,
+        cannot_run("unknown script plugin 'no-such-plugin' (available: lab-target)")
+    );
+}
+
+#[test]
+fn an_action_a_script_plugin_does_not_have_is_refused_with_its_actions_and_probes() {
+    let error = refusal(&lab(), &with_step(script("melt", &[])));
+
+    assert_eq!(
+        error,
+        cannot_run(
+            "unknown action 'lab-target::melt' (available: take-down, vanish, escape, read)"
+        )
+    );
+}
+
+#[test]
+fn a_script_that_is_not_in_its_plugin_folder_is_refused() {
+    let lab = lab();
+
+    let error = refusal(&lab, &with_step(script("vanish", &[])));
+
+    assert_eq!(
+        error,
+        cannot_run(&format!(
+            "lab-target::vanish: script not found: {}/actions/vanish.sh",
+            lab.folder.display()
+        ))
+    );
+}
+
+#[test]
+fn a_script_outside_its_plugin_folder_is_refused() {
+    let lab = lab();
+
+    let error = refusal(&lab, &with_step(script("escape", &[])));
+
+    assert_eq!(
+        error,
+        cannot_run(&format!(
+            "lab-target::escape: script is outside its plugin folder: {}/../escape.sh",
+            lab.folder.display()
+        ))
+    );
+}
+
+#[test]
+fn an_argument_name_that_is_not_a_variable_name_is_refused() {
+    let error = refusal(
+        &lab(),
+        &with_step(script("take-down", &[("bad-name", "x")])),
+    );
+
+    assert_eq!(
+        error,
+        cannot_run(
+            "lab-target::take-down: invalid argument name 'bad-name': it is exported as a \
+             TUMULT_* env var, so it must match [A-Za-z_][A-Za-z0-9_]* after uppercasing"
+        )
+    );
+}
+
+/// The two names of a refusal for names that become one variable, in
+/// either order.
+fn names_both(error: &str, first: &str, second: &str) -> bool {
+    let one_way = format!("'{first}' and '{second}'");
+    let other_way = format!("'{second}' and '{first}'");
+    error.contains(&one_way) || error.contains(&other_way)
+}
+
+/// An experiment with the block `head`, and the one step `fault` that
+/// calls `take-down` of `lab-target` with the argument `argument`.
+fn take_down_with(head: &str, argument: &str) -> Experiment {
+    let toon = format!(
+        "title: checked\n{head}method[1]:\n  - name: fault\n    activity_type: action\n    \
+         provider:\n      type: script\n      plugin: lab-target\n      function: take-down\n      \
+         arguments:\n        {argument}: x\n"
+    );
+    tumult_core::engine::parse_experiment(&toon).unwrap()
+}
+
+#[test]
+fn an_argument_that_takes_the_name_of_a_configuration_value_is_refused() {
+    let configuration = "configuration:\n  region:\n    type: inline\n    value: south\n";
+    let experiment = take_down_with(configuration, "CONFIG_REGION");
+
+    let error = refusal(&lab(), &experiment);
+
+    assert!(
+        error.starts_with(&cannot_run(
+            "lab-target::take-down: conflicting argument names "
+        )),
+        "{error}"
+    );
+    assert!(
+        names_both(&error, "config_region", "CONFIG_REGION"),
+        "{error}"
+    );
+}
+
+#[test]
+fn an_argument_that_takes_the_name_of_a_secret_is_refused() {
+    let secrets = "secrets:\n  db:\n    password:\n      type: env\n      key: LAB_DB_PASSWORD\n";
+    let experiment = take_down_with(secrets, "SECRET_DB_PASSWORD");
+
+    let error = refusal(&lab(), &experiment);
+
+    assert!(
+        names_both(&error, "secret_db_password", "SECRET_DB_PASSWORD"),
+        "{error}"
+    );
+}
+
+#[test]
+fn every_step_that_cannot_run_is_named_with_where_it_is() {
+    let mut experiment = with_step(process());
+    experiment
+        .rollbacks
+        .push(step("undo", native("tumult-nope", "undo")));
+    experiment.steady_state_hypothesis = Some(Hypothesis {
+        title: "steady".into(),
+        probes: vec![probe("look", native("tumult-nope", "look"))],
+    });
+    experiment.guards = vec![Guard {
+        name: "watch".into(),
+        probe: probe("errors", native("tumult-nope", "count")),
+        min_breaches: 1,
+    }];
+    experiment.controls = vec![Control {
+        name: "audit".into(),
+        provider: native("tumult-nope", "record"),
+    }];
+
+    let error = refusal(&lab(), &experiment);
+
+    let owners: Vec<&str> = error
+        .lines()
+        .skip(1)
+        .map(|line| line.split(" uses ").next().unwrap_or_default())
+        .collect();
+    assert!(
+        error.starts_with("4 steps name something this binary cannot run:\n  "),
+        "{error}"
+    );
+    assert_eq!(
+        owners,
+        [
+            "  activity 'undo'",
+            "  activity 'look'",
+            "  guard 'watch'",
+            "  control 'audit'"
+        ]
+    );
+}
+
+#[test]
+fn a_file_of_process_steps_only_needs_no_plugin() {
+    let experiment = with_step(process());
+
+    assert!(refuse_steps_that_cannot_run(&experiment, &[]).is_ok());
+}
