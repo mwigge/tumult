@@ -5,6 +5,7 @@
 //! End-to-end tests for the query API: a seeded store served on an ephemeral
 //! port, every endpoint exercised over HTTP.
 
+mod approval_hints;
 mod ask_llm;
 mod auth_approvals;
 mod authoring;

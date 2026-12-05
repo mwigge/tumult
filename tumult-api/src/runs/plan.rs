@@ -10,6 +10,7 @@ use axum::{Extension, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::sql_util::with_reader;
 use crate::ApiState;
 
 /// JSON body: which registered definition, plus optional template variables.
@@ -46,15 +47,36 @@ pub async fn dry_run(
     }
     let def = super::registry_or_404(&state, &req.registry_id).await?;
     super::require_runnable(&state, &def).await?;
+    let approvers = match req.env {
+        Some(_) => with_reader(&state.db_path, crate::release::approvers).await?,
+        None => Vec::new(),
+    };
+    let policy = state.autopilot_policy().is_some();
+    let requester = principal
+        .actor()
+        .unwrap_or_else(|| crate::release::OPEN_REQUESTER.into());
     match crate::runs::prepare_for_api(&def.definition_toon, &req.vars) {
         Err(e) => Ok(Json(json!({"valid": false, "error": e}))),
         Ok((resolved, injected)) => {
             let execution_hash =
                 tumult_ingest::execution_policy::execution_hash(&resolved, &injected)
                     .map_err(crate::error::bad_request)?;
+            // Why no one could approve the run this dry run would ask for.
+            let cannot_approve = |tier, env: &str| {
+                let bound = || {
+                    crate::release::bound_or_logged(tumult_ingest::execution_policy::is_bound(
+                        &state.db_path,
+                        &resolved,
+                        &injected,
+                        env,
+                        req.target.as_deref(),
+                    ))
+                };
+                crate::release::for_request(tier, env, &requester, policy, &approvers, bound)
+            };
             let context = req.env.as_deref().map(|env| {
                 match tumult_ingest::execution_policy::classify_execution(&state.db_path, &resolved, &injected, env, req.target.as_deref(), !principal.env_scopes.is_empty()) {
-                    Ok(tier) => json!({"env": env, "target": req.target, "tier": tier.as_str(), "error": null}),
+                    Ok(tier) => json!({"env": env, "target": req.target, "tier": tier.as_str(), "error": null, "cannot_approve": cannot_approve(tier, env)}),
                     Err(error) => json!({"env": env, "target": req.target, "error": error}),
                 }
             });
