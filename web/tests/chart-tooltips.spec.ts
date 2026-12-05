@@ -206,7 +206,7 @@ test('resilience: the numbers of an objective in its tooltip are rounded as on t
         criticality: 'blocking',
         threshold: 0.1 + 0.2,
         observed: 2.5174061799999996,
-        margin: -2.2174061799999996,
+        margin: 0.30000000000000004 - 2.5174061799999996,
     };
     await mock(page, {
         '/api/posture': {
