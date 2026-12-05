@@ -977,6 +977,17 @@ Route `/webhooks`, for admins. Sinks for run events.
 
 Route `/login`. Sign in, and change the password at the first sign in.
 
+When a page finds that you are not signed in, it sends you here. The link
+holds the page you were on, with its filters, and you go back to it after
+you sign in. Only a path of this site counts: it starts with one `/`, not
+two, and has no backslash. Any other link, and a link back to this page,
+takes you to the Overview.
+
+A password change ends every session of the user, this one too, and
+revokes the API tokens of the user. So after the change, the page shows
+the sign-in form again with a note. Sign in with the new password, and you
+go on to the page you came from.
+
 ![Login](../images/3.0/screenshots/login.png)
 
 - **API:** `POST /api/auth/login`, `POST /api/auth/change-password`.
