@@ -12,8 +12,11 @@
 # the stack is up and you made your SigNoz account.
 #
 # With SIGNOZ_EMAIL and SIGNOZ_PASSWORD set, the script signs in first and
-# sends the session token. SIGNOZ_ORG_ID is for SigNoz builds that ask for
-# it at sign-in. Without them it sends no credentials. Nothing is stored.
+# sends the session token. The SigNoz of the lab (0.87) needs this. It signs
+# in with POST /api/v1/login, and uses POST /api/v2/sessions/email_password
+# of newer SigNoz builds only when /api/v1/login is not there. SIGNOZ_ORG_ID
+# is for SigNoz builds that ask for it at sign-in. Without the two variables
+# it sends no credentials. Nothing is stored.
 #
 # Requirements: curl, python3.
 
@@ -25,22 +28,56 @@ DASHBOARD_DIR="$(cd "$(dirname "$0")" && pwd)"
 RESPONSE="$(mktemp)"
 trap 'rm -f "$RESPONSE"' EXIT
 
-sign_in() {
-  local payload answer
-  payload=$(python3 -c '
+# Asks one sign-in endpoint and prints the token. Returns 0 with a token,
+# 1 when SigNoz refused the sign-in, and 2 when the endpoint is not there:
+# SigNoz answers a path it does not have with 404 or with its web page.
+try_sign_in() {
+  local path="$1" org_key="$2" token_key="$3" payload code
+  payload=$(ORG_KEY="$org_key" python3 -c '
 import json, os
 body = {"email": os.environ["SIGNOZ_EMAIL"], "password": os.environ["SIGNOZ_PASSWORD"]}
 if os.environ.get("SIGNOZ_ORG_ID"):
-    body["orgID"] = os.environ["SIGNOZ_ORG_ID"]
+    body[os.environ["ORG_KEY"]] = os.environ["SIGNOZ_ORG_ID"]
 print(json.dumps(body))')
-  answer=$(curl --silent --request POST "${SIGNOZ_URL}/api/v2/sessions/email_password" \
-    --header "Content-Type: application/json" --data "$payload") || answer=""
-  if ! python3 -c 'import json, sys; print(json.load(sys.stdin)["data"]["accessToken"])' \
-    <<<"$answer" 2>/dev/null; then
-    echo "Sign-in to SigNoz at ${SIGNOZ_URL} failed: ${answer:-no answer}" >&2
-    echo "If it says orgID is required, set SIGNOZ_ORG_ID." >&2
-    return 1
-  fi
+  code=$(curl --silent --output "$RESPONSE" --write-out "%{http_code}" \
+    --request POST "${SIGNOZ_URL}${path}" \
+    --header "Content-Type: application/json" --data "$payload") || true
+  CODE="$code" TOKEN_KEY="$token_key" python3 - "$RESPONSE" <<'PY'
+import json, os, sys
+
+body = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+if os.environ["CODE"] == "404" or body.lstrip().startswith("<"):
+    sys.exit(2)
+try:
+    print(json.loads(body)["data"][os.environ["TOKEN_KEY"]])
+except (ValueError, KeyError, TypeError):
+    print(body[:300] or f"no answer (HTTP {os.environ['CODE']})", file=sys.stderr)
+    sys.exit(1)
+PY
+}
+
+sign_in() {
+  local path status
+  for path in /api/v1/login /api/v2/sessions/email_password; do
+    status=0
+    if [[ "$path" == /api/v1/login ]]; then
+      try_sign_in "$path" orgId accessJwt || status=$?
+    else
+      try_sign_in "$path" orgID accessToken || status=$?
+    fi
+    case "$status" in
+      0) return 0 ;;
+      2) continue ;;
+      *)
+        echo "Sign-in to SigNoz at ${SIGNOZ_URL}${path} failed (see the answer above)." >&2
+        echo "Check SIGNOZ_EMAIL and SIGNOZ_PASSWORD; if it asks for an org id, set SIGNOZ_ORG_ID." >&2
+        return 1
+        ;;
+    esac
+  done
+  echo "SigNoz at ${SIGNOZ_URL} has no sign-in endpoint this script knows:" >&2
+  echo "/api/v1/login and /api/v2/sessions/email_password answer 404 or the web page." >&2
+  return 1
 }
 
 AUTH=()

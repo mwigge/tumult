@@ -64,9 +64,11 @@ SIGNOZ_EMAIL=you@example.com SIGNOZ_PASSWORD=yourpassword make dashboards
 # docker/signoz/dashboards/import-dashboards.sh http://localhost:3301
 ```
 
-The script signs in with `SIGNOZ_EMAIL` and `SIGNOZ_PASSWORD` when you set
-them, and sends no credentials when you do not. Set `SIGNOZ_ORG_ID` too if
-SigNoz asks for it at sign-in. `make up` and `make demo` run the same
+The SigNoz of the lab (0.87) takes no import without a sign-in: it answers
+401. So set `SIGNOZ_EMAIL` and `SIGNOZ_PASSWORD` to your SigNoz account.
+The script signs in with `POST /api/v1/login`, and with the sessions
+endpoint of newer SigNoz builds when that one is not there. Set
+`SIGNOZ_ORG_ID` too if SigNoz asks for it at sign-in. `make up` and `make demo` run the same
 script and say so when the import fails.
 
 Dashboards are plain SigNoz dashboard JSON — no credentials or instance

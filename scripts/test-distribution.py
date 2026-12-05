@@ -523,45 +523,124 @@ class LabTests(unittest.TestCase):
         self.assertIn("dashboards/import-dashboards.sh", readme)
         self.assertIn("SIGNOZ_EMAIL", readme)
 
-    def test_dashboard_import_signs_in_and_sends_the_token(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            curl = root / "curl"
-            curl.write_text(
-                "#!/bin/sh\n"
-                'echo "curl $*" >> "$STUB_LOG"\n'
-                'case "$*" in\n'
-                "  *sessions/email_password*)"
-                ' echo \'{"data":{"accessToken":"tok123"}}\' ;;\n'
-                "  *) printf 200 ;;\n"
-                "esac\n"
-            )
-            curl.chmod(0o755)
-            log = root / "calls.log"
-            result = subprocess.run(
-                [
-                    "bash",
-                    str(ROOT / "docker/signoz/dashboards/import-dashboards.sh"),
-                    "http://signoz.invalid:3301",
-                ],
-                env={
-                    **os.environ,
-                    "PATH": f"{root}:{os.environ['PATH']}",
-                    "STUB_LOG": str(log),
-                    "SIGNOZ_EMAIL": "you@example.com",
-                    "SIGNOZ_PASSWORD": 'a "quoted" password',
-                },
-                capture_output=True,
-                text=True,
-                timeout=30,
-            )
-            calls = log.read_text().splitlines()
+    def test_dashboard_import_signs_in_on_signoz_0_87(self):
+        result, requests = import_dashboards("v1")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        login = [body for path, _, body in requests if path == "/api/v1/login"]
+        self.assertEqual(
+            login, [{"email": "you@example.com", "password": 'a "quoted" pass'}]
+        )
+        self.assert_every_dashboard_sent_with(requests, "Bearer jwt-v1")
+
+    def test_dashboard_import_falls_back_to_the_v2_sessions_sign_in(self):
+        result, requests = import_dashboards("v2")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assert_every_dashboard_sent_with(requests, "Bearer token-v2")
+
+    def test_dashboard_import_stops_on_a_refused_sign_in(self):
+        result, requests = import_dashboards("v1", password="wrong")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("does not exist", result.stderr)
+        self.assertFalse([r for r in requests if r[0] == "/api/v1/dashboards"])
+
+    def test_dashboard_import_says_when_no_sign_in_endpoint_answers(self):
+        result, requests = import_dashboards("none")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no sign-in endpoint", result.stderr)
+        self.assertNotIn("<!doctype", result.stderr)
+        self.assertFalse([r for r in requests if r[0] == "/api/v1/dashboards"])
+
+    def assert_every_dashboard_sent_with(self, requests, token):
         dashboards = sorted((ROOT / "docker/signoz/dashboards").glob("*.json"))
-        posts = [call for call in calls if "/api/v1/dashboards" in call]
+        posts = [r for r in requests if r[0] == "/api/v1/dashboards"]
         self.assertEqual(len(posts), len(dashboards))
-        for call in posts:
-            self.assertIn("Authorization: Bearer tok123", call)
+        for _, authorization, _ in posts:
+            self.assertEqual(authorization, token)
+
+
+PAGE = b"<!doctype html><html><body>SigNoz</body></html>"
+
+
+def import_dashboards(sign_in, password='a "quoted" pass'):
+    """Run the import against a stand-in SigNoz on 127.0.0.1. sign_in names
+    the endpoint that answers in JSON: "v1" (/api/v1/login, as SigNoz
+    0.87), "v2" (/api/v2/sessions/email_password) or "none". Other paths
+    answer with the web page, as SigNoz does for a route it does not have."""
+    requests = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", 0))
+            raw = self.rfile.read(length)
+            body = None if self.path == "/api/v1/dashboards" else json.loads(raw)
+            requests.append((self.path, self.headers.get("Authorization"), body))
+            if self.path == "/api/v1/login" and sign_in == "v1":
+                self.login_v1(body)
+            elif self.path == "/api/v2/sessions/email_password" and sign_in == "v2":
+                self.answer(
+                    200, {"status": "success", "data": {"accessToken": "token-v2"}}
+                )
+            elif self.path == "/api/v1/login" and sign_in == "v2":
+                self.answer(404, None)
+            elif self.path == "/api/v1/dashboards":
+                good = self.headers.get("Authorization") in (
+                    "Bearer jwt-v1",
+                    "Bearer token-v2",
+                )
+                self.answer(
+                    201 if good else 401, {"status": "success" if good else "error"}
+                )
+            else:
+                self.answer(200, None)
+
+        def login_v1(self, body):
+            if body["password"] != 'a "quoted" pass':
+                error = {
+                    "code": "invalid_input",
+                    "message": "user with email: x does not exist",
+                }
+                self.answer(400, {"status": "error", "error": error})
+                return
+            jwt = {"accessJwt": "jwt-v1", "accessJwtExpiry": 0, "refreshJwt": "r"}
+            self.answer(200, {"status": "success", "data": {**jwt, "userId": "u1"}})
+
+        def answer(self, code, payload):
+            data = PAGE if payload is None else json.dumps(payload).encode()
+            kind = "text/html" if payload is None else "application/json"
+            self.send_response(code)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *_args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        result = subprocess.run(
+            [
+                "bash",
+                str(ROOT / "docker/signoz/dashboards/import-dashboards.sh"),
+                f"http://127.0.0.1:{server.server_port}",
+            ],
+            env={
+                **os.environ,
+                "NO_PROXY": "127.0.0.1",
+                "no_proxy": "127.0.0.1",
+                "SIGNOZ_EMAIL": "you@example.com",
+                "SIGNOZ_PASSWORD": password,
+            },
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+    return result, requests
 
 
 class LabDocsTests(unittest.TestCase):
