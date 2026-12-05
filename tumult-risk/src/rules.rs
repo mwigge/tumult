@@ -1267,7 +1267,10 @@ mod tests {
              2.517s after the outage, against a threshold of 5 (blocking objective)."
         );
         let missed = one_of(&risks, "recovery_target_missed");
-        assert_eq!(missed.title, "failover did not recover against an RTO of 5s");
+        assert_eq!(
+            missed.title,
+            "failover did not recover against an RTO of 5s"
+        );
         assert_eq!(
             missed.detail,
             "The latest disaster-recovery run of failover was not recovered when its watch \
@@ -1506,7 +1509,9 @@ mod tests {
         assert_eq!(ledger.evidence, ["run-restore".to_string()]);
         assert_eq!(ledger.recommended_kind.as_deref(), Some("dr"));
         assert!(
-            ledger.title.contains("lost 2.035s of data against an RPO of 1s"),
+            ledger
+                .title
+                .contains("lost 2.035s of data against an RPO of 1s"),
             "{}",
             ledger.title
         );

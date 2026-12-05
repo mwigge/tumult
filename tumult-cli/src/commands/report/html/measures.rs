@@ -44,7 +44,11 @@ fn recovery(outcome: &ObjectiveOutcome) -> String {
             let target = target.map_or_else(|| "not set".to_string(), seconds);
             tr(
                 false,
-                &[(*name).to_string(), target, recovery_measured(*measured, *watched)],
+                &[
+                    (*name).to_string(),
+                    target,
+                    recovery_measured(*measured, *watched),
+                ],
             )
         })
         .collect();
