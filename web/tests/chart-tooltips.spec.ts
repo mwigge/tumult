@@ -190,3 +190,36 @@ test('resilience: targets, disciplines and objectives with markup are text in ev
     await expectShownAsText(page, objective, `${EVIL} · ${EVIL} (${EVIL})`);
     await expectShownAsText(page, objective, `${EVIL} · observed 180 vs 250 · margin 70`);
 });
+
+test('resilience: the numbers of an objective in its tooltip are rounded as on the run page', async ({
+    page,
+}) => {
+    const coverage = { kinds: [], targets: [], portfolio: [] };
+    const summary = { total: 0, critical: 0, high: 0, medium: 0, low: 0, suppressed: 0 };
+    const nfr = {
+        target: 'ledger',
+        environment: 'prod',
+        experiment: 'failover',
+        nfr_id: 'rto',
+        kind: 'rto',
+        state: 'breached',
+        criticality: 'blocking',
+        threshold: 0.1 + 0.2,
+        observed: 2.5174061799999996,
+        margin: -2.2174061799999996,
+    };
+    await mock(page, {
+        '/api/posture': {
+            as_of_ns: 1,
+            posture: { score: 50, band: 'fair', targets: [] },
+            summary,
+            coverage,
+            top_risks: [],
+            nfrs: [nfr],
+        },
+        '/api/risks': { as_of_ns: 1, risks: [], suppressed: [], summary, coverage },
+    });
+    await page.goto('/resilience');
+    const objective = await showTip(page, 'nfr', { seriesIndex: 0, cell: [0, 0] });
+    await expectShownAsText(page, objective, 'breached · observed 2.517 vs 0.3 · margin -2.217');
+});
