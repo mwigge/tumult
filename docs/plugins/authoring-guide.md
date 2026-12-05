@@ -79,7 +79,9 @@ What a script gets, and what it gives back:
 
 Tumult runs each script with `/bin/sh`, whatever its first line names, so
 write plain POSIX shell. An argument name must be a valid variable name,
-and two names that differ only in case are refused. On a timeout or a
+and two names that differ only in case are refused. `tumult validate`
+checks the argument names, and that each script is in the plugin folder,
+before any run. On a timeout or a
 stop, Tumult ends the script and every process it started. It keeps at
 most 8 MiB of each output stream.
 

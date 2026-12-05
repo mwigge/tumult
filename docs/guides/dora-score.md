@@ -150,7 +150,8 @@ flowchart LR
 
 - A DORA id the registry does not know is refused when you write it, with
   the nearest registry id: 422 from the manual API, an error from
-  `tumult validate`. An experiment file that holds one still runs.
+  `tumult validate` and `tumult run`. The daemon and the MCP server still
+  run an experiment file that holds one.
 - The older forms are still read: `DORA Art. 24(6)`, `DORA-Art24`,
   `RTS 2024/1774 Art. 25`, and a bare `Art. 24(6)` in a run whose
   `frameworks` lists DORA. The score, the Star Map and the run report read
@@ -262,8 +263,9 @@ Name the scenarios a test covers:
 | A manual record | `scenarios` | `["premises_loss"]` |
 
 - An id that is not in the table is refused, with the nearest id: 422
-  from the manual API, an error from `tumult validate`. An experiment file
-  that holds one still runs.
+  from the manual API, an error from `tumult validate` and `tumult run`.
+  The daemon and the MCP server still run an experiment file that holds
+  one.
 - A run counts for `backup_restore` only when it ran a backup or restore
   step, as in [What counts as a restore test](#what-counts-as-a-restore-test).
   A record counts as written.

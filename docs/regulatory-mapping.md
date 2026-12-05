@@ -139,7 +139,8 @@ regulatory:
 - Name a DORA requirement by its registry id, as the
   [DORA score](guides/dora-score.md#requirement-ids) does. `tumult
   validate` refuses a DORA id the registry does not know, and names the
-  nearest one. A run of the file still runs, as it did before.
+  nearest one. `tumult run` refuses it too, before the first step. The
+  daemon and the MCP server still run the file.
 - The older forms still read as the same id: `DORA-Art24`,
   `DORA Art. 24(6)`, and a bare `Art. 24(6)` when DORA is the only
   framework of the block. The HTML report shows the registry id next to
