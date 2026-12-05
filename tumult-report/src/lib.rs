@@ -541,20 +541,20 @@ mod tests {
     }
 
     #[test]
-    fn confine_sql_correlates_metric_tables_through_root_spans() {
+    fn confine_sql_reads_the_environment_a_metric_point_names() {
         let envs = vec!["dev".to_string(), "staging".to_string()];
         let mut binds = Binds::new();
         let sql = to_sql(&count_def("metric_sums", vec![]), &[], None, &mut binds).unwrap();
         let confined = confine_sql(&sql, "metric_sums", &envs, &mut binds);
         assert!(
             confined.contains(
-                "EXISTS (SELECT 1 FROM spans se \
-                 WHERE se.experiment_name = metric_sums.experiment_name \
-                   AND se.target_environment IN ($1, $2))"
+                "COALESCE(map_extract_value(metric_sums.attrs, $1), \
+                 map_extract_value(metric_sums.resource_attrs, $2), \
+                 map_extract_value(metric_sums.resource_attrs, $3)) IN ($4, $5)"
             ),
             "{confined}"
         );
-        assert_eq!(binds.params(), ["dev", "staging"]);
+        assert_eq!(&binds.params()[3..], ["dev", "staging"]);
     }
 
     #[test]
@@ -593,7 +593,7 @@ mod tests {
     }
 
     #[test]
-    fn a_scoped_report_counts_the_metric_points_of_its_experiments_only() {
+    fn a_scoped_report_counts_the_metric_points_that_name_its_environments_only() {
         let d = tempfile::TempDir::new().unwrap();
         let store = tumult_lake::Store::open(&d.path().join("k.duckdb")).unwrap();
         let root = |id: &str, env: &str| tumult_lake::SpanRow {
@@ -607,24 +607,28 @@ mod tests {
             events: "[]".into(),
             ..Default::default()
         };
-        let point = |experiment: Option<&str>, ts: i64| tumult_lake::MetricSumRow {
+        let point = |env: Option<&str>, ts: i64| tumult_lake::MetricSumRow {
             ts_ns: ts,
             metric_name: "tumult.experiments.total".into(),
             value: 1.0,
-            experiment_name: experiment.map(str::to_string),
+            experiment_name: Some("exp-dev".into()),
+            resource_attrs: env
+                .map(|env| vec![("deployment.environment.name".into(), env.into())])
+                .unwrap_or_default(),
             ..Default::default()
         };
         let writer = store.writer().unwrap();
         writer
             .insert_spans(&[root("exp-dev", "dev"), root("exp-prd", "prod")])
             .unwrap();
-        // Two points of the dev experiment, one of the prod experiment and
-        // one of no experiment, which no scope reaches.
+        // Two points that name dev, one that names prod and one that names
+        // no environment, which no scope reaches, though its experiment ran
+        // in dev.
         writer
             .insert_metric_sums(&[
-                point(Some("exp-dev"), 1),
-                point(Some("exp-dev"), 2),
-                point(Some("exp-prd"), 3),
+                point(Some("dev"), 1),
+                point(Some("dev"), 2),
+                point(Some("prod"), 3),
                 point(None, 4),
             ])
             .unwrap();

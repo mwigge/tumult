@@ -11,20 +11,31 @@
 //!
 //! Call `shutdown()` before process exit to flush pending telemetry.
 
+use std::path::Path;
+
 use opentelemetry::global;
 use opentelemetry::KeyValue;
-use opentelemetry_otlp::{WithExportConfig, WithTonicConfig};
+use opentelemetry_otlp::{ExporterBuildError, WithExportConfig, WithTonicConfig};
 use opentelemetry_sdk::logs::SdkLoggerProvider;
 use opentelemetry_sdk::metrics::{SdkMeterProvider, Temporality};
 use opentelemetry_sdk::trace::SdkTracerProvider;
 use opentelemetry_sdk::Resource;
 use tonic::metadata::{AsciiMetadataKey, AsciiMetadataValue, MetadataMap};
+use tonic::transport::{Certificate, ClientTlsConfig};
 
 use crate::config::TelemetryConfig;
 use crate::logging::{self, ENVIRONMENT_ATTRIBUTE, SERVICE_VERSION};
 
 /// Environment variable holding extra OTLP request headers (`k=v,k2=v2`).
 const HEADERS_ENV: &str = "OTEL_EXPORTER_OTLP_HEADERS";
+
+/// The standard OTLP variable naming a PEM file of the CA certificates an
+/// exporter trusts for an `https` endpoint. As in other OpenTelemetry
+/// SDKs, the file is trusted in place of the system store.
+const CERTIFICATE_ENV: &str = "OTEL_EXPORTER_OTLP_CERTIFICATE";
+
+/// The first line of a certificate in a PEM file.
+const PEM_CERTIFICATE: &[u8] = b"-----BEGIN CERTIFICATE-----";
 
 const SIGNAL_TRACES: &str = "traces";
 const SIGNAL_METRICS: &str = "metrics";
@@ -141,6 +152,79 @@ fn with_headers<B: WithTonicConfig>(builder: B, config: &TelemetryConfig) -> B {
     }
 }
 
+/// Adds the request headers and, for an endpoint that may use TLS, the
+/// TLS settings to an OTLP exporter builder.
+///
+/// # Errors
+///
+/// An invalid configuration when the CA file cannot be used.
+fn with_transport<B: WithTonicConfig>(
+    builder: B,
+    config: &TelemetryConfig,
+    endpoint: &str,
+) -> Result<B, ExporterBuildError> {
+    let builder = with_headers(builder, config);
+    let Some(tls) = exporter_tls(endpoint)? else {
+        return Ok(builder);
+    };
+    Ok(builder.with_tls_config(tls))
+}
+
+/// Whether `endpoint` is plain gRPC (`http://`). Any other endpoint may be
+/// dialled over TLS.
+fn is_plain(endpoint: &str) -> bool {
+    endpoint
+        .trim_start()
+        .get(..7)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("http://"))
+}
+
+/// The TLS settings for `endpoint`: none for plain gRPC; the CA file of
+/// `OTEL_EXPORTER_OTLP_CERTIFICATE` when it is set; else the system store.
+///
+/// # Errors
+///
+/// An invalid configuration when the CA file cannot be read or holds no
+/// PEM certificate.
+fn exporter_tls(endpoint: &str) -> Result<Option<ClientTlsConfig>, ExporterBuildError> {
+    if is_plain(endpoint) {
+        return Ok(None);
+    }
+    let Some(path) = std::env::var_os(CERTIFICATE_ENV).filter(|path| !path.is_empty()) else {
+        return Ok(Some(ClientTlsConfig::new().with_native_roots()));
+    };
+    let pem = read_ca_file(Path::new(&path))?;
+    Ok(Some(
+        ClientTlsConfig::new().ca_certificate(Certificate::from_pem(pem)),
+    ))
+}
+
+/// The PEM text of the CA file at `path`.
+///
+/// # Errors
+///
+/// An invalid configuration that names the variable and the file when the
+/// file cannot be read or holds no PEM certificate.
+fn read_ca_file(path: &Path) -> Result<Vec<u8>, ExporterBuildError> {
+    let invalid =
+        |why: String| ExporterBuildError::InvalidConfiguration(format!("{CERTIFICATE_ENV}: {why}"));
+    let pem =
+        std::fs::read(path).map_err(|e| invalid(format!("cannot read {}: {e}", path.display())))?;
+    if !holds_a_pem_certificate(&pem) {
+        return Err(invalid(format!(
+            "{} holds no PEM certificate",
+            path.display()
+        )));
+    }
+    Ok(pem)
+}
+
+/// Whether `pem` holds the first line of a PEM certificate.
+fn holds_a_pem_certificate(pem: &[u8]) -> bool {
+    pem.windows(PEM_CERTIFICATE.len())
+        .any(|line| line == PEM_CERTIFICATE)
+}
+
 /// The resource every signal is stamped with. The same three attributes are
 /// the top-level `service.name`, `service.version` and
 /// `deployment.environment.name` keys of each JSON log line.
@@ -239,9 +323,31 @@ fn metric_exporter(
         .with_tonic()
         .with_endpoint(endpoint);
     let preference = std::env::var(TEMPORALITY_PREFERENCE_ENV).ok();
-    with_headers(builder, config)
+    with_transport(builder, config, endpoint)?
         .with_temporality(metric_temporality(preference.as_deref()))
         .build()
+}
+
+/// Build the gRPC-tonic OTLP log exporter for `endpoint`.
+fn log_exporter(
+    config: &TelemetryConfig,
+    endpoint: &str,
+) -> Result<opentelemetry_otlp::LogExporter, ExporterBuildError> {
+    let builder = opentelemetry_otlp::LogExporter::builder()
+        .with_tonic()
+        .with_endpoint(endpoint);
+    with_transport(builder, config, endpoint)?.build()
+}
+
+/// Build the gRPC-tonic OTLP span exporter for `endpoint`.
+fn span_exporter(
+    config: &TelemetryConfig,
+    endpoint: &str,
+) -> Result<opentelemetry_otlp::SpanExporter, ExporterBuildError> {
+    let builder = opentelemetry_otlp::SpanExporter::builder()
+        .with_tonic()
+        .with_endpoint(endpoint);
+    with_transport(builder, config, endpoint)?.build()
 }
 
 /// Initialize the OTLP metrics pipeline and register it as the global
@@ -308,10 +414,7 @@ pub fn init_logger_provider(config: &TelemetryConfig) -> Option<SdkLoggerProvide
         return None;
     }
     let endpoint = config.otlp_endpoint.as_deref()?;
-    let builder = opentelemetry_otlp::LogExporter::builder()
-        .with_tonic()
-        .with_endpoint(endpoint);
-    let exporter = match with_headers(builder, config).build() {
+    let exporter = match log_exporter(config, endpoint) {
         Ok(exporter) => exporter,
         Err(error) => {
             log_exporter_failed(SIGNAL_LOGS, endpoint, &error);
@@ -351,10 +454,7 @@ fn init_tracer_provider(config: &TelemetryConfig) -> Option<SdkTracerProvider> {
 /// A tracer provider exporting over OTLP/gRPC, and to stdout as well when
 /// `config.console_export` is set.
 fn otlp_tracer_provider(config: &TelemetryConfig, endpoint: &str) -> Option<SdkTracerProvider> {
-    let builder = opentelemetry_otlp::SpanExporter::builder()
-        .with_tonic()
-        .with_endpoint(endpoint);
-    let exporter = match with_headers(builder, config).build() {
+    let exporter = match span_exporter(config, endpoint) {
         Ok(exporter) => exporter,
         Err(error) => {
             log_exporter_failed(SIGNAL_TRACES, endpoint, &error);
@@ -931,5 +1031,104 @@ mod tests {
             "the sum of the exported points is the true count"
         );
         let _ = provider.shutdown();
+    }
+
+    // ── TLS: an https endpoint and its CA file ─────────────────
+
+    /// The standard variable naming the CA file of an https endpoint.
+    const CERTIFICATE: &str = "OTEL_EXPORTER_OTLP_CERTIFICATE";
+
+    fn exporting_to(endpoint: &str) -> TelemetryConfig {
+        TelemetryConfig {
+            enabled: true,
+            otlp_endpoint: Some(endpoint.into()),
+            ..TelemetryConfig::default()
+        }
+    }
+
+    #[test]
+    fn an_https_endpoint_gets_an_exporter_for_every_signal() {
+        let mut env = EnvGuard::lock();
+        let _meter_lock = crate::tests::METER_MUTEX.lock().unwrap();
+        let rt = current_thread_runtime();
+        let _guard = rt.enter();
+        let dir = tempfile::tempdir().unwrap();
+        let ca = dir.path().join("ca.pem");
+        std::fs::write(&ca, tumult_test_utils::TestCa::new(&["localhost"]).ca_pem).unwrap();
+        let config = exporting_to("https://localhost:4317");
+
+        // The system store, an empty variable (the same), and a CA file.
+        let ca = ca.to_str().unwrap();
+        for certificate in [None, Some(""), Some(ca)] {
+            match certificate {
+                Some(path) => env.set(CERTIFICATE, path),
+                None => env.remove(CERTIFICATE),
+            };
+            let logs = init_logger_provider(&config);
+            let metrics = init_meter_provider(&config);
+            let telemetry = super::TumultTelemetry::new(config.clone());
+            assert!(logs.is_some(), "{certificate:?}: no log exporter");
+            assert!(metrics.is_some(), "{certificate:?}: no metric exporter");
+            assert!(telemetry.is_enabled(), "{certificate:?}: no span exporter");
+            telemetry.shutdown();
+            assert!(logs.unwrap().shutdown().is_ok());
+            assert!(metrics.unwrap().shutdown().is_ok());
+        }
+    }
+
+    #[test]
+    fn a_ca_file_that_cannot_be_used_stops_the_export_and_says_why() {
+        let mut env = EnvGuard::lock();
+        // `shutdown` resets the global meter provider.
+        let _meter_lock = crate::tests::METER_MUTEX.lock().unwrap();
+        let rt = current_thread_runtime();
+        let _guard = rt.enter();
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("missing.pem");
+        let not_pem = dir.path().join("not.pem");
+        // Longer than the first line of a PEM certificate, which it is not.
+        std::fs::write(&not_pem, "this file holds words and no certificate\n").unwrap();
+        let config = exporting_to("https://localhost:4317");
+
+        for (path, why) in [
+            (&missing, "cannot read"),
+            (&not_pem, "holds no PEM certificate"),
+        ] {
+            env.set(CERTIFICATE, path);
+            let captured = capture_json(Level::INFO, || {
+                let telemetry = super::TumultTelemetry::new(config.clone());
+                assert!(!telemetry.is_enabled(), "no span exporter");
+                telemetry.shutdown();
+            });
+            let signals: Vec<&str> = captured
+                .events
+                .iter()
+                .map(|event| event["otel.signal"].as_str().unwrap())
+                .collect();
+            assert_eq!(signals, ["metrics", "logs", "traces"], "{}", captured.raw);
+            for event in &captured.events {
+                assert_eq!(event["event.name"], "otel.exporter.failed", "{event}");
+                let message = event["error.message"].as_str().unwrap();
+                assert!(message.contains(CERTIFICATE), "{message}");
+                assert!(message.contains(&path.display().to_string()), "{message}");
+                assert!(message.contains(why), "{message}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_plain_endpoint_does_not_read_the_ca_file() {
+        let mut env = EnvGuard::lock();
+        let _meter_lock = crate::tests::METER_MUTEX.lock().unwrap();
+        let rt = current_thread_runtime();
+        let _guard = rt.enter();
+        let dir = tempfile::tempdir().unwrap();
+        env.set(CERTIFICATE, dir.path().join("missing.pem"));
+        let config = exporting_to("http://localhost:4317");
+
+        let logs = init_logger_provider(&config).expect("a log exporter");
+        let metrics = init_meter_provider(&config).expect("a metric exporter");
+        assert!(logs.shutdown().is_ok());
+        assert!(metrics.shutdown().is_ok());
     }
 }

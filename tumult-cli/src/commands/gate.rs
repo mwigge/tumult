@@ -180,10 +180,7 @@ pub async fn cmd_gate(args: &GateArgs) -> Result<bool> {
         query.push(("env", env.clone()));
     }
 
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
-        .context("failed to build HTTP client")?;
+    let client = super::daemon_client::client(std::time::Duration::from_secs(10))?;
     let mut request = client.get(&url).query(&query);
     if let Ok(token) = std::env::var(DAEMON_TOKEN_ENV) {
         if !token.is_empty() {
@@ -193,6 +190,7 @@ pub async fn cmd_gate(args: &GateArgs) -> Result<bool> {
     let resp = request
         .send()
         .await
+        .map_err(|e| anyhow::Error::msg(super::daemon_client::transport_error(e)))
         .with_context(|| format!("gate request to {url} failed"))?;
     let status = resp.status();
     let body: Value = resp

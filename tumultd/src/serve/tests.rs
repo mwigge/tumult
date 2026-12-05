@@ -988,6 +988,97 @@ async fn serve_binds_serves_and_shuts_down_cleanly_on_sigterm() {
     assert!(result.is_ok(), "daemon returned an error: {result:?}");
 }
 
+/// A client that speaks only `version` of TLS and trusts the CA in
+/// `ca_pem` and no other.
+fn https_client(ca_pem: &str, version: reqwest::tls::Version) -> reqwest::Client {
+    reqwest::Client::builder()
+        .tls_built_in_root_certs(false)
+        .add_root_certificate(reqwest::Certificate::from_pem(ca_pem.as_bytes()).unwrap())
+        .min_tls_version(version)
+        .max_tls_version(version)
+        .timeout(std::time::Duration::from_secs(5))
+        .build()
+        .unwrap()
+}
+
+/// The whole daemon in-process with `KRONIKA_TLS_CERT` and
+/// `KRONIKA_TLS_KEY` from a CA made here: a client that trusts the CA gets
+/// `/healthz` over TLS 1.2 and over TLS 1.3, a client that does not trust
+/// it is refused, and SIGTERM ends the server.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn serve_over_https_answers_a_client_that_trusts_its_ca_and_stops_on_sigterm() {
+    let mut env = EnvGuard::lock();
+    let dir = tempfile::tempdir().unwrap();
+    let ca = tumult_test_utils::TestCa::new(&["127.0.0.1"]);
+    let files = ca.write_to(dir.path());
+    let (grpc, grpc_port) = loopback_listener().await;
+    let (http, http_port) = loopback_listener().await;
+    daemon_env(&mut env, dir.path(), grpc_port, http_port);
+    env.set("KRONIKA_TLS_CERT", &files.cert)
+        .set("KRONIKA_TLS_KEY", &files.key);
+    let bound = Bound {
+        grpc: Some(grpc),
+        http: Some(http),
+    };
+
+    let mut daemon = tokio::spawn(serve_on(bound));
+
+    let healthz = format!("https://127.0.0.1:{http_port}/healthz");
+    let tls13 = https_client(&ca.ca_pem, reqwest::tls::Version::TLS_1_3);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let first = loop {
+        match tls13.get(&healthz).send().await {
+            Ok(response) => break response,
+            Err(_) if !daemon.is_finished() && std::time::Instant::now() < deadline => {
+                // sleep: poll interval, bounded by the deadline above
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            }
+            Err(error) => panic!(
+                "no answer over TLS 1.3: {}",
+                tumult_otel::logging::err_sources(&error)
+            ),
+        }
+    };
+    assert_eq!(first.status(), reqwest::StatusCode::OK);
+
+    let tls12 = https_client(&ca.ca_pem, reqwest::tls::Version::TLS_1_2);
+    let second = tls12.get(&healthz).send().await;
+    let second = second.unwrap_or_else(|error| {
+        panic!(
+            "no answer over TLS 1.2: {}",
+            tumult_otel::logging::err_sources(&error)
+        )
+    });
+    assert_eq!(second.status(), reqwest::StatusCode::OK);
+
+    // The web roots and the system store do not hold the CA made here.
+    let stranger = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(5))
+        .build()
+        .unwrap();
+    let refused = stranger
+        .get(&healthz)
+        .send()
+        .await
+        .expect_err("a client that does not trust the CA is refused");
+    let why = tumult_otel::logging::err_sources(&refused).to_string();
+    assert!(why.contains("UnknownIssuer"), "{why}");
+
+    let status = std::process::Command::new("kill")
+        .arg("-TERM")
+        .arg(std::process::id().to_string())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let result = tokio::time::timeout(std::time::Duration::from_secs(30), &mut daemon)
+        .await
+        .expect("daemon did not stop within 30s of SIGTERM")
+        .expect("daemon task panicked");
+    assert!(result.is_ok(), "daemon returned an error: {result:?}");
+    let after = tokio::net::TcpStream::connect(("127.0.0.1", http_port)).await;
+    assert!(after.is_err(), "the HTTPS listener is closed");
+}
+
 #[test]
 fn plaintext_network_listeners_are_reported_with_address_and_port() {
     let mut config = config_with_tls(None, None);

@@ -26,7 +26,8 @@ thiserror = { workspace = true }
 [dev-dependencies]
 # Required for ManualReader and SdkMeterProvider in behavioral metric tests (TEST-01).
 opentelemetry_sdk = { workspace = true, features = ["testing"] }
-tumult-test-utils = { path = "../tumult-test-utils", default-features = false, features = ["otel"] }
+tumult-test-utils = { path = "../tumult-test-utils", default-features = false, features = ["otel", "tls"] }
+tempfile = { workspace = true }
 
 [lints]
 workspace = true
