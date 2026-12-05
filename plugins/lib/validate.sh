@@ -7,11 +7,15 @@
 validate_identifier() {
     VAR_NAME="$1"
     VALUE="$2"
-    if ! echo "${VALUE}" | grep -qE '^[a-zA-Z_][a-zA-Z0-9_.]*$'; then
-        echo "error: ${VAR_NAME} contains invalid characters: '${VALUE}'" >&2
-        echo "  allowed: letters, digits, underscores, dots" >&2
-        exit 1
-    fi
+    # A case pattern reads the whole value. grep would read it line by line
+    # and take a value whose first line alone is an identifier.
+    case "${VALUE}" in
+        ''|[!a-zA-Z_]*|*[!a-zA-Z0-9_.]*)
+            echo "error: ${VAR_NAME} contains invalid characters: '${VALUE}'" >&2
+            echo "  allowed: letters, digits, underscores, dots" >&2
+            exit 1
+            ;;
+    esac
 }
 
 # Validate that a value is a positive integer
@@ -33,10 +37,13 @@ validate_number() {
     VAR_NAME="$1"
     VALUE="$2"
     # Must match: integer (123) or decimal (1.5) — no multiple dots, no leading/trailing dot alone
-    if ! echo "${VALUE}" | grep -qE '^[0-9]+(\.[0-9]+)?$'; then
-        echo "error: ${VAR_NAME} must be a number, got: '${VALUE}'" >&2
-        exit 1
-    fi
+    # A case pattern reads the whole value, a second line too.
+    case "${VALUE}" in
+        ''|*[!0-9.]*|.*|*.|*.*.*)
+            echo "error: ${VAR_NAME} must be a number, got: '${VALUE}'" >&2
+            exit 1
+            ;;
+    esac
 }
 
 # Validate that a value is one of an allowed set

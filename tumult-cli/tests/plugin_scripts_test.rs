@@ -2156,6 +2156,7 @@ fn cpu_utilization_probe_fails_when_top_prints_no_cpu_usage_on_macos() {
 const DNS_LATENCY: &str = "tumult-network/probes/dns-latency.sh";
 const DNS_RESOLVE: &str = "tumult-network/probes/dns-resolve.sh";
 const REDIRECT_DNS: &str = "tumult-network/actions/redirect-dns.sh";
+const MYSQL_LOCK_TABLE: &str = "tumult-db-mysql/actions/lock-table.sh";
 const PARTITION_BROKER: &str = "tumult-kafka/actions/partition-broker.sh";
 const PARTITION_BROKER_ROLLBACK: &str = "tumult-kafka/actions/partition-broker-rollback.sh";
 const PACKET_STATS: &str = "tumult-pumba/probes/container-packet-stats.sh";
@@ -2186,7 +2187,17 @@ fn shared_check(check: &str, value: &str) -> (i32, String) {
 
 #[test]
 fn the_shared_checks_take_values_of_their_form_and_refuse_any_other_text() {
-    let checks: [(&str, &[&str], &[&str]); 5] = [
+    let checks: [(&str, &[&str], &[&str]); 7] = [
+        (
+            "validate_identifier",
+            &["app", "my_db", "public.orders", "_x"],
+            &["", "1app", "app x", "app\nother", "app\\cother", "app'x"],
+        ),
+        (
+            "validate_number",
+            &["5", "10", "1.5", "0.25"],
+            &["", "1.", ".5", "1.2.3", "5\n6", "5\\c6", "-1", "5 6"],
+        ),
         (
             "validate_host",
             &["db", "db-1.example.com", "redis_1", "10.0.1.50", "fe80::1"],
@@ -2299,6 +2310,36 @@ fn redirect_dns_checks_the_address_before_it_adds_a_line_to_the_hosts_file() {
         .find(">> /etc/hosts")
         .expect("redirect-dns writes /etc/hosts");
     assert!(check < write, "the check comes after the write");
+}
+
+/// A name in the SQL of a script is checked as a whole: a second line of
+/// the value is checked too.
+#[test]
+fn the_sql_scripts_refuse_a_name_with_a_new_line_and_run_no_query() {
+    let cases = [
+        (MYSQL_KILL_CONNECTIONS, "TUMULT_MYSQL_DATABASE"),
+        (MYSQL_LOCK_TABLE, "TUMULT_MYSQL_TABLE"),
+        (POSTGRES_KILL_CONNECTIONS, "TUMULT_PG_DATABASE"),
+        (POSTGRES_RESTORE, "TUMULT_PG_DATABASE"),
+    ];
+    for (script, variable) in cases {
+        let stubs = pg_stubs();
+        let backup = stubs.path("app.dump");
+        std::fs::write(&backup, "PGDMP").expect("a backup");
+        let env = [
+            ("TUMULT_MYSQL_DATABASE", "app"),
+            ("TUMULT_MYSQL_TABLE", "orders"),
+            ("TUMULT_PG_DATABASE", "app"),
+            ("TUMULT_BACKUP_PATH", text(&backup)),
+            (variable, "app\nother"),
+        ];
+
+        let (code, stdout, stderr) = stubs.run(script, &env);
+
+        assert!(stubs.calls().is_empty(), "{script}: {:?}", stubs.calls());
+        assert_ne!(code, 0, "{script}: {stdout}");
+        assert!(stderr.contains(variable), "{script}: {stderr}");
+    }
 }
 
 #[test]

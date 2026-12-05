@@ -128,7 +128,9 @@ as data, never as shell code:
 - Check a value that has a known form before you use it, such as a host
   name, a port, a number or a duration. The checks in
   `plugins/lib/validate.sh` refuse any other text. They also refuse a `-`
-  first where a tool would read the value as an option.
+  first where a tool would read the value as an option. Check with a
+  `case` pattern, not with `echo | grep`: `grep` reads a value line by
+  line, so it takes a value whose first line alone is good.
 - Put a value in SQL, a config file or a `sed` program only after such a
   check.
 - When a value is a command on purpose, say so in the README. Give it to
