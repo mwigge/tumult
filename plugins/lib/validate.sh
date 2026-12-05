@@ -66,3 +66,76 @@ validate_path() {
             ;;
     esac
 }
+
+# Validate that a value is a host name or an IP address: letters, digits,
+# '.', '-', '_' and ':', and no '-' first, so that no tool reads it as an option
+# Usage: validate_host "TUMULT_TARGET_HOST" "$TARGET"
+validate_host() {
+    VAR_NAME="$1"
+    VALUE="$2"
+    case "${VALUE}" in
+        ''|-*|*[!a-zA-Z0-9._:-]*)
+            echo "error: ${VAR_NAME} must be a host name or an IP address, got: '${VALUE}'" >&2
+            echo "  allowed: letters, digits, '.', '-', '_', ':' ('-' not first)" >&2
+            exit 1
+            ;;
+    esac
+}
+
+# Validate that a value is an IP address: digits, hex letters, '.' and ':'
+# Usage: validate_ip "TUMULT_DNS_REDIRECT" "$REDIRECT_IP"
+validate_ip() {
+    VAR_NAME="$1"
+    VALUE="$2"
+    case "${VALUE}" in
+        ''|*[!0-9a-fA-F.:]*)
+            echo "error: ${VAR_NAME} must be an IP address, got: '${VALUE}'" >&2
+            echo "  allowed: digits, hex letters, '.', ':'" >&2
+            exit 1
+            ;;
+    esac
+}
+
+# Validate that a value is a container name or ID: letters, digits, '_', '.'
+# and '-', and no '-' first, so that docker never reads it as an option
+# Usage: validate_container "TUMULT_TARGET" "$TARGET"
+validate_container() {
+    VAR_NAME="$1"
+    VALUE="$2"
+    case "${VALUE}" in
+        ''|-*|*[!a-zA-Z0-9_.-]*)
+            echo "error: ${VAR_NAME} must be a container name or ID, got: '${VALUE}'" >&2
+            echo "  allowed: letters, digits, '_', '.', '-' ('-' not first)" >&2
+            exit 1
+            ;;
+    esac
+}
+
+# Validate that a value is a duration such as 30s, 5m, 1h30m or 100ms:
+# digits, '.' and the unit letters n, u, m, s and h
+# Usage: validate_duration "TUMULT_DURATION" "$DURATION"
+validate_duration() {
+    VAR_NAME="$1"
+    VALUE="$2"
+    case "${VALUE}" in
+        ''|*[!0-9.nsumh]*)
+            echo "error: ${VAR_NAME} must be a duration such as 30s, 5m or 1h30m, got: '${VALUE}'" >&2
+            exit 1
+            ;;
+    esac
+}
+
+# Validate that a value is a network interface name: letters, digits, '_',
+# '.', ':' and '-', and no '-' first
+# Usage: validate_interface "TUMULT_INTERFACE" "$INTERFACE"
+validate_interface() {
+    VAR_NAME="$1"
+    VALUE="$2"
+    case "${VALUE}" in
+        ''|-*|*[!a-zA-Z0-9_.:-]*)
+            echo "error: ${VAR_NAME} must be a network interface name, got: '${VALUE}'" >&2
+            echo "  allowed: letters, digits, '_', '.', ':', '-' ('-' not first)" >&2
+            exit 1
+            ;;
+    esac
+}

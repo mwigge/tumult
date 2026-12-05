@@ -32,6 +32,11 @@ STRESS_IMAGE="${TUMULT_STRESS_IMAGE:-ghcr.io/alexei-led/stress-ng:0.20.01@sha256
 
 validate_enum "TUMULT_STRESS_TYPE" "$STRESS_TYPE" "cpu memory io all"
 validate_integer "TUMULT_CPU_WORKERS" "$CPU_WORKERS"
+# The stressors below are one argument with words for stress-ng, so each
+# value in them must be one word of its form.
+validate_integer "TUMULT_MEM_WORKERS" "$MEM_WORKERS"
+validate_integer "TUMULT_IO_WORKERS" "$IO_WORKERS"
+validate_duration "TUMULT_DURATION" "$DURATION"
 
 STRESSORS=""
 case "$STRESS_TYPE" in
