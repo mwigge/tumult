@@ -701,15 +701,23 @@ method[1]:
             "run_id": "run-1", "tier": "T3", "env": "dev", "quorum_required": 2,
             "requested_by": "dave", "expires_at_ns": i64::MAX, "break_glass": false,
         });
+        let path = dir.path().join("lake.duckdb");
         // No bindings file is next to the lake: the run resolves, unbound.
-        let found = for_pending(
-            &reader,
-            &dir.path().join("lake.duckdb"),
-            &request,
-            &[],
-            false,
-            &[],
-        );
+        let found = for_pending(&reader, &path, &request, &[], false, &[]);
         assert_eq!(found["reason"], "execution_binding", "{found}");
+
+        // A binding of the run as it was asked for, on db-1, binds it.
+        let vars = HashMap::from([("host".to_string(), "db-1".to_string())]);
+        let (experiment, injected) = tumult_ingest::prepare_run(HOST_TOON, &vars).expect("a run");
+        let hash = tumult_ingest::execution_policy::execution_hash(&experiment, &injected)
+            .expect("a fingerprint");
+        let bindings = json!([{"sha256": hash, "env": "dev", "target": null}]);
+        std::fs::write(
+            path.with_extension("execution-bindings.json"),
+            bindings.to_string(),
+        )
+        .expect("a bindings file");
+        let found = for_pending(&reader, &path, &request, &[], false, &[]);
+        assert_eq!(found["reason"], "autopilot_policy", "{found}");
     }
 }
