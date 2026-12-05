@@ -92,7 +92,8 @@ tumult analyze --query "DESCRIBE experiments"
 The view `dr_tests` lists every DR test of a target in one place. A test
 is a run of kind `dr`, or a manual record of a DR exercise once it is
 submitted or verified. By default `failover`, `drill`, `restore` and
-`backup` are DR exercises. Drafts and rejected records are left out.
+`backup` are DR exercises. Drafts and rejected records are left out, and
+so are runs that were aborted or interrupted.
 
 | Column | What it holds |
 |---|---|

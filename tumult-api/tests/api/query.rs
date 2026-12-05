@@ -1511,9 +1511,13 @@ async fn a_scoped_reader_gets_the_rates_of_the_runs_of_its_environments() {
         ..root_span(id, Some("completed"))
     };
     let spans = [in_staging("staging-1"), in_staging("staging-2")];
+    let deviation = tumult_lake::MetricSumRow {
+        resource_attrs: vec![("deployment.environment.name".into(), "staging".into())],
+        ..deviation_of("staging-drill")
+    };
     exec_write(&srv, move |w| {
         w.insert_spans(&spans).map_err(|e| e.to_string())?;
-        w.insert_metric_sums(&[deviation_of("staging-drill")])
+        w.insert_metric_sums(&[deviation])
             .map_err(|e| e.to_string())
     })
     .await;

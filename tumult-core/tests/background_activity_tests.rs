@@ -141,24 +141,23 @@ fn with_pause_after(mut activity: Activity, secs: f64) -> Activity {
 // Test: background activities run concurrently with foreground
 // ═══════════════════════════════════════════════════════════════
 
-/// A background activity starts while a foreground activity is still
-/// executing: the foreground one does not return before it has seen the
-/// background one start.
+/// A background activity runs while the next activity runs: the
+/// background one does not return before it has seen the next one start.
 #[test]
 fn background_activities_run_concurrently() {
-    let executor = OverlapExecutor::new("fg-slow", "bg-fast");
+    let executor = OverlapExecutor::new("bg-slow", "fg-fast");
     let overlapped = Arc::clone(&executor.overlapped);
     let executor: Arc<dyn ActivityExecutor> = Arc::new(executor);
     let controls = Arc::new(ControlRegistry::new());
 
-    let exp = minimal_experiment(vec![action("fg-slow"), background_action("bg-fast")]);
+    let exp = minimal_experiment(vec![background_action("bg-slow"), action("fg-fast")]);
 
     let journal = run_experiment(&exp, &executor, &controls, &RunConfig::default()).unwrap();
 
     assert_eq!(journal.method_results.len(), 2);
     assert!(
         overlapped.load(Ordering::SeqCst),
-        "the background activity should start before the foreground one completes"
+        "the next activity should start before the background one completes"
     );
 }
 
