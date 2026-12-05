@@ -203,10 +203,9 @@ async fn call_tool_list_experiments_and_gamedays_paginate_with_totals() {
         .unwrap();
     let structured = result.structured_content.as_ref().unwrap();
     assert_conforms("tumult_list_experiments", structured);
-    // The 4 .gameday.toon files also carry titles, so they are counted
-    // as experiments by the recursive .toon discovery (existing tool
-    // behavior); totals must reflect everything found.
-    assert_eq!(structured["total"], 8);
+    // The 4 .gameday.toon files also carry titles, but a GameDay is no
+    // experiment: the list tells them apart as resources/list does.
+    assert_eq!(structured["total"], 4);
     assert_eq!(structured["items"].as_array().unwrap().len(), 2);
 
     let params = call_params(

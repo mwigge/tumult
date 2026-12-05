@@ -5,7 +5,7 @@ use rust_mcp_sdk::macros;
 /// Arguments for the `tumult_agentic_list_scenarios` tool (takes none).
 #[macros::mcp_tool(
     name = "tumult_agentic_list_scenarios",
-    description = "List deterministic agentic AI fault-injection scenario packs. Returns metadata only; no prompts or raw payloads.",
+    description = "List deterministic agentic AI fault-injection scenario packs, each with the adapters, faults and contracts that tumult_agentic_run_experiment takes for it. Returns metadata only; no prompts or raw payloads.",
     read_only_hint = true,
     idempotent_hint = true,
     open_world_hint = false
@@ -27,15 +27,16 @@ pub struct AgenticListScenariosTool {}
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AgenticSmokeTool {
-    /// Agent adapter to run against (default `fake-http`).
-    #[serde(default = "default_agentic_adapter")]
-    pub adapter: String,
+    /// Adapter to run against: one of the adapters
+    /// `tumult_agentic_list_scenarios` gives for the pack (default: the
+    /// first one).
+    pub adapter: Option<String>,
     /// Scenario pack to exercise (default `malformed-json-recovery`).
     #[serde(default = "default_agentic_scenario")]
     pub scenario: String,
-    /// Optional fault to inject.
+    /// A fault the pack lists. Every run injects all faults of the pack.
     pub fault: Option<String>,
-    /// Optional contract to check against.
+    /// A contract the pack lists. Every run checks all contracts of the pack.
     pub contract: Option<String>,
 }
 
@@ -44,7 +45,7 @@ pub struct AgenticSmokeTool {
 /// Metadata only — raw payloads are neither accepted nor returned.
 #[macros::mcp_tool(
     name = "tumult_agentic_run_experiment",
-    description = "Run a deterministic bundled agentic AI experiment with input schema validation. Metadata only; raw payloads are not accepted or returned.",
+    description = "Run a deterministic bundled agentic AI experiment: a local run of the pack against a built-in fake of the adapter, which injects every fault of the pack and checks every contract. Takes the adapters, faults and contracts tumult_agentic_list_scenarios gives for the pack. Metadata only; raw payloads are not accepted or returned.",
     read_only_hint = true,
     idempotent_hint = true,
     open_world_hint = false
@@ -52,19 +53,17 @@ pub struct AgenticSmokeTool {
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AgenticRunExperimentTool {
-    /// Agent adapter to run against (default `fake-http`).
-    #[serde(default = "default_agentic_adapter")]
-    pub adapter: String,
+    /// Adapter to run against: one of the adapters
+    /// `tumult_agentic_list_scenarios` gives for the pack (default: the
+    /// first one).
+    pub adapter: Option<String>,
     /// Scenario pack to exercise (default `malformed-json-recovery`).
     #[serde(default = "default_agentic_scenario")]
     pub scenario: String,
-    /// Optional fault to inject.
+    /// A fault the pack lists. Every run injects all faults of the pack.
     pub fault: Option<String>,
-    /// Optional contract to check against.
+    /// A contract the pack lists. Every run checks all contracts of the pack.
     pub contract: Option<String>,
-}
-fn default_agentic_adapter() -> String {
-    "fake-http".into()
 }
 fn default_agentic_scenario() -> String {
     "malformed-json-recovery".into()

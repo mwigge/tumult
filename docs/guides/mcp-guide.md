@@ -44,8 +44,11 @@ Most clients take a block like this for the stdio server:
 ```
 
 File arguments are read from the folder the server starts in; a path that
-leaves it is refused. `/health` answers on the next port (3101 by default,
-`--health-port` sets it).
+leaves it is refused. The `store_path` of a tool follows the same rule, with
+one more choice: the lake the server is set up with (`TUMULT_LAKE_PATH`, or
+`~/.tumult/lake.duckdb`). So a tool reads and writes that lake or a lake in
+the workspace, and no other. `/health` answers on the next port (3101 by
+default, `--health-port` sets it).
 
 ## The tools
 
@@ -67,26 +70,38 @@ Thirty-four tools return `structuredContent` and advertise its `outputSchema`. A
 not this page.
 
 `tumult_trend` takes the metrics of [`tumult trend`](cli-reference.md#tumult-trend),
-the RTO and RPO ones too. The point of a run that did not recover has
-`recovered: false` and a `bound`. `runs_without_outage` and
-`runs_not_measured` count the runs that are no point. The verdict reads a
-smaller time and a larger margin as `improving`.
+the RTO and RPO ones too, and its text has the same table. The point of a run
+that did not recover has `recovered: false` and a `bound`.
+`runs_without_outage`, `runs_not_measured` and `runs_without_objective`
+count the runs that are no point. The verdict reads a smaller time and a
+larger margin as `improving`.
 
 `tumult_run_experiment` stores its journal in the lake by default and says if
 that worked. `no_ingest` turns it off, and `store_path` picks another store.
 It and `tumult_gameday_run` refuse to overwrite an earlier journal unless
-`force` is set. Workspace files are also resources: `tumult://journal/{file}`,
-`tumult://experiment/{file}` and `tumult://gameday/{file}`.
+`force` is set.
+
+`tumult_list_experiments` lists experiments only, and `tumult_list_journals`
+journals only. Workspace files are also resources: `tumult://journal/{file}`,
+`tumult://experiment/{file}` and `tumult://gameday/{file}`. The list tools and
+the resources tell a journal from an experiment the same way.
+
+`tumult_agentic_list_scenarios` gives the adapters and the faults of each
+pack. `tumult_agentic_run_experiment` takes any adapter and fault of the pack
+from that list, and refuses the others. A run is local: it plays the pack
+against a built-in fake of the adapter you pick, injects every fault of the
+pack and checks every contract. The report names the adapter. To run the same
+pack from a shell, use `tumult agentic run --scenario <pack>`.
 
 ## Tokens and roles
 
-Without a token the server is open, and only on loopback. Once a token is set,
-every request needs one, `tools/list` included:
+Without a token the server is open, and only on loopback. Once a token is set:
 
-- Over HTTP, send `Authorization: Bearer <token>`. A request without it gets a
-  401.
-- Over stdio, pass `_meta.authorization: "Bearer <token>"` in the request
-  params.
+- Over HTTP, every request needs `Authorization: Bearer <token>`. A request
+  without it gets a 401.
+- Over stdio, pass `_meta.authorization: "Bearer <token>"` in the params of
+  each request on tools and resources, `tools/list` included. `initialize`
+  needs no token, so a client can connect first.
 
 `TUMULT_MCP_TOKEN` (or `--token`) sets one operator token. For more tokens and
 roles, point `TUMULT_MCP_AUTH_CONFIG` (or `--auth-config`) at a file like
@@ -102,8 +117,10 @@ token = "a-long-random-operator-token"
 role = "operator"
 ```
 
-A viewer calls the read-only tools. An operator, approver or admin calls them
-all. The HTTP transport limits each client session to 20 requests a second, in
+A role is `viewer`, `operator`, `approver` or `admin`. A viewer calls the
+read-only tools. An operator, approver or admin calls them all. A file that
+cannot be read, or that names an unknown role, stops the start of the server
+with an error. The HTTP transport limits each client session to 20 requests a second, in
 bursts of up to 60: `TUMULT_MCP_RATE_LIMIT_RPS` (`0` turns it off) and
 `TUMULT_MCP_RATE_LIMIT_BURST` change that.
 
