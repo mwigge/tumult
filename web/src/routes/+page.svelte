@@ -3,10 +3,10 @@
     import { goto } from '$app/navigation';
     import { onMount } from 'svelte';
     import { api } from '#lib/api.js';
-    import type { ExperimentWindow, Overview } from '#lib/types.js';
+    import type { Overview } from '#lib/types.js';
     import { chartTheme, chartTokens, followTheme } from '#lib/echarts.js';
     import type { LegendItem } from '#lib/legend.js';
-    import { experimentOverlay, outcomeLegend, overlayRunId } from '#lib/overlays.js';
+    import { outcomeBars, outcomeLegend } from '#lib/overlays.js';
     import ChartLegend from '#lib/components/ChartLegend.svelte';
     import KpiCard from '#lib/components/KpiCard.svelte';
     import RangeSwitch from '#lib/components/RangeSwitch.svelte';
@@ -19,8 +19,6 @@
 
     let data: Overview | null = $state(null);
     let error: string | null = $state(null);
-    // Experiment runs overlapping the visible window (chart overlay bands).
-    let runs: ExperimentWindow[] = $state([]);
 
     // The charts are drawn in the colours of the theme in force.
     let theme = $state(chartTheme());
@@ -32,13 +30,7 @@
         data = null;
         error = null;
         api.overview(range)
-            .then((d) => {
-                if (cancelled) return;
-                data = d;
-                api.experimentWindows(d.from_ns, d.to_ns)
-                    .then((w) => !cancelled && (runs = w.runs))
-                    .catch(() => !cancelled && (runs = []));
-            })
+            .then((d) => !cancelled && (data = d))
             .catch((e) => !cancelled && (error = String(e)));
         return () => {
             cancelled = true;
@@ -58,13 +50,9 @@
     );
 
     // What the colours of the per-day chart stand for: the outcome of the
-    // run a band marks, or the two ends of the calendar scale.
+    // runs of each part of a bar, or the two ends of the calendar scale.
     const perDayLegend: LegendItem[] = $derived.by(() => {
-        if (range === '24h') {
-            return runs.length === 0
-                ? []
-                : [{ label: 'each band is one run:' }, ...outcomeLegend(tokens)];
-        }
+        if (range === '24h') return [{ label: 'runs by outcome:' }, ...outcomeLegend(tokens)];
         return [
             { label: 'runs per day:' },
             { label: '0', color: calendarHues[0] },
@@ -76,24 +64,14 @@
         if (!data) return {};
         const points = data.experiments_per_day;
         if (range === '24h') {
-            // Category axis of day buckets: overlay bands map a run onto its day
-            // column. (The calendar-heatmap branch below has no markArea support
-            // on the calendar coordinate system, so overlays are 24h-only here.)
-            const overlay = experimentOverlay(runs, tokens, (ms) => dayStr(ms / 1000));
+            // One bar a day, split by outcome. A band of one run would have
+            // no width on a day column, so the parts count the runs.
             return {
                 tooltip: {},
                 grid: { left: 40, right: 12, top: 26, bottom: 26 },
                 xAxis: axisCat(points.map((p) => dayStr(p.ts))),
                 yAxis: axisVal('runs'),
-                series: [
-                    {
-                        type: 'bar',
-                        data: points.map((p) => p.v),
-                        itemStyle: { color: tokens.accent, borderRadius: [3, 3, 0, 0] },
-                        barMaxWidth: 44,
-                    },
-                    ...(overlay ? [overlay] : []),
-                ],
+                series: outcomeBars(points, tokens),
             };
         }
         const from = dayStr(data.from_ns / 1_000_000_000);
@@ -152,10 +130,6 @@
         };
     });
 
-    function onOverlayClick(params: { componentType?: string; data?: unknown }) {
-        const id = overlayRunId(params);
-        if (id) goto(`/experiments/${encodeURIComponent(id)}`);
-    }
     function axisCat(data: string[]) {
         return {
             type: 'category',
@@ -204,10 +178,9 @@
                     id="per-day"
                     option={perDayOption}
                     label={range === '24h'
-                        ? 'Count of runs per day. The bands and lines mark single runs in the colour of their outcome.'
+                        ? 'Count of runs per day. Each bar is split by outcome in the colours of the legend.'
                         : 'Count of runs per day as a calendar.'}
                     height={range === '24h' ? 220 : 200}
-                    onclick={onOverlayClick}
                 />
                 {#if perDayLegend.length > 0}
                     <ChartLegend id="per-day" items={perDayLegend} />
@@ -231,8 +204,8 @@
     <Panel title="Target systems" style="margin-top: var(--space-4)" scroll>
         {#if data.targets.length === 0}
             <State kind="empty">
-                No target-system metadata in this window — tumult runs don't tag target systems yet,
-                so this fills in once targets are annotated.
+                No run in this window names a target system. A run shows here when its experiment
+                names its target.
             </State>
         {:else}
             {@const max = Math.max(...data.targets.map((t) => t.experiments))}

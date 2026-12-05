@@ -27,6 +27,11 @@ const OUTAGE_S: f64 = 2.0;
 /// before a read may run long on a busy machine.
 const LATE_S: f64 = 0.5;
 
+/// How early before the end of its window a watch may start its last
+/// read: the run and the journal read two clocks, which may differ by a
+/// little.
+const EARLY_S: f64 = 0.05;
+
 /// The longest pause between two reads of a watch that reads every tenth
 /// of a second. A watch without the block pauses a second.
 const PAUSE_S: f64 = 0.5;
@@ -93,6 +98,12 @@ fn step(name: &str, activity_type: ActivityType, command: &str) -> Activity {
 /// `recovery`.
 fn outage(rto_target_s: f64, recovery: RecoveryConfig) -> Experiment {
     let restore = format!("rm -f up; ({UNTIL_SEEN}; sleep {OUTAGE_S}; touch up) >/dev/null 2>&1 &");
+    dr_experiment(rto_target_s, &restore, recovery)
+}
+
+/// A DR experiment whose method runs `command` in the lab, with an RTO of
+/// `rto_target_s` and the recovery block `recovery`.
+fn dr_experiment(rto_target_s: f64, command: &str, recovery: RecoveryConfig) -> Experiment {
     Experiment {
         title: "the target comes back after an outage".into(),
         kind: TestKind::Dr,
@@ -102,7 +113,7 @@ fn outage(rto_target_s: f64, recovery: RecoveryConfig) -> Experiment {
             title: "the target is there".into(),
             probes: vec![step("up", ActivityType::Probe, PROBE)],
         }),
-        method: vec![step("remove the target", ActivityType::Action, &restore)],
+        method: vec![step("remove the target", ActivityType::Action, command)],
         ..Experiment::default()
     }
 }
@@ -112,6 +123,15 @@ fn window(window_s: f64) -> RecoveryConfig {
     RecoveryConfig {
         window_s,
         interval_s: 0.1,
+    }
+}
+
+/// A window of `window_s` seconds, read once a second, as a run reads by
+/// default.
+fn window_read_each_second(window_s: f64) -> RecoveryConfig {
+    RecoveryConfig {
+        window_s,
+        interval_s: 1.0,
     }
 }
 
@@ -227,6 +247,66 @@ fn the_same_outage_breaches_the_rto_when_the_window_ends_first() {
         watched <= seconds(post.ended_at_ns - outage),
         "{watched}: {post:?}"
     );
+}
+
+#[test]
+fn a_target_back_half_a_second_before_the_window_ends_counts_as_recovered() {
+    let lab = lab();
+    // The target is back 2.5 seconds after the method. The window is 3
+    // seconds, read once a second.
+    let experiment = dr_experiment(
+        5.0,
+        "rm -f up; (sleep 2.5; touch up) >/dev/null 2>&1 &",
+        window_read_each_second(3.0),
+    );
+
+    let journal = run(lab.path(), &experiment).expect("the run");
+
+    let post = journal.post_result.as_ref().expect("the run watched");
+    assert!(post.full_recovery, "{post:?}");
+    assert_eq!(journal.status, ExperimentStatus::Completed);
+    let verdict = rto(&journal);
+    assert_eq!(verdict.recovered, Some(true), "{verdict:?}");
+    assert_eq!(verdict.state, NfrState::Met, "{verdict:?}");
+    // The read that saw the target back is the last read, at the end of
+    // the window.
+    let reads: Vec<bool> = watch_reads(&journal).iter().map(|read| read.ok).collect();
+    assert_eq!(reads.last(), Some(&true), "{reads:?}");
+    let last_read = last_read_s(&journal);
+    assert!(
+        (3.0 - EARLY_S..3.0 + LATE_S).contains(&last_read),
+        "{last_read}: {post:?}"
+    );
+}
+
+#[test]
+fn a_target_that_never_comes_back_is_watched_for_the_whole_window() {
+    let lab = lab();
+    // The window is 2.5 seconds, read once a second: the reads come at 0,
+    // 1 and 2 seconds, and the last one half a second later.
+    let experiment = dr_experiment(5.0, "rm -f up", window_read_each_second(2.5));
+
+    let journal = run(lab.path(), &experiment).expect("the run");
+
+    assert_eq!(journal.status, ExperimentStatus::Deviated);
+    let post = journal.post_result.as_ref().expect("the run watched");
+    assert!(!post.full_recovery, "{post:?}");
+    // The last read starts when the window ends, not a whole second
+    // later, and the watch ends with that read.
+    let last_read = last_read_s(&journal);
+    assert!(
+        (2.5 - EARLY_S..2.5 + LATE_S).contains(&last_read),
+        "{last_read}: {post:?}"
+    );
+    assert!(
+        (2.5 - EARLY_S..2.5 + LATE_S).contains(&post.duration_s),
+        "{post:?}"
+    );
+    // The time watched runs from the outage seen to that last read.
+    let verdict = rto(&journal);
+    assert_eq!(verdict.recovered, Some(false), "{verdict:?}");
+    let watched = verdict.observed.expect("the time watched");
+    assert!(watched >= 2.5 - EARLY_S, "{watched}: {post:?}");
 }
 
 #[test]

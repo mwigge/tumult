@@ -847,6 +847,88 @@ fn a_run_that_saw_no_outage_is_no_last_dr_test_of_its_target() {
     );
 }
 
+/// A DR run against `target` that started `days_ago` days before
+/// [`AS_OF`] and ended with `status` before its method: no fault ran, so
+/// it read no objective and watched no recovery.
+fn stopped_run(
+    id: &str,
+    target: &str,
+    days_ago: i64,
+    status: ExperimentStatus,
+) -> (Journal, Experiment) {
+    let (mut journal, definition) = dr_run(id, target, days_ago);
+    journal.status = status;
+    journal.method_results.clear();
+    journal.objectives = None;
+    journal.post_result = None;
+    (journal, definition)
+}
+
+#[test]
+fn a_run_that_was_aborted_or_interrupted_is_no_dr_test() {
+    let (_d, store) = temp_store();
+    let writer = store.writer().unwrap();
+    ingest(
+        &writer,
+        &[
+            dr_run("ledger-met", "ledger", 3),
+            run(
+                "ledger-late",
+                TestKind::Dr,
+                Some("ledger"),
+                2,
+                ExperimentStatus::Deviated,
+                Seen::Late,
+            ),
+            stopped_run("ledger-aborted", "ledger", 1, ExperimentStatus::Aborted),
+            stopped_run(
+                "ledger-interrupted",
+                "ledger",
+                1,
+                ExperimentStatus::Interrupted,
+            ),
+            stopped_run("vault-aborted", "vault", 1, ExperimentStatus::Aborted),
+        ],
+    );
+    let all = DrTestFilter::default();
+
+    let tests = page_of(&store, &default_scope(), &all, None, 100);
+    let counts = store
+        .read_only()
+        .unwrap()
+        .dr_test_counts(&default_scope(), &all)
+        .unwrap();
+    let register = register_of(&store, &default_scope());
+
+    assert_eq!(
+        evidence_ids(&view_rows(&store)),
+        ["ledger-late", "ledger-met"],
+        "a run that proves nothing is no row of the view"
+    );
+    assert_eq!(
+        test_ids(&tests),
+        ["automated:ledger-late", "automated:ledger-met"]
+    );
+    assert_eq!(
+        counts,
+        [
+            json!({"origin": "automated", "verdict": "breached", "tests": 1}),
+            json!({"origin": "automated", "verdict": "met", "tests": 1}),
+        ]
+    );
+    let ledger = due_of(&register, "ledger");
+    assert_eq!(
+        ledger["last_test_id"], tests[0]["test_id"],
+        "the last test of the due state is the newest test counted: {ledger}"
+    );
+    let vault = due_of(&register, "vault");
+    assert_eq!(
+        (&vault["state"], &vault["last_test_id"]),
+        (&json!("never_tested"), &Value::Null),
+        "a target whose DR runs proved nothing still needs a DR test: {vault}"
+    );
+}
+
 #[test]
 fn the_register_keeps_to_the_environments_it_is_asked_for() {
     let (_d, store) = temp_store();
@@ -981,9 +1063,13 @@ fn position_of(row: &Value) -> DrTestPosition {
 #[test]
 fn the_dr_tests_come_newest_first_and_a_page_goes_on_after_its_last_test() {
     let (_d, store) = temp_store();
+    let writer = store.writer().unwrap();
     let Seeded {
         catalog, ledger, ..
-    } = seed_register(&store.writer().unwrap());
+    } = seed_register(&writer);
+    // The aborted run of `orders` is no test. This one ran at the same
+    // time as the run that names no target.
+    ingest(&writer, &[dr_run("orders-1", "orders", 1)]);
     let all = DrTestFilter::default();
     let catalog = format!("manual:{catalog}");
     let ledger = format!("manual:{ledger}");
@@ -998,7 +1084,7 @@ fn the_dr_tests_come_newest_first_and_a_page_goes_on_after_its_last_test() {
         test_ids(&first),
         [
             "automated:nowhere",
-            "automated:orders-aborted",
+            "automated:orders-1",
             "automated:orders-10"
         ],
         "two tests of the same time come by their id"
@@ -1019,7 +1105,7 @@ fn the_dr_tests_come_newest_first_and_a_page_goes_on_after_its_last_test() {
     let tie = (AS_OF - DAY, "automated:nowhere".to_string());
     assert_eq!(
         test_ids(&page_of(&store, &default_scope(), &all, Some(&tie), 1)),
-        ["automated:orders-aborted"],
+        ["automated:orders-1"],
         "a page goes on with the next test of the same time"
     );
 }
@@ -1041,7 +1127,8 @@ fn a_filter_keeps_the_dr_tests_of_one_target_in_one_period_and_scope() {
     };
     assert_eq!(
         ids(&default_scope(), &orders),
-        ["automated:orders-aborted", "automated:orders-10"]
+        ["automated:orders-10"],
+        "the aborted run is no test"
     );
     let period = DrTestFilter {
         from_ns: Some(AS_OF - 200 * DAY),
@@ -1067,7 +1154,7 @@ fn a_filter_keeps_the_dr_tests_of_one_target_in_one_period_and_scope() {
     };
     assert_eq!(
         ids(&prod, &recent),
-        ["automated:orders-aborted", "automated:orders-10"],
+        ["automated:orders-10"],
         "a run with no target is in no environment"
     );
     let staging = DrScope {
@@ -1103,7 +1190,7 @@ fn the_dr_tests_are_counted_per_origin_and_verdict() {
     assert_eq!(
         counts,
         [
-            json!({"origin": "automated", "verdict": "met", "tests": 5}),
+            json!({"origin": "automated", "verdict": "met", "tests": 4}),
             json!({"origin": "manual", "verdict": "not_measured", "tests": 2}),
         ]
     );

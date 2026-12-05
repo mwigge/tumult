@@ -1,8 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
 import { chartTokens } from '#lib/echarts.js';
-import { experimentOverlay, labelGap, outcomeColor, outcomeLegend, spacedLabels } from './overlays';
-import type { ExperimentWindow } from './types';
+import {
+    experimentOverlay,
+    labelGap,
+    outcomeBars,
+    outcomeColor,
+    outcomeLegend,
+    spacedLabels,
+} from './overlays';
+import type { DayRuns, ExperimentWindow } from './types';
 
 const DARK = chartTokens('tumult-dark');
 const LIGHT = chartTokens('tumult-light');
@@ -208,6 +215,35 @@ describe('outcomeLegend', () => {
             for (const status of item.label.split(', ')) {
                 expect(outcomeColor(status === 'not ended' ? null : status, DARK)).toBe(item.color);
             }
+        }
+    });
+});
+
+describe('outcomeBars', () => {
+    const DAY_S = 86_400;
+    const days: DayRuns[] = [
+        { ts: 0, v: 4, pass: 2, fail: 1, no_evidence: 1 },
+        { ts: DAY_S, v: 3, pass: 0, fail: 3, no_evidence: 0 },
+    ];
+
+    it('GIVEN the runs of two days WHEN stacked THEN each part counts its runs of each day', () => {
+        const parts = outcomeBars(days, DARK) as { stack: string; data: number[] }[];
+        expect(parts.map(({ stack, data }) => ({ stack, data }))).toEqual([
+            { stack: 'runs', data: [2, 0] },
+            { stack: 'runs', data: [1, 3] },
+            { stack: 'runs', data: [1, 0] },
+        ]);
+    });
+
+    it('GIVEN either theme WHEN stacked THEN each part has the colour and the words of its legend item', () => {
+        for (const tokens of [DARK, LIGHT]) {
+            const parts = outcomeBars(days, tokens) as {
+                name: string;
+                itemStyle: { color: string };
+            }[];
+            expect(
+                parts.map((part) => ({ label: part.name, color: part.itemStyle.color })),
+            ).toEqual(outcomeLegend(tokens));
         }
     });
 });

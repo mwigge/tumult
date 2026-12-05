@@ -113,8 +113,8 @@ const METRIC_TABLES: [(&str, &str); 3] = [
 
 /// Catalog of raw metrics: every name → table types it appears in +
 /// attribute keys of all its points, read from every row of the tables.
-/// Scoped principals see only metrics of experiments inside their
-/// environments.
+/// Scoped principals see only the points that name one of their
+/// environments (`tumult_lake::scope::named_in`).
 fn load_catalog(reader: &Reader, scopes: &[String]) -> Result<Vec<Value>, String> {
     let mut names: std::collections::BTreeMap<
         String,

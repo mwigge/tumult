@@ -11,12 +11,12 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tumult_lake::bind::{Binds, Bound};
 use tumult_lake::query::{self, fragment, Built};
-use tumult_lake::scope;
+use tumult_lake::{scope, RunVerdict};
 
 use crate::auth::Principal;
 use crate::sql_util::{
-    bucket, built_rows, env_trace_exists, in_window, invalid_range, ratio_series, read_bucket,
-    run_pass_rate_sql, scalar, series, windows, with_reader,
+    bucket, built_rows, env_trace_exists, in_window, invalid_range, read_bucket,
+    run_deviation_rate_sql, run_pass_rate_sql, scalar, series, windows, with_reader,
 };
 use crate::ApiState;
 
@@ -104,33 +104,6 @@ fn runs_from(f: i64, t: i64, scopes: &[String]) -> SelectStatement {
     select
 }
 
-/// The traced runs that started in `[f, t)` in the scopes, as their root
-/// spans. The deviation counter comes only with a trace, so a run stored
-/// only as a journal is not one of them.
-fn traced_runs(f: i64, t: i64, scopes: &[String]) -> SelectStatement {
-    let mut select = sea_query::Query::select();
-    select
-        .from("spans")
-        .and_where(Expr::cust(tumult_lake::run_root_sql("spans")));
-    in_range(&mut select, "ts_ns", f, t);
-    traces_in_scopes(&mut select, "spans", scopes);
-    select
-}
-
-/// The points of the deviation counter in `[f, t)` in the scopes.
-fn deviations(f: i64, t: i64, scopes: &[String]) -> SelectStatement {
-    let mut select = sea_query::Query::select();
-    select.from("metric_sums").and_where(Expr::cust(
-        "metric_name = 'tumult.hypothesis.deviations.total'",
-    ));
-    in_range(&mut select, "ts_ns", f, t);
-    let mut binds = Binds::new();
-    if let Some(sql) = scope::table_predicate("metric_sums", scopes, &mut binds) {
-        select.and_where(fragment(Bound { sql, binds }));
-    }
-    select
-}
-
 /// The spans that name a target, in `[f, t)` in the scopes.
 fn targeted_spans(f: i64, t: i64, scopes: &[String]) -> SelectStatement {
     let mut select = sea_query::Query::select();
@@ -187,18 +160,16 @@ type KpiValueSql = fn(i64, i64, &[String]) -> Result<Built, String>;
 type KpiSparkSql = fn(i64, i64, i64, &[String]) -> Result<Built, String>;
 
 /// SQL building blocks for one KPI card: single-value query per window, and
-/// a bucketed sparkline query (either one series or a num/den pair). Every
-/// query takes the principal's environment scopes and filters its rows.
-/// Every statement is built with sea-query, its window and the width of its
-/// buckets bound.
+/// a bucketed sparkline query. Every query takes the principal's
+/// environment scopes and filters its rows. Every statement is built with
+/// sea-query, its window and the width of its buckets bound.
 struct Kpi {
     name: &'static str,
     label: &'static str,
     /// `"count"`, `"ratio"` or `"seconds"` — the UI formats accordingly.
     unit: &'static str,
     value: KpiValueSql,
-    spark_num: KpiSparkSql,
-    spark_den: Option<KpiSparkSql>,
+    spark: KpiSparkSql,
 }
 
 fn sql_experiments_value(f: i64, t: i64, scopes: &[String]) -> Result<Built, String> {
@@ -221,27 +192,17 @@ fn sql_pass_rate_spark(f: i64, t: i64, b: i64, scopes: &[String]) -> Result<Buil
     built(select.expr(Expr::cust(rate)))
 }
 
+/// The deviation rate of the runs the pass rate counts, read from how each
+/// run ended: a run stored only as a journal sends no deviation counter.
 fn sql_deviation_value(f: i64, t: i64, scopes: &[String]) -> Result<Built, String> {
-    let mut num = deviations(f, t, scopes);
-    num.expr(Expr::cust("COALESCE(SUM(CAST(value AS DOUBLE)), 0)"));
-    let mut den = traced_runs(f, t, scopes);
-    den.expr(Expr::cust("COUNT(*)"));
-    let mut select = sea_query::Query::select();
-    select.expr_as(
-        Expr::cust_with_exprs("$1 / NULLIF($2, 0)", [Expr::from(num), Expr::from(den)]),
-        "v",
-    );
-    built(&select)
+    let rate = format!("{} AS v", run_deviation_rate_sql("s", "l"));
+    built(runs_from(f, t, scopes).expr(Expr::cust(rate)))
 }
 
-fn sql_traced_runs_spark(f: i64, t: i64, b: i64, scopes: &[String]) -> Result<Built, String> {
-    let mut select = per_bucket(traced_runs(f, t, scopes), Expr::col("ts_ns"), b);
-    built(select.expr(Expr::cust("COUNT(*) AS v")))
-}
-
-fn sql_deviation_num(f: i64, t: i64, b: i64, scopes: &[String]) -> Result<Built, String> {
-    let mut select = per_bucket(deviations(f, t, scopes), Expr::col("ts_ns"), b);
-    built(select.expr(Expr::cust("COALESCE(SUM(CAST(value AS DOUBLE)), 0) AS v")))
+fn sql_deviation_spark(f: i64, t: i64, b: i64, scopes: &[String]) -> Result<Built, String> {
+    let rate = format!("{} AS v", run_deviation_rate_sql("s", "l"));
+    let mut select = per_bucket(runs_from(f, t, scopes), Expr::col(("s", "ts_ns")), b);
+    built(select.expr(Expr::cust(rate)))
 }
 
 fn sql_mttr_value(f: i64, t: i64, scopes: &[String]) -> Result<Built, String> {
@@ -270,40 +231,35 @@ const KPIS: &[Kpi] = &[
         label: "Experiments",
         unit: "count",
         value: sql_experiments_value,
-        spark_num: sql_experiments_spark,
-        spark_den: None,
+        spark: sql_experiments_spark,
     },
     Kpi {
         name: "pass_rate",
         label: "Run pass rate",
         unit: "ratio",
         value: sql_pass_rate_value,
-        spark_num: sql_pass_rate_spark,
-        spark_den: None,
+        spark: sql_pass_rate_spark,
     },
     Kpi {
         name: "deviation_rate",
         label: "Deviation rate",
         unit: "ratio",
         value: sql_deviation_value,
-        spark_num: sql_deviation_num,
-        spark_den: Some(sql_traced_runs_spark),
+        spark: sql_deviation_spark,
     },
     Kpi {
         name: "mttr_s",
         label: "Mean time to recover",
         unit: "seconds",
         value: sql_mttr_value,
-        spark_num: sql_mttr_spark,
-        spark_den: None,
+        spark: sql_mttr_spark,
     },
     Kpi {
         name: "coverage",
         label: "Target coverage",
         unit: "count",
         value: sql_coverage_value,
-        spark_num: sql_coverage_spark,
-        spark_den: None,
+        spark: sql_coverage_spark,
     },
 ];
 
@@ -331,14 +287,7 @@ pub(crate) async fn overview(
             let value = scalar(reader, &(kpi.value)(cur.0, cur.1, &scopes)?)?;
             let prev_value = scalar(reader, &(kpi.value)(prev.0, prev.1, &scopes)?)?;
             let delta = value.zip(prev_value).map(|(v, p)| v - p);
-            let num = series(reader, &(kpi.spark_num)(cur.0, cur.1, bucket_s, &scopes)?)?;
-            let spark = match kpi.spark_den {
-                Some(den_fn) => {
-                    let den = series(reader, &den_fn(cur.0, cur.1, bucket_s, &scopes)?)?;
-                    ratio_series(&num, &den)
-                }
-                None => num,
-            };
+            let spark = series(reader, &(kpi.spark)(cur.0, cur.1, bucket_s, &scopes)?)?;
             kpis.push(json!({
                 "name": kpi.name,
                 "label": kpi.label,
@@ -349,7 +298,7 @@ pub(crate) async fn overview(
             }));
         }
 
-        let per_day = series(reader, &sql_per_day(cur.0, cur.1, &scopes)?)?;
+        let per_day = built_rows(reader, &sql_per_day(cur.0, cur.1, &scopes)?)?;
 
         // Every run of a target, and its run pass rate as the card counts it.
         let targets = built_rows(reader, &sql_targets(cur.0, cur.1, &scopes)?)?;
@@ -370,10 +319,21 @@ pub(crate) async fn overview(
     Ok(Json(body))
 }
 
-/// The runs per day in `[f, t)` in the scopes.
+/// The runs per day in `[f, t)` in the scopes, as `v`, and how many of them
+/// passed or failed by the verdict of how they ended. The rest prove
+/// nothing: a run that was aborted or interrupted, or has not ended.
 fn sql_per_day(f: i64, t: i64, scopes: &[String]) -> Result<Built, String> {
-    let mut select = per_bucket(run_roots(f, t, scopes), Expr::col("ts_ns"), 86_400);
-    built(select.expr(Expr::cust("COUNT(*) AS v")))
+    let verdict = tumult_lake::run_verdict_sql(&tumult_lake::run_outcome_sql("s", "l"));
+    let mut select = per_bucket(runs_from(f, t, scopes), Expr::col(("s", "ts_ns")), 86_400);
+    built(select.expr(Expr::cust(format!(
+        "COUNT(*) AS v, \
+         COUNT(*) FILTER (WHERE {verdict} = '{pass}') AS pass, \
+         COUNT(*) FILTER (WHERE {verdict} = '{fail}') AS fail, \
+         COUNT(*) FILTER (WHERE coalesce({verdict}, '{none}') = '{none}') AS no_evidence",
+        pass = RunVerdict::Pass.as_str(),
+        fail = RunVerdict::Fail.as_str(),
+        none = RunVerdict::NoEvidence.as_str(),
+    ))))
 }
 
 /// The ten targets with the most runs in `[f, t)` in the scopes, with the
@@ -404,12 +364,8 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
             let name = |part: &str| format!("{}:KPIS[{}].{part} in {label}", file!(), kpi.name);
             let value = (kpi.value)(f, t, &scopes).expect("the value of a card");
             out.push(Statement::new(name("value"), value));
-            let num = (kpi.spark_num)(f, t, 3_600, &scopes).expect("a sparkline");
-            out.push(Statement::new(name("spark_num"), num));
-            if let Some(den) = kpi.spark_den {
-                let den = den(f, t, 3_600, &scopes).expect("a sparkline");
-                out.push(Statement::new(name("spark_den"), den));
-            }
+            let spark = (kpi.spark)(f, t, 3_600, &scopes).expect("a sparkline");
+            out.push(Statement::new(name("spark"), spark));
         }
     }
     let prod = vec!["prod".to_string()];
@@ -484,11 +440,9 @@ mod tests {
             let one = (kpi.value)(TODAY.0, TODAY.1, &prod).unwrap();
             let two = (kpi.value)(WEEK.0, WEEK.1, &dev).unwrap();
             assert_eq!(one.sql, two.sql, "{}", kpi.name);
-            for spark in std::iter::once(kpi.spark_num).chain(kpi.spark_den) {
-                let one = spark(TODAY.0, TODAY.1, 3_600, &prod).unwrap();
-                let two = spark(WEEK.0, WEEK.1, 86_400, &dev).unwrap();
-                assert_eq!(one.sql, two.sql, "{}", kpi.name);
-            }
+            let one = (kpi.spark)(TODAY.0, TODAY.1, 3_600, &prod).unwrap();
+            let two = (kpi.spark)(WEEK.0, WEEK.1, 86_400, &dev).unwrap();
+            assert_eq!(one.sql, two.sql, "{}", kpi.name);
         }
         let lists: [KpiValueSql; 3] = [sql_per_day, sql_targets, sql_faults];
         for list in lists {

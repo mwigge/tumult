@@ -202,21 +202,37 @@ fn a_run_that_does_not_write_the_lake_itself_starts_beside_the_daemon() {
         .output()
         .unwrap();
     assert!(baseline.status.success(), "{}", stderr(&baseline));
-    // A daemon that answers nothing: the run starts, and its fallback write
-    // into the lake is refused with a warning.
+    drop(daemon);
+}
+
+#[test]
+fn a_run_whose_daemon_does_not_answer_and_whose_lake_is_held_exits_1_and_says_it_was_not_stored() {
+    let lab = seeded_lab();
+    let lake = lab.path("lake.duckdb");
+    let daemon = Daemon::hold(&lake);
+    // A closed loopback port: no daemon answers there. The run starts, and
+    // its fallback write into the lake is refused.
     let nobody = std::net::TcpListener::bind("127.0.0.1:0")
         .and_then(|listener| listener.local_addr())
         .unwrap();
-    let via_daemon = run("via-daemon.toon", &[])
+
+    let output = lab
+        .command(&["run", "experiment.toon", "--journal-path", "journal.toon"])
         .env("TUMULT_DAEMON_URL", format!("http://{nobody}"))
         .output()
         .unwrap();
-    assert!(via_daemon.status.success(), "{}", stderr(&via_daemon));
-    assert!(
-        stderr(&via_daemon).contains(IN_USE),
-        "the fallback write is refused: {}",
-        stderr(&via_daemon)
-    );
+
+    let said = stderr(&output);
+    assert_eq!(output.status.code(), Some(1), "{said}");
+    let line = said
+        .lines()
+        .find(|line| line.starts_with("the run was not stored"))
+        .unwrap_or_else(|| panic!("no line says the run was not stored: {said}"));
+    assert!(line.contains(&format!("http://{nobody}")), "{line}");
+    assert!(line.contains(IN_USE), "{line}");
+    assert!(line.contains(&lake.display().to_string()), "{line}");
+    assert!(line.ends_with("Its journal is at journal.toon"), "{line}");
+    assert!(lab.path("journal.toon").is_file(), "the journal is written");
     drop(daemon);
 }
 

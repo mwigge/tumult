@@ -95,13 +95,29 @@ Journal SHA-256: e97edc233991dfdebf733d0af92a92e83b29c9710320016b7e814cfc2c80f47
 Ingested into persistent analytics store
 ```
 
-It exits `0` when the run completed, and `1` when it deviated, failed,
-halted, was interrupted or aborted, or the command failed. The run is
-stored in `~/.tumult/lake.duckdb` (`TUMULT_LAKE_PATH` moves it). With
-`TUMULT_DAEMON_URL` set, the journal goes to the daemon instead
-(`POST /api/import/journal`, with `TUMULT_DAEMON_TOKEN` as the bearer
-token); when no daemon answers, the CLI writes the store itself. The file
-format is in [Experiment format](experiment-format.md).
+It exits `0` when the run completed and was stored, and `1` when it
+deviated, failed, halted, was interrupted or aborted, was not stored, or
+the command failed. The run is stored in `~/.tumult/lake.duckdb`
+(`TUMULT_LAKE_PATH` moves it). With `TUMULT_DAEMON_URL` set, the journal
+goes to the daemon instead (`POST /api/import/journal`, with
+`TUMULT_DAEMON_TOKEN` as the bearer token). When no daemon answers at that
+address, the CLI writes the store itself. It does not write the store when
+the daemon refuses the journal, such as for a token without the right
+role, or when the CLI cannot trust the daemon over TLS. The file format is
+in [Experiment format](experiment-format.md).
+
+A run that was meant to be stored and was not still writes its journal.
+One line on stderr says why, and where the journal is:
+
+```text
+the run was not stored: daemon rejected journal import: HTTP 403 Forbidden: insufficient role. Its journal is at journal.toon
+```
+
+A deviation and a run that was not stored both exit `1`, and that line
+tells them apart. A run that deviated and was not stored ends with the
+error of its status, and the line still says that it was not stored.
+`--no-ingest` and `--baseline-mode only` store nothing on purpose, so the
+exit code is that of the run.
 
 ## tumult validate
 
@@ -412,7 +428,7 @@ the service files are in [Production deployment](production-deployment.md).
 
 | Flag | Default | What it does |
 |---|---|---|
-| `--transport <TRANSPORT>` | `stdio` | `stdio` for a local agent, `http` for the network |
+| `--transport <TRANSPORT>` | `stdio` | `stdio` for a local agent, `http` (Streamable HTTP at `/mcp`) for the network |
 | `--host <HOST>` | `127.0.0.1` | Bind address. Another address needs `--token` or `--auth-config` |
 | `--port <PORT>` | `3100` | Port of the HTTP transport |
 | `--health-port <HEALTH_PORT>` | port + 1 | Port of `GET /health` |
@@ -673,6 +689,7 @@ command asks the daemon (`GET /api/topology/suggest`) instead.
 | `TUMULT_OTEL_CONSOLE` | `true` also prints spans to the console. Default `false` |
 | `RUST_LOG`, `TUMULT_LOG_FORMAT` | Log level and format; see [Logging](logging.md) |
 | `TUMULT_MCP_TOKEN`, `TUMULT_MCP_AUTH_CONFIG` | Auth of the MCP server; `--token` and `--auth-config` set them |
+| `TUMULT_MCP_ALLOWED_ORIGINS` | More browser origins the MCP server takes over HTTP, separated by commas; see [Clients and origins](mcp-guide.md#clients-and-origins) |
 | `CLAUDE_CODE_BIN`, `CODEX_BIN` | Path of an agent binary for `recommend` and `agents` |
 | `TUMULT_CLICKHOUSE_URL` | Deprecated: `run` writes to ClickHouse instead of the store |
 | Your own names | Read by the `configuration` and `secrets` blocks of an experiment |
