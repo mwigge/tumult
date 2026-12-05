@@ -183,7 +183,7 @@ mod tests {
     fn paths() -> Vec<PathBuf> {
         vec![
             PathBuf::from("./plugins"),
-            PathBuf::from("/home/someone/.tumult/plugins"),
+            PathBuf::from("/srv/someone/.tumult/plugins"),
         ]
     }
 
@@ -262,7 +262,7 @@ mod tests {
         assert_eq!(
             catalog.hint().as_deref(),
             Some(
-                "hint: no script plugin found in ./plugins, /home/someone/.tumult/plugins; \
+                "hint: no script plugin found in ./plugins, /srv/someone/.tumult/plugins; \
                  add one there or name its folder in TUMULT_PLUGIN_PATH. \
                  The catalog holds only the 2 faults of the native plugins."
             )
@@ -278,7 +278,7 @@ mod tests {
             catalog.hint().as_deref(),
             Some(
                 "hint: the fault catalog is empty: no script plugin found in ./plugins, \
-                 /home/someone/.tumult/plugins; add one there or name its folder in \
+                 /srv/someone/.tumult/plugins; add one there or name its folder in \
                  TUMULT_PLUGIN_PATH."
             )
         );
