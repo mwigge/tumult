@@ -34,3 +34,18 @@ export function withParam(
     else params.set(key, value);
     return `?${params}`;
 }
+
+/**
+ * The value of the filter `key` in the URL `search`: one of `values`, or
+ * the first of them (all) when the URL has none or one the filter does
+ * not offer.
+ */
+export function oneOf(
+    search: { get(name: string): string | null },
+    key: string,
+    values: readonly string[],
+): string {
+    const value = search.get(key);
+    if (value !== null && values.includes(value)) return value;
+    return values[0];
+}
