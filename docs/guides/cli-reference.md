@@ -215,16 +215,17 @@ The summary gives the pass rate and the recovery share. Neither is the
 the share of the runs that passed among the runs that passed or failed.
 An aborted or interrupted run proves nothing, so it is in neither part.
 The line says how many runs passed, failed or prove nothing. When no run
-passed or failed, the pass rate is `none` and the verdict is
-`NON-COMPLIANT`. The recovery share: of the runs that measured a
+passed or failed, the pass rate is `none`. The recovery share: of the runs that measured a
 recovery, the share that came back within their own `rto_target_s`, or
 within 30 seconds when they declare none. A run that measured no recovery is left out. With no run
-left, the recovery is `not measured`, and the verdict rests on the pass
-rate only. How each run counts is in
+left, the recovery is `not measured`. How each run counts is in
 [Objectives](objectives.md#recovery-over-many-runs).
 
-The summary is evidence, not a compliance decision. `tumult compliance`
-exits `0` whatever the verdict, and `1` when it cannot read the journals.
+The summary is evidence, not a compliance decision: it gives the numbers
+and no verdict. `tumult compliance` exits `0` when it read at least one
+journal, whatever the numbers say. It exits `1` when the folder holds no
+journal it can read, and when it cannot read the journals. Each line is
+in [What the summary counts](../regulatory-mapping.md#what-the-summary-counts).
 
 ## tumult report
 
@@ -426,12 +427,13 @@ experiments only. To run a GameDay on a timer, use cron or a systemd timer
 | `run <GAMEDAY>` | `--force` | Run every experiment of the GameDay. `--force` overwrites the journal of an earlier run |
 | `analyze <GAMEDAY>` | | Sum up a finished GameDay from the journals next to it |
 
-`tumult gameday run` writes its journal, then exits `0` when the GameDay is
-`COMPLIANT` and `1` when it is `PARTIAL`, `NON-COMPLIANT` or could not run.
+`tumult gameday run` writes its journal, then exits `0` when the GameDay
+score is `0.90` or more. It exits `1` when the score is below `0.90`, and
+when the GameDay could not run. The summary says which, for example
+`Status:  3/4 PASS (score 0.86 is below 0.90)`. That bar is the one
+threshold of a GameDay, and it is no compliance verdict.
 
-The GameDay score is a weighted mean of four parts. At `0.90` or more the
-GameDay is `COMPLIANT`, at `0.75` or more `PARTIAL`, and below that
-`NON-COMPLIANT`.
+The GameDay score is a weighted mean of four parts.
 
 | Part | Weight | What it is |
 |---|---|---|
@@ -450,9 +452,14 @@ its weight: the score is their weighted mean over `0.75`. How each run
 counts is in [Objectives](objectives.md#recovery-over-many-runs).
 
 When no run passed or failed, the pass rate is `none`. The GameDay then
-proves nothing: its score is `0` and it is `NON-COMPLIANT`. A GameDay
+proves nothing: its score is `0`. A GameDay
 journal written before 3.0.7 keeps the score it was stored with. In that
 score an aborted or interrupted run counted as a run that did not pass.
+
+A GameDay journal written before 3.0.9 also holds a `compliance_status`
+word. Tumult still reads such a journal, and `gameday analyze` shows its
+score against `0.90` instead of the word. A new journal does not write
+the field.
 
 ## tumult mcp serve
 
