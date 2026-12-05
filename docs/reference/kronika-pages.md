@@ -44,11 +44,18 @@ an approval request that was rejected or expired.
 
 ## The scores
 
-The compliance and resilience scores run from 0 to 100 and belong to a target.
+The compliance and resilience scores run from 0 to 100.
 
-- **Compliance score** (Scores page, the gate, the digest). The latest run of
-  each experiment: pass 100, pass older than 30 days 75, failure 50, never
-  run 0. Averaged per target.
+- **Compliance score** (the Scores page, the trend on the Resilience page,
+  the gate, the drawer of the Star Map and the digest R1). Each experiment
+  scores its latest run: pass 100, pass older than 30 days 75, failure 50,
+  never run 0. A target, a unit of `org.yaml` and the company follow one
+  rule: the mean of their experiments, weighted by criticality. An
+  experiment marked `critical` in `org.yaml` counts 3 times, `high` 2
+  times, any other once. With no `org.yaml`, each experiment counts once.
+  The company score is `portfolio` in `GET /api/scores` and the top node of
+  `GET /api/scores/tree`, so both give the same number. The digest calls it
+  the portfolio score.
 - **Resilience score** (Resilience page). A continuous score from objective
   margins, discipline coverage, evidence freshness and recovery against
   target, per target and weighted by criticality.
@@ -63,6 +70,20 @@ Two more scores run from 0 to 1 and belong to one run:
   failed, the pass rate is `none` and the score is 0.
 - **Agentic score** (agentic runs). The share of contracts that passed,
   weighted by their severity.
+
+Three more numbers are shares, not scores:
+
+- **Pass rate** (the Overview, `tumult compliance` and the MCP tool
+  `tumult_compliance`). Of the runs that passed or failed, the share that
+  passed. An aborted or interrupted run is in neither part. The Overview
+  counts the runs of its window in the lake. `tumult compliance` counts the
+  journals in a folder.
+- **Recovery share** (`tumult compliance` prints it as "Recovery within
+  target", the MCP tool `tumult_compliance` as `recovery_compliance`). Of
+  the runs that measured a recovery, the share that came back within their
+  RTO. Read [Recovery over many runs](../guides/objectives.md#recovery-over-many-runs).
+- **DORA coverage** (the DORA view). How well the evidence covers each DORA
+  requirement, from 0 to 1. Read [Coverage](../guides/dora-score.md#coverage).
 
 ## Time ranges
 
@@ -110,21 +131,46 @@ of their own: see [Forecasting](../guides/forecasting.md) and
 
 ### Overview
 
-Route `/`. KPI cards with sparklines, runs per day (one band per run in the
-colour of its outcome), a pie of fault injections by type and plugin, and the
-target systems.
+Route `/`. KPI cards with sparklines, runs per day split by outcome, a pie of
+fault injections by type and plugin, and the target systems.
 
 ![Overview: KPI cards, runs per day with the outcome legend, fault injections](../images/3.0/screenshots/overview.png)
 
+Each card counts the runs that started in the range you pick:
+
+| Card | What it counts |
+|---|---|
+| Experiments | Every run that started, whatever its outcome. |
+| Run pass rate | The share of the runs that completed, of the runs that passed or failed. |
+| Deviation rate | The share of the runs that deviated, of the same runs as the pass rate. |
+| Mean time to recover | The mean recovery time, in seconds, of the runs that measured one. |
+| Target coverage | The target systems that the spans of the range name. |
+
+- The two rates read the status each run ended with. They count a run that
+  sent its trace, a run stored only as a journal and an imported journal
+  alike. An aborted or interrupted run, or a run that has not ended, is in
+  neither rate.
+- A failed or halted run is a fail but not a deviation: the hypothesis was
+  not checked after the method. So the two rates add up to 100 % when no
+  run failed or halted.
+- The small number on a card is the change against the range just before
+  it: a count, percentage points (`pp`) for a rate, or seconds.
+- **Runs per day:** at `24h`, one bar a day, split by outcome in the colours
+  of a run: completed, then deviated, failed or halted, then aborted,
+  interrupted or not ended. At `7d` and `14d`, a calendar coloured by the
+  number of runs on each day.
+- **Target systems:** the ten targets with the most runs, with the run pass
+  rate of each. A run is on the list when its experiment names its target.
 - **Evidence:** the runs in the range you pick and their fault steps.
-- **API:** `GET /api/overview`, `GET /api/experiments/windows`.
+- **API:** `GET /api/overview`.
 
 ### Resilience
 
 Route `/resilience`; old `/posture` links open it. Top risks with an inline
 accept, accepted risks, a coverage heatmap and radar of the four
-disciplines, an objectives heatmap coloured by margin, the compliance score
-over 14 days, the telemetry contract and the resilience score per target.
+disciplines, an objectives heatmap coloured by margin, the
+[compliance score](#the-scores) over 14 days, the telemetry contract and
+the resilience score per target.
 
 ![Resilience: objectives, telemetry contract and resilience score](../images/3.0/screenshots/posture-score.png)
 
@@ -194,7 +240,8 @@ between **Org scores** and **DORA and maturity**.
 ![Scores: one unit and its members](../images/3.0/screenshots/scores-teams.png)
 
 - **Evidence:** the latest run of each experiment, rolled up through the
-  `org.yaml` hierarchy, with coverage against expected evidence.
+  `org.yaml` hierarchy, with coverage against expected evidence. Each node
+  shows the [compliance score](#the-scores) of its experiments.
 - **API:** `GET /api/scores/tree`.
 
 ### DORA
@@ -218,7 +265,9 @@ what evidence exists; it does not say that an entity complies. Read the
 Route `/dr`. The DR tests of each target, automated and manual together,
 and when the next one is due. A DR test is a run of kind `dr`, or a
 submitted or verified manual record of a type the house counts as DR: by
-default `failover`, `drill`, `restore` and `backup`.
+default `failover`, `drill`, `restore` and `backup`. A run that was aborted
+or interrupted proves nothing, so it is no DR test. The page, the API, the
+DR test report and the due register leave it out of every list and count.
 
 ![Disaster recovery: the due register of each target, and its RTO and RPO over time](../images/3.0/screenshots/dr.png)
 
@@ -811,7 +860,10 @@ query is read only.
 ### Reports
 
 Route `/reports`. Compliance reports R1 to R5 with their SHA-256, an
-HTML preview and a PDF download, and quick metric digests.
+HTML preview and a PDF download, and quick metric digests. R1 gives the
+[compliance score](#the-scores) of the company, of each target and of each
+domain. R1, R2, R4 and R5 end with the same note: the report holds
+evidence, and it is not a compliance verdict.
 
 ![Reports](../images/3.0/screenshots/reports.png)
 

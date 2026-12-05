@@ -70,9 +70,8 @@ fn log_window(range: Option<&str>) -> Result<(i64, i64), String> {
 
 /// The predicates of the filters `filters` and of the window `window`,
 /// shared by the list and the volume (the window always applies, so the
-/// list is never the whole table). Scoped principals see only logs
-/// correlated with an in-scope experiment, through the trace or the
-/// experiment id. Every value is bound.
+/// list is never the whole table). Scoped principals see only the logs of
+/// [`log_scope`]. Every value is bound.
 ///
 /// # Errors
 ///
@@ -83,14 +82,8 @@ fn log_filters(
     window: (i64, i64),
 ) -> Result<Vec<Expr>, String> {
     let mut wheres = in_window("ts_ns", window).to_vec();
-    let mut binds = Binds::new();
-    if let Some(env) = scope::in_list("se.target_environment", scopes, &mut binds) {
-        let sql = format!(
-            "EXISTS (SELECT 1 FROM spans se WHERE {env} AND (\
-             se.trace_id = logs.trace_id \
-             OR se.experiment_id = logs.log_attrs['experiment_id']))"
-        );
-        wheres.push(fragment(Bound { sql, binds }));
+    if let Some(bound) = log_scope(scopes) {
+        wheres.push(fragment(bound));
     }
     if let Some(sev) = filters.severity.filter(|s| !s.is_empty()) {
         // Severity texts are short tokens (INFO/WARN/ERROR…): case-insensitive
@@ -118,6 +111,22 @@ fn log_filters(
         wheres.push(fragment(Bound { sql, binds }));
     }
     Ok(wheres)
+}
+
+/// The logs a user of the environments `scopes` may see: those that name
+/// one of them (see `tumult_lake::scope::named_in`), and those of a trace
+/// or a run in one of them, through the trace or the experiment id. `None`
+/// for every environment.
+fn log_scope(scopes: &[String]) -> Option<Bound> {
+    let mut binds = Binds::new();
+    let named = scope::named_in("logs", "log_attrs", scopes, &mut binds)?;
+    let env = scope::in_list("se.target_environment", scopes, &mut binds)?;
+    let sql = format!(
+        "({named} OR EXISTS (SELECT 1 FROM spans se WHERE {env} AND (\
+         se.trace_id = logs.trace_id \
+         OR se.experiment_id = logs.log_attrs['experiment_id'])))"
+    );
+    Some(Bound { sql, binds })
 }
 
 pub(crate) async fn logs(

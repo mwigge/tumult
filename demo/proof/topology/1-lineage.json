@@ -33,6 +33,38 @@
       "experiments": []
     },
     {
+      "article_id": "compliance:DORA/Art.12",
+      "service_id": "svc:demo-app",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.12",
+      "service_id": "svc:demo-postgres",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.12",
+      "service_id": "svc:demo-sshd",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.12",
+      "service_id": "svc:demo-traffic",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
       "article_id": "compliance:DORA/Art.24",
       "service_id": "svc:demo-app",
       "status": "untested",
@@ -58,6 +90,38 @@
     },
     {
       "article_id": "compliance:DORA/Art.24",
+      "service_id": "svc:demo-traffic",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.24(6)",
+      "service_id": "svc:demo-app",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.24(6)",
+      "service_id": "svc:demo-postgres",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.24(6)",
+      "service_id": "svc:demo-sshd",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.24(6)",
       "service_id": "svc:demo-traffic",
       "status": "untested",
       "evidence_strength": null,
@@ -134,6 +198,6 @@
   "counts": {
     "evidenced": 1,
     "broken": 0,
-    "untested": 15
+    "untested": 23
   }
 }

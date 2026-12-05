@@ -28,9 +28,6 @@ enum TransportArg {
     /// Newline-delimited JSON-RPC over stdin/stdout (default)
     Stdio,
     /// MCP Streamable HTTP transport
-    // `sse` was accepted by the previous hand-rolled parser; keep it as a
-    // hidden alias so existing invocations keep working.
-    #[value(alias = "sse")]
     Http,
 }
 
@@ -136,28 +133,26 @@ mod tests {
     }
 
     #[test]
-    fn cli_maps_http_transport_and_keeps_the_sse_alias() {
-        for arg in ["http", "sse"] {
-            let cli = Cli::try_parse_from([
-                "tumult-mcp",
-                "--transport",
-                arg,
-                "--host",
-                "0.0.0.0",
-                "--port",
-                "8080",
-                "--health-port",
-                "9090",
-            ])
-            .unwrap_or_else(|e| panic!("--transport {arg} must parse: {e}"));
-            assert!(matches!(cli.transport, TransportArg::Http));
+    fn cli_maps_http_transport() {
+        let cli = Cli::try_parse_from([
+            "tumult-mcp",
+            "--transport",
+            "http",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            "8080",
+            "--health-port",
+            "9090",
+        ])
+        .unwrap_or_else(|e| panic!("--transport http must parse: {e}"));
+        assert!(matches!(cli.transport, TransportArg::Http));
 
-            let options = ServeOptions::from(cli);
-            assert_eq!(options.transport, Transport::Http);
-            assert_eq!(options.host, "0.0.0.0");
-            assert_eq!(options.port, 8080);
-            assert_eq!(options.health_port, Some(9090));
-        }
+        let options = ServeOptions::from(cli);
+        assert_eq!(options.transport, Transport::Http);
+        assert_eq!(options.host, "0.0.0.0");
+        assert_eq!(options.port, 8080);
+        assert_eq!(options.health_port, Some(9090));
     }
 
     #[test]
@@ -165,6 +160,13 @@ mod tests {
         let err = Cli::try_parse_from(["tumult-mcp", "--transport", "grpc"])
             .expect_err("an unknown transport must be rejected");
         assert!(err.to_string().contains("grpc"), "got: {err}");
+    }
+
+    #[test]
+    fn cli_rejects_the_name_of_the_removed_sse_transport() {
+        let err = Cli::try_parse_from(["tumult-mcp", "--transport", "sse"])
+            .expect_err("the SSE transport is gone, so its name must be rejected");
+        assert!(err.to_string().contains("sse"), "got: {err}");
     }
 
     #[test]

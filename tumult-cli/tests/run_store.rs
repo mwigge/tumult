@@ -251,7 +251,14 @@ fn a_run_that_writes_to_clickhouse_warns_once_that_clickhouse_is_deprecated() {
         .expect("run tumult");
 
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(0), "{stderr}");
+    // No ClickHouse took the run, so it was not stored.
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(
+        stderr
+            .lines()
+            .any(|line| line.starts_with("the run was not stored") && line.contains("ClickHouse")),
+        "{stderr}"
+    );
     let warnings: Vec<serde_json::Value> = stderr
         .lines()
         .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())

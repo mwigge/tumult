@@ -392,20 +392,20 @@ impl Drop for GatePermit<'_> {
     }
 }
 
-/// Execute a list of activities, partitioning into foreground (sequential)
-/// and background (spawned concurrently via scoped threads).
+/// Execute a list of activities in list order. A foreground activity runs
+/// to its end before the next activity starts. A background activity starts
+/// at its place in the list, on a scoped thread, and the next activity
+/// starts at once; `max_concurrent_faults` caps how many background
+/// activities run at once (the enforceable blast-radius limit). Every
+/// background activity is joined after the last foreground one ends.
 ///
-/// Foreground activities execute sequentially with pause handling.
-/// Background activities are spawned immediately and joined after all
-/// foreground work completes; `max_concurrent_faults` caps how many run at
-/// once (the enforceable blast-radius limit).
+/// If a cancellation token is provided and cancelled, no activity starts
+/// after that, and the results collected so far are returned (background
+/// activities already started are still joined).
 ///
-/// If a cancellation token is provided and cancelled, stops executing
-/// remaining foreground activities and returns results collected so far
-/// (background tasks are still joined).
-///
-/// Returns the activity results plus the peak number of background faults
-/// observed running concurrently.
+/// Returns the foreground results, then the background ones, each in list
+/// order, plus the peak number of background faults observed running
+/// concurrently.
 pub(crate) fn execute_activities(
     activities: &[Activity],
     executor: &(dyn ActivityExecutor + Sync),
@@ -421,34 +421,34 @@ pub(crate) fn execute_activities(
     let gate = FaultGate::new(max_concurrent_faults);
     let gate_ref = &gate;
 
-    // Spawn background activities on scoped OS threads *then* run foreground
-    // sequentially inside the same scope.  `std::thread::scope` guarantees all
-    // background threads are joined before the scope exits (i.e. after foreground
-    // completes), giving us true concurrency without unsafe lifetime extension.
+    // Walk the list inside one scope: a background activity is spawned on a
+    // scoped OS thread when the walk reaches it, and a foreground one runs on
+    // this thread. `std::thread::scope` guarantees all background threads are
+    // joined before the scope exits (i.e. after foreground completes), giving
+    // us true concurrency without unsafe lifetime extension.
     let bg_results: Vec<std::result::Result<Option<ActivityResult>, _>> =
         std::thread::scope(|scope| {
-            // 1. Spawn background threads immediately. Each acquires a gate slot
-            //    before executing, so no more than `max_concurrent_faults` run at
-            //    the same time. Scoped OS threads don't inherit the thread-local
-            //    OTel context, so capture it here and attach it inside each
-            //    thread — that way all activities of a run share one trace.
+            // Each background thread acquires a gate slot before executing, so
+            // no more than `max_concurrent_faults` run at the same time. Scoped
+            // OS threads don't inherit the thread-local OTel context, so
+            // capture it here and attach it inside each thread — that way all
+            // activities of a run share one trace.
             let parent_cx = opentelemetry::Context::current();
-            let handles: Vec<_> = background
-                .iter()
-                .map(|&activity| {
+            let mut handles = Vec::with_capacity(background.len());
+
+            // Foreground and background dispatch share cancellation-aware pauses.
+            for activity in activities {
+                if activity.background {
                     let parent_cx = parent_cx.clone();
-                    scope.spawn(move || {
+                    handles.push(scope.spawn(move || {
                         // RAII permit: releases the gate slot even if the activity
                         // panics, so other gated threads can never deadlock.
                         let _permit = gate_ref.acquire(cancellation_token)?;
                         let _cx_guard = parent_cx.attach();
                         execute_pending_activity(activity, executor, controls, cancellation_token)
-                    })
-                })
-                .collect();
-
-            // Foreground and background dispatch share cancellation-aware pauses.
-            for &activity in &foreground {
+                    }));
+                    continue;
+                }
                 let Some(result) =
                     execute_pending_activity(activity, executor, controls, cancellation_token)
                 else {
@@ -457,8 +457,8 @@ pub(crate) fn execute_activities(
                 fg_results.push(result);
             }
 
-            // 3. Join background threads (scope exit would also do this, but collect
-            //    the results explicitly so we can handle panics below).
+            // Join background threads (scope exit would also do this, but collect
+            // the results explicitly so we can handle panics below).
             handles
                 .into_iter()
                 .map(std::thread::ScopedJoinHandle::join)

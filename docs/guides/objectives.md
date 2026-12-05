@@ -117,9 +117,10 @@ when it recovered, `recovered_at_ns`.
 
 A run that does not recover while the recovery check watches breaches its
 RTO. The verdict says `recovered: false`, its `observed` is the time from the
-outage seen to the end of the watch, and it has no margin. The true recovery
-time is longer. A run whose method failed, or that was stopped, measures no
-recovery: its RTO is `inconclusive`.
+outage seen to the last read at the end of the
+[recovery window](#set-the-recovery-window), and it has no margin. The true
+recovery time is longer. A run whose method failed, or that was stopped,
+measures no recovery: its RTO is `inconclusive`.
 
 `rpo_target_s` is recorded with the run. An `rpo` objective measures it, see
 [Measure the RPO](#measure-the-rpo). Without one its verdict is `inconclusive`
@@ -144,8 +145,12 @@ recovery:
 | `window_s` | `30` | How many seconds the run watches. Above 0, at most `3600` |
 | `interval_s` | `1` | Seconds between two reads. Above 0, at most `window_s` |
 
-The run stops watching when the probes pass, or when the window ends.
-`tumult run --recovery-window 90` sets `window_s` for one run.
+The run reads the probes as soon as the method ends, then every `interval_s`
+seconds. The last read starts when the window ends, even when that is less
+than `interval_s` after the read before it. So a run that is back by the end
+of the window counts as recovered. The run stops watching when the probes
+pass, or after that last read. `tumult run --recovery-window 90` sets
+`window_s` for one run.
 
 Make the window at least as long as `rto_target_s`. A run that comes back
 after the window ends breaches its RTO, even when it comes back within

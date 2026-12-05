@@ -886,7 +886,8 @@ fn the_dr_test_report_is_evidence_with_a_block_left_for_signature() {
     let scope = format!(
         "This report lists the DR tests of ledger in every environment from {} to {}: the runs \
          of kind dr, and the manual exercises of a type the house counts as DR (backup, drill, \
-         failover, restore) that are submitted or verified. Each test is set against the RTO \
+         failover, restore) that are submitted or verified. A run that was aborted or \
+         interrupted proves nothing and is left out. Each test is set against the RTO \
          and the RPO it planned. A test that did not recover, and a run whose probes saw no \
          outage, say so. The report holds evidence only. It is not a compliance verdict.",
         fmt_date(FROM),
@@ -927,6 +928,88 @@ fn the_dr_test_report_reads_only_the_environments_it_is_given() {
         "a run of another environment"
     );
     assert_eq!(doc.meta.subject[1].1, "staging");
+}
+
+/// The DR run `id` of `orders`, titled `title`, that started `days_ago`
+/// days before [`AS_OF`] and ended with `status` before its method: no
+/// fault ran, so it read no objective and watched no recovery.
+fn stopped_run(
+    id: &str,
+    title: &str,
+    days_ago: i64,
+    status: ExperimentStatus,
+) -> (Journal, Experiment) {
+    let (mut journal, definition) = dr_run(id, title, "orders", days_ago, Seen::Met);
+    journal.status = status;
+    journal.method_results.clear();
+    journal.objectives = None;
+    journal.post_result = None;
+    (journal, definition)
+}
+
+#[test]
+fn the_dr_test_report_leaves_out_a_run_that_was_aborted_and_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join("lake.duckdb")).unwrap();
+    {
+        let writer = store.writer().unwrap();
+        for (journal, definition) in [
+            dr_run("orders-met", "orders failover", "orders", 30, Seen::Met),
+            dr_run("orders-late", "orders restore", "orders", 20, Seen::Late),
+            stopped_run(
+                "orders-aborted",
+                "orders restore",
+                10,
+                ExperimentStatus::Aborted,
+            ),
+        ] {
+            assert!(writer.ingest_journal(&journal, Some(&definition)).unwrap());
+        }
+    }
+    let params = house_params();
+    let request = DrTestRequest {
+        target: "orders",
+        from_ns: FROM,
+        to_ns: AS_OF,
+    };
+
+    let doc = build_dr_test(
+        &store.read_only().unwrap(),
+        &House::of(&params),
+        &request,
+        AS_OF,
+        &[],
+    )
+    .unwrap();
+
+    let (_, rows) = table(&doc, "DR tests");
+    let tests: Vec<&str> = rows.iter().map(|row| row[1].as_str()).collect();
+    assert_eq!(
+        tests,
+        ["orders failover (automated)", "orders restore (automated)"]
+    );
+    let counted = doc.blocks.iter().find_map(|b| match b {
+        Block::Kpis(kpis) => kpis
+            .iter()
+            .find(|(label, _, _)| label == "DR tests")
+            .map(|(_, value, _)| value.clone()),
+        _ => None,
+    });
+    assert_eq!(counted.as_deref(), Some("2"));
+    let (_, due) = table(&doc, "Due state");
+    assert_eq!(
+        due[0][2],
+        format!("{} (automated, breached)", fmt_date(AS_OF - 20 * DAY)),
+        "the last DR test is the newest test listed"
+    );
+    assert!(
+        lead(&doc, "Scope").iter().any(|b| matches!(
+            b,
+            Block::Paragraph(p) if p.contains("A run that was aborted or interrupted proves nothing")
+        )),
+        "{:#?}",
+        lead(&doc, "Scope")
+    );
 }
 
 #[test]

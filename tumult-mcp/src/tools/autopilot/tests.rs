@@ -33,7 +33,8 @@ fn empty_store(dir: &std::path::Path) -> std::path::PathBuf {
 /// Seed a store with a guard-halted (broken) run: a DORA-mapped experiment
 /// targeting `svc:db` that deviated, so the control is Broken on that
 /// service and the lineage yields recommendation candidates (same recipe as
-/// the topology tool tests).
+/// the topology tool tests). The run used the plugin of the test catalog on
+/// `svc:db`, so that plugin is the one that fits `svc:db`.
 fn seed_broken_store(dir: &std::path::Path) -> std::path::PathBuf {
     let db = dir.join("analytics.duckdb");
     let store = tumult_lake::AnalyticsStore::open(&db).unwrap();
@@ -43,7 +44,7 @@ fn seed_broken_store(dir: &std::path::Path) -> std::path::PathBuf {
             name: "kill-primary".into(),
             activity_type: ActivityType::Action,
             provider: Provider::Native {
-                plugin: "tumult-db".into(),
+                plugin: "test-topology-plugin".into(),
                 function: "kill_primary".into(),
                 arguments: std::collections::HashMap::from([(
                     "upstream".into(),

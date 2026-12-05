@@ -4,17 +4,17 @@
 //! subcommand (in `tumult-cli`) call [`serve`][crate::server::serve], so the two front-ends share a
 //! single server implementation rather than duplicating transport wiring.
 
+mod http;
+
 use std::sync::Arc;
 
 use rust_mcp_sdk::{
     error::SdkResult,
-    event_store::InMemoryEventStore,
-    mcp_server::{hyper_server, server_runtime, HyperServerOptions, McpServerOptions},
+    mcp_server::{server_runtime, McpServerOptions},
     schema::{
         Implementation, InitializeResult, ProtocolVersion, ServerCapabilities,
         ServerCapabilitiesResources, ServerCapabilitiesTools,
     },
-    task_store::InMemoryTaskStore,
     McpServer, StdioTransport, ToMcpServerHandler, TransportOptions,
 };
 
@@ -96,66 +96,6 @@ fn allowed_http_origins(host: &str, port: u16) -> Vec<String> {
         origins.dedup();
     }
     origins
-}
-
-/// Pass-through SDK `AuthProvider`: it authenticates nothing itself. Its only
-/// job is to make the SDK's HTTP auth middleware read the `Authorization:
-/// Bearer` header and stash the token as `AuthInfo` on the session runtime,
-/// where the tool handler picks it up (`resolve_authorization`). Real token
-/// validation stays in [`crate::handler::McpAuth`] — fail-closed, with
-/// constant-time comparison — so a wrong token still gets the same
-/// `Unauthorized` tool-level error as before.
-///
-/// One behavioral note: with this provider configured (i.e. whenever auth is
-/// configured), the SDK middleware answers requests that carry *no*
-/// `Authorization` header with `401` at the HTTP layer, before the JSON-RPC
-/// payload is read. Over HTTP the header is therefore the required channel;
-/// `_meta.authorization` remains the channel on stdio and takes precedence
-/// when both are present.
-struct HeaderCaptureProvider;
-
-#[async_trait::async_trait]
-impl rust_mcp_sdk::auth::AuthProvider for HeaderCaptureProvider {
-    async fn verify_token(
-        &self,
-        access_token: String,
-    ) -> Result<rust_mcp_sdk::auth::AuthInfo, rust_mcp_sdk::auth::AuthenticationError> {
-        Ok(rust_mcp_sdk::auth::AuthInfo {
-            token_unique_id: access_token,
-            client_id: None,
-            user_id: None,
-            scopes: None,
-            // The SDK middleware insists on a future expiry; it re-verifies
-            // on every request, so the horizon only needs to outlive one
-            // request. The token itself is validated later by `McpAuth`.
-            expires_at: Some(std::time::SystemTime::now() + std::time::Duration::from_hours(1)),
-            audience: None,
-            extra: None,
-        })
-    }
-
-    fn auth_endpoints(
-        &self,
-    ) -> Option<&std::collections::HashMap<String, rust_mcp_sdk::auth::OauthEndpoint>> {
-        None
-    }
-
-    async fn handle_request(
-        &self,
-        _request: rust_mcp_sdk::mcp_http::http::Request<&str>,
-        _state: Arc<rust_mcp_sdk::mcp_server::McpAppState>,
-    ) -> Result<
-        rust_mcp_sdk::mcp_http::http::Response<rust_mcp_sdk::mcp_http::GenericBody>,
-        rust_mcp_sdk::mcp_server::error::TransportServerError,
-    > {
-        // No OAuth endpoints are exposed; anything routed here is a 404.
-        use rust_mcp_sdk::mcp_http::GenericBodyExt as _;
-        Ok(rust_mcp_sdk::mcp_http::GenericBody::create_404_response())
-    }
-
-    fn protected_resource_metadata_url(&self) -> Option<&str> {
-        None
-    }
 }
 
 /// Minimal HTTP health check server using raw TCP.
@@ -312,8 +252,8 @@ pub async fn serve(opts: ServeOptions) -> SdkResult<()> {
     }
 
     let workspace_root = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("/"));
-    // Captured before `auth` moves into the handler: the HTTP transport adds
-    // the header-capture middleware only when authentication is configured.
+    // Captured before `auth` moves into the handler: the HTTP transport
+    // requires a bearer token only when authentication is configured.
     let auth_configured = auth.is_configured();
     let handler =
         crate::handler::TumultHandler::with_auth(workspace_root, auth).to_mcp_server_handler();
@@ -359,38 +299,24 @@ pub async fn serve(opts: ServeOptions) -> SdkResult<()> {
                 },
                 "MCP server listening"
             );
-            let allowed_origins = allowed_http_origins(&opts.host, opts.port);
-            let server = hyper_server::create_server(
+            // MCP requires the Origin check on Streamable HTTP against DNS
+            // rebinding. The origins of the bind address are allowed, and
+            // those the operator names in the setting.
+            let mut allowed_origins = allowed_http_origins(&opts.host, opts.port);
+            let named = std::env::var_os(http::ALLOWED_ORIGINS_ENV).unwrap_or_default();
+            allowed_origins.extend(http::named_origins(&named.to_string_lossy()));
+            let server = http::serve_http(
+                &opts.host,
+                opts.port,
                 details,
                 handler,
-                HyperServerOptions {
-                    host: opts.host,
-                    port: opts.port,
-                    event_store: Some(Arc::new(InMemoryEventStore::default())),
-                    task_store: Some(Arc::new(InMemoryTaskStore::new(None))),
-                    client_task_store: Some(Arc::new(InMemoryTaskStore::new(None))),
-                    // Capture the HTTP Authorization header onto the session
-                    // runtime so handlers can authenticate it. Only when auth
-                    // is configured: in open (loopback dev) mode no header is
-                    // required and the middleware would 401 its absence.
-                    auth: if auth_configured {
-                        Some(Arc::new(HeaderCaptureProvider))
-                    } else {
-                        None
-                    },
-                    // MCP requires Origin validation for Streamable HTTP to
-                    // prevent DNS-rebinding attacks. Non-browser clients that
-                    // omit Origin remain supported by the SDK middleware.
-                    allowed_origins: Some(allowed_origins),
-                    dns_rebinding_protection: true,
-                    ..Default::default()
-                },
+                allowed_origins,
+                auth_configured,
             );
             tokio::select! {
-                result = server.start() => {
+                result = server => {
                     flush_telemetry();
-                    result?;
-                    Ok(())
+                    result
                 }
                 () = shutdown_signal() => {
                     flush_telemetry();
@@ -412,12 +338,13 @@ fn flush_telemetry() {
 }
 
 #[cfg(test)]
+mod http_tests;
+
+#[cfg(test)]
 mod tests {
     use super::{
-        allowed_http_origins, run_health_server, serve, server_details, HeaderCaptureProvider,
-        ServeOptions, Transport,
+        allowed_http_origins, run_health_server, serve, server_details, ServeOptions, Transport,
     };
-    use rust_mcp_sdk::auth::AuthProvider as _;
 
     #[test]
     fn wildcard_http_bind_accepts_local_browser_origins() {
@@ -486,22 +413,6 @@ mod tests {
         assert!(!shown.contains("chaos engineering"), "{shown}");
         assert!(!shown.contains("chaos experiments"), "{shown}");
         assert!(shown.contains("Run resilience experiments"), "{shown}");
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn header_capture_provider_passes_the_bearer_token_through() {
-        let provider = HeaderCaptureProvider;
-        let info = provider
-            .verify_token("the-token".to_string())
-            .await
-            .expect("header capture never rejects");
-        assert_eq!(info.token_unique_id, "the-token");
-        assert!(
-            info.expires_at.expect("expiry must be set") > std::time::SystemTime::now(),
-            "the SDK middleware requires a future expiry"
-        );
-        assert!(provider.auth_endpoints().is_none());
-        assert!(provider.protected_resource_metadata_url().is_none());
     }
 
     /// Bind an ephemeral port and release it, so the health server can take it.

@@ -26,12 +26,13 @@ async fn scores_returns_freshness_decayed_card() {
     assert_eq!(fail["score"], 50);
     assert_eq!(fail["state"], "failed");
 
-    // Both experiments target "database": one target at (100+50)/2.
+    // Both experiments target "database": one target at (3x100+50)/4, as
+    // the org file marks pg-failover critical.
     let targets = body["targets"].as_array().unwrap();
     assert_eq!(targets.len(), 1);
     assert_eq!(targets[0]["target"], "database");
-    assert_eq!(targets[0]["score"], 75.0);
-    assert_eq!(body["portfolio"], 75.0);
+    assert_eq!(targets[0]["score"], 87.5);
+    assert_eq!(body["portfolio"], 87.5);
     assert_eq!(body["band"], "good");
     // Every seeded run is from the last half hour. A week ago nothing was
     // on record, and a first score is not a change.
@@ -75,9 +76,10 @@ async fn the_change_of_the_scores_is_against_what_was_on_record_a_period_ago() {
     let (status, body) = get(&srv.base, "/api/scores").await;
     assert_eq!(status, 200, "{body}");
 
-    // Now: `database` at 75 and `queue` at 100. A week ago: `queue` alone.
-    assert_eq!(body["portfolio"], 87.5);
-    assert_eq!(body["delta"], -12.5);
+    // Now: pg-failover (critical, 100), cache-stampede (50) and
+    // queue-drain (100), so (3x100+50+100)/5. A week ago: queue-drain alone.
+    assert_eq!(body["portfolio"], 90.0);
+    assert_eq!(body["delta"], -10.0);
 }
 
 /// The server on a store that holds nothing; returns its base URL.
@@ -341,15 +343,17 @@ async fn an_unscoped_reader_gets_the_row_of_every_environment() {
         ],
         "{body}"
     );
-    // `database` at (100 + 50) / 2 and `payments` at (100 + 50) / 2.
+    // `payments` at (100 + 50) / 2 and `database` at (3 x 100 + 50) / 4,
+    // as the org file marks pg-failover critical.
     let scores: Vec<(&str, f64)> = body["targets"]
         .as_array()
         .unwrap()
         .iter()
         .map(|t| (t["target"].as_str().unwrap(), t["score"].as_f64().unwrap()))
         .collect();
-    assert_eq!(scores, [("database", 75.0), ("payments", 75.0)], "{body}");
-    assert_eq!(body["portfolio"], 75.0, "{body}");
+    assert_eq!(scores, [("payments", 75.0), ("database", 87.5)], "{body}");
+    // Each experiment once, pg-failover three times: 500 / 6.
+    assert_eq!(body["portfolio"], 500.0 / 6.0, "{body}");
 }
 
 #[tokio::test]
