@@ -25,7 +25,7 @@ services:
     environment:
       TUMULT_MCP_TOKEN: ${TUMULT_MCP_TOKEN:-tumult-dev}
       TUMULT_PLUGIN_PATH: /opt/tumult/plugins
-      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4317}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://tumult-collector:4317}
       TUMULT_OTEL_ENABLED: "true"
     networks:
       - tumult-e2e

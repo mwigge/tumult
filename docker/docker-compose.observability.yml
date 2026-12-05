@@ -73,12 +73,9 @@ services:
     command: ["--config=/etc/otelcol-contrib/config.yaml"]
     volumes:
       - ./tumult-collector/config.yaml:/etc/otelcol-contrib/config.yaml:ro
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:13133/ || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
+    # No healthcheck: the collector-contrib image has no shell, wget or
+    # curl, so a probe inside the container can never pass. The health
+    # endpoint is published on :13133 for a probe from the host.
     deploy:
       resources:
         limits:
