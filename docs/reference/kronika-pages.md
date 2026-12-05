@@ -110,14 +110,38 @@ of their own: see [Forecasting](../guides/forecasting.md) and
 
 ### Overview
 
-Route `/`. KPI cards with sparklines, runs per day (one band per run in the
-colour of its outcome), a pie of fault injections by type and plugin, and the
-target systems.
+Route `/`. KPI cards with sparklines, runs per day split by outcome, a pie of
+fault injections by type and plugin, and the target systems.
 
 ![Overview: KPI cards, runs per day with the outcome legend, fault injections](../images/3.0/screenshots/overview.png)
 
+Each card counts the runs that started in the range you pick:
+
+| Card | What it counts |
+|---|---|
+| Experiments | Every run that started, whatever its outcome. |
+| Run pass rate | The share of the runs that completed, of the runs that passed or failed. |
+| Deviation rate | The share of the runs that deviated, of the same runs as the pass rate. |
+| Mean time to recover | The mean recovery time, in seconds, of the runs that measured one. |
+| Target coverage | The target systems that the spans of the range name. |
+
+- The two rates read the status each run ended with. They count a run that
+  sent its trace, a run stored only as a journal and an imported journal
+  alike. An aborted or interrupted run, or a run that has not ended, is in
+  neither rate.
+- A failed or halted run is a fail but not a deviation: the hypothesis was
+  not checked after the method. So the two rates add up to 100 % when no
+  run failed or halted.
+- The small number on a card is the change against the range just before
+  it: a count, percentage points (`pp`) for a rate, or seconds.
+- **Runs per day:** at `24h`, one bar a day, split by outcome in the colours
+  of a run: completed, then deviated, failed or halted, then aborted,
+  interrupted or not ended. At `7d` and `14d`, a calendar coloured by the
+  number of runs on each day.
+- **Target systems:** the ten targets with the most runs, with the run pass
+  rate of each. A run is on the list when its experiment names its target.
 - **Evidence:** the runs in the range you pick and their fault steps.
-- **API:** `GET /api/overview`, `GET /api/experiments/windows`.
+- **API:** `GET /api/overview`.
 
 ### Resilience
 

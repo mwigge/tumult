@@ -29,7 +29,8 @@ flowchart TD
   address when OTLP ingest has no `KRONIKA_INGEST_TOKEN`, or when the API has
   no user yet and no bootstrap admin password.
 - **Encrypt the network.** Set `KRONIKA_TLS_CERT` and `KRONIKA_TLS_KEY` (PEM)
-  and both listeners serve TLS; exporters then use `https://`. Set both or
+  and both listeners serve TLS; clients then use `https://`, see
+  [Clients of a TLS daemon](#clients-of-a-tls-daemon). Set both or
   neither: one alone, a missing file or a bad pair stops the start. Or leave
   them unset, bind to `127.0.0.1` and end TLS at a proxy (gRPC needs HTTP/2).
 - **Give the MCP server tokens.** It binds `127.0.0.1` by default and will not
@@ -37,6 +38,34 @@ flowchart TD
   internet; put a TLS proxy in front.
 - **Verify SSH host keys** with the default `verify` policy; `accept-any` is
   for throwaway labs only. See [tumult-ssh](../plugins/tumult-ssh.md).
+
+### Clients of a TLS daemon
+
+With TLS on, point the CLI and the exporters at `https://` URLs. They trust
+the system store. A certificate from a private CA also needs the CA file
+(PEM) of that CA:
+
+```bash
+export TUMULT_DAEMON_URL=https://tumultd.internal:4318
+export TUMULT_DAEMON_CA_FILE=/etc/tumult/ca.pem
+export OTEL_EXPORTER_OTLP_ENDPOINT=https://tumultd.internal:4317
+export OTEL_EXPORTER_OTLP_CERTIFICATE=/etc/tumult/ca.pem
+```
+
+- `TUMULT_DAEMON_CA_FILE` is for the requests the CLI sends to the daemon:
+  the journal of `run`, and `gate`, `perf`, `manual` and `topology suggest`.
+  They trust this CA as well as the system store.
+- `OTEL_EXPORTER_OTLP_CERTIFICATE` is the OpenTelemetry name. It is for the
+  traces, metrics and logs of `tumult` and `tumult mcp`. As in other
+  OpenTelemetry SDKs, the exporters then trust this file in place of the
+  system store.
+- Or add the CA to the system store of the host. When `SSL_CERT_FILE` or
+  `SSL_CERT_DIR` is set, it is read in place of the system store.
+- The certificate must name the host of the URL. When a client refuses the
+  certificate, the error says why: `UnknownIssuer` is a CA the client does
+  not trust, and `not valid for name` is a host the certificate does not name.
+- `tumultd` sends its own telemetry to itself over loopback. It needs none
+  of this.
 
 ### MCP tokens and roles
 
@@ -145,7 +174,7 @@ rollback on a disposable target.
 ## Before you go live
 
 - [ ] One strong MCP token per user, viewer tokens for read-only use, a rotation plan
-- [ ] TLS on `tumultd` or a TLS proxy; `KRONIKA_INGEST_TOKEN` set
+- [ ] TLS on `tumultd` or a TLS proxy, and clients that trust its CA; `KRONIKA_INGEST_TOKEN` set
 - [ ] `OTEL_EXPORTER_OTLP_ENDPOINT` set; the lake volume persistent, encrypted, backed up
 - [ ] [Execution bindings](execution-bindings.md) for the targets runs may touch
 - [ ] Experiments set `max_concurrent_faults` and have guard probes

@@ -20,7 +20,7 @@ export const overview = {
     from_ns: NOW_NS - 24 * HOUR_NS,
     to_ns: NOW_NS,
     kpis: [],
-    experiments_per_day: [{ ts: NOW_MS / 1000, v: 3 }],
+    experiments_per_day: [{ ts: NOW_MS / 1000, v: 3, pass: 1, fail: 1, no_evidence: 1 }],
     targets: [],
     faults: [
         { fault_type: 'injection', fault_subtype: 'tumult-network', count: 2 },

@@ -9,10 +9,10 @@ summary: "Let a local agent suggest experiments"
 # Agentic recommendations
 
 `tumult recommend` reads the lake and suggests what to test next: actions no
-experiment has tried, the experiments that fail most, and the ones not run for
-the longest time. With `--agent`, a coding agent on your machine ranks those
-suggestions again, explains them, and can write new experiment files. Tumult
-checks every file before it keeps it.
+experiment has tried, the experiments whose last run failed, and the ones not
+run for more than 30 days. With `--agent`, a coding agent on your machine
+ranks those suggestions again, explains them, and can write new experiment
+files. Tumult checks every file before it keeps it.
 
 ```mermaid
 flowchart TD

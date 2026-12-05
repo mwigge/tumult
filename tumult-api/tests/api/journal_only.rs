@@ -14,9 +14,14 @@ const TITLE: &str = "payments-replica-loss";
 
 /// The journal of a 30 second run that started `age_s` seconds ago.
 fn journal(id: &str, status: ExperimentStatus, age_s: i64) -> Journal {
+    journal_at(id, status, now_ns() - age_s * NS)
+}
+
+/// The journal of a 30 second run that started at `started_at_ns`.
+fn journal_at(id: &str, status: ExperimentStatus, started_at_ns: i64) -> Journal {
     let mut journal = tumult_lake::duckdb_store::sample_journal(id, status);
     journal.experiment_title = TITLE.into();
-    journal.started_at_ns = now_ns() - age_s * NS;
+    journal.started_at_ns = started_at_ns;
     journal.ended_at_ns = journal.started_at_ns + 30 * NS;
     journal.duration_ms = 30_000;
     journal
@@ -438,59 +443,146 @@ async fn asked_for_the_experiments_per_day_the_answer_counts_a_run_that_sent_no_
     assert_eq!(rows, json!([{"day_s": day_s, "experiments": 1}]));
 }
 
-#[tokio::test]
-async fn the_deviation_rate_and_its_sparkline_leave_out_a_run_that_sent_no_counter() {
-    let (srv, run) = one_deviated_run().await;
-    // A run that sent its trace and its deviation counter, at the time the
-    // run of the journal started. Only a trace brings the counter.
-    let at = run.started_at_ns;
-    let traced = SpanRow {
+/// The root span of a run in staging that sent its trace and started at
+/// `at`. A run with no `status` has not ended.
+fn traced_root(id: &str, status: Option<&str>, at: i64) -> SpanRow {
+    SpanRow {
         ts_ns: at,
-        trace_id: "trace-traced".into(),
-        span_id: "span-traced".into(),
+        trace_id: format!("trace-{id}"),
+        span_id: format!("span-{id}"),
         span_name: "resilience.experiment".into(),
         span_kind: "Internal".into(),
         service_name: "tumult".into(),
-        experiment_id: Some("traced".into()),
-        experiment_name: Some("traced-run".into()),
-        outcome_status: Some("deviated".into()),
+        experiment_id: Some(id.into()),
+        experiment_name: Some(TITLE.into()),
+        outcome_status: status.map(str::to_string),
         target_system: Some("payments-api".into()),
         target_environment: Some("staging".into()),
         events: "[]".into(),
         ..SpanRow::default()
-    };
+    }
+}
+
+/// A lake with runs of every outcome, and the time today's runs started.
+///
+/// Ten minutes ago, eleven runs started. Four sent their trace: two
+/// completed, one deviated and sent its deviation counter, and one has
+/// not ended. Seven are only journals: three completed, two deviated, one
+/// aborted and one interrupted. A day before, five runs that are only
+/// journals started: one completed, three deviated and one aborted.
+async fn runs_of_every_outcome() -> (TestServer, i64) {
+    use ExperimentStatus::{Aborted, Completed, Deviated, Interrupted};
+    let at = now_ns() - 600 * NS;
+    let day_before = at - 25 * 3_600 * NS;
+    let today = [
+        ("journal-1", Completed),
+        ("journal-2", Completed),
+        ("journal-3", Completed),
+        ("journal-4", Deviated),
+        ("journal-5", Deviated),
+        ("journal-6", Aborted),
+        ("journal-7", Interrupted),
+    ];
+    let before = [
+        ("before-1", Completed),
+        ("before-2", Deviated),
+        ("before-3", Deviated),
+        ("before-4", Deviated),
+        ("before-5", Aborted),
+    ];
+    let staging = || Some(definition(Some("staging")));
+    let journals = today
+        .map(|(id, status)| (journal_at(id, status, at), staging()))
+        .into_iter()
+        .chain(before.map(|(id, status)| (journal_at(id, status, day_before), staging())));
+    let srv = server_with_only_journals(journals.collect()).await;
+    let roots = [
+        traced_root("traced-1", Some("completed"), at),
+        traced_root("traced-2", Some("completed"), at),
+        traced_root("traced-3", Some("deviated"), at),
+        traced_root("traced-4", None, at),
+    ];
     let deviation = MetricSumRow {
         ts_ns: at,
         metric_name: "tumult.hypothesis.deviations.total".into(),
         value: 1.0,
-        experiment_name: Some("traced-run".into()),
+        experiment_name: Some(TITLE.into()),
         ..MetricSumRow::default()
     };
     exec_write(&srv, move |w| {
         w.execute("DELETE FROM metric_sums", ())
             .map_err(|e| e.to_string())?;
-        w.insert_spans(&[traced]).map_err(|e| e.to_string())?;
+        w.insert_spans(&roots).map_err(|e| e.to_string())?;
         w.insert_metric_sums(&[deviation])
             .map_err(|e| e.to_string())
     })
     .await;
+    (srv, at)
+}
 
-    let (status, body) = get(&srv.base, "/api/overview?range=24h").await;
-
-    assert_eq!(status, 200, "{body}");
+/// The value, the change against the day before, and the points of the
+/// sparkline of the card `name` of an overview.
+fn rate_of(body: &Value, name: &str) -> (Value, Value, Vec<Value>) {
     let card = body["kpis"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|kpi| kpi["name"] == "deviation_rate")
-        .unwrap_or_else(|| panic!("no deviation card: {body}"));
-    // One deviation of one traced run, on the card and on its one point.
-    assert_eq!(card["value"], 1.0, "{card}");
-    let sparkline: Vec<&Value> = card["spark"]
+        .find(|kpi| kpi["name"] == name)
+        .unwrap_or_else(|| panic!("no card {name}: {body}"));
+    let points = card["spark"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|point| &point["v"])
+        .map(|point| point["v"].clone())
         .collect();
-    assert_eq!(sparkline, [&json!(1.0)], "{card}");
+    (card["value"].clone(), card["delta"].clone(), points)
+}
+
+#[tokio::test]
+async fn the_pass_and_deviation_rates_count_the_same_runs_with_a_trace_or_without_and_add_up() {
+    let (srv, _) = runs_of_every_outcome().await;
+
+    let (status, body) = get(&srv.base, "/api/overview?range=24h").await;
+
+    assert_eq!(status, 200, "{body}");
+    // Eight runs of today passed or failed: five completed and three
+    // deviated. The aborted, the interrupted and the unended run prove
+    // nothing. The day before, one of four completed and three deviated.
+    let (pass, deviation) = (
+        rate_of(&body, "pass_rate"),
+        rate_of(&body, "deviation_rate"),
+    );
+    assert_eq!(
+        pass,
+        (json!(0.625), json!(0.375), vec![json!(0.625)]),
+        "{body}"
+    );
+    assert_eq!(
+        deviation,
+        (json!(0.375), json!(-0.375), vec![json!(0.375)]),
+        "{body}"
+    );
+    let sum = pass.0.as_f64().unwrap() + deviation.0.as_f64().unwrap();
+    assert!((sum - 1.0).abs() < f64::EPSILON, "{body}");
+}
+
+#[tokio::test]
+async fn the_runs_per_day_say_how_many_passed_failed_or_prove_nothing() {
+    let (srv, at) = runs_of_every_outcome().await;
+
+    let (status, body) = get(&srv.base, "/api/overview?range=24h").await;
+
+    assert_eq!(status, 200, "{body}");
+    let day = 86_400;
+    assert_eq!(
+        body["experiments_per_day"],
+        json!([{
+            "ts": at / NS / day * day,
+            "v": 11,
+            "pass": 5,
+            "fail": 3,
+            "no_evidence": 3,
+        }]),
+        "{body}"
+    );
 }

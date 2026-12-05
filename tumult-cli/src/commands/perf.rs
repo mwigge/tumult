@@ -571,10 +571,7 @@ pub async fn cmd_perf(args: &PerfArgs) -> Result<()> {
     let (method, url) = endpoint(&base, args);
     let query = query_params(args);
 
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(30))
-        .build()
-        .context("failed to build HTTP client")?;
+    let client = super::daemon_client::client(std::time::Duration::from_secs(30))?;
     let mut request = client.request(method, &url).query(&query);
     if let Ok(token) = std::env::var(DAEMON_TOKEN_ENV) {
         if !token.is_empty() {
@@ -584,6 +581,7 @@ pub async fn cmd_perf(args: &PerfArgs) -> Result<()> {
     let resp = request
         .send()
         .await
+        .map_err(|e| anyhow::Error::msg(super::daemon_client::transport_error(e)))
         .with_context(|| format!("perf request to {url} failed"))?;
     let status = resp.status();
     let body: Value = resp

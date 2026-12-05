@@ -37,27 +37,15 @@ test('overview: a fault type with markup is text in the tooltip', async ({ page 
             from_ns: NOW_NS - 24 * HOUR_NS,
             to_ns: NOW_NS,
             kpis: [],
-            experiments_per_day: [{ ts: NOW_MS / 1000, v: 3 }],
+            experiments_per_day: [{ ts: NOW_MS / 1000, v: 3, pass: 3, fail: 0, no_evidence: 0 }],
             targets: [{ target: EVIL, experiments: 3, pass_rate: 1 }],
             faults: [{ fault_type: EVIL, fault_subtype: EVIL, count: 3 }],
-        },
-        '/api/experiments/windows': {
-            count: 1,
-            runs: [
-                {
-                    id: 'run-1',
-                    name: EVIL,
-                    start_ns: NOW_NS - HOUR_NS,
-                    end_ns: NOW_NS,
-                    outcome: 'completed',
-                },
-            ],
         },
     });
     await page.goto('/');
     const faults = await showTip(page, 'faults', { seriesIndex: 0, dataIndex: 0 });
     await expectShownAsText(page, faults, `${EVIL} / ${EVIL}`);
-    // The bars carry the band of a run, named after it on the canvas.
+    // A part of a bar is named by its outcome, and no name of the lake.
     const day = await showTip(page, 'per-day', { seriesIndex: 0, dataIndex: 0 });
     await expectShownAsText(page, day, '3');
 });

@@ -53,6 +53,19 @@ characters or more). Both are ignored once a user exists. In production, run
 `tumultd create-admin` instead. The listeners, TLS and the ingest token are
 on [Production deployment](../guides/production-deployment.md).
 
+## Clients of a TLS daemon
+
+With `KRONIKA_TLS_CERT` and `KRONIKA_TLS_KEY` set, clients use `https://`
+and trust the system store. For a certificate from a private CA, the
+clients read these settings, not the daemon:
+
+| Setting | Default | What it does |
+|---|---|---|
+| `TUMULT_DAEMON_CA_FILE` | unset | A PEM file of CA certificates that the CLI trusts for `TUMULT_DAEMON_URL`, as well as the system store. A file it cannot read, or one with no certificate, fails the request and says why. |
+| `OTEL_EXPORTER_OTLP_CERTIFICATE` | unset | A PEM file of CA certificates that the exporters trust for an `https` `OTEL_EXPORTER_OTLP_ENDPOINT`, in place of the system store. A file it cannot use stops the export with a warning that says why. |
+
+The steps are in [Clients of a TLS daemon](../guides/production-deployment.md#clients-of-a-tls-daemon).
+
 ## Health endpoints
 
 Three endpoints on the HTTP listener. They need a Viewer token once the

@@ -2,15 +2,17 @@
 // visible window render as outcome-coloured markArea bands plus a markLine
 // at each run's start; clicking a band/line navigates to the run.
 //
-// One helper, used by the Overview and Metrics pages. Attach the returned
-// series to any chart with a time x-axis (for a category axis, pass `toX`
-// mapping ms → the category label, e.g. the day string). The colours come
-// from the tokens of the theme the chart is drawn in.
+// One helper, used by the Metrics page. Attach the returned series to any
+// chart with a time x-axis (for a category axis, pass `toX` mapping ms →
+// the category label, e.g. the day string). The colours come from the
+// tokens of the theme the chart is drawn in. On a day axis a band has no
+// width, so the Overview draws its runs per day as bars split by outcome
+// (`outcomeBars`), under the same legend.
 
 import type { chartTokens, EChartsCoreOption } from '#lib/echarts.js';
 import type { LegendItem } from '#lib/legend.js';
 import { RUN_TONE, runTone, type Tone } from '#lib/tone.js';
-import type { ExperimentWindow } from '#lib/types.js';
+import type { DayRuns, ExperimentWindow } from '#lib/types.js';
 
 type Series = EChartsCoreOption['series'] extends Array<infer S> ? S : Record<string, unknown>;
 
@@ -32,6 +34,12 @@ export function outcomeColor(outcome: string | null, t: OverlayTokens): string {
 /** What a run that has not ended is called in the legend; its band is neutral. */
 const NOT_ENDED = 'not ended';
 
+/** The statuses of the runs drawn in `tone`. A run with no status yet is neutral. */
+function toneWords(tone: Tone): string[] {
+    const statuses = Object.keys(RUN_TONE).filter((status) => RUN_TONE[status] === tone);
+    return tone === 'neutral' ? [...statuses, NOT_ENDED] : statuses;
+}
+
 /**
  * The legend of the band colours: each colour with the statuses of the
  * runs it is drawn for. A run with no status yet has the neutral colour.
@@ -39,10 +47,35 @@ const NOT_ENDED = 'not ended';
 export function outcomeLegend(t: OverlayTokens): LegendItem[] {
     const tones: Tone[] = ['ok', 'warn', 'fail', 'neutral'];
     return tones.flatMap((tone) => {
-        const statuses = Object.keys(RUN_TONE).filter((status) => RUN_TONE[status] === tone);
-        const words = tone === 'neutral' ? [...statuses, NOT_ENDED] : statuses;
+        const words = toneWords(tone);
         return words.length === 0 ? [] : [{ label: words.join(', '), color: toneColor(tone, t) }];
     });
+}
+
+/** The parts of a bar of runs, bottom up: each count of `DayRuns` and its tone. */
+const PARTS: { key: 'pass' | 'fail' | 'no_evidence'; tone: Tone }[] = [
+    { key: 'pass', tone: 'ok' },
+    { key: 'fail', tone: 'fail' },
+    { key: 'no_evidence', tone: 'neutral' },
+];
+
+/**
+ * The runs of each day as one bar, split by outcome: the runs that passed,
+ * failed, or prove nothing. Each part has the colour and the words of its
+ * item of `outcomeLegend`, in the tokens `t`.
+ */
+export function outcomeBars(days: DayRuns[], t: OverlayTokens): Series[] {
+    return PARTS.map(
+        ({ key, tone }) =>
+            ({
+                type: 'bar',
+                name: toneWords(tone).join(', '),
+                stack: 'runs',
+                data: days.map((day) => day[key]),
+                itemStyle: { color: toneColor(tone, t) },
+                barMaxWidth: 44,
+            }) as Series,
+    );
 }
 
 const shortName = (r: ExperimentWindow) => r.name ?? r.id ?? '(run)';
