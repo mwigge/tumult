@@ -245,6 +245,35 @@ async fn the_star_map_counts_the_run_as_evidence_on_its_system() {
 }
 
 #[tokio::test]
+async fn a_journal_imported_without_its_definition_keeps_the_target_it_records() {
+    let srv = server_with_only_journals(vec![]).await;
+    let mut run = journal("api-1", ExperimentStatus::Completed, 600);
+    run.target = definition(Some("staging")).target;
+
+    let answer = reqwest::Client::new()
+        .post(format!("{}/api/import/journal", srv.base))
+        .json(&json!({ "journal": run }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(answer.status().as_u16(), 200);
+
+    let (_, body) = get(&srv.base, "/api/experiments?range=24h").await;
+    let row = &body["experiments"][0];
+    assert_eq!(row["status"], "completed", "{body}");
+    assert_eq!(row["target_system"], "payments-api", "{body}");
+    assert_eq!(row["target_environment"], "staging", "{body}");
+    let (_, map) = get(&srv.base, "/api/starmap").await;
+    let system = map["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|node| node["id"] == "sys:staging/payments-api")
+        .unwrap_or_else(|| panic!("the system is on the map: {map}"));
+    assert_eq!(system["evidence"]["runs"], 1, "{system}");
+}
+
+#[tokio::test]
 async fn the_overview_counts_the_run() {
     let (srv, _) = one_deviated_run().await;
 
