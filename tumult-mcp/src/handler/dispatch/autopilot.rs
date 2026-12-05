@@ -12,12 +12,13 @@ use crate::tools;
 use super::{parse_args, Dispatched, ToolOutput};
 
 /// Dispatch `tumult_autopilot_run`: run one autopilot decision-loop pass over
-/// a policy TOML. With `execute=true` this is an enact path and must hold the
+/// a policy TOML in the workspace. With `execute=true` this is an enact path and must hold the
 /// server-wide `EnactLock` slot; without the slot the gate evaluation reads
 /// the in-flight count so concurrent enactments are vetoed, never queued.
 pub(super) fn autopilot_run(handler: &TumultHandler, params: &CallToolRequestParams) -> Dispatched {
     let args: AutopilotRunTool = parse_args(params)?;
     let store_path = handler.confined_store_path(&args.store_path)?;
+    let policy_path = handler.resolve_path(&args.policy_path)?;
     let execute = args.execute.unwrap_or(false);
     // The enactment ledger: a pass that will run faults must hold the
     // server-wide slot, and its gate evaluation reads
@@ -37,13 +38,7 @@ pub(super) fn autopilot_run(handler: &TumultHandler, params: &CallToolRequestPar
         handler.enact_lock.in_flight()
     };
     let result = tokio::task::block_in_place(|| {
-        tools::autopilot_once(
-            &store_path,
-            &args.policy_path,
-            execute,
-            args.limit,
-            concurrent,
-        )
+        tools::autopilot_once(&store_path, &policy_path, execute, args.limit, concurrent)
     });
     drop(guard);
     Ok(result.map(ToolOutput::from))
@@ -75,6 +70,11 @@ pub(super) fn autopilot_respond(
 ) -> Dispatched {
     let args: AutopilotRespondTool = parse_args(params)?;
     let store_path = handler.confined_store_path(&args.store_path)?;
+    let policy_path = args
+        .policy_path
+        .as_deref()
+        .map(|p| handler.resolve_path(p))
+        .transpose()?;
     // Same ledger as `autopilot_run`: an approval executes the playbook, so
     // it must hold the slot for its re-gate to read 0; without the slot the
     // re-gate sees the in-flight enactment and vetoes the stale approval.
@@ -94,7 +94,7 @@ pub(super) fn autopilot_respond(
             &args.decision_id,
             args.approve,
             args.reason.as_deref(),
-            args.policy_path.as_deref(),
+            policy_path.as_deref(),
             concurrent,
         )
     });
@@ -103,15 +103,17 @@ pub(super) fn autopilot_respond(
 }
 
 /// Dispatch `tumult_autopilot_export`: export the autopilot decision and
-/// event tables as a Parquet archive into the given directory.
+/// event tables as a Parquet archive into the given directory, which must be
+/// in the workspace.
 pub(super) fn autopilot_export(
     handler: &TumultHandler,
     params: &CallToolRequestParams,
 ) -> Dispatched {
     let args: AutopilotExportTool = parse_args(params)?;
     let store_path = handler.confined_store_path(&args.store_path)?;
+    let dir = handler.resolve_output_path(&args.dir)?;
     Ok(
-        tokio::task::block_in_place(|| tools::autopilot_export(&store_path, &args.dir))
+        tokio::task::block_in_place(|| tools::autopilot_export(&store_path, &dir))
             .map(ToolOutput::from),
     )
 }

@@ -13,19 +13,21 @@ use super::{parse_args, Dispatched, ToolOutput};
 
 /// Dispatch `tumult_topology_import`: parse a declared topology TOML (inline
 /// or from a file — exactly one) and replace the store's declared-topology
-/// sub-graph. The one topology tool that opens the store read-write.
+/// sub-graph. The one topology tool that opens the store read-write. A
+/// topology file must be in the workspace.
 pub(super) fn topology_import(
     handler: &TumultHandler,
     params: &CallToolRequestParams,
 ) -> Dispatched {
     let args: TopologyImportTool = parse_args(params)?;
     let store_path = handler.confined_store_path(&args.store_path)?;
+    let path = args
+        .path
+        .as_deref()
+        .map(|p| handler.resolve_path(p))
+        .transpose()?;
     Ok(tokio::task::block_in_place(|| {
-        tools::topology_import(
-            &store_path,
-            args.toml_content.as_deref(),
-            args.path.as_deref(),
-        )
+        tools::topology_import(&store_path, args.toml_content.as_deref(), path.as_deref())
     })
     .map(ToolOutput::from))
 }
