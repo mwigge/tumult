@@ -95,13 +95,29 @@ Journal SHA-256: e97edc233991dfdebf733d0af92a92e83b29c9710320016b7e814cfc2c80f47
 Ingested into persistent analytics store
 ```
 
-It exits `0` when the run completed, and `1` when it deviated, failed,
-halted, was interrupted or aborted, or the command failed. The run is
-stored in `~/.tumult/lake.duckdb` (`TUMULT_LAKE_PATH` moves it). With
-`TUMULT_DAEMON_URL` set, the journal goes to the daemon instead
-(`POST /api/import/journal`, with `TUMULT_DAEMON_TOKEN` as the bearer
-token); when no daemon answers, the CLI writes the store itself. The file
-format is in [Experiment format](experiment-format.md).
+It exits `0` when the run completed and was stored, and `1` when it
+deviated, failed, halted, was interrupted or aborted, was not stored, or
+the command failed. The run is stored in `~/.tumult/lake.duckdb`
+(`TUMULT_LAKE_PATH` moves it). With `TUMULT_DAEMON_URL` set, the journal
+goes to the daemon instead (`POST /api/import/journal`, with
+`TUMULT_DAEMON_TOKEN` as the bearer token). When no daemon answers at that
+address, the CLI writes the store itself. It does not write the store when
+the daemon refuses the journal, such as for a token without the right
+role, or when the CLI cannot trust the daemon over TLS. The file format is
+in [Experiment format](experiment-format.md).
+
+A run that was meant to be stored and was not still writes its journal.
+One line on stderr says why, and where the journal is:
+
+```text
+the run was not stored: daemon rejected journal import: HTTP 403 Forbidden: insufficient role. Its journal is at journal.toon
+```
+
+A deviation and a run that was not stored both exit `1`, and that line
+tells them apart. A run that deviated and was not stored ends with the
+error of its status, and the line still says that it was not stored.
+`--no-ingest` and `--baseline-mode only` store nothing on purpose, so the
+exit code is that of the run.
 
 ## tumult validate
 
@@ -140,6 +156,23 @@ the store when no folder is given. The tables are in the
 | `--last <LAST>` | Summary of the last N runs (1 when there is no `--query`) |
 | `--all` | Summary of the whole store |
 
+The first line says what the command reads: `Reading the store: 8 run(s)`,
+or `Loaded 5 journal(s) into analytics store` for journal files.
+
+`--query` prints the names of the columns, the rows split by tabs, and the
+number of rows. A number prints its digits. A date and a time print in ISO
+form, such as `2026-01-02` and `2026-01-01 10:00:00`; a time with a zone
+prints in UTC. A list prints as `[1, 2]` and a struct as `{'a': 1}`. A
+text inside a list or a struct is quoted.
+
+The query only reads. It runs on the store opened read-only, or on the
+journal files loaded into memory, and it can read no file of the host and
+no network. A query that writes, changes the schema or a setting, or holds
+more than one statement is refused. A word inside a string, a quoted name
+or a comment does not count, so `WHERE probe_name = 'load.latency_p95_ms'`
+works. A `;` counts even inside a string: it reads as a second statement.
+A query with a Unicode space, such as a no-break space, is refused.
+
 The summary of more than one run and the summary of the store give the
 pass rate: the share of the runs that passed among the runs that passed or
 failed. An aborted or interrupted run proves nothing, so it is in neither
@@ -173,7 +206,8 @@ in journal files for one regulation. The mapping is in
 | `--framework <FRAMEWORK>` | `dora`, `nis2`, `pci-dss`, `iso-22301`, `iso-27001`, `soc2` or `basel-iii` |
 | `--sources` | List each mapped control with its source URL and the date it was checked. Needs no journals |
 
-The summary gives the pass rate and the recovery share. The pass rate is
+The summary gives the pass rate and the recovery share. Neither is the
+[compliance score](../reference/kronika-pages.md#the-scores). The pass rate is
 the share of the runs that passed among the runs that passed or failed.
 An aborted or interrupted run proves nothing, so it is in neither part.
 The line says how many runs passed, failed or prove nothing. When no run
@@ -221,6 +255,12 @@ journal files. It reads the files, not the store.
 | `--target <TARGET>` | all runs | Only runs on this target: the system or technology the journal names, whole name, any case |
 | `--format <FORMAT>` | `text` | `text`, or `json`: the points with their flags, and the counts |
 
+The text is a table with one row per run, oldest first: when the run
+started (UTC), the first 8 characters of its run id, its status, the
+value and its title. The table fits 100 columns, so a long title is cut
+and ends with `…`. The JSON has the whole run id and the start in
+nanoseconds (`started_at_ns`).
+
 The RTO and RPO metrics come from the objectives of each run. A margin is
 the target minus what the run measured, so a margin below zero is a
 breach.
@@ -230,6 +270,13 @@ breach.
   margin. The summary leaves it out.
 - A run that saw no outage, or measured no RTO or RPO, is no point. The
   last lines count it.
+- A run with no RTO or RPO objective is no point either, and the last
+  line counts it too. A margin needs the target, so a run without
+  `rto_target_s` or `rpo_target_s` has no margin. So, as in the pass
+  rate, every run is counted once.
+
+In the JSON the counts are `runs_without_outage`, `runs_not_measured` and
+`runs_without_objective`.
 
 ## tumult init
 
@@ -411,7 +458,7 @@ the service files are in [Production deployment](production-deployment.md).
 
 | Flag | Default | What it does |
 |---|---|---|
-| `--transport <TRANSPORT>` | `stdio` | `stdio` for a local agent, `http` for the network |
+| `--transport <TRANSPORT>` | `stdio` | `stdio` for a local agent, `http` (Streamable HTTP at `/mcp`) for the network |
 | `--host <HOST>` | `127.0.0.1` | Bind address. Another address needs `--token` or `--auth-config` |
 | `--port <PORT>` | `3100` | Port of the HTTP transport |
 | `--health-port <HEALTH_PORT>` | port + 1 | Port of `GET /health` |
@@ -529,6 +576,9 @@ tumult gate payments-api --min-score 70 --max-age-days 30 --env prod
 | `--fail-on <FAIL_ON>` | `fail` | `fail`, `warn` or `never`: which verdicts exit non-zero |
 | `--json` | off | Print the daemon's JSON answer |
 
+The score is the [compliance score](../reference/kronika-pages.md#the-scores)
+of the target, the number the drawer of the Star Map and the digest R1
+show for it.
 The verdict is `fail` below the score or with no run, `warn` on stale
 evidence or a failed experiment, and `pass` otherwise. The command exits
 `0` when the verdict passes `--fail-on`, and `1` when it does not or when
@@ -669,6 +719,7 @@ command asks the daemon (`GET /api/topology/suggest`) instead.
 | `TUMULT_OTEL_CONSOLE` | `true` also prints spans to the console. Default `false` |
 | `RUST_LOG`, `TUMULT_LOG_FORMAT` | Log level and format; see [Logging](logging.md) |
 | `TUMULT_MCP_TOKEN`, `TUMULT_MCP_AUTH_CONFIG` | Auth of the MCP server; `--token` and `--auth-config` set them |
+| `TUMULT_MCP_ALLOWED_ORIGINS` | More browser origins the MCP server takes over HTTP, separated by commas; see [Clients and origins](mcp-guide.md#clients-and-origins) |
 | `CLAUDE_CODE_BIN`, `CODEX_BIN` | Path of an agent binary for `recommend` and `agents` |
 | `TUMULT_CLICKHOUSE_URL` | Deprecated: `run` writes to ClickHouse instead of the store |
 | Your own names | Read by the `configuration` and `secrets` blocks of an experiment |
