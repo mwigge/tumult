@@ -45,13 +45,55 @@ For labs and tests only, never in production:
 | Setting | Default | What it does |
 |---|---|---|
 | `TUMULTD_WEBHOOK_ALLOW_INSECURE` | off | `1` or `true` allows `http://` webhook URLs. |
-| `TUMULTD_WEBHOOK_ALLOW_LOCAL` | off | `1` or `true` allows loopback, private and link-local webhook addresses, cloud metadata too. |
+| `TUMULTD_WEBHOOK_ALLOW_LOCAL` | off | `1` or `true` turns off the [webhook address rule](#webhook-addresses): loopback, private and link-local addresses are allowed, cloud metadata too. |
 
 The first start of an empty database can take `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`
 (12 characters or more) and `KRONIKA_BOOTSTRAP_TOKEN` (`kro_` and 20
 characters or more). Both are ignored once a user exists. In production, run
 `tumultd create-admin` instead. The listeners, TLS and the ingest token are
 on [Production deployment](../guides/production-deployment.md).
+
+## Webhook addresses
+
+A webhook sends run events from the daemon to a URL. So that a webhook
+cannot reach the daemon's own machine or network, it may not reach these
+addresses:
+
+| Kind | IPv4 | IPv6 |
+|---|---|---|
+| Loopback | `127.0.0.0/8` | `::1` |
+| Unspecified | `0.0.0.0` | `::` |
+| Private | `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` | `fc00::/7` |
+| Link-local, cloud metadata too | `169.254.0.0/16` | `fe80::/10` |
+
+An IPv4 address written as IPv6, such as `::ffff:10.0.0.4`, counts as the
+IPv4 address.
+
+When the rule is checked:
+
+- **Create, and turn on.** `POST /api/webhooks` and
+  `POST /api/webhooks/{id}/enable` with `"enabled": true` check the URL as
+  written. An address in the URL must be allowed. The name `localhost`, and
+  a name that ends in `.localhost`, are refused. Other names are not looked
+  up here. A refused URL gets HTTP 400 with the reason. Turning a webhook off
+  is always allowed.
+- **Each delivery.** The daemon checks the URL again. Then it looks up the
+  name and checks every address it gets. One refused address stops the
+  delivery. The connection goes only to an address that was checked: there
+  is no second lookup.
+- **No proxy.** Deliveries go straight to the receiver. They do not use
+  `HTTPS_PROXY`, `HTTP_PROXY` or `ALL_PROXY`, because a proxy would look up
+  the name itself.
+- **No redirects.** A webhook does not follow a redirect. A `3xx` answer is
+  a failed delivery.
+
+A refused delivery is retried like any other failed delivery. After
+`TUMULTD_WEBHOOK_MAX_ATTEMPTS` failing ticks, its events go to
+`webhook_dead_letters`, with the reason in the `error` column. The webhook
+itself stays: turn it off or delete it.
+
+With `TUMULTD_WEBHOOK_ALLOW_LOCAL` set, no address is checked and a proxy
+from the environment is used, as before. Redirects are still not followed.
 
 ## Clients of a TLS daemon
 
