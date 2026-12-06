@@ -1,0 +1,130 @@
+//! Every experiment that ships in the repository passes `tumult validate`
+//! and `tumult run --dry-run`, with the script plugins that ship beside it.
+//! A dry run makes every check of a run before its first step, so a file
+//! that passes it starts. Nothing here runs a step.
+#![cfg(unix)]
+
+mod lab;
+
+use std::path::{Path, PathBuf};
+
+use lab::{fatal_error, Lab};
+
+/// Directories that hold experiment files, relative to the workspace root.
+/// The `GameDay` files among them are read by `tumult gameday run`; the
+/// experiments of a `GameDay` are in these directories too.
+const EXPERIMENT_DIRS: &[&str] = &[
+    "examples",
+    "demo/experiments",
+    "demo/kronika/experiments",
+    "gamedays",
+    "scripts/proof/rip-phase2",
+    "scripts/proof/rip-phase4",
+    "scripts/docs-shots/experiments",
+    "tumult-test-utils/recorded/experiments",
+];
+
+/// The `--var` values a file is run with, for the files that take any.
+const VARS: &[(&str, &str)] = &[
+    (
+        "scripts/docs-shots/experiments/checkout-soak.toon",
+        "port=8080",
+    ),
+    (
+        "scripts/docs-shots/experiments/mq-consumer-pause.toon",
+        "hold_s=30",
+    ),
+];
+
+/// The variables of the configuration a file reads, for the files that
+/// read any. A run resolves them before its first step.
+const CONFIGURATION: &[(&str, &str, &str)] = &[(
+    "examples/k8s-zone-failover.toon",
+    "CHAOS_ZONE_A_NODE",
+    "node-a",
+)];
+
+fn workspace_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the crate sits in the workspace root")
+        .to_path_buf()
+}
+
+/// Every experiment file of the directories, by its path from the root.
+fn experiment_files() -> Vec<String> {
+    let mut files = Vec::new();
+    for dir in EXPERIMENT_DIRS {
+        let entries = std::fs::read_dir(workspace_root().join(dir))
+            .unwrap_or_else(|e| panic!("read {dir}: {e}"));
+        let mut found: Vec<String> = entries
+            .map(|entry| entry.expect("directory entry").path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "toon"))
+            .map(|path| {
+                path.file_name()
+                    .expect("a file")
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .filter(|name| !name.ends_with(".gameday.toon") && !name.ends_with(".journal.toon"))
+            .map(|name| format!("{dir}/{name}"))
+            .collect();
+        assert!(!found.is_empty(), "{dir} holds no experiment file");
+        found.sort();
+        files.extend(found);
+    }
+    files
+}
+
+/// `tumult` with `args` and then the values `file` is run with. The error
+/// it ended with, or `None` when it passed.
+fn refusal(lab: &Lab, file: &str, args: &[&str]) -> Option<String> {
+    let path = workspace_root().join(file);
+    let mut command = lab.command(args);
+    command
+        .arg(&path)
+        .env("TUMULT_PLUGIN_PATH", workspace_root().join("plugins"));
+    for (_, var) in VARS.iter().filter(|(listed, _)| *listed == file) {
+        command.args(["--var", var]);
+    }
+    for (_, name, value) in CONFIGURATION.iter().filter(|(listed, ..)| *listed == file) {
+        command.env(name, value);
+    }
+    let output = command.output().expect("run tumult");
+    if output.status.success() {
+        return None;
+    }
+    Some(format!("{file}: {}", fatal_error(&output.stderr)))
+}
+
+#[test]
+fn every_shipped_experiment_passes_validate_and_a_dry_run() {
+    let lab = Lab::with_state("ok");
+    let files = experiment_files();
+
+    let refused: Vec<String> = files
+        .iter()
+        .flat_map(|file| {
+            [
+                refusal(&lab, file, &["validate"]),
+                refusal(&lab, file, &["run", "--dry-run"]),
+            ]
+        })
+        .flatten()
+        .collect();
+
+    assert!(refused.is_empty(), "refused:\n{}", refused.join("\n"));
+    assert!(files.len() > 70, "only {} files", files.len());
+}
+
+#[test]
+fn every_file_with_values_is_a_shipped_experiment() {
+    let files = experiment_files();
+    let listed = VARS
+        .iter()
+        .map(|(file, _)| *file)
+        .chain(CONFIGURATION.iter().map(|(file, ..)| *file));
+    for file in listed {
+        assert!(files.iter().any(|f| f == file), "{file} is not shipped");
+    }
+}

@@ -1,6 +1,6 @@
-autopilot pass: 4 decision(s), 1 enacted (policy 0a50d6f5a56673e41ac8c66c8a6100ac03054d51084927b3ed7bc61193c863bf)
-[enact] svc:demo-postgres tumult-containers::kill-container for compliance:DORA/Art.11 (score 2.50)
+autopilot pass: 4 decision(s), 1 enacted (policy 25ce6392ed55bd95f3efb358fbdd2d3aaea3668d1731f7c46adc1ce5efae5b46)
+[enact] svc:demo-postgres tumult-db-postgres::kill-connections for compliance:DORA/Art.11 (score 2.50)
         ran demo/experiments/demo-topo-recommended.toon -> completed
-[veto] svc:demo-postgres tumult-containers::kill-container for compliance:Basel-III/OpResPrinciple4 (score 1.50) — ambient.no_open_deviation
-[veto] svc:demo-postgres tumult-containers::kill-container for compliance:DORA/Art.25 (score 1.50) — ambient.no_open_deviation
-[veto] svc:demo-postgres tumult-containers::kill-container for compliance:ISO-22301/Clause8.5 (score 1.50) — ambient.no_open_deviation
+[veto] svc:demo-postgres tumult-db-postgres::kill-connections for compliance:Basel-III/OpResPrinciple4 (score 1.50) — ambient.no_open_deviation
+[veto] svc:demo-postgres tumult-db-postgres::kill-connections for compliance:DORA/Art.25 (score 1.50) — ambient.no_open_deviation
+[veto] svc:demo-postgres tumult-db-postgres::kill-connections for compliance:ISO-22301/Clause8.5 (score 1.50) — ambient.no_open_deviation

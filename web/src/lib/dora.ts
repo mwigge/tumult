@@ -24,7 +24,8 @@ export type HeatmapMode = 'coverage' | 'status';
 const COVERAGE_HUES = [BAND.poor, BAND.fair, BAND.good] as const;
 /** Evidence status hues by rank: none, designed, existing, operating. */
 const STATUS_HUES = [STATUS.none, STATUS.designed, STATUS.existing, STATUS.operating] as const;
-export const STATUS_NAMES = ['none', 'designed', 'existing', 'operating'] as const;
+/** The legend name of each rank. Rank 0 is `none`, which reads `insufficient` while evidence is held. */
+export const STATUS_NAMES = ['none or insufficient', 'designed', 'existing', 'operating'] as const;
 /** Coverage at or above which a cell takes the high hue, and the middle one. */
 const COVERAGE_STOPS = [0.5, 0.8] as const;
 
@@ -143,7 +144,7 @@ export function cellLines(cell: DoraCell): string[] {
     const lines: string[] = [];
     if (cell.state === 'known') {
         lines.push(`coverage ${coverageText(cell.coverage)} (${unknownLabel(cell.unknown)})`);
-        lines.push(`evidence status ${cell.status} (${cell.status_rank} of 3)`);
+        lines.push(`evidence status ${cell.status_text} (${cell.status_rank} of 3)`);
     } else {
         lines.push(STATE_TEXT[cell.state] ?? cell.state);
     }

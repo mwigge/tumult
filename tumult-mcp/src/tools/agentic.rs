@@ -1,5 +1,7 @@
 //! Intelligence tools for agent reasoning: bundled agentic scenario smoke runs.
 
+use tumult_agentic::scenarios::ScenarioPack;
+
 use crate::error::ToolError;
 use crate::tools::StructuredReport;
 
@@ -13,11 +15,15 @@ struct AgenticSmokeReport {
     expected: String,
     actual: String,
     resilience_score: f64,
+    faults_injected: Vec<String>,
     raw_payloads_captured: bool,
     next_diagnostic_command: String,
 }
 
 /// Lists bundled agentic scenario packs without exposing prompt or payload data.
+///
+/// The adapters and faults of a pack are the ones [`agentic_run_experiment`]
+/// takes for it: both read the same bundled packs.
 ///
 /// # Errors
 ///
@@ -68,92 +74,116 @@ pub fn agentic_list_scenarios() -> Result<StructuredReport, ToolError> {
     Ok(StructuredReport { text, structured })
 }
 
-/// Runs a deterministic local agentic smoke scenario.
+/// Runs a deterministic local agentic smoke scenario: the same run as
+/// [`agentic_run_experiment`].
 ///
 /// # Errors
 ///
 /// Returns [`ToolError::InvalidInput`] for unsupported adapters, scenarios,
 /// faults, or contracts. The report never includes raw prompt or response bodies.
 pub fn agentic_smoke(
-    adapter: &str,
+    adapter: Option<&str>,
     scenario: &str,
     fault: Option<&str>,
     contract: Option<&str>,
 ) -> Result<StructuredReport, ToolError> {
-    if adapter != "fake-http" && adapter != "fake-mcp" && adapter != "replay" {
-        return Err(ToolError::InvalidInput(format!(
-            "unsupported agentic smoke adapter '{adapter}'; expected fake-http, fake-mcp, or replay"
-        )));
-    }
-
-    let report = tumult_agentic::smoke::run_scenario_pack_smoke(scenario)
-        .map_err(|err| ToolError::InvalidInput(err.to_string()))?;
-    if let Some(selected_fault) = fault {
-        if selected_fault != report.fault {
-            return Err(ToolError::InvalidInput(format!(
-                "fault '{selected_fault}' is not valid for scenario '{scenario}'"
-            )));
-        }
-    }
-    if let Some(selected_contract) = contract {
-        if selected_contract != report.contract {
-            return Err(ToolError::InvalidInput(format!(
-                "contract '{selected_contract}' is not valid for scenario '{scenario}'"
-            )));
-        }
-    }
-
-    render_agentic_tool_report(
-        report,
-        "cargo test -p tumult-mcp agentic_smoke -- --nocapture",
-    )
+    agentic_run_experiment(adapter, scenario, fault, contract)
 }
 
 /// Runs a deterministic local agentic experiment from a bundled scenario pack.
+///
+/// The run is local: it plays the pack against a built-in fake of `adapter`
+/// (the first adapter of the pack when `None`), injects every fault of the
+/// pack and checks every contract. `adapter`, `fault` and `contract` must be
+/// ones the pack lists in [`agentic_list_scenarios`].
 ///
 /// # Errors
 ///
 /// Returns [`ToolError::InvalidInput`] for unsupported adapters, scenarios,
 /// faults, or contracts. The report never includes raw prompt or response bodies.
 pub fn agentic_run_experiment(
-    adapter: &str,
+    adapter: Option<&str>,
     scenario: &str,
     fault: Option<&str>,
     contract: Option<&str>,
 ) -> Result<StructuredReport, ToolError> {
-    if adapter != "fake-http" && adapter != "fake-mcp" && adapter != "replay" {
-        return Err(ToolError::InvalidInput(format!(
-            "unsupported agentic run adapter '{adapter}'; expected fake-http, fake-mcp, or replay"
-        )));
+    let pack = bundled_pack(scenario)?;
+    if let Some(fault) = fault {
+        let faults: Vec<&str> = pack
+            .faults
+            .iter()
+            .map(tumult_agentic::faults::FaultSpec::fault_type)
+            .collect();
+        check_listed("fault", fault, scenario, &faults)?;
+    }
+    if let Some(contract) = contract {
+        let contracts: Vec<&str> = pack
+            .contracts
+            .iter()
+            .map(tumult_agentic::contracts::ContractSpec::contract_type)
+            .collect();
+        check_listed("contract", contract, scenario, &contracts)?;
     }
 
-    let report = tumult_agentic::smoke::run_scenario_pack_smoke(scenario)
-        .map_err(|err| ToolError::InvalidInput(err.to_string()))?;
-    if let Some(selected_fault) = fault {
-        if selected_fault != report.fault {
-            return Err(ToolError::InvalidInput(format!(
-                "fault '{selected_fault}' is not valid for scenario '{scenario}'"
-            )));
+    let report = match adapter {
+        Some(adapter) => {
+            tumult_agentic::smoke::run_scenario_pack_on(scenario, pack_target(adapter))
         }
+        None => tumult_agentic::smoke::run_scenario_pack_smoke(scenario),
     }
-    if let Some(selected_contract) = contract {
-        if selected_contract != report.contract {
-            return Err(ToolError::InvalidInput(format!(
-                "contract '{selected_contract}' is not valid for scenario '{scenario}'"
-            )));
-        }
-    }
+    .map_err(|err| ToolError::InvalidInput(err.to_string()))?;
 
-    render_agentic_tool_report(
-        report,
-        "cargo run -p tumult-cli -- agentic run --scenario <scenario>",
-    )
+    render_agentic_tool_report(report, &format!("tumult agentic run --scenario {scenario}"))
+}
+
+/// The bundled scenario pack named `scenario`.
+fn bundled_pack(scenario: &str) -> Result<ScenarioPack, ToolError> {
+    let packs = tumult_agentic::scenarios::bundled_packs();
+    let names: Vec<&str> = packs.iter().map(|pack| pack.name).collect();
+    let names = names.join(", ");
+    packs
+        .into_iter()
+        .find(|pack| pack.name == scenario)
+        .ok_or_else(|| {
+            ToolError::InvalidInput(format!(
+                "unknown scenario pack '{scenario}'; the packs are {names}"
+            ))
+        })
+}
+
+/// Refuse a `kind` of `value` that the pack `scenario` does not list.
+fn check_listed(kind: &str, value: &str, scenario: &str, listed: &[&str]) -> Result<(), ToolError> {
+    if listed.contains(&value) {
+        return Ok(());
+    }
+    Err(ToolError::InvalidInput(format!(
+        "{kind} '{value}' is not in scenario '{scenario}'; its {kind}s are {}",
+        listed.join(", ")
+    )))
+}
+
+/// The target of a pack that `adapter` names. The names of the fakes that
+/// earlier releases took, `fake-http` and `fake-mcp`, name the targets
+/// `http` and `mcp`.
+fn pack_target(adapter: &str) -> &str {
+    match adapter {
+        "fake-http" => "http",
+        "fake-mcp" => "mcp",
+        other => other,
+    }
 }
 
 fn render_agentic_tool_report(
     report: tumult_agentic::smoke::SmokeReport,
     next_diagnostic_command: &str,
 ) -> Result<StructuredReport, ToolError> {
+    let faults_injected = report
+        .run_result
+        .faults
+        .iter()
+        .filter(|fault| fault.applied)
+        .map(|fault| fault.fault_type.clone())
+        .collect();
     let report = AgenticSmokeReport {
         status: if report.passed { "passed" } else { "failed" }.to_string(),
         adapter: report.adapter,
@@ -163,6 +193,7 @@ fn render_agentic_tool_report(
         expected: report.expected,
         actual: report.actual,
         resilience_score: report.run_result.resilience_score,
+        faults_injected,
         raw_payloads_captured: false,
         next_diagnostic_command: next_diagnostic_command.to_string(),
     };
@@ -222,7 +253,7 @@ mod tests {
 
     #[test]
     fn agentic_smoke_reports_clear_feedback_loop() {
-        let output = agentic_smoke("fake-http", "malformed-json-recovery", None, None)
+        let output = agentic_smoke(None, "malformed-json-recovery", None, None)
             .unwrap()
             .text;
         let value: serde_json::Value = serde_json::from_str(&output).unwrap();
@@ -236,36 +267,90 @@ mod tests {
         assert_eq!(value["contract"], "valid_json");
         assert_eq!(value["expected"], "contract_failed:invalid_json");
         assert_eq!(value["actual"], "contract_failed:invalid_json");
+        assert_eq!(
+            value["faults_injected"],
+            serde_json::json!(["malformed_output"])
+        );
         assert_eq!(value["raw_payloads_captured"], false);
-        assert!(value["next_diagnostic_command"]
-            .as_str()
-            .unwrap()
-            .contains("cargo test -p tumult-mcp agentic_smoke"));
+        assert_eq!(
+            value["next_diagnostic_command"],
+            "tumult agentic run --scenario malformed-json-recovery"
+        );
     }
 
     #[test]
     fn agentic_smoke_validates_scenario_fault_and_contract() {
-        assert!(agentic_smoke("real-http", "malformed-json-recovery", None, None).is_err());
-        assert!(agentic_smoke("fake-http", "unknown", None, None).is_err());
-        assert!(agentic_smoke(
-            "fake-http",
-            "malformed-json-recovery",
-            Some("tool_timeout"),
-            None
+        assert!(agentic_smoke(Some("real-http"), "malformed-json-recovery", None, None).is_err());
+        assert!(agentic_smoke(None, "unknown", None, None).is_err());
+        assert!(
+            agentic_smoke(None, "malformed-json-recovery", Some("tool_timeout"), None).is_err()
+        );
+        assert!(
+            agentic_smoke(None, "malformed-json-recovery", None, Some("fallback_used")).is_err()
+        );
+    }
+
+    #[test]
+    fn a_run_takes_any_fault_and_contract_the_pack_lists() {
+        let report = agentic_run_experiment(
+            Some("replay"),
+            "concurrency-storm",
+            Some("rate_limit"),
+            Some("graceful_error"),
         )
-        .is_err());
-        assert!(agentic_smoke(
-            "fake-http",
-            "malformed-json-recovery",
-            None,
-            Some("fallback_used")
-        )
-        .is_err());
+        .unwrap();
+
+        assert_eq!(report.structured["adapter"], "fake_replay");
+        assert_eq!(
+            report.structured["faults_injected"],
+            serde_json::json!(["rate_limit", "retry_loop_pressure"])
+        );
+    }
+
+    #[test]
+    fn a_refusal_names_what_the_pack_lists() {
+        let err = agentic_run_experiment(None, "concurrency-storm", Some("malformed_output"), None)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("its faults are rate_limit, retry_loop_pressure"),
+            "{err}"
+        );
+
+        let err = agentic_run_experiment(None, "concurrency-storm", None, Some("valid_json"))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("its contracts are max_latency, retry_budget, graceful_error"),
+            "{err}"
+        );
+
+        let err = agentic_run_experiment(None, "nope", None, None)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("the packs are concurrency-storm, "), "{err}");
+    }
+
+    #[test]
+    fn the_names_of_the_old_fakes_still_pick_their_target() {
+        let report =
+            agentic_run_experiment(Some("fake-mcp"), "tool-timeout-fallback", None, None).unwrap();
+        assert_eq!(report.structured["adapter"], "fake_mcp");
+
+        let report =
+            agentic_run_experiment(Some("fake-http"), "malformed-json-recovery", None, None)
+                .unwrap();
+        assert_eq!(report.structured["adapter"], "fake_http");
+
+        assert!(
+            agentic_run_experiment(Some("fake-http"), "tool-timeout-fallback", None, None).is_err(),
+            "the pack does not fit an HTTP agent"
+        );
     }
 
     #[test]
     fn agentic_run_experiment_reports_metadata_only_feedback() {
-        let output = agentic_run_experiment("fake-http", "cost-explosion-detector", None, None)
+        let output = agentic_run_experiment(None, "cost-explosion-detector", None, None)
             .unwrap()
             .text;
         let value: serde_json::Value = serde_json::from_str(&output).unwrap();

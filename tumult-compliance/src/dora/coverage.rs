@@ -19,9 +19,10 @@
 use std::collections::BTreeMap;
 
 use tumult_core::compliance::{
-    applicable, required_by, EvidenceStrength, Feed, Requirement, Scenario, Selector, ARTICLES,
-    REQUIREMENTS,
+    applicable, required_by, requirement_id, EvidenceStrength, Feed, Requirement, Scenario,
+    Selector, ARTICLES, REQUIREMENTS,
 };
+use tumult_core::types::discipline;
 
 use super::model::{day_of, Evidence, Function, IncidentFeed, Inputs, Outcome, SloFeed, Source};
 use super::params::HouseParams;
@@ -645,6 +646,8 @@ impl<'a> Ctx<'a> {
     }
 
     /// Mean of the best `v` in each of the `min` best-covered disciplines.
+    /// A kind counts towards its discipline ([`discipline`]): a dr run is
+    /// robustness evidence, as the maturity and the risk view count it.
     fn disciplines(
         &self,
         req: &Requirement,
@@ -652,19 +655,20 @@ impl<'a> Ctx<'a> {
         min: usize,
         as_of_ns: i64,
     ) -> Cell<'a> {
-        let mut per_kind: BTreeMap<&str, Scored<'a>> = BTreeMap::new();
+        let mut per_discipline: BTreeMap<&str, Scored<'a>> = BTreeMap::new();
         for row in self.test_rows(req, function, &[], as_of_ns, req.window_days) {
             let Some(kind) = row.evidence.kind.as_deref() else {
                 continue;
             };
-            match per_kind.get(kind) {
+            let discipline = discipline(kind);
+            match per_discipline.get(discipline) {
                 Some(held) if !better(&row, held) => {}
                 _ => {
-                    per_kind.insert(kind, row);
+                    per_discipline.insert(discipline, row);
                 }
             }
         }
-        let mut best: Vec<Scored<'a>> = per_kind.into_values().collect();
+        let mut best: Vec<Scored<'a>> = per_discipline.into_values().collect();
         best.sort_by(|a, b| {
             if better(a, b) {
                 return std::cmp::Ordering::Less;
@@ -931,7 +935,12 @@ impl<'a> Ctx<'a> {
     /// for the row: what separates "Designed" from "None".
     #[must_use]
     pub fn declared(&self, req: &Requirement, function: &Function) -> bool {
-        if function.declared.iter().any(|id| id == req.id) {
+        // An org file may declare a row by an old id of it.
+        if function
+            .declared
+            .iter()
+            .any(|id| requirement_id(id).as_deref() == Some(req.id))
+        {
             return true;
         }
         let planned = !function.test_plan.is_empty() || function.scheduled;
@@ -1437,6 +1446,20 @@ mod tests {
         }
     }
 
+    /// An org file written before the one id form declares a row by its
+    /// old id. It declares the row of today.
+    #[test]
+    fn a_declaration_under_an_old_row_id_declares_the_row_of_today() {
+        let mut inputs = declared_only();
+        let params = HouseParams::default();
+        let req = requirement("dora.art11.6.b").unwrap();
+        assert!(!Ctx::new(&inputs, &params).declared(req, &inputs.functions[0]));
+        inputs.functions[0].declared = vec!["dora.art11.6b".to_string()];
+        assert!(Ctx::new(&inputs, &params).declared(req, &inputs.functions[0]));
+        inputs.functions[0].declared = vec!["dora.art11.6.b".to_string()];
+        assert!(Ctx::new(&inputs, &params).declared(req, &inputs.functions[0]));
+    }
+
     #[test]
     fn the_programme_row_scores_once_a_run_or_an_attestation_is_stored() {
         let mut inputs = declared_only();
@@ -1605,12 +1628,50 @@ mod tests {
         ));
         let params = HouseParams::default();
         let ctx = Ctx::new(&inputs, &params);
-        let req = requirement("dora.art11.6b").unwrap();
+        let req = requirement("dora.art11.6.b").unwrap();
         let named = ctx.evaluate(req, &inputs.functions[0], inputs.as_of_ns);
         let unnamed = ctx.evaluate(req, &inputs.functions[1], inputs.as_of_ns);
         assert_eq!(named.v, 1.0);
         assert_eq!(unnamed.v, 0.0);
         assert_eq!(unnamed.state, CellState::Scored);
+    }
+
+    /// Art. 25(1) asks for more than one kind of test. It counts the four
+    /// disciplines, as the maturity and the Resilience page do: a dr run
+    /// or a manual drill is robustness evidence.
+    #[test]
+    fn art_25_1_counts_a_dr_test_and_a_robustness_run_as_one_discipline() {
+        let mut inputs = Inputs::empty(ns("2026-11-13"), EntityProfile::full());
+        inputs.functions = vec![Function::new("cif-0042", Tier::Critical)];
+        inputs.evidence = vec![
+            Evidence::run("run-robust", "cif-0042", "robustness", ns("2026-11-01")),
+            Evidence::run("run-dr", "cif-0042", "dr", ns("2026-11-02")),
+        ];
+        let params = HouseParams::default();
+        let req = requirement("dora.art25.1").unwrap();
+        let cell = |inputs: &Inputs| {
+            let ctx = Ctx::new(inputs, &params);
+            let cell = ctx.evaluate(req, &inputs.functions[0], inputs.as_of_ns);
+            (cell.v, cell.reason)
+        };
+        let one = (
+            0.5,
+            Some("1 of 2 test disciplines have evidence".to_string()),
+        );
+        assert_eq!(cell(&inputs), one);
+
+        let mut drill = Evidence::manual("man-drill", &["cif-0042"], "drill", ns("2026-11-03"));
+        drill.kind = Some("dr".into());
+        inputs.evidence = vec![inputs.evidence[0].clone(), drill];
+        assert_eq!(cell(&inputs), one, "a manual drill is robustness too");
+
+        inputs.evidence.push(Evidence::run(
+            "run-chaos",
+            "cif-0042",
+            "chaos",
+            ns("2026-11-04"),
+        ));
+        assert_eq!(cell(&inputs), (1.0, None), "chaos is a second discipline");
     }
 
     #[test]

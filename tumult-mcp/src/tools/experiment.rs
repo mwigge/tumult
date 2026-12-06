@@ -383,7 +383,7 @@ mod tests {
         std::fs::write(&path, mapped("dora.art12.9")).unwrap();
         let err = validate_experiment(path.to_str().unwrap()).unwrap_err();
         assert!(
-            err.to_string().contains("did you mean 'dora.art12.1'?"),
+            err.to_string().contains("did you mean 'dora.art12'?"),
             "{err}"
         );
         std::fs::write(&path, mapped("Art. 12(1)")).unwrap();

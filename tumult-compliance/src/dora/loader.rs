@@ -904,9 +904,11 @@ impl Loader<'_> {
                 .since
                 .map_or(row.as_of_day, |day| day.min(row.as_of_day));
             stored.since = Some(first);
+            // A day stored under an old row id is a day of the row today.
+            let id = requirement_id(&row.requirement_id).unwrap_or(row.requirement_id);
             stored
                 .values
-                .entry((row.function_id, row.requirement_id))
+                .entry((row.function_id, id))
                 .or_default()
                 .insert(row.as_of_day, row.value);
         }
@@ -1679,6 +1681,42 @@ functions:
         .unwrap();
         assert!(scoped.inputs.snapshots.is_empty());
         assert!(!scoped.inputs.facts.posture_delta_two_quarters);
+    }
+
+    /// A day stored under an old row id is a day of the row it named.
+    /// The stored text is not rewritten.
+    #[test]
+    fn a_day_stored_under_an_old_row_id_is_read_as_the_row_of_today() {
+        let (_dir, store) = store_with(ORG);
+        let today = day_of(NOW);
+        let row = |day: i64, id: &str| tumult_lake::RequirementStatusRow {
+            as_of_day: day,
+            function_id: "cif-0001".into(),
+            requirement_id: id.into(),
+            status: "existing".into(),
+            value: Some(0.9),
+            source: SNAPSHOT_SOURCE.into(),
+            inputs: tumult_lake::ScoreInputs::default(),
+        };
+        let rows = [
+            row(today - 2, "dora.art11.6a"),
+            row(today - 1, "dora.art11.6.a"),
+        ];
+        let writer = store.writer().unwrap();
+        writer.upsert_requirement_status(&rows, NOW).unwrap();
+        drop(writer);
+        let loaded = loaded(&store, request(&[]));
+        let key = ("cif-0001".to_string(), "dora.art11.6.a".to_string());
+        let days: Vec<i64> = loaded.inputs.snapshots[&key].keys().copied().collect();
+        assert_eq!(days, [today - 2, today - 1]);
+        let old = ("cif-0001".to_string(), "dora.art11.6a".to_string());
+        assert!(!loaded.inputs.snapshots.contains_key(&old));
+        let stored = store
+            .read_only()
+            .unwrap()
+            .requirement_status_between(today - 2, today - 2, 10)
+            .unwrap();
+        assert_eq!(stored[0].requirement_id, "dora.art11.6a");
     }
 
     /// A day the proof tool stored for a past date was not scored on
@@ -2527,7 +2565,7 @@ functions:
     fn a_dr_run_that_only_kills_connections_is_no_switchover_test() {
         let (_dir, store) = kills_and_one("promote-replica");
         assert_eq!(
-            accepted(&store, "full", "dora.art11.6.switchover"),
+            accepted(&store, "full", "dora.art11.6.sub2"),
             [("j-step".to_string(), 1.0)]
         );
     }

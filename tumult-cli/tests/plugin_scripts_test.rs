@@ -1988,6 +1988,139 @@ fn ping_latency_probe_fails_when_ping_prints_no_round_trip_time_on_macos() {
     assert_failed_with(&run, "PING db (10.0.1.50): 56 data bytes");
 }
 
+const DNS_LATENCY: &str = "tumult-network/probes/dns-latency.sh";
+
+/// What the probe says on stderr when the lookup of `db.internal` fails.
+const DNS_LOOKUP_FAILED: &str = "error: the DNS lookup of db.internal failed";
+
+#[test]
+fn dns_latency_probe_reads_the_query_time_of_dig() {
+    let stubs = Stubs::new();
+    stubs.tool(
+        "bin/dig",
+        "echo ';; Query time: 12 msec'\necho ';; SERVER: 10.0.0.53#53(10.0.0.53) (UDP)'",
+    );
+
+    let (code, stdout, stderr) = stubs.run(DNS_LATENCY, &[("TUMULT_TARGET_HOST", "db.internal")]);
+
+    assert_eq!(stubs.calls(), ["dig +noall +stats db.internal"]);
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(stdout, "12\n");
+}
+
+#[test]
+fn dns_latency_probe_fails_with_no_reading_when_dig_gets_no_reply() {
+    let stubs = Stubs::new();
+    stubs.tool(
+        "bin/dig",
+        "echo ';; connection timed out; no servers could be reached'\nexit 9",
+    );
+
+    let run = stubs.run(DNS_LATENCY, &[("TUMULT_TARGET_HOST", "db.internal")]);
+
+    assert_eq!(stubs.calls(), ["dig +noall +stats db.internal"]);
+    assert_failed_with(&run, DNS_LOOKUP_FAILED);
+}
+
+#[test]
+fn dns_latency_probe_fails_with_a_message_when_nslookup_finds_no_answer() {
+    let stubs = Stubs::new();
+    stubs.tool(
+        "bin/nslookup",
+        "echo \"** server can't find $1: NXDOMAIN\"\nexit 1",
+    );
+
+    // Without `dig` on `PATH`, the probe times `nslookup`.
+    let run = stubs.run_alone(DNS_LATENCY, &[("TUMULT_TARGET_HOST", "db.internal")]);
+
+    assert_eq!(stubs.calls(), ["nslookup db.internal"]);
+    assert_failed_with(&run, DNS_LOOKUP_FAILED);
+}
+
+#[test]
+fn dns_latency_probe_times_a_lookup_by_nslookup_when_there_is_no_dig() {
+    let stubs = Stubs::new();
+    stubs.tool("bin/nslookup", "echo 'Name: db.internal'");
+    // The clock reads 12 ms later the second time.
+    stubs.tool(
+        "bin/date",
+        "if [ -e \"$TMPDIR/started\" ]; then echo 1700000000017000000; \
+         else : > \"$TMPDIR/started\"; echo 1700000000005000000; fi",
+    );
+
+    let (code, stdout, stderr) =
+        stubs.run_alone(DNS_LATENCY, &[("TUMULT_TARGET_HOST", "db.internal")]);
+
+    assert_eq!(
+        stubs.calls(),
+        ["date +%s%N", "nslookup db.internal", "date +%s%N"]
+    );
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(stdout, "12\n");
+}
+
+// ── tumult-process ────────────────────────────────────────────
+
+const PROCESS_RESOURCES: &str = "tumult-process/probes/process-resources.sh";
+
+#[test]
+fn process_resources_probe_finds_the_oldest_process_whose_command_line_matches_the_pattern() {
+    // The process of this test stands for the one that matches, so the
+    // probe finds it alive.
+    let pid = std::process::id();
+    let stubs = stubs_on("Linux", "pgrep", &format!("echo {pid}"));
+    stubs.tool("bin/ps", "echo ' 1.5  0.3'");
+
+    let (code, stdout, stderr) = stubs.run(
+        PROCESS_RESOURCES,
+        &[("TUMULT_PATTERN", "api-server --port 8080")],
+    );
+
+    let ps_call = format!("ps -p {pid} -o %cpu=,%mem=");
+    assert_eq!(
+        stubs.calls(),
+        [
+            "pgrep -o -f api-server --port 8080",
+            "uname -s",
+            ps_call.as_str()
+        ]
+    );
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(
+        stdout,
+        r#"{"cpu_percent": 1.5, "mem_percent": 0.3, "running": true}"#
+    );
+}
+
+#[test]
+fn process_resources_probe_reports_no_process_when_nothing_matches_the_pattern() {
+    let stubs = stubs_on("Linux", "pgrep", "exit 1");
+
+    let (code, stdout, stderr) = stubs.run(PROCESS_RESOURCES, &[("TUMULT_PATTERN", "api-server")]);
+
+    assert_eq!(stubs.calls(), ["pgrep -o -f api-server"]);
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(
+        stdout,
+        "{\"cpu_percent\": 0, \"mem_percent\": 0, \"running\": false}\n"
+    );
+}
+
+#[test]
+fn process_resources_probe_without_a_target_names_the_three_arguments() {
+    let stubs = Stubs::new();
+
+    let (code, stdout, stderr) = stubs.run(PROCESS_RESOURCES, &[]);
+
+    assert!(stubs.calls().is_empty(), "{:?}", stubs.calls());
+    assert_eq!(code, 1);
+    assert_eq!(stdout, "");
+    assert!(
+        stderr.contains("one of TUMULT_PID, TUMULT_NAME, or TUMULT_PATTERN is required"),
+        "{stderr}"
+    );
+}
+
 // ── tumult-pumba ──────────────────────────────────────────────
 
 /// The Pumba image the actions run when no `pumba` is on `PATH`, pinned

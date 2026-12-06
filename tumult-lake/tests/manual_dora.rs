@@ -117,11 +117,11 @@ fn an_unknown_requirement_id_is_refused_with_the_nearest_registry_id() {
         panic!("{err:?}");
     };
     assert_eq!(unknown.reference, "dora.art24.7");
-    assert_eq!(unknown.suggestion.as_deref(), Some("dora.art24.1"));
+    assert_eq!(unknown.suggestion.as_deref(), Some("dora.art24"));
     assert_eq!(
         err.to_string(),
         "framework_refs: 'dora.art24.7' is not a requirement id of the DORA registry; \
-         did you mean 'dora.art24.1'?"
+         did you mean 'dora.art24'?"
     );
     assert_eq!(count(&store, "manual_experiments"), 0);
 

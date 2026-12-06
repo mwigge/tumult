@@ -269,11 +269,18 @@ fn groups(loaded: &Loaded, by: DoraBy) -> Vec<Group> {
 }
 
 /// Evidence status of one article over some functions: the weakest
-/// observable cell, and how many rows fall short of their expectation.
-fn article_cell_status(matrix: &Matrix<'_>, article: &str, functions: &[usize]) -> (Status, usize) {
+/// observable cell, the status in words, and how many rows fall short of
+/// their expectation. Like a row, the article reads `insufficient` for a
+/// status of `none` while any of its cells holds evidence.
+fn article_cell_status(
+    matrix: &Matrix<'_>,
+    article: &str,
+    functions: &[usize],
+) -> (Status, &'static str, usize) {
     let params = matrix.ctx.params;
     let mut weakest: Option<u8> = None;
     let mut unknown = false;
+    let mut held = false;
     let mut short = 0;
     for row in matrix.rows.iter().filter(|r| r.req.article == article) {
         let expected = status::expected_rank(row.req, matrix);
@@ -281,6 +288,7 @@ fn article_cell_status(matrix: &Matrix<'_>, article: &str, functions: &[usize]) 
         for cell in row.among(functions) {
             let cell_status = status::cell_status(cell, params);
             unknown |= cell_status == Status::Unknown;
+            held |= status::holds_evidence(cell);
             let Some(rank) = cell_status.rank() else {
                 continue;
             };
@@ -294,7 +302,7 @@ fn article_cell_status(matrix: &Matrix<'_>, article: &str, functions: &[usize]) 
         None if unknown => Status::Unknown,
         None => Status::NoEvents,
     };
-    (status, short)
+    (status, status.words(held), short)
 }
 
 fn status_of_rank(rank: u8) -> Status {
@@ -314,7 +322,7 @@ fn cells(matrix: &Matrix<'_>, groups: &[Group]) -> Vec<Value> {
             if state == RowState::Na {
                 continue;
             }
-            let (status, short) = article_cell_status(matrix, article, &group.functions);
+            let (status, words, short) = article_cell_status(matrix, article, &group.functions);
             out.push(json!({
                 "article": article,
                 "entity_id": group.id,
@@ -322,6 +330,7 @@ fn cells(matrix: &Matrix<'_>, groups: &[Group]) -> Vec<Value> {
                 "unknown": share(ratio.unknown),
                 "state": state.as_str(),
                 "status": status.as_str(),
+                "status_text": words,
                 "status_rank": status.rank(),
                 "gaps": short,
             }));
@@ -373,6 +382,7 @@ fn entity_json(matrix: &Matrix<'_>, cell: &MatrixCell<'_>, evidence: Option<Vec<
         "evidence_id": best.map(|b| b.evidence.id.as_str()),
         "source": best.map(|b| b.evidence.source.as_str()),
         "status": status.as_str(),
+        "status_text": status.words(status::holds_evidence(cell)),
         "streak_days": cell.streak_days,
         "days_until_operating": (status == Status::Existing)
             .then(|| status::days_until_operating(cell.streak_days, params)),
@@ -438,6 +448,7 @@ fn requirement_json(
         "coverage": opt_share(row_coverage(matrix, row)),
         "state": row.state(only).as_str(),
         "status": row_status.status.as_str(),
+        "status_text": row_status.words(),
         "expected": status::rank_name(row_status.expected),
         "gap": row_status.gap,
         "standing": row_status.standing.as_str(),
@@ -600,6 +611,7 @@ fn expectation(matrix: &Matrix<'_>, row: &MatrixRow<'_>, row_status: &RowStatus)
         "window_days": req.window_for(&inputs.entity),
         "expected": status::rank_name(row_status.expected),
         "actual": row_status.status.as_str(),
+        "actual_text": row_status.words(),
         "gap": row_status.gap,
         "standing": row_status.standing.as_str(),
         "criticality": criticality,
@@ -1563,9 +1575,10 @@ pub fn snapshot_all(
 
 #[cfg(test)]
 mod tests {
+    use tumult_core::compliance::EntityProfile;
     use tumult_lake::{IctLegalEntity, ScoreInputs};
 
-    use super::super::model::{IncidentFeed, Inputs, Service, Tier};
+    use super::super::model::{Evidence, IncidentFeed, Inputs, Outcome, Service, Tier};
     use super::super::worked::{bank_a, firm_b, ns};
     use super::*;
 
@@ -2040,6 +2053,57 @@ functions:
         assert_eq!(hatched["state"], "unknown");
         assert_eq!(hatched["unknown"], 1.0);
         assert_eq!(hatched["status"], "unknown");
+    }
+
+    /// A failed run of one function holds evidence below the threshold.
+    /// Each document gives its status `none` in words: `insufficient` for
+    /// the cell of that function, for the row, for the expectation and for
+    /// the article cell of the heatmap, and `none` for the function with
+    /// nothing.
+    #[test]
+    fn every_document_says_insufficient_for_none_with_evidence_held() {
+        let mut inputs = Inputs::empty(worked_ns(), EntityProfile::full());
+        inputs.functions = vec![
+            Function::new("cif-0001", Tier::Critical),
+            Function::new("cif-0002", Tier::Important),
+        ];
+        let mut failed = Evidence::run("run-chaos", "cif-0001", "chaos", ns("2026-11-01"));
+        failed.outcome = Outcome::Failed;
+        inputs.evidence = vec![failed];
+        let words = |value: &Value| {
+            (
+                value["status"].as_str().unwrap().to_owned(),
+                value["status_text"].as_str().unwrap().to_owned(),
+            )
+        };
+        let pair = |status: &str, text: &str| (status.to_owned(), text.to_owned());
+
+        let art25 = article_of(inputs.clone(), "25");
+        let row = list(&art25["requirements"])
+            .iter()
+            .find(|r| r["id"] == "dora.art25.1")
+            .unwrap();
+        assert_eq!(words(row), pair("none", "insufficient"));
+        let cells: Vec<_> = list(&row["entities"]).iter().map(words).collect();
+        assert_eq!(cells, [pair("none", "insufficient"), pair("none", "none")]);
+
+        let doc = dora_of(inputs, DoraBy::Entity);
+        let expectation = list(&doc["expectations"])
+            .iter()
+            .find(|e| e["id"] == "dora.art25.1")
+            .unwrap();
+        assert_eq!(
+            (&expectation["actual"], &expectation["actual_text"]),
+            (&json!("none"), &json!("insufficient"))
+        );
+        assert_eq!(
+            words(cell(&doc, "25", "cif-0001").unwrap()),
+            pair("none", "insufficient")
+        );
+        assert_eq!(
+            words(cell(&doc, "25", "cif-0002").unwrap()),
+            pair("none", "none")
+        );
     }
 
     #[test]
