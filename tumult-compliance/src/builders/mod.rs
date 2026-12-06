@@ -9,6 +9,7 @@ mod dr_test;
 mod evidence_pack;
 mod executive;
 mod game_day;
+mod testing_year;
 
 #[cfg(test)]
 mod tests;
@@ -28,6 +29,7 @@ pub use dr_test::{build_dr_test, DrTestRequest};
 pub use evidence_pack::{build_evidence_pack, CLAUSE_VERIFY_FOOTNOTE, FRAMEWORK_CLAUSES};
 pub use executive::build_executive;
 pub use game_day::build_game_day;
+pub use testing_year::{build_testing_year, TestingYearRequest};
 
 /// What a report reads of the house besides the lake: the house
 /// parameters, the workloads of the deployment manifests and the proof

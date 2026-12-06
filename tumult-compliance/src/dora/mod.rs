@@ -27,5 +27,6 @@ pub mod status;
 pub mod test_types;
 #[cfg(test)]
 mod worked;
+pub mod year;
 
 pub use params::HouseParams;

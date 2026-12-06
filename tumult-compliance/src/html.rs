@@ -117,6 +117,7 @@ fn subtitle(m: &crate::model::DocMeta) -> String {
         ),
         crate::model::TemplateKind::DrTest => "Disaster recovery test report".into(),
         crate::model::TemplateKind::DrExercise => "Disaster recovery exercise report".into(),
+        crate::model::TemplateKind::TestingYear => "Testing year report".into(),
     }
 }
 

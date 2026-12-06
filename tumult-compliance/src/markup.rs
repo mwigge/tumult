@@ -32,6 +32,7 @@ fn template_label(kind: TemplateKind) -> &'static str {
         TemplateKind::EvidencePack => "R2 \\u{2014} Compliance evidence pack",
         TemplateKind::DrTest => "R4 · Disaster recovery test report",
         TemplateKind::DrExercise => "R5 · Disaster recovery exercise report",
+        TemplateKind::TestingYear => "R6 · Testing year report",
     }
 }
 
