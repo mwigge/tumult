@@ -133,7 +133,7 @@ load:
 regulatory:
   frameworks[2]: dora,nis2
   requirements[1]{id,description,evidence}:
-    "DORA-25",Test of ICT tools and systems,The journal of this run
+    dora.art25,Test of ICT tools and systems,The journal of this run
 "#;
 
 /// Run the experiment of every block in a new lab; the journal of the run
@@ -435,7 +435,7 @@ fn the_report_shows_what_the_run_measured_and_what_it_was_planned_with() {
         [
             row(&["Requirement", "Description", "Evidence"]),
             row(&[
-                "DORA-25",
+                "dora.art25",
                 "Test of ICT tools and systems",
                 "The journal of this run"
             ]),

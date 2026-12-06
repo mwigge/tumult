@@ -242,6 +242,10 @@ pub(crate) async fn article(
     Path(key): Path<String>,
     Query(q): Query<ScoreQuery>,
 ) -> Result<Json<Value>, ApiError> {
+    // The number, the registry id of the article or of a row, or an older
+    // form of it. A key the registry does not know stays as sent, so the
+    // answer is the 404 that names it.
+    let key = tumult_core::compliance::article_key(&key).map_or(key, str::to_owned);
     let scope = scope(&state, &principal, &q, "article", Some(&key))?;
     let entity = q.entity;
     document(&state, scope, move |_, _, loaded, matrix| {

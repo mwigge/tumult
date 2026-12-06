@@ -939,8 +939,7 @@ fn definitions(inputs: &Inputs) -> Vec<DefinitionRow> {
 /// its article. `None` when the registry has no such citation.
 fn manual_article(reference: &str) -> Option<String> {
     if let Some(id) = tumult_core::compliance::requirement_id(reference) {
-        return tumult_core::compliance::citation_of(&id)
-            .map(|c| tumult_graph::compliance_article_id(c.framework, c.control_id));
+        return tumult_graph::requirement_article_id(&id);
     }
     let reference = reference.trim();
     reference
@@ -1778,7 +1777,14 @@ mod tests {
             manual_article("NIS2 Art. 21(2)(c)").as_deref(),
             Some("compliance:NIS2/Art.21(2)(c)")
         );
-        assert_eq!(manual_article("dora.art5.2"), None);
+        assert_eq!(
+            manual_article("dora.art5.2").as_deref(),
+            Some("compliance:DORA/Art.5")
+        );
+        assert_eq!(
+            manual_article("dora.art11.6a").as_deref(),
+            Some("compliance:DORA/Art.11")
+        );
     }
 
     #[test]

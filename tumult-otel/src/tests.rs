@@ -231,8 +231,8 @@ fn global_meter_records_counter_with_real_provider() {
     // The production path: global meter -> TumultMetrics -> record.
     let meter = opentelemetry::global::meter("smoke-test");
     let metrics = TumultMetrics::new(&meter);
-    instrument::record_experiment(&metrics, true);
-    instrument::record_experiment(&metrics, false);
+    instrument::record_experiment(&metrics, true, None);
+    instrument::record_experiment(&metrics, false, None);
 
     provider.force_flush().unwrap();
 

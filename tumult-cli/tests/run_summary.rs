@@ -14,6 +14,7 @@ use lab::{
     UNTIL_SEEN,
 };
 use sha2::{Digest, Sha256};
+use std::path::Path;
 use tumult_core::types::ExperimentStatus;
 
 /// A run of the lab as the binary reported it.
@@ -29,9 +30,14 @@ struct Printed {
 
 /// Run `definition` with the stand-in in the place of `oha`.
 fn run(lab: &Lab, definition: &str) -> Printed {
+    run_with_load(lab, definition, &lab.oha_stand_in())
+}
+
+/// Run `definition` with the program `oha` in the place of `oha`.
+fn run_with_load(lab: &Lab, definition: &str, oha: &Path) -> Printed {
     let output = lab
         .run_command(definition)
-        .env("TUMULT_OHA_BINARY", lab.oha_stand_in())
+        .env("TUMULT_OHA_BINARY", oha)
         .output()
         .expect("run tumult");
     let journal = lab.journal(&output);
@@ -294,11 +300,17 @@ load:
   duration_s: 60.0
 "#;
 
+/// Waits until the load runs: the stand-in writes `load.pid` once it is
+/// ready to print its result when it is cut.
+const UNTIL_LOAD_RUNS: &str = "until test -f load.pid; do sleep 0.05; done";
+
 #[test]
 fn a_halted_run_says_that_its_load_was_cut() {
     let lab = Lab::with_state("ok");
-    // The step would run for a minute. It breaks the guard at once.
-    let method = step_within("inject", "action", "echo down > state; sleep 60", 90.0);
+    // The step would run for a minute. It breaks the guard once the load
+    // runs, so the cut load has a result to print.
+    let fault = format!("{UNTIL_LOAD_RUNS}; echo down > state; sleep 60");
+    let method = step_within("inject", "action", &fault, 90.0);
     let definition = with_block(&without_objectives(&method), GUARD_AND_LOAD);
 
     let printed = run(&lab, &definition);
@@ -314,6 +326,40 @@ fn a_halted_run_says_that_its_load_was_cut() {
             "Hypothesis: met before, not checked after\n\
              Load (oha): 40 requests, 13.3 requests/s, p50 20.0 ms, p95 80.0 ms, \
              p99 100.0 ms, error rate 0.00 %, thresholds not met, \
+             cut before its planned end\n",
+        )
+    );
+}
+
+/// A stand-in for `oha` that prints nothing when it is cut, as a real
+/// `oha` cut before it measured anything does. It leaves its process id
+/// in `load.pid`.
+const SILENT_LOAD: &str = r#"#!/bin/sh
+[ "$1" = "--version" ] && exit 0
+echo $$ > load.pid
+sleep 60
+"#;
+
+#[test]
+fn a_load_cut_before_it_wrote_a_result_says_that_it_measured_no_requests() {
+    let lab = Lab::with_state("ok");
+    let silent = lab.path("silent-load.sh");
+    tumult_test_utils::write_executable(&silent, SILENT_LOAD);
+    let fault = format!("{UNTIL_LOAD_RUNS}; echo down > state; sleep 60");
+    let method = step_within("inject", "action", &fault, 90.0);
+    let definition = with_block(&without_objectives(&method), GUARD_AND_LOAD);
+
+    let printed = run_with_load(&lab, &definition, &silent);
+
+    assert_eq!(printed.status, ExperimentStatus::Halted);
+    assert_eq!(
+        printed.stdout,
+        expected(
+            &printed,
+            "Halted",
+            "Method steps: 1 executed\nRollbacks: 1 executed\n",
+            "Hypothesis: met before, not checked after\n\
+             Load (oha): no requests measured, thresholds not met, \
              cut before its planned end\n",
         )
     );

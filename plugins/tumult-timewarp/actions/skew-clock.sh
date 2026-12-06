@@ -18,7 +18,9 @@
 #
 # Environment variables:
 #   TUMULT_SKEW_SECONDS   - Offset in seconds; may be negative (default: 3600)
-#   TUMULT_FAKETIME_CMD   - Command to run under skew (default: "date -u +%s")
+#   TUMULT_FAKETIME_CMD   - Command to run under skew (default: "date -u +%s").
+#                           A shell command on purpose: it goes as one
+#                           argument to `sh -c`, on the runner or in TARGET.
 #   TUMULT_TARGET         - Optional container to docker exec into (default: local)
 #
 # Exit codes: 0 = skew applied and command ran; 1 = faketime unavailable / error.
@@ -29,6 +31,8 @@ set -eu
 SKEW="${TUMULT_SKEW_SECONDS:-3600}"
 CMD="${TUMULT_FAKETIME_CMD:-date -u +%s}"
 TARGET="${TUMULT_TARGET:-}"
+
+[ -z "${TARGET}" ] || validate_container "TUMULT_TARGET" "${TARGET}"
 
 # Allow a leading minus for backward skew; validate the magnitude as integer.
 MAG="${SKEW#-}"
@@ -47,7 +51,9 @@ run() {
             echo "error: docker CLI not found (needed for TUMULT_TARGET=${TARGET})" >&2
             exit 1
         fi
-        docker exec "${TARGET}" sh -c "command -v faketime >/dev/null 2>&1 || { echo 'error: faketime not installed in ${TARGET}' >&2; exit 1; }; faketime '${OFFSET}' $1"
+        # The shell in the container gets TARGET, OFFSET and the command as
+        # its arguments $1, $2 and $3, never in the text of its script.
+        docker exec "${TARGET}" sh -c 'command -v faketime >/dev/null 2>&1 || { echo "error: faketime not installed in $1" >&2; exit 1; }; exec faketime "$2" sh -c "$3"' sh "${TARGET}" "${OFFSET}" "$1"
     else
         if ! command -v faketime >/dev/null 2>&1; then
             echo "error: faketime (libfaketime) not found on the runner." >&2

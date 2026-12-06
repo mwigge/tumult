@@ -45,7 +45,8 @@ pub(crate) enum AutopilotAction {
     /// runs first, with the policy the decision was gated under, and the
     /// playbook experiment runs only if it answers enact
     Approve {
-        /// Decision id (from `tumult autopilot status`)
+        /// Decision id: the full id, or its first characters when they start
+        /// one id only, such as the 8 that `tumult autopilot status` shows
         id: String,
         /// Path to the autopilot policy TOML (`[autopilot]` table) — required:
         /// an approval re-gates against current state before the playbook runs
@@ -56,10 +57,11 @@ pub(crate) enum AutopilotAction {
         #[arg(long)]
         store: Option<PathBuf>,
     },
-    /// Deny a proposed decision — records the veto feedback the autonomy
-    /// ladder consumes
+    /// Deny a proposed decision: record that a person said no. A deny is
+    /// final
     Deny {
-        /// Decision id (from `tumult autopilot status`)
+        /// Decision id: the full id, or its first characters when they start
+        /// one id only, such as the 8 that `tumult autopilot status` shows
         id: String,
         /// Reason for the denial, persisted with the response event
         #[arg(long)]

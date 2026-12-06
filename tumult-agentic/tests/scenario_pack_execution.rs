@@ -7,7 +7,7 @@ use tumult_agentic::contracts::ContractSpec;
 use tumult_agentic::engine::{execute, RunContext};
 use tumult_agentic::faults::{FaultSpec, FaultTargetResponse};
 use tumult_agentic::scenarios::bundled_packs;
-use tumult_agentic::smoke::run_scenario_pack_smoke;
+use tumult_agentic::smoke::{run_scenario_pack_on, run_scenario_pack_smoke};
 
 fn baseline() -> FaultTargetResponse {
     FaultTargetResponse {
@@ -52,6 +52,32 @@ fn every_pack_applies_all_faults_and_evaluates_all_contracts() {
             pack.name, report.actual
         );
     }
+}
+
+#[test]
+fn a_pack_runs_on_each_target_it_fits_and_records_that_target() {
+    for pack in bundled_packs() {
+        for target in &pack.supported_adapters {
+            let report = run_scenario_pack_on(pack.name, target)
+                .unwrap_or_else(|err| panic!("{} on {target} should run: {err}", pack.name));
+            assert_eq!(report.adapter, format!("fake_{target}"), "{}", pack.name);
+            assert_eq!(report.run_result.target_type, *target, "{}", pack.name);
+            assert!(
+                report.passed,
+                "{} on {target}: {}",
+                pack.name, report.actual
+            );
+        }
+    }
+}
+
+#[test]
+fn a_pack_refuses_a_target_it_does_not_fit_and_names_the_ones_it_does() {
+    let err = run_scenario_pack_on("tool-timeout-fallback", "http")
+        .expect_err("the pack does not fit an HTTP agent");
+    let message = err.to_string();
+    assert!(message.contains("'http'"), "{message}");
+    assert!(message.contains("mcp, replay"), "{message}");
 }
 
 #[test]

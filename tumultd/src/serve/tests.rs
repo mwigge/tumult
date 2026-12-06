@@ -61,7 +61,10 @@ xPXAffHX6Z04foGNwjzXeg==
 -----END PRIVATE KEY-----
 ";
 
+/// A config with this TLS pair. The test process gets its TLS crypto
+/// provider here, as the daemon gets it at the start of `main`.
 fn config_with_tls(cert: Option<&std::path::Path>, key: Option<&std::path::Path>) -> Config {
+    tumult_otel::tls::install_crypto_provider();
     Config {
         db_path: PathBuf::from("/tmp/db.duckdb"),
         otlp_grpc_addr: "127.0.0.1:4317".parse().unwrap(),
@@ -988,6 +991,144 @@ async fn serve_binds_serves_and_shuts_down_cleanly_on_sigterm() {
     assert!(result.is_ok(), "daemon returned an error: {result:?}");
 }
 
+/// Waits until the daemon answers `/healthz` on `http_port`. Fails the
+/// test when the daemon exits first or does not answer within 30 s.
+async fn wait_until_serving(
+    http_port: u16,
+    daemon: &mut tokio::task::JoinHandle<anyhow::Result<()>>,
+) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        let health = tokio::time::timeout(
+            std::time::Duration::from_millis(500),
+            http_get(http_port, "/healthz"),
+        )
+        .await;
+        if matches!(health, Ok(Ok(_))) {
+            return;
+        }
+        if daemon.is_finished() {
+            let outcome = daemon.await.expect("daemon task panicked");
+            panic!("daemon exited before serving: {outcome:?}");
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "daemon did not start serving within 30s"
+        );
+        // sleep: poll interval, bounded by the deadline above
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+}
+
+/// The status, `Content-Type`, `Allow` and body of `method path`.
+async fn answer_of(
+    client: &reqwest::Client,
+    http_port: u16,
+    method: &str,
+    path: &str,
+) -> (u16, String, String, String) {
+    let method = reqwest::Method::from_bytes(method.as_bytes()).unwrap();
+    let resp = client
+        .request(method, format!("http://127.0.0.1:{http_port}{path}"))
+        .header("content-type", "application/x-protobuf")
+        .body(Vec::new())
+        .send()
+        .await
+        .unwrap();
+    let header = |name: &str| {
+        resp.headers()
+            .get(name)
+            .map(|v| v.to_str().unwrap().to_owned())
+            .unwrap_or_default()
+    };
+    let (status, content_type, allow) = (
+        resp.status().as_u16(),
+        header("content-type"),
+        header("allow"),
+    );
+    (status, content_type, allow, resp.text().await.unwrap())
+}
+
+/// The whole daemon in-process: a path or a method that no route takes
+/// under `/api`, `/v1` and the ops and report paths is a 404 or a 405 in
+/// the JSON error shape, never the web page. So is any method but `GET`
+/// and `HEAD` on a page path: an OTLP batch sent to a wrong path is never
+/// answered as a success. A page path still gets the web page.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_daemon_answers_its_unknown_paths_in_the_json_shape_and_pages_with_the_web_page() {
+    let mut env = EnvGuard::lock();
+    let dir = tempfile::tempdir().unwrap();
+    let (grpc, grpc_port) = loopback_listener().await;
+    let (http, http_port) = loopback_listener().await;
+    daemon_env(&mut env, dir.path(), grpc_port, http_port);
+    let bound = Bound {
+        grpc: Some(grpc),
+        http: Some(http),
+    };
+    let mut daemon = tokio::spawn(serve_on(bound));
+    wait_until_serving(http_port, &mut daemon).await;
+    let client = reqwest::Client::new();
+
+    for (method, path) in [
+        ("GET", "/api/nope"),
+        ("POST", "/api/nope"),
+        ("GET", "/api/overview/"),
+        ("DELETE", "/api"),
+        ("POST", "/v1/trace"),
+        ("POST", "/v1/traces/"),
+        ("GET", "/healthz/"),
+        ("GET", "/readyz/x"),
+        ("GET", "/metrics/x"),
+        ("GET", "/report/x"),
+        ("POST", "/otlp/v1/traces"),
+        ("PUT", "/runs/some/client/route"),
+    ] {
+        let (status, content_type, _, body) = answer_of(&client, http_port, method, path).await;
+        assert_eq!(status, 404, "{method} {path}: {body}");
+        assert_eq!(content_type, "application/json", "{method} {path}: {body}");
+        let body: serde_json::Value = serde_json::from_str(&body).unwrap();
+        let error = body["error"].as_str().unwrap();
+        assert!(error.contains(path), "{method} {path}: {error}");
+    }
+
+    for (method, path, allowed) in [
+        ("PUT", "/api/overview", "GET"),
+        ("GET", "/v1/traces", "POST"),
+        ("POST", "/healthz", "GET"),
+        ("POST", "/report", "GET"),
+    ] {
+        let (status, content_type, allow, body) = answer_of(&client, http_port, method, path).await;
+        assert_eq!(status, 405, "{method} {path}: {body}");
+        assert!(allow.contains(allowed), "{method} {path}: Allow {allow}");
+        assert_eq!(content_type, "application/json", "{method} {path}: {body}");
+        assert!(body.contains("\"error\""), "{method} {path}: {body}");
+    }
+
+    let shell = UiAssets::get("200.html").expect("the app shell is embedded");
+    for path in ["/runs/some/client/route", "/otlp/v1/traces"] {
+        let (status, content_type, _, body) = answer_of(&client, http_port, "GET", path).await;
+        assert_eq!(status, 200, "{path}");
+        assert_eq!(content_type, "text/html; charset=utf-8", "{path}");
+        assert_eq!(body.as_bytes(), &shell.data[..], "{path}");
+    }
+    for path in ["/healthz", "/readyz", "/metrics", "/api/overview"] {
+        let (status, _, _, body) = answer_of(&client, http_port, "GET", path).await;
+        assert_eq!(status, 200, "{path}: {body}");
+    }
+
+    let status = std::process::Command::new("kill")
+        .arg("-TERM")
+        .arg(std::process::id().to_string())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let result = tokio::time::timeout(std::time::Duration::from_secs(30), daemon)
+        .await
+        .expect("daemon did not stop within 30s of SIGTERM")
+        .expect("daemon task panicked");
+    assert!(result.is_ok(), "daemon returned an error: {result:?}");
+}
+
 /// A client that speaks only `version` of TLS and trusts the CA in
 /// `ca_pem` and no other.
 fn https_client(ca_pem: &str, version: reqwest::tls::Version) -> reqwest::Client {
@@ -1007,6 +1148,8 @@ fn https_client(ca_pem: &str, version: reqwest::tls::Version) -> reqwest::Client
 /// it is refused, and SIGTERM ends the server.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn serve_over_https_answers_a_client_that_trusts_its_ca_and_stops_on_sigterm() {
+    // The provider the daemon installs at the start of `main`.
+    tumult_otel::tls::install_crypto_provider();
     let mut env = EnvGuard::lock();
     let dir = tempfile::tempdir().unwrap();
     let ca = tumult_test_utils::TestCa::new(&["127.0.0.1"]);

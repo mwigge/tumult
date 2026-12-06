@@ -18,7 +18,7 @@ use super::evidence::EvidenceStrength;
 
 /// Version of the requirement registry. Bump on any row change so a score
 /// can be traced to the rule set that produced it.
-pub const REQUIREMENTS_VERSION: &str = "2026.12";
+pub const REQUIREMENTS_VERSION: &str = "2026.12.1";
 
 /// The ELI of Regulation (EU) 2022/2554.
 const DORA_ELI: &str = "https://eur-lex.europa.eu/eli/reg/2022/2554/oj";
@@ -505,10 +505,13 @@ pub fn article_title(key: &str) -> Option<&'static str> {
         .map(|(_, title)| *title)
 }
 
-/// The row with this id.
+/// The row with this id, or the row an older form of the id names
+/// ([`super::requirement_id`]), so an org file written with
+/// `dora.art11.6a` still finds `dora.art11.6.a`.
 #[must_use]
 pub fn requirement(id: &str) -> Option<&'static Requirement> {
-    REQUIREMENTS.iter().find(|r| r.id == id)
+    let exact = |id: &str| REQUIREMENTS.iter().find(|r| r.id == id);
+    exact(id).or_else(|| exact(&super::refs::requirement_id(id)?))
 }
 
 /// Rows that apply to an entity, in registry order.
@@ -737,7 +740,7 @@ pub const REQUIREMENTS: &[Requirement] = &[
     .full()
     .window(TELEMETRY),
     row(
-        "dora.art10.1.spof",
+        "dora.art10.1",
         "10",
         "Art. 10(1)",
         "Single points of failure identified from the observed topology",
@@ -769,7 +772,7 @@ pub const REQUIREMENTS: &[Requirement] = &[
     )
     .full(),
     row(
-        "dora.art11.6a",
+        "dora.art11.6.a",
         "11",
         "Art. 11(6)(a)",
         "Continuity and recovery plans tested at least yearly",
@@ -779,9 +782,9 @@ pub const REQUIREMENTS: &[Requirement] = &[
     )
     .full(),
     row(
-        "dora.art11.6.switchover",
+        "dora.art11.6.sub2",
         "11",
-        "Art. 11(6)",
+        "Art. 11(6), second subparagraph",
         "Switchover between primary and redundant capacity tested yearly",
         5,
         Test,
@@ -791,7 +794,7 @@ pub const REQUIREMENTS: &[Requirement] = &[
     .micro(MicroRule::Exempt)
     .critical_important(),
     row(
-        "dora.art11.6b",
+        "dora.art11.6.b",
         "11",
         "Art. 11(6)(b)",
         "Crisis communication plans tested",
@@ -866,9 +869,9 @@ pub const REQUIREMENTS: &[Requirement] = &[
     )
     .full(),
     row(
-        "dora.art12.3.ccp",
+        "dora.art12.3.sub2",
         "12",
-        "Art. 12(3)",
+        "Art. 12(3), second subparagraph",
         "Central counterparty: recovery plans enable recovery of all transactions",
         2,
         Manual,
@@ -1301,14 +1304,14 @@ mod tests {
         let rows = ids(&p);
         for expected in [
             "dora.art5.2",
-            "dora.art11.6a",
-            "dora.art11.6.switchover",
+            "dora.art11.6.a",
+            "dora.art11.6.sub2",
             "dora.art12.6",
             "dora.art13.5",
             "dora.art24.6",
             "dora.art28.2",
             "rts1774.art25",
-            "dora.art10.1.spof",
+            "dora.art10.1",
             "dora.art28.3",
         ] {
             assert!(rows.contains(&expected), "{expected} must apply: {rows:?}");
@@ -1328,7 +1331,7 @@ mod tests {
     fn golden_full_microenterprise_carve_outs() {
         let rows = ids(&profile("full", &["microenterprise"]));
         for carved in [
-            "dora.art11.6.switchover",
+            "dora.art11.6.sub2",
             "dora.art11.7",
             "dora.art12.4",
             "dora.art24.1",
@@ -1345,7 +1348,7 @@ mod tests {
             "plan-based testing replaces 24(6)"
         );
         assert!(
-            rows.contains(&"dora.art11.6a"),
+            rows.contains(&"dora.art11.6.a"),
             "11(6)(a) binds every function"
         );
     }
@@ -1403,7 +1406,7 @@ mod tests {
     fn titles_claim_no_more_and_no_less_than_the_provision() {
         let title = |id: &str| requirement(id).unwrap().title;
         // The yearly frequency belongs to point (a), not to point (b).
-        assert_eq!(title("dora.art11.6b"), "Crisis communication plans tested");
+        assert_eq!(title("dora.art11.6.b"), "Crisis communication plans tested");
         // Art. 16(1)(h) feeds the conclusions into the risk assessment
         // first, and into training second.
         assert_eq!(
@@ -1465,7 +1468,7 @@ mod tests {
         for id in [
             "dora.art11.9",
             "dora.art12.5",
-            "dora.art12.3.ccp",
+            "dora.art12.3.sub2",
             "dora.art25.2",
         ] {
             assert!(!plain.contains(&id), "{id} needs a sector flag");
@@ -1474,9 +1477,9 @@ mod tests {
         assert!(csd.contains(&"dora.art11.9"));
         assert!(csd.contains(&"dora.art12.5"));
         assert!(csd.contains(&"dora.art25.2"));
-        assert!(!csd.contains(&"dora.art12.3.ccp"));
+        assert!(!csd.contains(&"dora.art12.3.sub2"));
         let ccp = ids(&profile("full", &["ccp"]));
-        assert!(ccp.contains(&"dora.art12.3.ccp"));
+        assert!(ccp.contains(&"dora.art12.3.sub2"));
         assert!(ccp.contains(&"dora.art25.2"));
         assert!(!ccp.contains(&"dora.art11.9"));
     }
@@ -1487,12 +1490,12 @@ mod tests {
         assert_eq!(row("dora.art24.6").weight, 5);
         assert_eq!(row("dora.art24.6").scope, FunctionScope::CriticalImportant);
         assert_eq!(row("dora.art24.6").window_days, 365);
-        assert_eq!(row("dora.art11.6a").scope, FunctionScope::All);
+        assert_eq!(row("dora.art11.6.a").scope, FunctionScope::All);
         assert_eq!(
-            row("dora.art11.6.switchover").scope,
+            row("dora.art11.6.sub2").scope,
             FunctionScope::CriticalImportant
         );
-        assert_eq!(row("dora.art11.6.switchover").weight, 5);
+        assert_eq!(row("dora.art11.6.sub2").weight, 5);
         assert_eq!(row("dora.art12.6").weight, 5);
         assert_eq!(row("rts1774.art40").weight, 5);
         assert_eq!(row("rts1774.art40").window_days, 365);
@@ -1500,7 +1503,7 @@ mod tests {
         assert_eq!(row("dora.art13.3").evidence, EvidenceClass::Incident);
         assert_eq!(row("dora.art13.5").evidence, EvidenceClass::Manual);
         assert_eq!(row("dora.art28.8").evidence, EvidenceClass::Manual);
-        assert_eq!(row("dora.art10.1.spof").selector, Selector::Topology);
+        assert_eq!(row("dora.art10.1").selector, Selector::Topology);
         for id in ["dora.art19.4.a", "dora.art19.4.b", "dora.art19.4.c"] {
             assert_eq!(row(id).evidence, EvidenceClass::Incident, "{id}");
         }
@@ -1535,6 +1538,49 @@ mod tests {
         assert_eq!(p.label(), "simplified, microenterprise");
         assert_eq!(profile("full", &[]).label(), "full");
         assert_eq!(p.flag_names(), vec!["microenterprise", "nis2"]);
+    }
+
+    /// The one id form, written from a cite: `Art. 11(6)(a)` is
+    /// `dora.art11.6.a`, `Art. 12(3), second subparagraph` is
+    /// `dora.art12.3.sub2` and `RTS 2024/1774 Art. 25` is `rts1774.art25`.
+    fn id_of_cite(cite: &str) -> String {
+        if let Some(number) = cite.strip_prefix("RTS 2024/1774 Art. ") {
+            return format!("rts1774.art{number}");
+        }
+        let rest = cite
+            .strip_prefix("Art. ")
+            .expect("a DORA cite starts with Art.");
+        let (paragraphs, sub) = match rest.split_once(", ") {
+            Some((paragraphs, "second subparagraph")) => (paragraphs, ".sub2"),
+            Some((_, other)) => panic!("unknown subparagraph '{other}' in {cite}"),
+            None => (rest, ""),
+        };
+        let dotted = paragraphs.replace('(', ".").replace(')', "");
+        format!("dora.art{dotted}{sub}")
+    }
+
+    #[test]
+    fn every_row_id_is_written_from_its_cite_in_one_form() {
+        for r in REQUIREMENTS {
+            assert_eq!(r.id, id_of_cite(r.cite), "{}", r.cite);
+        }
+    }
+
+    #[test]
+    fn no_two_rows_share_a_cite() {
+        let mut seen = std::collections::BTreeSet::new();
+        for r in REQUIREMENTS {
+            assert!(seen.insert(r.cite), "{} is cited twice", r.cite);
+        }
+    }
+
+    #[test]
+    fn a_row_is_found_by_its_id_and_by_an_old_id_of_it() {
+        let id = |old: &str| requirement(old).map(|r| r.id);
+        assert_eq!(id("dora.art11.6.a"), Some("dora.art11.6.a"));
+        assert_eq!(id("dora.art11.6a"), Some("dora.art11.6.a"));
+        assert_eq!(id("dora.art11.6.switchover"), Some("dora.art11.6.sub2"));
+        assert_eq!(id("dora.art99.1"), None);
     }
 
     #[test]
@@ -1582,10 +1628,10 @@ mod tests {
         let simplified = ids(&profile("simplified", &["microenterprise"]));
         assert!(simplified.contains(&"rts1774.art39"));
         assert!(!simplified.contains(&"rts1774.art26"));
-        // 55 with Art. 8(5). The version stays 2026.12: the Art. 8 rows
-        // of 2026.12 are not released yet, so 8(5) joins the same set.
+        // 55 with Art. 8(5). Tumult 3.0.8 shipped 2026.12; the one id
+        // form of 3.0.9 renames five rows, so the version is 2026.12.1.
         assert_eq!(REQUIREMENTS.len(), 55);
-        assert_eq!(REQUIREMENTS_VERSION, "2026.12");
+        assert_eq!(REQUIREMENTS_VERSION, "2026.12.1");
     }
 
     /// Art. 8 is in Chapter II, so under Art. 16(1) it binds the full

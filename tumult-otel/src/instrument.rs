@@ -135,34 +135,51 @@ pub fn record_probe(
     }
 }
 
-/// Record a hypothesis deviation, tagged by experiment name.
+/// The attributes of a point of a run counter: `first`, then the
+/// environment of the target of the run when the run has one.
+fn run_attributes(first: KeyValue, environment: Option<&str>) -> Vec<KeyValue> {
+    let mut attrs = vec![first];
+    attrs.extend(
+        environment.map(|env| KeyValue::new(attributes::TARGET_ENVIRONMENT, env.to_string())),
+    );
+    attrs
+}
+
+/// Record a hypothesis deviation, tagged by experiment name and by the
+/// environment of the target of the run, when it has one.
 ///
 /// The `experiment_name` attribute allows downstream dashboards and
 /// alerts to break down deviation counts per experiment.
-pub fn record_deviation(metrics: &TumultMetrics, experiment_name: &str) {
-    metrics.hypothesis_deviations_total.add(
+pub fn record_deviation(metrics: &TumultMetrics, experiment_name: &str, environment: Option<&str>) {
+    let name = KeyValue::new(attributes::EXPERIMENT_NAME, experiment_name.to_string());
+    metrics
+        .hypothesis_deviations_total
+        .add(1, &run_attributes(name, environment));
+}
+
+/// Record experiment completion, tagged by the outcome and by the
+/// environment of the target of the run, when it has one.
+pub fn record_experiment(metrics: &TumultMetrics, success: bool, environment: Option<&str>) {
+    let outcome = if success { "success" } else { "failure" };
+    metrics.experiments_total.add(
         1,
-        &[KeyValue::new(
-            attributes::EXPERIMENT_NAME,
-            experiment_name.to_string(),
-        )],
+        &run_attributes(KeyValue::new(attributes::OUTCOME, outcome), environment),
     );
 }
 
-/// Record experiment completion.
-pub fn record_experiment(metrics: &TumultMetrics, success: bool) {
+/// Record the end-to-end duration of a completed experiment lifecycle,
+/// tagged as [`record_experiment`] tags the count.
+pub fn record_experiment_duration(
+    metrics: &TumultMetrics,
+    duration_s: f64,
+    success: bool,
+    environment: Option<&str>,
+) {
     let outcome = if success { "success" } else { "failure" };
-    metrics
-        .experiments_total
-        .add(1, &[KeyValue::new(attributes::OUTCOME, outcome)]);
-}
-
-/// Record the end-to-end duration of a completed experiment lifecycle.
-pub fn record_experiment_duration(metrics: &TumultMetrics, duration_s: f64, success: bool) {
-    let outcome = if success { "success" } else { "failure" };
-    metrics
-        .experiment_duration_seconds
-        .record(duration_s, &[KeyValue::new(attributes::OUTCOME, outcome)]);
+    metrics.experiment_duration_seconds.record(
+        duration_s,
+        &run_attributes(KeyValue::new(attributes::OUTCOME, outcome), environment),
+    );
 }
 
 /// Record the execution of a rollback activity.
@@ -314,7 +331,7 @@ mod tests {
     fn record_deviation_increments_hypothesis_deviations_total() {
         let (meter, exporter, provider) = sdk_harness();
         let metrics = TumultMetrics::new(&meter);
-        record_deviation(&metrics, "db-connection-pool-exhaustion");
+        record_deviation(&metrics, "db-connection-pool-exhaustion", None);
         let names = flush_and_names(&provider, &exporter);
         assert!(
             names
@@ -328,12 +345,83 @@ mod tests {
     fn record_experiment_increments_experiments_total() {
         let (meter, exporter, provider) = sdk_harness();
         let metrics = TumultMetrics::new(&meter);
-        record_experiment(&metrics, true);
-        record_experiment(&metrics, false);
+        record_experiment(&metrics, true, None);
+        record_experiment(&metrics, false, None);
         let names = flush_and_names(&provider, &exporter);
         assert!(
             names.iter().any(|n| n == "tumult.experiments.total"),
             "expected tumult.experiments.total in {names:?}"
+        );
+    }
+
+    #[test]
+    fn the_run_counters_name_the_environment_of_the_target_when_the_run_has_one() {
+        use tumult_test_utils::{attribute, MetricCapture};
+
+        let capture = MetricCapture::new();
+        let metrics = TumultMetrics::new(&capture.meter("test"));
+
+        record_experiment(&metrics, false, Some("prod"));
+        record_experiment_duration(&metrics, 2.0, false, Some("prod"));
+        record_deviation(&metrics, "db-failover", Some("prod"));
+
+        let failed_in_prod = [
+            (attributes::OUTCOME, "failure"),
+            (attributes::TARGET_ENVIRONMENT, "prod"),
+        ];
+        let deviated_in_prod = [
+            (attributes::EXPERIMENT_NAME, "db-failover"),
+            (attributes::TARGET_ENVIRONMENT, "prod"),
+        ];
+        assert_eq!(
+            (
+                capture.total("tumult.experiments.total", &failed_in_prod),
+                capture.total("tumult.hypothesis.deviations.total", &deviated_in_prod),
+            ),
+            (1.0, 1.0)
+        );
+        let timed = capture.histogram_points("tumult.experiment.duration");
+        assert_eq!(timed.len(), 1);
+        let text = |key: &str| {
+            attribute(&timed[0].attributes, key).map(|found| found.as_str().into_owned())
+        };
+        assert_eq!(
+            (
+                text(attributes::OUTCOME),
+                text(attributes::TARGET_ENVIRONMENT)
+            ),
+            (Some("failure".to_string()), Some("prod".to_string()))
+        );
+    }
+
+    #[test]
+    fn a_run_with_no_target_environment_sends_the_run_counters_without_one() {
+        use tumult_test_utils::MetricCapture;
+
+        let capture = MetricCapture::new();
+        let metrics = TumultMetrics::new(&capture.meter("test"));
+
+        record_experiment(&metrics, true, None);
+        record_experiment_duration(&metrics, 2.0, true, None);
+        record_deviation(&metrics, "db-failover", None);
+
+        let keys = |attributes: &[KeyValue]| {
+            attributes
+                .iter()
+                .map(|kv| kv.key.as_str().to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            keys(&capture.points("tumult.experiments.total")[0].attributes),
+            [attributes::OUTCOME]
+        );
+        assert_eq!(
+            keys(&capture.points("tumult.hypothesis.deviations.total")[0].attributes),
+            [attributes::EXPERIMENT_NAME]
+        );
+        assert_eq!(
+            keys(&capture.histogram_points("tumult.experiment.duration")[0].attributes),
+            [attributes::OUTCOME]
         );
     }
 

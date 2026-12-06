@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
+import type { Risk, RiskReport } from '../src/lib/types';
 import { holds, NOW_MS, PAGES, serve, STATES } from './style-snapshot-pages';
 import type { SnapshotPage } from './style-snapshot-pages';
 
@@ -207,6 +208,137 @@ for (const name of ['runs', 'schedules']) {
         expect(await overflow(page)).toBeLessThanOrEqual(0);
     });
 }
+
+/** A finding as the scan of a real lake gives it: a long title, a long target and a long detail. */
+const finding = (id: string, title: string): Risk => ({
+    id,
+    rule: 'objective_breached',
+    severity: 'high',
+    rank: 90,
+    title,
+    detail:
+        `The latest run of ${title} was not recovered when its watch ended, at least 2.517s ` +
+        'after the outage, against a threshold of 5 (blocking objective).',
+    target: 'payments-ledger-primary',
+    environment: 'prod',
+    subject: `${title}/rto`,
+    recommended_kind: 'dr',
+    evidence: ['run-1'],
+    suppression: null,
+});
+
+/** The Resilience page with findings whose titles are longer than a phone is wide. */
+function resilienceWithFindings(posted: string[]): SnapshotPage {
+    const resilience = pageOf('resilience');
+    const scan = resilience.api['/api/risks'] as RiskReport;
+    const accepted: Risk = {
+        ...finding('r_accepted', 'ledger fails over and does not come back breached objective rto'),
+        suppression: {
+            risk_id: 'r_accepted',
+            reason: 'the replacement ledger ships next week',
+            actor: 'alice',
+            at_ns: NOW_MS * 1e6,
+            expires_at_ns: null,
+        },
+    };
+    return {
+        ...resilience,
+        api: {
+            ...resilience.api,
+            '/api/risks': {
+                ...scan,
+                risks: [
+                    finding(
+                        'r_1',
+                        'ledger fails over and does not come back breached objective rto',
+                    ),
+                    // A name with no space in it, as an experiment slug has.
+                    finding('r_2', 'ledger-fails-over-and-does-not-come-back-within-its-rto'),
+                ],
+                suppressed: [accepted],
+                summary: { ...scan.summary, high: 2, suppressed: 1 },
+            },
+            '/api/risks/r_1/suppress': (url: URL, method: string) => {
+                posted.push(`${method} ${url.pathname}`);
+                return {
+                    id: 's-1',
+                    risk_id: 'r_1',
+                    reason: 'known',
+                    actor: 'dave',
+                    at_ns: NOW_MS * 1e6,
+                    expires_at_ns: null,
+                    prev_hash: null,
+                    new_hash: 'h1',
+                };
+            },
+        },
+    };
+}
+
+/** Whether the whole of `box` is inside the width of the phone. */
+const across = (box: { x: number; width: number } | null) =>
+    box !== null && box.x >= 0 && box.x + box.width <= PHONE.width;
+
+test('long findings on /resilience fit a phone, in full, with each accept on screen', async ({
+    page,
+}) => {
+    await open(page, resilienceWithFindings([]));
+
+    expect(
+        await overflow(page),
+        `past the edge: ${(await outside(page)).join(', ')}`,
+    ).toBeLessThanOrEqual(0);
+    // A title has a line of its own on the narrow screen, and wraps there:
+    // none is cut.
+    const titles = page.locator('[data-testid="risks"] .title');
+    const cut = await titles.evaluateAll(
+        (all) => all.filter((t) => t.scrollWidth > t.clientWidth).length,
+    );
+    expect(cut, 'risk titles cut short').toBe(0);
+    const squeezed = await titles.evaluateAll(
+        (all) =>
+            all.filter((t) => t.clientWidth < (t.parentElement as HTMLElement).clientWidth).length,
+    );
+    expect(squeezed, 'risk titles without a line of their own').toBe(0);
+    const accepts = page.getByRole('button', { name: 'accept', exact: true });
+    await expect(accepts).toHaveCount(2);
+    for (const accept of await accepts.all()) {
+        expect(across(await accept.boundingBox()), 'accept is inside the screen').toBe(true);
+    }
+});
+
+test('the accept form of a long finding fits a phone, and Accept sends it', async ({ page }) => {
+    const posted: string[] = [];
+    await open(page, resilienceWithFindings(posted));
+
+    await page.getByRole('button', { name: 'accept', exact: true }).first().click();
+    const form = page.locator('form.suppress');
+    await expect(form).toBeVisible();
+    expect(
+        await overflow(page),
+        `past the edge: ${(await outside(page)).join(', ')}`,
+    ).toBeLessThanOrEqual(0);
+    const submit = form.getByRole('button', { name: 'Accept', exact: true });
+    for (const part of [form.getByRole('textbox', { name: 'Reason' }), submit]) {
+        expect(across(await part.boundingBox()), 'the form is inside the screen').toBe(true);
+    }
+
+    await form.getByRole('textbox', { name: 'Reason' }).fill('known');
+    await form.getByRole('textbox', { name: 'Your name' }).fill('dave');
+    await submit.click();
+    await expect.poll(() => posted).toEqual(['POST /api/risks/r_1/suppress']);
+});
+
+test('the accepted findings of /resilience fit a phone', async ({ page }) => {
+    await open(page, resilienceWithFindings([]));
+
+    await page.getByRole('button', { name: '1 suppressed' }).click();
+    await expect(page.getByRole('heading', { name: 'Accepted for now' })).toBeVisible();
+    expect(
+        await overflow(page),
+        `past the edge: ${(await outside(page)).join(', ')}`,
+    ).toBeLessThanOrEqual(0);
+});
 
 for (const name of ['runs', 'events', 'manual']) {
     const target = pageOf(name);

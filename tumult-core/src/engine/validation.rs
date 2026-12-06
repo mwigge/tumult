@@ -429,12 +429,48 @@ fn validate_target_version(experiment: &Experiment) -> Result<(), EngineError> {
     })
 }
 
+/// Check the DORA ids of a game day as it is written: every requirement
+/// of its regulatory block, as [`validate_regulatory`] checks one of an
+/// experiment, and every `compliance_maps` id of its experiments, read
+/// under the frameworks of that block. `tumult gameday run` and
+/// `POST /api/gamedays/validate` run it before any experiment runs.
+///
+/// # Errors
+///
+/// [`EngineError::UnknownRequirement`] for a requirement of the block and
+/// [`EngineError::UnknownComplianceMap`] for a `compliance_maps` id, each
+/// with the id it is read as.
+pub fn validate_gameday_requirements(gameday: &crate::types::GameDay) -> Result<(), EngineError> {
+    let frameworks = gameday
+        .regulatory
+        .as_ref()
+        .map_or(&[][..], |mapping| mapping.frameworks.as_slice());
+    if let Some(mapping) = &gameday.regulatory {
+        for requirement in &mapping.requirements {
+            crate::compliance::check_run_requirement(frameworks, &requirement.id)
+                .map_err(EngineError::UnknownRequirement)?;
+        }
+    }
+    for step in &gameday.experiments {
+        for id in &step.compliance_maps {
+            crate::compliance::check_run_requirement(frameworks, id).map_err(|source| {
+                EngineError::UnknownComplianceMap {
+                    path: step.path.display().to_string(),
+                    source,
+                }
+            })?;
+        }
+    }
+    Ok(())
+}
+
 /// Check the regulatory block of an experiment as it is written: every
 /// DORA requirement names a row or an article of the requirement registry
 /// (in its registry id or an older form of it), every plan scenario is one
-/// of RTS 2024/1774, and a tester has a name. `tumult validate` runs it. A
-/// run does not: an experiment that names an id the registry does not know
-/// still runs, as it did before the check.
+/// of RTS 2024/1774, and a tester has a name. `tumult validate` and
+/// `tumult run` run it before the first step. [`validate_experiment`] does
+/// not, so a run of the daemon or the MCP server still runs an experiment
+/// that names an id the registry does not know.
 ///
 /// # Errors
 ///

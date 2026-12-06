@@ -222,6 +222,13 @@ export interface MetricDefInfo {
     description: string | null;
 }
 
+/** `GET /api/metrics`: the metric definitions of the daemon. */
+export interface MetricList {
+    metrics: MetricDefInfo[];
+    /** Why there is none and what to do about it: the metrics folder is missing or empty. */
+    notice?: string;
+}
+
 export interface AskResponse {
     configured: boolean;
     source?: 'golden' | 'llm';
@@ -1274,6 +1281,8 @@ export type DryRunResponse =
               target?: string | null;
               tier?: string;
               error?: string | null;
+              /** Why no one could approve the run, or null when an approval could. */
+              cannot_approve?: CannotApprove | null;
           } | null;
       }
     | { valid: false; error: string };
@@ -1338,8 +1347,18 @@ export interface ApprovalRequest {
     approved_count: number;
 }
 
-/** `GET /api/approvals` queue row — same shape as the embedded request. */
-export type ApprovalQueueRow = ApprovalRequest;
+/**
+ * Why no approval can release a gated run, as the API says it: a reason a
+ * client can act on (`expired`, `execution_binding`, `autopilot_policy`
+ * or `approvers`) and a hint in plain words that says what to do.
+ */
+export interface CannotApprove {
+    reason: string;
+    hint: string;
+}
+
+/** `GET /api/approvals` queue row: the embedded request, and whether an approval can release it. */
+export type ApprovalQueueRow = ApprovalRequest & { cannot_approve?: CannotApprove | null };
 
 /** One approver decision, oldest first in `approval.decisions`. */
 export interface ApprovalDecision {
@@ -1357,6 +1376,8 @@ export interface RunDetail {
     approval: {
         request: ApprovalRequest | null;
         decisions: ApprovalDecision[];
+        /** Why no approval can release the waiting run; null when one can. */
+        cannot_approve?: CannotApprove | null;
     };
 }
 
@@ -1687,6 +1708,8 @@ export interface DoraRequirementCell {
     tier: string;
     state: CellState;
     status: EvidenceStatus;
+    /** The status in words: `none` reads `insufficient` while evidence is held. */
+    status_text: string;
     streak_days: number;
     days_until_operating: number | null;
     reason: string | null;
@@ -1701,6 +1724,8 @@ export interface DoraRequirement {
     scope: string;
     scope_basis: 'regulation' | 'house';
     status: EvidenceStatus;
+    /** The status in words: `none` reads `insufficient` while evidence is held. */
+    status_text: string;
     expected: string;
     reason: string | null;
     /** A note for the reader of the row. Absent from a daemon older than 3.0.8. */
@@ -1761,6 +1786,8 @@ export interface DoraCell {
     unknown: number;
     state: CellState;
     status: EvidenceStatus;
+    /** The status in words: `none` reads `insufficient` while evidence is held. */
+    status_text: string;
     status_rank: number;
     gaps: number;
 }
@@ -1773,6 +1800,8 @@ export interface DoraExpectation {
     weight: number;
     expected: string;
     actual: EvidenceStatus;
+    /** The actual status in words, as `status_text`. */
+    actual_text: string;
     gap: number;
     standing: Standing;
     criticality: number;
