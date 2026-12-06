@@ -27,6 +27,12 @@ const UNKNOWN_ISSUER_HINT: &str = "the daemon certificate is not signed by a CA 
 const WRONG_HOST_HINT: &str = "the daemon certificate does not name the host of the daemon \
      URL; use a host name or address that the certificate names";
 
+/// What to do when the daemon certificate is marked as a CA, as
+/// `openssl req -x509` makes it by default.
+const CA_AS_SERVER_HINT: &str = "the daemon certificate is marked as a CA, and a client does \
+     not take a CA certificate as the certificate of a server; make it again with \
+     basicConstraints=critical,CA:FALSE (openssl: -addext basicConstraints=critical,CA:FALSE)";
+
 /// A client for the daemon API whose requests time out after `timeout`.
 ///
 /// # Errors
@@ -117,6 +123,15 @@ fn hint_for(reason: &CertificateError) -> Option<&'static str> {
         CertificateError::NotValidForName | CertificateError::NotValidForNameContext { .. } => {
             Some(WRONG_HOST_HINT)
         }
+        CertificateError::Other(other) if ca_used_as_server(other) => Some(CA_AS_SERVER_HINT),
         _ => None,
     }
+}
+
+/// Whether the certificate was refused for being a CA certificate.
+fn ca_used_as_server(other: &rustls::OtherError) -> bool {
+    matches!(
+        other.0.downcast_ref::<webpki::Error>(),
+        Some(webpki::Error::CaUsedAsEndEntity)
+    )
 }

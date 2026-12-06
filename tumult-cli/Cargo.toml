@@ -39,6 +39,9 @@ reqwest = { workspace = true }
 # The reason rustls gives when the daemon certificate is refused. The
 # version reqwest uses; it brings no provider of its own.
 rustls = { version = "0.23", default-features = false }
+# The certificate check under rustls, which names a CA certificate used by
+# a server. The version rustls uses.
+webpki = { package = "rustls-webpki", version = "0.103", default-features = false }
 opentelemetry = { workspace = true }
 tokio-util = { workspace = true }
 indexmap = { workspace = true }

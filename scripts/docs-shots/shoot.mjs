@@ -100,10 +100,24 @@ async function step(page, s) {
   await settle(page);
 }
 
+// The bootstrap admin sets a new password at the first sign in. Each later
+// sign in uses the new one.
+let adminPassword = stack.admin_password;
+
 async function signIn(page) {
   await page.goto(`${stack.url}/login`);
   await page.fill('input[autocomplete=username]', 'admin');
-  await page.fill('input[autocomplete=current-password]', stack.admin_password);
+  if (adminPassword === stack.admin_password) {
+    await page.fill('input[autocomplete=current-password]', adminPassword);
+    await page.click('button[type=submit]');
+    adminPassword = `${stack.admin_password}-changed`;
+    await page.fill('input[autocomplete=new-password] >> nth=0', adminPassword);
+    await page.fill('input[autocomplete=new-password] >> nth=1', adminPassword);
+    await page.click('button[type=submit]');
+    await page.getByRole('status').waitFor();
+    await page.fill('input[autocomplete=username]', 'admin');
+  }
+  await page.fill('input[autocomplete=current-password]', adminPassword);
   await Promise.all([
     page.waitForURL((url) => !url.pathname.startsWith('/login')),
     page.click('button[type=submit]'),

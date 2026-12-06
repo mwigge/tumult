@@ -64,6 +64,9 @@ export OTEL_EXPORTER_OTLP_CERTIFICATE=/etc/tumult/ca.pem
 - The certificate must name the host of the URL. When a client refuses the
   certificate, the error says why: `UnknownIssuer` is a CA the client does
   not trust, and `not valid for name` is a host the certificate does not name.
+  `CaUsedAsEndEntity` is a server certificate marked as a CA, as
+  `openssl req -x509` makes it by default. Make it again with
+  `-addext basicConstraints=critical,CA:FALSE`.
 - `tumultd` sends its own telemetry to itself over loopback. It needs none
   of this.
 
@@ -109,12 +112,15 @@ kubectl rollout status deployment/tumultd
 The health probes send `TUMULTD_PROBE_TOKEN`, which starts as the token of
 the bootstrap admin. Before you open the ingress:
 
-1. As an admin, create a Viewer user and change its password at its first
+1. Sign in as `admin` with the initial password. Krönika asks for a new
+   password at once. The bootstrap token keeps working through this first
+   change.
+2. As an admin, create a Viewer user and change its password at its first
    sign in. Then mint its token: `POST /api/tokens` with its `user_id`. A
-   password change revokes the tokens the user had before.
-2. Put that token in the `tumultd-probe-token` secret and run
+   later password change revokes the tokens the user had before.
+3. Put that token in the `tumultd-probe-token` secret and run
    `kubectl rollout restart deployment/tumultd`.
-3. When both probes pass, revoke the bootstrap token and remove
+4. When both probes pass, revoke the bootstrap token and remove
    `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD` and `KRONIKA_BOOTSTRAP_TOKEN` from the
    manifest and the secret.
 

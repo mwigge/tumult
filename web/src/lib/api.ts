@@ -574,7 +574,8 @@ export const api = {
         return get<{ count: number; events: RunEvent[] }>(`/api/events${qs ? `?${qs}` : ''}`);
     },
 
-    webhooks: () => get<{ count: number; webhooks: Webhook[] }>('/api/webhooks'),
+    webhooks: () =>
+        get<{ count: number; webhooks: Webhook[]; known_events?: string[] }>('/api/webhooks'),
 
     createWebhook: (req: { name: string; url: string; events?: string[] }) =>
         send<CreateWebhookResponse>('POST', '/api/webhooks', req),

@@ -1240,6 +1240,50 @@ async fn must_change_gates_until_password_change() {
     assert_eq!(resp.status().as_u16(), 200);
 }
 
+/// What `GET /api/experiments` answers the token `token`.
+async fn experiments_status(base: &str, token: &str) -> u16 {
+    get_auth(base, "/api/experiments", token).await.0
+}
+
+/// Sign in as `username` and change the password from `current` to `new`.
+async fn sign_in_and_change(base: &str, username: &str, current: &str, new: &str) {
+    let (status, _, cookie) = login(base, username, current).await;
+    assert_eq!(status, 200);
+    let resp = reqwest::Client::new()
+        .post(format!("{base}/api/auth/change-password"))
+        .header("Cookie", format!("kro_session={}", cookie.unwrap()))
+        .json(&json!({"current_password": current, "new_password": new}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status().as_u16(), 200);
+}
+
+/// The password change asked for at the first sign in is for the person
+/// at the browser. An API token the account was given before, as the
+/// bootstrap token of the first admin, keeps working through it. A later
+/// change revokes the tokens.
+#[tokio::test]
+async fn the_token_of_an_account_that_must_change_its_password_works_until_a_later_change() {
+    let srv = spawn_server().await;
+    add_user(&srv, "first", "first-password-1", "admin", true).await;
+    let (token, _) = add_token(&srv, "u-first", "bootstrap").await;
+
+    assert_eq!(experiments_status(&srv.base, &token).await, 200);
+    sign_in_and_change(&srv.base, "first", "first-password-1", "first-password-2").await;
+    assert_eq!(
+        experiments_status(&srv.base, &token).await,
+        200,
+        "the first change keeps the token"
+    );
+    sign_in_and_change(&srv.base, "first", "first-password-2", "first-password-3").await;
+    assert_eq!(
+        experiments_status(&srv.base, &token).await,
+        401,
+        "a later change revokes the token"
+    );
+}
+
 /// Admin password reset: a user locked out (password unknown — the demo
 /// seed's bob-drift case) gets a one-time password forced through the
 /// must_change flow, then changes to a permanent one.
