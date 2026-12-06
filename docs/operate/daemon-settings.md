@@ -49,8 +49,11 @@ For labs and tests only, never in production:
 
 The first start of an empty database can take `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`
 (12 characters or more) and `KRONIKA_BOOTSTRAP_TOKEN` (`kro_` and 20
-characters or more). Both are ignored once a user exists. In production, run
-`tumultd create-admin` instead.
+characters or more). Both are ignored once a user exists. The `admin` user
+it makes must change the password at the first sign in; the bootstrap token
+keeps working through that first change. This works in production, as
+`tumultd create-admin` does. Remove both settings once you have your own
+users.
 
 ### Listeners and the lake
 
@@ -122,12 +125,18 @@ A new webhook gets only the events that come after it is made.
 - `event` names a step of the audit trail of a run, the same as on the
   Events page. A step that sets the state of a run has the name of the
   state it ended in, such as `passed`, `deviated`, `failed`, `aborted`,
-  `rejected` or `expired`. Other steps have names
-  such as `requested`, `requested_context`, `approved`, `enqueued`,
-  `dispatch_queued`, `validating`, `consumed`, `started`,
-  `stop_requested`, `rollback_started` and `execution_failed`.
+  `rejected` or `expired`.
+- These are all the event names: `enqueued`, `requested`,
+  `requested_context`, `approved`, `gate_veto`, `overridden`,
+  `dispatch_queued`, `dispatch_refused`, `validating`, `consumed`,
+  `started`, `campaign_started`, `stop_requested`, `stopping`,
+  `execution_failed`, `orphan_detected`, `rollback_started`,
+  `rollback_completed`, `rollback_failed`, `rollback_pending`, `passed`,
+  `deviated`, `failed`, `aborted`, `rejected` and `expired`.
 - `events` of the webhook keeps only the names it lists. An empty list
-  sends every event. Copy the names from the Events page.
+  sends every event. A name not in the list above is refused with a 422
+  that lists the known names; `GET /api/webhooks` gives them as
+  `known_events`, and the Webhooks page shows them under the form.
 - `actor` is who made the step, or `null`. `detail` is text or `null`;
   for some events, such as `requested_context`, the text is JSON.
 
