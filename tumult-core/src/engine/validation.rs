@@ -403,9 +403,13 @@ fn validate_recovery(experiment: &Experiment) -> Result<(), EngineError> {
         .filter(|rto_target_s| *rto_target_s > recovery.window_s)
     {
         tracing::warn!(
+            name: "recovery.window.shorter_than_rto",
             rto_target_s,
             window_s = recovery.window_s,
-            "recovery.window.shorter_than_rto"
+            "the recovery window of {} s is shorter than rto_target_s of {rto_target_s} s: a \
+             run that recovers after the window breaches its RTO; make recovery.window_s at \
+             least as long",
+            recovery.window_s
         );
     }
     Ok(())

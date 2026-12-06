@@ -21,6 +21,13 @@ pub enum JournalError {
     /// A journal is already at the path, and the output keeps it.
     #[error("journal already exists: {}", .0.display())]
     Exists(std::path::PathBuf),
+    /// The folder the journal goes into is not there.
+    #[error(
+        "the folder {} of the journal does not exist: make it first, or choose a different \
+         journal path",
+        .0.display()
+    )]
+    NoFolder(std::path::PathBuf),
 }
 
 /// What a [`JournalOutput`] does with a journal that is already at its
@@ -80,7 +87,8 @@ impl JournalOutput {
     ///
     /// # Errors
     /// Returns an error for a non-file destination or an unwritable parent,
-    /// and [`JournalError::Exists`] for a journal at `path` that `existing`
+    /// [`JournalError::NoFolder`] for a parent that is not there, and
+    /// [`JournalError::Exists`] for a journal at `path` that `existing`
     /// refuses to replace.
     pub fn prepare(path: &Path, existing: ExistingJournal) -> Result<Self, JournalError> {
         match std::fs::symlink_metadata(path) {
@@ -102,6 +110,9 @@ impl JournalOutput {
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
+        if !parent.is_dir() {
+            return Err(JournalError::NoFolder(parent.to_path_buf()));
+        }
         Ok(Self {
             file: tempfile::NamedTempFile::new_in(parent)?,
             destination: path.to_path_buf(),
@@ -468,6 +479,31 @@ mod tests {
             .unwrap();
 
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "the second run");
+    }
+
+    #[test]
+    fn an_output_in_a_folder_that_is_not_there_names_the_folder() {
+        let dir = TempDir::new().unwrap();
+        let folder = dir.path().join("newdir").join("sub");
+        let path = folder.join("journal.toon");
+
+        let refused = JournalOutput::prepare(&path, ExistingJournal::Refuse);
+
+        assert!(
+            matches!(&refused, Err(JournalError::NoFolder(at)) if at == &folder),
+            "{:?}",
+            refused.err()
+        );
+        let message = refused.err().unwrap().to_string();
+        assert_eq!(
+            message,
+            format!(
+                "the folder {} of the journal does not exist: make it first, or choose a \
+                 different journal path",
+                folder.display()
+            )
+        );
+        assert!(!dir.path().join("newdir").exists(), "nothing was made");
     }
 
     #[test]
