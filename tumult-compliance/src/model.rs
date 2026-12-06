@@ -14,6 +14,9 @@ pub enum TemplateKind {
     DrTest,
     /// R5: one manual DR exercise, for an auditor.
     DrExercise,
+    /// R6: the testing year of one critical or important function, for
+    /// the management body.
+    TestingYear,
 }
 
 impl TemplateKind {
@@ -26,6 +29,7 @@ impl TemplateKind {
             Self::EvidencePack => "R2",
             Self::DrTest => "R4",
             Self::DrExercise => "R5",
+            Self::TestingYear => "R6",
         }
     }
 }
@@ -299,5 +303,6 @@ mod tests {
         assert_eq!(TemplateKind::EvidencePack.code(), "R2");
         assert_eq!(TemplateKind::DrTest.code(), "R4");
         assert_eq!(TemplateKind::DrExercise.code(), "R5");
+        assert_eq!(TemplateKind::TestingYear.code(), "R6");
     }
 }
