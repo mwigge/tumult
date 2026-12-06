@@ -13,11 +13,20 @@ pub(crate) fn import(file: PathBuf, label: Option<String>) -> Result<()> {
     let summary = ManualImporter::new(&writer)
         .import_file(&file, label)
         .with_context(|| format!("import {}", file.display()))?;
-    println!(
-        "imported {} rows as {} (batch {})",
-        summary.rows, summary.format, summary.batch_id
-    );
+    println!("{}", import_line(&summary));
     Ok(())
+}
+
+/// What `tumultd import` prints for `summary`: a journal holds one run,
+/// a CSV file span rows.
+fn import_line(summary: &tumult_ingest::ImportSummary) -> String {
+    let batch = &summary.batch_id;
+    match (summary.format, summary.rows) {
+        ("json", 0) => format!("the store holds the run of the journal already (batch {batch})"),
+        ("json", _) => format!("imported 1 run from the journal (batch {batch})"),
+        (_, 1) => format!("imported 1 span row from the CSV file (batch {batch})"),
+        (_, rows) => format!("imported {rows} span rows from the CSV file (batch {batch})"),
+    }
 }
 
 /// Current time as epoch nanoseconds (row timestamps).
@@ -376,6 +385,36 @@ mod tests {
         let garbage = dir.path().join("notes.txt");
         std::fs::write(&garbage, "plain text without commas\n").unwrap();
         assert!(import(garbage, None).is_err());
+    }
+
+    #[test]
+    fn the_import_line_counts_the_run_of_a_journal_and_the_rows_of_a_csv() {
+        let summary = |format, rows| tumult_ingest::ImportSummary {
+            batch_id: "b-1".into(),
+            format,
+            rows,
+        };
+        assert_eq!(
+            import_line(&summary("json", 1)),
+            "imported 1 run from the journal (batch b-1)"
+        );
+        // Before a journal was stored as its run, its rows were its spans.
+        assert_eq!(
+            import_line(&summary("json", 7)),
+            "imported 1 run from the journal (batch b-1)"
+        );
+        assert_eq!(
+            import_line(&summary("json", 0)),
+            "the store holds the run of the journal already (batch b-1)"
+        );
+        assert_eq!(
+            import_line(&summary("csv", 1)),
+            "imported 1 span row from the CSV file (batch b-1)"
+        );
+        assert_eq!(
+            import_line(&summary("csv", 3)),
+            "imported 3 span rows from the CSV file (batch b-1)"
+        );
     }
 
     // -- enforce_bind_guard ----------------------------------------------------
