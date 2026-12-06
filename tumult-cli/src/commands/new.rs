@@ -162,15 +162,13 @@ fn cmd_new_interactive(out: Option<&Path>) -> Result<()> {
     // 6. Title.
     let title = prompt_default("Experiment title", &format!("{} — {}", action.name, target))?;
 
-    let request = ScaffoldRequest {
-        title,
-        plugin: action.plugin.clone(),
-        action: action.name.clone(),
+    let answers = Answers {
         args,
         target,
         probe,
+        title,
     };
-    let toon = build_experiment_toon(&request).map_err(|e| anyhow::anyhow!(e.to_string()))?;
+    let toon = picked_toon(action, answers)?;
 
     let out_path = out.map_or_else(
         || PathBuf::from(format!("{}.toon", action.name)),
@@ -178,6 +176,27 @@ fn cmd_new_interactive(out: Option<&Path>) -> Result<()> {
     );
     write_experiment(&out_path, &toon)?;
     Ok(())
+}
+
+/// The answers of the picker for one action.
+struct Answers {
+    args: IndexMap<String, String>,
+    target: String,
+    probe: ProbeSpec,
+    title: String,
+}
+
+/// The experiment the picker writes for `action` and `answers`, as TOON.
+fn picked_toon(action: &CatalogAction, answers: Answers) -> Result<String> {
+    let request = ScaffoldRequest {
+        title: answers.title,
+        plugin: action.plugin.clone(),
+        action: action.name.clone(),
+        args: answers.args,
+        target: answers.target,
+        probe: answers.probe,
+    };
+    build_experiment_toon(&request).map_err(|e| anyhow::anyhow!(e.to_string()))
 }
 
 /// Write the generated experiment, refusing to clobber an existing file, and

@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use indexmap::IndexMap;
+use tumult_authoring::script_args::{read_script_arguments, ScriptArgument};
 use tumult_authoring::{
     build_experiment_unvalidated, encode_experiment, AuthoringError, ProbeSpec, ScaffoldRequest,
 };
@@ -15,7 +16,6 @@ use tumult_core::types::{Activity, Provider};
 use tumult_plugin::discovery::DiscoveredPlugin;
 
 use crate::findings::{Failing, Findings, Gap, Stale, STALE_AFTER_DAYS};
-use crate::script_args::{read_script_arguments, ScriptArgument};
 use crate::types::RecommendationItem;
 
 /// What to check before an item that injects a fault.

@@ -8,7 +8,6 @@ mod findings;
 mod recommend;
 mod render;
 mod report;
-mod script_args;
 mod types;
 mod write;
 

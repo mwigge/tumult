@@ -13,11 +13,11 @@ const PREFIX: &str = "TUMULT_";
 
 /// One argument a script reads.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ScriptArgument {
+pub struct ScriptArgument {
     /// The name a step sets: the variable without `TUMULT_`, in lower case.
-    pub(crate) name: String,
+    pub name: String,
     /// Whether the script stops when the argument is not set.
-    pub(crate) required: bool,
+    pub required: bool,
 }
 
 /// The arguments of the script at `path`.
@@ -25,13 +25,14 @@ pub(crate) struct ScriptArgument {
 /// # Errors
 ///
 /// The error of the read when the file cannot be read.
-pub(crate) fn read_script_arguments(path: &Path) -> std::io::Result<Vec<ScriptArgument>> {
+pub fn read_script_arguments(path: &Path) -> std::io::Result<Vec<ScriptArgument>> {
     Ok(script_arguments(&std::fs::read_to_string(path)?))
 }
 
 /// The arguments `text` reads: the documented ones in the order of the
 /// header, then the others in the order the code first reads them.
-pub(crate) fn script_arguments(text: &str) -> Vec<ScriptArgument> {
+#[must_use]
+pub fn script_arguments(text: &str) -> Vec<ScriptArgument> {
     let mut names: Vec<String> = Vec::new();
     let mut required: Vec<String> = Vec::new();
     for line in text.lines() {

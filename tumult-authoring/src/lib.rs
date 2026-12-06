@@ -16,10 +16,12 @@
 //! - [`scaffold`] — the catalog-checked scaffold orchestration shared by the
 //!   REST authoring endpoint and the MCP scaffold tool (probe-kind catalog
 //!   entries are rejected in both).
+//! - [`script_args`] — the arguments a plugin script reads, from its text.
 
 pub mod builder;
 pub mod catalog;
 pub mod scaffold;
+pub mod script_args;
 pub mod templates;
 
 pub use builder::{
