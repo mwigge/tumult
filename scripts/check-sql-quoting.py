@@ -31,6 +31,9 @@ ALLOWED = {
     "scripts/lake-shapes/dump_shape.rs": (
         "writes the rows of a lake shape as the text of a SQL file; it runs no statement"
     ),
+    "tumult-lake/src/duckdb_store/value_text.rs": (
+        "prints a value of a query result as a person reads it; it builds no statement"
+    ),
 }
 
 SKIPPED_DIRS = {".git", "target", "node_modules"}

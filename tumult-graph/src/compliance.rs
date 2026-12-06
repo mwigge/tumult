@@ -8,7 +8,8 @@
 //! journal, because they do not depend on any run.
 
 use tumult_core::compliance::{
-    citation_of, run_requirement_id, Citation, ComplianceFramework, CITATIONS,
+    article_key, citation_of, requirement, run_requirement_id, Citation, ComplianceFramework,
+    Requirement, ARTICLES, CITATIONS, REQUIREMENTS,
 };
 use tumult_core::types::RegulatoryMapping;
 
@@ -22,11 +23,91 @@ pub fn compliance_article_id(framework: ComplianceFramework, control_id: &str) -
     format!("compliance:{}/{control}", framework.as_report_str())
 }
 
-/// Every compliance article node, one per registry citation. Deterministic and
-/// independent of any run — safe to upsert on every store open.
+/// Every compliance article node: one per registry citation, then one
+/// per article of the DORA requirement table the citations do not name
+/// (each DORA article, and each RTS 2024/1774 article the table has a row
+/// of). Deterministic and independent of any run — safe to upsert on
+/// every store open.
 #[must_use]
 pub fn compliance_article_nodes() -> Vec<Node> {
-    CITATIONS.iter().map(article_node).collect()
+    let mut nodes: Vec<Node> = CITATIONS.iter().map(article_node).collect();
+    for (control, title) in table_articles() {
+        let id = compliance_article_id(ComplianceFramework::Dora, &control);
+        if nodes.iter().all(|node| node.id != id) {
+            nodes.push(table_article_node(id, &control, title));
+        }
+    }
+    nodes
+}
+
+/// The articles of the requirement table as `(control, title)`: `Art. 5`
+/// for a DORA article, the cite of the row for an RTS 2024/1774 article.
+fn table_articles() -> Vec<(String, &'static str)> {
+    let dora = ARTICLES
+        .iter()
+        .filter(|(key, _)| key.chars().all(|c| c.is_ascii_digit()))
+        .map(|(key, title)| (format!("Art. {key}"), *title));
+    let rts = REQUIREMENTS
+        .iter()
+        .filter(|row| article_key(row.id) == Some(RTS_ARTICLE))
+        .map(|row| (row.cite.to_string(), row.title));
+    dora.chain(rts).collect()
+}
+
+/// The article key of the rows of the RTS 2024/1774.
+const RTS_ARTICLE: &str = "rts1774";
+
+/// The node of an article of the requirement table that no citation
+/// names. It carries the rows of the article; the strength of the
+/// evidence is a matter of each row.
+fn table_article_node(id: String, control: &str, title: &str) -> Node {
+    let rows: Vec<&str> = REQUIREMENTS
+        .iter()
+        .filter(|row| table_control(row.id).as_deref() == Some(control))
+        .map(|row| row.id)
+        .collect();
+    let source_url = REQUIREMENTS
+        .iter()
+        .find(|row| rows.contains(&row.id))
+        .map(Requirement::source_url);
+    Node {
+        id,
+        kind: NodeKind::ComplianceArticle,
+        label: format!("{} {control}", ComplianceFramework::Dora.as_report_str()),
+        attrs: serde_json::json!({
+            "framework": ComplianceFramework::Dora.as_report_str(),
+            "control_id": control,
+            "title": title,
+            "rows": rows,
+            "source_url": source_url,
+        }),
+    }
+}
+
+/// The control of the table article a registry id falls under: `Art. 5`
+/// for `dora.art5.2`, the cite of the row for an RTS row.
+fn table_control(id: &str) -> Option<String> {
+    let key = article_key(id)?;
+    if key != RTS_ARTICLE {
+        return Some(format!("Art. {key}"));
+    }
+    requirement(id).map(|row| row.cite.to_string())
+}
+
+/// The Star Map article node a registry id (or an old form of it) falls
+/// under: the node of its citation ([`citation_of`]) when the catalogue
+/// has one, else the node of its article of the requirement table.
+/// `None` when the id names nothing the table holds.
+#[must_use]
+pub fn requirement_article_id(id: &str) -> Option<String> {
+    if let Some(citation) = citation_of(id) {
+        return Some(compliance_article_id(
+            citation.framework,
+            citation.control_id,
+        ));
+    }
+    let control = table_control(id)?;
+    Some(compliance_article_id(ComplianceFramework::Dora, &control))
 }
 
 /// Build the [`Node`] for a single citation.
@@ -145,18 +226,93 @@ mod tests {
     #[test]
     fn every_citation_yields_a_node_with_required_attrs() {
         let nodes = compliance_article_nodes();
-        assert_eq!(nodes.len(), CITATIONS.len());
+        let (cited, table) = nodes.split_at(CITATIONS.len());
+        for (node, citation) in cited.iter().zip(CITATIONS) {
+            assert_eq!(
+                node.id,
+                compliance_article_id(citation.framework, citation.control_id)
+            );
+        }
         for node in &nodes {
             assert_eq!(node.kind, NodeKind::ComplianceArticle);
             assert!(node.id.starts_with("compliance:"));
-            for key in ["framework", "control_id", "strength", "source_url"] {
+            let table_node = table.iter().any(|t| t.id == node.id);
+            let keys: &[&str] = if table_node {
+                &["framework", "control_id", "rows", "source_url"]
+            } else {
+                &["framework", "control_id", "strength", "source_url"]
+            };
+            for key in keys {
                 assert!(
-                    node.attrs.get(key).is_some(),
+                    node.attrs.get(*key).is_some_and(|v| !v.is_null()),
                     "node {} missing attr {key}",
                     node.id
                 );
             }
         }
+        for node in table {
+            let rows = node.attrs["rows"].as_array().unwrap();
+            assert!(!rows.is_empty(), "{}", node.id);
+        }
+    }
+
+    /// G3: one node per article of the requirement table: each DORA
+    /// article, and each RTS 2024/1774 article it has a row of.
+    #[test]
+    fn every_article_of_the_requirement_table_has_a_node() {
+        let ids: Vec<String> = compliance_article_nodes()
+            .into_iter()
+            .map(|n| n.id)
+            .collect();
+        let unique: std::collections::BTreeSet<&String> = ids.iter().collect();
+        assert_eq!(unique.len(), ids.len(), "{ids:?}");
+        for (key, _) in tumult_core::compliance::ARTICLES {
+            let article = format!("compliance:DORA/Art.{key}");
+            if *key == "rts1774" {
+                continue;
+            }
+            assert!(ids.contains(&article), "{article}");
+        }
+        for row in tumult_core::compliance::REQUIREMENTS {
+            if row.article != "rts1774" {
+                continue;
+            }
+            let article = compliance_article_id(ComplianceFramework::Dora, row.cite);
+            assert!(ids.contains(&article), "{article}");
+        }
+    }
+
+    /// A node of the table lists the rows of its article and no other.
+    #[test]
+    fn a_table_article_node_lists_the_rows_of_its_article() {
+        let rows = |id: &str| {
+            let nodes = compliance_article_nodes();
+            let node = nodes.into_iter().find(|n| n.id == id).unwrap();
+            node.attrs["rows"].clone()
+        };
+        assert_eq!(
+            rows("compliance:DORA/Art.5"),
+            serde_json::json!(["dora.art5.2"])
+        );
+        assert_eq!(
+            rows("compliance:DORA/RTS2024/1774Art.40"),
+            serde_json::json!(["rts1774.art40"])
+        );
+    }
+
+    #[test]
+    fn a_row_id_falls_under_the_node_of_its_paragraph_or_article() {
+        for (id, node) in [
+            ("dora.art24.6", "compliance:DORA/Art.24(6)"),
+            ("dora.art25.1", "compliance:DORA/Art.25"),
+            ("dora.art5.2", "compliance:DORA/Art.5"),
+            ("dora.art11.6a", "compliance:DORA/Art.11"),
+            ("dora.art28", "compliance:DORA/Art.28"),
+            ("rts1774.art25", "compliance:DORA/RTS2024/1774Art.25"),
+        ] {
+            assert_eq!(requirement_article_id(id).as_deref(), Some(node), "{id}");
+        }
+        assert_eq!(requirement_article_id("dora.art99"), None);
     }
 
     #[test]

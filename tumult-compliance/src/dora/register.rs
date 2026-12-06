@@ -30,7 +30,7 @@ use std::fmt;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
-use tumult_core::compliance::{check_entity_id, lei_is_valid, EntityProfile};
+use tumult_core::compliance::{check_entity_id, check_reference, lei_is_valid, EntityProfile};
 use tumult_core::types::canonical_kind;
 use tumult_lake::{IctFunction, IctFunctionService, IctLegalEntity, IctRegister, PlannedTest};
 
@@ -412,10 +412,31 @@ pub struct OrgCounts {
 /// org tree (units and assignments) and the function register. The check
 /// of `tumult org check` and `POST /api/org`.
 ///
+/// The rows a function declares must be known to the requirement
+/// registry, in its id or an old one. Only the check of an org file
+/// refuses one: the daemon still reads a stored file that holds one.
+fn check_declared(register: &Register) -> Result<(), RegisterError> {
+    for function in &register.ict.functions {
+        if let Some(e) = function
+            .declared
+            .iter()
+            .find_map(|id| check_reference(id).err())
+        {
+            return invalid(format!(
+                "function '{}': declared: {e}",
+                function.function_id
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// # Errors
-/// As [`parse`]: the first fault of the tree or of the register.
+/// As [`parse`]: the first fault of the tree or of the register, and a
+/// declared row the requirement registry does not know.
 pub fn check_org_file(text: &str) -> Result<OrgCounts, RegisterError> {
     let (register, org) = parse_with_tree(text)?;
+    check_declared(&register)?;
     let functions: BTreeSet<&str> = register
         .ict
         .functions
@@ -692,6 +713,25 @@ score:
             fault.contains("duplicate or invalid node name 'platform'"),
             "{fault}"
         );
+    }
+
+    /// `tumult org check` and `POST /api/org` check the rows a function
+    /// declares: an unknown id is refused with the id it is read as, an
+    /// old id passes. The daemon still reads a stored file with one.
+    #[test]
+    fn a_declared_row_id_is_checked_with_a_hint_and_an_old_id_passes() {
+        let declared = |ids: &str| ORG.replace("declared: [dora.art28.8]", ids);
+        assert!(check_org_file(&declared("declared: [dora.art28.8, dora.art11.6a]")).is_ok());
+        let wrong = declared("declared: [dora.art28.8, dora.art28.9]");
+        let fault = check_org_file(&wrong).unwrap_err().to_string();
+        assert!(
+            fault.contains(
+                "function 'cif-0042': declared: 'dora.art28.9' is not a requirement id of \
+                 the DORA registry; did you mean 'dora.art28'?"
+            ),
+            "{fault}"
+        );
+        assert!(parse(&wrong).is_ok(), "the daemon still reads it");
     }
 
     /// The demo deployment's org file: three functions, and a critical

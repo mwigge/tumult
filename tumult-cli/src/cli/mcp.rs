@@ -30,8 +30,9 @@ pub(crate) enum McpAction {
         /// mapped to the `operator` role)
         #[arg(long)]
         token: Option<String>,
-        /// Path to a TOML auth config file granting per-token roles (viewer /
-        /// operator). Overrides --token; sets `TUMULT_MCP_AUTH_CONFIG`.
+        /// Path to a TOML auth config file granting per-token roles (viewer,
+        /// operator, approver or admin). Overrides --token; sets
+        /// `TUMULT_MCP_AUTH_CONFIG`. A file that cannot be read stops the start.
         #[arg(long)]
         auth_config: Option<std::path::PathBuf>,
     },

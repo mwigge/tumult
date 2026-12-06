@@ -56,10 +56,19 @@ pub(super) fn recommendation_schema() -> Value {
             "score": { "type": "number", "description": "Composite score (product of the documented factors)." },
             "reasons": {
                 "type": "array",
-                "description": "One human-readable reason per scoring factor.",
+                "description": "One human-readable reason per scoring factor, and a last one that starts with `fits:` and says why the fault fits the service.",
                 "items": { "type": "string" },
             },
         },
+    })
+}
+
+/// Schema for the hint of a fault catalog with no script plugin, shared by
+/// the coverage-gap and recommendation schemas.
+pub(super) fn catalog_hint_schema() -> Value {
+    json!({
+        "type": "string",
+        "description": "Present only when no script plugin was found: the folders looked in, and any discovery warning.",
     })
 }
 

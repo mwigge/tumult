@@ -57,6 +57,17 @@ Each argument reaches the script as an environment variable:
 native step names `plugin`, `function` and `arguments` the same way, with
 `type: native`; its arguments stay JSON values.
 
+A native function checks the type of each argument it reads. Write a
+number without quotes, `replicas: 3` and not `replicas: "3"`. A `${...}`
+placeholder always gives text, so it cannot fill a number argument of a
+native step. A value of the wrong type, or a number out of range, stops the
+step with an error that names the argument, the type it wants and the value
+it got:
+
+```text
+invalid argument `replicas`: expected a whole number from -2147483648 to 2147483647, got the text "3"
+```
+
 ## Where Tumult finds script plugins
 
 Tumult looks in these folders, in this order. When two plugins have the
@@ -65,6 +76,10 @@ same name, the first one wins.
 1. `./plugins/` in the folder where you run `tumult`
 2. `~/.tumult/plugins/`
 3. each folder in `TUMULT_PLUGIN_PATH` (separate them with `:`)
+
+The bundled script plugins also need the folder `lib` next to them, with
+the checks they share. Copy it with them: see
+[shared checks](authoring-guide.md#shared-checks).
 
 Native plugins are always there. `tumult discover` lists both kinds:
 

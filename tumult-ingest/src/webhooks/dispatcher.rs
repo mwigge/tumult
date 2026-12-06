@@ -4,13 +4,40 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use tumult_lake::{Store, WebhookDeadLetter, WebhookRow};
 
-use super::policy::{hmac_sha256_hex, validate_webhook_url};
+use super::policy::{env_flag, hmac_sha256_hex, validate_webhook_url};
+use super::resolve::{refusal_reason, GuardedResolver, HostLookup, SystemLookup};
 use super::{endpoint_budget_from_env, max_attempts_from_env};
 use crate::{daemon_metrics, IngestWriter};
+
+/// The HTTP client of the deliveries: a 2 s timeout per request, no
+/// redirects, names looked up by `lookup`, and every address checked
+/// against the address rule unless `TUMULTD_WEBHOOK_ALLOW_LOCAL` is set.
+/// While the rule is on, the client uses no proxy from the environment: a
+/// proxy would look up the name itself, past the check.
+///
+/// # Errors
+/// Returns an error if the client cannot be built.
+pub fn delivery_client(lookup: Arc<dyn HostLookup>) -> Result<reqwest::Client, String> {
+    let allow_local = env_flag("TUMULTD_WEBHOOK_ALLOW_LOCAL");
+    let builder = reqwest::Client::builder()
+        .timeout(Duration::from_secs(2))
+        .redirect(reqwest::redirect::Policy::none())
+        .dns_resolver(Arc::new(GuardedResolver {
+            lookup,
+            allow_local,
+        }));
+    let builder = if allow_local {
+        builder
+    } else {
+        builder.no_proxy()
+    };
+    builder.build().map_err(|e| e.to_string())
+}
 
 /// Per-endpoint retry/backoff state, held by the dispatcher across ticks.
 #[derive(Clone, Copy, Default)]
@@ -34,15 +61,13 @@ pub struct Dispatcher {
 
 impl Dispatcher {
     /// From the environment (`TUMULTD_WEBHOOK_MAX_ATTEMPTS`,
-    /// `TUMULTD_WEBHOOK_ENDPOINT_BUDGET_S`) with a 2s per-request timeout.
+    /// `TUMULTD_WEBHOOK_ENDPOINT_BUDGET_S`) with the [`delivery_client`] of
+    /// the system resolver.
     ///
     /// # Errors
     /// Returns an error if the HTTP client cannot be built.
     pub fn from_env() -> Result<Self, String> {
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(2))
-            .build()
-            .map_err(|e| e.to_string())?;
+        let client = delivery_client(Arc::new(SystemLookup))?;
         Ok(Self::new(
             client,
             max_attempts_from_env(),
@@ -175,10 +200,6 @@ async fn dispatch_one(
     failures: u32,
     max_attempts: u32,
 ) -> Result<DispatchOutcome, String> {
-    if let Err(reason) = validate_webhook_url(&hook.url) {
-        tracing::warn!(webhook = %hook.id, error = %reason, "webhook URL fails the SSRF policy; skipping");
-        return Ok(DispatchOutcome::default());
-    }
     let reader = Store::at(db_path).read_only().map_err(|e| e.to_string())?;
     let cursor = reader
         .webhook_cursor(&hook.id)
@@ -290,7 +311,8 @@ async fn dispatch_one(
 
 /// POST one signed payload; `Err(reason)` on rejection or transport failure
 /// (already logged). Retries are the dispatcher's cross-tick backoff, not a
-/// hot loop here.
+/// hot loop here. A URL the address rule refuses, and a redirect answer,
+/// are failed deliveries too.
 ///
 /// Three headers ride along: `X-Tumult-Signature` stays the body-only HMAC
 /// (receivers built before the timestamp scheme verify it unchanged), while
@@ -303,6 +325,10 @@ async fn post_signed(
     hook: &WebhookRow,
     body: &str,
 ) -> Result<(), String> {
+    if let Err(reason) = validate_webhook_url(&hook.url) {
+        tracing::warn!(webhook = %hook.id, error = %reason, "webhook URL fails the address rule; not delivered");
+        return Err(reason);
+    }
     let timestamp_s = crate::now_ns() / 1_000_000_000;
     let signature = format!("sha256={}", hmac_sha256_hex(&hook.secret, body));
     let signature_v2 = format!(
@@ -320,14 +346,23 @@ async fn post_signed(
         .await;
     match result {
         Ok(resp) if resp.status().is_success() => Ok(()),
+        Ok(resp) if resp.status().is_redirection() => {
+            let reason = format!(
+                "the receiver answered with a redirect (HTTP {}); webhooks do not follow redirects",
+                resp.status()
+            );
+            tracing::warn!(webhook = %hook.id, status = %resp.status(), "webhook delivery answered with a redirect");
+            Err(reason)
+        }
         Ok(resp) => {
             let reason = format!("rejected: HTTP {}", resp.status());
             tracing::warn!(webhook = %hook.id, status = %resp.status(), "webhook delivery rejected");
             Err(reason)
         }
         Err(e) => {
-            tracing::warn!(webhook = %hook.id, error = %e, "webhook delivery failed");
-            Err(e.to_string())
+            let reason = refusal_reason(&e).unwrap_or_else(|| e.to_string());
+            tracing::warn!(webhook = %hook.id, error = %reason, "webhook delivery failed");
+            Err(reason)
         }
     }
 }

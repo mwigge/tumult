@@ -9,7 +9,9 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use tumult_plugin::native::{arg_num, arg_str, NativeArgs, NativeError, NativeExecutor};
+use tumult_plugin::native::{
+    arg_num, arg_opt_str, arg_str, NativeArgs, NativeError, NativeExecutor,
+};
 
 use crate::config::{AuthMethod, HostKeyPolicy, SshConfig};
 use crate::session::SshSession;
@@ -48,12 +50,9 @@ impl NativeExecutor for SshExecutor {
 /// an absent argument yields the crate's secure default
 /// ([`HostKeyPolicy::Verify`]).
 fn parse_host_key_policy(args: &NativeArgs) -> Result<HostKeyPolicy, NativeError> {
-    let Some(value) = args.get("host_key_policy") else {
+    let Some(value) = arg_opt_str(args, "host_key_policy")? else {
         return Ok(HostKeyPolicy::default());
     };
-    let value = value
-        .as_str()
-        .ok_or_else(|| NativeError::invalid_argument("host_key_policy", "expected a string"))?;
     match value {
         "verify" => Ok(HostKeyPolicy::Verify),
         "trust-on-first-use" => Ok(HostKeyPolicy::TrustOnFirstUse),
@@ -73,13 +72,10 @@ fn parse_host_key_policy(args: &NativeArgs) -> Result<HostKeyPolicy, NativeError
 /// the key at `key_file` when given, otherwise the SSH agent.
 fn build_config(args: &NativeArgs) -> Result<SshConfig, NativeError> {
     let host = arg_str(args, "host")?;
-    let port = arg_num::<u16>(args, "port").unwrap_or(22);
+    let port = arg_num::<u16>(args, "port")?.unwrap_or(22);
     let user = arg_str(args, "user")?;
 
-    let key_path = args
-        .get("key_file")
-        .and_then(serde_json::Value::as_str)
-        .map(PathBuf::from);
+    let key_path = arg_opt_str(args, "key_file")?.map(PathBuf::from);
 
     let auth = if let Some(key_path) = key_path {
         AuthMethod::Key {
@@ -252,5 +248,51 @@ mod tests {
         args.remove("host");
         let err = build_config(&args).unwrap_err();
         assert!(matches!(err, NativeError::MissingArgument { .. }));
+    }
+
+    /// The error of `build_config` when `key` holds `value`.
+    fn error_with(key: &str, value: serde_json::Value) -> String {
+        let mut args = base_args();
+        args.insert(key.into(), value);
+        let Err(err) = build_config(&args) else {
+            panic!("{key} of the wrong type must be refused, not used");
+        };
+        assert!(
+            matches!(err, NativeError::InvalidArgument { .. }),
+            "expected InvalidArgument, got: {err:?}"
+        );
+        err.to_string()
+    }
+
+    #[test]
+    fn a_port_written_as_text_is_refused_and_not_replaced_by_22() {
+        assert_eq!(
+            error_with("port", serde_json::json!("2222")),
+            "invalid argument `port`: expected a whole number from 0 to 65535, got the text \"2222\""
+        );
+    }
+
+    #[test]
+    fn a_port_out_of_range_is_refused_and_not_replaced_by_22() {
+        assert_eq!(
+            error_with("port", serde_json::json!(70_000)),
+            "invalid argument `port`: expected a whole number from 0 to 65535, got 70000"
+        );
+    }
+
+    #[test]
+    fn a_key_file_that_is_not_text_is_refused_and_not_replaced_by_the_agent() {
+        assert_eq!(
+            error_with("key_file", serde_json::json!(42)),
+            "invalid argument `key_file`: expected text, got 42"
+        );
+    }
+
+    #[test]
+    fn a_host_key_policy_that_is_not_text_names_the_value_given() {
+        assert_eq!(
+            error_with("host_key_policy", serde_json::json!(true)),
+            "invalid argument `host_key_policy`: expected text, got true"
+        );
     }
 }

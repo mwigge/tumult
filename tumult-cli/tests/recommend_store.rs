@@ -76,7 +76,8 @@ fn lake(dir: &Path, name: &str, runs: &[(&str, ExperimentStatus, i64)]) -> PathB
     path
 }
 
-/// A script plugin `name` with the actions `actions` in `dir/plugins`.
+/// A script plugin `name` with the actions `actions` in `dir/plugins`, each
+/// with the script its manifest names.
 fn plugin(dir: &Path, name: &str, actions: &[&str]) {
     let manifest = ScriptPluginManifest {
         name: name.to_string(),
@@ -99,6 +100,9 @@ fn plugin(dir: &Path, name: &str, actions: &[&str]) {
         toon_format::encode_default(&manifest).unwrap(),
     )
     .unwrap();
+    for action in actions {
+        std::fs::write(root.join(format!("{action}.sh")), "true\n").unwrap();
+    }
 }
 
 fn items(advice: &Value) -> &Vec<Value> {

@@ -3,7 +3,7 @@ use super::report::SmokeReport;
 use crate::engine::{execute, RunContext};
 use crate::faults::FaultTargetResponse;
 use crate::model::AgenticError;
-use crate::scenarios::bundled_packs;
+use crate::scenarios::{bundled_packs, ScenarioPack};
 
 /// Fixed seed so local scenario-pack runs are reproducible.
 const SCENARIO_PACK_SEED: u64 = 0x5eed;
@@ -31,14 +31,51 @@ struct PackHeadline {
 /// Returns [`AgenticError::InvalidConfig`] when the scenario pack is unknown,
 /// or propagates [`AgenticError`] from fault application.
 pub fn run_scenario_pack_smoke(scenario_pack: &str) -> Result<SmokeReport, AgenticError> {
-    let pack = bundled_packs()
+    let pack = find_pack(scenario_pack)?;
+    let target_type = pack.supported_adapters.first().copied().unwrap_or("http");
+    run_pack(&pack, target_type)
+}
+
+/// Run one bundled scenario pack, as [`run_scenario_pack_smoke`] does, on
+/// `target`: one of the adapters the pack lists. The run and its report
+/// record that target.
+///
+/// # Errors
+///
+/// Returns [`AgenticError::InvalidConfig`] when the scenario pack is unknown
+/// or does not fit `target`, or propagates [`AgenticError`] from fault
+/// application.
+pub fn run_scenario_pack_on(
+    scenario_pack: &str,
+    target: &str,
+) -> Result<SmokeReport, AgenticError> {
+    let pack = find_pack(scenario_pack)?;
+    let Some(target_type) = pack
+        .supported_adapters
+        .iter()
+        .copied()
+        .find(|t| *t == target)
+    else {
+        return Err(AgenticError::InvalidConfig(format!(
+            "adapter '{target}' does not fit scenario pack {scenario_pack}; it fits {}",
+            pack.supported_adapters.join(", ")
+        )));
+    };
+    run_pack(&pack, target_type)
+}
+
+/// The bundled pack named `scenario_pack`.
+fn find_pack(scenario_pack: &str) -> Result<ScenarioPack, AgenticError> {
+    bundled_packs()
         .into_iter()
         .find(|pack| pack.name == scenario_pack)
         .ok_or_else(|| {
             AgenticError::InvalidConfig(format!("unknown scenario pack: {scenario_pack}"))
-        })?;
+        })
+}
 
-    let target_type = pack.supported_adapters.first().copied().unwrap_or("http");
+/// Run `pack` on `target_type` through the real fault-execution engine.
+fn run_pack(pack: &ScenarioPack, target_type: &str) -> Result<SmokeReport, AgenticError> {
     let headline = pack_headline(pack.name);
     let baseline = pack_baseline(pack.name);
 

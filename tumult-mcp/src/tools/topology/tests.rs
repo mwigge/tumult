@@ -339,6 +339,76 @@ fn the_pick_prefers_a_plugin_function_no_stored_run_tested() {
 }
 
 #[test]
+fn recommend_names_each_service_that_no_fault_fits_and_picks_nothing_for_it() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let _env = crate::tools::test_support::catalog_guard(dir.path(), &[("p", &["do_thing"])]);
+    let db = seed_broken_thing_store(dir.path());
+    let with_island = format!("{TOPOLOGY_TOML}\n[[service]]\nname = \"island\"\n");
+    topology_import(&db, Some(&with_island), None).unwrap();
+
+    let report = recommend_injection(&db, Some("dora"), Some(500)).unwrap();
+
+    let recs = report.structured["recommendations"].as_array().unwrap();
+    assert!(!recs.is_empty());
+    assert!(recs.iter().all(|rec| rec["service_id"] != "svc:island"));
+    assert_eq!(
+        report.structured["no_fit"],
+        serde_json::json!([{
+            "service_id": "svc:island",
+            "reason": "no stored run used a plugin on it, its name and tier match no plugin, \
+                       and it has no depends_on link",
+        }])
+    );
+    assert!(
+        report.text.contains(
+            "\nno fault in the catalog fits 1 service:\n   - svc:island: no stored run used"
+        ),
+        "{}",
+        report.text
+    );
+    assert!(!report.structured.contains_key("hint"));
+}
+
+#[test]
+fn recommend_picks_the_plugin_a_stored_run_used_on_the_service_and_says_so() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let _env = crate::tools::test_support::catalog_guard(dir.path(), &[("p", &["do_thing"])]);
+    let db = seed_broken_thing_store(dir.path());
+
+    for (action, reasons) in recommended(&db) {
+        assert_eq!(action, "p::do_thing");
+        assert!(
+            reasons.contains(&"fits: a stored run used p on svc:db".to_string()),
+            "{reasons:?}"
+        );
+    }
+}
+
+#[test]
+fn recommend_without_script_plugins_says_where_plugins_are_looked_for() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let _env = crate::tools::test_support::catalog_guard(dir.path(), &[]);
+    let db = seed_broken_thing_store(dir.path());
+
+    let report = recommend_injection(&db, Some("dora"), Some(3)).unwrap();
+
+    let hint = report.structured["hint"].as_str().expect("a hint");
+    assert!(
+        hint.starts_with("hint: no script plugin found in "),
+        "{hint}"
+    );
+    assert!(
+        hint.contains(&dir.path().join("catalog").display().to_string()),
+        "{hint}"
+    );
+    assert!(
+        report.text.ends_with(&format!("{hint}\n")),
+        "{}",
+        report.text
+    );
+}
+
+#[test]
 fn import_via_nonexistent_path_errors_cleanly() {
     let dir = tempfile::TempDir::new().unwrap();
     let db = empty_store(dir.path());

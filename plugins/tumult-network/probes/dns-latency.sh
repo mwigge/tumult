@@ -1,6 +1,8 @@
 #!/bin/sh
 # Probe: measure DNS resolution time in milliseconds
-# Outputs: resolution time as integer ms, or "error" if resolution fails
+# Outputs: resolution time as integer ms. A lookup that gives no time, such
+# as one with no reply, fails the probe: a message on stderr and nothing on
+# stdout.
 #
 # Environment variables:
 #   TUMULT_TARGET_HOST  - Hostname to resolve (required)
@@ -14,6 +16,11 @@ DNS_SERVER="${TUMULT_DNS_SERVER:-}"
 validate_host "TUMULT_TARGET_HOST" "${TARGET}"
 [ -z "${DNS_SERVER}" ] || validate_host "TUMULT_DNS_SERVER" "${DNS_SERVER}"
 
+lookup_failed() {
+    echo "error: the DNS lookup of ${TARGET} failed" >&2
+    exit 1
+}
+
 if command -v dig >/dev/null 2>&1; then
     if [ -n "${DNS_SERVER}" ]; then
         RESULT=$(dig +noall +stats "${TARGET}" "@${DNS_SERVER}" 2>/dev/null | awk '/Query time:/ {print $4}')
@@ -24,9 +31,9 @@ elif command -v nslookup >/dev/null 2>&1; then
     # nslookup doesn't report timing; measure wall-clock time
     START=$(date +%s%N 2>/dev/null || echo "0")
     if [ -n "${DNS_SERVER}" ]; then
-        nslookup "${TARGET}" "${DNS_SERVER}" >/dev/null 2>&1
+        nslookup "${TARGET}" "${DNS_SERVER}" >/dev/null 2>&1 || lookup_failed
     else
-        nslookup "${TARGET}" >/dev/null 2>&1
+        nslookup "${TARGET}" >/dev/null 2>&1 || lookup_failed
     fi
     END=$(date +%s%N 2>/dev/null || echo "0")
     if [ "${START}" != "0" ] && [ "${END}" != "0" ]; then
@@ -42,8 +49,7 @@ else
 fi
 
 if [ -z "${RESULT}" ] || [ "${RESULT}" = "error" ]; then
-    echo "error"
-    exit 1
+    lookup_failed
 fi
 
 echo "${RESULT}"

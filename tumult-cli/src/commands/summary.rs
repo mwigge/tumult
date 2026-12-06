@@ -74,6 +74,7 @@ fn not_met(verdict: &NfrVerdict) -> String {
 }
 
 /// The line about a load: what it measured in all, and whether it was cut.
+/// A load that measured no request has no rate, latency or error rate.
 pub(super) fn load(load: &LoadResult) -> String {
     let thresholds = if load.thresholds_met {
         "met"
@@ -86,9 +87,19 @@ pub(super) fn load(load: &LoadResult) -> String {
         ""
     };
     format!(
-        "Load ({}): {} requests, {}, p50 {}, p95 {}, p99 {}, error rate {}, \
-         thresholds {thresholds}{cut}\n",
+        "Load ({}): {}, thresholds {thresholds}{cut}\n",
         load.tool,
+        measured(load)
+    )
+}
+
+/// What a load measured, or that it measured no request.
+fn measured(load: &LoadResult) -> String {
+    if load.total_requests == 0 {
+        return "no requests measured".to_string();
+    }
+    format!(
+        "{} requests, {}, p50 {}, p95 {}, p99 {}, error rate {}",
         load.total_requests,
         rate(load.throughput_rps),
         latency(load.latency_p50_ms),

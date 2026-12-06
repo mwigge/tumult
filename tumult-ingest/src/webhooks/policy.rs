@@ -3,12 +3,18 @@
 
 use hmac::{Hmac, KeyInit, Mac};
 
-fn env_flag(key: &str) -> bool {
+pub(super) fn env_flag(key: &str) -> bool {
     std::env::var(key).is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
 }
 
+/// The reason given when the address rule refuses a webhook.
+pub(super) const LOCAL_REFUSED: &str =
+    "loopback, private and link-local addresses are not allowed (TUMULTD_WEBHOOK_ALLOW_LOCAL=1 permits them)";
+
 /// Validate a webhook URL against the SSRF policy (env-flag driven; see the
-/// module docs).
+/// module docs). This checks the URL as written: the scheme, an address in
+/// the URL and the `localhost` names. Other names are checked when a
+/// delivery looks them up.
 ///
 /// # Errors
 /// Returns a human-readable reason when the URL is not acceptable.
@@ -40,22 +46,34 @@ fn validate_url_with(url: &str, allow_insecure: bool, allow_local: bool) -> Resu
     let bare = host.trim_start_matches('[').trim_end_matches(']');
     if let Ok(ip) = bare.parse::<std::net::IpAddr>() {
         if !allow_local && is_local(ip) {
-            return Err(
-                "loopback, private and link-local addresses are not allowed (TUMULTD_WEBHOOK_ALLOW_LOCAL=1 permits them)"
-                    .into(),
-            );
+            return Err(LOCAL_REFUSED.into());
         }
+    }
+    if !allow_local && is_localhost_name(bare) {
+        return Err(LOCAL_REFUSED.into());
     }
     Ok(())
 }
 
+/// `localhost` and the names under it always mean this machine (RFC 6761).
+/// The URL parser has lowercased the name already.
+fn is_localhost_name(host: &str) -> bool {
+    let name = host.strip_suffix('.').unwrap_or(host);
+    name == "localhost" || name.ends_with(".localhost")
+}
+
 /// Loopback, unspecified, private, or link-local address.
-fn is_local(ip: std::net::IpAddr) -> bool {
+pub(super) fn is_local(ip: std::net::IpAddr) -> bool {
     match ip {
         std::net::IpAddr::V4(v4) => {
             v4.is_loopback() || v4.is_unspecified() || v4.is_private() || v4.is_link_local()
         }
         std::net::IpAddr::V6(v6) => {
+            // An IPv4 address written as IPv6 (::ffff:a.b.c.d) is checked
+            // as the IPv4 address it is.
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_local(std::net::IpAddr::V4(v4));
+            }
             if v6.is_loopback() || v6.is_unspecified() {
                 return true;
             }
@@ -140,6 +158,48 @@ mod tests {
         }
         // Garbage is rejected.
         assert!(validate_url_with("not-a-url", false, false).is_err());
+    }
+
+    #[test]
+    fn the_localhost_names_are_refused_without_the_local_setting() {
+        for url in [
+            "https://localhost/x",
+            "https://localhost./x",
+            "https://LOCALHOST:8443/x",
+            "https://hooks.localhost/x",
+        ] {
+            assert_eq!(
+                validate_url_with(url, false, false),
+                Err(LOCAL_REFUSED.to_string()),
+                "{url}"
+            );
+            assert!(validate_url_with(url, false, true).is_ok(), "{url}");
+        }
+        // A name that only holds the word is an ordinary name.
+        assert!(validate_url_with("https://localhost.example.com/x", false, false).is_ok());
+        assert!(validate_url_with("https://mylocalhost.example/x", false, false).is_ok());
+    }
+
+    #[test]
+    fn an_ipv4_address_written_as_ipv6_is_checked_as_ipv4() {
+        for url in [
+            "https://[::ffff:127.0.0.1]/x",
+            "https://[::ffff:7f00:1]/x",
+            "https://[::ffff:0.0.0.0]/x",
+            "https://[::ffff:10.0.0.4]/x",
+            "https://[::ffff:172.16.0.1]/x",
+            "https://[::ffff:192.168.1.10]/x",
+            "https://[::ffff:169.254.169.254]/x",
+        ] {
+            assert_eq!(
+                validate_url_with(url, false, false),
+                Err(LOCAL_REFUSED.to_string()),
+                "{url}"
+            );
+            assert!(validate_url_with(url, false, true).is_ok(), "{url}");
+        }
+        // A public IPv4 address written as IPv6 stays allowed.
+        assert!(validate_url_with("https://[::ffff:203.0.113.7]/x", false, false).is_ok());
     }
 
     #[test]

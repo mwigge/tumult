@@ -17,8 +17,8 @@ use super::{fired, timeout_of};
 /// The plugin manifest is resolved through the normal discovery search
 /// paths (`./plugins`, `~/.tumult/plugins`, `TUMULT_PLUGIN_PATH`);
 /// `function` names an entry in its `actions` (falling back to `probes`).
-/// Values in `arguments` reach the script as `TUMULT_*` environment
-/// variables (`dns_domain` → `TUMULT_DNS_DOMAIN`).
+/// The text values in `arguments` reach the script as `TUMULT_*`
+/// environment variables (`dns_domain` → `TUMULT_DNS_DOMAIN`).
 ///
 /// Lookup failures name what is available, mirroring the native registry's
 /// `UnknownPlugin`/`UnknownFunction` style, and append any discovery
@@ -34,7 +34,7 @@ use super::{fired, timeout_of};
 pub(super) fn execute_script_provider(
     plugin: &str,
     function: &str,
-    arguments: &HashMap<String, serde_json::Value>,
+    arguments: &HashMap<String, String>,
     timeout_s: Option<&f64>,
     stop: Option<&CancellationToken>,
 ) -> ActivityOutcome {
@@ -110,15 +110,11 @@ pub(super) fn execute_script_provider(
     };
 
     let script_path = discovered.root.join(script_rel);
-    let args: HashMap<String, String> = arguments
-        .iter()
-        .map(|(k, v)| (k.clone(), argument_value_to_string(v)))
-        .collect();
 
     let result = sync_await(execute_script_until(
         &script_path,
         &discovered.root,
-        &args,
+        arguments,
         timeout,
         fired(stop),
     ));
@@ -162,15 +158,5 @@ pub(super) fn execute_script_provider(
             error: Some(e.to_string()),
             duration_ms,
         },
-    }
-}
-
-/// Stringify an argument value for the `TUMULT_*` environment: strings pass
-/// through unquoted; numbers, booleans, and composite values use their JSON
-/// representation.
-fn argument_value_to_string(value: &serde_json::Value) -> String {
-    match value {
-        serde_json::Value::String(s) => s.clone(),
-        other => other.to_string(),
     }
 }

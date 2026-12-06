@@ -76,6 +76,16 @@ MATCH (e:experiment)-[:injects]->(f:fault)-[:observed_on]->(s:service)
 RETURN e.id, f.id, s.id
 ```
 
+### The fault catalog
+
+`coverage-gaps` and the recommender read the fault catalog: every fault a
+run can call. It holds the actions of the script plugins and the functions
+of the native plugins, the same list `tumult discover` shows. Script
+plugins are looked for in `./plugins`, `~/.tumult/plugins` and the folders
+in `TUMULT_PLUGIN_PATH`. When none is found there, the answer ends with a
+`hint:` line that names those folders. With `--format json` the hint is the
+`hint` field.
+
 ## Declare your topology
 
 Services and their dependencies come from a file you review, never from
@@ -102,8 +112,12 @@ tier = "data"
 tumult topology import topology.toml
 ```
 
-Every `depends_on` name must be declared in the same file. Name services
-the way your experiments do (`upstream = "api:8080"` becomes `svc:api`).
+Every `depends_on` name must be declared in the same file. A service takes
+four keys: `name`, `depends_on`, `owner` and `tier`. Any other key, such
+as `depend_on`, stops the import with an error that names the key, its
+line and the keys allowed, and the topology in the lake stays as it was.
+Name services the way your experiments do (`upstream = "api:8080"`
+becomes `svc:api`).
 Import again to replace the whole topology: the declared services and
 their edges. A service that the new file leaves out is no longer declared.
 Its runs and their evidence stay, and so does the service when a run
@@ -167,6 +181,22 @@ is broken 1.0 or untested 0.6, times the citation strength, how many
 services depend on this one, how close it is to a broken service, and a
 bonus for a fault never run. Every recommendation lists its reasons, and
 the same lake always gives the same ranking.
+
+Each recommendation names a fault that fits its service. A plugin of the
+catalog fits by the first of these rules that any plugin meets:
+
+| Rule | The plugin fits when |
+|---|---|
+| Used | A stored run used the plugin on the service |
+| Name | The service name and the plugin name share a word, such as `orders-postgres` and `tumult-db-postgres`. The most shared words win |
+| Tier | The tier is `data` and the plugin name has `db`, `postgres`, `mysql` or `redis`, or the tier is `edge` and the plugin name has `net` or `network` |
+| Link | The service has a `depends_on` link and the plugin name has `net` or `network` |
+
+From the plugins that fit, the pick is the first action that no stored run
+used, in the order the plugin lists its actions. The reason that starts
+with `fits:` says which rule matched. When no plugin fits a service, it
+gets no recommendation. The answer lists it under `no fault in the catalog
+fits` (`no_fit` in JSON) with what was checked.
 
 Over MCP: `tumult_topology_import` (Operator), `tumult_topology_map`,
 `tumult_compliance_lineage` and `tumult_recommend_injection` (Viewer).

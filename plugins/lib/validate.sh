@@ -1,6 +1,9 @@
 #!/bin/sh
 # Shared input validation functions for Tumult script plugins.
-# Source this file from any plugin script: . "$(dirname "$0")/../lib/validate.sh"
+# Source this file from a script in the actions/ or probes/ folder of a plugin:
+#   . "$(dirname "$0")/../../lib/validate.sh"
+# So this lib folder must sit next to the plugin folder. Copy it with a
+# plugin (see "Shared checks" in docs/plugins/authoring-guide.md).
 
 # Validate that a value is a safe SQL identifier (alphanumeric + underscores + dots)
 # Usage: validate_identifier "TUMULT_PG_DATABASE" "$DATABASE"

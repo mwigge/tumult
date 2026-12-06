@@ -461,7 +461,10 @@ pub(crate) fn gather(
     manifests_dir: Option<&FsPath>,
     params: &HouseParams,
 ) -> Result<Inputs, String> {
-    let card = tumult_compliance::scoring::compute_scoped(reader, as_of_ns, None, envs)?;
+    // The scan reads the experiments of the card, not its rollups, so no
+    // org file weighs them.
+    let org = tumult_compliance::OrgTree::empty();
+    let card = tumult_compliance::scoring::compute_scoped(reader, &org, as_of_ns, None, envs)?;
     let kinds = kinds_by_evidence(reader, &card.experiments, params)?;
     let verdicts = verdicts_by_evidence(reader, &card.experiments)?;
     let (workloads, budgets) = match manifests_dir {

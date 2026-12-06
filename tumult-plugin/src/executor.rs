@@ -10,6 +10,8 @@ use thiserror::Error;
 pub enum ExecutorError {
     #[error("script not found: {0}")]
     ScriptNotFound(String),
+    #[error("script is outside its plugin folder: {0}")]
+    ScriptOutsidePlugin(String),
     #[error("script execution failed: {0}")]
     ExecutionFailed(#[from] std::io::Error),
     #[error("script timed out after {0}s")]
@@ -166,6 +168,32 @@ fn is_valid_env_identifier(name: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
+/// Check the script a manifest names before it runs: it must exist and,
+/// with every link followed, stay inside `plugin_root`. This stops a
+/// manifest with `script: ../../etc/passwd` from reaching outside the plugin
+/// folder (PLUGIN-SEC-01). `tumult validate` and `tumult run` call it before
+/// the first step, and [`execute_script_until`] again when the step starts.
+///
+/// # Errors
+///
+/// Returns [`ExecutorError::ScriptNotFound`] if the script or the plugin
+/// folder does not exist, and [`ExecutorError::ScriptOutsidePlugin`] if the
+/// script is outside `plugin_root`.
+pub fn check_script_path(script_path: &Path, plugin_root: &Path) -> Result<(), ExecutorError> {
+    let path_str = script_path.display().to_string();
+    if !script_path.exists() {
+        return Err(ExecutorError::ScriptNotFound(path_str));
+    }
+    let canonical_root = std::fs::canonicalize(plugin_root)
+        .map_err(|_| ExecutorError::ScriptNotFound(path_str.clone()))?;
+    let canonical_script = std::fs::canonicalize(script_path)
+        .map_err(|_| ExecutorError::ScriptNotFound(path_str.clone()))?;
+    if !canonical_script.starts_with(&canonical_root) {
+        return Err(ExecutorError::ScriptOutsidePlugin(path_str));
+    }
+    Ok(())
+}
+
 /// Execute a script at the given path with TUMULT_* env vars, ended early
 /// when `stop` completes.
 ///
@@ -182,7 +210,7 @@ fn is_valid_env_identifier(name: &str) -> bool {
 /// # Errors
 ///
 /// Returns [`ExecutorError::ScriptNotFound`] if the script path does not exist.
-/// Returns [`ExecutorError::ScriptNotFound`] if the resolved path escapes `plugin_root`.
+/// Returns [`ExecutorError::ScriptOutsidePlugin`] if the resolved path escapes `plugin_root`.
 /// Returns [`ExecutorError::NullByteInArgument`] if any argument contains a null byte or empty key.
 /// Returns [`ExecutorError::InvalidArgumentName`] if any argument key is not a valid
 /// shell identifier after uppercasing.
@@ -206,20 +234,7 @@ pub async fn execute_script_until<S: std::hash::BuildHasher>(
     let _span = crate::telemetry::begin_execute(&path_str, timeout_f64);
     crate::telemetry::event_script_started(&path_str);
 
-    if !script_path.exists() {
-        return Err(ExecutorError::ScriptNotFound(path_str));
-    }
-
-    // Bounds-check: resolve the script path and verify it stays within the
-    // plugin root directory (PLUGIN-SEC-01). This prevents a manifest with
-    // `script: ../../etc/passwd` from reaching outside the plugin directory.
-    let canonical_root = std::fs::canonicalize(plugin_root)
-        .map_err(|_| ExecutorError::ScriptNotFound(path_str.clone()))?;
-    let canonical_script = std::fs::canonicalize(script_path)
-        .map_err(|_| ExecutorError::ScriptNotFound(path_str.clone()))?;
-    if !canonical_script.starts_with(&canonical_root) {
-        return Err(ExecutorError::ScriptNotFound(path_str));
-    }
+    check_script_path(script_path, plugin_root)?;
 
     validate_arguments(arguments)?;
     let mut env_vars = build_env_vars(arguments)?;
@@ -952,7 +967,7 @@ mod tests {
     #[tokio::test]
     async fn execute_script_rejects_path_traversal() {
         // A script path that escapes the plugin root after canonicalization
-        // must be rejected with ScriptNotFound — even if the target file exists.
+        // must be rejected, even if the target file exists.
         let root = TempDir::new().unwrap();
         let outside = TempDir::new().unwrap();
         let escaped_script =
@@ -960,8 +975,46 @@ mod tests {
 
         let result = run_to_end(&escaped_script, root.path(), &HashMap::new(), None).await;
         assert!(
-            matches!(result, Err(ExecutorError::ScriptNotFound(_))),
-            "expected ScriptNotFound when script is outside plugin root, got: {result:?}"
+            matches!(result, Err(ExecutorError::ScriptOutsidePlugin(_))),
+            "expected ScriptOutsidePlugin when script is outside plugin root, got: {result:?}"
+        );
+    }
+
+    #[test]
+    fn a_script_in_its_plugin_folder_passes_the_path_check() {
+        let root = TempDir::new().unwrap();
+        let script = create_test_script(root.path(), "read.sh", "echo ok\n");
+
+        assert!(check_script_path(&script, root.path()).is_ok());
+    }
+
+    #[test]
+    fn a_script_that_is_not_there_fails_the_path_check_as_not_found() {
+        let root = TempDir::new().unwrap();
+        let missing = root.path().join("actions").join("missing.sh");
+
+        let error = check_script_path(&missing, root.path()).unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            format!("script not found: {}", missing.display())
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_in_the_plugin_folder_to_a_script_outside_it_fails_the_path_check() {
+        let root = TempDir::new().unwrap();
+        let outside = TempDir::new().unwrap();
+        let target = create_test_script(outside.path(), "elsewhere.sh", "echo ok\n");
+        let link = root.path().join("read.sh");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        let error = check_script_path(&link, root.path()).unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            format!("script is outside its plugin folder: {}", link.display())
         );
     }
 

@@ -4,7 +4,11 @@
 #
 # Environment variables:
 #   TUMULT_PID       - Process ID to check (optional, preferred)
-#   TUMULT_NAME      - Process name to check (optional)
+#   TUMULT_NAME      - Process name to check via pgrep (optional)
+#   TUMULT_PATTERN   - Process pattern to check via pgrep -f (optional)
+#
+# Priority: PID > NAME > PATTERN (first match wins). A name or a pattern
+# checks the oldest process that matches.
 set -eu
 
 . "$(dirname "$0")/../../lib/validate.sh"
@@ -26,8 +30,13 @@ elif [ -n "${TUMULT_NAME}" ]; then
         echo '{"cpu_percent": 0, "mem_percent": 0, "running": false}'
         exit 0
     }
+elif [ -n "${TUMULT_PATTERN}" ]; then
+    PID=$(pgrep -o -f "${TUMULT_PATTERN}" 2>/dev/null) || {
+        echo '{"cpu_percent": 0, "mem_percent": 0, "running": false}'
+        exit 0
+    }
 else
-    echo "error: one of TUMULT_PID or TUMULT_NAME is required" >&2
+    echo "error: one of TUMULT_PID, TUMULT_NAME, or TUMULT_PATTERN is required" >&2
     exit 1
 fi
 

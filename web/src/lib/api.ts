@@ -2,6 +2,7 @@
 // tumultd; vite dev proxies /api to a local daemon).
 
 import { goto } from '$app/navigation';
+import { signInHref } from './return-path';
 import type {
     AdminUser,
     ApiToken,
@@ -73,15 +74,17 @@ import type {
 } from './types';
 
 // A 401 on any non-auth endpoint means the session is gone (or absent) — send
-// the user to /login, unless we are already there. Auth endpoints themselves
-// (login failure, wrong current password) surface their 401 to the caller.
+// the user to /login, unless we are already there. The link carries the page
+// and query the user was on, to go back to after sign in. Auth endpoints
+// themselves (login failure, wrong current password) surface their 401 to the
+// caller.
 function redirectOnUnauthorized(resp: Response, path: string): void {
     if (
         resp.status === 401 &&
         !path.startsWith('/api/auth/') &&
         window.location.pathname !== '/login'
     ) {
-        void goto('/login');
+        void goto(signInHref(window.location));
     }
 }
 
@@ -112,8 +115,8 @@ export class ApiError extends Error {
 }
 
 /** The error of an answer that is not ok: the `error` of a JSON body, else
-    the text of a plain body (axum answers a body it cannot read in plain
-    text), else the status. */
+    the text of a plain body (a proxy, or a daemon older than 3.0.9, answers
+    in plain text), else the status. */
 async function failure(resp: Response, path: string): Promise<ApiError> {
     redirectOnUnauthorized(resp, path);
     const text = (await resp.text().catch(() => '')).trim();
