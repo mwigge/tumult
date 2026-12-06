@@ -140,7 +140,8 @@
                 >
             </thead>
             <tbody>
-                {#each day.experiments as step, i (step.path)}
+                <!-- A step is its place in the campaign: one experiment can run twice. -->
+                {#each day.experiments as step, i (i)}
                     {@const child = children[i]}
                     <tr>
                         <td class="mono" style="color: var(--text-faint)">{i + 1}</td>

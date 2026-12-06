@@ -529,7 +529,7 @@
                         <span class="mono">{conformance.entity_id_pattern}</span>, e.g. cif-0042)
                     </span>
                     <ul>
-                        {#each conformance.malformed_entity_ids as bad (bad.service + bad.entity_id)}
+                        {#each conformance.malformed_entity_ids as bad, i (i)}
                             <li>
                                 <span class="mono">{bad.entity_id}{bad.truncated ? '…' : ''}</span>
                                 from
