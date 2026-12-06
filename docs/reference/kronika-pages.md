@@ -420,7 +420,9 @@ The Impact panel is the only chart of a forecast; see
 
 Routes `/author` and `/author/new`. The fault catalog of the mounted plugins
 and a wizard that writes a TOON experiment. The wizard opens from an action
-of the catalog. Opened with no action, it links back to the catalog.
+of the catalog. Opened with no action, it links back to the catalog. Each
+action shows the arguments its script reads, with a star on the ones the
+script stops without. Native plugins are not in this catalog.
 
 ![Author: the fault catalog](../images/3.0/screenshots/author.png)
 

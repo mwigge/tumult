@@ -122,7 +122,7 @@ pub fn scaffold_json(
 }
 
 /// `GET /api/authoring/catalog` — the live fault catalog (domains →
-/// actions → documented args) for the UI's action picker. Discovery reads
+/// actions → the args each script reads) for the UI's action picker. Discovery reads
 /// plugin manifests from disk, so it runs on a blocking thread (the house
 /// convention — all blocking store/disk work goes through
 /// `spawn_blocking`, see `sql_util::with_reader`).

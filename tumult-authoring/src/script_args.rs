@@ -13,11 +13,14 @@ const PREFIX: &str = "TUMULT_";
 
 /// One argument a script reads.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ScriptArgument {
+pub struct ScriptArgument {
     /// The name a step sets: the variable without `TUMULT_`, in lower case.
-    pub(crate) name: String,
+    pub name: String,
     /// Whether the script stops when the argument is not set.
-    pub(crate) required: bool,
+    pub required: bool,
+    /// What the header of the script says about it, or empty when the
+    /// header does not name it.
+    pub description: String,
 }
 
 /// The arguments of the script at `path`.
@@ -25,19 +28,24 @@ pub(crate) struct ScriptArgument {
 /// # Errors
 ///
 /// The error of the read when the file cannot be read.
-pub(crate) fn read_script_arguments(path: &Path) -> std::io::Result<Vec<ScriptArgument>> {
+pub fn read_script_arguments(path: &Path) -> std::io::Result<Vec<ScriptArgument>> {
     Ok(script_arguments(&std::fs::read_to_string(path)?))
 }
 
 /// The arguments `text` reads: the documented ones in the order of the
 /// header, then the others in the order the code first reads them.
-pub(crate) fn script_arguments(text: &str) -> Vec<ScriptArgument> {
+#[must_use]
+pub fn script_arguments(text: &str) -> Vec<ScriptArgument> {
     let mut names: Vec<String> = Vec::new();
     let mut required: Vec<String> = Vec::new();
+    let mut descriptions: Vec<(String, String)> = Vec::new();
     for line in text.lines() {
         let line = line.trim_start();
         if let Some(comment) = line.strip_prefix('#') {
-            names.extend(documented(comment));
+            if let Some((name, description)) = documented(comment) {
+                descriptions.push((name.clone(), description));
+                names.push(name);
+            }
             continue;
         }
         for (name, stops) in reads(line) {
@@ -53,19 +61,30 @@ pub(crate) fn script_arguments(text: &str) -> Vec<ScriptArgument> {
             continue;
         }
         let required = required.contains(&name);
-        arguments.push(ScriptArgument { name, required });
+        let description = descriptions
+            .iter()
+            .find(|(documented, _)| *documented == name)
+            .map(|(_, description)| description.clone())
+            .unwrap_or_default();
+        arguments.push(ScriptArgument {
+            name,
+            required,
+            description,
+        });
     }
     arguments
 }
 
-/// The argument a header line documents: `#   TUMULT_NAME  - what it is`.
-fn documented(comment: &str) -> Option<String> {
+/// The argument a header line documents, and what the line says about it:
+/// `#   TUMULT_NAME  - what it is`.
+fn documented(comment: &str) -> Option<(String, String)> {
     let mut words = comment.split_whitespace();
     let variable = words.next()?.strip_prefix(PREFIX)?;
     if !matches!(words.next(), Some("-" | "—")) {
         return None;
     }
-    argument_name(variable)
+    let name = argument_name(variable)?;
+    Some((name, words.collect::<Vec<_>>().join(" ")))
 }
 
 /// Each variable a line of code reads, and whether the line stops without
@@ -197,7 +216,32 @@ mod tests {
             [ScriptArgument {
                 name: "target_ip".to_string(),
                 required: true,
+                description: String::new(),
             }]
+        );
+    }
+
+    #[test]
+    fn the_header_gives_each_argument_its_description() {
+        let text = "#   TUMULT_INTERFACE  - Network interface (default: eth0)\n\
+                    #   TUMULT_EMPTY -\n\
+                    X=\"${TUMULT_DELAY_MS:-100}\"\n";
+
+        let described: Vec<(String, String)> = script_arguments(text)
+            .into_iter()
+            .map(|argument| (argument.name, argument.description))
+            .collect();
+
+        assert_eq!(
+            described,
+            [
+                (
+                    "interface".to_string(),
+                    "Network interface (default: eth0)".to_string()
+                ),
+                ("empty".to_string(), String::new()),
+                ("delay_ms".to_string(), String::new()),
+            ]
         );
     }
 }

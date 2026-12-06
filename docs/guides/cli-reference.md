@@ -359,7 +359,10 @@ refused.
 
 `tumult new [OPTIONS]` asks you to pick a fault step by step (domain,
 action, arguments, target, probe, title) and writes a checked experiment.
-With `--from` it fills a starter template and asks nothing.
+It asks for the arguments the script of the action stops without, and a
+step sets only arguments its script reads. The target names the
+experiment and its probe; it is not a step argument. With `--from` it
+fills a starter template and asks nothing.
 
 | Flag | Default | What it does |
 |---|---|---|

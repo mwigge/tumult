@@ -694,4 +694,84 @@ fn the_compliance_output_schema_has_the_numbers_and_no_verdict() {
     }
     let description = tool["description"].as_str().expect("a description");
     assert!(!description.contains("verdict"), "{description}");
+
+/// The shipped plugins folder of the workspace.
+fn shipped_plugins() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../plugins")
+        .canonicalize()
+        .expect("the shipped plugins folder")
+}
+
+/// Each `plugin::name` of the shipped plugins with the arguments its script
+/// reads, and whether each is required.
+fn shipped_script_reads() -> Vec<(String, Vec<(String, bool)>)> {
+    let found = tumult_plugin::discovery::discover_plugins_in_dir(&shipped_plugins());
+    assert!(!found.plugins.is_empty());
+    let mut entries = Vec::new();
+    for plugin in found.plugins {
+        let manifest = &plugin.manifest;
+        let scripts = manifest
+            .actions
+            .iter()
+            .map(|action| (&action.name, &action.script))
+            .chain(
+                manifest
+                    .probes
+                    .iter()
+                    .map(|probe| (&probe.name, &probe.script)),
+            );
+        for (name, script) in scripts {
+            let reads =
+                tumult_authoring::script_args::read_script_arguments(&plugin.root.join(script))
+                    .expect("read a script")
+                    .into_iter()
+                    .map(|argument| (argument.name, argument.required))
+                    .collect();
+            entries.push((format!("{}::{name}", manifest.name), reads));
+        }
+    }
+    entries.sort();
+    entries
+}
+
+#[test]
+fn the_fault_catalog_names_the_arguments_each_script_reads() {
+    let setup = Setup::new();
+    std::os::unix::fs::symlink(shipped_plugins(), setup.home.join("plugins"))
+        .expect("link the shipped plugins");
+    let mut server = setup.server();
+
+    let result = server.call("tumult_fault_catalog", json!({}));
+
+    assert!(!is_error(&result), "{result}");
+    let mut answered: Vec<(String, Vec<(String, bool)>)> = result["structuredContent"]["domains"]
+        .as_array()
+        .expect("the catalog has domains")
+        .iter()
+        .flat_map(|domain| domain["actions"].as_array().expect("actions").clone())
+        .map(|action| {
+            let args = action["args"]
+                .as_array()
+                .expect("args")
+                .iter()
+                .map(|arg| {
+                    (
+                        arg["name"].as_str().unwrap().to_string(),
+                        arg["required"].as_bool().unwrap(),
+                    )
+                })
+                .collect();
+            (
+                format!(
+                    "{}::{}",
+                    action["plugin"].as_str().unwrap(),
+                    action["name"].as_str().unwrap()
+                ),
+                args,
+            )
+        })
+        .collect();
+    answered.sort();
+    assert_eq!(answered, shipped_script_reads());
 }

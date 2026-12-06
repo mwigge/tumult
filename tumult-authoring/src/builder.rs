@@ -5,7 +5,8 @@
 //! picker and the `tumult_scaffold_experiment` MCP tool. It constructs a
 //! minimal, valid experiment: a steady-state hypothesis with one probe, a
 //! method with the chosen action, and a rollback when the plugin has a
-//! complementary undo action.
+//! complementary undo action. A step sets only the arguments it is given,
+//! and a rollback takes those of them its script reads.
 
 use std::collections::HashMap;
 
@@ -14,7 +15,7 @@ use indexmap::IndexMap;
 use tumult_core::engine::validate_experiment;
 use tumult_core::types::{Activity, ActivityType, Experiment, Hypothesis, Provider, Tolerance};
 
-use crate::catalog::domain_for;
+use crate::catalog::{domain_for, FaultCatalog};
 
 /// Errors raised while building or serializing an experiment.
 #[derive(thiserror::Error, Debug)]
@@ -129,8 +130,9 @@ pub struct ScaffoldRequest {
     pub action: String,
     /// Argument values (name → value). Numeric/boolean strings are coerced.
     pub args: IndexMap<String, String>,
-    /// Logical target of the fault (host, container, service, …). Recorded in
-    /// the method arguments as `target` and woven into the default title.
+    /// Logical target of the fault (host, container, service, …). It names
+    /// the experiment and its steady state. It is no step argument: a script
+    /// that reads a target lists it among its arguments.
     pub target: String,
     /// Steady-state probe.
     pub probe: ProbeSpec,
@@ -184,14 +186,17 @@ fn provider_for(
 /// The result always contains a steady-state hypothesis with one probe, a
 /// single method step referencing `plugin::action` through the matching
 /// provider (native or script), and a rollback step when [`rollback_action`]
-/// knows the plugin's undo action.
+/// knows the plugin's undo action and `catalog` lists it.
 ///
 /// # Errors
 ///
 /// Returns [`AuthoringError::Validation`] if the generated experiment does not
 /// pass `validate_experiment` (e.g. a probe with a malformed regex).
-pub fn build_experiment(request: &ScaffoldRequest) -> Result<Experiment, AuthoringError> {
-    let experiment = build_experiment_unvalidated(request);
+pub fn build_experiment(
+    request: &ScaffoldRequest,
+    catalog: &FaultCatalog,
+) -> Result<Experiment, AuthoringError> {
+    let experiment = build_experiment_unvalidated(request, catalog);
     validate_experiment(&experiment).map_err(|e| AuthoringError::Validation(e.to_string()))?;
     Ok(experiment)
 }
@@ -201,23 +206,28 @@ pub fn build_experiment(request: &ScaffoldRequest) -> Result<Experiment, Authori
 /// The method step references `plugin::action` through the provider matching
 /// the plugin: `native` for the compiled-in plugins, `script` for the
 /// discovered script plugins (and any custom plugin on the search paths).
+/// The method step sets the arguments of `request` and nothing else. The
+/// rollback is the undo action of [`rollback_action`] when `catalog` lists
+/// it, and it sets those arguments of the method step that its script reads.
 ///
 /// Callers that want to report validity themselves (e.g. the
 /// `tumult_scaffold_experiment` MCP tool, which returns the TOON alongside a
 /// `valid` flag) use this and run [`validate_experiment`] separately.
 #[must_use]
-pub fn build_experiment_unvalidated(request: &ScaffoldRequest) -> Experiment {
+pub fn build_experiment_unvalidated(
+    request: &ScaffoldRequest,
+    catalog: &FaultCatalog,
+) -> Experiment {
     let domain = domain_for(&request.plugin);
 
-    // Method arguments: the supplied args plus the logical target.
-    let mut arguments: HashMap<String, serde_json::Value> = request
+    let arguments: HashMap<String, serde_json::Value> = request
         .args
         .iter()
         .map(|(k, v)| (k.clone(), coerce_value(v)))
         .collect();
-    arguments
-        .entry("target".to_string())
-        .or_insert_with(|| serde_json::Value::String(request.target.clone()));
+    let rollbacks = rollback_step(request, catalog, &arguments)
+        .into_iter()
+        .collect();
 
     let method_step = Activity {
         name: request.action.clone(),
@@ -229,26 +239,6 @@ pub fn build_experiment_unvalidated(request: &ScaffoldRequest) -> Experiment {
         background: false,
         label_selector: None,
     };
-
-    let rollbacks = rollback_action(&request.plugin, &request.action)
-        .map(|undo| {
-            let mut undo_args: HashMap<String, serde_json::Value> = HashMap::new();
-            undo_args.insert(
-                "target".to_string(),
-                serde_json::Value::String(request.target.clone()),
-            );
-            vec![Activity {
-                name: undo.to_string(),
-                activity_type: ActivityType::Action,
-                provider: provider_for(&request.plugin, undo, undo_args),
-                tolerance: None,
-                pause_before_s: None,
-                pause_after_s: None,
-                background: false,
-                label_selector: None,
-            }]
-        })
-        .unwrap_or_default();
 
     Experiment {
         version: "v1".to_string(),
@@ -268,14 +258,43 @@ pub fn build_experiment_unvalidated(request: &ScaffoldRequest) -> Experiment {
     }
 }
 
+/// The rollback step of `request`: the undo action of [`rollback_action`]
+/// when `catalog` lists it, with each argument of `set` its script reads.
+fn rollback_step(
+    request: &ScaffoldRequest,
+    catalog: &FaultCatalog,
+    set: &HashMap<String, serde_json::Value>,
+) -> Option<Activity> {
+    let undo = rollback_action(&request.plugin, &request.action)?;
+    let reads = &catalog.find(&request.plugin, undo)?.args;
+    let arguments = set
+        .iter()
+        .filter(|(name, _)| reads.iter().any(|arg| arg.name == **name))
+        .map(|(name, value)| (name.clone(), value.clone()))
+        .collect();
+    Some(Activity {
+        name: undo.to_string(),
+        activity_type: ActivityType::Action,
+        provider: provider_for(&request.plugin, undo, arguments),
+        tolerance: None,
+        pause_before_s: None,
+        pause_after_s: None,
+        background: false,
+        label_selector: None,
+    })
+}
+
 /// Build a validated experiment and serialize it to TOON.
 ///
 /// # Errors
 ///
 /// Returns [`AuthoringError::Validation`] if validation fails or
 /// [`AuthoringError::Encode`] if TOON encoding fails.
-pub fn build_experiment_toon(request: &ScaffoldRequest) -> Result<String, AuthoringError> {
-    let experiment = build_experiment(request)?;
+pub fn build_experiment_toon(
+    request: &ScaffoldRequest,
+    catalog: &FaultCatalog,
+) -> Result<String, AuthoringError> {
+    let experiment = build_experiment(request, catalog)?;
     encode_experiment(&experiment)
 }
 
@@ -328,6 +347,39 @@ fn coerce_value(raw: &str) -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::catalog::{ActionKind, CatalogAction, CatalogArg, CatalogDomain, Domain};
+
+    /// A catalog entry of `tumult-network` whose script reads `args`.
+    fn entry(name: &str, args: &[&str]) -> CatalogAction {
+        CatalogAction {
+            plugin: "tumult-network".into(),
+            name: name.into(),
+            description: String::new(),
+            kind: ActionKind::Action,
+            args: args
+                .iter()
+                .map(|arg| CatalogArg {
+                    name: (*arg).into(),
+                    required: false,
+                    description: String::new(),
+                })
+                .collect(),
+        }
+    }
+
+    /// The network actions of the tests: `add-latency` and its undo.
+    fn catalog() -> FaultCatalog {
+        FaultCatalog {
+            domains: vec![CatalogDomain {
+                domain: Domain::Network,
+                label: "Network".into(),
+                actions: vec![
+                    entry("add-latency", &["interface", "delay_ms"]),
+                    entry("reset-tc", &["interface"]),
+                ],
+            }],
+        }
+    }
 
     fn sample_request() -> ScaffoldRequest {
         let mut args = IndexMap::new();
@@ -344,7 +396,7 @@ mod tests {
 
     #[test]
     fn build_experiment_is_valid() {
-        let exp = build_experiment(&sample_request()).unwrap();
+        let exp = build_experiment(&sample_request(), &catalog()).unwrap();
         assert_eq!(exp.version, "v1");
         assert_eq!(exp.method.len(), 1);
         assert!(exp.steady_state_hypothesis.is_some());
@@ -355,17 +407,49 @@ mod tests {
 
     #[test]
     fn numeric_args_are_coerced() {
-        let exp = build_experiment(&sample_request()).unwrap();
+        let exp = build_experiment(&sample_request(), &catalog()).unwrap();
         let Provider::Script { arguments, .. } = &exp.method[0].provider else {
             panic!("expected script provider");
         };
         assert_eq!(arguments["delay_ms"], serde_json::json!(100));
-        assert_eq!(arguments["target"], serde_json::json!("checkout-api"));
+    }
+
+    #[test]
+    fn a_step_sets_only_the_arguments_it_is_given() {
+        let exp = build_experiment(&sample_request(), &catalog()).unwrap();
+
+        let Provider::Script { arguments, .. } = &exp.method[0].provider else {
+            panic!("expected script provider");
+        };
+        let names: Vec<&String> = arguments.keys().collect();
+        assert_eq!(names, ["delay_ms"]);
+        assert!(exp.description.unwrap().contains("checkout-api"));
+    }
+
+    #[test]
+    fn the_rollback_sets_the_method_arguments_its_script_reads() {
+        let mut req = sample_request();
+        req.args.insert("interface".to_string(), "lo".to_string());
+
+        let exp = build_experiment(&req, &catalog()).unwrap();
+
+        let Provider::Script { arguments, .. } = &exp.rollbacks[0].provider else {
+            panic!("expected script rollback");
+        };
+        assert_eq!(arguments.len(), 1, "{arguments:?}");
+        assert_eq!(arguments["interface"], serde_json::json!("lo"));
+    }
+
+    #[test]
+    fn an_undo_action_the_catalog_does_not_list_gets_no_rollback() {
+        let exp = build_experiment(&sample_request(), &FaultCatalog { domains: vec![] }).unwrap();
+
+        assert!(exp.rollbacks.is_empty(), "{:?}", exp.rollbacks);
     }
 
     #[test]
     fn script_plugins_get_script_providers() {
-        let exp = build_experiment(&sample_request()).unwrap();
+        let exp = build_experiment(&sample_request(), &catalog()).unwrap();
         let Provider::Script {
             plugin, function, ..
         } = &exp.method[0].provider
@@ -389,7 +473,7 @@ mod tests {
         let mut req = sample_request();
         req.plugin = "tumult-kubernetes".to_string();
         req.action = "delete_pod".to_string();
-        let exp = build_experiment(&req).unwrap();
+        let exp = build_experiment(&req, &catalog()).unwrap();
         let Provider::Native {
             plugin, function, ..
         } = &exp.method[0].provider
@@ -402,7 +486,7 @@ mod tests {
 
     #[test]
     fn scaffolded_toon_uses_script_provider_tag() {
-        let toon = build_experiment_toon(&sample_request()).unwrap();
+        let toon = build_experiment_toon(&sample_request(), &catalog()).unwrap();
         assert!(toon.contains("type: script"), "{toon}");
         let parsed = tumult_core::engine::parse_experiment(&toon).unwrap();
         assert!(matches!(parsed.method[0].provider, Provider::Script { .. }));
@@ -410,7 +494,7 @@ mod tests {
 
     #[test]
     fn toon_round_trips_through_parse_and_validate() {
-        let toon = build_experiment_toon(&sample_request()).unwrap();
+        let toon = build_experiment_toon(&sample_request(), &catalog()).unwrap();
         let parsed = tumult_core::engine::parse_experiment(&toon).unwrap();
         assert!(validate_experiment(&parsed).is_ok());
         assert_eq!(parsed.title, "Net latency scaffold");
@@ -421,7 +505,7 @@ mod tests {
         let mut req = sample_request();
         req.plugin = "tumult-db-redis".to_string();
         req.action = "flush-all".to_string();
-        let exp = build_experiment(&req).unwrap();
+        let exp = build_experiment(&req, &catalog()).unwrap();
         assert!(exp.rollbacks.is_empty());
     }
 
@@ -432,7 +516,7 @@ mod tests {
             url: "http://localhost:8080/health".to_string(),
             expect: "ok".to_string(),
         };
-        let exp = build_experiment(&req).unwrap();
+        let exp = build_experiment(&req, &catalog()).unwrap();
         let probe = &exp.steady_state_hypothesis.unwrap().probes[0];
         let Provider::Process { arguments, .. } = &probe.provider else {
             panic!("expected process provider");
@@ -449,7 +533,7 @@ mod tests {
             url: "http://x/'; rm -rf / #".to_string(),
             expect: "ok".to_string(),
         };
-        let exp = build_experiment(&req).unwrap();
+        let exp = build_experiment(&req, &catalog()).unwrap();
         let probe = &exp.steady_state_hypothesis.unwrap().probes[0];
         let Provider::Process { arguments, .. } = &probe.provider else {
             panic!("expected process provider");
@@ -487,7 +571,7 @@ mod tests {
         req.args.insert("ratio".to_string(), "1.5".to_string());
         req.args.insert("dry_run".to_string(), "true".to_string());
         req.args.insert("mode".to_string(), "careful".to_string());
-        let exp = build_experiment(&req).unwrap();
+        let exp = build_experiment(&req, &catalog()).unwrap();
         let Provider::Script { arguments, .. } = &exp.method[0].provider else {
             panic!("expected script provider");
         };
@@ -503,7 +587,7 @@ mod tests {
             url: "http://localhost:8080/health".to_string(),
             expect: String::new(),
         };
-        let exp = build_experiment(&req).unwrap();
+        let exp = build_experiment(&req, &catalog()).unwrap();
         let probe = &exp.steady_state_hypothesis.unwrap().probes[0];
         let Some(Tolerance::Regex { pattern }) = &probe.tolerance else {
             panic!("expected regex tolerance");
@@ -518,7 +602,7 @@ mod tests {
             command: "echo hi".to_string(),
             expect: "([invalid".to_string(),
         };
-        let err = build_experiment(&req).unwrap_err();
+        let err = build_experiment(&req, &catalog()).unwrap_err();
         assert!(
             matches!(err, AuthoringError::Validation(_)),
             "expected Validation, got {err:?}"
