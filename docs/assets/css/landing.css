@@ -234,6 +234,12 @@
   width: 100%; display: block;
   border-bottom: 1px solid var(--border);
 }
+/* An even grid: every picture gets the same box, the shape of a 1440 by
+   1000 screenshot. A picture of another shape fits inside it, whole, on
+   the page colour of the light screenshots. */
+.shots-even .shot-card img {
+  aspect-ratio: 36 / 25; object-fit: contain; background: #f4f6f8;
+}
 .shot-card .caption {
   padding: 0.9rem 1.1rem; color: var(--text-dim);
   font-size: 0.95rem; line-height: 1.6;

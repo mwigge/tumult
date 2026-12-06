@@ -62,6 +62,36 @@ web UI Krönika, a CI gate and PDF reports show what it means.
 
 [More pictures](https://tumult.rs/guides/platform-walkthrough.html).
 
+## DORA evidence, type by type and year by year
+
+| ![The twelve Art. 25(1) test types on the DORA view](docs/images/3.0/screenshots/scores-dora-test-types.png) | ![A testing year report (R6)](docs/images/3.0/screenshots/report-testing-year.png) |
+|---|---|
+| **Art. 25(1) test types.** The twelve types of test, and the runs and records behind each. | **The testing year (R6).** One function, one year, for the management body. |
+
+- **One catalogue.** One id per DORA row. Old ids still work.
+- **Numbers, not verdicts.** `tumult compliance` and GameDays show the
+  evidence numbers. A GameDay shows its score against 0.90.
+- **Know your faults.** `tumult discover` lists actions and probes apart,
+  with new [plugin pages](https://tumult.rs/plugins/) for tumult-net,
+  tumult-cloud and tumult-timewarp.
+
+Every way to run makes one check before the first step:
+
+```mermaid
+flowchart LR
+  accTitle: One check before every run
+  accDescr: tumult run, a GameDay, the MCP tools, autopilot and the run queue of the daemon all make the check of tumult validate before the first step. A file that fails the check runs nothing.
+  cli["tumult run"] --> check
+  gameday["tumult gameday run"] --> check
+  mcp["MCP tools and autopilot"] --> check
+  queue["Daemon queue and schedules"] --> check
+  check{"One check: file, DORA ids, placeholders, plugins, scripts"}
+  check -->|passes| step["First step"]
+  check -->|fails| stop["Nothing runs, one clear error"]
+```
+
+Read the [3.0.9 notes](https://tumult.rs/releases/3.0.9.html).
+
 ## The Star Map finds what you did not declare
 
 | ![An external peer and its drawer](docs/images/3.0/screenshots/starmap-ext-peer.png) | ![Possibly the same, in a drawer](docs/images/3.0/screenshots/starmap-possibly-same.png) |
@@ -130,11 +160,11 @@ More in the [MCP guide](https://tumult.rs/guides/mcp-guide.html).
 
 ## Upgrading
 
-Read the [3.0.8 notes](https://tumult.rs/releases/3.0.8.html) first. 3.0.8
-has no schema change: the lake stays at v28, so 3.0.7 and 3.0.8 open the
-same lake. Replace the binaries and restart. A full-framework DORA entity
-gains the Art. 8 rows, so its coverage moves until records cite them.
-Coming from 3.0.6 or older, read
+Read the [3.0.9 notes](https://tumult.rs/releases/3.0.9.html) first. 3.0.9
+has no schema change: the lake stays at v28, so 3.0.7, 3.0.8 and 3.0.9
+open the same lake. Replace the binaries and restart. Wrong flags now exit
+`2`, the old MCP SSE transport is gone, and `make down` keeps the lab data
+(`make wipe` deletes it). Coming from 3.0.6 or older, read
 [the lake and its upgrades](https://tumult.rs/operate/lake.html) first.
 
 ## Documentation
