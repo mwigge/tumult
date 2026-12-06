@@ -1303,3 +1303,35 @@ fn each_target_of_the_register_has_its_last_test_and_the_targets_it_is_held_to()
     };
     assert!(reader.dr_targets(&staging, None, AS_OF).unwrap().is_empty());
 }
+
+/// A target is named when a run, a manual record or a manual plan in the
+/// environments read carries it; a name nothing carries is not, and nor
+/// is a target named only in another environment.
+#[test]
+fn a_target_is_named_by_a_run_a_record_or_a_plan_in_the_environments_read() {
+    let (_d, store) = temp_store();
+    let writer = store.writer().unwrap();
+    ingest(&writer, &[dr_run("orders-10", "orders", 10)]);
+    let failover = exercise("ledger failover", ExerciseType::Failover, "ledger", 20);
+    record(&writer, &failover, Review::Verified);
+    let archive = plan("archive backup", ExerciseType::Backup, "archive", 20, None);
+    writer.create_manual_plan(&archive, "alice").unwrap();
+    drop(writer);
+    let reader = store.read_only().unwrap();
+    let staging = DrScope {
+        envs: vec!["staging".into()],
+        ..default_scope()
+    };
+
+    for target in ["orders", "ledger", "archive"] {
+        assert!(
+            reader.dr_target_named(&default_scope(), target).unwrap(),
+            "{target}"
+        );
+        assert!(
+            !reader.dr_target_named(&staging, target).unwrap(),
+            "{target} in staging"
+        );
+    }
+    assert!(!reader.dr_target_named(&default_scope(), "ledgr").unwrap());
+}
