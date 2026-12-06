@@ -7,6 +7,7 @@ const CODES: ReadonlyMap<string, string> = new Map([
     ['game-day', 'R3'],
     ['dr-test', 'R4'],
     ['dr-exercise', 'R5'],
+    ['testing-year', 'R6'],
 ]);
 
 /**
