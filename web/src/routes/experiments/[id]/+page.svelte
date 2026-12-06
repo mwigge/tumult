@@ -37,7 +37,7 @@
 
 <PageHeader
     title={shown ? (shown.name ?? shown.id) : 'Experiment'}
-    back={shown ? { href: '/experiments', label: 'experiments' } : undefined}
+    back={{ href: '/experiments', label: 'experiments' }}
 >
     {#if shown}
         {@const exp = shown}
@@ -88,7 +88,9 @@
     <EvidencePanels evidence={detail.evidence ?? null} />
 
     <Panel
-        title={`Trace waterfall — ${detail.spans.length} spans`}
+        title={exp.journal_only
+            ? 'Trace waterfall'
+            : `Trace waterfall — ${detail.spans.length} span${detail.spans.length === 1 ? '' : 's'}`}
         style="margin-bottom: var(--space-4)"
     >
         {#if exp.journal_only}

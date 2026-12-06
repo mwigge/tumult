@@ -106,7 +106,9 @@ code,
     display: flex;
     gap: var(--space-2);
     align-items: center;
-    padding: var(--space-2) var(--space-5);
+    /* Six pixels above and below: every entry, Webhooks and Schedules too,
+       shows above the theme button and the user at 1440 x 900. */
+    padding: calc(var(--space-1) + var(--space-0-5)) var(--space-5);
     color: var(--text-dim);
     font-size: var(--font-size-md);
     border-left: var(--border-width-md) solid transparent;
@@ -157,6 +159,10 @@ code,
     /* The top bar names the app. */
     .side .brand {
         display: none;
+    }
+    /* A finger needs the taller entry in the open menu. */
+    .nav a {
+        padding-block: var(--space-2);
     }
     .main {
         padding-inline: var(--space-4);

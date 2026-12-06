@@ -23,7 +23,7 @@
     import { keepPlaces } from '#lib/starmap/keep.js';
     import { layoutStar } from '#lib/starmap/layout.js';
     import type { Point } from '#lib/starmap/layout.js';
-    import { listNodes } from '#lib/starmap/list.js';
+    import { listNodes, twinEnvs } from '#lib/starmap/list.js';
     import { sameAs } from '#lib/starmap/same.js';
     import {
         legendKinds,
@@ -330,6 +330,8 @@
 
     const matching = $derived(listNodes(map?.nodes ?? [], filter));
     const listed = $derived(matching.slice(0, LISTED));
+    // Two nodes of one kind and name show their environment in the list.
+    const twins = $derived(twinEnvs(map?.nodes ?? []));
     const kindOf = (n: StarNode) => (n.kind === 'org' && n.org_kind ? n.org_kind : n.kind);
 </script>
 
@@ -506,6 +508,8 @@
                             >
                                 <span class="kind">{kindOf(n)}</span>
                                 {n.label}
+                                {#if twins.has(n.id)}<span class="kind">· {twins.get(n.id)}</span
+                                    >{/if}
                             </button>
                         </li>
                     {/each}

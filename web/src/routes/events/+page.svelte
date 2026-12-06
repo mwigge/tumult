@@ -1,5 +1,8 @@
 <script lang="ts">
+    import { goto } from '$app/navigation';
+    import { page } from '$app/state';
     import { api, fmtAgo, fmtTs, shortId } from '#lib/api.js';
+    import { oneOf, withParam } from '#lib/tabs.js';
     import type { RunEvent } from '#lib/types.js';
     import Badge from '#lib/components/Badge.svelte';
     import PageHeader from '#lib/components/PageHeader.svelte';
@@ -20,7 +23,20 @@
 
     let rows = $state<RunEvent[] | null>(null);
     let error = $state<string | null>(null);
-    let filter = $state('');
+    // The filter lives in the URL (`?kind=`), so a reload or a shared link keeps it.
+    const filter = $derived(
+        oneOf(
+            page.url.searchParams,
+            'kind',
+            FILTERS.map((f) => f.value),
+        ),
+    );
+    function setFilter(next: string) {
+        goto(withParam(page.url.searchParams, 'kind', next || null), {
+            replace: true,
+            reset: false,
+        });
+    }
 
     // Poll every 5s while the page is open (same cadence as the approvals
     // queue); the cleanup clears the pending tick, so no timers leak.
@@ -52,12 +68,7 @@
 
 <PageHeader title="Events" sub={rows ? `${rows.length} recent` : 'run audit trail across all runs'}>
     <div class="controls">
-        <Segmented
-            label="event kind"
-            options={FILTERS}
-            value={filter}
-            onchange={(f) => (filter = f)}
-        />
+        <Segmented label="event kind" options={FILTERS} value={filter} onchange={setFilter} />
     </div>
 </PageHeader>
 

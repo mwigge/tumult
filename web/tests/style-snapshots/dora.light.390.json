@@ -457,10 +457,14 @@
       "display": "block",
       "margin": "0px 0px 12px"
     },
-    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel > div.panel-head > div[group].toggle \"heatmap value\"": {
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel > div.panel-head > div.heatmap-controls": {
+      "display": "flex",
+      "gap": "8px"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel > div.panel-head > div.heatmap-controls > div[group].toggle \"heatmap rows\"": {
       "display": "block"
     },
-    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel > div.panel-head > div[group].toggle \"heatmap value\" > button[button].on \"Coverage\"": {
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel > div.panel-head > div.heatmap-controls > div[group].toggle \"heatmap rows\" > button[button].on \"Functions\"": {
       "font-size": "12px",
       "display": "inline-block",
       "background-color": "rgb(233, 238, 242)",
@@ -471,7 +475,32 @@
       "border-radius": "4px 0px 0px 4px",
       "padding": "4px 12px"
     },
-    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel > div.panel-head > div[group].toggle \"heatmap value\" > button[button] \"Evidence status\"": {
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel > div.panel-head > div.heatmap-controls > div[group].toggle \"heatmap rows\" > button[button] \"Org units\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "inline-block",
+      "background-color": "rgb(255, 255, 255)",
+      "border-top": "1px solid rgb(197, 206, 214)",
+      "border-right": "1px solid rgb(197, 206, 214)",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "border-radius": "0px 4px 4px 0px",
+      "padding": "4px 12px"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel > div.panel-head > div.heatmap-controls > div[group].toggle \"heatmap value\"": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel > div.panel-head > div.heatmap-controls > div[group].toggle \"heatmap value\" > button[button].on \"Coverage\"": {
+      "font-size": "12px",
+      "display": "inline-block",
+      "background-color": "rgb(233, 238, 242)",
+      "border-top": "1px solid rgb(31, 111, 178)",
+      "border-right": "1px solid rgb(31, 111, 178)",
+      "border-bottom": "1px solid rgb(31, 111, 178)",
+      "border-left": "1px solid rgb(31, 111, 178)",
+      "border-radius": "4px 0px 0px 4px",
+      "padding": "4px 12px"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel > div.panel-head > div.heatmap-controls > div[group].toggle \"heatmap value\" > button[button] \"Evidence status\"": {
       "color": "rgb(59, 71, 81)",
       "font-size": "12px",
       "display": "inline-block",

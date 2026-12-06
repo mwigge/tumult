@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { panelId, tabAfterKey, tabId, withParam } from './tabs';
+import { oneOf, panelId, tabAfterKey, tabId, withParam } from './tabs';
 
 describe('a key on a tab', () => {
     it('moves right and left with the arrow keys, and wraps at the ends', () => {
@@ -41,5 +41,18 @@ describe('the URL of a tab', () => {
 
     it('leaves the tab out for no value', () => {
         expect(withParam(new URLSearchParams('view=dora&lei=X1'), 'view', null)).toBe('?lei=X1');
+    });
+});
+
+describe('a filter in the URL', () => {
+    const STATES = ['', 'active', 'passed'];
+
+    it('reads the value of the URL when the filter offers it', () => {
+        expect(oneOf(new URLSearchParams('state=passed'), 'state', STATES)).toBe('passed');
+    });
+
+    it('falls back to the first value for a missing or unknown one', () => {
+        expect(oneOf(new URLSearchParams(''), 'state', STATES)).toBe('');
+        expect(oneOf(new URLSearchParams('state=bogus'), 'state', STATES)).toBe('');
     });
 });

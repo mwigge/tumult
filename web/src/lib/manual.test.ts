@@ -17,7 +17,9 @@ import {
     planPatch,
     planRequest,
     planToForm,
+    recordHref,
     recoveryVerdict,
+    reviewLabel,
     signoffSummary,
     targetFilterOf,
     targetQuery,
@@ -573,5 +575,22 @@ describe('the target of the page', () => {
         expect(targetQuery('payments-db', null)).toBe('target=payments-db');
         const back = targetFilterOf(new URLSearchParams(targetQuery('a&b=c', 'x y')));
         expect(back).toEqual({ target: 'a&b=c', environment: 'x y' });
+    });
+});
+
+describe('a manual record among the experiments', () => {
+    it('opens among the records of the Manual page', () => {
+        expect(recordHref('01ABC')).toBe('/manual?tab=records&record=01ABC');
+        expect(recordHref('01 A&B')).toBe('/manual?tab=records&record=01%20A%26B');
+    });
+
+    it('says it waits for review while it is submitted', () => {
+        expect(reviewLabel('submitted')).toBe('waiting for review');
+    });
+
+    it('says it was rejected, and is a manual record once verified', () => {
+        expect(reviewLabel('rejected')).toBe('rejected');
+        expect(reviewLabel('verified')).toBe('manual');
+        expect(reviewLabel(null)).toBe('manual');
     });
 });
