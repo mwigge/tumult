@@ -185,7 +185,8 @@ fn build_dr_report(args: &DrReport, db_path: &Path, now_ns: i64) -> Result<Repor
 
 /// Write the DR report `args` asks for to `out`, then print its document
 /// id, the SHA-256 of the file and the time it was built. Opens the store
-/// read-only, as the metric report does: stop the daemon first.
+/// read-only, as the metric report does, so it works beside a running
+/// daemon.
 ///
 /// # Errors
 /// Returns an error when the store cannot be read, the record is not
@@ -240,10 +241,10 @@ fn render_metric_report(
         )));
     };
 
-    // Cross-process, DuckDB allows only one process with the store open
-    // read-write — so this fails while another daemon holds `db_path`. Inside
-    // the daemon process (the /report endpoint) the read-only connection
-    // shares the in-process instance and coexists with the ingest writer.
+    // A read-only open works beside a running daemon: only a writer takes
+    // the lake lock. Inside the daemon process (the /report endpoint) the
+    // read-only connection shares the in-process instance and coexists
+    // with the ingest writer.
     let store = Store::at(db_path);
     let reader = store.read_only().context("open store read-only")?;
     let report = tumult_report::build_report(
