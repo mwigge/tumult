@@ -76,7 +76,7 @@ when the plugin is gone, and the error is on the run of that fire.
 | `completed` | Nothing went wrong. |
 | `deviated` | After the method the steady state did not hold, a probe of the method did not hold, a blocking objective was breached, or the load missed its thresholds. |
 | `aborted` | The steady state did not hold before the method. No fault ran. |
-| `failed` | An action failed, or the load did not start or left no result. |
+| `failed` | An action failed, or the load did not start or left no result. A failed action does not stop the method: the steps after it still run. |
 | `halted` | A guard breached while the fault was on. |
 | `interrupted` | You stopped the run. |
 
