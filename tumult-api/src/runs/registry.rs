@@ -23,10 +23,11 @@ pub struct ValidateRequest {
 }
 
 /// `GET /api/registry` — registered definitions (metadata only), newest
-/// first: the UI's registry picker.
+/// first: the UI's registry picker. It lists only what the run queue can
+/// run, so a GameDay is not on it.
 pub async fn registry_list(State(state): State<ApiState>) -> Result<Json<Value>, ApiError> {
     let rows = with_reader(&state.db_path, |reader| {
-        reader.registry_list(500).map_err(|e| e.to_string())
+        super::runnable::runnable_definitions(reader, 500)
     })
     .await?;
     Ok(Json(json!({"count": rows.len(), "definitions": rows})))

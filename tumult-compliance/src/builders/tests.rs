@@ -849,6 +849,26 @@ fn a_digest_of_a_green_day_names_no_weakest_target_and_no_deviation() {
 }
 
 #[test]
+fn the_digest_says_its_scores_are_evidence_and_not_a_compliance_verdict() {
+    let (_d, store) = one_run("green-exp", "completed");
+
+    let doc = digest_of_the_day(&store);
+
+    let footnotes: Vec<&str> = doc
+        .blocks
+        .iter()
+        .filter_map(|b| match b {
+            Block::Footnote(text) => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        footnotes.contains(&tumult_core::compliance::EVIDENCE_DISCLAIMER),
+        "{footnotes:?}"
+    );
+}
+
+#[test]
 fn a_digest_of_an_empty_store_claims_no_score() {
     let d = tempfile::TempDir::new().unwrap();
     let store = tumult_lake::Store::open(&d.path().join("kronika.duckdb")).unwrap();

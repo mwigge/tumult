@@ -142,11 +142,36 @@ pub(crate) fn plugin_actions(
         .collect()
 }
 
-/// The fault actions of the plugin catalog: every action of every script
-/// plugin discovery finds.
-pub(crate) fn available_actions() -> Vec<tumult_graph::AvailableAction> {
-    let plugins = tumult_plugin::discovery::discover_all_plugins().unwrap_or_default();
-    plugins.iter().flat_map(plugin_actions).collect()
+/// The fault catalog: every action of every script plugin discovery finds
+/// and every function of every native plugin the runner dispatches to, the
+/// list `tumult discover` shows.
+pub(crate) fn fault_catalog() -> tumult_plugin::catalog::FaultCatalog {
+    tumult_plugin::catalog::FaultCatalog::discover(tumult_exec::native_registry())
+}
+
+/// The faults of `catalog`, as the graph names them.
+pub(crate) fn available_actions(
+    catalog: &tumult_plugin::catalog::FaultCatalog,
+) -> Vec<tumult_graph::AvailableAction> {
+    catalog
+        .faults
+        .iter()
+        .map(|fault| tumult_graph::AvailableAction::new(&fault.plugin, &fault.action))
+        .collect()
+}
+
+/// End `text` with the hint of `catalog`, and put it in `structured` as
+/// `hint`, when discovery found no script plugin.
+pub(crate) fn add_catalog_hint(
+    catalog: &tumult_plugin::catalog::FaultCatalog,
+    text: &mut String,
+    structured: &mut serde_json::Map<String, serde_json::Value>,
+) {
+    let Some(hint) = catalog.hint() else {
+        return;
+    };
+    let _ = writeln!(text, "{hint}");
+    structured.insert("hint".into(), serde_json::json!(hint));
 }
 
 /// `chaosgraph_coverage_gaps`: plugin-catalog actions that no stored run
@@ -185,7 +210,8 @@ pub fn chaosgraph_coverage_gaps(
     };
 
     // Available capabilities from the plugin catalog.
-    let available = available_actions();
+    let catalog = fault_catalog();
+    let available = available_actions(&catalog);
 
     // Tested faults from the store, then derive the gap sub-graph in memory.
     // The response is built entirely from `delta` below; persisting it (so
@@ -283,6 +309,7 @@ pub fn chaosgraph_coverage_gaps(
             serde_json::Value::Array(unevidenced),
         );
     }
+    add_catalog_hint(&catalog, &mut text, &mut structured);
 
     Ok(StructuredReport {
         text: crate::tools::cap_text(text, "filter by domain or framework"),
@@ -513,15 +540,63 @@ mod tests {
         db.to_str().unwrap().to_string()
     }
 
-    /// The ids of the coverage gaps of the store at `db`.
+    /// The ids of the coverage gaps of the store at `db` that belong to a
+    /// script plugin. The native faults are in every catalog.
     fn gap_ids(db: &str) -> Vec<String> {
+        let native = tumult_exec::native_registry().plugin_names();
         let report = chaosgraph_coverage_gaps(db, None, None, false).unwrap();
         report.structured["gaps"]
             .as_array()
             .unwrap()
             .iter()
+            .filter(|gap| !native.contains(&gap["plugin"].as_str().unwrap()))
             .map(|gap| gap["id"].as_str().unwrap().to_string())
             .collect()
+    }
+
+    #[test]
+    fn the_gaps_hold_the_native_faults_beside_the_script_actions_and_no_hint() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let _env = catalog_guard(dir.path(), &[("p", &["do_thing"])]);
+        let db = store_with(dir.path(), &[]);
+
+        let report = chaosgraph_coverage_gaps(&db, None, None, false).unwrap();
+
+        let ids: Vec<&str> = report.structured["gaps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|gap| gap["id"].as_str().unwrap())
+            .collect();
+        assert!(ids.contains(&"gap:p::do_thing"), "{ids:?}");
+        assert!(ids.contains(&"gap:tumult-net::inject_latency"), "{ids:?}");
+        assert!(ids.contains(&"gap:tumult-ssh::execute"), "{ids:?}");
+        assert!(!report.structured.contains_key("hint"));
+        assert!(!report.text.contains("hint: "), "{}", report.text);
+    }
+
+    #[test]
+    fn without_script_plugins_the_gaps_say_where_plugins_are_looked_for() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let _env = catalog_guard(dir.path(), &[]);
+        let db = store_with(dir.path(), &[]);
+
+        let report = chaosgraph_coverage_gaps(&db, None, None, false).unwrap();
+
+        let hint = report.structured["hint"].as_str().expect("a hint");
+        assert!(
+            hint.starts_with("hint: no script plugin found in "),
+            "{hint}"
+        );
+        assert!(
+            hint.contains(&dir.path().join("catalog").display().to_string()),
+            "{hint}"
+        );
+        assert!(
+            report.text.ends_with(&format!("{hint}\n")),
+            "{}",
+            report.text
+        );
     }
 
     /// A drill whose method is `method` and whose rollbacks are `rollbacks`.

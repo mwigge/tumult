@@ -9,6 +9,7 @@ import type {
     AdminUser,
     ApiToken,
     ApprovalRequest,
+    CannotApprove,
     CatalogResponse,
     ExperimentRow,
     GameDayDetail,
@@ -231,6 +232,12 @@ const approval: ApprovalRequest = {
     break_glass_by: null,
     break_glass_justification: null,
     approved_count: 1,
+};
+
+/** Why no approval can release a request, as the API says it. */
+const blocked: CannotApprove = {
+    reason: 'execution_binding',
+    hint: 'No one can approve this run. It has no execution binding for environment "production", so it is tier T3, and tier T3 needs an autopilot policy, which this daemon does not have.',
 };
 
 const span = (id: string, parent: string | null, name: string, startMs: number, ms: number) =>
@@ -639,6 +646,17 @@ const verify = async (page: Page) => {
     await expect(page.locator('.verdict')).toBeVisible();
 };
 
+/** Sign in with a one-time password, set a new one, and wait for the note. */
+const changePassword = async (page: Page) => {
+    await page.getByLabel('Username').fill('bob');
+    await page.getByLabel('Password', { exact: true }).fill('a one-time password');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await page.getByLabel('New password', { exact: true }).fill('a new password of bob');
+    await page.getByLabel('Confirm new password').fill('a new password of bob');
+    await page.getByRole('button', { name: 'Set new password' }).click();
+    await expect(page.getByRole('status')).toBeVisible();
+};
+
 const logs: LogRow[] = [
     {
         ts_ns: NOW_NS - HOUR_NS,
@@ -762,6 +780,27 @@ export const STATES: SnapshotPage[] = [
             },
         },
     }),
+    stateOf('run', {
+        name: 'run-blocked',
+        path: '/runs/run-1?awaiting=T3',
+        shows: 'a run no approval can release',
+        api: {
+            '/api/runs/run-1': {
+                run: {
+                    ...runs[0],
+                    state: 'pending_approval',
+                    started_at_ns: null,
+                    ended_at_ns: null,
+                },
+                audit: [],
+                approval: {
+                    request: { ...approval, run_id: 'run-1', tier: 'T3', approved_count: 0 },
+                    decisions: [],
+                    cannot_approve: blocked,
+                },
+            },
+        },
+    }),
     stateOf('trace', {
         name: 'trace-drawer',
         path: '/traces/t-1',
@@ -794,6 +833,12 @@ export const STATES: SnapshotPage[] = [
         shows: 'an open row',
         open: opens('tr.clickable', 'tr.detail-row'),
     }),
+    stateOf('approvals', {
+        name: 'approvals-blocked',
+        path: '/approvals',
+        shows: 'a request no approval can release',
+        api: { '/api/approvals': { count: 1, queue: [{ ...approval, cannot_approve: blocked }] } },
+    }),
     stateOf('users', {
         name: 'users-open',
         path: '/users',
@@ -819,6 +864,16 @@ export const STATES: SnapshotPage[] = [
         heading: 'Trace',
         shows: 'its data on the way',
         api: { '/api/traces/t-1': PENDING },
+    }),
+    stateOf('login', {
+        name: 'login-changed',
+        path: '/login',
+        shows: 'the note after a password change',
+        api: {
+            '/api/auth/login': { username: 'bob', role: 'viewer', must_change: true },
+            '/api/auth/change-password': { changed: true },
+        },
+        open: changePassword,
     }),
 ];
 

@@ -1,11 +1,15 @@
 //! Gremlin-style compliance scoring with freshness decay.
 //!
-//! Per experiment/target: a passed run scores 100, a passed run older than
+//! Per experiment: a passed run scores 100, a passed run older than
 //! 30 days decays to 75 (stale), a failed/deviated/halted run scores 50, an
 //! aborted or interrupted run proves nothing and is left out, and never
-//! run scores 0. Bands: > 70 good, 50–70 fair, < 50 poor. The portfolio
-//! rollup is the mean of target scores with a period-over-period delta;
-//! with nothing on record there is no portfolio score and its band is
+//! run scores 0. Bands: > 70 good, 50–70 fair, < 50 poor.
+//!
+//! A target, a unit of the org tree and the portfolio follow one rule,
+//! [`group_score`]: the mean of their experiments, each weighted by its
+//! criticality in the org file. So the portfolio is the score of the
+//! company node of the org tree. It has a period-over-period delta; with
+//! nothing on record there is no portfolio score and its band is
 //! `unknown`.
 //!
 //! Verified manual evidence scores exactly like automated telemetry
@@ -16,13 +20,16 @@
 use tumult_lake::bind::Binds;
 use tumult_lake::{scope, Reader, RunVerdict};
 
+use crate::org::OrgTree;
+
 /// Staleness threshold: a pass older than this decays from 100 to 75.
 pub const STALE_NS: i64 = 30 * 86_400 * 1_000_000_000;
 
 /// What the compliance score measures, in one line for a reader. The web
 /// says it in the same words (`web/src/lib/score-names.ts`).
 pub const COMPLIANCE_SCORE_LINE: &str = "Latest run of each experiment: pass 100, pass older \
-     than 30 days 75, failure 50, never run 0. Averaged per target.";
+     than 30 days 75, failure 50, never run 0. A target, a unit or the company is the mean of \
+     its experiments, weighted by criticality.";
 
 /// Run states driving the score.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -68,14 +75,33 @@ pub fn band(score: f64) -> &'static str {
     }
 }
 
-/// The portfolio score of `targets`: the mean of their scores, each target
-/// of equal weight. `None` with no target: no score is not a score of 0.
+/// The compliance score of a group of experiments: a target, a unit of the
+/// org tree or the portfolio. Each item is the score of one experiment and
+/// its weight, the criticality the org file gives it ([`OrgTree::assign`]).
+/// The score is the mean of the scores, weighted. `None` when the group
+/// has no weight: no score is not a score of 0.
 #[must_use]
-pub fn portfolio_score(targets: &[TargetScore]) -> Option<f64> {
-    if targets.is_empty() {
-        return None;
+pub fn group_score(scored: impl IntoIterator<Item = (u32, f64)>) -> Option<f64> {
+    let mut sum = 0.0;
+    let mut weights = 0.0;
+    for (score, weight) in scored {
+        sum += weight * f64::from(score);
+        weights += weight;
     }
-    Some(targets.iter().map(|t| t.score).sum::<f64>() / targets.len() as f64)
+    (weights > 0.0).then(|| sum / weights)
+}
+
+/// The compliance score of `experiments`, each weighted by its criticality
+/// in `org` ([`group_score`]).
+fn weighed<'a>(
+    org: &OrgTree,
+    experiments: impl IntoIterator<Item = &'a ExperimentScore>,
+) -> Option<f64> {
+    group_score(
+        experiments
+            .into_iter()
+            .map(|e| (e.score, org.assign(&e.name).1)),
+    )
 }
 
 /// Band for a portfolio score; `unknown` with no score, as a DORA band
@@ -108,7 +134,8 @@ pub struct ExperimentScore {
     pub journal_only: bool,
 }
 
-/// One scored target (mean of its experiment scores).
+/// One scored target: the compliance score of its experiments
+/// ([`group_score`]).
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct TargetScore {
     pub target: String,
@@ -121,7 +148,8 @@ pub struct TargetScore {
 /// Full scorecard for `GET /api/scores` and the executive digest.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Scorecard {
-    /// `None` (`null` in JSON) when nothing is on record ([`portfolio_score`]).
+    /// The compliance score of every experiment on the card
+    /// ([`group_score`]). `None` (`null` in JSON) when nothing is on record.
     pub portfolio: Option<f64>,
     /// [`portfolio_band`] of the portfolio score.
     pub band: String,
@@ -165,9 +193,10 @@ const LATEST_SQL: &str = "SELECT * FROM ( \
        AND m.executed_at_ns <= {AS_OF}{ENV_M} \
      ) QUALIFY ROW_NUMBER() OVER (PARTITION BY name, target, environment, origin ORDER BY ts DESC, evidence_id DESC) = 1";
 
-/// Compute the scorecard as of `as_of_ns`, unscoped (all environments);
-/// `delta` compares against the portfolio as of `as_of_ns - period_ns` when
-/// a period is given.
+/// Compute the scorecard as of `as_of_ns`, unscoped (all environments)
+/// and with no org file, so each experiment weighs 1; `delta` compares
+/// against the portfolio as of `as_of_ns - period_ns` when a period is
+/// given.
 ///
 /// # Errors
 /// Returns the store error string when a query fails.
@@ -176,24 +205,26 @@ pub fn compute(
     as_of_ns: i64,
     period_ns: Option<i64>,
 ) -> Result<Scorecard, String> {
-    compute_scoped(reader, as_of_ns, period_ns, &[])
+    compute_scoped(reader, &OrgTree::empty(), as_of_ns, period_ns, &[])
 }
 
-/// Scoped variant of [`compute`]: `envs` confines every aggregate to the
-/// given environments (empty = unscoped). Scoped principals get a scorecard
-/// of their own environments only.
+/// Scoped variant of [`compute`] that weighs each experiment by its
+/// criticality in `org`: `envs` confines every aggregate to the given
+/// environments (empty = unscoped). Scoped principals get a scorecard of
+/// their own environments only.
 ///
 /// # Errors
 /// Returns the store error string when a query fails.
 pub fn compute_scoped(
     reader: &Reader,
+    org: &OrgTree,
     as_of_ns: i64,
     period_ns: Option<i64>,
     envs: &[String],
 ) -> Result<Scorecard, String> {
-    let mut card = compute_as_of(reader, as_of_ns, envs)?;
+    let mut card = compute_as_of(reader, org, as_of_ns, envs)?;
     if let Some(period) = period_ns {
-        let before = compute_as_of(reader, as_of_ns - period, envs)?;
+        let before = compute_as_of(reader, org, as_of_ns - period, envs)?;
         card.delta = change_since(card.portfolio, before.portfolio);
     }
     Ok(card)
@@ -220,15 +251,17 @@ pub fn portfolio_series(
     period_ns: i64,
     points: usize,
 ) -> Result<Vec<(i64, f64)>, String> {
-    portfolio_series_scoped(reader, as_of_ns, period_ns, points, &[])
+    portfolio_series_scoped(reader, &OrgTree::empty(), as_of_ns, period_ns, points, &[])
 }
 
-/// Scoped variant of [`portfolio_series`] (empty `envs` = unscoped).
+/// Scoped variant of [`portfolio_series`] that weighs each experiment by
+/// its criticality in `org` (empty `envs` = unscoped).
 ///
 /// # Errors
 /// Returns the store error string when a query fails.
 pub fn portfolio_series_scoped(
     reader: &Reader,
+    org: &OrgTree,
     as_of_ns: i64,
     period_ns: i64,
     points: usize,
@@ -239,14 +272,19 @@ pub fn portfolio_series_scoped(
     let mut out = Vec::with_capacity(points as usize);
     for i in 1..=points {
         let t = as_of_ns - period_ns + step * i;
-        if let Some(score) = compute_as_of(reader, t, envs)?.portfolio {
+        if let Some(score) = compute_as_of(reader, org, t, envs)?.portfolio {
             out.push((t, score));
         }
     }
     Ok(out)
 }
 
-fn compute_as_of(reader: &Reader, as_of_ns: i64, envs: &[String]) -> Result<Scorecard, String> {
+fn compute_as_of(
+    reader: &Reader,
+    org: &OrgTree,
+    as_of_ns: i64,
+    envs: &[String],
+) -> Result<Scorecard, String> {
     let status = tumult_lake::run_outcome_sql("s", "l");
     let mut binds = Binds::new();
     let sql = LATEST_SQL
@@ -337,7 +375,8 @@ fn compute_as_of(reader: &Reader, as_of_ns: i64, envs: &[String]) -> Result<Scor
     }
     experiments.sort_by(|a, b| a.score.cmp(&b.score).then_with(|| a.name.cmp(&b.name)));
 
-    // Targets: equal-weight mean of their experiment scores.
+    // Targets: the compliance score of their experiments. A target with no
+    // weight has no score and is left out.
     let mut by_target: std::collections::BTreeMap<String, Vec<&ExperimentScore>> =
         std::collections::BTreeMap::new();
     for e in &experiments {
@@ -346,15 +385,15 @@ fn compute_as_of(reader: &Reader, as_of_ns: i64, envs: &[String]) -> Result<Scor
     }
     let mut targets: Vec<TargetScore> = by_target
         .into_iter()
-        .map(|(target, exps)| {
-            let score = exps.iter().map(|e| f64::from(e.score)).sum::<f64>() / exps.len() as f64;
-            TargetScore {
+        .filter_map(|(target, exps)| {
+            let score = weighed(org, exps.iter().copied())?;
+            Some(TargetScore {
                 target,
                 score,
                 band: band(score).to_string(),
                 runs: exps.iter().map(|e| e.runs).sum(),
                 last_run_ns: exps.iter().filter_map(|e| e.last_run_ns).max(),
-            }
+            })
         })
         .collect();
     targets.sort_by(|a, b| {
@@ -362,7 +401,7 @@ fn compute_as_of(reader: &Reader, as_of_ns: i64, envs: &[String]) -> Result<Scor
             .partial_cmp(&b.score)
             .unwrap_or(std::cmp::Ordering::Equal)
     });
-    let portfolio = portfolio_score(&targets);
+    let portfolio = weighed(org, &experiments);
     Ok(Scorecard {
         portfolio,
         band: portfolio_band(portfolio).to_string(),
@@ -443,9 +482,92 @@ mod tests {
             COMPLIANCE_SCORE_LINE,
             format!(
                 "Latest run of each experiment: pass {pass}, pass older than {days} days \
-                 {stale}, failure {failure}, never run {never}. Averaged per target."
+                 {stale}, failure {failure}, never run {never}. A target, a unit or the \
+                 company is the mean of its experiments, weighted by criticality."
             )
         );
+    }
+
+    #[test]
+    fn the_score_of_a_group_is_the_mean_of_its_experiments_weighted() {
+        assert_eq!(group_score([(100, 3.0), (50, 1.0)]), Some(87.5));
+        assert_eq!(group_score([(100, 1.0), (50, 1.0), (75, 2.0)]), Some(75.0));
+        // No experiment, or none with weight: no score, not a score of 0.
+        assert_eq!(group_score([]), None);
+        assert_eq!(group_score([(100, 0.0)]), None);
+    }
+
+    const ORG: &str = "
+nodes:
+  - {name: data, kind: domain}
+  - {name: db-team, parent: data}
+assignments:
+  - team: db-team
+    targets: [\"pg-*\", \"ledger-*\"]
+    criticality: {pg-failover: critical, ledger-restore: high}
+";
+
+    #[test]
+    fn a_target_and_the_portfolio_weigh_each_experiment_by_its_criticality() {
+        let now = 100 * DAY;
+        let (_d, store) = store_of(
+            &[
+                ("pg-failover", "db", "completed"),
+                ("cache-stampede", "db", "deviated"),
+                ("ledger-restore", "ledger", "deviated"),
+            ],
+            now,
+        );
+        let org = OrgTree::from_yaml(ORG).unwrap();
+        let reader = store.read_only().unwrap();
+
+        let card = compute_scoped(&reader, &org, now, Some(2 * DAY), &[]).unwrap();
+
+        let targets: Vec<(&str, f64)> = card
+            .targets
+            .iter()
+            .map(|t| (t.target.as_str(), t.score))
+            .collect();
+        // db: (3 x 100 + 1 x 50) / 4. ledger: one experiment at 50.
+        assert_eq!(targets, [("ledger", 50.0), ("db", 87.5)]);
+        // (3 x 100 + 1 x 50 + 2 x 50) / 6.
+        assert_eq!(card.portfolio, Some(75.0));
+        assert_eq!(card.band, "good");
+        // Two days before, nothing was on record.
+        assert_eq!(card.delta, None);
+        // The trend of the digest takes the same rule.
+        let series = portfolio_series_scoped(&reader, &org, now, DAY, 2, &[]).unwrap();
+        assert_eq!(series, [(now - DAY / 2, 75.0), (now, 75.0)]);
+    }
+
+    #[test]
+    fn the_portfolio_is_the_score_of_the_company_node_of_the_org_tree() {
+        let now = 100 * DAY;
+        let (_d, store) = store_of(
+            &[
+                ("pg-failover", "db", "completed"),
+                ("cache-stampede", "db", "deviated"),
+                ("ledger-restore", "ledger", "deviated"),
+                ("ledger-failover", "ledger", "completed"),
+            ],
+            now,
+        );
+        let org = OrgTree::from_yaml(ORG).unwrap();
+
+        let card = compute_scoped(&store.read_only().unwrap(), &org, now, None, &[]).unwrap();
+
+        let leaves: Vec<crate::org::ScoredLeaf> = card
+            .experiments
+            .iter()
+            .map(|e| crate::org::ScoredLeaf {
+                name: e.name.clone(),
+                score: Some(e.score),
+            })
+            .collect();
+        let company = org.compute_node("", &leaves).unwrap();
+        assert_eq!(company.score, card.portfolio);
+        // (3 x 100 + 1 x 50 + 2 x 50 + 1 x 100) / 7.
+        assert_eq!(card.portfolio, Some(550.0 / 7.0));
     }
 
     #[test]
@@ -490,13 +612,64 @@ mod tests {
         // environment the run did not touch.
         for card in [
             compute(&reader, now - 2 * DAY, Some(7 * DAY)).unwrap(),
-            compute_scoped(&reader, now, Some(7 * DAY), &["staging".to_string()]).unwrap(),
+            compute_scoped(
+                &reader,
+                &OrgTree::empty(),
+                now,
+                Some(7 * DAY),
+                &["staging".to_string()],
+            )
+            .unwrap(),
         ] {
             let json = serde_json::to_value(&card).unwrap();
             assert!(json["portfolio"].is_null(), "{json}");
             assert_eq!(card.band, "unknown");
             assert_eq!(card.delta, None);
         }
+    }
+
+    /// A store with the latest run of each `(name, target, status)` a day
+    /// before `now`.
+    fn store_of(runs: &[(&str, &str, &str)], now: i64) -> (tempfile::TempDir, tumult_lake::Store) {
+        let d = tempfile::TempDir::new().unwrap();
+        let store = tumult_lake::Store::open(&d.path().join("k.duckdb")).unwrap();
+        let spans: Vec<tumult_lake::SpanRow> = runs
+            .iter()
+            .map(|(name, target, status)| tumult_lake::SpanRow {
+                ts_ns: now - DAY,
+                trace_id: format!("trace-{name}"),
+                span_id: format!("span-{name}"),
+                span_name: "resilience.experiment".into(),
+                experiment_id: Some(format!("run-{name}")),
+                experiment_name: Some((*name).into()),
+                outcome_status: Some((*status).into()),
+                target_system: Some((*target).into()),
+                events: "[]".into(),
+                ..Default::default()
+            })
+            .collect();
+        store.writer().unwrap().insert_spans(&spans).unwrap();
+        (d, store)
+    }
+
+    #[test]
+    fn with_no_org_file_the_portfolio_is_the_mean_of_every_experiment() {
+        let now = 100 * DAY;
+        let (_d, store) = store_of(
+            &[
+                ("pg-failover", "db", "completed"),
+                ("cache-stampede", "db", "deviated"),
+                ("ledger-restore", "ledger", "completed"),
+            ],
+            now,
+        );
+
+        let card = compute(&store.read_only().unwrap(), now, None).unwrap();
+
+        // (100 + 50 + 100) / 3: each experiment counts once, whatever its
+        // target.
+        let portfolio = card.portfolio.expect("a portfolio score");
+        assert!((portfolio - 250.0 / 3.0).abs() < 1e-9, "{portfolio}");
     }
 
     #[test]
@@ -715,7 +888,14 @@ mod tests {
         let global = compute(&reader, now, None).unwrap();
         assert_eq!(global.experiments.len(), 2);
 
-        let scoped = compute_scoped(&reader, now, None, &["staging".to_string()]).unwrap();
+        let scoped = compute_scoped(
+            &reader,
+            &OrgTree::empty(),
+            now,
+            None,
+            &["staging".to_string()],
+        )
+        .unwrap();
         assert_eq!(scoped.experiments.len(), 1);
         assert_eq!(scoped.experiments[0].name, "stg-exp");
         assert_eq!(scoped.experiments[0].runs, 2);
@@ -818,8 +998,15 @@ mod tests {
         );
 
         // Scoped to an environment with no spans, there is no point at all.
-        let scoped =
-            portfolio_series_scoped(&reader, now, 7 * DAY, 3, &["elsewhere".to_string()]).unwrap();
+        let scoped = portfolio_series_scoped(
+            &reader,
+            &OrgTree::empty(),
+            now,
+            7 * DAY,
+            3,
+            &["elsewhere".to_string()],
+        )
+        .unwrap();
         assert!(scoped.is_empty(), "{scoped:?}");
     }
 
@@ -885,8 +1072,16 @@ mod tests {
             .is_empty());
 
         // A verified record is in the card of its own environment only.
-        let scoped =
-            |env: &str| compute_scoped(&reader, 100 * DAY, None, &[env.to_string()]).unwrap();
+        let scoped = |env: &str| {
+            compute_scoped(
+                &reader,
+                &OrgTree::empty(),
+                100 * DAY,
+                None,
+                &[env.to_string()],
+            )
+            .unwrap()
+        };
         assert_eq!(scoped("prod").experiments.len(), 1);
         assert!(scoped("staging").experiments.is_empty());
         assert_eq!(scoped("staging").portfolio, None);

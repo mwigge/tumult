@@ -131,8 +131,9 @@ pub(crate) async fn gate(
         None => principal.env_scopes.clone(),
     };
     let as_of_ns = now_ns();
+    let org = state.org();
     let card: Scorecard = with_reader(&state.db_path, move |reader| {
-        tumult_compliance::scoring::compute_scoped(reader, as_of_ns, None, &envs)
+        tumult_compliance::scoring::compute_scoped(reader, &org, as_of_ns, None, &envs)
     })
     .await?;
     let Some(t) = card.targets.iter().find(|t| t.target == target) else {

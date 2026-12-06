@@ -54,7 +54,7 @@
         <State kind="empty">This row is not part of Art. {row.article} for this profile.</State>
     {:else}
         <div class="dim">
-            expected {requirement.expected} · actual {requirement.status.replace('_', ' ')} ·
+            expected {requirement.expected} · actual {requirement.status_text} ·
             {requirement.window_days === null
                 ? 'no window'
                 : `window ${requirement.window_days} days`}
@@ -65,7 +65,7 @@
                 <h3 class="function">
                     <span class="mono">{cell.entity_id}</span>
                     <span class="dim">{cell.tier}</span>
-                    <Badge tone="neutral" label={cell.status.replace('_', ' ')} />
+                    <Badge tone="neutral" label={cell.status_text} />
                 </h3>
                 <div class="dim">
                     {cell.streak_days} stored day{cell.streak_days === 1 ? '' : 's'} in a row

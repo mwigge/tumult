@@ -291,7 +291,7 @@ const SERVICE_TOOLS: [&str; 16] = [
 ];
 
 /// The shell, and the tools of the machine a script needs to run at all.
-const SHELL_TOOLS: [&str; 5] = ["sh", "cat", "dirname", "grep", "sed"];
+const SHELL_TOOLS: [&str; 7] = ["sh", "cat", "dirname", "grep", "sed", "awk", "tr"];
 
 /// The tool `name` on the `PATH` of this test.
 fn tool_of_the_machine(name: &str) -> PathBuf {
@@ -356,7 +356,7 @@ impl Stubs {
 
     /// Run the plugin script at `relative` with `sh`: `bin` comes first on
     /// `PATH`, the Kafka tools are looked for in `kafka`, and the temp dir
-    /// is `HOME` and `TMPDIR`.
+    /// is `HOME`, `TMPDIR` and the working dir.
     fn run(&self, relative: &str, env: &[(&str, &str)]) -> (i32, String, String) {
         let path = format!(
             "{}:{}",
@@ -384,6 +384,7 @@ impl Stubs {
     fn run_on(&self, path: &str, relative: &str, env: &[(&str, &str)]) -> (i32, String, String) {
         let output = Command::new("sh")
             .arg(plugin_path(relative))
+            .current_dir(self.dir.path())
             .env("PATH", path)
             .env("HOME", self.dir.path())
             .env("TMPDIR", self.dir.path())
@@ -1988,6 +1989,139 @@ fn ping_latency_probe_fails_when_ping_prints_no_round_trip_time_on_macos() {
     assert_failed_with(&run, "PING db (10.0.1.50): 56 data bytes");
 }
 
+const DNS_LATENCY: &str = "tumult-network/probes/dns-latency.sh";
+
+/// What the probe says on stderr when the lookup of `db.internal` fails.
+const DNS_LOOKUP_FAILED: &str = "error: the DNS lookup of db.internal failed";
+
+#[test]
+fn dns_latency_probe_reads_the_query_time_of_dig() {
+    let stubs = Stubs::new();
+    stubs.tool(
+        "bin/dig",
+        "echo ';; Query time: 12 msec'\necho ';; SERVER: 10.0.0.53#53(10.0.0.53) (UDP)'",
+    );
+
+    let (code, stdout, stderr) = stubs.run(DNS_LATENCY, &[("TUMULT_TARGET_HOST", "db.internal")]);
+
+    assert_eq!(stubs.calls(), ["dig +noall +stats db.internal"]);
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(stdout, "12\n");
+}
+
+#[test]
+fn dns_latency_probe_fails_with_no_reading_when_dig_gets_no_reply() {
+    let stubs = Stubs::new();
+    stubs.tool(
+        "bin/dig",
+        "echo ';; connection timed out; no servers could be reached'\nexit 9",
+    );
+
+    let run = stubs.run(DNS_LATENCY, &[("TUMULT_TARGET_HOST", "db.internal")]);
+
+    assert_eq!(stubs.calls(), ["dig +noall +stats db.internal"]);
+    assert_failed_with(&run, DNS_LOOKUP_FAILED);
+}
+
+#[test]
+fn dns_latency_probe_fails_with_a_message_when_nslookup_finds_no_answer() {
+    let stubs = Stubs::new();
+    stubs.tool(
+        "bin/nslookup",
+        "echo \"** server can't find $1: NXDOMAIN\"\nexit 1",
+    );
+
+    // Without `dig` on `PATH`, the probe times `nslookup`.
+    let run = stubs.run_alone(DNS_LATENCY, &[("TUMULT_TARGET_HOST", "db.internal")]);
+
+    assert_eq!(stubs.calls(), ["nslookup db.internal"]);
+    assert_failed_with(&run, DNS_LOOKUP_FAILED);
+}
+
+#[test]
+fn dns_latency_probe_times_a_lookup_by_nslookup_when_there_is_no_dig() {
+    let stubs = Stubs::new();
+    stubs.tool("bin/nslookup", "echo 'Name: db.internal'");
+    // The clock reads 12 ms later the second time.
+    stubs.tool(
+        "bin/date",
+        "if [ -e \"$TMPDIR/started\" ]; then echo 1700000000017000000; \
+         else : > \"$TMPDIR/started\"; echo 1700000000005000000; fi",
+    );
+
+    let (code, stdout, stderr) =
+        stubs.run_alone(DNS_LATENCY, &[("TUMULT_TARGET_HOST", "db.internal")]);
+
+    assert_eq!(
+        stubs.calls(),
+        ["date +%s%N", "nslookup db.internal", "date +%s%N"]
+    );
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(stdout, "12\n");
+}
+
+// ── tumult-process ────────────────────────────────────────────
+
+const PROCESS_RESOURCES: &str = "tumult-process/probes/process-resources.sh";
+
+#[test]
+fn process_resources_probe_finds_the_oldest_process_whose_command_line_matches_the_pattern() {
+    // The process of this test stands for the one that matches, so the
+    // probe finds it alive.
+    let pid = std::process::id();
+    let stubs = stubs_on("Linux", "pgrep", &format!("echo {pid}"));
+    stubs.tool("bin/ps", "echo ' 1.5  0.3'");
+
+    let (code, stdout, stderr) = stubs.run(
+        PROCESS_RESOURCES,
+        &[("TUMULT_PATTERN", "api-server --port 8080")],
+    );
+
+    let ps_call = format!("ps -p {pid} -o %cpu=,%mem=");
+    assert_eq!(
+        stubs.calls(),
+        [
+            "pgrep -o -f api-server --port 8080",
+            "uname -s",
+            ps_call.as_str()
+        ]
+    );
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(
+        stdout,
+        r#"{"cpu_percent": 1.5, "mem_percent": 0.3, "running": true}"#
+    );
+}
+
+#[test]
+fn process_resources_probe_reports_no_process_when_nothing_matches_the_pattern() {
+    let stubs = stubs_on("Linux", "pgrep", "exit 1");
+
+    let (code, stdout, stderr) = stubs.run(PROCESS_RESOURCES, &[("TUMULT_PATTERN", "api-server")]);
+
+    assert_eq!(stubs.calls(), ["pgrep -o -f api-server"]);
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(
+        stdout,
+        "{\"cpu_percent\": 0, \"mem_percent\": 0, \"running\": false}\n"
+    );
+}
+
+#[test]
+fn process_resources_probe_without_a_target_names_the_three_arguments() {
+    let stubs = Stubs::new();
+
+    let (code, stdout, stderr) = stubs.run(PROCESS_RESOURCES, &[]);
+
+    assert!(stubs.calls().is_empty(), "{:?}", stubs.calls());
+    assert_eq!(code, 1);
+    assert_eq!(stdout, "");
+    assert!(
+        stderr.contains("one of TUMULT_PID, TUMULT_NAME, or TUMULT_PATTERN is required"),
+        "{stderr}"
+    );
+}
+
 // ── tumult-pumba ──────────────────────────────────────────────
 
 /// The Pumba image the actions run when no `pumba` is on `PATH`, pinned
@@ -2143,4 +2277,529 @@ fn cpu_utilization_probe_fails_when_top_prints_no_cpu_usage_on_macos() {
 
     assert_eq!(stubs.calls(), ["uname -s", TOP_CALL]);
     assert_failed_with(&run, "Processes: 512 total");
+}
+
+// ── values as data ────────────────────────────────────────────
+//
+// A value of a step can hold any text. These tests give the scripts values
+// with spaces, quotes and shell characters. A script gives such a value to
+// its tool as one plain argument, or it refuses the value before any tool
+// runs. A value that names a file never makes that file.
+
+const DNS_RESOLVE: &str = "tumult-network/probes/dns-resolve.sh";
+const REDIRECT_DNS: &str = "tumult-network/actions/redirect-dns.sh";
+const MYSQL_LOCK_TABLE: &str = "tumult-db-mysql/actions/lock-table.sh";
+const PARTITION_BROKER: &str = "tumult-kafka/actions/partition-broker.sh";
+const PARTITION_BROKER_ROLLBACK: &str = "tumult-kafka/actions/partition-broker-rollback.sh";
+const PACKET_STATS: &str = "tumult-pumba/probes/container-packet-stats.sh";
+const CONTAINER_LATENCY: &str = "tumult-pumba/probes/container-latency.sh";
+const CONTAINER_RUNNING: &str = "tumult-pumba/probes/container-running.sh";
+const SKEW_CLOCK: &str = "tumult-timewarp/actions/skew-clock.sh";
+const ENTROPY_AVAILABLE: &str = "tumult-timewarp/probes/entropy-available.sh";
+
+/// The text of the file at `path`, or nothing when there is no file.
+fn read(path: &std::path::Path) -> String {
+    std::fs::read_to_string(path).unwrap_or_default()
+}
+
+/// Run the check `check` of `plugins/lib/validate.sh` on `value`, for the
+/// variable `TUMULT_VALUE`. Gives back its exit code and its stderr.
+fn shared_check(check: &str, value: &str) -> (i32, String) {
+    let output = Command::new("sh")
+        .args(["-c", r#". "$1" && "$2" TUMULT_VALUE "$3""#, "sh"])
+        .arg(plugin_path("lib/validate.sh"))
+        .args([check, value])
+        .output()
+        .expect("run sh");
+    (
+        output.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&output.stderr).to_string(),
+    )
+}
+
+#[test]
+fn the_shared_checks_take_values_of_their_form_and_refuse_any_other_text() {
+    let checks: [(&str, &[&str], &[&str]); 7] = [
+        (
+            "validate_identifier",
+            &["app", "my_db", "public.orders", "_x"],
+            &["", "1app", "app x", "app\nother", "app\\cother", "app'x"],
+        ),
+        (
+            "validate_number",
+            &["5", "10", "1.5", "0.25"],
+            &["", "1.", ".5", "1.2.3", "5\n6", "5\\c6", "-1", "5 6"],
+        ),
+        (
+            "validate_host",
+            &["db", "db-1.example.com", "redis_1", "10.0.1.50", "fe80::1"],
+            &["", "-v", "db x", "db;x", "db\nx", "db'x"],
+        ),
+        (
+            "validate_ip",
+            &["127.0.0.1", "10.0.1.50", "::1", "fe80::1"],
+            &["", "10.0.1.50 x", "10.0.1.50\nx", "example.com"],
+        ),
+        (
+            "validate_container",
+            &["app", "docker-redis-1", "my_app.1", "3f2a9c1b"],
+            &["", "--help", "app x", "app'x", "app/x"],
+        ),
+        (
+            "validate_duration",
+            &["30s", "5m", "1h30m", "100ms", "1.5s"],
+            &["", "30s x", "30s;x", "-5s"],
+        ),
+        (
+            "validate_interface",
+            &["eth0", "ens1f0.50", "br-9f2d1c"],
+            &["", "-x", "eth0 x", "eth0/x", "eth0\nx"],
+        ),
+    ];
+    for (check, good, bad) in checks {
+        for value in good {
+            let (code, stderr) = shared_check(check, value);
+            assert_eq!(code, 0, "{check} refused {value:?}: {stderr}");
+        }
+        for value in bad {
+            let (code, stderr) = shared_check(check, value);
+            assert_eq!(code, 1, "{check} took {value:?}");
+            assert!(stderr.contains("TUMULT_VALUE"), "{check}: {stderr}");
+        }
+    }
+}
+
+/// Stand-ins for a machine with `nslookup` and without `dig`, whose `date`
+/// prints no time, so the probe times the lookup with `time`.
+fn nslookup_stubs() -> Stubs {
+    let stubs = Stubs::new();
+    stubs.tool("bin/date", "exit 1");
+    stubs.tool("bin/nslookup", "exit 0");
+    stubs
+}
+
+#[test]
+fn dns_latency_probe_refuses_a_host_with_shell_characters_and_runs_no_lookup() {
+    let stubs = nslookup_stubs();
+    let made = stubs.path("made");
+    let host = format!("db;:>'{}'", made.display());
+
+    let (code, stdout, stderr) = stubs.run_alone(DNS_LATENCY, &[("TUMULT_TARGET_HOST", &host)]);
+
+    assert!(!made.exists(), "the host ran as shell code");
+    assert!(stubs.calls().is_empty(), "{:?}", stubs.calls());
+    assert_ne!(code, 0, "{stdout}");
+    assert!(stderr.contains("TUMULT_TARGET_HOST"), "{stderr}");
+}
+
+#[test]
+fn dns_latency_probe_gives_nslookup_the_host_as_one_argument_when_it_times_the_lookup() {
+    let stubs = nslookup_stubs();
+    let argv = stubs.path("nslookup-argv");
+    stubs.tool(
+        "bin/nslookup",
+        &format!(r#"printf '%s\n' "$#:$1" >> '{}'"#, argv.display()),
+    );
+    // A shell without a `time` keyword runs this stand-in.
+    stubs.tool("bin/time", "\"$@\"\necho 'real 0m0.012s' >&2");
+
+    let (_, _, stderr) = stubs.run_alone(DNS_LATENCY, &[("TUMULT_TARGET_HOST", "db.example")]);
+
+    assert_eq!(read(&argv), "1:db.example\n1:db.example\n", "{stderr}");
+}
+
+#[test]
+fn the_network_probes_refuse_a_host_that_their_tool_would_read_as_an_option() {
+    let cases = [
+        (DNS_LATENCY, "TUMULT_TARGET_HOST"),
+        (DNS_LATENCY, "TUMULT_DNS_SERVER"),
+        (DNS_RESOLVE, "TUMULT_TARGET_HOST"),
+        (PING_LATENCY, "TUMULT_TARGET_HOST"),
+    ];
+    for (probe, variable) in cases {
+        let stubs = stubs_on("Linux", "ping", "exit 0");
+        stubs.tool("bin/dig", "exit 0");
+
+        let (code, stdout, stderr) =
+            stubs.run_alone(probe, &[("TUMULT_TARGET_HOST", "db"), (variable, "-v")]);
+
+        assert!(stubs.calls().is_empty(), "{probe}: {:?}", stubs.calls());
+        assert_ne!(code, 0, "{probe}: {stdout}");
+        assert!(stderr.contains(variable), "{probe}: {stderr}");
+    }
+}
+
+/// redirect-dns adds a line to /etc/hosts, so no test runs it on this
+/// machine. It checks the address with `validate_ip` before that line.
+#[test]
+fn redirect_dns_checks_the_address_before_it_adds_a_line_to_the_hosts_file() {
+    let script = std::fs::read_to_string(plugin_path(REDIRECT_DNS)).expect("read redirect-dns");
+
+    let check = script
+        .find(r#"validate_ip "TUMULT_DNS_REDIRECT""#)
+        .expect("redirect-dns checks TUMULT_DNS_REDIRECT");
+    let write = script
+        .find(">> /etc/hosts")
+        .expect("redirect-dns writes /etc/hosts");
+    assert!(check < write, "the check comes after the write");
+}
+
+/// A name in the SQL of a script is checked as a whole: a second line of
+/// the value is checked too.
+#[test]
+fn the_sql_scripts_refuse_a_name_with_a_new_line_and_run_no_query() {
+    let cases = [
+        (MYSQL_KILL_CONNECTIONS, "TUMULT_MYSQL_DATABASE"),
+        (MYSQL_LOCK_TABLE, "TUMULT_MYSQL_TABLE"),
+        (POSTGRES_KILL_CONNECTIONS, "TUMULT_PG_DATABASE"),
+        (POSTGRES_RESTORE, "TUMULT_PG_DATABASE"),
+    ];
+    for (script, variable) in cases {
+        let stubs = pg_stubs();
+        let backup = stubs.path("app.dump");
+        std::fs::write(&backup, "PGDMP").expect("a backup");
+        let env = [
+            ("TUMULT_MYSQL_DATABASE", "app"),
+            ("TUMULT_MYSQL_TABLE", "orders"),
+            ("TUMULT_PG_DATABASE", "app"),
+            ("TUMULT_BACKUP_PATH", text(&backup)),
+            (variable, "app\nother"),
+        ];
+
+        let (code, stdout, stderr) = stubs.run(script, &env);
+
+        assert!(stubs.calls().is_empty(), "{script}: {:?}", stubs.calls());
+        assert_ne!(code, 0, "{script}: {stdout}");
+        assert!(stderr.contains(variable), "{script}: {stderr}");
+    }
+}
+
+#[test]
+fn partition_broker_reads_a_cluster_ip_as_text_and_never_as_a_file_name_pattern() {
+    for script in [PARTITION_BROKER, PARTITION_BROKER_ROLLBACK] {
+        let stubs = Stubs::new();
+        stubs.tool("bin/iptables", "exit 0");
+        std::fs::write(stubs.path("10.0.0.9"), "").expect("a file in the working dir");
+
+        let (code, stdout, stderr) = stubs.run_alone(
+            script,
+            &[
+                ("TUMULT_BROKER_IP", "10.0.0.1"),
+                ("TUMULT_CLUSTER_IPS", "10.0.0.?"),
+            ],
+        );
+
+        assert!(stubs.calls().is_empty(), "{script}: {:?}", stubs.calls());
+        assert_ne!(code, 0, "{script}: {stdout}");
+        assert!(
+            stderr.contains("invalid IP: '10.0.0.?'"),
+            "{script}: {stderr}"
+        );
+    }
+}
+
+/// For a Pumba action, a variable and a value that is not of its form.
+const PUMBA_BAD_VALUES: [(&str, &str, &str); 21] = [
+    ("iptables-loss", "TUMULT_DURATION", "30s 1m"),
+    ("kill-container", "TUMULT_SIGNAL", "SIGTERM SIGKILL"),
+    ("kill-container", "TUMULT_INTERVAL", "10s *"),
+    ("kill-container", "TUMULT_RANDOM", "true,1"),
+    ("netem-corrupt", "TUMULT_DURATION", "30s 1m"),
+    ("netem-corrupt", "TUMULT_INTERFACE", "eth0 lo"),
+    ("netem-duplicate", "TUMULT_DURATION", "30s 1m"),
+    ("netem-duplicate", "TUMULT_INTERFACE", "eth0 lo"),
+    ("netem-duplicate", "TUMULT_CORRELATION", "0 1"),
+    ("netem-loss", "TUMULT_DURATION", "30s 1m"),
+    ("netem-loss", "TUMULT_INTERFACE", "eth0 lo"),
+    ("netem-loss", "TUMULT_TARGET_IP", "10.0.0.1 10.0.0.2"),
+    ("netem-rate", "TUMULT_DURATION", "30s 1m"),
+    ("netem-rate", "TUMULT_INTERFACE", "eth0 lo"),
+    ("netem-rate", "TUMULT_RATE", "100kbit 1mbit"),
+    ("pause-container", "TUMULT_DURATION", "10s *"),
+    ("stop-container", "TUMULT_DURATION", "30s 1m"),
+    ("stop-container", "TUMULT_RESTART", "yes"),
+    ("stress-container", "TUMULT_DURATION", "30s 1m"),
+    ("stress-container", "TUMULT_MEM_WORKERS", "1 2"),
+    ("stress-container", "TUMULT_IO_WORKERS", "1 2"),
+];
+
+#[test]
+fn every_pumba_action_refuses_a_value_that_is_not_of_its_form_and_starts_no_pumba() {
+    for (action, variable, value) in PUMBA_BAD_VALUES {
+        let stubs = docker_stubs();
+        let script = format!("tumult-pumba/actions/{action}.sh");
+
+        let (code, stdout, stderr) =
+            stubs.run_alone(&script, &[("TUMULT_CONTAINER", "app"), (variable, value)]);
+
+        assert!(
+            stubs.calls().is_empty(),
+            "{action} {variable}: {:?}",
+            stubs.calls()
+        );
+        assert_ne!(code, 0, "{action} {variable}: {stdout}");
+        assert!(stderr.contains(variable), "{action} {variable}: {stderr}");
+    }
+}
+
+/// The values a test gives a script: each a variable and its text.
+type Values = &'static [(&'static str, &'static str)];
+
+/// The words a Pumba action gives Pumba before the container, one line of
+/// words for each set of values.
+const PUMBA_WORDS: [(&str, Values, &str); 11] = [
+    (
+        "iptables-loss",
+        &[],
+        "iptables -d 30s loss --probability 10",
+    ),
+    ("kill-container", &[], "kill -s SIGKILL"),
+    (
+        "kill-container",
+        &[
+            ("TUMULT_INTERVAL", "10s"),
+            ("TUMULT_RANDOM", "true"),
+            ("TUMULT_SIGNAL", "SIGTERM"),
+        ],
+        "--interval 10s --random kill -s SIGTERM",
+    ),
+    (
+        "netem-corrupt",
+        &[],
+        "-d 30s netem --interface eth0 corrupt -p 5",
+    ),
+    (
+        "netem-duplicate",
+        &[],
+        "-d 30s netem --interface eth0 duplicate -p 5 -c 0",
+    ),
+    (
+        "netem-loss",
+        &[],
+        "-d 30s netem --interface eth0 loss -p 10 -c 25",
+    ),
+    (
+        "netem-loss",
+        &[("TUMULT_TARGET_IP", "10.0.1.0/24")],
+        "-d 30s netem --interface eth0 --target 10.0.1.0/24 loss -p 10 -c 25",
+    ),
+    (
+        "netem-rate",
+        &[],
+        "-d 30s netem --interface eth0 rate -r 100kbit",
+    ),
+    ("pause-container", &[], "pause -d 10s"),
+    ("stop-container", &[], "stop -d 30s"),
+    (
+        "stop-container",
+        &[("TUMULT_RESTART", "true")],
+        "-d 30s restart",
+    ),
+];
+
+#[test]
+fn every_pumba_action_gives_pumba_the_same_arguments_for_values_of_their_form() {
+    for (action, env, words) in PUMBA_WORDS {
+        let stubs = docker_stubs();
+
+        let argv = docker_argv_of(&stubs, action, env);
+
+        let first = PUMBA_RUN.split(' ').count() + 1;
+        let expected: Vec<&str> = words.split(' ').chain(["app"]).collect();
+        assert_eq!(argv[first..], expected, "{action} {env:?}");
+    }
+}
+
+/// What `cat /proc/net/dev` prints in a container with a loopback and eth0.
+const PROC_NET_DEV: &str = "cat <<'EOF'
+Inter-|   Receive                                                |  Transmit
+ face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
+    lo:    1234      10    0    0    0     0          0         0     1234      10    0    0    0     0       0          0
+  eth0:    5678      12    1    2    0     0          0         0     4321       9    3    4    0     0       0          0
+EOF";
+
+#[test]
+fn container_packet_stats_probe_reads_the_counters_of_the_interface() {
+    let stubs = Stubs::new();
+    stubs.tool("bin/docker", PROC_NET_DEV);
+
+    let (code, stdout, stderr) = stubs.run_alone(
+        PACKET_STATS,
+        &[("TUMULT_CONTAINER", "app"), ("TUMULT_INTERFACE", "eth0")],
+    );
+
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(
+        stdout,
+        "{\"rx_packets\":12,\"rx_errors\":1,\"rx_drops\":2,\"tx_packets\":9,\"tx_errors\":3,\"tx_drops\":4}\n"
+    );
+}
+
+#[test]
+fn container_packet_stats_probe_refuses_an_interface_that_is_no_interface_name() {
+    let stubs = Stubs::new();
+    stubs.tool("bin/docker", PROC_NET_DEV);
+    let made = stubs.path("made");
+    // As text of the sed program, this value would write the file `made`.
+    let interface = format!("eth0:\\|x/y/w {}\n#", made.display());
+
+    let (code, stdout, stderr) = stubs.run_alone(
+        PACKET_STATS,
+        &[
+            ("TUMULT_CONTAINER", "app"),
+            ("TUMULT_INTERFACE", &interface),
+        ],
+    );
+
+    assert!(!made.exists(), "the interface ran as sed code");
+    assert!(stubs.calls().is_empty(), "{:?}", stubs.calls());
+    assert_ne!(code, 0, "{stdout}");
+    assert!(stderr.contains("TUMULT_INTERFACE"), "{stderr}");
+}
+
+#[test]
+fn the_container_scripts_refuse_a_name_that_docker_would_read_as_an_option() {
+    let cases = [
+        (PACKET_STATS, "TUMULT_CONTAINER"),
+        (CONTAINER_LATENCY, "TUMULT_CONTAINER"),
+        (CONTAINER_LATENCY, "TUMULT_PING_HOST"),
+        (CONTAINER_RUNNING, "TUMULT_CONTAINER"),
+        (CLOCK_OFFSET, "TUMULT_TARGET"),
+        (ENTROPY_AVAILABLE, "TUMULT_TARGET"),
+        (SKEW_CLOCK, "TUMULT_TARGET"),
+    ];
+    for (script, variable) in cases {
+        let stubs = clock_stubs("exit 0");
+        let env = [
+            ("TUMULT_CONTAINER", "app"),
+            ("TUMULT_TARGET", "app"),
+            (variable, "--help"),
+        ];
+
+        let (code, stdout, stderr) = stubs.run_alone(script, &env);
+
+        assert!(
+            stubs.calls().iter().all(|call| !call.starts_with("docker")),
+            "{script}: {:?}",
+            stubs.calls()
+        );
+        assert_ne!(code, 0, "{script}: {stdout}");
+        assert!(stderr.contains(variable), "{script}: {stderr}");
+    }
+}
+
+/// Stand-ins for `date`, and for a `docker` that runs the command of
+/// `docker exec` here, as the shell of the container would.
+fn container_shell_stubs() -> Stubs {
+    clock_stubs("shift 2\nexec \"$@\"")
+}
+
+#[test]
+fn skew_clock_refuses_a_target_with_shell_characters_and_runs_nothing_in_a_container() {
+    let stubs = container_shell_stubs();
+    let made = stubs.path("made");
+    let target = format!("app' >&2; :>'{}'; echo '", made.display());
+
+    let (code, stdout, stderr) = stubs.run_alone(SKEW_CLOCK, &[("TUMULT_TARGET", &target)]);
+
+    assert!(!made.exists(), "the target ran as shell code");
+    assert!(
+        stubs.calls().iter().all(|call| !call.starts_with("docker")),
+        "{:?}",
+        stubs.calls()
+    );
+    assert_ne!(code, 0, "{stdout}");
+    assert!(stderr.contains("TUMULT_TARGET"), "{stderr}");
+}
+
+#[test]
+fn skew_clock_gives_the_shell_of_the_target_the_command_as_one_argument() {
+    let stubs = container_shell_stubs();
+    let argv = stubs.path("faketime-argv");
+    stubs.tool(
+        "bin/faketime",
+        &format!(
+            "printf '%s\\n' \"$@\" > '{}'\nshift\nexec \"$@\"",
+            argv.display()
+        ),
+    );
+
+    let (code, stdout, stderr) = stubs.run_alone(
+        SKEW_CLOCK,
+        &[
+            ("TUMULT_TARGET", "app"),
+            ("TUMULT_FAKETIME_CMD", "echo 'a b' | tr a-z A-Z"),
+        ],
+    );
+
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(read(&argv), "+3600s\nsh\n-c\necho 'a b' | tr a-z A-Z\n");
+    assert!(stdout.contains("perceived_output=A B\n"), "{stdout}");
+}
+
+/// The scripts of tumult-db-postgres that give the password to `psql` in a
+/// `.pgpass` file, with the values each one needs.
+const PG_PASSWORD_SCRIPTS: [(&str, Values); 7] = [
+    (
+        "tumult-db-postgres/actions/exhaust-connections.sh",
+        &[
+            ("TUMULT_PG_DATABASE", "app"),
+            ("TUMULT_CONNECTION_COUNT", "1"),
+            ("TUMULT_DURATION", "0"),
+        ],
+    ),
+    (
+        "tumult-db-postgres/actions/inject-latency.sh",
+        &[("TUMULT_PG_DATABASE", "app")],
+    ),
+    (
+        "tumult-db-postgres/actions/kill-connections.sh",
+        &[("TUMULT_PG_DATABASE", "app")],
+    ),
+    (
+        "tumult-db-postgres/actions/lock-table.sh",
+        &[("TUMULT_PG_DATABASE", "app"), ("TUMULT_PG_TABLE", "orders")],
+    ),
+    ("tumult-db-postgres/probes/connection-count.sh", &[]),
+    ("tumult-db-postgres/probes/pool-utilization.sh", &[]),
+    ("tumult-db-postgres/probes/replication-lag.sh", &[]),
+];
+
+#[test]
+fn postgres_scripts_write_the_password_file_in_its_format_and_remove_it_from_any_temp_dir() {
+    for (script, values) in PG_PASSWORD_SCRIPTS {
+        let stubs = Stubs::new();
+        let seen = stubs.path("pgpass-seen");
+        let file = stubs.path("pgpass-path");
+        stubs.tool(
+            "bin/psql",
+            &format!(
+                r#"cp "$PGPASSFILE" '{}'
+printf '%s' "$PGPASSFILE" > '{}'"#,
+                seen.display(),
+                file.display()
+            ),
+        );
+        let temp = stubs.path("a temp dir");
+        std::fs::create_dir(&temp).expect("temp dir");
+        let mut env = vec![
+            ("TMPDIR", text(&temp)),
+            ("TUMULT_PG_PASSWORD", r"pa:ss\word"),
+        ];
+        env.extend_from_slice(values);
+
+        let (code, _, stderr) = stubs.run(script, &env);
+
+        assert_eq!(code, 0, "{script}: {stderr}");
+        assert_eq!(
+            read(&seen),
+            "*:*:*:*:pa\\:ss\\\\word\n",
+            "{script}: a ':' and a '\\' are escaped as the .pgpass format asks"
+        );
+        let used = read(&file);
+        assert!(
+            !std::path::Path::new(&used).exists(),
+            "{script}: {used} is still there"
+        );
+    }
 }

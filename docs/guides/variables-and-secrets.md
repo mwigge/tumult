@@ -43,10 +43,15 @@ secrets:
 | Section | Entry types |
 |---|---|
 | `configuration` | `env` (read the variable `key`) or `inline` (the `value` itself) |
-| `secrets` | `env` (read the variable `key`) or `file` (read the file at `path`) |
+| `secrets` | `env` (read the variable `key`) or `file` (read the file at `path`, without its last line ending) |
 
 The values are read when the run starts. A missing variable or file stops the
 run before any step runs.
+
+A `file` secret is the text of the file without its last line ending. Most
+editors and `echo` end a file with a newline that is not part of the secret,
+so Tumult drops one `\n` or one `\r\n` at the end, and nothing more. For a
+secret that must end with a newline, end the file with two.
 
 ## Use them
 
@@ -71,7 +76,8 @@ is skipped, with a warning. `native` steps get none.
 
 `tumult validate` refuses a `${...}` that nothing fills, so no run sends one
 to a step as it stands. Give it the values of the run:
-`tumult validate --var name=value experiment.toon`.
+`tumult validate --var name=value experiment.toon`. `tumult run` makes the
+same check before its first step.
 
 - With a `--var`, a `configuration` or a `secrets` section, every `${...}`
   needs a value, as in the run. A declared entry fills its `${config.*}` or

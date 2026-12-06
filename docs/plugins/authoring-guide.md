@@ -79,7 +79,9 @@ What a script gets, and what it gives back:
 
 Tumult runs each script with `/bin/sh`, whatever its first line names, so
 write plain POSIX shell. An argument name must be a valid variable name,
-and two names that differ only in case are refused. On a timeout or a
+and two names that differ only in case are refused. `tumult validate`
+checks the argument names, and that each script is in the plugin folder,
+before any run. On a timeout or a
 stop, Tumult ends the script and every process it started. It keeps at
 most 8 MiB of each output stream.
 
@@ -114,6 +116,28 @@ fi
 echo "$CONNECTIONS"
 ```
 
+### Take values as data
+
+A value can hold any text: a space, a quote, a `;` or a new line. Use it
+as data, never as shell code:
+
+- Quote every expansion: `"$TUMULT_HOST"`, not `$TUMULT_HOST`.
+- Give a value to a tool as one argument of its own. Never put it in a
+  string that a second shell reads, such as `sh -c "..."`, `eval`, `ssh`
+  or `docker exec ... sh -c "..."`. When you need a second shell, give it
+  the value as an argument: `sh -c 'nslookup "$1"' sh "$TARGET"`.
+- Build a list of arguments with `set --`, never in one string.
+- Check a value that has a known form before you use it, such as a host
+  name, a port, a number or a duration. The checks in
+  `plugins/lib/validate.sh` refuse any other text. They also refuse a `-`
+  first where a tool would read the value as an option. Check with a
+  `case` pattern, not with `echo | grep`: `grep` reads a value line by
+  line, so it takes a value whose first line alone is good.
+- Put a value in SQL, a config file or a `sed` program only after such a
+  check.
+- When a value is a command on purpose, say so in the README. Give it to
+  the shell that runs it as one argument.
+
 ## 4. Test it
 
 Put the folder in `./plugins/` next to your experiment and run `tumult`
@@ -146,3 +170,19 @@ Tips:
 - Make an action safe to run twice where you can.
 - Add a rollback action for each fault that does not end by itself.
 - Name the plugin `tumult-<technology>`.
+
+## Shared checks
+
+The bundled script plugins check their inputs with the functions in
+`plugins/lib/validate.sh`, such as `validate_integer` and `validate_enum`.
+A script in `actions/` or `probes/` loads the file from two folders up:
+
+```sh
+. "$(dirname "$0")/../../lib/validate.sh"
+```
+
+So a bundled plugin works only with the `lib` folder next to its own
+folder. To copy one, for example into `~/.tumult/plugins/`, copy `lib` into
+the same folder. Tumult does not list `lib` as a plugin, because it has no
+`plugin.toon`. Your own plugin can load the file in the same way, or keep
+its checks in its own folder, so that the folder works alone.

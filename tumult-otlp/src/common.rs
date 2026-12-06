@@ -265,7 +265,14 @@ pub struct ResourceCtx {
     pub target_system: Option<String>,
     pub target_technology: Option<String>,
     pub target_environment: Option<String>,
+    /// The attributes of the resource that are not in a field above. A span
+    /// keeps these beside its columns.
     pub resource_attrs: Vec<(String, String)>,
+    /// What a metric point or a log record keeps of the resource: the
+    /// attributes of `resource_attrs`, and the `resilience.target.environment`
+    /// of the resource. These rows have no column for the environment, and
+    /// the scope of a reader reads it from here.
+    pub point_resource_attrs: Vec<(String, String)>,
 }
 
 impl ResourceCtx {
@@ -273,6 +280,24 @@ impl ResourceCtx {
     #[must_use]
     pub fn from_resource(resource: Option<&Resource>) -> Self {
         let attrs: &[KeyValue] = resource.map_or(&[], |r| r.attributes.as_slice());
+        let resource_attrs = flag_malformed_entity_id(unpromoted_attrs(
+            attrs,
+            &[
+                keys::SERVICE_NAME,
+                keys::SERVICE_VERSION,
+                keys::EXPERIMENT_ID,
+                keys::EXPERIMENT_NAME,
+                keys::EXPERIMENT_TITLE,
+                keys::TARGET_SYSTEM,
+                keys::TARGET_TECHNOLOGY,
+                keys::TARGET_ENVIRONMENT,
+            ],
+        ));
+        let mut point_resource_attrs = resource_attrs.clone();
+        point_resource_attrs.extend(
+            attr_string(attrs, keys::TARGET_ENVIRONMENT)
+                .map(|env| (keys::TARGET_ENVIRONMENT.to_string(), env)),
+        );
         Self {
             service_name: attr_string(attrs, keys::SERVICE_NAME).unwrap_or_default(),
             service_version: attr_string(attrs, keys::SERVICE_VERSION),
@@ -284,19 +309,8 @@ impl ResourceCtx {
             target_environment: attr_string(attrs, keys::TARGET_ENVIRONMENT)
                 .or_else(|| attr_string(attrs, keys::DEPLOYMENT_ENVIRONMENT_NAME))
                 .or_else(|| attr_string(attrs, keys::DEPLOYMENT_ENVIRONMENT)),
-            resource_attrs: flag_malformed_entity_id(unpromoted_attrs(
-                attrs,
-                &[
-                    keys::SERVICE_NAME,
-                    keys::SERVICE_VERSION,
-                    keys::EXPERIMENT_ID,
-                    keys::EXPERIMENT_NAME,
-                    keys::EXPERIMENT_TITLE,
-                    keys::TARGET_SYSTEM,
-                    keys::TARGET_TECHNOLOGY,
-                    keys::TARGET_ENVIRONMENT,
-                ],
-            )),
+            resource_attrs,
+            point_resource_attrs,
         }
     }
 }
@@ -651,5 +665,43 @@ mod tests {
             ctx.resource_attrs,
             vec![("k8s.cluster".to_string(), "prod-eu-01".to_string())]
         );
+    }
+
+    fn pair(key: &str, value: &str) -> (String, String) {
+        (key.to_string(), value.to_string())
+    }
+
+    #[test]
+    fn a_metric_point_or_a_log_record_keeps_the_target_environment_of_its_resource() {
+        let ctx = ResourceCtx::from_resource(Some(&resource_with(&[
+            ("service.name", "shop"),
+            ("resilience.target.environment", "prod"),
+            ("deployment.environment.name", "dev"),
+        ])));
+
+        // A span has it in its column, so not in its map as well.
+        assert_eq!(ctx.target_environment.as_deref(), Some("prod"));
+        assert_eq!(
+            ctx.resource_attrs,
+            [pair("deployment.environment.name", "dev")]
+        );
+        assert_eq!(
+            ctx.point_resource_attrs,
+            [
+                pair("deployment.environment.name", "dev"),
+                pair("resilience.target.environment", "prod"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_resource_with_no_target_environment_gives_a_point_the_same_attributes_as_a_span() {
+        let ctx = ResourceCtx::from_resource(Some(&resource_with(&[
+            ("service.name", "shop"),
+            ("deployment.environment.name", "dev"),
+        ])));
+
+        assert_eq!(ctx.target_environment.as_deref(), Some("dev"));
+        assert_eq!(ctx.point_resource_attrs, ctx.resource_attrs);
     }
 }

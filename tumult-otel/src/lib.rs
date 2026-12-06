@@ -20,6 +20,7 @@ pub mod metrics;
 pub mod propagation;
 /// Telemetry initialization and lifecycle management.
 pub mod telemetry;
+pub mod tls;
 
 pub use config::TelemetryConfig;
 pub use instrument::{client_span, SpanGuard};

@@ -6,7 +6,10 @@
 
 set -eu
 
+. "$(dirname "$0")/../../lib/validate.sh"
+
 CONTAINER="${TUMULT_CONTAINER:?error: TUMULT_CONTAINER is required}"
+validate_container "TUMULT_CONTAINER" "${CONTAINER}"
 
 STATE=$(docker inspect --format '{{.State.Running}}' "${CONTAINER}" 2>/dev/null) || {
     echo "false"

@@ -26,6 +26,18 @@ fn validate_rejects_oversized_experiment_file() {
 }
 
 #[test]
+fn a_file_of_exactly_ten_megabytes_is_read_and_not_refused_for_its_size() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("big.toon");
+    std::fs::write(&path, "x".repeat(10 * 1024 * 1024)).unwrap();
+
+    let err = read_experiment(&path).unwrap_err();
+
+    let text = format!("{err:#}");
+    assert!(text.starts_with("failed to parse experiment: "), "{text}");
+}
+
+#[test]
 fn validate_renders_summary_for_full_featured_experiment() {
     // Without the secret's variable the secrets line is the warning.
     let mut env = tumult_test_utils::EnvGuard::lock();
