@@ -47,8 +47,9 @@ struct Cli {
     /// Port for the /health endpoint (default: port + 1)
     #[arg(long)]
     health_port: Option<u16>,
-    /// Require this bearer token on every request (sets `TUMULT_MCP_TOKEN`,
-    /// mapped to the `operator` role)
+    /// Require this bearer token (sets `TUMULT_MCP_TOKEN`, mapped to the
+    /// `operator` role). Over HTTP every request needs it; over stdio every
+    /// tool and resource request needs it, and `initialize` does not
     #[arg(long)]
     token: Option<String>,
     /// Path to a TOML auth config file granting per-token roles (viewer,

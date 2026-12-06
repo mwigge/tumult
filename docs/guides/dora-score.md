@@ -21,7 +21,9 @@ Open **Scores**, then **DORA and maturity** (`/scores?view=dora`).
 
 **Read this first.** The score says what evidence exists. It does not
 say that you comply with the regulation. The 1 to 5 level is an internal
-scale: no authority defines it.
+scale: no authority defines it. The same rule holds for `tumult
+compliance` and the GameDay score: they give numbers, never a verdict.
+Read [What the summary counts](../regulatory-mapping.md#what-the-summary-counts).
 
 ![From evidence to a DORA score](../images/3.0/diagrams/flow-dora-score.svg)
 

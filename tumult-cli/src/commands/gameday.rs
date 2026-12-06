@@ -7,9 +7,6 @@ use super::{ComplianceFramework, LoadToolArg};
 
 // ── GameDay commands ────────────────────────────────────────
 
-/// The status of a game day that reached its score.
-const COMPLIANT: &str = "COMPLIANT";
-
 /// Creates a `.gameday.toon` file from experiment paths.
 ///
 /// # Errors
@@ -96,7 +93,8 @@ const GAMEDAY_WAYS_OUT: &str = "pass --force to overwrite";
 ///
 /// Returns an error if the `GameDay` file cannot be read, parsed, or experiments fail,
 /// if the journal of an earlier run is there without `force`,
-/// and when the game day ends with a status other than `COMPLIANT`.
+/// and when the game day score is below
+/// [`ResilienceScore::SCORE_BAR`](tumult_core::types::ResilienceScore::SCORE_BAR).
 #[allow(clippy::too_many_lines)] // GameDay orchestration spans load setup, multi-experiment execution, and scoring summary
 #[must_use = "callers must handle gameday run errors"]
 pub fn cmd_gameday_run(gameday_path: &std::path::Path, force: bool) -> Result<()> {
@@ -236,7 +234,7 @@ pub fn cmd_gameday_run(gameday_path: &std::path::Path, force: bool) -> Result<()
             .filter(|j| j.status == tumult_core::types::ExperimentStatus::Completed)
             .count(),
         journal.experiment_journals.len(),
-        journal.compliance_status
+        journal.resilience_score.bar_text()
     );
     crate::outln!("Duration: {:.1}s\n", journal.duration_s);
 
@@ -286,11 +284,8 @@ pub fn cmd_gameday_run(gameday_path: &std::path::Path, force: bool) -> Result<()
     crate::outln!("\nJournal: {}", journal_path.display());
 
     // Exit with non-zero if the game day did not reach its score
-    if journal.compliance_status != COMPLIANT {
-        bail!(
-            "game day finished with status: {}",
-            journal.compliance_status
-        );
+    if !journal.resilience_score.reaches_bar() {
+        bail!("game day {}", journal.resilience_score.bar_text());
     }
 
     Ok(())
@@ -313,9 +308,11 @@ pub fn cmd_gameday_analyze(gameday_path: &std::path::Path) -> Result<()> {
         toon_format::decode_default(&content).with_context(|| "failed to parse gameday journal")?;
 
     crate::outln!("GameDay: {}", journal.title);
+    // A journal written before 3.0.9 also holds a verdict word. The score
+    // says the same, so the word is not shown.
     crate::outln!(
         "Status:  {} ({:.1}s)\n",
-        journal.compliance_status,
+        journal.resilience_score.bar_text(),
         journal.duration_s
     );
 
@@ -342,7 +339,7 @@ pub fn cmd_gameday_analyze(gameday_path: &std::path::Path) -> Result<()> {
         journal.resilience_score.load_impact_tolerance,
         journal.resilience_score.compliance_coverage
     );
-    crate::outln!("  Status: {}", journal.compliance_status);
+    crate::outln!("  Status: {}", journal.resilience_score.bar_text());
 
     Ok(())
 }

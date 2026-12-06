@@ -320,7 +320,6 @@ pub fn run_gameday_with_wiring(
     let compliance = compute_compliance_coverage(&compliance_pairs);
 
     let score = ResilienceScore::compute(pass_rate, recovery, load_impact, compliance);
-    let compliance_status = score.status().to_string();
 
     let ended_at_ns = epoch_nanos_now();
     #[allow(clippy::cast_precision_loss)]
@@ -335,7 +334,8 @@ pub fn run_gameday_with_wiring(
         experiment_journals: journals,
         load_result,
         resilience_score: score,
-        compliance_status,
+        // A new journal gives the score and no verdict word.
+        compliance_status: None,
         regulatory: gameday.regulatory.clone(),
     })
 }

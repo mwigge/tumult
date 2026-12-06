@@ -6,6 +6,6 @@
     "service-partition.toon": {"proof": "demo-check", "within": "platform-resilience.gameday.toon", "expect": {"status": "completed", "hypothesis_before": true, "hypothesis_after": true, "rollbacks": 0, "objectives": {}}}
   },
   "gamedays": {
-    "platform-resilience.gameday.toon": {"proof": "demo-check", "expect": {"load_result": false, "score": {"status": "PARTIAL", "recovery_compliance": 0.75}}}
+    "platform-resilience.gameday.toon": {"proof": "demo-check", "expect": {"load_result": false, "score": {"overall": 0.86, "recovery_compliance": 0.75}}}
   }
 }

@@ -10,7 +10,8 @@ use super::ComplianceFramework;
 
 /// # Errors
 ///
-/// Returns an error if journals cannot be read or the analytics query fails.
+/// Returns an error if journals cannot be read, the path holds no journal,
+/// or the analytics query fails.
 #[must_use = "callers must handle compliance check errors"]
 pub fn cmd_compliance(
     journals_path: Option<&Path>,
@@ -67,6 +68,15 @@ pub fn cmd_compliance(
     } else {
         bail!("path does not exist: {}", journals_path.display());
     }
+    // With no journal there is nothing to count, and a summary of zeros
+    // would read as evidence.
+    if count == 0 {
+        bail!(
+            "no journal to count in {}: run an experiment first, \
+             or name a folder that holds its .toon journal",
+            journals_path.display()
+        );
+    }
 
     let full_name = core_framework.full_name();
     crate::outln!("=== {full_name} ===\n");
@@ -86,18 +96,12 @@ pub fn cmd_compliance(
         crate::outln!("  {}: {} run(s)", row[0], row[1]);
     }
 
-    // Compliance verdict derived from the journal-level pass rate and the
-    // share of the runs that recovered within their target (pass rate only
-    // when no run measured a recovery). The verdict token is an EVIDENCE-strength
-    // signal, not a compliance attestation — see EVIDENCE_DISCLAIMER above.
-    let pass_rate = signals.pass_rate();
-    let recovery_compliance: Option<f64> = signals.recovery_compliance(MTTR_TARGET_S);
-    let verdict = compliance_verdict(pass_rate, recovery_compliance);
-
+    // The journal-level pass rate and the share of the runs that recovered
+    // within their target, with the runs each is of. Numbers only: Tumult
+    // shows evidence, not a compliance verdict (see EVIDENCE_DISCLAIMER).
     crate::outln!("\nEvidence summary (NOT a compliance determination):");
     crate::outln!("  {}", signals.pass_rate_line());
     crate::outln!("  {}", signals.recovery_line(MTTR_TARGET_S));
-    crate::outln!("  Evidence verdict: {verdict}");
 
     // Framework-specific control citations, rendered from the single sourced,
     // dated registry in `tumult_core::compliance` (no hardcoded article
@@ -140,8 +144,3 @@ fn print_sources(framework: tumult_core::compliance::ComplianceFramework) {
     print_citations(framework);
     crate::outln!("\n=== End registry ===");
 }
-
-// The recovery-aware compliance verdict is owned by
-// `tumult_core::compliance` so the CLI and MCP server share one source of
-// truth. Re-exported here for the existing test surface.
-pub(crate) use tumult_core::compliance::compliance_verdict;
