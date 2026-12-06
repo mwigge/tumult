@@ -221,7 +221,9 @@ pub(crate) struct ScoresQuery {
 /// with the portfolio delta against the previous equal window (`null` when
 /// nothing was on record at the start of the window). With nothing on
 /// record now, `portfolio` is `null` and `band` is `unknown`. Scoped
-/// principals get the card of their own environments only.
+/// principals get the card of their own environments only. The org tree
+/// weighs each experiment, so `portfolio` is the score of the company node
+/// of `GET /api/scores/tree`.
 pub(crate) async fn scores(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
@@ -237,9 +239,10 @@ pub(crate) async fn scores(
             .into());
     };
     let scopes = principal.env_scopes.clone();
+    let org = state.org();
     let card = with_reader(&state.db_path, move |reader| {
-        let mut card = tumult_compliance::scoring::compute_scoped(reader, to, None, &scopes)?;
-        let prev = tumult_compliance::scoring::compute_scoped(reader, from, None, &scopes)?;
+        let mut card = tumult_compliance::scoring::compute_scoped(reader, &org, to, None, &scopes)?;
+        let prev = tumult_compliance::scoring::compute_scoped(reader, &org, from, None, &scopes)?;
         card.delta = tumult_compliance::scoring::change_since(card.portfolio, prev.portfolio);
         Ok(card)
     })
@@ -297,7 +300,7 @@ pub(crate) async fn scores_tree(
         // sample point — a documented approximation, since the lifecycle
         // has no history before the audit trail.
         let leaves_at = |t: i64| -> Result<Vec<tumult_compliance::ScoredLeaf>, String> {
-            let card = tumult_compliance::scoring::compute_scoped(reader, t, None, &scopes)?;
+            let card = tumult_compliance::scoring::compute_scoped(reader, &org, t, None, &scopes)?;
             let mut leaves: Vec<tumult_compliance::ScoredLeaf> = card
                 .experiments
                 .iter()

@@ -1,9 +1,14 @@
 <script lang="ts">
     import { goto } from '$app/navigation';
+    import { page } from '$app/state';
     import { api } from '#lib/api.js';
     import { TAGLINE } from '#lib/brand.js';
     import State from '#lib/components/State.svelte';
     import Title from '#lib/components/Title.svelte';
+    import { returnPath } from '#lib/return-path.js';
+
+    // The page the sign-in link came from, to go back to; else the overview.
+    const next = $derived(returnPath(page.url.searchParams.get('next')));
 
     let username = $state('');
     let password = $state('');
@@ -15,6 +20,9 @@
     let mustChange = $state(false);
     let newPassword = $state('');
     let confirmPassword = $state('');
+    // A password change ends every session of the user, this one too: the
+    // sign-in form comes back with a note, for a sign in with the new one.
+    let changed = $state(false);
 
     async function submitLogin() {
         if (submitting) return;
@@ -25,7 +33,7 @@
             if (res.must_change) {
                 mustChange = true;
             } else {
-                await goto('/');
+                await goto(next);
             }
         } catch (e) {
             error = e instanceof Error ? e.message : String(e);
@@ -44,7 +52,11 @@
         error = null;
         try {
             await api.changePassword(password, newPassword);
-            await goto('/');
+            password = '';
+            newPassword = '';
+            confirmPassword = '';
+            mustChange = false;
+            changed = true;
         } catch (e) {
             error = e instanceof Error ? e.message : String(e);
         } finally {
@@ -69,6 +81,15 @@
                     submitLogin();
                 }}
             >
+                {#if changed}
+                    <State
+                        kind="empty"
+                        role="status"
+                        style="padding: var(--space-1) 0; text-align: left"
+                    >
+                        Your password is changed. Sign in with your new password.
+                    </State>
+                {/if}
                 <label>
                     Username
                     <input type="text" bind:value={username} autocomplete="username" required />

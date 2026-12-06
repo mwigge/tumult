@@ -68,6 +68,11 @@ trace. A run without telemetry has an empty `trace_id`.
 | Art. 11, response and recovery | direct | Recovery measured against a declared recovery time objective, and the rollbacks that ran | journal `post_result`, `objectives` (`rto_target_s`, `rto_measured_s`), `rollback_results` |
 | Art. 12, backup and restoration | supporting | Only a run that restores something: the restore, and an integrity probe you declare, read after the fault | journal `post_result.probes` (`returned_to_baseline`) |
 
+Art. 25(1) names kinds of test, such as scenario tests and performance
+tests. The [DORA score](guides/dora-score.md#coverage) reads it as tests of
+at least two disciplines for each function: chaos, performance, robustness
+and security. A DR run counts as robustness.
+
 ## NIS2
 
 | Control | Strength | What a run shows | Where Tumult keeps it |
@@ -134,11 +139,17 @@ regulatory:
 - Name a DORA requirement by its registry id, as the
   [DORA score](guides/dora-score.md#requirement-ids) does. `tumult
   validate` refuses a DORA id the registry does not know, and names the
-  nearest one. A run of the file still runs, as it did before.
+  nearest one. `tumult run` refuses it too, before the first step. The
+  daemon and the MCP server still run the file.
 - The older forms still read as the same id: `DORA-Art24`,
-  `DORA Art. 24(6)`, and a bare `Art. 24(6)` when DORA is the only
-  framework of the block. The HTML report shows the registry id next to
-  the id as written.
+  `DORA Art. 24(6)`, a bare `Art. 24(6)` when DORA is the only
+  framework of the block, and the
+  [old row ids](guides/dora-score.md#requirement-ids) such as
+  `dora.art11.6a`. The HTML report shows the registry id next to the id
+  as written.
+- The `compliance_maps` of a game day are read the same way, under the
+  frameworks of its `regulatory` block. `tumult gameday run` refuses a
+  DORA id the registry does not know before any experiment runs.
 - An id of another framework, such as `Art. 21(2)(c)` of NIS2, is kept as
   written and not checked.
 - `tester` says who ran the test and whether the tester is `internal` or

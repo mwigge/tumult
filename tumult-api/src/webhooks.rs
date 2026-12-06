@@ -71,7 +71,8 @@ pub struct CreateWebhookRequest {
 /// `POST /api/webhooks` — create an enabled webhook with a fresh HMAC
 /// secret (returned exactly once, in this response). The delivery cursor
 /// starts at creation time, so history is not replayed. The URL must pass
-/// the SSRF policy (https; local/insecure only via daemon env flags).
+/// the SSRF policy (https; local/insecure only via daemon env flags). Names
+/// other than `localhost` are looked up and checked at each delivery.
 pub async fn create(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
@@ -130,12 +131,17 @@ pub struct EnableWebhookRequest {
 }
 
 /// `POST /api/webhooks/{id}/enable {enabled}` — flip a webhook on or off.
+/// Turning a webhook on checks its URL against the address rule again, as
+/// at create. Turning it off always works.
 pub async fn set_enabled(
     State(state): State<ApiState>,
     Path(id): Path<String>,
     Json(req): Json<EnableWebhookRequest>,
 ) -> Result<Json<Value>, ApiError> {
-    webhook_or_404(&state, &id).await?;
+    let hook = webhook_or_404(&state, &id).await?;
+    if req.enabled {
+        tumult_ingest::webhooks::validate_webhook_url(&hook.url).map_err(bad_request)?;
+    }
     let Some(ingest) = state.ingest_handle() else {
         return Err(unavailable(
             "webhook storage is not wired (no ingest handle)",

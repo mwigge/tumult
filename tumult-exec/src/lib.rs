@@ -87,6 +87,21 @@ impl ProviderExecutor {
         merged.extend(arguments.iter().map(|(k, v)| (k.clone(), v.clone())));
         merged
     }
+
+    /// The arguments a `script` step gets, as text: its own and the injected
+    /// ones. The script executor exports each as a `TUMULT_*` env var. A
+    /// check before the run reads the names from here, so it sees the names
+    /// the step gets.
+    #[must_use]
+    pub fn script_arguments(
+        &self,
+        arguments: &HashMap<String, serde_json::Value>,
+    ) -> HashMap<String, String> {
+        self.merged_script_arguments(arguments)
+            .iter()
+            .map(|(name, value)| (name.clone(), argument_text(value)))
+            .collect()
+    }
 }
 
 impl Default for ProviderExecutor {
@@ -104,6 +119,16 @@ impl std::fmt::Debug for ProviderExecutor {
         f.debug_struct("ProviderExecutor")
             .field("injected_env_names", &names)
             .finish()
+    }
+}
+
+/// An argument value of a script step as text: strings pass through
+/// unquoted; numbers, booleans, and composite values use their JSON
+/// representation.
+fn argument_text(value: &serde_json::Value) -> String {
+    match value {
+        serde_json::Value::String(s) => s.clone(),
+        other => other.to_string(),
     }
 }
 
@@ -153,7 +178,7 @@ impl ProviderExecutor {
             } => execute_script_provider(
                 plugin,
                 function,
-                &self.merged_script_arguments(arguments),
+                &self.script_arguments(arguments),
                 timeout_s.as_ref(),
                 stop,
             ),
@@ -227,6 +252,37 @@ mod tests {
         assert_eq!(
             merged.get("config_db_host").unwrap(),
             &serde_json::Value::String("declared".to_string())
+        );
+    }
+
+    #[test]
+    fn a_script_gets_its_arguments_and_the_injected_ones_as_text() {
+        let executor = ProviderExecutor::with_injected_env(injected());
+        let declared = HashMap::from([
+            ("host".to_string(), serde_json::json!("db")),
+            ("port".to_string(), serde_json::json!(5432)),
+            ("fast".to_string(), serde_json::json!(true)),
+            ("tags".to_string(), serde_json::json!(["a", "b"])),
+        ]);
+
+        let arguments = executor.script_arguments(&declared);
+
+        let text = |pairs: &[(&str, &str)]| -> HashMap<String, String> {
+            pairs
+                .iter()
+                .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
+                .collect()
+        };
+        assert_eq!(
+            arguments,
+            text(&[
+                ("host", "db"),
+                ("port", "5432"),
+                ("fast", "true"),
+                ("tags", r#"["a","b"]"#),
+                ("config_db_host", "db.internal"),
+                ("secret_api_token", "s3cret"),
+            ])
         );
     }
 

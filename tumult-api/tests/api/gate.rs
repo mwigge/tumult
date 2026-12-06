@@ -3,16 +3,17 @@
 
 use crate::common::*;
 
-/// Seed: `database` has pg-failover (passed, 100) and cache-stampede
-/// (failed, 50) → score 75, band good. A failed experiment keeps the verdict
-/// at `warn` even though the score clears the default floor.
+/// Seed: `database` has pg-failover (passed, 100, critical in the org file)
+/// and cache-stampede (failed, 50) → score (3x100+50)/4 = 87.5, band good.
+/// A failed experiment keeps the verdict at `warn` even though the score
+/// clears the default floor.
 #[tokio::test]
 async fn gate_returns_verdict_with_evidence() {
     let srv = spawn_server().await;
     let (status, body) = get(&srv.base, "/api/gate/database").await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["target"], "database");
-    assert_eq!(body["score"], 75.0);
+    assert_eq!(body["score"], 87.5);
     assert_eq!(body["band"], "good");
     assert_eq!(body["verdict"], "warn", "{body}");
     assert_eq!(body["thresholds"]["min_score"], 70.0);
@@ -37,7 +38,7 @@ async fn gate_returns_verdict_with_evidence() {
 #[tokio::test]
 async fn gate_fails_below_min_score() {
     let srv = spawn_server().await;
-    let (status, body) = get(&srv.base, "/api/gate/database?min_score=80").await;
+    let (status, body) = get(&srv.base, "/api/gate/database?min_score=90").await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["verdict"], "fail");
     assert!(
@@ -102,5 +103,5 @@ async fn gate_respects_environment_scopes() {
     let demo = add_scoped_token(&srv, "gate-demo", "viewer", &["demo"]).await;
     let (status, body) = get_auth(&srv.base, "/api/gate/database", &demo).await;
     assert_eq!(status, 200, "{body}");
-    assert_eq!(body["score"], 75.0);
+    assert_eq!(body["score"], 87.5);
 }

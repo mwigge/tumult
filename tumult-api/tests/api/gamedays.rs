@@ -79,6 +79,33 @@ fn experiment_map() -> Value {
     json!({"a.toon": EXP_A, "b.toon": EXP_B})
 }
 
+/// G3: a `compliance_maps` id the DORA registry does not know is
+/// refused with the id and the hint, and nothing is registered. An old
+/// row id passes.
+#[tokio::test]
+async fn validate_refuses_an_unknown_dora_id_of_a_gameday_and_registers_nothing() {
+    let srv = spawn_server().await;
+    let wrong = GAMEDAY.replace("compliance_maps[1]: Art. 25", "compliance_maps[1]: Art. 99");
+    let (status, body) = validate_gameday(&srv.base, &wrong, experiment_map()).await;
+    assert_eq!(status, 400, "{body}");
+    assert!(
+        body["error"].as_str().unwrap().contains(
+            "experiment a.toon: compliance_maps: 'Art. 99' is not a requirement id of the \
+             DORA registry; did you mean 'dora.art9'?"
+        ),
+        "{body}"
+    );
+    let (_, list) = get(&srv.base, "/api/gamedays").await;
+    assert_eq!(list["gamedays"], json!([]), "{list}");
+
+    let old = GAMEDAY.replace(
+        "compliance_maps[1]: Art. 25",
+        "compliance_maps[1]: dora.art11.6a",
+    );
+    let (status, body) = validate_gameday(&srv.base, &old, experiment_map()).await;
+    assert_eq!(status, 200, "{body}");
+}
+
 #[tokio::test]
 async fn validate_registers_gameday_and_experiments() {
     let srv = spawn_server().await;

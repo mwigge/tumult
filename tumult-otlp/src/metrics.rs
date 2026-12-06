@@ -80,7 +80,7 @@ pub fn metrics_request_to_rows(request: &ExportMetricsServiceRequest) -> MetricR
                                 outcome_status: dims.outcome_status,
                                 plugin_name: dims.plugin_name,
                                 attrs: dims.attrs,
-                                resource_attrs: resource.resource_attrs.clone(),
+                                resource_attrs: resource.point_resource_attrs.clone(),
                             });
                         }
                     }
@@ -95,7 +95,7 @@ pub fn metrics_request_to_rows(request: &ExportMetricsServiceRequest) -> MetricR
                                 outcome_status: dims.outcome_status,
                                 plugin_name: dims.plugin_name,
                                 attrs: dims.attrs,
-                                resource_attrs: resource.resource_attrs.clone(),
+                                resource_attrs: resource.point_resource_attrs.clone(),
                             });
                         }
                     }
@@ -119,7 +119,7 @@ pub fn metrics_request_to_rows(request: &ExportMetricsServiceRequest) -> MetricR
                                 outcome_status: dims.outcome_status,
                                 plugin_name: dims.plugin_name,
                                 attrs: dims.attrs,
-                                resource_attrs: resource.resource_attrs.clone(),
+                                resource_attrs: resource.point_resource_attrs.clone(),
                             });
                         }
                     }

@@ -56,6 +56,8 @@ pub async fn validate(
     if gameday.experiments.is_empty() {
         return Err(bad_request("gameday has no experiments"));
     }
+    tumult_core::engine::validate_gameday_requirements(&gameday)
+        .map_err(|e| bad_request(e.to_string()))?;
     // Every referenced path must come with its TOON; validate each through
     // the normal run pipeline before anything is registered.
     for step in &gameday.experiments {

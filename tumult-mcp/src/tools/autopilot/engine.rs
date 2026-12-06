@@ -27,6 +27,30 @@ pub(super) fn elapsed_hours(now_ns: i64, then_ns: i64) -> f64 {
     std::time::Duration::from_nanos(nanos).as_secs_f64() / 3_600.0
 }
 
+/// The runs the autopilot started in the 24 hours before `now_ns`: the use
+/// of the daily budget. A decision that only was recorded started no run.
+fn runs_started_in_the_last_day(
+    store: &tumult_lake::AnalyticsStore,
+    now_ns: i64,
+) -> Result<u32, ToolError> {
+    tumult_query::autopilot_runs_started_since(store, now_ns - NANOS_PER_DAY)
+        .map_err(|e| ToolError::Store(e.to_string()))
+}
+
+/// Hours since the autopilot last started a run on a service: the input of
+/// the cooldown. `None` when it never started one there.
+fn hours_since_last_run_on(
+    store: &tumult_lake::AnalyticsStore,
+    service_id: &str,
+    now_ns: i64,
+) -> Result<Option<f64>, ToolError> {
+    Ok(
+        tumult_query::autopilot_last_run_started_on(store, service_id)
+            .map_err(|e| ToolError::Store(e.to_string()))?
+            .map(|ts| elapsed_hours(now_ns, ts)),
+    )
+}
+
 use crate::tools::topology::inputs::{gather_inputs, recommendations_for, TopologyInputs};
 
 /// A fully assembled decision, ready to persist and (maybe) enact.
@@ -148,9 +172,7 @@ pub(super) fn assemble_candidates(
 
     let class_history = tumult_query::autopilot_class_history(store)
         .map_err(|e| ToolError::Store(e.to_string()))?;
-    let runs_today =
-        tumult_query::autopilot_decisions_since(store, now_ns - 24 * 3_600_000_000_000)
-            .map_err(|e| ToolError::Store(e.to_string()))?;
+    let runs_today = runs_started_in_the_last_day(store, now_ns)?;
 
     let tier_of = |service_id: &str| -> Option<String> {
         inputs
@@ -212,10 +234,7 @@ pub(super) fn assemble_candidates(
             trigger,
         };
 
-        let hours_since_last =
-            tumult_query::autopilot_last_enacted_on(store, &candidate.service_id)
-                .map_err(|e| ToolError::Store(e.to_string()))?
-                .map(|ts| elapsed_hours(now_ns, ts));
+        let hours_since_last = hours_since_last_run_on(store, &candidate.service_id, now_ns)?;
         let open_deviation =
             open_deviation_blocks(&lineage, &candidate.service_id, &candidate.trigger);
         let ambient = AmbientContext {
@@ -329,10 +348,7 @@ pub(super) fn assemble_candidates(
                     detail: event.detail.clone(),
                 },
             };
-            let hours_since_last =
-                tumult_query::autopilot_last_enacted_on(store, &candidate.service_id)
-                    .map_err(|e| ToolError::Store(e.to_string()))?
-                    .map(|ts| elapsed_hours(now_ns, ts));
+            let hours_since_last = hours_since_last_run_on(store, &candidate.service_id, now_ns)?;
             let open_deviation =
                 open_deviation_blocks(&lineage, &candidate.service_id, &candidate.trigger);
             let ambient = AmbientContext {
@@ -434,13 +450,9 @@ pub(super) fn regate_decision(
         trigger: trigger_of_record(&record.trigger, &record.article_id),
     };
 
-    let hours_since_last = tumult_query::autopilot_last_enacted_on(store, &candidate.service_id)
-        .map_err(|e| ToolError::Store(e.to_string()))?
-        .map(|ts| elapsed_hours(now_ns, ts));
+    let hours_since_last = hours_since_last_run_on(store, &candidate.service_id, now_ns)?;
     let open_deviation = open_deviation_blocks(&lineage, &candidate.service_id, &candidate.trigger);
-    let runs_today =
-        tumult_query::autopilot_decisions_since(store, now_ns - 24 * 3_600_000_000_000)
-            .map_err(|e| ToolError::Store(e.to_string()))?;
+    let runs_today = runs_started_in_the_last_day(store, now_ns)?;
     let ambient = AmbientContext {
         open_deviation_for_target: open_deviation,
         runs_today,

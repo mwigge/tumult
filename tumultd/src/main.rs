@@ -132,6 +132,7 @@ enum Command {
 /// stderr unless a terminal or `TUMULT_LOG_FORMAT` says otherwise. stdout
 /// carries only command output (reports, the one-time admin password).
 fn main() -> ExitCode {
+    tumult_otel::tls::install_crypto_provider();
     let cli = Cli::parse();
     let service_name = events::service_name();
     if let Err(error) = logging::init(events::log_options(&service_name)) {

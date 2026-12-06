@@ -30,6 +30,7 @@ impl Drop for TelemetryShutdown {
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    tumult_otel::tls::install_crypto_provider();
     let cli = Cli::parse();
 
     // Diagnostics are structured events on stderr; stdout carries command

@@ -44,11 +44,18 @@ an approval request that was rejected or expired.
 
 ## The scores
 
-The compliance and resilience scores run from 0 to 100 and belong to a target.
+The compliance and resilience scores run from 0 to 100.
 
-- **Compliance score** (Scores page, the gate, the digest). The latest run of
-  each experiment: pass 100, pass older than 30 days 75, failure 50, never
-  run 0. Averaged per target.
+- **Compliance score** (the Scores page, the trend on the Resilience page,
+  the gate, the drawer of the Star Map and the digest R1). Each experiment
+  scores its latest run: pass 100, pass older than 30 days 75, failure 50,
+  never run 0. A target, a unit of `org.yaml` and the company follow one
+  rule: the mean of their experiments, weighted by criticality. An
+  experiment marked `critical` in `org.yaml` counts 3 times, `high` 2
+  times, any other once. With no `org.yaml`, each experiment counts once.
+  The company score is `portfolio` in `GET /api/scores` and the top node of
+  `GET /api/scores/tree`, so both give the same number. The digest calls it
+  the portfolio score.
 - **Resilience score** (Resilience page). A continuous score from objective
   margins, discipline coverage, evidence freshness and recovery against
   target, per target and weighted by criticality.
@@ -63,6 +70,20 @@ Two more scores run from 0 to 1 and belong to one run:
   failed, the pass rate is `none` and the score is 0.
 - **Agentic score** (agentic runs). The share of contracts that passed,
   weighted by their severity.
+
+Three more numbers are shares, not scores:
+
+- **Pass rate** (the Overview, `tumult compliance` and the MCP tool
+  `tumult_compliance`). Of the runs that passed or failed, the share that
+  passed. An aborted or interrupted run is in neither part. The Overview
+  counts the runs of its window in the lake. `tumult compliance` counts the
+  journals in a folder.
+- **Recovery share** (`tumult compliance` prints it as "Recovery within
+  target", the MCP tool `tumult_compliance` as `recovery_compliance`). Of
+  the runs that measured a recovery, the share that came back within their
+  RTO. Read [Recovery over many runs](../guides/objectives.md#recovery-over-many-runs).
+- **DORA coverage** (the DORA view). How well the evidence covers each DORA
+  requirement, from 0 to 1. Read [Coverage](../guides/dora-score.md#coverage).
 
 ## Time ranges
 
@@ -147,8 +168,9 @@ Each card counts the runs that started in the range you pick:
 
 Route `/resilience`; old `/posture` links open it. Top risks with an inline
 accept, accepted risks, a coverage heatmap and radar of the four
-disciplines, an objectives heatmap coloured by margin, the compliance score
-over 14 days, the telemetry contract and the resilience score per target.
+disciplines, an objectives heatmap coloured by margin, the
+[compliance score](#the-scores) over 14 days, the telemetry contract and
+the resilience score per target.
 
 ![Resilience: objectives, telemetry contract and resilience score](../images/3.0/screenshots/posture-score.png)
 
@@ -218,7 +240,8 @@ between **Org scores** and **DORA and maturity**.
 ![Scores: one unit and its members](../images/3.0/screenshots/scores-teams.png)
 
 - **Evidence:** the latest run of each experiment, rolled up through the
-  `org.yaml` hierarchy, with coverage against expected evidence.
+  `org.yaml` hierarchy, with coverage against expected evidence. Each node
+  shows the [compliance score](#the-scores) of its experiments.
 - **API:** `GET /api/scores/tree`.
 
 ### DORA
@@ -486,8 +509,8 @@ Name a DORA requirement by its registry id: `dora.art12.1` for Art. 12(1),
 [DORA score](../guides/dora-score.md#requirement-ids) explains the ids.
 
 - A DORA id the registry does not know is refused with 422, and nothing is
-  stored. The answer names the nearest registry id:
-  `'dora.art12.9' is not a requirement id of the DORA registry; did you mean 'dora.art12.1'?`.
+  stored. The answer names the id it is read as, never another row:
+  `'dora.art12.9' is not a requirement id of the DORA registry; did you mean 'dora.art12'?`.
   A reference that names no framework, such as a bare `Art. 12(1)`, is
   refused the same way. The same check runs on a draft edit, an import and
   a draft over MCP.
@@ -837,7 +860,10 @@ query is read only.
 ### Reports
 
 Route `/reports`. Compliance reports R1 to R5 with their SHA-256, an
-HTML preview and a PDF download, and quick metric digests.
+HTML preview and a PDF download, and quick metric digests. R1 gives the
+[compliance score](#the-scores) of the company, of each target and of each
+domain. R1, R2, R4 and R5 end with the same note: the report holds
+evidence, and it is not a compliance verdict.
 
 ![Reports](../images/3.0/screenshots/reports.png)
 
@@ -914,7 +940,9 @@ The DORA pack builds its traceability matrix from the DORA requirement
 registry, as the DORA score of `/api/dora` reads it. Each row is one
 paragraph, with its evidence status and the ids of the runs and records
 behind it. A status says what evidence is held. It is not a compliance
-verdict. Every pack also gives the kind, the RTO and the RPO of each test
+verdict. A row of status none that holds a run or a record reads
+`insufficient`: the evidence is below the threshold, or a function of the
+row has none. Every pack also gives the kind, the RTO and the RPO of each test
 of its register, and the DR detail of each manual DR record in its
 attestation appendix. The appendix names a DORA citation of a record by
 its registry id, such as `dora.art24.6`.
@@ -961,14 +989,59 @@ Route `/webhooks`, for admins. Sinks for run events.
 
 - **API:** `GET /api/webhooks`, `POST /api/webhooks`,
   `POST /api/webhooks/{id}/enable`, `POST /api/webhooks/{id}/delete`.
+- **Addresses:** a webhook may not reach loopback, private or link-local
+  addresses, and it does not follow redirects. See
+  [Webhook addresses](../operate/daemon-settings.md#webhook-addresses).
 
 ### Login
 
 Route `/login`. Sign in, and change the password at the first sign in.
 
+When a page finds that you are not signed in, it sends you here. The link
+holds the page you were on, with its filters, and you go back to it after
+you sign in. Only a path of this site counts: it starts with one `/`, not
+two, and has no backslash. Any other link, and a link back to this page,
+takes you to the Overview.
+
+A password change ends every session of the user, this one too, and
+revokes the API tokens of the user. So after the change, the page shows
+the sign-in form again with a note. Sign in with the new password, and you
+go on to the page you came from.
+
 ![Login](../images/3.0/screenshots/login.png)
 
 - **API:** `POST /api/auth/login`, `POST /api/auth/change-password`.
+
+## Errors of the API
+
+Every error of the JSON API has one shape: an object with the reason in
+`error`. A few answers add a field beside it, such as `reason` or
+`allowed`.
+
+```json
+{"error": "Failed to deserialize the JSON body into the target type: missing field `justification` at line 1 column 2"}
+```
+
+When the API cannot read a body, a query or a path, the reason names the
+field. The status says what went wrong:
+
+| Status | When |
+|---|---|
+| 400 | A query, a path or a JSON body does not parse. |
+| 401 | No valid session or token, once the daemon has users. This check comes first, so a caller without a token cannot tell which paths exist. |
+| 403 | The role or the environment scopes of the caller do not allow it. |
+| 404 | Nothing is there. A path under `/api`, `/report`, `/healthz`, `/readyz`, `/metrics` or `/v1` that no route takes is a 404 too. |
+| 405 | The path does not take this method, and `Allow` lists the methods it takes. A method that the path does not take needs the admin role, so a lower role gets 403. |
+| 409 | The request conflicts with stored data. |
+| 413, 415, 422 | The body is too large, its `Content-Type` is wrong, or a field is missing, unknown or of the wrong type. |
+| 429, 503 | Too many requests, or the daemon cannot do it now. Try again later. |
+| 500 | Something failed in the daemon. The answer says only `internal error`, and the log has the detail. |
+
+Every other path is a page of the web UI: `GET` gets the page, and any
+other method gets a 404. The three OTLP routes answer a batch they refuse
+with an OTLP status, as
+[observability setup](../guides/observability-setup.md#send-your-services-to-the-daemon)
+says.
 
 ## Not on a page yet
 

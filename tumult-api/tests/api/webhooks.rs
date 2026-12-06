@@ -106,3 +106,88 @@ async fn webhook_crud_admin_only_secret_shown_once() {
     assert_eq!(status, 200);
     assert_eq!(body["webhooks"], json!([]));
 }
+
+/// The reason the address rule gives.
+const LOCAL_REFUSED: &str =
+    "loopback, private and link-local addresses are not allowed (TUMULTD_WEBHOOK_ALLOW_LOCAL=1 permits them)";
+
+#[tokio::test]
+async fn create_refuses_the_localhost_names_and_loopback_written_as_ipv6() {
+    let srv = spawn_server().await;
+    add_user(&srv, "admin", "admin-password-1", "admin", false).await;
+    let (admin, _) = add_token(&srv, "u-admin", "admin-token").await;
+
+    for url in [
+        "https://localhost/hook",
+        "https://hooks.localhost/hook",
+        "https://[::ffff:127.0.0.1]/hook",
+        "https://[::ffff:169.254.169.254]/hook",
+    ] {
+        let (status, body) = post_auth(
+            &srv.base,
+            "/api/webhooks",
+            &admin,
+            json!({"name": "refused", "url": url}),
+        )
+        .await;
+        assert_eq!(status, 400, "{url}: {body}");
+        assert_eq!(body["error"], LOCAL_REFUSED, "{url}");
+    }
+
+    // An address of a documentation range is not local: it is accepted.
+    let (status, body) = post_auth(
+        &srv.base,
+        "/api/webhooks",
+        &admin,
+        json!({"name": "public", "url": "https://203.0.113.10/hook"}),
+    )
+    .await;
+    assert_eq!(status, 201, "{body}");
+    let (_, body) = get_auth(&srv.base, "/api/webhooks", &admin).await;
+    assert_eq!(
+        body["count"], 1,
+        "only the accepted webhook is stored: {body}"
+    );
+}
+
+#[tokio::test]
+async fn turning_on_a_stored_webhook_checks_its_address_and_turning_off_always_works() {
+    let srv = spawn_server().await;
+    add_user(&srv, "admin", "admin-password-1", "admin", false).await;
+    let (admin, _) = add_token(&srv, "u-admin", "admin-token").await;
+    // A row stored before the rule refused the localhost name.
+    exec_write(&srv, |writer| {
+        writer
+            .create_webhook(&tumult_lake::WebhookRow {
+                id: "w-stored".into(),
+                name: "stored".into(),
+                url: "https://localhost/hook".into(),
+                secret: "stored-secret".into(),
+                events: Vec::new(),
+                enabled: true,
+                created_by: Some("admin".into()),
+                created_at_ns: 1,
+            })
+            .map_err(|e| e.to_string())
+    })
+    .await;
+
+    let enable = |enabled: bool| {
+        post_auth(
+            &srv.base,
+            "/api/webhooks/w-stored/enable",
+            &admin,
+            json!({"enabled": enabled}),
+        )
+    };
+    let (status, body) = enable(false).await;
+    assert_eq!(status, 200, "{body}");
+    let (status, body) = enable(true).await;
+    assert_eq!(status, 400, "{body}");
+    assert_eq!(body["error"], LOCAL_REFUSED);
+
+    // Nothing is deleted: the webhook is still listed, and still off.
+    let (_, body) = get_auth(&srv.base, "/api/webhooks", &admin).await;
+    assert_eq!(body["webhooks"][0]["id"], "w-stored", "{body}");
+    assert_eq!(body["webhooks"][0]["enabled"], false, "{body}");
+}

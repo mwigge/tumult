@@ -1694,6 +1694,8 @@ export interface DoraRequirementCell {
     tier: string;
     state: CellState;
     status: EvidenceStatus;
+    /** The status in words: `none` reads `insufficient` while evidence is held. */
+    status_text: string;
     streak_days: number;
     days_until_operating: number | null;
     reason: string | null;
@@ -1708,6 +1710,8 @@ export interface DoraRequirement {
     scope: string;
     scope_basis: 'regulation' | 'house';
     status: EvidenceStatus;
+    /** The status in words: `none` reads `insufficient` while evidence is held. */
+    status_text: string;
     expected: string;
     reason: string | null;
     /** A note for the reader of the row. Absent from a daemon older than 3.0.8. */
@@ -1768,6 +1772,8 @@ export interface DoraCell {
     unknown: number;
     state: CellState;
     status: EvidenceStatus;
+    /** The status in words: `none` reads `insufficient` while evidence is held. */
+    status_text: string;
     status_rank: number;
     gaps: number;
 }
@@ -1780,6 +1786,8 @@ export interface DoraExpectation {
     weight: number;
     expected: string;
     actual: EvidenceStatus;
+    /** The actual status in words, as `status_text`. */
+    actual_text: string;
     gap: number;
     standing: Standing;
     criticality: number;
