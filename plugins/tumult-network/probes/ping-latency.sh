@@ -8,8 +8,11 @@
 #   TUMULT_PING_COUNT  - Number of pings (default: 3)
 set -eu
 
+. "$(dirname "$0")/../../lib/validate.sh"
+
 TARGET="${TUMULT_TARGET_HOST:?TUMULT_TARGET_HOST is required}"
 COUNT="${TUMULT_PING_COUNT:-3}"
+validate_host "TUMULT_TARGET_HOST" "${TARGET}"
 
 # The summary line of ping, "rtt min/avg/max/mdev = 0.045/0.052/0.061/0.007 ms"
 # on Linux and "round-trip min/avg/max/stddev = ..." on macOS.

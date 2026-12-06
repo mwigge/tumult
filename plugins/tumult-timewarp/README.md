@@ -8,6 +8,11 @@ It runs where Tumult runs (in the demo, the `tumult-mcp` container). A
 step acts on that machine, or on a sibling container through
 `docker exec` when you set `target`.
 
+`target` is the name or the ID of a container. `faketime_cmd` and
+`target_cmd` are shell commands on purpose. Each one goes as one argument
+to `sh -c`, on the runner or in `target`, so put in them only commands you
+would run yourself.
+
 ## Why it does not change the clock
 
 Containers share the clock of the host kernel. A time namespace does not

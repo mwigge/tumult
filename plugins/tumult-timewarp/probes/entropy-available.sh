@@ -10,8 +10,12 @@
 #   TUMULT_TARGET - optional container to read from via docker exec (default: local)
 set -eu
 
+. "$(dirname "$0")/../../lib/validate.sh"
+
 TARGET="${TUMULT_TARGET:-}"
 PATH_AVAIL="/proc/sys/kernel/random/entropy_avail"
+
+[ -z "${TARGET}" ] || validate_container "TUMULT_TARGET" "${TARGET}"
 
 if [ -n "${TARGET}" ]; then
     docker exec "${TARGET}" cat "${PATH_AVAIL}"
