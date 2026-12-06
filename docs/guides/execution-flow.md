@@ -33,7 +33,8 @@ from the CLI, the MCP server and the daemon.
 6. **Measure recovery.** Right after the method, before any cleanup, the
    probes are sampled until they all pass, for at most 30 seconds. The
    [recovery window](objectives.md#set-the-recovery-window) of the file
-   can change that.
+   can change that. `tumult run` says on stderr when the watch starts, and
+   its summary says when the steady state did not come back.
 7. **Steady state again.** The load stops. Each objective gets a verdict,
    then the probes must hold once more.
 8. **Status and rollback.** Tumult sets the status, then runs the rollbacks
@@ -147,8 +148,9 @@ flowchart TD
     run -.->|OTEL_EXPORTER_OTLP_ENDPOINT| otlp[tumultd or a collector]
 ```
 
-- The CLI writes `journal.toon` (`--journal-path` sets another name), then
-  imports it into the lake. `--no-ingest` skips the import.
+- The CLI writes `journal.toon` (`--journal-path` sets another name and
+  makes its folders), then imports it into the lake. `--no-ingest` skips
+  the import. A journal that is there is replaced only with `--force`.
 - With `TUMULT_DAEMON_URL` set, the daemon does the import. Without it, the
   CLI opens the lake file itself (`TUMULT_LAKE_PATH`, by default
   `~/.tumult/lake.duckdb`).

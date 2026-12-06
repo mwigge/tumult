@@ -29,16 +29,19 @@ mod sanitize;
 mod selection;
 pub mod testing;
 
+use std::cell::Cell;
 use std::io::{IsTerminal, Write};
 use std::sync::OnceLock;
 
 use opentelemetry_sdk::logs::SdkLoggerProvider;
 use serde_json::Value;
 use tracing::{Level, Subscriber};
+use tracing_subscriber::filter::filter_fn;
 use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::EnvFilter;
+use tracing_subscriber::Layer;
 
 use bridge::LogBridgeSlot;
 use format::DirectEvent;
@@ -286,6 +289,33 @@ pub fn log_fatal<E: std::fmt::Display + ?Sized>(error: &E) {
     });
 }
 
+/// Logs the error that is about to end the process as the `process.fatal`
+/// event for the OTLP export only: stderr does not show it. For a binary
+/// that tells the person at a terminal about the error in its own words.
+/// Nothing is written when no export takes the event.
+pub fn export_fatal<E: std::fmt::Display + ?Sized>(error: &E) {
+    let message = err(error).to_string();
+    // A thread whose locals are already gone cannot raise the flag; the
+    // event is then not emitted at all rather than shown.
+    if OFF_STDERR.try_with(|flag| flag.set(true)).is_err() {
+        return;
+    }
+    emit_fatal(&message);
+    let _lowered = OFF_STDERR.try_with(|flag| flag.set(false));
+}
+
+thread_local! {
+    /// Whether the event being emitted on this thread is kept off stderr;
+    /// see [`export_fatal`].
+    static OFF_STDERR: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether the event being emitted on this thread may be written to
+/// stderr.
+fn shown_on_stderr() -> bool {
+    !OFF_STDERR.try_with(Cell::get).unwrap_or(false)
+}
+
 /// Emits the `process.fatal` event through the subscriber. Returns whether
 /// the subscriber takes error events from here; `false` means nothing was
 /// written.
@@ -426,11 +456,14 @@ where
         let marker: limit::Marker = Box::new(move |limit| marker_source.limit_marker(limit));
         let subscriber = tracing_subscriber::registry()
             .with(self.filter)
-            .with(format::event_layer(
-                self.formatter,
-                limit::Limited::new(self.writer, self.output_limit, marker),
-                self.ansi,
-            ))
+            .with(
+                format::event_layer(
+                    self.formatter,
+                    limit::Limited::new(self.writer, self.output_limit, marker),
+                    self.ansi,
+                )
+                .with_filter(filter_fn(|_| shown_on_stderr())),
+            )
             .with(tracing_opentelemetry::layer())
             .with(slot.layer_keeping_local(self.local_only));
         (subscriber, slot)
@@ -793,6 +826,36 @@ mod tests {
         assert_eq!(
             records[0].record.target().map(AsRef::as_ref),
             Some("tumult_ingest::runs")
+        );
+    }
+
+    #[test]
+    fn a_fatal_event_for_the_export_only_is_exported_and_not_written() {
+        let capture = Capture::default();
+        let (subscriber, slot) = pipeline(&capture).build();
+        let exporter = InMemoryLogExporter::default();
+        let logger_provider = SdkLoggerProvider::builder()
+            .with_simple_exporter(exporter.clone())
+            .build();
+        slot.attach(&logger_provider).unwrap();
+
+        tracing::subscriber::with_default(subscriber, || {
+            super::export_fatal("the store is locked");
+            tracing::error!(name: "test.after", "after");
+        });
+
+        assert_eq!(event_names(&capture), ["test.after"]);
+        let records = exporter.get_emitted_logs().unwrap();
+        let bodies: Vec<String> = records
+            .iter()
+            .map(|log| match log.record.body() {
+                Some(opentelemetry::logs::AnyValue::String(body)) => body.to_string(),
+                other => format!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            bodies,
+            ["exiting because of an unrecoverable error", "after"]
         );
     }
 

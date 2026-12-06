@@ -52,10 +52,53 @@ async fn main() -> ExitCode {
     match dispatch(cli.command).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            logging::log_fatal(&error);
+            report_failure(&error, std::io::stderr().is_terminal());
             exit_code_for(&error)
         }
     }
+}
+
+/// Says why the command failed. Off a terminal, stderr is a log: the
+/// `process.fatal` event says it, for the readers of that log. On a
+/// terminal a person reads it: an outcome that the output of the command
+/// already shows adds nothing, and any other error is one plain `error:`
+/// line. The OTLP export gets the `process.fatal` event either way.
+fn report_failure(error: &anyhow::Error, on_a_terminal: bool) {
+    if !on_a_terminal {
+        logging::log_fatal(error);
+        return;
+    }
+    logging::export_fatal(error);
+    if already_shown(error) {
+        return;
+    }
+    tumult_cli::errln!(
+        "error: {}",
+        for_a_terminal(&logging::err(error).to_string())
+    );
+}
+
+/// Whether the output of the command already shows `error`: a run that
+/// did not complete or was not stored, or a game day below its bar.
+fn already_shown(error: &anyhow::Error) -> bool {
+    error.is::<commands::NotCompleted>()
+        || error.is::<commands::NotStored>()
+        || error.is::<commands::BelowTheBar>()
+}
+
+/// `message` with each control character but the line break escaped, so a
+/// message of many lines shows as lines and nothing in it can steer the
+/// terminal.
+fn for_a_terminal(message: &str) -> String {
+    message
+        .chars()
+        .map(|c| {
+            if c.is_control() && c != '\n' {
+                return c.escape_default().to_string();
+            }
+            c.to_string()
+        })
+        .collect()
 }
 
 /// The exit code of a failed command: that of its verdict for a gate that

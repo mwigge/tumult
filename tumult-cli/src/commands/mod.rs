@@ -34,7 +34,7 @@ mod validate;
 
 pub use usage::{usage_error, UsageError, EXIT_USAGE};
 
-pub use gameday::{cmd_gameday_analyze, cmd_gameday_create, cmd_gameday_run};
+pub use gameday::{cmd_gameday_analyze, cmd_gameday_create, cmd_gameday_run, BelowTheBar};
 pub use gate::{cmd_gate, FailOn, GateArgs};
 pub use manual::{
     cmd_manual_attach_file, cmd_manual_attach_link, cmd_manual_create, cmd_manual_list,
