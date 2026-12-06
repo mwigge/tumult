@@ -158,6 +158,23 @@ fn window(secs: i64, now_ns: i64) -> Window {
     }
 }
 
+/// Why a window of the series at `step_ns` has no point: it ends at the
+/// last whole minute, or hour for the long ranges, so a point newer than
+/// that is not in it yet. The window stays put this way, so a chart that
+/// polls reuses the cached forecast and never fits a part of a step.
+fn no_points(asked: &Asked, step_ns: i64) -> String {
+    let step = if step_ns > CACHE_ALIGN_NS {
+        "hour"
+    } else {
+        "minute"
+    };
+    format!(
+        "no points for metric {:?} in the last {} up to the last whole {step}; a newer point \
+         counts once its {step} is over",
+        asked.metric, asked.range
+    )
+}
+
 /// Predicate confining a metric definition's source rows to one target:
 /// `spans` and `run_roots` carry `target_system`; the metric tables reach
 /// it through the root span's `experiment_name`. The target is bound in
@@ -351,10 +368,7 @@ async fn fresh(
     series: &RegularSeries,
 ) -> Result<Answer, ApiError> {
     if !series.values.iter().any(|v| v.is_finite()) {
-        return Err(not_found(format!(
-            "no points for metric {:?} in the last {}",
-            asked.metric, asked.range
-        )));
+        return Err(not_found(no_points(asked, series.step_ns)));
     }
     let fitted = fitted_horizon(asked.horizon);
     let produced = produce(state, key, &series.values, fitted, None)
