@@ -135,6 +135,23 @@ Collector, which does not retry it.
 - In a full environment, gone and expired entities make room. Live
   entities are never pushed out.
 
+## Metrics
+
+`GET /metrics` of the daemon has six metrics of entity events. A label
+says what each count is about.
+
+| Metric | Type | Label: values |
+|---|---|---|
+| `tumultd_entity_events_total` | counter | `outcome`: `opened` (a new row), `refreshed` (the same state as the last row), `tombstoned` (a delete), `stale_state` (not newer than the last row), `delete_unknown`, `delete_repeated`, `delete_out_of_order`, `entity_limit` (a new entity in a full environment or lake) |
+| `tumultd_entity_events_dropped_total` | counter | `reason`: `unknown_kind`, `no_type`, `no_identity`, `malformed`, `oversized`, `export_limit` (more than 10 000 in one export), `non_string_id` |
+| `tumultd_entity_versions_pruned_total` | counter | `reason`: `version_cap` (past the last 100 rows of an entity), `retention` (gone or expired for more than 30 days) |
+| `tumultd_entity_evictions_total` | counter | `reason`: `gone`, `expired`, `unreported`: why an entity was removed, with all its rows, to make room for a new one |
+| `tumultd_entity_versions` | gauge | none: the rows in `entity_versions` after the last batch |
+| `tumultd_entity_event_keys_filtered_total` | counter | none: the keys removed from descriptions, see [what is stored](#what-is-stored) |
+
+The other metrics of the daemon are on
+[Daemon settings and health](../operate/daemon-settings.md#metrics).
+
 ## Read entities
 
 | Request | Returns |

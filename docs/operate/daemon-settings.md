@@ -2,7 +2,7 @@
 title: Daemon settings and health
 parent: Operate
 nav_order: 2
-summary: "TUMULTD_* settings, health endpoints, metrics and alerts"
+summary: "Every setting of tumultd, its health endpoints, metrics and alerts"
 ---
 
 # Daemon settings and health
@@ -50,12 +50,57 @@ For labs and tests only, never in production:
 The first start of an empty database can take `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`
 (12 characters or more) and `KRONIKA_BOOTSTRAP_TOKEN` (`kro_` and 20
 characters or more). Both are ignored once a user exists. In production, run
-`tumultd create-admin` instead. The listeners, TLS and the ingest token are
-on [Production deployment](../guides/production-deployment.md).
+`tumultd create-admin` instead.
+
+### Listeners and the lake
+
+| Setting | Default | What it does |
+|---|---|---|
+| `KRONIKA_OTLP_HTTP_ADDR` | `0.0.0.0:4318` | The HTTP listener: the API, the web UI, the health endpoints and OTLP/HTTP. A value that is not `host:port` stops the start. |
+| `KRONIKA_OTLP_GRPC_ADDR` | `0.0.0.0:4317` | The OTLP/gRPC and OTel-Arrow listener. |
+| `KRONIKA_INGEST_TOKEN` | unset | The bearer token that OTLP senders must send. Without it, a listener on an address that is not loopback stops the start. |
+| `KRONIKA_TLS_CERT`, `KRONIKA_TLS_KEY` | unset | PEM files. Set both, and both listeners serve TLS. |
+| `TUMULT_LAKE_PATH` | `~/.tumult/lake.duckdb` | The lake. `KRONIKA_DB` is its old name: it is read only when `TUMULT_LAKE_PATH` is unset, and it logs a warning. |
+| `KRONIKA_RETENTION_DAYS` | `0` | Must stay `0`, as `TUMULTD_RUN_RETENTION_DAYS` must. |
+| `KRONIKA_LAKE_INTERVAL`, `KRONIKA_LAKE_DIR` | `24h`, and a `lake` folder next to the lake | The [portable archive](../guides/data-portability.md#portable-archive). |
+
+The listeners, TLS and the ingest token are on
+[Production deployment](../guides/production-deployment.md). The limits of
+the gRPC and OTel-Arrow ingest (`KRONIKA_GRPC_*` and `KRONIKA_OTAP_*`) are
+on the [telemetry reference](../guides/telemetry-reference.md#ingest-limits).
+The `KRONIKA_ENTITY_*` settings are on
+[Entity events](../guides/entity-events.md).
+
+### Org file, scores and approvals
+
+| Setting | Default | What it does |
+|---|---|---|
+| `KRONIKA_ORG_FILE` | `org.yaml` next to the lake | The org tree, the function register and the score parameters. See [DORA score](../guides/dora-score.md). |
+| `KRONIKA_REGISTER_RELOAD_INTERVAL` | `60s` | How often the daemon reads the org file again. |
+| `KRONIKA_SCORE_SNAPSHOT_INTERVAL` | `24h` | How often the daemon stores the DORA status of the day. |
+| `KRONIKA_SCORE_CACHE_TTL` | `5` | Seconds a score answer is kept. `0` turns the cache off. A value that is not a whole number keeps the default and logs a warning. |
+| `KRONIKA_SCORE_PROOF_DAYS` | off | `1` or `true` counts the past days that the proof tool of the DORA score stored. For proofs only, never in production: every score answer then says that proof days are in use. |
+| `KRONIKA_MANIFESTS_DIR` | unset | A folder of Kubernetes manifests for the [Star Map](../guides/star-map-data.md#workloads) and the score. |
+| `KRONIKA_AUTOPILOT_POLICY` | unset | The [autopilot](../guides/autopilot.md) policy file that each tier T3 approval asks. When it is unset, or the file does not load, no approval can release a T3 run. See [Runs and approvals](../architecture/runs-and-approvals.md#risk-tiers). |
+
+### Reports and questions
+
+| Setting | Default | What it does |
+|---|---|---|
+| `KRONIKA_METRICS_DIR` | `metrics`, in the folder tumultd starts in | The metric definitions of the quick digests, of `GET /report?metric=` and of `tumultd report --metric`. |
+| `KRONIKA_REPORT_INTERVAL` | off | Writes a digest of the metrics on this interval, such as `30m`, `1h` or `1d`, into the `reports` folder next to the lake. `0` or `off` turns it off. A value it cannot read turns it off too, and logs `report.interval.invalid`. |
+| `KRONIKA_LLM_BASE_URL` | `http://localhost:11434/v1` | A model API in the OpenAI form, such as Ollama. The Ask page sends it each question that is not one of its own, and a scheduled digest asks it for a summary. |
+| `KRONIKA_LLM_MODEL` | `qwen2.5:7b` | The model to ask. |
+| `KRONIKA_LLM_API_KEY` | unset | The key, sent as a bearer token. Empty means no key. |
+
+With no model that answers within 30 seconds, the Ask page answers only its
+own questions, and a digest has no summary. Nothing else needs the model.
 
 ## Webhook addresses
 
-A webhook sends run events from the daemon to a URL. So that a webhook
+A webhook sends run events from the daemon to a URL. What it sends and
+how to check its signature is in
+[the HTTP API](../reference/http-api.md#what-a-webhook-sends). So that a webhook
 cannot reach the daemon's own machine or network, it may not reach these
 addresses:
 
@@ -150,7 +195,8 @@ as a failure, so use an exec probe that sends the token, as
 | `tumultd_active_campaigns` | gauge | GameDay campaigns in progress. |
 | `tumultd_supervisor_last_tick_ns` | gauge | The last supervisor heartbeat, in epoch nanoseconds. |
 
-The `tumultd_entity_*` metrics are on [Entity events](../guides/entity-events.md).
+The six `tumultd_entity_*` metrics are on
+[Entity events](../guides/entity-events.md#metrics).
 
 ```yaml
 scrape_configs:
