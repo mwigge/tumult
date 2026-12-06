@@ -1,10 +1,9 @@
 //! Regulatory compliance domain logic shared by the CLI and MCP server.
 //!
 //! Owns the framework catalog (names and canonical report identifiers), the
-//! journal-derived compliance signals (pass rate and recovery compliance),
-//! and the verdict word that only the structured answer of the MCP tool
-//! still carries. One source of truth, so `tumult compliance` and the
-//! `tumult_compliance` MCP tool cannot drift apart.
+//! and the journal-derived compliance signals (pass rate and recovery
+//! compliance). One source of truth, so `tumult compliance` and the
+//! `tumult_compliance` MCP tool cannot drift apart. Neither gives a verdict.
 
 mod citations;
 mod dates;
@@ -41,7 +40,7 @@ pub use requirements::{
 pub use scenarios::{
     check_scenario, required_by, scenario, Scenario, UnknownScenario, RTS_1774_ELI, SCENARIOS,
 };
-pub use signals::{compliance_verdict, ComplianceSignals, RecoveryMeasure, DEFAULT_MTTR_TARGET_S};
+pub use signals::{ComplianceSignals, RecoveryMeasure, DEFAULT_MTTR_TARGET_S};
 
 #[cfg(test)]
 mod tests {
@@ -73,34 +72,6 @@ mod tests {
                 framework.name()
             );
         }
-    }
-
-    #[test]
-    fn verdict_requires_both_pass_and_recovery() {
-        assert_eq!(compliance_verdict(Some(1.0), Some(0.80)), "PARTIAL");
-        assert_eq!(compliance_verdict(Some(1.0), Some(0.50)), "NON-COMPLIANT");
-        assert_eq!(compliance_verdict(Some(0.96), Some(0.95)), "COMPLIANT");
-        assert_eq!(compliance_verdict(Some(0.85), Some(0.80)), "PARTIAL");
-        assert_eq!(compliance_verdict(Some(0.70), Some(0.99)), "NON-COMPLIANT");
-    }
-
-    #[test]
-    fn verdict_pass_rate_only_fallback() {
-        assert_eq!(
-            compliance_verdict(Some(0.96), None),
-            "COMPLIANT (pass-rate only)"
-        );
-        assert_eq!(
-            compliance_verdict(Some(0.85), None),
-            "PARTIAL (pass-rate only)"
-        );
-        assert_eq!(compliance_verdict(Some(0.50), None), "NON-COMPLIANT");
-    }
-
-    #[test]
-    fn with_no_pass_rate_there_is_no_evidence_and_the_verdict_is_non_compliant() {
-        assert_eq!(compliance_verdict(None, Some(1.0)), "NON-COMPLIANT");
-        assert_eq!(compliance_verdict(None, None), "NON-COMPLIANT");
     }
 
     /// One action of a method that ended with `status`.
@@ -394,7 +365,7 @@ mod tests {
     }
 
     #[test]
-    fn runs_that_prove_nothing_give_no_pass_rate_and_a_non_compliant_verdict() {
+    fn runs_that_prove_nothing_give_no_pass_rate() {
         use crate::types::ExperimentStatus;
         let signals = signals_of(&[
             bare_journal(ExperimentStatus::Aborted),
@@ -406,20 +377,14 @@ mod tests {
             signals.pass_rate_line(),
             "Pass rate: none (0 passed, 0 failed, 2 with no evidence)"
         );
-        assert_eq!(
-            compliance_verdict(
-                signals.pass_rate(),
-                signals.recovery_compliance(DEFAULT_MTTR_TARGET_S)
-            ),
-            "NON-COMPLIANT"
-        );
+        assert_eq!(signals.recovery_compliance(DEFAULT_MTTR_TARGET_S), None);
     }
 
     #[test]
-    fn the_thresholds_read_the_share_of_the_runs_that_passed_or_failed() {
+    fn the_pass_rate_reads_the_share_of_the_runs_that_passed_or_failed() {
         use crate::types::ExperimentStatus;
-        // 19 of the 20 runs that passed or failed passed: 95 %, on the
-        // threshold. The five aborted runs prove nothing and do not lower it.
+        // 19 of the 20 runs that passed or failed passed: 95 %. The five
+        // aborted runs prove nothing and do not lower it.
         let mut journals = vec![bare_journal(ExperimentStatus::Completed); 19];
         journals.push(bare_journal(ExperimentStatus::Failed));
         journals.extend(vec![bare_journal(ExperimentStatus::Aborted); 5]);
@@ -429,10 +394,8 @@ mod tests {
             signals.pass_rate_line(),
             "Pass rate: 95.0% (19 passed, 1 failed, 5 with no evidence)"
         );
-        assert_eq!(
-            compliance_verdict(signals.pass_rate(), None),
-            "COMPLIANT (pass-rate only)"
-        );
+        let pass_rate = signals.pass_rate().expect("a pass rate");
+        assert!((pass_rate - 0.95).abs() < f64::EPSILON, "{pass_rate}");
     }
 
     fn bare_journal(status: crate::types::ExperimentStatus) -> Journal {

@@ -103,9 +103,14 @@ pub(crate) fn output_schema_for(tool_name: &str) -> Option<ToolOutputSchema> {
         "tumult_compliance" => Some(schema_object(
             &[
                 "framework",
+                "passed",
+                "failed",
+                "no_evidence",
                 "pass_rate",
+                "recovered_within_target",
+                "recoveries_measured",
+                "recoveries_unmeasured",
                 "recovery_compliance",
-                "verdict",
                 "journals_evaluated",
             ],
             json!({
@@ -113,17 +118,31 @@ pub(crate) fn output_schema_for(tool_name: &str) -> Option<ToolOutputSchema> {
                     "type": "string",
                     "description": "Canonical framework report identifier (e.g. 'DORA').",
                 },
+                "passed": { "type": "integer", "description": "Runs that passed." },
+                "failed": { "type": "integer", "description": "Runs that failed." },
+                "no_evidence": {
+                    "type": "integer",
+                    "description": "Runs that prove nothing: aborted or interrupted.",
+                },
                 "pass_rate": {
                     "type": ["number", "null"],
-                    "description": "Share of the runs that passed among the runs that passed or failed (0.0-1.0); an aborted or interrupted run is in neither. Null when no run passed or failed: no evidence, verdict NON-COMPLIANT.",
+                    "description": "passed / (passed + failed), from 0.0 to 1.0. Null when no run passed or failed.",
+                },
+                "recovered_within_target": {
+                    "type": "integer",
+                    "description": "Runs that measured a recovery and came back within their own RTO, or within 30 s when they declare none.",
+                },
+                "recoveries_measured": {
+                    "type": "integer",
+                    "description": "Runs that measured a recovery.",
+                },
+                "recoveries_unmeasured": {
+                    "type": "integer",
+                    "description": "Runs that watched for recovery and measured none (no outage seen, method failed, watch cut short). They are left out of recovery_compliance.",
                 },
                 "recovery_compliance": {
                     "type": ["number", "null"],
-                    "description": "Of the runs that measured a recovery, the share (0.0-1.0) that saw their target recover within the RTO of the run, or within 30 s for a run that declares none. A run that measured no recovery (no outage seen, method failed, watch cut short) is left out. null when no run measured a recovery: not measured (pass-rate-only verdict).",
-                },
-                "verdict": {
-                    "type": "string",
-                    "description": "Evidence-strength token (COMPLIANT / PARTIAL / NON-COMPLIANT, with a '(pass-rate only)' suffix when recovery data is absent). Denotes strength of EVIDENCE toward controls, NOT a compliance attestation.",
+                    "description": "recovered_within_target / recoveries_measured, from 0.0 to 1.0. Null when no run measured a recovery.",
                 },
                 "journals_evaluated": { "type": "integer" },
                 "disclaimer": {

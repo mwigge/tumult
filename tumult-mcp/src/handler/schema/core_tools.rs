@@ -240,7 +240,7 @@ pub struct ReportTool {
 /// Arguments for the `tumult_compliance` tool.
 #[macros::mcp_tool(
     name = "tumult_compliance",
-    description = "Regulatory compliance summary over journals (a .toon journal file or a directory of them): pass rate, recovery compliance, and verdict for a target framework. Valid frameworks: dora, nis2, pci-dss, iso-22301, iso-27001, soc2, basel-iii.",
+    description = "Regulatory compliance summary over journals (a .toon journal file or a directory of them): the runs that passed, failed or prove nothing, the pass rate, and the runs that recovered within target, for a target framework. Numbers only. A folder with no journal is an error. Valid frameworks: dora, nis2, pci-dss, iso-22301, iso-27001, soc2, basel-iii.",
     read_only_hint = true,
     idempotent_hint = true,
     open_world_hint = false

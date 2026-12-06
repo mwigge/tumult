@@ -564,3 +564,134 @@ fn an_autopilot_export_in_the_workspace_writes_both_tables() {
         assert!(file.exists(), "{} is missing", file.display());
     }
 }
+
+/// Set the status of the journal at `path`, and give it a post phase that
+/// recovered in `mttr_s` seconds when `mttr_s` is set.
+fn rewrite_journal(path: &Path, status: tumult_core::types::ExperimentStatus, mttr_s: Option<f64>) {
+    let mut journal = tumult_core::journal::read_journal(path).expect("read the journal");
+    journal.status = status;
+    journal.post_result = mttr_s.map(|mttr_s| tumult_core::types::PostResult {
+        started_at_ns: 0,
+        ended_at_ns: 0,
+        duration_s: 0.0,
+        samples: 1,
+        probes: vec![],
+        recovery_time_s: mttr_s,
+        full_recovery: true,
+        mttr_s: Some(mttr_s),
+        impact_observed: None,
+        outage_started_at_ns: None,
+        recovered_at_ns: None,
+    });
+    tumult_core::journal::write_journal(&journal, path).expect("write the journal");
+}
+
+#[test]
+fn the_compliance_tool_gives_the_numbers_of_the_cli_and_no_verdict() {
+    use tumult_core::types::ExperimentStatus;
+    let setup = Setup::new();
+    write_experiment(&setup.workspace, "exp.toon");
+    let runs = setup.workspace.join("runs");
+    std::fs::create_dir_all(&runs).expect("make the runs folder");
+    let mut server = setup.server();
+    for name in ["fast", "slow", "cut"] {
+        let result = server.call(
+            "tumult_run_experiment",
+            json!({ "experiment_path": "exp.toon", "journal_path": format!("runs/{name}.toon") }),
+        );
+        assert!(!is_error(&result), "{}", answer(&result));
+    }
+    rewrite_journal(
+        &runs.join("fast.toon"),
+        ExperimentStatus::Completed,
+        Some(10.0),
+    );
+    rewrite_journal(
+        &runs.join("slow.toon"),
+        ExperimentStatus::Failed,
+        Some(50.0),
+    );
+    rewrite_journal(&runs.join("cut.toon"), ExperimentStatus::Aborted, None);
+
+    let result = server.call(
+        "tumult_compliance",
+        json!({ "journals_path": "runs", "framework": "dora" }),
+    );
+
+    assert!(!is_error(&result), "{}", answer(&result));
+    let numbers = &result["structuredContent"];
+    assert_eq!(numbers["journals_evaluated"], 3, "{numbers}");
+    assert_eq!(numbers["passed"], 1, "{numbers}");
+    assert_eq!(numbers["failed"], 1, "{numbers}");
+    assert_eq!(numbers["no_evidence"], 1, "{numbers}");
+    assert_eq!(numbers["pass_rate"], 0.5, "{numbers}");
+    assert_eq!(numbers["recovered_within_target"], 1, "{numbers}");
+    assert_eq!(numbers["recoveries_measured"], 2, "{numbers}");
+    assert_eq!(numbers["recovery_compliance"], 0.5, "{numbers}");
+    assert!(numbers.get("verdict").is_none(), "{numbers}");
+    assert!(!numbers.to_string().contains("COMPLIANT"), "{numbers}");
+    assert!(
+        text(&result).contains("Pass rate: 50.0% (1 passed, 1 failed, 1 with no evidence)"),
+        "{}",
+        text(&result)
+    );
+}
+
+#[test]
+fn the_compliance_tool_refuses_a_folder_with_no_journal() {
+    let setup = Setup::new();
+    std::fs::create_dir_all(setup.workspace.join("empty")).expect("make the empty folder");
+    let mut server = setup.server();
+
+    let result = server.call(
+        "tumult_compliance",
+        json!({ "journals_path": "empty", "framework": "dora" }),
+    );
+
+    assert!(is_error(&result), "{}", answer(&result));
+    let said = text(&result);
+    assert!(
+        said.contains("no journal to count in "),
+        "{}",
+        answer(&result)
+    );
+    assert!(
+        said.contains(
+            "empty: run an experiment first, or name a folder that holds its .toon journal"
+        ),
+        "{}",
+        answer(&result)
+    );
+    assert!(
+        !answer(&result).contains("COMPLIANT"),
+        "{}",
+        answer(&result)
+    );
+}
+
+#[test]
+fn the_compliance_output_schema_has_the_numbers_and_no_verdict() {
+    let setup = Setup::new();
+    let mut server = setup.server();
+    let tools = server.tools();
+    let tool = tools
+        .iter()
+        .find(|tool| tool["name"] == "tumult_compliance")
+        .expect("tumult_compliance is listed");
+    let schema = &tool["outputSchema"];
+
+    assert!(schema["properties"].get("verdict").is_none(), "{schema}");
+    assert!(!schema.to_string().contains("COMPLIANT"), "{schema}");
+    let required = schema["required"].as_array().expect("required fields");
+    for field in [
+        "passed",
+        "failed",
+        "no_evidence",
+        "recovered_within_target",
+        "recoveries_measured",
+    ] {
+        assert!(required.contains(&json!(field)), "{field}: {schema}");
+    }
+    let description = tool["description"].as_str().expect("a description");
+    assert!(!description.contains("verdict"), "{description}");
+}
