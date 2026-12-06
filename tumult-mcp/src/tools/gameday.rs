@@ -167,6 +167,10 @@ pub fn gameday_run(gameday_path: &str, force: bool) -> Result<String, ToolError>
         let experiment = parse_experiment(&exp_content).map_err(|e| {
             ToolError::Parse(format!("failed to parse {}: {e}", exp_path.display()))
         })?;
+        // Every check of `tumult run`, before any experiment of the day runs.
+        super::experiment::check_before_run(&experiment).map_err(|e| {
+            ToolError::Validation(format!("invalid experiment {}: {e}", exp_path.display()))
+        })?;
 
         let config = resolve_config(&experiment.configuration).map_err(|e| {
             ToolError::Validation(format!(
@@ -766,6 +770,43 @@ mod tests {
         let msg = err.to_string();
         assert!(msg.contains("failed to parse"), "got: {msg}");
         assert!(msg.contains("broken.toon"), "must name the file: {msg}");
+    }
+
+    /// An experiment whose one action is `provider`, as TOON.
+    fn one_step(title: &str, provider: &str) -> String {
+        format!(
+            "title: {title}\nmethod[1]:\n  - name: step\n    activity_type: action\n    provider:\n{provider}"
+        )
+    }
+
+    #[test]
+    fn gameday_run_refuses_a_second_experiment_that_cannot_run_before_the_first_starts() {
+        let dir = TempDir::new().unwrap();
+        let marker = dir.path().join("first-step-ran");
+        let touch = format!(
+            "      type: process\n      path: touch\n      arguments[1]: {}\n",
+            marker.display()
+        );
+        let unknown = "      type: native\n      plugin: tumult-nope\n      function: execute\n";
+        std::fs::write(dir.path().join("first.toon"), one_step("first", &touch)).unwrap();
+        std::fs::write(dir.path().join("second.toon"), one_step("second", unknown)).unwrap();
+        let out = dir.path().join("unit-gd.gameday.toon");
+        let experiments = vec!["first.toon".to_string(), "second.toon".to_string()];
+        gameday_create(&create_request(&out, &experiments, None, None)).unwrap();
+
+        let err = gameday_run(out.to_str().unwrap(), false)
+            .expect_err("a game day with an experiment that cannot run must fail");
+
+        let msg = err.to_string();
+        let second = dir.path().join("second.toon");
+        let expected = format!(
+            "validation error: invalid experiment {}: 1 step names something this binary \
+             cannot run:\n  activity 'step' uses unknown native plugin 'tumult-nope' (available: ",
+            second.display()
+        );
+        assert!(msg.starts_with(&expected), "got: {msg}");
+        assert!(!marker.exists(), "the first experiment ran");
+        assert!(!out.with_extension("journal.toon").exists());
     }
 
     #[test]

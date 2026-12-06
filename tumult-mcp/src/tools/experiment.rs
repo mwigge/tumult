@@ -12,19 +12,11 @@ use crate::tools::StructuredReport;
 /// Returns a [`ToolError`] if the file cannot be read, parsed, or fails
 /// validation.
 pub fn validate_experiment(experiment_path: &str) -> Result<String, ToolError> {
-    use tumult_core::engine::{
-        parse_experiment, validate_experiment, validate_placeholders, validate_regulatory,
-    };
+    use tumult_core::engine::parse_experiment;
 
     let content = std::fs::read_to_string(Path::new(experiment_path))?;
     let experiment = parse_experiment(&content).map_err(|e| ToolError::Parse(e.to_string()))?;
-    validate_experiment(&experiment).map_err(|e| ToolError::Validation(e.to_string()))?;
-    validate_regulatory(&experiment).map_err(|e| ToolError::Validation(e.to_string()))?;
-    // A run over MCP gets no template values: nothing but configuration
-    // and secrets can fill a placeholder.
-    let no_vars = std::collections::HashMap::<String, String>::new();
-    validate_placeholders(&experiment, &no_vars)
-        .map_err(|e| ToolError::Validation(e.to_string()))?;
+    check_before_run(&experiment).map_err(|e| ToolError::Validation(e.to_string()))?;
 
     Ok(format!(
         "Valid: '{}' — {} method steps, {} rollbacks",
@@ -32,6 +24,26 @@ pub fn validate_experiment(experiment_path: &str) -> Result<String, ToolError> {
         experiment.method.len(),
         experiment.rollbacks.len()
     ))
+}
+
+/// Every check of `tumult run` before the first step of `experiment`:
+/// the file, and what its steps, guards and controls call. A run over MCP
+/// gets no template values: nothing but configuration and secrets can fill
+/// a placeholder. Discovery problems are logged, so a skipped path or a
+/// malformed manifest does not silently shrink the plugins there are.
+pub(super) fn check_before_run(
+    experiment: &tumult_core::types::Experiment,
+) -> Result<(), tumult_exec::check::CheckError> {
+    let discovery = tumult_plugin::discovery::discover_all_report();
+    for warning in &discovery.warnings {
+        tracing::warn!(
+            name: "mcp.plugin.discovery.warning",
+            { warning = %warning },
+            "plugin discovery skipped a path or a manifest"
+        );
+    }
+    let no_vars = std::collections::HashMap::<String, String>::new();
+    tumult_exec::check::check_experiment(experiment, &no_vars, &discovery.plugins)
 }
 
 /// Parameters for [`run_experiment`].
@@ -152,6 +164,7 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
 
     let content = std::fs::read_to_string(Path::new(request.experiment_path))?;
     let experiment = parse_experiment(&content).map_err(|e| ToolError::Parse(e.to_string()))?;
+    check_before_run(&experiment).map_err(|e| ToolError::Validation(e.to_string()))?;
 
     // Same configuration/secrets semantics as `tumult run`: values resolve
     // up front (a missing env var or secret file fails the call), template
@@ -449,6 +462,38 @@ mod tests {
             !marker.exists(),
             "fault ran before journal destination was checked"
         );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn run_refuses_a_step_that_cannot_run_before_the_first_step() {
+        let dir = TempDir::new().unwrap();
+        let marker = dir.path().join("first-step-ran");
+        let path = dir.path().join("experiment.toon");
+        std::fs::write(&path, format!(
+            "title: Cannot run\nmethod[2]:\n  - name: mark\n    activity_type: action\n    provider:\n      type: process\n      path: touch\n      arguments[1]: {}\n  - name: fault\n    activity_type: action\n    provider:\n      type: native\n      plugin: tumult-nope\n      function: execute\n", marker.display()
+        )).unwrap();
+        let journal_path = dir.path().join("journal.toon");
+
+        let err = run_experiment(run_request(
+            path.to_str().unwrap(),
+            "on-deviation",
+            &journal_path,
+            "unused",
+            true,
+            "json",
+        ))
+        .unwrap_err();
+
+        let msg = err.to_string();
+        assert!(
+            msg.starts_with(
+                "validation error: 1 step names something this binary cannot run:\n  \
+                 activity 'fault' uses unknown native plugin 'tumult-nope' (available: "
+            ),
+            "got: {msg}"
+        );
+        assert!(!marker.exists(), "the first step ran");
+        assert!(!journal_path.exists());
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -14,6 +14,7 @@ use tokio_util::sync::CancellationToken;
 use tumult_core::runner::{ActivityExecutor, ActivityOutcome};
 use tumult_core::types::{Activity, Provider};
 
+pub mod check;
 mod native;
 mod process;
 mod script;

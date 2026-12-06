@@ -207,3 +207,80 @@ async fn due_schedule_fires_through_the_normal_run_path() {
     assert!(off.last_run_id.is_none());
     assert_eq!(off.next_run_at_ns, 1);
 }
+
+/// A probe whose title has a placeholder that nothing fills. It was stored
+/// before the run queue checked it: it resolves, but fails the check a run
+/// gets when it is dispatched.
+const UNFILLED_TOON: &str = "
+title: scheduled ${MISSING}
+method[1]:
+  - name: check-1
+    activity_type: probe
+    provider:
+      type: native
+      plugin: test
+      function: noop
+";
+
+/// Register `toon` as `id`, with the execution binding of the dev
+/// environment that the bindings file of the fixture holds for the others.
+async fn register_bound(fx: &Fixture, id: &str, toon: &str) {
+    let bindings_path = fx.db_path.with_extension("execution-bindings.json");
+    let mut bindings: Vec<serde_json::Value> =
+        serde_json::from_slice(&std::fs::read(&bindings_path).unwrap()).unwrap();
+    let no_vars = std::collections::HashMap::new();
+    let (experiment, injected) = tumult_ingest::prepare_run(toon, &no_vars).unwrap();
+    let sha256 = tumult_ingest::execution_policy::execution_hash(&experiment, &injected).unwrap();
+    bindings.push(serde_json::json!({"sha256": sha256, "env": "dev", "target": null}));
+    std::fs::write(&bindings_path, serde_json::to_vec(&bindings).unwrap()).unwrap();
+    let def = RegisteredDefinition {
+        id: id.into(),
+        name: id.into(),
+        definition_toon: toon.into(),
+        content_hash: format!("hash-{id}"),
+        registered_at_ns: 1,
+        registered_by: Some("test".into()),
+    };
+    fx.ingest
+        .write(tumult_ingest::Batch::Exec(Box::new(move |writer| {
+            writer.register_definition(&def).map_err(|e| e.to_string())
+        })))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_scheduled_run_that_fails_the_check_fails_with_its_error_at_fire_time() {
+    let fx = fixture().await;
+    register_bound(&fx, "reg-unfilled", UNFILLED_TOON).await;
+    create_schedule(&fx, schedule("s-unfilled", "reg-unfilled", true, 1)).await;
+
+    let fired = tumult_ingest::schedules::fire_due_schedules(&fx.db_path, &fx.ingest, &fx.runs)
+        .await
+        .unwrap();
+
+    assert_eq!(fired, 1);
+    let reader = Store::at(&fx.db_path).read_only().unwrap();
+    let schedules = reader.list_schedules().unwrap();
+    let run_id = schedules[0]
+        .last_run_id
+        .clone()
+        .expect("the fire made a run");
+    let mut run = serde_json::Value::Null;
+    for _ in 0..100 {
+        run = Store::at(&fx.db_path)
+            .read_only()
+            .unwrap()
+            .run_get(&run_id)
+            .unwrap()
+            .unwrap();
+        if run["state"] == "failed" {
+            break;
+        }
+        // sleep: poll interval, the loop gives up after its last attempt
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(run["state"], "failed", "{run}");
+    let error = run["error"].as_str().unwrap_or_default();
+    assert!(error.starts_with("nothing fills ${MISSING}"), "{error}");
+}

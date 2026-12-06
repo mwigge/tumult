@@ -17,8 +17,9 @@ from the CLI, the MCP server and the daemon.
 
 ## The steps
 
-1. **Check the run.** Tumult reads the file, fills in its values and
-   validates it. The daemon also needs an
+1. **Check the run.** Tumult reads the file and checks it, see
+   [the same check everywhere](#the-same-check-everywhere). Then it fills
+   in its values. The daemon also needs an
    [execution binding](execution-bindings.md) and any approvals first.
 2. **Tell the controls.** Controls hear that the run starts. They run code
    of their own, so treat them as part of the experiment.
@@ -41,6 +42,32 @@ from the CLI, the MCP server and the daemon.
 10. **Save the evidence.** The journal goes to a file and into the lake.
 
 A rollback is a step you write. Tumult does not guess how to undo a fault.
+
+## The same check everywhere
+
+Before the first step, every way to run an experiment makes one check, with
+the same error. The check looks at:
+
+- The syntax and the structure of the file.
+- The DORA requirement ids and the plan scenarios of the `regulatory` block.
+- That every `${...}` has a value.
+- That every plugin, function and action of a step, guard or control is
+  there.
+- For a script step: that its script is in its plugin folder, and that each
+  argument name can be a variable name.
+
+| Way to run | When it checks | Where the error goes |
+|---|---|---|
+| `tumult validate`, `tumult run`, `tumult run --dry-run` | Before the first step | The terminal, exit code `1` |
+| `tumult gameday run` | Every experiment, before the first one starts | The terminal, with the file of the experiment |
+| MCP `tumult_validate`, `tumult_run_experiment`, `tumult_gameday_run` and autopilot playbooks | Before the first step | The error of the tool |
+| A daemon run from Kronika or the API, and a scheduled run | When the run starts, before any step | The run: state `failed`, the error, and `execution_failed` in its audit trail |
+| A daemon GameDay | Every experiment, before the first one starts | The GameDay run, in the same way |
+
+So a GameDay with one bad experiment runs nothing, and its error names that
+experiment. The daemon checks with the plugins it finds when the run
+starts. A schedule stored while its plugin was there fails at its next fire
+when the plugin is gone, and the error is on the run of that fire.
 
 ## How a run ends
 

@@ -6,7 +6,7 @@ use tumult_core::types::{Experiment, ExperimentStatus, Journal};
 use tumult_lake::{approval_pin, rollback_status, run_state, CanonicalPin, Store, StoreError};
 
 use super::queue::build_controls;
-use super::recovery_plan::RecoveryPlan;
+use super::recovery_plan::{preparation_error, RecoveryPlan};
 use super::{exec_write, now_ns, read_run_state, store_write, ExecutorFactory, Shared, WorkItem};
 use crate::{IngestError, IngestWriter};
 
@@ -110,6 +110,11 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
         return;
     }
 
+    if let Err(error) = check_stored(shared, &request.definition_toon, &request.vars) {
+        record_failure(ingest, &run_id, &error).await;
+        return;
+    }
+
     let plan = match RecoveryPlan::capture(&request.definition_toon, &request.vars) {
         Ok(plan) => plan,
         Err(error) => {
@@ -197,6 +202,19 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
         journal,
     )
     .await;
+}
+
+/// The check of a stored definition with the template values `vars`, as
+/// `tumult run` makes it before its first step. It reads the definition as
+/// stored, before any value is resolved, so its error quotes no credential.
+pub(super) fn check_stored(
+    shared: &Shared,
+    definition_toon: &str,
+    vars: &std::collections::HashMap<String, String>,
+) -> Result<(), String> {
+    let definition = tumult_core::engine::parse_experiment(definition_toon)
+        .map_err(|_| preparation_error("parse"))?;
+    (shared.check)(&definition, vars)
 }
 
 /// Validate the approved immutable request before claiming its execution slot.

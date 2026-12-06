@@ -15,7 +15,7 @@ use tumult_core::runner::ActivityExecutor;
 use tumult_core::types::Experiment;
 use tumult_lake::{approval_pin, ApprovalRequest, CanonicalPin, NewRun};
 
-use super::worker::{process, sweep_expired_approvals};
+use super::worker::{check_stored, process, sweep_expired_approvals};
 use super::{exec_write, now_ns, Shared, WorkItem};
 use crate::approvals::Tier;
 use crate::IngestWriter;
@@ -72,6 +72,23 @@ impl RunQueueConfig {
 /// `tumult_exec::ProviderExecutor`; tests inject fakes.
 pub type ExecutorFactory =
     Arc<dyn Fn(HashMap<String, String>) -> Arc<dyn ActivityExecutor> + Send + Sync>;
+
+/// The check of a stored definition, with the template values of its run,
+/// when the run is dispatched: before any step, and again for a run that
+/// waited, as a plugin may have changed since. The error is the reason the
+/// run fails with. Production wires the check of `tumult run`
+/// (`tumult_exec::check`); [`RunQueue::spawn`] checks the file only, as
+/// [`tumult_core::engine::check_definition`] does.
+pub type RunCheck =
+    Arc<dyn Fn(&Experiment, &HashMap<String, String>) -> Result<(), String> + Send + Sync>;
+
+/// The check of [`RunQueue::spawn`]: the checks of the file that need no
+/// plugin.
+pub(super) fn definition_check() -> RunCheck {
+    Arc::new(|experiment, vars| {
+        tumult_core::engine::check_definition(experiment, vars).map_err(|e| e.to_string())
+    })
+}
 
 /// A run accepted by `POST /api/runs`: the validated definition plus the
 /// template variables to resolve. `env` and `target` are the
@@ -223,7 +240,8 @@ pub(super) fn build_controls(
 impl RunQueue {
     /// Spawn the worker pool on the current tokio runtime. Workers exit when
     /// every `RunQueue` clone is dropped and the channel closes; the approval
-    /// sweeper runs until [`RunQueue::shutdown`] is called.
+    /// sweeper runs until [`RunQueue::shutdown`] is called. A run is checked
+    /// with the checks of the file only: see [`RunCheck`].
     #[must_use]
     pub fn spawn(
         ingest: IngestWriter,
@@ -231,11 +249,25 @@ impl RunQueue {
         config: RunQueueConfig,
         factory: ExecutorFactory,
     ) -> Self {
+        Self::spawn_with_check(ingest, db_path, config, factory, definition_check())
+    }
+
+    /// As [`RunQueue::spawn`], with `check` as the check of each run when
+    /// it is dispatched.
+    #[must_use]
+    pub fn spawn_with_check(
+        ingest: IngestWriter,
+        db_path: PathBuf,
+        config: RunQueueConfig,
+        factory: ExecutorFactory,
+        check: RunCheck,
+    ) -> Self {
         let (tx, rx) = mpsc::channel::<WorkItem>(config.queue_depth.max(1));
         let shared = Arc::new(Shared {
             db_path,
             ingest,
             tokens: Mutex::new(HashMap::new()),
+            check,
             shutdown: CancellationToken::new(),
         });
         // One receiver fan-out: wrap in a Mutex so N workers share it.
@@ -296,6 +328,17 @@ impl RunQueue {
     /// every clone is dropped.
     pub fn shutdown(&self) {
         self.shared.shutdown.cancel();
+    }
+
+    /// The check a run of `definition_toon` with the template values `vars`
+    /// gets when it is dispatched. A campaign checks each of its
+    /// experiments with it before the first one starts.
+    pub(crate) fn check_definition(
+        &self,
+        definition_toon: &str,
+        vars: &HashMap<String, String>,
+    ) -> Result<(), String> {
+        check_stored(&self.shared, definition_toon, vars)
     }
 
     /// Persist and queue a run. Rejects with [`EnqueueError::Full`] when the

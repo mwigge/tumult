@@ -420,11 +420,12 @@ async fn serve_on(bound: Bound) -> Result<()> {
         ),
     }
 
-    let run_queue = tumult_ingest::RunQueue::spawn(
+    let run_queue = tumult_ingest::RunQueue::spawn_with_check(
         ingest.clone(),
         config.db_path.clone(),
         tumult_ingest::RunQueueConfig::from_env(),
         run_factory,
+        run_check(),
     );
 
     // OTLP/gRPC server (tumult exporter target) — TLS when configured.
@@ -680,4 +681,22 @@ fn entity_events(config: &Config) -> Option<tumult_ingest::EntityEvents> {
         "entity events are stored as entities"
     );
     Some(entities)
+}
+
+/// The check of the run queue: every check of `tumult run`, with the plugins
+/// this daemon finds when the run is dispatched. A plugin removed after a
+/// schedule was stored fails the run of its next fire.
+fn run_check() -> tumult_ingest::runs::RunCheck {
+    std::sync::Arc::new(|experiment, vars| {
+        let discovery = tumult_plugin::discovery::discover_all_report();
+        for warning in &discovery.warnings {
+            tracing::warn!(
+                name: "runs.plugin_discovery.warning",
+                { warning = %warning },
+                "plugin discovery skipped a path or a manifest"
+            );
+        }
+        tumult_exec::check::check_experiment(experiment, vars, &discovery.plugins)
+            .map_err(|e| e.to_string())
+    })
 }

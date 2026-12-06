@@ -19,6 +19,7 @@ tumult-api.workspace = true
 tumult-compliance.workspace = true
 tumult-core = { path = "../tumult-core" }
 tumult-exec = { path = "../tumult-exec" }
+tumult-plugin = { path = "../tumult-plugin" }
 tumult-otel = { path = "../tumult-otel" }
 tumult-auth = { path = "../tumult-auth" }
 axum.workspace = true

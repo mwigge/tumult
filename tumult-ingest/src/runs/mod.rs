@@ -32,7 +32,7 @@ use tumult_lake::{Store, StoreError, Writer};
 use crate::{Batch, IngestError, IngestWriter};
 
 pub use queue::{
-    prepare_run, DispatchError, EnqueueError, ExecutorFactory, RunQueue, RunQueueConfig,
+    prepare_run, DispatchError, EnqueueError, ExecutorFactory, RunCheck, RunQueue, RunQueueConfig,
     RunRequest, StopError,
 };
 pub use reconcile::reconcile_orphans;
@@ -42,6 +42,8 @@ struct Shared {
     ingest: IngestWriter,
     /// Cancellation tokens of runs executing in this process, by run id.
     tokens: Mutex<HashMap<String, CancellationToken>>,
+    /// The check a definition passes when its run is dispatched.
+    check: RunCheck,
     /// Signals the background sweeper to stop on daemon shutdown, releasing
     /// the `IngestWriter` clone inside this struct so the ingest channel
     /// can close and the writer drain can complete.

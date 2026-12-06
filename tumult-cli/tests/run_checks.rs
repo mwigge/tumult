@@ -350,3 +350,42 @@ fn a_script_step_whose_script_is_in_its_plugin_folder_passes_every_check_and_run
     assert!(lab.path("first-step-ran").exists());
     assert!(lab.path("took-down").exists());
 }
+
+/// Write the game day `lab.gameday.toon` of `first.toon`, then
+/// `second.toon`.
+fn write_gameday(lab: &Lab, first: &str, second: &str) {
+    std::fs::write(lab.path("first.toon"), first).expect("first experiment");
+    std::fs::write(lab.path("second.toon"), second).expect("second experiment");
+    let gameday = "title: Lab game day
+description: Two experiments, the second one cannot run
+
+experiments[2]:
+  - path: first.toon
+  - path: second.toon
+";
+    std::fs::write(lab.path("lab.gameday.toon"), gameday).expect("game day");
+}
+
+#[test]
+fn a_game_day_whose_second_experiment_cannot_run_stops_before_its_first_experiment_starts() {
+    let lab = lab_with_plugin();
+    let first = experiment(&first_step(), &leave_marker());
+    write_gameday(&lab, &first, &with_fault(&script_step("vanish", &[])));
+
+    let gameday = ended(&lab, &["gameday", "run", "lab.gameday.toon"]);
+
+    assert_eq!(gameday.code, Some(1), "{}", gameday.stdout);
+    assert_eq!(
+        gameday.error,
+        format!(
+            "invalid experiment: second.toon: {}",
+            cannot_run(&format!(
+                "lab-target::vanish: script not found: {}/actions/vanish.sh",
+                plugin_folder(&lab)
+            ))
+        )
+    );
+    for left in ["first-step-ran", "rolled-back", "lab.gameday.journal.toon"] {
+        assert!(!lab.path(left).exists(), "{left} is there: a step ran");
+    }
+}

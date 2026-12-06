@@ -1,19 +1,13 @@
 //! Experiment validation, plugin discovery, and path-safety helpers.
 
 use std::collections::HashMap;
-use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+use std::hash::BuildHasher;
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 
-use tumult_core::engine::{
-    build_config_env, build_secret_env, flatten_secrets, parse_experiment, resolve_config,
-    resolve_secrets, validate_experiment, validate_placeholders, validate_regulatory,
-};
-use tumult_core::types::{Experiment, Provider};
-use tumult_exec::ProviderExecutor;
-use tumult_plugin::discovery::DiscoveredPlugin;
-use tumult_plugin::executor::{build_env_vars, check_script_path, validate_arguments};
+use tumult_core::engine::{check_definition, parse_experiment, resolve_config, resolve_secrets};
+use tumult_core::types::Experiment;
 use tumult_plugin::native::NativeExecutorRegistry;
 use tumult_plugin::registry::PluginRegistry;
 
@@ -135,8 +129,9 @@ pub(crate) fn read_experiment(experiment_path: &Path) -> Result<Experiment> {
 /// Every check of an experiment before its first step: the file, its
 /// regulatory block, its `${...}` placeholders with the `--var` values
 /// `vars`, and what its steps, guards and controls call. `tumult validate`,
-/// `tumult run` and `tumult run --dry-run` call it, so they refuse the same
-/// files with the same words. It reads files only and runs nothing.
+/// `tumult run`, `tumult run --dry-run` and `tumult gameday run` call it, so
+/// they refuse the same files with the same words. It reads files only and
+/// runs nothing.
 ///
 /// # Errors
 ///
@@ -145,10 +140,15 @@ pub(crate) fn check_experiment<S: BuildHasher>(
     experiment: &Experiment,
     vars: &HashMap<String, String, S>,
 ) -> Result<()> {
-    validate_experiment(experiment)?;
-    validate_regulatory(experiment)?;
-    validate_placeholders(experiment, vars)?;
-    refuse_steps_that_cannot_run(experiment)
+    check_definition(experiment, vars)?;
+    // Discovery problems are printed so a skipped path or malformed
+    // manifest does not silently shrink the available plugin set.
+    let discovery = tumult_plugin::discovery::discover_all_report();
+    for warning in &discovery.warnings {
+        crate::errln!("warning: {warning}");
+    }
+    tumult_exec::check::refuse_steps_that_cannot_run(experiment, &discovery.plugins)?;
+    Ok(())
 }
 
 /// `tumult validate` speaks the experiment schema; a `GameDay` file
@@ -172,178 +172,6 @@ fn gameday_file_hint(path: &Path, content: &str) -> Option<String> {
             path.display()
         )
     })
-}
-
-/// SRE-10: refuse an experiment that names a plugin, function or action
-/// this binary cannot run, or a script step that the executor would refuse
-/// when it starts. Such a step fails only when the run reaches it, which can
-/// be after a fault is in place. Discovery problems are printed so a skipped
-/// path or malformed manifest does not silently shrink the available plugin
-/// set.
-fn refuse_steps_that_cannot_run(experiment: &Experiment) -> Result<()> {
-    let discovery = tumult_plugin::discovery::discover_all_report();
-    for warning in &discovery.warnings {
-        crate::errln!("warning: {warning}");
-    }
-    let faults = steps_that_cannot_run(
-        experiment,
-        tumult_exec::native_registry(),
-        &discovery.plugins,
-    );
-    if faults.is_empty() {
-        return Ok(());
-    }
-    let subject = if faults.len() == 1 {
-        "1 step names"
-    } else {
-        &format!("{} steps name", faults.len())
-    };
-    bail!(
-        "{subject} something this binary cannot run:\n  {}",
-        faults.join("\n  ")
-    );
-}
-
-/// Every provider of the experiment, with the words it is reported under:
-/// method, rollbacks and hypothesis probes as activities, then the probes of
-/// the guards and the providers of the controls.
-fn named_providers(experiment: &Experiment) -> Vec<(String, &Provider)> {
-    let hypothesis_probes = experiment
-        .steady_state_hypothesis
-        .iter()
-        .flat_map(|h| &h.probes);
-    let activities = experiment
-        .method
-        .iter()
-        .chain(&experiment.rollbacks)
-        .chain(hypothesis_probes)
-        .map(|a| (format!("activity '{}'", a.name), &a.provider));
-    let guards = experiment
-        .guards
-        .iter()
-        .map(|g| (format!("guard '{}'", g.name), &g.probe.provider));
-    let controls = experiment
-        .controls
-        .iter()
-        .map(|c| (format!("control '{}'", c.name), &c.provider));
-    activities.chain(guards).chain(controls).collect()
-}
-
-/// One line per provider that names an unknown plugin, function or action,
-/// or a script step that the executor would refuse when it starts.
-fn steps_that_cannot_run(
-    experiment: &Experiment,
-    native: &NativeExecutorRegistry,
-    scripts: &[DiscoveredPlugin],
-) -> Vec<String> {
-    let executor = executor_of(experiment);
-    named_providers(experiment)
-        .into_iter()
-        .filter_map(|(owner, provider)| {
-            let fault = match provider {
-                Provider::Native {
-                    plugin, function, ..
-                } => native_fault(native, plugin, function),
-                Provider::Script {
-                    plugin,
-                    function,
-                    arguments,
-                    ..
-                } => {
-                    let arguments = executor.script_arguments(arguments);
-                    script_fault(scripts, plugin, function, arguments)
-                }
-                Provider::Process { .. } => None,
-            };
-            fault.map(|fault| format!("{owner} uses {fault}"))
-        })
-        .collect()
-}
-
-/// The executor a run of `experiment` gives its steps, as far as a check
-/// needs it: a script step gets the names of the configuration and the
-/// secrets of the file as arguments. A check reads the names only, so every
-/// value is empty.
-fn executor_of(experiment: &Experiment) -> ProviderExecutor {
-    let config: HashMap<String, String> = experiment
-        .configuration
-        .keys()
-        .map(|name| (name.clone(), String::new()))
-        .collect();
-    let secrets: HashMap<String, HashMap<String, String>> = experiment
-        .secrets
-        .iter()
-        .map(|(group, entries)| {
-            let names = entries.keys().map(|key| (key.clone(), String::new()));
-            (group.clone(), names.collect())
-        })
-        .collect();
-    let (mut env, _) = build_config_env(&config);
-    env.extend(build_secret_env(&flatten_secrets(&secrets)).0);
-    ProviderExecutor::with_injected_env(env)
-}
-
-fn native_fault(native: &NativeExecutorRegistry, plugin: &str, function: &str) -> Option<String> {
-    let Some(executor) = native.get(plugin) else {
-        return Some(format!(
-            "unknown native plugin '{plugin}' (available: {})",
-            native.plugin_names().join(", ")
-        ));
-    };
-    if executor.functions().contains(&function) {
-        return None;
-    }
-    Some(format!(
-        "unknown function '{plugin}::{function}' (available: {})",
-        executor.functions().join(", ")
-    ))
-}
-
-/// What stops a script step from starting: its plugin or function is
-/// unknown, its script is missing or outside the plugin folder, or the
-/// executor refuses the names of `arguments`, the arguments it gets.
-fn script_fault(
-    scripts: &[DiscoveredPlugin],
-    plugin: &str,
-    function: &str,
-    arguments: HashMap<String, String>,
-) -> Option<String> {
-    let Some(found) = scripts.iter().find(|p| p.manifest.name == plugin) else {
-        let available: Vec<&str> = scripts.iter().map(|p| p.manifest.name.as_str()).collect();
-        return Some(format!(
-            "unknown script plugin '{plugin}' (available: {})",
-            available.join(", ")
-        ));
-    };
-    // Actions first, then probes, as the run looks them up.
-    let actions = found.manifest.actions.iter().map(|a| (&a.name, &a.script));
-    let probes = found.manifest.probes.iter().map(|p| (&p.name, &p.script));
-    let known: Vec<(&String, &std::path::PathBuf)> = actions.chain(probes).collect();
-    let Some((_, script)) = known.iter().find(|(name, _)| *name == function) else {
-        let names: Vec<&str> = known.iter().map(|(name, _)| name.as_str()).collect();
-        return Some(format!(
-            "unknown action '{plugin}::{function}' (available: {})",
-            names.join(", ")
-        ));
-    };
-    check_script_path(&found.root.join(script), &found.root)
-        .and_then(|()| check_argument_names(arguments))
-        .err()
-        .map(|refused| format!("{plugin}::{function}: {refused}"))
-}
-
-/// The checks the script executor makes of the arguments of a step when it
-/// starts. The names go into a map of one fixed order first, so a refusal
-/// names the same two arguments every time.
-fn check_argument_names(
-    arguments: HashMap<String, String>,
-) -> Result<(), tumult_plugin::executor::ExecutorError> {
-    let mut sorted: Vec<(String, String)> = arguments.into_iter().collect();
-    sorted.sort();
-    let ordered: HashMap<String, String, BuildHasherDefault<DefaultHasher>> =
-        sorted.into_iter().collect();
-    validate_arguments(&ordered)?;
-    build_env_vars(&ordered).map(drop)
 }
 
 // ── Discover command ──────────────────────────────────────────

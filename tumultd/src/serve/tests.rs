@@ -1359,3 +1359,45 @@ fn entity_events_follow_the_environment_flag() {
     );
     assert_eq!(on.options().observer, "anonymous");
 }
+
+/// The check of the run queue is the check of `tumult run`, with the
+/// plugins the daemon finds each time a run is dispatched: a script that
+/// is not there is refused, and once it is there the same run passes.
+#[test]
+fn the_run_check_reads_the_plugin_folders_each_time() {
+    let mut env = EnvGuard::lock();
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("lab-target");
+    std::fs::create_dir_all(folder.join("actions")).unwrap();
+    std::fs::write(
+        folder.join("plugin.toon"),
+        "name: lab-target\nversion: 0.1.0\ndescription: a plugin of the lab\nauthor: lab\n\
+         actions[1]:\n  - name: take-down\n    script: actions/take-down.sh\n    \
+         description: change the target\nprobes[0]:\n",
+    )
+    .unwrap();
+    env.set("HOME", dir.path())
+        .set("TUMULT_PLUGIN_PATH", dir.path());
+    let experiment = tumult_core::engine::parse_experiment(
+        "title: checked\nmethod[1]:\n  - name: fault\n    activity_type: action\n    provider:\n      \
+         type: script\n      plugin: lab-target\n      function: take-down\n",
+    )
+    .unwrap();
+    let check = super::run_check();
+    let no_vars = std::collections::HashMap::new();
+
+    let refused = check(&experiment, &no_vars).unwrap_err();
+    std::fs::write(folder.join("actions/take-down.sh"), "true\n").unwrap();
+    let passed = check(&experiment, &no_vars);
+
+    let canonical = std::fs::canonicalize(&folder).unwrap();
+    assert_eq!(
+        refused,
+        format!(
+            "1 step names something this binary cannot run:\n  activity 'fault' uses \
+             lab-target::take-down: script not found: {}/actions/take-down.sh",
+            canonical.display()
+        )
+    );
+    assert_eq!(passed, Ok(()));
+}

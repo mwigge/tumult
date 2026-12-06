@@ -161,9 +161,13 @@ It checks:
 
 It exits `0` when the file passes and `1` when it does not.
 [`tumult run`](#tumult-run) makes the same checks before its first step,
-also in a dry run, with the same error and exit code. A `configuration` or
-`secrets` value that is not set is only a warning here, as it may be set
-when the run starts. A run stops on it.
+also in a dry run, with the same error and exit code.
+[`tumult gameday run`](#tumult-gameday) makes them for every experiment of
+the GameDay before the first one starts, and the error names the file of
+the experiment. So do the MCP tools and the daemon, see
+[How a run works](execution-flow.md#the-same-check-everywhere). A
+`configuration` or `secrets` value that is not set is only a warning here,
+as it may be set when the run starts. A run stops on it.
 
 ## tumult discover
 
