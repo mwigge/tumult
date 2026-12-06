@@ -803,7 +803,7 @@ async fn call_tool_recommend_heuristic_over_real_store_matches_intelligence_shap
         .as_str()
         .unwrap()
         .contains("Coverage:"));
-    assert!(result_text(&result).contains("AI-Powered Tumult Recommendations"));
+    assert!(result_text(&result).starts_with("=== Recommendations ===\n"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

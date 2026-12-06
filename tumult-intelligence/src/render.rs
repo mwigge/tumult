@@ -6,7 +6,7 @@ use crate::types::RecommendationOutput;
 
 pub(crate) fn render_text(output: &RecommendationOutput) -> String {
     let mut text = String::new();
-    writeln!(text, "=== AI-Powered Tumult Recommendations ===").ok();
+    writeln!(text, "=== Recommendations ===").ok();
     writeln!(text, "Source: {}", output.source).ok();
     if let Some(model) = &output.model {
         writeln!(text, "Model: {model}").ok();
