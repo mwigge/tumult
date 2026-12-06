@@ -9,6 +9,7 @@
     import { chartTheme, chartTokens, followTheme } from '#lib/echarts.js';
     import type { LegendItem } from '#lib/legend.js';
     import { coverageLabels, disciplineLabel, stackedLabel } from '#lib/coverage.js';
+    import { fmtValue } from '#lib/evidence.js';
     import { sparkTrend } from '#lib/org-score.js';
     import {
         COMPLIANCE_SCORE,
@@ -238,8 +239,10 @@
                     const n = cells[i];
                     if (!n) return null;
                     const observed =
-                        n.observed != null ? ` · observed ${n.observed} vs ${n.threshold}` : '';
-                    const margin = n.margin != null ? ` · margin ${n.margin}` : '';
+                        n.observed != null
+                            ? ` · observed ${fmtValue(n.observed)} vs ${fmtValue(n.threshold)}`
+                            : '';
+                    const margin = n.margin != null ? ` · margin ${fmtValue(n.margin)}` : '';
                     return tip(
                         [strong(n.target), ` · ${n.nfr_id} (${n.experiment})`],
                         `${n.state}${observed}${margin}`,
@@ -590,6 +593,7 @@
     }
     .counts {
         display: flex;
+        flex-wrap: wrap;
         gap: var(--space-2);
         align-items: center;
         margin-bottom: var(--space-3);
@@ -605,17 +609,28 @@
     }
     .risks .row {
         display: flex;
-        align-items: center;
+        align-items: baseline;
         gap: var(--space-2);
         min-width: 0;
     }
+    /* A long title or detail wraps, even within a word, so the panel is
+       never wider than a phone and the accept button stays on screen. */
     .risks .title {
         font-weight: var(--font-weight-strong);
         flex: 1;
         min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
+        overflow-wrap: anywhere;
+    }
+    /* Below sm the title has a line of its own, and the badge, the target
+       and the accept button go on the line under it. */
+    @media (max-width: 800px) {
+        .risks .row {
+            flex-wrap: wrap;
+        }
+        .risks .title {
+            flex-basis: 100%;
+            order: -1;
+        }
     }
     .risks .target,
     .risks .rank {
@@ -626,6 +641,7 @@
         color: var(--text-dim);
         font-size: var(--font-size-xs);
         margin-top: var(--space-1);
+        overflow-wrap: anywhere;
     }
     .risks .hint {
         color: var(--text-faint);
