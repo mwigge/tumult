@@ -2286,7 +2286,6 @@ fn cpu_utilization_probe_fails_when_top_prints_no_cpu_usage_on_macos() {
 // its tool as one plain argument, or it refuses the value before any tool
 // runs. A value that names a file never makes that file.
 
-const DNS_LATENCY: &str = "tumult-network/probes/dns-latency.sh";
 const DNS_RESOLVE: &str = "tumult-network/probes/dns-resolve.sh";
 const REDIRECT_DNS: &str = "tumult-network/actions/redirect-dns.sh";
 const MYSQL_LOCK_TABLE: &str = "tumult-db-mysql/actions/lock-table.sh";
