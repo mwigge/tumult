@@ -315,6 +315,9 @@ fn evidence(
 /// `envs` (empty = every environment), as of `generated_at_ns`. The tests
 /// are the rows of the lake view `dr_tests` with the DR types of the
 /// house; the due state is the DR test register as of `generated_at_ns`.
+/// Returns `Ok(None)` when no run, manual record or manual plan in `envs`
+/// names the target: a typo is no target with no DR test, and a target
+/// outside `envs` reads as one that is not there.
 ///
 /// # Errors
 /// Returns the store error string when a query fails.
@@ -324,17 +327,23 @@ pub fn build_dr_test(
     request: &DrTestRequest<'_>,
     generated_at_ns: i64,
     envs: &[String],
-) -> Result<ReportDoc, String> {
+) -> Result<Option<ReportDoc>, String> {
     let scope = DrScope {
         dr_types: house.params.dr_exercise_types(),
         envs: envs.to_vec(),
     };
+    let store = |e: tumult_lake::StoreError| e.to_string();
+    if !reader
+        .dr_target_named(&scope, request.target)
+        .map_err(store)?
+    {
+        return Ok(None);
+    }
     let filter = DrTestFilter {
         target: Some(request.target.to_string()),
         from_ns: Some(request.from_ns),
         to_ns: Some(request.to_ns),
     };
-    let store = |e: tumult_lake::StoreError| e.to_string();
     // Every test of the period: a target tests DR a few times a year.
     let mut tests = reader
         .dr_tests_page(&scope, &filter, None, u32::MAX)
@@ -386,5 +395,5 @@ pub fn build_dr_test(
         ("DR owner".into(), String::new()),
         ("Reviewer".into(), String::new()),
     ]));
-    Ok(ReportDoc { meta, blocks })
+    Ok(Some(ReportDoc { meta, blocks }))
 }

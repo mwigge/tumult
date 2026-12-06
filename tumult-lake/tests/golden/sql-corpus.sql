@@ -3786,6 +3786,9 @@ SELECT
     plan_id
 FROM judged) AS t ON r.last_test_id = t.test_id LEFT JOIN manual_exercise_plans AS p ON r.plan_id = p.id WHERE ($3 IS NULL OR list_contains(from_json(CAST($3 AS VARCHAR), '["VARCHAR"]'), r.target_environment)) AND (CAST($4 AS VARCHAR) IS NULL OR r.target_system = CAST($4 AS VARCHAR)) ORDER BY r.target_system, r.target_environment NULLS FIRST;
 
+-- tumult-lake/src/dr.rs:target_named_sql()
+SELECT 1 AS named FROM ( SELECT target_system, target_environment FROM run_roots UNION ALL SELECT target_system, target_environment FROM manual_experiments UNION ALL SELECT target_system, target_environment FROM manual_exercise_plans ) AS n WHERE n.target_system = $1 AND ($2 IS NULL OR list_contains(from_json(CAST($2 AS VARCHAR), '["VARCHAR"]'), n.target_environment)) LIMIT 1;
+
 -- tumult-lake/src/duckdb_store/autopilot.rs:copy_sql("autopilot_decisions")
 -- Not linted: sqlfluff reads the placeholder of the path as a number, and COPY TO takes a string.
 -- COPY autopilot_decisions TO ? (FORMAT PARQUET);
