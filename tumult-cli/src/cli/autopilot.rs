@@ -27,8 +27,8 @@ pub(crate) enum AutopilotAction {
     },
     /// List recorded decisions with their latest lifecycle event
     Status {
-        /// Filter by verdict: enact, downgrade, propose, or veto
-        #[arg(long)]
+        /// Filter by verdict
+        #[arg(long, value_parser = ["enact", "downgrade", "propose", "veto"])]
         verdict: Option<String>,
         /// Maximum number of decisions shown (default: 20)
         #[arg(long)]

@@ -85,6 +85,27 @@ fn build_load_override_explicit_none_removes_the_load_of_the_file() {
 }
 
 #[test]
+fn each_load_flag_without_a_load_tool_is_a_usage_error() {
+    let script = || Some(std::path::PathBuf::from("load.js"));
+    let duration = || Some("30s".to_string());
+    for tool in [None, Some(LoadToolArg::None)] {
+        for refused in [
+            build_load_override(tool, script(), None, None),
+            build_load_override(tool, None, Some(50), None),
+            build_load_override(tool, None, None, duration()),
+        ] {
+            let error = refused.unwrap_err();
+            assert!(
+                error
+                    .downcast_ref::<crate::commands::UsageError>()
+                    .is_some(),
+                "{error}"
+            );
+        }
+    }
+}
+
+#[test]
 fn build_load_override_k6_returns_config() {
     let result = build_load_override(
         Some(LoadToolArg::K6),

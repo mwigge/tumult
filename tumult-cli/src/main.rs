@@ -1,3 +1,4 @@
+use std::io::IsTerminal;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -585,7 +586,7 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
             let fail_on = if listed.is_empty() {
                 None
             } else {
-                Some(commands::PerfFailOn::of(&listed).map_err(|e| anyhow::anyhow!(e))?)
+                Some(commands::PerfFailOn::of(&listed).map_err(commands::usage_error)?)
             };
             commands::cmd_perf(&commands::PerfArgs {
                 target,
@@ -614,6 +615,13 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
             store,
             refresh_secs,
         } => {
+            // The TUI draws on stdout: without a terminal there it cannot run.
+            if !std::io::stdout().is_terminal() {
+                return Err(commands::usage_error(
+                    "tumult tui needs a terminal: run it in one, not with its output sent to \
+                     a file or a pipe",
+                ));
+            }
             // The TUI drives crossterm on a blocking terminal loop; keep it off
             // the async reactor so the runtime stays responsive.
             tokio::task::spawn_blocking(move || tumult_tui::run(store, refresh_secs)).await??;

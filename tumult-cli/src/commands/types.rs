@@ -152,13 +152,21 @@ pub enum LoadOverride {
 ///
 /// # Errors
 ///
-/// Returns an error if the duration value is not a valid duration string.
+/// Returns an error if the duration value is not a valid duration string,
+/// and a [`super::UsageError`] for `--load-script`, `--load-vus` or
+/// `--load-duration` without a load tool to run.
 pub fn build_load_override(
     tool: Option<LoadToolArg>,
     script: Option<std::path::PathBuf>,
     vus: Option<u32>,
     duration: Option<String>,
 ) -> anyhow::Result<LoadOverride> {
+    let shaped = script.is_some() || vus.is_some() || duration.is_some();
+    if shaped && matches!(tool, None | Some(LoadToolArg::None)) {
+        return Err(super::usage_error(
+            "--load-script, --load-vus and --load-duration need --load k6 or --load oha",
+        ));
+    }
     // --load none explicitly disables
     if matches!(tool, Some(LoadToolArg::None)) {
         return Ok(LoadOverride::Remove);
