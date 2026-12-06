@@ -1,6 +1,7 @@
-//! `tumultd report --template dr-test|dr-exercise`: the DR reports of the
-//! lake from the command line, written to a file, with the document id,
-//! the SHA-256 of the file and the time it was built on stdout.
+//! `tumultd report --template dr-test|dr-exercise|testing-year`: the DR
+//! reports and the testing year report of the lake from the command line,
+//! written to a file, with the document id, the SHA-256 of the file and
+//! the time it was built on stdout.
 //!
 //! Each test seeds a private lake with a DR run of `ledger` stored as its
 //! journal and a verified failover of `ledger`, then runs the binary
@@ -220,4 +221,110 @@ fn a_dr_test_report_needs_a_target_and_a_file() {
     assert_eq!(output.status.code(), Some(2), "a usage error");
     let output = report(dir.path(), &["--template", "dr-test", "--target", "ledger"]);
     assert_eq!(output.status.code(), Some(2), "a usage error");
+}
+
+/// The register of the lake in `dir`: one critical function, `cif-0001`,
+/// that `ledger` binds to.
+fn register(dir: &Path) {
+    use tumult_lake::{IctFunction, IctFunctionService, IctLegalEntity, IctRegister};
+    let lei = "529900T8BM49AURSDO55";
+    let register = IctRegister {
+        legal_entities: vec![IctLegalEntity {
+            lei: lei.into(),
+            name: "Demo Bank".into(),
+            profile: "full".into(),
+            ..IctLegalEntity::default()
+        }],
+        functions: vec![IctFunction {
+            function_id: "cif-0001".into(),
+            lei: lei.into(),
+            name: "Ledger".into(),
+            licensed_activity: "payment services".into(),
+            tier: "critical".into(),
+            active: true,
+            ..IctFunction::default()
+        }],
+        services: vec![IctFunctionService {
+            function_id: "cif-0001".into(),
+            kind: "service".into(),
+            pattern: "ledger".into(),
+        }],
+    };
+    let store = Store::open(&dir.join("lake.duckdb")).unwrap();
+    let writer = store.writer().unwrap();
+    writer.sync_ict_register(&register, now_ns()).unwrap();
+}
+
+#[test]
+fn a_testing_year_report_lists_the_year_of_one_function() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    register(dir.path());
+    let out = dir.path().join("year.html");
+    // The year of the DR run of ten days ago.
+    let year = tumult_compliance::dora::year::Year::containing(now_ns() - 10 * DAY).number();
+
+    let output = report(
+        dir.path(),
+        &[
+            "--template",
+            "testing-year",
+            "--function",
+            "cif-0001",
+            "--year",
+            &year.to_string(),
+            "--format",
+            "html",
+            "--out",
+            out.to_str().unwrap(),
+        ],
+    );
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(line(&stdout, "Report ").starts_with("KRK-R6-"), "{stdout}");
+    assert_eq!(line(&stdout, "SHA-256: "), sha256_of(&out));
+    let html = std::fs::read_to_string(&out).unwrap();
+    assert!(
+        html.contains(&format!("Testing year {year}: Ledger")),
+        "{html}"
+    );
+    assert!(html.contains("ledger promote standby"), "{html}");
+}
+
+#[test]
+fn a_testing_year_report_of_a_function_that_is_not_there_fails_and_writes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let out = dir.path().join("none.html");
+
+    let output = report(
+        dir.path(),
+        &[
+            "--template",
+            "testing-year",
+            "--function",
+            "cif-9999",
+            "--out",
+            out.to_str().unwrap(),
+        ],
+    );
+
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("cif-9999"), "{stderr}");
+    assert!(!out.exists());
+    let output = report(
+        dir.path(),
+        &["--template", "testing-year", "--out", "x.pdf"],
+    );
+    assert_eq!(
+        output.status.code(),
+        Some(2),
+        "a usage error without --function"
+    );
 }

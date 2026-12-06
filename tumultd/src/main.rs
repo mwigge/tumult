@@ -54,6 +54,8 @@
 //! * `tumultd report --template dr-test --target <system> --out <file>` and
 //!   `tumultd report --template dr-exercise --record <id> --out <file>`:
 //!   write a DR report of the lake as PDF (or HTML with `--format html`).
+//!   `tumultd report --template testing-year --function <id> --year <yyyy>
+//!   --out <file>` writes the testing year of one function (R6).
 //! * `tumultd create-admin` — create the first admin user (daemon stopped).
 
 mod admin;
@@ -110,7 +112,11 @@ enum Command {
         /// needs it.
         #[arg(
             long,
-            required_if_eq_any = [("template", "dr-test"), ("template", "dr-exercise")]
+            required_if_eq_any = [
+                ("template", "dr-test"),
+                ("template", "dr-exercise"),
+                ("template", "testing-year")
+            ]
         )]
         out: Option<PathBuf>,
     },
