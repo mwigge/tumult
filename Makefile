@@ -5,7 +5,8 @@
 #   make up-targets      Start chaos targets only (PostgreSQL, Redis, Kafka, SSH)
 #   make up-observe      Start observability only (SigNoz + OTel Collector)
 #   make up-classic      Start chaos targets + Jaeger/Prometheus/Grafana
-#   make down            Stop everything
+#   make down            Stop the lab and keep its data
+#   make wipe            Stop the lab and delete its data (SigNoz account, dashboards, traces)
 #   make status          Show container health
 #   make test            Run all Rust tests
 #   make e2e             Run e2e tests (requires up)
@@ -20,7 +21,7 @@ COMPOSE_FULL    = $(COMPOSE_TARGETS) -f docker/docker-compose.observability.yml
 COMPOSE_CLASSIC = $(COMPOSE_FULL) --profile classic
 COMPOSE_DEMO    = docker compose -f docker/docker-compose.demo.yml
 
-.PHONY: up up-targets up-observe up-classic down status reset logs \
+.PHONY: up up-targets up-observe up-classic down wipe status reset logs \
         ssh-key test e2e mutants lint demo-test precommit build clean \
         demo demo-down demo-check demo-base ui-check
 
@@ -33,7 +34,7 @@ up:
 	$(COMPOSE_FULL) ps
 	@echo ""
 	@echo "Importing SigNoz dashboards..."
-	@bash docker/signoz/dashboards/import-dashboards.sh http://localhost:3301 2>/dev/null || echo "  (dashboards will import once SigNoz is fully ready — run 'make dashboards' to retry)"
+	@bash docker/signoz/dashboards/import-dashboards.sh http://localhost:3301 || echo "  (dashboards not imported: see docker/signoz/README.md, then run 'make dashboards')"
 	@echo ""
 	@echo "SigNoz UI:      http://localhost:3301"
 	@echo "OTLP endpoint:  http://localhost:14317"
@@ -65,7 +66,7 @@ dashboards:
 	@echo ""
 	@echo "Open SigNoz: http://localhost:3301 → Dashboards"
 
-# ── Tumult 2.2 one-command demo ────────────────────────────────
+# ── One-command demo ────────────────────────────────
 # See demo/CONTRACT.md and demo/README.md. Single network `tumult-demo`.
 
 # The tumult-mcp image builds FROM the full `tumult` image, so build that
@@ -82,10 +83,10 @@ demo: demo-base
 	@COMPOSE_DEMO="$(COMPOSE_DEMO)" bash scripts/demo-check.sh --mode populate
 	@echo ""
 	@echo "Importing SigNoz dashboards..."
-	@bash docker/signoz/dashboards/import-dashboards.sh http://localhost:3301 2>/dev/null || echo "  (SigNoz not ready yet — retry with: make dashboards)"
+	@bash docker/signoz/dashboards/import-dashboards.sh http://localhost:3301 || echo "  (dashboards not imported: see docker/signoz/README.md, then run 'make dashboards')"
 	@echo ""
 	@echo "=================================================================="
-	@echo "  Tumult 2.2 demo is up on the 'tumult-demo' network"
+	@echo "  The Tumult demo is up on the 'tumult-demo' network"
 	@echo "=================================================================="
 	@echo "  SigNoz (traces/metrics) ... http://localhost:3301"
 	@echo "  Control panel ............. http://localhost:8088"
@@ -120,12 +121,17 @@ demo-down:
 	$(COMPOSE_DEMO) down -v 2>/dev/null || true
 
 down:
+	$(COMPOSE_FULL) --profile classic down 2>/dev/null || true
+
+# Deletes the volumes too: the SigNoz account, dashboards and traces, and
+# the data of the targets.
+wipe:
 	$(COMPOSE_FULL) --profile classic down -v 2>/dev/null || true
 
 status:
 	$(COMPOSE_FULL) ps 2>/dev/null || $(COMPOSE_TARGETS) ps
 
-reset: down up
+reset: wipe up
 
 logs:
 	$(COMPOSE_FULL) logs -f

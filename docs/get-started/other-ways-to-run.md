@@ -35,12 +35,23 @@ cd chaos-lab && docker compose up -d --build --wait
 
 The daemon, the web UI and a demo suite, so every page has data. Set the
 three `KRONIKA_*` values in `.env` first; the file says how. Then open
-<http://localhost:14318/> and sign in as `admin`.
+<http://localhost:14318/> and sign in as `admin` with the password in
+`KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`.
 
 ```bash
 cp .env.example .env
 docker compose -f docker/docker-compose.kronika.yml up -d --build
 ```
+
+The daemon does not start when a value breaks a rule:
+
+| Value | Rule |
+|---|---|
+| `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD` | At least 12 characters |
+| `KRONIKA_BOOTSTRAP_TOKEN` | `kro_` and then at least 20 characters |
+| `KRONIKA_INGEST_TOKEN` | Not empty |
+
+The generators in `.env.example` make values that keep the rules.
 
 ![The Overview page on the demo data](../images/3.0/screenshots/overview.png)
 
@@ -55,7 +66,7 @@ run when it opens. More in the
 [demo README](https://github.com/mwigge/tumult/blob/main/demo/README.md).
 
 ```bash
-make demo        # make demo-down stops it
+make demo        # make demo-down stops it and deletes its data
 ```
 
 ## Docker bundles
