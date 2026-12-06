@@ -96,13 +96,81 @@ The `KRONIKA_ENTITY_*` settings are on
 With no model that answers within 30 seconds, the Ask page answers only its
 own questions, and a digest has no summary. Nothing else needs the model.
 
-## Webhook addresses
+## Webhooks
 
-A webhook sends run events from the daemon to a URL. What it sends and
-how to check its signature is in
-[the HTTP API](../reference/http-api.md#what-a-webhook-sends). So that a webhook
-cannot reach the daemon's own machine or network, it may not reach these
-addresses:
+A webhook sends the events of runs from the daemon to a URL. An admin
+makes one on the Webhooks page, or with `POST /api/webhooks`
+`{"name", "url", "events"}`. The answer holds the secret of the webhook
+once: keep it to check the signatures. The URL must be `https://`.
+
+### What a webhook sends
+
+Every 15 seconds (`TUMULTD_WEBHOOK_TICK_S`), the daemon sends each new
+event to each webhook that is on: one `POST` per event, with a JSON body.
+A new webhook gets only the events that come after it is made.
+
+```json
+{
+  "event": "passed",
+  "run_id": "<run id>",
+  "at_ns": 1796401282290912820,
+  "actor": "alice",
+  "detail": null
+}
+```
+
+- `event` names a step of the audit trail of a run, the same as on the
+  Events page. A step that sets the state of a run has the name of the
+  state it ended in, such as `passed`, `deviated`, `failed`, `aborted`,
+  `rejected` or `expired`. Other steps have names
+  such as `requested`, `requested_context`, `approved`, `enqueued`,
+  `dispatch_queued`, `validating`, `consumed`, `started`,
+  `stop_requested`, `rollback_started` and `execution_failed`.
+- `events` of the webhook keeps only the names it lists. An empty list
+  sends every event. Copy the names from the Events page.
+- `actor` is who made the step, or `null`. `detail` is text or `null`;
+  for some events, such as `requested_context`, the text is JSON.
+
+### Check the signature
+
+Each request has three headers:
+
+| Header | Value |
+|---|---|
+| `X-Tumult-Signature` | `sha256=` and the HMAC-SHA256 of the body, in hex, with the secret as the key |
+| `X-Tumult-Timestamp` | The time it was sent, in unix seconds |
+| `X-Tumult-Signature-V2` | `sha256=` and the HMAC-SHA256 of the timestamp, a `.` and the body |
+
+Check the V2 signature on the raw body, and refuse a timestamp more than 5
+minutes from your clock, so that nobody can send a copy again later.
+Compare in constant time:
+
+```python
+import hashlib, hmac, time
+
+def from_tumult(secret: str, body: bytes, timestamp: str, signature_v2: str) -> bool:
+    if abs(time.time() - int(timestamp)) > 300:
+        return False
+    signed = timestamp.encode() + b"." + body
+    expected = "sha256=" + hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, signature_v2)
+```
+
+### Retries and dead letters
+
+Answer with a `2xx` status. Any other answer, a redirect too, is a failed
+delivery, and so is no answer. The daemon keeps the event and tries again
+on a later tick, waiting longer each time. After
+`TUMULTD_WEBHOOK_MAX_ATTEMPTS` failing ticks (5 by default), the events it
+could not deliver go to the table `webhook_dead_letters`, with the reason
+in `error`, and `tumultd_webhook_dead_letters_total` counts them. The
+audit trail of each run still holds every event, so you can send them
+again from `run_audit`.
+
+### Webhook addresses
+
+So that a webhook cannot reach the daemon's own machine or network, it may
+not reach these addresses:
 
 | Kind | IPv4 | IPv6 |
 |---|---|---|

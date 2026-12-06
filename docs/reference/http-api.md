@@ -277,51 +277,9 @@ users, the user of the token acts.
 
 ## What a webhook sends
 
-Every 15 seconds (`TUMULTD_WEBHOOK_TICK_S`), the daemon sends each new run
-event to each webhook that is on, one `POST` per event. The events are the
-rows of the audit trail of the runs, the same as on the Events page:
-`requested`, `approved`, `enqueued`, `started`, `completed`, `failed`,
-`stop_requested` and the others. A webhook with `events` gets only those
-names. A new webhook gets only events that come after it is made.
-
-```json
-{
-  "event": "completed",
-  "run_id": "01KBX4R6Y3M9T6Q2ZC8V1N5H7D",
-  "at_ns": 1796401282290912820,
-  "actor": "alice",
-  "detail": null
-}
-```
-
-Each request has three headers to check that it came from the daemon:
-
-| Header | Value |
-|---|---|
-| `X-Tumult-Signature` | `sha256=` and the HMAC-SHA256 of the body, in hex, with the secret of the webhook as key |
-| `X-Tumult-Timestamp` | The time it was sent, in unix seconds |
-| `X-Tumult-Signature-V2` | `sha256=` and the HMAC-SHA256 of the timestamp, a `.` and the body |
-
-Check the V2 signature, and refuse a timestamp more than 5 minutes from
-your clock, so that nobody can send a copy again later. Compare the
-signatures in constant time.
-
-```python
-import hashlib, hmac, time
-
-def from_tumult(secret: str, body: bytes, timestamp: str, signature_v2: str) -> bool:
-    if abs(time.time() - int(timestamp)) > 300:
-        return False
-    signed = timestamp.encode() + b"." + body
-    expected = "sha256=" + hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(expected, signature_v2)
-```
-
-Answer with a `2xx` status. Any other answer, a redirect too, is a failed
-delivery. The daemon tries the event again on a later tick, and after
-`TUMULTD_WEBHOOK_MAX_ATTEMPTS` failing ticks it puts the events in
-`webhook_dead_letters`. See
-[Daemon settings and health](../operate/daemon-settings.md#webhook-addresses).
+A webhook gets one signed JSON `POST` for each run event. The body, the
+event names, how to check the signature, the retries and the address rule
+are in [Webhooks](../operate/daemon-settings.md#webhooks).
 
 ## Next
 

@@ -1162,6 +1162,9 @@ Route `/webhooks`, for admins. Sinks for run events.
 
 - **API:** `GET /api/webhooks`, `POST /api/webhooks`,
   `POST /api/webhooks/{id}/enable`, `POST /api/webhooks/{id}/delete`.
+- **What it sends:** one signed JSON `POST` for each run event. The body,
+  the event names and how to check the signature are in
+  [Webhooks](../operate/daemon-settings.md#webhooks).
 - **Addresses:** a webhook may not reach loopback, private or link-local
   addresses, and it does not follow redirects. See
   [Webhook addresses](../operate/daemon-settings.md#webhook-addresses).
