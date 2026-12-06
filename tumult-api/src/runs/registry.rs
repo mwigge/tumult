@@ -60,7 +60,10 @@ pub async fn validate(
         }
     };
 
-    let preview = super::preview_experiment(&req.toon, &req.vars).map_err(bad_request)?;
+    let preview = match super::preview_experiment(&req.toon, &req.vars) {
+        Ok(preview) => preview,
+        Err(e) => return Ok(Json(json!({"valid": false, "error": e}))),
+    };
     // Register through the single-writer channel (content-hash dedup).
     // The authenticated principal when auth is enabled; "api" while open.
     let registration = crate::registry::register_definition(

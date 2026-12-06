@@ -131,6 +131,79 @@ async fn validate_registers_and_dedups_definitions() {
     );
 }
 
+/// POST `toon` and `vars` to the validate endpoint; returns the body.
+async fn validate_toon(base: &str, toon: &str, vars: Value) -> Value {
+    let resp = reqwest::Client::new()
+        .post(format!("{base}/api/runs/validate"))
+        .json(&json!({"toon": toon, "vars": vars}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status().as_u16(), 200);
+    resp.json().await.unwrap()
+}
+
+/// What the validate endpoint says when a definition reads its secrets
+/// or its configuration from the daemon and the result does not hold up.
+const HIDDEN: &str = "definition could not be resolved; check its syntax, parameters and \
+                      configured sources";
+
+/// A definition with a placeholder in its title and one native step.
+const TEMPLATED: &str =
+    "title: kill ${svc}\nmethod[1]:\n  - name: a\n    activity_type: action\n    \
+                         provider:\n      type: native\n      plugin: test\n      function: noop\n";
+
+/// A structural fault is named as `tumult validate` names it: the reason
+/// is found on the definition with every secret and every configuration
+/// value read from the environment replaced by a placeholder.
+#[tokio::test]
+async fn validate_names_a_structural_fault() {
+    let srv = spawn_server().await;
+
+    let body = validate_toon(&srv.base, "title: broken\n", json!({})).await;
+    assert_eq!(body["valid"], false, "{body}");
+    assert_eq!(body["error"], "validate: experiment has no method steps");
+
+    // A placeholder with no value, with and without other variables.
+    for vars in [json!({"other": "x"}), json!({})] {
+        let body = validate_toon(&srv.base, TEMPLATED, vars).await;
+        assert_eq!(body["valid"], false, "{body}");
+        let error = body["error"].as_str().unwrap();
+        assert!(error.starts_with("template: "), "{body}");
+        assert!(error.contains("svc"), "{body}");
+    }
+
+    let body = validate_toon(&srv.base, "{{{ not toon", json!({})).await;
+    assert_eq!(body["valid"], false, "{body}");
+    let error = body["error"].as_str().unwrap();
+    assert!(error.starts_with("parse: "), "{body}");
+    assert!(!error.contains(HIDDEN), "{body}");
+}
+
+/// A fault that only shows once a secret is read stays hidden: the value
+/// of the secret never reaches the answer.
+#[tokio::test]
+async fn validate_hides_a_fault_that_comes_from_a_secret() {
+    let srv = spawn_server().await;
+    let secret = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(secret.path(), "leak-123(").unwrap();
+    let toon = format!(
+        "title: secret pattern\nsecrets:\n  demo:\n    token:\n      type: file\n      path: {}\n\
+         method[1]:\n  - name: check\n    activity_type: probe\n    provider:\n      type: process\n      \
+         path: echo\n    tolerance:\n      type: regex\n      pattern: \"${{secrets.demo.token}}\"\n",
+        secret.path().display()
+    );
+    let body = validate_toon(&srv.base, &toon, json!({})).await;
+    assert_eq!(body["valid"], false, "{body}");
+    assert_eq!(body["error"], format!("validate: {HIDDEN}"), "{body}");
+    assert!(!body.to_string().contains("leak-123"), "{body}");
+
+    // A secret that cannot be read names neither the file nor the cause.
+    let missing = toon.replace(&secret.path().display().to_string(), "/no/such/secret");
+    let body = validate_toon(&srv.base, &missing, json!({})).await;
+    assert_eq!(body["error"], format!("secrets: {HIDDEN}"), "{body}");
+}
+
 #[tokio::test]
 async fn registry_list_and_detail_roundtrip() {
     let srv = spawn_server().await;
