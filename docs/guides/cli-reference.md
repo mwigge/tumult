@@ -75,6 +75,9 @@ and stores the run.
 | `--load-duration <LOAD_DURATION>` | `30s` | How long the load runs, such as `30s` or `5m` |
 
 The load defaults apply only with `--load k6` or `--load oha`.
+`--load-script`, `--load-vus` and `--load-duration` need one of them. Without
+it, or with `--load none`, the run refuses them with exit code `2` and runs
+nothing. To change the load block of the file, edit the file.
 
 Before its first step, a run makes every check that
 [`tumult validate`](#tumult-validate) makes. A file that fails one stops
@@ -526,7 +529,7 @@ services and journals in the store. Each subcommand takes `--format`
 
 | Subcommand | Flags (default) | What it does |
 |---|---|---|
-| `query` | `--kind <KIND>`, `--filter <FILTER>` | List the nodes of one kind, such as `experiment`, `fault`, `service` or `journal`; the filter matches the label, any case |
+| `query` | `--kind <KIND>`, `--filter <FILTER>` | List the nodes of one kind; the filter matches the label, any case. The kinds are `experiment`, `fault`, `service`, `journal`, `deviation`, `compliance_article`, `coverage_gap`, `fault_domain`, `recommendation`, `org_unit`, `ict_entity`, `system`, `component`, `workload`, `external` and `slo`. Another kind exits `2` with this list |
 | `neighbors` | `--node <NODE>`, `--rel <REL>`, `--depth` (`1`) | Show the nodes around one node, such as `exp:My experiment`, along one relation when `--rel` is given |
 | `coverage-gaps` | `--framework <FRAMEWORK>`, `--domain <DOMAIN>`, `--refresh` | List the faults of the catalog, script and native, that no tested run has used. With no script plugin found, a hint names the folders looked in. `--refresh` also writes the gaps into the store, which takes the write lock |
 
@@ -673,21 +676,77 @@ tumult manual verify 01KAQ...
 
 | Subcommand | Flags (default) | What it does |
 |---|---|---|
-| `list` | `--status`, `--type <TYPE>`, `--target`, `--from`, `--to`, `--format` | List the records, newest entry first. `--from` and `--to` take a date (`YYYY-MM-DD`, UTC) or an RFC 3339 time; a date as `--to` counts its whole day |
+| `list` | `--status`, `--type <TYPE>`, `--target`, `--from`, `--to`, `--format` | List the records, newest entry first. `--status` is `draft`, `submitted`, `verified` or `rejected`. `--from` and `--to` take a date (`YYYY-MM-DD`, UTC) or an RFC 3339 time; a date as `--to` counts its whole day |
 | `show <ID>` | `--format` | Show a record with its steps, actions, links, attachments and sign-offs, and how many sign-offs are still needed |
 | `create` | `--file <FILE>`, `--by` | Create a draft from a TOON or JSON file (JSON when the name ends in `.json`) with the record body the API takes. A field the API does not know is refused, with its name |
 | `submit <ID>` | `--attestation`, `--by` | Submit a draft for sign-off |
 | `sign-off <ID>` | `--approve` or `--reject`, `--note`, `--by` | Approve or reject a submitted record. A reject needs `--note` |
 | `attach <ID> [FILE]` | `--link <LINK>`, `--label`, `--by` | Attach a file (PDF, PNG, JPEG, text, CSV or JSON, at most 25 MB), or a link with `--link` |
 | `verify <ID>` | `--format` | Check the seal, the audit trail, the sign-offs and the files of a record. Prints each problem and exits `1` when it is not ok |
-| `plans list` | `--status`, `--target`, `--format` | List the plans, the soonest due first |
+| `plans list` | `--status`, `--target`, `--format` | List the plans, the soonest due first. `--status` is `planned`, `fulfilled` or `cancelled` |
 | `plans show <ID>` | `--format` | Show a plan with its audit trail |
 | `plans create` | `--file <FILE>`, `--by` | Create a plan from a TOON or JSON file with the plan body the API takes |
 | `plans cancel <ID>` | `--reason`, `--by` | Cancel a planned plan |
 
-While the daemon runs without auth (no user yet), `--by` names who acts. With
-auth on, the user of the token acts and `--by` is not used. The command exits
-`1` when the daemon refuses a request, and shows what it said.
+While the daemon runs without auth (no user yet), `--by` names who acts. A
+write without it is refused, and the error asks for `--by`. With auth on, the
+user of the token acts and `--by` is not used. The command exits `1` when the
+daemon refuses a request, and shows what it said. A value of `--status` that
+is not in the list, or a missing argument, exits `2` with the known values or
+the usage.
+
+### The record body
+
+`create --file` takes one object of fields. These are needed:
+
+| Field | What it holds |
+|---|---|
+| `experiment_name` | The name of the exercise |
+| `exercise_type` | `failover`, `restore`, `backup`, `drill`, `tabletop`, `gameday`, `pentest`, `tlpt` or `other` |
+| `executed_at_ns` | When it ran, in nanoseconds since 1970 (UTC) |
+| `hypothesis` | What the exercise was to show |
+| `method` | How it was run |
+| `outcome_status` | `passed`, `partial`, `failed` or `inconclusive` |
+| `attestation` | The statement the person who enters it stands by |
+
+Other fields are optional, such as `target_system`, `target_environment`,
+`hypothesis_met`, `findings`, `recovery_time_s`, `rto_target_s`,
+`rpo_target_s`, `rpo_measured_s`, `data_verified`, `participants`, `steps`,
+`actions`, `links`, `framework_refs` and `plan_id`. A sample file:
+
+```toon
+experiment_name: Payments database failover
+exercise_type: failover
+executed_at_ns: 1795000000000000000
+hypothesis: The replica takes over within five minutes
+method: Stop the primary and promote the replica
+outcome_status: passed
+target_system: payments-db
+target_environment: production
+recovery_time_s: 240
+rto_target_s: 300
+attestation: I attest this record is the exercise as it was run.
+steps[2]{title,actor,result}:
+  Stop the primary,bob,done
+  Promote the replica,bob,done
+```
+
+### The plan body
+
+`plans create --file` needs `name`, `exercise_type`, `owner` and
+`due_at_ns`. It can also take `target_system`, `target_environment`,
+`function_id`, `scope`, `planned_at_ns`, `interval_days`, `rto_target_s` and
+`rpo_target_s`. A sample file:
+
+```toon
+name: Payments failover next year
+exercise_type: failover
+target_system: payments-db
+target_environment: production
+owner: alice
+due_at_ns: 1800000000000000000
+rto_target_s: 300
+```
 
 ## tumult tui
 
@@ -698,6 +757,9 @@ terminal. `tumult dashboard` is the same command.
 |---|---|---|
 | `--store <STORE>` | the store | Store to read |
 | `--refresh-secs <REFRESH_SECS>` | `2` | Seconds between refreshes, at least 1 |
+
+It needs a terminal. Run with its output sent to a file or a pipe, it
+exits `2` and says so.
 
 ## One writer per lake
 
