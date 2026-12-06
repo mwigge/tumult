@@ -303,6 +303,10 @@ pub fn function_year<'a>(matrix: &Matrix<'a>, index: usize) -> FunctionYear<'a> 
 
 #[cfg(test)]
 mod tests {
+    use tumult_core::compliance::EntityProfile;
+
+    use super::super::model::{Inputs, Service, Tier};
+    use super::super::params::HouseParams;
     use super::*;
 
     /// 2026-12-06 12:00 UTC.
@@ -351,5 +355,63 @@ mod tests {
         }
         let said = YearError::Future(2027).to_string();
         assert_eq!(said, "year 2027 has not started yet");
+    }
+
+    /// A run of `experiment` against `cif-0001` on day `day` of 2026.
+    fn test(id: &str, experiment: &str, day: i64, outcome: Outcome) -> Evidence {
+        let at_ns = Year::of(2026, NOW).unwrap().from_ns() + day * DAY_NS;
+        Evidence {
+            experiment: experiment.into(),
+            outcome,
+            ..Evidence::run(id, "cif-0001", "chaos", at_ns)
+        }
+    }
+
+    /// The inputs of one critical function, `cif-0001`, as of [`NOW`].
+    fn inputs(evidence: Vec<Evidence>, services: Vec<Service>) -> Inputs {
+        let mut inputs = Inputs::empty(NOW, EntityProfile::full());
+        inputs.functions = vec![Function::new("cif-0001", Tier::Critical)];
+        inputs.evidence = evidence;
+        inputs.services = services;
+        inputs
+    }
+
+    #[test]
+    fn a_re_test_is_a_later_test_of_the_experiment_that_failed() {
+        let evidence = vec![
+            test("a1", "zone loss", 10, Outcome::Failed),
+            test("a2", "zone loss", 20, Outcome::Passed),
+            test("a3", "zone loss", 30, Outcome::Passed),
+            test("b1", "pod kill", 40, Outcome::Passed),
+        ];
+        let inputs = inputs(evidence, Vec::new());
+        let params = HouseParams::default();
+        let matrix = Matrix::build(&inputs, &params);
+
+        let year = function_year(&matrix, 0);
+
+        assert_eq!(year.retests, 2);
+        assert_eq!(year.findings.len(), 1);
+        assert_eq!(year.findings[0].retests, 2);
+        assert_eq!(year.closed(), 1);
+    }
+
+    #[test]
+    fn a_row_with_a_value_and_no_run_or_record_is_no_gap() {
+        let service = Service::observed("ledger", 3, &["cif-0001"], NOW);
+        let inputs = inputs(Vec::new(), vec![service]);
+        let params = HouseParams::default();
+        let matrix = Matrix::build(&inputs, &params);
+        let monitored = matrix.row("dora.art9.1").unwrap().cells[0].cell.clone();
+        assert!(
+            monitored.best.is_none() && monitored.v > 0.0,
+            "{monitored:?}"
+        );
+
+        let year = function_year(&matrix, 0);
+
+        let gaps: Vec<&str> = year.gaps.iter().map(|g| g.req.id).collect();
+        assert!(!gaps.contains(&"dora.art9.1"), "{gaps:?}");
+        assert!(gaps.contains(&"dora.art13.5"), "{gaps:?}");
     }
 }
