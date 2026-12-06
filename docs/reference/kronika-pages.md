@@ -859,10 +859,10 @@ query is read only.
 
 ### Reports
 
-Route `/reports`. Compliance reports R1 to R5 with their SHA-256, an
+Route `/reports`. Compliance reports R1 to R6 with their SHA-256, an
 HTML preview and a PDF download, and quick metric digests. R1 gives the
 [compliance score](#the-scores) of the company, of each target and of each
-domain. R1, R2, R4 and R5 end with the same note: the report holds
+domain. R1, R2, R4, R5 and R6 end with the same note: the report holds
 evidence, and it is not a compliance verdict.
 
 ![Reports](../images/3.0/screenshots/reports.png)
@@ -871,7 +871,7 @@ evidence, and it is not a compliance verdict.
   `GET /api/reports`, `POST /api/reports/generate`, `GET /api/experiments`,
   `GET /api/metrics`, `GET /api/dr`, `GET /api/manual/experiments`.
 
-The page makes all five. For R4, pick a target of the DR register and a
+The page makes R1 to R5. For R4, pick a target of the DR register and a
 period of 90 days, 1 year or 3 years. For R5, pick a submitted or verified
 manual record. The API and `tumultd report` make them too. Each report
 states the SHA-256 of its PDF and the time it was built.
@@ -918,6 +918,31 @@ owner and the reviewer to sign.
   be a submitted or verified DR exercise in your environments.
 - Command line, with the daemon stopped:
   `tumultd report --template dr-exercise --record <id> --out drill.pdf`.
+
+#### Testing year report (R6)
+
+One critical or important function in one calendar year, for the
+management body (DORA Art. 13(5), RTS 2024/1774 Art. 25). The year runs
+from 1 January to 31 December, in UTC, and the report counts what
+`GET /api/dora?year=` counts.
+
+![A testing year report](../images/3.0/screenshots/report-testing-year.png)
+
+- Five numbers: tests, rows without evidence, findings opened, findings
+  closed and re-tests.
+- The tests by kind, as runs and manual records, and each test with its
+  date and id.
+- The rows of the DORA registry that bind the function and hold no run or
+  record of the year.
+- The findings: each test that did not pass, the re-tests of the same
+  experiment after it, and the day a later passing test closed it.
+- Numbers and ids only.
+- Request: `{"type": "testing-year", "function": "cif-0001", "year": 2025}`.
+  Without `year` it is this year. A year that has not started is an error
+  400, and a function that is not a critical or important function of the
+  register in your environments is an error 404.
+- Command line, with the daemon stopped:
+  `tumultd report --template testing-year --function cif-0001 --year 2025 --out year.pdf`.
 
 #### Evidence pack (R2)
 

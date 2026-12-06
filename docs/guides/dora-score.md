@@ -364,6 +364,39 @@ a service that sends nothing. Instrument it or test it, and the cap lifts.
 Incident, SLO, register, alert-rule and forecast records are not ingested
 yet, so a live lake reaches level 3 at most.
 
+## The testing year
+
+DORA Art. 13(5) asks for a yearly report to the management body. RTS
+2024/1774 Art. 25 asks that the results of the plan tests reach it. Tumult
+gives one calendar year in two ways.
+
+**The year view.** Add `year` to `GET /api/dora` or `GET /api/maturity`,
+for example `?year=2025`. The year runs from 1 January to 31 December, in
+UTC. Only the runs and records of that year count. A past year is scored
+as of its last moment, and the year that runs now as of now. Every other
+rule of the score stays the same. The answer names the year:
+
+```json
+"year": {"year": 2025, "from": "2025-01-01", "to": "2025-12-31", "time_zone": "UTC"}
+```
+
+A year with no tests answers with empty rows. A year that has not
+started, a year before 1970 or a value that is not four digits is an
+error 400.
+
+**The report.** The testing year report (R6) is a ready annex for the
+yearly report. It covers one critical or important function in one year:
+
+- the tests of the year by kind, and each test with its id;
+- the registry rows of the function with no run or record of the year;
+- the findings, each test that did not pass, with the re-tests after it
+  and the day a later passing test closed it.
+
+It gives numbers and ids only, no verdict. Make it with the API or with
+`tumultd report`, as the
+[reports reference](../reference/kronika-pages.md#testing-year-report-r6)
+shows.
+
 ## What each stored day keeps
 
 An auditor can ask which RTO, tier or weight gave a past day its status.
@@ -392,9 +425,9 @@ hold both tables.
 
 | Request | Returns |
 |---|---|
-| `GET /api/dora?lei=&profile=&by=entity\|org&env=` | Coverage per article and function, the expectation table, the plan scenarios per function (`scenarios`) and register readiness |
+| `GET /api/dora?lei=&profile=&by=entity\|org&env=&year=` | Coverage per article and function, the expectation table, the plan scenarios per function (`scenarios`) and register readiness. `year` scores one calendar year |
 | `GET /api/dora/{article}?entity=&lei=&profile=&env=` | One article with every evidence row. `{article}` is the number (`24`), the registry id (`dora.art24`, or a row id such as `dora.art24.6`), an older form (`DORA-Art24`, `Art. 24`), or `rts1774` |
-| `GET /api/maturity?lei=&profile=&by=node\|entity\|org&env=` | Level, index, pillars, gates, the cap and four quarters of history, each with the inputs of its day |
+| `GET /api/maturity?lei=&profile=&by=node\|entity\|org&env=&year=` | Level, index, pillars, gates, the cap and four quarters of history, each with the inputs of its day. `year` scores one calendar year |
 
 All need the Viewer role. A user with environment scopes sees only the
 functions in those scopes.
