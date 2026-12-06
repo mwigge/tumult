@@ -38,6 +38,9 @@ legal_entities:
   - lei: 529900T8BM49AURSDO55
     name: Demo Firm
     profile: simplified        # full or simplified
+nodes:                         # the org units a function may name
+  - {name: platform, kind: domain}
+  - {name: compute, parent: platform}
 functions:
   - id: cif-0001               # the ict.entity.id your telemetry carries
     name: Order processing
@@ -232,7 +235,7 @@ that only kills connections is no test of a restore.
 | Row | Profile | Asks for |
 |---|---|---|
 | Art. 12(2) | full | Backup and restoration tested |
-| Art. 11(6), switchover | full | Switchover to redundant capacity tested yearly |
+| Art. 11(6), second subparagraph | full | Switchover to redundant capacity tested yearly |
 | Art. 16(1)(f) | simplified | Continuity through backup and restoration |
 | RTS 2024/1774 Art. 40 | simplified | Backup and restore tested every year |
 

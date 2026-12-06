@@ -200,9 +200,7 @@ class Calls(RepoTest):
             "    api.overview('7d');\n    load(\n        api\n"
             "            .run(id)\n            .then((r) => r),\n    );\n",
         )
-        self.assertEqual(
-            self.failures(), [("Overview", "missing", "GET /api/runs/{}")]
-        )
+        self.assertEqual(self.failures(), [("Overview", "missing", "GET /api/runs/{}")])
 
     def test_the_method_of_a_direct_fetch_is_read_from_its_options(self):
         self.edit_page("`POST /api/ask`.", "`GET /api/ask`.")
