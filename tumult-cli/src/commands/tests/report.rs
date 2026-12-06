@@ -109,6 +109,37 @@ fn report_nonexistent_journal_returns_error() {
     assert!(result.is_err());
 }
 
+/// A report into a folder that is not there fails with a line that names
+/// the file and the folder, in every format, and writes nothing.
+#[test]
+fn a_report_into_a_missing_folder_names_the_folder() {
+    use tumult_core::journal::write_journal;
+    let d = TempDir::new().unwrap();
+    let journal_path = d.path().join("j.toon");
+    write_journal(&journal_with_failure(), &journal_path).unwrap();
+    let folder = d.path().join("no-such-folder");
+    for (format, file) in [
+        (ReportFormat::Html, "r.html"),
+        (ReportFormat::Junit, "r.xml"),
+        (ReportFormat::Json, "r.json"),
+        (ReportFormat::Pdf, "r.html"),
+    ] {
+        let out = folder.join(file);
+
+        let err = cmd_report(&journal_path, Some(&out), format, None).unwrap_err();
+
+        assert_eq!(
+            err.to_string(),
+            format!(
+                "cannot write the report to {}: the folder {} does not exist",
+                out.display(),
+                folder.display()
+            )
+        );
+    }
+    assert!(!folder.exists());
+}
+
 // ── Report: junit / json / trace-links / detail / footer ──
 
 #[test]

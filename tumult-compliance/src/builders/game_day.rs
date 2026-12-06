@@ -607,8 +607,15 @@ fn timeline_row(line: &[&Span], start_ns: i64) -> Vec<Cell> {
     ]
 }
 
-/// What the run did, in the order it did it.
-fn timeline(spans: &[Span], root_at_ns: i64) -> Block {
+/// What the run did, in the order it did it. A run that sent no trace has
+/// no steps on record: the spans the daemon wrote while it stored the
+/// journal are not the run's, so the report says so instead.
+fn timeline(spans: &[Span], root_at_ns: i64, traced: bool) -> Block {
+    if !traced {
+        return Block::Paragraph(
+            "The run sent no trace, so this report has no timeline of its steps.".into(),
+        );
+    }
     let start_ns = spans
         .first()
         .and_then(|span| span.at_ns)
@@ -804,7 +811,7 @@ pub fn build_game_day(
         Block::H2("Blast radius and safety".into()),
         safety(&root, &rollback),
         Block::H2("Timeline".into()),
-        timeline(spans, root_at_ns),
+        timeline(spans, root_at_ns, traced),
         Block::H2("Verdict".into()),
         Block::Paragraph(verdict(&root, outcome)),
         Block::H2("Findings".into()),

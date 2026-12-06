@@ -1485,6 +1485,10 @@ fn a_run_that_sent_no_trace_has_a_game_day_report_from_its_journal() {
     assert!(in_staging.unwrap().is_some());
     assert!(in_prod.unwrap().is_none());
     // Without a trace the report has no steps: it says what it cannot see.
+    assert_eq!(
+        paragraph_under(&doc, "Timeline"),
+        "The run sent no trace, so this report has no timeline of its steps."
+    );
     assert_eq!(value_of(&doc, "Rollback exercised"), "not known");
     assert_eq!(
         paragraph_under(&doc, "Rollback"),
@@ -1519,8 +1523,11 @@ fn evidence_pack_does_not_assert_unverified_independence_or_clause_coverage() {
     .unwrap();
     let text = format!("{doc:?}");
     assert!(!text.contains("Testing performed in line with"));
-    // No record of this lake names a tester: none counts as external.
-    assert!(text.contains("Independence verified: 0 of "), "{text}");
+    // No record of this lake names a tester: none counts as external. A
+    // named tester is a count, not a proof, so the pack claims nothing is
+    // verified.
+    assert!(text.contains("Paragraph(\"0 of "), "{text}");
+    assert!(!text.contains("Independence verified"), "{text}");
     assert!(text.contains("do not prove organizational independence"));
     // No function binds the runs of this lake: no row of the DORA matrix
     // claims evidence.
@@ -1539,6 +1546,40 @@ fn evidence_pack_does_not_assert_unverified_independence_or_clause_coverage() {
             .all(|row| row[2] == Cell::text("not applicable")),
         "{matrix:?}"
     );
+}
+
+/// The note to check the clause references against the framework text
+/// is said once, under the matrix it is about, in every pack.
+#[test]
+fn an_evidence_pack_says_the_clause_note_once_under_its_matrix() {
+    let (_dir, store) = gated_fixture();
+    for framework in ["dora", "nis2", "iso27001", "soc2"] {
+        let doc = build_evidence_pack(
+            &store.read_only().unwrap(),
+            framework,
+            None,
+            BASE_NS + 2 * HOUR_NS,
+            &[],
+            &House::of(&crate::dora::HouseParams::default()),
+        )
+        .unwrap();
+        let notes: Vec<usize> = doc
+            .blocks
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| matches!(b, Block::Footnote(t) if t == CLAUSE_VERIFY_FOOTNOTE))
+            .map(|(at, _)| at)
+            .collect();
+        let matrix = doc
+            .blocks
+            .iter()
+            .position(|b| matches!(b, Block::H2(t) if t == "Traceability matrix"))
+            .expect("traceability matrix");
+        let [note] = notes[..] else {
+            panic!("{framework}: the note is not said once: {notes:?}");
+        };
+        assert!(note > matrix, "{framework}: {note} before {matrix}");
+    }
 }
 
 #[test]

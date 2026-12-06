@@ -58,7 +58,7 @@ This pack summarises the resilience testing evidence Tumult recorded for the ISO
 == Independence
 
 
-Independence verified: 0 of 5 tests name an external tester.
+0 of 5 tests name an external tester.
 
 
 The count reads the tester each manual record names. A run names its tester only in its journal, which the lake does not keep, so no run counts as naming one.
@@ -283,10 +283,6 @@ Each manually executed test below was entered under the quoted attestation and v
   [Payments tolerate a slow ledger (payments): deviated — last run 2026\-11\-19],
   [Regional failover drill (checkout): partial — last run 2026\-11\-19],
 )
-
-#v(6pt)
-#text(size: 8pt, fill: luma(110))[Clause references should be verified against the licensed framework text before submission.]
-
 
 #v(12pt)
 #grid(
