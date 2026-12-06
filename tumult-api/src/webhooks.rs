@@ -14,6 +14,53 @@ use crate::auth::Principal;
 use crate::error::{bad_request, not_found, unavailable};
 use crate::sql_util::{internal, now_ns, with_reader};
 use crate::ApiState;
+use axum::response::IntoResponse;
+
+/// The names of the run events a webhook can take: every `event` the
+/// daemon writes to the audit trail of a run. A webhook only gets the
+/// events it names, so a name outside this list would never fire.
+pub const RUN_EVENTS: [&str; 26] = [
+    "enqueued",
+    "requested",
+    "requested_context",
+    "approved",
+    "gate_veto",
+    "overridden",
+    "dispatch_queued",
+    "dispatch_refused",
+    "validating",
+    "consumed",
+    "started",
+    "campaign_started",
+    "stop_requested",
+    "stopping",
+    "execution_failed",
+    "orphan_detected",
+    "rollback_started",
+    "rollback_completed",
+    "rollback_failed",
+    "rollback_pending",
+    "passed",
+    "deviated",
+    "failed",
+    "aborted",
+    "rejected",
+    "expired",
+];
+
+/// The 422 for event names that no run event has, with the known names.
+fn unknown_events(unknown: &[&str]) -> ApiError {
+    let body = json!({
+        "error": format!(
+            "unknown event name: {}; the known names are in \"known\"",
+            unknown.join(", ")
+        ),
+        "known": RUN_EVENTS,
+    });
+    (StatusCode::UNPROCESSABLE_ENTITY, Json(body))
+        .into_response()
+        .into()
+}
 
 /// One webhook as JSON *without* the secret.
 fn webhook_json(w: &WebhookRow) -> Value {
@@ -45,7 +92,8 @@ async fn webhook_or_404(state: &ApiState, id: &str) -> Result<WebhookRow, ApiErr
     found.ok_or_else(|| not_found("unknown webhook"))
 }
 
-/// `GET /api/webhooks` — every webhook (never the secrets), ordered by name.
+/// `GET /api/webhooks` — every webhook (never the secrets), ordered by
+/// name, and the event names a webhook can take.
 pub async fn list(State(state): State<ApiState>) -> Result<Json<Value>, ApiError> {
     let hooks = with_reader(&state.db_path, |reader| {
         Ok(reader
@@ -56,7 +104,11 @@ pub async fn list(State(state): State<ApiState>) -> Result<Json<Value>, ApiError
             .collect::<Vec<_>>())
     })
     .await?;
-    Ok(Json(json!({"count": hooks.len(), "webhooks": hooks})))
+    Ok(Json(json!({
+        "count": hooks.len(),
+        "webhooks": hooks,
+        "known_events": RUN_EVENTS,
+    })))
 }
 
 /// JSON body for `POST /api/webhooks`.
@@ -72,7 +124,8 @@ pub struct CreateWebhookRequest {
 /// secret (returned exactly once, in this response). The delivery cursor
 /// starts at creation time, so history is not replayed. The URL must pass
 /// the SSRF policy (https; local/insecure only via daemon env flags). Names
-/// other than `localhost` are looked up and checked at each delivery.
+/// other than `localhost` are looked up and checked at each delivery. An
+/// event name outside [`RUN_EVENTS`] is a 422 that lists the known names.
 pub async fn create(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
@@ -87,6 +140,15 @@ pub async fn create(
     }
     if req.events.iter().any(|e| e.chars().count() > 100) {
         return Err(bad_request("event name too long (max 100 chars)"));
+    }
+    let unknown: Vec<&str> = req
+        .events
+        .iter()
+        .map(String::as_str)
+        .filter(|name| !RUN_EVENTS.contains(name))
+        .collect();
+    if !unknown.is_empty() {
+        return Err(unknown_events(&unknown));
     }
     if let Err(reason) = tumult_ingest::webhooks::validate_webhook_url(&req.url) {
         return Err(bad_request(reason));
@@ -178,4 +240,20 @@ pub async fn delete(
         .await
         .map_err(|e| internal(e.to_string()))?;
     Ok(Json(json!({"ok": true})))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RUN_EVENTS;
+    use tumult_lake::run_state;
+
+    #[test]
+    fn every_state_a_run_ends_or_waits_in_is_a_webhook_event() {
+        let states = run_state::TERMINAL
+            .iter()
+            .chain(&[run_state::STOPPING, run_state::ROLLBACK_PENDING]);
+        for state in states {
+            assert!(RUN_EVENTS.contains(state), "{state}");
+        }
+    }
 }

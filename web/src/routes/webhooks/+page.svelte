@@ -9,6 +9,8 @@
 
     let me = $state<MeResponse | null>(null);
     let hooks = $state<Webhook[] | null>(null);
+    // The event names a webhook can take, from the daemon.
+    let knownEvents = $state<string[]>([]);
     let error = $state<string | null>(null);
 
     // Create form.
@@ -44,10 +46,24 @@
         try {
             const r = await api.webhooks();
             hooks = r.webhooks;
+            knownEvents = r.known_events ?? [];
             error = null;
         } catch (e) {
             if (!hooks) error = String(e);
         }
+    }
+
+    // A webhook stored before the names were checked may hold a name that
+    // no event has: it is shown, marked, and never sent.
+    function eventsText(events: string[]): string {
+        if (events.length === 0) return 'all';
+        return events
+            .map((name) =>
+                knownEvents.length === 0 || knownEvents.includes(name)
+                    ? name
+                    : `${name} (no such event)`,
+            )
+            .join(', ');
     }
 
     async function act(fn: () => Promise<unknown>) {
@@ -136,7 +152,7 @@
                         <tr>
                             <td>{w.name}</td>
                             <td class="mono dim">{w.url}</td>
-                            <td>{w.events.length === 0 ? 'all' : w.events.join(', ')}</td>
+                            <td>{eventsText(w.events)}</td>
                             <td
                                 ><Badge
                                     kind="switch"
@@ -215,6 +231,11 @@
                 </button>
             </div>
         </form>
+        {#if knownEvents.length > 0}
+            <div class="hint" data-testid="webhook-event-names">
+                Event names: <span class="mono">{knownEvents.join(', ')}</span>
+            </div>
+        {/if}
         <div class="hint">
             Payloads are signed X-Tumult-Signature (HMAC-SHA256). Deliveries are fire-and-log: a
             down receiver misses events rather than blocking runs.
