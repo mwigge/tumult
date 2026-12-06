@@ -55,13 +55,16 @@ pub(super) fn dr_tests_view(default_types: &[&str]) -> String {
 /// it watched, and this view does not turn that into one. `no_outage`
 /// says that the probes of a run saw no outage, so it measured no
 /// recovery; it is empty for a run stored before v24 and for a manual
-/// record.
+/// record. A run reads its recovery time by `measured_recovery_sql`, so a
+/// run of 3.0.3 or older that wrote 0 s measured nothing.
 ///
 /// A run whose `run_verdict_sql` is `no_evidence`, aborted or interrupted,
 /// is no row: it proves nothing, so no count, list or rate holds it.
 pub(crate) fn dr_tests_sql(manual_types: &str) -> String {
     let verdict = super::run_verdict_sql("e.status");
     let no_evidence = super::RunVerdict::NoEvidence.as_str();
+    let rto_measured = super::measured_recovery_sql("coalesce(e.rto_measured_s, e.mttr_s)");
+    let mttr = super::measured_recovery_sql("e.mttr_s");
     format!(
         "WITH
 rto AS (
@@ -93,10 +96,10 @@ automated AS (
         e.started_at_ns AS executed_at_ns,
         lower(e.status) AS outcome,
         e.rto_target_s,
-        coalesce(e.rto_measured_s, e.mttr_s) AS rto_measured_s,
+        {rto_measured} AS rto_measured_s,
         coalesce(
             v.recovered,
-            CASE WHEN e.mttr_s IS NOT NULL THEN TRUE END
+            CASE WHEN {mttr} IS NOT NULL THEN TRUE END
         ) AS recovered,
         NOT e.impact_observed AS no_outage,
         e.rpo_target_s,
