@@ -1,0 +1,290 @@
+---
+title: HTTP API
+parent: Reference
+nav_order: 2.5
+summary: "Every route of the tumultd API with its role, the bodies of the write routes, and what a webhook sends"
+---
+
+# HTTP API
+
+`tumultd` serves a JSON API on its HTTP listener, `:4318` by default. The
+web UI uses it, and so can your scripts. This page lists every route, the
+role it needs, the body each write takes, and what a webhook sends.
+
+```mermaid
+flowchart LR
+  accTitle: Who calls the API
+  accDescr: The web UI, the CLI and your scripts call the API of tumultd with a session or a token. The API checks the role and the environment scopes, then reads the lake or sends a write to its one writer. Webhooks go the other way, from tumultd to your receiver.
+  ui["Web UI"] --> api["tumultd API<br/>role and scopes"]
+  cli["CLI, scripts, CI"] -->|"Bearer kro_..."| api
+  api --> lake[("Lake")]
+  api -.->|"signed POST"| hook["Your webhook receiver"]
+```
+
+## Calling the API
+
+- **Auth.** While the lake has no user, every route answers anyone. Once a
+  user exists, send a session cookie (from `POST /api/auth/login`) or an
+  API token as `Authorization: Bearer kro_...`. Make tokens on the Users
+  page or with `POST /api/tokens`.
+- **Roles.** Each route needs a role, from low to high: `viewer`,
+  `operator`, `approver`, `admin`. A higher role may do all a lower one
+  may. See [Roles and sign-in](../architecture/runs-and-approvals.md#roles-and-sign-in).
+- **Environment scopes.** A user with scopes sees and starts only runs and
+  telemetry of those environments.
+- **Bodies** are JSON, except where this page says other. A body field the
+  route does not know is refused where the route says so.
+- **Errors** have one shape, `{"error": "<reason>"}`. The status codes are
+  in [Errors of the API](kronika-pages.md#errors-of-the-api).
+- **Ranges.** A `range` is one of `15m`, `1h`, `6h`, `24h`, `7d`, `14d`
+  and `30d`. See [Time ranges](kronika-pages.md#time-ranges).
+
+```bash
+curl -H "Authorization: Bearer $TUMULT_DAEMON_TOKEN" \
+  "$TUMULT_DAEMON_URL/api/runs?state=running"
+```
+
+## Routes
+
+The web pages that use a route are in the
+[Krönika pages](kronika-pages.md) reference.
+
+### Sign-in, users and tokens
+
+| Route | Role | What it does |
+|---|---|---|
+| `POST /api/auth/login` | viewer | Sign in with `username` and `password`. Needs no token. Sets a session cookie for 12 hours. |
+| `POST /api/auth/logout` | viewer | End the session. |
+| `POST /api/auth/change-password` | viewer | Change your own password. Ends every session and token of the user. |
+| `GET /api/me` | viewer | Who you are: your user name, role and scopes, and whether sign-in is on. |
+| `GET /api/users` | admin | The users. |
+| `POST /api/users` | admin | Make a user. |
+| `POST /api/users/{id}/role` | admin | Change the role of a user. |
+| `POST /api/users/{id}/password` | admin | Set a one-time password. Ends every session and token of the user. |
+| `POST /api/users/{id}/disable` | admin | Turn a user off or on. You cannot turn off yourself. |
+| `POST /api/users/{id}/scopes` | admin | Replace the environment scopes of a user. |
+| `GET /api/tokens` | admin | The API tokens, without their secret. |
+| `POST /api/tokens` | admin | Make a token. The answer holds its secret once. |
+| `POST /api/tokens/{id}/revoke` | admin | Revoke a token. An unknown id is a 404. |
+
+### Runs, approvals and schedules
+
+| Route | Role | What it does |
+|---|---|---|
+| `GET /api/registry` | viewer | The experiment definitions the run queue can run, newest first. GameDays are not on it. |
+| `GET /api/registry/{id}` | viewer | One definition. |
+| `POST /api/runs/validate` | operator | Check a definition and register it. Answers its `registry_id`. |
+| `POST /api/runs/dry-run` | operator | The plan of a registered definition, with nothing run. Secret values are masked. |
+| `POST /api/runs` | operator | Start a run. A T0 run goes in the queue, any other tier waits for approval. A full queue is a 429. |
+| `GET /api/runs` | viewer | The runs, newest first. Query: `state`, `limit`, `gameday_id`, `registry_id`. |
+| `GET /api/runs/{id}` | viewer | One run with its audit trail, its approval and `cannot_approve`. |
+| `GET /api/runs/{id}/audit/verify` | viewer | Check the hash chain of the audit trail of a run. |
+| `GET /api/runs/{id}/impact` | viewer | What each probe of a run did, against a forecast without the fault. |
+| `POST /api/runs/{id}/stop` | operator | Stop a run. Its rollbacks run. |
+| `POST /api/runs/stop-all` | operator | Stop every active run. |
+| `GET /api/approvals` | viewer | The runs that wait for approval. |
+| `POST /api/runs/{id}/approve` | approver | Approve a run. You cannot approve your own run. |
+| `POST /api/runs/{id}/reject` | approver | Reject a run. |
+| `POST /api/runs/{id}/break-glass` | admin | Start a waiting run without its approvals. |
+| `GET /api/events` | viewer | The audit events of every run, newest first. Query: `run_id`, `event`, `limit`, `before`. |
+| `GET /api/schedules` | viewer | The schedules. |
+| `POST /api/schedules` | operator | Make a schedule. |
+| `POST /api/schedules/{id}/enable` | operator | Turn a schedule on or off. |
+| `POST /api/schedules/{id}/delete` | operator | Delete a schedule. |
+| `GET /api/gamedays` | viewer | The GameDays, newest first. |
+| `GET /api/gamedays/{id}` | viewer | One GameDay and its plan. |
+| `POST /api/gamedays/validate` | operator | Check a GameDay and its experiments, and register them. |
+| `POST /api/gamedays/{id}/runs` | operator | Start a GameDay campaign. A second campaign of the same GameDay while one runs is a 409. |
+
+### Evidence and telemetry
+
+| Route | Role | What it does |
+|---|---|---|
+| `GET /api/overview` | viewer | The cards and charts of the Overview. Query: `range`. |
+| `GET /api/experiments` | viewer | The runs in the lake, newest first. Query: `range`, `outcome`, `target`, `fault`, `q`, `name`. |
+| `GET /api/experiments/{id}` | viewer | One run: its spans, logs, metric points and journal. |
+| `GET /api/experiments/windows` | viewer | The start and end of the runs in a time window. Query: `from`, `to`. |
+| `GET /api/dimensions` | viewer | The values the filters offer. |
+| `POST /api/import/journal` | operator | Store a journal, as `tumult run` does with `TUMULT_DAEMON_URL`. |
+| `GET /api/traces` | viewer | The traces. Query: `range`, `service`, `min_duration_ms`, `outcome`. |
+| `GET /api/traces/durations` | viewer | Root span durations with p50, p95 and p99. |
+| `GET /api/traces/{id}` | viewer | Every span and log of one trace. |
+| `GET /api/logs` | viewer | Log records, newest first. Query: `range`, `severity`, `service`, `q`, `limit`. |
+| `GET /api/logs/volume` | viewer | Log counts per bucket and severity. |
+| `GET /api/metrics` | viewer | The metric definitions of the metrics folder. With none, an empty list and a `notice`. |
+| `GET /api/timeseries` | viewer | One metric of the metrics folder as a series. Query: `metric`, `range`, `interval`. |
+| `GET /api/metrics/catalog` | viewer | Every raw metric name, with its attribute keys. |
+| `GET /api/metrics/query` | viewer | A series of one raw metric. Query: `name`, `group_by`, `range`, `interval`. |
+| `GET /api/forecast` | viewer | A forecast of a metric with a band. Query: `metric`, `target`, `env`, `range`, `horizon`. |
+| `GET /api/otel/conformance` | viewer | Which naming attributes the spans of each service carry. |
+| `GET /api/entities` | viewer | The entities that [entity events](../guides/entity-events.md) report. |
+| `GET /api/entities/{key}/history` | viewer | The stored rows of one entity. |
+| `DELETE /api/entities` | admin | Remove the entities of one environment, with their history. |
+
+### Star Map, scores and risks
+
+| Route | Role | What it does |
+|---|---|---|
+| `GET /api/starmap` | viewer | The Star Map graph. See [Star Map data](../guides/star-map-data.md). |
+| `GET /api/topology` | viewer | The older call graph of services and targets, kept beside the Star Map. Query: `range`. |
+| `GET /api/topology/suggest` | operator | The declared topology with the calls it does not declare, as a TOML file to review. Stores nothing. |
+| `GET /api/scores` | viewer | The [compliance score](kronika-pages.md#the-scores) of each experiment and target, and `portfolio`, the company score. Query: `range`. |
+| `GET /api/scores/tree` | viewer | The compliance score of each unit of `org.yaml`. Query: `node`, `range`. |
+| `GET /api/gate/{target}` | viewer | The gate of a target: `pass`, `warn` or `fail`, with reasons. Query: `min_score`, `max_age_days`, `env`. |
+| `GET /api/risks` | viewer | The risk scan: findings, ranked. Query: `env`. |
+| `POST /api/risks/{id}/suppress` | operator | Accept a finding for a while. |
+| `POST /api/risks/{id}/recommend` | operator | Turn a finding into a registered experiment and an autopilot candidate. |
+| `GET /api/posture` | viewer | The resilience score, the risk summary and the top findings. Query: `env`. |
+| `GET /api/dr` | viewer | The DR register and the DR tests. See [Disaster recovery](kronika-pages.md#disaster-recovery). |
+| `GET /api/dora` | viewer | The DORA score. See [DORA score](../guides/dora-score.md#the-api). |
+| `GET /api/dora/{article}` | viewer | The evidence rows behind one article. |
+| `GET /api/maturity` | viewer | The maturity level, its pillars and gates. |
+| `POST /api/org` | admin | Check an org file and put it in force at once. The body is the YAML file. |
+
+### Performance and authoring
+
+| Route | Role | What it does |
+|---|---|---|
+| `GET /api/perf` | viewer | The targets with runs in a range. Query: `range`. |
+| `GET /api/perf/{target}` | viewer | The performance verdict of a target between two versions. |
+| `GET /api/perf/{target}/version` | viewer | Which version of a target served a window of at most 24 hours. Query: `env`, `namespace`, `from_ns`, `to_ns`. |
+| `POST /api/perf/{target}/verdicts` | operator | Work out the verdict and store it. It takes the query of the read. |
+| `GET /api/authoring/catalog` | viewer | The fault catalog of the plugins. |
+| `POST /api/authoring/scaffold` | viewer | Write an experiment from a catalog action. Stores nothing. |
+| `POST /api/ask` | viewer | Answer a question with SQL. See [Ask](kronika-pages.md#ask). |
+
+### Manual records
+
+| Route | Role | What it does |
+|---|---|---|
+| `GET /api/manual/experiments` | viewer | The records, newest first. Query: `status`. |
+| `POST /api/manual/experiments` | operator | Make a draft record. |
+| `GET /api/manual/experiments/{id}` | viewer | One record. |
+| `PUT /api/manual/experiments/{id}` | operator | Change a draft. |
+| `POST /api/manual/experiments/{id}/submit` | operator | Submit a draft for sign-off. |
+| `POST /api/manual/experiments/{id}/verify` | approver | An approving sign-off. |
+| `POST /api/manual/experiments/{id}/reject` | approver | A rejecting sign-off. |
+| `POST /api/manual/experiments/{id}/attachments` | operator | Attach a link or a file. |
+| `GET /api/manual/experiments/{id}/attachments/{attachment_id}/file` | viewer | Download an attached file. |
+| `GET /api/manual/experiments/{id}/audit/verify` | viewer | Check the seal, the audit trail, the sign-offs and the files of a record. |
+| `POST /api/manual/import` | operator | Make many drafts at once. |
+| `GET /api/manual/plans` | viewer | The plans, the soonest due first. Query: `status`, `target`, `due_before`. |
+| `POST /api/manual/plans` | operator | Plan an exercise. |
+| `GET /api/manual/plans/{id}` | viewer | One plan. |
+| `PATCH /api/manual/plans/{id}` | operator | Change a plan. |
+| `POST /api/manual/plans/{id}/cancel` | operator | Cancel a plan. |
+| `GET /api/manual/plans/{id}/audit/verify` | viewer | Check the audit trail of a plan. |
+
+### Reports
+
+| Route | Role | What it does |
+|---|---|---|
+| `GET /api/reports/v2` | viewer | The compliance reports R1 to R6 made so far, newest first. |
+| `POST /api/reports/v2/generate` | operator | Make a compliance report. See [Reports](kronika-pages.md#reports). |
+| `GET /api/reports/v2/{id}/pdf` | viewer | The PDF of a report. |
+| `GET /api/reports/v2/{id}/html` | viewer | The HTML of a report. |
+| `GET /api/reports` | viewer | The quick digests, newest first. |
+| `POST /api/reports/generate` | operator | Make a digest of one metric. Body: `{"metric": "<name>"}`. |
+| `GET /api/reports/{name}` | viewer | One digest, by its file name. |
+| `GET /report` | viewer | A digest of one metric of the metrics folder, made now. Query: `metric`. |
+
+A user with environment scopes sees only the reports and digests made for
+environments inside those scopes. A report or digest made by a user with no
+scopes, a scheduled digest among them, covers every environment, so a
+scoped user does not see it: its link is a 404.
+
+### Webhooks, the lake and health
+
+| Route | Role | What it does |
+|---|---|---|
+| `GET /api/webhooks` | admin | The webhooks, without their secret. |
+| `POST /api/webhooks` | admin | Make a webhook. The answer holds its secret once. |
+| `POST /api/webhooks/{id}/enable` | admin | Turn a webhook on or off. Turning it on checks the [address rule](../operate/daemon-settings.md#webhook-addresses) again. |
+| `POST /api/webhooks/{id}/delete` | admin | Delete a webhook. |
+| `GET /api/lake/status` | viewer | The [portable archive](../guides/data-portability.md#portable-archive): its folder, `last_export_ns`, the time the snapshot of each table was last written (`watermarks`), and its files and bytes. |
+| `POST /api/lake/export` | operator | Write the portable archive now. |
+| `GET /healthz` | viewer | Liveness. See [Daemon settings and health](../operate/daemon-settings.md#health-endpoints). |
+| `GET /readyz` | viewer | Readiness, with the schema version of the lake. |
+| `GET /metrics` | viewer | The metrics of the daemon, in Prometheus text. |
+
+The OTLP routes (`/v1/traces`, `/v1/metrics` and `/v1/logs`) take the
+ingest token, not a user token. See
+[Observability setup](../guides/observability-setup.md#send-your-services-to-the-daemon).
+
+## Request bodies
+
+The bodies of the write routes. A field with `?` may be left out.
+
+### Users and tokens
+
+| Route | Body |
+|---|---|
+| `POST /api/auth/login` | `{"username", "password"}` |
+| `POST /api/auth/change-password` | `{"current_password", "new_password"}` |
+| `POST /api/users` | `{"username", "password"?, "role", "env_scopes"?}`. The role is `viewer`, `operator`, `approver` or `admin`. Without a password, the answer holds a one-time password. The new user must change it at the first sign-in. |
+| `POST /api/users/{id}/role` | `{"role"}` |
+| `POST /api/users/{id}/password` | `{"password"}`, 12 characters or more |
+| `POST /api/users/{id}/disable` | `{"disabled": true}`, or `false` to turn the user on again |
+| `POST /api/users/{id}/scopes` | `{"environments": ["staging"]}`. An empty list means every environment. |
+| `POST /api/tokens` | `{"name", "user_id"?, "expires_at_ns"?}`. By default the token is yours and does not expire. |
+
+`POST /api/users` and `POST /api/users/{id}/scopes` both take the scopes as
+`env_scopes` or as `environments`.
+
+### Runs and approvals
+
+| Route | Body |
+|---|---|
+| `POST /api/runs/validate` | `{"toon", "vars"?}`: the definition as TOON text, and values for its placeholders |
+| `POST /api/runs/dry-run` | `{"registry_id", "vars"?, "env"?, "target"?}` |
+| `POST /api/runs` | `{"registry_id", "vars"?, "env"?, "target"?, "execution_hash"?}`. `env` is `dev` by default. `execution_hash` is the preview token of the dry run: when the inputs changed since, the run is a 409. |
+| `POST /api/runs/{id}/approve` | `{"note"?}`. Any other field is a 422. |
+| `POST /api/runs/{id}/reject` | `{"note"?}`. Any other field is a 422. |
+| `POST /api/runs/{id}/break-glass` | `{"justification"}`, 10 characters or more |
+| `POST /api/runs/{id}/stop`, `POST /api/runs/stop-all` | none |
+| `POST /api/schedules` | `{"name", "registry_id", "interval_s", "vars"?, "env"?, "target"?}`. `interval_s` is 60 or more. |
+| `POST /api/schedules/{id}/enable` | `{"enabled": true}` or `false` |
+| `POST /api/gamedays/validate` | `{"toon", "experiments"?}`: the GameDay as TOON text, and the TOON text of each experiment it names, by the path the GameDay uses |
+| `POST /api/gamedays/{id}/runs` | `{"env"?}`, `dev` by default |
+| `POST /api/import/journal` | `{"journal", "experiment"?}`: the journal as JSON, and its definition |
+
+A tier T3 approval also asks the autopilot policy. Read
+[Runs and approvals](../architecture/runs-and-approvals.md) for the tiers,
+the quorum and when no approval can release a run.
+
+### Evidence, risks and reports
+
+| Route | Body |
+|---|---|
+| `POST /api/manual/experiments`, `PUT /api/manual/experiments/{id}` | The record, as in [the record body](../guides/cli-reference.md#the-record-body). Any other field is a 422. |
+| `POST /api/manual/import` | `{"label"?, "records": [...]}`, each record as above |
+| `POST /api/manual/experiments/{id}/submit` | `{"by"?, "attestation"?}` |
+| `POST /api/manual/experiments/{id}/verify` | `{"reviewer"?, "note"?}` |
+| `POST /api/manual/experiments/{id}/reject` | `{"reviewer"?, "note"}` |
+| `POST /api/manual/experiments/{id}/attachments` | A link: `{"kind": "url"` or `"ticket", "uri", "label"?, "added_by"?}`. A file: its bytes as `application/octet-stream`, with `?name=<file name>`. |
+| `POST /api/manual/plans` | The plan, as in [the plan body](../guides/cli-reference.md#the-plan-body) |
+| `PATCH /api/manual/plans/{id}` | The fields of the plan to change |
+| `POST /api/manual/plans/{id}/cancel` | `{"by"?, "reason"?}` |
+| `POST /api/risks/{id}/suppress` | `{"reason", "expires_in_days"?}` |
+| `POST /api/risks/{id}/recommend` | none. The answer holds the experiment it registered and, when the daemon has an autopilot policy, the decision of the gate. A finding no experiment fits is a 422. |
+| `POST /api/reports/v2/generate` | `{"type", ...}`. The fields of each type are in [Reports](kronika-pages.md#reports). |
+| `POST /api/webhooks` | `{"name", "url", "events"?}`. An empty `events` sends every event. |
+| `POST /api/webhooks/{id}/enable` | `{"enabled": true}` or `false` |
+
+While the daemon has no user, the writes of manual records and risks name
+who acts: `by`, `reviewer`, `added_by`, or `actor` on a suppress. With
+users, the user of the token acts.
+
+## What a webhook sends
+
+A webhook gets one signed JSON `POST` for each run event. The body, the
+event names, how to check the signature, the retries and the address rule
+are in [Webhooks](../operate/daemon-settings.md#webhooks).
+
+## Next
+
+- [Krönika pages](kronika-pages.md): which page calls which route.
+- [Runs and approvals](../architecture/runs-and-approvals.md): tiers,
+  approvals and roles.
+- [Daemon settings and health](../operate/daemon-settings.md): the settings
+  of the daemon.

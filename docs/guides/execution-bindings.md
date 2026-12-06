@@ -14,20 +14,24 @@ label of a request: without a binding a run is tier T3.
 ```mermaid
 flowchart TD
   accTitle: How a binding sets the tier of a run
-  accDescr: The daemon fingerprints the resolved run. Without a binding for that fingerprint, environment and target the run is tier T3, which the approval queue cannot release, and a scoped user is refused. With a binding the normal tier rules apply.
+  accDescr: The daemon fingerprints the resolved run. Without a binding for that fingerprint, environment and target the run is tier T3, and a scoped user is refused. Without an autopilot policy that answers Enact, the approval queue cannot release a T3 run. With a binding the normal tier rules apply.
   req["Run request: definition, env, target"] --> fp["Fingerprint of the resolved run"]
   fp --> bound{"A binding with this<br/>fingerprint, env and target?"}
   bound -->|no| t3["Tier T3.<br/>A user with environment scopes is refused."]
   bound -->|yes| tier["Normal tier rules:<br/>probe only T0, production faults T3"]
-  t3 --> queue["The approval queue cannot release it:<br/>add a binding, or use break-glass"]
+  t3 --> queue["Without an autopilot policy that answers Enact,<br/>the approval queue cannot release it:<br/>add a binding, or use break-glass"]
 ```
 
 ## What a binding changes
 
 - **Unbound:** tier T3, also for a `dev` label or a run that says it only has
-  probes. The approval queue cannot release T3: **Approve** answers `422` with
-  `"missing": "execution_binding"`. Add the binding, reject the request and
-  start the run again, or use break-glass.
+  probes. A T3 approval asks the autopilot policy (`KRONIKA_AUTOPILOT_POLICY`).
+  On a daemon with no policy, the approval queue cannot release T3:
+  **Approve** answers `422` with `"missing": "execution_binding"`. With a
+  policy, an approval counts only when the policy answers Enact, and T3
+  needs two approvals; when the policy does not answer Enact, **Approve** of
+  an unbound run gives the same `422`. Add the binding, reject the request
+  and start the run again, or use break-glass.
 - **Bound:** the normal tier rules apply. A probe-only plan can be T0; faults
   in production stay T3, and the other risk rules still count. A request for
   another environment or target than its binding is refused.

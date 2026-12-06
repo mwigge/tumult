@@ -25,7 +25,8 @@ the file, so keep it on an encrypted disk.
 
 ## The schema version
 
-The tables of the lake have a version. Tumult 3.0.7 writes schema v28.
+The tables of the lake have a version. Tumult 3.0.7 to 3.0.9 write schema
+v28.
 
 | Tumult | Schema |
 |---|---|
@@ -35,7 +36,7 @@ The tables of the lake have a version. Tumult 3.0.7 writes schema v28.
 | 2.22.0 | v15 |
 | 3.0.0 to 3.0.3 | v21 |
 | 3.0.4 to 3.0.6 | v26 |
-| 3.0.7 | v28 |
+| 3.0.7 to 3.0.9 | v28 |
 
 `GET /readyz` shows the version as `schema`. Each open logs it in the event
 `lake.store.opened`. Two tables keep it:
@@ -146,7 +147,7 @@ flowchart LR
 | Beside a running `tumultd` | What happens |
 |---|---|
 | A command that writes: `run` with a local lake, `import`, `topology import`, `store backup`, the write tools of `tumult mcp serve` and others | Stops at once, before it changes anything. Send the change through the daemon, or stop the daemon first. |
-| A command that only reads: `store stats`, `store export`, `analyze`, `tui` and others | Works. It opens the lake read-only and sees the lake as it was when it opened. |
+| A command that only reads: `store stats`, `store export`, `analyze`, `tui`, `tumultd report` and others | Works. It opens the lake read-only and sees the lake as it was when it opened. |
 | A second `tumultd` on the same lake | Stops at start. |
 
 The error names the lake:
