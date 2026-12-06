@@ -75,6 +75,12 @@ An error that ends a process is its last event: `process.fatal`, with
 line and exits. The standard panic text and backtrace follow only when
 `RUST_BACKTRACE` is set and not `0`.
 
+`tumult` on a terminal is the one exception: a person reads that stderr,
+so the error is a plain `error: <message>` line, or nothing more than the
+summary for a run that deviated or a GameDay below its bar. The
+`process.fatal` event then goes to the OTLP export only. Off a terminal,
+stderr keeps the event as it is.
+
 ## Child processes and shutdown
 
 - `tumult-net-proxyd` logs JSON to a private `stderr.log` file while it

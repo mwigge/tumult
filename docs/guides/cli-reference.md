@@ -52,6 +52,14 @@ flowchart TD
 
 Every command also takes `-h, --help` and `-V, --version`.
 
+When a command fails on a terminal, it prints one line on stderr:
+`error: <message>`. A message of many lines shows as lines. A run that
+deviated or was not stored, and a GameDay below its bar, print nothing
+more than their summary. The exit code says how they ended. Off a
+terminal, stderr is a log: the error is one `process.fatal` JSON line, as
+[Logging](logging.md#when-a-process-ends-badly) says. The OTLP export gets
+that event in both cases.
+
 ## tumult run
 
 `tumult run <EXPERIMENT> [OPTIONS]` runs an experiment, writes its journal
@@ -59,7 +67,7 @@ and stores the run.
 
 | Flag | Default | What it does |
 |---|---|---|
-| `--journal-path <JOURNAL_PATH>` | `journal.toon` | Where the journal is written |
+| `--journal-path <JOURNAL_PATH>` | `journal.toon` | Where the journal is written. Folders that are not there are made |
 | `--force` | off | Overwrite a journal that exists |
 | `--dry-run` | off | Check the file and print the plan; run nothing |
 | `--rollback-strategy <ROLLBACK_STRATEGY>` | `on-deviation` | `always`, `on-deviation` (alias `deviated`) or `never` |
@@ -113,6 +121,19 @@ A load that measured no request prints `no requests measured` in place
 of its numbers. A load that a guard or an interrupt ended early adds
 `cut before its planned end`.
 
+When the method ends and the run starts to watch for recovery, one line
+on stderr says so, with the longest it waits:
+`Watching for recovery for at most 30 s`. When the steady state did not
+come back, the summary says so after the hypothesis line:
+`Recovery: the steady state did not come back in the 30.0 s the run watched`.
+
+A run never replaces a journal that is there without `--force`. It stops
+before its first step, and the error gives both ways on:
+
+```text
+error: journal already exists: journal.toon — to replace it: tumult run mine.toon --force; to keep it: tumult run mine.toon --journal-path runs/<name>.journal.toon
+```
+
 It exits `0` when the run completed and was stored, and `1` when it
 deviated, failed, halted, was interrupted or aborted, was not stored, or
 the command failed. The run is stored in `~/.tumult/lake.duckdb`
@@ -132,8 +153,8 @@ the run was not stored: daemon rejected journal import: HTTP 403 Forbidden: insu
 ```
 
 A deviation and a run that was not stored both exit `1`, and that line
-tells them apart. A run that deviated and was not stored ends with the
-error of its status, and the line still says that it was not stored.
+tells them apart. A run that deviated and was not stored ends as a
+deviation, and the line still says that it was not stored.
 `--no-ingest` and `--baseline-mode only` store nothing on purpose, so the
 exit code is that of the run.
 
@@ -465,7 +486,7 @@ experiments only. To run a GameDay on a timer, use cron or a systemd timer
 |---|---|---|
 | `create <NAME>` | `--experiments <EXPERIMENTS>` (comma-separated), `--load` (`k6`, `oha` or `none`), `--load-script <LOAD_SCRIPT>`, `--load-vus <LOAD_VUS>`, `--framework` (`dora`, `nis2`, `pci-dss`, `iso-22301`, `iso-27001`, `soc2` or `basel-iii`) | Write a `.gameday.toon` file from experiment files |
 | `run <GAMEDAY>` | `--force` | Run every experiment of the GameDay. `--force` overwrites the journal of an earlier run |
-| `analyze <GAMEDAY>` | | Sum up a finished GameDay from the journals next to it |
+| `analyze <GAMEDAY>` | | Sum up a finished GameDay from its journal. Takes the `.gameday.toon` file or its `.gameday.journal.toon` |
 
 `tumult gameday run` writes its journal, then exits `0` when the GameDay
 score is `0.90` or more. It exits `1` when the score is below `0.90`, and
