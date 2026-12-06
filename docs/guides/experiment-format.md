@@ -80,15 +80,15 @@ Only `method` is required.
 | `steady_state_hypothesis` | A `title` and the `probes` that say what healthy is |
 | `method` | The steps that inject and observe the fault |
 | `rollbacks` | The steps that undo the fault |
-| `guards` | Probes read during the method. A breach stops the method, runs the rollbacks and ends the run `halted` |
+| `guards` | Probes read during the method. A breach stops the method, runs the rollbacks and ends the run `halted`. See [Guards and controls](#guards-and-controls) |
 | `configuration`, `secrets` | Values for the steps, see [Variables and secrets](variables-and-secrets.md) |
-| `controls` | Hooks called at each event of the run. A `process` hook reads the event from `TUMULT_CONTROL_EVENT`. A failing hook is logged and the run goes on |
+| `controls` | Hooks called at each event of the run. A failing hook is logged and the run goes on. See [Guards and controls](#guards-and-controls) |
 | `nfr`, `rto_target_s`, `rpo_target_s` | [Objectives](objectives.md) the run is checked against. A `dr` run needs `rto_target_s` |
 | `recovery` | How long the run watches for recovery after the method: `window_s` (default 30) and `interval_s` (default 1). See [Objectives](objectives.md) |
 | `load` | Traffic during the method, see [Load testing](load-testing-guide.md) |
 | `estimate` | Your guess before the run: `expected_outcome` (`recovered`, `deviated`, `unaffected`), `expected_recovery_s`, `confidence` and more. See [The estimate](#the-estimate) |
 | `blast_radius`, `max_concurrent_faults` | A note for the audit, and a cap on background faults at once |
-| `regulatory` | The frameworks and requirements the run gives evidence for, the `tester` (`name`, and `kind` `internal` or `external`), and the plan `scenarios` the run tests, such as `power_outage`. See [Regulatory mapping](../regulatory-mapping.md#tag-an-experiment) and [Plan scenarios](dora-score.md#plan-scenarios) |
+| `regulatory` | The `frameworks` and `requirements` the run gives evidence for, both required. Each requirement has an `id`, a `description` and an `evidence`. Also the `tester` (`name`, and `kind` `internal` or `external`), and the plan `scenarios` the run tests, such as `power_outage`. See [Regulatory mapping](../regulatory-mapping.md#tag-an-experiment) and [Plan scenarios](dora-score.md#plan-scenarios) |
 | `version` | `v1`, the default |
 | `baseline` | Kept so old files stay valid. A run does not use it |
 
@@ -105,7 +105,7 @@ step.
 
 | Field | What it does |
 |---|---|
-| `name` | A unique name. The journal shows it |
+| `name` | The name of the step. The journal shows it. Give each step its own name: Tumult does not check that names differ |
 | `activity_type` | `action` changes the system, `probe` reads it |
 | `provider` | How the step runs, see the next table |
 | `tolerance` | What a probe must read |
@@ -148,6 +148,62 @@ once, and the two run at the same time.
 - In `rollbacks` and in the probes of the steady state, `background` does
   nothing: those steps run one after another.
 
+## Guards and controls
+
+```toon
+title: Checkout holds while its cache restarts
+target:
+  system: checkout
+
+guards[1]:
+  - name: checkout-answers
+    min_breaches: 3
+    probe:
+      name: checkout-health
+      activity_type: probe
+      provider:
+        type: process
+        path: curl
+        arguments[2]: "-fsS", "http://localhost:8080/health"
+      tolerance:
+        type: regex
+        pattern: "ok"
+
+controls[1]:
+  - name: event-log
+    provider:
+      type: process
+      path: sh
+      arguments[2]: "-c", "echo $TUMULT_CONTROL_EVENT $TUMULT_CONTROL_ACTIVITY >> events.log"
+
+method[1]:
+  - name: restart-cache
+    activity_type: action
+    provider:
+      type: process
+      path: docker
+      arguments[2]: "restart", "checkout-cache-1"
+```
+
+A guard has a `name`, a `probe` and `min_breaches` (default 1). The run
+reads the probe once a second while the method runs. The tolerance of the
+probe is the safe range. When the probe is outside it `min_breaches` times
+in a row, the run stops the method, runs the rollbacks and ends `halted`.
+
+A control has a `name` and a `provider`. The run calls it at each event:
+`before_experiment`, `before_hypothesis`, `after_hypothesis`,
+`before_method`, `before_activity`, `after_activity`, `after_method`,
+`before_rollback`, `after_rollback` and `after_experiment`.
+
+- A `process` control gets the event in `TUMULT_CONTROL_EVENT`. At
+  `before_activity` and `after_activity` it gets the step name in
+  `TUMULT_CONTROL_ACTIVITY`.
+- A `script` or `native` control gets them as the arguments
+  `control_event` and `control_activity`. A script reads them as
+  `TUMULT_CONTROL_EVENT` and `TUMULT_CONTROL_ACTIVITY`.
+- A value the file sets for one of these names wins.
+- A control that fails is logged, and the run goes on.
+
 ## Tolerances
 
 | `type` | Fields | Passes when the output |
@@ -168,7 +224,8 @@ outside the tolerance`. What that does depends on where the probe is:
 | The rollbacks | counts a failed rollback |
 
 A failed action in the method ends the run `failed`: the fault was not
-applied as written.
+applied as written. The method does not stop there: the steps after it
+still run, and so does the steady state after the method.
 
 ## Rollbacks
 
@@ -176,9 +233,12 @@ applied as written.
 
 | Strategy | Rollbacks run |
 |---|---|
-| `on-deviation` (default) | When the run deviates, or fails or stops after a fault started |
+| `on-deviation` (default) | When the run deviated, aborted or halted, or failed or was stopped after a fault started |
 | `always` | After every run |
 | `never` | Never |
+
+An aborted run started no fault, yet its rollbacks run. So write rollbacks
+that are safe to run on a healthy system.
 
 ## Objectives
 

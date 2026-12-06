@@ -163,6 +163,19 @@ fn every_write_command_is_refused_while_the_daemon_holds_the_lake() {
         !lab.path("journal.toon").exists(),
         "a refused run writes no journal"
     );
+    assert!(
+        lab.path("agentic.toon").exists(),
+        "a refused agentic smoke has written its journal first"
+    );
+    let reference = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/guides/cli-reference.md"),
+    )
+    .expect("the CLI reference");
+    let reference = reference.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        reference.contains("Only the `agentic` commands have written their journal file by then"),
+        "the CLI reference says so"
+    );
     assert_eq!(
         std::fs::read_to_string(lab.path("state")).unwrap(),
         "ok\n",

@@ -84,7 +84,7 @@ A column added in a later version is empty on the runs stored before it.
 table:
 
 ```bash
-tumult analyze --query "DESCRIBE experiments"
+tumult analyze --query "SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'experiments'"
 ```
 
 ## DR tests
