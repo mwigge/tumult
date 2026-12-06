@@ -108,25 +108,15 @@ struct GamedayExpect {
     score: Option<GamedayScore>,
 }
 
-/// The score a `GameDay` journal must hold: its status and its recovery
-/// part, `null` when no run measured a recovery.
+/// The score a `GameDay` journal must hold: its overall score and its
+/// recovery part, `null` when no run measured a recovery. Both are
+/// compared to two decimals.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 #[allow(dead_code)] // decoded for its shape
 struct GamedayScore {
-    status: ScoreStatus,
+    overall: f64,
     recovery_compliance: Option<f64>,
-}
-
-#[derive(Deserialize)]
-#[allow(dead_code)] // decoded for its shape
-enum ScoreStatus {
-    #[serde(rename = "COMPLIANT")]
-    Compliant,
-    #[serde(rename = "PARTIAL")]
-    Partial,
-    #[serde(rename = "NON-COMPLIANT")]
-    NonCompliant,
 }
 
 fn workspace_root() -> PathBuf {

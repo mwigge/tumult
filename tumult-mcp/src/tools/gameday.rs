@@ -260,7 +260,7 @@ pub fn gameday_run(gameday_path: &str, force: bool) -> Result<String, ToolError>
 
     let mut output = String::new();
     writeln!(output, "GameDay: {}", journal.title).ok();
-    writeln!(output, "Status: {}", journal.compliance_status).ok();
+    writeln!(output, "Status: {}", journal.resilience_score.bar_text()).ok();
     writeln!(output, "Duration: {:.1}s", journal.duration_s).ok();
     writeln!(
         output,
@@ -317,7 +317,7 @@ pub fn gameday_analyze(gameday_path: &str) -> Result<String, ToolError> {
 
     let mut output = String::new();
     writeln!(output, "GameDay: {}", journal.title).ok();
-    writeln!(output, "Status: {}", journal.compliance_status).ok();
+    writeln!(output, "Status: {}", journal.resilience_score.bar_text()).ok();
     writeln!(output, "Duration: {:.1}s", journal.duration_s).ok();
     writeln!(output, "Score: {:.2}", journal.resilience_score.overall).ok();
     writeln!(
@@ -682,7 +682,11 @@ mod tests {
 
         let report = gameday_run(out.to_str().unwrap(), false).unwrap();
         assert!(report.contains("GameDay: unit-gd"), "{report}");
-        assert!(report.contains("Status:"), "{report}");
+        assert!(
+            report.contains("\nStatus: score 1.00 is at or above 0.90\n"),
+            "{report}"
+        );
+        assert!(!report.contains("COMPLIANT"), "{report}");
         assert!(report.contains("GameDay score: "), "{report}");
         assert!(
             report.contains("Experiments: 1/1 passed"),
@@ -701,6 +705,11 @@ mod tests {
 
         let analysis = gameday_analyze(out.to_str().unwrap()).unwrap();
         assert!(analysis.contains("GameDay: unit-gd"), "{analysis}");
+        assert!(
+            analysis.contains("\nStatus: score 1.00 is at or above 0.90\n"),
+            "{analysis}"
+        );
+        assert!(!analysis.contains("COMPLIANT"), "{analysis}");
         assert!(analysis.contains("Pass rate:"), "{analysis}");
         // The experiment watches nothing come back: no recovery to score.
         assert!(

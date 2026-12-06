@@ -47,7 +47,8 @@ fn gameday_runs_all_experiments() {
     assert_eq!(result.experiment_journals.len(), 2);
     assert_eq!(result.title, "Test GameDay");
     assert!(result.resilience_score.overall > 0.0);
-    assert_eq!(result.compliance_status, "COMPLIANT");
+    assert!(result.resilience_score.reaches_bar());
+    assert_eq!(result.compliance_status, None);
 }
 
 #[test]
@@ -116,7 +117,7 @@ fn an_aborted_run_of_a_gameday_is_left_out_of_its_pass_rate() {
         "{:?}",
         result.resilience_score
     );
-    assert_eq!(result.compliance_status, "PARTIAL");
+    assert!(!result.resilience_score.reaches_bar());
 }
 
 #[test]
@@ -157,7 +158,7 @@ fn a_gameday_where_every_run_was_aborted_has_no_pass_rate_and_scores_0() {
         "{:?}",
         result.resilience_score
     );
-    assert_eq!(result.compliance_status, "NON-COMPLIANT");
+    assert!(!result.resilience_score.reaches_bar());
 }
 
 #[test]

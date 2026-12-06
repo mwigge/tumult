@@ -88,7 +88,6 @@ pub fn compliance(journals_path: &str, framework: &str) -> Result<StructuredRepo
     writeln!(text, "Evidence summary (NOT a compliance determination):").ok();
     writeln!(text, "  {}", signals.pass_rate_line()).ok();
     writeln!(text, "  {}", signals.recovery_line(DEFAULT_MTTR_TARGET_S)).ok();
-    writeln!(text, "  Evidence verdict: {verdict}").ok();
 
     writeln!(text).ok();
     writeln!(text, "Source: {}", framework.source_url()).ok();
@@ -161,13 +160,12 @@ mod tests {
         assert!(
             result.text.contains(
                 "  Pass rate: 100.0% (1 passed, 0 failed, 0 with no evidence)\n  \
-                 Recovery within target: not measured, no run measured a recovery. \
-                 The verdict rests on the pass rate only (reduced assurance).\n  \
-                 Evidence verdict: COMPLIANT (pass-rate only)\n"
+                 Recovery within target: not measured, no run measured a recovery.\n\n"
             ),
             "{}",
             result.text
         );
+        assert!(!result.text.contains("COMPLIANT"), "{}", result.text);
         assert!(result.text.contains("Digital Operational Resilience Act"));
     }
 
@@ -190,6 +188,7 @@ mod tests {
             "{}",
             result.text
         );
+        assert!(!result.text.contains("COMPLIANT"), "{}", result.text);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

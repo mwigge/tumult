@@ -1,6 +1,6 @@
 //! Tests for `tumult compliance`: directory scanning (including malformed
-//! journals), the missing-path and missing-journals errors, and the
-//! reduced-assurance verdict when no run watched for recovery.
+//! journals), the missing-path, missing-journals and no-journal errors,
+//! and the evidence lines when no run watched for recovery.
 
 use super::super::*;
 use super::helpers::*;
@@ -84,16 +84,34 @@ fn a_run_that_only_completed_is_no_sign_of_recovery() {
     assert!(
         out.contains(
             "  Pass rate: 100.0% (1 passed, 0 failed, 0 with no evidence)\n  \
-             Recovery within target: not measured, no run measured a recovery. \
-             The verdict rests on the pass rate only (reduced assurance).\n  \
-             Evidence verdict: COMPLIANT (pass-rate only)\n"
+             Recovery within target: not measured, no run measured a recovery.\n\n"
         ),
         "{out}"
     );
 }
 
 #[test]
-fn runs_that_prove_nothing_show_no_pass_rate_and_a_non_compliant_verdict() {
+fn a_folder_with_no_journal_is_an_error_that_says_there_is_nothing_to_count() {
+    let dir = TempDir::new().unwrap();
+    std::fs::write(dir.path().join("notes.txt"), "hello").unwrap();
+
+    let (result, printed) =
+        capture(|| cmd_compliance(Some(dir.path()), ComplianceFramework::Dora, false));
+
+    let err = result.unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        format!(
+            "no journal to count in {}: run an experiment first, \
+             or name a folder that holds its .toon journal",
+            dir.path().display()
+        )
+    );
+    assert_eq!(printed.stdout, "");
+}
+
+#[test]
+fn runs_that_prove_nothing_show_no_pass_rate_and_no_verdict() {
     let dir = TempDir::new().unwrap();
     for (name, status) in [
         ("aborted", ExperimentStatus::Aborted),
@@ -113,12 +131,11 @@ fn runs_that_prove_nothing_show_no_pass_rate_and_a_non_compliant_verdict() {
     assert!(
         out.contains(
             "  Pass rate: none (0 passed, 0 failed, 2 with no evidence)\n  \
-             Recovery within target: not measured, no run measured a recovery. \
-             The verdict rests on the pass rate only (reduced assurance).\n  \
-             Evidence verdict: NON-COMPLIANT\n"
+             Recovery within target: not measured, no run measured a recovery.\n\n"
         ),
         "{out}"
     );
+    assert!(!out.contains("COMPLIANT"), "{out}");
 }
 
 #[test]

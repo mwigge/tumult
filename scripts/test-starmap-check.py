@@ -122,7 +122,7 @@ GAMEDAY_STEPS = {
     "freeze.toon": {"proof": "demo-check", "within": GAMEDAY, "expect": COMPLETED},
     "partition.toon": {"proof": "demo-check", "within": GAMEDAY, "expect": DEVIATED},
 }
-GAMEDAY_SCORE = {"status": "PARTIAL", "recovery_compliance": 0.75}
+GAMEDAY_SCORE = {"overall": 0.81, "recovery_compliance": 0.75}
 
 
 def journal(expect):
@@ -161,8 +161,7 @@ def gameday_journal(steps, score):
         "load_result: null\n"
         "resilience_score:\n  pass_rate: 0.5\n"
         f"  recovery_compliance: {score['recovery_compliance']}\n"
-        "  overall: 0.8125\n"
-        f"compliance_status: {score['status']}\n"
+        f"  overall: {score['overall']}\n"
     )
 
 
@@ -1479,16 +1478,16 @@ class DemoCheckGameDayTests(unittest.TestCase):
     def test_a_gameday_journal_that_is_not_as_expected_fails_and_is_kept(self):
         with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
             checkout = Checkout(directory)
-            compliant = {**GAMEDAY_SCORE, "status": "COMPLIANT"}
+            higher = {**GAMEDAY_SCORE, "overall": 0.95}
             checkout.journal("gameday", GAMEDAY).write_text(
-                gameday_journal(GAMEDAY_STEPS, compliant)
+                gameday_journal(GAMEDAY_STEPS, higher)
             )
             status, output = checkout.sweep(daemon)
             left = checkout.left_behind()
             kept = kept_files(left, "gameday")
         self.assertEqual(status, 1, output)
         self.assertRegex(output, rf"(?m)FAIL.*gameday: {re.escape(GAMEDAY)}$")
-        self.assertIn("score status: expected PARTIAL, journal has COMPLIANT", output)
+        self.assertIn("score overall: expected 0.81, journal has 0.95", output)
         self.assertIn("1 check(s) failed", output)
         self.assertEqual(len(left), 1, output)
         self.assertIn(f"kept in {left[0]}", output)
