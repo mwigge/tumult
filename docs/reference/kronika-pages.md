@@ -410,6 +410,21 @@ and a wizard that writes a TOON experiment.
 - **API:** `GET /api/authoring/catalog`, `POST /api/authoring/scaffold`,
   `POST /api/runs/validate`.
 
+`POST /api/runs/validate` answers `{"valid": false, "error": ...}` for a
+definition that does not hold up. The error starts with the stage that
+failed: `parse`, `config`, `secrets`, `template` or `validate`. The rule:
+
+- A fault in the definition itself is named, as `tumult validate` names
+  it. Examples: `validate: experiment has no method steps`, or a
+  `template` error that names a placeholder with no value. The API finds
+  the fault on a copy of the definition where every secret and every
+  configuration value read from the environment is `[REDACTED]`, so the
+  error can only hold what you sent.
+- A fault that comes from reading a secret or a configuration value is
+  not named: the error says the definition could not be resolved. A
+  `config` or `secrets` error is never named, and nor is a fault that
+  only shows once the real values are in place.
+
 ### GameDays
 
 Routes `/gamedays` and `/gamedays/{id}`. Campaigns and a form to register
@@ -433,6 +448,10 @@ is pinned to the hash of its content.
 
 - **API:** `GET /api/approvals`, `POST /api/runs/{id}/approve`,
   `POST /api/runs/{id}/reject`.
+- Approve and reject take one optional field, `note`. Any other field,
+  such as `reason`, is refused with 422 and nothing is recorded.
+- A rejection writes one `rejected` event to the audit trail of the run.
+  The event names the approver and holds the note.
 
 ### Schedules
 
@@ -482,6 +501,9 @@ When the API refuses a change, the page shows the reason the API gives.
   `POST /api/manual/plans`, `GET /api/manual/plans/{id}`,
   `PATCH /api/manual/plans/{id}`, `POST /api/manual/plans/{id}/cancel`,
   `GET /api/manual/plans/{id}/audit/verify`.
+- `GET /api/manual/experiments?status=` takes `draft`, `submitted`,
+  `verified` or `rejected`. Any other status is a 400 that lists them, as a
+  bad `state` is on `GET /api/runs`. An empty status lists every record.
 
 #### Record a DR exercise
 
@@ -909,6 +931,11 @@ definition, the panel says so, and `GET /api/metrics` gives the same words
 in `notice`. To fix it, set `KRONIKA_METRICS_DIR` to the folder of your
 metric definitions, or start tumultd in the folder that holds `metrics/`.
 
+R3, the game-day report of one run, shows the timeline of the spans of the
+run. A run stored only as its journal sent no trace, so its R3 says it has
+no timeline of its steps. It does not list the spans the daemon wrote
+while it stored the journal.
+
 #### DR test report (R4)
 
 The DR tests of one target over a period, for an auditor. Each DR test, a
@@ -929,11 +956,17 @@ planned RPO that nothing measured is "not measured", never "met".
 - Request: `{"type": "dr-test", "target": "ledger"}`. `from` and `to` set
   the period in unix nanoseconds, by default the 365 days up to now.
   `environment` reads one of your environments.
+- The target must be named by a run, a manual record or a manual plan in
+  the environments the report reads. A name that none of them carries,
+  such as a typo, is a 404: `target names no run, manual record or plan in
+  your environments`. A target with runs but no DR test still gets its
+  report, which says it has no DR test.
 - Command line, with the daemon stopped:
   `tumultd report --template dr-test --target ledger --out ledger.pdf`.
   `--from` and `--to` take a day as `YYYY-MM-DD`, and `--format html`
   writes the HTML. It prints the document id, the SHA-256 of the file and
-  the time it was built.
+  the time it was built. A target that nothing names fails with
+  `unknown target "<name>": no run, manual record or plan names it`.
 
 #### DR exercise report (R5)
 
@@ -998,9 +1031,12 @@ recorded`. See
 [what each stored day keeps](../guides/dora-score.md#what-each-stored-day-keeps).
 
 Under Independence, a pack counts the tests of its register that name an
-external tester. It reads the tester of each manual record. A run names
-its tester only in its journal, and the lake does not keep it, so no run
-is counted.
+external tester, as "N of M tests name an external tester". A named tester
+is a count, not a proof of independence, so the pack does not call it
+verified. It reads the tester of each manual record. A run names its
+tester only in its journal, and the lake does not keep it, so no run is
+counted. The note to check each clause reference against the licensed
+framework text is said once, under the traceability matrix.
 
 ![The scope of an evidence pack and its independence line](../images/3.0/screenshots/report-evidence-pack.png)
 
@@ -1023,6 +1059,12 @@ tokens.
   `POST /api/users/{id}/role`, `POST /api/users/{id}/scopes`,
   `POST /api/users/{id}/password`, `POST /api/users/{id}/disable`,
   `GET /api/tokens`, `POST /api/tokens`, `POST /api/tokens/{id}/revoke`.
+- The environment scopes of a user are `env_scopes`, the name
+  `GET /api/users` shows. `POST /api/users` and
+  `POST /api/users/{id}/scopes` both take `env_scopes`, and both also take
+  `environments`, the older name of the scopes route. An empty list means
+  every environment.
+- Revoking a token id the lake does not have is a 404, as for a user.
 
 ### Webhooks
 

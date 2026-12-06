@@ -441,7 +441,9 @@ impl Lake {
             from_ns: FROM,
             to_ns: AS_OF,
         };
-        build_dr_test(&reader, &self.house(), &request, AS_OF, envs).unwrap()
+        build_dr_test(&reader, &self.house(), &request, AS_OF, envs)
+            .unwrap()
+            .expect("a report of ledger")
     }
 
     /// The DR exercise report of record `id`, or none.
@@ -910,9 +912,25 @@ fn the_dr_test_report_is_evidence_with_a_block_left_for_signature() {
     assert!(pdf.starts_with(b"%PDF"));
 }
 
+/// A chaos run `id` of `ledger` in `environment`: no DR test, but a run
+/// that names the target there.
+fn chaos_run(id: &str, environment: &str) -> (Journal, Experiment) {
+    let (mut journal, mut definition) = dr_run(id, "ledger cache loss", "ledger", 5, Seen::Met);
+    journal.kind = TestKind::Chaos;
+    journal.objectives = None;
+    if let Some(target) = definition.target.as_mut() {
+        target.environment = Some(environment.into());
+    }
+    (journal, definition)
+}
+
 #[test]
 fn the_dr_test_report_reads_only_the_environments_it_is_given() {
     let lake = Lake::new();
+    let (journal, definition) = chaos_run("run-staging-chaos", "staging");
+    let writer = lake.store.writer().unwrap();
+    assert!(writer.ingest_journal(&journal, Some(&definition)).unwrap());
+    drop(writer);
 
     let doc = lake.dr_test_report(&["staging".to_string()]);
 
@@ -980,7 +998,8 @@ fn the_dr_test_report_leaves_out_a_run_that_was_aborted_and_says_so() {
         AS_OF,
         &[],
     )
-    .unwrap();
+    .unwrap()
+    .expect("a report of orders");
 
     let (_, rows) = table(&doc, "DR tests");
     let tests: Vec<&str> = rows.iter().map(|row| row[1].as_str()).collect();
@@ -1455,7 +1474,7 @@ fn the_evidence_pack_counts_the_tests_that_name_an_external_tester() {
     let (said, tests) = independence(&lake.dora_pack());
     assert_eq!(
         said[0],
-        format!("Independence verified: 1 of {tests} tests name an external tester."),
+        format!("1 of {tests} tests name an external tester."),
         "{said:#?}"
     );
     assert_eq!(
@@ -1493,7 +1512,7 @@ fn the_evidence_pack_counts_the_tests_that_name_an_external_tester() {
     assert_eq!(more, tests + 1);
     assert_eq!(
         said[0],
-        format!("Independence verified: 1 of {more} tests name an external tester."),
+        format!("1 of {more} tests name an external tester."),
         "{said:#?}"
     );
 }
@@ -1607,23 +1626,106 @@ fn a_report_of_an_empty_lake_says_there_is_nothing_and_still_renders() {
         to_ns: AS_OF,
     };
 
-    let doc = build_dr_test(&reader, &House::of(&params), &request, AS_OF, &[]).unwrap();
+    let refused = build_dr_test(&reader, &House::of(&params), &request, AS_OF, &[]).unwrap();
 
-    assert!(section(&doc, "Due state").iter().any(|b| matches!(
-        b,
-        Block::Paragraph(p) if p.starts_with("The DR test register holds no entry for ledger")
-    )));
-    assert!(render_pdf(&doc).unwrap().starts_with(b"%PDF"));
+    assert!(refused.is_none(), "nothing names ledger: {refused:?}");
     let pack = build_evidence_pack(&reader, "dora", None, AS_OF, &[], &House::of(&params)).unwrap();
     let (_, rows) = table(&pack, "Traceability matrix");
     assert_eq!(rows.len(), REQUIREMENTS.len());
     assert_eq!(
         paragraphs(lead(&pack, "Independence"))[0],
-        "Independence verified: 0 of 0 tests name an external tester."
+        "0 of 0 tests name an external tester."
     );
     assert_eq!(
         paragraphs(section(&pack, "Inputs of the stored days")).last(),
         Some(&"The lake holds no stored day in this period.")
     );
     assert!(render_pdf(&pack).unwrap().starts_with(b"%PDF"));
+}
+
+/// A target name that no run, manual record or plan of the lake carries
+/// makes no report, so a typo does not read as a target with no DR test.
+#[test]
+fn a_dr_test_report_of_a_target_nothing_names_is_refused() {
+    let lake = Lake::new();
+    let reader = lake.store.read_only().unwrap();
+    let request = DrTestRequest {
+        target: "ledgr",
+        from_ns: FROM,
+        to_ns: AS_OF,
+    };
+
+    let refused = build_dr_test(&reader, &lake.house(), &request, AS_OF, &[]).unwrap();
+
+    assert!(refused.is_none(), "nothing names ledgr: {refused:?}");
+}
+
+/// A target is known only in the environments the report reads: `ledger`
+/// has runs in prod only, so a report of staging refuses it as it refuses
+/// a name nothing carries, and says nothing of prod.
+#[test]
+fn a_dr_test_report_of_a_target_known_in_another_environment_is_refused() {
+    let lake = Lake::new();
+    let reader = lake.store.read_only().unwrap();
+    let request = DrTestRequest {
+        target: "ledger",
+        from_ns: FROM,
+        to_ns: AS_OF,
+    };
+
+    let refused = build_dr_test(
+        &reader,
+        &lake.house(),
+        &request,
+        AS_OF,
+        &["staging".to_string()],
+    )
+    .unwrap();
+
+    assert!(refused.is_none(), "ledger is not in staging: {refused:?}");
+}
+
+/// A target that only a plan names is known: its report is made.
+#[test]
+fn a_dr_test_report_of_a_target_only_a_plan_names_is_made() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join("lake.duckdb")).unwrap();
+    let params = HouseParams::default();
+    let plan = NewExercisePlan {
+        name: "ledger restore".into(),
+        exercise_type: ExerciseType::Restore,
+        target_system: Some("ledger".into()),
+        target_environment: Some("prod".into()),
+        function_id: None,
+        scope: None,
+        owner: "alice".into(),
+        planned_at_ns: None,
+        due_at_ns: AS_OF + 30 * DAY,
+        interval_days: None,
+        rto_target_s: None,
+        rpo_target_s: None,
+    };
+    store
+        .writer()
+        .unwrap()
+        .create_manual_plan(&plan, "alice")
+        .unwrap();
+    let request = DrTestRequest {
+        target: "ledger",
+        from_ns: FROM,
+        to_ns: AS_OF,
+    };
+
+    let doc = build_dr_test(
+        &store.read_only().unwrap(),
+        &House::of(&params),
+        &request,
+        AS_OF,
+        &[],
+    )
+    .unwrap()
+    .expect("a report of ledger");
+
+    assert_eq!(doc.meta.subject[0].1, "ledger");
+    assert!(render_pdf(&doc).unwrap().starts_with(b"%PDF"));
 }

@@ -328,6 +328,30 @@ async fn forecast_filters_by_target_and_validates_input() {
     assert_eq!(status, 400);
 }
 
+/// An empty window says where it ends: at the last whole minute, or the
+/// last whole hour for the long ranges, so a point newer than that is not
+/// in it yet, though `/api/timeseries` already shows it.
+#[tokio::test]
+async fn an_empty_forecast_window_says_it_ends_at_the_last_whole_step() {
+    let srv = spawn_server().await;
+    for (range, step) in [("1h", "minute"), ("24h", "minute"), ("90d", "hour")] {
+        let (status, body) = get(
+            &srv.base,
+            &format!("/api/forecast?metric=experiment_count&target=nothing-here&range={range}"),
+        )
+        .await;
+        assert_eq!(status, 404, "{body}");
+        assert_eq!(
+            body["error"],
+            format!(
+                "no points for metric \"experiment_count\" in the last {range} up to the last \
+                 whole {step}; a newer point counts once its {step} is over"
+            ),
+            "{body}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn forecast_honours_environment_scopes() {
     let srv = spawn_server().await;

@@ -527,6 +527,9 @@ pub(crate) async fn generate_report_v2(
         tumult_compliance::TemplateKind::TestingYear => {
             "function names no critical or important function of the register in your environments"
         }
+        tumult_compliance::TemplateKind::DrTest => {
+            "target names no run, manual record or plan in your environments"
+        }
         _ => "experiment_id not found",
     };
     let built = with_reader(&state.db_path, move |reader| {
@@ -582,7 +585,6 @@ pub(crate) async fn generate_report_v2(
                     generated_at,
                     &scopes,
                 )
-                .map(Some)
             }
             // A record outside the environments of the caller comes back
             // as `None`, as a record that is not there.

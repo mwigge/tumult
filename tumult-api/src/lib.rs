@@ -449,6 +449,24 @@ impl ApiState {
             .map_err(|e| format!("TUMULTD_FORECAST_URL: {e}"))
     }
 
+    /// Check `TUMULTD_FORECAST_URL` as [`ApiState::forecast_from_env`]
+    /// does, before there is a state: the daemon calls it before it binds
+    /// an address, so a URL it can never use stops the start first.
+    ///
+    /// # Errors
+    /// The message [`ApiState::forecast_from_env`] gives for the same URL.
+    pub fn check_forecast_env() -> Result<(), String> {
+        let Some(url) = std::env::var("TUMULTD_FORECAST_URL")
+            .ok()
+            .filter(|u| !u.trim().is_empty())
+        else {
+            return Ok(());
+        };
+        forecast::client::TimestralClient::new(&url)
+            .map(drop)
+            .map_err(|e| format!("TUMULTD_FORECAST_URL: {e}"))
+    }
+
     /// Read the Star Map cache's time from `clock` instead of the
     /// system's. For tests, which move the clock rather than sleep.
     #[doc(hidden)]

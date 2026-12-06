@@ -97,14 +97,22 @@ pub async fn create_token(
     ))
 }
 
-/// `POST /api/tokens/{id}/revoke` — revoke a token by its record id.
+/// `POST /api/tokens/{id}/revoke` — revoke a token by its record id. 404
+/// when the lake has no token with that id.
 pub async fn revoke_token(
     State(state): State<ApiState>,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
+    let found = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let seen = std::sync::Arc::clone(&found);
     exec_auth_write(&state, move |w| {
-        w.revoke_token(&id).map_err(|e| e.to_string())
+        let revoked = w.revoke_token(&id).map_err(|e| e.to_string())?;
+        seen.store(revoked, std::sync::atomic::Ordering::SeqCst);
+        Ok(())
     })
     .await?;
+    if !found.load(std::sync::atomic::Ordering::SeqCst) {
+        return Err(crate::error::not_found("unknown token"));
+    }
     Ok(Json(json!({"ok": true})))
 }

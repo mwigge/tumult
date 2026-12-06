@@ -382,6 +382,24 @@ impl Writer {
         rollback_status: Option<&str>,
         error: Option<&str>,
     ) -> Result<(), StoreError> {
+        self.finish_run_by(run_id, state, experiment_id, rollback_status, error, None)
+    }
+
+    /// [`Writer::finish_run`], with the terminal audit event naming
+    /// `actor`: the person who ended the run, as an approver who rejects
+    /// it. The run gets one terminal event either way.
+    ///
+    /// # Errors
+    /// Returns an error if the update fails.
+    pub fn finish_run_by(
+        &self,
+        run_id: &str,
+        state: &str,
+        experiment_id: Option<&str>,
+        rollback_status: Option<&str>,
+        error: Option<&str>,
+        actor: Option<&str>,
+    ) -> Result<(), StoreError> {
         crate::with_tx(&self.conn, || {
             let pending_only = matches!(state, run_state::REJECTED | run_state::EXPIRED);
             let changed = self.conn.execute(
@@ -397,7 +415,7 @@ impl Writer {
                 ],
             )?;
             require_transition(changed, run_id)?;
-            self.insert_run_audit(run_id, state, error, None)
+            self.insert_run_audit(run_id, state, error, actor)
         })
     }
 

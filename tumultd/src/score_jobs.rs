@@ -250,7 +250,7 @@ async fn run_snapshot_logged(jobs: &ScoreJobs, ingest: &IngestWriter, as_of_ns: 
             name: "score.snapshot.skipped",
             {
                 error.type = "status_snapshot_skipped",
-                error.message = ?jobs
+                error.message = jobs
                     .runtime
                     .snapshot_block()
                     .as_deref()
@@ -337,9 +337,9 @@ pub(crate) fn spawn_score_jobs(
     tracing::info!(
         name: "score.jobs.enabled",
         {
-            score.snapshot.interval_s = ?jobs.interval.map(|d| d.as_secs()),
-            score.reload.interval_s = ?jobs.reload.map(|d| d.as_secs()),
-            file.path = ?jobs.runtime.org_file(),
+            score.snapshot.interval_s = jobs.interval.map(|d| d.as_secs()),
+            score.reload.interval_s = jobs.reload.map(|d| d.as_secs()),
+            file.path = jobs.runtime.org_file().map(|p| tracing::field::display(p.display())),
         },
         "score jobs enabled"
     );

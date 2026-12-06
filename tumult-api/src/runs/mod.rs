@@ -52,6 +52,13 @@ pub(crate) async fn registry_or_404(
 
 /// Preparation failures may contain a resolved credential in a parser diagnostic.
 /// Keep those diagnostics out of HTTP responses and logs.
+///
+/// The rule: a fault of the definition itself is named, as `tumult
+/// validate` names it. Its reason is found again on the preview, where
+/// every secret and every configuration value read from the environment
+/// is `[REDACTED]`, so it holds only what the caller sent. A `config` or
+/// `secrets` failure, or a fault that only shows with the real values in
+/// place, stays hidden.
 pub(crate) fn prepare_for_api(
     toon: &str,
     vars: &std::collections::HashMap<String, String>,
@@ -67,13 +74,39 @@ pub(crate) fn prepare_for_api(
             .into_iter()
             .find(|stage| diagnostic.starts_with(&format!("{stage}:")))
             .unwrap_or("prepare");
-        format!("{stage}: definition could not be resolved; check its syntax, parameters and configured sources")
+        if !matches!(stage, "parse" | "template" | "validate") {
+            return hidden(stage);
+        }
+        structural_fault(toon, vars).unwrap_or_else(|| hidden(stage))
     })
+}
+
+/// The answer for a failure at `stage` whose reason may hold a value.
+fn hidden(stage: &str) -> String {
+    format!(
+        "{stage}: definition could not be resolved; check its syntax, parameters and configured sources"
+    )
+}
+
+/// The fault of the definition as the caller sent it, with its stage:
+/// found on the preview, which reads no secret or environment value.
+/// `None` when the preview holds up.
+fn structural_fault(
+    toon: &str,
+    vars: &std::collections::HashMap<String, String>,
+) -> Option<String> {
+    match preview_experiment(toon, vars) {
+        Err(fault) => Some(fault),
+        Ok(preview) => tumult_core::engine::validate_experiment(&preview)
+            .err()
+            .map(|e| format!("validate: {e}")),
+    }
 }
 
 /// Resolve a display artifact with placeholders instead of reading credential
 /// sources. This avoids value-based redaction gaps (numeric secrets, colliding
-/// injection keys, and secrets embedded in other strings).
+/// injection keys, and secrets embedded in other strings). An error names
+/// its stage, `parse` or `template`, and holds only what the caller sent.
 pub(crate) fn preview_experiment(
     toon: &str,
     vars: &std::collections::HashMap<String, String>,
@@ -82,8 +115,7 @@ pub(crate) fn preview_experiment(
         engine::{apply_template_vars, parse_experiment},
         types::ConfigValue,
     };
-    let error = |_| "definition cannot be previewed safely".to_string();
-    let raw = parse_experiment(toon).map_err(error)?;
+    let raw = parse_experiment(toon).map_err(|e| format!("parse: {e}"))?;
     let config = raw
         .configuration
         .iter()
@@ -104,7 +136,7 @@ pub(crate) fn preview_experiment(
                 .map(move |key| (format!("{group}.{key}"), "[REDACTED]".to_string()))
         })
         .collect::<std::collections::HashMap<_, _>>();
-    apply_template_vars(&raw, vars, &config, &secrets).map_err(error)
+    apply_template_vars(&raw, vars, &config, &secrets).map_err(|e| format!("template: {e}"))
 }
 
 /// The statements of the runs, for the SQL corpus.

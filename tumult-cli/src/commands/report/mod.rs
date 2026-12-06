@@ -54,12 +54,12 @@ pub fn cmd_report(
     match format {
         ReportFormat::Junit => {
             let xml = generate_junit_report(&journal);
-            std::fs::write(&out_path, &xml)?;
+            write_report(&out_path, &xml)?;
             crate::outln!("Report generated: {}", out_path.display());
         }
         ReportFormat::Json => {
             let json = generate_json_report(&journal)?;
-            std::fs::write(&out_path, &json)?;
+            write_report(&out_path, &json)?;
             crate::outln!("Report generated: {}", out_path.display());
         }
         ReportFormat::Html | ReportFormat::Pdf => {
@@ -67,7 +67,7 @@ pub fn cmd_report(
 
             if matches!(format, ReportFormat::Pdf) {
                 // PDF: write HTML first, then note that wkhtmltopdf or browser print is needed
-                std::fs::write(out_path.with_extension("html"), &html)?;
+                write_report(&out_path.with_extension("html"), &html)?;
                 crate::outln!(
                     "HTML generated: {}",
                     out_path.with_extension("html").display()
@@ -79,13 +79,34 @@ pub fn cmd_report(
                 );
                 crate::outln!("Or open the HTML in a browser and print to PDF.");
             } else {
-                std::fs::write(&out_path, &html)?;
+                write_report(&out_path, &html)?;
                 crate::outln!("Report generated: {}", out_path.display());
             }
         }
     }
 
     Ok(())
+}
+
+/// Write `contents` to the report file `path`. A folder that is not there
+/// is named, and the file too, rather than a bare error of the system.
+///
+/// # Errors
+///
+/// Returns an error naming the file when the folder of `path` is not
+/// there or the write fails.
+fn write_report(path: &Path, contents: &str) -> Result<()> {
+    if let Some(folder) = path.parent().filter(|f| !f.as_os_str().is_empty()) {
+        if !folder.is_dir() {
+            anyhow::bail!(
+                "cannot write the report to {}: the folder {} does not exist",
+                path.display(),
+                folder.display()
+            );
+        }
+    }
+    std::fs::write(path, contents)
+        .with_context(|| format!("cannot write the report to {}", path.display()))
 }
 
 /// The HTML report of the journal at `journal_path`.

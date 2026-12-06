@@ -474,7 +474,7 @@ fn independence(card: &scoring::Scorecard, manual_by_id: &BTreeMap<String, &Valu
         .count();
     vec![
         Block::Paragraph(format!(
-            "Independence verified: {external} of {} name an external tester.",
+            "{external} of {} name an external tester.",
             counted(card.experiments.len(), "test", "tests"),
         )),
         Block::Paragraph(
@@ -899,7 +899,6 @@ pub fn build_evidence_pack(
         ));
     }
 
-    blocks.push(Block::Footnote(CLAUSE_VERIFY_FOOTNOTE.into()));
     blocks.push(Block::Signoff(vec![
         ("Prepared by".into(), "Tumult".into()),
         ("Compliance officer".into(), String::new()),

@@ -18,6 +18,25 @@ use axum::http::StatusCode;
 use tumult_api::ApiState;
 use tumult_test_utils::EnvGuard;
 
+/// The forecast URL check the daemon makes before it binds: unset or
+/// blank is fine, an `http` URL is fine, any other value is refused with
+/// a message that names the setting.
+#[test]
+fn the_forecast_url_check_refuses_a_url_that_is_not_http() {
+    let mut env = EnvGuard::lock();
+
+    env.remove("TUMULTD_FORECAST_URL");
+    assert_eq!(ApiState::check_forecast_env(), Ok(()));
+    env.set("TUMULTD_FORECAST_URL", "  ");
+    assert_eq!(ApiState::check_forecast_env(), Ok(()));
+    env.set("TUMULTD_FORECAST_URL", "http://forecastd:8700");
+    assert_eq!(ApiState::check_forecast_env(), Ok(()));
+    env.set("TUMULTD_FORECAST_URL", "ftp://x");
+    let refused = ApiState::check_forecast_env().unwrap_err();
+    assert!(refused.starts_with("TUMULTD_FORECAST_URL: "), "{refused}");
+    env.remove("TUMULTD_FORECAST_URL");
+}
+
 fn metrics_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../metrics")

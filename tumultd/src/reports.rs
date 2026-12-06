@@ -147,7 +147,11 @@ fn build_dr_report(args: &DrReport, db_path: &Path, now_ns: i64) -> Result<Repor
                 from_ns,
                 to_ns,
             };
-            build_dr_test(&reader, &house, &request, now_ns, &envs).map_err(anyhow::Error::msg)
+            build_dr_test(&reader, &house, &request, now_ns, &envs)
+                .map_err(anyhow::Error::msg)?
+                .with_context(|| {
+                    format!("unknown target {target:?}: no run, manual record or plan names it")
+                })
         }
         DrTemplate::DrExercise => {
             let record = args

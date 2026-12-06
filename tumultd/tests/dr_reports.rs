@@ -213,6 +213,36 @@ fn a_dr_report_of_a_record_that_is_not_there_fails_and_writes_nothing() {
     assert!(!out.exists());
 }
 
+/// A target that no run, manual record or plan names fails with a line
+/// that names it, and writes no file.
+#[test]
+fn a_dr_test_report_of_a_target_nothing_names_fails_and_writes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let out = dir.path().join("ledgr.pdf");
+
+    let output = report(
+        dir.path(),
+        &[
+            "--template",
+            "dr-test",
+            "--target",
+            "ledgr",
+            "--out",
+            out.to_str().unwrap(),
+        ],
+    );
+
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("unknown target \\\"ledgr\\\": no run, manual record or plan names it"),
+        "{stderr}"
+    );
+    assert!(!out.exists());
+}
+
 #[test]
 fn a_dr_test_report_needs_a_target_and_a_file() {
     let dir = tempfile::tempdir().unwrap();
