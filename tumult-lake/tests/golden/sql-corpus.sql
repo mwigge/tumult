@@ -1753,6 +1753,12 @@ INSERT INTO autopilot_decisions VALUES
 -- tumult-lake/src/sql/analytics.rs:INSERT_AUTOPILOT_EVENT
 INSERT INTO autopilot_events VALUES (?, ?, ?, CAST(? AS JSON));
 
+-- tumult-lake/src/sql/analytics.rs:LATEST_AUTOPILOT_EVENT_OF_KINDS
+SELECT kind FROM autopilot_events
+    WHERE decision_id = ? AND kind IN (?, ?, ?)
+    ORDER BY at_ns DESC, kind
+    LIMIT 1;
+
 -- tumult-lake/src/sql/analytics.rs:INSERT_CHANGE_EVENT
 INSERT INTO autopilot_change_events VALUES (?, ?, ?, ?);
 
@@ -4321,10 +4327,10 @@ WHERE latest.baseline_n = ? AND latest.candidate_n = ?
 SELECT count(*) AS n FROM run_roots WHERE TRUE AND target_environment IN ($1, $2);
 
 -- tumult-lake/src/scope.rs:and(table_predicate("metric_sums", &envs, &mut Binds::new()))
-SELECT count(*) AS n FROM metric_sums WHERE TRUE AND COALESCE(map_extract_value(metric_sums.attrs, $1), map_extract_value(metric_sums.resource_attrs, $2), map_extract_value(metric_sums.resource_attrs, $3)) IN ($4, $5);
+SELECT count(*) AS n FROM metric_sums WHERE TRUE AND COALESCE(map_extract_value(metric_sums.attrs, $1), map_extract_value(metric_sums.resource_attrs, $1), map_extract_value(metric_sums.resource_attrs, $2), map_extract_value(metric_sums.resource_attrs, $3)) IN ($4, $5);
 
 -- tumult-lake/src/scope.rs:and(named_in("logs", "log_attrs", &envs, &mut Binds::new()))
-SELECT count(*) AS n FROM logs WHERE TRUE AND COALESCE(map_extract_value(logs.log_attrs, $1), map_extract_value(logs.resource_attrs, $2), map_extract_value(logs.resource_attrs, $3)) IN ($4, $5);
+SELECT count(*) AS n FROM logs WHERE TRUE AND COALESCE(map_extract_value(logs.log_attrs, $1), map_extract_value(logs.resource_attrs, $1), map_extract_value(logs.resource_attrs, $2), map_extract_value(logs.resource_attrs, $3)) IN ($4, $5);
 
 -- tumult-lake/src/sightings.rs:HELD
 SELECT

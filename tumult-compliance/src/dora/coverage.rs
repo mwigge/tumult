@@ -19,8 +19,8 @@
 use std::collections::BTreeMap;
 
 use tumult_core::compliance::{
-    applicable, required_by, EvidenceStrength, Feed, Requirement, Scenario, Selector, ARTICLES,
-    REQUIREMENTS,
+    applicable, required_by, requirement_id, EvidenceStrength, Feed, Requirement, Scenario,
+    Selector, ARTICLES, REQUIREMENTS,
 };
 use tumult_core::types::discipline;
 
@@ -935,7 +935,12 @@ impl<'a> Ctx<'a> {
     /// for the row: what separates "Designed" from "None".
     #[must_use]
     pub fn declared(&self, req: &Requirement, function: &Function) -> bool {
-        if function.declared.iter().any(|id| id == req.id) {
+        // An org file may declare a row by an old id of it.
+        if function
+            .declared
+            .iter()
+            .any(|id| requirement_id(id).as_deref() == Some(req.id))
+        {
             return true;
         }
         let planned = !function.test_plan.is_empty() || function.scheduled;
@@ -1441,6 +1446,20 @@ mod tests {
         }
     }
 
+    /// An org file written before the one id form declares a row by its
+    /// old id. It declares the row of today.
+    #[test]
+    fn a_declaration_under_an_old_row_id_declares_the_row_of_today() {
+        let mut inputs = declared_only();
+        let params = HouseParams::default();
+        let req = requirement("dora.art11.6.b").unwrap();
+        assert!(!Ctx::new(&inputs, &params).declared(req, &inputs.functions[0]));
+        inputs.functions[0].declared = vec!["dora.art11.6b".to_string()];
+        assert!(Ctx::new(&inputs, &params).declared(req, &inputs.functions[0]));
+        inputs.functions[0].declared = vec!["dora.art11.6.b".to_string()];
+        assert!(Ctx::new(&inputs, &params).declared(req, &inputs.functions[0]));
+    }
+
     #[test]
     fn the_programme_row_scores_once_a_run_or_an_attestation_is_stored() {
         let mut inputs = declared_only();
@@ -1609,7 +1628,7 @@ mod tests {
         ));
         let params = HouseParams::default();
         let ctx = Ctx::new(&inputs, &params);
-        let req = requirement("dora.art11.6b").unwrap();
+        let req = requirement("dora.art11.6.b").unwrap();
         let named = ctx.evaluate(req, &inputs.functions[0], inputs.as_of_ns);
         let unnamed = ctx.evaluate(req, &inputs.functions[1], inputs.as_of_ns);
         assert_eq!(named.v, 1.0);

@@ -306,14 +306,19 @@ async fn dispatch_response(
 // GET /api/approvals
 
 /// `GET /api/approvals` — the pending approval queue (oldest first), each
-/// entry carrying its request, definition name and approvals collected.
+/// entry carrying its request, definition name and approvals collected,
+/// and `cannot_approve`: why no approval can release the run, or `null`
+/// (the rule of `crate::release`).
 pub async fn queue(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
 ) -> Result<Json<Value>, ApiError> {
+    let policy = state.autopilot_policy().is_some();
+    let db_path = state.db_path.clone();
     let rows = with_reader(&state.db_path, move |reader| {
         let mut rows = reader.approvals_queue().map_err(|e| e.to_string())?;
         rows.retain(|row| principal.env_allowed(row["env"].as_str().unwrap_or_default()));
+        crate::release::annotate_queue(reader, &db_path, &mut rows, policy)?;
         Ok(rows)
     })
     .await?;

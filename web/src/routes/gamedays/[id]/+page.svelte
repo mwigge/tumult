@@ -209,8 +209,10 @@
                 >
             </div>
             <p class="hint">
-                The administrator must bind the reviewed execution fingerprint of each step to this
-                environment. Unbound executions require the highest approval tier.
+                An administrator binds the reviewed execution fingerprint of each step to this
+                environment. A step without a binding waits at tier T3, and on a daemon with no
+                autopilot policy no one can approve it. Ask for the bindings before you run the
+                GameDay; an administrator can also use break-glass on a waiting step.
             </p>
             <button
                 class="primary"

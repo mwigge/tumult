@@ -217,6 +217,11 @@ pub async fn auth_middleware(
             if principal.must_change && !PASSWORD_CHANGE_EXEMPT.contains(&path.as_str()) {
                 return forbidden("password_change_required").into_response();
             }
+            // A path that no route takes reads nothing: every signed-in
+            // caller gets its 404, whatever the role and the scopes.
+            if crate::error::is_unrouted(&req) {
+                return next.run(req).await;
+            }
             // Global resources have no environment ownership; scoped identities
             // must not export all evidence, configure global event sinks, or
             // grant themselves broader scopes through user/token administration.

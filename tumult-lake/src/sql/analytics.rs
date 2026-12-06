@@ -41,6 +41,13 @@ pub(crate) const INSERT_AUTOPILOT_DECISION: &str = "INSERT INTO autopilot_decisi
 pub(crate) const INSERT_AUTOPILOT_EVENT: &str =
     "INSERT INTO autopilot_events VALUES (?, ?, ?, CAST(? AS JSON))";
 
+/// The newest event of a decision of the kinds bound as the 2nd to 4th
+/// values.
+pub(crate) const LATEST_AUTOPILOT_EVENT_OF_KINDS: &str = "SELECT kind FROM autopilot_events
+    WHERE decision_id = ? AND kind IN (?, ?, ?)
+    ORDER BY at_ns DESC, kind
+    LIMIT 1";
+
 pub(crate) const INSERT_CHANGE_EVENT: &str =
     "INSERT INTO autopilot_change_events VALUES (?, ?, ?, ?)";
 
@@ -90,6 +97,7 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         DENY_EXTERNAL_ACCESS,
         INSERT_AUTOPILOT_DECISION,
         INSERT_AUTOPILOT_EVENT,
+        LATEST_AUTOPILOT_EVENT_OF_KINDS,
         INSERT_CHANGE_EVENT,
         CURRENT_DATABASE,
         TABLE_COLUMNS,

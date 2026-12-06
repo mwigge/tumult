@@ -17,7 +17,7 @@
 //! The read side (status listings, class history, budget/cooldown queries)
 //! lives in `tumult-query`.
 
-use duckdb::params;
+use duckdb::{params, OptionalExt};
 
 use crate::error::AnalyticsError;
 use crate::sql;
@@ -76,6 +76,19 @@ pub struct ClassHistory {
     pub enacted_clean: u32,
 }
 
+/// The events of a response of a person to a decision.
+const HUMAN_RESPONSES: [&str; 2] = ["human_approved", "human_denied"];
+
+/// The events after which a decision takes no other response of a person,
+/// each with the state it names: a person denied it, an approval of it
+/// passed the gate again, or its run started. An approval that the gate
+/// refused leaves the decision open.
+const CLOSING_EVENTS: [(&str, &str); 3] = [
+    ("human_denied", "was denied"),
+    ("re_gate_passed", "was already approved"),
+    ("run_started", "has run"),
+];
+
 // Every method below delegates fallible storage operations to DuckDB and
 // returns `AnalyticsError`; documenting that same condition on each small
 // store accessor would obscure their behavioral contract.
@@ -133,7 +146,10 @@ impl AnalyticsStore {
         Ok(())
     }
 
-    /// Append one lifecycle event for a decision.
+    /// Append one lifecycle event for a decision. A response of a person
+    /// (`human_approved`, `human_denied`) to a decision that was denied,
+    /// whose approval passed the gate again, or that ran is refused with
+    /// [`AnalyticsError::Refused`].
     pub fn append_autopilot_event(
         &self,
         decision_id: &str,
@@ -141,11 +157,38 @@ impl AnalyticsStore {
         kind: &str,
         detail: &serde_json::Value,
     ) -> Result<(), AnalyticsError> {
+        if HUMAN_RESPONSES.contains(&kind) {
+            self.refuse_a_closed_decision(decision_id)?;
+        }
         self.conn.execute(
             sql::analytics::INSERT_AUTOPILOT_EVENT,
             params![decision_id, at_ns, kind, detail.to_string()],
         )?;
         Ok(())
+    }
+
+    /// An error when the decision takes no other response of a person,
+    /// naming its state and the event that closed it.
+    fn refuse_a_closed_decision(&self, decision_id: &str) -> Result<(), AnalyticsError> {
+        let [(denied, _), (passed, _), (started, _)] = CLOSING_EVENTS;
+        let closed_by: Option<String> = self
+            .conn
+            .query_row(
+                sql::analytics::LATEST_AUTOPILOT_EVENT_OF_KINDS,
+                params![decision_id, denied, passed, started],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(kind) = closed_by else {
+            return Ok(());
+        };
+        let state = CLOSING_EVENTS
+            .iter()
+            .find_map(|&(event, state)| (event == kind).then_some(state))
+            .unwrap_or("is closed");
+        Err(AnalyticsError::Refused(format!(
+            "decision {decision_id} {state} (event {kind}), so it takes no other approve or deny"
+        )))
     }
 
     /// Record an external change event (deploy, config change) against a
@@ -261,6 +304,62 @@ mod tests {
             policy_hash: "abc123".into(),
             autonomy_score: Some(1.0),
         }
+    }
+
+    /// A lake in a temp dir with one decision that waits for a person.
+    fn lake_with_a_waiting_decision() -> (tempfile::TempDir, AnalyticsStore) {
+        let tmp = tempfile::tempdir().unwrap();
+        let s = AnalyticsStore::open(&tmp.path().join("lake.duckdb")).unwrap();
+        s.insert_autopilot_decision(&decision("d1", "downgrade", "svc:db"))
+            .unwrap();
+        (tmp, s)
+    }
+
+    fn event(s: &AnalyticsStore, at_ns: i64, kind: &str) -> Result<(), AnalyticsError> {
+        s.append_autopilot_event("d1", at_ns, kind, &serde_json::json!({}))
+    }
+
+    #[test]
+    fn an_approval_that_passed_the_gate_again_takes_no_other_response() {
+        let (_tmp, s) = lake_with_a_waiting_decision();
+        event(&s, 1_100, "human_approved").unwrap();
+        event(&s, 1_200, "re_gate_passed").unwrap();
+
+        for kind in ["human_approved", "human_denied"] {
+            let error = event(&s, 1_300, kind).unwrap_err().to_string();
+            assert_eq!(
+                error,
+                "decision d1 was already approved (event re_gate_passed), \
+                 so it takes no other approve or deny"
+            );
+        }
+    }
+
+    #[test]
+    fn a_decision_that_ran_or_was_denied_takes_no_other_response() {
+        for (closing, state) in [("run_started", "has run"), ("human_denied", "was denied")] {
+            let (_tmp, s) = lake_with_a_waiting_decision();
+            event(&s, 1_100, closing).unwrap();
+            event(&s, 1_200, "run_completed").unwrap();
+
+            let error = event(&s, 1_300, "human_approved").unwrap_err().to_string();
+            assert_eq!(
+                error,
+                format!(
+                    "decision d1 {state} (event {closing}), so it takes no other approve or deny"
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn an_approval_the_gate_refused_may_be_given_again() {
+        let (_tmp, s) = lake_with_a_waiting_decision();
+        event(&s, 1_100, "human_approved").unwrap();
+        event(&s, 1_200, "re_gate_refused").unwrap();
+        assert!(event(&s, 1_300, "human_approved").is_ok());
+        event(&s, 1_400, "re_gate_refused").unwrap();
+        assert!(event(&s, 1_500, "human_denied").is_ok());
     }
 
     #[test]

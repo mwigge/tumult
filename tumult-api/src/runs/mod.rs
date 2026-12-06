@@ -13,12 +13,13 @@
 //!
 //! Split by feature area: `registry` (registry reads + validate),
 //! `plan` (dry-run + scope summary), `control` (create/stop/stop-all),
-//! `read` (list/detail/audit_verify).
+//! `read` (list/detail/audit_verify), `runnable` (what the queue can run).
 
 mod control;
 mod plan;
 mod read;
 mod registry;
+mod runnable;
 
 use crate::error::ApiError;
 use tumult_lake::RegisteredDefinition;
@@ -31,6 +32,7 @@ pub use control::{create, stop, stop_all, CreateRunRequest};
 pub use plan::{dry_run, DryRunRequest};
 pub use read::{audit_verify, detail, list, ListParams};
 pub use registry::{registry_detail, registry_list, validate, ValidateRequest};
+pub(crate) use runnable::require_runnable;
 
 /// Fetch one registered definition by id, or a 404 response.
 pub(crate) async fn registry_or_404(

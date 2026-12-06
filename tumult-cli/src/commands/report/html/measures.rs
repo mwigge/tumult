@@ -2,7 +2,7 @@
 //! and after the fault.
 
 use tumult_core::types::{
-    DuringResult, Journal, LoadExecution, LoadResult, LoadSample, NfrOperator, NfrState,
+    DuringResult, Journal, LoadExecution, LoadResult, LoadSample, NfrKind, NfrOperator, NfrState,
     NfrVerdict, ObjectiveOutcome, PostResult, ProbeDuring, ProbePost, RequestCounts,
 };
 
@@ -29,19 +29,52 @@ pub(super) fn objectives(journal: &Journal) -> String {
 
 fn recovery(outcome: &ObjectiveOutcome) -> String {
     let objectives = [
-        ("RTO", outcome.rto_target_s, outcome.rto_measured_s),
-        ("RPO", outcome.rpo_target_s, outcome.rpo_measured_s),
+        (
+            "RTO",
+            outcome.rto_target_s,
+            outcome.rto_measured_s,
+            unrecovered_after(outcome),
+        ),
+        ("RPO", outcome.rpo_target_s, outcome.rpo_measured_s, None),
     ];
     let rows: String = objectives
         .iter()
-        .filter(|(_, target, measured)| target.is_some() || measured.is_some())
-        .map(|(name, target, measured)| {
+        .filter(|(_, target, measured, _)| target.is_some() || measured.is_some())
+        .map(|(name, target, measured, watched)| {
             let target = target.map_or_else(|| "not set".to_string(), seconds);
-            let measured = measured.map_or_else(|| "not measured".to_string(), seconds);
-            tr(false, &[(*name).to_string(), target, measured])
+            tr(
+                false,
+                &[
+                    (*name).to_string(),
+                    target,
+                    recovery_measured(*measured, *watched),
+                ],
+            )
         })
         .collect();
     table(&["Recovery", "Target", "Measured"], &rows)
+}
+
+/// The time a run that did not recover watched after the outage, as its
+/// verdict on the RTO keeps it.
+fn unrecovered_after(outcome: &ObjectiveOutcome) -> Option<f64> {
+    outcome
+        .verdicts
+        .iter()
+        .filter(|verdict| verdict.kind == NfrKind::Rto && verdict.recovered == Some(false))
+        .find_map(|verdict| verdict.observed)
+}
+
+/// What a run measured of a recovery objective: the time it measured, the
+/// time it watched when it did not recover, or that nothing measured it.
+fn recovery_measured(measured: Option<f64>, watched: Option<f64>) -> String {
+    if let Some(measured) = measured {
+        return seconds(measured);
+    }
+    watched.map_or_else(
+        || "not measured".to_string(),
+        |watched| NfrVerdict::not_recovered_after(&seconds(watched)),
+    )
 }
 
 fn verdicts(verdicts: &[NfrVerdict]) -> String {
@@ -73,7 +106,7 @@ pub(in crate::commands) fn must_be(operator: NfrOperator) -> &'static str {
 pub(in crate::commands) fn observed(verdict: &NfrVerdict) -> Option<String> {
     let value = number(verdict.observed?);
     if verdict.recovered == Some(false) {
-        return Some(format!("at least {value}, not recovered"));
+        return Some(NfrVerdict::not_recovered_after(&value));
     }
     Some(value)
 }
@@ -370,5 +403,5 @@ fn recovery_time(time_s: f64, recovered: bool) -> String {
     if recovered {
         return seconds(time_s);
     }
-    format!("at least {}", seconds(time_s))
+    NfrVerdict::not_recovered_after(&seconds(time_s))
 }

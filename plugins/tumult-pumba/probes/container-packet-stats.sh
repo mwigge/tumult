@@ -10,8 +10,15 @@
 
 set -eu
 
+. "$(dirname "$0")/../../lib/validate.sh"
+
 CONTAINER="${TUMULT_CONTAINER:?error: TUMULT_CONTAINER is required}"
 INTERFACE="${TUMULT_INTERFACE:-eth0}"
+
+validate_container "TUMULT_CONTAINER" "${CONTAINER}"
+# The interface goes into the grep pattern and the sed program below, so it
+# must be a plain interface name.
+validate_interface "TUMULT_INTERFACE" "${INTERFACE}"
 
 # Read /proc/net/dev inside the container for the target interface
 STATS=$(docker exec "${CONTAINER}" sh -c "cat /proc/net/dev" 2>&1) || {
