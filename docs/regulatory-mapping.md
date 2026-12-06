@@ -118,6 +118,24 @@ Not covered: penetration testing (Req. 11.4) and segmentation testing
 | CC7.4, response to incidents | supporting | A controlled fault exercises the incident response programme | journal `method_results`, `rollback_results` |
 | CC7.2, monitoring for anomalies | supporting | Spans and metrics of the target during the fault | the lake, on the Traces and Metrics pages |
 
+## The evidence pack
+
+The evidence pack (R2) of the daemon is a report for an auditor. It
+covers four of the seven frameworks, with names of its own:
+
+| Framework | Name for R2 | What the pack holds |
+|---|---|---|
+| DORA | `dora` | A row for each paragraph of the requirement registry, with its evidence status and the runs and records behind it |
+| NIS2 | `nis2` | Two clauses, each `Unmapped` |
+| ISO 27001 | `iso27001`, with no dash | Four clauses, each `Unmapped` |
+| SOC 2 | `soc2` | Two clauses, each `Unmapped` |
+
+`Unmapped` means that no reviewed mapping holds evidence for the clause:
+the pack lists it so that an auditor can map it. The tables above are
+what `tumult compliance` counts, not what R2 maps. PCI-DSS, ISO 22301 and
+Basel have no pack. Every pack also lists the tests of its period. See
+[Evidence pack (R2)](reference/kronika-pages.md#evidence-pack-r2).
+
 ## Tag an experiment
 
 Add a `regulatory` block to the definition. A run copies it into its
@@ -139,8 +157,8 @@ regulatory:
 - Name a DORA requirement by its registry id, as the
   [DORA score](guides/dora-score.md#requirement-ids) does. `tumult
   validate` refuses a DORA id the registry does not know, and names the
-  nearest one. `tumult run` refuses it too, before the first step. The
-  daemon and the MCP server still run the file.
+  nearest one. `tumult run`, the MCP tools and the run queue of the
+  daemon refuse it too, before the first step.
 - The older forms still read as the same id: `DORA-Art24`,
   `DORA Art. 24(6)`, a bare `Art. 24(6)` when DORA is the only
   framework of the block, and the

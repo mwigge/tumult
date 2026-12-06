@@ -176,9 +176,10 @@ flowchart LR
   422 from the manual API, an error from `tumult validate` and
   `tumult run`, from `tumult gameday run` and `POST /api/gamedays/validate`
   (game day ids), and from `tumult org check` and `POST /api/org`
-  (declared ids). The daemon and the MCP server still run an experiment
-  file that holds one, and the daemon still reads an org file that holds
-  one.
+  (declared ids). Every other way to run an experiment refuses it too,
+  before the first step: the MCP tools, and the run queue of the daemon
+  for runs, schedules and GameDays. A daemon run fails with the error. The
+  daemon still reads a stored org file that holds one.
 - The error names the id the reference is read as, never another row:
   `dora.art24-6` gives `dora.art24.6`, and a paragraph with no row, such
   as `dora.art24.2`, gives its article `dora.art24`.
@@ -294,8 +295,8 @@ Name the scenarios a test covers:
 
 - An id that is not in the table is refused, with the nearest id: 422
   from the manual API, an error from `tumult validate` and `tumult run`.
-  The daemon and the MCP server still run an experiment file that holds
-  one.
+  The MCP tools and the run queue of the daemon refuse it too, before the
+  first step.
 - A run counts for `backup_restore` only when it ran a backup or restore
   step, as in [What counts as a restore test](#what-counts-as-a-restore-test).
   A record counts as written.
