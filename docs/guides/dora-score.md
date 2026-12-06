@@ -335,6 +335,45 @@ needs, of the best test of each scenario. A scenario never tested counts
 and 26(2). The view shows what was tested. It does not say that a plan
 complies.
 
+## Test types of Art. 25(1)
+
+DORA Art. 25(1)
+([ELI](https://eur-lex.europa.eu/eli/reg/2022/2554/oj)) lists twelve
+types of test a testing programme can hold. The DORA view has a panel
+that shows, for each type, how many runs and records of the legal entity
+are evidence of it in the last 365 days, and where they come from.
+
+| Id | Test type | Tumult evidence |
+|---|---|---|
+| `vulnerability_scans` | Vulnerability assessments and scans | `security` runs |
+| `open_source_analysis` | Open source analyses | Left to other tools |
+| `network_security` | Network security assessments | Left to other tools |
+| `gap_analysis` | Gap analyses | Left to other tools |
+| `physical_security` | Physical security reviews | Left to other tools |
+| `questionnaires_scanning` | Questionnaires and scanning software solutions | Left to other tools |
+| `source_code_review` | Source code reviews where feasible | Left to other tools |
+| `scenario_based` | Scenario-based tests | `chaos` and `dr` runs; `failover`, `drill`, `restore`, `backup`, `gameday` and `tabletop` records |
+| `compatibility` | Compatibility testing | Left to other tools |
+| `performance` | Performance testing | `performance` (or `load`) and `robustness` runs |
+| `end_to_end` | End-to-end testing | Left to other tools |
+| `penetration` | Penetration testing | `pentest` and `tlpt` records |
+
+- A run or a verified record counts once, for one type.
+- A manual record counts only when `manual_kinds` counts its exercise
+  type as a test. A `tabletop` is not on that list by default, so it
+  counts for no type until you add it. An `other` record counts for no
+  type.
+- The source of a type is `runs`, `records`, `runs and records` or
+  `none`.
+- A type left to other tools has no Tumult evidence. Test it with
+  another tool and keep the result there.
+
+This panel is a view, not a score. The row `dora.art25.1` keeps its own
+rule: it counts the four disciplines, as [Coverage](#coverage) says. The
+R2 evidence pack has the same table under **Art. 25(1) test types**. The
+mapping is in
+[`test_types.rs`](https://github.com/mwigge/tumult/blob/main/tumult-compliance/src/dora/test_types.rs).
+
 ## Maturity
 
 ![The maturity level with its pillars and gates](../images/3.0/screenshots/scores-maturity.png)
@@ -392,7 +431,7 @@ hold both tables.
 
 | Request | Returns |
 |---|---|
-| `GET /api/dora?lei=&profile=&by=entity\|org&env=` | Coverage per article and function, the expectation table, the plan scenarios per function (`scenarios`) and register readiness |
+| `GET /api/dora?lei=&profile=&by=entity\|org&env=` | Coverage per article and function, the expectation table, the plan scenarios per function (`scenarios`), the Art. 25(1) test types for the legal entity and per function (`test_types`) and register readiness |
 | `GET /api/dora/{article}?entity=&lei=&profile=&env=` | One article with every evidence row. `{article}` is the number (`24`), the registry id (`dora.art24`, or a row id such as `dora.art24.6`), an older form (`DORA-Art24`, `Art. 24`), or `rts1774` |
 | `GET /api/maturity?lei=&profile=&by=node\|entity\|org&env=` | Level, index, pillars, gates, the cap and four quarters of history, each with the inputs of its day |
 

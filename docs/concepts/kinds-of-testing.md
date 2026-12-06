@@ -148,6 +148,33 @@ tumult run examples/postgres-failover.toon --load oha \
   --load-script http://demo-app:8080/health --load-vus 20 --load-duration 30s
 ```
 
+## The test types of DORA Art. 25(1)
+
+DORA Art. 25(1) lists twelve types of test. Tumult runs some of them. A
+verified manual record covers some more. The rest are left to other
+tools.
+
+| Test type | A Tumult run of kind | A manual record of type |
+|---|---|---|
+| Vulnerability assessments and scans | `security` | |
+| Open source analyses | | |
+| Network security assessments | | |
+| Gap analyses | | |
+| Physical security reviews | | |
+| Questionnaires and scanning software solutions | | |
+| Source code reviews where feasible | | |
+| Scenario-based tests | `chaos`, `dr` | `failover`, `drill`, `restore`, `backup`, `gameday`, `tabletop` |
+| Compatibility testing | | |
+| Performance testing | `performance` (or `load`), `robustness` | |
+| End-to-end testing | | |
+| Penetration testing | | `pentest`, `tlpt` |
+
+An empty row is left to other tools. A manual record counts only when
+`manual_kinds` counts its type as a test. The DORA view and the R2
+evidence pack show how many runs and records each type has. It is a
+view, not a score. See
+[Test types of Art. 25(1)](../guides/dora-score.md#test-types-of-art-251).
+
 ## Next
 
 - [Regulations and standards](regulations.md): which kind of test gives
