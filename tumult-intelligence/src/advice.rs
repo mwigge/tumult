@@ -3,13 +3,19 @@
 //! stale experiment, ranked in that order. A store with no runs gets one
 //! item: run a first experiment.
 
+use std::collections::HashMap;
+use std::path::PathBuf;
+
 use indexmap::IndexMap;
 use tumult_authoring::{
-    build_experiment_toon, documented_args, encode_experiment, AuthoringError, ProbeSpec,
-    ScaffoldRequest,
+    build_experiment_unvalidated, encode_experiment, AuthoringError, ProbeSpec, ScaffoldRequest,
 };
+use tumult_core::engine::validate_experiment;
+use tumult_core::types::{Activity, Provider};
+use tumult_plugin::discovery::DiscoveredPlugin;
 
 use crate::findings::{Failing, Findings, Gap, Stale, STALE_AFTER_DAYS};
+use crate::script_args::{read_script_arguments, ScriptArgument};
 use crate::types::RecommendationItem;
 
 /// What to check before an item that injects a fault.
@@ -18,9 +24,13 @@ const PRECONDITIONS: [&str; 2] = [
     "Run during an approved resilience testing window.",
 ];
 
-/// The target a draft names until the operator sets the real one. It is
-/// the default target of `tumult new`.
+/// The target a draft names, and the value it gives each argument its
+/// script needs, until the operator sets the real one. It is the default
+/// target of `tumult new`.
 const DRAFT_TARGET: &str = "demo-target";
+
+/// The end of the next step of a gap.
+const CHECK_AND_RUN: &str = "Check it with `tumult validate`, then run it with `tumult run`.";
 
 /// The items for a store and the notes they leave.
 #[derive(Debug, Default)]
@@ -33,6 +43,7 @@ pub(crate) struct Advice {
 /// suggests a new experiment carries a draft of it in TOON.
 pub(crate) fn advice(findings: &Findings, include_draft: bool) -> Advice {
     let mut advice = Advice::default();
+    advice.notes.extend(findings.catalog_hint.clone());
     if findings.runs == 0 {
         let draft = advice.draft(include_draft, "a first experiment", || {
             encode_experiment(&tumult_authoring::starter()?)
@@ -41,8 +52,9 @@ pub(crate) fn advice(findings: &Findings, include_draft: bool) -> Advice {
         return advice.ranked();
     }
     for gap in &findings.gaps {
-        let draft = advice.draft(include_draft, &gap.plugin, || gap_draft(gap));
-        advice.items.push(coverage_gap(gap, draft));
+        let reads = Reads::of(gap);
+        let draft = advice.draft(include_draft, &gap.plugin, || gap_draft(gap, &reads));
+        advice.items.push(coverage_gap(gap, &reads, draft));
     }
     advice.items.extend(findings.failing.iter().map(failing));
     advice.items.extend(findings.stale.iter().map(stale));
@@ -58,11 +70,11 @@ pub(crate) fn advice(findings: &Findings, include_draft: bool) -> Advice {
 impl Advice {
     /// The draft `build` makes when drafts are on. A draft that cannot be
     /// built is left out, and a note says why.
-    fn draft(
+    fn draft<E: std::fmt::Display>(
         &mut self,
         include_draft: bool,
         subject: &str,
-        build: impl FnOnce() -> Result<String, AuthoringError>,
+        build: impl FnOnce() -> Result<String, E>,
     ) -> Option<String> {
         if !include_draft {
             return None;
@@ -111,39 +123,177 @@ fn first_run(draft: Option<String>) -> RecommendationItem {
     }
 }
 
+/// What the step of the first untested action of a gap can set.
+enum Reads<'a> {
+    /// A native plugin: it lists no arguments.
+    Native,
+    /// The script of the action could not be read, and why.
+    Unreadable(String),
+    /// The script plugin and the arguments the script of the action reads.
+    Script(&'a DiscoveredPlugin, Vec<ScriptArgument>),
+}
+
+impl<'a> Reads<'a> {
+    fn of(gap: &'a Gap) -> Self {
+        let Some(found) = &gap.script else {
+            return Self::Native;
+        };
+        match arguments_of(found, first_action(gap)) {
+            Ok(arguments) => Self::Script(found, arguments),
+            Err(why) => Self::Unreadable(why),
+        }
+    }
+}
+
+/// The path of the script that `found` names for `action`.
+fn script_path(found: &DiscoveredPlugin, action: &str) -> Option<PathBuf> {
+    found
+        .manifest
+        .actions
+        .iter()
+        .find(|candidate| candidate.name == action)
+        .map(|candidate| found.root.join(&candidate.script))
+}
+
+/// The arguments the script that `found` names for `action` reads.
+fn arguments_of(found: &DiscoveredPlugin, action: &str) -> Result<Vec<ScriptArgument>, String> {
+    let Some(path) = script_path(found, action) else {
+        return Err(format!(
+            "{} names no script for {action}",
+            found.manifest.name
+        ));
+    };
+    read_script_arguments(&path)
+        .map_err(|e| format!("its script {} could not be read: {e}", path.display()))
+}
+
 /// A draft that injects the first untested action of `gap`, built by the
-/// code of `tumult new`.
-fn gap_draft(gap: &Gap) -> Result<String, AuthoringError> {
+/// code of `tumult new`. Each step sets only the arguments its script
+/// reads: the ones it needs, at [`DRAFT_TARGET`]. A rollback the plugin
+/// does not list is left out.
+fn gap_draft(gap: &Gap, reads: &Reads<'_>) -> Result<String, String> {
+    let (found, arguments) = match reads {
+        Reads::Script(found, arguments) => (*found, arguments),
+        Reads::Native => {
+            return Err(
+                "a native plugin lists no arguments, so a draft could not name its target"
+                    .to_string(),
+            )
+        }
+        Reads::Unreadable(why) => return Err(why.clone()),
+    };
     let action = first_action(gap);
-    build_experiment_toon(&ScaffoldRequest {
+    let mut experiment = build_experiment_unvalidated(&ScaffoldRequest {
         title: format!("Test {action} of {}", gap.plugin),
         plugin: gap.plugin.clone(),
         action: action.to_string(),
         args: IndexMap::new(),
         target: DRAFT_TARGET.to_string(),
         probe: ProbeSpec::default_for(DRAFT_TARGET),
-    })
+    });
+    let set = draft_values(arguments, &HashMap::new());
+    for step in &mut experiment.method {
+        set_arguments(step, set.clone());
+    }
+    let mut rollbacks = Vec::new();
+    for mut step in std::mem::take(&mut experiment.rollbacks) {
+        let Some(path) = script_function(&step).and_then(|undo| script_path(found, undo)) else {
+            continue;
+        };
+        let undo = read_script_arguments(&path)
+            .map_err(|e| format!("its script {} could not be read: {e}", path.display()))?;
+        set_arguments(&mut step, draft_values(&undo, &set));
+        rollbacks.push(step);
+    }
+    experiment.rollbacks = rollbacks;
+    validate_experiment(&experiment)
+        .map_err(|e| AuthoringError::Validation(e.to_string()).to_string())?;
+    encode_experiment(&experiment).map_err(|e| e.to_string())
+}
+
+/// The values a draft step sets: [`DRAFT_TARGET`] for each argument of
+/// `arguments` that the script needs or that `set` already holds.
+fn draft_values(
+    arguments: &[ScriptArgument],
+    set: &HashMap<String, serde_json::Value>,
+) -> HashMap<String, serde_json::Value> {
+    arguments
+        .iter()
+        .filter(|argument| argument.required || set.contains_key(&argument.name))
+        .map(|argument| (argument.name.clone(), DRAFT_TARGET.into()))
+        .collect()
+}
+
+/// The function of a script step.
+fn script_function(step: &Activity) -> Option<&str> {
+    match &step.provider {
+        Provider::Script { function, .. } => Some(function),
+        _ => None,
+    }
+}
+
+/// Make `values` the arguments of a script step.
+fn set_arguments(step: &mut Activity, values: HashMap<String, serde_json::Value>) {
+    if let Provider::Script { arguments, .. } = &mut step.provider {
+        *arguments = values;
+    }
 }
 
 fn first_action(gap: &Gap) -> &str {
     gap.actions.first().map_or("", String::as_str)
 }
 
-/// The arguments the action of `gap` needs besides its target, as words
-/// for the next step: empty, or ` and a, b`.
-fn needed_args(gap: &Gap) -> String {
-    let needed: Vec<String> = documented_args(&gap.plugin, first_action(gap))
-        .into_iter()
-        .filter(|arg| arg.required && arg.name != "target")
-        .map(|arg| arg.name)
-        .collect();
-    if needed.is_empty() {
-        return String::new();
+/// The next step of `gap`: the arguments its script reads, and which of
+/// them to set.
+fn next_step(gap: &Gap, reads: &Reads<'_>) -> String {
+    let opening = format!(
+        "Write an experiment that injects {} {}",
+        gap.plugin,
+        first_action(gap)
+    );
+    let arguments = match reads {
+        Reads::Native => {
+            return format!(
+                "{opening} with a native step. A native plugin lists no arguments: its page \
+                 in the plugin docs names them. {CHECK_AND_RUN}"
+            )
+        }
+        Reads::Unreadable(_) => {
+            return format!(
+                "{opening}. Its script could not be read, so this names no argument. \
+                 {CHECK_AND_RUN}"
+            )
+        }
+        Reads::Script(_, arguments) => arguments,
+    };
+    if arguments.is_empty() {
+        return format!(
+            "{opening}. Its script runs on the host that runs tumult and reads no argument. \
+             {CHECK_AND_RUN}"
+        );
     }
-    format!(" and {}", needed.join(", "))
+    let all = names(arguments.iter());
+    let needed = names(arguments.iter().filter(|argument| argument.required));
+    let set = if needed.is_empty() {
+        "With none set, it uses the defaults of the script.".to_string()
+    } else {
+        format!("Set {needed}: the draft gives each the value {DRAFT_TARGET}.")
+    };
+    format!(
+        "{opening}. Its script runs on the host that runs tumult and reads {all}. {set} \
+         {CHECK_AND_RUN}"
+    )
 }
 
-fn coverage_gap(gap: &Gap, draft: Option<String>) -> RecommendationItem {
+/// The names of `arguments`, joined with commas.
+fn names<'a>(arguments: impl Iterator<Item = &'a ScriptArgument>) -> String {
+    arguments
+        .map(|argument| argument.name.as_str())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn coverage_gap(gap: &Gap, reads: &Reads<'_>, draft: Option<String>) -> RecommendationItem {
     let plugin = &gap.plugin;
     RecommendationItem {
         rank: 0,
@@ -160,12 +310,7 @@ fn coverage_gap(gap: &Gap, draft: Option<String>) -> RecommendationItem {
         )),
         kind: "coverage_gap".to_string(),
         subject: Some(plugin.clone()),
-        next_step: format!(
-            "Write an experiment that injects {plugin} {}, set its target{}, check it with \
-             `tumult validate`, then run it with `tumult run`.",
-            first_action(gap),
-            needed_args(gap)
-        ),
+        next_step: next_step(gap, reads),
         draft_toon: draft,
     }
 }

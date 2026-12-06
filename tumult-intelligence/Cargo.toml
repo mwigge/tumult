@@ -16,6 +16,8 @@ tumult-lake = { path = "../tumult-lake" }
 tumult-core = { path = "../tumult-core" }
 tumult-graph = { path = "../tumult-graph" }
 tumult-plugin = { path = "../tumult-plugin" }
+# The native plugins of the runner, for the fault catalog.
+tumult-exec = { path = "../tumult-exec" }
 tumult-query = { path = "../tumult-query" }
 # Draft experiments: the starter and the builder of `tumult new`.
 tumult-authoring = { path = "../tumult-authoring" }
