@@ -136,7 +136,7 @@ impl NativeExecutor for NetExecutor {
 /// handshake time in milliseconds.
 async fn probe(function: &str, args: &NativeArgs) -> Result<String, NativeError> {
     let host = arg_str(args, "host")?;
-    let port = arg_num::<u16>(args, "port").ok_or_else(|| NativeError::MissingArgument {
+    let port = arg_num::<u16>(args, "port")?.ok_or_else(|| NativeError::MissingArgument {
         argument: "port".to_string(),
     })?;
     if function == "reachable" {
@@ -225,7 +225,7 @@ mod tests {
         let args = NativeArgs::from([("host".into(), serde_json::json!("127.0.0.1"))]);
         for probe in ["reachable", "measured_latency"] {
             let err = NetExecutor.execute(probe, &args).await.unwrap_err();
-            assert_eq!(err.to_string(), "missing or invalid argument: port");
+            assert_eq!(err.to_string(), "missing argument: port");
         }
     }
 
@@ -234,7 +234,7 @@ mod tests {
         let args = NativeArgs::from([("port".into(), serde_json::json!(80))]);
         for probe in ["reachable", "measured_latency"] {
             let err = NetExecutor.execute(probe, &args).await.unwrap_err();
-            assert_eq!(err.to_string(), "missing or invalid argument: host");
+            assert_eq!(err.to_string(), "missing argument: host");
         }
     }
 
