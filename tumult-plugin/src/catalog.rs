@@ -62,7 +62,11 @@ impl FaultCatalog {
             let Some(plugin) = native.get(name) else {
                 continue;
             };
+            // A probe only reads: it is not a fault.
             for function in plugin.functions() {
+                if plugin.is_probe(function) {
+                    continue;
+                }
                 add(name, function);
             }
         }
@@ -138,6 +142,32 @@ mod tests {
 
         async fn execute(&self, function: &str, _: &NativeArgs) -> Result<String, NativeError> {
             Err(NativeError::unknown_function(self.0, function, self.1))
+        }
+    }
+
+    /// A native plugin with one action and one probe.
+    struct Probing;
+
+    #[async_trait::async_trait(?Send)]
+    impl NativeExecutor for Probing {
+        fn name(&self) -> &'static str {
+            "tumult-probing"
+        }
+
+        fn functions(&self) -> &'static [&'static str] {
+            &["is_up", "break_it"]
+        }
+
+        fn probes(&self) -> &'static [&'static str] {
+            &["is_up"]
+        }
+
+        async fn execute(&self, function: &str, _: &NativeArgs) -> Result<String, NativeError> {
+            Err(NativeError::unknown_function(
+                self.name(),
+                function,
+                self.functions(),
+            ))
         }
     }
 
@@ -220,6 +250,19 @@ mod tests {
             ]
         );
         assert_eq!(catalog.script_plugins, 2);
+    }
+
+    #[test]
+    fn a_native_probe_is_not_a_fault() {
+        let mut native = natives(&[("tumult-plain", &["inject"])]);
+        native.register(Box::new(Probing));
+
+        let catalog = FaultCatalog::new(found(&[], &[]), paths(), &native);
+
+        assert_eq!(
+            pairs(&catalog),
+            vec![("tumult-plain", "inject"), ("tumult-probing", "break_it")]
+        );
     }
 
     #[test]

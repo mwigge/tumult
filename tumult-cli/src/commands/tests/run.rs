@@ -461,6 +461,141 @@ fn discover_filter_matches_native_plugin() {
     assert!(output.contains("- execute"));
 }
 
+/// A script plugin with one action and one probe.
+fn example_plugin(name: &str) -> tumult_plugin::manifest::ScriptPluginManifest {
+    tumult_plugin::manifest::ScriptPluginManifest {
+        name: name.into(),
+        version: "1.0.0".into(),
+        description: "a plugin of the test".into(),
+        actions: vec![tumult_plugin::manifest::ScriptAction {
+            name: "break-thing".into(),
+            script: "actions/break-thing.sh".into(),
+            description: "Break the thing".into(),
+        }],
+        probes: vec![tumult_plugin::manifest::ScriptProbe {
+            name: "thing-is-up".into(),
+            script: "probes/thing-is-up.sh".into(),
+            description: "Say if the thing is up".into(),
+        }],
+    }
+}
+
+/// The lines under the `header` line of `output`, up to the next blank line.
+fn section<'a>(output: &'a str, header: &str) -> Vec<&'a str> {
+    output
+        .lines()
+        .skip_while(|line| !line.starts_with(header))
+        .skip(1)
+        .take_while(|line| !line.trim().is_empty())
+        .map(str::trim)
+        .collect()
+}
+
+#[test]
+fn discover_lists_each_probe_as_a_probe_and_each_action_as_an_action() {
+    let mut registry = tumult_plugin::registry::PluginRegistry::new();
+    registry.register_script(example_plugin("tumult-example"));
+
+    let output = render_discover(None, &registry, native_registry()).unwrap();
+
+    let actions = section(&output, "Actions: ");
+    let probes = section(&output, "Probes: ");
+    assert!(actions.contains(&"tumult-example::break-thing"), "{output}");
+    assert!(
+        actions.contains(&"tumult-kubernetes::delete_pod"),
+        "{output}"
+    );
+    assert!(probes.contains(&"tumult-example::thing-is-up"), "{output}");
+    assert!(
+        probes.contains(&"tumult-kubernetes::pod_is_ready"),
+        "{output}"
+    );
+    assert!(probes.contains(&"tumult-net::reachable"), "{output}");
+    assert!(
+        !actions.contains(&"tumult-example::thing-is-up"),
+        "{output}"
+    );
+    assert!(
+        !actions.contains(&"tumult-kubernetes::pod_is_ready"),
+        "{output}"
+    );
+    assert!(output.contains(&format!("Actions: {}\n", actions.len())));
+    assert!(output.contains(&format!("Probes: {}\n", probes.len())));
+}
+
+#[test]
+fn discover_of_one_script_plugin_shows_its_actions_and_probes_with_descriptions() {
+    let mut registry = tumult_plugin::registry::PluginRegistry::new();
+    registry.register_script(example_plugin("tumult-example"));
+
+    let output = render_discover(Some("tumult-example"), &registry, native_registry()).unwrap();
+
+    assert_eq!(
+        section(&output, "Actions:"),
+        ["- break-thing: Break the thing"]
+    );
+    assert_eq!(
+        section(&output, "Probes:"),
+        ["- thing-is-up: Say if the thing is up"]
+    );
+}
+
+#[test]
+fn discover_of_one_native_plugin_splits_its_actions_and_probes() {
+    let registry = tumult_plugin::registry::PluginRegistry::new();
+
+    let output = render_discover(Some("tumult-kubernetes"), &registry, native_registry()).unwrap();
+
+    let actions = section(&output, "Actions:");
+    let probes = section(&output, "Probes:");
+    assert!(actions.contains(&"- delete_pod"), "{output}");
+    assert!(!actions.contains(&"- pod_is_ready"), "{output}");
+    assert!(probes.contains(&"- pod_is_ready"), "{output}");
+    assert!(!probes.contains(&"- delete_pod"), "{output}");
+}
+
+#[test]
+fn discover_of_an_unknown_plugin_lists_the_known_names() {
+    let mut registry = tumult_plugin::registry::PluginRegistry::new();
+    registry.register_script(example_plugin("tumult-example"));
+
+    let err = render_discover(Some("tumult-db"), &registry, native_registry()).unwrap_err();
+
+    let message = err.to_string();
+    assert!(
+        message.starts_with("plugin 'tumult-db' not found. Discovered 6 plugin(s): "),
+        "{message}"
+    );
+    assert!(
+        message.contains("tumult-cloud, tumult-example, tumult-kubernetes"),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_script_plugin_with_the_name_of_a_native_plugin_gets_one_warning() {
+    let found = [
+        tumult_plugin::discovery::DiscoveredPlugin {
+            root: "/plugins/tumult-ssh".into(),
+            manifest: example_plugin("tumult-ssh"),
+        },
+        tumult_plugin::discovery::DiscoveredPlugin {
+            root: "/plugins/tumult-example".into(),
+            manifest: example_plugin("tumult-example"),
+        },
+    ];
+
+    let warnings = super::super::validate::native_name_warnings(&found, native_registry());
+
+    assert_eq!(
+        warnings,
+        [
+            "script plugin 'tumult-ssh' at /plugins/tumult-ssh has the name of a native plugin; \
+          plugin names must be unique, so rename it"
+        ]
+    );
+}
+
 // ── cmd_init tests ────────────────────────────────────────
 
 #[test]
