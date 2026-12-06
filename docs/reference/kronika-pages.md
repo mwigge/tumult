@@ -520,7 +520,7 @@ When the API refuses a change, the page shows the reason the API gives.
   `GET /api/manual/plans/{id}/audit/verify`.
 - `GET /api/manual/experiments?status=` takes `draft`, `submitted`,
   `verified` or `rejected`. Any other status is a 400 that lists them, as a
-  bad `state` is on `GET /api/runs`. An empty status lists every record.
+  bad `state` of the run list is. An empty status lists every record.
 
 #### Record a DR exercise
 
@@ -1006,8 +1006,8 @@ owner and the reviewer to sign.
 
 One critical or important function in one calendar year, for the
 management body (DORA Art. 13(5), RTS 2024/1774 Art. 25). The year runs
-from 1 January to 31 December, in UTC, and the report counts what
-`GET /api/dora?year=` counts.
+from 1 January to 31 December, in UTC, and the report counts what the
+DORA score counts for that year (the `year` parameter of `/api/dora`).
 
 ![A testing year report](../images/3.0/screenshots/report-testing-year.png)
 
