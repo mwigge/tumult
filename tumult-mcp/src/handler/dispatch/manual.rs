@@ -15,17 +15,21 @@ use crate::handler::schema::{
     ManualActionArg, ManualCreateDraftTool, ManualGetTool, ManualListTool, ManualPlansListTool,
     ManualStepArg, ManualTesterArg,
 };
-use crate::handler::Role;
+use crate::handler::{Role, TumultHandler};
 use crate::tools;
 
-use super::{parse_args, store_path_for, validate_page, Dispatched, ToolOutput};
+use super::{parse_args, validate_page, Dispatched, ToolOutput};
 
 /// Dispatch `tumult_manual_list`: the records the filters let through, one
 /// page of them. A viewer reads the store of the server.
-pub(super) fn manual_list(params: &CallToolRequestParams, role: Option<Role>) -> Dispatched {
+pub(super) fn manual_list(
+    handler: &TumultHandler,
+    params: &CallToolRequestParams,
+    role: Option<Role>,
+) -> Dispatched {
     let args: ManualListTool = parse_args(params)?;
     let (limit, offset) = validate_page(args.limit, args.offset)?;
-    let store_path = store_path_for(role, &args.store_path);
+    let store_path = handler.store_path_for(role, &args.store_path)?;
     let filter = match list_filter(args) {
         Ok(filter) => filter,
         Err(why) => return Ok(Err(ToolError::InvalidInput(why))),
@@ -37,9 +41,13 @@ pub(super) fn manual_list(params: &CallToolRequestParams, role: Option<Role>) ->
 }
 
 /// Dispatch `tumult_manual_get`: one record with everything it holds.
-pub(super) fn manual_get(params: &CallToolRequestParams, role: Option<Role>) -> Dispatched {
+pub(super) fn manual_get(
+    handler: &TumultHandler,
+    params: &CallToolRequestParams,
+    role: Option<Role>,
+) -> Dispatched {
     let args: ManualGetTool = parse_args(params)?;
-    let store_path = store_path_for(role, &args.store_path);
+    let store_path = handler.store_path_for(role, &args.store_path)?;
     Ok(
         tokio::task::block_in_place(|| tools::manual_get(&store_path, &args.id))
             .map(ToolOutput::from),
@@ -48,9 +56,12 @@ pub(super) fn manual_get(params: &CallToolRequestParams, role: Option<Role>) -> 
 
 /// Dispatch `tumult_manual_create_draft`: write the body as a draft. The
 /// caller is an operator; a viewer never gets here.
-pub(super) fn manual_create_draft(params: &CallToolRequestParams) -> Dispatched {
+pub(super) fn manual_create_draft(
+    handler: &TumultHandler,
+    params: &CallToolRequestParams,
+) -> Dispatched {
     let args: ManualCreateDraftTool = parse_args(params)?;
-    let store_path = args.store_path.clone();
+    let store_path = handler.confined_store_path(&args.store_path)?;
     let draft = match new_record(args) {
         Ok(draft) => draft,
         Err(e) => return Ok(Err(ToolError::InvalidInput(e.to_string()))),
@@ -63,10 +74,14 @@ pub(super) fn manual_create_draft(params: &CallToolRequestParams) -> Dispatched 
 
 /// Dispatch `tumult_manual_plans_list`: the plans the filters let through,
 /// one page of them.
-pub(super) fn manual_plans_list(params: &CallToolRequestParams, role: Option<Role>) -> Dispatched {
+pub(super) fn manual_plans_list(
+    handler: &TumultHandler,
+    params: &CallToolRequestParams,
+    role: Option<Role>,
+) -> Dispatched {
     let args: ManualPlansListTool = parse_args(params)?;
     let (limit, offset) = validate_page(args.limit, args.offset)?;
-    let store_path = store_path_for(role, &args.store_path);
+    let store_path = handler.store_path_for(role, &args.store_path)?;
     let filter = PlanFilter {
         status: args.status,
         target_system: args.target,

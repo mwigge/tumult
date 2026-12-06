@@ -96,8 +96,10 @@ fn collect_toon_files(
         if path.extension().and_then(|e| e.to_str()) != Some("toon") {
             continue;
         }
+        if toon_kind(&path) != ToonKind::Experiment {
+            continue;
+        }
 
-        // Try to extract the title field; skip files that aren't experiments.
         let Ok(content) = std::fs::read_to_string(&path) else {
             continue;
         };
@@ -124,6 +126,46 @@ fn collect_toon_files(
     }
 
     Ok(())
+}
+
+/// What a `.toon` file of the workspace holds. The list tools and
+/// `resources/list` tell the kinds apart with [`toon_kind`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ToonKind {
+    /// The journal of a run.
+    Journal,
+    /// An experiment definition.
+    Experiment,
+    /// A `GameDay` campaign.
+    Gameday,
+}
+
+/// The kind of the `.toon` file at `path`. `.gameday.toon` wins on the file
+/// name; otherwise journals are recognized by their `experiment_title:`
+/// field before experiments are recognized by `title:` (a journal may embed
+/// nested hypothesis `title:` lines), and unreadable or ambiguous files
+/// fall back to journal.
+pub(crate) fn toon_kind(path: &Path) -> ToonKind {
+    if path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .is_some_and(|s| s.ends_with(".gameday"))
+    {
+        return ToonKind::Gameday;
+    }
+    let Ok(content) = std::fs::read_to_string(path) else {
+        return ToonKind::Journal;
+    };
+    if content
+        .lines()
+        .any(|line| line.trim_start().starts_with("experiment_title:"))
+    {
+        return ToonKind::Journal;
+    }
+    if extract_title(&content).is_some() {
+        return ToonKind::Experiment;
+    }
+    ToonKind::Journal
 }
 
 /// Extract the `title` field from a TOON file's raw text content.

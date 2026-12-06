@@ -1,11 +1,11 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 
 use tumult_core::controls::{ControlRegistry, ProviderControl};
 use tumult_core::engine::{
-    apply_template_vars, build_config_env, build_secret_env, flatten_secrets, parse_experiment,
-    resolve_config, resolve_secrets, validate_experiment,
+    apply_template_vars, build_config_env, build_secret_env, flatten_secrets, resolve_config,
+    resolve_secrets, validate_experiment,
 };
 use tumult_core::execution::RollbackStrategy;
 use tumult_core::journal::{encode_journal, ExistingJournal, JournalError, JournalOutput};
@@ -14,16 +14,27 @@ use tumult_core::types::{Experiment, ExperimentStatus, Journal, RecoveryConfig};
 
 use tumult_exec::ProviderExecutor;
 
-use tumult_otel::logging::sanitize_url;
+use tumult_otel::logging::{err, sanitize_url};
 
 use super::events::{self, EnvKey};
-use super::print_dry_run;
 use super::LoadOverride;
+use super::{check_experiment, print_dry_run, read_experiment};
 
 /// The error of a run that wrote its journal and did not complete.
 #[derive(Debug, thiserror::Error)]
 #[error("experiment finished with status: {0:?}")]
 pub struct NotCompleted(pub ExperimentStatus);
+
+/// The error of a run that was meant to be stored and was not. Its journal
+/// was written all the same.
+#[derive(Debug, thiserror::Error)]
+#[error("the run was not stored: {reason}. Its journal is at {}", .journal.display())]
+pub struct NotStored {
+    /// Why no store took the run, with the causes.
+    reason: String,
+    /// Where the journal of the run is.
+    journal: PathBuf,
+}
 
 /// What `tumult run` can do about a journal that is already there.
 const RUN_WAYS_OUT: &str = "pass --force to overwrite, or choose a different --journal-path";
@@ -92,47 +103,7 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
     target_version: Option<&str>,
     recovery_window_s: Option<f64>,
 ) -> Result<()> {
-    // S-C3: File size limit before deserialization (10MB max)
-    let file_size = tokio::fs::metadata(experiment_path)
-        .await
-        .map_or(0, |m| m.len());
-    if file_size > 10 * 1024 * 1024 {
-        bail!(
-            "experiment file too large ({} bytes, max 10MB): {}",
-            file_size,
-            experiment_path.display()
-        );
-    }
-
-    let content = tokio::fs::read_to_string(experiment_path)
-        .await
-        .with_context(|| {
-            format!(
-                "failed to read experiment file: {}",
-                experiment_path.display()
-            )
-        })?;
-
-    let experiment = parse_experiment(&content)
-        .with_context(|| format!("failed to parse experiment: {}", experiment_path.display()))?;
-
-    // Resolve configuration and secrets first: the resolved values feed both
-    // template substitution (${config.*} / ${secrets.*}) and the subprocess
-    // env injection below. A missing env var or secret file is fatal here,
-    // before anything executes.
-    let config = resolve_config(&experiment.configuration)?;
-    let secrets = resolve_secrets(&experiment.secrets)?;
-    let secrets_flat = flatten_secrets(&secrets);
-
-    // Apply template substitution when any placeholder source exists: --var
-    // values plus the ${config.<name>} / ${secrets.<group>.<key>} namespaces.
-    // $${...} escapes to a literal ${...} for shell-style text.
-    let mut experiment = if vars.is_empty() && config.is_empty() && secrets_flat.is_empty() {
-        experiment
-    } else {
-        apply_template_vars(&experiment, &vars, &config, &secrets_flat)
-            .with_context(|| "failed to apply template variables to experiment")?
-    };
+    let mut experiment = read_experiment(experiment_path)?;
 
     super::target_version::declare(&mut experiment, target_version)?;
     // Apply load override from CLI flags, or use experiment's load config.
@@ -150,6 +121,27 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
             .get_or_insert_with(RecoveryConfig::default)
             .window_s = window_s;
     }
+    // Every check of `tumult validate`, with its words, before any step.
+    check_experiment(&experiment, &vars)?;
+
+    // Resolve configuration and secrets: the resolved values feed both
+    // template substitution (${config.*} / ${secrets.*}) and the subprocess
+    // env injection below. A missing env var or secret file is fatal here,
+    // before anything executes.
+    let config = resolve_config(&experiment.configuration)?;
+    let secrets = resolve_secrets(&experiment.secrets)?;
+    let secrets_flat = flatten_secrets(&secrets);
+
+    // Apply template substitution when any placeholder source exists: --var
+    // values plus the ${config.<name>} / ${secrets.<group>.<key>} namespaces.
+    // $${...} escapes to a literal ${...} for shell-style text.
+    let experiment = if vars.is_empty() && config.is_empty() && secrets_flat.is_empty() {
+        experiment
+    } else {
+        apply_template_vars(&experiment, &vars, &config, &secrets_flat)
+            .with_context(|| "failed to apply template variables to experiment")?
+    };
+    // The values filled in must hold as well.
     validate_experiment(&experiment)?;
 
     if dry_run {
@@ -263,27 +255,56 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
         super::report::journal_sha256(encoded.as_bytes())
     );
 
-    // Auto-ingest into persistent analytics store
-    if auto_ingest && baseline_mode != tumult_core::runner::BaselineMode::Only {
-        match auto_ingest_journal(&journal, &experiment).await {
-            Ok((true, via)) => crate::outln!(
-                "Ingested into persistent analytics store{}",
-                via.map_or_else(String::new, |url| format!(
-                    " via daemon ({})",
-                    sanitize_url(&url)
-                ))
-            ),
-            Ok((false, _)) => crate::outln!("Already in analytics store (duplicate)"),
-            Err(e) => events::auto_ingest_failed(&e),
-        }
-    }
+    // Auto-ingest into persistent analytics store. A run that was meant to
+    // be stored and was not fails once its status is checked.
+    let not_stored = if auto_ingest && baseline_mode != tumult_core::runner::BaselineMode::Only {
+        store_the_run(&journal, &experiment, journal_path).await
+    } else {
+        None
+    };
 
     // Exit with non-zero if experiment did not complete successfully
     if journal.status != ExperimentStatus::Completed {
         return Err(NotCompleted(journal.status).into());
     }
+    if let Some(not_stored) = not_stored {
+        return Err(not_stored.into());
+    }
 
     Ok(())
+}
+
+/// Stores the journal of the run and says where it went. A run that was
+/// not stored is said in one line on stderr, and returned.
+async fn store_the_run(
+    journal: &Journal,
+    experiment: &Experiment,
+    journal_path: &Path,
+) -> Option<NotStored> {
+    let error = match auto_ingest_journal(journal, experiment).await {
+        Ok((true, via)) => {
+            crate::outln!(
+                "Ingested into persistent analytics store{}",
+                via.map_or_else(String::new, |url| format!(
+                    " via daemon ({})",
+                    sanitize_url(&url)
+                ))
+            );
+            return None;
+        }
+        Ok((false, _)) => {
+            crate::outln!("Already in analytics store (duplicate)");
+            return None;
+        }
+        Err(error) => error,
+    };
+    events::auto_ingest_failed(&error);
+    let not_stored = NotStored {
+        reason: err(&error).to_string(),
+        journal: journal_path.to_path_buf(),
+    };
+    crate::errln!("{not_stored}");
+    Some(not_stored)
 }
 
 /// Env var pointing the CLI at a running tumultd: when set, auto-ingest
@@ -333,6 +354,11 @@ enum DaemonPostError {
     /// directly could double-write if the daemon persisted despite the
     /// error response.
     Rejected(String),
+    /// The journal was not sent: the CA file cannot be used, or TLS
+    /// failed, such as for a daemon certificate the client does not trust.
+    /// A daemon may well be there, so this is final as well: the store is
+    /// not written in its place.
+    NotSent(String),
 }
 
 /// Returns `(ingested, daemon_url)`: `daemon_url` is `Some` when the journal
@@ -363,14 +389,32 @@ async fn auto_ingest_journal(
             Ok(ingested) => return Ok((ingested, Some(base))),
             Err(DaemonPostError::Unreachable(reason)) => {
                 events::daemon_unreachable(&base, &reason);
+                let ingested = ingest_into_the_lake(journal, experiment).with_context(|| {
+                    format!(
+                        "no daemon answered at {}, and the store did not take the journal",
+                        sanitize_url(&base)
+                    )
+                })?;
+                return Ok((ingested, None));
             }
             Err(DaemonPostError::Rejected(reason)) => {
                 bail!("daemon rejected journal import: {reason}");
+            }
+            Err(DaemonPostError::NotSent(reason)) => {
+                bail!(
+                    "the journal was not sent to the daemon at {}: {reason}",
+                    sanitize_url(&base)
+                );
             }
         }
     }
 
     // Default: DuckDB embedded
+    Ok((ingest_into_the_lake(journal, experiment)?, None))
+}
+
+/// Writes the journal into the lake file itself; whether it was new there.
+fn ingest_into_the_lake(journal: &Journal, experiment: &Experiment) -> Result<bool> {
     let db_path = tumult_lake::AnalyticsStore::default_path()
         .context("failed to resolve analytics store path")?;
     let store = tumult_lake::AnalyticsStore::open(&db_path)
@@ -379,7 +423,7 @@ async fn auto_ingest_journal(
 
     emit_store_metrics(&db_path, &store);
 
-    Ok((ingested, None))
+    Ok(ingested)
 }
 
 /// POST `{journal, experiment}` to `{base}/api/import/journal`. The daemon
@@ -392,7 +436,7 @@ async fn post_journal_to_daemon(
 ) -> std::result::Result<bool, DaemonPostError> {
     // A CA file that cannot be used stops the request before it is sent.
     let client = super::daemon_client::client(std::time::Duration::from_secs(3))
-        .map_err(|e| DaemonPostError::Unreachable(format!("{e:#}")))?;
+        .map_err(|e| DaemonPostError::NotSent(format!("{e:#}")))?;
     let url = format!("{}/api/import/journal", base.trim_end_matches('/'));
     let mut request = client
         .post(&url)
@@ -402,7 +446,7 @@ async fn post_journal_to_daemon(
             request = request.bearer_auth(token);
         }
     }
-    let resp = request.send().await.map_err(unreachable)?;
+    let resp = request.send().await.map_err(send_failed)?;
     let status = resp.status();
     let body: serde_json::Value = resp
         .json()
@@ -421,12 +465,19 @@ async fn post_journal_to_daemon(
         .unwrap_or(false))
 }
 
-/// The transport failure behind an unreachable daemon, with its cause chain
-/// and without the request URL: `TUMULT_DAEMON_URL` may carry credentials,
-/// and the caller reports the (sanitised) URL separately. A refused daemon
-/// certificate also says what to do.
-fn unreachable(error: reqwest::Error) -> DaemonPostError {
-    DaemonPostError::Unreachable(super::daemon_client::transport_error(error))
+/// The transport failure behind a request that got no answer, with its
+/// cause chain and without the request URL: `TUMULT_DAEMON_URL` may carry
+/// credentials, and the caller reports the (sanitised) URL separately. A
+/// refused daemon certificate also says what to do. A failure in TLS is
+/// not a daemon that is down: the journal was not sent to a daemon that is
+/// there.
+fn send_failed(error: reqwest::Error) -> DaemonPostError {
+    let in_tls = super::daemon_client::failed_in_tls(&error);
+    let reason = super::daemon_client::transport_error(error);
+    if in_tls {
+        return DaemonPostError::NotSent(reason);
+    }
+    DaemonPostError::Unreachable(reason)
 }
 
 fn emit_store_metrics(db_path: &Path, store: &tumult_lake::AnalyticsStore) {

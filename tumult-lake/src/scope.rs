@@ -29,11 +29,11 @@ pub fn and(predicate: Option<String>) -> String {
     predicate.map_or_else(String::new, |p| format!(" AND {p}"))
 }
 
-/// The key a metric point or a log record names its own environment with,
-/// in its own attributes.
-const OWN_ENVIRONMENT_KEY: &str = "resilience.target.environment";
+/// The key a metric point or a log record names its target environment
+/// with, in its own attributes or in those of its resource.
+const TARGET_ENVIRONMENT_KEY: &str = "resilience.target.environment";
 
-/// The keys the resource of a metric point or a log record names its
+/// The other keys the resource of a metric point or a log record names its
 /// environment with: the OTel key, then its older name.
 const RESOURCE_ENVIRONMENT_KEYS: [&str; 2] =
     ["deployment.environment.name", "deployment.environment"];
@@ -56,8 +56,10 @@ pub fn table_predicate(table: &str, envs: &[String], binds: &mut Binds) -> Optio
 /// The rows of `table` that name one of `envs` as their environment, for a
 /// metric point or a log record. Its environment is the first one it
 /// stores: its own `resilience.target.environment`, in the map `own`, then
-/// the `deployment.environment.name` of its resource, then the older
-/// `deployment.environment`. A row that names none is in no list. `table`
+/// the `resilience.target.environment` of its resource, then the
+/// `deployment.environment.name` of its resource, then the older
+/// `deployment.environment`. This is the order a span takes its
+/// environment in at ingest. A row that names none is in no list. `table`
 /// and `own` are names from the code; the keys and the names in `envs` are
 /// bound in `binds`. `None` when `envs` is empty.
 #[must_use]
@@ -65,10 +67,11 @@ pub fn named_in(table: &str, own: &str, envs: &[String], binds: &mut Binds) -> O
     if envs.is_empty() {
         return None;
     }
-    let mut keys = vec![format!(
-        "map_extract_value({table}.{own}, {})",
-        binds.text(OWN_ENVIRONMENT_KEY)
-    )];
+    let target = binds.text(TARGET_ENVIRONMENT_KEY);
+    let mut keys = vec![
+        format!("map_extract_value({table}.{own}, {target})"),
+        format!("map_extract_value({table}.resource_attrs, {target})"),
+    ];
     keys.extend(RESOURCE_ENVIRONMENT_KEYS.iter().map(|key| {
         format!(
             "map_extract_value({table}.resource_attrs, {})",
@@ -170,6 +173,7 @@ mod tests {
             table_predicate("metric_sums", &envs(&["dev", "staging"]), &mut binds).as_deref(),
             Some(
                 "COALESCE(map_extract_value(metric_sums.attrs, $1), \
+                 map_extract_value(metric_sums.resource_attrs, $1), \
                  map_extract_value(metric_sums.resource_attrs, $2), \
                  map_extract_value(metric_sums.resource_attrs, $3)) IN ($4, $5)"
             )
@@ -193,6 +197,7 @@ mod tests {
             named_in("logs", "log_attrs", &envs(&["prod"]), &mut binds).as_deref(),
             Some(
                 "COALESCE(map_extract_value(logs.log_attrs, $1), \
+                 map_extract_value(logs.resource_attrs, $1), \
                  map_extract_value(logs.resource_attrs, $2), \
                  map_extract_value(logs.resource_attrs, $3)) IN ($4)"
             )

@@ -2,6 +2,7 @@
 // tumultd; vite dev proxies /api to a local daemon).
 
 import { goto } from '$app/navigation';
+import { signInHref } from './return-path';
 import type {
     AdminUser,
     ApiToken,
@@ -73,15 +74,17 @@ import type {
 } from './types';
 
 // A 401 on any non-auth endpoint means the session is gone (or absent) — send
-// the user to /login, unless we are already there. Auth endpoints themselves
-// (login failure, wrong current password) surface their 401 to the caller.
+// the user to /login, unless we are already there. The link carries the page
+// and query the user was on, to go back to after sign in. Auth endpoints
+// themselves (login failure, wrong current password) surface their 401 to the
+// caller.
 function redirectOnUnauthorized(resp: Response, path: string): void {
     if (
         resp.status === 401 &&
         !path.startsWith('/api/auth/') &&
         window.location.pathname !== '/login'
     ) {
-        void goto('/login');
+        void goto(signInHref(window.location));
     }
 }
 

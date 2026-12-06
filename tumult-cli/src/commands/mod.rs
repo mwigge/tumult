@@ -19,6 +19,7 @@ mod mcp;
 mod new;
 mod org;
 mod perf;
+mod query_guard;
 mod recommend;
 mod report;
 mod run;
@@ -41,7 +42,7 @@ pub use manual::{
 pub use perf::{cmd_perf, exit_code_of, PerfArgs, PerfFailOn};
 pub use recommend::{cmd_agents, cmd_recommend, AgentArgs};
 pub use report::cmd_report;
-pub use run::{cmd_run, cmd_run_with_baseline_mode, NotCompleted};
+pub use run::{cmd_run, cmd_run_with_baseline_mode, NotCompleted, NotStored};
 pub use store::{
     cmd_import, cmd_store_backup, cmd_store_export, cmd_store_import_legacy, cmd_store_migrate,
     cmd_store_path, cmd_store_purge, cmd_store_restore, cmd_store_stats,
@@ -81,7 +82,7 @@ pub use validate::{cmd_discover, cmd_validate};
 
 // Crate-internal helpers referenced by sibling submodules via `super::…`.
 pub(crate) use init::print_dry_run;
-pub(crate) use validate::validate_path_no_symlink;
+pub(crate) use validate::{check_experiment, read_experiment, validate_path_no_symlink};
 
 #[cfg(test)]
 pub(crate) use tumult_exec::native_registry;

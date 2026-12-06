@@ -10,7 +10,7 @@ use crate::handler::schema::{
 use crate::handler::{Role, TumultHandler};
 use crate::tools;
 
-use super::{parse_args, store_path_for, Dispatched, ToolOutput};
+use super::{parse_args, Dispatched, ToolOutput};
 
 /// Dispatch `tumult_analyze`: run a SQL query over experiment journals via
 /// embedded `DuckDB`. The journals path is validated against the workspace root.
@@ -23,17 +23,25 @@ pub(super) fn analyze(handler: &TumultHandler, params: &CallToolRequestParams) -
 /// Dispatch `tumult_store_stats`: return persistent analytics store
 /// statistics. Viewer-role callers are pinned to the default store path
 /// (see `store_path_for`).
-pub(super) fn store_stats(params: &CallToolRequestParams, role: Option<Role>) -> Dispatched {
+pub(super) fn store_stats(
+    handler: &TumultHandler,
+    params: &CallToolRequestParams,
+    role: Option<Role>,
+) -> Dispatched {
     let args: StoreStatsTool = parse_args(params)?;
-    let store_path = store_path_for(role, &args.store_path);
+    let store_path = handler.store_path_for(role, &args.store_path)?;
     Ok(tokio::task::block_in_place(|| tools::store_stats(&store_path)).map(ToolOutput::from))
 }
 
 /// Dispatch `tumult_analyze_store`: run a SQL query over the persistent
 /// analytics store. Viewer-role callers are pinned to the default store path.
-pub(super) fn analyze_store(params: &CallToolRequestParams, role: Option<Role>) -> Dispatched {
+pub(super) fn analyze_store(
+    handler: &TumultHandler,
+    params: &CallToolRequestParams,
+    role: Option<Role>,
+) -> Dispatched {
     let args: AnalyzeStoreTool = parse_args(params)?;
-    let store_path = store_path_for(role, &args.store_path);
+    let store_path = handler.store_path_for(role, &args.store_path)?;
     Ok(
         tokio::task::block_in_place(|| tools::analyze_persistent(&store_path, &args.query))
             .map(ToolOutput::from),
@@ -69,9 +77,10 @@ pub(super) fn trend(handler: &TumultHandler, params: &CallToolRequestParams) -> 
 
 /// Dispatch `tumult_coverage`: report which plugins, actions, and targets
 /// have been tested vs available, from the analytics store.
-pub(super) fn coverage(params: &CallToolRequestParams) -> Dispatched {
+pub(super) fn coverage(handler: &TumultHandler, params: &CallToolRequestParams) -> Dispatched {
     let args: CoverageTool = parse_args(params)?;
-    Ok(tokio::task::block_in_place(|| tools::coverage(&args.store_path)).map(ToolOutput::from))
+    let store_path = handler.confined_store_path(&args.store_path)?;
+    Ok(tokio::task::block_in_place(|| tools::coverage(&store_path)).map(ToolOutput::from))
 }
 
 /// Dispatch `tumult_recommend`: recommend what to test next via deterministic
@@ -84,9 +93,10 @@ pub(super) fn recommend(handler: &TumultHandler, params: &CallToolRequestParams)
         .as_deref()
         .map(|p| handler.resolve_output_path(p))
         .transpose()?;
+    let store_path = handler.confined_store_path(&args.store_path)?;
     Ok(tokio::task::block_in_place(|| {
         tools::recommend(&tools::RecommendRequest {
-            store_path: &args.store_path,
+            store_path: &store_path,
             goal: args.goal.as_deref(),
             model: args.model.as_deref(),
             include_draft: args.include_draft,

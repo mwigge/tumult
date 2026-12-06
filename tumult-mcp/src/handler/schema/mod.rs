@@ -37,9 +37,109 @@ pub(crate) fn default_store_path() -> String {
     )
 }
 
+/// `tool` with the `required` list of its input schema cut to the fields a
+/// call to it cannot leave out.
+///
+/// The schema macro marks every field that is not an `Option` as required,
+/// also a field with a serde default. So this asks serde: a field stays
+/// required when the arguments `T` take fail to parse without it. When the
+/// arguments do not parse even with every listed field, every field stays.
+pub(crate) fn with_needed_fields<T: serde::de::DeserializeOwned>(
+    mut tool: rust_mcp_sdk::schema::Tool,
+) -> rust_mcp_sdk::schema::Tool {
+    let listed = tool.input_schema.required.clone();
+    let properties = tool.input_schema.properties.clone().unwrap_or_default();
+    let parses_without = |left_out: &str| {
+        let args: serde_json::Map<String, serde_json::Value> = listed
+            .iter()
+            .filter(|field| field.as_str() != left_out)
+            .map(|field| {
+                let kind = properties
+                    .get(field)
+                    .and_then(|property| property.get("type"))
+                    .and_then(serde_json::Value::as_str);
+                (field.clone(), sample_value(kind))
+            })
+            .collect();
+        serde_json::from_value::<T>(serde_json::Value::Object(args)).is_ok()
+    };
+    tool.input_schema.required = listed
+        .iter()
+        .filter(|field| !parses_without(field))
+        .cloned()
+        .collect();
+    tool
+}
+
+/// A value of the JSON Schema type `kind`, to fill a field with. The macro
+/// types a map, such as the arguments of an action, as `unknown`.
+fn sample_value(kind: Option<&str>) -> serde_json::Value {
+    match kind {
+        Some("integer" | "number") => serde_json::json!(0),
+        Some("boolean") => serde_json::json!(false),
+        Some("array") => serde_json::json!([]),
+        Some("unknown") => serde_json::json!({}),
+        _ => serde_json::json!("x"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Arguments with a field of each JSON type, with and without a default.
+    #[rust_mcp_sdk::macros::mcp_tool(name = "sample_tool", description = "A sample.")]
+    #[derive(Debug, serde::Deserialize, serde::Serialize, rust_mcp_sdk::macros::JsonSchema)]
+    #[serde(deny_unknown_fields)]
+    struct SampleTool {
+        name: String,
+        items: Vec<String>,
+        #[serde(default)]
+        label: String,
+        #[serde(default)]
+        count: u64,
+        #[serde(default)]
+        ratio: f64,
+        #[serde(default)]
+        on: bool,
+        #[serde(default)]
+        tags: Vec<String>,
+        #[serde(default)]
+        labels: std::collections::HashMap<String, String>,
+        note: Option<String>,
+    }
+
+    #[test]
+    fn a_field_with_a_default_is_not_required() {
+        let listed = SampleTool::tool();
+        assert!(
+            listed.input_schema.required.len() > 2,
+            "the macro marks more"
+        );
+
+        let tool = with_needed_fields::<SampleTool>(listed);
+        assert_eq!(tool.input_schema.required, ["name", "items"]);
+    }
+
+    /// Arguments that no filled-in value parses: a field of a closed set.
+    #[rust_mcp_sdk::macros::mcp_tool(name = "closed_tool", description = "A closed set.")]
+    #[derive(Debug, serde::Deserialize, serde::Serialize, rust_mcp_sdk::macros::JsonSchema)]
+    struct ClosedTool {
+        mode: Mode,
+        #[serde(default)]
+        count: u64,
+    }
+
+    #[derive(Debug, serde::Deserialize, serde::Serialize, rust_mcp_sdk::macros::JsonSchema)]
+    enum Mode {
+        On,
+    }
+
+    #[test]
+    fn every_field_stays_required_when_no_filled_in_value_parses() {
+        let tool = with_needed_fields::<ClosedTool>(ClosedTool::tool());
+        assert_eq!(tool.input_schema.required, ["mode", "count"]);
+    }
 
     #[test]
     fn default_store_path_returns_non_empty_string() {
@@ -200,7 +300,7 @@ mod tests {
     fn agentic_smoke_tool_defaults_to_metadata_only_fixture() {
         let args: AgenticSmokeTool = serde_json::from_value(serde_json::json!({})).unwrap();
 
-        assert_eq!(args.adapter, "fake-http");
+        assert_eq!(args.adapter, None);
         assert_eq!(args.scenario, "malformed-json-recovery");
         assert_eq!(args.fault, None);
         assert_eq!(args.contract, None);
@@ -223,7 +323,7 @@ mod tests {
     #[test]
     fn agentic_run_tool_defaults_and_rejects_raw_payload_fields() {
         let args: AgenticRunExperimentTool = serde_json::from_value(serde_json::json!({})).unwrap();
-        assert_eq!(args.adapter, "fake-http");
+        assert_eq!(args.adapter, None);
         assert_eq!(args.scenario, "malformed-json-recovery");
 
         let err = serde_json::from_value::<AgenticRunExperimentTool>(serde_json::json!({

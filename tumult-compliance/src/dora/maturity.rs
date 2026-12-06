@@ -24,7 +24,7 @@
 
 use std::collections::BTreeMap;
 
-use tumult_core::compliance::{Requirement, CORE_WEIGHT_MIN, GATING_WEIGHT};
+use tumult_core::compliance::{requirement_id, Requirement, CORE_WEIGHT_MIN, GATING_WEIGHT};
 use tumult_core::types::discipline;
 
 use super::coverage::{recovery_met, CellState, Ctx, Matrix};
@@ -663,8 +663,13 @@ impl Gate<'_, '_> {
                 continue;
             };
             if rank < 2 {
+                let evidence = if cell.words() == status::INSUFFICIENT {
+                    status::INSUFFICIENT
+                } else {
+                    "no current"
+                };
                 self.failing.push(format!(
-                    "{} has no current evidence for {}",
+                    "{} has {evidence} evidence for {}",
                     req.cite, function.id
                 ));
                 continue;
@@ -752,7 +757,13 @@ impl Gate<'_, '_> {
         let ctx = &self.matrix.ctx;
         let as_of_ns = ctx.inputs.as_of_ns;
         let window = i64::from(ctx.params.test_window_days);
-        let rows = &ctx.params.management_report_rows;
+        // An org file may name a row by an old id of it.
+        let rows: Vec<String> = ctx
+            .params
+            .management_report_rows
+            .iter()
+            .map(|row| requirement_id(row).unwrap_or_else(|| row.clone()))
+            .collect();
         let recorded = ctx.inputs.evidence.iter().any(|e| {
             e.at_ns <= as_of_ns
                 && day_of(as_of_ns) - day_of(e.at_ns) <= window
@@ -845,7 +856,7 @@ impl Gate<'_, '_> {
 fn gating_noun(req: &Requirement) -> &'static str {
     match req.id {
         "rts1774.art40" => "restore-test",
-        "dora.art11.6.switchover" => "switchover-test",
+        "dora.art11.6.sub2" => "switchover-test",
         "dora.art12.6" => "recovery",
         "dora.art25.3" => "planned-test",
         "dora.art26.1" => "threat-led penetration test",
@@ -977,7 +988,7 @@ pub fn assess(matrix: &Matrix<'_>, scope: Scope) -> Maturity {
 mod tests {
     use tumult_core::compliance::EntityProfile;
 
-    use super::super::model::{round2, Evidence, Inputs, Tier};
+    use super::super::model::{round2, Evidence, Inputs, Outcome, Tier};
     use super::super::worked::{bank_a, firm_b, ns};
     use super::*;
 
@@ -1094,7 +1105,7 @@ mod tests {
             gaps,
             [
                 "dora.art8.1",
-                "dora.art11.6b",
+                "dora.art11.6.b",
                 "rts1774.art26",
                 "dora.art28.8"
             ]
@@ -1400,6 +1411,37 @@ mod tests {
         );
     }
 
+    /// The level 3 gate names a gating row below Existing in the words of
+    /// its status: a failed test is insufficient evidence, and no test is
+    /// no current evidence.
+    #[test]
+    fn the_level_3_gate_names_a_failed_test_insufficient_evidence() {
+        let mut inputs = Inputs::empty(ns("2026-11-13"), EntityProfile::full());
+        inputs.functions = vec![Function::new("cif-0001", Tier::Critical)];
+        let mut failed = Evidence::run("run-chaos", "cif-0001", "chaos", ns("2026-11-01"));
+        failed.outcome = Outcome::Failed;
+        inputs.evidence = vec![failed];
+        let params = HouseParams::default();
+        let yearly_test = |inputs: &Inputs| {
+            let matrix = Matrix::build(inputs, &params);
+            let level_3 = assess(&matrix, Scope::Entity).gates[1].clone();
+            level_3
+                .failing
+                .into_iter()
+                .find(|line| line.starts_with("Art. 24(6) "))
+        };
+        assert_eq!(
+            yearly_test(&inputs).as_deref(),
+            Some("Art. 24(6) has insufficient evidence for cif-0001")
+        );
+
+        inputs.evidence.clear();
+        assert_eq!(
+            yearly_test(&inputs).as_deref(),
+            Some("Art. 24(6) has no current evidence for cif-0001")
+        );
+    }
+
     #[test]
     fn an_unknown_pillar_counts_as_zero_and_an_excluded_one_leaves_the_sum() {
         let known = Pillar::Value(80.0);
@@ -1464,6 +1506,45 @@ mod tests {
         };
         assert!(tlpt_fails("pentest"), "a pentest record opened the fact");
         assert!(!tlpt_fails("tlpt"));
+    }
+
+    /// A blocked-by reason names the evidence of the gating row.
+    #[test]
+    fn a_gating_row_is_named_by_its_evidence() {
+        let noun = |id: &str| gating_noun(tumult_core::compliance::requirement(id).unwrap());
+        assert_eq!(noun("dora.art11.6.sub2"), "switchover-test");
+        assert_eq!(noun("dora.art11.6.switchover"), "switchover-test");
+        assert_eq!(noun("rts1774.art40"), "restore-test");
+        assert_eq!(noun("dora.art24.6"), "test");
+    }
+
+    /// An org file may name a house row by an old id. The gate reads it
+    /// as the row of today, which records cite by its id of today.
+    #[test]
+    fn a_house_row_named_by_an_old_id_is_the_row_of_today() {
+        let report_missing = |rows: &[&str]| {
+            let mut inputs = bank_a();
+            for held in &mut inputs.evidence {
+                held.cited.clear();
+            }
+            let at = inputs.as_of_ns - 60 * 86_400_000_000_000;
+            let mut record = Evidence::manual("man-report", &[], "other", at);
+            record.cited = vec!["dora.art11.6.a".to_string()];
+            inputs.evidence.push(record);
+            let params = HouseParams {
+                management_report_rows: rows.iter().map(|r| (*r).to_string()).collect(),
+                ..HouseParams::default()
+            };
+            let matrix = Matrix::build(&inputs, &params);
+            assess(&matrix, Scope::Entity)
+                .gates
+                .iter()
+                .flat_map(|gate| gate.failing.iter())
+                .any(|f| f.contains("management-body report"))
+        };
+        assert!(report_missing(&["dora.art13.5"]));
+        assert!(!report_missing(&["dora.art11.6a"]));
+        assert!(!report_missing(&["dora.art11.6.a"]));
     }
 
     #[test]

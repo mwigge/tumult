@@ -20,7 +20,9 @@
 //!   subtree**, recomputed from the leaves — never an average of child
 //!   means (a one-experiment team must not pull a domain as much as a
 //!   ten-experiment team). Companion coverage = scored / expected leaves.
-//!   A subtree with no scored leaf has no score.
+//!   A subtree with no scored leaf has no score. A target and the
+//!   portfolio of the scorecard take the same rule
+//!   ([`crate::scoring::group_score`]).
 //! * Pending manual records (draft/submitted) and excluded outcomes
 //!   (inconclusive) count toward `expected` but carry no score weight.
 
@@ -502,7 +504,9 @@ impl OrgTree {
     /// Aggregate one node from the full leaf list: score, band, coverage,
     /// weakest member and one level of child rollups (weakest first).
     /// The score is the criticality-weighted mean over ALL scored leaves in
-    /// the subtree — recomputed from leaves, never from child means.
+    /// the subtree — recomputed from leaves, never from child means. It is
+    /// the rule of the compliance score ([`crate::scoring::group_score`]),
+    /// so the company node scores what the portfolio of the scorecard does.
     #[must_use]
     pub fn compute_node(&self, path: &str, leaves: &[ScoredLeaf]) -> Option<OrgNodeScore> {
         let id = self.resolve(path)?;
@@ -510,10 +514,8 @@ impl OrgTree {
     }
 
     fn aggregate(&self, id: usize, leaves: &[ScoredLeaf], with_children: bool) -> OrgNodeScore {
-        let mut sum = 0.0;
-        let mut weights = 0.0;
         let mut total_weight = 0.0;
-        let mut scored = 0usize;
+        let mut scored = Vec::new();
         let mut expected = 0usize;
         let mut weakest: Option<(u32, &str)> = None;
         for leaf in leaves {
@@ -524,15 +526,13 @@ impl OrgTree {
             expected += 1;
             total_weight += weight;
             if let Some(score) = leaf.score {
-                scored += 1;
-                sum += weight * f64::from(score);
-                weights += weight;
+                scored.push((score, weight));
                 if weakest.is_none_or(|(s, _)| score < s) {
                     weakest = Some((score, leaf.name.as_str()));
                 }
             }
         }
-        let score = (weights > 0.0).then(|| sum / weights);
+        let score = crate::scoring::group_score(scored.iter().copied());
         let children = if with_children {
             let mut c: Vec<OrgNodeScore> = self.nodes[id]
                 .children
@@ -563,9 +563,9 @@ impl OrgTree {
             coverage: if expected == 0 {
                 0.0
             } else {
-                scored as f64 / expected as f64
+                scored.len() as f64 / expected as f64
             },
-            scored,
+            scored: scored.len(),
             expected,
             weakest: weakest.map(|(_, n)| n.to_string()),
             weight: total_weight,

@@ -80,8 +80,8 @@ role  = "viewer"            # viewer, operator, approver or admin
 ```
 
 A **viewer** calls the read-only tools; operator, approver and admin call
-every tool. An unknown token is refused, an unknown role stops the start, and
-a broken file refuses every request.
+every tool. An unknown token is refused. An unknown role, or a file that
+cannot be read, stops the start with an error.
 
 ## Deploy
 
