@@ -46,7 +46,7 @@
                     </th>
                     <td class="mono num">{c.count}</td>
                     <td>
-                        <Badge tone={c.count > 0 ? 'ok' : 'neutral'} label={c.source} />
+                        <Badge kind="testtype" value={c.source} />
                     </td>
                 </tr>
             {/each}
