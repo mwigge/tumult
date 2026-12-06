@@ -24,7 +24,10 @@ use crate::ApiState;
 
 /// JSON body: the journal plus its experiment definition when the caller has
 /// it (the definition enriches the `ChaosGraph` with the full
-/// fault/service model).
+/// fault/service model). The run keeps the target the journal records;
+/// the definition gives the target only to a journal that records none.
+/// `tumultd import` stores a journal file the same way, without a
+/// definition.
 #[derive(Debug, Deserialize)]
 pub struct ImportJournalRequest {
     journal: Journal,

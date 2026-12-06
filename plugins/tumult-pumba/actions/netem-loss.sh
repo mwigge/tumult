@@ -26,22 +26,36 @@ PUMBA_IMAGE="${TUMULT_PUMBA_IMAGE:-ghcr.io/alexei-led/pumba:1.6.0@sha256:11ed155
 
 validate_number "TUMULT_LOSS_PCT" "$LOSS_PCT"
 validate_number "TUMULT_CORRELATION" "$CORRELATION"
+validate_duration "TUMULT_DURATION" "$DURATION"
+validate_interface "TUMULT_INTERFACE" "$INTERFACE"
 
-PUMBA_ARGS="-d ${DURATION} netem --interface ${INTERFACE}"
-
-if [ -n "$TARGET_IP" ]; then
-    PUMBA_ARGS="${PUMBA_ARGS} --target ${TARGET_IP}"
+# Optional target: an IP address or a range, such as 10.0.1.0/24.
+if [ -n "${TARGET_IP}" ]; then
+    case "${TARGET_IP}" in
+        *[!0-9a-fA-F.:/]*)
+            echo "error: TUMULT_TARGET_IP contains invalid characters: '${TARGET_IP}'" >&2
+            echo "  allowed: digits, hex letters, '.', ':', '/'" >&2
+            exit 1
+            ;;
+    esac
 fi
 
-PUMBA_ARGS="${PUMBA_ARGS} loss -p ${LOSS_PCT} -c ${CORRELATION}"
+# The pumba argv as discrete quoted words, never one string that splits.
+set -- -d "${DURATION}" netem --interface "${INTERFACE}"
+
+if [ -n "$TARGET_IP" ]; then
+    set -- "$@" --target "${TARGET_IP}"
+fi
+
+set -- "$@" loss -p "${LOSS_PCT}" -c "${CORRELATION}"
 
 if command -v pumba >/dev/null 2>&1; then
-    pumba ${PUMBA_ARGS} "${CONTAINER}" >/dev/null 2>&1
+    pumba "$@" "${CONTAINER}" >/dev/null 2>&1
 else
     DOCKER_SOCK="${DOCKER_HOST:-unix:///var/run/docker.sock}"
     SOCK_PATH="$(echo "$DOCKER_SOCK" | sed 's|unix://||')"
     docker run --rm -v "${SOCK_PATH}:${SOCK_PATH}" -e "DOCKER_HOST=${DOCKER_SOCK}" \
-        "${PUMBA_IMAGE}" ${PUMBA_ARGS} "${CONTAINER}" >/dev/null 2>&1
+        "${PUMBA_IMAGE}" "$@" "${CONTAINER}" >/dev/null 2>&1
 fi
 
 TARGET_IP_JSON="null"

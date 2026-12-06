@@ -104,7 +104,7 @@ describe('a link attached to a record', () => {
 });
 
 describe('a refusal in plain text', () => {
-    it('shows the text, as axum answers a body it cannot read', async () => {
+    it('shows the text, as a proxy or an older daemon answers', async () => {
         const reason =
             'Failed to deserialize the JSON body into the target type: missing field `due_at_ns`';
         answer(422, reason, 'text/plain; charset=utf-8');

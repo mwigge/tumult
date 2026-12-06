@@ -20,6 +20,7 @@
         canStop,
         awaitingTier,
         triggerActor,
+        blockedHint = null,
     }: {
         run: RunRow;
         runId: string;
@@ -27,6 +28,8 @@
         canStop: boolean;
         awaitingTier: string | null;
         triggerActor: string | null;
+        /** Why no approval can release the run, as the API says it; null when one can. */
+        blockedHint?: string | null;
     } = $props();
 
     let confirmingStop = $state(false);
@@ -84,7 +87,11 @@
 {#if awaitingTier && run.state === 'pending_approval'}
     <div class="panel notice" style="margin-bottom: var(--space-4)">
         <span>
-            Awaiting approval (tier {awaitingTier}) — the run starts once the quorum is met.
+            {#if blockedHint}
+                {blockedHint}
+            {:else}
+                Awaiting approval (tier {awaitingTier}) — the run starts once the quorum is met.
+            {/if}
         </span>
         <a href="/approvals">view the approvals queue →</a>
     </div>

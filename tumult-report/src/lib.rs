@@ -549,6 +549,7 @@ mod tests {
         assert!(
             confined.contains(
                 "COALESCE(map_extract_value(metric_sums.attrs, $1), \
+                 map_extract_value(metric_sums.resource_attrs, $1), \
                  map_extract_value(metric_sums.resource_attrs, $2), \
                  map_extract_value(metric_sums.resource_attrs, $3)) IN ($4, $5)"
             ),

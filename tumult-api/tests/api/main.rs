@@ -5,6 +5,7 @@
 //! End-to-end tests for the query API: a seeded store served on an ephemeral
 //! port, every endpoint exercised over HTTP.
 
+mod approval_hints;
 mod ask_llm;
 mod auth_approvals;
 mod authoring;
@@ -17,6 +18,7 @@ mod dr;
 mod dr_reports;
 mod endpoints;
 mod entities;
+mod error_shape;
 mod events;
 mod events_list;
 mod evidence;
@@ -43,7 +45,9 @@ mod query;
 mod real_runs;
 mod recovery;
 mod reports;
+mod reports_page;
 mod risks;
+mod runnable;
 mod runs;
 mod runs_list;
 mod schedules;
