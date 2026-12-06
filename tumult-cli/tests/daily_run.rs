@@ -332,6 +332,23 @@ fn a_gameday_run_warns_once_per_experiment_about_a_window_shorter_than_its_rto()
 }
 
 #[test]
+fn a_value_that_a_var_fills_is_checked_once_filled_before_the_first_step() {
+    let lab = Lab::with_state("ok");
+    let target = "target:\n  system: lab\n  version: \"${ver}\"\n";
+    let method = lab::step("touch", "action", "touch ran");
+    let definition = with_block(&experiment(&method, &heal()), target);
+    std::fs::write(lab.path("mine.toon"), definition).expect("experiment");
+    let too_long = format!("ver={}", "9".repeat(129));
+
+    let output = lab.tumult(&["run", "mine.toon", "--no-ingest", "--var", &too_long]);
+
+    assert_eq!(output.status.code(), Some(1));
+    let error = fatal_error(&output.stderr);
+    assert!(error.contains("a version is at most 128 bytes"), "{error}");
+    assert!(!lab.path("ran").exists(), "no step ran");
+}
+
+#[test]
 fn gameday_analyze_takes_the_journal_file_as_well_as_the_gameday_file() {
     let lab = Lab::with_state("ok");
     write_gameday(&lab, &completing_with_a_long_rto());
