@@ -1546,6 +1546,8 @@ export interface NfrCell {
     threshold: number;
     observed: number | null;
     margin: number | null;
+    /** Whether the run recovered. Absent when the verdict measured no recovery. */
+    recovered?: boolean;
 }
 
 /** `GET /api/posture` */

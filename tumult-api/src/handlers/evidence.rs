@@ -20,27 +20,33 @@ const LOAD_SERIES_PREFIX: &str = "load.";
 
 /// The run itself. One row, or none for a run that left no journal. Its
 /// recovery says whether the probes saw an outage, when it started and when
-/// the target was back: empty for a run stored before 3.0.4.
-const SUMMARY: &str = "\
+/// the target was back: empty for a run stored before 3.0.4. The measured
+/// RTO is read by the rule of the lake for a recovery time.
+fn summary_sql() -> String {
+    format!(
+        "\
 SELECT
     test_kind AS kind,
     started_at_ns,
     ended_at_ns,
-    {
+    {{
         'before_met': hypothesis_before_met,
         'after_met': hypothesis_after_met
-    } AS hypothesis,
-    {
+    }} AS hypothesis,
+    {{
         'rto_target_s': rto_target_s,
-        'rto_measured_s': rto_measured_s,
+        'rto_measured_s': {},
         'rpo_target_s': rpo_target_s,
         'rpo_measured_s': rpo_measured_s,
         'impact_observed': impact_observed,
         'outage_started_at_ns': outage_started_at_ns,
         'recovered_at_ns': recovered_at_ns
-    } AS recovery
+    }} AS recovery
 FROM experiments
-WHERE experiment_id = $1";
+WHERE experiment_id = $1",
+        tumult_lake::measured_recovery_sql("rto_measured_s")
+    )
+}
 
 /// The steps in the order the run took them: the steady state, the method,
 /// the steady state again, the rollbacks.
@@ -68,23 +74,27 @@ ORDER BY
 
 /// The objectives in the order the definition declared them. The verdict
 /// on the RTO says whether the run recovered, and a verdict whose numbers
-/// do not say why it is what it is gives its reason.
-const OBJECTIVES: &str = "\
+/// do not say why it is what it is gives its reason. Their numbers are read
+/// by the rule of the lake for a recovery time.
+fn objectives_sql() -> String {
+    format!(
+        "\
 SELECT
-    nfr_id,
-    kind,
-    metric,
-    operator,
-    threshold,
-    observed,
-    state,
-    margin,
-    criticality,
-    recovered,
-    reason
-FROM nfr_verdicts
-WHERE experiment_id = $1
-ORDER BY rowid";
+    v.nfr_id,
+    v.kind,
+    v.metric,
+    v.operator,
+    v.threshold,
+    {},
+    v.criticality,
+    v.recovered,
+    v.reason
+FROM nfr_verdicts AS v
+WHERE v.experiment_id = $1
+ORDER BY v.rowid",
+        tumult_lake::measured_verdict_sql("v")
+    )
+}
 
 const LOAD: &str = "\
 SELECT
@@ -219,7 +229,7 @@ fn probe_samples(reader: &Reader, experiment_id: &str) -> Result<(Vec<Value>, Va
 /// The evidence of the run `experiment_id`: `null` for a run the lake has
 /// no journal of.
 pub(crate) fn of_run(reader: &Reader, experiment_id: &str) -> Result<Value, String> {
-    let Some(mut evidence) = rows_of_run(reader, SUMMARY, experiment_id, 1)?
+    let Some(mut evidence) = rows_of_run(reader, &summary_sql(), experiment_id, 1)?
         .into_iter()
         .next()
     else {
@@ -227,7 +237,8 @@ pub(crate) fn of_run(reader: &Reader, experiment_id: &str) -> Result<Value, Stri
     };
     let (samples, total) = probe_samples(reader, experiment_id)?;
     evidence["steps"] = rows_of_run(reader, STEPS, experiment_id, MAX_ROWS)?.into();
-    evidence["objectives"] = rows_of_run(reader, OBJECTIVES, experiment_id, MAX_ROWS)?.into();
+    evidence["objectives"] =
+        rows_of_run(reader, &objectives_sql(), experiment_id, MAX_ROWS)?.into();
     evidence["load"] = load(reader, experiment_id)?;
     evidence["probe_samples"] = samples.into();
     evidence["probe_samples_total"] = total;
@@ -238,9 +249,9 @@ pub(crate) fn of_run(reader: &Reader, experiment_id: &str) -> Result<Value, Stri
 #[cfg(test)]
 pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
     tumult_test_utils::sql_statements![
-        limited_sql(SUMMARY, 1),
+        limited_sql(&summary_sql(), 1),
         limited_sql(STEPS, MAX_ROWS),
-        limited_sql(OBJECTIVES, MAX_ROWS),
+        limited_sql(&objectives_sql(), MAX_ROWS),
         limited_sql(LOAD, 1),
         load_values_sql(),
         probe_samples_sql(),

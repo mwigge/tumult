@@ -163,7 +163,9 @@ fn evidence(journal: &Journal) -> Value {
         },
         "recovery": {
             "rto_target_s": outcome.and_then(|o| o.rto_target_s),
-            "rto_measured_s": outcome.and_then(|o| o.rto_measured_s),
+            // A recovery of 0 s measured nothing: the recorded journals of
+            // 3.0.3 wrote it for a run that saw no outage.
+            "rto_measured_s": outcome.and_then(|o| o.rto_measured_s).filter(|s| *s > 0.0),
             "rpo_target_s": outcome.and_then(|o| o.rpo_target_s),
             "rpo_measured_s": outcome.and_then(|o| o.rpo_measured_s),
             "impact_observed": post.and_then(|p| p.impact_observed),

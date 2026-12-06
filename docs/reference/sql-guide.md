@@ -85,6 +85,7 @@ Each rule lives once, in tumult-lake. Use it; do not write it again.
 | The environment of a run | `run_environment_sql(run, telemetry)`, with `run_telemetry_join_sql(run, telemetry)` |
 | The root of a run | The view `run_roots` for runs. `run_root_sql(span)` on `spans` for the trace of a run |
 | The completion of a run | `run_completion_join_sql(root, log, since)` |
+| The recovery time of a run | `measured_recovery_sql(seconds)`: a stored 0 measured nothing, so it reads as NULL. Tumult 3.0.3 and older wrote 0 for a run that saw no outage. `measured_verdict_sql(verdict)` reads the verdict on such a time as `inconclusive`. The views `run_roots` and `dr_tests` use it |
 
 ```mermaid
 flowchart LR

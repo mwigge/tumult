@@ -143,6 +143,20 @@ describe('verdictNumbers', () => {
             'threshold 0.3 · observed 0.0004568 · margin -0.2995',
         );
     });
+
+    it('says not recovered with the time watched when the run did not recover', () => {
+        const watched = { threshold: 5, observed: 3, margin: null };
+
+        expect(verdictNumbers({ ...watched, recovered: false })).toBe(
+            'threshold 5 · observed at least 3, not recovered · margin —',
+        );
+        expect(verdictNumbers({ ...watched, recovered: true })).toBe(
+            'threshold 5 · observed 3 · margin —',
+        );
+        expect(verdictNumbers({ ...watched, observed: null, recovered: false })).toBe(
+            'threshold 5 · observed — · margin —',
+        );
+    });
 });
 
 describe('fmtMargin', () => {
