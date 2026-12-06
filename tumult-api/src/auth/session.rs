@@ -153,7 +153,9 @@ pub struct ChangePasswordRequest {
 /// authenticated user replaces their own password (clears `must_change`).
 /// Every existing session (the caller's included) and API token of the
 /// user is invalidated: a rotated credential must not leave older
-/// credentials live.
+/// credentials live. The change of a one-time password (`must_change`)
+/// keeps the API tokens: that password was never the user's own, and the
+/// bootstrap token of the first admin must outlive its first sign in.
 pub async fn change_password(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
@@ -185,11 +187,15 @@ pub async fn change_password(
             .await
             .map_err(|e| internal(format!("hash task failed: {e}")))?
             .map_err(|e| internal(e.to_string()))?;
+    let keep_tokens = user.must_change;
     exec_auth_write(&state, move |w| {
         w.set_user_password(&user_id, &new_hash)
             .map_err(|e| e.to_string())?;
         w.delete_sessions_for_user(&user_id)
             .map_err(|e| e.to_string())?;
+        if keep_tokens {
+            return Ok(());
+        }
         w.revoke_tokens_for_user(&user_id)
             .map_err(|e| e.to_string())
     })

@@ -99,8 +99,8 @@ pub(crate) fn create_admin(username: &str, db: Option<PathBuf>) -> Result<()> {
 ///   `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD` → refuse to start: the daemon will
 ///   not expose an unauthenticated API on a network interface.
 /// * `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD` set with zero users → create the
-///   `admin` user with that exact password (`must_change = false`) — a loud
-///   demo/dev path. The password must be at least 12 characters (the same
+///   `admin` user with that exact password (`must_change = true`: the admin
+///   changes it at the first sign in). The password must be at least 12 characters (the same
 ///   floor as every other user password); anything shorter refuses startup.
 ///   Ignored (logged) when users already exist.
 /// * `KRONIKA_BOOTSTRAP_TOKEN` set in that same zero-users bootstrap →
@@ -168,12 +168,12 @@ pub(crate) fn enforce_bind_guard(
                 );
             }
         }
-        let admin = insert_user(writer, "admin", &password, "admin", false)?;
+        let admin = insert_user(writer, "admin", &password, "admin", true)?;
         tracing::warn!(
             name: "auth.bootstrap.admin.created",
             { user.name = admin.username.as_str() },
-            "created bootstrap admin from KRONIKA_BOOTSTRAP_ADMIN_PASSWORD — this is a \
-             demo/dev bootstrap path and must never be used in production"
+            "created bootstrap admin from KRONIKA_BOOTSTRAP_ADMIN_PASSWORD; it must change \
+             the password at the first sign in. Remove the setting once you have your own users"
         );
         if let Some(token) = bootstrap_token {
             writer.create_token(&TokenRow {
@@ -189,7 +189,7 @@ pub(crate) fn enforce_bind_guard(
             tracing::warn!(
                 name: "auth.bootstrap.token.provisioned",
                 { user.name = admin.username.as_str() },
-                "provisioned bootstrap API token for the bootstrap admin (demo/dev path)"
+                "provisioned bootstrap API token for the bootstrap admin"
             );
         }
         return Ok(());
@@ -491,13 +491,47 @@ mod tests {
             .expect("bootstrap admin exists");
         assert_eq!(user.role, "admin");
         assert!(
-            !user.must_change,
-            "the bootstrap password is used as-is, not rotated"
+            user.must_change,
+            "the bootstrap admin changes the password at the first sign in"
         );
         assert!(tumult_auth::verify_password(
             &user.password_hash,
             "s3cret-bootstrap-password"
         ));
+    }
+
+    #[test]
+    fn a_restart_with_the_bootstrap_env_keeps_the_password_the_admin_chose() {
+        let mut env = env_lock();
+        let (_dir, store, writer) = temp_store();
+        env.set(
+            "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD",
+            "s3cret-bootstrap-password",
+        );
+        enforce_bind_guard(&writer, &store, &config("0.0.0.0:4318")).unwrap();
+        let admin = store
+            .read_only()
+            .unwrap()
+            .user_by_username("admin")
+            .unwrap()
+            .expect("bootstrap admin exists");
+        let chosen = tumult_auth::hash_password("the-password-the-admin-chose").unwrap();
+        writer.set_user_password(&admin.id, &chosen).unwrap();
+
+        enforce_bind_guard(&writer, &store, &config("0.0.0.0:4318")).unwrap();
+
+        let after = store
+            .read_only()
+            .unwrap()
+            .user_by_username("admin")
+            .unwrap()
+            .expect("the admin is still there");
+        assert!(tumult_auth::verify_password(
+            &after.password_hash,
+            "the-password-the-admin-chose"
+        ));
+        assert!(!after.must_change, "no new change is asked for");
+        assert_eq!(user_count(&store), 1);
     }
 
     #[test]
