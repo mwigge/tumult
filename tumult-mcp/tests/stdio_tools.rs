@@ -694,6 +694,7 @@ fn the_compliance_output_schema_has_the_numbers_and_no_verdict() {
     }
     let description = tool["description"].as_str().expect("a description");
     assert!(!description.contains("verdict"), "{description}");
+}
 
 /// The shipped plugins folder of the workspace.
 fn shipped_plugins() -> PathBuf {
