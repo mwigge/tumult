@@ -117,10 +117,12 @@ fn the_load_flags_without_a_load_tool_are_a_usage_error() {
 }
 
 #[test]
-fn a_journal_path_in_a_missing_folder_names_the_folder_and_runs_nothing() {
+fn a_journal_path_whose_folder_cannot_be_made_names_the_folder_and_runs_nothing() {
     let lab = Lab::with_state("ok");
     let definition = experiment(&step("touch", "action", "touch ran"), &leave_marker());
     std::fs::write(lab.path("experiment.toon"), definition).unwrap();
+    // A file where the first folder of the path would go.
+    std::fs::write(lab.path("newdir"), "a file").unwrap();
     let output = lab.tumult(&[
         "run",
         "experiment.toon",
@@ -131,7 +133,7 @@ fn a_journal_path_in_a_missing_folder_names_the_folder_and_runs_nothing() {
     assert_eq!(output.status.code(), Some(1), "{}", printed(&output));
     let error = fatal_error(&output.stderr);
     assert!(
-        error.contains("the folder newdir/sub of the journal does not exist"),
+        error.contains("failed to make the folder newdir/sub of the journal"),
         "{error}"
     );
     assert!(!error.contains(".tmp"), "{error}");

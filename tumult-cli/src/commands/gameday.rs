@@ -7,6 +7,12 @@ use super::{ComplianceFramework, LoadToolArg};
 
 // ── GameDay commands ────────────────────────────────────────
 
+/// The error of a `GameDay` whose score is below the bar. Its summary
+/// already says so.
+#[derive(Debug, thiserror::Error)]
+#[error("game day {0}")]
+pub struct BelowTheBar(String);
+
 /// Creates a `.gameday.toon` file from experiment paths.
 ///
 /// # Errors
@@ -101,7 +107,7 @@ pub fn cmd_gameday_run(gameday_path: &std::path::Path, force: bool) -> Result<()
     use tumult_core::controls::{ControlRegistry, ProviderControl};
     use tumult_core::engine::{
         apply_template_vars, build_config_env, build_secret_env, flatten_secrets, parse_experiment,
-        resolve_config, resolve_secrets, validate_experiment,
+        resolve_config, resolve_secrets,
     };
     use tumult_core::journal::{ExistingJournal, JournalOutput};
     use tumult_core::runner::{run_gameday_with_wiring, ExperimentWiring, RunConfig};
@@ -155,7 +161,7 @@ pub fn cmd_gameday_run(gameday_path: &std::path::Path, force: bool) -> Result<()
                 || format!("failed to apply template variables: {}", exp_path.display()),
             )?
         };
-        validate_experiment(&experiment)
+        super::run::validate_filled_in(&experiment)
             .with_context(|| format!("invalid experiment: {}", exp_path.display()))?;
 
         // Per-experiment wiring: an executor carrying this experiment's
@@ -285,10 +291,24 @@ pub fn cmd_gameday_run(gameday_path: &std::path::Path, force: bool) -> Result<()
 
     // Exit with non-zero if the game day did not reach its score
     if !journal.resilience_score.reaches_bar() {
-        bail!("game day {}", journal.resilience_score.bar_text());
+        return Err(BelowTheBar(journal.resilience_score.bar_text()).into());
     }
 
     Ok(())
+}
+
+/// The journal of a `GameDay`: `path` itself when it names a journal
+/// (`x.gameday.journal.toon`), the journal next to the `GameDay` file
+/// otherwise.
+fn journal_of(path: &std::path::Path) -> std::path::PathBuf {
+    let names_a_journal = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.ends_with(".journal.toon"));
+    if names_a_journal {
+        return path.to_path_buf();
+    }
+    path.with_extension("journal.toon")
 }
 
 /// Analyzes a completed `GameDay` journal.
@@ -300,7 +320,7 @@ pub fn cmd_gameday_run(gameday_path: &std::path::Path, force: bool) -> Result<()
 pub fn cmd_gameday_analyze(gameday_path: &std::path::Path) -> Result<()> {
     use tumult_core::types::GameDayJournal;
 
-    let journal_path = gameday_path.with_extension("journal.toon");
+    let journal_path = journal_of(gameday_path);
     let content = std::fs::read_to_string(&journal_path)
         .with_context(|| format!("failed to read: {}", journal_path.display()))?;
 
