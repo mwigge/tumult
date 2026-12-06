@@ -147,3 +147,43 @@ test('a GameDay that runs one experiment twice shows both steps, with no error',
     expect(missing).toEqual([]);
     expect(errors).toEqual([]);
 });
+
+test('the drawer of a system with no environment lists one objective of two environments twice', async ({
+    page,
+}) => {
+    const errors = errorsOf(page);
+    // A system that names no environment reads the verdicts of every one.
+    const map = JSON.parse(snapshotApi('starmap')['/api/starmap']);
+    const system = map.nodes.find((node: { id: string }) => node.id === 'sys:demo/message-queue');
+    map.nodes.push({ ...system, id: 'sys:-/message-queue', env: null });
+    const verdict = (environment: string) => ({
+        target: 'message-queue',
+        environment,
+        experiment: 'queue-dependency-loss',
+        nfr_id: 'rto',
+        kind: 'rto',
+        state: 'met',
+        criticality: 'blocking',
+        threshold: 5,
+        observed: 2,
+        margin: 3,
+    });
+    const posture = {
+        as_of_ns: 1,
+        posture: { score: 41.5, band: 'poor', targets: [] },
+        summary: { total: 0, critical: 0, high: 0, medium: 0, low: 0, suppressed: 0 },
+        coverage: { kinds: [], targets: [], portfolio: [] },
+        top_risks: [],
+        nfrs: [verdict('demo'), verdict('staging')],
+    };
+    await serveRaw(page, {
+        '/api/starmap': JSON.stringify(map),
+        '/api/posture': JSON.stringify(posture),
+    });
+
+    await page.goto('/starmap?sel=sys%3A-%2Fmessage-queue');
+
+    const drawer = page.getByTestId('starmap-drawer');
+    await expect(drawer.getByText('rto', { exact: true })).toHaveCount(2);
+    expect(errors.filter((e) => e.includes('each_key_duplicate'))).toEqual([]);
+});
