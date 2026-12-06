@@ -1314,6 +1314,66 @@ test('on a phone the drawer of a system fits, and its objective verdicts are rou
     expect(past, 'the page scrolls sideways').toBeLessThanOrEqual(0);
 });
 
+test('the drawer says not recovered with the time watched, as the other pages do', async ({
+    page,
+}) => {
+    await mock(page, []);
+    // The cells as the API sends them: the verdict on the RTO of a run that
+    // did not recover, of one that did, and of a run of 3.0.3 that measured
+    // nothing, which has no `recovered`.
+    const cell = (experiment: string, over: object) => ({
+        target: 'message-queue',
+        environment: 'demo',
+        experiment,
+        nfr_id: 'rto',
+        kind: 'rto',
+        criticality: 'blocking',
+        threshold: 5,
+        ...over,
+    });
+    const nfrs = [
+        cell('queue fails over and does not come back', {
+            state: 'breached',
+            observed: 3,
+            margin: null,
+            recovered: false,
+        }),
+        cell('queue fails over within its RTO', {
+            state: 'met',
+            observed: 1.549,
+            margin: 3.451,
+            recovered: true,
+        }),
+        cell('queue failover of 3.0.3', { state: 'inconclusive', observed: null, margin: null }),
+    ];
+    await page.route(
+        (url) => url.pathname === '/api/posture',
+        (route) =>
+            route.fulfill({
+                json: {
+                    as_of_ns: NOW_NS,
+                    posture: { score: 41.5, band: 'poor', targets: [] },
+                    summary: { total: 0, critical: 0, high: 0, medium: 0, low: 0, suppressed: 0 },
+                    coverage: { kinds: [], targets: [], portfolio: [] },
+                    top_risks: [],
+                    nfrs,
+                },
+            }),
+    );
+    await page.goto('/starmap?sel=sys%3Ademo%2Fmessage-queue');
+
+    const drawer = page.getByTestId('starmap-drawer');
+    await expect(drawer).toContainText(
+        'threshold 5 · observed at least 3, not recovered · margin — · queue fails over and does not come back',
+    );
+    await expect(drawer).toContainText(
+        'threshold 5 · observed 1.549 · margin 3.451 · queue fails over within its RTO',
+    );
+    await expect(drawer).toContainText(
+        'threshold 5 · observed — · margin — · queue failover of 3.0.3',
+    );
+});
+
 test('charts are not mirrored unless a test asked for it', async ({ page }) => {
     await mock(page, [], false);
     await page.goto('/starmap');
