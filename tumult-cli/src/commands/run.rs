@@ -209,11 +209,12 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
     });
 
     // The version that served the run is asked of the daemon, or of the
-    // local store the run reports to; a run nobody observes says so.
+    // local store the run reports to; a run nobody observes says so. The
+    // first run makes the store, and is observed by it.
     let version_resolver = super::target_version::resolver(auto_ingest);
-    if let Some(notice) =
-        super::target_version::unobserved_notice(&experiment, version_resolver.is_some())
-    {
+    let observed =
+        version_resolver.is_some() || super::target_version::reports_to_a_store(auto_ingest);
+    if let Some(notice) = super::target_version::unobserved_notice(&experiment, observed) {
         crate::errln!("{notice}");
     }
     let run_config = RunConfig {

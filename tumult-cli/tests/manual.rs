@@ -686,6 +686,54 @@ fn with_auth_on_the_token_says_who_acts_and_by_is_not_used() {
 }
 
 #[test]
+fn without_auth_a_write_that_names_nobody_asks_for_by() {
+    let daemon = Daemon::start();
+    std::fs::write(daemon.path("failover.toon"), FAILOVER_TOON).expect("record file");
+    std::fs::write(daemon.path("plan.toon"), PLAN_TOON).expect("plan file");
+    let draft = create(&daemon, "failover.toon", FAILOVER_TOON, "alice");
+    let plan = id_in(&ok(&daemon.tumult(&[
+        "manual",
+        "plans",
+        "create",
+        "--file",
+        "plan.toon",
+        "--by",
+        "alice",
+    ])));
+    let writes: [&[&str]; 6] = [
+        &["manual", "create", "--file", "failover.toon"],
+        &["manual", "submit", &draft],
+        &["manual", "sign-off", &draft, "--approve"],
+        &[
+            "manual",
+            "attach",
+            &draft,
+            "--link",
+            "https://runbooks.example/failover",
+        ],
+        &["manual", "plans", "create", "--file", "plan.toon"],
+        &["manual", "plans", "cancel", &plan],
+    ];
+    for args in writes {
+        let output = daemon.tumult(args);
+        assert_eq!(
+            output.status.code(),
+            Some(1),
+            "{args:?}: {}",
+            stdout(&output)
+        );
+        let said = stderr(&output);
+        assert!(
+            said.contains(
+                "the daemon runs without auth, so name who acts with --by <NAME>, or set \
+                 TUMULT_DAEMON_TOKEN once the daemon has users"
+            ),
+            "{args:?}: {said}"
+        );
+    }
+}
+
+#[test]
 fn without_a_daemon_url_the_command_says_how_to_give_one() {
     let daemon = Daemon::start();
     let output = daemon

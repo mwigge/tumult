@@ -140,7 +140,13 @@ pub fn render(resp: &GateResponse) -> String {
         let when = resp
             .evidence
             .last_run_at_ns
-            .map(|ns| format!(" at {ns} ns"))
+            .map(|ns| {
+                let at = chrono::DateTime::from_timestamp_nanos(ns);
+                format!(
+                    " at {}",
+                    at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+                )
+            })
             .unwrap_or_default();
         let _ = writeln!(out, "  latest evidence: {id}{when}");
     }
@@ -244,14 +250,24 @@ mod tests {
             "band": "good",
             "verdict": "warn",
             "reasons": ["1 experiment(s) failed on the latest run: cache-stampede"],
-            "evidence": {"runs": 2, "last_run_id": "exp-fail", "last_run_at_ns": 1},
+            "evidence": {
+                "runs": 2,
+                "last_run_id": "exp-fail",
+                "last_run_at_ns": 1_796_401_033_246_193_194_i64
+            },
             "thresholds": {"min_score": 70.0, "max_age_days": 30}
         }))
         .unwrap();
-        assert_eq!(resp.evidence.last_run_at_ns, Some(1));
+        assert_eq!(
+            resp.evidence.last_run_at_ns,
+            Some(1_796_401_033_246_193_194)
+        );
         let text = render(&resp);
         assert!(text.contains("gate database: WARN (score 75.0, band good, runs 2)"));
-        assert!(text.contains("latest evidence: exp-fail at 1 ns"));
+        assert!(
+            text.contains("latest evidence: exp-fail at 2026-12-04T16:17:13Z\n"),
+            "{text}"
+        );
         assert!(text.contains("- 1 experiment(s) failed"));
     }
 

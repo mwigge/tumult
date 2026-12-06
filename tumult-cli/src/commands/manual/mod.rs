@@ -91,6 +91,22 @@ fn body_of(file: &Path) -> Result<Map<String, Value>> {
     }
 }
 
+/// `answer`, with a hint to `--by` when the daemon refused it for want of
+/// who acts: it runs without auth, `--by` was not given, and the daemon
+/// says the field `field` of the actor is empty.
+fn who_acts<T>(answer: Result<T>, by: Option<&str>, field: &str) -> Result<T> {
+    answer.map_err(|error| {
+        let empty = format!("'{field}' must not be empty");
+        if by.is_some() || !error.to_string().contains(&empty) {
+            return error;
+        }
+        error.context(
+            "the daemon runs without auth, so name who acts with --by <NAME>, or set \
+             TUMULT_DAEMON_TOKEN once the daemon has users",
+        )
+    })
+}
+
 /// A body with the fields that are set: `None` is left out.
 fn fields(pairs: &[(&str, Option<&str>)]) -> Value {
     let set: Map<String, Value> = pairs
@@ -145,9 +161,13 @@ pub async fn cmd_manual_create(daemon: &Daemon, file: &Path, by: Option<&str>) -
     if let Some(by) = by {
         body.insert("entered_by".into(), json!(by));
     }
-    let answer = daemon
-        .post("/api/manual/experiments", &Value::Object(body))
-        .await?;
+    let answer = who_acts(
+        daemon
+            .post("/api/manual/experiments", &Value::Object(body))
+            .await,
+        by,
+        "entered_by",
+    )?;
     crate::outln!("created draft {}", id_of(&answer)?);
     Ok(())
 }
@@ -164,9 +184,13 @@ pub async fn cmd_manual_submit(
     by: Option<&str>,
 ) -> Result<()> {
     let body = fields(&[("by", by), ("attestation", attestation)]);
-    daemon
-        .post(&format!("{}/submit", record_path(id)), &body)
-        .await?;
+    who_acts(
+        daemon
+            .post(&format!("{}/submit", record_path(id)), &body)
+            .await,
+        by,
+        "by",
+    )?;
     crate::outln!("submitted {id}");
     Ok(())
 }
@@ -190,9 +214,13 @@ pub async fn cmd_manual_sign_off(
         ("reject", "rejected")
     };
     let body = fields(&[("reviewer", by), ("note", note)]);
-    let answer = daemon
-        .post(&format!("{}/{route}", record_path(id)), &body)
-        .await?;
+    let answer = who_acts(
+        daemon
+            .post(&format!("{}/{route}", record_path(id)), &body)
+            .await,
+        by,
+        "reviewer",
+    )?;
     crate::out!("{}", render::signed(id, decision, &answer));
     Ok(())
 }
@@ -217,9 +245,13 @@ pub async fn cmd_manual_attach_file(
         std::fs::read(file).with_context(|| format!("failed to read {}", file.display()))?;
     let mut query = vec![("name", name.to_owned())];
     query.extend(by.map(|by| ("added_by", by.to_owned())));
-    let answer = daemon
-        .post_file(&format!("{}/attachments", record_path(id)), &query, bytes)
-        .await?;
+    let answer = who_acts(
+        daemon
+            .post_file(&format!("{}/attachments", record_path(id)), &query, bytes)
+            .await,
+        by,
+        "added_by",
+    )?;
     crate::outln!(
         "attached {name} to {id} as {}: {}, {} bytes, sha256 {}",
         id_of(&answer)?,
@@ -248,9 +280,13 @@ pub async fn cmd_manual_attach_link(
         ("label", label),
         ("added_by", by),
     ]);
-    let answer = daemon
-        .post(&format!("{}/attachments", record_path(id)), &body)
-        .await?;
+    let answer = who_acts(
+        daemon
+            .post(&format!("{}/attachments", record_path(id)), &body)
+            .await,
+        by,
+        "added_by",
+    )?;
     crate::outln!("attached {uri} to {id} as {}", id_of(&answer)?);
     Ok(())
 }
@@ -317,9 +353,11 @@ pub async fn cmd_manual_plans_create(daemon: &Daemon, file: &Path, by: Option<&s
     if let Some(by) = by {
         body.insert("created_by".into(), json!(by));
     }
-    let answer = daemon
-        .post("/api/manual/plans", &Value::Object(body))
-        .await?;
+    let answer = who_acts(
+        daemon.post("/api/manual/plans", &Value::Object(body)).await,
+        by,
+        "created_by",
+    )?;
     crate::outln!("created plan {}", id_of(&answer)?);
     Ok(())
 }
@@ -336,9 +374,13 @@ pub async fn cmd_manual_plans_cancel(
     by: Option<&str>,
 ) -> Result<()> {
     let body = fields(&[("by", by), ("reason", reason)]);
-    daemon
-        .post(&format!("{}/cancel", plan_path(id)), &body)
-        .await?;
+    who_acts(
+        daemon
+            .post(&format!("{}/cancel", plan_path(id)), &body)
+            .await,
+        by,
+        "by",
+    )?;
     crate::outln!("cancelled plan {id}");
     Ok(())
 }
@@ -382,6 +424,21 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("not valid JSON"));
+    }
+
+    #[test]
+    fn only_a_refusal_for_want_of_who_acts_without_by_asks_for_by() {
+        let refused = |text: &str| -> Result<()> { Err(anyhow::anyhow!(text.to_owned())) };
+        let empty = "answered HTTP 400 Bad Request: 'reviewer' must not be empty";
+        let hinted = who_acts(refused(empty), None, "reviewer").unwrap_err();
+        assert!(format!("{hinted:#}").starts_with("the daemon runs without auth"));
+        let given = who_acts(refused(empty), Some("bob"), "reviewer").unwrap_err();
+        assert_eq!(format!("{given:#}"), empty);
+        let other = "answered HTTP 409 Conflict: the record is not submitted";
+        let kept = who_acts(refused(other), None, "reviewer").unwrap_err();
+        assert_eq!(format!("{kept:#}"), other);
+        let another_field = who_acts(refused(empty), None, "by").unwrap_err();
+        assert_eq!(format!("{another_field:#}"), empty);
     }
 
     #[test]
