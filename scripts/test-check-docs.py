@@ -151,5 +151,103 @@ class RepoPaths(RepoTest):
         self.assertEqual(self.errors(), [])
 
 
+ROUTES = """pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
+    ("GET", "/api/runs", Role::Viewer),
+    (
+        "POST",
+        "/api/runs/{id}/approve",
+        Role::Approver,
+    ),
+];
+"""
+
+
+class ApiReference(RepoTest):
+    def errors(self):
+        errors = []
+        check_docs.check_api_reference(errors, self.root)
+        return errors
+
+    def test_a_page_with_a_row_for_each_route_and_its_role_passes(self):
+        self.write("tumult-api/src/auth/route_table.rs", ROUTES)
+        self.write(
+            "docs/reference/http-api.md",
+            "| Route | Role | What it does |\n|---|---|---|\n"
+            "| `GET /api/runs` | viewer | The runs |\n"
+            "| `POST /api/runs/{id}/approve` | approver | Approve a run |\n",
+        )
+        self.assertEqual(self.errors(), [])
+
+    def test_a_route_with_no_row_a_wrong_role_and_an_unknown_row_fail(self):
+        self.write("tumult-api/src/auth/route_table.rs", ROUTES)
+        self.write(
+            "docs/reference/http-api.md",
+            "| `POST /api/runs/{id}/approve` | operator | Approve a run |\n"
+            "| `GET /api/run` | viewer | A typo |\n",
+        )
+        self.assertEqual(
+            self.errors(),
+            [
+                "docs/reference/http-api.md: no row for GET /api/runs",
+                "docs/reference/http-api.md: POST /api/runs/{id}/approve needs the"
+                " approver role, the page says operator",
+                "docs/reference/http-api.md: GET /api/run is not in"
+                " tumult-api/src/auth/route_table.rs",
+            ],
+        )
+
+
+class DaemonSettings(RepoTest):
+    def errors(self):
+        errors = []
+        check_docs.check_daemon_settings(errors, self.root)
+        check_docs.check_daemon_metrics(errors, self.root)
+        return errors
+
+    def setUp(self):
+        super().setUp()
+        self.write(
+            "tumult-ingest/src/config.rs",
+            'var("KRONIKA_REPORT_INTERVAL"); var("KRONIKA_OTAP_MAX_ROWS");\n'
+            'var("KRONIKA_ENTITY_EVENTS"); var("TUMULTD_RUN_CONCURRENCY");\n'
+            'counter("tumultd_runs_started_total");\n'
+            'counter("tumultd_entity_versions");\n',
+        )
+
+    def test_each_setting_and_metric_on_the_page_of_its_area_passes(self):
+        self.write(
+            "docs/operate/daemon-settings.md",
+            "`KRONIKA_REPORT_INTERVAL` `TUMULTD_RUN_CONCURRENCY`"
+            " `tumultd_runs_started_total`\n",
+        )
+        self.write("docs/guides/telemetry-reference.md", "`KRONIKA_OTAP_MAX_ROWS`\n")
+        self.write(
+            "docs/guides/entity-events.md",
+            "`KRONIKA_ENTITY_EVENTS` `tumultd_entity_versions`\n",
+        )
+        self.assertEqual(self.errors(), [])
+
+    def test_a_setting_or_metric_no_page_names_and_an_unknown_name_fail(self):
+        self.write(
+            "docs/operate/daemon-settings.md",
+            "`TUMULTD_RUN_CONCURRENCY` `KRONIKA_REPORT_INTERVALS`\n",
+        )
+        self.write("docs/guides/telemetry-reference.md", "`KRONIKA_OTAP_MAX_ROWS`\n")
+        self.write("docs/guides/entity-events.md", "`KRONIKA_ENTITY_EVENTS`\n")
+        self.assertEqual(
+            self.errors(),
+            [
+                "docs/operate/daemon-settings.md: does not name"
+                " KRONIKA_REPORT_INTERVAL, a setting the code reads",
+                "docs/operate/daemon-settings.md: names KRONIKA_REPORT_INTERVALS,"
+                " which no code reads",
+                "docs/guides/entity-events.md: does not name the metric"
+                " tumultd_entity_versions",
+                "docs/operate/daemon-settings.md: does not name the metric"
+                " tumultd_runs_started_total",
+            ],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

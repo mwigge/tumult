@@ -193,6 +193,17 @@ class Calls(RepoTest):
             self.failures(), [("Run detail", "missing", "POST /api/runs/{}/stop")]
         )
 
+    def test_a_call_written_over_two_lines_counts_for_the_page(self):
+        self.edit(
+            "web/src/routes/+page.svelte",
+            "    api.overview('7d');\n",
+            "    api.overview('7d');\n    load(\n        api\n"
+            "            .run(id)\n            .then((r) => r),\n    );\n",
+        )
+        self.assertEqual(
+            self.failures(), [("Overview", "missing", "GET /api/runs/{}")]
+        )
+
     def test_the_method_of_a_direct_fetch_is_read_from_its_options(self):
         self.edit_page("`POST /api/ask`.", "`GET /api/ask`.")
         self.assertEqual(
