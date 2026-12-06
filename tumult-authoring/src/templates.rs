@@ -266,6 +266,23 @@ impl Template {
         self.params.iter().find(|p| p.name == name)
     }
 
+    /// Why `key` cannot be set: the parameters this template has, or that
+    /// it has none.
+    fn not_a_parameter(&self, key: &str) -> String {
+        if self.params.is_empty() {
+            return format!(
+                "'{key}' is not a parameter of template '{}', which takes none",
+                self.name
+            );
+        }
+        let valid: Vec<&str> = self.params.iter().map(|p| p.name).collect();
+        format!(
+            "'{key}' is not a parameter of template '{}' (valid: {})",
+            self.name,
+            valid.join(", ")
+        )
+    }
+
     /// Instantiate this template into a validated [`Experiment`].
     ///
     /// `overrides` supplies `key=value` parameter values that replace the
@@ -284,12 +301,7 @@ impl Template {
         // Reject unknown override keys so typos surface immediately.
         for key in overrides.keys() {
             if self.param(key).is_none() {
-                let valid: Vec<&str> = self.params.iter().map(|p| p.name).collect();
-                return Err(AuthoringError::BadOverride(format!(
-                    "'{key}' is not a parameter of template '{}' (valid: {})",
-                    self.name,
-                    valid.join(", ")
-                )));
+                return Err(AuthoringError::BadOverride(self.not_a_parameter(key)));
             }
         }
 
@@ -554,6 +566,25 @@ mod tests {
             template.instantiate(&bad),
             Err(AuthoringError::BadOverride(_))
         ));
+    }
+
+    #[test]
+    fn an_unknown_parameter_names_the_parameters_or_says_there_are_none() {
+        let bad = HashMap::from([("nope".to_string(), "x".to_string())]);
+        let refused = |name: &str| match find_template(name).unwrap().instantiate(&bad) {
+            Err(AuthoringError::BadOverride(reason)) => reason,
+            other => panic!("{name}: {other:?}"),
+        };
+        assert_eq!(
+            refused("starter"),
+            "'nope' is not a parameter of template 'starter', which takes none"
+        );
+        let with_params = refused("net-latency");
+        assert!(
+            with_params.starts_with("'nope' is not a parameter of template 'net-latency' (valid: "),
+            "{with_params}"
+        );
+        assert!(!with_params.ends_with("(valid: )"), "{with_params}");
     }
 
     #[test]

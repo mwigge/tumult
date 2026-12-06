@@ -29,7 +29,10 @@ mod target_version;
 mod topology;
 mod trend;
 mod types;
+mod usage;
 mod validate;
+
+pub use usage::{usage_error, UsageError, EXIT_USAGE};
 
 pub use gameday::{cmd_gameday_analyze, cmd_gameday_create, cmd_gameday_run};
 pub use gate::{cmd_gate, FailOn, GateArgs};

@@ -84,6 +84,30 @@ pub fn cmd_validate<S: BuildHasher>(
 
 // ── The checks before a run ───────────────────────────────────
 
+/// A `GameDay` journal (`.gameday.journal.toon`, with a top-level
+/// `gameday_id`) is the record of a `tumult gameday run`, not an
+/// experiment. Point at the command that reads it, in the words of
+/// [`gameday_file_hint`].
+fn gameday_journal_hint(path: &Path, content: &str) -> Option<String> {
+    let name = path.to_str()?;
+    let named_like_one = name.ends_with(".gameday.journal.toon");
+    let has_gameday_id = content.lines().any(|line| line.starts_with("gameday_id:"));
+    if !named_like_one && !has_gameday_id {
+        return None;
+    }
+    let gameday_file = name
+        .strip_suffix(".journal.toon")
+        .filter(|_| named_like_one)
+        .map_or_else(
+            || "<the GameDay file>".to_string(),
+            |stem| format!("{stem}.toon"),
+        );
+    Some(format!(
+        "{name} looks like a GameDay journal, which `tumult validate` and `tumult run` do \
+         not read: read it with `tumult gameday analyze {gameday_file}`"
+    ))
+}
+
 /// Read the experiment file at `experiment_path`: at most 10 MB, then
 /// parsed. A file that looks like a `GameDay` gets a hint to the command
 /// that reads it. `tumult validate` and `tumult run` read a file with it.
@@ -113,7 +137,9 @@ pub(crate) fn read_experiment(experiment_path: &Path) -> Result<Experiment> {
     match parse_experiment(&content) {
         Ok(experiment) => Ok(experiment),
         Err(e) => {
-            if let Some(hint) = gameday_file_hint(experiment_path, &content) {
+            let hint = gameday_journal_hint(experiment_path, &content)
+                .or_else(|| gameday_file_hint(experiment_path, &content));
+            if let Some(hint) = hint {
                 bail!(
                     "failed to parse experiment: {}: {e}\n\nhint: {hint}",
                     experiment_path.display()
@@ -431,5 +457,32 @@ mod tests {
         assert!(gameday_file_hint(Path::new("x.toon"), "title: x\n").is_none());
         // An indented `experiments` line is not a top-level key.
         assert!(gameday_file_hint(Path::new("x.toon"), "  experiments: no\n").is_none());
+    }
+
+    #[test]
+    fn a_gameday_journal_is_known_by_its_name_or_its_gameday_id() {
+        let by_name = gameday_journal_hint(Path::new("q2.gameday.journal.toon"), "title: x\n");
+        assert!(
+            by_name
+                .as_deref()
+                .is_some_and(|hint| hint.ends_with("`tumult gameday analyze q2.gameday.toon`")),
+            "{by_name:?}"
+        );
+        let by_id = gameday_journal_hint(Path::new("q2.toon"), "gameday_id: abc\n");
+        assert!(
+            by_id
+                .as_deref()
+                .is_some_and(|hint| hint.ends_with("`tumult gameday analyze <the GameDay file>`")),
+            "{by_id:?}"
+        );
+        assert_eq!(
+            gameday_journal_hint(Path::new("q2.toon"), "title: x\n"),
+            None
+        );
+        // An indented `gameday_id` line is not a top-level key.
+        assert_eq!(
+            gameday_journal_hint(Path::new("q2.toon"), "  gameday_id: abc\n"),
+            None
+        );
     }
 }

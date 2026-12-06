@@ -71,9 +71,17 @@ pub fn run(store_path: Option<PathBuf>, refresh_secs: u64) -> Result<(), TuiErro
 
     let mut app = App::new(path, refresh_secs)?;
 
-    // `ratatui::init` enters the alternate screen, enables raw mode, and
-    // installs a panic hook that restores the terminal before unwinding.
-    let mut terminal = ratatui::init();
+    // `ratatui::try_init` enters the alternate screen, enables raw mode, and
+    // installs a panic hook that restores the terminal before unwinding. A
+    // terminal it cannot open is an error, not a panic, and what it set up
+    // so far is undone.
+    let mut terminal = match ratatui::try_init() {
+        Ok(terminal) => terminal,
+        Err(error) => {
+            ratatui::restore();
+            return Err(error.into());
+        }
+    };
     let result = event_loop(&mut terminal, &mut app);
     ratatui::restore();
     result
@@ -93,5 +101,23 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
             }
         }
         app.tick();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_store_is_named_before_the_terminal_is_touched() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("nosuch.duckdb");
+
+        let refused = run(Some(missing.clone()), 1).unwrap_err();
+
+        assert!(
+            matches!(&refused, TuiError::StoreMissing(at) if at == &missing),
+            "{refused}"
+        );
     }
 }

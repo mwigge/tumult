@@ -21,8 +21,10 @@ pub(crate) enum StoreAction {
     },
     /// Restore a complete backup into a new database file
     Restore {
+        /// The backup folder that tumult store backup wrote
         #[arg(long)]
         input: PathBuf,
+        /// The new database file to restore into; it must not exist yet
         #[arg(long)]
         output: PathBuf,
     },
@@ -43,7 +45,7 @@ pub(crate) enum StoreAction {
     // backticks would leak into the help text, so silence the doc-markdown
     // lint here.
     #[allow(clippy::doc_markdown)]
-    /// Migrate data from DuckDB to ClickHouse
+    /// Copy the store to ClickHouse (deprecated: Tumult 3.1 removes ClickHouse)
     Migrate,
     /// Import rows from legacy pre-unification databases (an old
     /// tumult-analytics store and/or a kronika lake) into the unified

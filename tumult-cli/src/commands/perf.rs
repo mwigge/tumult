@@ -86,10 +86,24 @@ impl std::fmt::Display for PerfDidNotPass {
 
 impl std::error::Error for PerfDidNotPass {}
 
-/// The exit code an error asks for, when it is a gate that did not pass.
+/// The exit code an error asks for, when it is a gate that did not pass
+/// or a usage error.
 #[must_use]
 pub fn exit_code_of(error: &anyhow::Error) -> Option<i32> {
+    if error.downcast_ref::<super::UsageError>().is_some() {
+        return Some(super::EXIT_USAGE);
+    }
     error.downcast_ref::<PerfDidNotPass>().map(|e| e.code)
+}
+
+/// The noise margin to one decimal, or to two when one would show a
+/// margin that is not zero as `0.0`, as the reason lines show it.
+fn margin_text(margin: f64) -> String {
+    let size = margin.abs();
+    if size > 0.0 && size < 0.05 {
+        return format!("{margin:.2}");
+    }
+    format!("{margin:.1}")
 }
 
 /// Arguments of `tumult perf`.
@@ -414,7 +428,7 @@ pub fn render(resp: &PerfResponse) -> String {
             .unwrap_or_default();
         let margin = resp
             .margin
-            .map(|m| format!(", margin ±{m:.1}"))
+            .map(|m| format!(", margin ±{}", margin_text(m)))
             .unwrap_or_default();
         let _ = writeln!(out, "  delta {delta:+.1} ms{pct}{ci}{margin}");
     }
@@ -742,6 +756,19 @@ mod tests {
         assert!(text.contains("delta +50.0 ms (+50.0%), CI [31.0, 70.0], margin ±5.0"));
         assert!(text.contains("- p95 difference"));
         assert!(text.contains("verdict stored"));
+    }
+
+    #[test]
+    fn a_margin_below_a_tenth_shows_its_hundredths() {
+        let margin_of = |margin: f64| {
+            let mut v = answer();
+            v["comparison"]["margin"] = serde_json::json!(margin);
+            render(&PerfResponse::from_value(&v).unwrap())
+        };
+        assert!(margin_of(0.03).contains(", margin ±0.03\n"));
+        assert!(margin_of(0.05).contains(", margin ±0.1\n"));
+        assert!(margin_of(1.54).contains(", margin ±1.5\n"));
+        assert!(margin_of(0.0).contains(", margin ±0.0\n"));
     }
 
     #[test]

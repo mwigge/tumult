@@ -548,7 +548,7 @@ fn an_rto_longer_than_the_recovery_window_is_valid_with_one_warning() {
         captured
             .events
             .into_iter()
-            .filter(|event| event["message"] == "recovery.window.shorter_than_rto")
+            .filter(|event| event["event.name"] == "recovery.window.shorter_than_rto")
             .collect::<Vec<_>>()
     };
     let dr = |rto_target_s: f64, recovery: Option<RecoveryConfig>| {
@@ -566,6 +566,11 @@ fn an_rto_longer_than_the_recovery_window_is_valid_with_one_warning() {
     assert_eq!(warnings[0]["level"], "WARN");
     assert_eq!(warnings[0]["rto_target_s"], 60.0);
     assert_eq!(warnings[0]["window_s"], 30.0);
+    assert_eq!(
+        warnings[0]["message"],
+        "the recovery window of 30 s is shorter than rto_target_s of 60 s: a run that \
+         recovers after the window breaches its RTO; make recovery.window_s at least as long"
+    );
 
     let watched = Some(RecoveryConfig {
         window_s: 60.0,
