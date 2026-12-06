@@ -607,10 +607,11 @@ fn recovery_measured(post: PostResult, method_succeeded: bool) -> PostResult {
 
 /// Close a run that had a root span, whichever way it ended: freeze the
 /// version of the target it measured, write the outcome on the root span,
-/// log `experiment.completed`, and record the per-experiment metrics — outcome counter, lifecycle
-/// duration, and a deviation count tagged with the experiment title when
-/// the steady state was breached. Must run while the root span is still
-/// current.
+/// log `experiment.completed`, and record the per-experiment metrics: the
+/// outcome counter, the lifecycle duration, and a deviation count tagged
+/// with the experiment title when the steady state was breached. Each one
+/// names the environment of the target when the definition names one.
+/// Must run while the root span is still current.
 fn seal(
     mut journal: Journal,
     experiment: &Experiment,
@@ -623,11 +624,20 @@ fn seal(
     }
     record_outcome_on_root_span(&journal);
     log_completed(&journal);
-    record_experiment_outcome(started, journal.status == ExperimentStatus::Completed);
+    let environment = experiment
+        .target
+        .as_ref()
+        .and_then(|target| target.environment.as_deref());
+    record_experiment_outcome(
+        started,
+        journal.status == ExperimentStatus::Completed,
+        environment,
+    );
     if journal.status == ExperimentStatus::Deviated {
         tumult_otel::instrument::record_deviation(
             tumult_otel::TumultMetrics::global(),
             &experiment.title,
+            environment,
         );
     }
     journal
@@ -750,14 +760,16 @@ fn record_outcome_on_root_span(journal: &Journal) {
 
 /// Record the outcome of a finished experiment: the `tumult.experiments.total`
 /// counter and the `tumult.experiment.duration` histogram, both tagged with
-/// the outcome. No-op when no meter provider is installed.
-fn record_experiment_outcome(started: &Instant, success: bool) {
+/// the outcome and with the environment of the target, when the run has
+/// one. No-op when no meter provider is installed.
+fn record_experiment_outcome(started: &Instant, success: bool, environment: Option<&str>) {
     let metrics = tumult_otel::TumultMetrics::global();
-    tumult_otel::instrument::record_experiment(metrics, success);
+    tumult_otel::instrument::record_experiment(metrics, success, environment);
     tumult_otel::instrument::record_experiment_duration(
         metrics,
         started.elapsed().as_secs_f64(),
         success,
+        environment,
     );
 }
 
