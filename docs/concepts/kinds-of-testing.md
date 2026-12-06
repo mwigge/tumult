@@ -148,7 +148,7 @@ tumult run examples/postgres-failover.toon --load oha \
   --load-script http://demo-app:8080/health --load-vus 20 --load-duration 30s
 ```
 
-## The test types of DORA Art. 25(1)
+## The test types of DORA article 25(1)
 
 DORA Art. 25(1) lists twelve types of test. Tumult runs some of them. A
 verified manual record covers some more. The rest are left to other
@@ -173,7 +173,7 @@ An empty row is left to other tools. A manual record counts only when
 `manual_kinds` counts its type as a test. The DORA view and the R2
 evidence pack show how many runs and records each type has. It is a
 view, not a score. See
-[Test types of Art. 25(1)](../guides/dora-score.md#test-types-of-art-251).
+[Test types of article 25(1)](../guides/dora-score.md#test-types-of-article-251).
 
 ## Next
 

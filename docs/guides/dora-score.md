@@ -335,7 +335,7 @@ needs, of the best test of each scenario. A scenario never tested counts
 and 26(2). The view shows what was tested. It does not say that a plan
 complies.
 
-## Test types of Art. 25(1)
+## Test types of article 25(1)
 
 DORA Art. 25(1)
 ([ELI](https://eur-lex.europa.eu/eli/reg/2022/2554/oj)) lists twelve
