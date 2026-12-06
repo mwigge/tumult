@@ -315,8 +315,9 @@ pub fn json(matrix: &Matrix<'_>) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dora::model::Outcome;
+    use crate::dora::model::{Inputs, Outcome, Tier};
     use crate::dora::HouseParams;
+    use tumult_core::compliance::EntityProfile;
     use tumult_core::types::TestKind;
     use tumult_lake::ExerciseType;
 
@@ -461,5 +462,88 @@ mod tests {
     fn the_window_is_that_of_the_art_25_1_row() {
         assert_eq!(window_days(), requirement(ROW).unwrap().window_days);
         assert_eq!(window_days(), 365);
+    }
+
+    /// `id: runs records source` of each type with evidence in a list.
+    fn held(types: &Value) -> Vec<String> {
+        types
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|t| t["count"] != 0)
+            .map(|t| {
+                format!(
+                    "{}: {} {} {} {}",
+                    t["id"].as_str().unwrap(),
+                    t["runs"],
+                    t["records"],
+                    t["count"],
+                    t["source"].as_str().unwrap()
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_document_counts_the_entity_once_and_each_function_on_its_own() {
+        let mut inputs = Inputs::empty(NOW, EntityProfile::full());
+        inputs.functions = vec![
+            Function::new("cif-0001", Tier::Critical),
+            Function::new("cif-0002", Tier::Important),
+        ];
+        let mut both = Evidence::run("both", "cif-0001", "chaos", NOW);
+        both.functions.push("cif-0002".into());
+        let mut unbound = Evidence::run("unbound", "cif-0001", "security", NOW);
+        unbound.functions.clear();
+        inputs.evidence = vec![
+            both,
+            unbound,
+            Evidence::run("load", "cif-0002", "load", NOW),
+            record("pentest", "pentest", NOW),
+        ];
+        let params = HouseParams::default();
+        let matrix = Matrix::build(&inputs, &params);
+
+        let doc = json(&matrix);
+
+        assert_eq!(doc["row"], ROW);
+        assert_eq!(doc["cite"], "Art. 25(1)");
+        assert_eq!(
+            doc["source_url"],
+            "https://eur-lex.europa.eu/eli/reg/2022/2554/oj"
+        );
+        assert_eq!(doc["window_days"], 365);
+        assert_eq!(doc["note"], NOTE);
+        let catalogue = doc["catalogue"].as_array().unwrap();
+        assert_eq!(catalogue.len(), 12);
+        assert_eq!(catalogue[11]["title"], "Penetration testing");
+        assert_eq!(catalogue[11]["exercise_types"], json!(["pentest", "tlpt"]));
+        assert_eq!(
+            catalogue[9]["run_kinds"],
+            json!(["performance", "robustness"])
+        );
+        assert_eq!(catalogue[1]["evidenced_by"], "left to other tools");
+        assert_eq!(doc["entity"].as_array().unwrap().len(), 12);
+        assert_eq!(
+            held(&doc["entity"]),
+            [
+                "scenario_based: 1 0 1 runs",
+                "performance: 1 0 1 runs",
+                "penetration: 0 1 1 records",
+            ]
+        );
+        let functions = doc["functions"].as_array().unwrap();
+        assert_eq!(functions[0]["entity_id"], "cif-0001");
+        assert_eq!(functions[0]["name"], "cif-0001");
+        assert_eq!(functions[0]["tier"], "critical");
+        assert_eq!(
+            held(&functions[0]["types"]),
+            ["scenario_based: 1 0 1 runs", "penetration: 0 1 1 records"]
+        );
+        assert_eq!(functions[1]["tier"], "important");
+        assert_eq!(
+            held(&functions[1]["types"]),
+            ["scenario_based: 1 0 1 runs", "performance: 1 0 1 runs"]
+        );
     }
 }
