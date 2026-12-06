@@ -1,4 +1,4 @@
-//! Journal-derived compliance signals and the verdict thresholds.
+//! Journal-derived compliance signals.
 
 use crate::types::{ExperimentStatus, Journal, PostResult, RunTally};
 
@@ -194,46 +194,4 @@ fn recovery_measure(journal: &Journal, post: &PostResult) -> Option<RecoveryMeas
         recovery_s: None,
         rto_target_s,
     })
-}
-
-/// Recovery-aware compliance verdict word.
-///
-/// No report prints it: `tumult compliance` and the text of the MCP tool
-/// give the numbers only. The structured answer of the MCP tool
-/// `tumult_compliance` still carries it as `verdict`, for clients that
-/// read that field.
-///
-/// The COMPLIANT / PARTIAL / NON-COMPLIANT word requires BOTH a pass rate
-/// and a recovery signal. `recovery_compliance` is `None` when no run
-/// measured a recovery, in which case the word falls back to
-/// pass-rate-only thresholds. `pass_rate` is `None` when no run passed or
-/// failed: with no evidence the word is NON-COMPLIANT.
-#[must_use]
-pub fn compliance_verdict(
-    pass_rate: Option<f64>,
-    recovery_compliance: Option<f64>,
-) -> &'static str {
-    let Some(pass_rate) = pass_rate else {
-        return "NON-COMPLIANT";
-    };
-    match recovery_compliance {
-        Some(rc) => {
-            if pass_rate >= 0.95 && rc >= 0.90 {
-                "COMPLIANT"
-            } else if pass_rate >= 0.80 && rc >= 0.75 {
-                "PARTIAL"
-            } else {
-                "NON-COMPLIANT"
-            }
-        }
-        None => {
-            if pass_rate >= 0.95 {
-                "COMPLIANT (pass-rate only)"
-            } else if pass_rate >= 0.80 {
-                "PARTIAL (pass-rate only)"
-            } else {
-                "NON-COMPLIANT"
-            }
-        }
-    }
 }
