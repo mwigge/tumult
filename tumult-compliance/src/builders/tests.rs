@@ -450,7 +450,7 @@ fn evidence_pack_renders_register_provenance_attestation_and_findings() {
     // The scope paragraph names the framework and the period.
     assert!(doc.blocks.iter().any(|b| matches!(
         b,
-        Block::Paragraph(p) if p.contains("DORA") && p.contains('–') && p.contains("experiments are on record")
+        Block::Paragraph(p) if p.contains("DORA") && p.contains('–') && p.contains("2 experiments ran in the period")
     )));
     // The DORA matrix is every row of the requirement registry. No function
     // of a register binds these targets, so no row names their evidence.

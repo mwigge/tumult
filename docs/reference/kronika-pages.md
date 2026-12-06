@@ -1099,6 +1099,13 @@ no reviewed mapping holds evidence for them yet. PCI-DSS, ISO 22301 and
 Basel have no pack. See
 [the regulatory mapping](../regulatory-mapping.md#the-evidence-pack).
 
+A pack follows its period. Its test register, its independence count, its
+attestation appendix and its findings log list only the runs and records
+executed in the period. Each experiment shows its latest run in the period.
+The scope line of the pack says so. The traceability matrix is the DORA
+score at the end of the period, and the approval chain lists the requests
+made in the period.
+
 The DORA pack builds its traceability matrix from the DORA requirement
 registry, as the DORA score of `/api/dora` reads it. Each row is one
 paragraph, with its evidence status and the ids of the runs and records

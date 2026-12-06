@@ -52,7 +52,7 @@
 = Scope and methodology
 
 
-This pack summarises the resilience testing evidence Tumult recorded for the ISO27001 framework over the period 2026\-10\-21 – 2026\-11\-20; 5 experiments are on record. An automated experiment is a chaos or continuity test that Tumult ran. The outcome of a run is the status that run recorded; a manual exercise has the outcome of its verified record.
+This pack summarises the resilience testing evidence Tumult recorded for the ISO27001 framework over the period 2026\-10\-21 – 2026\-11\-20; 5 experiments ran in the period. The test register, the independence count, the attestation appendix and the findings log list only the runs and records executed in the period, each experiment by its latest run in the period. An automated experiment is a chaos or continuity test that Tumult ran. The outcome of a run is the status that run recorded; a manual exercise has the outcome of its verified record.
 
 
 == Independence
