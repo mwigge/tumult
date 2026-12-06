@@ -51,6 +51,7 @@ const row: DoraExpectation = {
     weight: 1,
     expected: 'operating',
     actual: 'designed',
+    actual_text: 'designed',
     gap: 2,
     standing: 'gap',
     criticality: 4,

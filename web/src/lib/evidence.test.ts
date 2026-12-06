@@ -17,6 +17,7 @@ import {
     seriesTip,
     steadyState,
     stepOffset,
+    verdictNumbers,
 } from './evidence';
 import type {
     EvidenceLoad,
@@ -127,6 +128,20 @@ describe('fmtValue', () => {
 
     it('prints a dash for what was not measured', () => {
         expect(fmtValue(null)).toBe('—');
+    });
+});
+
+describe('verdictNumbers', () => {
+    it('rounds the numbers of a verdict as fmtValue does', () => {
+        // The verdict on the RTO of a run that did not recover: the
+        // observed value is the time it watched, as the lake keeps it.
+        const watched = { threshold: 5, observed: 2.5174061799999996, margin: null };
+        const breached = { threshold: 0.1 + 0.2, observed: 0.000456789, margin: -0.29954321 };
+
+        expect(verdictNumbers(watched)).toBe('threshold 5 · observed 2.517 · margin —');
+        expect(verdictNumbers(breached)).toBe(
+            'threshold 0.3 · observed 0.0004568 · margin -0.2995',
+        );
     });
 });
 

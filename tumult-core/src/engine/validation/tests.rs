@@ -1374,7 +1374,7 @@ fn validate_refuses_a_dora_requirement_the_registry_does_not_know_and_names_the_
     assert_eq!(
         err.to_string(),
         "regulatory requirement: 'dora.art24.7' is not a requirement id of the DORA \
-         registry; did you mean 'dora.art24.1'?"
+         registry; did you mean 'dora.art24'?"
     );
     let bare = validate_regulatory(&mapped(&["DORA"], &["Art. 99"])).unwrap_err();
     assert!(
@@ -1399,6 +1399,61 @@ fn validate_accepts_the_registry_id_and_the_old_forms_of_a_run_block() {
             "{frameworks:?} {id}"
         );
     }
+}
+
+/// A game day under `frameworks` with one experiment that maps to
+/// `maps`.
+fn gameday(frameworks: &[&str], maps: &[&str]) -> GameDay {
+    GameDay {
+        title: "q2".into(),
+        description: None,
+        tags: Vec::new(),
+        regulatory: mapped(frameworks, &["Art. 24"]).regulatory,
+        load: None,
+        experiments: vec![GameDayExperiment {
+            path: "pg-kill.toon".into(),
+            compliance_maps: maps.iter().map(|id| (*id).to_owned()).collect(),
+        }],
+        scoring: ScoringConfig::default(),
+    }
+}
+
+#[test]
+fn a_gameday_maps_its_experiments_to_known_dora_ids_in_any_form() {
+    for maps in [
+        &["Art. 25", "Art. 11"][..],
+        &["DORA-Art25", "dora.art11.6a"][..],
+        &["dora.art11.6.a", "DORA Art. 24(6)"][..],
+    ] {
+        assert!(
+            validate_gameday_requirements(&gameday(&["DORA"], maps)).is_ok(),
+            "{maps:?}"
+        );
+    }
+    let nis2 = gameday(&["NIS2"], &["Art. 21(2)(c)"]);
+    assert!(validate_gameday_requirements(&nis2).is_ok());
+}
+
+#[test]
+fn a_gameday_with_an_unknown_dora_id_is_refused_with_the_id_and_the_hint() {
+    let err =
+        validate_gameday_requirements(&gameday(&["DORA"], &["Art. 25", "Art. 99"])).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "experiment pg-kill.toon: compliance_maps: 'Art. 99' is not a requirement id of the \
+         DORA registry; did you mean 'dora.art9'?"
+    );
+    let err = validate_gameday_requirements(&gameday(&["NIS2"], &["DORA-Art99"])).unwrap_err();
+    assert!(err.to_string().contains("'DORA-Art99'"), "{err}");
+    let mut block = gameday(&["DORA"], &["Art. 25"]);
+    if let Some(mapping) = block.regulatory.as_mut() {
+        mapping.requirements[0].id = "dora.art24.7".into();
+    }
+    let err = validate_gameday_requirements(&block).unwrap_err();
+    assert!(
+        matches!(&err, EngineError::UnknownRequirement(e) if e.reference == "dora.art24.7"),
+        "{err:?}"
+    );
 }
 
 #[test]

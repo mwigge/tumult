@@ -42,8 +42,8 @@ pub use gameday::{
 };
 pub use graph::{chaosgraph_coverage_gaps, chaosgraph_neighbors, chaosgraph_query};
 pub use journals::{discover_plugins, list_journals, query_traces, read_journal};
-pub(crate) use listing::extract_title;
 pub use listing::list_experiments;
+pub(crate) use listing::{toon_kind, ToonKind};
 pub use manual::{
     manual_create_draft, manual_get, manual_list, manual_plans_list, window_end, window_start,
     ManualFilter,

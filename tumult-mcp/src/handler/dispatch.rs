@@ -17,16 +17,16 @@ use crate::tools;
 
 use super::output_schema::output_schema_for;
 use super::schema::{
-    AgenticListScenariosTool, AgenticRunExperimentTool, AgenticSmokeTool, AgentsTool,
-    AnalyzeStoreTool, AnalyzeTool, AutopilotExportTool, AutopilotNotifyTool, AutopilotRespondTool,
-    AutopilotRunTool, AutopilotStatusTool, ChaosGraphCoverageGapsTool, ChaosGraphCypherTool,
-    ChaosGraphNeighborsTool, ChaosGraphQueryTool, ComplianceLineageTool, ComplianceTool,
-    CoverageTool, CreateExperimentTool, DiscoverTool, FaultCatalogTool, GameDayAnalyzeTool,
-    GameDayCreateTool, GameDayListTool, GameDayRunTool, ListExperimentsTool, ListJournalsTool,
-    ManualCreateDraftTool, ManualGetTool, ManualListTool, ManualPlansListTool, QueryTracesTool,
-    ReadJournalTool, RecommendInjectionTool, RecommendTool, ReportTool, RunExperimentTool,
-    ScaffoldExperimentTool, StoreStatsTool, TopologyImportTool, TopologyMapTool, TrendTool,
-    ValidateTool, WhoamiTool,
+    with_needed_fields, AgenticListScenariosTool, AgenticRunExperimentTool, AgenticSmokeTool,
+    AgentsTool, AnalyzeStoreTool, AnalyzeTool, AutopilotExportTool, AutopilotNotifyTool,
+    AutopilotRespondTool, AutopilotRunTool, AutopilotStatusTool, ChaosGraphCoverageGapsTool,
+    ChaosGraphCypherTool, ChaosGraphNeighborsTool, ChaosGraphQueryTool, ComplianceLineageTool,
+    ComplianceTool, CoverageTool, CreateExperimentTool, DiscoverTool, FaultCatalogTool,
+    GameDayAnalyzeTool, GameDayCreateTool, GameDayListTool, GameDayRunTool, ListExperimentsTool,
+    ListJournalsTool, ManualCreateDraftTool, ManualGetTool, ManualListTool, ManualPlansListTool,
+    QueryTracesTool, ReadJournalTool, RecommendInjectionTool, RecommendTool, ReportTool,
+    RunExperimentTool, ScaffoldExperimentTool, StoreStatsTool, TopologyImportTool, TopologyMapTool,
+    TrendTool, ValidateTool, WhoamiTool,
 };
 use super::{Role, TumultHandler};
 
@@ -211,17 +211,56 @@ impl TumultHandler {
     }
 }
 
-/// Resolve the analytics store path for a tool call. A viewer-role caller
-/// may not point `DuckDB` at arbitrary filesystem paths (store errors relay
-/// host filesystem layout), so the `store_path` override is honored for
-/// operators — and for open-mode local callers, who are unauthenticated by
-/// design — while viewers always get the default/configured store.
-pub(super) fn store_path_for(role: Option<Role>, requested: &str) -> String {
-    match role {
-        Some(Role::Viewer) => super::schema::default_store_path(),
-        // Operator-or-above (approver, admin) and open-mode local callers may
-        // point the store anywhere.
-        Some(Role::Operator | Role::Approver | Role::Admin) | None => requested.to_string(),
+impl TumultHandler {
+    /// Resolve the analytics store path for a tool call. A viewer-role caller
+    /// may not point `DuckDB` at another file (store errors relay host
+    /// filesystem layout), so a viewer always gets the configured store.
+    /// Every other caller gets the store it asks for, under the rule of
+    /// `confined_store_path`.
+    ///
+    /// # Errors
+    ///
+    /// Returns `CallToolError` for a store outside the workspace that is not
+    /// the configured lake.
+    pub(super) fn store_path_for(
+        &self,
+        role: Option<Role>,
+        requested: &str,
+    ) -> std::result::Result<String, CallToolError> {
+        if role == Some(Role::Viewer) {
+            return Ok(super::schema::default_store_path());
+        }
+        self.confined_store_path(requested)
+    }
+
+    /// `requested` when it names the lake the server is set up with
+    /// (`TUMULT_LAKE_PATH` or the default path), or a store in the
+    /// workspace. Like the other file arguments, a store path that leaves
+    /// the workspace is refused, so a call cannot make, read or write a
+    /// lake anywhere else on the host.
+    ///
+    /// # Errors
+    ///
+    /// Returns `CallToolError` for any other path.
+    pub(super) fn confined_store_path(
+        &self,
+        requested: &str,
+    ) -> std::result::Result<String, CallToolError> {
+        let configured = super::schema::default_store_path();
+        if std::path::Path::new(requested) == std::path::Path::new(&configured) {
+            return Ok(configured);
+        }
+        let refused = |reason: String| CallToolError::invalid_arguments("store_path", Some(reason));
+        let resolved =
+            tools::safe_resolve_output_path(&self.workspace_root, requested).map_err(|e| {
+                refused(format!(
+                    "{e}; a store_path is the configured lake or a store in the workspace"
+                ))
+            })?;
+        resolved
+            .to_str()
+            .map(std::string::ToString::to_string)
+            .ok_or_else(|| refused("store_path contains non-UTF-8 characters".to_string()))
     }
 }
 
@@ -249,51 +288,58 @@ impl ServerHandler for TumultHandler {
         self.auth
             .check(authorization.as_deref())
             .map_err(|e| RpcError::invalid_request().with_message(format!("Unauthorized: {e}")))?;
-        let mut tools = vec![
-            RunExperimentTool::tool(),
-            ValidateTool::tool(),
-            AnalyzeTool::tool(),
-            ReadJournalTool::tool(),
-            ListJournalsTool::tool(),
-            DiscoverTool::tool(),
-            CreateExperimentTool::tool(),
-            QueryTracesTool::tool(),
-            StoreStatsTool::tool(),
-            AnalyzeStoreTool::tool(),
-            ListExperimentsTool::tool(),
-            ReportTool::tool(),
-            ComplianceTool::tool(),
-            TrendTool::tool(),
-            AgentsTool::tool(),
-            GameDayCreateTool::tool(),
-            GameDayRunTool::tool(),
-            GameDayAnalyzeTool::tool(),
-            GameDayListTool::tool(),
-            RecommendTool::tool(),
-            CoverageTool::tool(),
-            AgenticListScenariosTool::tool(),
-            AgenticSmokeTool::tool(),
-            AgenticRunExperimentTool::tool(),
-            ChaosGraphQueryTool::tool(),
-            ChaosGraphNeighborsTool::tool(),
-            ChaosGraphCoverageGapsTool::tool(),
-            ChaosGraphCypherTool::tool(),
-            FaultCatalogTool::tool(),
-            ScaffoldExperimentTool::tool(),
-            TopologyImportTool::tool(),
-            TopologyMapTool::tool(),
-            ComplianceLineageTool::tool(),
-            RecommendInjectionTool::tool(),
-            AutopilotRunTool::tool(),
-            AutopilotStatusTool::tool(),
-            AutopilotRespondTool::tool(),
-            AutopilotExportTool::tool(),
-            AutopilotNotifyTool::tool(),
-            ManualListTool::tool(),
-            ManualGetTool::tool(),
-            ManualCreateDraftTool::tool(),
-            ManualPlansListTool::tool(),
-            WhoamiTool::tool(),
+        // Each tool as its macro lists it, with only the fields a call needs
+        // marked required.
+        macro_rules! listed {
+            ($($tool:ty),* $(,)?) => {
+                vec![$(with_needed_fields::<$tool>(<$tool>::tool())),*]
+            };
+        }
+        let mut tools = listed![
+            RunExperimentTool,
+            ValidateTool,
+            AnalyzeTool,
+            ReadJournalTool,
+            ListJournalsTool,
+            DiscoverTool,
+            CreateExperimentTool,
+            QueryTracesTool,
+            StoreStatsTool,
+            AnalyzeStoreTool,
+            ListExperimentsTool,
+            ReportTool,
+            ComplianceTool,
+            TrendTool,
+            AgentsTool,
+            GameDayCreateTool,
+            GameDayRunTool,
+            GameDayAnalyzeTool,
+            GameDayListTool,
+            RecommendTool,
+            CoverageTool,
+            AgenticListScenariosTool,
+            AgenticSmokeTool,
+            AgenticRunExperimentTool,
+            ChaosGraphQueryTool,
+            ChaosGraphNeighborsTool,
+            ChaosGraphCoverageGapsTool,
+            ChaosGraphCypherTool,
+            FaultCatalogTool,
+            ScaffoldExperimentTool,
+            TopologyImportTool,
+            TopologyMapTool,
+            ComplianceLineageTool,
+            RecommendInjectionTool,
+            AutopilotRunTool,
+            AutopilotStatusTool,
+            AutopilotRespondTool,
+            AutopilotExportTool,
+            AutopilotNotifyTool,
+            ManualListTool,
+            ManualGetTool,
+            ManualCreateDraftTool,
+            ManualPlansListTool,
+            WhoamiTool,
         ];
         // The mcp_tool macro hardcodes output_schema to None; patch in the
         // hand-written schemas for tools that return structured content.
@@ -369,8 +415,8 @@ impl ServerHandler for TumultHandler {
             "tumult_discover" => meta::discover(),
             "tumult_create_experiment" => experiment::create_experiment(self, &params)?,
             "tumult_query_traces" => journal::query_traces(self, &params)?,
-            "tumult_store_stats" => analytics::store_stats(&params, principal_role)?,
-            "tumult_analyze_store" => analytics::analyze_store(&params, principal_role)?,
+            "tumult_store_stats" => analytics::store_stats(self, &params, principal_role)?,
+            "tumult_analyze_store" => analytics::analyze_store(self, &params, principal_role)?,
             "tumult_list_experiments" => experiment::list_experiments(self, &params)?,
             "tumult_report" => journal::report(self, &params)?,
             "tumult_compliance" => analytics::compliance(self, &params)?,
@@ -381,29 +427,31 @@ impl ServerHandler for TumultHandler {
             "tumult_gameday_analyze" => gameday::gameday_analyze(self, &params)?,
             "tumult_gameday_list" => gameday::gameday_list(self, &params)?,
             "tumult_recommend" => analytics::recommend(self, &params)?,
-            "tumult_coverage" => analytics::coverage(&params)?,
+            "tumult_coverage" => analytics::coverage(self, &params)?,
             "tumult_agentic_list_scenarios" => agentic::agentic_list_scenarios(&params)?,
             "tumult_agentic_smoke" => agentic::agentic_smoke(&params)?,
             "tumult_agentic_run_experiment" => agentic::agentic_run_experiment(&params)?,
-            "tumult_chaosgraph_query" => graph::chaosgraph_query(&params)?,
-            "tumult_chaosgraph_neighbors" => graph::chaosgraph_neighbors(&params)?,
-            "tumult_chaosgraph_coverage_gaps" => graph::chaosgraph_coverage_gaps(&params)?,
-            "tumult_chaosgraph_cypher" => graph::chaosgraph_cypher(&params, principal_role)?,
+            "tumult_chaosgraph_query" => graph::chaosgraph_query(self, &params)?,
+            "tumult_chaosgraph_neighbors" => graph::chaosgraph_neighbors(self, &params)?,
+            "tumult_chaosgraph_coverage_gaps" => graph::chaosgraph_coverage_gaps(self, &params)?,
+            "tumult_chaosgraph_cypher" => graph::chaosgraph_cypher(self, &params, principal_role)?,
             "tumult_fault_catalog" => meta::fault_catalog(&params)?,
             "tumult_scaffold_experiment" => experiment::scaffold_experiment(&params)?,
-            "tumult_topology_import" => topology::topology_import(&params)?,
-            "tumult_topology_map" => topology::topology_map(&params)?,
-            "tumult_compliance_lineage" => topology::compliance_lineage(&params)?,
-            "tumult_recommend_injection" => topology::recommend_injection(&params)?,
+            "tumult_topology_import" => topology::topology_import(self, &params)?,
+            "tumult_topology_map" => topology::topology_map(self, &params)?,
+            "tumult_compliance_lineage" => topology::compliance_lineage(self, &params)?,
+            "tumult_recommend_injection" => topology::recommend_injection(self, &params)?,
             "tumult_autopilot_run" => autopilot::autopilot_run(self, &params)?,
-            "tumult_autopilot_status" => autopilot::autopilot_status(&params, principal_role)?,
+            "tumult_autopilot_status" => {
+                autopilot::autopilot_status(self, &params, principal_role)?
+            }
             "tumult_autopilot_respond" => autopilot::autopilot_respond(self, &params)?,
-            "tumult_autopilot_export" => autopilot::autopilot_export(&params)?,
-            "tumult_autopilot_notify" => autopilot::autopilot_notify(&params)?,
-            "tumult_manual_list" => manual::manual_list(&params, principal_role)?,
-            "tumult_manual_get" => manual::manual_get(&params, principal_role)?,
-            "tumult_manual_create_draft" => manual::manual_create_draft(&params)?,
-            "tumult_manual_plans_list" => manual::manual_plans_list(&params, principal_role)?,
+            "tumult_autopilot_export" => autopilot::autopilot_export(self, &params)?,
+            "tumult_autopilot_notify" => autopilot::autopilot_notify(self, &params)?,
+            "tumult_manual_list" => manual::manual_list(self, &params, principal_role)?,
+            "tumult_manual_get" => manual::manual_get(self, &params, principal_role)?,
+            "tumult_manual_create_draft" => manual::manual_create_draft(self, &params)?,
+            "tumult_manual_plans_list" => manual::manual_plans_list(self, &params, principal_role)?,
             "tumult_whoami" => meta::whoami(&params, principal_role)?,
             _ => return Err(CallToolError::unknown_tool(params.name)),
         };

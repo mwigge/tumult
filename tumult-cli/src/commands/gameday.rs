@@ -114,6 +114,8 @@ pub fn cmd_gameday_run(gameday_path: &std::path::Path, force: bool) -> Result<()
 
     let gameday: GameDay =
         toon_format::decode_default(&content).with_context(|| "failed to parse gameday file")?;
+    tumult_core::engine::validate_gameday_requirements(&gameday)
+        .with_context(|| format!("invalid gameday: {}", gameday_path.display()))?;
 
     crate::outln!("GameDay: {}", gameday.title);
     crate::outln!("Experiments: {}", gameday.experiments.len());
@@ -359,6 +361,30 @@ mod tests {
                 "{bad:?}"
             );
         }
+    }
+
+    /// A game day that maps an experiment to a DORA id the registry does
+    /// not know is refused before any experiment is read or run.
+    #[test]
+    fn gameday_run_refuses_an_unknown_dora_id_before_anything_runs() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let gameday_path = dir.path().join("ids.gameday.toon");
+        std::fs::write(
+            &gameday_path,
+            "title: ids\n\nregulatory:\n  frameworks[1]: DORA\n  requirements[0]:\n\n\
+             experiments[1]:\n  - path: missing.toon\n    compliance_maps[1]: Art. 99\n",
+        )
+        .unwrap();
+        let err = cmd_gameday_run(&gameday_path, false).unwrap_err();
+        let message = format!("{err:#}");
+        assert!(
+            message.contains(
+                "experiment missing.toon: compliance_maps: 'Art. 99' is not a requirement id \
+                 of the DORA registry; did you mean 'dora.art9'?"
+            ),
+            "{message}"
+        );
+        assert!(!gameday_path.with_extension("journal.toon").exists());
     }
 
     /// End-to-end proof for the gameday config/secrets/controls wiring:

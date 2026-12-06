@@ -4,8 +4,8 @@ use anyhow::{bail, Context, Result};
 
 use tumult_core::controls::{ControlRegistry, ProviderControl};
 use tumult_core::engine::{
-    apply_template_vars, build_config_env, build_secret_env, flatten_secrets, parse_experiment,
-    resolve_config, resolve_secrets, validate_experiment,
+    apply_template_vars, build_config_env, build_secret_env, flatten_secrets, resolve_config,
+    resolve_secrets, validate_experiment,
 };
 use tumult_core::execution::RollbackStrategy;
 use tumult_core::journal::{encode_journal, ExistingJournal, JournalError, JournalOutput};
@@ -17,8 +17,8 @@ use tumult_exec::ProviderExecutor;
 use tumult_otel::logging::{err, sanitize_url};
 
 use super::events::{self, EnvKey};
-use super::print_dry_run;
 use super::LoadOverride;
+use super::{check_experiment, print_dry_run, read_experiment};
 
 /// The error of a run that wrote its journal and did not complete.
 #[derive(Debug, thiserror::Error)]
@@ -103,47 +103,7 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
     target_version: Option<&str>,
     recovery_window_s: Option<f64>,
 ) -> Result<()> {
-    // S-C3: File size limit before deserialization (10MB max)
-    let file_size = tokio::fs::metadata(experiment_path)
-        .await
-        .map_or(0, |m| m.len());
-    if file_size > 10 * 1024 * 1024 {
-        bail!(
-            "experiment file too large ({} bytes, max 10MB): {}",
-            file_size,
-            experiment_path.display()
-        );
-    }
-
-    let content = tokio::fs::read_to_string(experiment_path)
-        .await
-        .with_context(|| {
-            format!(
-                "failed to read experiment file: {}",
-                experiment_path.display()
-            )
-        })?;
-
-    let experiment = parse_experiment(&content)
-        .with_context(|| format!("failed to parse experiment: {}", experiment_path.display()))?;
-
-    // Resolve configuration and secrets first: the resolved values feed both
-    // template substitution (${config.*} / ${secrets.*}) and the subprocess
-    // env injection below. A missing env var or secret file is fatal here,
-    // before anything executes.
-    let config = resolve_config(&experiment.configuration)?;
-    let secrets = resolve_secrets(&experiment.secrets)?;
-    let secrets_flat = flatten_secrets(&secrets);
-
-    // Apply template substitution when any placeholder source exists: --var
-    // values plus the ${config.<name>} / ${secrets.<group>.<key>} namespaces.
-    // $${...} escapes to a literal ${...} for shell-style text.
-    let mut experiment = if vars.is_empty() && config.is_empty() && secrets_flat.is_empty() {
-        experiment
-    } else {
-        apply_template_vars(&experiment, &vars, &config, &secrets_flat)
-            .with_context(|| "failed to apply template variables to experiment")?
-    };
+    let mut experiment = read_experiment(experiment_path)?;
 
     super::target_version::declare(&mut experiment, target_version)?;
     // Apply load override from CLI flags, or use experiment's load config.
@@ -161,6 +121,27 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
             .get_or_insert_with(RecoveryConfig::default)
             .window_s = window_s;
     }
+    // Every check of `tumult validate`, with its words, before any step.
+    check_experiment(&experiment, &vars)?;
+
+    // Resolve configuration and secrets: the resolved values feed both
+    // template substitution (${config.*} / ${secrets.*}) and the subprocess
+    // env injection below. A missing env var or secret file is fatal here,
+    // before anything executes.
+    let config = resolve_config(&experiment.configuration)?;
+    let secrets = resolve_secrets(&experiment.secrets)?;
+    let secrets_flat = flatten_secrets(&secrets);
+
+    // Apply template substitution when any placeholder source exists: --var
+    // values plus the ${config.<name>} / ${secrets.<group>.<key>} namespaces.
+    // $${...} escapes to a literal ${...} for shell-style text.
+    let experiment = if vars.is_empty() && config.is_empty() && secrets_flat.is_empty() {
+        experiment
+    } else {
+        apply_template_vars(&experiment, &vars, &config, &secrets_flat)
+            .with_context(|| "failed to apply template variables to experiment")?
+    };
+    // The values filled in must hold as well.
     validate_experiment(&experiment)?;
 
     if dry_run {
