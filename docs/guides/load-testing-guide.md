@@ -67,38 +67,11 @@ is in. The windows that never ran make the run `deviated`.
 | `spike` | `peak_vus`, `after_s`, `hold_s`, `sample_interval_s` (optional) | `vus`, then `peak_vus` for `hold_s` after `after_s`, then `vus` again. With `sample_interval_s`, a window every `sample_interval_s` |
 | `soak` | `sample_interval_s` | `vus` for the whole (long) run, with a sample every `sample_interval_s` |
 
-```mermaid
-%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#1f2a44"}}}}%%
-xychart-beta
-    accTitle: A ramp profile
-    accDescr: Virtual users rise from 5 to 50 over the first 60 seconds, then hold at 50 until 180 seconds.
-    title "ramp: 5 to 50 users in 60 s, then hold (checkout-ramp-k6.toon)"
-    x-axis "seconds" 0 --> 180
-    y-axis "users" 0 --> 60
-    line [5, 20, 35, 50, 50, 50, 50, 50, 50, 50]
-```
+![A ramp profile of checkout-ramp-k6.toon: virtual users rise from 5 to 50 over the first 60 seconds, then hold at 50 until 180 seconds](../images/3.0/charts/load-ramp.png)
 
-```mermaid
-%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#1f2a44"}}}}%%
-xychart-beta
-    accTitle: A spike profile
-    accDescr: Virtual users stay at 10, jump to 200 at 20 seconds for 10 seconds, then fall back to 10 until 60 seconds.
-    title "spike: 10 users, 200 for 10 s at 20 s (checkout-spike-oha.toon)"
-    x-axis "seconds" 0 --> 60
-    y-axis "users" 0 --> 220
-    line [10, 10, 10, 10, 200, 200, 10, 10, 10, 10, 10, 10, 10]
-```
+![A spike profile of checkout-spike-oha.toon: virtual users stay at 10, jump to 200 at 20 seconds for 10 seconds, then fall back to 10 until 60 seconds](../images/3.0/charts/load-spike.png)
 
-```mermaid
-%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#1f2a44"}}}}%%
-xychart-beta
-    accTitle: A soak profile
-    accDescr: Virtual users stay at 20 for two hours, and oha takes a sample every 30 seconds.
-    title "soak: 20 users for 2 hours, a sample every 30 s (checkout-soak-oha.toon)"
-    x-axis "minutes" 0 --> 120
-    y-axis "users" 0 --> 30
-    line [20, 20, 20, 20, 20, 20, 20, 20, 20]
-```
+![A soak profile of checkout-soak-oha.toon: virtual users stay at 20 for two hours, and oha takes a sample every 30 seconds](../images/3.0/charts/load-soak.png)
 
 `tumult validate` refuses a ramp longer than the run, a spike that does not
 fit or does not rise above `vus`, and a sample interval under 1 second or
@@ -144,16 +117,7 @@ no windows, so with k6 their verdict is `inconclusive`.
 | `load.error_rate_drift` | `soak` | How much the error rate rose. The median of the last quarter less that of the first quarter: `0.02` is 2 points |
 | `load.spike_recovery_s` | `spike` with `sample_interval_s` | Seconds from the end of the spike to the first window whose p95 is back in the band. The band is up to 1.2 times the median p95 of the windows before the spike |
 
-```mermaid
-%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#1f2a44"}}}}%%
-xychart-beta
-    accTitle: A soak that drifts
-    accDescr: The p95 of twelve soak windows grows from about 100 ms to about 155 ms. The median of the first quarter, windows 1 to 3, is 100 ms. The median of the last quarter, windows 10 to 12, is 150 ms. The drift is 50 percent.
-    title "p95 per window: first quarter 100 ms, last quarter 150 ms, drift 50 %"
-    x-axis ["1 first", "2 first", "3 first", "4", "5", "6", "7", "8", "9", "10 last", "11 last", "12 last"]
-    y-axis "p95 (ms)" 0 --> 180
-    bar [100, 104, 98, 110, 115, 120, 126, 131, 138, 146, 150, 155]
-```
+![A soak that drifts: the p95 of twelve soak windows grows from about 100 ms to about 155 ms. The median of the first quarter, windows 1 to 3, is 100 ms. The median of the last quarter, windows 10 to 12, is 150 ms. The drift is 50 percent](../images/3.0/charts/load-soak-drift.png)
 
 ```toon
 nfr[2]:

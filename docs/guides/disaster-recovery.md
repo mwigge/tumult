@@ -114,16 +114,7 @@ Two load profiles of oha judge robustness. A soak checks that the p95 and
 the error rate do not drift. A spike checks that the p95 comes back after
 the peak.
 
-```mermaid
-%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#1f2a44"}}}}%%
-xychart-beta
-    accTitle: A spike and the recovery after it
-    accDescr: The p95 of ten windows is about 100 ms before the spike, rises to about 400 ms during it, and is back below 120 ms, 1.2 times the p95 before, three windows after the spike ends.
-    title "p95 per window: back within 1.2 times the p95 before the spike"
-    x-axis ["1", "2", "3", "4 spike", "5 spike", "6", "7", "8", "9", "10"]
-    y-axis "p95 (ms)" 0 --> 450
-    bar [100, 98, 102, 380, 410, 260, 150, 115, 104, 101]
-```
+![A spike and the recovery after it: the p95 of ten windows is about 100 ms before the spike, rises to about 400 ms during it, and is back below 120 ms, 1.2 times the p95 before, three windows after the spike ends](../images/3.0/charts/dr-spike-recovery.png)
 
 ```toon
 nfr[2]:
