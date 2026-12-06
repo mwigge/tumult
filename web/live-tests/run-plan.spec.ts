@@ -102,3 +102,15 @@ test('a run that waits for approval says how many approvals it has', async ({ pa
     // A run of a command needs two approvals, and no one gave one yet.
     await expect(page.getByTestId('approval-quorum')).toHaveText('0/2');
 });
+
+test('a run that no approval can release says why and offers no approve', async ({ page }) => {
+    // The definition has no execution binding, so the run is tier T3, and
+    // the daemon has no autopilot policy to approve tier T3.
+    const why = 'No one can approve this run. It has no execution binding for environment "dev"';
+    for (const path of [`/runs/${runId}`, '/approvals']) {
+        await page.goto(`${daemon.base}${path}`);
+        await expect(page.getByText(why)).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Reject' })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Approve' })).toHaveCount(0);
+    }
+});

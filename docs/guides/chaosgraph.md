@@ -79,8 +79,9 @@ RETURN e.id, f.id, s.id
 ### The fault catalog
 
 `coverage-gaps` and the recommender read the fault catalog: every fault a
-run can call. It holds the actions of the script plugins and the functions
-of the native plugins, the same list `tumult discover` shows. Script
+run can call. It holds the actions of the script plugins and of the native
+plugins, the same list `tumult discover` shows under `Actions`. Probes only
+read, so they are not in it. Script
 plugins are looked for in `./plugins`, `~/.tumult/plugins` and the folders
 in `TUMULT_PLUGIN_PATH`. When none is found there, the answer ends with a
 `hint:` line that names those folders. With `--format json` the hint is the

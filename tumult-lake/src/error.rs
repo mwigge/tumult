@@ -243,4 +243,10 @@ pub enum AnalyticsError {
 
     #[error("internal analytics error: {0}")]
     Internal(String),
+
+    /// The store refused a write that the state of the data does not
+    /// allow, such as a second response to an autopilot decision. The
+    /// text says why.
+    #[error("{0}")]
+    Refused(String),
 }

@@ -1,14 +1,14 @@
 //! Manual import: CSV files and tumult journal JSON into the store.
 //!
-//! The journal mapping is deliberately simple for v1: the journal becomes an
-//! experiment root span plus one span per method/rollback activity. Gaps are
-//! marked `// TODO(journal):`.
+//! A journal is stored the way `POST /api/import/journal` stores one, by
+//! [`Writer::ingest_journal`]: the run with its outcome, its activities and
+//! the target the journal records. A CSV file becomes span rows.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use serde::Deserialize;
+use tumult_core::types::Journal;
 use tumult_lake::{ImportBatch, SpanRow, Writer};
 
 use crate::error::IngestError;
@@ -20,38 +20,9 @@ static BATCH_COUNTER: AtomicU64 = AtomicU64::new(0);
 pub struct ImportSummary {
     pub batch_id: String,
     pub format: &'static str,
+    /// The span rows of a CSV file, or the runs of a journal: one, or none
+    /// when the lake holds the run already.
     pub rows: usize,
-}
-
-/// Duck-typed slice of the tumult journal (`tumult_core::types::Journal`)
-/// covering what v1 maps to spans.
-#[derive(Debug, Deserialize)]
-struct Journal {
-    experiment_title: String,
-    experiment_id: String,
-    status: String,
-    started_at_ns: i64,
-    ended_at_ns: i64,
-    #[serde(default)]
-    method_results: Vec<JournalActivity>,
-    #[serde(default)]
-    rollback_results: Vec<JournalActivity>,
-    // TODO(journal): map steady_state_before/after hypothesis verdicts,
-    // analysis.resilience_score / estimate_accuracy, load_result and
-    // regulatory evidence into spans/metrics.
-}
-
-#[derive(Debug, Deserialize)]
-struct JournalActivity {
-    name: String,
-    activity_type: String,
-    status: String,
-    started_at_ns: i64,
-    duration_ms: u64,
-    #[serde(default)]
-    trace_id: String,
-    #[serde(default)]
-    span_id: String,
 }
 
 /// Imports local files into the store through a [`Writer`].
@@ -82,14 +53,36 @@ impl<'a> ManualImporter<'a> {
         );
 
         let trimmed = content.trim_start();
-        let (format, rows) = if trimmed.starts_with('{') {
-            ("json", self.import_journal(trimmed)?)
-        } else if trimmed.lines().next().is_some_and(|l| l.contains(',')) {
-            ("csv", self.import_csv(trimmed)?)
-        } else {
+        if trimmed.starts_with('{') {
+            let rows = self.import_journal(trimmed)?;
+            let batch_id = self.record_batch(source, label, rows)?;
+            return Ok(ImportSummary {
+                batch_id,
+                format: "json",
+                rows,
+            });
+        }
+        if !trimmed.lines().next().is_some_and(|l| l.contains(',')) {
             return Err(IngestError::UnknownFormat(source));
-        };
+        }
+        let rows = self.import_csv(trimmed)?;
+        let batch_id = self.record_batch(source, label, rows.len())?;
+        self.writer.insert_spans(&rows)?;
+        Ok(ImportSummary {
+            batch_id,
+            format: "csv",
+            rows: rows.len(),
+        })
+    }
 
+    /// Record one import of `rows` rows from `source` in `import_batches`,
+    /// and return the id of the batch.
+    fn record_batch(
+        &self,
+        source: String,
+        label: Option<String>,
+        rows: usize,
+    ) -> Result<String, IngestError> {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos() as i64);
@@ -101,78 +94,20 @@ impl<'a> ManualImporter<'a> {
             id: batch_id.clone(),
             source,
             imported_at_ns: nanos,
-            rows: i32::try_from(rows.len()).unwrap_or(i32::MAX),
+            rows: i32::try_from(rows).unwrap_or(i32::MAX),
             label,
         })?;
-        self.writer.insert_spans(&rows)?;
-        Ok(ImportSummary {
-            batch_id,
-            format,
-            rows: rows.len(),
-        })
+        Ok(batch_id)
     }
 
-    /// tumult journal JSON → experiment span + activity spans.
-    fn import_journal(&self, content: &str) -> Result<Vec<SpanRow>, IngestError> {
+    /// Store a tumult journal JSON document as its run, the same way
+    /// `POST /api/import/journal` stores a journal sent without its
+    /// definition. Returns the runs stored: none when the lake holds the
+    /// run already.
+    fn import_journal(&self, content: &str) -> Result<usize, IngestError> {
         let journal: Journal = serde_json::from_str(content)?;
-        let trace_id = format!("journal-{}", journal.experiment_id);
-        let root_span_id = format!("journal-{}-root", journal.experiment_id);
-
-        let mut rows = vec![SpanRow {
-            ts_ns: journal.started_at_ns,
-            trace_id: trace_id.clone(),
-            span_id: root_span_id.clone(),
-            parent_span_id: None,
-            span_name: "resilience.experiment".into(),
-            span_kind: "Internal".into(),
-            duration_ns: journal.ended_at_ns.saturating_sub(journal.started_at_ns),
-            status_code: "Unset".into(),
-            status_message: String::new(),
-            service_name: "tumult".into(),
-            service_version: None,
-            experiment_id: Some(journal.experiment_id.clone()),
-            experiment_name: Some(journal.experiment_title.clone()),
-            outcome_status: Some(journal.status.clone()),
-            ..SpanRow::default()
-        }];
-
-        let mut activities = journal.method_results;
-        activities.extend(journal.rollback_results);
-        for activity in activities {
-            let span_name = match activity.activity_type.as_str() {
-                "action" => "resilience.action".to_string(),
-                "probe" => "resilience.probe".to_string(),
-                // Rollback activities and future types keep their name.
-                other => format!("resilience.{other}"),
-            };
-            rows.push(SpanRow {
-                ts_ns: activity.started_at_ns,
-                trace_id: if activity.trace_id.is_empty() {
-                    trace_id.clone()
-                } else {
-                    activity.trace_id
-                },
-                span_id: if activity.span_id.is_empty() {
-                    format!("journal-{}-{}", journal.experiment_id, activity.name)
-                } else {
-                    activity.span_id
-                },
-                parent_span_id: Some(root_span_id.clone()),
-                span_name,
-                span_kind: "Internal".into(),
-                duration_ns: (activity.duration_ms as i64).saturating_mul(1_000_000),
-                status_code: "Unset".into(),
-                status_message: String::new(),
-                service_name: "tumult".into(),
-                service_version: None,
-                experiment_id: Some(journal.experiment_id.clone()),
-                experiment_name: Some(journal.experiment_title.clone()),
-                outcome_status: Some(activity.status),
-                span_attrs: vec![("journal.activity.name".into(), activity.name)],
-                ..SpanRow::default()
-            });
-        }
-        Ok(rows)
+        let stored = self.writer.ingest_journal(&journal, None)?;
+        Ok(usize::from(stored))
     }
 
     /// CSV with a header row → span rows. Known columns map onto the wide
@@ -245,54 +180,125 @@ mod tests {
         (d, store)
     }
 
-    #[test]
-    fn journal_json_maps_to_spans() {
-        let (_d, store) = temp_store();
-        let writer = store.writer().unwrap();
-        let importer = ManualImporter::new(&writer);
-        let journal = serde_json::json!({
-            "experiment_title": "pg-failover",
-            "experiment_id": "exp-1",
-            "status": "completed",
-            "started_at_ns": 1_000_000_000_i64,
-            "ended_at_ns": 301_000_000_000_i64,
-            "method_results": [{
-                "name": "kill-primary",
-                "activity_type": "action",
-                "status": "succeeded",
-                "started_at_ns": 2_000_000_000_i64,
-                "duration_ms": 500,
-                "trace_id": "",
-                "span_id": ""
-            }],
-            "rollback_results": []
-        });
+    /// A completed run as `tumult export --format json` writes its
+    /// journal, on `target` when it is given.
+    fn journal_json(id: &str, target: Option<serde_json::Value>) -> String {
+        let journal = tumult_lake::duckdb_store::sample_journal(
+            id,
+            tumult_core::types::ExperimentStatus::Completed,
+        );
+        let mut value = serde_json::to_value(journal).unwrap();
+        if let Some(target) = target {
+            value["target"] = target;
+        }
+        value.to_string()
+    }
+
+    fn import_text(store: &Store, text: &str) -> ImportSummary {
         let dir = tempfile::TempDir::new().unwrap();
         let path = dir.path().join("journal.json");
-        std::fs::write(&path, journal.to_string()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        let writer = store.writer().unwrap();
+        ManualImporter::new(&writer)
+            .import_file(&path, Some("manual".into()))
+            .unwrap()
+    }
 
-        let summary = importer.import_file(&path, Some("manual".into())).unwrap();
-        assert_eq!(summary.format, "json");
-        assert_eq!(summary.rows, 2);
-
-        let reader = store.read_only().unwrap();
-        let runs = reader.experiment_runs().unwrap();
-        assert_eq!(runs.len(), 1);
-        assert_eq!(runs[0].experiment_id.as_deref(), Some("exp-1"));
-        let spans = reader
+    /// The runs of the lake as the pages read them: one row a run.
+    fn run_roots(store: &Store) -> Vec<serde_json::Value> {
+        store
+            .read_only()
+            .unwrap()
             .query_json_rows(
-                "SELECT span_name FROM spans WHERE span_name != 'resilience.experiment'",
+                "SELECT experiment_id, outcome_status, target_system, target_environment \
+                 FROM run_roots",
             )
+            .unwrap()
+    }
+
+    fn count(store: &Store, table: &str) -> u64 {
+        let rows = store
+            .read_only()
+            .unwrap()
+            .query_json_rows(&format!("SELECT count(*) AS c FROM {table}"))
             .unwrap();
-        assert_eq!(
-            spans[0]["span_name"],
-            serde_json::json!("resilience.action")
-        );
-        // The import batch is recorded.
-        let batches = reader
+        rows[0]["c"].as_u64().unwrap()
+    }
+
+    #[test]
+    fn a_journal_import_keeps_the_target_environment_and_outcome_of_the_run() {
+        let (_d, store) = temp_store();
+        let target = serde_json::json!({"system": "echo-svc", "environment": "staging"});
+
+        let summary = import_text(&store, &journal_json("exp-1", Some(target)));
+
+        assert_eq!(summary.format, "json");
+        assert_eq!(count(&store, "experiments"), 1);
+        let runs = run_roots(&store);
+        assert_eq!(runs.len(), 1, "{runs:?}");
+        assert_eq!(runs[0]["experiment_id"], "exp-1");
+        assert_eq!(runs[0]["outcome_status"], "completed");
+        assert_eq!(runs[0]["target_system"], "echo-svc");
+        assert_eq!(runs[0]["target_environment"], "staging");
+    }
+
+    #[test]
+    fn a_journal_import_stores_the_run_and_its_activities_and_records_the_batch() {
+        let (_d, store) = temp_store();
+
+        let summary = import_text(&store, &journal_json("exp-1", None));
+
+        assert_eq!(summary.rows, 1);
+        assert_eq!(count(&store, "experiments"), 1);
+        assert_eq!(count(&store, "activity_results"), 1);
+        let batches = store
+            .read_only()
+            .unwrap()
             .query_json_rows("SELECT rows, label FROM import_batches")
             .unwrap();
-        assert_eq!(batches[0]["rows"], serde_json::json!(2));
+        assert_eq!(batches[0]["rows"], serde_json::json!(1));
+        assert_eq!(batches[0]["label"], "manual");
+    }
+
+    #[test]
+    fn a_journal_without_a_target_imports_as_a_run_with_no_target() {
+        let (_d, store) = temp_store();
+
+        import_text(&store, &journal_json("exp-1", None));
+
+        let runs = run_roots(&store);
+        assert_eq!(runs.len(), 1, "{runs:?}");
+        assert_eq!(runs[0]["outcome_status"], "completed");
+        assert!(runs[0]["target_system"].is_null(), "{runs:?}");
+    }
+
+    #[test]
+    fn a_journal_imported_twice_is_stored_once() {
+        let (_d, store) = temp_store();
+        let text = journal_json("exp-1", None);
+
+        import_text(&store, &text);
+        let again = import_text(&store, &text);
+
+        assert_eq!(again.rows, 0);
+        assert_eq!(count(&store, "experiments"), 1);
+    }
+
+    #[test]
+    fn a_journal_written_before_targets_were_recorded_still_imports() {
+        let (_d, store) = temp_store();
+        let old = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../examples/recorded/postgres-failover.journal.toon");
+        let journal = tumult_core::journal::read_journal(&old).unwrap();
+        assert!(journal.target.is_none(), "the fixture is from before 3.0.2");
+
+        let summary = import_text(&store, &serde_json::to_string(&journal).unwrap());
+
+        assert_eq!(summary.rows, 1);
+        let runs = run_roots(&store);
+        assert_eq!(runs.len(), 1, "{runs:?}");
+        assert_eq!(runs[0]["experiment_id"], journal.experiment_id.as_str());
+        assert_eq!(runs[0]["outcome_status"], "completed");
     }
 
     #[test]
@@ -357,64 +363,6 @@ mod tests {
         std::fs::write(&path, "{\"experiment_title\": 42}").unwrap();
         let err = importer.import_file(&path, None).unwrap_err();
         assert!(matches!(err, IngestError::Json(_)), "{err:?}");
-    }
-
-    #[test]
-    fn journal_rollbacks_and_explicit_ids_are_preserved() {
-        let (_d, store) = temp_store();
-        let writer = store.writer().unwrap();
-        let importer = ManualImporter::new(&writer);
-        let journal = serde_json::json!({
-            "experiment_title": "cache-flush",
-            "experiment_id": "exp-rb",
-            "status": "completed",
-            "started_at_ns": 1_000_000_000_i64,
-            "ended_at_ns": 61_000_000_000_i64,
-            "method_results": [{
-                "name": "flush",
-                "activity_type": "action",
-                "status": "succeeded",
-                "started_at_ns": 2_000_000_000_i64,
-                "duration_ms": 100,
-                "trace_id": "otel-trace-1",
-                "span_id": "otel-span-1"
-            }],
-            "rollback_results": [{
-                "name": "rewarm",
-                "activity_type": "rollback",
-                "status": "succeeded",
-                "started_at_ns": 3_000_000_000_i64,
-                "duration_ms": 200
-            }]
-        });
-        let dir = tempfile::TempDir::new().unwrap();
-        let path = dir.path().join("journal.json");
-        std::fs::write(&path, journal.to_string()).unwrap();
-
-        let summary = importer.import_file(&path, None).unwrap();
-        assert_eq!(summary.rows, 3); // root + action + rollback
-
-        let reader = store.read_only().unwrap();
-        let rows = reader
-            .query_json_rows(
-                "SELECT span_name, trace_id, span_id, duration_ns FROM spans ORDER BY ts_ns",
-            )
-            .unwrap();
-        // Explicit OTel ids on the activity win over the synthesized ones.
-        assert_eq!(rows[1]["trace_id"], serde_json::json!("otel-trace-1"));
-        assert_eq!(rows[1]["span_id"], serde_json::json!("otel-span-1"));
-        assert_eq!(rows[1]["duration_ns"], serde_json::json!(100_000_000));
-        // Rollback activities keep their type in the span name.
-        assert_eq!(
-            rows[2]["span_name"],
-            serde_json::json!("resilience.rollback")
-        );
-        // …and hang off the synthesized journal trace with default ids.
-        assert_eq!(rows[2]["trace_id"], serde_json::json!("journal-exp-rb"));
-        assert_eq!(
-            rows[2]["span_id"],
-            serde_json::json!("journal-exp-rb-rewarm")
-        );
     }
 
     #[test]

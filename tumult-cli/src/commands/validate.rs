@@ -386,7 +386,9 @@ pub fn cmd_discover(plugin_filter: Option<&str>) -> Result<()> {
     // problems (unreadable paths, malformed manifests, shadowed plugins) are
     // surfaced on stderr instead of silently shrinking the listing.
     let discovery = tumult_plugin::discovery::discover_all_report();
-    for warning in &discovery.warnings {
+    let native = tumult_exec::native_registry();
+    let clashes = native_name_warnings(&discovery.plugins, native);
+    for warning in discovery.warnings.iter().chain(&clashes) {
         crate::errln!("warning: {warning}");
     }
     for discovered in discovery.plugins {
@@ -396,18 +398,39 @@ pub fn cmd_discover(plugin_filter: Option<&str>) -> Result<()> {
     // Native plugins come from the same composition-root registry the
     // experiment runner dispatches through, so discovery and execution
     // can never disagree.
-    let output = render_discover(plugin_filter, &registry, tumult_exec::native_registry())?;
+    let output = render_discover(plugin_filter, &registry, native)?;
     crate::out!("{output}");
     Ok(())
 }
 
+/// One warning per script plugin that has the name of a native plugin.
+/// Plugin names must be unique; a step picks the kind with `type`.
+pub(crate) fn native_name_warnings(
+    found: &[tumult_plugin::discovery::DiscoveredPlugin],
+    native: &NativeExecutorRegistry,
+) -> Vec<String> {
+    found
+        .iter()
+        .filter(|plugin| native.get(&plugin.manifest.name).is_some())
+        .map(|plugin| {
+            format!(
+                "script plugin '{}' at {} has the name of a native plugin; \
+                 plugin names must be unique, so rename it",
+                plugin.manifest.name,
+                plugin.root.display()
+            )
+        })
+        .collect()
+}
+
 /// Render `tumult discover` output: script plugins from the filesystem and
-/// native plugins from the executor registry, labeled by kind.
+/// native plugins from the executor registry, labeled by kind, with their
+/// actions and probes apart.
 ///
 /// # Errors
 ///
-/// Returns an error if `plugin_filter` does not match any plugin of either
-/// kind.
+/// Returns an error that lists the known names if `plugin_filter` does not
+/// match any plugin of either kind.
 pub(crate) fn render_discover(
     plugin_filter: Option<&str>,
     registry: &PluginRegistry,
@@ -432,34 +455,19 @@ pub(crate) fn render_discover(
     // Check filter early — even when no plugins, a filter for a specific one should error
     if let Some(filter) = plugin_filter {
         let Some((name, kind)) = plugins.iter().find(|(name, _)| name == filter) else {
+            let mut names: Vec<&str> = plugins.iter().map(|(name, _)| name.as_str()).collect();
+            names.dedup();
             bail!(
-                "plugin '{}' not found. Discovered {} plugin(s)",
+                "plugin '{}' not found. Discovered {} plugin(s): {}",
                 filter,
-                plugins.len()
+                plugins.len(),
+                names.join(", ")
             );
         };
-
-        // Show details for specific plugin
         let mut output = format!("Plugin: {name} ({kind})\n");
-        let actions: Vec<String> = match native.get(filter) {
-            Some(executor) => executor
-                .functions()
-                .iter()
-                .map(ToString::to_string)
-                .collect(),
-            None => registry
-                .list_all_actions()
-                .into_iter()
-                .filter(|(plugin, _)| plugin == filter)
-                .map(|(_, desc)| desc.name)
-                .collect(),
-        };
-        if !actions.is_empty() {
-            output += "\nActions:\n";
-            for action in &actions {
-                let _ = writeln!(output, "  - {action}");
-            }
-        }
+        let (actions, probes) = plugin_details(filter, registry, native);
+        write_details(&mut output, "Actions:", &actions);
+        write_details(&mut output, "Probes:", &probes);
         return Ok(output);
     }
 
@@ -473,24 +481,90 @@ pub(crate) fn render_discover(
     for (name, kind) in &plugins {
         let _ = writeln!(output, "  {name} ({kind})");
     }
-    output += "\n";
 
-    // Actions of both kinds, sorted for stable output.
+    // Actions and probes of both kinds, sorted for stable output.
     let mut all_actions: Vec<String> = registry
         .list_all_actions()
         .iter()
         .map(|(plugin, desc)| format!("{plugin}::{}", desc.name))
         .collect();
-    all_actions.extend(native.qualified_functions());
-    all_actions.sort();
-    if !all_actions.is_empty() {
-        let _ = writeln!(output, "Actions: {}", all_actions.len());
-        for action in &all_actions {
-            let _ = writeln!(output, "  {action}");
-        }
-    }
+    all_actions.extend(native.qualified_actions());
+    let mut all_probes: Vec<String> = registry
+        .list_all_probes()
+        .iter()
+        .map(|(plugin, desc)| format!("{plugin}::{}", desc.name))
+        .collect();
+    all_probes.extend(native.qualified_probes());
+    write_listing(&mut output, "Actions", all_actions);
+    write_listing(&mut output, "Probes", all_probes);
 
     Ok(output)
+}
+
+/// The `- name` lines of one plugin's actions and of its probes. A script
+/// line carries the description of its manifest. A native plugin wins over
+/// a script plugin of the same name, as in the earlier output.
+fn plugin_details(
+    filter: &str,
+    registry: &PluginRegistry,
+    native: &NativeExecutorRegistry,
+) -> (Vec<String>, Vec<String>) {
+    if let Some(executor) = native.get(filter) {
+        let (probes, actions): (Vec<&str>, Vec<&str>) = executor
+            .functions()
+            .iter()
+            .partition(|function| executor.is_probe(function));
+        let lines = |names: Vec<&str>| names.into_iter().map(str::to_string).collect();
+        return (lines(actions), lines(probes));
+    }
+    let line = |name: String, description: String| {
+        if description.is_empty() {
+            return name;
+        }
+        format!("{name}: {description}")
+    };
+    let actions = registry
+        .list_all_actions()
+        .into_iter()
+        .filter(|(plugin, _)| plugin == filter)
+        .map(|(_, desc)| line(desc.name, desc.description))
+        .collect();
+    let probes = registry
+        .list_all_probes()
+        .into_iter()
+        .filter(|(plugin, _)| plugin == filter)
+        .map(|(_, desc)| line(desc.name, desc.description))
+        .collect();
+    (actions, probes)
+}
+
+/// A `header` block of `  - line` lines, after a blank line. Nothing when
+/// `lines` is empty.
+fn write_details(output: &mut String, header: &str, lines: &[String]) {
+    use std::fmt::Write as _;
+
+    if lines.is_empty() {
+        return;
+    }
+    let _ = writeln!(output, "\n{header}");
+    for line in lines {
+        let _ = writeln!(output, "  - {line}");
+    }
+}
+
+/// A `title: count` block of sorted `  plugin::name` lines, after a blank
+/// line. Nothing when `names` is empty.
+fn write_listing(output: &mut String, title: &str, mut names: Vec<String>) {
+    use std::fmt::Write as _;
+
+    if names.is_empty() {
+        return;
+    }
+    names.sort();
+    let _ = writeln!(output, "\n{title}: {}", names.len());
+    for name in &names {
+        let _ = writeln!(output, "  {name}");
+    }
 }
 
 // ── Path validation ─────────────────────────────────────────

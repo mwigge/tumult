@@ -374,6 +374,41 @@ mod tests {
     }
 
     #[test]
+    fn import_of_a_journal_keeps_the_target_and_outcome_of_the_run() {
+        let mut env = env_lock();
+        let (dir, db_path) = temp_db();
+        env.set("TUMULT_LAKE_PATH", &db_path);
+        let mut journal = tumult_lake::duckdb_store::sample_journal(
+            "exp-1",
+            tumult_core::types::ExperimentStatus::Completed,
+        );
+        journal.target = Some(tumult_core::types::ExperimentTarget {
+            system: "echo-svc".into(),
+            technology: None,
+            environment: Some("staging".into()),
+            criticality: None,
+            namespace: None,
+            version: None,
+        });
+        let file = dir.path().join("journal.json");
+        std::fs::write(&file, serde_json::to_string(&journal).unwrap()).unwrap();
+
+        import(file, None).unwrap();
+
+        let reader = Store::at(&db_path).read_only().unwrap();
+        let runs = reader
+            .query_json_rows(
+                "SELECT e.status, r.target_system, r.target_environment \
+                 FROM experiments e JOIN run_roots r USING (experiment_id)",
+            )
+            .unwrap();
+        assert_eq!(runs.len(), 1, "{runs:?}");
+        assert_eq!(runs[0]["status"], "completed");
+        assert_eq!(runs[0]["target_system"], "echo-svc");
+        assert_eq!(runs[0]["target_environment"], "staging");
+    }
+
+    #[test]
     fn import_rejects_missing_and_unrecognised_files() {
         let mut env = env_lock();
         let (dir, db_path) = temp_db();

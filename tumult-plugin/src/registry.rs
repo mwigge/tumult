@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 
 use crate::manifest::ScriptPluginManifest;
-use crate::traits::ActionDescriptor;
+use crate::traits::{ActionDescriptor, ProbeDescriptor};
 
 /// Central registry for the discovered script plugins.
 pub struct PluginRegistry {
@@ -44,6 +44,25 @@ impl PluginRegistry {
                     ActionDescriptor {
                         name: action.name.clone(),
                         description: action.description.clone(),
+                        arguments: vec![],
+                    },
+                ));
+            }
+        }
+        result
+    }
+
+    /// The probes of every script plugin, each with its plugin name.
+    #[must_use]
+    pub fn list_all_probes(&self) -> Vec<(String, ProbeDescriptor)> {
+        let mut result = Vec::new();
+        for (name, manifest) in &self.scripts {
+            for probe in &manifest.probes {
+                result.push((
+                    name.clone(),
+                    ProbeDescriptor {
+                        name: probe.name.clone(),
+                        description: probe.description.clone(),
                         arguments: vec![],
                     },
                 ));
@@ -88,7 +107,23 @@ mod tests {
         for registry in [PluginRegistry::new(), PluginRegistry::default()] {
             assert!(registry.list_plugins().is_empty());
             assert!(registry.list_all_actions().is_empty());
+            assert!(registry.list_all_probes().is_empty());
         }
+    }
+
+    #[test]
+    fn list_all_probes_gives_each_probe_with_its_plugin_and_description() {
+        let mut registry = PluginRegistry::new();
+        registry.register_script(script_manifest());
+
+        let probes = registry.list_all_probes();
+
+        assert_eq!(probes.len(), 1);
+        let (plugin, descriptor) = &probes[0];
+        assert_eq!(plugin, "mock-script");
+        assert_eq!(descriptor.name, "is-up");
+        assert_eq!(descriptor.description, "Check the thing");
+        assert!(descriptor.arguments.is_empty());
     }
 
     #[test]

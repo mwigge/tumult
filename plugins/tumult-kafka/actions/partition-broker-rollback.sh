@@ -8,6 +8,9 @@
 #   TUMULT_CLUSTER_IPS   - Comma-separated IPs of other brokers (required)
 #   TUMULT_KAFKA_PORT    - Kafka port (default: 9092)
 set -eu
+# No file name expansion: TUMULT_CLUSTER_IPS is split on ',' below, and a
+# '*' or a '?' in it must stay text that the check refuses.
+set -f
 
 . "$(dirname "$0")/../../lib/validate.sh"
 
