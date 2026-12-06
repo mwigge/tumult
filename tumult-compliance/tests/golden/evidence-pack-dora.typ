@@ -317,6 +317,80 @@ Each row is a row of the DORA requirement registry, version 2026.12.1, scored fo
 #text(size: 8pt, fill: luma(110))[Tumult experiments produce technical EVIDENCE toward the controls below. Passing experiments do not by themselves establish regulatory compliance or constitute a legal attestation; a compliance determination requires assessment by a qualified auditor against the official source text. Citations are dated (last\_verified) and must be re\-checked against the official source before relying on them.]
 
 
+=== Art. 25(1) test types
+
+
+This view shows which test types of Art. 25(1) hold Tumult evidence. It is not a score: row dora.art25.1 still counts test disciplines. A type left to other tools is tested outside Tumult, or not at all.
+
+
+#[
+#set par(justify: false)
+#set text(hyphenate: false)
+#table(
+  columns: (2fr, 2.8fr, 1fr, 1fr),
+  stroke: none,
+  inset: (x: 6pt, y: 4.5pt),
+  align: (left, left, right, left),
+  table.hline(stroke: 0.8pt + luma(140)),
+  table.header(
+    [#text(size: 8.5pt, fill: luma(90))[#smallcaps[Test type]]],
+    [#text(size: 8.5pt, fill: luma(90))[#smallcaps[Evidenced by]]],
+    [#text(size: 8.5pt, fill: luma(90))[#smallcaps[Runs and records in 365 days]]],
+    [#text(size: 8.5pt, fill: luma(90))[#smallcaps[Source]]],
+  ),
+  table.hline(stroke: 0.5pt + luma(200)),
+  [Vulnerability assessments and scans],
+  [security runs],
+  [#text(number-width: "tabular")[0]],
+  [none],
+  [Open source analyses],
+  [left to other tools],
+  [#text(number-width: "tabular")[0]],
+  [none],
+  [Network security assessments],
+  [left to other tools],
+  [#text(number-width: "tabular")[0]],
+  [none],
+  [Gap analyses],
+  [left to other tools],
+  [#text(number-width: "tabular")[0]],
+  [none],
+  [Physical security reviews],
+  [left to other tools],
+  [#text(number-width: "tabular")[0]],
+  [none],
+  [Questionnaires and scanning software solutions],
+  [left to other tools],
+  [#text(number-width: "tabular")[0]],
+  [none],
+  [Source code reviews where feasible],
+  [left to other tools],
+  [#text(number-width: "tabular")[0]],
+  [none],
+  [Scenario\-based tests],
+  [chaos and dr runs; failover, drill, restore, backup, gameday and tabletop records],
+  [#text(number-width: "tabular")[0]],
+  [none],
+  [Compatibility testing],
+  [left to other tools],
+  [#text(number-width: "tabular")[0]],
+  [none],
+  [Performance testing],
+  [performance and robustness runs],
+  [#text(number-width: "tabular")[0]],
+  [none],
+  [End\-to\-end testing],
+  [left to other tools],
+  [#text(number-width: "tabular")[0]],
+  [none],
+  [Penetration testing],
+  [pentest and tlpt records],
+  [#text(number-width: "tabular")[0]],
+  [none],
+  table.hline(stroke: 0.8pt + luma(140)),
+)
+]
+
 #v(6pt)
 #text(size: 8pt, fill: luma(110))[Clause references should be verified against the licensed framework text before submission.]
 

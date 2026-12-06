@@ -1875,6 +1875,39 @@ export interface DoraScenarios {
     functions: DoraScenarioFunction[];
 }
 
+/** Where the evidence of an Art. 25(1) test type comes from. */
+export type TestTypeSource = 'none' | 'runs' | 'records' | 'runs and records';
+
+/** The runs and records of one Art. 25(1) test type in the window. */
+export interface DoraTestTypeCount {
+    id: string;
+    runs: number;
+    records: number;
+    count: number;
+    source: TestTypeSource;
+}
+
+/** The twelve test types of DORA Art. 25(1): a view, not a score. */
+export interface DoraTestTypes {
+    /** The registry row of Art. 25(1). */
+    row: string;
+    cite: string;
+    source_url: string;
+    window_days: number;
+    note: string;
+    catalogue: {
+        id: string;
+        title: string;
+        run_kinds: string[];
+        exercise_types: string[];
+        /** The evidence of the type in words, or "left to other tools". */
+        evidenced_by: string;
+    }[];
+    /** The twelve types for the legal entity, in catalogue order. */
+    entity: DoraTestTypeCount[];
+    functions: { entity_id: string; name: string; tier: string; types: DoraTestTypeCount[] }[];
+}
+
 /** `GET /api/dora` */
 export interface DoraReport extends ScoreHeader {
     by: 'entity' | 'org';
@@ -1889,6 +1922,8 @@ export interface DoraReport extends ScoreHeader {
     readiness: DoraReadiness;
     /** Absent from a daemon older than the plan scenarios. */
     scenarios?: DoraScenarios;
+    /** Absent from a daemon older than the Art. 25(1) test types. */
+    test_types?: DoraTestTypes;
 }
 
 export type MaturityComponent = 'conformance' | 'coverage' | 'slo' | 'recovery' | 'loop';

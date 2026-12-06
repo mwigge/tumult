@@ -19,6 +19,7 @@ use crate::dora::loader::{self, Loaded, Request};
 use crate::dora::model::{day_of, format_day};
 use crate::dora::report::{HISTORY_NOT_STORED, SCOPE_NOTE, SNAPSHOT_RETENTION_DAYS};
 use crate::dora::status::{self, Status, StatusReport};
+use crate::dora::test_types;
 use crate::html::fmt_date;
 use crate::model::{Block, Cell, ReportDoc, TemplateKind};
 use crate::scoring;
@@ -59,6 +60,9 @@ pub const CLAUSE_VERIFY_FOOTNOTE: &str = "Clause references should be verified \
 
 /// The most evidence ids a row of the DORA matrix names.
 const MOST_EVIDENCE: usize = 6;
+
+/// The heading of the test types of Art. 25(1) in the DORA pack.
+const TEST_TYPES_HEADING: &str = "Art. 25(1) test types";
 
 /// The heading of the inputs of the stored days of the DORA pack.
 const INPUTS_HEADING: &str = "Inputs of the stored days";
@@ -180,7 +184,40 @@ fn dora_matrix(
         widths: Some(vec![1.1, 2.4, 0.9, 2.8]),
     });
     blocks.push(Block::Footnote(EVIDENCE_DISCLAIMER.into()));
+    blocks.extend(test_types(&matrix));
     Ok((blocks, loaded))
+}
+
+/// The twelve test types of DORA Art. 25(1): what evidences each and how
+/// many runs and records of it the legal entity holds in the window.
+fn test_types(matrix: &Matrix<'_>) -> Vec<Block> {
+    let window = test_types::window_days();
+    let rows = test_types::for_entity(matrix)
+        .iter()
+        .map(|c| {
+            vec![
+                Cell::text(c.test_type.title),
+                Cell::text(c.test_type.evidenced_by()),
+                Cell::text(c.count().to_string()),
+                Cell::text(c.source().as_str()),
+            ]
+        })
+        .collect();
+    vec![
+        Block::H3(TEST_TYPES_HEADING.into()),
+        Block::Paragraph(test_types::NOTE.into()),
+        Block::Table {
+            headers: vec![
+                "Test type".into(),
+                "Evidenced by".into(),
+                format!("Runs and records in {window} days"),
+                "Source".into(),
+            ],
+            rows,
+            numeric_cols: vec![2],
+            widths: Some(vec![2.0, 2.8, 1.0, 1.0]),
+        },
+    ]
 }
 
 /// A run of stored days, oldest first, that were scored with the same

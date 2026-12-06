@@ -145,6 +145,12 @@ const EXPECTED: Record<ToneKind, [string, Tone][]> = {
         ['failed', 'fail'],
         ['missing', 'neutral'],
     ],
+    testtype: [
+        ['runs', 'ok'],
+        ['records', 'ok'],
+        ['runs and records', 'ok'],
+        ['none', 'neutral'],
+    ],
     standing: [
         ['meets', 'ok'],
         ['gap', 'fail'],

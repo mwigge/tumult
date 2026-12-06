@@ -37,6 +37,7 @@
     import DoraEvidence from './DoraEvidence.svelte';
     import DoraNotices from './DoraNotices.svelte';
     import DoraScenarios from './DoraScenarios.svelte';
+    import DoraTestTypes from './DoraTestTypes.svelte';
     import EChart from './EChart.svelte';
     import ScoreNumber from './ScoreNumber.svelte';
     import Panel from './Panel.svelte';
@@ -333,6 +334,10 @@
 
         {#if report.scenarios}
             <DoraScenarios scenarios={report.scenarios} />
+        {/if}
+
+        {#if report.test_types}
+            <DoraTestTypes types={report.test_types} />
         {/if}
 
         <section class="panel" data-testid="dora-maturity" data-scroll>
