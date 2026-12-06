@@ -5,20 +5,156 @@ use std::path::PathBuf;
 
 use indexmap::IndexMap;
 
-use tumult_authoring::builder::{build_experiment_toon, ProbeSpec, ScaffoldRequest};
+use tumult_authoring::builder::{build_experiment, build_experiment_toon, ProbeSpec, ScaffoldRequest};
 use tumult_authoring::catalog::{build_catalog_with_config, ActionKind, Domain};
+use tumult_authoring::script_args::read_script_arguments;
 use tumult_core::engine::{parse_experiment, validate_experiment};
-use tumult_plugin::discovery::PluginDiscoveryConfig;
+use tumult_core::types::{Activity, Provider};
+use tumult_plugin::discovery::{discover_plugins_in_dir, DiscoveredPlugin, PluginDiscoveryConfig};
 
 /// Discovery config pointing at the repo's shipped plugins directory
 /// (`<workspace>/plugins`), independent of the test's working directory.
 fn shipped_plugins_config() -> PluginDiscoveryConfig {
-    let plugins = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    PluginDiscoveryConfig {
+        plugin_paths: vec![shipped_plugins_dir()],
+    }
+}
+
+fn shipped_plugins_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("crate has a parent workspace dir")
-        .join("plugins");
-    PluginDiscoveryConfig {
-        plugin_paths: vec![plugins],
+        .join("plugins")
+}
+
+/// The shipped script plugins with their folders.
+fn shipped_plugins() -> Vec<DiscoveredPlugin> {
+    let found = discover_plugins_in_dir(&shipped_plugins_dir());
+    assert!(found.warnings.is_empty(), "{:?}", found.warnings);
+    assert!(!found.plugins.is_empty());
+    found.plugins
+}
+
+/// The arguments, with whether each is required, that the script `plugin`
+/// names for the action or probe `name` reads.
+fn script_reads(plugin: &DiscoveredPlugin, name: &str) -> Vec<(String, bool)> {
+    let manifest = &plugin.manifest;
+    let script = manifest
+        .actions
+        .iter()
+        .map(|action| (&action.name, &action.script))
+        .chain(manifest.probes.iter().map(|probe| (&probe.name, &probe.script)))
+        .find(|(candidate, _)| *candidate == name)
+        .map(|(_, script)| plugin.root.join(script))
+        .unwrap_or_else(|| panic!("{} names no script for {name}", manifest.name));
+    read_script_arguments(&script)
+        .unwrap()
+        .into_iter()
+        .map(|argument| (argument.name, argument.required))
+        .collect()
+}
+
+/// The names `step` sets, as a script step of `plugin`.
+fn set_names<'a>(step: &'a Activity, plugin: &str) -> (&'a str, Vec<&'a str>) {
+    let Provider::Script {
+        plugin: named,
+        function,
+        arguments,
+        ..
+    } = &step.provider
+    else {
+        panic!("{} is not a script step: {:?}", step.name, step.provider);
+    };
+    assert_eq!(named, plugin);
+    let mut names: Vec<&str> = arguments.keys().map(String::as_str).collect();
+    names.sort_unstable();
+    (function, names)
+}
+
+#[test]
+fn every_catalog_entry_lists_the_arguments_its_script_reads() {
+    let catalog = build_catalog_with_config(&shipped_plugins_config()).unwrap();
+
+    for plugin in shipped_plugins() {
+        let manifest = &plugin.manifest;
+        let names = manifest
+            .actions
+            .iter()
+            .map(|action| &action.name)
+            .chain(manifest.probes.iter().map(|probe| &probe.name));
+        for name in names {
+            let entry = catalog
+                .find(&manifest.name, name)
+                .unwrap_or_else(|| panic!("{}::{name} is not in the catalog", manifest.name));
+            let listed: Vec<(String, bool)> = entry
+                .args
+                .iter()
+                .map(|arg| (arg.name.clone(), arg.required))
+                .collect();
+            assert_eq!(
+                listed,
+                script_reads(&plugin, name),
+                "{}::{name} lists other arguments than its script reads",
+                manifest.name
+            );
+        }
+    }
+}
+
+#[test]
+fn a_scaffold_of_every_shipped_action_sets_only_what_its_scripts_read() {
+    for plugin in shipped_plugins() {
+        let manifest = &plugin.manifest;
+        for action in &manifest.actions {
+            let reads = script_reads(&plugin, &action.name);
+            let args: IndexMap<String, String> = reads
+                .iter()
+                .filter(|(_, required)| *required)
+                .map(|(name, _)| (name.clone(), "demo-value".to_string()))
+                .collect();
+            let request = ScaffoldRequest {
+                title: format!("{} scaffold", action.name),
+                plugin: manifest.name.clone(),
+                action: action.name.clone(),
+                args: args.clone(),
+                target: "demo-target".to_string(),
+                probe: ProbeSpec::default_for("demo-target"),
+            };
+
+            let experiment = build_experiment(&request)
+                .unwrap_or_else(|e| panic!("{}::{}: {e}", manifest.name, action.name));
+
+            for step in experiment.method.iter().chain(&experiment.rollbacks) {
+                let (function, set) = set_names(step, &manifest.name);
+                let read: Vec<String> = script_reads(&plugin, function)
+                    .into_iter()
+                    .map(|(name, _)| name)
+                    .collect();
+                for name in &set {
+                    assert!(
+                        read.iter().any(|candidate| candidate == name),
+                        "the {function} step of a {}::{} scaffold sets {name}, \
+                         which its script does not read (it reads {read:?})",
+                        manifest.name,
+                        action.name
+                    );
+                }
+            }
+            for rollback in &experiment.rollbacks {
+                let (function, set) = set_names(rollback, &manifest.name);
+                for (name, _) in script_reads(&plugin, function) {
+                    if args.contains_key(&name) {
+                        assert!(
+                            set.contains(&name.as_str()),
+                            "the {function} rollback of {}::{} leaves out {name}, \
+                             which the action sets and the rollback reads",
+                            manifest.name,
+                            action.name
+                        );
+                    }
+                }
+            }
+        }
     }
 }
 

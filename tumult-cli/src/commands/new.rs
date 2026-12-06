@@ -179,15 +179,15 @@ fn cmd_new_interactive(out: Option<&Path>) -> Result<()> {
 }
 
 /// The answers of the picker for one action.
-struct Answers {
-    args: IndexMap<String, String>,
-    target: String,
-    probe: ProbeSpec,
-    title: String,
+pub(super) struct Answers {
+    pub(super) args: IndexMap<String, String>,
+    pub(super) target: String,
+    pub(super) probe: ProbeSpec,
+    pub(super) title: String,
 }
 
 /// The experiment the picker writes for `action` and `answers`, as TOON.
-fn picked_toon(action: &CatalogAction, answers: Answers) -> Result<String> {
+pub(super) fn picked_toon(action: &CatalogAction, answers: Answers) -> Result<String> {
     let request = ScaffoldRequest {
         title: answers.title,
         plugin: action.plugin.clone(),

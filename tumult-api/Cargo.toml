@@ -37,6 +37,8 @@ tokio = { workspace = true, features = ["test-util"] }
 # Builds a request body of many frames, to read the drain of a refused upload.
 http-body = "1"
 tempfile.workspace = true
+# Finds the shipped plugin scripts, to check what the catalog names.
+tumult-plugin = { path = "../tumult-plugin" }
 async-trait.workspace = true
 opentelemetry_sdk = { workspace = true, features = ["testing"] }
 # Captures what a request logs (`logging::testing`).

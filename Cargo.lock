@@ -8004,6 +8004,7 @@ dependencies = [
  "tumult-metrics",
  "tumult-otel",
  "tumult-perf",
+ "tumult-plugin",
  "tumult-report",
  "tumult-risk",
  "tumult-test-utils",

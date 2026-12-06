@@ -126,3 +126,99 @@ async fn scaffold_rejects_unknown_actions_and_missing_plugin() {
     assert_eq!(status, 400, "{body}");
     assert!(body["error"].as_str().unwrap().contains("plugin::action"));
 }
+
+/// Each `plugin::name` of the shipped plugins with the arguments its script
+/// reads, and whether each is required.
+fn shipped_script_reads() -> Vec<(String, Vec<(String, bool)>)> {
+    let shipped = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../plugins");
+    let found = tumult_plugin::discovery::discover_plugins_in_dir(&shipped);
+    assert!(!found.plugins.is_empty());
+    let mut entries = Vec::new();
+    for plugin in found.plugins {
+        let manifest = &plugin.manifest;
+        let scripts = manifest
+            .actions
+            .iter()
+            .map(|action| (&action.name, &action.script))
+            .chain(manifest.probes.iter().map(|probe| (&probe.name, &probe.script)));
+        for (name, script) in scripts {
+            let reads = tumult_authoring::script_args::read_script_arguments(
+                &plugin.root.join(script),
+            )
+            .unwrap()
+            .into_iter()
+            .map(|argument| (argument.name, argument.required))
+            .collect();
+            entries.push((format!("{}::{name}", manifest.name), reads));
+        }
+    }
+    entries.sort();
+    entries
+}
+
+#[tokio::test]
+async fn the_catalog_names_the_arguments_each_script_reads() {
+    let home = tempfile::tempdir().unwrap();
+    let mut env = point_discovery_at_workspace_plugins();
+    env.set("HOME", home.path());
+    let srv = spawn_server().await;
+
+    let (status, body) = get(&srv.base, "/api/authoring/catalog").await;
+
+    assert_eq!(status, 200);
+    let mut answered: Vec<(String, Vec<(String, bool)>)> = body["domains"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|domain| domain["actions"].as_array().unwrap().clone())
+        .map(|action| {
+            let args = action["args"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|arg| {
+                    (
+                        arg["name"].as_str().unwrap().to_string(),
+                        arg["required"].as_bool().unwrap(),
+                    )
+                })
+                .collect();
+            let name = format!("{}::{}", action["plugin"].as_str().unwrap(), action["name"].as_str().unwrap());
+            (name, args)
+        })
+        .collect();
+    answered.sort();
+    assert_eq!(answered, shipped_script_reads());
+}
+
+#[tokio::test]
+async fn a_scaffold_sets_only_the_arguments_the_scripts_read() {
+    let home = tempfile::tempdir().unwrap();
+    let mut env = point_discovery_at_workspace_plugins();
+    env.set("HOME", home.path());
+    let srv = spawn_server().await;
+
+    let (status, body) = post(
+        &srv.base,
+        "/api/authoring/scaffold",
+        json!({
+            "plugin": "tumult-containers",
+            "action": "pause-container",
+            "args": {"container_id": "demo-postgres"},
+            "target": "demo-postgres",
+        }),
+    )
+    .await;
+
+    assert_eq!(status, 200, "{body}");
+    let experiment = tumult_core::engine::parse_experiment(body["toon"].as_str().unwrap()).unwrap();
+    for step in experiment.method.iter().chain(&experiment.rollbacks) {
+        let tumult_core::types::Provider::Script { arguments, .. } = &step.provider else {
+            panic!("{} is not a script step", step.name);
+        };
+        let mut names: Vec<&str> = arguments.keys().map(String::as_str).collect();
+        names.sort_unstable();
+        assert_eq!(names, ["container_id"], "the {} step", step.name);
+    }
+    assert_eq!(experiment.rollbacks.len(), 1);
+}
