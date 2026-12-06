@@ -189,9 +189,9 @@ In SQL, read the view
 
 ## Reports for an auditor
 
-Three reports give an auditor the DR evidence. Make them with
-`POST /api/reports/v2/generate`, or with `tumultd report` while the daemon
-is stopped.
+Three reports give an auditor the DR evidence. Make them on the Reports
+page or with `POST /api/reports/v2/generate`. `tumultd report` makes R4
+and R5 too. It only reads the lake, so it works while the daemon runs.
 
 ![A DR test report: the due state of a target and its DR tests against their RTO and RPO](../images/3.0/screenshots/report-dr-test.png)
 
