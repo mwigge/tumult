@@ -50,7 +50,9 @@ flowchart TD
 | [`manual`](#tumult-manual) | Manual records and planned exercises in the daemon |
 | [`tui`](#tumult-tui) | Dashboard of the store in the terminal |
 
-Every command also takes `-h, --help` and `-V, --version`.
+Every command also takes `-h, --help` and `-V, --version`. A flag or a
+value that a command does not take exits `2`, with the usage or the known
+values, and runs nothing.
 
 ## tumult run
 
@@ -434,9 +436,15 @@ An agent command line can add its own ideas; see
 ## tumult agents
 
 `tumult agents` lists the agent command lines (`claude-code`, `codex`):
-installed or not, version and sign-in state, with an install hint when one
-is missing. It has no flags. `CLAUDE_CODE_BIN` and `CODEX_BIN` point at a
+installed or not, and the version, with an install hint when one is
+missing. It has no flags. `CLAUDE_CODE_BIN` and `CODEX_BIN` point at a
 binary that is not on the `PATH`.
+
+It does not ask an agent whether you are signed in, as that is slow. The
+`DETAIL` column says `Authenticated via ANTHROPIC_API_KEY` (for
+`claude-code`) or `Authenticated via OPENAI_API_KEY` (for `codex`) when
+that key is set. Otherwise it says the sign-in state was not probed, and
+the first call to the agent shows it.
 
 ## tumult agentic
 
@@ -453,6 +461,15 @@ local fixtures, or through a proxy on live model traffic. See the
 | `replay` | `--fixture` (`examples/agentic/malformed-json-recovery.fixture.json`), `--journal` (`target/agentic/replay-journal.toon`) | Check a replay fixture |
 | `proxy` | `--listen` (`127.0.0.1:8080`), `--upstream` (`https://api.anthropic.com`), `--scenario` (`malformed-json-recovery`), `--journal`, `--seed` (`1`), `--client` (`unknown`) | Stand between an agent and its model, and inject the pack's faults |
 | `run-live` | `--prompt`, `--scenario` (`malformed-json-recovery`), `--base-url` (`http://127.0.0.1:8080`), `--otlp`, `--client` (`claude-code`) | Run `claude -p` through the proxy with Tumult as the trace root, and check the pack's contracts |
+
+The default paths of `--journal` and `--fixture` are relative to the
+folder you run in. The `--fixture` default is a file of the Tumult
+repository, so outside a clone pass `--fixture`.
+
+`smoke`, `run` and `replay` write their journal first, then store the run
+in the lake. `trajectory`, `proxy` and `run-live` write no lake. The
+`next:` line of the output is a `cargo test` command, for a clone of the
+Tumult repository.
 
 ## tumult gameday
 
@@ -471,7 +488,17 @@ experiments only. To run a GameDay on a timer, use cron or a systemd timer
 score is `0.90` or more. It exits `1` when the score is below `0.90`, and
 when the GameDay could not run. The summary says which, for example
 `Status:  3/4 PASS (score 0.86 is below 0.90)`. That bar is the one
-threshold of a GameDay, and it is no compliance verdict.
+threshold of `gameday run`, and it is no compliance verdict.
+
+`tumult gameday create` also writes `scoring.pass_threshold: 0.75`.
+`gameday run` does not read it. Only a GameDay campaign of the daemon
+does: there it is the share of runs that must pass.
+
+`gameday run` keeps its runs in the GameDay journal, next to the GameDay
+file, and does not store them in the lake. So a read of the store, the
+Star Map and the daemon do not count them. To store each run, run its
+experiment with [`tumult run`](#tumult-run), or register the GameDay in
+the daemon and run it there.
 
 The GameDay score is a weighted mean of four parts.
 
@@ -786,7 +813,8 @@ it runs. The system drops the lock when the process ends, also after a
 crash or a kill, so a lock file that is left behind blocks nothing.
 
 These commands write the lake. While another process holds it, each one
-stops at once, before it changes anything:
+stops at once, before it changes the lake. Only the `agentic` commands
+have written their journal file by then:
 
 | Command | Through the daemon |
 |---|---|
@@ -794,7 +822,7 @@ stops at once, before it changes anything:
 | `import`, `topology import`, `chaosgraph coverage-gaps --refresh` | None: stop the daemon first |
 | `store backup`, `store purge`, `store import-legacy`, `store migrate`, and `store restore` for the lake it writes | None: stop the daemon first |
 | `autopilot once`, `approve`, `deny` and `notify-change` | None: stop the daemon first |
-| `agentic smoke`, `run`, `replay` and `run-live` | None: stop the daemon first |
+| `agentic smoke`, `run` and `replay` | None: stop the daemon first |
 | The tools of `tumult mcp serve` that write | None: stop the daemon first |
 | `tumultd import` and `tumultd create-admin` | An admin creates a user with `POST /api/users` |
 
@@ -823,9 +851,16 @@ command asks the daemon (`GET /api/topology/suggest`) instead.
 | `TUMULT_DAEMON_TOKEN` | `kro_` API token sent to that daemon |
 | `TUMULT_DAEMON_CA_FILE` | PEM file of the CA of a daemon on `https://` with a private CA. Trusted as well as the system store; see [Clients of a TLS daemon](production-deployment.md#clients-of-a-tls-daemon) |
 | `TUMULT_TRACE_UI_BASE` | Default of `report --trace-ui-base` |
+| `SOURCE_DATE_EPOCH` | Seconds since 1970. Fixes the date that `report` shows |
+| `TUMULT_K6_BINARY`, `TUMULT_OHA_BINARY` | Path of the load tool. Default `k6` and `oha`; see [Load testing](load-testing-guide.md) |
+| `TUMULT_OHA_REQUEST_TIMEOUT_S` | Seconds one oha request may take. Default the length of its window, at most 30 |
+| `TUMULT_CONTROL_EVENT`, `TUMULT_CONTROL_ACTIVITY` | Set by the run for a control: the event, and the step of a step event; see [Guards and controls](experiment-format.md#guards-and-controls) |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Where traces, metrics and logs go. Unset: they are not sent |
 | `OTEL_EXPORTER_OTLP_CERTIFICATE` | PEM file of the CA of an `https://` endpoint. Trusted in place of the system store |
+| `OTEL_EXPORTER_OTLP_HEADERS` | Headers sent with the telemetry, such as `authorization=Bearer <token>` |
 | `OTEL_SERVICE_NAME` | Service name of the telemetry. Default `tumult` |
+| `OTEL_RESOURCE_ATTRIBUTES` | More attributes of the telemetry, such as `deployment.environment.name=staging` |
+| `TUMULT_ENVIRONMENT` | The environment of the log lines when `OTEL_RESOURCE_ATTRIBUTES` sets none; see [Logging](logging.md) |
 | `TUMULT_OTEL_ENABLED` | `false` or `0` turns telemetry off. Default `true` |
 | `TUMULT_OTEL_CONSOLE` | `true` also prints spans to the console. Default `false` |
 | `RUST_LOG`, `TUMULT_LOG_FORMAT` | Log level and format; see [Logging](logging.md) |
@@ -833,4 +868,6 @@ command asks the daemon (`GET /api/topology/suggest`) instead.
 | `TUMULT_MCP_ALLOWED_ORIGINS` | More browser origins the MCP server takes over HTTP, separated by commas; see [Clients and origins](mcp-guide.md#clients-and-origins) |
 | `CLAUDE_CODE_BIN`, `CODEX_BIN` | Path of an agent binary for `recommend` and `agents` |
 | `TUMULT_CLICKHOUSE_URL` | Deprecated: `run` writes to ClickHouse instead of the store |
+| `TUMULT_ANALYTICS_PATH` | Deprecated: the old path of the store. Used as the store, with a warning, when `TUMULT_LAKE_PATH` is not set. `store import-legacy` with no flag merges it |
+| `KRONIKA_DB` | The old Kronika lake. `store import-legacy` with no flag merges it |
 | Your own names | Read by the `configuration` and `secrets` blocks of an experiment |
