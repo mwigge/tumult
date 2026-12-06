@@ -2,6 +2,7 @@
     import { goto } from '$app/navigation';
     import { page } from '$app/state';
     import { api, fmtAgo, fmtTs, shortId } from '#lib/api.js';
+    import { rowKeys } from '#lib/rows.js';
     import { oneOf, withParam } from '#lib/tabs.js';
     import type { RunEvent } from '#lib/types.js';
     import Badge from '#lib/components/Badge.svelte';
@@ -23,6 +24,9 @@
 
     let rows = $state<RunEvent[] | null>(null);
     let error = $state<string | null>(null);
+    // Times above 2^53 ns round in the browser, so two events of one run can
+    // read as one time.
+    const keys = $derived(rowKeys(rows ?? [], (e) => `${e.run_id} ${e.at_ns} ${e.event}`));
     // The filter lives in the URL (`?kind=`), so a reload or a shared link keeps it.
     const filter = $derived(
         oneOf(
@@ -89,7 +93,7 @@
                 >
             </thead>
             <tbody>
-                {#each rows as e (e.run_id + e.at_ns)}
+                {#each rows as e, i (keys[i])}
                     <tr>
                         <td title={fmtTs(e.at_ns)}>{fmtAgo(e.at_ns)}</td>
                         <td><Badge kind="event" value={e.event} /></td>

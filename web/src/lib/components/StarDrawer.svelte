@@ -347,7 +347,7 @@
                 <p class="note">No objectives were evaluated for this system.</p>
             {:else}
                 <ul class="rows">
-                    {#each nfrs.rows as n (n.experiment + n.nfr_id)}
+                    {#each nfrs.rows as n, i (i)}
                         <li>
                             <Badge kind="verdict" value={n.state} />
                             <span>{n.nfr_id}</span>

@@ -17,3 +17,19 @@ export function onRow(open: () => void): (event: MouseEvent) => void {
         open();
     };
 }
+
+/**
+ * A key for each row of `rows`, unique by construction. Rows with the same
+ * `base` get the count of the rows before them with that base. Two log
+ * lines of one body whose nanosecond times round to one number, for
+ * example, get two keys, so Svelte never sees one key twice.
+ */
+export function rowKeys<T>(rows: readonly T[], base: (row: T) => string): string[] {
+    const seen = new Map<string, number>();
+    return rows.map((row) => {
+        const key = base(row);
+        const count = seen.get(key) ?? 0;
+        seen.set(key, count + 1);
+        return JSON.stringify([key, count]);
+    });
+}
