@@ -903,6 +903,8 @@ pub fn dora(loaded: &Loaded, matrix: &Matrix<'_>, by: DoraBy) -> Value {
         }),
     );
     map.insert("scenarios".into(), scenarios(matrix));
+    // The twelve test types of Art. 25(1): a view, not a score.
+    map.insert("test_types".into(), super::test_types::json(matrix));
     map.insert("readiness".into(), readiness(loaded));
     Value::Object(map)
 }
