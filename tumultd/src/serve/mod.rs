@@ -310,6 +310,9 @@ async fn serve_on(bound: Bound) -> Result<()> {
     let config = Config::from_env().map_err(anyhow::Error::msg)?;
     // Fail-closed: refuse a token-less OTLP ingest on a network interface.
     config.ensure_ingest_auth().map_err(anyhow::Error::msg)?;
+    // A forecast URL the daemon can never use stops the start here, before
+    // an address is bound or the daemon's own telemetry starts.
+    tumult_api::ApiState::check_forecast_env().map_err(anyhow::Error::msg)?;
     // Load (and thereby validate) the TLS materials before binding anything:
     // a bad cert/key fails startup here with a clear message.
     let tls = load_tls(&config).await?;
