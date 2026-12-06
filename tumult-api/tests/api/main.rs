@@ -51,6 +51,7 @@ mod scopes;
 mod short_ranges;
 mod starmap;
 mod starmap_entities;
+mod testing_year;
 mod topology_suggest;
 mod traces_list;
 mod webhooks;

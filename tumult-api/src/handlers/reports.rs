@@ -10,6 +10,7 @@ use axum::response::{Html, IntoResponse, Response};
 use axum::{Extension, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use tumult_compliance::dora::year::Year;
 
 use crate::auth::Principal;
 use crate::sql_util::{
@@ -365,6 +366,10 @@ pub(crate) struct GenerateV2Request {
     to: Option<i64>,
     /// `dr-exercise`: the id of the manual record.
     record_id: Option<String>,
+    /// `testing-year`: the id of a critical or important function.
+    function: Option<String>,
+    /// `testing-year`: the calendar year, as 2026 (default: this year).
+    year: Option<i32>,
 }
 
 /// What a DR report reads besides the kind: the target and the period of
@@ -374,6 +379,22 @@ struct DrParams {
     from_ns: i64,
     to_ns: i64,
     record_id: String,
+}
+
+/// The function and the year of a testing year report, checked: a
+/// function is named, and the year has started (by default the year of
+/// `now`).
+fn testing_year_params(req: &GenerateV2Request, now: i64) -> Result<(String, Year), String> {
+    let function = req
+        .function
+        .clone()
+        .filter(|f| !f.is_empty())
+        .ok_or("testing-year requires function")?;
+    let year = match req.year {
+        Some(number) => Year::of(number, now).map_err(|e| e.to_string())?,
+        None => Year::containing(now),
+    };
+    Ok((function, year))
 }
 
 /// The parameters of a DR report, checked: a `dr-test` names a target and
@@ -411,6 +432,8 @@ fn dr_params(
 ///
 /// `dr-test` is the DR test report of `target` over `from` to `to`, and
 /// `dr-exercise` the DR exercise report of the manual record `record_id`.
+/// `testing-year` is the R6 report of the critical or important function
+/// `function` in the calendar year `year` (UTC, by default this year).
 /// Both read the environments of the caller, or the one `environment`
 /// names, and the DR types of the house. The evidence pack scores its
 /// DORA matrix with the parameters and workloads `GET /api/dora` uses.
@@ -427,7 +450,7 @@ pub(crate) async fn generate_report_v2(
     let Ok(kind) = serde_json::from_value::<tumult_compliance::TemplateKind>(json!(req.kind))
     else {
         return Err(bad(format!(
-            "unknown type {:?}; expected executive-digest|game-day|evidence-pack|dr-test|dr-exercise",
+            "unknown type {:?}; expected executive-digest|game-day|evidence-pack|dr-test|dr-exercise|testing-year",
             req.kind
         )));
     };
@@ -461,6 +484,13 @@ pub(crate) async fn generate_report_v2(
 
     let generated_at = now_ns();
     let dr = dr_params(kind, &req, generated_at).map_err(bad)?;
+    let testing_year = match kind {
+        tumult_compliance::TemplateKind::TestingYear => {
+            Some(testing_year_params(&req, generated_at).map_err(bad)?)
+        }
+        _ => None,
+    };
+    let year = testing_year.as_ref().map(|(_, year)| year.number());
     let exp_id = req.experiment_id.clone();
     let framework = req.framework.clone();
     let org = state.org();
@@ -476,13 +506,17 @@ pub(crate) async fn generate_report_v2(
     let runtime = state.score_runtime();
     let params = runtime.params();
     let workloads = match kind {
-        tumult_compliance::TemplateKind::EvidencePack => runtime.workloads().map_err(internal)?,
+        tumult_compliance::TemplateKind::EvidencePack
+        | tumult_compliance::TemplateKind::TestingYear => runtime.workloads().map_err(internal)?,
         _ => std::sync::Arc::default(),
     };
     let proof_days = runtime.proof_days();
     let missing = match kind {
         tumult_compliance::TemplateKind::DrExercise => {
             "record_id names no submitted or verified DR exercise in your environments"
+        }
+        tumult_compliance::TemplateKind::TestingYear => {
+            "function names no critical or important function of the register in your environments"
         }
         _ => "experiment_id not found",
     };
@@ -552,6 +586,22 @@ pub(crate) async fn generate_report_v2(
                     &scopes,
                 )
             }
+            tumult_compliance::TemplateKind::TestingYear => {
+                let Some((function, year)) = testing_year.as_ref() else {
+                    return Ok(None);
+                };
+                let request = tumult_compliance::builders::TestingYearRequest {
+                    function,
+                    year: *year,
+                };
+                tumult_compliance::builders::build_testing_year(
+                    reader,
+                    &house,
+                    &request,
+                    generated_at,
+                    &scopes,
+                )
+            }
         }
     })
     .await?;
@@ -595,6 +645,8 @@ pub(crate) async fn generate_report_v2(
             "from": req.from,
             "to": req.to,
             "record_id": req.record_id,
+            "function": req.function,
+            "year": year,
         },
     });
     std::fs::write(v2_dir.join(format!("{id}.pdf")), &pdf).map_err(|e| internal(e.to_string()))?;
