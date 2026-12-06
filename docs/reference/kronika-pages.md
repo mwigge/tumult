@@ -997,6 +997,37 @@ go on to the page you came from.
 
 - **API:** `POST /api/auth/login`, `POST /api/auth/change-password`.
 
+## Errors of the API
+
+Every error of the JSON API has one shape: an object with the reason in
+`error`. A few answers add a field beside it, such as `reason` or
+`allowed`.
+
+```json
+{"error": "Failed to deserialize the JSON body into the target type: missing field `justification` at line 1 column 2"}
+```
+
+When the API cannot read a body, a query or a path, the reason names the
+field. The status says what went wrong:
+
+| Status | When |
+|---|---|
+| 400 | A query, a path or a JSON body does not parse. |
+| 401 | No valid session or token, once the daemon has users. This check comes first, so a caller without a token cannot tell which paths exist. |
+| 403 | The role or the environment scopes of the caller do not allow it. |
+| 404 | Nothing is there. A path under `/api`, `/report`, `/healthz`, `/readyz`, `/metrics` or `/v1` that no route takes is a 404 too. |
+| 405 | The path does not take this method, and `Allow` lists the methods it takes. A method that the path does not take needs the admin role, so a lower role gets 403. |
+| 409 | The request conflicts with stored data. |
+| 413, 415, 422 | The body is too large, its `Content-Type` is wrong, or a field is missing, unknown or of the wrong type. |
+| 429, 503 | Too many requests, or the daemon cannot do it now. Try again later. |
+| 500 | Something failed in the daemon. The answer says only `internal error`, and the log has the detail. |
+
+Every other path is a page of the web UI: `GET` gets the page, and any
+other method gets a 404. The three OTLP routes answer a batch they refuse
+with an OTLP status, as
+[observability setup](../guides/observability-setup.md#send-your-services-to-the-daemon)
+says.
+
 ## Not on a page yet
 
 - Entities from [entity events](../guides/entity-events.md): read them with

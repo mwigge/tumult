@@ -16,6 +16,7 @@ mod dr;
 mod dr_reports;
 mod endpoints;
 mod entities;
+mod error_shape;
 mod events;
 mod events_list;
 mod evidence;
