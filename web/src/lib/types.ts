@@ -222,6 +222,13 @@ export interface MetricDefInfo {
     description: string | null;
 }
 
+/** `GET /api/metrics`: the metric definitions of the daemon. */
+export interface MetricList {
+    metrics: MetricDefInfo[];
+    /** Why there is none and what to do about it: the metrics folder is missing or empty. */
+    notice?: string;
+}
+
 export interface AskResponse {
     configured: boolean;
     source?: 'golden' | 'llm';
