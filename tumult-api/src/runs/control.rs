@@ -45,9 +45,10 @@ fn default_env() -> String {
 /// the tier) until the approval quorum dispatches them — see
 /// [`crate::approvals`]. The definition is re-validated here, so an invalid
 /// definition now fails with 400 at request time instead of failing the run
-/// at dispatch. The `enqueued`/`requested` audit event records the
-/// authenticated principal as actor. A scoped principal may only launch into
-/// its own environments: any other `env` is a 403.
+/// at dispatch. A GameDay is a 422: it starts on its own page. The
+/// `enqueued`/`requested` audit event records the authenticated principal
+/// as actor. A scoped principal may only launch into its own environments:
+/// any other `env` is a 403.
 pub async fn create(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
@@ -65,6 +66,7 @@ pub async fn create(
         )));
     }
     let def = super::registry_or_404(&state, &req.registry_id).await?;
+    super::require_runnable(&state, &def).await?;
     let (experiment, injected) =
         crate::runs::prepare_for_api(&def.definition_toon, &req.vars).map_err(bad_request)?;
     if let Some(expected) = req.execution_hash.as_deref() {

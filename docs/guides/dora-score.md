@@ -124,10 +124,30 @@ streak again.
 
 ## Requirement ids
 
-Each row of the score has one id, the registry id: `dora.art24.6` for
-Art. 24(6), `dora.art11.6a` for Art. 11(6)(a), `rts1774.art25` for
-Art. 25 of the RTS 2024/1774. An article the registry has rows of is
-`dora.art24`. `GET /api/dora` lists every row with its `id` and `cite`.
+Each row of the score has one id, the registry id. It is written from
+the cite of the row, with one dot for each part of the cite:
+
+| Cite | Registry id |
+|---|---|
+| Art. 24(6) | `dora.art24.6` |
+| Art. 11(6)(a) | `dora.art11.6.a` |
+| Art. 12(3), second subparagraph | `dora.art12.3.sub2` |
+| Art. 25 of the RTS 2024/1774 | `rts1774.art25` |
+
+An article the registry has rows of is `dora.art24`. No two rows have
+the same cite. `GET /api/dora` lists every row with its `id` and `cite`.
+
+Five rows had another id before Tumult 3.0.9. The old id still names the
+same row, and a stored record, journal, game day or org file keeps the
+text it has:
+
+| Old id | Registry id |
+|---|---|
+| `dora.art10.1.spof` | `dora.art10.1` |
+| `dora.art11.6a` | `dora.art11.6.a` |
+| `dora.art11.6b` | `dora.art11.6.b` |
+| `dora.art11.6.switchover`, `dora.art11.6` | `dora.art11.6.sub2` |
+| `dora.art12.3.ccp` | `dora.art12.3.sub2` |
 
 Use this id where you name a requirement:
 
@@ -135,6 +155,8 @@ Use this id where you name a requirement:
 |---|---|---|
 | A manual record | `framework_refs` | `["dora.art12.1", "ISO 27001 A.5.30"]` |
 | A run | `regulatory.requirements[].id` | `dora.art12.1` |
+| A game day | `experiments[].compliance_maps` | `dora.art11.6.a` |
+| An org file | `functions[].declared` | `dora.art28.8` |
 
 ```mermaid
 flowchart LR
@@ -145,13 +167,19 @@ flowchart LR
   id --> score["DORA score<br/>row dora.art12.1"]
   id --> star["Star Map<br/>DORA Art. 12"]
   id --> report["run report<br/>Art. 12(1) (dora.art12.1)"]
-  typo["dora.art12.9"] -->|refused| near["did you mean dora.art12.1?"]
+  typo["dora.art12.9"] -->|refused| near["did you mean dora.art12?"]
 ```
 
-- A DORA id the registry does not know is refused when you write it, with
-  the nearest registry id: 422 from the manual API, an error from
-  `tumult validate` and `tumult run`. The daemon and the MCP server still
-  run an experiment file that holds one.
+- A DORA id the registry does not know is refused when you write it:
+  422 from the manual API, an error from `tumult validate` and
+  `tumult run`, from `tumult gameday run` and `POST /api/gamedays/validate`
+  (game day ids), and from `tumult org check` and `POST /api/org`
+  (declared ids). The daemon and the MCP server still run an experiment
+  file that holds one, and the daemon still reads an org file that holds
+  one.
+- The error names the id the reference is read as, never another row:
+  `dora.art24-6` gives `dora.art24.6`, and a paragraph with no row, such
+  as `dora.art24.2`, gives its article `dora.art24`.
 - The older forms are still read: `DORA Art. 24(6)`, `DORA-Art24`,
   `RTS 2024/1774 Art. 25`, and a bare `Art. 24(6)` in a run whose
   `frameworks` lists DORA. The score, the Star Map and the run report read
@@ -365,7 +393,7 @@ hold both tables.
 | Request | Returns |
 |---|---|
 | `GET /api/dora?lei=&profile=&by=entity\|org&env=` | Coverage per article and function, the expectation table, the plan scenarios per function (`scenarios`) and register readiness |
-| `GET /api/dora/{article}?entity=&lei=&profile=&env=` | One article with every evidence row |
+| `GET /api/dora/{article}?entity=&lei=&profile=&env=` | One article with every evidence row. `{article}` is the number (`24`), the registry id (`dora.art24`, or a row id such as `dora.art24.6`), an older form (`DORA-Art24`, `Art. 24`), or `rts1774` |
 | `GET /api/maturity?lei=&profile=&by=node\|entity\|org&env=` | Level, index, pillars, gates, the cap and four quarters of history, each with the inputs of its day |
 
 All need the Viewer role. A user with environment scopes sees only the

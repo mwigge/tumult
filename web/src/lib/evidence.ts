@@ -9,6 +9,7 @@ import type {
     EvidenceObjective,
     EvidenceProbeSample,
     LoadWindow,
+    NfrCell,
     RunEvidence,
 } from './types';
 
@@ -31,6 +32,19 @@ export function fmtValue(value: number | null): string {
 export function fmtMargin(margin: number | null): string {
     if (margin !== null && margin > 0) return `+${fmtValue(margin)}`;
     return fmtValue(margin);
+}
+
+/**
+ * The numbers of an objective verdict on one line, each rounded by
+ * `fmtValue`, as the drawer of the Star Map shows them. The API sends the
+ * numbers and the page writes the line, so the page rounds them.
+ */
+export function verdictNumbers(cell: Pick<NfrCell, 'threshold' | 'observed' | 'margin'>): string {
+    return [
+        `threshold ${fmtValue(cell.threshold)}`,
+        `observed ${fmtValue(cell.observed)}`,
+        `margin ${fmtValue(cell.margin)}`,
+    ].join(' · ');
 }
 
 /** How long after the start of the run a step began. One before it is at the start. */

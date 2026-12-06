@@ -2,6 +2,7 @@
 //! the RPO it planned and measured, and the evidence of a manual record.
 
 use serde_json::Value;
+use tumult_core::types::NfrVerdict;
 use tumult_lake::ManualDetail;
 
 use super::cell;
@@ -75,7 +76,7 @@ impl Objectives {
     /// the probes of a run saw none, else the seconds or `not measured`.
     pub(super) fn rto_actual(&self) -> String {
         if self.recovered == Some(false) {
-            return "not recovered".into();
+            return NfrVerdict::NOT_RECOVERED.into();
         }
         if self.no_outage == Some(true) {
             return "no outage observed".into();

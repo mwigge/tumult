@@ -70,7 +70,7 @@ Organizational separation of test design\/execution from service operation requi
 == Traceability matrix
 
 
-Each row is a row of the DORA requirement registry, version 2026.12, scored for no registered legal entity under the full profile as of 2026\-11\-20, as GET \/api\/dora scores it. The status is the evidence status of the row: none, designed, existing or operating, or unknown, no events or not applicable when it cannot be scored. A row of status none that holds a run or a record reads insufficient: the evidence is below the threshold, or a function of the row has none. The evidence is the best run or manual record behind each function the row binds. A status says what evidence is held. It is not a compliance verdict.
+Each row is a row of the DORA requirement registry, version 2026.12.1, scored for no registered legal entity under the full profile as of 2026\-11\-20, as GET \/api\/dora scores it. The status is the evidence status of the row: none, designed, existing or operating, or unknown, no events or not applicable when it cannot be scored. A row of status none that holds a run or a record reads insufficient: the evidence is below the threshold, or a function of the row has none. The evidence is the best run or manual record behind each function the row binds. A status says what evidence is held. It is not a compliance verdict.
 
 
 #[
@@ -145,7 +145,7 @@ Each row is a row of the DORA requirement registry, version 2026.12, scored for 
   [Continuity and recovery plans tested at least yearly],
   [not applicable],
   [binds no function in scope],
-  [Art. 11(6)],
+  [Art. 11(6), second subparagraph],
   [Switchover between primary and redundant capacity tested yearly],
   [not applicable],
   [binds no function in scope],
@@ -177,7 +177,7 @@ Each row is a row of the DORA requirement registry, version 2026.12, scored for 
   [Restoration uses segregated systems],
   [not applicable],
   [binds no function in scope],
-  [Art. 12(3)],
+  [Art. 12(3), second subparagraph],
   [Central counterparty: recovery plans enable recovery of all transactions],
   [not applicable],
   [the profile of the legal entity excludes this row],

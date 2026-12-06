@@ -157,12 +157,14 @@ fn coverage_gaps_with_script_plugins_give_no_hint() {
     assert!(!gaps.contains("hint: "), "{gaps}");
 }
 
-/// The `plugin::action` lines under `Actions:` in `tumult discover`.
+/// The `plugin::action` lines under `Actions:` in `tumult discover`, up to
+/// the blank line before `Probes:`.
 fn discovered_actions(listing: &str) -> BTreeSet<String> {
     listing
         .lines()
         .skip_while(|line| !line.starts_with("Actions: "))
         .skip(1)
+        .take_while(|line| !line.trim().is_empty())
         .map(|line| line.trim().to_string())
         .filter(|line| line.contains("::"))
         .collect()

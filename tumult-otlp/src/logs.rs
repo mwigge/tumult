@@ -54,7 +54,7 @@ pub(crate) fn log_row(
         span_id: common::hex_id(&record.span_id),
         service_name: resource.service_name.clone(),
         log_attrs: common::unpromoted_attrs(&record.attributes, &[]),
-        resource_attrs: resource.resource_attrs.clone(),
+        resource_attrs: resource.point_resource_attrs.clone(),
         event_name: event_name(record),
         scope_attrs: scope_attrs.to_vec(),
     }

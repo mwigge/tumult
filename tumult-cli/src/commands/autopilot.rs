@@ -69,14 +69,14 @@ pub fn cmd_autopilot_status(
 /// `autopilot approve` / `autopilot deny`: record the human response to a
 /// proposed decision. Approval runs the playbook experiment — after a full
 /// re-gate against CURRENT state, which requires the same `policy` the
-/// decision was gated under; denial records the veto feedback the autonomy
-/// ladder consumes.
+/// decision was gated under; denial records that a person said no. Neither
+/// changes the autonomy ladder, which counts only `enact` decisions that ran.
 ///
 /// # Errors
 ///
-/// Returns an error if the store is missing, the decision does not exist or
-/// was already resolved, the re-gate refuses an approval, or an approved
-/// playbook run fails.
+/// Returns an error if the store is missing, the decision does not exist,
+/// was denied, was approved, or ran, the re-gate refuses an approval, or an
+/// approved playbook run fails.
 pub fn cmd_autopilot_respond(
     store: Option<&Path>,
     id: &str,

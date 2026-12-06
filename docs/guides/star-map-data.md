@@ -198,6 +198,14 @@ wrote, and `tumultd import <file>` reads a journal as JSON or spans as CSV.
 While tumultd runs, both stop at once with an error that says the lake is
 in use.
 
+An imported journal keeps the same things on both paths: the run, its
+outcome, its activities and the target system and environment the journal
+records. The map shows the run under that system. When the definition is
+sent too and names another target, the journal wins, as it records what
+ran. A journal written before 3.0.2 names no target. It imports as a run
+with no system; send it with its definition to `POST /api/import/journal`
+to place it on the map.
+
 ### Manual records
 
 A record counts once it is verified, after its last sign-off. Someone
@@ -335,7 +343,8 @@ drawer says "Known from a declaration only; not seen in telemetry."
 For a system, the drawer lists the rows behind it: runs, the gate verdict,
 objective verdicts, manual records and risks. It reads them from
 `GET /api/experiments`, `GET /api/gate/{target}`, `GET /api/posture`,
-`GET /api/manual/experiments` and `GET /api/risks`.
+`GET /api/manual/experiments` and `GET /api/risks`. The numbers of an
+objective verdict have four digits that count, as on the run page.
 
 ![The drawer of a system, scrolled to its runs, gate verdict, objective verdicts, manual records and risks](../images/3.0/screenshots/starmap-data-drawer.png)
 

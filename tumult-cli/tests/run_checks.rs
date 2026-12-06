@@ -224,7 +224,7 @@ fn a_dora_requirement_the_registry_does_not_know_stops_the_run_before_its_first_
     assert_eq!(
         error,
         "regulatory requirement: 'dora.art12.9' is not a requirement id of the DORA registry; \
-         did you mean 'dora.art12.1'?"
+         did you mean 'dora.art12'?"
     );
 }
 
