@@ -14,9 +14,9 @@ use rust_mcp_sdk::schema::ToolOutputSchema;
 use serde_json::json;
 
 use schemas::{
-    autopilot_decision_schema, graph_node_summary_schema, journal_schema, journal_summary_schema,
-    lineage_cell_schema, manual_row_schema, manual_rows_schema, recommendation_schema,
-    schema_object,
+    autopilot_decision_schema, catalog_hint_schema, graph_node_summary_schema, journal_schema,
+    journal_summary_schema, lineage_cell_schema, manual_row_schema, manual_rows_schema,
+    recommendation_schema, schema_object,
 };
 
 /// Names of every tool that sets `structured_content` on its results and
@@ -195,6 +195,10 @@ pub(crate) fn output_schema_for(tool_name: &str) -> Option<ToolOutputSchema> {
                 "runs_not_measured": {
                     "type": "integer",
                     "description": "Recovery metrics only: runs left out because they declare the target and measured nothing.",
+                },
+                "runs_without_objective": {
+                    "type": "integer",
+                    "description": "Recovery metrics only: runs left out because they have no objective of the metric, such as no RTO target.",
                 },
                 "target": { "type": ["string", "null"], "description": "Target asked for, if any: the system or the technology the journal names." },
                 "journals_without_target": {
@@ -429,6 +433,7 @@ pub(crate) fn output_schema_for(tool_name: &str) -> Option<ToolOutputSchema> {
                 "expected",
                 "actual",
                 "resilience_score",
+                "faults_injected",
                 "raw_payloads_captured",
                 "next_diagnostic_command",
             ],
@@ -441,6 +446,11 @@ pub(crate) fn output_schema_for(tool_name: &str) -> Option<ToolOutputSchema> {
                 "expected": { "type": "string" },
                 "actual": { "type": "string" },
                 "resilience_score": { "type": "number" },
+                "faults_injected": {
+                    "type": "array",
+                    "description": "The faults of the pack the run injected.",
+                    "items": { "type": "string" },
+                },
                 "raw_payloads_captured": { "type": "boolean" },
                 "next_diagnostic_command": { "type": "string" },
             }),
@@ -543,9 +553,10 @@ pub(crate) fn output_schema_for(tool_name: &str) -> Option<ToolOutputSchema> {
             &["count", "gaps"],
             json!({
                 "count": { "type": "integer", "description": "Number of untested actions (after any domain filter)." },
+                "hint": catalog_hint_schema(),
                 "gaps": {
                     "type": "array",
-                    "description": "Untested plugin actions.",
+                    "description": "Untested faults of the catalog: script plugin actions and native plugin functions.",
                     "items": {
                         "type": "object",
                         "required": ["id", "plugin", "action", "domain"],
@@ -717,13 +728,26 @@ pub(crate) fn output_schema_for(tool_name: &str) -> Option<ToolOutputSchema> {
             }),
         )),
         "tumult_recommend_injection" => Some(schema_object(
-            &["recommendations"],
+            &["recommendations", "no_fit"],
             json!({
                 "recommendations": {
                     "type": "array",
                     "description": "Ranked, explained injection recommendations.",
                     "items": recommendation_schema(),
                 },
+                "no_fit": {
+                    "type": "array",
+                    "description": "Services that no fault of the catalog fits; they get no recommendation.",
+                    "items": {
+                        "type": "object",
+                        "required": ["service_id", "reason"],
+                        "properties": {
+                            "service_id": { "type": "string", "description": "Service node id (svc:<name>)." },
+                            "reason": { "type": "string", "description": "What was checked and did not match." },
+                        },
+                    },
+                },
+                "hint": catalog_hint_schema(),
             }),
         )),
         "tumult_autopilot_run" => Some(schema_object(
@@ -843,6 +867,47 @@ mod tests {
             Some("object") => value.is_object(),
             Some("null") => value.is_null(),
             _ => false,
+        }
+    }
+
+    #[test]
+    fn what_recommend_injection_returns_has_the_types_and_item_keys_its_schema_declares() {
+        let dir = tempfile::TempDir::new().unwrap();
+        // No script plugin, so the answer carries the hint too.
+        let _env = crate::tools::test_support::catalog_guard(dir.path(), &[]);
+        let db = dir.path().join("analytics.duckdb");
+        drop(tumult_lake::AnalyticsStore::open(&db).unwrap());
+        let db = db.to_str().unwrap();
+        let topology = "[[service]]\nname = \"api\"\ndepends_on = [\"db\"]\n\n\
+                        [[service]]\nname = \"db\"\n\n[[service]]\nname = \"island\"\n";
+        crate::tools::topology_import(db, Some(topology), None).unwrap();
+
+        let result = crate::tools::recommend_injection(db, Some("nis2"), Some(5)).unwrap();
+
+        let schema = output_schema_for("tumult_recommend_injection").unwrap();
+        let declared = schema.properties.as_ref().unwrap();
+        for name in &schema.required {
+            assert!(result.structured.contains_key(name), "{name}");
+        }
+        assert!(result.structured.contains_key("hint"));
+        for (name, value) in &result.structured {
+            let property = declared
+                .get(name)
+                .unwrap_or_else(|| panic!("{name} is not in the schema"));
+            assert!(is_of(value, &property["type"]), "{name}: {value}");
+            let Some(items) = value.as_array() else {
+                continue;
+            };
+            assert!(!items.is_empty(), "{name}: {value}");
+            let keys = property["items"]["required"]
+                .as_array()
+                .unwrap_or_else(|| panic!("the items of {name} declare no keys"));
+            for item in items {
+                for key in keys {
+                    let key = key.as_str().unwrap();
+                    assert!(item.get(key).is_some(), "{name} lacks {key}: {item}");
+                }
+            }
         }
     }
 

@@ -1,0 +1,432 @@
+//! The tools of the real `tumult-mcp` server, spoken to over stdio: the
+//! server starts in a temp workspace, with a home and a lake of its own,
+//! and every call goes through the same JSON-RPC framing a client uses.
+
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+
+use serde_json::{json, Value};
+
+/// A `tumult-mcp` server on stdio, started in a workspace of its own.
+struct Server {
+    child: Child,
+    stdin: ChildStdin,
+    stdout: BufReader<ChildStdout>,
+    next_id: u64,
+}
+
+impl Server {
+    /// Start the server in `workspace`, with `home` as its home and `lake`
+    /// as its configured lake, and finish the `initialize` handshake.
+    fn start(workspace: &Path, home: &Path, lake: &Path) -> Self {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_tumult-mcp"))
+            .current_dir(workspace)
+            .env("HOME", home)
+            .env("TUMULT_LAKE_PATH", lake)
+            .env("TUMULT_PLUGIN_PATH", home.join("plugins"))
+            .env_remove("TUMULT_ANALYTICS_PATH")
+            .env_remove("TUMULT_MCP_TOKEN")
+            .env_remove("TUMULT_MCP_AUTH_CONFIG")
+            .env_remove("OTEL_EXPORTER_OTLP_ENDPOINT")
+            .env_remove("RUST_LOG")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("start tumult-mcp");
+        let stdin = child.stdin.take().expect("stdin");
+        let stdout = BufReader::new(child.stdout.take().expect("stdout"));
+        let mut server = Self {
+            child,
+            stdin,
+            stdout,
+            next_id: 0,
+        };
+        server.request(
+            "initialize",
+            json!({
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": { "name": "stdio-test", "version": "0.0.0" },
+            }),
+        );
+        server.send(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
+        server
+    }
+
+    fn send(&mut self, message: &Value) {
+        writeln!(self.stdin, "{message}").expect("write a request");
+        self.stdin.flush().expect("flush a request");
+    }
+
+    /// Send one request and return its answer: the `result` or the `error`.
+    fn request(&mut self, method: &str, params: Value) -> Value {
+        self.next_id += 1;
+        let id = self.next_id;
+        let mut message = json!({ "jsonrpc": "2.0", "id": id, "method": method });
+        message["params"] = params;
+        self.send(&message);
+        loop {
+            let mut line = String::new();
+            let read = self.stdout.read_line(&mut line).expect("read an answer");
+            assert!(
+                read > 0,
+                "the server closed stdout before answering {method}"
+            );
+            let Ok(message) = serde_json::from_str::<Value>(&line) else {
+                continue;
+            };
+            if message["id"] == id {
+                return message;
+            }
+        }
+    }
+
+    /// Call `tool` with `arguments` and return its result.
+    fn call(&mut self, tool: &str, arguments: Value) -> Value {
+        let mut params = json!({ "name": tool });
+        params["arguments"] = arguments;
+        let answer = self.request("tools/call", params);
+        answer
+            .get("result")
+            .cloned()
+            .unwrap_or_else(|| panic!("{tool} answered no result: {answer}"))
+    }
+
+    /// The tools the server lists.
+    fn tools(&mut self) -> Vec<Value> {
+        let answer = self.request("tools/list", json!({}));
+        answer["result"]["tools"]
+            .as_array()
+            .unwrap_or_else(|| panic!("tools/list answered no tools: {answer}"))
+            .clone()
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// The text of a tool result.
+fn text(result: &Value) -> String {
+    result["content"]
+        .as_array()
+        .map(|blocks| {
+            blocks
+                .iter()
+                .filter_map(|block| block["text"].as_str())
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .unwrap_or_default()
+}
+
+fn is_error(result: &Value) -> bool {
+    result["isError"] == true
+}
+
+/// A temp folder with a workspace, a home and a lake path outside the
+/// workspace, as a user has them.
+struct Setup {
+    _root: tempfile::TempDir,
+    workspace: PathBuf,
+    home: PathBuf,
+    lake: PathBuf,
+    outside: PathBuf,
+}
+
+impl Setup {
+    fn new() -> Self {
+        let root = tempfile::tempdir().expect("temp dir");
+        let workspace = root.path().join("ws");
+        let home = root.path().join("home");
+        let lakes = root.path().join("lakes");
+        let outside = root.path().join("outside");
+        for dir in [&workspace, &home, &lakes, &outside] {
+            std::fs::create_dir_all(dir).expect("create a folder");
+        }
+        Self {
+            workspace,
+            home,
+            lake: lakes.join("lake.duckdb"),
+            outside,
+            _root: root,
+        }
+    }
+
+    fn server(&self) -> Server {
+        Server::start(&self.workspace, &self.home, &self.lake)
+    }
+}
+
+/// Write, as `name` in `dir`, an experiment whose one action echoes.
+fn write_experiment(dir: &Path, name: &str) {
+    let experiment = tumult_core::types::Experiment {
+        title: "Stdio test experiment".into(),
+        method: vec![tumult_core::types::Activity {
+            name: "echo-action".into(),
+            activity_type: tumult_core::types::ActivityType::Action,
+            provider: tumult_core::types::Provider::Process {
+                path: "echo".into(),
+                arguments: vec!["hello".into()],
+                env: std::collections::HashMap::new(),
+                timeout_s: Some(5.0),
+            },
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let toon = toon_format::encode_default(&experiment).expect("encode the experiment");
+    std::fs::write(dir.join(name), toon).expect("write the experiment");
+}
+
+#[test]
+fn every_agentic_combination_the_list_offers_runs_with_the_adapter_asked_for() {
+    let setup = Setup::new();
+    let mut server = setup.server();
+
+    let list = server.call("tumult_agentic_list_scenarios", json!({}));
+    let packs = list["structuredContent"]["packs"]
+        .as_array()
+        .expect("the list has packs")
+        .clone();
+    assert!(!packs.is_empty(), "the list offers no pack");
+
+    let mut refused = Vec::new();
+    let mut combinations = 0;
+    for pack in &packs {
+        let scenario = pack["name"].as_str().unwrap();
+        for adapter in pack["adapters"].as_array().unwrap() {
+            for fault in pack["faults"].as_array().unwrap() {
+                combinations += 1;
+                let args = json!({ "scenario": scenario, "adapter": adapter, "fault": fault });
+                let result = server.call("tumult_agentic_run_experiment", args.clone());
+                if is_error(&result) {
+                    refused.push(format!("{args}: {}", text(&result)));
+                    continue;
+                }
+                let report = &result["structuredContent"];
+                assert_eq!(report["scenario"], scenario, "{args}");
+                let shown = report["adapter"].as_str().unwrap();
+                assert!(
+                    shown.ends_with(adapter.as_str().unwrap()),
+                    "the report of {args} names the adapter {shown}"
+                );
+                let next = report["next_diagnostic_command"].as_str().unwrap();
+                assert!(!next.contains("cargo"), "{args}: {next}");
+            }
+        }
+    }
+    assert!(combinations > 0);
+    assert!(
+        refused.is_empty(),
+        "{} of {combinations} listed combinations were refused:\n{}",
+        refused.len(),
+        refused.join("\n")
+    );
+}
+
+#[test]
+fn an_agentic_fault_or_adapter_the_list_does_not_offer_is_refused() {
+    let setup = Setup::new();
+    let mut server = setup.server();
+
+    let result = server.call(
+        "tumult_agentic_run_experiment",
+        json!({ "scenario": "malformed-json-recovery", "fault": "rate_limit" }),
+    );
+    assert!(is_error(&result), "{result}");
+    assert!(
+        text(&result).contains("malformed_output"),
+        "{}",
+        text(&result)
+    );
+
+    let result = server.call(
+        "tumult_agentic_run_experiment",
+        json!({ "scenario": "tool-timeout-fallback", "adapter": "http" }),
+    );
+    assert!(is_error(&result), "{result}");
+    assert!(text(&result).contains("mcp"), "{}", text(&result));
+}
+
+#[test]
+fn the_agentic_smoke_points_at_a_tool_call_and_not_at_the_source_tree() {
+    let setup = Setup::new();
+    let mut server = setup.server();
+
+    let result = server.call("tumult_agentic_smoke", json!({}));
+    assert!(!is_error(&result), "{}", text(&result));
+    let next = result["structuredContent"]["next_diagnostic_command"]
+        .as_str()
+        .unwrap();
+    assert!(!next.contains("cargo"), "{next}");
+    assert!(next.contains("tumult"), "{next}");
+}
+
+#[test]
+fn a_run_refuses_a_store_path_outside_the_workspace_and_writes_no_lake_there() {
+    let setup = Setup::new();
+    write_experiment(&setup.workspace, "exp.toon");
+    let mut server = setup.server();
+    let outside_lake = setup.outside.join("lake.duckdb");
+
+    let result = server.call(
+        "tumult_run_experiment",
+        json!({
+            "experiment_path": "exp.toon",
+            "journal_path": "j1.toon",
+            "store_path": outside_lake.to_str().unwrap(),
+        }),
+    );
+    let answer = format!("{result} {}", text(&result));
+    assert!(
+        is_error(&result) || answer.contains("store_path"),
+        "{answer}"
+    );
+    assert!(answer.contains("outside"), "{answer}");
+    assert!(
+        !outside_lake.exists(),
+        "a lake was made outside the workspace"
+    );
+    assert!(
+        !setup.workspace.join("j1.toon").exists(),
+        "the run went ahead"
+    );
+}
+
+#[test]
+fn a_read_refuses_a_store_path_outside_the_workspace() {
+    let setup = Setup::new();
+    let outside_lake = setup.outside.join("other.duckdb");
+    drop(tumult_lake::AnalyticsStore::open(&outside_lake).expect("make a lake"));
+    let mut server = setup.server();
+
+    for tool in ["tumult_store_stats", "tumult_chaosgraph_query"] {
+        let mut args = json!({ "store_path": outside_lake.to_str().unwrap() });
+        if tool == "tumult_chaosgraph_query" {
+            args["kind"] = json!("experiment");
+        }
+        let result = server.call(tool, args);
+        let answer = format!("{result} {}", text(&result));
+        assert!(answer.contains("outside"), "{tool}: {answer}");
+        assert!(!answer.contains("schema_version"), "{tool}: {answer}");
+    }
+}
+
+#[test]
+fn the_configured_lake_and_a_lake_in_the_workspace_stay_usable() {
+    let setup = Setup::new();
+    write_experiment(&setup.workspace, "exp.toon");
+    let mut server = setup.server();
+
+    let result = server.call(
+        "tumult_run_experiment",
+        json!({ "experiment_path": "exp.toon", "journal_path": "j1.toon" }),
+    );
+    assert!(!is_error(&result), "{}", text(&result));
+    assert_eq!(result["structuredContent"]["ingestion"], "ingested");
+    assert!(setup.lake.exists(), "the configured lake was not written");
+
+    let result = server.call(
+        "tumult_store_stats",
+        json!({ "store_path": setup.lake.to_str().unwrap() }),
+    );
+    assert!(!is_error(&result), "{}", text(&result));
+    assert_eq!(result["structuredContent"]["experiments"], 1);
+
+    let result = server.call(
+        "tumult_run_experiment",
+        json!({
+            "experiment_path": "exp.toon",
+            "journal_path": "j2.toon",
+            "store_path": "local.duckdb",
+        }),
+    );
+    assert!(!is_error(&result), "{}", text(&result));
+    assert!(setup.workspace.join("local.duckdb").exists());
+}
+
+#[test]
+fn the_list_tools_return_only_their_own_kind_of_file() {
+    let setup = Setup::new();
+    write_experiment(&setup.workspace, "exp.toon");
+    let mut server = setup.server();
+    let result = server.call(
+        "tumult_run_experiment",
+        json!({ "experiment_path": "exp.toon", "journal_path": "run.toon", "no_ingest": true }),
+    );
+    assert!(!is_error(&result), "{}", text(&result));
+
+    let experiments = server.call("tumult_list_experiments", json!({}));
+    let names: Vec<&str> = experiments["structuredContent"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["exp.toon"], "{}", text(&experiments));
+
+    let journals = server.call("tumult_list_journals", json!({ "path": "." }));
+    let items: Vec<&str> = journals["structuredContent"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item.as_str().unwrap())
+        .collect();
+    assert_eq!(items.len(), 1, "{items:?}");
+    assert!(items[0].ends_with("run.toon"), "{items:?}");
+    assert_eq!(journals["structuredContent"]["total"], 1);
+}
+
+#[test]
+fn the_input_schemas_mark_only_the_fields_a_call_needs() {
+    let setup = Setup::new();
+    let mut server = setup.server();
+    let tools = server.tools();
+    let required = |name: &str| -> Vec<String> {
+        let tool = tools
+            .iter()
+            .find(|tool| tool["name"] == name)
+            .unwrap_or_else(|| panic!("{name} is not listed"));
+        tool["inputSchema"]["required"]
+            .as_array()
+            .map(|fields| {
+                fields
+                    .iter()
+                    .map(|field| field.as_str().unwrap().to_string())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+
+    assert_eq!(required("tumult_list_journals"), ["path"]);
+    assert_eq!(required("tumult_list_experiments"), Vec::<String>::new());
+    assert_eq!(
+        required("tumult_agentic_run_experiment"),
+        Vec::<String>::new()
+    );
+    assert_eq!(required("tumult_agentic_smoke"), Vec::<String>::new());
+    assert_eq!(required("tumult_chaosgraph_query"), ["kind"]);
+    assert_eq!(required("tumult_topology_import"), Vec::<String>::new());
+    assert_eq!(required("tumult_autopilot_export"), ["dir"]);
+    assert_eq!(required("tumult_run_experiment"), ["experiment_path"]);
+    assert_eq!(required("tumult_store_stats"), Vec::<String>::new());
+    assert_eq!(required("tumult_scaffold_experiment"), ["action", "target"]);
+    assert_eq!(required("tumult_gameday_create"), ["name", "experiments"]);
+
+    // A call with only the required fields gets past the parse of its
+    // arguments.
+    for (tool, args) in [
+        ("tumult_list_journals", json!({ "path": "." })),
+        ("tumult_list_experiments", json!({})),
+        ("tumult_agentic_run_experiment", json!({})),
+    ] {
+        let result = server.call(tool, args);
+        assert!(!is_error(&result), "{tool}: {}", text(&result));
+    }
+}

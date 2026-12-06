@@ -109,7 +109,7 @@ fn trend_reports_metric_over_journal_dir() {
     assert!(out.starts_with("Loaded 2 journal(s)\n"), "{out}");
     assert!(out.contains("Trend: duration_ms (2 data points)"), "{out}");
     // Rows come oldest first.
-    let first = out.find("latency experiment ").expect("first run listed");
+    let first = out.find("latency experiment\n").expect("first run listed");
     let second = out.find("latency experiment rerun").expect("rerun listed");
     assert!(first < second, "{out}");
     assert!(
@@ -408,7 +408,7 @@ fn a_trend_lists_the_runs_oldest_first_and_sums_them_up() {
         measured("run-c", 2, 5_000, 2, 1.0),
     ]);
 
-    // The whole of one trend: the columns are 20 wide.
+    // The whole of one trend: each column as wide as its widest cell.
     let (result, printed) = capture(|| cmd_trend(dir.path(), "duration_ms", None, None, false));
     result.unwrap();
     assert_eq!(
@@ -418,11 +418,11 @@ fn a_trend_lists_the_runs_oldest_first_and_sums_them_up() {
          \n\
          Trend: duration_ms (3 data points)\n\
          \n\
-         experiment_id       title               status              duration_ms         started_at_ns       \n\
-         ----------------------------------------------------------------------------------------------------\n\
-         run-b               experiment          completed           1000                1700000001000000000 \n\
-         run-c               experiment          completed           5000                1700000002000000000 \n\
-         run-a               experiment          completed           3000                1700000003000000000 \n\
+         started (UTC)        run    status     duration_ms  title\n\
+         -------------------  -----  ---------  -----------  ----------\n\
+         2023-11-14 22:13:21  run-b  completed  1000         experiment\n\
+         2023-11-14 22:13:22  run-c  completed  5000         experiment\n\
+         2023-11-14 22:13:23  run-a  completed  3000         experiment\n\
          \n\
          Summary: 3 runs, min=1000, max=5000, avg=3000.0000\n"
     );
@@ -454,12 +454,14 @@ fn a_trend_lists_the_runs_oldest_first_and_sums_them_up() {
 
         result.unwrap();
         let out = printed.stdout;
+        // A row: the date and the time it started, the run, its status, the
+        // value and the title.
         let runs: Vec<Vec<&str>> = out
             .lines()
-            .filter(|line| line.starts_with("run-"))
+            .filter(|line| line.contains("  run-"))
             .map(|line| line.split_whitespace().collect())
             .collect();
-        let listed: Vec<(&str, &str)> = runs.iter().map(|cells| (cells[0], cells[3])).collect();
+        let listed: Vec<(&str, &str)> = runs.iter().map(|cells| (cells[2], cells[4])).collect();
         assert_eq!(
             listed,
             [
@@ -676,32 +678,25 @@ fn recovery_trend_on(metric: &str, target: &str) -> String {
     printed.stdout
 }
 
-/// The header and the rule of the table of a recovery trend of `metric`.
-fn recovery_table(metric: &str) -> String {
-    format!(
-        "experiment_id       title               status              {metric:<20}started_at_ns       note                \n{}\n",
-        "-".repeat(120)
-    )
-}
-
 #[test]
 fn an_rto_trend_on_a_target_marks_the_run_that_did_not_recover_and_counts_the_one_that_saw_no_outage(
 ) {
     let out = recovery_trend_on("rto_measured_s", "orders");
 
+    // The RPO runs on the target have no RTO objective.
     assert_eq!(
         out,
-        format!(
-            "Loaded 9 journal(s)\n\nTrend: rto_measured_s (3 data points)\n\n{}\
-             fast                failover            completed           4.0000              1700000001000000000                     \n\
-             never-back          failover            deviated            at least 30.1000    1700000003000000000 not recovered       \n\
-             slow                failover            completed           7.5000              1700000005000000000                     \n\
-             \n\
-             Summary: 2 runs, min=4.0000, max=7.5000, avg=5.7500\n\
-             Not recovered: 1 run(s), each shown as a bound and left out of the summary\n\
-             1 run(s) saw no outage\n",
-            recovery_table("rto_measured_s")
-        )
+        "Loaded 9 journal(s)\n\nTrend: rto_measured_s (3 data points)\n\n\
+         started (UTC)        run       status     rto_measured_s    note           title\n\
+         -------------------  --------  ---------  ----------------  -------------  --------\n\
+         2023-11-14 22:13:21  fast      completed  4.0000                           failover\n\
+         2023-11-14 22:13:23  never-ba  deviated   at least 30.1000  not recovered  failover\n\
+         2023-11-14 22:13:25  slow      completed  7.5000                           failover\n\
+         \n\
+         Summary: 2 runs, min=4.0000, max=7.5000, avg=5.7500\n\
+         Not recovered: 1 run(s), each shown as a bound and left out of the summary\n\
+         1 run(s) saw no outage\n\
+         3 run(s) have no RTO objective\n"
     );
 }
 
@@ -711,17 +706,17 @@ fn an_rto_margin_is_the_target_minus_the_rto_and_at_most_that_for_a_run_that_did
 
     assert_eq!(
         out,
-        format!(
-            "Loaded 9 journal(s)\n\nTrend: rto_margin_s (3 data points)\n\n{}\
-             fast                failover            completed           6.0000              1700000001000000000                     \n\
-             never-back          failover            deviated            at most -20.1000    1700000003000000000 not recovered       \n\
-             slow                failover            completed           2.5000              1700000005000000000                     \n\
-             \n\
-             Summary: 2 runs, min=2.5000, max=6.0000, avg=4.2500\n\
-             Not recovered: 1 run(s), each shown as a bound and left out of the summary\n\
-             1 run(s) saw no outage\n",
-            recovery_table("rto_margin_s")
-        )
+        "Loaded 9 journal(s)\n\nTrend: rto_margin_s (3 data points)\n\n\
+         started (UTC)        run       status     rto_margin_s      note           title\n\
+         -------------------  --------  ---------  ----------------  -------------  --------\n\
+         2023-11-14 22:13:21  fast      completed  6.0000                           failover\n\
+         2023-11-14 22:13:23  never-ba  deviated   at most -20.1000  not recovered  failover\n\
+         2023-11-14 22:13:25  slow      completed  2.5000                           failover\n\
+         \n\
+         Summary: 2 runs, min=2.5000, max=6.0000, avg=4.2500\n\
+         Not recovered: 1 run(s), each shown as a bound and left out of the summary\n\
+         1 run(s) saw no outage\n\
+         3 run(s) have no RTO objective\n"
     );
 }
 
@@ -743,16 +738,22 @@ fn an_rpo_trend_on_a_target_counts_the_run_that_measured_none() {
     ] {
         let out = recovery_trend_on(metric, "orders");
 
+        // The value column is as wide as the name of the metric, and the
+        // RTO runs on the target have no RPO objective.
+        let width = metric.len();
+        let rule = "-".repeat(width);
         assert_eq!(
             out,
             format!(
-                "Loaded 9 journal(s)\n\nTrend: {metric} (2 data points)\n\n{}\
-                 lost-little         failover            completed           {little:<20}1700000006000000000                     \n\
-                 lost-more           failover            completed           {more:<20}1700000007000000000                     \n\
+                "Loaded 9 journal(s)\n\nTrend: {metric} (2 data points)\n\n\
+                 started (UTC)        run       status     {metric}  note  title\n\
+                 -------------------  --------  ---------  {rule}  ----  --------\n\
+                 2023-11-14 22:13:26  lost-lit  completed  {little:<width$}        failover\n\
+                 2023-11-14 22:13:27  lost-mor  completed  {more:<width$}        failover\n\
                  \n\
                  {summary}\n\
-                 1 run(s) measured no RPO\n",
-                recovery_table(metric)
+                 1 run(s) measured no RPO\n\
+                 4 run(s) have no RPO objective\n"
             ),
             "{metric}"
         );
@@ -767,9 +768,12 @@ fn a_recovery_trend_is_of_the_runs_on_the_target_only() {
         out.starts_with("Loaded 9 journal(s)\n\nTrend: rto_measured_s (1 data points)\n"),
         "{out}"
     );
-    assert!(out.contains("\nother  "), "{out}");
+    assert!(out.contains("  other  "), "{out}");
     assert!(
-        out.ends_with("\nSummary: 1 runs, min=2.0000, max=2.0000, avg=2.0000\n"),
+        out.ends_with(
+            "\nSummary: 1 runs, min=2.0000, max=2.0000, avg=2.0000\n\
+             1 run(s) have no RTO objective\n"
+        ),
         "{out}"
     );
 }
@@ -846,6 +850,7 @@ fn a_recovery_trend_as_json_has_the_points_with_their_flags_and_the_counts() {
             "summary": { "runs": 2, "min": 4.0, "max": 7.5, "avg": 5.75 },
             "runs_without_outage": 1,
             "runs_not_measured": 0,
+            "runs_without_objective": 3,
         })
     );
 }
@@ -877,6 +882,7 @@ fn an_rpo_trend_as_json_has_no_recovery_flags_and_counts_the_run_that_measured_n
     );
     assert_eq!(trend["runs_not_measured"], 1, "{trend}");
     assert_eq!(trend["runs_without_outage"], 0, "{trend}");
+    assert_eq!(trend["runs_without_objective"], 4, "{trend}");
 }
 
 #[test]
@@ -939,4 +945,5 @@ fn a_trend_as_json_without_points_has_no_summary() {
     assert_eq!(trend["points"], serde_json::json!([]), "{trend}");
     assert_eq!(trend["summary"], serde_json::Value::Null, "{trend}");
     assert_eq!(trend["runs_without_outage"], 1, "{trend}");
+    assert_eq!(trend["runs_without_objective"], 0, "{trend}");
 }

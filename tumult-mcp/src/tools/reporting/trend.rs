@@ -9,6 +9,7 @@ use crate::error::ToolError;
 use crate::tools::StructuredReport;
 
 use super::for_each_journal;
+use super::trend_table::{short_id, started};
 
 /// Metrics supported by [`trend`], in the same set as `tumult trend`: a
 /// column of each run, then the recovery metrics (see [`RecoveryMetric`]).
@@ -23,13 +24,30 @@ const TREND_METRICS: &[&str] = &[
     "rpo_margin_s",
 ];
 
+/// The points of a trend of a column of each run, oldest first: the run,
+/// its title and status, the value and the start, as `tumult trend` reads
+/// them.
+const RESILIENCE_SCORE_POINTS: &str = "SELECT experiment_id, title, status, resilience_score, started_at_ns FROM experiments WHERE resilience_score IS NOT NULL ORDER BY started_at_ns";
+/// See [`RESILIENCE_SCORE_POINTS`].
+const DURATION_MS_POINTS: &str = "SELECT experiment_id, title, status, duration_ms, started_at_ns FROM experiments WHERE duration_ms IS NOT NULL ORDER BY started_at_ns";
+/// See [`RESILIENCE_SCORE_POINTS`].
+const ESTIMATE_ACCURACY_POINTS: &str = "SELECT experiment_id, title, status, estimate_accuracy, started_at_ns FROM experiments WHERE estimate_accuracy IS NOT NULL ORDER BY started_at_ns";
+/// See [`RESILIENCE_SCORE_POINTS`].
+const METHOD_STEP_COUNT_POINTS: &str = "SELECT experiment_id, title, status, method_step_count, started_at_ns FROM experiments WHERE method_step_count IS NOT NULL ORDER BY started_at_ns";
+
 /// A single trend data point. A point of a recovery trend says whether its
-/// run recovered (the RTO only), and the bound of a run that did not.
+/// run recovered (the RTO only), and the bound of a run that did not. The
+/// run, its title and status and the value as text are the cells of its
+/// row in the table.
 struct TrendPoint {
     ts: i64,
     value: f64,
     recovered: Option<bool>,
     bound: Option<&'static str>,
+    experiment_id: String,
+    title: String,
+    status: String,
+    shown: String,
 }
 
 impl TrendPoint {
@@ -55,11 +73,14 @@ struct Series {
     left_out: Option<LeftOut>,
 }
 
-/// The runs a recovery trend left out: those that saw no outage, and those
-/// that measured no `objective` (`RTO` or `RPO`).
+/// The runs a recovery trend left out: those that saw no outage, those
+/// that measured no `objective` (`RTO` or `RPO`), and those with no
+/// objective it can read, such as a run with no RTO target for a margin of
+/// the RTO.
 struct LeftOut {
     no_outage: usize,
     not_measured: usize,
+    without_objective: usize,
     objective: &'static str,
 }
 
@@ -69,10 +90,10 @@ fn column_series(store: &AnalyticsStore, metric: &str) -> Result<Series, ToolErr
     // They read every run of the store: it holds the journals of the scope
     // only.
     let sql = match metric {
-        "resilience_score" => "SELECT started_at_ns, resilience_score FROM experiments WHERE resilience_score IS NOT NULL ORDER BY started_at_ns",
-        "duration_ms" => "SELECT started_at_ns, duration_ms FROM experiments WHERE duration_ms IS NOT NULL ORDER BY started_at_ns",
-        "estimate_accuracy" => "SELECT started_at_ns, estimate_accuracy FROM experiments WHERE estimate_accuracy IS NOT NULL ORDER BY started_at_ns",
-        "method_step_count" => "SELECT started_at_ns, method_step_count FROM experiments WHERE method_step_count IS NOT NULL ORDER BY started_at_ns",
+        "resilience_score" => RESILIENCE_SCORE_POINTS,
+        "duration_ms" => DURATION_MS_POINTS,
+        "estimate_accuracy" => ESTIMATE_ACCURACY_POINTS,
+        "method_step_count" => METHOD_STEP_COUNT_POINTS,
         _ => unreachable!("validated above"),
     };
     let rows = store
@@ -82,13 +103,16 @@ fn column_series(store: &AnalyticsStore, metric: &str) -> Result<Series, ToolErr
     let points = rows
         .iter()
         .filter_map(|row| {
-            let ts = row.first()?.parse::<i64>().ok()?;
-            let value = row.get(1)?.parse::<f64>().ok()?;
+            let shown = row.get(3)?.clone();
             Some(TrendPoint {
-                ts,
-                value,
+                ts: row.get(4)?.parse::<i64>().ok()?,
+                value: shown.parse::<f64>().ok()?,
                 recovered: None,
                 bound: None,
+                experiment_id: row.first()?.clone(),
+                title: row.get(1)?.clone(),
+                status: row.get(2)?.clone(),
+                shown,
             })
         })
         .collect();
@@ -100,9 +124,11 @@ fn column_series(store: &AnalyticsStore, metric: &str) -> Result<Series, ToolErr
 
 /// The series of the RTO or the RPO of each run, or of its margin.
 fn recovery_series(store: &AnalyticsStore, metric: RecoveryMetric) -> Result<Series, ToolError> {
-    let trend = store
-        .recovery_trend(metric)
-        .map_err(|e| ToolError::Store(e.to_string()))?;
+    let store_error = |e: tumult_lake::AnalyticsError| ToolError::Store(e.to_string());
+    let trend = store.recovery_trend(metric).map_err(store_error)?;
+    let runs = store.experiment_count().map_err(store_error)?;
+    let without_objective =
+        runs.saturating_sub(trend.points.len() + trend.no_outage + trend.not_measured);
     let points = trend
         .points
         .into_iter()
@@ -111,6 +137,13 @@ fn recovery_series(store: &AnalyticsStore, metric: RecoveryMetric) -> Result<Ser
             value: p.value,
             recovered: p.recovered,
             bound: p.bound,
+            shown: match p.bound {
+                Some(bound) => format!("{bound} {:.4}", p.value),
+                None => format!("{:.4}", p.value),
+            },
+            experiment_id: p.experiment_id,
+            title: p.title,
+            status: p.status,
         })
         .collect();
     Ok(Series {
@@ -118,9 +151,45 @@ fn recovery_series(store: &AnalyticsStore, metric: RecoveryMetric) -> Result<Ser
         left_out: Some(LeftOut {
             no_outage: trend.no_outage,
             not_measured: trend.not_measured,
+            without_objective,
             objective: if metric.is_rto() { "RTO" } else { "RPO" },
         }),
     })
+}
+
+/// The lines of the table of the points of `series`, the one `tumult
+/// trend` prints for `metric`. A recovery trend has a note column that says
+/// which run did not recover.
+fn table_lines(metric: &str, series: &Series) -> Vec<String> {
+    let recovery = series.left_out.is_some();
+    let rows: Vec<Vec<String>> = series
+        .points
+        .iter()
+        .map(|point| {
+            let mut row = vec![
+                started(point.ts),
+                short_id(&point.experiment_id),
+                point.status.clone(),
+                point.shown.clone(),
+            ];
+            if recovery {
+                let note = if point.bound.is_some() {
+                    "not recovered"
+                } else {
+                    ""
+                };
+                row.push(note.to_string());
+            }
+            row.push(point.title.clone());
+            row
+        })
+        .collect();
+    let mut headers = vec!["started (UTC)", "run", "status", metric];
+    if recovery {
+        headers.push("note");
+    }
+    headers.push("title");
+    super::trend_table::table_lines(&headers, &rows)
 }
 
 /// The lines of the text that sum the points up: the summary of the
@@ -141,10 +210,14 @@ fn summary_lines(series: &Series) -> Vec<String> {
         );
         #[allow(clippy::cast_precision_loss)]
         let avg = sum / measured.len() as f64;
-        lines.push(format!(
-            "\nSummary: {} runs, min={min}, max={max}, avg={avg}",
-            measured.len()
-        ));
+        let runs = measured.len();
+        // A recovery trend sums up in seconds to four places, as `tumult
+        // trend` does.
+        lines.push(if series.left_out.is_some() {
+            format!("\nSummary: {runs} runs, min={min:.4}, max={max:.4}, avg={avg:.4}")
+        } else {
+            format!("\nSummary: {runs} runs, min={min}, max={max}, avg={avg}")
+        });
     }
     let unrecovered = series.points.len() - measured.len();
     if unrecovered > 0 {
@@ -163,6 +236,12 @@ fn summary_lines(series: &Series) -> Vec<String> {
         lines.push(format!(
             "{} run(s) measured no {}",
             left_out.not_measured, left_out.objective
+        ));
+    }
+    if left_out.without_objective > 0 {
+        lines.push(format!(
+            "{} run(s) have no {} objective",
+            left_out.without_objective, left_out.objective
         ));
     }
     lines
@@ -251,6 +330,10 @@ pub fn trend(
     if let Some(left_out) = &series.left_out {
         structured.insert("runs_without_outage".into(), left_out.no_outage.into());
         structured.insert("runs_not_measured".into(), left_out.not_measured.into());
+        structured.insert(
+            "runs_without_objective".into(),
+            left_out.without_objective.into(),
+        );
     }
     structured.insert("target".into(), serde_json::json!(target));
     structured.insert(
@@ -271,18 +354,10 @@ pub fn trend(
     if points.is_empty() {
         writeln!(text, "No data points for metric: {metric}").ok();
     } else {
-        writeln!(text, "Trend: {} ({} data points)", metric, points.len()).ok();
-    }
-    for point in points {
-        match point.bound {
-            Some(bound) => writeln!(
-                text,
-                "  {}  {bound} {} (not recovered)",
-                point.ts, point.value
-            ),
-            None => writeln!(text, "  {}  {}", point.ts, point.value),
+        writeln!(text, "Trend: {} ({} data points)\n", metric, points.len()).ok();
+        for line in table_lines(metric, &series) {
+            writeln!(text, "{line}").ok();
         }
-        .ok();
     }
     for line in summary_lines(&series) {
         writeln!(text, "{line}").ok();
@@ -616,6 +691,10 @@ mod tests {
                 value: *v,
                 recovered: None,
                 bound: None,
+                experiment_id: String::new(),
+                title: String::new(),
+                status: String::new(),
+                shown: v.to_string(),
             })
             .collect()
     }
@@ -908,20 +987,95 @@ mod tests {
         );
         assert_eq!(result.structured["runs_without_outage"], 1);
         assert_eq!(result.structured["runs_not_measured"], 0);
+        // The two runs on orders that kept only an RPO.
+        assert_eq!(result.structured["runs_without_objective"], 2);
         // The run that did not recover counts with its bound: it is later
         // and longer than the first one.
         assert_eq!(result.structured["verdict"], "declining");
+        let start = "1970-01-01 00:00:00";
+        let title = "MCP test experiment";
+        let lines = [
+            "Loaded 7 journal(s)".to_string(),
+            String::new(),
+            "Trend: rto_measured_s (3 data points)".to_string(),
+            String::new(),
+            "started (UTC)        run       status     rto_measured_s    note           title"
+                .to_string(),
+            [19, 8, 9, 16, 13, 19].map(|w| "-".repeat(w)).join("  "),
+            format!(
+                "{start}  fast      completed  4.0000{}{title}",
+                " ".repeat(27)
+            ),
+            format!("{start}  never-ba  completed  at least 30.1000  not recovered  {title}"),
+            format!(
+                "{start}  slow      completed  7.5000{}{title}",
+                " ".repeat(27)
+            ),
+            String::new(),
+            "Summary: 2 runs, min=4.0000, max=7.5000, avg=5.7500".to_string(),
+            "Not recovered: 1 run(s), each shown as a bound and left out of the summary"
+                .to_string(),
+            "1 run(s) saw no outage".to_string(),
+            "2 run(s) have no RTO objective".to_string(),
+            "Verdict: declining".to_string(),
+        ];
+        assert_eq!(result.text, format!("{}\n", lines.join("\n")));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_column_trend_is_a_table_of_the_runs_like_the_one_of_tumult_trend() {
+        let journals = dr_runs();
+
+        let result = trend(
+            journals.path().to_str().unwrap(),
+            "duration_ms",
+            None,
+            Some("sessions"),
+        )
+        .unwrap();
+
+        let lines: Vec<&str> = result.text.lines().collect();
         assert_eq!(
-            result.text,
-            "Loaded 7 journal(s)\n\n\
-             Trend: rto_measured_s (3 data points)\n  \
-             1000  4\n  \
-             2000  at least 30.1 (not recovered)\n  \
-             4000  7.5\n\
-             \nSummary: 2 runs, min=4, max=7.5, avg=5.75\n\
-             Not recovered: 1 run(s), each shown as a bound and left out of the summary\n\
-             1 run(s) saw no outage\n\
-             Verdict: declining\n"
+            lines[2], "Trend: duration_ms (1 data points)",
+            "{}",
+            result.text
+        );
+        assert_eq!(lines[3], "", "{}", result.text);
+        assert_eq!(
+            lines[4],
+            "started (UTC)        run    status     duration_ms  title"
+        );
+        assert!(
+            lines[6].starts_with("1970-01-01 00:00:00  other  completed  "),
+            "{}",
+            result.text
+        );
+        assert!(
+            lines[6].ends_with("  MCP test experiment"),
+            "{}",
+            result.text
+        );
+        assert!(result.structured.get("runs_without_objective").is_none());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_rpo_trend_counts_the_runs_with_no_rpo_objective() {
+        let journals = dr_runs();
+
+        let result = trend(
+            journals.path().to_str().unwrap(),
+            "rpo_measured_s",
+            None,
+            Some("orders"),
+        )
+        .unwrap();
+
+        // Four runs on orders kept an RTO only.
+        assert_eq!(result.structured["runs_without_objective"], 4);
+        assert!(
+            result.text.contains("\n4 run(s) have no RPO objective\n"),
+            "{}",
+            result.text
         );
     }
 
@@ -947,7 +1101,7 @@ mod tests {
         assert_eq!(points[1]["recovered"], false);
         assert_eq!(result.structured["verdict"], "declining");
         assert!(
-            result.text.contains("  2000  at most -20."),
+            result.text.contains("  at most -20.1000  not recovered  "),
             "{}",
             result.text
         );

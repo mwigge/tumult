@@ -64,7 +64,7 @@ async fn an_unknown_requirement_id_is_refused_with_422_and_the_nearest_registry_
     assert!(
         text.contains(
             "'dora.art24.7' is not a requirement id of the DORA registry; \
-             did you mean 'dora.art24.1'?"
+             did you mean 'dora.art24'?"
         ),
         "{text}"
     );

@@ -276,7 +276,7 @@ pub fn cmd_analyze(
     use tumult_core::journal::read_journal;
     use tumult_lake::AnalyticsStore;
 
-    let (store, count) = if let Some(path) = journals_path {
+    let (store, read) = if let Some(path) = journals_path {
         let store = AnalyticsStore::in_memory()?;
         let mut count = 0;
 
@@ -314,7 +314,10 @@ pub fn cmd_analyze(
         } else {
             bail!("path does not exist: {}", path.display());
         }
-        (store, count)
+        (
+            store,
+            format!("Loaded {count} journal(s) into analytics store"),
+        )
     } else {
         // Use persistent store
         let db_path =
@@ -331,13 +334,15 @@ pub fn cmd_analyze(
         // another process (e.g. the MCP server) holding the write lock.
         let store = AnalyticsStore::open_read_only(&db_path)?;
         let count = store.experiment_count()?;
-        (store, count)
+        (store, format!("Reading the store: {count} run(s)"))
     };
 
-    crate::outln!("Loaded {count} journal(s) into analytics store\n");
+    crate::outln!("{read}\n");
 
     if let Some(sql) = query {
-        tumult_mcp::tools::validate_select_only(sql)?;
+        super::query_guard::check_query(sql)?;
+        // The query reads the tables of the store and no file of the host.
+        store.deny_external_access()?;
         let columns = store.query_columns(sql)?;
         let rows = store.query(sql)?;
         crate::outln!("{}", columns.join("\t"));

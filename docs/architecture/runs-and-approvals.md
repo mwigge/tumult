@@ -138,14 +138,21 @@ A user with no scopes sees the data of every environment.
 | Data | Its environment |
 |---|---|
 | A span | Its `resilience.target.environment`, else the one of its resource, else the `deployment.environment.name` of its resource, else the older `deployment.environment` |
-| A metric point | Its own `resilience.target.environment`, else the `deployment.environment.name` of its resource, else the older `deployment.environment` |
+| A metric point | Its own `resilience.target.environment`, else the one of its resource, else the `deployment.environment.name` of its resource, else the older `deployment.environment` |
 | A log record | The same keys as a metric point |
 
 - Data that names no environment is hidden from a user with scopes.
 - A user also sees the logs of a trace or a run that has a span in one
   of their environments.
-- Set `deployment.environment.name` on the resource of each service, so a
-  user with scopes sees its metrics and logs. Tumult reads its own from
-  `TUMULT_ENVIRONMENT` (see [logging](../guides/logging.md)).
+- The run counters of Tumult (`tumult.experiments.total`,
+  `tumult.hypothesis.deviations.total` and `tumult.experiment.duration`)
+  carry the `resilience.target.environment` of the run on each point.
+  So a run from a CI host in `dev` against a target in `prod` is in
+  `prod`. A run whose definition names no environment is in the
+  environment of the process that ran it.
+- Set `deployment.environment.name` or `resilience.target.environment`
+  on the resource of each service, so a user with scopes sees its
+  metrics and logs. Tumult reads its own from `TUMULT_ENVIRONMENT` (see
+  [logging](../guides/logging.md)).
 
 More for a real install: [production deployment](../guides/production-deployment.md).

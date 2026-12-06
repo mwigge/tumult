@@ -68,7 +68,8 @@ pub fn read_journal(
     })
 }
 
-/// List .toon journal files in a directory, sorted by path.
+/// List .toon journal files in a directory, sorted by path. An experiment
+/// or a `GameDay` file is no journal (see `toon_kind`).
 ///
 /// Returns one page of `limit` entries starting at `offset`. The structured
 /// object is `{items, total, offset, limit}`; the text content keeps the
@@ -84,9 +85,12 @@ pub fn list_journals(
 ) -> Result<StructuredReport, ToolError> {
     let mut journals = Vec::new();
     for entry in std::fs::read_dir(directory)? {
-        let entry = entry?;
-        if entry.path().extension().and_then(|e| e.to_str()) == Some("toon") {
-            journals.push(entry.path().display().to_string());
+        let path = entry?.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("toon") {
+            continue;
+        }
+        if crate::tools::toon_kind(&path) == crate::tools::ToonKind::Journal {
+            journals.push(path.display().to_string());
         }
     }
     journals.sort();

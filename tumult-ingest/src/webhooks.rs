@@ -26,11 +26,18 @@
 //! [`crate::daemon_metrics`].
 //!
 //! SSRF policy (conservative): URLs must be `https`; plain `http` requires
-//! `TUMULTD_WEBHOOK_ALLOW_INSECURE=1`, and loopback / unspecified /
-//! private / link-local IP literals require `TUMULTD_WEBHOOK_ALLOW_LOCAL=1`
-//! (both exist for local demos and tests). Hostnames are not resolved at
-//! validation time — DNS-level rebinding remains an accepted residual risk,
-//! mitigated by the Admin-only management role.
+//! `TUMULTD_WEBHOOK_ALLOW_INSECURE=1`. The address rule refuses loopback,
+//! unspecified, private and link-local addresses, IPv4 written as IPv6
+//! included, unless `TUMULTD_WEBHOOK_ALLOW_LOCAL=1` (both settings exist
+//! for local demos and tests). At create and when a webhook is turned on,
+//! the URL as written is checked: an address in it, and the `localhost`
+//! names. At each delivery the URL is checked again, then the client's
+//! resolver looks the name up and checks every address. The client
+//! connects only to a checked address, so a name cannot change between
+//! the check and the connection. While the rule is on, deliveries use no
+//! proxy from the environment, because a proxy would look the name up
+//! itself. Redirects are never followed. A refused delivery fails like any
+//! other: it is retried, then dead-lettered with the reason.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -41,8 +48,10 @@ use crate::IngestWriter;
 
 mod dispatcher;
 mod policy;
-pub use dispatcher::Dispatcher;
+mod resolve;
+pub use dispatcher::{delivery_client, Dispatcher};
 pub use policy::{hmac_sha256_hex, validate_webhook_url, verify_v2, REPLAY_TOLERANCE_S};
+pub use resolve::HostLookup;
 
 /// The dispatcher's tick interval from `TUMULTD_WEBHOOK_TICK_S` (default
 /// 15s, minimum 1s); invalid values fall back to the default.
