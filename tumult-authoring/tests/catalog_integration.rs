@@ -52,8 +52,10 @@ fn script_reads(plugin: &DiscoveredPlugin, name: &str) -> Vec<(String, bool)> {
                 .map(|probe| (&probe.name, &probe.script)),
         )
         .find(|(candidate, _)| *candidate == name)
-        .map(|(_, script)| plugin.root.join(script))
-        .unwrap_or_else(|| panic!("{} names no script for {name}", manifest.name));
+        .map_or_else(
+            || panic!("{} names no script for {name}", manifest.name),
+            |(_, script)| plugin.root.join(script),
+        );
     read_script_arguments(&script)
         .unwrap()
         .into_iter()
@@ -64,7 +66,7 @@ fn script_reads(plugin: &DiscoveredPlugin, name: &str) -> Vec<(String, bool)> {
 /// The names `step` sets, as a script step of `plugin`.
 fn set_names<'a>(step: &'a Activity, plugin: &str) -> (&'a str, Vec<&'a str>) {
     let Provider::Script {
-        plugin: named,
+        plugin: owner,
         function,
         arguments,
         ..
@@ -72,7 +74,7 @@ fn set_names<'a>(step: &'a Activity, plugin: &str) -> (&'a str, Vec<&'a str>) {
     else {
         panic!("{} is not a script step: {:?}", step.name, step.provider);
     };
-    assert_eq!(named, plugin);
+    assert_eq!(owner, plugin);
     let mut names: Vec<&str> = arguments.keys().map(String::as_str).collect();
     names.sort_unstable();
     (function, names)
