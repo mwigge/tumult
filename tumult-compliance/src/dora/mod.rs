@@ -26,5 +26,6 @@ pub mod rollup;
 pub mod status;
 #[cfg(test)]
 mod worked;
+pub mod year;
 
 pub use params::HouseParams;
