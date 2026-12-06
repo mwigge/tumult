@@ -10,28 +10,44 @@
 
 set -eu
 
+. "$(dirname "$0")/../../lib/validate.sh"
+
 CONTAINER="${TUMULT_CONTAINER:?error: TUMULT_CONTAINER is required}"
 SIGNAL="${TUMULT_SIGNAL:-SIGKILL}"
 INTERVAL="${TUMULT_INTERVAL:-}"
 RANDOM_FLAG="${TUMULT_RANDOM:-false}"
 PUMBA_IMAGE="${TUMULT_PUMBA_IMAGE:-ghcr.io/alexei-led/pumba:1.6.0@sha256:11ed15538c7ec688628e2f53917d949e8c16418c146742731c3030ef276b6057}"
 
-PUMBA_ARGS=""
+# RANDOM_FLAG also lands in the JSON output as a bare true or false.
+validate_enum "TUMULT_RANDOM" "${RANDOM_FLAG}" "true false"
+[ -z "${INTERVAL}" ] || validate_duration "TUMULT_INTERVAL" "${INTERVAL}"
+
+# Signal names/numbers: letters and digits only (SIGKILL, KILL, 9).
+case "${SIGNAL}" in
+    ''|*[!a-zA-Z0-9]*)
+        echo "error: TUMULT_SIGNAL contains invalid characters: '${SIGNAL}'" >&2
+        echo "  allowed: letters, digits" >&2
+        exit 1
+        ;;
+esac
+
+# The pumba argv as discrete quoted words, never one string that splits.
+set --
 if [ -n "$INTERVAL" ]; then
-    PUMBA_ARGS="${PUMBA_ARGS} --interval ${INTERVAL}"
+    set -- "$@" --interval "${INTERVAL}"
 fi
 if [ "$RANDOM_FLAG" = "true" ]; then
-    PUMBA_ARGS="${PUMBA_ARGS} --random"
+    set -- "$@" --random
 fi
-PUMBA_ARGS="${PUMBA_ARGS} kill -s ${SIGNAL}"
+set -- "$@" kill -s "${SIGNAL}"
 
 if command -v pumba >/dev/null 2>&1; then
-    pumba ${PUMBA_ARGS} "${CONTAINER}" >/dev/null 2>&1
+    pumba "$@" "${CONTAINER}" >/dev/null 2>&1
 else
     DOCKER_SOCK="${DOCKER_HOST:-unix:///var/run/docker.sock}"
     SOCK_PATH="$(echo "$DOCKER_SOCK" | sed 's|unix://||')"
     docker run --rm -v "${SOCK_PATH}:${SOCK_PATH}" -e "DOCKER_HOST=${DOCKER_SOCK}" \
-        "${PUMBA_IMAGE}" ${PUMBA_ARGS} "${CONTAINER}" >/dev/null 2>&1
+        "${PUMBA_IMAGE}" "$@" "${CONTAINER}" >/dev/null 2>&1
 fi
 
 cat <<EOF

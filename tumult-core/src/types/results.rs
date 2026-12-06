@@ -450,6 +450,19 @@ impl NfrVerdict {
     /// windows to judge: fewer than four for a drift, none before or none
     /// after the spike for a recovery.
     pub const TOO_FEW_WINDOWS: &'static str = "too few load windows to judge";
+
+    /// How a report says that a run did not recover: the words of the
+    /// docs, the same in the HTML report, the `JUnit` report, the summary
+    /// of a run and the R3 and R4 reports.
+    pub const NOT_RECOVERED: &'static str = "not recovered";
+
+    /// What a run that did not recover measured: at least `watched`, the
+    /// time it watched after the outage as the report writes it, and
+    /// [`NfrVerdict::NOT_RECOVERED`].
+    #[must_use]
+    pub fn not_recovered_after(watched: &str) -> String {
+        format!("at least {watched}, {}", Self::NOT_RECOVERED)
+    }
 }
 
 /// Objective outcome of a run: the declared recovery targets, what was

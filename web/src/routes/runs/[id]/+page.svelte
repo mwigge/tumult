@@ -151,7 +151,15 @@
     <State kind="loading" height={320} />
 {:else}
     {@const run = detail.run}
-    <RunHeader {run} runId={id} {active} {canStop} {awaitingTier} {triggerActor} />
+    <RunHeader
+        {run}
+        runId={id}
+        {active}
+        {canStop}
+        {awaitingTier}
+        {triggerActor}
+        blockedHint={detail.approval.cannot_approve?.hint ?? null}
+    />
 
     {#if scope}
         <Panel

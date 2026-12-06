@@ -264,6 +264,18 @@ pub trait NativeExecutor: Send + Sync {
     /// dispatch validation.
     fn functions(&self) -> &'static [&'static str];
 
+    /// The functions of [`Self::functions`] that only read state: the
+    /// probes. Discovery lists them as probes and the fault catalog leaves
+    /// them out. Every other function is an action. None by default.
+    fn probes(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// Whether `function` is one of [`Self::probes`].
+    fn is_probe(&self, function: &str) -> bool {
+        self.probes().contains(&function)
+    }
+
     /// Execute `function` with `args`, returning its textual output.
     ///
     /// # Errors
@@ -319,6 +331,34 @@ impl NativeExecutorRegistry {
                 executor
                     .functions()
                     .iter()
+                    .map(move |function| format!("{name}::{function}"))
+            })
+            .collect()
+    }
+
+    /// `plugin::function` names of the actions of every registered
+    /// executor: the functions that are not probes.
+    #[must_use]
+    pub fn qualified_actions(&self) -> Vec<String> {
+        self.qualified_of_kind(false)
+    }
+
+    /// `plugin::function` names of the probes of every registered executor.
+    #[must_use]
+    pub fn qualified_probes(&self) -> Vec<String> {
+        self.qualified_of_kind(true)
+    }
+
+    /// `plugin::function` names of the functions that are probes, or of
+    /// those that are not.
+    fn qualified_of_kind(&self, probes: bool) -> Vec<String> {
+        self.executors
+            .iter()
+            .flat_map(|(name, executor)| {
+                executor
+                    .functions()
+                    .iter()
+                    .filter(move |function| executor.is_probe(function) == probes)
                     .map(move |function| format!("{name}::{function}"))
             })
             .collect()
@@ -381,6 +421,59 @@ mod tests {
                 )),
             }
         }
+    }
+
+    /// A plugin with one action and one probe.
+    struct ProbingExecutor;
+
+    #[async_trait::async_trait(?Send)]
+    impl NativeExecutor for ProbingExecutor {
+        fn name(&self) -> &'static str {
+            "tumult-probing"
+        }
+
+        fn functions(&self) -> &'static [&'static str] {
+            &["break_it", "is_up"]
+        }
+
+        fn probes(&self) -> &'static [&'static str] {
+            &["is_up"]
+        }
+
+        async fn execute(&self, function: &str, _: &NativeArgs) -> Result<String, NativeError> {
+            Ok(function.to_string())
+        }
+    }
+
+    #[test]
+    fn a_plugin_without_probes_has_only_actions() {
+        let registry = registry();
+
+        assert!(EchoExecutor.probes().is_empty());
+        assert_eq!(
+            registry.qualified_actions(),
+            vec!["tumult-echo::echo", "tumult-echo::fail"]
+        );
+        assert!(registry.qualified_probes().is_empty());
+    }
+
+    #[test]
+    fn the_functions_of_a_plugin_split_into_actions_and_probes() {
+        let mut registry = registry();
+        registry.register(Box::new(ProbingExecutor));
+
+        assert_eq!(
+            registry.qualified_actions(),
+            vec![
+                "tumult-echo::echo",
+                "tumult-echo::fail",
+                "tumult-probing::break_it"
+            ]
+        );
+        assert_eq!(registry.qualified_probes(), vec!["tumult-probing::is_up"]);
+        assert!(ProbingExecutor.is_probe("is_up"));
+        assert!(!ProbingExecutor.is_probe("break_it"));
+        assert!(!EchoExecutor.is_probe("echo"));
     }
 
     fn registry() -> NativeExecutorRegistry {

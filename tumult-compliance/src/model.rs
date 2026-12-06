@@ -112,7 +112,7 @@ const WORD_TONES: [(&str, Tone); 24] = [
     ("poor", Tone::Bad),
     ("not met", Tone::Bad),
     ("breached", Tone::Bad),
-    ("not recovered", Tone::Bad),
+    (tumult_core::types::NfrVerdict::NOT_RECOVERED, Tone::Bad),
     ("overdue", Tone::Bad),
     ("never tested", Tone::Bad),
     ("rejected", Tone::Bad),

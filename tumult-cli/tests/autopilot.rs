@@ -94,12 +94,8 @@ impl Autopilot {
         let lab = Lab::with_state("ok");
         std::fs::write(lab.path("topology.toml"), TOPOLOGY).expect("a topology");
         std::fs::write(lab.path("playbook.toon"), playbook("ok")).expect("a playbook");
-        let trust = if trusted { TRUSTED } else { "" };
-        let policy = format!(
-            "[autopilot]\nenabled = true\nenact_tiers = [\"service\"]\n{limits}{trust}{PLAYBOOK_ENTRY}"
-        );
-        std::fs::write(lab.path("policy.toml"), policy).expect("a policy");
         let autopilot = Self { lab };
+        autopilot.write_policy(limits, trusted);
         autopilot.ok(&["topology", "import", "topology.toml"]);
         autopilot.ok(&[
             "autopilot",
@@ -110,6 +106,15 @@ impl Autopilot {
             "deploy",
         ]);
         autopilot
+    }
+
+    /// Write the policy again. `limits` goes into the `[autopilot]` table.
+    fn write_policy(&self, limits: &str, trusted: bool) {
+        let trust = if trusted { TRUSTED } else { "" };
+        let policy = format!(
+            "[autopilot]\nenabled = true\nenact_tiers = [\"service\"]\n{limits}{trust}{PLAYBOOK_ENTRY}"
+        );
+        std::fs::write(self.lab.path("policy.toml"), policy).expect("a policy");
     }
 
     fn output(&self, args: &[&str]) -> std::process::Output {
@@ -210,6 +215,24 @@ impl Autopilot {
                 autonomy_score: None,
             })
             .expect("a decision");
+    }
+}
+
+impl Autopilot {
+    /// Store `count` copies of the decision `id`, each newer than it.
+    fn newer_copies(&self, id: &str, count: u32) {
+        let store = AnalyticsStore::open(&self.lab.path("lake.duckdb")).expect("the lake");
+        store
+            .__connection()
+            .execute(
+                "INSERT INTO autopilot_decisions
+                 SELECT d.* REPLACE (? || CAST(r.i AS VARCHAR) AS id,
+                                     d.decided_at_ns + 1 + r.i AS decided_at_ns)
+                 FROM autopilot_decisions AS d, range(CAST(? AS BIGINT)) AS r (i)
+                 WHERE d.id = ?",
+                ["newer-".to_string(), count.to_string(), id.to_string()],
+            )
+            .expect("the copies");
     }
 }
 
@@ -361,4 +384,94 @@ fn an_id_that_names_no_decision_is_refused_as_not_found() {
         error,
         "not found: no decision has the id or the prefix 0f0f"
     );
+}
+
+#[test]
+fn a_pass_without_execute_leaves_the_autonomy_ladder_as_it_was() {
+    let limits = "cooldown_hours = 0\nautonomy_min_samples = 1\nautonomy_threshold = 1.0\n";
+    let autopilot = Autopilot::new(limits, true);
+    let run = autopilot.pass(true);
+    assert!(run.contains("-> completed"), "{run}");
+    for _ in 0..2 {
+        let dry = autopilot.pass(false);
+        assert!(ledger_line(&dry).starts_with("[enact]"), "{dry}");
+    }
+
+    // Without pretrust the class lives on its samples: one clean run.
+    autopilot.write_policy(limits, false);
+    let earned = autopilot.pass(false);
+    assert!(
+        ledger_line(&earned).starts_with("[enact]"),
+        "the passes that ran nothing are no samples: {earned}"
+    );
+}
+
+#[test]
+fn a_class_with_only_passes_without_execute_has_no_samples() {
+    let limits = "cooldown_hours = 0\nautonomy_min_samples = 1\n";
+    let autopilot = Autopilot::new(limits, true);
+    for _ in 0..2 {
+        let dry = autopilot.pass(false);
+        assert!(ledger_line(&dry).starts_with("[enact]"), "{dry}");
+    }
+
+    autopilot.write_policy(limits, false);
+    let held = autopilot.pass(false);
+    assert!(ledger_line(&held).starts_with("[downgrade]"), "{held}");
+    assert!(
+        held.contains("no autonomy record"),
+        "the passes that ran nothing are no samples: {held}"
+    );
+}
+
+#[test]
+fn a_decision_that_ran_takes_no_other_approve_or_deny() {
+    let autopilot = Autopilot::new("cooldown_hours = 0\n", true);
+    autopilot.guard_prints("blind");
+    let held = autopilot.pass(false);
+    assert!(ledger_line(&held).starts_with("[downgrade]"), "{held}");
+    let id = autopilot.newest("downgrade");
+    autopilot.guard_prints("ok");
+    let approved = autopilot.ok(&["autopilot", "approve", &id, "--policy", "policy.toml"]);
+    assert!(approved.contains("-> completed"), "{approved}");
+
+    let again = autopilot.fails(&["autopilot", "approve", &id, "--policy", "policy.toml"]);
+    assert!(
+        again.contains(&format!("decision {id} has run (event run_started)")),
+        "{again}"
+    );
+    let deny = autopilot.fails(&["autopilot", "deny", &id]);
+    assert!(deny.contains("has run (event run_started)"), "{deny}");
+
+    let status = autopilot.ok(&["autopilot", "status", "--limit", "1"]);
+    assert!(
+        status.contains("run_completed"),
+        "a refused response records nothing: {status}"
+    );
+}
+
+#[test]
+fn a_denied_decision_cannot_be_approved() {
+    let autopilot = Autopilot::new("cooldown_hours = 0\n", true);
+    autopilot.guard_prints("blind");
+    let held = autopilot.pass(false);
+    assert!(ledger_line(&held).starts_with("[downgrade]"), "{held}");
+    let id = autopilot.newest("downgrade");
+    autopilot.ok(&["autopilot", "deny", &id]);
+
+    autopilot.guard_prints("ok");
+    let error = autopilot.fails(&["autopilot", "approve", &id, "--policy", "policy.toml"]);
+    assert!(error.contains("human_denied"), "{error}");
+    let status = autopilot.ok(&["autopilot", "status", "--limit", "1"]);
+    assert!(!status.contains("run_"), "nothing ran: {status}");
+}
+
+#[test]
+fn a_decision_older_than_the_newest_ten_thousand_is_found_by_its_id() {
+    let autopilot = Autopilot::new("", false);
+    autopilot.waiting_decision("0ld-decision");
+    autopilot.newer_copies("0ld-decision", 10_000);
+
+    let denied = autopilot.ok(&["autopilot", "deny", "0ld-decision"]);
+    assert_eq!(denied.trim(), "human_denied: 0ld-decision");
 }

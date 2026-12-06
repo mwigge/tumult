@@ -121,17 +121,31 @@ pass and approve the new decision. Then the gate runs again on the current state
 only if the answer is now `enact`, so an approval clears a hold that has
 passed, such as a cooldown or a guard probe that failed, but never a tier,
 confidence, autonomy or validator blocker. A refusal is stored, and you may
-approve again later. `deny` is final.
+approve again later.
+
+A decision takes no other `approve` or `deny` once one of these events is
+stored for it. The command stops and names the event.
+
+| Event | State of the decision |
+|---|---|
+| `human_denied` | It was denied. `deny` is final |
+| `re_gate_passed` | It was already approved, and the gate passed it again |
+| `run_started` | It has run |
+
+An approval that the gate refused (`re_gate_refused`) leaves the decision
+open: you may approve or deny it again.
 
 ## Earned autonomy
 
-A fault class is `plugin::action@tier`. Each `enact` decision of the class is
-a sample, and a sample is clean when its run completed. A class enacts on its
-own when it has at least `autonomy_min_samples` samples and its clean share is
-at least `autonomy_threshold`. Without that, the gate downgrades it.
+A fault class is `plugin::action@tier`. A sample is an `enact` decision of
+the class whose run started. A sample is clean when its run completed. A
+class enacts on its own when it has at least `autonomy_min_samples` samples
+and its clean share is at least `autonomy_threshold`. Without that, the gate
+downgrades it.
 
 - An `enact` decision that did not run, such as one from a pass without
-  `--execute`, is a sample that is not clean.
+  `--execute`, is no sample. It counts neither for the class nor against it.
+- A run that started but did not complete is a sample that is not clean.
 - A `deny`, and the run of an approved decision, do not change the samples.
 - `[[autopilot.pretrusted]]` lets a class enact from the start. A class gets
   samples only from `enact` decisions, so in practice it earns autonomy while

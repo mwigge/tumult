@@ -1,7 +1,7 @@
 //! The compiled web UI (SvelteKit static SPA), embedded into the binary and
 //! served as the fallback of the HTTP server.
 
-use axum::http::StatusCode;
+use axum::http::{Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 
 /// The compiled web UI (SvelteKit static SPA), embedded into the binary.
@@ -10,6 +10,17 @@ use axum::response::{IntoResponse, Response};
 #[derive(rust_embed::RustEmbed)]
 #[folder = "../web/build/"]
 pub(super) struct UiAssets;
+
+/// The fallback of the HTTP server, for a path that no route takes: the
+/// web UI to `GET` and `HEAD`, and a 404 in the JSON error shape of the
+/// API to any other method. A page is never the answer to a write, so an
+/// OTLP batch sent to a wrong path is never answered as a success.
+pub(super) async fn page_or_no_route(method: Method, uri: Uri) -> Response {
+    if method == Method::GET || method == Method::HEAD {
+        return ui_handler(uri).await;
+    }
+    tumult_api::error::no_route(method, uri).await
+}
 
 /// Serve the embedded SPA: real files by path, `index.html` at `/`, and the
 /// `200.html` app shell for every other non-API path (client-side routing).

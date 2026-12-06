@@ -3,6 +3,7 @@
     import { goto } from '$app/navigation';
     import { page } from '$app/state';
     import { api, fmtAgo, fmtTs, shortId } from '#lib/api.js';
+    import { dryRunBlocked } from '#lib/approval.js';
     import Badge from '#lib/components/Badge.svelte';
     import ScopeSummary, { targetedActions } from '#lib/components/ScopeSummary.svelte';
     import type {
@@ -90,6 +91,10 @@
     // Targeted fault actions in the current dry-run plan — the honest count
     // behind the launch button's "affects N targets".
     const affected = $derived(dry !== null && dry.valid ? targetedActions(dry.plan.scope) : 0);
+
+    // Why no one could approve the run the dry run would ask for, as the API
+    // says it; null when an approval could release it.
+    const blocked = $derived(dryRunBlocked(dry));
 
     onMount(() => {
         api.me()
@@ -256,8 +261,9 @@
             >
         </div>
         <p class="hint">
-            The administrator must bind the reviewed execution fingerprint to its environment and
-            target. Unbound executions require the highest approval tier.
+            An administrator binds the reviewed execution fingerprint to its environment and target.
+            A run without a binding waits at tier T3, and the dry run says whether anyone can
+            approve it.
         </p>
         {#if defError}
             <State kind="error">Failed to load the definition: {defError}</State>
@@ -309,6 +315,9 @@
                 </p>
                 {#if dry.execution_context.error}<State kind="error">
                         {dry.execution_context.error}
+                    </State>{/if}
+                {#if blocked}<State kind="error" data-testid="dry-run-blocked">
+                        {blocked.hint}
                     </State>{/if}
             {/if}
             {#if dry.binding_hash}<details>

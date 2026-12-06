@@ -229,18 +229,23 @@ pub fn discover_report_with_config(config: &PluginDiscoveryConfig) -> DiscoveryR
         report.warnings.extend(found.warnings);
     }
 
-    // Deduplicate by name (first found wins); a shadowed copy warns.
-    let mut seen = std::collections::HashSet::new();
+    // Deduplicate by name (first found wins); a shadowed copy warns. The
+    // same folder found through two search paths is one plugin, not a
+    // shadow: roots are canonical, so equal roots are the same folder.
+    let mut seen: std::collections::HashMap<String, PathBuf> = std::collections::HashMap::new();
     let mut unique = Vec::with_capacity(report.plugins.len());
     for plugin in report.plugins {
-        if seen.insert(plugin.manifest.name.clone()) {
-            unique.push(plugin);
-        } else {
-            report.warnings.push(format!(
+        match seen.get(&plugin.manifest.name) {
+            None => {
+                seen.insert(plugin.manifest.name.clone(), plugin.root.clone());
+                unique.push(plugin);
+            }
+            Some(root) if *root == plugin.root => {}
+            Some(_) => report.warnings.push(format!(
                 "plugin '{}' at {} ignored — shadowed by an earlier discovery path",
                 plugin.manifest.name,
                 plugin.root.display()
-            ));
+            )),
         }
     }
     report.plugins = unique;
@@ -512,6 +517,34 @@ mod tests {
             "warning should name the shadowed path: {}",
             shadow_warnings[0]
         );
+    }
+
+    /// `./plugins` and a `TUMULT_PLUGIN_PATH` of `./plugins` are one folder:
+    /// its plugins are found once and nothing is shadowed.
+    #[test]
+    fn a_folder_named_twice_lists_its_plugins_once_and_warns_nothing() {
+        let dir = TempDir::new().unwrap();
+        write_manifest(dir.path(), "tumult-kafka", &sample_manifest("tumult-kafka"));
+        write_manifest(dir.path(), "tumult-redis", &sample_manifest("tumult-redis"));
+
+        let config = PluginDiscoveryConfig {
+            plugin_paths: vec![dir.path().to_path_buf(), dir.path().join(".")],
+        };
+        let report = discover_report_with_config(&config);
+
+        let ours: Vec<&str> = report
+            .plugins
+            .iter()
+            .map(|p| p.manifest.name.as_str())
+            .filter(|name| ["tumult-kafka", "tumult-redis"].contains(name))
+            .collect();
+        assert_eq!(ours, ["tumult-kafka", "tumult-redis"]);
+        let shadowed: Vec<&String> = report
+            .warnings
+            .iter()
+            .filter(|w| w.contains("shadowed"))
+            .collect();
+        assert!(shadowed.is_empty(), "{shadowed:?}");
     }
 
     #[test]

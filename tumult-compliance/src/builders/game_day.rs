@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use serde_json::Value;
+use tumult_core::types::NfrVerdict;
 use tumult_lake::bind::Binds;
 use tumult_lake::{scope, Reader};
 
@@ -33,6 +34,12 @@ const STEP_NAME: &str = "resilience.action.name";
 pub(super) const MOST_SPANS: usize = 20_000;
 /// The most different lines of warnings and errors a report shows.
 const MOST_LINES: usize = 100;
+/// SQL: the time the run `s` watched after the outage when it did not
+/// recover, as its verdict on the RTO keeps it; NULL for any other run.
+/// The DORA score and the DR page read the same mark.
+const NOT_RECOVERED_AFTER_SQL: &str = "(SELECT max(v.observed) FROM nfr_verdicts AS v \
+     WHERE v.experiment_id = s.experiment_id AND v.kind = 'rto' \
+     AND v.nfr_id = 'rto' AND v.recovered = false)";
 
 /// The root of the run `id` (`run_roots`), when it is in `envs` (empty =
 /// unscoped): its root span, or the root built from its journal when the
@@ -50,6 +57,7 @@ fn root_of(reader: &Reader, id: &str, envs: &[String]) -> Result<Option<Value>, 
                  s.target_environment, s.fault_type, s.fault_subtype, s.fault_severity, \
                  s.blast_radius, s.hypothesis_met, s.recovery_time_s, s.service_name, \
                  s.duration_ns, s.span_attrs, s.journal_only, \
+                 {NOT_RECOVERED_AFTER_SQL} AS not_recovered_after_s, \
                  coalesce({}, 'incomplete') AS outcome \
                  FROM run_roots AS s {} \
                  WHERE s.experiment_id = {run}{scope} \
@@ -459,6 +467,15 @@ fn recovery_time_s(root: &Value) -> Option<f64> {
     root.get("recovery_time_s").and_then(Value::as_f64)
 }
 
+/// The recovery time of the run, or, for a run that did not recover, the
+/// time it watched, in the words every report uses.
+fn recovery_time(root: &Value) -> String {
+    if let Some(watched) = root.get("not_recovered_after_s").and_then(Value::as_f64) {
+        return NfrVerdict::not_recovered_after(&format!("{watched:.1}s"));
+    }
+    recovery_time_s(root).map_or("not recorded".into(), |r| format!("{r:.1}s"))
+}
+
 /// The key facts of the run.
 fn summary(root: &Value, run_id: &str, scenario: String, outcome: &str) -> Block {
     let at = root.get("ts_ns").and_then(Value::as_i64).unwrap_or(0);
@@ -497,10 +514,7 @@ fn safety(root: &Value, rollback: &Rollback) -> Block {
             "Blast radius".into(),
             Cell::text(cell(root, "blast_radius").unwrap_or("not recorded")),
         ),
-        (
-            "Recovery time".into(),
-            Cell::text(recovery_time_s(root).map_or("not recorded".into(), |r| format!("{r:.1}s"))),
-        ),
+        ("Recovery time".into(), Cell::text(recovery_time(root))),
         (
             "Rollback exercised".into(),
             Cell::text(rollback.exercised()),
