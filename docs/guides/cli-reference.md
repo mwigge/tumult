@@ -169,11 +169,14 @@ when the run starts. A run stops on it.
 
 `tumult discover [--plugin <PLUGIN>]` lists the script plugins on disk and
 the native plugins built into the binary, with their actions and probes.
-`--plugin` shows one plugin in detail.
+`--plugin` shows one plugin in detail, with the description of each script
+action and probe. A name it does not know gets the list of known names.
 
 Script plugins are read from `./plugins/` in the working directory, then
 `~/.tumult/plugins/`, then each folder of `TUMULT_PLUGIN_PATH` (split by
-`:`). The first plugin of a name wins. The native plugins are `tumult-ssh`,
+`:`). The first plugin of a name wins, and the copies it hides get a
+warning. A folder named twice is read once. A script plugin with the name
+of a native plugin gets a warning too. The native plugins are `tumult-ssh`,
 `tumult-net`, `tumult-kubernetes`, `tumult-cloud` and `tumult-windows`.
 
 ## tumult analyze

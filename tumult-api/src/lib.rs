@@ -212,6 +212,15 @@
 //!   metrics, scores) — a scoped principal sees only its own environments.
 //!   `GET|POST /api/users*` and `POST /api/tokens*` are the admin endpoints.
 //!
+//! Every error is `{"error": "<reason>"}`, a few with a field beside it.
+//! A path under `/api` that no route takes is a 404, and so is a path
+//! below `/report`, `/healthz`, `/readyz` and `/metrics` that the daemon
+//! has no route for. A method that a path does not take is a 405 with
+//! `Allow`. A body, a query or a path that an extractor refuses keeps the
+//! status of axum (400, 413, 415 or 422) and its words, which name the
+//! field. With users, the auth check comes first: a caller without a
+//! token gets 401 on any path, so it learns nothing about which exist.
+//!
 //! Every query runs on a fresh read-only connection inside `spawn_blocking`,
 //! so the API coexists with the daemon's single writer and never touches the
 //! write lock.
@@ -232,6 +241,7 @@ pub mod manual;
 pub mod manual_files;
 pub mod manual_plans;
 pub mod registry;
+mod release;
 pub mod runs;
 pub mod schedules;
 pub mod score;
@@ -596,7 +606,7 @@ pub fn org_file_path(db_path: &std::path::Path) -> Option<PathBuf> {
 
 /// Build the API router. Merge into the daemon's HTTP server.
 pub fn router(state: ApiState) -> Router {
-    Router::new()
+    let routes = Router::new()
         .route("/api/overview", get(overview))
         .route("/api/timeseries", get(timeseries))
         .route("/api/experiments", get(experiments))
@@ -731,7 +741,14 @@ pub fn router(state: ApiState) -> Router {
             "/api/tokens",
             get(auth::list_tokens).post(auth::create_token),
         )
-        .route("/api/tokens/{id}/revoke", post(auth::revoke_token))
+        .route("/api/tokens/{id}/revoke", post(auth::revoke_token));
+    // A path or a method that no route takes, and a request that an
+    // extractor refuses, are answered in the JSON error shape too. All of
+    // it sits behind the auth layer, so a caller without a token learns
+    // nothing about which paths exist.
+    error::with_unrouted(routes)
+        .method_not_allowed_fallback(error::method_not_allowed)
+        .layer(axum::middleware::from_fn(error::json_refusals))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             auth::auth_middleware,

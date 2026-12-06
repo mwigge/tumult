@@ -1753,6 +1753,12 @@ INSERT INTO autopilot_decisions VALUES
 -- tumult-lake/src/sql/analytics.rs:INSERT_AUTOPILOT_EVENT
 INSERT INTO autopilot_events VALUES (?, ?, ?, CAST(? AS JSON));
 
+-- tumult-lake/src/sql/analytics.rs:LATEST_AUTOPILOT_EVENT_OF_KINDS
+SELECT kind FROM autopilot_events
+    WHERE decision_id = ? AND kind IN (?, ?, ?)
+    ORDER BY at_ns DESC, kind
+    LIMIT 1;
+
 -- tumult-lake/src/sql/analytics.rs:INSERT_CHANGE_EVENT
 INSERT INTO autopilot_change_events VALUES (?, ?, ?, ?);
 

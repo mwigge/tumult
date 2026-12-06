@@ -12,7 +12,8 @@
 //!   are added.
 //! * **Journal only** (a journal ingested without its definition, such as an
 //!   API import with no experiment): faults fall back to the injecting
-//!   activity's name; no service/target information is available.
+//!   activity's name; no service is known. The run keeps the target the
+//!   journal records, when it records one.
 
 use serde_json::Value;
 use tumult_core::types::{
@@ -110,16 +111,18 @@ pub fn run_node_ids(experiment_id: &str) -> [String; 2] {
     ]
 }
 
-/// What the run node says about its run. The target is the one the
-/// definition declares: a journal does not name it, and a run that left no
-/// trace is placed by it.
+/// What the run node says about its run. A run that left no trace is
+/// placed by its target. The target is the one the journal records, as the
+/// journal says what ran; a journal written before 3.0.2 records none, and
+/// then the target the definition declares is used.
 fn run_attrs(journal: &Journal, status: &str, experiment: Option<&Experiment>) -> Value {
     let mut attrs = serde_json::json!({
         "status": status,
         "started_at_ns": journal.started_at_ns,
         "duration_ms": journal.duration_ms,
     });
-    let Some(target) = experiment.and_then(|e| e.target.as_ref()) else {
+    let declared = experiment.and_then(|e| e.target.as_ref());
+    let Some(target) = journal.target.as_ref().or(declared) else {
         return attrs;
     };
     attrs["target_system"] = Value::from(target.system.as_str());
@@ -438,6 +441,50 @@ mod tests {
         for delta in [with_definition, journal_alone] {
             assert!(run_node(&delta).attrs.get("target_system").is_none());
         }
+    }
+
+    fn target_on(system: &str, environment: &str) -> tumult_core::types::ExperimentTarget {
+        tumult_core::types::ExperimentTarget {
+            system: system.into(),
+            technology: Some("postgresql".into()),
+            environment: Some(environment.into()),
+            criticality: None,
+            namespace: None,
+            version: None,
+        }
+    }
+
+    #[test]
+    fn the_run_node_of_a_journal_alone_names_the_target_the_journal_records() {
+        let journal = Journal {
+            target: Some(target_on("checkout", "demo")),
+            ..base_journal("run-1", ExperimentStatus::Completed)
+        };
+
+        let delta = journal_to_graph(&journal, None);
+
+        let attrs = &run_node(&delta).attrs;
+        assert_eq!(attrs["target_system"], "checkout");
+        assert_eq!(attrs["target_technology"], "postgresql");
+        assert_eq!(attrs["target_environment"], "demo");
+    }
+
+    #[test]
+    fn the_target_the_journal_records_wins_over_the_definition() {
+        let journal = Journal {
+            target: Some(target_on("checkout", "prod")),
+            ..base_journal("run-1", ExperimentStatus::Completed)
+        };
+        let exp = Experiment {
+            target: Some(target_on("checkout-old", "staging")),
+            ..latency_experiment()
+        };
+
+        let delta = journal_to_graph(&journal, Some(&exp));
+
+        let attrs = &run_node(&delta).attrs;
+        assert_eq!(attrs["target_system"], "checkout");
+        assert_eq!(attrs["target_environment"], "prod");
     }
 
     #[test]

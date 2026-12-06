@@ -1,6 +1,7 @@
 <script lang="ts">
     import { onMount } from 'svelte';
     import { api, fmtAgo, fmtTs, shortId } from '#lib/api.js';
+    import { offersApprove } from '#lib/approval.js';
     import { paramsText } from '#lib/run-params.js';
     import type { ApprovalQueueRow, MeResponse } from '#lib/types.js';
     import Badge from '#lib/components/Badge.svelte';
@@ -195,13 +196,15 @@
                                 />
                             </td>
                             <td class="actions" onclick={(e) => e.stopPropagation()}>
-                                <button
-                                    class="btn"
-                                    onclick={() => decide(row.run_id, true)}
-                                    disabled={busy}
-                                >
-                                    Approve
-                                </button>
+                                {#if offersApprove(canDecide, row.cannot_approve)}
+                                    <button
+                                        class="btn"
+                                        onclick={() => decide(row.run_id, true)}
+                                        disabled={busy}
+                                    >
+                                        Approve
+                                    </button>
+                                {/if}
                                 <button
                                     class="btn danger"
                                     onclick={() => decide(row.run_id, false)}
@@ -212,9 +215,12 @@
                             </td>
                         {/if}
                     </tr>
-                    {#if rowErrors[row.run_id] || rowHints[row.run_id]}
+                    {#if rowErrors[row.run_id] || rowHints[row.run_id] || row.cannot_approve}
                         <tr class="msg-row">
                             <td colspan={canDecide ? 10 : 8}>
+                                {#if row.cannot_approve}
+                                    <span class="blocked-text">{row.cannot_approve.hint}</span>
+                                {/if}
                                 {#if rowErrors[row.run_id]}
                                     <span class="err-text">{rowErrors[row.run_id]}</span>
                                 {/if}
@@ -262,6 +268,10 @@
     }
     .err-text {
         color: var(--fail);
+        font-size: var(--font-size-xs);
+    }
+    .blocked-text {
+        color: var(--warn);
         font-size: var(--font-size-xs);
     }
     .hint-text {

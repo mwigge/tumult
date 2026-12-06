@@ -1510,6 +1510,50 @@ fn a_run_that_sent_no_trace_has_a_game_day_report_from_its_journal() {
 }
 
 #[test]
+fn the_game_day_report_of_a_run_that_did_not_recover_says_so_with_the_time_it_watched() {
+    use tumult_core::types::{
+        ExperimentStatus, NfrCriticality, NfrKind, NfrOperator, NfrState, NfrVerdict,
+        ObjectiveOutcome,
+    };
+    let d = tempfile::TempDir::new().unwrap();
+    let store = tumult_lake::Store::open(&d.path().join("kronika.duckdb")).unwrap();
+    // The runner keeps the time that a run that did not recover watched as
+    // the observed value of its verdict on the RTO.
+    let journal = tumult_core::types::Journal {
+        objectives: Some(ObjectiveOutcome {
+            rto_target_s: Some(5.0),
+            verdicts: vec![NfrVerdict {
+                nfr_id: "rto".into(),
+                kind: NfrKind::Rto,
+                metric: "recovery.mttr_s".into(),
+                operator: NfrOperator::Lte,
+                threshold: 5.0,
+                observed: Some(29.023_122_985),
+                state: NfrState::Breached,
+                margin: None,
+                criticality: NfrCriticality::Blocking,
+                recovered: Some(false),
+                reason: None,
+            }],
+            ..ObjectiveOutcome::default()
+        }),
+        ..tumult_lake::duckdb_store::sample_journal("lost-cache", ExperimentStatus::Deviated)
+    };
+    let writer = store.writer().unwrap();
+    assert!(writer.ingest_journal(&journal, None).unwrap());
+    let reader = store.read_only().unwrap();
+
+    let doc = build_game_day(&reader, "lost-cache", journal.ended_at_ns + DAY_NS, &[])
+        .unwrap()
+        .expect("a report of the run");
+
+    assert_eq!(
+        value_of(&doc, "Recovery time"),
+        "at least 29.0s, not recovered"
+    );
+}
+
+#[test]
 fn evidence_pack_does_not_assert_unverified_independence_or_clause_coverage() {
     let (_dir, store) = gated_fixture();
     let doc = build_evidence_pack(

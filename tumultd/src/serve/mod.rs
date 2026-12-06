@@ -21,7 +21,7 @@ use crate::reports::{
     report_interval_from_env, report_router, spawn_report_scheduler, ReportState,
 };
 use tls::{load_tls, warn_if_plaintext_on_network};
-use ui::ui_handler;
+use ui::page_or_no_route;
 
 /// One listener task and how it ended.
 type Listener<E> = tokio::task::JoinHandle<std::result::Result<(), E>>;
@@ -594,17 +594,27 @@ async fn serve_on(bound: Bound) -> Result<()> {
             db_path: ops_db_path,
             ingest: ops_ingest,
         };
+        // A method that a route does not take is a 405 in the JSON error
+        // shape, behind the same auth as the route.
+        let method_not_allowed = tumult_api::error::method_not_allowed;
         let app = tumult_ingest::http::router_with_token(ingest, http_token)
-            .merge(report_router(report_state).layer(report_auth))
+            .merge(
+                report_router(report_state)
+                    .method_not_allowed_fallback(method_not_allowed)
+                    .layer(report_auth),
+            )
             .merge(
                 crate::ops::router(ops_state)
+                    .method_not_allowed_fallback(method_not_allowed)
                     .layer(ops_auth)
                     .layer(axum::middleware::from_fn(ui::metrics_page_for_browsers)),
             )
             .merge(tumult_api::router(api_state))
-            // Everything that is not /v1, /report, /healthz, /readyz, /metrics
-            // or /api is the UI, and so is /metrics when a browser asks for HTML.
-            .fallback(ui_handler);
+            // A path under /v1, /report, /healthz, /readyz, /metrics or /api
+            // that no route takes is a 404 of the ingest or the API router.
+            // Every other path is the UI to GET and HEAD, and so is /metrics
+            // when a browser asks for HTML.
+            .fallback(page_or_no_route);
         let result = match http_tls {
             Some(tls_config) => {
                 let handle = axum_server::Handle::new();
