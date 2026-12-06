@@ -244,7 +244,7 @@ pub(crate) async fn api_guardrail(State(state): State<Arc<AppState>>) -> Respons
 }
 
 /// Compliance card: `tumult_compliance {framework, journals_path}` over the
-/// sweep's journal corpus. Returns the evidence pass rate / verdict / citations
+/// sweep's journal corpus. Returns the evidence pass rate, recovery, citations
 /// and the tool's own scope disclaimer.
 pub(crate) async fn api_compliance(State(state): State<Arc<AppState>>) -> Response {
     let cfg = &state.cfg;

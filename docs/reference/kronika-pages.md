@@ -67,7 +67,8 @@ Two more scores run from 0 to 1 and belong to one run:
   judged against its own RTO. When no run measured a recovery, the recovery
   is `not measured` and the other three share its weight. An aborted or
   interrupted run is left out of the pass rate. When no run passed or
-  failed, the pass rate is `none` and the score is 0.
+  failed, the pass rate is `none` and the score is 0. `tumult gameday run`
+  exits 0 at a score of 0.90 or more. The score is no compliance verdict.
 - **Agentic score** (agentic runs). The share of contracts that passed,
   weighted by their severity.
 

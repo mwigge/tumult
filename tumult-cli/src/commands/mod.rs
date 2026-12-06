@@ -92,8 +92,6 @@ pub(crate) use validate::render_discover;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-pub(crate) use compliance::compliance_verdict;
-#[cfg(test)]
 pub(crate) use init::init_at;
 #[cfg(test)]
 pub(crate) use load::*;

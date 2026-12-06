@@ -2,9 +2,9 @@
 //!
 //! Owns the framework catalog (names and canonical report identifiers), the
 //! journal-derived compliance signals (pass rate and recovery compliance),
-//! and the COMPLIANT / PARTIAL / NON-COMPLIANT verdict thresholds — one
-//! source of truth so `tumult compliance` and the `tumult_compliance` MCP
-//! tool cannot drift apart.
+//! and the verdict word that only the structured answer of the MCP tool
+//! still carries. One source of truth, so `tumult compliance` and the
+//! `tumult_compliance` MCP tool cannot drift apart.
 
 mod citations;
 mod dates;
@@ -366,8 +366,7 @@ mod tests {
 
         assert_eq!(
             signals.recovery_line(DEFAULT_MTTR_TARGET_S),
-            "Recovery within target: not measured, no run measured a recovery. \
-             The verdict rests on the pass rate only (reduced assurance)."
+            "Recovery within target: not measured, no run measured a recovery."
         );
     }
 

@@ -97,7 +97,7 @@ Each one says what it proves:
 |---|---|
 | [`examples/postgres-failover.toon`](../examples/postgres-failover.toon) | The primary stops, the standby is promoted and takes writes, and the app follows it. The RTO runs from the first read that saw the outage to the read where the app was back, within 30 s. |
 | [`examples/postgres-restore-rpo.toon`](../examples/postgres-restore-rpo.toon) | The orders database is lost and restored from a backup taken before the last 4 seconds of writes, so those writes are lost. The RPO is the seconds lost, 4 to 7 in the demo, within 10 s. The RTO runs until the app reads its orders again, within 30 s. |
-| [`kronika/gamedays/platform-resilience.gameday.toon`](./kronika/gamedays/platform-resilience.gameday.toon) | Four steps, each with a fault its steady-state probe sees. Three recover. The queue loss step fails by design, and the GameDay requires a recovery of each step, so its score is `PARTIAL` with a recovery of 0.75. |
+| [`kronika/gamedays/platform-resilience.gameday.toon`](./kronika/gamedays/platform-resilience.gameday.toon) | Four steps, each with a fault its steady-state probe sees. Three recover. The queue loss step fails by design, and the GameDay requires a recovery of each step, so its score is 0.86 with a recovery of 0.75. That is below 0.90, so `tumult gameday run` exits 1. |
 
 The steady-state probes of these runs only read. A probe that wrote, such
 as one that made the directory it checks, would heal the fault it is

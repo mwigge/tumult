@@ -169,6 +169,34 @@ The lake keeps the `scenarios` of the block with the run. It does not
 keep the rest of the `regulatory` block or the tags of a definition. Keep
 the journal files.
 
+## What the summary counts
+
+`tumult compliance` gives numbers, not a verdict. It never says compliant
+or not compliant.
+
+| Line | What it counts |
+|---|---|
+| Journals analyzed | The journals it could read |
+| With regulatory tagging | The journals with a `regulatory` block |
+| Experiment Results | The runs per status, such as `completed: 3 run(s)` |
+| Pass rate | Of the runs that passed or failed, the share that passed. The line names how many passed, how many failed, and how many prove nothing (aborted or interrupted). `none` when no run passed or failed |
+| Recovery within target | Of the runs that measured a recovery, the share that came back within their own `rto_target_s`, or within 30 seconds when they declare none. `not measured` when no run measured one |
+
+No threshold turns these numbers into a status. The command exits `0`
+when it read at least one journal, whatever the numbers say. It exits
+`1` when the folder holds no journal it can read, when the path does not
+exist, or when the one journal file it names cannot be read.
+
+The MCP tool `tumult_compliance` prints the same lines. Its structured
+answer still has a `verdict` field, for clients that read it. That field
+is a word made from two thresholds: a pass rate of 0.95 and a recovery
+share of 0.90 for the top word, and 0.80 and 0.75 for the middle one.
+Read the numbers, not the word.
+
+A GameDay has one threshold. `tumult gameday run` exits `0` when the
+GameDay score is 0.90 or more, and `1` below that. See
+[tumult gameday](guides/cli-reference.md#tumult-gameday).
+
 ## Journals as audit evidence
 
 | Evidence | Journal field |

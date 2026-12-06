@@ -347,7 +347,6 @@ fn parses_compliance_structured_content() {
     assert_eq!(c.framework, "DORA");
     assert_eq!(c.pass_rate, Some(0.875));
     assert_eq!(c.recovery_compliance, Some(0.9));
-    assert_eq!(c.verdict, "COMPLIANT");
     assert_eq!(c.journals_evaluated, 8);
     assert!(c.disclaimer.contains("not a compliance determination"));
     assert_eq!(c.citations.len(), 2);
@@ -369,8 +368,28 @@ fn compliance_pass_rate_only_has_null_recovery() {
     });
     let c = parse_compliance_result(&result).unwrap();
     assert_eq!(c.recovery_compliance, None);
-    assert!(c.verdict.contains("pass-rate only"));
     assert!(c.citations.is_empty());
+}
+
+#[test]
+fn the_panel_passes_on_the_evidence_numbers_and_no_verdict() {
+    let result = json!({
+        "structuredContent": {
+            "framework": "DORA",
+            "pass_rate": 0.5,
+            "recovery_compliance": null,
+            "verdict": "NON-COMPLIANT",
+            "journals_evaluated": 2,
+            "disclaimer": "scope note"
+        }
+    });
+    let c = parse_compliance_result(&result).unwrap();
+
+    let shown = serde_json::to_value(&c).unwrap();
+    assert_eq!(shown["pass_rate"], json!(0.5));
+    assert_eq!(shown["journals_evaluated"], json!(2));
+    assert!(shown.get("verdict").is_none(), "{shown}");
+    assert!(!shown.to_string().contains("COMPLIANT"), "{shown}");
 }
 
 #[test]
@@ -387,7 +406,6 @@ fn compliance_with_no_run_that_passed_or_failed_has_no_pass_rate() {
     });
     let c = parse_compliance_result(&result).unwrap();
     assert_eq!(c.pass_rate, None);
-    assert_eq!(c.verdict, "NON-COMPLIANT");
 }
 
 #[test]
