@@ -1,15 +1,22 @@
 <script lang="ts">
     import { onMount } from 'svelte';
     import { api } from '#lib/api.js';
-    import { DEFAULT_PERIOD, PERIOD_DAYS, PERIOD_LABEL, localDay, viewQuery } from '#lib/dr.js';
+    import { DEFAULT_PERIOD, PERIOD_DAYS, PERIOD_LABEL, viewQuery } from '#lib/dr.js';
     import { templateCode } from '#lib/report-codes.js';
+    import {
+        DR_RECORDS_QUERY,
+        GAME_DAY_RUNS,
+        REPORT_PERIODS,
+        drRecordChoices,
+        type RecordChoice,
+    } from '#lib/reports.js';
     import Badge from '#lib/components/Badge.svelte';
     import type {
         DrTarget,
         ExperimentRow,
-        ManualExperiment,
         MeResponse,
         MetricDefInfo,
+        MetricList,
         ReportFile,
         ReportMetaV2,
         ReportTemplate,
@@ -67,12 +74,12 @@
     ];
 
     // The DR reports: R4 is of a target of the DR register over a period,
-    // R5 of one submitted or verified manual record. Their choices load
-    // when their template is picked.
+    // R5 of one manual DR test of the DR view. Their choices load when
+    // their template is picked.
     let drTargets: DrTarget[] | null = $state(null);
     let targetIndex = $state(0);
     let drPeriod = $state(DEFAULT_PERIOD);
-    let drRecords: ManualExperiment[] | null = $state(null);
+    let drRecords: RecordChoice[] | null = $state(null);
     let recordId = $state('');
 
     const targetName = (t: DrTarget) =>
@@ -85,11 +92,9 @@
                 .catch((e) => (generateErrorV2 = String(e)));
         }
         if (template === 'dr-exercise' && drRecords === null) {
-            api.manualList('')
-                .then((r) => {
-                    drRecords = r.records.filter(
-                        (rec) => rec.status === 'submitted' || rec.status === 'verified',
-                    );
+            api.dr(DR_RECORDS_QUERY)
+                .then((view) => {
+                    drRecords = drRecordChoices(view.tests);
                     recordId = drRecords[0]?.id ?? '';
                 })
                 .catch((e) => (generateErrorV2 = String(e)));
@@ -158,6 +163,10 @@
     let error: string | null = $state(null);
 
     let metrics: MetricDefInfo[] = $state([]);
+    // Why there is no metric to pick: the notice of the API, or the
+    // failure to load the list.
+    let metricsNotice: string | null = $state(null);
+    let metricsError: string | null = $state(null);
     let selected = $state('');
     let generating = $state(false);
     let generateError: string | null = $state(null);
@@ -174,18 +183,19 @@
             .catch((e) => (errorV2 = String(e)));
         loadReportsV2().catch((e) => (errorV2 = String(e)));
         loadReports().catch((e) => (error = String(e)));
-        api.experiments({ range: '14d' })
+        api.experiments(GAME_DAY_RUNS)
             .then((r) => {
                 experiments = r.experiments;
                 if (experiments.length > 0) experimentId = experiments[0].id;
             })
-            .catch(() => {});
+            .catch((e) => (generateErrorV2 = String(e)));
         api.metrics()
-            .then((m) => {
+            .then((m: MetricList) => {
                 metrics = m.metrics;
+                metricsNotice = m.notice ?? null;
                 if (metrics.length > 0) selected = metrics[0].name;
             })
-            .catch(() => {});
+            .catch((e) => (metricsError = String(e)));
     });
 
     async function generate() {
@@ -252,9 +262,9 @@
         {/if}
         {#if template === 'executive-digest' || template === 'evidence-pack'}
             <select bind:value={period} aria-label="period">
-                <option value="24h">last 24h</option>
-                <option value="7d">last 7d</option>
-                <option value="14d">last 14d</option>
+                {#each REPORT_PERIODS as p (p)}
+                    <option value={p}>last {p}</option>
+                {/each}
             </select>
         {/if}
         {#if template === 'dr-test'}
@@ -272,11 +282,7 @@
         {#if template === 'dr-exercise'}
             <select bind:value={recordId} disabled={!drRecords?.length} aria-label="record">
                 {#each drRecords ?? [] as r (r.id)}
-                    <option value={r.id}
-                        >{r.experiment_name} · {r.exercise_type} · {localDay(
-                            r.executed_at_ns,
-                        )}</option
-                    >
+                    <option value={r.id}>{r.label}</option>
                 {/each}
             </select>
         {/if}
@@ -370,6 +376,13 @@
             <State kind="error" tag="span" style="padding: 0">{generateError}</State>
         {/if}
     </div>
+    {#if metricsError}
+        <State kind="error">Failed to load the metrics: {metricsError}</State>
+    {:else if metricsNotice}
+        <State kind="empty" style="text-align: left; margin-top: var(--space-3)"
+            >{metricsNotice}</State
+        >
+    {/if}
     {#if generated}
         <div class="result">
             <div class="result-head">

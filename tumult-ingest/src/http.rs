@@ -2,7 +2,14 @@
 //!
 //! `POST /v1/traces|/v1/metrics|/v1/logs` accept `application/x-protobuf`
 //! bodies carrying the OTLP export requests, decode them with prost, and
-//! funnel the resulting rows into the single-writer channel.
+//! funnel the resulting rows into the single-writer channel. Protobuf is
+//! the only encoding read: a body of another `Content-Type`, JSON
+//! included, is `415`, and a body without one is read as protobuf.
+//!
+//! A path under `/v1` that no route takes is `404`, and a method that a
+//! route does not take is `405`, both in the JSON error shape of the API
+//! (`{"error": ...}`): a sender with a wrong path sees an error, never a
+//! success.
 //!
 //! A body may be sent as it is or with `Content-Encoding: gzip` (what the
 //! Collector's `otlphttp` exporter does by default). A gzip body may expand
@@ -18,11 +25,11 @@
 
 use axum::body::Bytes;
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Request, State};
-use axum::http::{header, HeaderMap, StatusCode};
+use axum::http::{header, HeaderMap, Method, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::post;
-use axum::Router;
+use axum::routing::{any, post};
+use axum::{Json, Router};
 use opentelemetry_proto::tonic::collector::logs::v1::ExportLogsServiceRequest;
 use opentelemetry_proto::tonic::collector::metrics::v1::{
     ExportMetricsPartialSuccess, ExportMetricsServiceRequest, ExportMetricsServiceResponse,
@@ -57,6 +64,10 @@ pub fn router_with_token(ingest: IngestWriter, ingest_token: Option<String>) -> 
         .route("/v1/traces", post(traces))
         .route("/v1/metrics", post(metrics))
         .route("/v1/logs", post(logs))
+        .route("/v1", any(no_route))
+        .route("/v1/", any(no_route))
+        .route("/v1/{*unrouted}", any(no_route))
+        .method_not_allowed_fallback(method_not_allowed)
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES));
     let router = match ingest_token {
         Some(token) => router.layer(middleware::from_fn_with_state(
@@ -68,15 +79,18 @@ pub fn router_with_token(ingest: IngestWriter, ingest_token: Option<String>) -> 
     router.with_state(ingest)
 }
 
-/// Bearer-token guard for the `/v1/*` OTLP routes; every other path passes
-/// through. The fail-closed startup guard that refuses a token-less
-/// non-loopback bind lives on [`crate::Config::ensure_ingest_auth`].
+/// Bearer-token guard for `/v1` and every path below it, routes or not:
+/// a sender without the token learns nothing about which paths exist.
+/// Every other path passes through. The fail-closed startup guard that
+/// refuses a token-less non-loopback bind lives on
+/// [`crate::Config::ensure_ingest_auth`].
 async fn require_bearer(
     State(expected): State<std::sync::Arc<String>>,
     req: Request,
     next: Next,
 ) -> Response {
-    if req.uri().path().starts_with("/v1/") {
+    let path = req.uri().path();
+    if path == "/v1" || path.starts_with("/v1/") {
         let presented = req
             .headers()
             .get(axum::http::header::AUTHORIZATION)
@@ -143,6 +157,7 @@ fn refused(refusal: Refusal) -> Response {
             ),
         ),
         Refusal::Unsupported(named) => unsupported_encoding(&named),
+        Refusal::NotProtobuf(named) => not_protobuf(&named),
         Refusal::Failed(error) => {
             tracing::error!(
                 name: "ingest.http.decode_failed",
@@ -168,6 +183,45 @@ fn unsupported_encoding(named: &str) -> Response {
         header::HeaderValue::from_static("gzip"),
     );
     response
+}
+
+/// `415` for a body that is not protobuf. The OTLP/HTTP spec has the
+/// `Status` of an error answer in the encoding of the request: a request
+/// in JSON gets it in JSON, any other gets it in protobuf, the one the
+/// daemon speaks. The code is the one [`status_response`] gives a `415`.
+fn not_protobuf(named: &str) -> Response {
+    let status = StatusCode::UNSUPPORTED_MEDIA_TYPE;
+    let message = format!(
+        "OTLP/HTTP takes protobuf only: send Content-Type: application/x-protobuf, not {named:?}"
+    );
+    if !named.eq_ignore_ascii_case("application/json") {
+        return status_response(status, message);
+    }
+    let code = tonic::Code::Unimplemented as i32;
+    let body = serde_json::json!({ "code": code, "message": message });
+    (status, Json(body)).into_response()
+}
+
+/// `404` in the JSON error shape of the API, for a path under `/v1` that
+/// no route takes. It names the routes there are.
+async fn no_route(method: Method, uri: Uri) -> Response {
+    let message = format!(
+        "no route for {method} {}; OTLP/HTTP takes POST /v1/traces, /v1/metrics and /v1/logs",
+        uri.path()
+    );
+    json_error(StatusCode::NOT_FOUND, message)
+}
+
+/// `405` in the JSON error shape of the API, for a method that an OTLP
+/// route does not take. The router adds `Allow: POST`.
+async fn method_not_allowed(method: Method, uri: Uri) -> Response {
+    let message = format!("{method} is not allowed on {}", uri.path());
+    json_error(StatusCode::METHOD_NOT_ALLOWED, message)
+}
+
+/// The JSON error shape of the API: `{"error": message}`.
+fn json_error(status: StatusCode, message: String) -> Response {
+    (status, Json(serde_json::json!({ "error": message }))).into_response()
 }
 
 fn protobuf(message: impl Message) -> Response {
@@ -423,5 +477,166 @@ mod tests {
         let response = send().await.unwrap();
         assert_eq!(response.status(), reqwest::StatusCode::OK);
         assert_eq!(test_store::stored(&store), (1, 1));
+    }
+
+    /// The OTLP routes on a loopback port, writing to a lake in a temp
+    /// dir, guarded by `token` as `KRONIKA_INGEST_TOKEN` guards them.
+    async fn serve_on_a_lake(
+        token: Option<&str>,
+    ) -> (String, tempfile::TempDir, tumult_lake::Store) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = tumult_lake::Store::open(&dir.path().join("db")).unwrap();
+        let (ingest, _task) = IngestWriter::spawn(store.writer().unwrap(), 4);
+        let app = router_with_token(ingest, token.map(str::to_owned))
+            .into_make_service_with_connect_info::<SocketAddr>();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (base, dir, store)
+    }
+
+    /// `method url` with an OTLP metrics body, and a `Content-Type` and a
+    /// bearer token when given.
+    async fn send(
+        method: &str,
+        url: &str,
+        content_type: Option<&str>,
+        token: Option<&str>,
+    ) -> reqwest::Response {
+        let method = reqwest::Method::from_bytes(method.as_bytes()).unwrap();
+        let mut request = reqwest::Client::new()
+            .request(method, url)
+            .body(crate::test_store::sum_and_gauge().encode_to_vec());
+        if let Some(content_type) = content_type {
+            request = request.header("content-type", content_type);
+        }
+        if let Some(token) = token {
+            request = request.header("authorization", format!("Bearer {token}"));
+        }
+        request.send().await.unwrap()
+    }
+
+    /// The `error` of an answer in the JSON error shape of the API.
+    async fn json_error(response: reqwest::Response) -> String {
+        assert_eq!(response.headers()["content-type"], "application/json");
+        let body: serde_json::Value = response.json().await.unwrap();
+        body["error"].as_str().unwrap().to_owned()
+    }
+
+    /// The OTLP/HTTP spec has an error answer carry a `Status` in the
+    /// encoding of the request: a JSON request gets it as JSON, any other
+    /// type as protobuf. Nothing of the body is stored.
+    #[tokio::test]
+    async fn a_body_that_is_not_protobuf_is_refused_with_415_that_says_protobuf_only() {
+        let (base, _dir, store) = serve_on_a_lake(None).await;
+
+        let url = format!("{base}/v1/traces");
+        let response = send("POST", &url, Some("application/json"), None).await;
+        assert_eq!(response.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+        assert_eq!(response.headers()["content-type"], "application/json");
+        let status: serde_json::Value = response.json().await.unwrap();
+        assert_eq!(status["code"], tonic::Code::Unimplemented as i32);
+        let message = status["message"].as_str().unwrap();
+        assert!(message.contains("protobuf only"), "{message}");
+        assert!(message.contains("application/json"), "{message}");
+
+        for (route, content_type) in [
+            ("/v1/metrics", "text/plain"),
+            ("/v1/logs", "application/xml"),
+        ] {
+            let url = format!("{base}{route}");
+            let response = send("POST", &url, Some(content_type), None).await;
+            assert_eq!(response.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+            assert_eq!(response.headers()["content-type"], "application/x-protobuf");
+            let status = OtlpStatus::decode(response.bytes().await.unwrap()).unwrap();
+            assert_eq!(status.code, tonic::Code::Unimplemented as i32);
+            assert!(
+                status.message.contains("protobuf only"),
+                "{}",
+                status.message
+            );
+            assert!(status.message.contains(content_type), "{}", status.message);
+        }
+        assert_eq!(crate::test_store::stored(&store), (0, 0));
+    }
+
+    /// The type is read without regard to case or parameters, and a body
+    /// without one is protobuf, as it always was.
+    #[tokio::test]
+    async fn a_protobuf_body_is_read_with_its_content_type_in_any_case_or_without_one() {
+        let (base, _dir, store) = serve_on_a_lake(None).await;
+        let url = format!("{base}/v1/metrics");
+        for (sent, content_type) in [
+            (1, Some("application/x-protobuf")),
+            (2, Some("Application/X-Protobuf; proto=opentelemetry")),
+            (3, Some("")),
+            (4, None),
+        ] {
+            let response = send("POST", &url, content_type, None).await;
+            assert_eq!(response.status(), StatusCode::OK, "{content_type:?}");
+            let stored = crate::test_store::stored(&store);
+            assert_eq!(stored, (sent, sent), "{content_type:?}");
+        }
+    }
+
+    /// Paths under `/v1` that no route takes: the prefix, a trailing slash
+    /// after it and after a route, a near miss and a path below a route.
+    const UNKNOWN: [&str; 5] = ["/v1", "/v1/", "/v1/trace", "/v1/traces/", "/v1/traces/x"];
+
+    #[tokio::test]
+    async fn a_path_under_v1_that_no_route_takes_answers_404_in_the_json_shape() {
+        let (base, _dir, store) = serve_on_a_lake(None).await;
+        for method in ["POST", "GET", "PUT"] {
+            for path in UNKNOWN {
+                let url = format!("{base}{path}");
+                let response = send(method, &url, Some("application/x-protobuf"), None).await;
+                assert_eq!(response.status(), StatusCode::NOT_FOUND, "{method} {path}");
+                let error = json_error(response).await;
+                assert!(error.contains(path), "{method} {path}: {error}");
+                assert!(error.contains("/v1/traces"), "{method} {path}: {error}");
+            }
+        }
+        assert_eq!(crate::test_store::stored(&store), (0, 0));
+    }
+
+    #[tokio::test]
+    async fn an_otlp_route_answers_405_in_the_json_shape_for_a_method_it_does_not_take() {
+        let (base, _dir, _store) = serve_on_a_lake(None).await;
+        for (method, path) in [
+            ("GET", "/v1/traces"),
+            ("PUT", "/v1/metrics"),
+            ("DELETE", "/v1/logs"),
+        ] {
+            let response = send(method, &format!("{base}{path}"), None, None).await;
+            assert_eq!(
+                response.status(),
+                StatusCode::METHOD_NOT_ALLOWED,
+                "{method} {path}"
+            );
+            assert_eq!(response.headers()["allow"], "POST", "{method} {path}");
+            let error = json_error(response).await;
+            assert!(error.contains(method), "{method} {path}: {error}");
+            assert!(error.contains(path), "{method} {path}: {error}");
+        }
+    }
+
+    /// With an ingest token, a sender without it learns nothing about which
+    /// paths exist: an unknown path is a 401, as a route is.
+    #[tokio::test]
+    async fn with_an_ingest_token_an_unknown_path_is_401_without_it_and_404_with_it() {
+        let (base, _dir, _store) = serve_on_a_lake(Some("kro_secret")).await;
+        for path in UNKNOWN {
+            let url = format!("{base}{path}");
+            let response = send("POST", &url, None, None).await;
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
+            let response = send("POST", &url, None, Some("kro_secret")).await;
+            assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
+            assert!(json_error(response).await.contains(path), "{path}");
+        }
+        let url = format!("{base}/v1/traces");
+        let response = send("GET", &url, None, None).await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        let response = send("GET", &url, None, Some("kro_secret")).await;
+        assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
     }
 }

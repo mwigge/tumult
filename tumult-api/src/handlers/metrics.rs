@@ -90,14 +90,43 @@ pub(crate) async fn timeseries(
 // ---------------------------------------------------------------------------
 // GET /api/metrics
 
+/// What `GET /api/metrics` says when the metrics folder is missing. It
+/// names no path: the path is in the log of the daemon.
+const NO_METRICS_FOLDER: &str = "No quick digests: the metrics folder of tumultd is missing. \
+     Set KRONIKA_METRICS_DIR to the folder of your metric definitions, or start tumultd \
+     in the folder that holds metrics/.";
+
+/// What `GET /api/metrics` says when the metrics folder holds no metric
+/// definition.
+const NO_METRIC_DEFINITIONS: &str = "No quick digests: the metrics folder of tumultd holds no \
+     metric definition. Add one as a .yaml file, or set KRONIKA_METRICS_DIR to the folder \
+     that holds them.";
+
+/// `GET /api/metrics`: the metric definitions of the metrics folder. When
+/// the folder is missing or holds none, the list is empty and `notice`
+/// says why and what to do about it.
 pub(crate) async fn list_metrics(State(state): State<ApiState>) -> Result<Json<Value>, ApiError> {
-    let defs = tumult_metrics::load_dir(state.metrics_dir.as_ref())
-        .map_err(|e| internal(format!("load metrics: {e}")))?;
+    let dir = state.metrics_dir.as_ref();
+    let defs = match tumult_metrics::load_dir(dir) {
+        Err(tumult_metrics::MetricsError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+            tracing::warn!(dir = %dir.display(), "the metrics folder is missing");
+            return Ok(no_metrics(NO_METRICS_FOLDER));
+        }
+        loaded => loaded.map_err(|e| internal(format!("load metrics: {e}")))?,
+    };
+    if defs.is_empty() {
+        return Ok(no_metrics(NO_METRIC_DEFINITIONS));
+    }
     let metrics: Vec<Value> = defs
         .iter()
         .map(|d| json!({"name": d.name, "description": d.description, "unit": d.unit}))
         .collect();
     Ok(Json(json!({"metrics": metrics})))
+}
+
+/// An empty list of metrics, with the `notice` that says why.
+fn no_metrics(notice: &str) -> Json<Value> {
+    Json(json!({"metrics": [], "notice": notice}))
 }
 
 // ---------------------------------------------------------------------------

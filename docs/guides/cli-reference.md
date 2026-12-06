@@ -74,8 +74,19 @@ and stores the run.
 | `--load-vus <LOAD_VUS>` | `10` | Virtual users of the load |
 | `--load-duration <LOAD_DURATION>` | `30s` | How long the load runs, such as `30s` or `5m` |
 
-The load defaults apply only with `--load k6` or `--load oha`. A
-`${KEY}` that no `--var`, `configuration` or `secrets` entry fills
+The load defaults apply only with `--load k6` or `--load oha`.
+
+Before its first step, a run makes every check that
+[`tumult validate`](#tumult-validate) makes. A file that fails one stops
+with the same error as `validate` and exit code `1`, and no step runs.
+The flags `--load`, `--target-version` and `--recovery-window` change the
+file before the checks, so the file that is checked is the one that runs.
+Then the run reads the values of `configuration` and `secrets`. A value
+that is not there stops the run too. `--dry-run` makes all these checks,
+then prints the plan: the hypothesis, guards, controls, method and
+rollbacks. It runs nothing and writes no journal.
+
+A `${KEY}` that no `--var`, `configuration` or `secrets` entry fills
 stops the run before it starts. A file with none of them leaves a
 placeholder in the arguments of a process step to the shell. Without
 `--target-version` and `target.version`, a stored run asks the daemon or
@@ -94,6 +105,10 @@ Journal written to: journal.toon
 Journal SHA-256: e97edc233991dfdebf733d0af92a92e83b29c9710320016b7e814cfc2c80f474
 Ingested into persistent analytics store
 ```
+
+A load that measured no request prints `no requests measured` in place
+of its numbers. A load that a guard or an interrupt ended early adds
+`cut before its planned end`.
 
 It exits `0` when the run completed and was stored, and `1` when it
 deviated, failed, halted, was interrupted or aborted, was not stored, or
@@ -122,26 +137,46 @@ exit code is that of the run.
 ## tumult validate
 
 `tumult validate <EXPERIMENT> [--var <KEY=VALUE>]` checks an experiment
-file: its syntax, its structure, every plugin, action and objective metric it
-names, and that each metric measures the kind of its objective. It does not
-read `.gameday.toon` files; `tumult gameday run` checks those.
+file. It reads files only and runs no step. It does not read
+`.gameday.toon` files; `tumult gameday run` checks those.
 
 | Flag | What it does |
 |---|---|
 | `--var <KEY=VALUE>` | The value the run gives `${KEY}`. Repeat for more |
 
-A `${...}` that nothing fills is refused, see
-[Variables and secrets](variables-and-secrets.md#check-the-placeholders).
+It checks:
+
+- The syntax and the structure of the file.
+- Each objective metric, and that it measures the kind of its objective.
+- That every `${...}` has a value, see
+  [Variables and secrets](variables-and-secrets.md#check-the-placeholders).
+- The DORA requirement ids and the plan scenarios of the `regulatory` block.
+- That every plugin, function and action of a step, guard or control is
+  there.
+- For a script step: that the script of the action is in its plugin
+  folder, and that each argument name can be a variable name. Two names
+  that become the same variable are refused. The script also gets each
+  `configuration` and `secrets` value of the file, so an argument
+  `CONFIG_REGION` beside a `region` value is refused too.
+
+It exits `0` when the file passes and `1` when it does not.
+[`tumult run`](#tumult-run) makes the same checks before its first step,
+also in a dry run, with the same error and exit code. A `configuration` or
+`secrets` value that is not set is only a warning here, as it may be set
+when the run starts. A run stops on it.
 
 ## tumult discover
 
 `tumult discover [--plugin <PLUGIN>]` lists the script plugins on disk and
 the native plugins built into the binary, with their actions and probes.
-`--plugin` shows one plugin in detail.
+`--plugin` shows one plugin in detail, with the description of each script
+action and probe. A name it does not know gets the list of known names.
 
 Script plugins are read from `./plugins/` in the working directory, then
 `~/.tumult/plugins/`, then each folder of `TUMULT_PLUGIN_PATH` (split by
-`:`). The first plugin of a name wins. The native plugins are `tumult-ssh`,
+`:`). The first plugin of a name wins, and the copies it hides get a
+warning. A folder named twice is read once. A script plugin with the name
+of a native plugin gets a warning too. The native plugins are `tumult-ssh`,
 `tumult-net`, `tumult-kubernetes`, `tumult-cloud` and `tumult-windows`.
 
 ## tumult analyze
@@ -463,7 +498,7 @@ the service files are in [Production deployment](production-deployment.md).
 | `--port <PORT>` | `3100` | Port of the HTTP transport |
 | `--health-port <HEALTH_PORT>` | port + 1 | Port of `GET /health` |
 | `--token <TOKEN>` | none | Require this bearer token (the `operator` role) |
-| `--auth-config <AUTH_CONFIG>` | none | TOML file that gives each token a role; wins over `--token` |
+| `--auth-config <AUTH_CONFIG>` | none | TOML file that gives each token a role (`viewer`, `operator`, `approver` or `admin`); wins over `--token` |
 
 ## tumult-mcp
 

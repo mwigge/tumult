@@ -5,12 +5,15 @@
 //! chains and validated *before* any network call, so a missing credential
 //! fails fast with the exact variable name rather than a connection error.
 
-use tumult_plugin::native::{arg_str, NativeArgs, NativeError, NativeExecutor};
+use tumult_plugin::native::{arg_opt_str, arg_str, NativeArgs, NativeError, NativeExecutor};
 
 use crate::aws::{Ec2Client, FisClient};
 use crate::azure::ChaosClient;
 use crate::creds::{azure_token_from_env, gcp_token_from_env, region_from_env, AwsCredentials};
 use crate::gcp::ComputeClient;
+
+/// The functions of [`FUNCTIONS`] that only read the state of an experiment.
+const PROBES: &[&str] = &["aws_fis_experiment_status", "azure_chaos_status"];
 
 /// Functions `tumult-cloud` provides to the experiment runner.
 const FUNCTIONS: &[&str] = &[
@@ -24,11 +27,6 @@ const FUNCTIONS: &[&str] = &[
     "azure_chaos_status",
     "gcp_compute_stop_instance",
 ];
-
-/// Read an optional string argument, returning `None` when absent or non-string.
-fn opt_str<'a>(args: &'a NativeArgs, key: &str) -> Option<&'a str> {
-    args.get(key).and_then(serde_json::Value::as_str)
-}
 
 /// Convert a connector [`CloudError`](crate::error::CloudError) into a
 /// [`NativeError`].
@@ -55,10 +53,10 @@ enum FisSubject<'a> {
 impl<'a> FisSubject<'a> {
     /// The `experiment_id` a step names, or else its `experiment_template_id`.
     fn of(args: &'a NativeArgs) -> Result<Self, NativeError> {
-        if let Some(id) = opt_str(args, "experiment_id") {
+        if let Some(id) = arg_opt_str(args, "experiment_id")? {
             return Ok(Self::Experiment(id));
         }
-        if let Some(template) = opt_str(args, "experiment_template_id") {
+        if let Some(template) = arg_opt_str(args, "experiment_template_id")? {
             return Ok(Self::Template(template));
         }
         Err(NativeError::MissingArgument {
@@ -131,6 +129,10 @@ impl NativeExecutor for CloudExecutor {
 
     fn functions(&self) -> &'static [&'static str] {
         FUNCTIONS
+    }
+
+    fn probes(&self) -> &'static [&'static str] {
+        PROBES
     }
 
     async fn execute(&self, function: &str, args: &NativeArgs) -> Result<String, NativeError> {
@@ -222,7 +224,7 @@ fn endpoint_override(service: &str) -> Option<String> {
 
 /// Build an FIS client from the region argument/environment and AWS creds.
 fn fis_client(args: &NativeArgs) -> Result<FisClient, NativeError> {
-    let region = region_from_env(opt_str(args, "region")).map_err(exec_err)?;
+    let region = region_from_env(arg_opt_str(args, "region")?).map_err(exec_err)?;
     let creds = AwsCredentials::from_env().map_err(exec_err)?;
     let Some(endpoint) = endpoint_override("FIS") else {
         return Ok(FisClient::new(region, creds));
@@ -232,7 +234,7 @@ fn fis_client(args: &NativeArgs) -> Result<FisClient, NativeError> {
 
 /// Build an EC2 client from the region argument/environment and AWS creds.
 fn ec2_client(args: &NativeArgs) -> Result<Ec2Client, NativeError> {
-    let region = region_from_env(opt_str(args, "region")).map_err(exec_err)?;
+    let region = region_from_env(arg_opt_str(args, "region")?).map_err(exec_err)?;
     let creds = AwsCredentials::from_env().map_err(exec_err)?;
     let Some(endpoint) = endpoint_override("EC2") else {
         return Ok(Ec2Client::new(region, creds));
@@ -266,6 +268,14 @@ mod tests {
         assert!(executor.functions().contains(&"aws_fis_start_experiment"));
         assert!(executor.functions().contains(&"azure_chaos_start"));
         assert!(executor.functions().contains(&"gcp_compute_stop_instance"));
+    }
+
+    #[test]
+    fn the_two_status_functions_are_probes() {
+        assert_eq!(
+            CloudExecutor.probes(),
+            ["aws_fis_experiment_status", "azure_chaos_status"]
+        );
     }
 
     #[tokio::test]
@@ -426,5 +436,40 @@ mod tests {
             .unwrap_err();
         assert!(matches!(err, NativeError::MissingArgument { .. }));
         assert!(err.to_string().contains("instance_id"));
+    }
+
+    #[tokio::test]
+    async fn an_id_that_is_not_text_names_the_value_given_before_network() {
+        for (function, key) in [
+            ("aws_fis_stop_experiment", "experiment_id"),
+            ("aws_fis_experiment_status", "experiment_template_id"),
+            ("aws_ec2_stop_instance", "instance_id"),
+        ] {
+            let args = NativeArgs::from([(key.into(), serde_json::json!(42))]);
+            let err = CloudExecutor.execute(function, &args).await.unwrap_err();
+            assert!(
+                matches!(err, NativeError::InvalidArgument { .. }),
+                "{function}: expected InvalidArgument, got: {err:?}"
+            );
+            assert_eq!(
+                err.to_string(),
+                format!("invalid argument `{key}`: expected text, got 42"),
+                "{function}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_region_that_is_not_text_is_refused_and_not_read_from_the_environment() {
+        let args = NativeArgs::from([("region".into(), serde_json::json!(["eu-north-1"]))]);
+        let expected = "invalid argument `region`: expected text, got a list";
+        let Err(fis) = fis_client(&args) else {
+            panic!("a region of the wrong type must be refused");
+        };
+        assert_eq!(fis.to_string(), expected);
+        let Err(ec2) = ec2_client(&args) else {
+            panic!("a region of the wrong type must be refused");
+        };
+        assert_eq!(ec2.to_string(), expected);
     }
 }

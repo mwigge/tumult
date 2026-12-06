@@ -213,6 +213,29 @@ async fn the_article_document_drills_into_one_function() {
     assert_eq!(status, 404);
 }
 
+/// API-17: the article document takes the registry id of an article
+/// or of a row, the old forms and the bare number.
+#[tokio::test]
+async fn the_article_document_takes_every_form_of_an_article_id() {
+    let srv = spawn_server().await;
+    register(&srv).await;
+    for (path, article) in [
+        ("24", "24"),
+        ("dora.art24", "24"),
+        ("dora.art24.6", "24"),
+        ("DORA-Art24", "24"),
+        ("Art.%2024", "24"),
+        ("dora.art11.6a", "11"),
+        ("rts1774.art25", "rts1774"),
+    ] {
+        let (status, body) = get(&srv.base, &format!("/api/dora/{path}")).await;
+        assert_eq!(status, 200, "{path}: {body}");
+        assert_eq!(body["article"], article, "{path}");
+    }
+    let (status, body) = get(&srv.base, "/api/dora/dora.art99").await;
+    assert_eq!(status, 404, "{body}");
+}
+
 #[tokio::test]
 async fn maturity_names_the_scale_internal_and_lists_nodes_by_kind() {
     let srv = spawn_server().await;

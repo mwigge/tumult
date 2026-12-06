@@ -253,6 +253,67 @@ fn ids(body: &Value) -> Vec<String> {
         .collect()
 }
 
+/// G3: the Star Map has a compliance node for every article of the
+/// requirement table. A verified record that cites a row of an article
+/// with no catalogue citation (Art. 5), an old row id or an RTS row
+/// shows on the node of its article.
+#[tokio::test]
+async fn a_record_citing_any_row_of_the_table_shows_on_the_node_of_its_article() {
+    let srv = spawn_server().await;
+    let record = tumult_lake::NewManualExperiment {
+        experiment_name: "board-review".into(),
+        exercise_type: tumult_lake::ExerciseType::Other,
+        executed_at_ns: now_ns() - 3600 * NS,
+        hypothesis: "the board reviews the framework".into(),
+        method: "by hand".into(),
+        outcome: tumult_lake::ManualOutcome::Passed,
+        hypothesis_met: Some(true),
+        findings: None,
+        action_items: vec![],
+        target_system: Some("payments".into()),
+        target_environment: Some("demo".into()),
+        blast_radius: None,
+        recovery_time_s: None,
+        duration_s: None,
+        entered_by: "alice".into(),
+        attestation: "attested".into(),
+        renewal_due_ns: None,
+        framework_refs: vec![
+            "dora.art5.2".into(),
+            "dora.art10.1.spof".into(),
+            "rts1774.art40".into(),
+        ],
+        exercise: tumult_lake::ExerciseDetail::default(),
+    };
+    exec_write(&srv, move |writer| {
+        let id = writer
+            .create_manual_draft(&record)
+            .map_err(|e| e.to_string())?;
+        writer
+            .submit_manual(&id, None, "alice")
+            .map_err(|e| e.to_string())?;
+        writer
+            .verify_manual(&id, "bob", None)
+            .map_err(|e| e.to_string())
+    })
+    .await;
+    let (status, body) = get(&srv.base, "/api/starmap?include=runs").await;
+    assert_eq!(status, 200, "{body}");
+    // The label comes from the node the lake holds for the article.
+    for (article, label) in [
+        ("compliance:DORA/Art.5", "DORA Art. 5"),
+        ("compliance:DORA/Art.10", "DORA Art. 10"),
+        (
+            "compliance:DORA/RTS2024/1774Art.40",
+            "DORA RTS 2024/1774 Art. 40",
+        ),
+    ] {
+        let found = node(&body, article).unwrap_or_else(|| panic!("{article}: {body}"));
+        assert_eq!(found["kind"], "article", "{found}");
+        assert_eq!(found["label"], label, "{found}");
+    }
+}
+
 #[tokio::test]
 async fn starmap_builds_the_spine_from_resource_attributes() {
     let srv = spawn_server().await;

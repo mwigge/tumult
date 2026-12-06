@@ -81,14 +81,6 @@ const RUN_OBJECTIVES_SQL: &str = "SELECT e.experiment_id AS id, e.test_kind AS k
      ) AS v ON e.experiment_id = v.experiment_id \
      WHERE list_contains(from_json(CAST($1 AS VARCHAR), '[\"VARCHAR\"]'), e.experiment_id)";
 
-/// The evidence status of a row in words.
-fn status_words(status: Status) -> String {
-    match status {
-        Status::Na => "not applicable".into(),
-        other => other.as_str().replace('_', " "),
-    }
-}
-
 /// The evidence behind a row of the matrix: the best evidence of each
 /// function it binds, each named once, [`MOST_EVIDENCE`] at most. A row
 /// with none says why.
@@ -114,13 +106,14 @@ fn evidence_of(row: &MatrixRow<'_>) -> String {
     ids.join(", ")
 }
 
-/// One row of the DORA matrix: a row of the registry, its status and its
-/// evidence. A row the profile of the entity excludes is not applicable.
+/// One row of the DORA matrix: a row of the registry, its status in words
+/// and its evidence. A row the profile of the entity excludes is not
+/// applicable.
 fn matrix_row(matrix: &Matrix<'_>, report: &StatusReport, req: &Requirement) -> Vec<Cell> {
     let (status, evidence) = match (matrix.row(req.id), report.row(req.id)) {
-        (Some(row), Some(row_status)) => (status_words(row_status.status), evidence_of(row)),
+        (Some(row), Some(row_status)) => (row_status.words(), evidence_of(row)),
         _ => (
-            status_words(Status::Na),
+            Status::Na.words(false),
             "the profile of the legal entity excludes this row".into(),
         ),
     };
@@ -161,9 +154,11 @@ fn dora_matrix(
         "Each row is a row of the DORA requirement registry, version {REQUIREMENTS_VERSION}, \
          scored for {entity} under the {} profile as of {}, as GET /api/dora scores it. The \
          status is the evidence status of the row: none, designed, existing or operating, or \
-         unknown, no events or not applicable when it cannot be scored. The evidence is the \
-         best run or manual record behind each function the row binds. A status says what \
-         evidence is held. It is not a compliance verdict.",
+         unknown, no events or not applicable when it cannot be scored. A row of status none \
+         that holds a run or a record reads insufficient: the evidence is below the \
+         threshold, or a function of the row has none. The evidence is the best run or \
+         manual record behind each function the row binds. A status says what evidence is \
+         held. It is not a compliance verdict.",
         loaded.inputs.entity.label(),
         fmt_date(as_of_ns),
     ))];

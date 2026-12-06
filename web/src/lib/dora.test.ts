@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+    cellLines,
     componentsLegend,
     componentsOption,
     coverageHue,
@@ -196,6 +197,7 @@ describe('heatmapLegend', () => {
         expect(swatches('status')).toEqual(
             STATUS_NAMES.map((name, rank) => [`${rank} ${name}`, statusHue(rank)]),
         );
+        expect(STATUS_NAMES).toEqual(['none or insufficient', 'designed', 'existing', 'operating']);
     });
 
     it('names the hatch and the two signs in both views', () => {
@@ -209,6 +211,27 @@ describe('heatmapLegend', () => {
     });
 });
 
+describe('cellLines', () => {
+    it('says the evidence status in the words the API gives it', () => {
+        const cell: DoraCell = {
+            article: '24',
+            entity_id: 'cif-0002',
+            coverage: 0.5,
+            unknown: 0,
+            state: 'known',
+            status: 'none',
+            status_text: 'insufficient',
+            status_rank: 0,
+            gaps: 1,
+        };
+        expect(cellLines(cell)).toEqual([
+            'coverage 50 % (unknown 0 %)',
+            'evidence status insufficient (0 of 3)',
+            '1 requirement short',
+        ]);
+    });
+});
+
 describe('heatmapOption', () => {
     const cell = (article: string): DoraCell => ({
         article,
@@ -217,6 +240,7 @@ describe('heatmapOption', () => {
         unknown: 0,
         state: 'known',
         status: 'existing',
+        status_text: 'existing',
         status_rank: 2,
         gaps: 1,
     });

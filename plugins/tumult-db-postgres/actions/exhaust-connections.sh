@@ -4,6 +4,7 @@ set -eu
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${SCRIPT_DIR}/../../lib/validate.sh"
+. "${SCRIPT_DIR}/../lib/postgres.sh"
 
 HOST="${TUMULT_PG_HOST:-localhost}"
 PORT="${TUMULT_PG_PORT:-5432}"
@@ -27,11 +28,9 @@ if ! command -v psql >/dev/null 2>&1; then
     exit 1
 fi
 
-# Use .pgpass file to avoid /proc/environ exposure
-PGPASS_FILE=$(mktemp)
-echo "*:*:*:*:${TUMULT_PG_PASSWORD:-}" > "${PGPASS_FILE}"
-chmod 600 "${PGPASS_FILE}"
-export PGPASSFILE="${PGPASS_FILE}"
+# Use .pgpass file to avoid /proc/environ exposure. The trap of cleanup
+# below takes over the removal of the file.
+use_password_file
 
 echo "opening ${COUNT} idle connections to ${DATABASE} for ${DURATION}s"
 

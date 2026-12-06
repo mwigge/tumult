@@ -393,6 +393,10 @@ fn the_rto_of_a_run_that_never_recovered_says_so_and_has_no_margin() {
 
     let objectives = section(&html, "objectives");
     assert_eq!(
+        rows(objectives)[1],
+        row(&["RTO", "2.0 s", "at least 29.1 s, not recovered"])
+    );
+    assert_eq!(
         rows(objectives)[3],
         row(&[
             "rto",
@@ -440,6 +444,29 @@ fn the_rto_of_a_run_that_saw_no_outage_says_so() {
         ])
     );
     assert!(failed_rows(objectives).is_empty());
+}
+
+#[test]
+fn a_load_that_did_not_come_back_from_its_spike_is_no_rto() {
+    let html = report_for(&Journal {
+        objectives: Some(ObjectiveOutcome {
+            rto_target_s: Some(30.0),
+            verdicts: vec![NfrVerdict {
+                kind: NfrKind::Recovery,
+                metric: "load.spike_recovery_s".into(),
+                observed: Some(12.0),
+                recovered: Some(false),
+                ..verdict("back", NfrOperator::Lte, 10.0, NfrState::Breached)
+            }],
+            ..ObjectiveOutcome::default()
+        }),
+        ..journal()
+    });
+
+    assert_eq!(
+        rows(section(&html, "objectives"))[1],
+        row(&["RTO", "30.0 s", "not measured"])
+    );
 }
 
 #[test]
@@ -707,7 +734,7 @@ fn the_measurements_of_a_run_are_those_of_each_probe_during_and_after_the_fault(
             row(&["db", "24", "3.0 ms", "1.0 ms", "4.0 ms", "0.00 %", "0", ""]),
             row(&["Watched for", "30.0 s"]),
             row(&["Samples", "30"]),
-            row(&["Recovery time", "at least 30.0 s"]),
+            row(&["Recovery time", "at least 30.0 s, not recovered"]),
             row(&["Full recovery", "no"]),
             row(&[
                 "Probe",
@@ -724,7 +751,7 @@ fn the_measurements_of_a_run_are_those_of_each_probe_during_and_after_the_fault(
                 "4.0 ms",
                 "100.00 %",
                 "no",
-                "at least 30.0 s"
+                "at least 30.0 s, not recovered"
             ]),
         ]
     );
