@@ -29,7 +29,7 @@ pub use builder::{
     rollback_action, AuthoringError, ProbeSpec, ScaffoldRequest,
 };
 pub use catalog::{
-    build_catalog, build_catalog_with_config, documented_args, domain_for, ActionKind,
+    build_catalog, build_catalog_with_config, catalog_from_plugins, domain_for, ActionKind,
     CatalogAction, CatalogArg, CatalogDomain, Domain, FaultCatalog,
 };
 pub use scaffold::{

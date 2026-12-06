@@ -150,7 +150,7 @@ pub fn scaffold_from_catalog(
         target: input.target.to_string(),
         probe,
     };
-    let experiment = build_experiment_unvalidated(&request);
+    let experiment = build_experiment_unvalidated(&request, catalog);
     let validity = tumult_core::engine::validate_experiment(&experiment);
     let toon = encode_experiment(&experiment)?;
 

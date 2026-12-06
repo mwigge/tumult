@@ -585,15 +585,19 @@ fn shipped_script_reads() -> Vec<(String, Vec<(String, bool)>)> {
             .actions
             .iter()
             .map(|action| (&action.name, &action.script))
-            .chain(manifest.probes.iter().map(|probe| (&probe.name, &probe.script)));
+            .chain(
+                manifest
+                    .probes
+                    .iter()
+                    .map(|probe| (&probe.name, &probe.script)),
+            );
         for (name, script) in scripts {
-            let reads = tumult_authoring::script_args::read_script_arguments(
-                &plugin.root.join(script),
-            )
-            .expect("read a script")
-            .into_iter()
-            .map(|argument| (argument.name, argument.required))
-            .collect();
+            let reads =
+                tumult_authoring::script_args::read_script_arguments(&plugin.root.join(script))
+                    .expect("read a script")
+                    .into_iter()
+                    .map(|argument| (argument.name, argument.required))
+                    .collect();
             entries.push((format!("{}::{name}", manifest.name), reads));
         }
     }
@@ -611,8 +615,7 @@ fn the_fault_catalog_names_the_arguments_each_script_reads() {
     let result = server.call("tumult_fault_catalog", json!({}));
 
     assert!(!is_error(&result), "{result}");
-    let mut answered: Vec<(String, Vec<(String, bool)>)> = result["structuredContent"]
-        ["domains"]
+    let mut answered: Vec<(String, Vec<(String, bool)>)> = result["structuredContent"]["domains"]
         .as_array()
         .expect("the catalog has domains")
         .iter()
@@ -629,7 +632,14 @@ fn the_fault_catalog_names_the_arguments_each_script_reads() {
                     )
                 })
                 .collect();
-            (format!("{}::{}", action["plugin"].as_str().unwrap(), action["name"].as_str().unwrap()), args)
+            (
+                format!(
+                    "{}::{}",
+                    action["plugin"].as_str().unwrap(),
+                    action["name"].as_str().unwrap()
+                ),
+                args,
+            )
         })
         .collect();
     answered.sort();

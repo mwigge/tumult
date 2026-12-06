@@ -5,8 +5,10 @@ use std::path::PathBuf;
 
 use indexmap::IndexMap;
 
-use tumult_authoring::builder::{build_experiment, build_experiment_toon, ProbeSpec, ScaffoldRequest};
-use tumult_authoring::catalog::{build_catalog_with_config, ActionKind, Domain};
+use tumult_authoring::builder::{
+    build_experiment, build_experiment_toon, ProbeSpec, ScaffoldRequest,
+};
+use tumult_authoring::catalog::{build_catalog_with_config, ActionKind, Domain, FaultCatalog};
 use tumult_authoring::script_args::read_script_arguments;
 use tumult_core::engine::{parse_experiment, validate_experiment};
 use tumult_core::types::{Activity, Provider};
@@ -43,7 +45,12 @@ fn script_reads(plugin: &DiscoveredPlugin, name: &str) -> Vec<(String, bool)> {
         .actions
         .iter()
         .map(|action| (&action.name, &action.script))
-        .chain(manifest.probes.iter().map(|probe| (&probe.name, &probe.script)))
+        .chain(
+            manifest
+                .probes
+                .iter()
+                .map(|probe| (&probe.name, &probe.script)),
+        )
         .find(|(candidate, _)| *candidate == name)
         .map(|(_, script)| plugin.root.join(script))
         .unwrap_or_else(|| panic!("{} names no script for {name}", manifest.name));
@@ -103,6 +110,7 @@ fn every_catalog_entry_lists_the_arguments_its_script_reads() {
 
 #[test]
 fn a_scaffold_of_every_shipped_action_sets_only_what_its_scripts_read() {
+    let catalog: FaultCatalog = build_catalog_with_config(&shipped_plugins_config()).unwrap();
     for plugin in shipped_plugins() {
         let manifest = &plugin.manifest;
         for action in &manifest.actions {
@@ -121,7 +129,7 @@ fn a_scaffold_of_every_shipped_action_sets_only_what_its_scripts_read() {
                 probe: ProbeSpec::default_for("demo-target"),
             };
 
-            let experiment = build_experiment(&request)
+            let experiment = build_experiment(&request, &catalog)
                 .unwrap_or_else(|e| panic!("{}::{}: {e}", manifest.name, action.name));
 
             for step in experiment.method.iter().chain(&experiment.rollbacks) {
@@ -186,16 +194,6 @@ fn catalog_is_non_empty_and_covers_shipped_plugins() {
     assert!(domains.contains(&Domain::Network));
     assert!(domains.contains(&Domain::Resource));
     assert!(domains.contains(&Domain::Database));
-
-    // Every action/probe surfaces at least one documented argument.
-    for action in catalog.all_actions() {
-        assert!(
-            !action.args.is_empty(),
-            "action {}::{} must surface documented args",
-            action.plugin,
-            action.name
-        );
-    }
 }
 
 #[test]
@@ -225,7 +223,7 @@ fn scaffold_from_each_domain_validates() {
             probe: ProbeSpec::default_for("demo-target"),
         };
 
-        let toon = build_experiment_toon(&request).unwrap_or_else(|e| {
+        let toon = build_experiment_toon(&request, &catalog).unwrap_or_else(|e| {
             panic!(
                 "scaffold for {}::{} ({}) failed: {e}",
                 action.plugin, action.name, domain.label
@@ -253,7 +251,8 @@ fn scaffold_carries_target_and_rollback_where_applicable() {
         target: "checkout".to_string(),
         probe: ProbeSpec::default_for("checkout"),
     };
-    let toon = build_experiment_toon(&request).unwrap();
+    let catalog = build_catalog_with_config(&shipped_plugins_config()).unwrap();
+    let toon = build_experiment_toon(&request, &catalog).unwrap();
     assert!(toon.contains("checkout"));
     // add-latency has a curated rollback (reset-tc).
     let parsed = parse_experiment(&toon).unwrap();

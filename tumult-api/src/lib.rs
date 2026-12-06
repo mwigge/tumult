@@ -184,7 +184,7 @@
 //!   phase), the per-sample impact, and the measured recovery time; 404
 //!   when the run has no probe samples.
 //! * `GET /api/authoring/catalog` — the live fault catalog (domains →
-//!   actions → documented args) from plugin discovery;
+//!   actions → the args each script reads) from plugin discovery;
 //!   `POST /api/authoring/scaffold {plugin?, action, args, target, …}` —
 //!   generate experiment TOON from a catalog action plus whether it
 //!   validates. The same code paths as the MCP authoring tools; both are

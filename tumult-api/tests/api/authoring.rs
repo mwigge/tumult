@@ -140,15 +140,19 @@ fn shipped_script_reads() -> Vec<(String, Vec<(String, bool)>)> {
             .actions
             .iter()
             .map(|action| (&action.name, &action.script))
-            .chain(manifest.probes.iter().map(|probe| (&probe.name, &probe.script)));
+            .chain(
+                manifest
+                    .probes
+                    .iter()
+                    .map(|probe| (&probe.name, &probe.script)),
+            );
         for (name, script) in scripts {
-            let reads = tumult_authoring::script_args::read_script_arguments(
-                &plugin.root.join(script),
-            )
-            .unwrap()
-            .into_iter()
-            .map(|argument| (argument.name, argument.required))
-            .collect();
+            let reads =
+                tumult_authoring::script_args::read_script_arguments(&plugin.root.join(script))
+                    .unwrap()
+                    .into_iter()
+                    .map(|argument| (argument.name, argument.required))
+                    .collect();
             entries.push((format!("{}::{name}", manifest.name), reads));
         }
     }
@@ -183,7 +187,11 @@ async fn the_catalog_names_the_arguments_each_script_reads() {
                     )
                 })
                 .collect();
-            let name = format!("{}::{}", action["plugin"].as_str().unwrap(), action["name"].as_str().unwrap());
+            let name = format!(
+                "{}::{}",
+                action["plugin"].as_str().unwrap(),
+                action["name"].as_str().unwrap()
+            );
             (name, args)
         })
         .collect();

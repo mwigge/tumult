@@ -106,7 +106,10 @@ fn new_refuses_to_clobber_existing_output() {
 }
 
 /// The arguments the script that `plugin` names for `function` reads.
-fn script_reads(plugin: &tumult_plugin::discovery::DiscoveredPlugin, function: &str) -> Vec<String> {
+fn script_reads(
+    plugin: &tumult_plugin::discovery::DiscoveredPlugin,
+    function: &str,
+) -> Vec<String> {
     let action = plugin
         .manifest
         .actions
@@ -145,7 +148,7 @@ fn the_picker_writes_only_arguments_the_scripts_read_for_every_shipped_action() 
                 title: format!("{} test", action.name),
             };
 
-            let toon = picked_toon(entry, answers).unwrap();
+            let toon = picked_toon(&catalog, entry, answers).unwrap();
 
             let experiment = tumult_core::engine::parse_experiment(&toon).unwrap();
             tumult_core::engine::validate_experiment(&experiment).unwrap();

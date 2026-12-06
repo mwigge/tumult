@@ -9,7 +9,8 @@ use std::path::PathBuf;
 use indexmap::IndexMap;
 use tumult_authoring::script_args::{read_script_arguments, ScriptArgument};
 use tumult_authoring::{
-    build_experiment_unvalidated, encode_experiment, AuthoringError, ProbeSpec, ScaffoldRequest,
+    build_experiment_unvalidated, catalog_from_plugins, encode_experiment, AuthoringError,
+    ProbeSpec, ScaffoldRequest,
 };
 use tumult_core::engine::validate_experiment;
 use tumult_core::types::{Activity, Provider};
@@ -183,14 +184,17 @@ fn gap_draft(gap: &Gap, reads: &Reads<'_>) -> Result<String, String> {
         Reads::Unreadable(why) => return Err(why.clone()),
     };
     let action = first_action(gap);
-    let mut experiment = build_experiment_unvalidated(&ScaffoldRequest {
-        title: format!("Test {action} of {}", gap.plugin),
-        plugin: gap.plugin.clone(),
-        action: action.to_string(),
-        args: IndexMap::new(),
-        target: DRAFT_TARGET.to_string(),
-        probe: ProbeSpec::default_for(DRAFT_TARGET),
-    });
+    let mut experiment = build_experiment_unvalidated(
+        &ScaffoldRequest {
+            title: format!("Test {action} of {}", gap.plugin),
+            plugin: gap.plugin.clone(),
+            action: action.to_string(),
+            args: IndexMap::new(),
+            target: DRAFT_TARGET.to_string(),
+            probe: ProbeSpec::default_for(DRAFT_TARGET),
+        },
+        &catalog_from_plugins(std::slice::from_ref(found)),
+    );
     let set = draft_values(arguments, &HashMap::new());
     for step in &mut experiment.method {
         set_arguments(step, set.clone());
