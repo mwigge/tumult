@@ -273,7 +273,9 @@ prints how to turn it into a PDF. `junit` has one test case per step, per
 steady-state check and per objective, so a deviated run fails in CI. A
 breached blocking objective, such as the RTO, is a failure. An objective the
 run did not measure is skipped. `SOURCE_DATE_EPOCH` (seconds) fixes the date
-the report shows.
+the report shows. The folder of `--output` must exist: when it does not,
+the command fails with `cannot write the report to <file>: the folder
+<folder> does not exist` and writes nothing.
 
 ## tumult trend
 

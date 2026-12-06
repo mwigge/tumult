@@ -135,6 +135,12 @@ manifest to the model: 512Mi for `5M` and `28M`, 1Gi for `123M`, 2Gi for
 - Impact is not a cause. Anything else that happened during the fault
   counts too.
 - Recovery is measured to one sampling step.
+- The window of `GET /api/forecast` ends at the last whole minute, or the
+  last whole hour for `30d` and `90d`. A point newer than that counts once
+  its minute or hour is over, though `GET /api/timeseries` already shows
+  it. So right after a run the forecast can answer 404 `no points ... up
+  to the last whole minute`. The window stays put this way, so a chart
+  that polls reuses the cached forecast and never fits a part of a step.
 
 ## Next
 

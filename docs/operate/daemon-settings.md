@@ -37,7 +37,7 @@ a whole number above 0 falls back to its default.
 | `TUMULTD_RUN_RETENTION_DAYS` | `0` | Must stay `0`: automatic deletion is off. Any other value stops the start. |
 | `TUMULTD_RUN_RETENTION_TICK_S` | `3600` | Seconds between retention sweeps. |
 | `TUMULTD_EXECUTION_BINDINGS` | next to the database | The bindings file; see [Execution bindings](../guides/execution-bindings.md). |
-| `TUMULTD_FORECAST_URL` | unset | The forecast sidecar, an `http` or `https` URL; another value stops the start. Unset uses the built-in model. See [Forecasting](../guides/forecasting.md). |
+| `TUMULTD_FORECAST_URL` | unset | The forecast sidecar, an `http` or `https` URL; another value stops the start before the daemon binds an address. Unset uses the built-in model. See [Forecasting](../guides/forecasting.md). |
 | `TUMULTD_FORECAST_COOLDOWN_S` | `30` | Seconds the daemon skips a failing sidecar. An invalid value keeps the default. |
 
 For labs and tests only, never in production:
