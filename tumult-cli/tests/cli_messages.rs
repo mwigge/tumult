@@ -294,6 +294,23 @@ fn the_tui_without_a_terminal_says_so_and_does_not_panic() {
 }
 
 #[test]
+fn new_without_a_terminal_points_to_a_template_and_writes_nothing() {
+    let lab = Lab::with_state("ok");
+    let output = lab
+        .command(&["new", "--out", "picked.toon"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .expect("run tumult");
+    assert_eq!(output.status.code(), Some(1), "{}", printed(&output));
+    let error = fatal_error(&output.stderr);
+    assert!(error.contains("needs a terminal"), "{error}");
+    assert!(error.contains("tumult new --from <template>"), "{error}");
+    assert!(!lab.path("picked.toon").exists());
+}
+
+#[test]
 fn validate_warns_in_words_when_the_window_is_shorter_than_the_rto() {
     let lab = Lab::with_state("ok");
     let definition = with_block(
