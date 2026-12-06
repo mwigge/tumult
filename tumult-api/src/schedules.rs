@@ -122,7 +122,8 @@ fn default_env() -> String {
 /// the interval bounds, that the registry id resolves, and that the
 /// definition resolves with the supplied variables (the same pipeline the
 /// scheduler fires, so a bad schedule fails fast with 400 instead of
-/// erroring every tick). The first fire is one interval from creation.
+/// erroring every tick). A GameDay is a 422: it does not run on a
+/// schedule. The first fire is one interval from creation.
 /// A scoped principal may only schedule into its own environments: any
 /// other `env` is a 403.
 pub async fn create(
@@ -156,6 +157,7 @@ pub async fn create(
     })
     .await?
     .ok_or_else(|| not_found("unknown registry id"))?;
+    crate::runs::require_runnable(&state, &def).await?;
     let (experiment, injected) =
         crate::runs::prepare_for_api(&def.definition_toon, &req.vars).map_err(bad_request)?;
     tumult_ingest::execution_policy::classify_execution(
