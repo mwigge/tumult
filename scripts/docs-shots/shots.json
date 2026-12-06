@@ -169,7 +169,7 @@
    },
    {
     "fill": [
-     "input[placeholder=\"Target container id or name\"]",
+     "input[placeholder^=\"Container ID\"]",
      "orders-db"
     ]
    },
