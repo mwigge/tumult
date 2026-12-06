@@ -397,8 +397,9 @@ and not to the store, and warns that ClickHouse is deprecated.
 `tumult recommend [OPTIONS]` reads the store and suggests what to do next.
 It gives one item for each finding, in this order:
 
-1. Untested actions: one item for each script plugin with actions that no
-   stored run injected. The plugins are the ones discovery finds.
+1. Untested actions: one item for each plugin with actions that no stored
+   run injected. These are the script plugins that discovery finds and the
+   native plugins, the faults `tumult discover` lists. A probe is no fault.
 2. Failing experiments: one item for each experiment whose last judged run
    deviated, failed or halted. An aborted or interrupted run is not judged.
 3. Stale experiments: one item for each experiment whose last run started
@@ -407,11 +408,17 @@ It gives one item for each finding, in this order:
 
 Each item says what it is about, why, and the next step. A store with no
 runs gets one item: run a first experiment. A store path that does not
-exist is an error, and the command exits `1`.
+exist is an error, and the command exits `1`. The items come from rules over
+the store, not from a model, and a note says so. When discovery finds no
+script plugin, a `hint:` note names the folders it looked in.
 
 An item that suggests a new experiment carries a draft of it in TOON, which
-`tumult validate` accepts. A draft only uses actions that discovery finds.
-Set its target, and the arguments the next step names, before you run it.
+`tumult validate` accepts. The next step names every argument the script of
+the action reads. A script runs on the host that runs tumult: with no
+argument set, it acts there, with the defaults of the script. The draft sets
+only the arguments the script needs, each to `demo-target`. Set the real
+values before you run it. A native plugin lists no arguments, so its item has
+no draft, and a note says so.
 The text output prints the first draft. With `--format json`, each item has
 its draft in `draft_toon`, and its `kind` is `first_run`, `coverage_gap`,
 `failing` or `stale`.
