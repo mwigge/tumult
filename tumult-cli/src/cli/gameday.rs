@@ -39,7 +39,8 @@ pub(crate) enum GameDayAction {
     },
     /// Show aggregate analysis of a completed GameDay
     Analyze {
-        /// Path to `.gameday.toon` file (uses journals from same directory)
+        /// The `.gameday.toon` file (its journal is read from the same folder),
+        /// or its `.gameday.journal.toon`
         gameday: PathBuf,
     },
 }

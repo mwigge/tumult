@@ -245,6 +245,46 @@ pub fn mean_recovery_time_sql(root: &str) -> String {
     format!("avg({root}.recovery_time_s)")
 }
 
+/// The metric of the time to recovery. The verdict on an RTO reads it.
+const TIME_TO_RECOVERY: &str = "recovery.mttr_s";
+
+/// A recovery time a run stored, as a measure: the SQL value `seconds`, or
+/// NULL when it is 0.
+///
+/// This is the one rule for a recovery time that measured nothing. A run
+/// measures the time from the outage its probes saw to the sample where
+/// they were back, so a time it measured is never 0. Since 3.0.4 a run
+/// that saw no outage stores no time. Tumult 3.0.3 and older stored 0 for
+/// it: as `mttr_s` and the measured RTO of the journal, on the root span,
+/// and as the observed value of the verdict on the RTO, which it judged
+/// met. The lake keeps the journal as it is, and every reader of the
+/// recovery time of a run reads it through this rule. A manual record is
+/// no run: it says what a person measured, and it is read as it is.
+#[must_use]
+pub fn measured_recovery_sql(seconds: &str) -> String {
+    format!("nullif({seconds}, 0)")
+}
+
+/// The observed value, the state and the margin of the objective verdict
+/// `verdict`, a row of `nfr_verdicts`: the columns `observed`, `state` and
+/// `margin`. A verdict on the time to recovery whose value measured
+/// nothing by [`measured_recovery_sql`] is `inconclusive`, with no value
+/// and no margin, as a run of this version judges it. Any other verdict is
+/// read as it is stored.
+#[must_use]
+pub fn measured_verdict_sql(verdict: &str) -> String {
+    let unmeasured = format!(
+        "({verdict}.metric = '{TIME_TO_RECOVERY}' AND {verdict}.observed IS NOT NULL \
+         AND {} IS NULL)",
+        measured_recovery_sql(&format!("{verdict}.observed"))
+    );
+    format!(
+        "CASE WHEN {unmeasured} THEN NULL ELSE {verdict}.observed END AS observed, \
+         CASE WHEN {unmeasured} THEN 'inconclusive' ELSE {verdict}.state END AS state, \
+         CASE WHEN {unmeasured} THEN NULL ELSE {verdict}.margin END AS margin"
+    )
+}
+
 /// The SQL expression for whether the hypothesis of a run stored as a
 /// journal was met, by the rule of `Journal::hypothesis_met`: the verdict
 /// after the method when the run got that far, FALSE when the hypothesis
@@ -445,6 +485,7 @@ pub fn run_telemetry_on_sql(run: &str, telemetry: &str) -> String {
 /// `Journal::hypothesis_met`, by [`hypothesis_met_sql`]. Its recovery time
 /// is the time to recovery of the journal (`mttr_s`), also for a run that
 /// declares no objective; a row stored before v24 has the measured RTO.
+/// Both branches read the recovery time by [`measured_recovery_sql`].
 /// Every column of `spans` is named, so a new one has to be added here.
 fn run_roots_view() -> String {
     format!(
@@ -474,7 +515,7 @@ SELECT
     s.target_environment,
     s.plugin_name,
     s.hypothesis_met,
-    s.recovery_time_s,
+    {span_recovery} AS recovery_time_s,
     s.span_attrs,
     s.resource_attrs,
     s.events,
@@ -506,7 +547,7 @@ SELECT
     json_extract_string(g.attrs, '$.target_environment') AS target_environment,
     NULL AS plugin_name,
     {hypothesis_met} AS hypothesis_met,
-    coalesce(e.mttr_s, e.rto_measured_s) AS recovery_time_s,
+    {journal_recovery} AS recovery_time_s,
     NULL AS span_attrs,
     NULL AS resource_attrs,
     NULL AS events,
@@ -521,6 +562,8 @@ WHERE NOT EXISTS (
 );
 ",
         hypothesis_met = hypothesis_met_sql("e"),
+        span_recovery = measured_recovery_sql("s.recovery_time_s"),
+        journal_recovery = measured_recovery_sql("coalesce(e.mttr_s, e.rto_measured_s)"),
         span_is_root = run_root_sql("s"),
         other_is_root = run_root_sql("r"),
     )
@@ -659,6 +702,14 @@ pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
             sql_fragment!(
                 "SELECT {} AS mean_recovery_time_s FROM run_roots AS s",
                 mean_recovery_time_sql("s")
+            ),
+            sql_fragment!(
+                "SELECT {} AS mttr_s FROM experiments AS e",
+                measured_recovery_sql("e.mttr_s")
+            ),
+            sql_fragment!(
+                "SELECT {} FROM nfr_verdicts AS v",
+                measured_verdict_sql("v")
             ),
             sql_fragment!(
                 "SELECT {} AS hypothesis_met FROM experiments AS e",

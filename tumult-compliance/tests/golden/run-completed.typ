@@ -75,7 +75,7 @@
   inset: (x: 0pt, y: 3.5pt),
   column-gutter: 16pt,
   [#text(size: 9pt, fill: luma(100))[#smallcaps[Blast radius]]], [one cache node],
-  [#text(size: 9pt, fill: luma(100))[#smallcaps[Recovery time]]], [0.0s],
+  [#text(size: 9pt, fill: luma(100))[#smallcaps[Recovery time]]], [not recorded],
   [#text(size: 9pt, fill: luma(100))[#smallcaps[Rollback exercised]]], [no],
 )
 
@@ -151,7 +151,7 @@
 == Verdict
 
 
-Outcome: completed. Steady\-state hypothesis: met. Service recovered in 0.0s.
+Outcome: completed. Steady\-state hypothesis: met.
 
 
 == Findings

@@ -14,7 +14,8 @@ comes from, and the API calls the page makes. For a guided tour, read the
 Krönika is the web UI inside `tumultd`. Each page reads the lake through the
 JSON API, with the role and environment scopes of the user who signed in. A
 page keeps no data of its own. Every page also calls `GET /api/me`, and
-`POST /api/auth/logout` when you sign out.
+`POST /api/auth/logout` when you sign out. Every route of the API, with its
+role and its body, is in the [HTTP API](http-api.md) reference.
 
 ## Colours of a run
 
@@ -49,7 +50,9 @@ The compliance and resilience scores run from 0 to 100.
 - **Compliance score** (the Scores page, the trend on the Resilience page,
   the gate, the drawer of the Star Map and the digest R1). Each experiment
   scores its latest run: pass 100, pass older than 30 days 75, failure 50,
-  never run 0. A target, a unit of `org.yaml` and the company follow one
+  never run 0. A verified manual record scores the same way, and a record
+  that partly passed (`partial`) scores 75. An `inconclusive` record does
+  not count. A target, a unit of `org.yaml` and the company follow one
   rule: the mean of their experiments, weighted by criticality. An
   experiment marked `critical` in `org.yaml` counts 3 times, `high` 2
   times, any other once. With no `org.yaml`, each experiment counts once.
@@ -332,8 +335,9 @@ Read the [Star Map guide](../guides/star-map.md).
   with the target and environment of the system in the URL.
 - **Node list:** two nodes of the same kind and name show their
   environment, such as `system cdn · demo` and `system cdn · production`.
-- **API:** `GET /api/starmap`, and in the drawer `GET /api/gate/{target}`
-  and `GET /api/experiments`.
+- **API:** `GET /api/starmap`, and in the drawer `GET /api/experiments`,
+  `GET /api/gate/{target}`, `GET /api/posture`,
+  `GET /api/manual/experiments` and `GET /api/risks`.
 
 ## Experiments and runs
 
@@ -416,7 +420,9 @@ The Impact panel is the only chart of a forecast; see
 
 Routes `/author` and `/author/new`. The fault catalog of the mounted plugins
 and a wizard that writes a TOON experiment. The wizard opens from an action
-of the catalog. Opened with no action, it links back to the catalog.
+of the catalog. Opened with no action, it links back to the catalog. Each
+action shows the arguments its script reads, with a star on the ones the
+script stops without. Native plugins are not in this catalog.
 
 ![Author: the fault catalog](../images/3.0/screenshots/author.png)
 
@@ -520,7 +526,7 @@ When the API refuses a change, the page shows the reason the API gives.
   `GET /api/manual/plans/{id}/audit/verify`.
 - `GET /api/manual/experiments?status=` takes `draft`, `submitted`,
   `verified` or `rejected`. Any other status is a 400 that lists them, as a
-  bad `state` is on `GET /api/runs`. An empty status lists every record.
+  bad `state` of the run list is. An empty status lists every record.
 
 #### Record a DR exercise
 
@@ -902,11 +908,24 @@ attribute if you like, with experiment windows on top.
 
 ### Ask
 
-Route `/ask`. Ask a question; see the SQL it became and the result. The
-query is read only.
+Route `/ask`. Ask a question about the lake; see the SQL it became and the
+rows. The query is read only, reads only your environments, and gives at
+most 500 rows.
 
 ![Ask](../images/3.0/screenshots/ask.png)
 
+- **Example questions:** the six buttons, such as "How many experiments
+  ran?" and "What is the pass rate?", have SQL of their own. They answer
+  with no language model. Case and a last `?` do not matter.
+- **Other questions** go to a language model: `KRONIKA_LLM_BASE_URL`, by
+  default a local Ollama, with `KRONIKA_LLM_MODEL` and
+  `KRONIKA_LLM_API_KEY`. See
+  [Daemon settings](../operate/daemon-settings.md#reports-and-questions). The
+  SQL of the model is checked before it runs: one read of the tables of
+  runs and telemetry, with no access to files or the network.
+- **No model:** when none answers within 30 seconds, the page says that AI
+  analytics is not configured and names the settings. The example
+  questions still work.
 - **API:** `POST /api/ask`.
 
 ## Reports and administration
@@ -930,7 +949,8 @@ testing year report, is made by the API and `tumultd report` only.
 
 What each report on the page asks for:
 
-- R1 and R2: a period of 24 hours, 7 days, 14 days or 30 days.
+- R1 and R2: a period of 24 hours, 7 days, 14 days or 30 days. R2 also
+  asks for a framework: DORA, NIS2, ISO 27001 or SOC 2.
 - R3: a run. The page lists the newest 500 runs on record, of any age. A
   manual record is not a run, so it is not in the list.
 - R4: a target of the DR register and a period of 90 days, 1 year or 3
@@ -939,19 +959,62 @@ What each report on the page asks for:
   of all time. Each one is a submitted or verified record of a type that
   your house counts as DR, in one of your environments.
 
-The API and `tumultd report` make them too. Each report states the SHA-256
-of its PDF and the time it was built.
+`POST /api/reports/v2/generate` makes every report. `tumultd report` makes
+R4, R5 and R6 from the command line. It only reads the lake, so it works
+while the daemon runs. Each report states the SHA-256 of its PDF and the
+time it was built.
 
-Quick digests are listed newest first. Each digest shows one metric of the
-metrics folder of tumultd. When that folder is missing or holds no metric
-definition, the panel says so, and `GET /api/metrics` gives the same words
-in `notice`. To fix it, set `KRONIKA_METRICS_DIR` to the folder of your
-metric definitions, or start tumultd in the folder that holds `metrics/`.
+A user with environment scopes sees only the reports made for environments
+inside those scopes. A report made by a user with no scopes covers every
+environment, so a scoped user does not see it in the list, and its link is
+a 404. The same holds for the quick digests.
 
-R3, the game-day report of one run, shows the timeline of the spans of the
-run. A run stored only as its journal sent no trace, so its R3 says it has
-no timeline of its steps. It does not list the spans the daemon wrote
-while it stored the journal.
+#### Quick digests
+
+A digest shows the metrics of the metrics folder of tumultd
+(`KRONIKA_METRICS_DIR`) as an HTML page. The list shows them newest first.
+
+- **Make one now:** the page, or `POST /api/reports/generate` with
+  `{"metric": "<name>"}`. It shows one metric over all the data, and is
+  written as `manual_<metric>_<time>.html`.
+- **On a schedule:** set `KRONIKA_REPORT_INTERVAL`, such as `1h`. Each
+  interval, the daemon writes `report_<time>.html`: every metric over the
+  last interval, with a short summary when a language model answers. It
+  covers every environment.
+- **Without storing it:** `GET /report?metric=<name>` answers the digest of
+  one metric at once, and `tumultd report --metric <name>` prints it, or
+  writes it to `--out`.
+- Digests are files in the `reports` folder next to the lake. The API
+  serves each one at `/api/reports/<name>`.
+
+When the metrics folder is missing or holds no metric definition, the panel
+says so, and `GET /api/metrics` gives the same words in `notice`. To fix
+it, set `KRONIKA_METRICS_DIR` to the folder of your metric definitions, or
+start tumultd in the folder that holds `metrics/`.
+
+#### Executive digest (R1)
+
+The resilience of the company over a period, for the management body: the
+compliance score of the company and its change against the period before,
+how many experiments ran in the period, the open weaknesses and the issues
+fixed with their mean time to recover. Then the score trend, the score of
+each experiment, each domain of `org.yaml` and each target, what is
+tested, the open weaknesses and an outlook.
+
+- Request: `{"type": "executive-digest", "period": "7d"}`. The period is a
+  [time range](#time-ranges), 7 days by default.
+
+#### Game-day report (R3)
+
+One run in detail, for the team: a summary, the blast radius and safety
+checks, the timeline of its spans, the verdict of its hypothesis and
+objectives, the findings, the rollback and the configuration.
+
+- Request: `{"type": "game-day", "experiment_id": "<id>"}`, with the id of
+  a run on the Experiments page.
+- A run stored only as its journal sent no trace, so its R3 says it has
+  no timeline of its steps. It does not list the spans the daemon wrote
+  while it stored the journal.
 
 #### DR test report (R4)
 
@@ -978,10 +1041,10 @@ planned RPO that nothing measured is "not measured", never "met".
   such as a typo, is a 404: `target names no run, manual record or plan in
   your environments`. A target with runs but no DR test still gets its
   report, which says it has no DR test.
-- Command line, with the daemon stopped:
+- Command line, with the daemon running or not:
   `tumultd report --template dr-test --target ledger --out ledger.pdf`.
-  `--from` and `--to` take a day as `YYYY-MM-DD`, and `--format html`
-  writes the HTML. It prints the document id, the SHA-256 of the file and
+  `--from` and `--to` take a day as `YYYY-MM-DD`, `--environment` reads
+  one environment, and `--format html` writes the HTML. It prints the document id, the SHA-256 of the file and
   the time it was built. A target that nothing names fails with
   `unknown target "<name>": no run, manual record or plan names it`.
 
@@ -999,15 +1062,15 @@ owner and the reviewer to sign.
 
 - Request: `{"type": "dr-exercise", "record_id": "<id>"}`. The record must
   be a submitted or verified DR exercise in your environments.
-- Command line, with the daemon stopped:
+- Command line, with the daemon running or not:
   `tumultd report --template dr-exercise --record <id> --out drill.pdf`.
 
 #### Testing year report (R6)
 
 One critical or important function in one calendar year, for the
 management body (DORA Art. 13(5), RTS 2024/1774 Art. 25). The year runs
-from 1 January to 31 December, in UTC, and the report counts what
-`GET /api/dora?year=` counts.
+from 1 January to 31 December, in UTC, and the report counts what the
+DORA score counts for that year (the `year` parameter of `/api/dora`).
 
 ![A testing year report](../images/3.0/screenshots/report-testing-year.png)
 
@@ -1024,10 +1087,26 @@ from 1 January to 31 December, in UTC, and the report counts what
   Without `year` it is this year. A year that has not started is an error
   400, and a function that is not a critical or important function of the
   register in your environments is an error 404.
-- Command line, with the daemon stopped:
+- Command line, with the daemon running or not:
   `tumultd report --template testing-year --function cif-0001 --year 2025 --out year.pdf`.
 
 #### Evidence pack (R2)
+
+The pack is made for one framework: `dora`, `nis2`, `iso27001` or `soc2`,
+as in `{"type": "evidence-pack", "framework": "dora", "period": "30d"}`.
+Write `iso27001` with no dash here, though `tumult compliance` names it
+`iso-27001`. Only the DORA pack maps evidence to rows. The NIS2, ISO 27001
+and SOC 2 packs list a few clauses of the framework, each as `Unmapped`:
+no reviewed mapping holds evidence for them yet. PCI-DSS, ISO 22301 and
+Basel have no pack. See
+[the regulatory mapping](../regulatory-mapping.md#the-evidence-pack).
+
+A pack follows its period. Its test register, its independence count, its
+attestation appendix and its findings log list only the runs and records
+executed in the period. Each experiment shows its latest run in the period.
+The scope line of the pack says so. The traceability matrix is the DORA
+score at the end of the period, and the approval chain lists the requests
+made in the period.
 
 The DORA pack builds its traceability matrix from the DORA requirement
 registry, as the DORA score of `/api/dora` reads it. Each row is one
@@ -1092,6 +1171,9 @@ Route `/webhooks`, for admins. Sinks for run events.
 
 - **API:** `GET /api/webhooks`, `POST /api/webhooks`,
   `POST /api/webhooks/{id}/enable`, `POST /api/webhooks/{id}/delete`.
+- **What it sends:** one signed JSON `POST` for each run event. The body,
+  the event names and how to check the signature are in
+  [Webhooks](../operate/daemon-settings.md#webhooks).
 - **Addresses:** a webhook may not reach loopback, private or link-local
   addresses, and it does not follow redirects. See
   [Webhook addresses](../operate/daemon-settings.md#webhook-addresses).
@@ -1154,6 +1236,8 @@ says.
 - A new org file, for admins: `POST /api/org` checks it and puts it in
   force at once. See
   [Star Map data](../guides/star-map-data.md#check-a-file-and-load-it-at-once).
+- Every other route without a page, such as `GET /api/lake/status` and
+  `POST /api/risks/{id}/recommend`, is in the [HTTP API](http-api.md).
 
 ## Theme and small screens
 

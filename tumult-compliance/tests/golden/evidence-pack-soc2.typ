@@ -52,7 +52,7 @@
 = Scope and methodology
 
 
-This pack summarises the resilience testing evidence Tumult recorded for the SOC2 framework over the period 2026\-10\-21 – 2026\-11\-20; 5 experiments are on record. An automated experiment is a chaos or continuity test that Tumult ran. The outcome of a run is the status that run recorded; a manual exercise has the outcome of its verified record.
+This pack summarises the resilience testing evidence Tumult recorded for the SOC2 framework over the period 2026\-10\-21 – 2026\-11\-20; 5 experiments ran in the period. The test register, the independence count, the attestation appendix and the findings log list only the runs and records executed in the period, each experiment by its latest run in the period. An automated experiment is a chaos or continuity test that Tumult ran. The outcome of a run is the status that run recorded; a manual exercise has the outcome of its verified record.
 
 
 == Independence
@@ -208,19 +208,19 @@ The kind of each test, and the RTO and the RPO it planned and measured, in the o
   [Billing export resumes after a restart],
   [chaos],
   [2.0 s],
-  [0.0 s],
+  [not measured],
   [not set],
   [not measured],
   [Checkout survives a cache restart],
   [chaos],
   [2.0 s],
-  [0.0 s],
+  [not measured],
   [not set],
   [not measured],
   [Search answers after the loss of a node],
   [chaos],
   [2.0 s],
-  [0.0 s],
+  [not measured],
   [not set],
   [not measured],
   table.hline(stroke: 0.8pt + luma(140)),

@@ -56,7 +56,8 @@ fn a_run_asked_for_json_says_the_rest_on_stderr() {
 
     let stderr = String::from_utf8_lossy(&output.stderr);
     for lines in [
-        "Running experiment: Probe tolerance\nStatus: Completed\n",
+        "Running experiment: Probe tolerance\nWatching for recovery for at most 30 s\n\
+         Status: Completed\n",
         "Method steps: 2 executed\nHypothesis: met before, met after\n",
         "Journal written to: journal.toon\nJournal SHA-256: ",
     ] {

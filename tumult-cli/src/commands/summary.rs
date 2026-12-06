@@ -1,8 +1,8 @@
 //! What a run says about itself on stdout when it has ended: whether its
-//! steady state held, how its objectives came out, and what its load
-//! measured.
+//! steady state held, whether it came back while the run watched, how its
+//! objectives came out, and what its load measured.
 
-use tumult_core::types::{HypothesisResult, Journal, LoadResult, NfrState, NfrVerdict};
+use tumult_core::types::{HypothesisResult, Journal, LoadResult, NfrState, NfrVerdict, PostResult};
 
 use super::report::html::fmt::{latency, number, percent, rate};
 use super::report::html::measures::{must_be, observed, unmeasured};
@@ -16,10 +16,27 @@ pub(super) fn of_run(journal: &Journal) -> String {
             journal.steady_state_before.as_ref(),
             journal.steady_state_after.as_ref(),
         ),
+        journal
+            .post_result
+            .as_ref()
+            .map_or_else(String::new, recovery),
         objectives.map_or_else(String::new, |outcome| verdicts(&outcome.verdicts)),
         journal.load_result.as_ref().map_or_else(String::new, load),
     ]
     .concat()
+}
+
+/// The line of a watch for recovery that ended without it, with how long
+/// the run watched. A watch that saw the steady state come back has no
+/// line.
+fn recovery(post: &PostResult) -> String {
+    if post.full_recovery {
+        return String::new();
+    }
+    format!(
+        "Recovery: the steady state did not come back in the {:.1} s the run watched\n",
+        post.duration_s
+    )
 }
 
 fn hypothesis(before: Option<&HypothesisResult>, after: Option<&HypothesisResult>) -> String {

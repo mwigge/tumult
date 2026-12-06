@@ -109,8 +109,6 @@ Portfolio compliance score is good (85.0\/100). There is no earlier period to co
     #text(size: 7.5pt, fill: luma(100), tracking: 0.08em)[#smallcaps[Issues fixed]]
     #v(3pt)
     #text(size: 16pt, weight: "bold")[1 \/ 2]
-    #v(2pt)
-    #text(size: 8pt, fill: luma(100))[MTTR 0.0s]
   ],
 )
 
@@ -230,7 +228,7 @@ The portfolio score is the compliance score. Latest run of each experiment: pass
 == Issues discovered and fixed
 
 
-In the period 2026\-10\-21 – 2026\-11\-20, 2 experiment runs deviated or failed; 1 was later fixed (a later completed run of the same experiment — an intentionally simple, auditable heuristic). Mean time to recovery across runs reporting one: 0.0s.
+In the period 2026\-10\-21 – 2026\-11\-20, 2 experiment runs deviated or failed; 1 was later fixed (a later completed run of the same experiment — an intentionally simple, auditable heuristic).
 
 
 == Open weaknesses and decisions needed

@@ -118,6 +118,24 @@ Not covered: penetration testing (Req. 11.4) and segmentation testing
 | CC7.4, response to incidents | supporting | A controlled fault exercises the incident response programme | journal `method_results`, `rollback_results` |
 | CC7.2, monitoring for anomalies | supporting | Spans and metrics of the target during the fault | the lake, on the Traces and Metrics pages |
 
+## The evidence pack
+
+The evidence pack (R2) of the daemon is a report for an auditor. It
+covers four of the seven frameworks, with names of its own:
+
+| Framework | Name for R2 | What the pack holds |
+|---|---|---|
+| DORA | `dora` | A row for each paragraph of the requirement registry, with its evidence status and the runs and records behind it |
+| NIS2 | `nis2` | Two clauses, each `Unmapped` |
+| ISO 27001 | `iso27001`, with no dash | Four clauses, each `Unmapped` |
+| SOC 2 | `soc2` | Two clauses, each `Unmapped` |
+
+`Unmapped` means that no reviewed mapping holds evidence for the clause:
+the pack lists it so that an auditor can map it. The tables above are
+what `tumult compliance` counts, not what R2 maps. PCI-DSS, ISO 22301 and
+Basel have no pack. Every pack also lists the tests of its period. See
+[Evidence pack (R2)](reference/kronika-pages.md#evidence-pack-r2).
+
 ## Tag an experiment
 
 Add a `regulatory` block to the definition. A run copies it into its
@@ -139,8 +157,8 @@ regulatory:
 - Name a DORA requirement by its registry id, as the
   [DORA score](guides/dora-score.md#requirement-ids) does. `tumult
   validate` refuses a DORA id the registry does not know, and names the
-  nearest one. `tumult run` refuses it too, before the first step. The
-  daemon and the MCP server still run the file.
+  nearest one. `tumult run`, the MCP tools and the run queue of the
+  daemon refuse it too, before the first step.
 - The older forms still read as the same id: `DORA-Art24`,
   `DORA Art. 24(6)`, a bare `Art. 24(6)` when DORA is the only
   framework of the block, and the
@@ -188,10 +206,12 @@ when it read at least one journal, whatever the numbers say. It exits
 exist, or when the one journal file it names cannot be read.
 
 The MCP tool `tumult_compliance` prints the same lines. Its structured
-answer still has a `verdict` field, for clients that read it. That field
-is a word made from two thresholds: a pass rate of 0.95 and a recovery
-share of 0.90 for the top word, and 0.80 and 0.75 for the middle one.
-Read the numbers, not the word.
+answer has the same numbers: `passed`, `failed`, `no_evidence`,
+`pass_rate`, `recovered_within_target` of `recoveries_measured`,
+`recovery_compliance` and `recoveries_unmeasured`. It has no verdict. A
+folder with no journal it can read is a tool error, with the words of
+the command. Before 3.0.9 the answer had a `verdict` field. A client that
+read it gets no such field now.
 
 A GameDay has one threshold. `tumult gameday run` exits `0` when the
 GameDay score is 0.90 or more, and `1` below that. See

@@ -66,6 +66,9 @@ fn write_plugin(root: &Path, name: &str, actions: &[&str]) {
         toon_format::encode_default(&manifest).unwrap(),
     )
     .unwrap();
+    for action in actions {
+        std::fs::write(dir.join(format!("{action}.sh")), "true\n").unwrap();
+    }
 }
 
 fn now_ns() -> i64 {
@@ -108,8 +111,34 @@ fn lake(dir: &Path, runs: &[Run<'_>]) -> PathBuf {
 
 /// Store one passed run, today, whose step injected `plugin::action`.
 fn inject(lake: &Path, plugin: &str, action: &str) {
-    let mut journal =
-        tumult_lake::duckdb_store::sample_journal("run-injects", ExperimentStatus::Completed);
+    let provider = Provider::Script {
+        plugin: plugin.to_string(),
+        function: action.to_string(),
+        arguments: HashMap::new(),
+        timeout_s: None,
+    };
+    inject_with(lake, "run-injects", provider);
+}
+
+/// Store one passed run, today, for each fault of the native plugins.
+fn inject_every_native_fault(lake: &Path) {
+    let natives = tumult_exec::native_registry();
+    for plugin in natives.plugin_names() {
+        let executor = natives.get(plugin).unwrap();
+        for function in executor.functions() {
+            let provider = Provider::Native {
+                plugin: plugin.to_string(),
+                function: (*function).to_string(),
+                arguments: HashMap::new(),
+            };
+            inject_with(lake, &format!("run-{plugin}-{function}"), provider);
+        }
+    }
+}
+
+/// Store one passed run `id`, today, whose step injected with `provider`.
+fn inject_with(lake: &Path, id: &str, provider: Provider) {
+    let mut journal = tumult_lake::duckdb_store::sample_journal(id, ExperimentStatus::Completed);
     journal.experiment_title = "Injects an action".to_string();
     journal.started_at_ns = now_ns() - DAY_NS;
     journal.ended_at_ns = journal.started_at_ns + 60_000_000_000;
@@ -119,12 +148,7 @@ fn inject(lake: &Path, plugin: &str, action: &str) {
         method: vec![Activity {
             name: step,
             activity_type: ActivityType::Action,
-            provider: Provider::Script {
-                plugin: plugin.to_string(),
-                function: action.to_string(),
-                arguments: HashMap::new(),
-                timeout_s: None,
-            },
+            provider,
             ..Default::default()
         }],
         ..Default::default()
@@ -144,8 +168,16 @@ fn advice(path: &Path, change: impl FnOnce(&mut RecommendOptions)) -> Value {
     serde_json::from_str(&rendered).expect("JSON advice")
 }
 
-fn items(advice: &Value) -> &Vec<Value> {
-    advice["recommendations"].as_array().expect("an item list")
+/// The items of `advice`, but for those about a native plugin: the catalog
+/// always holds the native plugins of the runner.
+fn items(advice: &Value) -> Vec<&Value> {
+    let natives = tumult_exec::native_registry().plugin_names();
+    advice["recommendations"]
+        .as_array()
+        .expect("an item list")
+        .iter()
+        .filter(|item| !natives.iter().any(|native| item["subject"] == *native))
+        .collect()
 }
 
 fn kinds(advice: &Value) -> Vec<&str> {
@@ -183,7 +215,6 @@ fn a_deviated_run_gives_an_item_about_its_experiment() {
 
     assert_eq!(kinds(&advice), ["failing"], "{advice:#}");
     let item = &items(&advice)[0];
-    assert_eq!(item["rank"], 1, "{item:#}");
     assert_eq!(item["subject"], "Payments deviates", "{item:#}");
     let title = item["title"].as_str().unwrap();
     assert!(title.contains("Payments deviates"), "{title}");
@@ -242,10 +273,14 @@ fn a_store_whose_runs_are_recent_and_passed_has_no_item() {
             29,
         )],
     );
+    inject_every_native_fault(&path);
 
     let advice = advice(&path, |_| {});
 
-    assert!(items(&advice).is_empty(), "{advice:#}");
+    assert!(
+        advice["recommendations"].as_array().unwrap().is_empty(),
+        "{advice:#}"
+    );
     assert!(advice["draft_toon"].is_null(), "{advice:#}");
     let notes = advice["notes"].to_string();
     assert!(
@@ -407,8 +442,14 @@ fn items_rank_untested_actions_then_failures_then_stale_experiments() {
         ["coverage_gap", "failing", "stale"],
         "{advice:#}"
     );
-    let ranks: Vec<&Value> = items(&advice).iter().map(|item| &item["rank"]).collect();
-    assert_eq!(ranks, [1, 2, 3], "{advice:#}");
+    let ranks: Vec<u64> = advice["recommendations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|item| item["rank"].as_u64())
+        .collect();
+    let count = u64::try_from(ranks.len()).unwrap();
+    assert_eq!(ranks, (1..=count).collect::<Vec<_>>(), "{advice:#}");
 }
 
 #[test]

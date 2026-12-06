@@ -264,10 +264,11 @@ pub fn result(results: &[ActivityResult], name: &str) -> ActivityResult {
 }
 
 /// The error the binary ended with: the `error.message` of its last log
-/// line. Empty when it logged nothing.
+/// line. Empty when it logged nothing. A line for a person, such as the
+/// one that says the run watches for recovery, is not a log line.
 pub fn fatal_error(stderr: &[u8]) -> String {
     let text = String::from_utf8_lossy(stderr);
-    let Some(last) = text.lines().last() else {
+    let Some(last) = text.lines().rfind(|line| line.starts_with('{')) else {
         return String::new();
     };
     let log: serde_json::Value =

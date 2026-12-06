@@ -69,6 +69,31 @@ impl TestCa {
         }
     }
 
+    /// One self-signed certificate for `names` that is marked as a CA, as
+    /// `openssl req -x509` makes it by default. It is its own CA: `ca_pem`
+    /// and `cert_pem` are the same certificate.
+    ///
+    /// # Panics
+    ///
+    /// When the key or the certificate cannot be made, or a name is not a
+    /// valid host name or address.
+    #[must_use]
+    pub fn self_signed_marked_as_ca(names: &[&str]) -> Self {
+        let names: Vec<String> = names.iter().map(|name| (*name).to_string()).collect();
+        let mut params = CertificateParams::new(names).expect("certificate names");
+        params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        params
+            .distinguished_name
+            .push(DnType::CommonName, "tumult self-signed test server");
+        let key = KeyPair::generate().expect("a key");
+        let cert_pem = params.self_signed(&key).expect("a certificate").pem();
+        Self {
+            ca_pem: cert_pem.clone(),
+            cert_pem,
+            key_pem: key.serialize_pem(),
+        }
+    }
+
     /// Writes `ca.pem`, `tls.crt` and `tls.key` into `dir`.
     ///
     /// # Panics

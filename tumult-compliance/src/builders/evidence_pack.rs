@@ -74,16 +74,22 @@ const NOT_RECORDED: &str = "not recorded";
 const SHOWN_HASH_CHARS: usize = 12;
 
 /// The kind, the RTO and the RPO of each automated run of the register, by
-/// run id, with the columns of the lake view `dr_tests`.
-const RUN_OBJECTIVES_SQL: &str = "SELECT e.experiment_id AS id, e.test_kind AS kind, \
-     e.rto_target_s, coalesce(e.rto_measured_s, e.mttr_s) AS rto_measured_s, \
-     v.recovered, NOT e.impact_observed AS no_outage, e.rpo_target_s, e.rpo_measured_s \
-     FROM experiments AS e \
-     LEFT JOIN ( \
-         SELECT experiment_id, bool_and(recovered) AS recovered FROM nfr_verdicts \
-         WHERE kind = 'rto' AND nfr_id = 'rto' GROUP BY experiment_id \
-     ) AS v ON e.experiment_id = v.experiment_id \
-     WHERE list_contains(from_json(CAST($1 AS VARCHAR), '[\"VARCHAR\"]'), e.experiment_id)";
+/// run id, with the columns of the lake view `dr_tests`. The measured RTO
+/// is read by the rule of the lake for a recovery time.
+fn run_objectives_sql() -> String {
+    format!(
+        "SELECT e.experiment_id AS id, e.test_kind AS kind, \
+         e.rto_target_s, {} AS rto_measured_s, \
+         v.recovered, NOT e.impact_observed AS no_outage, e.rpo_target_s, e.rpo_measured_s \
+         FROM experiments AS e \
+         LEFT JOIN ( \
+             SELECT experiment_id, bool_and(recovered) AS recovered FROM nfr_verdicts \
+             WHERE kind = 'rto' AND nfr_id = 'rto' GROUP BY experiment_id \
+         ) AS v ON e.experiment_id = v.experiment_id \
+         WHERE list_contains(from_json(CAST($1 AS VARCHAR), '[\"VARCHAR\"]'), e.experiment_id)",
+        tumult_lake::measured_recovery_sql("coalesce(e.rto_measured_s, e.mttr_s)")
+    )
+}
 
 /// The evidence behind a row of the matrix: the best evidence of each
 /// function it binds, each named once, [`MOST_EVIDENCE`] at most. A row
@@ -357,7 +363,7 @@ fn run_objectives(reader: &Reader, ids: &[String]) -> Result<BTreeMap<String, Va
         return Ok(BTreeMap::new());
     }
     let rows = reader
-        .query_json_rows_bound(RUN_OBJECTIVES_SQL, &[SqlParam::text_list(ids)])
+        .query_json_rows_bound(&run_objectives_sql(), &[SqlParam::text_list(ids)])
         .map_err(|e| e.to_string())?;
     Ok(rows
         .into_iter()
@@ -507,11 +513,64 @@ fn references(row: &Value) -> String {
         })
 }
 
+/// Whether a run or a record executed at `at_ns` falls in the period
+/// `from_ns..=as_of_ns`. With no period, everything on record does.
+fn in_period(at_ns: Option<i64>, from_ns: Option<i64>, as_of_ns: i64) -> bool {
+    let Some(from) = from_ns else {
+        return true;
+    };
+    at_ns.is_some_and(|at| (from..=as_of_ns).contains(&at))
+}
+
+/// The scope line of the pack: the framework, the period and how many
+/// experiments the register lists. A pack of a period says that its
+/// register, independence count, appendix and findings follow the period.
+fn scope_line(framework: &str, from_ns: Option<i64>, as_of_ns: i64, tests: usize) -> String {
+    let what = "An automated experiment is a chaos or continuity test that Tumult ran. The \
+         outcome of a run is the status that run recorded; a manual exercise has the outcome \
+         of its verified record.";
+    let Some(from) = from_ns else {
+        let count = if tests == 0 {
+            ". No experiments are on record in the store".into()
+        } else {
+            format!(
+                "; {}",
+                counted(
+                    tests,
+                    "experiment is on record",
+                    "experiments are on record"
+                )
+            )
+        };
+        return format!(
+            "This pack summarises the resilience testing evidence Tumult recorded for the \
+             {framework} framework{count}. {what}"
+        );
+    };
+    let count = if tests == 0 {
+        "no experiment ran".into()
+    } else {
+        counted(tests, "experiment ran", "experiments ran")
+    };
+    format!(
+        "This pack summarises the resilience testing evidence Tumult recorded for the \
+         {framework} framework over the period {} – {}; {count} in the period. The test \
+         register, the independence count, the attestation appendix and the findings log list \
+         only the runs and records executed in the period, each experiment by its latest run \
+         in the period. {what}",
+        fmt_date(from),
+        fmt_date(as_of_ns),
+    )
+}
+
 /// Build the R2 evidence pack for `framework` ("dora" | "nis2" |
 /// "iso27001" | "soc2"). `envs` confines the scorecard, test register,
 /// approval chain and attestation appendix to the given environments
-/// (empty = unscoped). The DORA matrix is scored with the parameters and
-/// workloads of `house`, as `GET /api/dora` scores it, and the appendix
+/// (empty = unscoped). With a period, the register, the independence
+/// count, the attestation appendix and the findings log list only the runs
+/// and records executed in it. The DORA matrix is scored with the
+/// parameters and workloads of `house`, as `GET /api/dora` scores it, and
+/// the appendix
 /// gives the DR detail of a record of a type the house counts as DR.
 ///
 /// # Errors
@@ -538,7 +597,7 @@ pub fn build_evidence_pack(
     let as_of_ns = generated_at_ns;
     // The pack lists the experiments of the card, not its rollups, so no
     // org file weighs them.
-    let card = scoring::compute_scoped(
+    let mut card = scoring::compute_scoped(
         reader,
         &crate::org::OrgTree::empty(),
         as_of_ns,
@@ -546,6 +605,8 @@ pub fn build_evidence_pack(
         envs,
     )?;
     let from_ns = period_ns.map(|p| as_of_ns - p);
+    card.experiments
+        .retain(|e| in_period(e.last_run_ns, from_ns, as_of_ns));
 
     let seed = format!(
         "R2|{}|{key}|{period_ns:?}|{generated_at_ns}",
@@ -583,30 +644,11 @@ pub fn build_evidence_pack(
 
     let mut blocks = vec![
         Block::H1("Scope and methodology".into()),
-        Block::Paragraph(format!(
-            "This pack summarises the resilience testing evidence Tumult recorded \
-             for the {} framework{}{}. An automated experiment is a chaos or continuity \
-             test that Tumult ran. The outcome of a run is the status that run recorded; \
-             a manual exercise has the outcome of its verified record.",
-            key.to_uppercase(),
-            from_ns.map_or(String::new(), |f| format!(
-                " over the period {} – {}",
-                fmt_date(f),
-                fmt_date(as_of_ns)
-            )),
-            if card.experiments.is_empty() {
-                ". No experiments are on record in the store".into()
-            } else {
-                let on_record = card.experiments.len();
-                format!(
-                    "; {}",
-                    counted(
-                        on_record,
-                        "experiment is on record",
-                        "experiments are on record"
-                    )
-                )
-            },
+        Block::Paragraph(scope_line(
+            &key.to_uppercase(),
+            from_ns,
+            as_of_ns,
+            card.experiments.len(),
         )),
         Block::H2("Independence".into()),
     ];
@@ -636,7 +678,12 @@ pub fn build_evidence_pack(
 
     blocks.push(Block::H2("Test register".into()));
     if card.experiments.is_empty() {
-        blocks.push(Block::Paragraph("No experiments on record.".into()));
+        let none = if from_ns.is_some() {
+            "No experiments ran in the period."
+        } else {
+            "No experiments on record."
+        };
+        blocks.push(Block::Paragraph(none.into()));
     } else {
         blocks.push(Block::Table {
             headers: vec![
@@ -808,6 +855,13 @@ pub fn build_evidence_pack(
             binds.params(),
         )
         .map_err(|e| e.to_string())?;
+    let attested: Vec<&Value> = attested
+        .iter()
+        .filter(|row| {
+            let executed = row.get("executed_at_ns").and_then(Value::as_i64);
+            in_period(executed, from_ns, as_of_ns)
+        })
+        .collect();
     let dr_types = house.params.dr_exercise_types();
     if !attested.is_empty() {
         blocks.push(Block::H2("Manual attestation appendix".into()));
@@ -817,7 +871,7 @@ pub fn build_evidence_pack(
              are immutable once verified; corrections require a new record."
                 .into(),
         ));
-        for row in &attested {
+        for row in attested {
             let name = cell(row, "name").unwrap_or("unknown");
             blocks.push(Block::H3(format!(
                 "{} — {}",

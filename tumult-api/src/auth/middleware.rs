@@ -205,6 +205,7 @@ pub async fn auth_middleware(
                 req.extensions_mut().insert(principal);
                 return next.run(req).await;
             }
+            let by_token = token_hash.is_some();
             // Best-effort token usage stamp (never fails the request).
             if let (Some(hash), Some(ingest)) = (token_hash, state.ingest_handle().cloned()) {
                 let _ = ingest
@@ -214,7 +215,13 @@ pub async fn auth_middleware(
                     })))
                     .await;
             }
-            if principal.must_change && !PASSWORD_CHANGE_EXEMPT.contains(&path.as_str()) {
+            // The change of a one-time password is asked of the person who
+            // signs in. An API token the account holds keeps working: the
+            // bootstrap token of the first admin, which the probes use.
+            if principal.must_change
+                && !by_token
+                && !PASSWORD_CHANGE_EXEMPT.contains(&path.as_str())
+            {
                 return forbidden("password_change_required").into_response();
             }
             // A path that no route takes reads nothing: every signed-in

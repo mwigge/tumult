@@ -30,14 +30,25 @@ resilience.experiment                 root, from the runner
 │   ├── ssh.connect, ssh.execute      SSH targets
 │   └── k8s.pod.delete, k8s.node.drain,
 │       k8s.deployment.scale, k8s.networkpolicy.apply
+├── resilience.probe                  the recovery watch: one per probe read
 ├── resilience.hypothesis.after
 │   └── resilience.probe
 ├── resilience.rollback               one over all rollback steps
 │   └── resilience.action
-└── resilience.analytics.ingest       the journal into the lake
+└── resilience.analytics.ingest       the journal into a local lake
     ├── resilience.analytics.query
     └── resilience.analytics.export
 ```
+
+After the method, the runner watches for recovery: it reads the probes of
+the hypothesis on the recovery interval until they pass or the recovery
+window ends. Each read is a `resilience.probe` span right under the root.
+A hypothesis with no probe has no recovery watch.
+
+`resilience.analytics.ingest` is in the trace of the run only when the CLI
+writes a local lake. With `TUMULT_DAEMON_URL`, the daemon stores the
+journal, and its `resilience.analytics.ingest` span is in a trace of
+`tumultd`, not of the run.
 
 With a `load` block, `resilience.load` opens after the first hypothesis
 and ends before the second. The method steps and the probe samples of

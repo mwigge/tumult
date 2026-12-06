@@ -149,8 +149,10 @@ fn recommend_reads_a_deviated_run_and_a_stale_run_from_the_lake() {
 
     let advice = advice(dir.path(), &lake, &[]);
 
+    // The untested faults of the native plugins come first.
     let found: Vec<(&str, &str)> = items(&advice)
         .iter()
+        .filter(|item| item["kind"] != "coverage_gap")
         .map(|item| {
             (
                 item["kind"].as_str().unwrap_or("none"),
@@ -168,14 +170,13 @@ fn recommend_reads_a_deviated_run_and_a_stale_run_from_the_lake() {
         dir.path(),
         &["recommend", "--store-path", lake.to_str().unwrap()],
     );
-    assert!(
-        text.contains("1. Last run deviated: Payments deviates\n"),
-        "{text}"
-    );
-    assert!(
-        text.contains("2. No run for 40 days: Checkout soak\n"),
-        "{text}"
-    );
+    let deviated = text
+        .find(". Last run deviated: Payments deviates\n")
+        .unwrap_or_else(|| panic!("{text}"));
+    let stale = text
+        .find(". No run for 40 days: Checkout soak\n")
+        .unwrap_or_else(|| panic!("{text}"));
+    assert!(deviated < stale, "{text}");
     assert!(text.contains("   Next step: "), "{text}");
 }
 
@@ -220,9 +221,13 @@ fn the_drafts_of_recommend_pass_tumult_validate() {
         "first.toon",
         &items(&first_run)[0]["draft_toon"],
     );
-    assert_eq!(items(&gap)[0]["kind"], "coverage_gap", "{gap:#}");
-    assert_validates(dir.path(), "gap.toon", &items(&gap)[0]["draft_toon"]);
-    let draft = items(&gap)[0]["draft_toon"].as_str().unwrap();
+    let script_gap = items(&gap)
+        .iter()
+        .find(|item| item["subject"] == "ztest-plugin")
+        .unwrap_or_else(|| panic!("an item about ztest-plugin: {gap:#}"));
+    assert_eq!(script_gap["kind"], "coverage_gap", "{gap:#}");
+    assert_validates(dir.path(), "gap.toon", &script_gap["draft_toon"]);
+    let draft = script_gap["draft_toon"].as_str().unwrap();
     assert!(draft.contains("plugin: \"ztest-plugin\""), "{draft}");
     assert!(draft.contains("function: \"uncovered-action\""), "{draft}");
 }

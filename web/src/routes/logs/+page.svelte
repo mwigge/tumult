@@ -13,7 +13,7 @@
     import PageHeader from '#lib/components/PageHeader.svelte';
     import Panel from '#lib/components/Panel.svelte';
     import State from '#lib/components/State.svelte';
-    import { onRow } from '#lib/rows.js';
+    import { onRow, rowKeys } from '#lib/rows.js';
 
     const SEVERITIES = ['ERROR', 'WARN', 'INFO', 'DEBUG', 'TRACE'];
 
@@ -44,6 +44,9 @@
     let volume: LogVolume | null = $state(null);
     let error: string | null = $state(null);
     let expanded: number | null = $state(null);
+    // Times above 2^53 ns round in the browser, so two lines of one body can
+    // read as one time (tumultd logs its shutdown twice, 20 ns apart).
+    const keys = $derived(rowKeys<LogEntry>(rows ?? [], (row) => `${row.ts_ns} ${row.body}`));
 
     /** Open the row `i` under it, or close it when it is open. */
     function toggle(i: number) {
@@ -214,7 +217,7 @@
                 </tr>
             </thead>
             <tbody>
-                {#each rows as row, i (row.ts_ns + row.body)}
+                {#each rows as row, i (keys[i])}
                     <tr
                         class="clickable"
                         class:expanded={expanded === i}

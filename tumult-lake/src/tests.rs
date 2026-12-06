@@ -494,6 +494,184 @@ fn with_no_run_that_reports_a_recovery_time_the_mean_is_no_value_and_not_zero() 
     assert!(mean_recovery_time(&store).is_null(), "no run reports one");
 }
 
+/// The journal of a DR run of Tumult 3.0.3, as `examples/recorded` keeps
+/// it. Its probes saw no outage. It wrote a time to recovery of 0 s, as
+/// its measured RTO too, and judged its RTO of 30 s met on it.
+fn journal_of_3_0_3() -> tumult_core::types::Journal {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../examples/recorded/postgres-failover.journal.toon");
+    tumult_core::journal::read_journal(&path).unwrap()
+}
+
+/// A run of this version that measured a time to recovery of 4 s against
+/// an RTO of 10 s, with the verdict it wrote on it.
+fn journal_recovered_in_4_s(id: &str) -> tumult_core::types::Journal {
+    use tumult_core::types::{
+        NfrCriticality, NfrKind, NfrOperator, NfrState, NfrVerdict, ObjectiveOutcome, TestKind,
+    };
+    let mut journal = journal_measuring(id, Some(4.0));
+    journal.kind = TestKind::Dr;
+    journal.objectives = Some(ObjectiveOutcome {
+        rto_target_s: Some(10.0),
+        rto_measured_s: Some(4.0),
+        verdicts: vec![NfrVerdict {
+            nfr_id: "rto".into(),
+            kind: NfrKind::Rto,
+            metric: "recovery.mttr_s".into(),
+            operator: NfrOperator::Lte,
+            threshold: 10.0,
+            observed: Some(4.0),
+            state: NfrState::Met,
+            margin: Some(6.0),
+            criticality: NfrCriticality::Blocking,
+            recovered: Some(true),
+            reason: None,
+        }],
+        ..ObjectiveOutcome::default()
+    });
+    journal
+}
+
+#[test]
+fn a_recovery_of_0_s_from_tumult_3_0_3_is_no_measure_of_the_mean_or_of_its_run() {
+    let d = tempfile::TempDir::new().unwrap();
+    let store = Store::open(&d.path().join("kronika.duckdb")).unwrap();
+    let writer = store.writer().unwrap();
+    // A traced run of 3.0.3 put the same 0 s on its root span.
+    let root = SpanRow {
+        recovery_time_s: Some(0.0),
+        ..sample_span("traced-3.0.3")
+    };
+    writer.insert_spans(&[root]).unwrap();
+    for journal in [
+        journal_of_3_0_3(),
+        journal_measuring("journal-40", Some(40.0)),
+    ] {
+        assert!(writer.ingest_journal(&journal, None).unwrap());
+    }
+
+    assert_eq!(mean_recovery_time(&store), serde_json::json!(40.0));
+    let runs = store
+        .read_only()
+        .unwrap()
+        .query_json_rows(
+            "SELECT experiment_id, recovery_time_s FROM run_roots ORDER BY experiment_id",
+        )
+        .unwrap();
+    assert_eq!(
+        runs,
+        [
+            serde_json::json!({"experiment_id": "07869393-6435-451a-8686-2684fbe031de", "recovery_time_s": null}),
+            serde_json::json!({"experiment_id": "journal-40", "recovery_time_s": 40.0}),
+            serde_json::json!({"experiment_id": "traced-3.0.3", "recovery_time_s": null}),
+        ]
+    );
+}
+
+#[test]
+fn a_dr_run_of_tumult_3_0_3_with_a_recovery_of_0_s_is_a_dr_test_that_measured_nothing() {
+    let d = tempfile::TempDir::new().unwrap();
+    let store = Store::open(&d.path().join("kronika.duckdb")).unwrap();
+    let writer = store.writer().unwrap();
+    for journal in [journal_of_3_0_3(), journal_recovered_in_4_s("recovered")] {
+        assert!(writer.ingest_journal(&journal, None).unwrap());
+    }
+
+    let tests = store
+        .read_only()
+        .unwrap()
+        .query_json_rows(
+            "SELECT evidence_id, rto_target_s, rto_measured_s, recovered, verdict \
+             FROM dr_tests ORDER BY evidence_id",
+        )
+        .unwrap();
+    assert_eq!(
+        tests,
+        [
+            serde_json::json!({
+                "evidence_id": "07869393-6435-451a-8686-2684fbe031de",
+                "rto_target_s": 30.0,
+                "rto_measured_s": null,
+                "recovered": null,
+                "verdict": "not_measured",
+            }),
+            serde_json::json!({
+                "evidence_id": "recovered",
+                "rto_target_s": 10.0,
+                "rto_measured_s": 4.0,
+                "recovered": true,
+                "verdict": "met",
+            }),
+        ]
+    );
+}
+
+#[test]
+fn a_verdict_of_tumult_3_0_3_on_a_recovery_of_0_s_measured_nothing() {
+    let d = tempfile::TempDir::new().unwrap();
+    let store = Store::open(&d.path().join("kronika.duckdb")).unwrap();
+    let writer = store.writer().unwrap();
+    for journal in [journal_of_3_0_3(), journal_recovered_in_4_s("recovered")] {
+        assert!(writer.ingest_journal(&journal, None).unwrap());
+    }
+
+    let verdicts = store
+        .read_only()
+        .unwrap()
+        .query_json_rows(&format!(
+            "SELECT v.experiment_id, v.nfr_id, {} FROM nfr_verdicts AS v \
+             ORDER BY v.experiment_id, v.nfr_id",
+            crate::measured_verdict_sql("v")
+        ))
+        .unwrap();
+    let row = |id: &str, nfr: &str, observed, state: &str, margin| {
+        serde_json::json!({
+            "experiment_id": id, "nfr_id": nfr, "observed": observed,
+            "state": state, "margin": margin,
+        })
+    };
+    let old = "07869393-6435-451a-8686-2684fbe031de";
+    let null = serde_json::Value::Null;
+    assert_eq!(
+        verdicts,
+        [
+            row(
+                old,
+                "post-availability",
+                serde_json::json!(1.0),
+                "met",
+                serde_json::json!(0.099_999_999_999_999_98)
+            ),
+            row(old, "rto", null.clone(), "inconclusive", null),
+            row(
+                "recovered",
+                "rto",
+                serde_json::json!(4.0),
+                "met",
+                serde_json::json!(6.0)
+            ),
+        ]
+    );
+}
+
+#[test]
+fn the_rto_trend_counts_a_run_of_tumult_3_0_3_as_not_measured() {
+    let store = AnalyticsStore::in_memory().unwrap();
+    for journal in [journal_of_3_0_3(), journal_recovered_in_4_s("recovered")] {
+        assert!(store.ingest_journal(&journal).unwrap());
+    }
+
+    let trend = store.recovery_trend(RecoveryMetric::RtoMeasured).unwrap();
+
+    let points: Vec<(&str, f64)> = trend
+        .points
+        .iter()
+        .map(|p| (p.experiment_id.as_str(), p.value))
+        .collect();
+    assert_eq!(points, [("recovered", 4.0)]);
+    assert_eq!((trend.no_outage, trend.not_measured), (0, 1));
+}
+
 /// A reader that asks about the runs since a time reads the completion
 /// logs since then, and still one for each run.
 #[test]

@@ -1,10 +1,18 @@
 //! Test suite for the intelligence recommendation pipeline.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+use tumult_core::types::{Activity, Provider};
+use tumult_graph::{plugin_fault_id, TestedFaults};
+use tumult_plugin::catalog::FaultCatalog;
+use tumult_plugin::discovery::{DiscoveredPlugin, DiscoveryReport};
+use tumult_plugin::manifest::{ScriptAction, ScriptPluginManifest};
 
 use crate::advice::{advice, Advice};
-use crate::context::{build_context, heuristic_output};
-use crate::findings::{experiment_findings, Failing, Findings, Gap, Stale, StoredRun};
+use crate::context::{build_context, heuristic_output, RULES_NOTE};
+use crate::findings::{
+    coverage_gaps, experiment_findings, Failing, Findings, Gap, Stale, StoredRun,
+};
 use crate::model::parse_model_response;
 use crate::recommend::validate_draft;
 use crate::render::render_text;
@@ -98,14 +106,7 @@ fn heuristic_output_carries_the_goal_the_model_the_items_and_the_first_draft() {
     assert_eq!(output.recommendations[0].title, "Without a draft");
     assert_eq!(output.draft_toon.as_deref(), Some("title: second"));
     assert_eq!(output.draft_valid, None);
-    assert!(output
-        .notes
-        .iter()
-        .any(|note| note.contains("deterministic Tumult coverage")));
-    assert_eq!(
-        output.notes.last().map(String::as_str),
-        Some("A note of the advice")
-    );
+    assert_eq!(output.notes, [RULES_NOTE, "A note of the advice"]);
 }
 
 #[test]
@@ -196,24 +197,101 @@ fn an_unknown_ending_neither_passes_nor_fails_an_experiment() {
     assert!(stale.is_empty(), "{stale:?}");
 }
 
+/// A script plugin `name` in `root`: one script per `(action, text)`.
+fn script_plugin(root: &Path, name: &str, actions: &[(&str, &str)]) -> DiscoveredPlugin {
+    let folder = root.join(name);
+    std::fs::create_dir_all(&folder).unwrap();
+    for (action, text) in actions {
+        std::fs::write(folder.join(format!("{action}.sh")), text).unwrap();
+    }
+    DiscoveredPlugin {
+        root: folder,
+        manifest: ScriptPluginManifest {
+            name: name.to_string(),
+            version: "0.0.1".to_string(),
+            description: "a plugin of the test".to_string(),
+            actions: actions
+                .iter()
+                .map(|(action, _)| ScriptAction {
+                    name: (*action).to_string(),
+                    script: PathBuf::from(format!("{action}.sh")),
+                    description: "an action of the test".to_string(),
+                })
+                .collect(),
+            probes: vec![],
+        },
+    }
+}
+
+/// The gap of the first action of `script`.
+fn gap_of(script: &DiscoveredPlugin) -> Gap {
+    Gap {
+        plugin: script.manifest.name.clone(),
+        actions: vec![script.manifest.actions[0].name.clone()],
+        script: Some(script.clone()),
+    }
+}
+
+/// The advice over one run and `gaps`, drafts on.
+fn advice_of(gaps: Vec<Gap>) -> Advice {
+    advice(
+        &Findings {
+            runs: 1,
+            gaps,
+            ..Findings::default()
+        },
+        true,
+    )
+}
+
+/// The arguments of a script step, by name.
+fn arguments_of(step: &Activity) -> Vec<(String, serde_json::Value)> {
+    let Provider::Script { arguments, .. } = &step.provider else {
+        panic!("a script step: {step:?}");
+    };
+    let mut pairs: Vec<(String, serde_json::Value)> = arguments
+        .iter()
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    pairs.sort_by(|a, b| a.0.cmp(&b.0));
+    pairs
+}
+
 #[test]
-fn the_next_step_of_a_gap_names_the_arguments_its_action_needs() {
-    let findings = Findings {
-        runs: 1,
-        gaps: vec![
-            Gap {
-                plugin: "tumult-network".to_string(),
-                actions: vec!["add-latency".to_string()],
-            },
-            Gap {
-                plugin: "ztest-plugin".to_string(),
-                actions: vec!["one".to_string(), "two".to_string()],
-            },
-        ],
-        ..Findings::default()
+fn the_next_step_of_a_gap_names_the_arguments_its_script_reads() {
+    let root = tempfile::tempdir().unwrap();
+    let needs = script_plugin(
+        root.path(),
+        "needs",
+        &[(
+            "go",
+            "#   TUMULT_PORT - port\nX=\"${TUMULT_HOST:?}\" Y=\"${TUMULT_KEY:?}\"\n",
+        )],
+    );
+    let defaults = script_plugin(
+        root.path(),
+        "defaults",
+        &[(
+            "go",
+            "X=\"${TUMULT_IFACE:-eth0}\" Y=\"${TUMULT_DELAY_MS:-1}\"\n",
+        )],
+    );
+    let nothing = script_plugin(root.path(), "nothing", &[("go", "true\n")]);
+    let unreadable = script_plugin(root.path(), "unreadable", &[("go", "true\n")]);
+    std::fs::remove_file(unreadable.root.join("go.sh")).unwrap();
+    let native = Gap {
+        plugin: "tumult-kubernetes".to_string(),
+        actions: vec!["delete_pod".to_string()],
+        script: None,
     };
 
-    let advice = advice(&findings, true);
+    let advice = advice_of(vec![
+        gap_of(&needs),
+        gap_of(&defaults),
+        gap_of(&nothing),
+        gap_of(&unreadable),
+        native,
+    ]);
 
     let steps: Vec<&str> = advice
         .items
@@ -223,17 +301,187 @@ fn the_next_step_of_a_gap_names_the_arguments_its_action_needs() {
     assert_eq!(
         steps,
         [
-            "Write an experiment that injects tumult-network add-latency, set its target and \
-             delay_ms, check it with `tumult validate`, then run it with `tumult run`.",
-            "Write an experiment that injects ztest-plugin one, set its target, check it with \
-             `tumult validate`, then run it with `tumult run`.",
+            "Write an experiment that injects needs go. Its script runs on the host that runs \
+             tumult and reads port, host, key. Set host, key: the draft gives each the value \
+             demo-target. Check it with `tumult validate`, then run it with `tumult run`.",
+            "Write an experiment that injects defaults go. Its script runs on the host that runs \
+             tumult and reads iface, delay_ms. With none set, it uses the defaults of the \
+             script. Check it with `tumult validate`, then run it with `tumult run`.",
+            "Write an experiment that injects nothing go. Its script runs on the host that runs \
+             tumult and reads no argument. Check it with `tumult validate`, then run it with \
+             `tumult run`.",
+            "Write an experiment that injects unreadable go. Its script could not be read, so \
+             this names no argument. Check it with `tumult validate`, then run it with \
+             `tumult run`.",
+            "Write an experiment that injects tumult-kubernetes delete_pod with a native step. \
+             A native plugin lists no arguments: its page in the plugin docs names them. Check \
+             it with `tumult validate`, then run it with `tumult run`.",
         ]
     );
+}
+
+#[test]
+fn a_draft_sets_the_arguments_its_script_needs_and_no_target() {
+    let root = tempfile::tempdir().unwrap();
+    let needs = script_plugin(
+        root.path(),
+        "needs",
+        &[(
+            "go",
+            "X=\"${TUMULT_HOST:?}\" Y=\"${TUMULT_PORT:-1}\" Z=\"${TUMULT_TARGET:-}\"\n",
+        )],
+    );
+
+    let advice = advice_of(vec![gap_of(&needs)]);
+
     let draft = advice.items[0].draft_toon.as_deref().expect("a draft");
     let experiment = tumult_core::engine::parse_experiment(draft).expect("the draft parses");
     tumult_core::engine::validate_experiment(&experiment).expect("the draft validates");
-    assert_eq!(experiment.method[0].name, "add-latency");
+    assert_eq!(experiment.method[0].name, "go");
+    assert_eq!(
+        arguments_of(&experiment.method[0]),
+        [("host".to_string(), serde_json::json!("demo-target"))]
+    );
+    assert!(experiment.rollbacks.is_empty(), "{experiment:?}");
+}
+
+#[test]
+fn a_draft_rollback_sets_what_its_script_needs_and_what_the_method_set() {
+    let root = tempfile::tempdir().unwrap();
+    let network = script_plugin(
+        root.path(),
+        "tumult-network",
+        &[
+            (
+                "add-latency",
+                "X=\"${TUMULT_IFACE:?}\" Y=\"${TUMULT_DELAY_MS:-1}\"\n",
+            ),
+            (
+                "reset-tc",
+                "X=\"${TUMULT_IFACE:-eth0}\" Y=\"${TUMULT_TOKEN:?}\" Z=\"${TUMULT_OTHER:-x}\"\n",
+            ),
+        ],
+    );
+
+    let advice = advice_of(vec![gap_of(&network)]);
+
+    let draft = advice.items[0].draft_toon.as_deref().expect("a draft");
+    let experiment = tumult_core::engine::parse_experiment(draft).expect("the draft parses");
+    assert_eq!(experiment.rollbacks.len(), 1, "{experiment:?}");
     assert_eq!(experiment.rollbacks[0].name, "reset-tc");
+    assert_eq!(
+        arguments_of(&experiment.rollbacks[0]),
+        [
+            ("iface".to_string(), serde_json::json!("demo-target")),
+            ("token".to_string(), serde_json::json!("demo-target")),
+        ]
+    );
+}
+
+#[test]
+fn a_draft_leaves_out_a_rollback_its_plugin_does_not_list() {
+    let root = tempfile::tempdir().unwrap();
+    let containers = script_plugin(
+        root.path(),
+        "tumult-containers",
+        &[("stop-container", "X=\"${TUMULT_CONTAINER_ID:?}\"\n")],
+    );
+
+    let advice = advice_of(vec![gap_of(&containers)]);
+
+    let draft = advice.items[0].draft_toon.as_deref().expect("a draft");
+    let experiment = tumult_core::engine::parse_experiment(draft).expect("the draft parses");
+    assert_eq!(experiment.method[0].name, "stop-container");
+    assert!(experiment.rollbacks.is_empty(), "{experiment:?}");
+}
+
+#[test]
+fn a_rollback_whose_script_cannot_be_read_leaves_the_draft_out_and_says_why() {
+    let root = tempfile::tempdir().unwrap();
+    let network = script_plugin(
+        root.path(),
+        "tumult-network",
+        &[("add-latency", "true\n"), ("reset-tc", "true\n")],
+    );
+    std::fs::remove_file(network.root.join("reset-tc.sh")).unwrap();
+
+    let advice = advice_of(vec![gap_of(&network)]);
+
+    assert!(advice.items[0].draft_toon.is_none(), "{advice:?}");
+    assert!(
+        advice.notes[0].starts_with("No draft for tumult-network: its script ")
+            && advice.notes[0].contains("reset-tc.sh could not be read"),
+        "{:?}",
+        advice.notes
+    );
+}
+
+#[test]
+fn a_native_gap_has_no_draft_and_a_note_says_why() {
+    let native = Gap {
+        plugin: "tumult-kubernetes".to_string(),
+        actions: vec!["delete_pod".to_string()],
+        script: None,
+    };
+
+    let advice = advice_of(vec![native]);
+
+    assert!(advice.items[0].draft_toon.is_none(), "{advice:?}");
+    assert_eq!(
+        advice.notes,
+        [
+            "No draft for tumult-kubernetes: a native plugin lists no arguments, so a draft \
+          could not name its target"
+        ]
+    );
+}
+
+#[test]
+fn the_hint_of_the_catalog_is_a_note_of_the_advice() {
+    let findings = Findings {
+        catalog_hint: Some("hint: no script plugin found in here".to_string()),
+        ..Findings::default()
+    };
+
+    let advice = advice(&findings, false);
+
+    assert_eq!(advice.notes, ["hint: no script plugin found in here"]);
+}
+
+#[test]
+fn the_gaps_hold_the_untested_faults_of_script_and_native_plugins() {
+    let root = tempfile::tempdir().unwrap();
+    let script = script_plugin(
+        root.path(),
+        "aaa-script",
+        &[("one", "true\n"), ("two", "true\n"), ("three", "true\n")],
+    );
+    let catalog = FaultCatalog::new(
+        DiscoveryReport {
+            plugins: vec![script.clone()],
+            warnings: vec![],
+        },
+        vec![root.path().to_path_buf()],
+        tumult_exec::native_registry(),
+    );
+    let tested = TestedFaults::from_fault_ids([plugin_fault_id("aaa-script", "two")]);
+
+    let gaps = coverage_gaps(&catalog, &[script], &tested);
+
+    let script_gap = gaps.iter().find(|g| g.plugin == "aaa-script").unwrap();
+    assert_eq!(script_gap.actions, ["one", "three"]);
+    assert!(script_gap.script.is_some());
+    let kubernetes = gaps
+        .iter()
+        .find(|g| g.plugin == "tumult-kubernetes")
+        .unwrap();
+    assert!(kubernetes.script.is_none());
+    assert!(kubernetes.actions.contains(&"delete_pod".to_string()));
+    assert!(!kubernetes.actions.contains(&"pod_is_ready".to_string()));
+    let sizes: Vec<usize> = gaps.iter().map(|g| g.actions.len()).collect();
+    let mut sorted = sizes.clone();
+    sorted.sort_by(|a, b| b.cmp(a));
+    assert_eq!(sizes, sorted, "the most untested first");
 }
 
 fn stored_run(title: &str, status: &str, started_at_ns: i64) -> StoredRun {

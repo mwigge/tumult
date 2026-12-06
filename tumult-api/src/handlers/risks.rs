@@ -93,12 +93,14 @@ fn in_list(ids: &[String], binds: &mut Binds) -> String {
         .join(", ")
 }
 
-/// The kinds and recovery targets of the automated runs `ids`.
+/// The kinds and recovery targets of the automated runs `ids`. The
+/// measured RTO is read by the rule of the lake for a recovery time.
 fn automated_kinds_sql(ids: &[String]) -> Bound {
     let mut binds = Binds::new();
     let sql = format!(
-        "SELECT experiment_id, test_kind, rto_target_s, rto_measured_s, rpo_target_s, \
+        "SELECT experiment_id, test_kind, rto_target_s, {} AS rto_measured_s, rpo_target_s, \
          rpo_measured_s FROM experiments WHERE experiment_id IN ({})",
+        tumult_lake::measured_recovery_sql("rto_measured_s"),
         in_list(ids, &mut binds)
     );
     Bound { sql, binds }
@@ -115,12 +117,14 @@ fn manual_kinds_sql(ids: &[String]) -> Bound {
     Bound { sql, binds }
 }
 
-/// The objective verdicts of the runs `ids`.
+/// The objective verdicts of the runs `ids`, their numbers read by the
+/// rule of the lake for a recovery time.
 fn verdicts_sql(ids: &[String]) -> Bound {
     let mut binds = Binds::new();
     let sql = format!(
-        "SELECT experiment_id, nfr_id, kind, state, criticality, threshold, observed, margin, \
-         recovered FROM nfr_verdicts WHERE experiment_id IN ({}) ORDER BY nfr_id",
+        "SELECT v.experiment_id, v.nfr_id, v.kind, {}, v.criticality, v.threshold, \
+         v.recovered FROM nfr_verdicts AS v WHERE v.experiment_id IN ({}) ORDER BY v.nfr_id",
+        tumult_lake::measured_verdict_sql("v"),
         in_list(ids, &mut binds)
     );
     Bound { sql, binds }
@@ -512,6 +516,12 @@ pub(crate) struct NfrCell {
     threshold: f64,
     observed: Option<f64>,
     margin: Option<f64>,
+    /// Whether the run recovered, as the lake keeps it. `false` on the RTO
+    /// verdict of a run that did not recover: `observed` is then the time
+    /// it watched, a lower bound. Left out when the verdict measured no
+    /// recovery.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recovered: Option<bool>,
 }
 
 fn nfr_cells(inputs: &Inputs) -> Vec<NfrCell> {
@@ -531,6 +541,7 @@ fn nfr_cells(inputs: &Inputs) -> Vec<NfrCell> {
                     threshold: v.threshold,
                     observed: v.observed,
                     margin: v.margin,
+                    recovered: v.recovered,
                 })
             })
         })

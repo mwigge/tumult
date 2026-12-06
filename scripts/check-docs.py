@@ -309,6 +309,88 @@ def check_mermaid_accessibility(errors: list[str]) -> None:
                 fail(errors, path, "Mermaid diagram is missing accDescr")
 
 
+API_PAGE = "docs/reference/http-api.md"
+ROUTE_TABLE = "tumult-api/src/auth/route_table.rs"
+ROUTE = re.compile(
+    r'\(\s*"(GET|POST|PUT|PATCH|DELETE)",\s*"([^"]+)",\s*Role::(\w+),?\s*\)'
+)
+API_ROW = re.compile(r"^\| `(GET|POST|PUT|PATCH|DELETE) (/[^`]*)` \| (\w+) \|", re.M)
+SETTINGS_PAGE = "docs/operate/daemon-settings.md"
+ENTITY_PAGE = "docs/guides/entity-events.md"
+TELEMETRY_PAGE = "docs/guides/telemetry-reference.md"
+# Settings of one area that a page of their own lists in full.
+SETTING_PAGES = {
+    "KRONIKA_OTAP_": TELEMETRY_PAGE,
+    "KRONIKA_GRPC_": TELEMETRY_PAGE,
+    "KRONIKA_ENTITY_": ENTITY_PAGE,
+}
+SETTING = re.compile(r'"((?:KRONIKA|TUMULTD)_[A-Z0-9_]+)"')
+DOC_SETTING = re.compile(r"`((?:KRONIKA|TUMULTD)_[A-Z0-9_]+)`")
+METRIC = re.compile(r'"(tumultd_[a-z0-9_]+)"')
+
+
+def read(root: Path, name: str) -> str:
+    path = root / name
+    return path.read_text(encoding="utf-8") if path.is_file() else ""
+
+
+def check_api_reference(errors: list[str], root: Path = ROOT) -> None:
+    """Every route of the route table is a row of the HTTP API page with its
+    role, and every row of the page is a route of the table."""
+    table = {
+        (method, path): role.lower()
+        for method, path, role in ROUTE.findall(read(root, ROUTE_TABLE))
+    }
+    rows = {
+        (method, path): role
+        for method, path, role in API_ROW.findall(read(root, API_PAGE))
+    }
+    for (method, path), role in sorted(table.items()):
+        if (method, path) not in rows:
+            errors.append(f"{API_PAGE}: no row for {method} {path}")
+        elif rows[(method, path)] != role:
+            errors.append(
+                f"{API_PAGE}: {method} {path} needs the {role} role, "
+                f"the page says {rows[(method, path)]}"
+            )
+    for method, path in sorted(rows.keys() - table.keys()):
+        errors.append(f"{API_PAGE}: {method} {path} is not in {ROUTE_TABLE}")
+
+
+def code_names(root: Path, pattern: re.Pattern[str], prefix: str = "") -> set[str]:
+    """The names `pattern` finds in the Rust files under `prefix`."""
+    names: set[str] = set()
+    for name in repository_files(root):
+        if name.endswith(".rs") and name.startswith(prefix):
+            names.update(pattern.findall(read(root, name)))
+    return names
+
+
+def check_daemon_settings(errors: list[str], root: Path = ROOT) -> None:
+    """Every `KRONIKA_*` and `TUMULTD_*` setting the code reads is named on
+    the daemon settings page, or on the page of its area. Every one the
+    settings page names is read by the code."""
+    names = code_names(root, SETTING)
+    for name in sorted(names):
+        page = next(
+            (page for start, page in SETTING_PAGES.items() if name.startswith(start)),
+            SETTINGS_PAGE,
+        )
+        if f"`{name}`" not in read(root, page):
+            errors.append(f"{page}: does not name {name}, a setting the code reads")
+    for name in sorted(set(DOC_SETTING.findall(read(root, SETTINGS_PAGE))) - names):
+        errors.append(f"{SETTINGS_PAGE}: names {name}, which no code reads")
+
+
+def check_daemon_metrics(errors: list[str], root: Path = ROOT) -> None:
+    """Every `tumultd_*` metric of the daemon is named on the daemon
+    settings page, or on the entity events page for `tumultd_entity_*`."""
+    for name in sorted(code_names(root, METRIC, "tumult-ingest/src/")):
+        page = ENTITY_PAGE if name.startswith("tumultd_entity_") else SETTINGS_PAGE
+        if f"`{name}`" not in read(root, page):
+            errors.append(f"{page}: does not name the metric {name}")
+
+
 def main() -> int:
     errors: list[str] = []
     check_links(errors)
@@ -321,6 +403,9 @@ def main() -> int:
     check_mermaid_accessibility(errors)
     check_anchors(errors)
     check_repo_paths(errors)
+    check_api_reference(errors)
+    check_daemon_settings(errors)
+    check_daemon_metrics(errors)
     if errors:
         print("Documentation checks failed:", file=sys.stderr)
         for error in errors:
@@ -328,7 +413,7 @@ def main() -> int:
         return 1
     print(
         "Documentation checks passed: local links and anchors, repository paths,"
-        " 27-post index, and MCP inventory."
+        " 27-post index, MCP inventory, API routes, daemon settings and metrics."
     )
     return 0
 

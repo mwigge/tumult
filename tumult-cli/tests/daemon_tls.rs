@@ -36,11 +36,15 @@ struct TlsDaemon {
 impl TlsDaemon {
     /// A daemon whose certificate names `names` and nothing else.
     fn start(names: &[&str]) -> Self {
+        Self::start_with(TestCa::new(names))
+    }
+
+    /// A daemon that serves the certificate of `ca`.
+    fn start_with(ca: TestCa) -> Self {
         // The test binary links both rustls providers; the daemon uses
         // aws-lc-rs, as tumultd does.
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let dir = tempfile::tempdir().expect("temp dir");
-        let ca = TestCa::new(names);
         let files = ca.write_to(dir.path());
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
@@ -296,6 +300,26 @@ fn a_daemon_certificate_from_an_unknown_ca_is_refused_with_the_reason() {
         "{why}"
     );
     assert!(why.contains("TUMULT_DAEMON_CA_FILE"), "{why}");
+    assert!(!daemon.saw("/api/gate/lab-target"));
+}
+
+#[test]
+fn a_self_signed_daemon_certificate_marked_as_a_ca_is_refused_with_the_fix() {
+    let daemon = TlsDaemon::start_with(TestCa::self_signed_marked_as_ca(&["127.0.0.1"]));
+    let lab = Lab::with_state("ok");
+
+    let output = tumult(
+        &lab,
+        &daemon,
+        Some(&daemon.ca_file()),
+        &["gate", "lab-target"],
+    );
+
+    let why = stderr(&output);
+    assert_ne!(output.status.code(), Some(0), "{why}");
+    assert!(why.contains("CaUsedAsEndEntity"), "{why}");
+    assert!(why.contains("is marked as a CA"), "{why}");
+    assert!(why.contains("basicConstraints=critical,CA:FALSE"), "{why}");
     assert!(!daemon.saw("/api/gate/lab-target"));
 }
 

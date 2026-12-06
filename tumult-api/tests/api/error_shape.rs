@@ -217,7 +217,7 @@ fn refused_requests() -> Vec<Refused> {
             method: "POST",
             path: "/api/users/x/scopes",
             content_type: "application/json",
-            body: json_body(r#"{"env_scopes":[]}"#),
+            body: json_body(r#"{}"#),
             status: 422,
             names: "environments",
         },

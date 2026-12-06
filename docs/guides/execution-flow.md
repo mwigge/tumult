@@ -33,7 +33,8 @@ from the CLI, the MCP server and the daemon.
 6. **Measure recovery.** Right after the method, before any cleanup, the
    probes are sampled until they all pass, for at most 30 seconds. The
    [recovery window](objectives.md#set-the-recovery-window) of the file
-   can change that.
+   can change that. `tumult run` says on stderr when the watch starts, and
+   its summary says when the steady state did not come back.
 7. **Steady state again.** The load stops. Each objective gets a verdict,
    then the probes must hold once more.
 8. **Status and rollback.** Tumult sets the status, then runs the rollbacks
@@ -76,7 +77,7 @@ when the plugin is gone, and the error is on the run of that fire.
 | `completed` | Nothing went wrong. |
 | `deviated` | After the method the steady state did not hold, a probe of the method did not hold, a blocking objective was breached, or the load missed its thresholds. |
 | `aborted` | The steady state did not hold before the method. No fault ran. |
-| `failed` | An action failed, or the load did not start or left no result. |
+| `failed` | An action failed, or the load did not start or left no result. A failed action does not stop the method: the steps after it still run. |
 | `halted` | A guard breached while the fault was on. |
 | `interrupted` | You stopped the run. |
 
@@ -147,8 +148,9 @@ flowchart TD
     run -.->|OTEL_EXPORTER_OTLP_ENDPOINT| otlp[tumultd or a collector]
 ```
 
-- The CLI writes `journal.toon` (`--journal-path` sets another name), then
-  imports it into the lake. `--no-ingest` skips the import.
+- The CLI writes `journal.toon` (`--journal-path` sets another name and
+  makes its folders), then imports it into the lake. `--no-ingest` skips
+  the import. A journal that is there is replaced only with `--force`.
 - With `TUMULT_DAEMON_URL` set, the daemon does the import. Without it, the
   CLI opens the lake file itself (`TUMULT_LAKE_PATH`, by default
   `~/.tumult/lake.duckdb`).

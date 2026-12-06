@@ -113,9 +113,17 @@ fn a_run_whose_target_stays_down_says_that_its_steady_state_was_not_met_after() 
             &printed,
             "Deviated",
             "Method steps: 1 executed\nRollbacks: 1 executed\n",
-            "Hypothesis: met before, not met after\n",
+            &format!("Hypothesis: met before, not met after\n{}", not_back(&lab)),
         )
     );
+}
+
+/// The line of a run whose steady state did not come back while it
+/// watched, with how long the run of the lab watched.
+fn not_back(lab: &Lab) -> String {
+    let journal = tumult_core::journal::read_journal(&lab.path("journal.toon")).expect("journal");
+    let watched = journal.post_result.expect("a watch").duration_s;
+    format!("Recovery: the steady state did not come back in the {watched:.1} s the run watched\n")
 }
 
 /// `value` as the summary writes a number: three decimals at most.
@@ -145,10 +153,11 @@ fn a_run_whose_target_never_came_back_says_its_rto_was_breached_and_not_recovere
             "Deviated",
             "Method steps: 1 executed\nRollbacks: 1 executed\n",
             &format!(
-                "Hypothesis: met before, not met after\n\
+                "Hypothesis: met before, not met after\n{not_back}\
                  Objectives: 0 met, 1 breached, 0 inconclusive\n\
                  \x20 breached: rto: recovery.mttr_s must be at most 30, \
-                 observed at least {watched}, not recovered\n"
+                 observed at least {watched}, not recovered\n",
+                not_back = not_back(&lab)
             ),
         )
     );

@@ -5,7 +5,7 @@ use rust_mcp_sdk::macros;
 /// Arguments for the `tumult_fault_catalog` tool (takes none).
 #[macros::mcp_tool(
     name = "tumult_fault_catalog",
-    description = "Return the live fault catalog derived from the installed plugins: fault domains (Network, Database, Resource, State, Process, Container, Time, …), each with their actions/probes and documented arguments. Structured content is {action_count, domains:[{domain, label, actions:[{plugin, name, description, kind, args:[{name, required, description}]}]}]}.",
+    description = "Return the live fault catalog derived from the installed plugins: fault domains (Network, Database, Resource, State, Process, Container, Time, …), each with their actions/probes and the arguments each script reads. Structured content is {action_count, domains:[{domain, label, actions:[{plugin, name, description, kind, args:[{name, required, description}]}]}]}.",
     read_only_hint = true,
     idempotent_hint = true,
     open_world_hint = false
