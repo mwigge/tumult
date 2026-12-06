@@ -62,7 +62,7 @@ test('a TLPT is recorded with its remediation plan and a retest, and signed off'
         await page.getByRole('button', { name: 'Save draft' }).click();
         await expect(
             page.getByText(
-                "framework_refs: 'dora.art26.2' is not a requirement id of the DORA registry; did you mean 'dora.art26.1'?",
+                "framework_refs: 'dora.art26.2' is not a requirement id of the DORA registry; did you mean 'dora.art26'?",
             ),
         ).toBeVisible();
     });

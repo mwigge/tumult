@@ -257,7 +257,7 @@ async fn a_draft_takes_the_tlpt_block_the_severities_and_the_tester_as_the_api_d
         .unwrap();
     assert_eq!(result.is_error, Some(true));
     assert!(
-        result_text(&result).contains("did you mean 'dora.art24.1'?"),
+        result_text(&result).contains("did you mean 'dora.art24'?"),
         "{}",
         result_text(&result)
     );

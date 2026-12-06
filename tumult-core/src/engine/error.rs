@@ -116,6 +116,13 @@ pub enum EngineError {
     /// RTS 2024/1774.
     #[error("regulatory scenario: {0}")]
     UnknownScenario(crate::compliance::UnknownScenario),
+    /// A `compliance_maps` id of a game day experiment names a DORA
+    /// requirement the registry does not know.
+    #[error("experiment {path}: compliance_maps: {source}")]
+    UnknownComplianceMap {
+        path: String,
+        source: crate::compliance::UnknownRequirement,
+    },
     /// The regulatory block is malformed (see `reason`).
     #[error("regulatory.{reason}")]
     RegulatoryInvalid { reason: String },
