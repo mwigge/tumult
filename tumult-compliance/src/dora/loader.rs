@@ -427,6 +427,7 @@ fn runs_sql(as_of_ns: i64, envs: &[String]) -> Bound {
     let scope = scope::and(scope::in_list("s.target_environment", envs, &mut binds));
     let status = tumult_lake::run_outcome_sql("s", "l");
     let completions = tumult_lake::run_completion_join_sql("s", "l", None);
+    let rto_measured = tumult_lake::measured_recovery_sql("e.rto_measured_s");
     let sql = format!(
         "SELECT COALESCE(s.experiment_id, s.span_id) AS id, s.experiment_name AS name, \
          s.ts_ns AS ts, s.target_system AS system, s.target_environment AS env, \
@@ -437,7 +438,7 @@ fn runs_sql(as_of_ns: i64, envs: &[String]) -> Bound {
          COALESCE(e.test_kind, s.span_attrs['resilience.test.kind']) AS kind, \
          {status} AS status, \
          e.rto_target_s AS rto_target_s, e.rpo_target_s AS rpo_target_s, \
-         COALESCE(e.rto_measured_s, s.recovery_time_s) AS rto_measured_s, \
+         COALESCE({rto_measured}, s.recovery_time_s) AS rto_measured_s, \
          e.rpo_measured_s AS rpo_measured_s, {UNRECOVERED_SQL} AS unrecovered, \
          from_json(e.dora_scenarios, '[\"VARCHAR\"]') AS scenarios \
          FROM run_roots s {completions} \
@@ -2214,6 +2215,44 @@ functions:
             ]
         );
         assert_eq!(rows("dora.art12.7"), [("r-lossy".to_string(), failed)]);
+    }
+
+    /// A DR run of Tumult 3.0.3 wrote a recovery of 0 s for a run whose
+    /// probes saw no outage. It measured no recovery, so it neither meets
+    /// nor misses the RTO of its function. The journal is the one that
+    /// `examples/recorded` keeps, and it goes through the lake and the
+    /// loader.
+    #[test]
+    fn a_dr_run_of_tumult_3_0_3_with_a_recovery_of_0_s_measured_no_recovery() {
+        use super::super::coverage::recovery_met;
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../examples/recorded/postgres-failover.journal.toon");
+        let recorded = tumult_core::journal::read_journal(&path).unwrap();
+        let (journal, definition) = dr_run(
+            &recorded.experiment_id,
+            "payments-db",
+            recorded.status.clone(),
+            recorded.objectives.clone().unwrap(),
+        );
+        let journal = tumult_core::types::Journal {
+            post_result: recorded.post_result.clone(),
+            ..journal
+        };
+        let (_dir, store) = store_with(ORG);
+        let writer = store.writer().unwrap();
+        assert!(writer.ingest_journal(&journal, Some(&definition)).unwrap());
+        drop(writer);
+
+        let loaded = loaded(&store, request(&[]));
+
+        let evidence = loaded
+            .inputs
+            .evidence
+            .iter()
+            .find(|e| e.id == recorded.experiment_id)
+            .expect("the evidence of the run");
+        assert_eq!(evidence.rto_measured_s, None);
+        assert_eq!(recovery_met(evidence, &loaded.inputs.functions[0]), None);
     }
 
     /// Whether a run did not recover is the mark the lake keeps on its

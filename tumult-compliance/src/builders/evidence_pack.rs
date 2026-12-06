@@ -74,16 +74,22 @@ const NOT_RECORDED: &str = "not recorded";
 const SHOWN_HASH_CHARS: usize = 12;
 
 /// The kind, the RTO and the RPO of each automated run of the register, by
-/// run id, with the columns of the lake view `dr_tests`.
-const RUN_OBJECTIVES_SQL: &str = "SELECT e.experiment_id AS id, e.test_kind AS kind, \
-     e.rto_target_s, coalesce(e.rto_measured_s, e.mttr_s) AS rto_measured_s, \
-     v.recovered, NOT e.impact_observed AS no_outage, e.rpo_target_s, e.rpo_measured_s \
-     FROM experiments AS e \
-     LEFT JOIN ( \
-         SELECT experiment_id, bool_and(recovered) AS recovered FROM nfr_verdicts \
-         WHERE kind = 'rto' AND nfr_id = 'rto' GROUP BY experiment_id \
-     ) AS v ON e.experiment_id = v.experiment_id \
-     WHERE list_contains(from_json(CAST($1 AS VARCHAR), '[\"VARCHAR\"]'), e.experiment_id)";
+/// run id, with the columns of the lake view `dr_tests`. The measured RTO
+/// is read by the rule of the lake for a recovery time.
+fn run_objectives_sql() -> String {
+    format!(
+        "SELECT e.experiment_id AS id, e.test_kind AS kind, \
+         e.rto_target_s, {} AS rto_measured_s, \
+         v.recovered, NOT e.impact_observed AS no_outage, e.rpo_target_s, e.rpo_measured_s \
+         FROM experiments AS e \
+         LEFT JOIN ( \
+             SELECT experiment_id, bool_and(recovered) AS recovered FROM nfr_verdicts \
+             WHERE kind = 'rto' AND nfr_id = 'rto' GROUP BY experiment_id \
+         ) AS v ON e.experiment_id = v.experiment_id \
+         WHERE list_contains(from_json(CAST($1 AS VARCHAR), '[\"VARCHAR\"]'), e.experiment_id)",
+        tumult_lake::measured_recovery_sql("coalesce(e.rto_measured_s, e.mttr_s)")
+    )
+}
 
 /// The evidence behind a row of the matrix: the best evidence of each
 /// function it binds, each named once, [`MOST_EVIDENCE`] at most. A row
@@ -357,7 +363,7 @@ fn run_objectives(reader: &Reader, ids: &[String]) -> Result<BTreeMap<String, Va
         return Ok(BTreeMap::new());
     }
     let rows = reader
-        .query_json_rows_bound(RUN_OBJECTIVES_SQL, &[SqlParam::text_list(ids)])
+        .query_json_rows_bound(&run_objectives_sql(), &[SqlParam::text_list(ids)])
         .map_err(|e| e.to_string())?;
     Ok(rows
         .into_iter()
