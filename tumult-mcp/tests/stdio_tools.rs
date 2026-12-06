@@ -430,3 +430,137 @@ fn the_input_schemas_mark_only_the_fields_a_call_needs() {
         assert!(!is_error(&result), "{tool}: {}", text(&result));
     }
 }
+
+/// A topology of one service.
+const TOPOLOGY: &str = "[[service]]\nname = \"api\"\n";
+
+/// An autopilot policy that is turned off: a pass that reads it stops with
+/// "autopilot is disabled".
+const POLICY_OFF: &str = "[autopilot]\nenabled = false\n";
+
+/// The text the server gives when a path leaves the workspace.
+const REFUSED: &str = "is outside";
+
+/// The text and the raw answer of a result, for one assert message.
+fn answer(result: &Value) -> String {
+    format!("{result} {}", text(result))
+}
+
+#[test]
+fn a_topology_file_outside_the_workspace_is_refused_before_it_is_read() {
+    let setup = Setup::new();
+    let file = setup.outside.join("topology.toml");
+    std::fs::write(&file, TOPOLOGY).expect("write the topology");
+    let mut server = setup.server();
+
+    let result = server.call(
+        "tumult_topology_import",
+        json!({ "path": file.to_str().unwrap() }),
+    );
+    assert!(is_error(&result), "{}", answer(&result));
+    assert!(answer(&result).contains(REFUSED), "{}", answer(&result));
+    assert!(!setup.lake.exists(), "the import wrote the lake");
+}
+
+#[test]
+fn a_topology_file_in_the_workspace_is_imported() {
+    let setup = Setup::new();
+    std::fs::write(setup.workspace.join("topology.toml"), TOPOLOGY).expect("write the topology");
+    let mut server = setup.server();
+
+    let result = server.call("tumult_topology_import", json!({ "path": "topology.toml" }));
+    assert!(!is_error(&result), "{}", answer(&result));
+    assert_eq!(result["structuredContent"]["services"], 1);
+    assert!(setup.lake.exists(), "the import did not write the lake");
+}
+
+#[test]
+fn an_autopilot_policy_outside_the_workspace_is_refused_before_it_is_read() {
+    let setup = Setup::new();
+    drop(tumult_lake::AnalyticsStore::open(&setup.lake).expect("make the lake"));
+    let policy = setup.outside.join("autopilot.toml");
+    std::fs::write(&policy, POLICY_OFF).expect("write the policy");
+    let mut server = setup.server();
+
+    let result = server.call(
+        "tumult_autopilot_run",
+        json!({ "policy_path": policy.to_str().unwrap() }),
+    );
+    let run = answer(&result);
+    assert!(is_error(&result), "{run}");
+    assert!(run.contains(REFUSED), "{run}");
+    assert!(!run.contains("disabled"), "the policy was read: {run}");
+
+    let result = server.call(
+        "tumult_autopilot_respond",
+        json!({
+            "decision_id": "d-1",
+            "approve": true,
+            "policy_path": policy.to_str().unwrap(),
+        }),
+    );
+    let respond = answer(&result);
+    assert!(is_error(&result), "{respond}");
+    assert!(respond.contains(REFUSED), "{respond}");
+    assert!(
+        !respond.contains("no decision"),
+        "the lake was read: {respond}"
+    );
+}
+
+#[test]
+fn an_autopilot_policy_in_the_workspace_is_read() {
+    let setup = Setup::new();
+    drop(tumult_lake::AnalyticsStore::open(&setup.lake).expect("make the lake"));
+    std::fs::write(setup.workspace.join("autopilot.toml"), POLICY_OFF).expect("write the policy");
+    let mut server = setup.server();
+
+    let result = server.call(
+        "tumult_autopilot_run",
+        json!({ "policy_path": "autopilot.toml" }),
+    );
+    let run = answer(&result);
+    assert!(run.contains("disabled"), "the policy was not read: {run}");
+    assert!(!run.contains(REFUSED), "{run}");
+
+    let result = server.call(
+        "tumult_autopilot_respond",
+        json!({ "decision_id": "d-1", "approve": true, "policy_path": "autopilot.toml" }),
+    );
+    let respond = answer(&result);
+    assert!(respond.contains("no decision"), "{respond}");
+    assert!(!respond.contains(REFUSED), "{respond}");
+}
+
+#[test]
+fn an_autopilot_export_outside_the_workspace_is_refused_and_writes_nothing() {
+    let setup = Setup::new();
+    drop(tumult_lake::AnalyticsStore::open(&setup.lake).expect("make the lake"));
+    let dir = setup.outside.join("export");
+    let mut server = setup.server();
+
+    let result = server.call(
+        "tumult_autopilot_export",
+        json!({ "dir": dir.to_str().unwrap() }),
+    );
+    assert!(is_error(&result), "{}", answer(&result));
+    assert!(answer(&result).contains(REFUSED), "{}", answer(&result));
+    assert!(!dir.exists(), "the export wrote outside the workspace");
+}
+
+#[test]
+fn an_autopilot_export_in_the_workspace_writes_both_tables() {
+    let setup = Setup::new();
+    drop(tumult_lake::AnalyticsStore::open(&setup.lake).expect("make the lake"));
+    let mut server = setup.server();
+
+    let result = server.call("tumult_autopilot_export", json!({ "dir": "export" }));
+    assert!(!is_error(&result), "{}", answer(&result));
+    for table in ["autopilot_decisions", "autopilot_events"] {
+        let file = setup
+            .workspace
+            .join("export")
+            .join(format!("{table}.parquet"));
+        assert!(file.exists(), "{} is missing", file.display());
+    }
+}
