@@ -408,7 +408,7 @@ def webhooks(stack: Stack) -> None:
         {
             "name": "incident-tool",
             "url": "https://incidents.example/api/tumult",
-            "events": ["rejected", "break_glass"],
+            "events": ["rejected", "overridden"],
         },
     )
     stack.admin.post(f"/api/webhooks/{made['id']}/enable", {"enabled": False})
