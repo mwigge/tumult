@@ -99,38 +99,4 @@ pub(crate) struct ModelResponse {
 #[derive(Debug, Clone)]
 pub(crate) struct RecommendationContext {
     pub(crate) heuristic_report: String,
-    pub(crate) plugin_catalog: String,
-    pub(crate) documents: Vec<RecommendationDocument>,
-}
-
-#[derive(Debug, Clone)]
-pub(crate) struct RecommendationDocument {
-    pub(crate) id: String,
-    pub(crate) title: Option<String>,
-    pub(crate) path: Option<String>,
-    pub(crate) content: String,
-}
-
-impl RecommendationContext {
-    pub(crate) fn document_summary(&self) -> String {
-        let ids = self
-            .documents
-            .iter()
-            .map(RecommendationDocument::summary)
-            .collect::<Vec<_>>()
-            .join(", ");
-        format!(
-            "Prepared {} local context documents from plugin catalog ({} bytes): {ids}",
-            self.documents.len(),
-            self.plugin_catalog.len()
-        )
-    }
-}
-
-impl RecommendationDocument {
-    pub(crate) fn summary(&self) -> String {
-        let title = self.title.as_deref().unwrap_or("untitled");
-        let path = self.path.as_deref().unwrap_or("inline");
-        format!("{}:{}:{}:{}b", self.id, title, path, self.content.len())
-    }
 }

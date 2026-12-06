@@ -8285,6 +8285,7 @@ dependencies = [
  "tumult-agent-cli",
  "tumult-authoring",
  "tumult-core",
+ "tumult-exec",
  "tumult-graph",
  "tumult-lake",
  "tumult-plugin",

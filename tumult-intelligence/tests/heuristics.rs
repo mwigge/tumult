@@ -353,7 +353,11 @@ fn recommend_text_over_an_empty_store_asks_for_a_first_run() {
     let text = recommend(&options).expect("recommend renders");
 
     assert!(
-        text.contains("=== AI-Powered Tumult Recommendations ==="),
+        text.starts_with("=== Recommendations ===\n"),
+        "text: {text}"
+    );
+    assert!(
+        text.contains("These items come from rules over the store, not from a model."),
         "text: {text}"
     );
     assert!(text.contains("Source: heuristic-fallback"), "text: {text}");

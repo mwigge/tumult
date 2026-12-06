@@ -381,8 +381,10 @@ mod tests {
 
         assert_eq!(report.structured["model"], "m1", "{:?}", report.structured);
         let items = report.structured["recommendations"].as_array().unwrap();
+        // The untested faults of the native plugins are items too.
         let found: Vec<(&str, &str)> = items
             .iter()
+            .filter(|item| item["kind"] != "coverage_gap")
             .map(|item| {
                 (
                     item["kind"].as_str().unwrap_or("none"),

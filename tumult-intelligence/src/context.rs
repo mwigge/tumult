@@ -3,32 +3,15 @@
 use std::path::Path;
 
 use crate::advice::Advice;
-use crate::report::{heuristic_report, plugin_catalog};
-use crate::types::{
-    RecommendOptions, RecommendationContext, RecommendationDocument, RecommendationOutput,
-};
+use crate::report::heuristic_report;
+use crate::types::{RecommendOptions, RecommendationContext, RecommendationOutput};
+
+/// The first note of the output: what the items come from.
+pub(crate) const RULES_NOTE: &str = "These items come from rules over the store, not from a model.";
 
 pub(crate) fn build_context(store_path: &Path) -> RecommendationContext {
-    let heuristic_report = heuristic_report(store_path);
-    let plugin_catalog = plugin_catalog();
-    let documents = vec![
-        RecommendationDocument {
-            id: "tumult-heuristics".to_string(),
-            title: Some("Tumult heuristic recommendation context".to_string()),
-            path: None,
-            content: heuristic_report.clone(),
-        },
-        RecommendationDocument {
-            id: "tumult-plugins".to_string(),
-            title: Some("Tumult plugin catalog".to_string()),
-            path: None,
-            content: plugin_catalog.clone(),
-        },
-    ];
     RecommendationContext {
-        heuristic_report,
-        plugin_catalog,
-        documents,
+        heuristic_report: heuristic_report(store_path),
     }
 }
 
@@ -40,10 +23,7 @@ pub(crate) fn heuristic_output(
     advice: Advice,
 ) -> RecommendationOutput {
     let draft_toon = advice.items.iter().find_map(|item| item.draft_toon.clone());
-    let mut notes = vec![
-        "Used deterministic Tumult coverage and failure heuristics.".to_string(),
-        context.document_summary(),
-    ];
+    let mut notes = vec![RULES_NOTE.to_string()];
     notes.extend(advice.notes);
     RecommendationOutput {
         source: "heuristic-fallback".to_string(),

@@ -95,7 +95,7 @@ fn recommend_agent_text_end_to_end_writes_valid_and_rejects_invalid() {
     .expect("agent-enhanced recommend succeeds");
 
     // Heuristic section, then the agent-enhanced section.
-    assert!(output.contains("=== Recommendations ===") || output.contains("AI-Powered"));
+    assert!(output.starts_with("=== Recommendations ===\n"), "{output}");
     assert!(
         output.contains("=== Agent-enhanced recommendations (claude-code) ==="),
         "missing agent section: {output}"
