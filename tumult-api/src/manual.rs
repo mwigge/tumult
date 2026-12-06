@@ -532,13 +532,26 @@ pub struct ListParams {
     status: Option<String>,
 }
 
+/// The statuses a manual record can have, in the order of its life.
+const RECORD_STATUSES: [&str; 4] = ["draft", "submitted", "verified", "rejected"];
+
 /// `GET /api/manual/experiments?status=` — list records (newest first).
+/// A status no record can have is a 400 that lists the ones it can; an
+/// empty status lists every record.
 pub async fn list(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
     Query(params): Query<ListParams>,
 ) -> Result<Json<Value>, ApiError> {
-    let status = params.status.clone();
+    let status = params.status.filter(|s| !s.is_empty());
+    if let Some(status) = status.as_deref() {
+        if !RECORD_STATUSES.contains(&status) {
+            return Err(crate::error::bad_request(format!(
+                "invalid status {status:?}; expected one of {}",
+                RECORD_STATUSES.join(", ")
+            )));
+        }
+    }
     let rows = with_reader(&state.db_path, move |reader| {
         let mut rows = reader
             .manual_experiments(status.as_deref())

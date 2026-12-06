@@ -600,3 +600,25 @@ async fn every_manual_body_refuses_a_field_it_does_not_know() {
     assert_eq!(detail["experiment"]["status"], "draft");
     assert!(detail["attachments"].as_array().unwrap().is_empty());
 }
+
+/// A status the records cannot have is refused, as a run state is on
+/// `GET /api/runs`, and each status a record can have is taken.
+#[tokio::test]
+async fn the_record_list_refuses_a_status_records_cannot_have() {
+    let srv = spawn_server().await;
+    let (status, body) = get(&srv.base, "/api/manual/experiments?status=bogus").await;
+    assert_eq!(status, 400, "{body}");
+    assert_eq!(
+        body["error"],
+        "invalid status \"bogus\"; expected one of draft, submitted, verified, rejected",
+        "{body}"
+    );
+    for known in ["draft", "submitted", "verified", "rejected", ""] {
+        let (status, body) = get(
+            &srv.base,
+            &format!("/api/manual/experiments?status={known}"),
+        )
+        .await;
+        assert_eq!(status, 200, "{known}: {body}");
+    }
+}

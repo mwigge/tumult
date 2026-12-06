@@ -323,8 +323,10 @@ pub async fn queue(
 // ---------------------------------------------------------------------------
 // POST /api/runs/{id}/approve
 
-/// JSON body for approve/reject: an optional reviewer note.
+/// JSON body for approve/reject: an optional reviewer note. Any other
+/// field, such as `reason`, is refused (422) rather than dropped.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DecisionRequest {
     note: Option<String>,
 }
@@ -431,9 +433,8 @@ pub async fn approve(
 /// `POST /api/runs/{id}/reject` — record a rejection and flip the run
 /// terminal `rejected` (no autopilot gate — refusal needs no policy). Same
 /// 404/409/403 state and segregation-of-duties checks as approve. The
-/// `finish_run` write records its own actor-less `rejected` audit event;
-/// the explicit `insert_run_audit` after it records the rejecting actor —
-/// both are kept, the actor-carrying one is authoritative.
+/// terminal write records the one `rejected` audit event, with the
+/// rejecting approver as its actor and the note as its detail.
 pub async fn reject(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
@@ -454,14 +455,14 @@ pub async fn reject(
     let note = req.note.clone();
     let result = exec_write(&state, move |writer| {
         writer.insert_pending_approval_decision(&decision_row)?;
-        writer.finish_run(
+        writer.finish_run_by(
             &id2,
             run_state::REJECTED,
             None,
             Some(rollback_status::NOT_NEEDED),
             note.as_deref(),
-        )?;
-        writer.insert_run_audit(&id2, "rejected", note.as_deref(), actor.as_deref())
+            actor.as_deref(),
+        )
     })
     .await?;
     if let Err(e) = result {

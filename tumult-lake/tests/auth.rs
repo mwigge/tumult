@@ -156,7 +156,8 @@ fn token_lifecycle() {
         .unwrap();
     assert_eq!(t.last_used_at_ns, Some(42));
 
-    writer.revoke_token("t-1").unwrap();
+    assert!(writer.revoke_token("t-1").unwrap(), "t-1 is a token");
+    assert!(!writer.revoke_token("t-none").unwrap(), "no such token");
     assert!(store
         .read_only()
         .unwrap()
