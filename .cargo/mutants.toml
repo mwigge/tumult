@@ -36,4 +36,7 @@ exclude_re = [
     # compiled on Linux. The lines pin them, so the Linux one is still
     # mutated; if a line moves, the twin shows as missed again.
     "tumult-net/src/actions\\.rs:(484|490):5: replace is_proxyd_process -> bool",
+    # The default of `probes` is an empty list. An empty leaked Vec is the
+    # same empty list, so no test can tell the two apart.
+    "tumult-plugin/src/native\\.rs.*replace NativeExecutor::probes -> &'static\\[&'static str\\] with Vec::leak\\(Vec::new\\(\\)\\)",
 ]

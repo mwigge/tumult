@@ -124,6 +124,15 @@ fn number(value: f64) -> String {
         .to_string()
 }
 
+/// The `value` a verdict observed, in words. A run that did not recover
+/// observed the time it watched: a lower bound, and it says so.
+fn observed(verdict: &NfrVerdict, value: f64) -> String {
+    if verdict.recovered == Some(false) {
+        return NfrVerdict::not_recovered_after(&number(value));
+    }
+    number(value)
+}
+
 /// The case of one objective; its class names the kind and the metric.
 /// The case follows the verdict of the run: only a breach of a blocking
 /// objective fails the run, so only that breach fails the case. An
@@ -131,7 +140,7 @@ fn number(value: f64) -> String {
 fn objective_case(verdict: &NfrVerdict) -> Case<'_> {
     let observed = verdict.observed.map_or_else(
         || "not measured".to_string(),
-        |value| format!("observed {}", number(value)),
+        |value| format!("observed {}", observed(verdict, value)),
     );
     let finding = format!(
         "{} must be {} {}, {observed}",
@@ -459,6 +468,31 @@ mod tests {
                 r#"<testcase name="rto" classname="objective.rto.recovery.mttr_s" time="0.000">"#,
                 r#"<failure message="recovery.mttr_s must be at most 2, observed 5.015">"#,
                 "recovery.mttr_s must be at most 2, observed 5.015</failure></testcase>"
+            )),
+            "{xml}"
+        );
+    }
+
+    #[test]
+    fn the_case_of_a_run_that_did_not_recover_says_not_recovered() {
+        // The runner keeps the time it watched as the observed value of a
+        // run that did not recover: a lower bound, not a recovery time.
+        let not_recovered = NfrVerdict {
+            observed: Some(29.023_122_985),
+            margin: None,
+            recovered: Some(false),
+            ..rto_breached()
+        };
+
+        let xml = junit_report(&with_objectives(
+            ExperimentStatus::Deviated,
+            vec![not_recovered],
+        ));
+
+        let finding = "recovery.mttr_s must be at most 2, observed at least 29.023, not recovered";
+        assert!(
+            xml.contains(&format!(
+                r#"<testcase name="rto" classname="objective.rto.recovery.mttr_s" time="0.000"><failure message="{finding}">{finding}</failure></testcase>"#
             )),
             "{xml}"
         );

@@ -4,6 +4,7 @@
     // the admin-only two-step break-glass override (open the form, then
     // confirm with a justification).
     import { api, fmtAgo, fmtTs } from '#lib/api.js';
+    import { offersApprove } from '#lib/approval.js';
     import type { RunDetail, RunExecState } from '#lib/types.js';
     import Badge from './Badge.svelte';
     import Panel from './Panel.svelte';
@@ -147,6 +148,10 @@
             <State kind="empty" style="padding: var(--space-2) 0">No decisions yet.</State>
         {/if}
 
+        {#if runState === 'pending_approval' && approval.cannot_approve}
+            <div class="blocked-line" role="status">{approval.cannot_approve.hint}</div>
+        {/if}
+
         {#if runState === 'pending_approval' && canDecide}
             <div class="ap-actions">
                 <input
@@ -155,9 +160,11 @@
                     placeholder="decision note…"
                     bind:value={approvalNote}
                 />
-                <button class="btn" onclick={() => decide(true)} disabled={approvalBusy}
-                    >Approve</button
-                >
+                {#if offersApprove(canDecide, approval.cannot_approve)}
+                    <button class="btn" onclick={() => decide(true)} disabled={approvalBusy}
+                        >Approve</button
+                    >
+                {/if}
                 <button class="btn danger" onclick={() => decide(false)} disabled={approvalBusy}>
                     Reject
                 </button>
@@ -297,6 +304,12 @@
         color: var(--fail);
         font-size: var(--font-size-xs);
         margin-top: var(--space-2);
+    }
+    .blocked-line {
+        color: var(--warn);
+        font-size: var(--font-size-xs);
+        line-height: var(--line-height-body);
+        margin-top: var(--space-3);
     }
     .ok-line {
         color: var(--ok);

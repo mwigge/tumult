@@ -11,6 +11,16 @@ use tumult_plugin::native::{
 use crate::inject::{self, StressKind};
 use crate::{actions, probes};
 
+/// The functions of [`FUNCTIONS`] that only read the cluster.
+const PROBES: &[&str] = &[
+    "pod_is_ready",
+    "deployment_is_ready",
+    "all_pods_ready",
+    "node_status",
+    "service_has_endpoints",
+    "count_pods_in_phase",
+];
+
 /// Functions `tumult-kubernetes` provides to the experiment runner.
 const FUNCTIONS: &[&str] = &[
     "delete_pod",
@@ -79,6 +89,10 @@ impl NativeExecutor for KubernetesExecutor {
 
     fn functions(&self) -> &'static [&'static str] {
         FUNCTIONS
+    }
+
+    fn probes(&self) -> &'static [&'static str] {
+        PROBES
     }
 
     #[allow(clippy::too_many_lines)] // Flat dispatch over all registered functions; one match arm per function
@@ -259,6 +273,21 @@ impl NativeExecutor for KubernetesExecutor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_six_read_only_functions_are_probes() {
+        assert_eq!(
+            KubernetesExecutor.probes(),
+            [
+                "pod_is_ready",
+                "deployment_is_ready",
+                "all_pods_ready",
+                "node_status",
+                "service_has_endpoints",
+                "count_pods_in_phase",
+            ]
+        );
+    }
 
     #[test]
     fn executor_names_the_plugin_and_registers_every_function() {

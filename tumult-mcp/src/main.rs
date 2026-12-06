@@ -51,8 +51,9 @@ struct Cli {
     /// mapped to the `operator` role)
     #[arg(long)]
     token: Option<String>,
-    /// Path to a TOML auth config file granting per-token roles (viewer /
-    /// operator). Overrides --token; sets `TUMULT_MCP_AUTH_CONFIG`
+    /// Path to a TOML auth config file granting per-token roles (viewer,
+    /// operator, approver or admin). Overrides --token; sets
+    /// `TUMULT_MCP_AUTH_CONFIG`. A file that cannot be read stops the start
     #[arg(long)]
     auth_config: Option<std::path::PathBuf>,
 }
@@ -83,6 +84,7 @@ impl From<Cli> for ServeOptions {
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    tumult_otel::tls::install_crypto_provider();
     let cli = Cli::parse();
 
     // Logs go to stderr, always: stdout carries the JSON-RPC framing of the
@@ -114,6 +116,16 @@ async fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_help_of_the_auth_file_names_the_four_roles() {
+        use clap::CommandFactory;
+
+        let help = Cli::command().render_long_help().to_string();
+        for role in ["viewer", "operator", "approver", "admin"] {
+            assert!(help.contains(role), "{role} is not in the help: {help}");
+        }
+    }
 
     #[test]
     fn cli_defaults_to_loopback_stdio() {

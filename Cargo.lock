@@ -8415,6 +8415,7 @@ dependencies = [
  "opentelemetry-otlp",
  "opentelemetry-stdout",
  "opentelemetry_sdk",
+ "rustls",
  "serde",
  "serde_json",
  "tempfile",
@@ -8432,8 +8433,11 @@ dependencies = [
 name = "tumult-otlp"
 version = "3.0.8"
 dependencies = [
+ "opentelemetry",
  "opentelemetry-proto",
+ "opentelemetry_sdk",
  "serde_json",
+ "tempfile",
  "tracing",
  "tumult-core",
  "tumult-lake",
@@ -8590,7 +8594,6 @@ dependencies = [
  "mime_guess",
  "reqwest 0.12.28",
  "rust-embed",
- "rustls",
  "serde_json",
  "sha2 0.11.0",
  "tempfile",
