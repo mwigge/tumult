@@ -601,8 +601,16 @@ fn the_compliance_tool_gives_the_numbers_of_the_cli_and_no_verdict() {
         );
         assert!(!is_error(&result), "{}", answer(&result));
     }
-    rewrite_journal(&runs.join("fast.toon"), ExperimentStatus::Completed, Some(10.0));
-    rewrite_journal(&runs.join("slow.toon"), ExperimentStatus::Failed, Some(50.0));
+    rewrite_journal(
+        &runs.join("fast.toon"),
+        ExperimentStatus::Completed,
+        Some(10.0),
+    );
+    rewrite_journal(
+        &runs.join("slow.toon"),
+        ExperimentStatus::Failed,
+        Some(50.0),
+    );
     rewrite_journal(&runs.join("cut.toon"), ExperimentStatus::Aborted, None);
 
     let result = server.call(
@@ -642,7 +650,11 @@ fn the_compliance_tool_refuses_a_folder_with_no_journal() {
 
     assert!(is_error(&result), "{}", answer(&result));
     let said = text(&result);
-    assert!(said.contains("no journal to count in "), "{}", answer(&result));
+    assert!(
+        said.contains("no journal to count in "),
+        "{}",
+        answer(&result)
+    );
     assert!(
         said.contains(
             "empty: run an experiment first, or name a folder that holds its .toon journal"
@@ -650,7 +662,11 @@ fn the_compliance_tool_refuses_a_folder_with_no_journal() {
         "{}",
         answer(&result)
     );
-    assert!(!answer(&result).contains("COMPLIANT"), "{}", answer(&result));
+    assert!(
+        !answer(&result).contains("COMPLIANT"),
+        "{}",
+        answer(&result)
+    );
 }
 
 #[test]

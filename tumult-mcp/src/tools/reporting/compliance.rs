@@ -6,19 +6,19 @@ use crate::error::ToolError;
 use crate::tools::StructuredReport;
 
 use tumult_core::compliance::{
-    compliance_verdict, ComplianceFramework, ComplianceSignals, DEFAULT_MTTR_TARGET_S,
-    EVIDENCE_DISCLAIMER,
+    ComplianceFramework, ComplianceSignals, DEFAULT_MTTR_TARGET_S, EVIDENCE_DISCLAIMER,
 };
 
 use super::for_each_journal;
 
 /// Compliance summary over journals for a target framework (mirrors
 /// `tumult compliance`, sharing its scoring via `tumult_core::compliance`).
+/// It gives the numbers of the command and no verdict.
 ///
 /// # Errors
 ///
 /// Returns a [`ToolError`] if the framework is unknown (listing the valid
-/// values) or the journals cannot be read.
+/// values), the journals cannot be read, or the path holds no journal.
 pub fn compliance(journals_path: &str, framework: &str) -> Result<StructuredReport, ToolError> {
     let framework = ComplianceFramework::parse(framework).map_err(ToolError::InvalidInput)?;
 
@@ -26,10 +26,17 @@ pub fn compliance(journals_path: &str, framework: &str) -> Result<StructuredRepo
     let (loaded, skipped) = for_each_journal(journals_path, |journal| {
         signals.accumulate(&journal);
     })?;
+    // With no journal there is nothing to count, and a summary of zeros
+    // would read as evidence. The words are those of `tumult compliance`.
+    if loaded == 0 {
+        return Err(ToolError::NotFound(format!(
+            "no journal to count in {journals_path}: run an experiment first, \
+             or name a folder that holds its .toon journal"
+        )));
+    }
 
     let pass_rate = signals.pass_rate();
     let recovery_compliance = signals.recovery_compliance(DEFAULT_MTTR_TARGET_S);
-    let verdict = compliance_verdict(pass_rate, recovery_compliance);
 
     // Citations from the single sourced, dated registry in
     // `tumult_core::compliance` — the same source of truth the CLI renders.
@@ -55,12 +62,29 @@ pub fn compliance(journals_path: &str, framework: &str) -> Result<StructuredRepo
         "framework".into(),
         serde_json::json!(framework.as_report_str()),
     );
+    structured.insert("passed".into(), serde_json::json!(signals.runs.passed));
+    structured.insert("failed".into(), serde_json::json!(signals.runs.failed));
+    structured.insert(
+        "no_evidence".into(),
+        serde_json::json!(signals.runs.no_evidence),
+    );
     structured.insert("pass_rate".into(), serde_json::json!(pass_rate));
+    structured.insert(
+        "recovered_within_target".into(),
+        serde_json::json!(signals.recovered_within(DEFAULT_MTTR_TARGET_S)),
+    );
+    structured.insert(
+        "recoveries_measured".into(),
+        serde_json::json!(signals.recoveries.len()),
+    );
+    structured.insert(
+        "recoveries_unmeasured".into(),
+        serde_json::json!(signals.recovery_unmeasured),
+    );
     structured.insert(
         "recovery_compliance".into(),
         serde_json::json!(recovery_compliance),
     );
-    structured.insert("verdict".into(), serde_json::json!(verdict));
     structured.insert("journals_evaluated".into(), serde_json::json!(loaded));
     structured.insert("disclaimer".into(), serde_json::json!(EVIDENCE_DISCLAIMER));
     structured.insert(
@@ -156,7 +180,9 @@ mod tests {
             result.structured["recovery_compliance"],
             serde_json::Value::Null
         );
-        assert_eq!(result.structured["verdict"], "COMPLIANT (pass-rate only)");
+        assert_eq!(result.structured["passed"], 1);
+        assert_eq!(result.structured["recoveries_measured"], 0);
+        assert!(result.structured.get("verdict").is_none());
         assert!(
             result.text.contains(
                 "  Pass rate: 100.0% (1 passed, 0 failed, 0 with no evidence)\n  \
@@ -170,7 +196,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn a_run_that_proves_nothing_gives_a_null_pass_rate_and_no_compliant_verdict() {
+    async fn a_run_that_proves_nothing_gives_a_null_pass_rate_and_no_verdict() {
         let dir = TempDir::new().unwrap();
         let journal_path = write_run_journal(dir.path());
         let mut journal = tumult_core::journal::read_journal(&journal_path).unwrap();
@@ -180,7 +206,8 @@ mod tests {
         let result = compliance(journal_path.to_str().unwrap(), "dora").unwrap();
 
         assert_eq!(result.structured["pass_rate"], serde_json::Value::Null);
-        assert_eq!(result.structured["verdict"], "NON-COMPLIANT");
+        assert_eq!(result.structured["no_evidence"], 1);
+        assert!(result.structured.get("verdict").is_none());
         assert!(
             result
                 .text
@@ -199,5 +226,23 @@ mod tests {
         let result = compliance(dir.path().to_str().unwrap(), "soc2").unwrap();
         assert_eq!(result.structured["journals_evaluated"], 1);
         assert!(result.text.contains("Skipped (unreadable): 1"));
+    }
+
+    #[test]
+    fn a_folder_with_only_unreadable_files_is_refused_with_the_words_of_the_cli() {
+        let dir = TempDir::new().unwrap();
+        std::fs::write(dir.path().join("broken.toon"), "not a journal").unwrap();
+        let path = dir.path().to_str().unwrap();
+
+        let err = compliance(path, "dora").expect_err("no journal to count");
+
+        assert!(matches!(err, ToolError::NotFound(_)), "{err}");
+        assert!(
+            err.to_string().contains(&format!(
+                "no journal to count in {path}: run an experiment first, \
+                 or name a folder that holds its .toon journal"
+            )),
+            "{err}"
+        );
     }
 }

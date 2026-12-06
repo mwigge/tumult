@@ -188,10 +188,12 @@ when it read at least one journal, whatever the numbers say. It exits
 exist, or when the one journal file it names cannot be read.
 
 The MCP tool `tumult_compliance` prints the same lines. Its structured
-answer still has a `verdict` field, for clients that read it. That field
-is a word made from two thresholds: a pass rate of 0.95 and a recovery
-share of 0.90 for the top word, and 0.80 and 0.75 for the middle one.
-Read the numbers, not the word.
+answer has the same numbers: `passed`, `failed`, `no_evidence`,
+`pass_rate`, `recovered_within_target` of `recoveries_measured`,
+`recovery_compliance` and `recoveries_unmeasured`. It has no verdict. A
+folder with no journal it can read is a tool error, with the words of
+the command. Before 3.0.9 the answer had a `verdict` field. A client that
+read it gets no such field now.
 
 A GameDay has one threshold. `tumult gameday run` exits `0` when the
 GameDay score is 0.90 or more, and `1` below that. See
