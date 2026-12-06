@@ -37,6 +37,7 @@ mod manual_files;
 mod manual_plans;
 mod manual_signoffs;
 mod metrics_query;
+mod old_journals;
 mod org;
 mod overview_answers;
 mod perf;

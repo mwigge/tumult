@@ -192,7 +192,7 @@ SELECT count(*) AS total FROM entity_versions WHERE entity_key = CAST($1 AS VARC
 -- tumult-api/src/handlers/entities.rs:history_page_sql(100, MAX_PAGE_BYTES)
 WITH candidates AS (SELECT entity_key, environment, entity_type, entity_id, CAST(description AS VARCHAR) AS description, CAST(relationships AS VARCHAR) AS relationships, valid_from_ns, last_seen_ns, last_received_ns, interval_s, deleted_at_ns, delete_reason, wire_form, observer, schema_url FROM entity_versions WHERE entity_key = CAST($1 AS VARCHAR) AND ($2 IS NULL OR list_contains(from_json(CAST($2 AS VARCHAR), '["VARCHAR"]'), environment)) AND (CAST($3 AS VARCHAR) IS NULL OR environment = CAST($3 AS VARCHAR)) AND (CAST($4 AS BIGINT) IS NULL OR valid_from_ns < CAST($4 AS BIGINT) OR (valid_from_ns = CAST($4 AS BIGINT) AND environment > CAST($5 AS VARCHAR))) ORDER BY valid_from_ns DESC, environment LIMIT 101), weighed AS (SELECT *, count(*) OVER () AS page_candidates, sum(512 + strlen(description) + strlen(relationships)) OVER (ORDER BY valid_from_ns DESC, environment ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS page_bytes_before FROM candidates) SELECT * FROM weighed WHERE coalesce(page_bytes_before, 0) < 4194304 ORDER BY valid_from_ns DESC, environment LIMIT 100;
 
--- tumult-api/src/handlers/evidence.rs:limited_sql(SUMMARY, 1)
+-- tumult-api/src/handlers/evidence.rs:limited_sql(&summary_sql(), 1)
 SELECT
     test_kind AS kind,
     started_at_ns,
@@ -203,7 +203,7 @@ SELECT
     } AS hypothesis,
     {
         'rto_target_s': rto_target_s,
-        'rto_measured_s': rto_measured_s,
+        'rto_measured_s': nullif(rto_measured_s, 0),
         'rpo_target_s': rpo_target_s,
         'rpo_measured_s': rpo_measured_s,
         'impact_observed': impact_observed,
@@ -235,22 +235,20 @@ ORDER BY
     started_at_ns,
     rowid LIMIT 2000;
 
--- tumult-api/src/handlers/evidence.rs:limited_sql(OBJECTIVES, MAX_ROWS)
+-- tumult-api/src/handlers/evidence.rs:limited_sql(&objectives_sql(), MAX_ROWS)
 SELECT
-    nfr_id,
-    kind,
-    metric,
-    operator,
-    threshold,
-    observed,
-    state,
-    margin,
-    criticality,
-    recovered,
-    reason
-FROM nfr_verdicts
-WHERE experiment_id = $1
-ORDER BY rowid LIMIT 2000;
+    v.nfr_id,
+    v.kind,
+    v.metric,
+    v.operator,
+    v.threshold,
+    CASE WHEN (v.metric = 'recovery.mttr_s' AND v.observed IS NOT NULL AND nullif(v.observed, 0) IS NULL) THEN NULL ELSE v.observed END AS observed, CASE WHEN (v.metric = 'recovery.mttr_s' AND v.observed IS NOT NULL AND nullif(v.observed, 0) IS NULL) THEN 'inconclusive' ELSE v.state END AS state, CASE WHEN (v.metric = 'recovery.mttr_s' AND v.observed IS NOT NULL AND nullif(v.observed, 0) IS NULL) THEN NULL ELSE v.margin END AS margin,
+    v.criticality,
+    v.recovered,
+    v.reason
+FROM nfr_verdicts AS v
+WHERE v.experiment_id = $1
+ORDER BY v.rowid LIMIT 2000;
 
 -- tumult-api/src/handlers/evidence.rs:limited_sql(LOAD, 1)
 SELECT
@@ -756,13 +754,13 @@ SELECT target_system AS target, target_environment AS env, count(DISTINCT experi
 SELECT id, name, definition_toon FROM run_registry WHERE name = $1 ORDER BY registered_at_ns DESC LIMIT 1;
 
 -- tumult-api/src/handlers/risks.rs:automated_kinds_sql(&ids)
-SELECT experiment_id, test_kind, rto_target_s, rto_measured_s, rpo_target_s, rpo_measured_s FROM experiments WHERE experiment_id IN ($1, $2);
+SELECT experiment_id, test_kind, rto_target_s, nullif(rto_measured_s, 0) AS rto_measured_s, rpo_target_s, rpo_measured_s FROM experiments WHERE experiment_id IN ($1, $2);
 
 -- tumult-api/src/handlers/risks.rs:manual_kinds_sql(&ids)
 SELECT id, exercise_type, recovery_time_s, rto_target_s, rpo_target_s, rpo_measured_s FROM manual_experiments WHERE id IN ($1, $2);
 
 -- tumult-api/src/handlers/risks.rs:verdicts_sql(&ids)
-SELECT experiment_id, nfr_id, kind, state, criticality, threshold, observed, margin, recovered FROM nfr_verdicts WHERE experiment_id IN ($1, $2) ORDER BY nfr_id;
+SELECT v.experiment_id, v.nfr_id, v.kind, CASE WHEN (v.metric = 'recovery.mttr_s' AND v.observed IS NOT NULL AND nullif(v.observed, 0) IS NULL) THEN NULL ELSE v.observed END AS observed, CASE WHEN (v.metric = 'recovery.mttr_s' AND v.observed IS NOT NULL AND nullif(v.observed, 0) IS NULL) THEN 'inconclusive' ELSE v.state END AS state, CASE WHEN (v.metric = 'recovery.mttr_s' AND v.observed IS NOT NULL AND nullif(v.observed, 0) IS NULL) THEN NULL ELSE v.margin END AS margin, v.criticality, v.threshold, v.recovered FROM nfr_verdicts AS v WHERE v.experiment_id IN ($1, $2) ORDER BY v.nfr_id;
 
 -- tumult-api/src/handlers/risks.rs:dependencies_sql(&[])
 SELECT c.service_name AS service, COUNT(DISTINCT p.service_name) AS callers, COUNT(*) AS calls FROM spans c JOIN spans p ON c.parent_span_id = p.span_id WHERE p.service_name <> c.service_name AND c.service_name <> '' GROUP BY 1 ORDER BY 1;
