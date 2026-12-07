@@ -108,6 +108,11 @@ Get the file in one of three ways:
   for every legal entity.
 - From the CLI: `tumult roi export org.yaml --out b_06.01.csv`.
 
+`tumult dora export roi` and `GET /api/dora/export/roi` give the same
+file. The other DORA exports, the catalogue, the OSCAL files and the
+OSCAL results, are in
+[Exports for auditors and authorities](dora-exports.md).
+
 | Column | From | Rule |
 |---|---|---|
 | `c0010` | `roi_code` | Needed |
@@ -606,6 +611,7 @@ hold both tables.
 | `GET /api/dora/{article}?entity=&lei=&profile=&env=` | One article with every evidence row. `{article}` is the number (`24`), the registry id (`dora.art24`, or a row id such as `dora.art24.6`), an older form (`DORA-Art24`, `Art. 24`), or `rts1774` |
 | `GET /api/maturity?lei=&profile=&by=node\|entity\|org&env=&year=` | Level, index, pillars, gates, the cap and four quarters of history, each with the inputs of its day. `year` scores one calendar year |
 | `GET /api/roi/b_06.01.csv?lei=` | The functions as template B_06.01, see [Export template B_06.01](#export-template-b_0601). A refusal is a 409 with the list of `faults` to fix |
+| `GET /api/dora/export/{catalog,oscal,results,roi}` | Each DORA export as a file to save, see [Exports for auditors and authorities](dora-exports.md) |
 
 All need the Viewer role. A user with environment scopes sees only the
 functions in those scopes, and cannot download B_06.01: the register

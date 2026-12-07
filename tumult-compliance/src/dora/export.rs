@@ -106,9 +106,14 @@ mod tests {
     use crate::dora::model::{days_from_civil, DAY_NS};
     use crate::oscal::{CatalogDocument, ProfileDocument};
 
-    /// Where the docs site keeps the files: `docs/downloads/dora/`.
+    /// The `docs/` folder of the docs site.
+    fn docs() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../docs")
+    }
+
+    /// Where the docs site keeps the files.
     fn downloads() -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../docs/downloads/dora")
+        docs().join("downloads/dora")
     }
 
     /// Every file built from the registry alone.
@@ -191,6 +196,18 @@ mod tests {
         assert_eq!(files.len(), 2 + ProfileKind::ALL.len());
         for file in files {
             assert_kept(&downloads().join(&file.name), &file.text);
+        }
+    }
+
+    /// The page of the exports links the files of the registry version
+    /// the code has now.
+    #[test]
+    fn the_page_of_the_exports_links_each_file_of_the_registry() {
+        let page = docs().join("guides/dora-exports.md");
+        let text = std::fs::read_to_string(&page).unwrap();
+        for file in registry_files() {
+            let link = format!("(../downloads/dora/{})", file.name);
+            assert!(text.contains(&link), "the page does not link {}", file.name);
         }
     }
 }
