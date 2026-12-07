@@ -43,7 +43,7 @@ Every request is a server span named by its method and route (`GET /health`,
 answer gives the span an error status; a 4xx answer leaves it unset. Tumult
 proposes SLIs from these spans (`tumult slo suggest`).
 
-`GET /checkout/{id}` is the richest trace — a server span with three children
+`GET /checkout/{id}` is the richest trace: a server span with three children,
 so it has visible depth in SigNoz:
 
 ```
