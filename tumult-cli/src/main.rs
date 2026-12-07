@@ -143,6 +143,7 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
             vars,
             target_version,
             recovery_window,
+            slos,
             load,
             load_script,
             load_vus,
@@ -180,6 +181,7 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                 },
                 target_version.as_deref(),
                 recovery_window,
+                &slos,
             )
             .await;
             // A run that did not complete, or was not stored, wrote a

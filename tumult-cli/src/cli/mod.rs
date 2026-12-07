@@ -191,6 +191,10 @@ pub(crate) enum Commands {
         /// 3600; sets `recovery.window_s` of the file for this run
         #[arg(long, value_name = "SECONDS")]
         recovery_window: Option<f64>,
+        /// An SLO file whose SLO an objective names by its id; the journal
+        /// says what the run cost it (may be repeated)
+        #[arg(long = "slo", value_name = "FILE", action = clap::ArgAction::Append)]
+        slos: Vec<PathBuf>,
         /// Run a load test concurrently with the experiment method
         #[arg(long, value_enum)]
         load: Option<LoadToolArg>,

@@ -81,6 +81,7 @@ and stores the run.
 | `--var <KEY=VALUE>` | none | Fill `${KEY}` in every string of the file. Repeat for more |
 | `--target-version <VERSION>` | none | The version of the target this run measures, kept as `declared` |
 | `--recovery-window <SECONDS>` | none | How many seconds the run watches for recovery after the method. It sets `recovery.window_s` of the file, at most `3600` |
+| `--slo <FILE>` | none | An SLO file. An objective names its SLO with `slo: <id>`, and the journal says what the run cost it. Repeat for more. See [SLIs and SLOs](slis-and-slos.md#use-an-slo-in-a-run) |
 | `--load <LOAD>` | none | `k6` or `oha` runs this load with the method; `none` drops the load of the file |
 | `--load-script <LOAD_SCRIPT>` | `load.js` | The k6 script, or the URL that oha calls |
 | `--load-vus <LOAD_VUS>` | `10` | Virtual users of the load |
@@ -97,7 +98,9 @@ with the same error as `validate` and exit code `1`, and no step runs.
 The flags `--load`, `--target-version` and `--recovery-window` change the
 file before the checks, so the file that is checked is the one that runs.
 Then the run reads the values of `configuration` and `secrets`. A value
-that is not there stops the run too. `--dry-run` makes all these checks,
+that is not there stops the run too. So does an objective that names an
+SLO that no `--slo` file holds, and an SLO file that is not valid.
+`--dry-run` makes all these checks,
 then prints the plan: the hypothesis, guards, controls, method and
 rollbacks. It runs nothing and writes no journal.
 

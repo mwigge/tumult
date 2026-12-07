@@ -5,6 +5,7 @@ mod charts;
 mod context;
 pub(in crate::commands) mod fmt;
 pub(in crate::commands) mod measures;
+mod slos;
 mod steps;
 
 use chrono::{DateTime, SecondsFormat, Utc};
@@ -44,6 +45,7 @@ pub(crate) fn generate_html_report(journal: &Journal, frame: &ReportFrame<'_>) -
         steps::steady_state(journal, frame.trace_ui_base),
         steps::steps(journal, frame.trace_ui_base),
         measures::objectives(journal),
+        slos::slos(journal),
         measures::load(journal),
         measures::measurements(journal),
         context::versions(journal),
