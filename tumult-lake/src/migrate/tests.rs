@@ -66,6 +66,10 @@ fn the_checksum_of_each_step_is_pinned() {
                 28,
                 "3ce0fa29e14cc2b1908afb08520632ca8f48e146b27c48bb8e832ba55ee5cc39".to_string()
             ),
+            (
+                30,
+                "f035301dbe2f6f6c153683518c488cb28068b0fdcd46b9ef482e15ee72d344c4".to_string()
+            ),
         ]
     );
 }
@@ -106,8 +110,9 @@ fn a_lake_at_v27_runs_step_28_and_its_stored_days_read_with_no_inputs() {
     let old = dir.path().join("old.duckdb");
     {
         let conn = duckdb::Connection::open(&old).unwrap();
+        // The steps only: the views of this build read tables of later
+        // steps, and the open below makes every view again.
         super::run_steps(&conn, &STEPS[..2], None).unwrap();
-        super::refresh(&conn).unwrap();
         conn.execute_batch(v27_days).unwrap();
     }
     let fresh = dir.path().join("fresh.duckdb");
@@ -121,7 +126,7 @@ fn a_lake_at_v27_runs_step_28_and_its_stored_days_read_with_no_inputs() {
         .iter()
         .map(|row| row.step)
         .collect();
-    assert_eq!(applied, [26, 27, 28]);
+    assert_eq!(applied, [26, 27, 28, 30]);
     let maturity = reader
         .maturity_daily_between("529900T8BM49AURSDO55", 0, 30_000)
         .unwrap();
@@ -134,4 +139,44 @@ fn a_lake_at_v27_runs_step_28_and_its_stored_days_read_with_no_inputs() {
     assert_eq!(status[0].inputs, crate::ScoreInputs::default());
     drop(reader);
     assert_eq!(catalog(&old), catalog(&fresh));
+}
+
+/// A lake that the build of step 28 made runs step 30 alone on its next
+/// open. It keeps its rows, has no incident yet, and its catalog is the
+/// catalog of a new lake, the view `incident_latest` included.
+#[test]
+fn a_lake_at_v28_runs_step_30_and_keeps_its_rows_with_no_incident() {
+    let v28_rows = "
+        INSERT INTO ict_register_history (version, content_hash, register_json,
+            recorded_at_ns)
+        VALUES (1, 'abc', '{}', 1);
+    ";
+    let dir = tempfile::TempDir::new().unwrap();
+    let old = dir.path().join("old.duckdb");
+    {
+        let conn = duckdb::Connection::open(&old).unwrap();
+        super::run_steps(&conn, &STEPS[..3], None).unwrap();
+        conn.execute_batch(v28_rows).unwrap();
+    }
+    let fresh = dir.path().join("fresh.duckdb");
+    crate::Store::open(&fresh).unwrap();
+
+    let store = crate::Store::open(&old).unwrap();
+
+    let reader = store.read_only().unwrap();
+    let applied: Vec<i64> = super::applied(&reader.conn)
+        .unwrap()
+        .iter()
+        .map(|row| row.step)
+        .collect();
+    assert_eq!(applied, [26, 27, 28, 30]);
+    assert_eq!(reader.ict_register_version().unwrap(), Some(1));
+    let lei = "529900T8BM49AURSDO55";
+    assert!(reader.incident_imports(lei).unwrap().is_empty());
+    assert!(reader.latest_incidents(lei).unwrap().is_empty());
+    drop(reader);
+    assert_eq!(catalog(&old), catalog(&fresh));
+    assert!(catalog(&fresh)
+        .iter()
+        .any(|line| line.starts_with("incident_latest ")));
 }
