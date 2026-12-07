@@ -294,9 +294,12 @@ fn script_args(plugin: &DiscoveredPlugin, script: &Path) -> Vec<CatalogArg> {
         Ok(arguments) => arguments.into_iter().map(CatalogArg::from).collect(),
         Err(e) => {
             tracing::warn!(
-                plugin = %plugin.manifest.name,
-                script = %path.display(),
-                error = %e,
+                name: "authoring.catalog.script.read_failed",
+                {
+                    plugin = %plugin.manifest.name,
+                    file.path = %path.display(),
+                    error.message = %e,
+                },
                 "the script could not be read, so the catalog lists no argument for it"
             );
             Vec::new()
