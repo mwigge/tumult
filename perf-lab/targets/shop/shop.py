@@ -15,10 +15,18 @@ Settings are read once at start, from the environment:
 
 A build is a set of service times. A new build is a restart of the shop with
 other settings, so every count and every fault starts again.
+
+A fault is a lease that ends on its own after at most 30 seconds. One lease
+of each kind can run at a time, and a new one replaces the old:
+
+    workers  `lose` workers, 1 to workers - 1, until the lease ends
+    latency  `add_ms` to the service time of each request, up to 1000 ms
 """
 
 from __future__ import annotations
 
+import logging
+import math
 import threading
 import time
 from collections import deque
@@ -33,6 +41,11 @@ MAX_WORKERS = 64
 MAX_QUEUE = 256
 # The slow down of a leaking build stops here, so a lab left running stays usable.
 LEAK_CAP_MS = 1000
+MAX_LEASE_S = 30
+MAX_ADD_MS = 1000
+# Each fault kind and the name of its amount in the API.
+FAULT_FIELDS = {"workers": "lose", "latency": "add_ms"}
+LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -102,6 +115,61 @@ def _bounded(
     return int(text)
 
 
+@dataclass(frozen=True)
+class Lease:
+    """A fault that ends on its own at `ends_at` on the shop clock."""
+
+    kind: str
+    amount: float
+    ends_at: float
+
+    def view(self, now: float) -> dict[str, Any]:
+        return {
+            "fault": self.kind,
+            FAULT_FIELDS[self.kind]: self.amount,
+            "remaining_s": round(self.ends_at - now, 1),
+        }
+
+
+def _finite(value: object) -> float | None:
+    """The value as a finite number, or None. A bool is not a number here."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _lease_seconds(duration_s: object) -> float:
+    seconds = _finite(duration_s)
+    if seconds is None or not 0 < seconds <= MAX_LEASE_S:
+        raise ValueError(
+            f"duration_s must be a number of seconds above 0 and at most {MAX_LEASE_S}"
+        )
+    return seconds
+
+
+def _fault_amount(kind: str, amount: object, workers: int) -> float:
+    if kind not in FAULT_FIELDS:
+        raise ValueError(f"fault must be one of {', '.join(FAULT_FIELDS)}")
+    if kind == "latency":
+        add_ms = _finite(amount)
+        if add_ms is None or not 0 < add_ms <= MAX_ADD_MS:
+            raise ValueError(
+                f"add_ms must be a number above 0 and at most {MAX_ADD_MS}"
+            )
+        return add_ms
+    lose = amount if isinstance(amount, int) and not isinstance(amount, bool) else 0
+    if not 1 <= lose < workers:
+        raise ValueError(
+            f"lose must be a whole number of workers from 1 to {workers - 1};"
+            " the shop keeps at least one"
+        )
+    return lose
+
+
 @dataclass(eq=False)
 class Ticket:
     """One admitted request: its number, when it came and when it got a worker."""
@@ -129,6 +197,31 @@ class Shop:
         self._requests = 0
         self._served = 0
         self._shed = 0
+        self._leases: dict[str, Lease] = {}
+
+    def apply_fault(self, kind: str, amount: object, duration_s: object) -> Lease:
+        """Start a lease of this kind. It replaces a running one of the same kind."""
+        value = _fault_amount(kind, amount, self.settings.workers)
+        seconds = _lease_seconds(duration_s)
+        with self._lock:
+            lease = Lease(kind, value, self._clock() + seconds)
+            self._leases[kind] = lease
+            self._dispatch()
+        LOGGER.info(
+            "fault_applied kind=%s %s=%s duration_s=%s",
+            kind,
+            FAULT_FIELDS[kind],
+            value,
+            seconds,
+        )
+        return lease
+
+    def reset(self) -> None:
+        """End every lease now."""
+        with self._lock:
+            self._leases.clear()
+            self._dispatch()
+        LOGGER.info("faults_reset")
 
     def admit(self) -> Ticket | None:
         """Give the request a worker, or a place in the queue, or None: shed."""
@@ -150,7 +243,7 @@ class Shop:
         with self._lock:
             self._dispatch()
             while ticket.started_at is None:
-                self._lock.wait()
+                self._lock.wait(timeout=self._until_workers_return())
                 self._dispatch()
             return ticket.started_at
 
@@ -162,8 +255,11 @@ class Shop:
             self._dispatch()
 
     def service_ms(self, ticket: Ticket) -> float:
-        """How long the request holds its worker."""
-        return self.settings.build.service_ms(ticket.number)
+        """How long the request holds its worker: the build plus a latency fault."""
+        with self._lock:
+            lease = self._lease("latency")
+        added = lease.amount if lease else 0
+        return self.settings.build.service_ms(ticket.number) + added
 
     def checkout(self) -> tuple[int, dict[str, Any]]:
         """One request through the pool, as the HTTP status and body."""
@@ -194,8 +290,14 @@ class Shop:
         """What the shop does now. It takes no worker and counts no request."""
         with self._lock:
             self._dispatch()
+            now = self._clock()
+            faults = [
+                lease.view(now)
+                for lease in map(self._lease, list(self._leases))
+                if lease
+            ]
             return {
-                "status": "ok",
+                "status": "degraded" if faults else "ok",
                 "simulation": True,
                 "build": self.settings.build.id,
                 "workers": self.settings.workers,
@@ -206,10 +308,25 @@ class Shop:
                 "requests": self._requests,
                 "served": self._served,
                 "shed": self._shed,
+                "faults": faults,
             }
 
+    def _lease(self, kind: str) -> Lease | None:
+        """The running lease of this kind. An ended lease is dropped here."""
+        lease = self._leases.get(kind)
+        if lease and self._clock() >= lease.ends_at:
+            del self._leases[kind]
+            return None
+        return lease
+
     def _capacity(self) -> int:
-        return self.settings.workers
+        lease = self._lease("workers")
+        return self.settings.workers - (int(lease.amount) if lease else 0)
+
+    def _until_workers_return(self) -> float | None:
+        """Seconds until a workers lease ends, or None when none runs."""
+        lease = self._lease("workers")
+        return lease.ends_at - self._clock() if lease else None
 
     def _dispatch(self) -> None:
         """Start the oldest waiting tickets while there are free workers."""
