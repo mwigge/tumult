@@ -96,6 +96,8 @@ mod reader;
 #[cfg(feature = "duckdb")]
 mod risk;
 #[cfg(feature = "duckdb")]
+mod roi;
+#[cfg(feature = "duckdb")]
 mod rows;
 #[cfg(feature = "duckdb")]
 mod runs;
@@ -173,6 +175,11 @@ pub use query_row::QueryRow;
 pub use reader::Reader;
 #[cfg(feature = "duckdb")]
 pub use risk::RiskSuppressionRow;
+#[cfg(feature = "duckdb")]
+pub use roi::{
+    RoiAssessment, RoiCounts, RoiFunction, RoiImport, RoiImportOutcome, RoiPackage, RoiProvider,
+    RoiServiceLink, StoredRoiImport,
+};
 #[cfg(feature = "duckdb")]
 pub use rows::{
     ExperimentRun, ImportBatch, LogRow, MetricGaugeRow, MetricHistogramRow, MetricSumRow, SpanRow,

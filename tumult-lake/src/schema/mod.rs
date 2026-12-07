@@ -158,6 +158,12 @@
 //! `incident_links`, what an incident touches. The view `incident_latest`
 //! ([`incidents`]) reads the newest version of each incident.
 //!
+//! v32 keeps the registers of information a financial entity imports
+//! (DORA gap G9), step 32 of `crate::migrate`: `roi_imports`, one row per
+//! import of a file, and one row per row it read of `B_06.01`
+//! (`roi_functions`), `B_05.01` (`roi_providers`), `B_02.02`
+//! (`roi_service_links`) and `B_07.01` (`roi_assessments`).
+//!
 //! The DDL is split by feature area: [`telemetry`] (v1), [`manual`] (v2/v8
 //! shape), [`analytics`] (v3), [`runs`] (v4–v7), [`auth`] (v6/v9),
 //! [`table_stakes`] (v10–v13), [`migrations`] (the versioned rebuilds).
@@ -188,7 +194,7 @@ pub(crate) use table_stakes::DDL as TABLE_STAKES_DDL;
 
 /// The schema version of this build: the number of the last step of
 /// `crate::migrate`.
-pub const CURRENT_SCHEMA_VERSION: i64 = 30;
+pub const CURRENT_SCHEMA_VERSION: i64 = 32;
 
 /// The full DDL, one batch per feature area, executed in order. All DDL is
 /// `IF NOT EXISTS`. Step 26 of `crate::migrate` runs it on a new lake and

@@ -1864,6 +1864,109 @@ CREATE TABLE IF NOT EXISTS incident_links (
     import_id VARCHAR
 );
 
+-- tumult-lake/migrations/V32__roi_imports.sql
+-- DORA gap G9: the register of information a financial entity imports, from
+-- an EBA report package or its table files. Each import is kept with the
+-- rows of the four templates Tumult reads: B_06.01 functions, B_05.01
+-- providers, B_02.02 the services that support each function, and B_07.01
+-- the assessment of each service. Each row keeps the raw EBA codes and its
+-- line in the file. Cost columns and notice periods are not kept, and the
+-- personal data of a provider that is a person is dropped or kept as a
+-- hash (redacted is true). Nothing is changed or deleted. No key and no
+-- index, like the other tables that receive writes. Each statement is IF
+-- NOT EXISTS, like the DDL of step 26.
+CREATE TABLE IF NOT EXISTS roi_imports (
+    import_id VARCHAR NOT NULL,
+    lei VARCHAR NOT NULL,
+    scope VARCHAR,
+    ref_date DATE,
+    module VARCHAR,
+    file_name VARCHAR NOT NULL,
+    file_sha256 VARCHAR NOT NULL,
+    imported_by VARCHAR NOT NULL,
+    imported_at_ns BIGINT NOT NULL,
+    function_rows BIGINT NOT NULL,
+    provider_rows BIGINT NOT NULL,
+    service_link_rows BIGINT NOT NULL,
+    assessment_rows BIGINT NOT NULL,
+    warnings_json VARCHAR NOT NULL
+);
+
+-- B_06.01, columns c0010 to c0100.
+CREATE TABLE IF NOT EXISTS roi_functions (
+    import_id VARCHAR NOT NULL,
+    line BIGINT NOT NULL,
+    function_code VARCHAR,
+    activity VARCHAR,
+    function_name VARCHAR,
+    lei VARCHAR,
+    criticality VARCHAR,
+    reasons VARCHAR,
+    assessed_on DATE,
+    rto_hours BIGINT,
+    rpo_hours BIGINT,
+    impact VARCHAR,
+    redacted BOOLEAN NOT NULL
+);
+
+-- B_05.01, columns c0010 to c0080, c0110 and c0120.
+CREATE TABLE IF NOT EXISTS roi_providers (
+    import_id VARCHAR NOT NULL,
+    line BIGINT NOT NULL,
+    provider_code VARCHAR,
+    code_type VARCHAR,
+    other_code VARCHAR,
+    other_code_type VARCHAR,
+    legal_name VARCHAR,
+    latin_name VARCHAR,
+    person_type VARCHAR,
+    hq_country VARCHAR,
+    parent_code VARCHAR,
+    parent_code_type VARCHAR,
+    redacted BOOLEAN NOT NULL
+);
+
+-- B_02.02, columns c0010 to c0090 and c0130 to c0180.
+CREATE TABLE IF NOT EXISTS roi_service_links (
+    import_id VARCHAR NOT NULL,
+    line BIGINT NOT NULL,
+    contract_ref VARCHAR,
+    entity_lei VARCHAR,
+    provider_code VARCHAR,
+    provider_code_type VARCHAR,
+    function_code VARCHAR,
+    service_type VARCHAR,
+    starts_on DATE,
+    ends_on DATE,
+    termination_reason VARCHAR,
+    provision_country VARCHAR,
+    stores_data VARCHAR,
+    storage_country VARCHAR,
+    processing_country VARCHAR,
+    sensitiveness VARCHAR,
+    reliance VARCHAR,
+    redacted BOOLEAN NOT NULL
+);
+
+-- B_07.01, columns c0010 to c0120.
+CREATE TABLE IF NOT EXISTS roi_assessments (
+    import_id VARCHAR NOT NULL,
+    line BIGINT NOT NULL,
+    contract_ref VARCHAR,
+    provider_code VARCHAR,
+    provider_code_type VARCHAR,
+    service_type VARCHAR,
+    substitutability VARCHAR,
+    substitutability_reason VARCHAR,
+    last_audit_on DATE,
+    exit_plan VARCHAR,
+    reintegration VARCHAR,
+    discontinuing_impact VARCHAR,
+    alternatives VARCHAR,
+    alternatives_text VARCHAR,
+    redacted BOOLEAN NOT NULL
+);
+
 -- tumult-lake/src/sql/analytics.rs:EXPERIMENT_EXISTS
 SELECT count(*) FROM experiments WHERE experiment_id = ?;
 
@@ -2404,6 +2507,155 @@ INSERT INTO risk_suppressions (id, risk_id, reason, actor, at_ns, expires_at_ns,
 
 -- tumult-lake/src/sql/risk.rs:SUPPRESSIONS
 SELECT * FROM risk_suppressions ORDER BY at_ns ASC, rowid ASC;
+
+-- tumult-lake/src/sql/roi.rs:IMPORT_KEPT
+SELECT import_id FROM roi_imports
+WHERE lei = ? AND file_sha256 = ?
+ORDER BY imported_at_ns, rowid
+LIMIT 1;
+
+-- tumult-lake/src/sql/roi.rs:INSERT_IMPORT
+INSERT INTO roi_imports (
+    import_id, lei, scope, ref_date, module, file_name, file_sha256,
+    imported_by, imported_at_ns, function_rows, provider_rows,
+    service_link_rows, assessment_rows, warnings_json
+)
+VALUES (?, ?, ?, CAST(? AS DATE), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- tumult-lake/src/sql/roi.rs:INSERT_FUNCTION
+INSERT INTO roi_functions (
+    import_id, line, function_code, activity, function_name, lei,
+    criticality, reasons, assessed_on, rto_hours, rpo_hours, impact, redacted
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS DATE), ?, ?, ?, ?);
+
+-- tumult-lake/src/sql/roi.rs:INSERT_PROVIDER
+INSERT INTO roi_providers (
+    import_id, line, provider_code, code_type, other_code, other_code_type,
+    legal_name, latin_name, person_type, hq_country, parent_code,
+    parent_code_type, redacted
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- tumult-lake/src/sql/roi.rs:INSERT_SERVICE_LINK
+INSERT INTO roi_service_links (
+    import_id, line, contract_ref, entity_lei, provider_code,
+    provider_code_type, function_code, service_type, starts_on, ends_on,
+    termination_reason, provision_country, stores_data, storage_country,
+    processing_country, sensitiveness, reliance, redacted
+)
+VALUES (
+    ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS DATE), CAST(? AS DATE), ?, ?, ?, ?, ?,
+    ?, ?, ?
+);
+
+-- tumult-lake/src/sql/roi.rs:INSERT_ASSESSMENT
+INSERT INTO roi_assessments (
+    import_id, line, contract_ref, provider_code, provider_code_type,
+    service_type, substitutability, substitutability_reason, last_audit_on,
+    exit_plan, reintegration, discontinuing_impact, alternatives,
+    alternatives_text, redacted
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS DATE), ?, ?, ?, ?, ?, ?);
+
+-- tumult-lake/src/sql/roi.rs:IMPORTS
+SELECT
+    import_id,
+    lei,
+    scope,
+    CAST(ref_date AS VARCHAR) AS ref_date,
+    module,
+    file_name,
+    file_sha256,
+    imported_by,
+    imported_at_ns,
+    function_rows,
+    provider_rows,
+    service_link_rows,
+    assessment_rows,
+    warnings_json
+FROM roi_imports
+WHERE lei = coalesce(CAST(? AS VARCHAR), lei)
+ORDER BY imported_at_ns, rowid;
+
+-- tumult-lake/src/sql/roi.rs:FUNCTIONS
+SELECT
+    line,
+    function_code,
+    activity,
+    function_name,
+    lei,
+    criticality,
+    reasons,
+    CAST(assessed_on AS VARCHAR) AS assessed_on,
+    rto_hours,
+    rpo_hours,
+    impact,
+    redacted
+FROM roi_functions
+WHERE import_id = ?
+ORDER BY line, rowid;
+
+-- tumult-lake/src/sql/roi.rs:PROVIDERS
+SELECT
+    line,
+    provider_code,
+    code_type,
+    other_code,
+    other_code_type,
+    legal_name,
+    latin_name,
+    person_type,
+    hq_country,
+    parent_code,
+    parent_code_type,
+    redacted
+FROM roi_providers
+WHERE import_id = ?
+ORDER BY line, rowid;
+
+-- tumult-lake/src/sql/roi.rs:SERVICE_LINKS
+SELECT
+    line,
+    contract_ref,
+    entity_lei,
+    provider_code,
+    provider_code_type,
+    function_code,
+    service_type,
+    CAST(starts_on AS VARCHAR) AS starts_on,
+    CAST(ends_on AS VARCHAR) AS ends_on,
+    termination_reason,
+    provision_country,
+    stores_data,
+    storage_country,
+    processing_country,
+    sensitiveness,
+    reliance,
+    redacted
+FROM roi_service_links
+WHERE import_id = ?
+ORDER BY line, rowid;
+
+-- tumult-lake/src/sql/roi.rs:ASSESSMENTS
+SELECT
+    line,
+    contract_ref,
+    provider_code,
+    provider_code_type,
+    service_type,
+    substitutability,
+    substitutability_reason,
+    CAST(last_audit_on AS VARCHAR) AS last_audit_on,
+    exit_plan,
+    reintegration,
+    discontinuing_impact,
+    alternatives,
+    alternatives_text,
+    redacted
+FROM roi_assessments
+WHERE import_id = ?
+ORDER BY line, rowid;
 
 -- tumult-lake/src/sql/runs.rs:INSERT_RUN
 INSERT INTO runs (id, registry_id, state, params_json, queued_at_ns) VALUES (?,?,?,CAST(? AS JSON),?);
@@ -4503,6 +4755,21 @@ SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR
 
 -- tumult-lake/src/lake.rs:fingerprint_sql(incident_links)
 SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'incident_links') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM incident_links t);
+
+-- tumult-lake/src/lake.rs:fingerprint_sql(roi_imports)
+SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'roi_imports') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM roi_imports t);
+
+-- tumult-lake/src/lake.rs:fingerprint_sql(roi_functions)
+SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'roi_functions') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM roi_functions t);
+
+-- tumult-lake/src/lake.rs:fingerprint_sql(roi_providers)
+SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'roi_providers') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM roi_providers t);
+
+-- tumult-lake/src/lake.rs:fingerprint_sql(roi_service_links)
+SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'roi_service_links') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM roi_service_links t);
+
+-- tumult-lake/src/lake.rs:fingerprint_sql(roi_assessments)
+SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'roi_assessments') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM roi_assessments t);
 
 -- tumult-lake/src/lake.rs:fingerprint_sql(entity_versions)
 SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'entity_versions') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM entity_versions t);
