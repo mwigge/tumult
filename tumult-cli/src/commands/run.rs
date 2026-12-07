@@ -401,20 +401,15 @@ fn ingests_into_the_lake() -> bool {
 }
 
 /// Fail when another process holds the writer lock of the lake the run
-/// would ingest into: tumultd, or another tumult. The lock is let go at
-/// once; the ingest takes it again when the run has ended.
+/// would ingest into: tumultd, or another tumult. The check is the one of
+/// an MCP run.
 fn refuse_a_lake_in_use() -> Result<()> {
-    // Without a path, or with a lock file that cannot be opened, the
-    // ingest reports the error when it opens the same lake.
+    // Without a path, the ingest reports the error when it opens the lake.
     let Ok(db_path) = tumult_lake::AnalyticsStore::default_path() else {
         return Ok(());
     };
-    match tumult_lake::LakeLock::acquire(&db_path) {
-        Err(tumult_lake::LockError::InUse(in_use)) => {
-            Err(anyhow::Error::new(in_use).context(LAKE_IN_USE_WAYS_OUT))
-        }
-        Ok(_) | Err(tumult_lake::LockError::Io { .. }) => Ok(()),
-    }
+    tumult_lake::LakeLock::check(&db_path)
+        .map_err(|in_use| anyhow::Error::new(in_use).context(LAKE_IN_USE_WAYS_OUT))
 }
 
 /// Why a daemon import attempt did not succeed.
