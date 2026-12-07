@@ -355,7 +355,6 @@ fn read_sections(payload: &Map<String, Value>) -> Result<Read, IncidentFileError
                         .ok_or_else(|| error(&path, "is not true or false"))?;
                 }
                 ReclassificationReasons => reasons = Some((value.clone(), path)),
-                NotKept => {}
                 _ => put(&mut draft, target, value, &path, &mut read.dropped)?,
             }
         }

@@ -834,6 +834,23 @@ fn the_code_of_the_submitting_entity_is_a_lei_or_an_eu_id() {
 }
 
 #[test]
+fn a_cssf_report_that_names_no_affected_entity_is_of_the_submitting_entity() {
+    let mut source = fixture("cssf-dictir-v1/all-sections.json");
+    let initial = source["payload"]["initialNotification"]
+        .as_object_mut()
+        .unwrap();
+    initial.remove("financialEntityLei");
+    initial.insert("submittingEntityCode".into(), json!(SUBMITTER_LEI));
+
+    let adapted = cssf(&source);
+
+    assert_eq!(adapted.file.lei, SUBMITTER_LEI);
+    let initial = fields(&adapted.file.incidents[0].reports[0]);
+    assert_eq!(initial["1.3a"], SUBMITTER_LEI);
+    assert_eq!(initial.get("1.6"), None);
+}
+
+#[test]
 fn a_cssf_reclassification_is_a_report_with_the_reasons_as_other_information() {
     let adapted = cssf(&fixture("cssf-dictir-v1/reclassified.json"));
 
@@ -1018,6 +1035,15 @@ fn an_unknown_cssf_token_is_refused_with_the_field_and_the_value() {
              incident)"
                 .into()
         )
+    );
+
+    // The table is not a change of case: the FI token is not a CSSF token.
+    let mut lower = fixture("cssf-dictir-v1/all-sections.json");
+    lower["payload"]["initialNotification"]["incidentDiscovery"] = json!("monitoring_systems");
+    assert_eq!(
+        cssf_refusal(&lower, &Options::default()).1,
+        "'monitoring_systems' is not one of the values of the field (field 2.7: Discovery of \
+         the incident)"
     );
 
     let mut listed = fixture("cssf-dictir-v1/all-sections.json");
