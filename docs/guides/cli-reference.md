@@ -640,7 +640,9 @@ tumult topology suggest --range 7d --output suggested.toml
 `tumult org check <FILE>` reads an org file with the two parsers of the
 daemon, the org tree and the function register, and prints how many units,
 assignments and functions it declares. It opens no lake, so it works next
-to a running daemon. A file with an error exits `1` with the reason. An
+to a running daemon. A file with an error exits `1` with the reason. A
+warning, such as a licensed activity that Annex II does not list for the
+type of the legal entity, goes to stderr, and the file is still valid. An
 admin loads a checked file at once with `POST /api/org`. See
 [Star Map data](star-map-data.md#check-a-file-and-load-it-at-once).
 
