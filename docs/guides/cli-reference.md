@@ -16,7 +16,7 @@ flowchart TD
   accDescr: You write an experiment, run it, then keep and read the results. From the store you ask the daemon to gate a pipeline or to keep manual records, and you plan the next run.
   W["Write an experiment<br/>init, new, templates, validate, discover"] --> R["Run it<br/>run, gameday, agentic"]
   R --> S["Keep the results<br/>store, import, export"]
-  R --> A["Read the results<br/>analyze, report, trend, compliance, tui"]
+  R --> A["Read the results<br/>analyze, report, trend, compliance, slo, tui"]
   S --> G["Ask the daemon<br/>gate, perf, manual"]
   S --> P["Plan the next run<br/>recommend, agents, chaosgraph, topology, autopilot, mcp"]
 ```
@@ -45,6 +45,7 @@ flowchart TD
 | [`topology`](#tumult-topology) | Service map and compliance lineage |
 | [`org`](#tumult-org) | Check an org file before the daemon reads it |
 | [`roi`](#tumult-roi) | Write the functions as template B_06.01 of the DORA register of information |
+| [`slo`](#tumult-slo) | Check an SLO against the samples of a run |
 | [`autopilot`](#tumult-autopilot) | Decide and record the next faults, by policy |
 | [`gate`](#tumult-gate) | Pass or fail a target in CI |
 | [`perf`](#tumult-perf) | Performance regression verdict in CI |
@@ -672,6 +673,20 @@ are warnings on stderr. See
 ```bash
 tumult roi export org.yaml --out b_06.01.csv
 ```
+
+## tumult slo
+
+`tumult slo check <SLO> --journal <JOURNAL>` judges the target of an SLO
+file on the probe samples of one run. Each sample is one event. It prints
+the attainment, the error budget left, the burn rate and each alert of the
+SLO. It opens no lake and needs no daemon. A run that misses the target
+exits `1`, and a run with no sample of the probes the SLO reads exits `4`.
+A file that is not valid exits `1` with the reason. See
+[SLIs and SLOs](slis-and-slos.md#check-an-slo-against-a-run).
+
+| Subcommand | Flags (default) | What it does |
+|---|---|---|
+| `check <SLO>` | `--journal <JOURNAL>`, `--probe <PROBE>` (may be repeated; default: the probes the operations of the SLO name, or every probe) | Judge an SLO on the samples of one run |
 
 ## tumult autopilot
 

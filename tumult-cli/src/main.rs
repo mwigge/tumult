@@ -12,7 +12,8 @@ use tumult_otel::logging::{self, LogOptions};
 use cli::{
     AgenticAction, AutopilotAction, ChaosGraphAction, Cli, Commands, GameDayAction, GateFailOn,
     GraphFormat, ManualAction, ManualPlansAction, McpAction, McpTransport, OrgAction, OutputFormat,
-    PerfFailOnArg, RoiAction, RollbackStrategy, StoreAction, TopologyAction, TrendFormat,
+    PerfFailOnArg, RoiAction, RollbackStrategy, SloAction, StoreAction, TopologyAction,
+    TrendFormat,
 };
 
 mod cli;
@@ -79,11 +80,13 @@ fn report_failure(error: &anyhow::Error, on_a_terminal: bool) {
 }
 
 /// Whether the output of the command already shows `error`: a run that
-/// did not complete or was not stored, or a game day below its bar.
+/// did not complete or was not stored, a game day below its bar, or an SLO
+/// check that did not pass.
 fn already_shown(error: &anyhow::Error) -> bool {
     error.is::<commands::NotCompleted>()
         || error.is::<commands::NotStored>()
         || error.is::<commands::BelowTheBar>()
+        || error.is::<commands::SloCheckFailed>()
 }
 
 /// `message` with each control character but the line break escaped, so a
@@ -529,6 +532,13 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
             RoiAction::Export { file, lei, out } => {
                 commands::cmd_roi_export(&file, lei.as_deref(), out.as_deref())?;
             }
+        },
+        Commands::Slo { action } => match action {
+            SloAction::Check {
+                slo,
+                journal,
+                probes,
+            } => commands::cmd_slo_check(&slo, &journal, &probes)?,
         },
         Commands::Autopilot { action } => match action {
             AutopilotAction::Once {
