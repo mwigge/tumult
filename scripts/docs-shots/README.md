@@ -31,7 +31,7 @@ arguments to compare first.
 2. Makes a new admin password and new tokens for this run. They live in a
    temp work dir and go with it. Nothing secret is in the repository.
 3. Runs the demo seed: eight experiments, three manual records, the
-   approver `bob` and one GameDay campaign.
+   approver `bob`, one made-up incident and one GameDay campaign.
 4. Runs `data.py`, which adds what the pictures show:
    - soak runs of four builds of a checkout service on 127.0.0.1, with a
      stored performance verdict after each new build;
