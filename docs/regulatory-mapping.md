@@ -67,11 +67,16 @@ trace. A run without telemetry has an empty `trace_id`.
 | Art. 26, threat-led penetration testing | indirect | Not covered: a run is a resilience test, not a TLPT. It can help design TLPT scenarios | |
 | Art. 11, response and recovery | direct | Recovery measured against a declared recovery time objective, and the rollbacks that ran | journal `post_result`, `objectives` (`rto_target_s`, `rto_measured_s`), `rollback_results` |
 | Art. 12, backup and restoration | supporting | Only a run that restores something: the restore, and an integrity probe you declare, read after the fault | journal `post_result.probes` (`returned_to_baseline`) |
+| RTS 2024/1774 Art. 9, capacity and performance management | direct | Only a load that ran its whole plan, with an objective on latency, throughput or capacity judged | journal `load_result`, `objectives`; lake `load_results`, `nfr_verdicts` |
 
 Art. 25(1) names kinds of test, such as scenario tests and performance
 tests. The [DORA score](guides/dora-score.md#coverage) reads it as tests of
 at least two disciplines for each function: chaos, performance, robustness
 and security. A DR run counts as robustness.
+
+The score reads Art. 9 of RTS 2024/1774 from load runs of critical or
+important functions, under the full framework only. See
+[What counts as a capacity test](guides/dora-score.md#what-counts-as-a-capacity-test).
 
 ## NIS2
 

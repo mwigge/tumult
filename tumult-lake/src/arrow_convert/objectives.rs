@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use arrow::array::{ArrayRef, BooleanArray, Float64Array, Int64Array, StringArray};
+use arrow::array::{new_null_array, ArrayRef, BooleanArray, Float64Array, Int64Array, StringArray};
 use arrow::datatypes::{DataType, Field, Schema};
 use arrow::record_batch::RecordBatch;
 
@@ -41,6 +41,8 @@ pub fn nfr_verdicts_schema() -> Schema {
         // v24: whether the run recovered, and why the verdict is what it is.
         Field::new("recovered", DataType::Boolean, true),
         Field::new("reason", DataType::Utf8, true),
+        // v29: the SLO the objective came from. No objective names one yet.
+        Field::new("slo_id", DataType::Utf8, true),
     ])
 }
 
@@ -138,6 +140,7 @@ pub fn journal_to_nfr_verdicts_batch(journal: &Journal) -> Result<RecordBatch, A
             Arc::new(StringArray::from(crits)),
             Arc::new(BooleanArray::from(recovered)),
             Arc::new(StringArray::from(reasons)),
+            new_null_array(&DataType::Utf8, n),
         ],
     )?)
 }

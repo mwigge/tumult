@@ -70,7 +70,7 @@ Organizational separation of test design\/execution from service operation requi
 == Traceability matrix
 
 
-Each row is a row of the DORA requirement registry, version 2026.12.1, scored for no registered legal entity under the full profile as of 2026\-11\-20, as GET \/api\/dora scores it. The status is the evidence status of the row: none, designed, existing or operating, or unknown, no events or not applicable when it cannot be scored. A row of status none that holds a run or a record reads insufficient: the evidence is below the threshold, or a function of the row has none. The evidence is the best run or manual record behind each function the row binds. A status says what evidence is held. It is not a compliance verdict.
+Each row is a row of the DORA requirement registry, version 2026.12.2, scored for no registered legal entity under the full profile as of 2026\-11\-20, as GET \/api\/dora scores it. The status is the evidence status of the row: none, designed, existing or operating, or unknown, no events or not applicable when it cannot be scored. A row of status none that holds a run or a record reads insufficient: the evidence is below the threshold, or a function of the row has none. The evidence is the best run or manual record behind each function the row binds. A status says what evidence is held. It is not a compliance verdict.
 
 
 #[
@@ -203,6 +203,10 @@ Each row is a row of the DORA requirement registry, version 2026.12.1, scored fo
   [binds no function in scope],
   [Art. 13(5)],
   [Yearly report to the management body],
+  [not applicable],
+  [binds no function in scope],
+  [RTS 2024\/1774 Art. 9],
+  [Capacity and performance of the ICT systems tested under load],
   [not applicable],
   [binds no function in scope],
   [RTS 2024\/1774 Art. 25],

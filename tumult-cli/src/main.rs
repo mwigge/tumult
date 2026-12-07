@@ -382,8 +382,12 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                     framework,
                 )?;
             }
-            GameDayAction::Run { gameday, force } => {
-                commands::cmd_gameday_run(&gameday, force)?;
+            GameDayAction::Run {
+                gameday,
+                force,
+                no_ingest,
+            } => {
+                commands::cmd_gameday_run(&gameday, force, !no_ingest).await?;
             }
             GameDayAction::Analyze { gameday } => {
                 commands::cmd_gameday_analyze(&gameday)?;

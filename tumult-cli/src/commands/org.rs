@@ -10,7 +10,7 @@ use std::path::Path;
 use anyhow::{anyhow, Context, Result};
 
 /// `org check`: check the org file at `path` and print the number of its
-/// units, assignments and functions.
+/// units, assignments and functions, and each warning on stderr.
 ///
 /// # Errors
 ///
@@ -28,5 +28,8 @@ pub fn cmd_org_check(path: &Path) -> Result<()> {
         counts.assignments,
         counts.functions
     );
+    for warning in &counts.warnings {
+        crate::errln!("warning: {warning}");
+    }
     Ok(())
 }

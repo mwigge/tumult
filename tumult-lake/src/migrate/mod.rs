@@ -66,6 +66,13 @@ pub(crate) const STEPS: &[Step] = &[
         )),
     },
     Step {
+        number: 29,
+        name: "service level objectives",
+        action: Action::Sql(include_str!(
+            "../../migrations/V29__service_level_objectives.sql"
+        )),
+    },
+    Step {
         number: 32,
         name: "service changes",
         action: Action::Sql(include_str!("../../migrations/V32__service_changes.sql")),

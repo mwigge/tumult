@@ -145,6 +145,13 @@
 //! register version, the parameters hash and the requirement registry
 //! version a day was scored with, NULL on the rows stored before v28.
 //!
+//! v29 keeps the service level objectives a team defines, step 29 of
+//! `crate::migrate`: `slo_definitions`, every version of each SLO,
+//! `slo_daily`, the good and the valid events of an SLO on
+//! a day, `run_slo_impacts`, what a run did to each SLO it checked, and
+//! `nfr_verdicts.slo_id`, the SLO an objective came from, NULL on the rows
+//! stored before v29.
+//!
 //! v32 keeps the changes of a service that a person or a CI job records
 //! (DORA gap G19), step 32 of `crate::migrate`: the insert-only table
 //! `service_changes` (`crate::changes`), one row per recorded change.

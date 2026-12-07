@@ -1715,6 +1715,51 @@ ALTER TABLE maturity_daily ADD COLUMN IF NOT EXISTS register_version BIGINT;
 ALTER TABLE maturity_daily ADD COLUMN IF NOT EXISTS params_hash VARCHAR;
 ALTER TABLE maturity_daily ADD COLUMN IF NOT EXISTS registry_version VARCHAR;
 
+-- tumult-lake/migrations/V29__service_level_objectives.sql
+-- Step 29: the service level objectives a team defines. slo_definitions
+-- keeps every version of each SLO, named by slo_id and version: a save that
+-- changes the SLO or its status adds a version, so a stored day or run can
+-- name the version it was judged by. spec_json is the SLO as Tumult checks
+-- it, and content_hash the SHA-256 of that text. slo_daily keeps the good
+-- and the valid events of an SLO version on a day in an environment, so a
+-- window adds up days and does not depend on how long spans stay.
+-- run_slo_impacts keeps what a run did to each SLO it checked.
+-- nfr_verdicts.slo_id names the SLO an objective came from, NULL on the
+-- rows stored before this step. No key and no index, like the other tables
+-- that receive writes: the writer numbers the versions. Each statement is
+-- IF NOT EXISTS, like the DDL of step 26.
+CREATE TABLE IF NOT EXISTS slo_definitions (
+    slo_id VARCHAR NOT NULL,
+    version BIGINT NOT NULL,
+    status VARCHAR NOT NULL,
+    spec_json VARCHAR NOT NULL,
+    content_hash VARCHAR NOT NULL,
+    created_by VARCHAR NOT NULL,
+    created_at_ns BIGINT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS slo_daily (
+    slo_id VARCHAR NOT NULL,
+    slo_version BIGINT NOT NULL,
+    as_of DATE NOT NULL,
+    environment VARCHAR,
+    good BIGINT NOT NULL,
+    valid BIGINT NOT NULL,
+    computed_at_ns BIGINT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS run_slo_impacts (
+    experiment_id VARCHAR NOT NULL,
+    slo_id VARCHAR NOT NULL,
+    bad_events BIGINT,
+    budget_burned DOUBLE,
+    downtime_seen_s DOUBLE,
+    projected_downtime_s DOUBLE,
+    rts_json VARCHAR
+);
+
+ALTER TABLE nfr_verdicts ADD COLUMN IF NOT EXISTS slo_id VARCHAR;
+
 -- tumult-lake/migrations/V32__service_changes.sql
 -- DORA gap G19: the changes of a service that a person or a CI job
 -- records, so that a later rule can say when a critical or important
@@ -2380,6 +2425,15 @@ SELECT service_version, count(*) FROM spans
            OR parent_span_id IS NULL OR parent_span_id = '')
       AND (? IS NULL OR resource_attrs['service.namespace'] = ?)
     GROUP BY service_version;
+
+-- tumult-lake/src/sql/slo.rs:NEWEST_VERSION
+SELECT version, content_hash, status FROM slo_definitions WHERE slo_id = ? ORDER BY version DESC LIMIT 1;
+
+-- tumult-lake/src/sql/slo.rs:INSERT_VERSION
+INSERT INTO slo_definitions (slo_id, version, status, spec_json, content_hash, created_by, created_at_ns) VALUES (?, ?, ?, ?, ?, ?, ?);
+
+-- tumult-lake/src/sql/slo.rs:VERSIONS
+SELECT version, status, spec_json, created_by, created_at_ns FROM slo_definitions WHERE slo_id = ? ORDER BY version;
 
 -- tumult-lake/src/sql/store.rs:SCHEMA_META_EXISTS
 SELECT count(*) > 0 FROM information_schema.tables WHERE table_name = 'schema_meta';
@@ -4293,6 +4347,15 @@ SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR
 
 -- tumult-lake/src/lake.rs:fingerprint_sql(house_params_history)
 SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'house_params_history') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM house_params_history t);
+
+-- tumult-lake/src/lake.rs:fingerprint_sql(slo_definitions)
+SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'slo_definitions') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM slo_definitions t);
+
+-- tumult-lake/src/lake.rs:fingerprint_sql(slo_daily)
+SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'slo_daily') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM slo_daily t);
+
+-- tumult-lake/src/lake.rs:fingerprint_sql(run_slo_impacts)
+SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'run_slo_impacts') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM run_slo_impacts t);
 
 -- tumult-lake/src/lake.rs:fingerprint_sql(entity_versions)
 SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'entity_versions') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM entity_versions t);

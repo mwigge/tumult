@@ -62,7 +62,10 @@ async fn a_posted_org_file_replaces_the_file_and_the_map_shows_the_new_owner_at_
     let (status, body) = post_org(&srv.base, None, PAY_TEAM_ORG_YAML).await;
 
     assert_eq!(status, 200, "{body}");
-    assert_eq!(body, json!({"units": 4, "assignments": 2, "functions": 0}));
+    assert_eq!(
+        body,
+        json!({"units": 4, "assignments": 2, "functions": 0, "warnings": []})
+    );
     assert_eq!(
         std::fs::read_to_string(&org_file).unwrap(),
         PAY_TEAM_ORG_YAML
@@ -105,6 +108,49 @@ async fn an_invalid_org_file_is_refused_with_the_parser_message_and_changes_noth
 
     assert_eq!(std::fs::read_to_string(&org_file).unwrap(), ENTITY_ORG_YAML);
     assert_eq!(owner_on_the_map(&srv.base).await, "org:data/shop-team");
+}
+
+/// Reasons the register of information would cut are a warning: the file
+/// is put in force and the answer lists it. Reasons longer than the ITS
+/// takes are a 400, and the file stays as it was.
+#[tokio::test]
+async fn a_posted_org_file_answers_its_warnings_and_reasons_over_300_characters_are_refused() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let (srv, org_file) = server_on_an_org_file(&dir).await;
+    let with_reasons = |reasons: String| {
+        format!(
+            "{ENTITY_ORG_YAML}legal_entities:\n  - {{lei: 529900T8BM49AURSDO55, name: Firm, profile: simplified}}\n\
+             functions:\n  - {{id: cif-0043, tier: critical, reasons: {reasons}}}\n"
+        )
+    };
+
+    let (status, body) = post_org(&srv.base, None, with_reasons("r".repeat(301))).await;
+
+    assert_eq!(status, 400, "{body}");
+    assert_eq!(
+        body["error"],
+        "invalid function register: function 'cif-0043': reasons has 301 characters; \
+         the register of information takes 300 at most"
+    );
+    assert_eq!(std::fs::read_to_string(&org_file).unwrap(), ENTITY_ORG_YAML);
+
+    let long = with_reasons("r".repeat(256));
+    let (status, body) = post_org(&srv.base, None, long.clone()).await;
+
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        body,
+        json!({
+            "units": 3,
+            "assignments": 2,
+            "functions": 1,
+            "warnings": [
+                "function 'cif-0043': reasons has 256 characters; the EBA data model keeps 255, \
+                 so a tool may cut the text"
+            ],
+        })
+    );
+    assert_eq!(std::fs::read_to_string(&org_file).unwrap(), long);
 }
 
 /// Only an Admin may replace the org file, and only one with no
