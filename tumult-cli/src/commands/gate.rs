@@ -134,8 +134,10 @@ pub struct OpenRetest {
     /// Each change, such as `payments-api 1.4.2 to 1.5.0`.
     pub changes: Vec<String>,
     pub due_at_ns: Option<i64>,
-    /// The finding is accepted: until when, `None` for no end.
-    pub accepted: Option<Option<i64>>,
+    /// The finding of the re-test is accepted.
+    pub accepted: bool,
+    /// When the acceptance ends; `None` when it has no end.
+    pub accepted_until_ns: Option<i64>,
 }
 
 /// Whether a new version of the target would ask for a re-test.
@@ -205,7 +207,10 @@ impl OpenRetest {
             state: text(v, "state").unwrap_or_default(),
             changes: list(v, "changes").iter().map(change_words).collect(),
             due_at_ns: v.get("due_at_ns").and_then(Value::as_i64),
-            accepted: suppression.map(|s| s.get("expires_at_ns").and_then(Value::as_i64)),
+            accepted: suppression.is_some(),
+            accepted_until_ns: suppression
+                .and_then(|s| s.get("expires_at_ns"))
+                .and_then(Value::as_i64),
         }
     }
 }
@@ -414,10 +419,12 @@ fn setting_words(setting: &str) -> String {
 
 /// The state of an open re-test, and whether its finding is accepted.
 fn open_state(open: &OpenRetest) -> String {
-    match open.accepted {
-        None => open.state.clone(),
-        Some(None) => format!("{}, accepted", open.state),
-        Some(Some(until)) => format!("{}, accepted until {}", open.state, day(until)),
+    if !open.accepted {
+        return open.state.clone();
+    }
+    match open.accepted_until_ns {
+        None => format!("{}, accepted", open.state),
+        Some(until) => format!("{}, accepted until {}", open.state, day(until)),
     }
 }
 

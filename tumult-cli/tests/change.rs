@@ -379,7 +379,6 @@ fn tested_firm(daemon: &Daemon) {
     let at = now_ns();
     daemon.write(move |w| {
         w.sync_ict_register(&declared.ict, at)
-            .map(|_| ())
             .map_err(|e| e.to_string())
     });
     let started_at_ns = at - 6 * 3600 * 1_000_000_000;
