@@ -44,7 +44,7 @@ image: /images/tumult-banner.png
     <a href="/blog/" class="btn-secondary-custom">Blog</a>
   </div>
   <p style="margin-top: 1rem; font-size: 0.95rem; color: var(--text-dim);">
-    Latest release: <a href="/releases/3.0.8.html" style="color: var(--copper);">3.0.8</a>
+    Latest release: <a href="/releases/3.0.9.html" style="color: var(--copper);">3.0.9</a>
   </p>
 </section>
 
@@ -77,6 +77,39 @@ image: /images/tumult-banner.png
 </section>
 
 <!-- ════════════════════════════════════════════════════ -->
+<!-- DORA evidence (3.0.9)                                -->
+<!-- ════════════════════════════════════════════════════ -->
+<section class="arch-section" style="padding-bottom: 1rem;">
+  <h2>DORA evidence, type by type and year by year</h2>
+  <p style="color: var(--text-dim); max-width: 720px; margin: 0 auto 1.5rem;">
+    One id per DORA row, and numbers in place of verdict words. Read the
+    <a href="/guides/dora-score.html" style="color: var(--copper);">DORA score guide</a>.
+  </p>
+</section>
+<section class="shots shots-even">
+  <div class="shot-card">
+    <img src="/images/3.0/screenshots/scores-dora-test-types.png" alt="The DORA view with the panel of the twelve Art. 25(1) test types: the runs and records of each type in the last 365 days, and their source">
+    <div class="caption"><b>Art. 25(1) test types</b>The twelve types of test, and the runs and records behind each.</div>
+  </div>
+  <div class="shot-card">
+    <img src="/images/3.0/screenshots/report-testing-year.png" alt="A testing year report (R6) of one function: five numbers, the tests by kind and each test with its id">
+    <div class="caption"><b>The testing year (R6)</b>One function, one year, for the management body.</div>
+  </div>
+</section>
+
+<!-- ════════════════════════════════════════════════════ -->
+<!-- One check (3.0.9)                                    -->
+<!-- ════════════════════════════════════════════════════ -->
+<section class="arch-section">
+  <h2>One check before every run</h2>
+  <p style="color: var(--text-dim); max-width: 720px; margin: 0 auto 1.5rem;">
+    The CLI, a GameDay, the MCP tools, autopilot and the daemon queue make the same check before the first step. Read
+    <a href="/guides/execution-flow.html#the-same-check-everywhere" style="color: var(--copper);">the same check everywhere</a>.
+  </p>
+  <img src="/images/3.0/diagrams/flow-execution.svg" alt="How a run executes: the check comes first, then the steady state, the fault, the recovery and the journal">
+</section>
+
+<!-- ════════════════════════════════════════════════════ -->
 <!-- What you did not declare                             -->
 <!-- ════════════════════════════════════════════════════ -->
 <section class="arch-section" style="padding-bottom: 1rem;">
@@ -86,7 +119,7 @@ image: /images/tumult-banner.png
     <a href="/concepts/auto-ontology.html" style="color: var(--copper);">ideas from auto-ontology</a>.
   </p>
 </section>
-<section class="shots">
+<section class="shots shots-even">
   <div class="shot-card">
     <img src="/images/3.0/screenshots/starmap-ext-peer.png" alt="The Star Map with the external peer payments-db open: its technology is postgresql, two critical functions reach it, and it has no evidence">
     <div class="caption"><b>External peers</b>Databases and APIs your services call, and the critical functions that reach them.</div>
@@ -187,7 +220,7 @@ image: /images/tumult-banner.png
   <div class="feature-card">
     <span class="piece">Author &amp; run</span>
     <h3>Pick a fault, run it</h3>
-    <p>99 actions in 16 plugins, from databases to clocks. A wizard writes the file.</p>
+    <p>99 actions in 16 plugins, from databases to clocks. <code>tumult discover</code> lists the actions and probes of each. A wizard writes the file. <a href="/plugins/" style="color: var(--copper);">Plugins</a>.</p>
   </div>
   <div class="feature-card">
     <span class="piece">Govern</span>

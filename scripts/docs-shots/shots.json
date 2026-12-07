@@ -69,6 +69,17 @@
   ]
  },
  {
+  "name": "scores-dora-test-types",
+  "route": "/scores?view=dora",
+  "height": 1000,
+  "steps": [
+   {
+    "scrollTo": "h2:has-text(\"Test types of Art. 25(1)\")",
+    "offset": 40
+   }
+  ]
+ },
+ {
   "name": "scores-maturity",
   "route": "/scores?view=dora",
   "height": 1000,
@@ -158,7 +169,7 @@
    },
    {
     "fill": [
-     "input[placeholder=\"Target container id or name\"]",
+     "input[placeholder^=\"Container ID\"]",
      "orders-db"
     ]
    },
@@ -304,7 +315,7 @@
   "steps": [
    {
     "scrollTo": "h2:has-text(\"Tests by kind\")",
-    "offset": 300
+    "offset": 340
    }
   ]
  },
