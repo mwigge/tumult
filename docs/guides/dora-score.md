@@ -478,6 +478,47 @@ Change the house rule in the `score.retest` section of the org file:
 | `debounce_hours` | 24 | The changes of one environment within this many hours of the first ask for one re-test, at most 720 |
 | `grace_days` | 30 | Days to run the re-test before it is overdue, 1 to 3650 |
 
+### The finding and the gate
+
+A re-test that no test answered yet is open. Each row, function and
+environment has at most one open re-test: the one asked first. Two
+places show it before a release:
+
+- **The risk list** (`GET /api/risks` and the Resilience page) shows it
+  as the finding `retest_after_change`. It is high for a critical
+  function and medium for an important one, one step more once it is
+  overdue. The finding names the changed service, the changes, the
+  function, the row and the day it is due, and it recommends the first
+  test kind of the row. It stays one finding while more changes join the
+  re-test. Accept it to snooze it: the row keeps its value, since an
+  accepted finding is not a test.
+- **The CI gate** (`GET /api/gate/{target}` and
+  [`tumult gate`](cli-reference.md#tumult-gate)) names the functions
+  behind the target, the evidence status of their DORA rows, and each
+  open re-test with the id of its finding. An open re-test makes the
+  verdict `warn` by default. `retest=fail` makes it `fail` and
+  `retest=off` leaves it alone. An accepted finding holds nothing. The
+  field `verdict` keeps its pipeline meaning, and the DORA rows never
+  change it. The gate reads the tests of every environment you may see,
+  so a test in staging answers a change of the version it recorded in
+  prod. `env` narrows the open re-tests to that environment.
+
+The functions behind a target are the one whose id is the target's name,
+those of a service with that name or whose glob matches it, and those
+its runs and changes bind to. A function whose versions nothing tells
+has no open re-test: the gate lists it under `unknown`, with the reason,
+and does not warn.
+
+To ask before a deploy whether a new version would ask for a re-test,
+pass it to the gate. The answer compares it with the version deployed
+last in the environment, by the house rule above, and names the rows
+that would ask. A version a passing test of the row already recorded
+asks nothing.
+
+```bash
+tumult gate payments-api --env prod --service-version 1.6.0 --fail-on never
+```
+
 ## Plan scenarios
 
 Delegated Regulation (EU) 2024/1774 names the scenarios that continuity
