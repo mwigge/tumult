@@ -25,6 +25,7 @@ use tokio_util::sync::CancellationToken;
 use tumult_core::compliance::truncated;
 use tumult_ingest::{Batch, IngestWriter};
 use tumult_lake::{SloDay, SloDayKey, SloStatus, Store, Writer};
+use tumult_otel::logging::err;
 
 use crate::score_jobs::until_cancelled;
 
@@ -119,10 +120,6 @@ async fn store_missing_days(jobs: &SloJobs, ingest: &IngestWriter, now_ns: i64) 
     Ok(stored.load(Ordering::Relaxed))
 }
 
-fn error_text(e: &anyhow::Error) -> String {
-    format!("{e:#}")
-}
-
 /// One pass at `now_ns`. `false` when it failed and the days are still to
 /// store.
 async fn store_missing_days_logged(jobs: &SloJobs, ingest: &IngestWriter, now_ns: i64) -> bool {
@@ -140,7 +137,7 @@ async fn store_missing_days_logged(jobs: &SloJobs, ingest: &IngestWriter, now_ns
                 name: "slo.days.failed",
                 {
                     error.type = "slo_days_failed",
-                    error.message = ?truncated(&error_text(&e), LOG_VALUE_MAX_LEN),
+                    error.message = ?truncated(&err(&e).to_string(), LOG_VALUE_MAX_LEN),
                 },
                 "SLO days not stored; the next day check tries again"
             );
@@ -432,6 +429,24 @@ objective:
         assert_eq!(d.pass(after(DAY)).await, 7);
 
         assert_eq!(d.days(2), d.days(1));
+        d.stop().await;
+    }
+
+    /// A pass that cannot read the lake ends as failed, so the job tries
+    /// the day again on its next day check; a pass that stored ends well.
+    #[tokio::test]
+    async fn a_pass_that_cannot_read_the_lake_ends_as_failed() {
+        let d = daemon(scope_clock);
+        seed(&d);
+        d.save(SloStatus::Active);
+        let mut broken = d.jobs.clone();
+        broken.db_path = d._dir.path().join("missing.duckdb");
+
+        assert!(!store_missing_days_logged(&broken, &d.ingest, after(DAY)).await);
+        assert_eq!(d.days(1), []);
+
+        assert!(store_missing_days_logged(&d.jobs, &d.ingest, after(DAY)).await);
+        assert_eq!(d.days(1).len(), 7);
         d.stop().await;
     }
 
