@@ -314,10 +314,9 @@ fn a_backup_and_the_portable_export_hold_the_slo_tables() {
     assert_eq!(versions(&other, "orders-availability"), kept);
 }
 
-/// No objective of a run names an SLO yet, so a verdict this build stores
-/// names none.
+/// The verdict of an objective that names no SLO names none.
 #[test]
-fn a_verdict_stored_by_this_build_names_no_slo() {
+fn a_verdict_of_an_objective_that_names_no_slo_names_none() {
     let (_dir, store) = fixture();
     let mut journal = sample_journal("dr-1", ExperimentStatus::Completed);
     journal.objectives = Some(ObjectiveOutcome {

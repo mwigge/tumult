@@ -524,6 +524,7 @@ mod tests {
             regulatory: None,
             halt: None,
             blast_radius: None,
+            slo_impacts: vec![],
         };
         let path = dir.path().join("traced.toon");
         std::fs::write(&path, toon_format::encode_default(&journal).unwrap()).unwrap();

@@ -3,7 +3,7 @@
 //! Holds the `clap`-derived argument parser types (`Cli`, `Commands`, and the
 //! shared value enums). The per-command-group action enums live in the
 //! sibling modules (`agentic`, `autopilot`, `chaosgraph`, `gameday`, `mcp`,
-//! `org`, `roi`, `store`, `topology`) and are re-exported here so
+//! `org`, `roi`, `slo`, `store`, `topology`) and are re-exported here so
 //! `use crate::cli::*` keeps working. The dispatch logic lives in the crate
 //! root (`main.rs`);
 //! parser-behavior tests live in the `cli/tests/*` submodules.
@@ -21,6 +21,7 @@ mod manual;
 mod mcp;
 mod org;
 mod roi;
+mod slo;
 mod store;
 mod topology;
 
@@ -42,6 +43,7 @@ pub(crate) use manual::{ManualAction, ManualPlansAction};
 pub(crate) use mcp::{McpAction, McpTransport};
 pub(crate) use org::OrgAction;
 pub(crate) use roi::RoiAction;
+pub(crate) use slo::SloAction;
 pub(crate) use store::StoreAction;
 // Used by the parser tests via `crate::cli::*`; `main.rs` only calls methods
 // on the value, so the bare re-export would warn as unused there.
@@ -193,6 +195,10 @@ pub(crate) enum Commands {
         /// 3600; sets `recovery.window_s` of the file for this run
         #[arg(long, value_name = "SECONDS")]
         recovery_window: Option<f64>,
+        /// An SLO file whose SLO an objective names by its id; the journal
+        /// says what the run cost it (may be repeated)
+        #[arg(long = "slo", value_name = "FILE", action = clap::ArgAction::Append)]
+        slos: Vec<PathBuf>,
         /// Run a load test concurrently with the experiment method
         #[arg(long, value_enum)]
         load: Option<LoadToolArg>,
@@ -406,6 +412,11 @@ pub(crate) enum Commands {
     Roi {
         #[command(subcommand)]
         action: RoiAction,
+    },
+    /// Check a service level objective against the events of a run
+    Slo {
+        #[command(subcommand)]
+        action: SloAction,
     },
     /// Policy-gated autopilot: decide, record, and (only when told to)
     /// enact the next compliance-driven fault injections

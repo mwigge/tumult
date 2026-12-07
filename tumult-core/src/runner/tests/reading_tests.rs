@@ -113,6 +113,7 @@ fn rpo_run(threshold: f64) -> Experiment {
         window_s: None,
         criticality: NfrCriticality::Blocking,
         description: None,
+        slo: None,
     }];
     exp
 }

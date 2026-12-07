@@ -84,6 +84,7 @@ fn test_journal(id: &str) -> tumult_core::types::Journal {
         regulatory: None,
         halt: None,
         blast_radius: None,
+        slo_impacts: vec![],
     }
 }
 
@@ -762,4 +763,21 @@ fn printing_an_undecodable_journal_as_json_is_an_error_not_silence() {
 
     let err = crate::print_journal_json(&corrupt).unwrap_err();
     assert!(format!("{err:#}").contains("journal.toon"), "{err:#}");
+}
+
+/// The output of an SLO check that did not pass says so already: a
+/// terminal gets no second line for it, and the exit code is its own.
+#[test]
+fn an_slo_check_that_did_not_pass_is_shown_by_its_output_and_exits_with_its_code() {
+    let missed: anyhow::Error = tumult_cli::commands::SloCheckFailed {
+        slo_id: "orders-availability".into(),
+        reason: "the run missed the target",
+        code: 4,
+    }
+    .into();
+    let unreadable = anyhow::anyhow!("cannot read the SLO file slo.yaml");
+
+    assert!(crate::already_shown(&missed));
+    assert!(!crate::already_shown(&unreadable));
+    assert_eq!(tumult_cli::commands::exit_code_of(&missed), Some(4));
 }

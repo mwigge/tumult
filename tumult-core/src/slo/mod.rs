@@ -41,9 +41,34 @@
 //! valid SLO. An unknown key is refused when the file is read.
 //! `SloDefinition::to_openslo` and `SloDefinition::from_openslo` convert the
 //! part of `OpenSLO` v1 that Tumult supports.
+//!
+//! [`evaluate`](crate::slo::evaluate()) tells how an SLO stands from counts
+//! of its good and valid events: the attainment, the error budget left and
+//! the burn rates. The counts come from the days the lake keeps, or from
+//! the probe samples of a run ([`run_events`](crate::slo::run_events)).
+//!
+//! An objective of an experiment names an SLO with `slo: <id>`.
+//! [`run_impacts`](crate::slo::run_impacts) says what a run did to each SLO
+//! named: the error budget it burned and the outage it saw, read against
+//! the RTS 2024/1772 preset ([`RTS_2024_1772`](crate::slo::RTS_2024_1772)).
 
+mod evaluate;
+mod events;
+mod impact;
 mod openslo;
+mod rts;
 mod rules;
+
+pub use self::evaluate::{
+    attainment, budget_left, burn_rate, evaluate, AlertReading, Burn, CountSeries, EventCounts,
+    Slice, SloEvaluation, Window,
+};
+pub use self::events::{run_events, HistogramPoint, RunEvents};
+pub use self::impact::{check_named, run_impacts, SloImpact, UnknownSlo};
+pub use self::rts::{
+    read_rts, supports_critical_functions, IncidentTime, Limb, LimbReading, Outage, RtsReading,
+    RTS_2024_1772, TIME_TO_ACT_S,
+};
 
 use std::num::NonZeroU32;
 use std::time::Duration;

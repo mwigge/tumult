@@ -16,7 +16,7 @@ flowchart TD
   accDescr: You write an experiment, run it, then keep and read the results. From the store you ask the daemon to gate a pipeline or to keep manual records, and you plan the next run.
   W["Write an experiment<br/>init, new, templates, validate, discover"] --> R["Run it<br/>run, gameday, agentic"]
   R --> S["Keep the results<br/>store, import, export"]
-  R --> A["Read the results<br/>analyze, report, trend, compliance, tui"]
+  R --> A["Read the results<br/>analyze, report, trend, compliance, slo, tui"]
   S --> G["Ask the daemon<br/>gate, perf, manual, change, incident"]
   S --> P["Plan the next run<br/>recommend, agents, chaosgraph, topology, autopilot, mcp"]
 ```
@@ -45,6 +45,7 @@ flowchart TD
 | [`topology`](#tumult-topology) | Service map and compliance lineage |
 | [`org`](#tumult-org) | Check an org file before the daemon reads it |
 | [`roi`](#tumult-roi) | Write the functions as template B_06.01 of the DORA register of information |
+| [`slo`](#tumult-slo) | Check an SLO against the samples of a run |
 | [`autopilot`](#tumult-autopilot) | Decide and record the next faults, by policy |
 | [`gate`](#tumult-gate) | Pass or fail a target in CI |
 | [`perf`](#tumult-perf) | Performance regression verdict in CI |
@@ -82,6 +83,7 @@ and stores the run.
 | `--var <KEY=VALUE>` | none | Fill `${KEY}` in every string of the file. Repeat for more |
 | `--target-version <VERSION>` | none | The version of the target this run measures, kept as `declared` |
 | `--recovery-window <SECONDS>` | none | How many seconds the run watches for recovery after the method. It sets `recovery.window_s` of the file, at most `3600` |
+| `--slo <FILE>` | none | An SLO file. An objective names its SLO with `slo: <id>`, and the journal says what the run cost it. Repeat for more. See [SLIs and SLOs](slis-and-slos.md#use-an-slo-in-a-run) |
 | `--load <LOAD>` | none | `k6` or `oha` runs this load with the method; `none` drops the load of the file |
 | `--load-script <LOAD_SCRIPT>` | `load.js` | The k6 script, or the URL that oha calls |
 | `--load-vus <LOAD_VUS>` | `10` | Virtual users of the load |
@@ -98,7 +100,9 @@ with the same error as `validate` and exit code `1`, and no step runs.
 The flags `--load`, `--target-version` and `--recovery-window` change the
 file before the checks, so the file that is checked is the one that runs.
 Then the run reads the values of `configuration` and `secrets`. A value
-that is not there stops the run too. `--dry-run` makes all these checks,
+that is not there stops the run too. So does an objective that names an
+SLO that no `--slo` file holds, and an SLO file that is not valid.
+`--dry-run` makes all these checks,
 then prints the plan: the hypothesis, guards, controls, method and
 rollbacks. It runs nothing and writes no journal.
 
@@ -674,6 +678,20 @@ are warnings on stderr. See
 ```bash
 tumult roi export org.yaml --out b_06.01.csv
 ```
+
+## tumult slo
+
+`tumult slo check <SLO> --journal <JOURNAL>` judges the target of an SLO
+file on the probe samples of one run. Each sample is one event. It prints
+the attainment, the error budget left, the burn rate and each alert of the
+SLO. It opens no lake and needs no daemon. A run that misses the target
+exits `1`, and a run with no sample of the probes the SLO reads exits `4`.
+A file that is not valid exits `1` with the reason. See
+[SLIs and SLOs](slis-and-slos.md#check-an-slo-against-a-run).
+
+| Subcommand | Flags (default) | What it does |
+|---|---|---|
+| `check <SLO>` | `--journal <JOURNAL>`, `--probe <PROBE>` (may be repeated; default: the probes the operations of the SLO name, or every probe) | Judge an SLO on the samples of one run |
 
 ## tumult autopilot
 

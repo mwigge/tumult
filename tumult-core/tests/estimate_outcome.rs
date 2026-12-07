@@ -287,6 +287,7 @@ fn losing_data(fault: &str) -> Experiment {
             window_s: None,
             criticality: NfrCriticality::Blocking,
             description: None,
+            slo: None,
         }],
         estimate: Some(estimate(ExpectedOutcome::Recovered, None, Some(true))),
         ..Experiment::default()

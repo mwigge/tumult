@@ -166,4 +166,30 @@ impl Reader {
         })?;
         rows.map(|row| checked(slo_id, row?)).collect()
     }
+
+    /// The newest version of every SLO the lake keeps, by id.
+    ///
+    /// # Errors
+    /// Returns an error if the table cannot be read, or a version holds a
+    /// definition that is no valid SLO or a status the lake does not know.
+    pub fn current_slos(&self) -> Result<Vec<StoredSlo>, StoreError> {
+        let mut stmt = self.conn.prepare(sql::slo::CURRENT)?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                Row {
+                    version: row.get(1)?,
+                    status: row.get(2)?,
+                    spec_json: row.get(3)?,
+                    created_by: row.get(4)?,
+                    created_at_ns: row.get(5)?,
+                },
+            ))
+        })?;
+        rows.map(|row| {
+            let (slo_id, row) = row?;
+            checked(&slo_id, row)
+        })
+        .collect()
+    }
 }

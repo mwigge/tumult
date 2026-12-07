@@ -59,6 +59,10 @@ pub enum RunnerError {
     /// (see [`crate::types::RecoveryConfig::invalid_reason`]). No fault ran.
     #[error("recovery is invalid: {0}")]
     InvalidRecovery(String),
+    /// An objective names an SLO that [`RunConfig::slos`] does not hold.
+    /// No fault ran.
+    #[error(transparent)]
+    UnknownSlo(#[from] crate::slo::UnknownSlo),
 }
 
 /// Probe sampling cadence for during-phase and post-phase collection.
@@ -360,6 +364,10 @@ pub struct RunConfig {
     /// Optional source of the target's observed version. Without one a
     /// run whose definition declares no `target.version` records none.
     pub version_resolver: Option<std::sync::Arc<dyn TargetVersionResolver>>,
+    /// The SLOs the objectives of the run may name. A run whose objective
+    /// names an SLO that is not here does not start; the journal of one
+    /// that does says what it did to each SLO named.
+    pub slos: Vec<crate::slo::SloDefinition>,
 }
 
 impl Default for RunConfig {
@@ -371,6 +379,7 @@ impl Default for RunConfig {
             parent_context: None,
             load_executor: None,
             version_resolver: None,
+            slos: Vec::new(),
         }
     }
 }

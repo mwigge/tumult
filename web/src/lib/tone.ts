@@ -193,6 +193,11 @@ export const TONES = {
     switch: { enabled: 'ok', connected: 'ok', disabled: 'neutral', 'not connected': 'neutral' },
     /** How a report file was made: by hand or by a schedule. */
     report: { manual: 'warn', scheduled: 'neutral' },
+    /**
+     * Whether an outage, handled as fast as in its run, meets a limb of RTS
+     * 2024/1772: a limb that is met is the news to act on.
+     */
+    limb: { yes: 'fail', no: 'ok' },
 } as const satisfies Record<string, Readonly<Record<string, Tone>>>;
 
 /** A kind of word that has a table of tones. */

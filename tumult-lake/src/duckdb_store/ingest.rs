@@ -93,6 +93,11 @@ const NFR_VERDICTS: RunTable = RunTable {
     table: "nfr_verdicts",
     run_key: "experiment_id",
 };
+/// Written by [`insert_slo_impacts`]: what the run did to each SLO.
+const SLO_IMPACTS: RunTable = RunTable {
+    table: "run_slo_impacts",
+    run_key: "experiment_id",
+};
 /// Written by [`super::graph::populate_graph`]: each edge of a run holds
 /// the run's id.
 const GRAPH_EDGES: RunTable = RunTable {
@@ -104,11 +109,12 @@ const GRAPH_EDGES: RunTable = RunTable {
 /// its `experiments` row. The graph nodes are not here: a run shares most
 /// of its nodes with other runs, and owns only the nodes of
 /// [`tumult_graph::run_node_ids`].
-pub(crate) const RUN_TABLES: [RunTable; 5] = [
+pub(crate) const RUN_TABLES: [RunTable; 6] = [
     ACTIVITY_RESULTS,
     LOAD_RESULTS,
     PROBE_SAMPLES,
     NFR_VERDICTS,
+    SLO_IMPACTS,
     GRAPH_EDGES,
 ];
 
@@ -169,9 +175,35 @@ fn ingest_journal_inner(
     if verdicts.num_rows() > 0 {
         insert_batch(conn, NFR_VERDICTS.table, &verdicts)?;
     }
+    insert_slo_impacts(conn, journal)?;
     // ChaosGraph: upsert this run's nodes/edges (schema v2).
     super::graph::populate_graph(conn, journal, experiment)?;
     Ok(activity_count)
+}
+
+/// Keep what the run did to each SLO its objectives name (v29): one row of
+/// `run_slo_impacts` for each SLO, with the RTS 2024/1772 reading as JSON.
+fn insert_slo_impacts(conn: &Connection, journal: &Journal) -> Result<(), AnalyticsError> {
+    for impact in &journal.slo_impacts {
+        let rts = impact.rts.as_ref();
+        let rts_json = rts
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(std::io::Error::from)?;
+        conn.execute(
+            sql::slo::INSERT_RUN_IMPACT,
+            params![
+                journal.experiment_id,
+                impact.slo_id,
+                i64::try_from(impact.bad_events).unwrap_or(i64::MAX),
+                impact.budget_burned,
+                impact.downtime_seen_s,
+                rts.and_then(|reading| reading.projected_downtime_s),
+                rts_json
+            ],
+        )?;
+    }
+    Ok(())
 }
 
 impl AnalyticsStore {
@@ -218,6 +250,7 @@ impl AnalyticsStore {
     ///     probe_samples: vec![],
     ///     target_version: None,
     ///     target: None,
+    ///     slo_impacts: vec![],
     /// };
     ///
     /// store.ingest_journal(&journal).unwrap();

@@ -1,0 +1,21 @@
+id: orders-availability
+name: Orders answer
+service: orders
+environment: demo
+sli:
+  kind: availability
+  source: spans
+  operations: [orders]
+objective:
+  target: 0.999
+  window_days: 28
+criticality: blocking
+alerting:
+  - name: page
+    long: 1h
+    short: 5m
+    burn_rate: 14.4
+  - name: ticket
+    long: 3d
+    short: 6h
+    burn_rate: 1

@@ -461,6 +461,7 @@ fn the_rto_facts_come_from_the_verdict_on_the_rto_target_and_not_from_another_rt
             window_s: None,
             criticality: NfrCriticality::Major,
             description: None,
+            slo: None,
         }],
         ..with_rto("never back", 30.0)
     };
@@ -514,6 +515,7 @@ fn with_rpo(title: &str, rpo_target_s: f64) -> Experiment {
             window_s: None,
             criticality: NfrCriticality::Blocking,
             description: None,
+            slo: None,
         }],
         ..one_action(title)
     }

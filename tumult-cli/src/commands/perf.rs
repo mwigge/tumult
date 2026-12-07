@@ -86,12 +86,15 @@ impl std::fmt::Display for PerfDidNotPass {
 
 impl std::error::Error for PerfDidNotPass {}
 
-/// The exit code an error asks for, when it is a gate that did not pass
-/// or a usage error.
+/// The exit code an error asks for, when it is a gate or an SLO check that
+/// did not pass, or a usage error.
 #[must_use]
 pub fn exit_code_of(error: &anyhow::Error) -> Option<i32> {
     if error.downcast_ref::<super::UsageError>().is_some() {
         return Some(super::EXIT_USAGE);
+    }
+    if let Some(check) = error.downcast_ref::<super::SloCheckFailed>() {
+        return Some(check.code);
     }
     error.downcast_ref::<PerfDidNotPass>().map(|e| e.code)
 }

@@ -80,6 +80,41 @@ export const load = {
     ],
 };
 
+// What the run cost the SLO its objective `fast-enough` names: a critical
+// service down for almost two hours, handled as fast as in the run.
+export const slo = {
+    slo_id: 'checkout-latency',
+    bad_events: 11,
+    budget_burned: 2.357922,
+    downtime_seen_s: 6600,
+    projected_downtime_s: 7551.84,
+    rts: {
+        critical_service: true,
+        time_to_detect_s: 51.84,
+        detected_by: 'page',
+        time_to_act_s: 900,
+        time_to_recover_s: 6600,
+        projected_downtime_s: 7551.84,
+        limbs: [
+            {
+                limb: 'rts1772.art9.3.a',
+                over_s: 86400,
+                applies: true,
+                time_left_to_act_s: 79748.16,
+                met: false,
+            },
+            {
+                limb: 'rts1772.art9.3.b',
+                over_s: 7200,
+                applies: true,
+                time_left_to_act_s: 548.16,
+                met: true,
+            },
+        ],
+        criterion_met: true,
+    },
+};
+
 export const FULL = {
     kind: 'robustness',
     started_at_ns: T0,
@@ -113,6 +148,7 @@ export const FULL = {
             state: 'met',
             margin: 120,
             criticality: 'blocking',
+            slo_id: 'checkout-latency',
         },
         {
             nfr_id: 'many-requests',
@@ -137,6 +173,7 @@ export const FULL = {
             criticality: 'advisory',
         },
     ],
+    slos: [slo],
     load,
     probe_samples: [
         sample('health', 'baseline', 1, 6),

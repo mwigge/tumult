@@ -220,6 +220,7 @@ pub async fn cmd_gameday_run(
         parent_context: None,
         // The runner runs a declared load with the adapter of its tool.
         load_executor: None,
+        slos: Vec::new(),
     };
 
     // One writer per lake, as for `tumult run`: a day whose runs would go

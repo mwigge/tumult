@@ -10,6 +10,7 @@ use tumult_core::engine::{
 use tumult_core::execution::RollbackStrategy;
 use tumult_core::journal::{encode_journal, ExistingJournal, JournalError, JournalOutput};
 use tumult_core::runner::{run_experiment, RunConfig};
+use tumult_core::slo::{check_named, SloDefinition};
 use tumult_core::types::{Experiment, ExperimentStatus, Journal, RecoveryConfig};
 
 use tumult_exec::ProviderExecutor;
@@ -84,6 +85,7 @@ pub async fn cmd_run<S: ::std::hash::BuildHasher>(
         tumult_core::runner::BaselineMode::Full,
         None,
         None,
+        &[],
     )
     .await
 }
@@ -92,9 +94,12 @@ pub async fn cmd_run<S: ::std::hash::BuildHasher>(
 /// `target_version` declares the version of the target the run measures,
 /// over one the file declares. `recovery_window_s` is how many seconds the
 /// run watches for recovery, over the `recovery.window_s` of the file.
+/// `slo_files` hold the SLOs the objectives may name.
 ///
 /// # Errors
-/// Returns an error when validation, measurement, execution or journal writing fails.
+/// Returns an error when validation, measurement, execution or journal
+/// writing fails, and when an SLO file cannot be read or an objective names
+/// an SLO that none of `slo_files` holds.
 #[allow(clippy::too_many_arguments)]
 pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
     experiment_path: &Path,
@@ -108,6 +113,7 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
     baseline_mode: tumult_core::runner::BaselineMode,
     target_version: Option<&str>,
     recovery_window_s: Option<f64>,
+    slo_files: &[PathBuf],
 ) -> Result<()> {
     let mut experiment = read_experiment(experiment_path)?;
 
@@ -149,6 +155,8 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
     };
     // The values filled in must hold as well.
     validate_filled_in(&experiment)?;
+    // Each SLO an objective names must be in a file of --slo.
+    let slos = read_slos(slo_files, &experiment)?;
 
     if dry_run {
         print_dry_run(&experiment);
@@ -232,6 +240,7 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
         parent_context: None,
         // The runner runs a declared load with the adapter of its tool.
         load_executor: None,
+        slos,
     };
 
     crate::outln!("Running experiment: {}", experiment.title);
@@ -290,6 +299,22 @@ pub(super) fn validate_filled_in(experiment: &Experiment) -> Result<()> {
         validate_experiment(experiment)
     })?;
     Ok(())
+}
+
+/// Reads the SLO files `paths`, and checks that each SLO an objective of
+/// `experiment` names is in one of them, before any step runs.
+fn read_slos(paths: &[PathBuf], experiment: &Experiment) -> Result<Vec<SloDefinition>> {
+    let mut slos = Vec::with_capacity(paths.len());
+    for path in paths {
+        let text = std::fs::read_to_string(path)
+            .with_context(|| format!("cannot read the SLO file {}", path.display()))?;
+        let slo = SloDefinition::from_yaml(&text)
+            .map_err(|e| anyhow::anyhow!("{} is not valid: {e}", path.display()))?;
+        slos.push(slo);
+    }
+    check_named(&experiment.nfr, &slos)
+        .map_err(|unknown| anyhow::anyhow!("{unknown}: give its file with --slo"))?;
+    Ok(slos)
 }
 
 /// Makes the folder of the journal and every folder above it that is not
@@ -627,6 +652,7 @@ mod tests {
             load_result: None,
             analysis: None,
             regulatory: None,
+            slo_impacts: vec![],
         }
     }
 
