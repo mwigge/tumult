@@ -606,7 +606,7 @@ mod tests {
 
     /// A deviated run of the drill that leaves a row in every table an
     /// ingest writes: a load with its windows, probe samples, an NFR
-    /// verdict, and a deviation node.
+    /// verdict, what it did to an SLO, and a deviation node.
     fn drill_run(id: &str, started_at_ns: i64) -> Journal {
         let mut journal = load_run(id);
         journal.experiment_title = "Purge drill".into();
@@ -639,6 +639,20 @@ mod tests {
                 reason: None,
             }],
         });
+        journal.slo_impacts = vec![tumult_core::slo::SloImpact {
+            slo_id: "health-availability".into(),
+            objectives: vec!["rto".into()],
+            target: 0.99,
+            window_days: 28,
+            probes: vec!["health".into()],
+            valid_events: 1,
+            bad_events: 0,
+            burn_rate: Some(0.0),
+            budget_burned: Some(0.0),
+            downtime_seen_s: Some(0.0),
+            recovered: None,
+            rts: None,
+        }];
         journal
     }
 
@@ -657,12 +671,13 @@ mod tests {
 
     /// Every table an ingest writes rows of one run to, with the column
     /// that holds the run's id.
-    const BY_RUN: [(&str, &str); 6] = [
+    const BY_RUN: [(&str, &str); 7] = [
         ("experiments", "experiment_id"),
         ("activity_results", "experiment_id"),
         ("load_results", "experiment_id"),
         ("probe_samples", "experiment_id"),
         ("nfr_verdicts", "experiment_id"),
+        ("run_slo_impacts", "experiment_id"),
         ("graph_edges", "run_id"),
     ];
 
@@ -698,7 +713,7 @@ mod tests {
         let s = drill_store();
         let old = rows_of_run(&s, "old-1");
         assert!(old.iter().all(|rows| !rows.is_empty()), "{old:?}");
-        assert_eq!(old[6], ["dev:old-1", "run:old-1"]);
+        assert_eq!(old[7], ["dev:old-1", "run:old-1"]);
         let new = rows_of_run(&s, "new-1");
 
         assert_eq!(s.purge_older_than_days(30).unwrap(), 1);
@@ -746,7 +761,7 @@ mod tests {
         assert!(s.purge_older_than_days(30).is_err());
 
         let mut kept = table_rows_of_run(&s, "old-1");
-        kept.push(old[6].clone());
+        kept.push(old[7].clone());
         assert_eq!(kept, old);
     }
 

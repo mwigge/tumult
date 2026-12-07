@@ -2576,6 +2576,9 @@ SELECT version, status, spec_json, created_by, created_at_ns FROM slo_definition
 -- tumult-lake/src/sql/slo.rs:CURRENT
 SELECT d.slo_id, d.version, d.status, d.spec_json, d.created_by, d.created_at_ns FROM slo_definitions AS d WHERE d.version = (SELECT max(n.version) FROM slo_definitions AS n WHERE n.slo_id = d.slo_id) ORDER BY d.slo_id;
 
+-- tumult-lake/src/sql/slo.rs:INSERT_RUN_IMPACT
+INSERT INTO run_slo_impacts (experiment_id, slo_id, bad_events, budget_burned, downtime_seen_s, projected_downtime_s, rts_json) VALUES (?, ?, ?, ?, ?, ?, ?);
+
 -- tumult-lake/src/sql/slo.rs:INSERT_DAY
 INSERT INTO slo_daily (slo_id, slo_version, as_of, environment, good, valid, computed_at_ns) SELECT CAST($1 AS VARCHAR), CAST($2 AS BIGINT), DATE '1970-01-01' + CAST($3 AS INTEGER), CAST($4 AS VARCHAR), CAST($5 AS BIGINT), CAST($6 AS BIGINT), CAST($7 AS BIGINT) WHERE NOT EXISTS (SELECT 1 FROM slo_daily WHERE slo_id = CAST($1 AS VARCHAR) AND slo_version = CAST($2 AS BIGINT) AND as_of = DATE '1970-01-01' + CAST($3 AS INTEGER) AND environment IS NOT DISTINCT FROM CAST($4 AS VARCHAR));
 
@@ -4089,6 +4092,9 @@ DELETE FROM probe_samples WHERE experiment_id = ?;
 
 -- tumult-lake/src/duckdb_store/ingest.rs:delete_run_sql(nfr_verdicts)
 DELETE FROM nfr_verdicts WHERE experiment_id = ?;
+
+-- tumult-lake/src/duckdb_store/ingest.rs:delete_run_sql(run_slo_impacts)
+DELETE FROM run_slo_impacts WHERE experiment_id = ?;
 
 -- tumult-lake/src/duckdb_store/ingest.rs:delete_run_sql(graph_edges)
 DELETE FROM graph_edges WHERE run_id = ?;

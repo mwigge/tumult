@@ -29,6 +29,13 @@ pub(crate) const CURRENT: &str = "SELECT d.slo_id, d.version, d.status, d.spec_j
     WHERE d.version = (SELECT max(n.version) FROM slo_definitions AS n \
     WHERE n.slo_id = d.slo_id) ORDER BY d.slo_id";
 
+/// Keep what a run did to an SLO: the run, the SLO, the bad events, the
+/// share of the budget burned, the downtime seen and projected, and the
+/// RTS 2024/1772 reading as JSON.
+pub(crate) const INSERT_RUN_IMPACT: &str = "INSERT INTO run_slo_impacts (experiment_id, \
+    slo_id, bad_events, budget_burned, downtime_seen_s, projected_downtime_s, rts_json) \
+    VALUES (?, ?, ?, ?, ?, ?, ?)";
+
 /// Keep a day of an SLO version in an environment, unless the lake holds
 /// it: `$1` the SLO, `$2` its version, `$3` the day as days since the Unix
 /// epoch, `$4` the environment or NULL, `$5` the good and `$6` the valid
@@ -190,6 +197,7 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         INSERT_VERSION,
         VERSIONS,
         CURRENT,
+        INSERT_RUN_IMPACT,
         INSERT_DAY,
         DAYS,
         span_days("demo-app", Some("demo"), &routes, DAY, &below_500),
