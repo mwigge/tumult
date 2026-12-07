@@ -1,15 +1,15 @@
 {
   "assessment-results": {
-    "uuid": "9c0cdb13-9d84-5302-9b8c-38935d368515",
+    "uuid": "1bad3a64-0b8c-58cc-add5-1cf2f7fbf42a",
     "metadata": {
       "title": "DORA evidence of Demo Bank on 2026-12-01",
       "last-modified": "2026-12-01T12:34:56Z",
-      "version": "2026.12.1",
+      "version": "2026.12.2",
       "oscal-version": "1.2.1",
       "remarks": "Tumult gives no verdict on a row, so these results hold no findings. Each observation holds the evidence status of one row for one function, the status the house expects and the evidence behind it. A failed test is a risk until a later run of the same test passes.\n\nTumult experiments produce technical EVIDENCE toward the controls below. Passing experiments do not by themselves establish regulatory compliance or constitute a legal attestation; a compliance determination requires assessment by a qualified auditor against the official source text. Citations are dated (last_verified) and must be re-checked against the official source before relying on them."
     },
     "import-ap": {
-      "href": "#541a51b0-8c70-59e3-87b6-714781ee7add",
+      "href": "#78690662-674c-569f-8668-7d9eb8b85ae5",
       "remarks": "Tumult writes no assessment plan. This link goes to the basis of the assessment in the back matter: the catalog of the controls and, when one holds exactly the reviewed rows, the profile."
     },
     "local-definitions": {
@@ -743,6 +743,34 @@
           }
         },
         {
+          "uuid": "0842be7b-3b1d-5c1e-9e7b-9fed52df14db",
+          "title": "Evidence of RTS 2024/1774 Art. 9",
+          "description": "A run whose load ran its whole plan, with an objective on latency, throughput or capacity judged met or breached.",
+          "props": [
+            {
+              "name": "method",
+              "ns": "http://csrc.nist.gov/ns/rmf",
+              "value": "TEST"
+            },
+            {
+              "name": "requirement-id",
+              "ns": "https://tumult.rs/ns/oscal",
+              "value": "rts1774.art9"
+            }
+          ],
+          "related-controls": {
+            "control-selections": [
+              {
+                "include-controls": [
+                  {
+                    "control-id": "rts1774.art9"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
           "uuid": "f5920984-2b12-52a6-99b0-0f7ed17ef14b",
           "title": "Evidence of RTS 2024/1774 Art. 25",
           "description": "A verified manual exercise that names the function, of one of these types: drill, failover, gameday, tabletop. The record also cites this row.",
@@ -1194,7 +1222,7 @@
     },
     "results": [
       {
-        "uuid": "6e4e59e6-dc91-5721-815a-bae8f35c7f94",
+        "uuid": "2e613832-eddd-5274-bea7-b2d26c13626b",
         "title": "DORA evidence of Demo Bank",
         "description": "The evidence of each row of the registry that applies to the legal entity, for each function the row binds, as Tumult holds it at the end of this result.",
         "start": "2025-12-01T12:34:56Z",
@@ -1213,7 +1241,7 @@
           {
             "name": "registry-version",
             "ns": "https://tumult.rs/ns/oscal",
-            "value": "2026.12.1"
+            "value": "2026.12.2"
           },
           {
             "name": "params-hash",
@@ -1992,6 +2020,27 @@
               ]
             },
             {
+              "uuid": "9d1a4461-4e3e-5805-9716-4c171a073b93",
+              "type": "action",
+              "title": "Gather the evidence of RTS 2024/1774 Art. 9 for each function it binds",
+              "associated-activities": [
+                {
+                  "activity-uuid": "0842be7b-3b1d-5c1e-9e7b-9fed52df14db",
+                  "subjects": [
+                    {
+                      "type": "component",
+                      "include-subjects": [
+                        {
+                          "subject-uuid": "85afdd86-36de-5e6d-b90e-cddd672cc4ac",
+                          "type": "component"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
               "uuid": "c5b57a72-d0f7-5616-8510-46d24046b721",
               "type": "action",
               "title": "Gather the evidence of RTS 2024/1774 Art. 25 for each function it binds",
@@ -2447,6 +2496,9 @@
                 },
                 {
                   "control-id": "dora.art13.5"
+                },
+                {
+                  "control-id": "rts1774.art9"
                 },
                 {
                   "control-id": "rts1774.art25"
@@ -6542,6 +6594,88 @@
             "remarks": "no record citing dora.art13.5 on file"
           },
           {
+            "uuid": "5c78fff0-fe9d-53c4-9031-f14749ed9ae5",
+            "title": "RTS 2024/1774 Art. 9 for Ledger",
+            "description": "Evidence status of RTS 2024/1774 Art. 9 (Capacity and performance of the ICT systems tested under load) for the function Ledger (cif-0001): none.",
+            "props": [
+              {
+                "name": "requirement-id",
+                "ns": "https://tumult.rs/ns/oscal",
+                "value": "rts1774.art9"
+              },
+              {
+                "name": "function-id",
+                "ns": "https://tumult.rs/ns/oscal",
+                "value": "cif-0001"
+              },
+              {
+                "name": "state",
+                "ns": "https://tumult.rs/ns/oscal",
+                "value": "known"
+              },
+              {
+                "name": "evidence-status",
+                "ns": "https://tumult.rs/ns/oscal",
+                "value": "none"
+              },
+              {
+                "name": "expected-status",
+                "ns": "https://tumult.rs/ns/oscal",
+                "value": "existing"
+              },
+              {
+                "name": "value",
+                "ns": "https://tumult.rs/ns/oscal",
+                "value": "0"
+              },
+              {
+                "name": "streak-days",
+                "ns": "https://tumult.rs/ns/oscal",
+                "value": "0"
+              }
+            ],
+            "methods": [
+              "TEST"
+            ],
+            "types": [
+              "control-objective"
+            ],
+            "origins": [
+              {
+                "actors": [
+                  {
+                    "type": "tool",
+                    "actor-uuid": "4303839a-9118-523c-ae55-72af2faecfd2"
+                  }
+                ],
+                "related-tasks": [
+                  {
+                    "task-uuid": "9d1a4461-4e3e-5805-9716-4c171a073b93"
+                  }
+                ]
+              }
+            ],
+            "subjects": [
+              {
+                "subject-uuid": "85afdd86-36de-5e6d-b90e-cddd672cc4ac",
+                "type": "component",
+                "title": "Ledger"
+              },
+              {
+                "subject-uuid": "7ca09a45-0afb-533c-87fb-4c0678042bb5",
+                "type": "component",
+                "title": "ledger"
+              }
+            ],
+            "relevant-evidence": [
+              {
+                "href": "/api/dora/rts1774?lei=529900T8BM49AURSDO55&entity=cif-0001",
+                "description": "Every piece of evidence behind this cell, in the article view of Tumult."
+              }
+            ],
+            "collected": "2026-12-01T12:34:56Z"
+          },
+          {
             "uuid": "fef69feb-33b3-5cf8-9bf7-ae5d7c8abfe6",
             "title": "RTS 2024/1774 Art. 25 for Ledger",
             "description": "Evidence status of RTS 2024/1774 Art. 25 (Continuity plan tests cover the required scenarios and content) for the function Ledger (cif-0001): none.",
@@ -8679,16 +8813,16 @@
     "back-matter": {
       "resources": [
         {
-          "uuid": "541a51b0-8c70-59e3-87b6-714781ee7add",
+          "uuid": "78690662-674c-569f-8668-7d9eb8b85ae5",
           "title": "Basis of the assessment",
           "description": "Tumult writes no assessment plan and no system security plan. The controls are rows of the Tumult DORA catalog. A profile is linked when it holds exactly the reviewed rows.",
           "rlinks": [
             {
-              "href": "tumult-dora-catalog-2026.12.1.oscal.json",
+              "href": "tumult-dora-catalog-2026.12.2.oscal.json",
               "media-type": "application/json"
             },
             {
-              "href": "tumult-dora-profile-full-2026.12.1.oscal.json",
+              "href": "tumult-dora-profile-full-2026.12.2.oscal.json",
               "media-type": "application/json"
             }
           ]
