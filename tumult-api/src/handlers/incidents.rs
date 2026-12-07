@@ -18,9 +18,12 @@
 //!   link, or found it all kept already (`duplicate`).
 //! * `GET /api/incidents?lei=`: the incidents of one legal entity, each as
 //!   its newest versions give it, with its links. Without `lei`, of the
-//!   first legal entity of the register.
-//! * `GET /api/incidents/{lei}/{ref}`: one incident with its `history`,
-//!   each version in the order it was sent.
+//!   first legal entity of the register. The answer has the incident
+//!   `feed` of the DORA score with the newest import, and each incident
+//!   its `state`: whether it is closed, whether a linked test ran before
+//!   it, and how late each late report is, as the score reads them now.
+//! * `GET /api/incidents/{lei}/{ref}`: one incident with its `state` and
+//!   its `history`, each version in the order it was sent.
 //! * `POST /api/incidents/{lei}/{ref}/links {"kind", "target"}` and
 //!   `DELETE /api/incidents/{lei}/{ref}/links?kind=&target=` (Operator):
 //!   add or remove a link of a kept incident.
@@ -29,8 +32,10 @@
 //! field and record (`"view": "full"`). A Viewer reads the ids, stages,
 //! dates and links (`"view": "outline"`). An incident belongs to a legal
 //! entity, not to an environment, so the auth layer refuses a user with
-//! environment scopes, as for the other global resources.
+//! environment scopes, as for the other global resources. The `state` and
+//! the `feed` hold no text, so every role reads them.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::body::Bytes;
@@ -40,6 +45,10 @@ use chrono::DateTime;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use tumult_auth::Role;
+use tumult_compliance::dora::incident as derived;
+use tumult_compliance::dora::loader::{self, LoadError, Loaded, Request};
+use tumult_compliance::dora::model::Workload;
+use tumult_compliance::dora::HouseParams;
 use tumult_core::compliance::incidents::adapters::{self, Adapted, Options};
 use tumult_core::compliance::incidents::{
     self, records_to_json, FieldKind, FieldValue, Fields, IncidentFile, IncidentFileError,
@@ -48,7 +57,7 @@ use tumult_core::compliance::incidents::{
 use tumult_ingest::Batch;
 use tumult_lake::{
     ImportedIncident, IncidentImport, IncidentLink, IncidentOutcome, IncidentVersion,
-    LatestIncident, LinkChange, Reader, StoreError, Writer,
+    LatestIncident, LinkChange, Reader, StoreError, StoredImport, Writer,
 };
 
 use crate::auth::Principal;
@@ -426,8 +435,14 @@ fn link_json(link: &IncidentLink) -> Value {
 }
 
 /// An incident as its newest versions give it, with its links among
-/// `links`.
-fn summary(incident: &LatestIncident, links: &[IncidentLink], view: View) -> Value {
+/// `links` and the state the score derives of it.
+fn summary(
+    incident: &LatestIncident,
+    links: &[IncidentLink],
+    view: View,
+    scored: &Derived,
+) -> Value {
+    let state = scored.state(&incident.reference);
     let links: Vec<Value> = links
         .iter()
         .filter(|link| link.reference == incident.reference)
@@ -442,9 +457,140 @@ fn summary(incident: &LatestIncident, links: &[IncidentLink], view: View) -> Val
         "versions": incident.versions,
         "dates": dates(&incident.fields),
         "links": links,
+        "state": state,
     });
     view.add_text(&mut summary, &incident.fields, &incident.records);
     summary
+}
+
+/// The name of the incident feed among the feeds of the DORA score.
+const INCIDENT_FEED: &str = "incident";
+
+/// What the DORA score reads now, taken from the score runtime as the
+/// DORA routes take it: the house parameters, the workloads of the
+/// manifests and whether proof days count.
+struct Scoring {
+    params: Arc<HouseParams>,
+    workloads: Arc<Vec<Workload>>,
+    proof_days: bool,
+    now_ns: i64,
+}
+
+impl Scoring {
+    fn of(state: &ApiState) -> Result<Self, ApiError> {
+        let runtime = state.score_runtime();
+        Ok(Self {
+            params: runtime.view().params,
+            workloads: runtime.workloads().map_err(internal)?,
+            proof_days: runtime.proof_days(),
+            now_ns: now_ns(),
+        })
+    }
+
+    /// The legal entity `lei` as the score reads it now, or `None` when
+    /// the register does not hold it.
+    fn load(&self, reader: &Reader, lei: &str) -> Result<Option<Loaded>, String> {
+        let request = Request {
+            envs: &[],
+            lei: Some(lei),
+            profile: None,
+            as_of_ns: self.now_ns,
+            workloads: &self.workloads,
+            proof_days: self.proof_days,
+        };
+        match loader::load(reader, request, &self.params) {
+            Ok(loaded) => Ok(Some(loaded)),
+            Err(LoadError::Store(e)) => Err(e),
+            Err(LoadError::UnknownLei(_) | LoadError::Profile(_)) => Ok(None),
+        }
+    }
+}
+
+/// What the score derives of the incidents of one legal entity: its
+/// incident feed, and the state of each incident by reference. Both are
+/// null for a legal entity the register does not hold.
+#[derive(Default)]
+struct Derived {
+    feed: Value,
+    states: BTreeMap<String, Value>,
+}
+
+impl Derived {
+    fn of(
+        reader: &Reader,
+        lei: &str,
+        links: &[IncidentLink],
+        scoring: &Scoring,
+    ) -> Result<Self, String> {
+        let Some(loaded) = scoring.load(reader, lei)? else {
+            return Ok(Self::default());
+        };
+        let versions = reader.incident_versions(lei).map_err(|e| e.to_string())?;
+        let imports = reader.incident_imports(lei).map_err(|e| e.to_string())?;
+        Ok(Self {
+            feed: feed_json(&loaded, &imports),
+            states: states(&versions, links, &loaded, scoring.now_ns),
+        })
+    }
+
+    fn state(&self, reference: &str) -> Value {
+        self.states.get(reference).cloned().unwrap_or_default()
+    }
+}
+
+/// The incident feed as the score reads it, with the newest import of the
+/// legal entity.
+fn feed_json(loaded: &Loaded, imports: &[StoredImport]) -> Value {
+    let feed = loaded.feeds.iter().find(|feed| feed.name == INCIDENT_FEED);
+    let last = imports
+        .iter()
+        .max_by_key(|stored| stored.import.imported_at_ns)
+        .map(|stored| {
+            json!({
+                "import_id": stored.import.import_id,
+                "imported_at": time(stored.import.imported_at_ns),
+                "imported_by": stored.import.imported_by,
+                "source_format": stored.import.source_format.as_str(),
+                "period": {
+                    "from": stored.period.from.to_string(),
+                    "to": stored.period.to.to_string(),
+                },
+                "incidents": stored.incident_count,
+            })
+        });
+    json!({
+        "connected": feed.is_some_and(|feed| feed.connected),
+        "reason": feed.and_then(|feed| feed.reason),
+        "last_import": last,
+    })
+}
+
+/// The state of each incident of the lake rows at `now_ns`, by reference:
+/// whether every linked test passed after it, whether a linked test ran
+/// before it, and how late each late report is, as the score reads them.
+fn states(
+    versions: &[IncidentVersion],
+    links: &[IncidentLink],
+    loaded: &Loaded,
+    now_ns: i64,
+) -> BTreeMap<String, Value> {
+    let evidence = &loaded.inputs.evidence;
+    derived::from_lake(versions, links, now_ns)
+        .iter()
+        .map(|incident| {
+            let late: Vec<String> = incident
+                .obligations
+                .iter()
+                .filter_map(|obligation| derived::late(incident, obligation, now_ns))
+                .collect();
+            let state = json!({
+                "closed": derived::closed(incident, evidence, now_ns),
+                "tested_before": derived::previously_tested(incident, evidence),
+                "late": late,
+            });
+            (incident.id.clone(), state)
+        })
+        .collect()
 }
 
 fn version_json(version: &IncidentVersion, view: View) -> Value {
@@ -473,21 +619,33 @@ fn first_entity(reader: &Reader) -> Result<Option<String>, StoreError> {
     Ok(register.legal_entities.into_iter().next().map(|e| e.lei))
 }
 
-fn list_of(reader: &Reader, lei: Option<String>, view: View) -> Result<Value, StoreError> {
+fn list_of(
+    reader: &Reader,
+    lei: Option<String>,
+    view: View,
+    scoring: &Scoring,
+) -> Result<Value, String> {
     let lei = match lei {
         Some(lei) => Some(lei),
-        None => first_entity(reader)?,
+        None => first_entity(reader).map_err(|e| e.to_string())?,
     };
     let Some(lei) = lei else {
         return Ok(json!({"lei": null, "view": view.name(), "incidents": []}));
     };
-    let links = reader.incident_links(&lei)?;
+    let links = reader.incident_links(&lei).map_err(|e| e.to_string())?;
+    let scored = Derived::of(reader, &lei, &links, scoring)?;
     let incidents: Vec<Value> = reader
-        .latest_incidents(&lei)?
+        .latest_incidents(&lei)
+        .map_err(|e| e.to_string())?
         .iter()
-        .map(|incident| summary(incident, &links, view))
+        .map(|incident| summary(incident, &links, view, &scored))
         .collect();
-    Ok(json!({"lei": lei, "view": view.name(), "incidents": incidents}))
+    Ok(json!({
+        "lei": lei,
+        "view": view.name(),
+        "feed": scored.feed,
+        "incidents": incidents,
+    }))
 }
 
 /// `GET /api/incidents`: see the module docs.
@@ -497,8 +655,9 @@ pub(crate) async fn list(
     Query(query): Query<ListQuery>,
 ) -> Result<Json<Value>, ApiError> {
     let view = View::of(&principal);
+    let scoring = Scoring::of(&state)?;
     let answer = with_reader(&state.db_path, move |reader| {
-        list_of(reader, query.lei, view).map_err(|e| e.to_string())
+        list_of(reader, query.lei, view, &scoring)
     })
     .await?;
     Ok(Json(answer))
@@ -511,14 +670,18 @@ fn detail_of(
     lei: &str,
     reference: &str,
     view: View,
-) -> Result<Option<Value>, StoreError> {
-    let latest = reader.latest_incidents(lei)?;
+    scoring: &Scoring,
+) -> Result<Option<Value>, String> {
+    let latest = reader.latest_incidents(lei).map_err(|e| e.to_string())?;
     let Some(incident) = latest.iter().find(|i| i.reference == reference) else {
         return Ok(None);
     };
-    let mut detail = summary(incident, &reader.incident_links(lei)?, view);
+    let links = reader.incident_links(lei).map_err(|e| e.to_string())?;
+    let scored = Derived::of(reader, lei, &links, scoring)?;
+    let mut detail = summary(incident, &links, view, &scored);
     let history: Vec<Value> = reader
-        .incident_versions(lei)?
+        .incident_versions(lei)
+        .map_err(|e| e.to_string())?
         .iter()
         .filter(|version| version.reference == reference)
         .map(|version| version_json(version, view))
@@ -540,9 +703,10 @@ pub(crate) async fn detail(
     Path((lei, reference)): Path<(String, String)>,
 ) -> Result<Json<Value>, ApiError> {
     let view = View::of(&principal);
+    let scoring = Scoring::of(&state)?;
     let (at, of) = (lei.clone(), reference.clone());
     let found = with_reader(&state.db_path, move |reader| {
-        detail_of(reader, &at, &of, view).map_err(|e| e.to_string())
+        detail_of(reader, &at, &of, view, &scoring)
     })
     .await?;
     let Some(incident) = found else {

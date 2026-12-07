@@ -27,7 +27,7 @@ legal_entities:
   - {lei: 529900T8BM49AURSDO55, name: Demo Firm, profile: full}
   - {lei: 7245000TESTPARENT034, name: Other Firm, profile: full}
 functions:
-  - {id: cif-0001, lei: 529900T8BM49AURSDO55, name: Payments, tier: critical, org_unit: platform}
+  - {id: cif-0001, lei: 529900T8BM49AURSDO55, name: Payments, tier: critical, org_unit: platform, services: [payments-api]}
 ";
 
 /// One incident of `LEI` with an initial report: a description, a
@@ -574,6 +574,7 @@ async fn a_viewer_reads_ids_stages_dates_and_links_and_an_operator_reads_the_tex
         "major",
         "reference",
         "stage",
+        "state",
         "submitted_at",
         "versions",
     ];
@@ -818,4 +819,159 @@ async fn with_no_registered_entity_the_list_names_none_and_is_empty() {
     let list = read(&srv.base, "/api/incidents").await;
 
     assert_eq!(list, json!({"lei": null, "view": "full", "incidents": []}));
+}
+
+const MINUTE: i64 = 60 * NS;
+const DAY: i64 = 24 * 60 * MINUTE;
+
+/// A time as an incident file writes it: UTC, to the second, with `Z`.
+fn utc(ns: i64) -> String {
+    chrono::DateTime::from_timestamp_nanos(ns)
+        .format("%Y-%m-%dT%H:%M:%SZ")
+        .to_string()
+}
+
+/// The day of `ns`, as a period names it.
+fn day(ns: i64) -> String {
+    chrono::DateTime::from_timestamp_nanos(ns)
+        .format("%Y-%m-%d")
+        .to_string()
+}
+
+/// A run of the experiment `name` on `payments-api`, a service of
+/// `cif-0001`, that passed at `at_ns`.
+fn passed_run(name: &str, at_ns: i64) -> crate::risks::StoredRun {
+    use tumult_core::types::{Experiment, ExperimentStatus, ExperimentTarget};
+    let mut journal = tumult_lake::duckdb_store::sample_journal(name, ExperimentStatus::Completed);
+    journal.experiment_title = name.into();
+    journal.started_at_ns = at_ns;
+    journal.ended_at_ns = at_ns + MINUTE;
+    let definition = Experiment {
+        title: name.into(),
+        target: Some(ExperimentTarget {
+            system: "payments-api".into(),
+            technology: None,
+            environment: Some("demo".into()),
+            criticality: None,
+            namespace: None,
+            version: None,
+        }),
+        ..Experiment::default()
+    };
+    (journal, definition)
+}
+
+/// A file of `INC-1` of `cif-0001`, linked to the test
+/// `payments-failover`. It occurred at `t0` and services were back three
+/// hours later. The initial notification was on time; the intermediate
+/// report was sent 90 minutes after its deadline, 72 hours after the
+/// initial notification.
+fn late_file(t0: i64) -> String {
+    let at = |minutes: i64| utc(t0 + minutes * MINUTE);
+    json!({
+        "format": "tumult.incidents/v1",
+        "lei": LEI,
+        "period": {"from": day(t0), "to": day(now_ns())},
+        "incidents": [{
+            "reports": [
+                {
+                    "submitted_at": at(120),
+                    "its": {
+                        "1.1": "initial_notification",
+                        "2.1": "INC-1",
+                        "3.2": at(0),
+                        "2.2": at(10),
+                        "2.3": at(60),
+                        "3.3": at(180),
+                    },
+                },
+                {
+                    "submitted_at": at(120 + 72 * 60 + 90),
+                    "its": {"1.1": "intermediate_report", "2.1": "INC-1"},
+                },
+            ],
+            "tumult": {"functions": ["cif-0001"], "tests": ["payments-failover"]},
+        }],
+    })
+    .to_string()
+}
+
+#[tokio::test]
+async fn each_incident_says_whether_a_test_closed_it_ran_before_it_and_how_late_its_reports_were() {
+    let srv = registered().await;
+    let t0 = now_ns() - 30 * DAY;
+    let t0 = t0 - t0 % MINUTE;
+    imported(&srv.base, "format=tumult", late_file(t0)).await;
+    let open = read(&srv.base, "/api/incidents").await;
+
+    crate::risks::store_runs(
+        &srv,
+        vec![passed_run("payments-failover", now_ns() - 60 * MINUTE)],
+    )
+    .await;
+    let list = read(&srv.base, "/api/incidents").await;
+    let detail = read(&srv.base, &format!("/api/incidents/{LEI}/INC-1")).await;
+
+    let deadline = chrono::DateTime::from_timestamp_nanos(t0 + (120 + 72 * 60) * MINUTE)
+        .format("%Y-%m-%d %H:%M UTC");
+    let late = json!([format!(
+        "INC-1: intermediate report sent 1 h 30 min after its deadline ({deadline})"
+    )]);
+    assert_eq!(
+        open["incidents"][0]["state"],
+        json!({"closed": false, "tested_before": false, "late": late}),
+        "no test passed after it yet"
+    );
+    let closed = json!({"closed": true, "tested_before": false, "late": late});
+    assert_eq!(list["incidents"][0]["state"], closed);
+    assert_eq!(detail["incident"]["state"], closed);
+}
+
+#[tokio::test]
+async fn the_list_says_whether_the_incident_feed_is_connected_and_names_the_last_import() {
+    let srv = registered().await;
+    let before = read(&srv.base, "/api/incidents").await;
+
+    imported(&srv.base, "format=tumult", TUMULT_FILE).await;
+    let none = json!({
+        "format": "tumult.incidents/v1",
+        "lei": LEI,
+        "period": {"from": "2026-07-01", "to": "2026-12-31"},
+        "incidents": [],
+    });
+    let last = imported(&srv.base, "format=tumult", none.to_string()).await;
+    let after = read(&srv.base, "/api/incidents").await;
+    let unregistered = read(&srv.base, &format!("/api/incidents?lei={UNREGISTERED_LEI}")).await;
+
+    assert_eq!(
+        before["feed"],
+        json!({
+            "connected": false,
+            "reason": tumult_compliance::dora::loader::FEED_NO_INCIDENT_IMPORT,
+            "last_import": null,
+        })
+    );
+    let feed = &after["feed"];
+    assert_eq!(feed["connected"], true, "{feed}");
+    assert_eq!(feed["reason"], Value::Null);
+    let import = &feed["last_import"];
+    assert_eq!(import["import_id"], last["imports"][0]["import_id"]);
+    assert_eq!(import["source_format"], "tumult-v1");
+    assert_eq!(import["imported_by"], "anonymous");
+    assert_eq!(
+        import["period"],
+        json!({"from": "2026-07-01", "to": "2026-12-31"})
+    );
+    assert_eq!(import["incidents"], 0, "the file said there was none");
+    assert!(
+        import["imported_at"].as_str().unwrap().ends_with('Z'),
+        "{import}"
+    );
+    assert_eq!(
+        references(&after),
+        ["INC-1"],
+        "an empty file keeps the rest"
+    );
+    assert_eq!(unregistered["incidents"], json!([]));
+    assert_eq!(unregistered["feed"], Value::Null, "not scored");
 }
