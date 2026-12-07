@@ -3,7 +3,7 @@
     // header, articles × functions heatmap, expectation table, maturity
     // with its gates and the per-node roll-up, the plan scenarios of each
     // critical or important function, reporting readiness with the download
-    // of the register as B_06.01.
+    // of the register as B_06.01 and the links of the other DORA exports.
     // Every number is shown with its unknown share.
     import { onMount } from 'svelte';
     import { api } from '#lib/api.js';
@@ -36,6 +36,7 @@
     import Badge from './Badge.svelte';
     import ChartLegend from './ChartLegend.svelte';
     import DoraEvidence from './DoraEvidence.svelte';
+    import DoraExports from './DoraExports.svelte';
     import DoraNotices from './DoraNotices.svelte';
     import DoraScenarios from './DoraScenarios.svelte';
     import DoraTestTypes from './DoraTestTypes.svelte';
@@ -609,6 +610,7 @@
                 </dd>
             </dl>
             <RoiExport lei={report.lei ?? ''} />
+            <DoraExports lei={report.lei ?? ''} />
             <div class="foot">
                 {pct(1 - unregistered(report))} of the functions seen are in the register.
             </div>
