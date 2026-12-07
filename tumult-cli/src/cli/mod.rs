@@ -13,6 +13,7 @@ mod tests;
 
 mod agentic;
 mod autopilot;
+mod change;
 mod chaosgraph;
 mod gameday;
 mod manual;
@@ -31,6 +32,7 @@ pub(crate) use tumult_cli::commands::{
 
 pub(crate) use agentic::AgenticAction;
 pub(crate) use autopilot::AutopilotAction;
+pub(crate) use change::ChangeAction;
 pub(crate) use chaosgraph::ChaosGraphAction;
 pub(crate) use gameday::GameDayAction;
 pub(crate) use manual::{ManualAction, ManualPlansAction};
@@ -494,6 +496,15 @@ pub(crate) enum Commands {
         daemon_url: Option<String>,
         #[command(subcommand)]
         action: ManualAction,
+    },
+    /// The changes of a service in the daemon, such as a new version
+    /// deployed: record and list (`/api/changes`)
+    Change {
+        /// Daemon base URL (default: `TUMULT_DAEMON_URL`)
+        #[arg(long, global = true)]
+        daemon_url: Option<String>,
+        #[command(subcommand)]
+        action: ChangeAction,
     },
     /// Open the interactive analytics TUI over the store (read-only dashboard)
     #[command(alias = "dashboard")]

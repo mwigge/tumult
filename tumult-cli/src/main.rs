@@ -10,9 +10,9 @@ use clap::Parser;
 use tumult_otel::logging::{self, LogOptions};
 
 use cli::{
-    AgenticAction, AutopilotAction, ChaosGraphAction, Cli, Commands, GameDayAction, GateFailOn,
-    GraphFormat, ManualAction, ManualPlansAction, McpAction, McpTransport, OrgAction, OutputFormat,
-    PerfFailOnArg, RollbackStrategy, StoreAction, TopologyAction, TrendFormat,
+    AgenticAction, AutopilotAction, ChangeAction, ChaosGraphAction, Cli, Commands, GameDayAction,
+    GateFailOn, GraphFormat, ManualAction, ManualPlansAction, McpAction, McpTransport, OrgAction,
+    OutputFormat, PerfFailOnArg, RollbackStrategy, StoreAction, TopologyAction, TrendFormat,
 };
 
 mod cli;
@@ -654,6 +654,9 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
         Commands::Manual { daemon_url, action } => {
             dispatch_manual(daemon_url.as_deref(), action).await?;
         }
+        Commands::Change { daemon_url, action } => {
+            dispatch_change(daemon_url.as_deref(), action).await?;
+        }
         Commands::Tui {
             store,
             refresh_secs,
@@ -742,6 +745,55 @@ async fn dispatch_manual(daemon_url: Option<&str>, action: ManualAction) -> anyh
             commands::cmd_manual_verify(&daemon, &id, format.json()).await
         }
         ManualAction::Plans { action } => dispatch_manual_plans(&daemon, action).await,
+    }
+}
+
+/// Dispatch `tumult change`: each subcommand is one request to the daemon.
+async fn dispatch_change(daemon_url: Option<&str>, action: ChangeAction) -> anyhow::Result<()> {
+    let daemon = commands::Daemon::connect(daemon_url)?;
+    match action {
+        ChangeAction::Record {
+            service,
+            service_version,
+            previous_version,
+            env,
+            at,
+            source,
+            reference,
+            substantive,
+            by,
+            json,
+        } => {
+            let change = commands::NewChange {
+                service,
+                service_version,
+                previous_version,
+                env,
+                at,
+                source,
+                reference,
+                substantive,
+                by,
+            };
+            commands::cmd_change_record(&daemon, &change, json).await
+        }
+        ChangeAction::List {
+            service,
+            env,
+            from,
+            to,
+            limit,
+            json,
+        } => {
+            let query = commands::ChangeQuery {
+                service,
+                env,
+                from,
+                to,
+                limit,
+            };
+            commands::cmd_change_list(&daemon, &query, json).await
+        }
     }
 }
 

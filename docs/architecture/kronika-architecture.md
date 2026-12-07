@@ -96,6 +96,7 @@ The size limits of the gRPC port are in
 | Daemon runs | `run_registry`, `runs`, `run_audit`, `approval_requests`, `approval_decisions`, `run_schedules` |
 | Manual evidence | `manual_experiments`, `manual_experiment_audit`, `evidence_attachments`, `manual_exercise_steps`, `manual_action_items`, `manual_experiment_links`, `manual_exercise_plans`, `manual_plan_audit`, `manual_signoffs` |
 | Scores and findings | `requirement_status_daily`, `maturity_daily`, `ict_register_history`, `house_params_history`, `risk_suppressions`, `perf_verdicts`, `forecasts` |
+| Service changes | `service_changes`, recorded by a person or a CI job through `POST /api/changes` |
 | Entities | `entity_versions`, written only with `KRONIKA_ENTITY_EVENTS` set |
 | Access | `users`, `sessions`, `tokens`, `user_env_scopes` |
 | Schema | `schema_meta`, `schema_ledger` |
