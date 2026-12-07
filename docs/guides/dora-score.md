@@ -126,6 +126,61 @@ reject the file, the export lists every fault, such as a function with no
 `roi_code` or no licensed activity, and writes nothing. A rounded time and
 a function never assessed are warnings.
 
+### Import the register of information
+
+Tumult can keep the RoI you file with your authority. A later release
+compares it with the peers your services call. Give Tumult what you have:
+
+- The report package, the zip that your RoI tool makes.
+- The folder that the zip unpacks to.
+- One table file, such as `b_06.01.csv`. Name its legal entity with `lei`.
+
+Import it in one of two ways:
+
+- From the CLI: `tumult roi import <ZIP, FOLDER OR FILE>`. Add
+  `--lei <LEI>` for a table file.
+- From the API: `POST /api/roi/imports?name=<file name>&lei=<LEI>` with the
+  file as the body. This needs the Operator role.
+
+Tumult keeps four templates. It reads each column by its DPM code in the
+header, so the order of the columns does not matter.
+
+| Template | What | Not kept |
+|---|---|---|
+| B_06.01 | Functions | |
+| B_05.01 | ICT third-party service providers | Currency and annual cost (`c0090`, `c0100`) |
+| B_02.02 | The services that support each function | Notice periods and governing law (`c0100` to `c0120`) |
+| B_07.01 | The assessment of each service | |
+
+The other templates of the package are passed over. The legal entity must
+be in `legal_entities` of your org file. The same file for the same legal
+entity again is a duplicate: Tumult adds nothing and names the first
+import.
+
+Tumult keeps no personal data:
+
+- A provider that is not a legal person keeps no name.
+- A passport number, a national identity number, a code of an unknown
+  type, and each code of a provider that is an individual are kept as a
+  SHA-256 hash. The tables still join on the hash.
+- An email address in a text is removed.
+
+Each row says when data was removed from it. Tumult is not the validator
+of your register. An unknown EBA code is kept as it is, with a warning. A
+date or an hour that does not read is left empty, with a warning. Tumult
+refuses a file it cannot read safely, and keeps nothing of it:
+
+- More than 64 MiB, more than 64 files in the zip, or more than 512 MiB
+  unpacked.
+- A path outside the package, or a symbolic link.
+- A file that is not part of a DORA package.
+- A column that the template does not have, a column given twice, or a
+  missing key column.
+- A file that is not UTF-8.
+
+`GET /api/roi/imports?lei=` lists the imports with their dates and the
+rows of each template.
+
 ## Coverage
 
 For each function and requirement row, Tumult takes the best evidence:
@@ -693,11 +748,14 @@ hold both tables.
 | `GET /api/dora/{article}?entity=&lei=&profile=&env=` | One article with every evidence row. `{article}` is the number (`24`), the registry id (`dora.art24`, or a row id such as `dora.art24.6`), an older form (`DORA-Art24`, `Art. 24`), or `rts1774` |
 | `GET /api/maturity?lei=&profile=&by=node\|entity\|org&env=&year=` | Level, index, pillars, gates, the cap and four quarters of history, each with the inputs of its day. `year` scores one calendar year |
 | `GET /api/roi/b_06.01.csv?lei=` | The functions as template B_06.01, see [Export template B_06.01](#export-template-b_0601). A refusal is a 409 with the list of `faults` to fix |
+| `POST /api/roi/imports?name=&lei=` | Imports the register of information in the body, see [Import the register of information](#import-the-register-of-information). Answers `outcome` (`created` or `duplicate`), the rows of each template, the rows with personal data removed and the warnings. A refused file is a 400 with the reason |
+| `GET /api/roi/imports?lei=` | The imports, oldest first: ids, the reference date, the module, the time of the import and the rows of each template |
 | `GET /api/dora/export/{catalog,oscal,results,roi}` | Each DORA export as a file to save, see [Exports for auditors and authorities](dora-exports.md) |
 
-All need the Viewer role. A user with environment scopes sees only the
-functions in those scopes, and cannot download B_06.01: the register
-belongs to every environment.
+All need the Viewer role, except `POST /api/roi/imports`, which needs the
+Operator role. A user with environment scopes sees only the functions in
+those scopes, and cannot download B_06.01 or import or list the register:
+the register belongs to every environment.
 
 ## Change the house numbers
 

@@ -78,6 +78,10 @@ fn the_checksum_of_each_step_is_pinned() {
                 31,
                 "96a5de0361958cde8b6b67aef2e08db64eb9828b132e911e2d908d62c524f90e".to_string()
             ),
+            (
+                32,
+                "675c431826393bdfbda09488758c6a1aadf02d5730fe420eda5834e3148cf2a7".to_string()
+            ),
         ]
     );
 }
@@ -134,7 +138,7 @@ fn a_lake_at_v27_runs_step_28_and_its_stored_days_read_with_no_inputs() {
         .iter()
         .map(|row| row.step)
         .collect();
-    assert_eq!(applied, [26, 27, 28, 29, 30, 31]);
+    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32]);
     let maturity = reader
         .maturity_daily_between("529900T8BM49AURSDO55", 0, 30_000)
         .unwrap();
@@ -182,7 +186,7 @@ fn a_lake_at_v28_runs_step_29_and_its_stored_verdicts_name_no_slo() {
         .iter()
         .map(|row| row.step)
         .collect();
-    assert_eq!(applied, [26, 27, 28, 29, 30, 31]);
+    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32]);
     let verdicts = reader
         .query_json_rows("SELECT nfr_id, observed, state, slo_id FROM nfr_verdicts")
         .unwrap();
@@ -234,7 +238,7 @@ fn a_lake_at_v29_runs_step_30_and_keeps_its_rows_with_no_incident() {
         .iter()
         .map(|row| row.step)
         .collect();
-    assert_eq!(applied, [26, 27, 28, 29, 30, 31]);
+    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32]);
     assert_eq!(reader.ict_register_version().unwrap(), Some(1));
     let lei = "529900T8BM49AURSDO55";
     assert!(reader.incident_imports(lei).unwrap().is_empty());
@@ -247,12 +251,16 @@ fn a_lake_at_v29_runs_step_30_and_keeps_its_rows_with_no_incident() {
 }
 
 /// A lake that the build of the step before made runs the step of the
-/// recorded service changes alone on its next open. Its catalog is then
-/// the catalog of a new lake, and it keeps a recorded change.
+/// recorded service changes and the steps after it on its next open. Its
+/// catalog is then the catalog of a new lake, and it keeps a recorded
+/// change.
 #[test]
 fn a_lake_of_the_build_before_runs_the_service_changes_step_and_matches_a_new_lake() {
-    let (last, before) = STEPS.split_last().unwrap();
-    assert_eq!(last.name, "service changes");
+    let at = STEPS
+        .iter()
+        .position(|step| step.name == "service changes")
+        .unwrap();
+    let before = &STEPS[..at];
     let dir = tempfile::TempDir::new().unwrap();
     let old = dir.path().join("old.duckdb");
     {
@@ -297,4 +305,55 @@ fn a_lake_of_the_build_before_runs_the_service_changes_step_and_matches_a_new_la
     assert_eq!(stored, [change]);
     drop(reader);
     assert_eq!(catalog(&old), catalog(&fresh));
+}
+
+/// A lake that the build of step 31 made runs step 32 alone on its next
+/// open. It keeps its incidents, has no import of a register of
+/// information yet, and its catalog is the catalog of a new lake.
+#[test]
+fn a_lake_at_v31_runs_step_32_and_keeps_its_incidents_with_no_roi_import() {
+    let v31_rows = "
+        INSERT INTO incident_imports (import_id, lei, source_format, file_sha256,
+            period_from, period_to, imported_by, imported_at_ns, incident_count)
+        VALUES ('imp-1', '529900T8BM49AURSDO55', 'tumult-v1', 'abc', DATE '2026-01-01',
+            DATE '2026-12-31', 'ops', 1, 0);
+    ";
+    let dir = tempfile::TempDir::new().unwrap();
+    let old = dir.path().join("old.duckdb");
+    {
+        let conn = duckdb::Connection::open(&old).unwrap();
+        super::run_steps(&conn, &STEPS[..6], None).unwrap();
+        conn.execute_batch(v31_rows).unwrap();
+    }
+    let fresh = dir.path().join("fresh.duckdb");
+    crate::Store::open(&fresh).unwrap();
+
+    let store = crate::Store::open(&old).unwrap();
+
+    let reader = store.read_only().unwrap();
+    let applied: Vec<i64> = super::applied(&reader.conn)
+        .unwrap()
+        .iter()
+        .map(|row| row.step)
+        .collect();
+    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32]);
+    let lei = "529900T8BM49AURSDO55";
+    assert_eq!(reader.incident_imports(lei).unwrap().len(), 1);
+    assert!(reader.roi_imports(None).unwrap().is_empty());
+    drop(reader);
+    assert_eq!(catalog(&old), catalog(&fresh));
+    for table in [
+        "roi_imports",
+        "roi_functions",
+        "roi_providers",
+        "roi_service_links",
+        "roi_assessments",
+    ] {
+        assert!(
+            catalog(&fresh)
+                .iter()
+                .any(|line| line.starts_with(&format!("{table} "))),
+            "{table}"
+        );
+    }
 }

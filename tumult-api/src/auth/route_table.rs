@@ -47,6 +47,7 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("GET", "/api/dora/{article}", Role::Viewer),
     ("GET", "/api/maturity", Role::Viewer),
     ("GET", "/api/roi/b_06.01.csv", Role::Viewer),
+    ("GET", "/api/roi/imports", Role::Viewer),
     ("GET", "/api/dora/export/catalog", Role::Viewer),
     ("GET", "/api/dora/export/oscal", Role::Viewer),
     ("GET", "/api/dora/export/results", Role::Viewer),
@@ -117,6 +118,7 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("POST", "/api/incidents/import", Role::Operator),
     ("POST", "/api/incidents/{lei}/{ref}/links", Role::Operator),
     ("DELETE", "/api/incidents/{lei}/{ref}/links", Role::Operator),
+    ("POST", "/api/roi/imports", Role::Operator),
     ("POST", "/api/manual/experiments", Role::Operator),
     ("PUT", "/api/manual/experiments/{id}", Role::Operator),
     (
@@ -344,6 +346,9 @@ mod tests {
         assert_eq!(required_role("DELETE", "/api/entities"), Role::Admin);
         // The register of information is read as the DORA score is.
         assert_eq!(required_role("GET", "/api/roi/b_06.01.csv"), Role::Viewer);
+        // So are its imports; an operator imports one, as a journal.
+        assert_eq!(required_role("GET", "/api/roi/imports"), Role::Viewer);
+        assert_eq!(required_role("POST", "/api/roi/imports"), Role::Operator);
         // So is every DORA export.
         for export in ["catalog", "oscal", "results", "roi"] {
             let path = format!("/api/dora/export/{export}");

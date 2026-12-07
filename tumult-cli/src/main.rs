@@ -534,6 +534,15 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
         },
         Commands::Roi { action } => match action {
             RoiAction::Export(args) => roi_export(&args)?,
+            RoiAction::Import {
+                path,
+                lei,
+                json,
+                daemon_url,
+            } => {
+                let daemon = commands::Daemon::connect(daemon_url.as_deref())?;
+                commands::cmd_roi_import(&daemon, &path, lei.as_deref(), json).await?;
+            }
         },
         Commands::Dora { action } => match action {
             DoraAction::Export { export } => dispatch_dora_export(export).await?,

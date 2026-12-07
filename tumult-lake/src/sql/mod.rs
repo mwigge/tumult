@@ -20,6 +20,7 @@ pub(crate) mod manual;
 pub(crate) mod perf;
 pub(crate) mod reader;
 pub(crate) mod risk;
+pub(crate) mod roi;
 pub(crate) mod runs;
 pub(crate) mod schedules;
 pub(crate) mod sightings;
@@ -48,6 +49,7 @@ fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         perf::sql_corpus(),
         reader::sql_corpus(),
         risk::sql_corpus(),
+        roi::sql_corpus(),
         runs::sql_corpus(),
         schedules::sql_corpus(),
         sightings::sql_corpus(),

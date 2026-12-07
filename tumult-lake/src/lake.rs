@@ -93,6 +93,13 @@ const TABLES: &[&str] = &[
     "incident_imports",
     "incident_versions",
     "incident_links",
+    // The imported registers of information: each import and the rows of
+    // its templates.
+    "roi_imports",
+    "roi_functions",
+    "roi_providers",
+    "roi_service_links",
+    "roi_assessments",
     "entity_versions",
     "service_version_sightings",
     // The changes of a service that a person or a CI job recorded.

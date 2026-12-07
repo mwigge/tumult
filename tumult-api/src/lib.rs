@@ -174,6 +174,12 @@
 //!   template `B_06.01` of the register of information, a CSV file in the
 //!   EBA format. A register the authority would reject is 409 with the
 //!   list of `faults` to fix. Viewer, with no environment scopes.
+//! * `POST /api/roi/imports?name=&lei=`: the register of information an
+//!   entity files, as an EBA report package (zip) or one table file, at
+//!   most 64 MiB, read with guards and kept on the single writer; the same
+//!   file again is a `duplicate` (Operator). `GET /api/roi/imports?lei=`
+//!   lists the imports with their ids, dates and counts (Viewer). No
+//!   environment scopes (the `handlers::roi` module).
 //! * `GET /api/dora/export/catalog`, `/oscal?profile=core|full`,
 //!   `/results?lei=&profile=&env=&year=` and `/roi?lei=`: every DORA
 //!   export as a file to save. The Tumult JSON catalogue, the OSCAL
@@ -679,6 +685,12 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/dora/{article}", get(handlers::dora::article))
         .route("/api/maturity", get(handlers::dora::maturity))
         .route("/api/roi/b_06.01.csv", get(handlers::roi::b_06_01))
+        .route(
+            "/api/roi/imports",
+            get(handlers::roi::imports)
+                .post(handlers::roi::import)
+                .layer(DefaultBodyLimit::max(handlers::roi::IMPORT_MAX_BYTES)),
+        )
         .route(
             "/api/dora/export/catalog",
             get(handlers::dora::export_catalog),
