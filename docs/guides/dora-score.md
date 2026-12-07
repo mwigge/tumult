@@ -91,6 +91,36 @@ does not refuse the file. A retired function is not checked. The daemon
 still reads a file that fails one of these checks, so an older file keeps
 working.
 
+### Export template B_06.01
+
+Tumult writes your functions as template B_06.01 of the RoI: the table
+file `b_06.01.csv` that an RoI tool puts in the report package for your
+authority. The file has the DPM column codes `c0010` to `c0100` and the
+EBA codes of data point model 4.0, one row per active function. Tumult
+does not make the whole package: the other tables hold contracts and
+providers, which Tumult does not keep.
+
+Get the file in one of three ways:
+
+- In Krönika, open the DORA view of **Scores** and press
+  **Download B_06.01** under reporting readiness.
+- From the API: `GET /api/roi/b_06.01.csv?lei=<LEI>`. Leave out `lei`
+  for every legal entity.
+- From the CLI: `tumult roi export org.yaml --out b_06.01.csv`.
+
+| Column | From | Rule |
+|---|---|---|
+| `c0010` | `roi_code` | Needed |
+| `c0020` | `licensed_activities` | One activity per function |
+| `c0050`, `c0070` | `tier`, `last_assessed` | With no date, the function was never assessed: `eba_BT:x21` and `9999-12-31` |
+| `c0080`, `c0090` | `rto_s`, `rpo_s` | Hours, rounded up: 7200 s is `2`, 5400 s is `2`, under an hour is `1`, none is `0` |
+| `c0100` | `impact` | None gives `eba_ZZ:x799`, not assessed |
+
+The export reads the org file as it is now. When the authority would
+reject the file, the export lists every fault, such as a function with no
+`roi_code` or no licensed activity, and writes nothing. A rounded time and
+a function never assessed are warnings.
+
 ## Coverage
 
 For each function and requirement row, Tumult takes the best evidence:
@@ -575,9 +605,11 @@ hold both tables.
 | `GET /api/dora?lei=&profile=&by=entity\|org&env=&year=` | Coverage per article and function, the expectation table, the plan scenarios per function (`scenarios`), the Art. 25(1) test types for the legal entity and per function (`test_types`) and register readiness. `year` scores one calendar year |
 | `GET /api/dora/{article}?entity=&lei=&profile=&env=` | One article with every evidence row. `{article}` is the number (`24`), the registry id (`dora.art24`, or a row id such as `dora.art24.6`), an older form (`DORA-Art24`, `Art. 24`), or `rts1774` |
 | `GET /api/maturity?lei=&profile=&by=node\|entity\|org&env=&year=` | Level, index, pillars, gates, the cap and four quarters of history, each with the inputs of its day. `year` scores one calendar year |
+| `GET /api/roi/b_06.01.csv?lei=` | The functions as template B_06.01, see [Export template B_06.01](#export-template-b_0601). A refusal is a 409 with the list of `faults` to fix |
 
 All need the Viewer role. A user with environment scopes sees only the
-functions in those scopes.
+functions in those scopes, and cannot download B_06.01: the register
+belongs to every environment.
 
 ## Change the house numbers
 

@@ -48,6 +48,7 @@ mod recovery;
 mod reports;
 mod reports_page;
 mod risks;
+mod roi;
 mod runnable;
 mod runs;
 mod runs_list;
