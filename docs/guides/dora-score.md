@@ -160,7 +160,9 @@ the cite of the row, with one dot for each part of the cite:
 | Art. 24(6) | `dora.art24.6` |
 | Art. 11(6)(a) | `dora.art11.6.a` |
 | Art. 12(3), second subparagraph | `dora.art12.3.sub2` |
+| Art. 11(6)(a), substantive changes | `dora.art11.6.a.change` |
 | Art. 25 of the RTS 2024/1774 | `rts1774.art25` |
+| Art. 17(2) of the RTS 2024/1774 | `rts1774.art17.2` |
 
 An article the registry has rows of is `dora.art24`. No two rows have
 the same cite. `GET /api/dora` lists every row with its `id` and `cite`.
@@ -230,7 +232,8 @@ registry id and calls no web site to do it:
 - The article link is the ELI of the article on EUR-Lex.
 - The paragraph link opens the text of the act at the paragraph. A point,
   such as (a), and a subparagraph open their paragraph. A row with no
-  paragraph opens its article.
+  paragraph opens its article. A row that reads one clause of a point,
+  such as `dora.art11.6.a.change`, opens the paragraph of the point.
 - The links point to the text as published in the Official Journal, not
   to a consolidated version or a corrigendum.
 - An act that is not in the table below, or an article or paragraph that
@@ -365,6 +368,85 @@ flowchart LR
   reads Designed until a run counts.
 - Art. 9(2), the care for systems that are slow to buy or use many
   resources, is not seen from a run.
+
+## Re-test after a change
+
+DORA Art. 11(6)(a) asks you to test the continuity and recovery plans
+after any substantive change to the ICT systems behind a critical or
+important function. Art. 17(2) of RTS 2024/1774 asks a central
+counterparty or a central securities depository to test under stress
+after a significant change. Neither text says what substantive means,
+so the house rule below decides.
+
+| Row | Profile | Functions | Window | Counts |
+|---|---|---|---|---|
+| `dora.art11.6.a.change` | full | Critical or important | 365 days | A `dr` or `chaos` test after each substantive change |
+| `rts1774.art17.2` | full, flag `ccp` or `csd` | Critical or important | 365 days | A `performance` or `chaos` test after each substantive change |
+
+Tumult sees a change in two ways:
+
+- **Observed**: a service of the function reports a new
+  `service.version` in an environment. The version must keep speaking
+  for 15 minutes, so a canary rolled back sooner asks nothing.
+- **Recorded**: a person or a CI job records the change with
+  `POST /api/changes` or `tumult change record`.
+
+A change is substantive when one of these holds:
+
+1. It is recorded with `substantive: true`.
+2. Its semantic version has a new major or minor number: 1.4.2 to 1.5.0
+   counts, 1.4.2 to 1.4.3 does not.
+3. Its version is not a semantic version, such as a commit hash, and it
+   differs. Build metadata after `+` never counts.
+4. It is recorded with no version before it known.
+
+A change recorded with `substantive: false` cancels every change of the
+same service, environment and version. A change asks nothing when a
+passing test of the row recorded the same version of the service before
+the change: a rollback to a tested version, or a version tested in
+staging before it reached prod.
+
+```mermaid
+flowchart LR
+  accTitle: How a change asks for a re-test
+  accDescr: A new version of a service of a critical or important function asks for a re-test when it is substantive and its version was not tested yet. The changes of one day and one environment ask for one re-test. A test of the row after the change, in the same environment or on the new version, answers it. Unanswered after 30 days, the re-test is overdue and holds the row at 0.
+  change["New version of a service"] --> sub{"Substantive?"}
+  sub -->|no| none["Asks nothing"]
+  sub -->|yes| tested{"Version tested<br/>before?"}
+  tested -->|yes| none
+  tested -->|no| asked["Re-test asked"]
+  asked --> test{"Test after the change,<br/>same environment or version?"}
+  test -->|yes| done["The value of that test"]
+  test -->|"no, after 30 days"| overdue["Overdue: the row is 0"]
+```
+
+- The changes of one environment within 24 hours of the first of them ask
+  for one re-test, which names them all.
+- A test answers the re-test when it started after the last change, and
+  ran in the same environment or recorded the new version for that
+  service. A run that saw more than one version records none.
+- A re-test is asked for 30 days, and it does not count yet. The row
+  keeps the value of the re-test before it, or reads no events. After 30
+  days an unanswered re-test is overdue, and the row is 0 for that
+  function. The weakest environment sets the value.
+- With no `service.version` in the telemetry of the function and no
+  recorded change, the row is unknown. So is every function while the
+  lake still reads its version history back from the spans of an older
+  lake.
+- An observed change in spans with no environment never counts.
+- A plan or a schedule does not declare the row: it runs on its own
+  interval, not on a change. Name the row in `declared` of the function
+  to make it Designed.
+- Under `simplified` both rows are not applicable.
+
+Change the house rule in the `score.retest` section of the org file:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `version_part` | `minor` | The least part of a semantic version that makes a change substantive: `major`, `minor`, `patch` or `any` |
+| `settle_minutes` | 15 | Minutes a new version must keep speaking before its change counts, at most 1440 |
+| `debounce_hours` | 24 | The changes of one environment within this many hours of the first ask for one re-test, at most 720 |
+| `grace_days` | 30 | Days to run the re-test before it is overdue, 1 to 3650 |
 
 ## Plan scenarios
 
