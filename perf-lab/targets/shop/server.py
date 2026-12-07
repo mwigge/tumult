@@ -1,0 +1,231 @@
+"""The HTTP front of the shop (see shop.py). HTTP/1.1 keep-alive is on, as
+oha uses it.
+
+    GET  /health        the shop now: build, workers, queue and faults. It is
+                        open, answers at once and counts no request
+    GET  /checkout      one request through the pool: 200, or 503 at once
+                        when the queue is full
+    POST /admin/build   {"build": "1.1.0"}: 202, then a restart with that build
+    POST /admin/fault   {"fault": "workers", "lose": 4, "duration_s": 20}
+                        {"fault": "latency", "add_ms": 200, "duration_s": 20}
+    POST /admin/reset   end every fault now
+
+Every call under /admin/ needs `Authorization: Bearer <token>`. The token is
+LAB_CONTROL_TOKEN, or the text of the file named by LAB_CONTROL_TOKEN_FILE,
+and has at least 16 characters. The port is PORT (default 5000).
+"""
+
+from __future__ import annotations
+
+import hmac
+import json
+import logging
+import os
+import sys
+import threading
+from collections.abc import Callable, Mapping
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+from shop import BUILDS, FAULT_FIELDS, MAX_LEASE_S, Settings, Shop
+
+# The shop is only on the isolated lab network, with no published port.
+ALL_INTERFACES = "0.0.0.0"  # nosec B104
+MAX_BODY = 1024
+MIN_TOKEN = 16
+# A keep-alive connection that sends nothing for this long is closed.
+IDLE_TIMEOUT_S = 60
+LOGGER = logging.getLogger(__name__)
+
+
+def read_token(env: Mapping[str, str]) -> str:
+    """The control token from the environment, or from the file it names."""
+    token = env.get("LAB_CONTROL_TOKEN")
+    if token:
+        return token
+    path = env.get("LAB_CONTROL_TOKEN_FILE")
+    if not path:
+        raise ValueError("Set LAB_CONTROL_TOKEN or LAB_CONTROL_TOKEN_FILE")
+    return Path(path).read_text(encoding="utf-8").strip()
+
+
+def build_request(payload: object) -> str:
+    """The build a control call asks for."""
+    if isinstance(payload, dict) and set(payload) == {"build"}:
+        build = payload["build"]
+        if isinstance(build, str) and build in BUILDS:
+            return build
+    raise ValueError(f'Expected {{"build": one of {", ".join(BUILDS)}}}')
+
+
+def fault_request(payload: object) -> tuple[str, object, object]:
+    """The fault kind, amount and duration a control call asks for."""
+    kind = payload.get("fault") if isinstance(payload, dict) else None
+    if (
+        not isinstance(payload, dict)
+        or not isinstance(kind, str)
+        or kind not in FAULT_FIELDS
+    ):
+        raise ValueError(f"fault must be one of {', '.join(FAULT_FIELDS)}")
+    keys = {"fault", FAULT_FIELDS[kind], "duration_s"}
+    if set(payload) != keys:
+        raise ValueError(f"Expected exactly the keys {', '.join(sorted(keys))}")
+    return kind, payload[FAULT_FIELDS[kind]], payload["duration_s"]
+
+
+def restart_command(
+    env: Mapping[str, str], build: str
+) -> tuple[str, list[str], dict[str, str]]:
+    """The same program again, with the same environment and another build."""
+    program = sys.executable
+    argv = [program, str(Path(__file__).resolve())]
+    return program, argv, {**env, "SHOP_BUILD": build}
+
+
+class ShopServer(ThreadingHTTPServer):
+    """One shop behind a threading HTTP server; a thread for each connection."""
+
+    daemon_threads = True
+
+    def __init__(
+        self, address: tuple[str, int], shop: Shop, token: str, bind: bool = True
+    ) -> None:
+        if len(token) < MIN_TOKEN:
+            raise ValueError(f"The control token needs at least {MIN_TOKEN} characters")
+        self.shop = shop
+        self.authorization = ("Bearer " + token).encode()
+        self.restart_build: str | None = None
+        super().__init__(address, Handler, bind_and_activate=bind)
+
+    def request_restart(self, build: str) -> None:
+        """Stop serving, so that the program starts again with this build."""
+        self.restart_build = build
+        threading.Thread(target=self.shutdown, daemon=True).start()
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    timeout = IDLE_TIMEOUT_S
+    server: ShopServer
+
+    def log_message(self, format: str, *args: Any) -> None:
+        LOGGER.debug("shop_request " + format, *args)
+
+    def do_GET(self) -> None:
+        path = urlsplit(self.path).path
+        if path.startswith("/admin/"):
+            self.control(path, post=False)
+            return
+        if path == "/health":
+            self.reply(200, self.server.shop.health())
+            return
+        if path == "/checkout":
+            self.reply(*self.server.shop.checkout())
+            return
+        self.reply(404, {"error": "Not found"})
+
+    def do_POST(self) -> None:
+        path = urlsplit(self.path).path
+        if not path.startswith("/admin/"):
+            self.reply(404, {"error": "Not found"}, close=True)
+            return
+        self.control(path, post=True)
+
+    def control(self, path: str, post: bool) -> None:
+        """A control call: the token first, then the route, then the body."""
+        sent = self.headers.get("Authorization", "").encode("latin-1", "replace")
+        if not hmac.compare_digest(sent, self.server.authorization):
+            self.reply(401, {"error": "Control token required"}, close=True)
+            return
+        action = self.actions().get(path)
+        if action is None:
+            self.reply(404, {"error": "Not found"}, close=True)
+            return
+        if not post:
+            self.reply(405, {"error": "Use POST"}, close=True)
+            return
+        try:
+            action(self.read_body())
+        except ValueError as exc:
+            self.reply(400, {"error": str(exc)}, close=True)
+
+    def actions(self) -> dict[str, Callable[[bytes], None]]:
+        return {
+            "/admin/build": self.build,
+            "/admin/fault": self.fault,
+            "/admin/reset": self.reset,
+        }
+
+    def read_body(self) -> bytes:
+        if "Transfer-Encoding" in self.headers:
+            raise ValueError("Send the body with a Content-Length")
+        length = int(self.headers.get("Content-Length", "0"))
+        if not 0 <= length <= MAX_BODY:
+            raise ValueError(f"The body must be at most {MAX_BODY} bytes")
+        body = self.rfile.read(length)
+        if len(body) != length:
+            raise ValueError("The body ended early")
+        return body
+
+    def build(self, body: bytes) -> None:
+        build = build_request(json.loads(body))
+        current = self.server.shop.settings.build.id
+        self.reply(
+            202, {"status": "restarting", "build": build, "from": current}, close=True
+        )
+        LOGGER.info("restart_requested from=%s to=%s", current, build)
+        self.server.request_restart(build)
+
+    def fault(self, body: bytes) -> None:
+        kind, amount, duration_s = fault_request(json.loads(body))
+        self.server.shop.apply_fault(kind, amount, duration_s)
+        faults = self.server.shop.health()["faults"]
+        self.reply(
+            200, {"status": "injected", "faults": faults, "max_duration_s": MAX_LEASE_S}
+        )
+
+    def reset(self, _body: bytes) -> None:
+        self.server.shop.reset()
+        self.reply(200, {"status": "reset", "faults": []})
+
+    def reply(self, status: int, payload: dict[str, Any], close: bool = False) -> None:
+        body = json.dumps(payload).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        if close:
+            self.send_header("Connection", "close")
+        try:
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            LOGGER.debug("shop_client_gone status=%d", status)
+
+
+def main(env: Mapping[str, str]) -> None:
+    """Serve until a build call asks for a restart, then start again with it."""
+    settings = Settings.from_env(env)
+    port = int(env.get("PORT", "5000"))
+    server = ShopServer((ALL_INTERFACES, port), Shop(settings), read_token(env))
+    LOGGER.info(
+        "shop_started build=%s workers=%d queue=%d port=%d",
+        settings.build.id,
+        settings.workers,
+        settings.queue_size,
+        port,
+    )
+    server.serve_forever()
+    server.server_close()
+    if server.restart_build is None:
+        return
+    LOGGER.info("shop_restarting build=%s", server.restart_build)
+    # A new build is this program again, with the same settings and another build.
+    os.execve(*restart_command(env, server.restart_build))
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
+    main(os.environ)

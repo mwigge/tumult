@@ -1,0 +1,378 @@
+"""The HTTP front of the shop, driven over a socket pair: no network, no sleep."""
+
+import json
+import os
+import socket
+import sys
+import threading
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+import server as server_module
+from server import Handler, ShopServer, read_token, restart_command
+from shop import Settings, Shop
+
+TOKEN = "a-secure-test-token"
+AUTH = {"Authorization": "Bearer " + TOKEN}
+
+
+@dataclass
+class Response:
+    status: int
+    headers: dict[str, str]
+    body: Any
+
+
+@pytest.fixture
+def shop_server(clock):
+    shop = Shop(Settings.from_env({}), clock=clock, sleep=clock.sleep)
+    server = ShopServer(("127.0.0.1", 0), shop, TOKEN, bind=False)
+    server.shut_down = threading.Event()
+    server.shutdown = server.shut_down.set
+    yield server
+    server.server_close()
+
+
+def request(
+    method: str,
+    path: str,
+    headers: dict[str, str] | None = None,
+    body: bytes | None = None,
+) -> bytes:
+    lines = [f"{method} {path} HTTP/1.1", "Host: shop"]
+    lines += [f"{name}: {value}" for name, value in (headers or {}).items()]
+    if body is not None and "Content-Length" not in (headers or {}):
+        lines.append(f"Content-Length: {len(body)}")
+    return ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1") + (body or b"")
+
+
+def control(path: str, payload: object, headers: dict[str, str] | None = None):
+    return request("POST", path, AUTH if headers is None else headers, _json(payload))
+
+
+def _json(payload: object) -> bytes:
+    return payload if isinstance(payload, bytes) else json.dumps(payload).encode()
+
+
+def exchange(server: ShopServer, *requests: bytes) -> list[Response]:
+    """Send the requests on one connection and read every answer."""
+    client, peer = socket.socketpair()
+    with client:
+        client.sendall(b"".join(requests))
+        client.shutdown(socket.SHUT_WR)
+        with peer:
+            Handler(peer, ("lab", 0), server)
+        data = b""
+        while chunk := client.recv(65536):
+            data += chunk
+    return parse(data)
+
+
+def parse(data: bytes) -> list[Response]:
+    out = []
+    while data:
+        head, _, rest = data.partition(b"\r\n\r\n")
+        status_line, *header_lines = head.decode("latin-1").split("\r\n")
+        assert status_line.startswith("HTTP/1.1 ")
+        headers = {}
+        for line in header_lines:
+            name, _, value = line.partition(":")
+            headers[name.lower()] = value.strip()
+        assert headers["content-type"] == "application/json"
+        length = int(headers["content-length"])
+        status = int(status_line.split()[1])
+        out.append(Response(status, headers, json.loads(rest[:length])))
+        data = rest[length:]
+    return out
+
+
+def test_one_connection_serves_several_requests_with_keep_alive(shop_server):
+    answers = exchange(
+        shop_server,
+        request("GET", "/health"),
+        request("GET", "/checkout"),
+        request("GET", "/checkout"),
+    )
+    assert [answer.status for answer in answers] == [200, 200, 200]
+    assert all("connection" not in answer.headers for answer in answers)
+    assert answers[1].body["service_ms"] == 20
+    assert shop_server.shop.health()["served"] == 2
+
+
+def test_health_is_open_answers_at_once_and_counts_no_request(shop_server):
+    answers = exchange(shop_server, *[request("GET", "/health")] * 3)
+    assert [answer.status for answer in answers] == [200, 200, 200]
+    assert answers[-1].body == {
+        "status": "ok",
+        "simulation": True,
+        "build": "1.0.0",
+        "workers": 8,
+        "workers_available": 8,
+        "queue_size": 32,
+        "busy": 0,
+        "waiting": 0,
+        "requests": 0,
+        "served": 0,
+        "shed": 0,
+        "faults": [],
+    }
+    assert answers[-1].headers["cache-control"] == "no-store"
+
+
+def test_health_tells_the_true_load_while_workers_are_busy(shop_server):
+    for _ in range(10):
+        shop_server.shop.admit()
+    (answer,) = exchange(shop_server, request("GET", "/health"))
+    assert (answer.body["busy"], answer.body["waiting"]) == (8, 2)
+    assert answer.body["requests"] == 10
+
+
+def test_checkout_answers_503_at_once_when_the_queue_is_full(shop_server):
+    for _ in range(40):
+        shop_server.shop.admit()
+    shed, health = exchange(
+        shop_server, request("GET", "/checkout"), request("GET", "/health")
+    )
+    assert shed.status == 503
+    assert shed.body["status"] == "shed"
+    assert "connection" not in shed.headers
+    assert health.body["shed"] == 1
+
+
+def test_a_query_string_does_not_change_the_route(shop_server):
+    (answer,) = exchange(shop_server, request("GET", "/checkout?user=7"))
+    assert answer.status == 200
+
+
+@pytest.mark.parametrize(
+    "method,path",
+    [
+        ("POST", "/admin/build"),
+        ("POST", "/admin/fault"),
+        ("POST", "/admin/reset"),
+        ("POST", "/admin/other"),
+        ("GET", "/admin/build"),
+    ],
+)
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {},
+        {"Authorization": TOKEN},
+        {"Authorization": "Bearer " + TOKEN[:-1]},
+        {"Authorization": "Bearer " + TOKEN + "x"},
+        {"Authorization": "Bearer " + TOKEN[:-1] + "é"},
+    ],
+)
+def test_every_control_call_needs_the_token(shop_server, method, path, headers):
+    body = _json({"fault": "workers", "lose": 4, "duration_s": 5})
+    (answer,) = exchange(shop_server, request(method, path, headers, body))
+    assert answer.status == 401
+    assert answer.headers["connection"] == "close"
+    assert shop_server.shop.health()["faults"] == []
+    assert shop_server.restart_build is None
+
+
+def test_a_fault_call_starts_a_lease_that_health_shows_and_reset_ends(shop_server):
+    fault, during, reset, after = exchange(
+        shop_server,
+        control("/admin/fault", {"fault": "workers", "lose": 4, "duration_s": 20}),
+        request("GET", "/health"),
+        control("/admin/reset", b""),
+        request("GET", "/health"),
+    )
+    assert fault.status == 200
+    assert fault.body == {
+        "status": "injected",
+        "faults": [{"fault": "workers", "lose": 4, "remaining_s": 20}],
+        "max_duration_s": 30,
+    }
+    assert (during.body["status"], during.body["workers_available"]) == (
+        "degraded",
+        4,
+    )
+    assert reset.status == 200
+    assert reset.body == {"status": "reset", "faults": []}
+    assert (after.body["status"], after.body["workers_available"]) == ("ok", 8)
+
+
+def test_a_latency_fault_call_slows_the_next_checkout(shop_server):
+    fault, checkout = exchange(
+        shop_server,
+        control("/admin/fault", {"fault": "latency", "add_ms": 80, "duration_s": 5}),
+        request("GET", "/checkout"),
+    )
+    assert fault.status == 200
+    assert checkout.body["service_ms"] == 100
+
+
+def test_a_build_call_answers_202_then_asks_for_a_restart_with_that_build(
+    shop_server,
+):
+    (answer,) = exchange(shop_server, control("/admin/build", {"build": "1.1.0"}))
+    assert answer.status == 202
+    assert answer.body == {"status": "restarting", "build": "1.1.0", "from": "1.0.0"}
+    assert answer.headers["connection"] == "close"
+    assert shop_server.restart_build == "1.1.0"
+    assert shop_server.shut_down.wait(timeout=5)
+
+
+@pytest.mark.parametrize(
+    "path,payload",
+    [
+        ("/admin/build", b""),
+        ("/admin/build", b"not json"),
+        ("/admin/build", b"\xff\xfe"),
+        ("/admin/build", []),
+        ("/admin/build", 5),
+        ("/admin/build", "build"),
+        ("/admin/build", {"build": "9.9.9"}),
+        ("/admin/build", {"build": ["1.1.0"]}),
+        ("/admin/build", {"build": "1.1.0", "now": True}),
+        ("/admin/fault", {}),
+        ("/admin/fault", 5),
+        ("/admin/fault", {"fault": ["workers"], "lose": 4, "duration_s": 5}),
+        ("/admin/fault", {"fault": "disk", "lose": 4, "duration_s": 5}),
+        ("/admin/fault", {"fault": "workers", "lose": 4}),
+        ("/admin/fault", {"fault": "workers", "add_ms": 4, "duration_s": 5}),
+        ("/admin/fault", {"fault": "workers", "lose": 8, "duration_s": 5}),
+        ("/admin/fault", {"fault": "latency", "add_ms": 50, "duration_s": 31}),
+    ],
+)
+def test_a_bad_control_body_is_refused_and_changes_nothing(shop_server, path, payload):
+    (answer,) = exchange(shop_server, control(path, payload))
+    assert answer.status == 400
+    assert answer.body["error"]
+    assert answer.headers["connection"] == "close"
+    assert shop_server.shop.health()["faults"] == []
+    assert shop_server.restart_build is None
+
+
+@pytest.mark.parametrize(
+    "headers,body",
+    [
+        ({**AUTH, "Content-Length": "1025"}, b"{" + b" " * 1023 + b"}"),
+        ({**AUTH, "Content-Length": "-1"}, b""),
+        ({**AUTH, "Content-Length": "many"}, b""),
+        ({**AUTH, "Content-Length": "40"}, b'{"build": "1.1.0"}'),
+        ({**AUTH, "Transfer-Encoding": "chunked"}, b"0\r\n\r\n"),
+    ],
+)
+def test_a_body_of_a_bad_size_is_refused(shop_server, headers, body):
+    (answer,) = exchange(shop_server, request("POST", "/admin/build", headers, body))
+    assert answer.status == 400
+    assert answer.headers["connection"] == "close"
+    assert shop_server.restart_build is None
+
+
+def test_a_control_path_answers_405_to_get_with_the_token(shop_server):
+    (answer,) = exchange(shop_server, request("GET", "/admin/reset", AUTH))
+    assert answer.status == 405
+
+
+def test_an_unknown_control_path_answers_404_with_the_token(shop_server):
+    (answer,) = exchange(shop_server, control("/admin/restart", {"build": "1.1.0"}))
+    assert answer.status == 404
+    assert answer.headers["connection"] == "close"
+    assert shop_server.restart_build is None
+
+
+def test_a_client_that_leaves_before_the_answer_does_not_stop_the_shop(
+    shop_server,
+):
+    client, peer = socket.socketpair()
+    client.sendall(request("GET", "/checkout"))
+    client.close()
+    with peer:
+        Handler(peer, ("lab", 0), shop_server)
+    (answer,) = exchange(shop_server, request("GET", "/health"))
+    assert answer.body["served"] == 1
+    assert answer.body["busy"] == 0
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        request("GET", "/"),
+        request("GET", "/admin"),
+        request("POST", "/checkout", {}, b"{}"),
+        request("POST", "/health", {}, b"{}"),
+    ],
+)
+def test_unknown_routes_answer_404(shop_server, raw):
+    (answer,) = exchange(shop_server, raw)
+    assert answer.status == 404
+
+
+def test_the_server_refuses_a_short_token(clock):
+    shop = Shop(Settings.from_env({}), clock=clock, sleep=clock.sleep)
+    with pytest.raises(ValueError, match="16"):
+        ShopServer(("127.0.0.1", 0), shop, "short", bind=False)
+
+
+def test_the_token_comes_from_the_environment_or_from_a_file(tmp_path):
+    token_file = tmp_path / "token"
+    token_file.write_text(TOKEN + "\n", encoding="utf-8")
+    assert read_token({"LAB_CONTROL_TOKEN": TOKEN}) == TOKEN
+    assert read_token({"LAB_CONTROL_TOKEN_FILE": str(token_file)}) == TOKEN
+    with pytest.raises(ValueError, match="LAB_CONTROL_TOKEN"):
+        read_token({})
+
+
+def test_a_restart_runs_the_same_program_with_only_another_build():
+    env = {"LAB_CONTROL_TOKEN_FILE": "/control/token", "SHOP_BUILD": "1.0.0"}
+    program, argv, new_env = restart_command(env, "1.3.0")
+    assert program == sys.executable
+    assert argv[0] == sys.executable
+    assert Path(argv[1]) == Path(server_module.__file__).resolve()
+    assert new_env == {
+        "LAB_CONTROL_TOKEN_FILE": "/control/token",
+        "SHOP_BUILD": "1.3.0",
+    }
+    assert env["SHOP_BUILD"] == "1.0.0"
+
+
+class OneRound(ShopServer):
+    """A server that does not bind and serves one round, as a test seam."""
+
+    seen: list["OneRound"] = []
+    next_build: str | None = None
+
+    def __init__(self, address, shop, token):
+        super().__init__(address, shop, token, bind=False)
+        OneRound.seen.append(self)
+
+    def serve_forever(self, poll_interval: float = 0.5) -> None:
+        self.restart_build = OneRound.next_build
+
+
+@pytest.fixture
+def one_round(monkeypatch):
+    calls: list[tuple[str, list[str], dict[str, str]]] = []
+    OneRound.seen = []
+    monkeypatch.setattr(server_module, "ShopServer", OneRound)
+    monkeypatch.setattr(os, "execve", lambda *args: calls.append(args))
+    return calls
+
+
+def test_main_serves_the_settings_and_restarts_with_the_asked_build(one_round):
+    OneRound.next_build = "1.2.0"
+    env = {"LAB_CONTROL_TOKEN": TOKEN, "SHOP_BUILD": "1.1.1", "PORT": "5001"}
+    server_module.main(env)
+    (served,) = OneRound.seen
+    assert served.server_address == ("0.0.0.0", 5001)
+    assert served.shop.settings.build.id == "1.1.1"
+    ((program, argv, new_env),) = one_round
+    assert new_env["SHOP_BUILD"] == "1.2.0"
+    assert new_env["LAB_CONTROL_TOKEN"] == TOKEN
+    assert (program, argv) == restart_command(env, "1.2.0")[:2]
+
+
+def test_main_ends_without_a_restart_when_none_was_asked(one_round):
+    OneRound.next_build = None
+    server_module.main({"LAB_CONTROL_TOKEN": TOKEN})
+    assert OneRound.seen[0].server_address == ("0.0.0.0", 5000)
+    assert one_round == []

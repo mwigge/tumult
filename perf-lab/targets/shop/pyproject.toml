@@ -24,3 +24,4 @@ source = ["shop", "server"]
 [tool.coverage.report]
 fail_under = 95
 show_missing = true
+exclude_also = ['if __name__ == "__main__":']
