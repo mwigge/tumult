@@ -66,6 +66,10 @@ fn the_checksum_of_each_step_is_pinned() {
                 28,
                 "3ce0fa29e14cc2b1908afb08520632ca8f48e146b27c48bb8e832ba55ee5cc39".to_string()
             ),
+            (
+                32,
+                "96a5de0361958cde8b6b67aef2e08db64eb9828b132e911e2d908d62c524f90e".to_string()
+            ),
         ]
     );
 }
@@ -121,7 +125,7 @@ fn a_lake_at_v27_runs_step_28_and_its_stored_days_read_with_no_inputs() {
         .iter()
         .map(|row| row.step)
         .collect();
-    assert_eq!(applied, [26, 27, 28]);
+    assert_eq!(applied, [26, 27, 28, 32]);
     let maturity = reader
         .maturity_daily_between("529900T8BM49AURSDO55", 0, 30_000)
         .unwrap();
@@ -132,6 +136,59 @@ fn a_lake_at_v27_runs_step_28_and_its_stored_days_read_with_no_inputs() {
     assert_eq!(status.len(), 1);
     assert_eq!(status[0].status, "existing");
     assert_eq!(status[0].inputs, crate::ScoreInputs::default());
+    drop(reader);
+    assert_eq!(catalog(&old), catalog(&fresh));
+}
+
+/// A lake that the build of the step before made runs the step of the
+/// recorded service changes alone on its next open. Its catalog is then
+/// the catalog of a new lake, and it keeps a recorded change.
+#[test]
+fn a_lake_of_the_build_before_runs_the_service_changes_step_and_matches_a_new_lake() {
+    let (last, before) = STEPS.split_last().unwrap();
+    assert_eq!(last.name, "service changes");
+    let dir = tempfile::TempDir::new().unwrap();
+    let old = dir.path().join("old.duckdb");
+    {
+        let conn = duckdb::Connection::open(&old).unwrap();
+        super::run_steps(&conn, before, None).unwrap();
+        super::refresh(&conn).unwrap();
+    }
+    let fresh = dir.path().join("fresh.duckdb");
+    crate::Store::open(&fresh).unwrap();
+    let change = crate::ServiceChange {
+        id: "c-1".into(),
+        service: "payments-api".into(),
+        environment: Some("prod".into()),
+        version: "1.5.0".into(),
+        previous_version: Some("1.4.2".into()),
+        changed_at_ns: 1_795_000_000_000_000_000,
+        source: crate::ChangeSource::Ci,
+        reference: Some("abc123".into()),
+        substantive: None,
+        recorded_by: "ci-bot".into(),
+        recorded_at_ns: 1_795_000_005_000_000_000,
+    };
+
+    let store = crate::Store::open(&old).unwrap();
+    store
+        .writer()
+        .unwrap()
+        .record_service_change(&change)
+        .unwrap();
+
+    let reader = store.read_only().unwrap();
+    let applied: Vec<i64> = super::applied(&reader.conn)
+        .unwrap()
+        .iter()
+        .map(|row| row.step)
+        .collect();
+    let every_step: Vec<i64> = STEPS.iter().map(|step| step.number).collect();
+    assert_eq!(applied, every_step);
+    let stored = reader
+        .service_changes(&crate::ChangeFilter::default(), 10)
+        .unwrap();
+    assert_eq!(stored, [change]);
     drop(reader);
     assert_eq!(catalog(&old), catalog(&fresh));
 }

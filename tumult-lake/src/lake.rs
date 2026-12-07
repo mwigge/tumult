@@ -86,6 +86,8 @@ const TABLES: &[&str] = &[
     "house_params_history",
     "entity_versions",
     "service_version_sightings",
+    // The changes of a service that a person or a CI job recorded.
+    "service_changes",
 ];
 const EXCLUDED: &[&str] = &[
     "users",

@@ -65,6 +65,11 @@ pub(crate) const STEPS: &[Step] = &[
             "../../migrations/V28__score_input_history.sql"
         )),
     },
+    Step {
+        number: 32,
+        name: "service changes",
+        action: Action::Sql(include_str!("../../migrations/V32__service_changes.sql")),
+    },
 ];
 
 /// One schema step.

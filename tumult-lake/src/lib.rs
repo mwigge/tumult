@@ -60,6 +60,8 @@ pub mod bind;
 #[cfg(feature = "duckdb")]
 pub mod calls;
 #[cfg(feature = "duckdb")]
+mod changes;
+#[cfg(feature = "duckdb")]
 mod dr;
 #[cfg(feature = "duckdb")]
 pub mod duckdb_store;
@@ -124,6 +126,8 @@ pub use approvals::{approval_pin, ApprovalDecision, ApprovalRequest, CanonicalPi
 pub use auth::{SessionRow, TokenRow, UserRow};
 pub use backend::{AnalyticsBackend, StoreStats};
 #[cfg(feature = "duckdb")]
+pub use changes::{ChangeFilter, ChangeSource, ServiceChange};
+#[cfg(feature = "duckdb")]
 pub use dr::{DrScope, DrTestFilter, DrTestPosition, DEFAULT_DR_EXERCISE_TYPES};
 #[cfg(feature = "duckdb")]
 pub use entities::{
@@ -181,7 +185,7 @@ pub use schema::{
     RUN_COMPLETIONS, RUN_TELEMETRY_SQL,
 };
 #[cfg(feature = "duckdb")]
-pub use sightings::{StoredVersions, VersionSighting, REDEPLOY_GAP};
+pub use sightings::{StoredVersions, VersionSighting, CLOCK_SKEW, EARLIEST_SIGHT_NS, REDEPLOY_GAP};
 #[cfg(feature = "duckdb")]
 pub(crate) use store::{query_json_rows_bound, with_tx};
 #[cfg(feature = "duckdb")]

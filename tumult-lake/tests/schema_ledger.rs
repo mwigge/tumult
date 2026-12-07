@@ -10,10 +10,11 @@ use tumult_lake::duckdb_store::AnalyticsStore;
 use tumult_lake::{AnalyticsError, MigrationError, Store, StoreError, CURRENT_SCHEMA_VERSION};
 
 /// The steps of this build, by number and name.
-const STEPS: [(i64, &str); 3] = [
+const STEPS: [(i64, &str); 4] = [
     (26, "converge to v26"),
     (27, "break glass default"),
     (28, "score input history"),
+    (32, "service changes"),
 ];
 
 fn steps(upto: usize) -> Vec<(i64, String)> {
@@ -92,12 +93,12 @@ fn tables(path: &Path) -> Vec<String> {
 }
 
 #[test]
-fn a_fresh_lake_lists_steps_26_to_28_in_its_ledger() {
+fn a_fresh_lake_lists_steps_26_to_32_in_its_ledger() {
     let (_dir, path) = fresh_lake();
 
-    assert_eq!(ledger(&path), steps(3));
-    assert_eq!(version(&path), 28);
-    assert_eq!(CURRENT_SCHEMA_VERSION, 28);
+    assert_eq!(ledger(&path), steps(4));
+    assert_eq!(version(&path), 32);
+    assert_eq!(CURRENT_SCHEMA_VERSION, 32);
     let checksums = texts(&path, "SELECT checksum FROM schema_ledger ORDER BY step");
     for checksum in &checksums {
         assert_eq!(checksum.len(), 64, "{checksum}");
@@ -110,6 +111,7 @@ fn a_fresh_lake_lists_steps_26_to_28_in_its_ledger() {
     }
     assert_ne!(checksums[0], checksums[1]);
     assert_ne!(checksums[1], checksums[2]);
+    assert_ne!(checksums[2], checksums[3]);
     let builds = texts(
         &path,
         "SELECT DISTINCT tumult_version FROM schema_ledger WHERE applied_at_ns > 0",
@@ -143,9 +145,9 @@ fn an_open_runs_only_the_steps_the_ledger_lacks() {
 
     Store::open(&path).unwrap();
 
-    assert_eq!(ledger(&path), steps(3));
+    assert_eq!(ledger(&path), steps(4));
     assert_eq!(ledger_rows(&path)[0], step_26);
-    assert_eq!(version(&path), 28);
+    assert_eq!(version(&path), 32);
     assert!(!tables(&path).contains(&"risk_suppressions".to_string()));
 }
 
@@ -180,7 +182,7 @@ fn a_changed_checksum_fails_the_open_with_a_migration_error() {
         ),
         "{refused:?}"
     );
-    assert_eq!(version(&path), 28);
+    assert_eq!(version(&path), 32);
     assert_eq!(
         texts(&path, "SELECT checksum FROM schema_ledger WHERE step = 27"),
         ["edited"]
@@ -193,7 +195,7 @@ fn a_step_unknown_to_this_build_fails_the_open() {
     run(
         &path,
         "INSERT INTO schema_ledger (step, name, checksum, applied_at_ns, tumult_version)
-         VALUES (29, 'from a later build', 'abc', 1, '9.9.9')",
+         VALUES (33, 'from a later build', 'abc', 1, '9.9.9')",
     );
 
     let refused = Store::open(&path).err().expect("the open is refused");
@@ -201,7 +203,7 @@ fn a_step_unknown_to_this_build_fails_the_open() {
     assert!(
         matches!(
             &refused,
-            StoreError::Migration(MigrationError::Unknown { step: 29, name })
+            StoreError::Migration(MigrationError::Unknown { step: 33, name })
                 if name == "from a later build"
         ),
         "{refused:?}"
@@ -209,11 +211,11 @@ fn a_step_unknown_to_this_build_fails_the_open() {
     let message = refused.to_string();
     assert!(
         message.starts_with(
-            "lake schema step 29 (from a later build) is in the ledger, but this build does not know it"
+            "lake schema step 33 (from a later build) is in the ledger, but this build does not know it"
         ),
         "{message}"
     );
-    assert_eq!(ledger(&path).len(), 4);
+    assert_eq!(ledger(&path).len(), 5);
 }
 
 /// A later build moves the version too: the refusal by `schema_meta`
@@ -224,8 +226,8 @@ fn the_refusal_of_a_newer_version_comes_before_the_ledger() {
     run(
         &path,
         "INSERT INTO schema_ledger (step, name, checksum, applied_at_ns, tumult_version)
-         VALUES (29, 'from a later build', 'abc', 1, '9.9.9');
-         UPDATE schema_meta SET value = 29 WHERE key = 'version';",
+         VALUES (33, 'from a later build', 'abc', 1, '9.9.9');
+         UPDATE schema_meta SET value = 33 WHERE key = 'version';",
     );
 
     let refused = Store::open(&path).err().expect("the open is refused");
@@ -234,8 +236,8 @@ fn the_refusal_of_a_newer_version_comes_before_the_ledger() {
         matches!(
             refused,
             StoreError::SchemaTooNew {
-                stored: 29,
-                supported: 28
+                stored: 33,
+                supported: 32
             }
         ),
         "{refused:?}"
@@ -334,6 +336,6 @@ fn a_v26_lake_without_a_ledger_runs_every_step() {
 
     Store::open(&path).unwrap();
 
-    assert_eq!(ledger(&path), steps(3));
-    assert_eq!(version(&path), 28);
+    assert_eq!(ledger(&path), steps(4));
+    assert_eq!(version(&path), 32);
 }
