@@ -553,6 +553,15 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                 journal,
                 probes,
             } => commands::cmd_slo_check(&slo, &journal, &probes)?,
+            SloAction::Suggest {
+                service,
+                range,
+                json,
+                daemon_url,
+            } => {
+                commands::cmd_slo_suggest(service.as_deref(), range, json, daemon_url.as_deref())
+                    .await?;
+            }
         },
         Commands::Autopilot { action } => match action {
             AutopilotAction::Once {

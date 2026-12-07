@@ -115,6 +115,8 @@ mod slo;
 #[cfg(feature = "duckdb")]
 mod slo_daily;
 #[cfg(feature = "duckdb")]
+mod slo_suggest;
+#[cfg(feature = "duckdb")]
 mod sql;
 #[cfg(feature = "duckdb")]
 mod store;

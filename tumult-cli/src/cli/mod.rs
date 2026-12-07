@@ -415,7 +415,8 @@ pub(crate) enum Commands {
         #[command(subcommand)]
         action: RoiAction,
     },
-    /// Check a service level objective against the events of a run
+    /// Check an SLO against the events of a run, or propose SLIs from
+    /// the telemetry of the daemon
     Slo {
         #[command(subcommand)]
         action: SloAction,

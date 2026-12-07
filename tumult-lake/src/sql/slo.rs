@@ -8,7 +8,7 @@ use crate::scope;
 
 /// Nanoseconds in a day: `ts_ns // DAY_NS` is the UTC day of a time, as
 /// days since the Unix epoch.
-const DAY_NS: i64 = 86_400_000_000_000;
+pub(super) const DAY_NS: i64 = 86_400_000_000_000;
 
 /// The newest version of an SLO: its number, its content hash and its
 /// status.
@@ -61,8 +61,9 @@ pub(crate) const DAYS: &str = "SELECT CAST(datediff('day', DATE '1970-01-01', as
     ORDER BY as_of";
 
 /// The HTTP status code in the attributes `map`: the `OpenTelemetry` key,
-/// then its older name. NULL when neither holds a whole number.
-fn http_status(map: &str) -> String {
+/// then its older name. NULL when neither holds a whole number. The SLI
+/// proposer (`slo_suggest.rs`) reads the status the same way.
+pub(super) fn http_status(map: &str) -> String {
     format!(
         "TRY_CAST(coalesce(map_extract_value({map}, 'http.response.status_code'), \
          map_extract_value({map}, 'http.status_code')) AS INTEGER)"

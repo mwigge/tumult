@@ -13,11 +13,11 @@ command and every flag; `tumult <command> --help` prints the same list.
 ```mermaid
 flowchart TD
   accTitle: The commands of tumult, grouped by task
-  accDescr: You write an experiment, run it, then keep and read the results. From the store you ask the daemon to gate a pipeline or to keep manual records, and you plan the next run.
+  accDescr: You write an experiment, run it, then keep and read the results. From the store you ask the daemon to gate a pipeline, to keep manual records or to propose SLIs, and you plan the next run.
   W["Write an experiment<br/>init, new, templates, validate, discover"] --> R["Run it<br/>run, gameday, agentic"]
   R --> S["Keep the results<br/>store, import, export"]
   R --> A["Read the results<br/>analyze, report, trend, compliance, slo, tui"]
-  S --> G["Ask the daemon<br/>gate, perf, manual, change, incident"]
+  S --> G["Ask the daemon<br/>gate, perf, manual, change, incident, slo"]
   S --> P["Plan the next run<br/>recommend, agents, chaosgraph, topology, autopilot, mcp"]
 ```
 
@@ -45,7 +45,7 @@ flowchart TD
 | [`topology`](#tumult-topology) | Service map and compliance lineage |
 | [`org`](#tumult-org) | Check an org file before the daemon reads it |
 | [`roi`](#tumult-roi) | Write the functions as template B_06.01 of the DORA register of information, or import the register you file |
-| [`slo`](#tumult-slo) | Check an SLO against the samples of a run |
+| [`slo`](#tumult-slo) | Check an SLO against the samples of a run, or propose SLIs from the telemetry of the daemon |
 | [`dora`](#tumult-dora-export) | Write the DORA exports: catalogue, OSCAL, results and register |
 | [`autopilot`](#tumult-autopilot) | Decide and record the next faults, by policy |
 | [`gate`](#tumult-gate) | Pass or fail a target in CI |
@@ -703,9 +703,23 @@ exits `1`, and a run with no sample of the probes the SLO reads exits `4`.
 A file that is not valid exits `1` with the reason. See
 [SLIs and SLOs](slis-and-slos.md#check-an-slo-against-a-run).
 
+`tumult slo suggest` asks the daemon (`GET /api/slo/suggest`) which SLIs
+the telemetry of a window proposes. For the busiest operations of each
+service it proposes an availability SLI and a latency SLI, each as an SLO
+with a target the service meets today. Health checks are left out. It
+stores nothing: review each one before you save it. See
+[SLIs and SLOs](slis-and-slos.md#let-tumult-propose-slis).
+
 | Subcommand | Flags (default) | What it does |
 |---|---|---|
 | `check <SLO>` | `--journal <JOURNAL>`, `--probe <PROBE>` (may be repeated; default: the probes the operations of the SLO name, or every probe) | Judge an SLO on the samples of one run |
+| `suggest` | `--service <SERVICE>`, `--range` (`7d`, or `15m`, `1h`, `6h`, `24h`, `14d`, `30d`), `--json`, `--daemon-url <DAEMON_URL>` | Propose SLIs for each service, as text, or with `--json` as the answer of the daemon |
+
+```bash
+export TUMULT_DAEMON_URL=http://localhost:4318
+export TUMULT_DAEMON_TOKEN=kro_...   # a viewer token is enough
+tumult slo suggest --service demo-app --range 7d
+```
 
 ## tumult dora export
 
@@ -1043,7 +1057,7 @@ command asks the daemon (`GET /api/topology/suggest`) instead.
 |---|---|
 | `TUMULT_LAKE_PATH` | Path of the store. Default `~/.tumult/lake.duckdb` |
 | `TUMULT_PLUGIN_PATH` | More script plugin folders, split by `:` |
-| `TUMULT_DAEMON_URL` | Daemon for `run`, `gameday run`, `gate`, `perf`, `manual` and `topology suggest`, such as `http://localhost:4318` |
+| `TUMULT_DAEMON_URL` | Daemon for `run`, `gameday run`, `gate`, `perf`, `manual`, `topology suggest` and `slo suggest`, such as `http://localhost:4318` |
 | `TUMULT_DAEMON_TOKEN` | `kro_` API token sent to that daemon |
 | `TUMULT_DAEMON_CA_FILE` | PEM file of the CA of a daemon on `https://` with a private CA. Trusted as well as the system store; see [Clients of a TLS daemon](production-deployment.md#clients-of-a-tls-daemon) |
 | `TUMULT_TRACE_UI_BASE` | Default of `report --trace-ui-base` |

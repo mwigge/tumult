@@ -51,6 +51,10 @@
 //! [`run_impacts`](crate::slo::run_impacts) says what a run did to each SLO
 //! named: the error budget it burned and the outage it saw, read against
 //! the RTS 2024/1772 preset ([`RTS_2024_1772`](crate::slo::RTS_2024_1772)).
+//!
+//! [`propose_slis`](crate::slo::propose_slis) proposes SLIs from the
+//! traffic of the entry operations of each service, each as an SLO for a
+//! person to review.
 
 mod evaluate;
 mod events;
@@ -58,6 +62,12 @@ mod impact;
 mod openslo;
 mod rts;
 mod rules;
+mod suggest;
+
+pub use self::suggest::{
+    propose_slis, DataNote, OperationTraffic, ProposedSli, SliQuery, TrafficDay,
+    HTTP_SERVER_DURATION, SERVER_ERROR_STATUS, SPAN_THRESHOLDS_MS,
+};
 
 pub use self::evaluate::{
     attainment, budget_left, burn_rate, evaluate, AlertReading, Burn, CountSeries, EventCounts,

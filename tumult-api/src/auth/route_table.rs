@@ -28,6 +28,8 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("GET", "/api/topology", Role::Viewer),
     // A proposal to import: for those who can change what is declared.
     ("GET", "/api/topology/suggest", Role::Operator),
+    // A read of the telemetry: it stores nothing and declares nothing.
+    ("GET", "/api/slo/suggest", Role::Viewer),
     ("GET", "/api/starmap", Role::Viewer),
     ("GET", "/api/scores", Role::Viewer),
     ("GET", "/api/scores/tree", Role::Viewer),
@@ -354,6 +356,8 @@ mod tests {
             let path = format!("/api/dora/export/{export}");
             assert_eq!(required_role("GET", &path), Role::Viewer, "{path}");
         }
+        // Proposed SLIs are a read of the telemetry; saving one is not.
+        assert_eq!(required_role("GET", "/api/slo/suggest"), Role::Viewer);
     }
 
     #[test]

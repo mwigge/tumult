@@ -73,6 +73,69 @@ In OpenTelemetry, one request is one entry span of the service (span kind
 For storage, test durability with a DR run that measures the data lost, see
 [Measure the RPO](objectives.md#measure-the-rpo).
 
+## Let Tumult propose SLIs
+
+Do you not know where to start? Let Tumult read the telemetry it already
+holds. For the busiest operations of each service, it proposes an
+availability SLI and a latency SLI, each as an SLO with a target the service
+meets today. A proposal is a draft: review it before you save it. Tumult
+stores nothing.
+
+```mermaid
+flowchart LR
+    accTitle: How Tumult proposes SLIs
+    accDescr: Tumult reads the entry spans or the request histogram of each service. It leaves out health checks and keeps the busiest operations. For each one it proposes an availability SLI and a latency SLI with a target the service meets today. A person reviews each proposal before saving it as an SLO.
+    telemetry[Entry spans or request histogram] --> operations[Busiest operations, no health checks]
+    operations --> slis[Availability and latency SLIs]
+    slis --> target[A target met today]
+    target --> review[A person reviews and saves]
+```
+
+Ask from the command line, or call `GET /api/slo/suggest` (a viewer may):
+
+```sh
+tumult slo suggest --service demo-app --range 7d
+```
+
+```text
+Proposed SLIs from the telemetry of the last 7d. Each is an SLO to review before you save it.
+
+demo-app in demo
+  /orders availability: target 99.5 %, from 9962 good of 10000 events in 7 days
+    SLO id: demo-app-demo-orders-availability
+    Good: entry spans of service "demo-app" in environment "demo" with operation "/orders" whose status is not Error and whose HTTP status, when set, is below 500
+    Valid: entry spans of service "demo-app" in environment "demo" with operation "/orders"
+  /orders latency at most 250 ms: target 94 %, from 9530 good of 10000 events in 7 days
+    SLO id: demo-app-demo-orders-latency
+    Good: entry spans of service "demo-app" in environment "demo" with operation "/orders" that took at most 250 ms
+    Valid: entry spans of service "demo-app" in environment "demo" with operation "/orders"
+```
+
+With `--json`, each proposal also has its SLO in the `slo` field, in the
+shape of the SLO file. The rules:
+
+| Step | Rule |
+|---|---|
+| Events | The entry spans of each service: spans of kind `server` or `consumer`. On a day when a service sent neither, its root spans count instead, but not the root of a Tumult run. A service that sends the histogram `http.server.request.duration` with an `http.route` is read from the histogram instead |
+| Operations | The `http.route` of a span or point, else the span name. Each service and environment is proposed apart |
+| Health checks | Left out: an operation with the word `health`, `healthz`, `healthcheck`, `livez`, `readyz`, `liveness`, `readiness` or `ping` in it, in any case |
+| Busiest | The operations with the most events, until they carry 90 % of the events of the service |
+| Availability | Good: the span status is not an error, and the HTTP status, when set, is below 500. A 404 is the fault of the client, so it is good |
+| Latency | Good: the request took at most a threshold. The threshold is the 95th percentile rounded up to 100, 200, 250, 300 or 500 ms, 1, 2, 2.5, 3 or 5 s, and so on up to 50 s. For a histogram it is the bound of a bucket. Above 50 s, or above the last bucket, there is no latency SLI |
+| Target | The SLI of each UTC day. Take the day at the 10th percentile and round it down to 99.9 %, 99.5 % or 99 %, else to a whole percent. Below 1 % there is no SLI |
+| Window | 28 days, with no alert yet. Add the alerts when you review it |
+| Notes | `few_days` when the events cover fewer than 7 days, `few_events` when there are fewer than 1,000. Check the target again later |
+
+The events of a proposal are counted the way the daemon counts the days of
+a saved SLO, so the numbers do not change when you save it. Spans and
+histogram points that name an environment are proposed in that
+environment. A caller with environment scopes gets the proposals of its own
+environments only.
+
+Tumult keeps the `service.name` of a metric point from version 3.0.10 on.
+Points stored before name no service, so the proposer reads the spans of
+that time.
+
 ## Pick a target and a window
 
 - Use a rolling window of 28 days. Four whole weeks hold each weekday four

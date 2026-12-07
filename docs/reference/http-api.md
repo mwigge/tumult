@@ -120,6 +120,7 @@ The web pages that use a route are in the
 | `GET /api/metrics/query` | viewer | A series of one raw metric. Query: `name`, `group_by`, `range`, `interval`. |
 | `GET /api/forecast` | viewer | A forecast of a metric with a band. Query: `metric`, `target`, `env`, `range`, `horizon`. |
 | `GET /api/otel/conformance` | viewer | Which naming attributes the spans of each service carry. |
+| `GET /api/slo/suggest` | viewer | The SLIs the entry spans or the request histogram of each service propose, each as an SLO to review. Query: `service`, `range` (default `7d`). Scoped to the environments of the caller. Stores nothing. See [SLIs and SLOs](../guides/slis-and-slos.md#let-tumult-propose-slis). |
 | `GET /api/entities` | viewer | The entities that [entity events](../guides/entity-events.md) report. |
 | `GET /api/entities/{key}/history` | viewer | The stored rows of one entity. |
 | `DELETE /api/entities` | admin | Remove the entities of one environment, with their history. |
