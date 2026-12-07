@@ -475,10 +475,13 @@ fn slo_history_counts_the_days_with_events_of_the_active_versions() {
     let draft = lake.save(&spec, SloStatus::Draft, AS_OF - 310 * DAY);
     lake.days(&spec, draft, (151, 170), 1000, 1000);
     // The first active version: 80 days with events, then 10 empty days.
+    // A day before the 180 days the gate looks back is not read.
     let first = lake.save(&spec, SloStatus::Active, AS_OF - 300 * DAY);
     lake.days(&spec, first, (61, 140), 995, 1000);
     lake.days(&spec, first, (141, 150), 0, 0);
-    // A new target makes a second active version, counted from day 70.
+    lake.days(&spec, first, (200, 200), 995, 1000);
+    // A change of the SLO makes a second active version, counted from
+    // day 70.
     let second = lake.save(
         &Spec {
             function: Some("cif-0001"),
