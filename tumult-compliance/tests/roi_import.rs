@@ -849,7 +849,7 @@ fn an_email_address_in_a_text_is_removed() {
     let functions = "\
 c0010,c0040,c0030,c0060
 F1,529900T8BM49AURSDO55,Payments of ops@example.com,Ask kim.example@mail.example.org or the desk
-F2,529900T8BM49AURSDO55,Payments @ night,No address at all
+F2,529900T8BM49AURSDO55,Payments @ night,No address at all: @example.com or ops@localhost
 ";
 
     let read = imported("b_06.01.csv", functions.as_bytes(), Some(LEI)).package;
@@ -866,7 +866,10 @@ F2,529900T8BM49AURSDO55,Payments @ night,No address at all
     assert!(first.redacted);
     let second = &read.functions[1];
     assert_eq!(second.name, text("Payments @ night"));
-    assert_eq!(second.reasons, text("No address at all"));
+    assert_eq!(
+        second.reasons,
+        text("No address at all: @example.com or ops@localhost")
+    );
     assert!(!second.redacted);
 }
 
