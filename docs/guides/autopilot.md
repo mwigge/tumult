@@ -158,6 +158,11 @@ downgrades it.
   the service and its experiment has a `regulatory` mapping. The candidate
   checks the first article of that mapping again. A service that already has
   a candidate in the pass gets no second one.
+- A change that a CI job or a person records with `tumult change record` or
+  `POST /api/changes` counts the same way. Its source, such as `ci`, is the
+  source of the candidate, and its version, environment and reference are
+  the detail. A change recorded with `--substantive false` gives no
+  candidate. See [Re-test after a change](retest-after-change.md).
 - `TUMULT_CRITICALITY_FILE` names a JSON file of service to observed span
   rate, such as `{"checkout": 1200}`. Busier services rank higher.
   `scripts/demo-topology.sh 5` builds one from the span counts of SigNoz on

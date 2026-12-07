@@ -288,7 +288,10 @@ DR test report and the due register leave it out of every list and count.
   days, `overdue` or `never tested`), its last DR test with its date,
   origin and verdict, when the next one is due, the interval and where it
   comes from, the plan that covers it, and the RTO and RPO it is held to
-  against what its last test measured. Read
+  against what its last test measured. Under the day the next test is
+  due, a row names the changes of an open
+  [re-test after a change](../guides/retest-after-change.md) that a DR
+  test of the target answers. Read
   [When a DR test is overdue](#when-a-dr-test-is-overdue) for how the
   register works.
 - **RTO and RPO over time.** Per target, a chart of the RTO and one of the
@@ -309,7 +312,10 @@ A lake with no DR test says so, and links to the
 the DR tests of the period, with the columns of `dr_tests`) and `summary`
 (the targets per state, and the tests per origin and verdict). A run that
 did not recover measured no RTO. Its test, and a target whose last test it
-is, have `rto_at_least_s`: the least its RTO was. `from` and `to` set the
+is, have `rto_at_least_s`: the least its RTO was. A target has `retest`,
+the open re-test after a change that a DR test of it answers, and `cause`,
+what asks for its next test first: `interval`, or `change` when the
+re-test is due sooner. `from` and `to` set the
 period in unix nanoseconds, both ends included. By default it is the 365
 days up to now. `target` keeps one target system, and `environment` one of
 your environments. `limit` (100 by default, 1000 at most) and `cursor` page
@@ -697,6 +703,16 @@ that. On a target of criticality `critical` or `high` it is one step more:
 high, then critical. A target that a planned DR exercise covers gets no
 such finding: its plan is the one that is overdue, with
 `manual_exercise_overdue`. So one late test is one finding.
+
+A change can make a DR test due sooner. A substantive change of a service
+of a critical or important function asks for a re-test, which a `dr` test
+of a target of that function answers, in the environment of the change.
+When that re-test is due before the interval asks for a test, the DR page
+shows the target `due` by the day of the re-test, or `overdue` once that
+day is past, and `GET /api/dr` says `"cause": "change"`. A target never
+tested stays `never tested`. The finding of an open re-test is
+`retest_after_change`, not `dr_test_overdue`. Read
+[Re-test after a change](../guides/retest-after-change.md).
 
 #### Sign off a record
 

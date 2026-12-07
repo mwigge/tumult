@@ -406,7 +406,8 @@ after any substantive change to the ICT systems behind a critical or
 important function. Art. 17(2) of RTS 2024/1774 asks a central
 counterparty or a central securities depository to test under stress
 after a significant change. Neither text says what substantive means,
-so the house rule below decides.
+so the house rule below decides. For the steps of a team, from a deploy
+to a release, read [Re-test after a change](retest-after-change.md).
 
 | Row | Profile | Functions | Window | Counts |
 |---|---|---|---|---|
