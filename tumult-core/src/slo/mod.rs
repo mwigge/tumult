@@ -41,9 +41,22 @@
 //! valid SLO. An unknown key is refused when the file is read.
 //! `SloDefinition::to_openslo` and `SloDefinition::from_openslo` convert the
 //! part of `OpenSLO` v1 that Tumult supports.
+//!
+//! [`evaluate`](crate::slo::evaluate()) tells how an SLO stands from counts
+//! of its good and valid events: the attainment, the error budget left and
+//! the burn rates. The counts come from the days the lake keeps, or from
+//! the probe samples of a run ([`run_events`](crate::slo::run_events)).
 
+mod evaluate;
+mod events;
 mod openslo;
 mod rules;
+
+pub use self::evaluate::{
+    attainment, budget_left, burn_rate, evaluate, AlertReading, Burn, CountSeries, EventCounts,
+    Slice, SloEvaluation, Window,
+};
+pub use self::events::{run_events, HistogramPoint, RunEvents};
 
 use std::num::NonZeroU32;
 use std::time::Duration;
