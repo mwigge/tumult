@@ -15,6 +15,7 @@ mod agentic;
 mod autopilot;
 mod chaosgraph;
 mod gameday;
+mod incident;
 mod manual;
 mod mcp;
 mod org;
@@ -33,6 +34,7 @@ pub(crate) use agentic::AgenticAction;
 pub(crate) use autopilot::AutopilotAction;
 pub(crate) use chaosgraph::ChaosGraphAction;
 pub(crate) use gameday::GameDayAction;
+pub(crate) use incident::IncidentAction;
 pub(crate) use manual::{ManualAction, ManualPlansAction};
 pub(crate) use mcp::{McpAction, McpTransport};
 pub(crate) use org::OrgAction;
@@ -494,6 +496,15 @@ pub(crate) enum Commands {
         daemon_url: Option<String>,
         #[command(subcommand)]
         action: ManualAction,
+    },
+    /// Major ICT-related incidents in the daemon: import the reports an
+    /// entity sent to its authority, list and show them (`/api/incidents*`)
+    Incident {
+        /// Daemon base URL (default: `TUMULT_DAEMON_URL`)
+        #[arg(long, global = true)]
+        daemon_url: Option<String>,
+        #[command(subcommand)]
+        action: IncidentAction,
     },
     /// Open the interactive analytics TUI over the store (read-only dashboard)
     #[command(alias = "dashboard")]

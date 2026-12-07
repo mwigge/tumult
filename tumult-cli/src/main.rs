@@ -11,8 +11,9 @@ use tumult_otel::logging::{self, LogOptions};
 
 use cli::{
     AgenticAction, AutopilotAction, ChaosGraphAction, Cli, Commands, GameDayAction, GateFailOn,
-    GraphFormat, ManualAction, ManualPlansAction, McpAction, McpTransport, OrgAction, OutputFormat,
-    PerfFailOnArg, RollbackStrategy, StoreAction, TopologyAction, TrendFormat,
+    GraphFormat, IncidentAction, ManualAction, ManualPlansAction, McpAction, McpTransport,
+    OrgAction, OutputFormat, PerfFailOnArg, RollbackStrategy, StoreAction, TopologyAction,
+    TrendFormat,
 };
 
 mod cli;
@@ -658,6 +659,9 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
         Commands::Manual { daemon_url, action } => {
             dispatch_manual(daemon_url.as_deref(), action).await?;
         }
+        Commands::Incident { daemon_url, action } => {
+            dispatch_incident(daemon_url.as_deref(), action).await?;
+        }
         Commands::Tui {
             store,
             refresh_secs,
@@ -676,6 +680,39 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
     }
 
     Ok(())
+}
+
+/// Dispatch `tumult incident`: each subcommand is one request to the daemon.
+async fn dispatch_incident(daemon_url: Option<&str>, action: IncidentAction) -> anyhow::Result<()> {
+    let daemon = commands::Daemon::connect(daemon_url)?;
+    match action {
+        IncidentAction::Import {
+            file,
+            format,
+            lei,
+            submitted_at,
+            reference,
+            link,
+            json,
+        } => {
+            let import = commands::IncidentImport {
+                format: format.name(),
+                leis: &lei,
+                submitted_at: submitted_at.as_deref(),
+                reference: reference.as_deref(),
+                links: &link,
+            };
+            commands::cmd_incident_import(&daemon, &file, &import, json).await
+        }
+        IncidentAction::List { lei, json } => {
+            commands::cmd_incident_list(&daemon, lei.as_deref(), json).await
+        }
+        IncidentAction::Show {
+            lei,
+            reference,
+            json,
+        } => commands::cmd_incident_show(&daemon, &lei, &reference, json).await,
+    }
 }
 
 /// Dispatch `tumult manual`: each subcommand is one request to the daemon.
