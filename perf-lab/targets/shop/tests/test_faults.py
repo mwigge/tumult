@@ -63,7 +63,9 @@ def test_a_waiting_request_wakes_on_its_own_when_the_lease_ends(clock):
     holder = shop.admit()
     assert holder is not None
     results: list[tuple[int, dict]] = []
-    worker = threading.Thread(target=lambda: results.append(shop.checkout()))
+    worker = threading.Thread(
+        target=lambda: results.append(shop.checkout()), daemon=True
+    )
     worker.start()
     deadline = time.monotonic() + 5
     while shop.health()["waiting"] == 0:

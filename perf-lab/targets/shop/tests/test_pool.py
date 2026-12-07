@@ -114,7 +114,9 @@ def test_a_waiting_checkout_starts_when_another_thread_frees_a_worker(clock):
     holder = shop.admit()
     assert holder is not None
     results: list[tuple[int, dict]] = []
-    worker = threading.Thread(target=lambda: results.append(shop.checkout()))
+    worker = threading.Thread(
+        target=lambda: results.append(shop.checkout()), daemon=True
+    )
     worker.start()
     deadline = time.monotonic() + 5
     while shop.health()["waiting"] == 0:
