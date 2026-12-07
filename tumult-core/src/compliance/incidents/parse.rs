@@ -99,8 +99,9 @@ impl<'de> Visitor<'de> for ItsVisitor {
 
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<ItsMap, A::Error> {
         let mut entries: Vec<(String, Value)> = Vec::new();
+        let mut seen = BTreeSet::new();
         while let Some((key, value)) = map.next_entry::<String, Value>()? {
-            if entries.iter().any(|(seen, _)| *seen == key) {
+            if !seen.insert(key.clone()) {
                 return Err(de::Error::custom(format!("field {key} is written twice")));
             }
             entries.push((key, value));
@@ -133,13 +134,11 @@ pub(super) fn parse(text: &str) -> Result<IncidentFile, IncidentFileError> {
     let period = parse_period(&period)?;
     let mut dropped = BTreeSet::new();
     let mut incidents: Vec<Incident> = Vec::with_capacity(raw.len());
+    let mut first_of: BTreeMap<String, usize> = BTreeMap::new();
     for (i, incident) in raw.into_iter().enumerate() {
         let at = format!("incidents[{i}]");
         let incident = parse_incident(&at, &lei, incident, &mut dropped)?;
-        let twice = incidents
-            .iter()
-            .position(|seen| seen.reference == incident.reference);
-        if let Some(first) = twice {
+        if let Some(first) = first_of.insert(incident.reference.clone(), i) {
             return Err(error(
                 at,
                 format!(
@@ -347,11 +346,11 @@ fn parse_links(at: &str, raw: RawLinks) -> Result<Links, IncidentFileError> {
         tests: raw.tests,
     };
     for kind in LinkKind::ALL {
-        let targets = links.targets(kind);
-        for (i, target) in targets.iter().enumerate() {
+        let mut seen = BTreeSet::new();
+        for (i, target) in links.targets(kind).iter().enumerate() {
             let target_at = format!("{at}.{}[{i}]", kind.block_key());
             check_target(kind, target).map_err(|reason| error(&target_at, reason))?;
-            if targets[..i].contains(target) {
+            if !seen.insert(target) {
                 return Err(error(target_at, format!("names '{target}' twice")));
             }
         }
