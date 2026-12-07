@@ -484,6 +484,17 @@ fn a_field_the_template_does_not_have_is_refused() {
 }
 
 #[test]
+fn the_fields_of_a_report_are_an_object() {
+    let (at, reason) = refusal(&one_report(json!([["2.1", "INC-1"]])));
+
+    assert_eq!(at, "file");
+    assert!(
+        reason.starts_with("invalid type: sequence, expected an object of the fields of a report"),
+        "{reason}"
+    );
+}
+
+#[test]
 fn a_key_written_twice_is_refused() {
     let twice = r#"{"format": "tumult.incidents/v1", "lei": "529900T8BM49AURSDO55",
         "period": {"from": "2026-01-01", "to": "2026-12-31"},
