@@ -106,6 +106,7 @@ The web pages that use a route are in the
 | `GET /api/experiments/windows` | viewer | The start and end of the runs in a time window. Query: `from`, `to`. |
 | `GET /api/dimensions` | viewer | The values the filters offer. |
 | `POST /api/import/journal` | operator | Store a journal, as `tumult run` does with `TUMULT_DAEMON_URL`. |
+| `POST /api/roi/imports` | operator | Import the register of information in the body: a report package as a zip, or one table file. Query: `name` (the file name), `lei` (needed for a table file). At most 64 MiB. Answers `outcome` (`created` or `duplicate`), the rows of each template and the warnings; a refused file is a 400. Not for a user with environment scopes. See [Import the register of information](../guides/dora-score.md#import-the-register-of-information). |
 | `GET /api/traces` | viewer | The traces. Query: `range`, `service`, `min_duration_ms`, `outcome`. |
 | `GET /api/traces/durations` | viewer | Root span durations with p50, p95 and p99. |
 | `GET /api/traces/{id}` | viewer | Every span and log of one trace. |
@@ -140,6 +141,7 @@ The web pages that use a route are in the
 | `GET /api/dora/{article}` | viewer | The evidence rows behind one article. |
 | `GET /api/maturity` | viewer | The maturity level, its pillars and gates. |
 | `GET /api/roi/b_06.01.csv` | viewer | The functions of the org file as template B_06.01 of the register of information, as CSV. Query: `lei`. A register the authority would reject is a 409 with the list of `faults`. Not for a user with environment scopes. See [Export template B_06.01](../guides/dora-score.md#export-template-b_0601). |
+| `GET /api/roi/imports` | viewer | The imported registers of information, oldest first: ids, the reference date, the module, the time of the import and the rows of each template. Query: `lei`. Not for a user with environment scopes. |
 | `POST /api/org` | admin | Check an org file and put it in force at once. The body is the YAML file. The answer has the counts and the `warnings` of the check. |
 
 ### Performance and authoring

@@ -44,7 +44,7 @@ flowchart TD
 | [`chaosgraph`](#tumult-chaosgraph) | Query the graph of runs, faults and services |
 | [`topology`](#tumult-topology) | Service map and compliance lineage |
 | [`org`](#tumult-org) | Check an org file before the daemon reads it |
-| [`roi`](#tumult-roi) | Write the functions as template B_06.01 of the DORA register of information |
+| [`roi`](#tumult-roi) | Write the functions as template B_06.01 of the DORA register of information, or import the register you file |
 | [`autopilot`](#tumult-autopilot) | Decide and record the next faults, by policy |
 | [`gate`](#tumult-gate) | Pass or fail a target in CI |
 | [`perf`](#tumult-perf) | Performance regression verdict in CI |
@@ -407,7 +407,7 @@ has is skipped, and each pair of files is committed only when both load.
 restores nothing:
 
 ```text
-the backup holds a lake at schema v31, newer than this build supports (v30); restore it with the build that made it, or a later one
+the backup holds a lake at schema v33, newer than this build supports (v32); restore it with the build that made it, or a later one
 ```
 
 An older backup restores. The first open of the restored lake copies it and
@@ -665,12 +665,24 @@ nothing and exits `1`. A rounded RTO or RPO and a function never assessed
 are warnings on stderr. See
 [DORA score](dora-score.md#export-template-b_0601).
 
+`tumult roi import <PATH>` sends the register of information you file to
+the daemon, which keeps it in the lake. `<PATH>` is the report package as
+a zip, the folder it unpacks to, or one table file such as `b_06.01.csv`.
+The command packs a folder into a zip first, with the limits and rules of
+the daemon. It prints the rows of each template, the warnings, and whether
+the file was imported before. A refused file exits `1` with the reason. It
+needs the daemon URL and a token of the Operator role. See
+[DORA score](dora-score.md#import-the-register-of-information).
+
 | Subcommand | Flags (default) | What it does |
 |---|---|---|
 | `export <FILE>` | `--lei <LEI>`, `--out <OUT>` (stdout) | Write B_06.01 of the org file, for one legal entity or for all |
+| `import <PATH>` | `--lei <LEI>`, `--json`, `--daemon-url <URL>` (`TUMULT_DAEMON_URL`) | Import the register of information into the lake of the daemon |
 
 ```bash
 tumult roi export org.yaml --out b_06.01.csv
+tumult roi import 529900T8BM49AURSDO55.IND_SE_DORA010100_DORA_2026-12-31.zip
+tumult roi import b_06.01.csv --lei 529900T8BM49AURSDO55
 ```
 
 ## tumult autopilot
