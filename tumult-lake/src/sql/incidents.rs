@@ -42,6 +42,12 @@ INSERT INTO incident_links (
 VALUES (?, ?, ?, ?, ?, ?, ?)
 ";
 
+/// Remove a link of an incident.
+pub(crate) const DELETE_LINK: &str = "
+DELETE FROM incident_links
+WHERE lei = ? AND incident_ref = ? AND kind = ? AND target = ?
+";
+
 /// The imports of a legal entity, oldest first.
 pub(crate) const IMPORTS: &str = "
 SELECT
@@ -117,6 +123,7 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         INSERT_VERSION,
         LINK_KEPT,
         INSERT_LINK,
+        DELETE_LINK,
         IMPORTS,
         VERSIONS,
         LINKS,

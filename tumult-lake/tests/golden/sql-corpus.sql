@@ -2175,6 +2175,10 @@ INSERT INTO incident_links (
 )
 VALUES (?, ?, ?, ?, ?, ?, ?);
 
+-- tumult-lake/src/sql/incidents.rs:DELETE_LINK
+DELETE FROM incident_links
+WHERE lei = ? AND incident_ref = ? AND kind = ? AND target = ?;
+
 -- tumult-lake/src/sql/incidents.rs:IMPORTS
 SELECT
     import_id,
