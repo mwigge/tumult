@@ -187,6 +187,19 @@ fn a_run_without_a_sample_of_the_slo_has_no_budget_and_no_downtime() {
 }
 
 #[test]
+fn a_run_whose_samples_cover_no_time_cannot_tell_the_budget_it_burned() {
+    // One bad sample at the very end of the run: a burn rate, but no time
+    // to spread it over.
+    let mut journal = run_of(&[false]);
+    journal.ended_at_ns = journal.started_at_ns;
+
+    let impact = impact_on(&journal, &availability(0.99, 28, &[]));
+
+    assert_close(impact.burn_rate, 100.0, "burn rate");
+    assert_eq!(impact.budget_burned, None);
+}
+
+#[test]
 fn the_first_alert_to_fire_on_a_full_outage_detects_it() {
     // At 99.9 % a full outage burns at 1000. The page alert fires after
     // 14.4 x 1 h / 1000 = 51.84 s; the ticket alert after 1 x 3 d / 1000.
@@ -248,6 +261,27 @@ fn the_samples_read_are_those_of_the_probes_the_objectives_name() {
     assert_eq!(impacts[0].objectives, ["orders-fast", "orders-up"]);
     assert_eq!(impacts[0].probes, ["orders"]);
     assert_eq!((impacts[0].bad_events, impacts[0].valid_events), (0, 4));
+}
+
+#[test]
+fn the_samples_of_every_probe_the_objectives_name_are_read() {
+    let mut journal = run_of(&samples(true, 4));
+    let mut other = journal.probe_samples.clone();
+    for sample in &mut other {
+        sample.probe = "payments".to_string();
+        sample.ok = false;
+    }
+    journal.probe_samples.extend(other);
+    let slo = availability(0.99, 28, &[]);
+    let objectives = [
+        objective("orders-up", "probe.orders.error_rate", slo.id()),
+        objective("payments-up", "probe.payments.error_rate", slo.id()),
+    ];
+
+    let impacts = run_impacts(&journal, &objectives, std::slice::from_ref(&slo));
+
+    assert_eq!(impacts[0].probes, ["orders", "payments"]);
+    assert_eq!((impacts[0].bad_events, impacts[0].valid_events), (4, 8));
 }
 
 #[test]

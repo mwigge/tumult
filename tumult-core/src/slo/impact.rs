@@ -56,7 +56,7 @@ pub struct SloImpact {
     pub burn_rate: Option<f64>,
     /// The share of the error budget of one window the run spent, from 0.
     /// Above 1 when the run alone spent more than a window allows. `None`
-    /// without an event.
+    /// without an event, and when the events cover no time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub budget_burned: Option<f64>,
     /// How long the service was down, as the events saw it: 0 when they saw
