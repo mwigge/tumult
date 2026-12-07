@@ -459,6 +459,67 @@ flowchart LR
 - Art. 9(2), the care for systems that are slow to buy or use many
   resources, is not seen from a run.
 
+## SLO rows and pillar S
+
+Two rows and pillar S of the maturity read the SLOs of the legal entity.
+Write and save an SLO as in [SLIs and SLOs](slis-and-slos.md). The daemon
+counts its events one UTC day at a time.
+
+| Row | Profile | Counts a function when |
+|---|---|---|
+| `dora.art10.2` | full | An active SLO serves it, has a burn-rate alert, and counted events in its window |
+| `dora.art17.3.a` | every | The same |
+
+```mermaid
+flowchart LR
+  accTitle: How an SLO row reads a function
+  accDescr: The row is unknown when no active SLO of the entity has a counted day. It is 0 when no active SLO serves the function, or none of them has a burn-rate alert. It reads no events when those SLOs counted no event in their window. Otherwise it is 1.
+  feed{"An active SLO of the<br/>entity has a counted day?"} -->|no| unknown["Unknown"]
+  feed -->|yes| serves{"An active SLO<br/>serves the function?"}
+  serves -->|no| zero["0"]
+  serves -->|yes| alert{"It has a<br/>burn-rate alert?"}
+  alert -->|no| zero
+  alert -->|yes| events{"It counted events<br/>in its window?"}
+  events -->|no| none["No events"]
+  events -->|yes| one["1"]
+```
+
+- The house reads the burn-rate alerts of an SLO as its alert thresholds
+  (Art. 10(2)) and its early warning (Art. 17(3)(a)). Whether the SLO met
+  its target does not change the row. Pillar S reads that.
+- An SLO serves the function it names. With no function named, it
+  serves the functions its service supports in the register.
+- Only an active SLO counts. A draft is not approved yet, and a retired
+  SLO is no longer in use. A past view reads each SLO in the version it
+  had then.
+- The window is that of the SLO, 1 to 90 days, not the 30 days of the
+  row. A day with no event is kept as 0 of 0: it is a counted day with no
+  event.
+- The feed is connected while an active SLO of the entity has a counted
+  day in its window. With none, the rows and S are unknown.
+
+**Pillar S** is the attainment of the active SLOs over their windows.
+Each SLO weighs its criticality (blocking 3, major 2, minor 1) times the
+tier of the function it serves (critical 3, important 2, other 1.5). An
+SLO that serves several functions weighs as the most critical one.
+
+| An SLO over its window | Credit |
+|---|---|
+| Met, with a quarter or more of the budget left | 1 |
+| Met, with less than a quarter of the budget left | 0.75 |
+| Missed | 0 |
+| No valid event | Left out |
+
+S is 100 times the weighted credit over the weights. With only SLOs that
+counted no event, S reads no events and leaves the index. The numbers
+are in the `score.slo` section of the org file.
+
+Level 3 also needs 180 days of SLO history (`score.gates.l3_slo_history_days`).
+A day of history is a day on which an active SLO counted a valid event,
+in any of its active versions. When you activate an SLO, the daemon
+counts the days of its window from the spans still in the lake, so its
+history can start before that day.
+
 ## Re-test after a change
 
 DORA Art. 11(6)(a) asks you to test the continuity and recovery plans
@@ -680,8 +741,9 @@ The pillars roll up from workload to organisation, with two rules:
 So "level 1, capped by svc:order-archive" means a critical function names
 a service that sends nothing. Instrument it or test it, and the cap lifts.
 
-Incident, SLO, register, alert-rule and forecast records are not ingested
-yet, so a live lake reaches level 3 at most.
+Incident, register, alert-rule and forecast records are not ingested
+yet, so a live lake reaches level 3 at most. Active SLOs give S a value:
+see [SLO rows and pillar S](#slo-rows-and-pillar-s).
 
 ## The testing year
 
