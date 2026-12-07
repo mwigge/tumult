@@ -68,7 +68,7 @@ pub fn namespace() -> Uuid {
 
 /// The UUID of a document: v5 of its compact JSON, which holds the nil
 /// UUID in its own place.
-fn document_uuid(body: &impl Serialize) -> Result<Uuid, serde_json::Error> {
+pub(crate) fn document_uuid(body: &impl Serialize) -> Result<Uuid, serde_json::Error> {
     Ok(Uuid::new_v5(&namespace(), &serde_json::to_vec(body)?))
 }
 
@@ -343,7 +343,7 @@ fn assessment_method(row: &registry::Requirement, entry: &Requirement) -> Part {
 
 /// TEST when the evidence is a test that ran; EXAMINE when it is a record,
 /// a register, a feed or telemetry.
-fn method(selector: &registry::Selector) -> &'static str {
+pub(crate) fn method(selector: &registry::Selector) -> &'static str {
     use registry::Selector as S;
     match selector {
         S::Run { .. }
@@ -365,7 +365,7 @@ fn method(selector: &registry::Selector) -> &'static str {
 }
 
 /// The evidence a row takes, in words.
-fn method_prose(selector: &registry::Selector) -> String {
+pub(crate) fn method_prose(selector: &registry::Selector) -> String {
     use registry::Selector as S;
     match *selector {
         S::Run { kinds } => format!(
@@ -452,6 +452,7 @@ fn resource(act: &registry::Act) -> Resource {
     Resource {
         uuid: act_uuid(act.key),
         title: act.title.to_owned(),
+        description: None,
         props: vec![
             Property::oscal("type", "regulation"),
             Property::tumult("celex", act.celex),
