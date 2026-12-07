@@ -11,7 +11,7 @@ const OTHER_LEI: &str = "506700GE1G29325QX363";
 
 /// One legal entity with two functions the register of information takes:
 /// one assessed, one never assessed.
-const ORG: &str = "\
+pub(crate) const ORG: &str = "\
 nodes:
   - {name: platform, kind: domain}
 legal_entities:
@@ -38,7 +38,7 @@ functions:
 
 /// `ORG` as B_06.01: RTO and RPO in whole hours rounded up, and the
 /// function never assessed with `eba_BT:x21` and `9999-12-31`.
-const CSV: &str = "\
+pub(crate) const CSV: &str = "\
 c0010,c0020,c0030,c0040,c0050,c0060,c0070,c0080,c0090,c0100
 F1,eba_TA:x28,Checkout,529900T8BM49AURSDO55,eba_BT:x28,customer payments,2026-09-01,2,2,eba_ZZ:x793
 F2,eba_TA:x162,Ledger,529900T8BM49AURSDO55,eba_BT:x21,,9999-12-31,0,0,eba_ZZ:x799
