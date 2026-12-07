@@ -1,0 +1,33 @@
+{
+  "schemaRef": "https://schemas.fi.se/esma/dora/v2/dora_initial_schema.json",
+  "reportingDate": "2026-03-02",
+  "financialEntityId": "99999",
+  "resubmission": false,
+  "consolidationScope": "Unspecified",
+  "data": {
+    "incidentSubmission": "initial_notification",
+    "submittingEntity-name": "Exempelbanken AB",
+    "submittingEntity-LEI": "529900T8BM49AURSDO55",
+    "primaryContact-name": "Kim Exempel",
+    "primaryContact-email": "kim@example.com",
+    "primaryContact-phone": "+46 8 000 000",
+    "ultimateParentUndertaking-name": "Exempel Holding AB",
+    "ultimateParentUndertaking-LEI": "7245000TESTPARENT034",
+    "reportCurrency": "SEK",
+    "financialEntityCode": "INC-2026-042",
+    "detectionDateTime": "2026-03-02T08:10:00Z",
+    "classificationDateTime": "2026-03-02T09:00:00Z",
+    "incidentDescription": "Card payments failed after a failover of the primary database.",
+    "classificationCriterion": ["critical_services_affected", "duration_and_service_downtime"],
+    "incidentDiscovery": "monitoring_systems",
+    "originatesFromThirdPartyProvider": "",
+    "isBusinessContinuityActivated": true
+  },
+  "DYN-ROWS-Initial_report_affectedEntities": [
+    {
+      "affectedEntityType": ["credit_institution"],
+      "affectedEntity-name": "Exempelbanken AB",
+      "affectedEntity-LEI": "529900T8BM49AURSDO55"
+    }
+  ]
+}

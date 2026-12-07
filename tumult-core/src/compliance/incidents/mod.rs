@@ -32,7 +32,12 @@
 //! Tumult does not keep: the contact persons (1.7 to 1.12) and the
 //! indicators of compromise (3.35). A key that is not known, or that is
 //! written twice, refuses the file.
+//!
+//! The [`adapters`] read the reports an entity sent to its authority, in
+//! the file formats of Finansinspektionen (Sweden) and the CSSF
+//! (Luxembourg), and make each into a file of this format.
 
+pub mod adapters;
 mod fields;
 mod parse;
 mod values;
@@ -138,6 +143,12 @@ pub enum LinkKind {
 pub enum SourceFormat {
     /// `tumult.incidents/v1`.
     TumultV1,
+    /// A report to Finansinspektionen (Sweden), DORA schema version 2:
+    /// [`adapters::fi_se_v2`].
+    FiSeV2,
+    /// A DICTIR report to the CSSF (Luxembourg), version 1.0.0:
+    /// [`adapters::cssf_dictir_v1`].
+    CssfDictirV1,
 }
 
 /// The fields of one report, by number.
@@ -261,13 +272,15 @@ impl LinkKind {
 
 impl SourceFormat {
     /// Every format an import reads.
-    pub const ALL: [Self; 1] = [Self::TumultV1];
+    pub const ALL: [Self; 3] = [Self::TumultV1, Self::FiSeV2, Self::CssfDictirV1];
 
     /// The name of the format in the lake.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             Self::TumultV1 => "tumult-v1",
+            Self::FiSeV2 => "fi-se-v2",
+            Self::CssfDictirV1 => "cssf-dictir-v1",
         }
     }
 

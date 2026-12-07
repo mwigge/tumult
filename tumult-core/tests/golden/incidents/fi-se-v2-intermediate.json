@@ -1,0 +1,67 @@
+{
+  "format": "tumult.incidents/v1",
+  "lei": "529900T8BM49AURSDO55",
+  "period": {
+    "from": "2026-03-04",
+    "to": "2026-03-04"
+  },
+  "incidents": [
+    {
+      "reports": [
+        {
+          "submitted_at": "2026-03-04T23:59:59Z",
+          "its": {
+            "1.1": "intermediate_report",
+            "1.2": "Exempelbanken AB",
+            "1.3a": "529900T8BM49AURSDO55",
+            "1.4": [
+              "credit_institution"
+            ],
+            "1.5": "Exempelbanken AB",
+            "1.6": "529900T8BM49AURSDO55",
+            "1.15": "SEK",
+            "2.1": "INC-2026-042",
+            "2.2": "2026-03-02T08:10:00Z",
+            "2.3": "2026-03-02T09:00:00Z",
+            "2.4": "Card payments failed after a failover of the primary database.",
+            "2.5": [
+              "critical_services_affected",
+              "duration_and_service_downtime"
+            ],
+            "2.7": "monitoring_systems",
+            "2.9": true,
+            "3.1": "CAFIXA1B2C3D4E5F6",
+            "3.2": "2026-03-02T07:55:00Z",
+            "3.3": "2026-03-02T11:40:00Z",
+            "3.4": 12000,
+            "3.5": 4.5,
+            "3.6": 0,
+            "3.7": 0,
+            "3.9": 48000,
+            "3.11": 3100000.5,
+            "3.12": [
+              "actual_figures_for_clients_affected",
+              "estimates_for_transactions_affected"
+            ],
+            "3.15": "00:05:30",
+            "3.16": "00:03:45",
+            "3.17": "actual_figures",
+            "3.22": "Card payments",
+            "3.23": [
+              "system_failure"
+            ],
+            "3.27": "Payments",
+            "3.28": "yes",
+            "3.29": "Primary database cluster",
+            "3.30": "no",
+            "3.31": [
+              "none"
+            ],
+            "3.33": true,
+            "3.34": "Failed over to site B."
+          }
+        }
+      ]
+    }
+  ]
+}

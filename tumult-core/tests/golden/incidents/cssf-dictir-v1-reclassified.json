@@ -1,0 +1,22 @@
+{
+  "format": "tumult.incidents/v1",
+  "lei": "529900T8BM49AURSDO55",
+  "period": {
+    "from": "2026-05-12",
+    "to": "2026-05-12"
+  },
+  "incidents": [
+    {
+      "reports": [
+        {
+          "submitted_at": "2026-05-12T07:30:00Z",
+          "its": {
+            "1.1": "major_incident_reclassified_as_non-major",
+            "2.1": "INC-2026-077",
+            "2.10": "Fewer than one per cent of clients were affected, below every threshold."
+          }
+        }
+      ]
+    }
+  ]
+}
