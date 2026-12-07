@@ -123,6 +123,60 @@ Burn-rate alerts are the alert thresholds of DORA Art. 10(2) and the early
 warning indicators of Art. 17(3)(a). The [DORA score](dora-score.md) has a
 row for each.
 
+## How Tumult counts the events of a day
+
+The daemon counts the events of each SLO one UTC day at a time and keeps
+each day in the lake. A window adds up its days, so it does not depend on
+how long the lake keeps the spans.
+
+```mermaid
+flowchart LR
+    accTitle: How a day of an SLO is counted
+    accDescr: The daemon reads the spans or the histogram of the service for one UTC day on a read-only connection. It counts the valid events and the good ones, and the writer stores the day once. The window of the SLO adds up its days, and the evaluation gives the attainment, the budget left and the burn rates.
+    telemetry[Spans or histogram of the service] --> count[Count one UTC day]
+    count --> day[(One row a day in slo_daily)]
+    day --> window[The window adds up its days]
+    window --> result[Attainment, budget left, burn rates]
+```
+
+| What | How |
+|---|---|
+| Valid events from spans | The entry spans of the service: spans of kind `server` or `consumer`. On a day when the service sent neither, its root spans count instead |
+| Valid events from a histogram | The requests each point of the histogram counts, for the `service.name` of the SLO. A point is read on its own, not as a running total |
+| Operation | The `http.route` of the span or point, else the span name. With `operations` in the file, only those count |
+| Environment | With `environment` in the file, only the events of that environment count |
+| Good, availability | The span status is not an error, and the HTTP status code, when there is one, is below `http_status_below` |
+| Good, latency | The span took at most `threshold_ms`. For a histogram, the requests of each bucket whose upper bound is at most the threshold. The bounds are in seconds, as OpenTelemetry measures durations |
+| When | At start, for each day of the window the lake does not hold yet, and then 10 minutes after each UTC midnight, so late spans are in |
+| Which SLOs | The newest version of each SLO, a draft or active. A retired SLO is no longer counted |
+
+A day is kept once for each version of an SLO. A second count of the same
+day changes nothing. A new version counts its window again from the spans
+still in the lake. A day without events is kept as 0 of 0.
+
+## How attainment and burn are computed
+
+Over the valid events of a window:
+
+| Number | Sum | Example: 995 good of 1,000, target 99 % |
+|---|---|---|
+| Attainment | good / valid | 99.5 % |
+| Error budget | (1 - target) x valid: the bad events the target allows | 10 bad events |
+| Budget left | 1 - bad / error budget, from 100 % down to 0 % | 5 bad of 10: 50 % |
+| Burn rate | (bad / valid) / (1 - target) | 0.5 |
+
+- The SLO window is the last `window_days` days. When the data is shorter
+  than the window, the sums use the days there are.
+- A budget that is spent more than once shows 0 % left, never less.
+- A window with no valid event has no attainment and no budget. It is never
+  a met SLO.
+- An alert fires when the burn rate of its long window and that of its
+  short window are both at or above its `burn_rate`. A window with no event
+  burns nothing.
+- Days cannot tell a window shorter than a day. On the daily counts of the
+  lake, an alert with a short window of 6 h cannot be read. On the samples
+  of a run, every window can.
+
 ## Use an SLO in a run
 
 A run lasts minutes and an SLO weeks. A run never shows that an SLO is met.
@@ -134,6 +188,41 @@ of the run:
 | Availability of 99.5 % | `during.error_rate`, `lte`, `0.005` |
 | Latency of 300 ms | `probe.<name>.p95_ms`, `lte`, `300`. Under load: `load.latency_p95_ms` |
 | Durability | `probe.<name>.lost_s`, `lte`, the RPO |
+
+## Check an SLO against a run
+
+`tumult slo check` judges the target of an SLO file on the probe samples of
+one run. It needs no daemon and opens no lake, so it works in a CI job or a
+lab.
+
+```sh
+tumult slo check orders.slo.yaml --journal run.journal.toon
+```
+
+```text
+SLO orders-availability: availability, target 90 % over 28 days
+Read 10 samples of the probes orders
+Attainment: 90 % (9 good of 10)
+Error budget left: 0 %
+Burn rate: 1
+Alert page: burn rate 1 over the last 1h and 0 over the last 5m, fires at 5: not firing
+Target met by this run: 90 % is at or above 90 %
+```
+
+- Each probe sample of the run is one event. An availability event is good
+  when the sample passed. A latency event is good when the sample took at
+  most `threshold_ms`.
+- A run has no routes, so the probe stands in for the operation. With
+  `operations` in the file, the samples of the probes with those names
+  count. Name other probes with `--probe`, once for each.
+- The windows end at the end of the run. A run is shorter than the SLO
+  window, so the result is what this run did, not the SLO over its window.
+
+| Exit code | When |
+|---|---|
+| `0` | The events of the run meet the target |
+| `1` | They miss the target, or a file cannot be read or is not valid |
+| `4` | The run has no sample of the probes the SLO reads |
 
 ## Read an outage against RTS 2024/1772
 
