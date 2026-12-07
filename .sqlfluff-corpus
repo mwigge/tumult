@@ -13,6 +13,11 @@ templater = placeholder
 # A corpus is one file per crate, far over the 20000 bytes that sqlfluff
 # otherwise skips without a failure.
 large_file_skip_byte_limit = 0
+# The corpus of tumult-lake has more than the 100000 tokens that sqlfluff
+# parses in one file before it stops with a parse error. The limit guards
+# against SQL from outside; a test of each crate writes its corpus from the
+# code.
+max_parse_nodes = 0
 # The rules the corpus does not follow, each with its reason. The SQL was
 # written before the corpus existed; a rule comes back when its statements
 # are changed to follow it.
