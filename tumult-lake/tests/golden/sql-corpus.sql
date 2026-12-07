@@ -2373,6 +2373,15 @@ SELECT service_version, count(*) FROM spans
       AND (? IS NULL OR resource_attrs['service.namespace'] = ?)
     GROUP BY service_version;
 
+-- tumult-lake/src/sql/slo.rs:NEWEST_VERSION
+SELECT version, content_hash, status FROM slo_definitions WHERE slo_id = ? ORDER BY version DESC LIMIT 1;
+
+-- tumult-lake/src/sql/slo.rs:INSERT_VERSION
+INSERT INTO slo_definitions (slo_id, version, status, spec_json, content_hash, created_by, created_at_ns) VALUES (?, ?, ?, ?, ?, ?, ?);
+
+-- tumult-lake/src/sql/slo.rs:VERSIONS
+SELECT version, status, spec_json, created_by, created_at_ns FROM slo_definitions WHERE slo_id = ? ORDER BY version;
+
 -- tumult-lake/src/sql/store.rs:SCHEMA_META_EXISTS
 SELECT count(*) > 0 FROM information_schema.tables WHERE table_name = 'schema_meta';
 
