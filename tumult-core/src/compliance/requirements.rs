@@ -20,6 +20,11 @@ use super::evidence::EvidenceStrength;
 /// can be traced to the rule set that produced it.
 pub const REQUIREMENTS_VERSION: &str = "2026.12.1";
 
+/// The day the registry took [`REQUIREMENTS_VERSION`], in UTC. Bump it with
+/// the version: an export of the registry is dated by it, so the same
+/// registry gives the same file on every build.
+pub const REQUIREMENTS_DATE: &str = "2026-12-05T00:00:00Z";
+
 /// The ELI of Regulation (EU) 2022/2554.
 const DORA_ELI: &str = "https://eur-lex.europa.eu/eli/reg/2022/2554/oj";
 /// The article key of the rows of Delegated Regulation (EU) 2024/1774.
@@ -1632,6 +1637,21 @@ mod tests {
         // form of 3.0.9 renames five rows, so the version is 2026.12.1.
         assert_eq!(REQUIREMENTS.len(), 55);
         assert_eq!(REQUIREMENTS_VERSION, "2026.12.1");
+    }
+
+    /// The exports date themselves by the day of the version, so a new
+    /// version needs a new day.
+    #[test]
+    fn the_registry_date_is_a_day_in_the_month_of_its_version() {
+        let mut parts = REQUIREMENTS_VERSION.split('.');
+        let (year, month) = (parts.next().unwrap(), parts.next().unwrap());
+        let day = format!("{year}-{month:0>2}-");
+        assert!(REQUIREMENTS_DATE.starts_with(&day), "{REQUIREMENTS_DATE}");
+        assert!(
+            REQUIREMENTS_DATE.ends_with("T00:00:00Z"),
+            "{REQUIREMENTS_DATE}"
+        );
+        assert_eq!(REQUIREMENTS_DATE.len(), "2026-12-05T00:00:00Z".len());
     }
 
     /// Art. 8 is in Chapter II, so under Art. 16(1) it binds the full
