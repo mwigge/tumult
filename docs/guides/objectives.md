@@ -271,6 +271,8 @@ is in time or late, the recovery is `not measured`. It is never full marks.
 
 ## Next
 
+- [SLIs and SLOs](slis-and-slos.md): find the numbers users feel, and set
+  targets for them.
 - [Load testing](load-testing-guide.md): the source of the `load.*` metrics.
 - [Disaster recovery](disaster-recovery.md): test DR and robustness, and
   read the results.
