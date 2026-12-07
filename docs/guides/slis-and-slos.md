@@ -75,8 +75,8 @@ For storage, test durability with a DR run that measures the data lost, see
 
 ## Pick a target and a window
 
-- Use a rolling window of 28 days. Four whole weeks hold the same weekdays,
-  so a quiet weekend does not move the result.
+- Use a rolling window of 28 days. Four whole weeks hold each weekday four
+  times, so the quiet weekends do not move the result.
 - Set a target you meet today. Look at the SLI of each day in the last weeks
   and pick a value at or below a normal bad day. Raise it later.
 - Each extra nine costs a lot. The budget below is in minutes of full
