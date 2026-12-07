@@ -267,8 +267,11 @@ what evidence exists; it does not say that an entity complies. Read the
   choice: `/scores?view=dora&by=org` opens the heatmap by org unit.
 - **Evidence:** runs and manual records matched to the DORA requirements,
   the daily snapshots, and the function register in `org.yaml`.
+- **Download:** **Download B_06.01** in the reporting readiness panel saves
+  the function register as RoI template B_06.01.
 - **API:** `GET /api/dora` (with `by=entity` or `by=org`),
-  `GET /api/dora/{article}`, `GET /api/maturity`.
+  `GET /api/dora/{article}`, `GET /api/maturity`,
+  `GET /api/roi/b_06.01.csv`.
 
 ### Disaster recovery
 

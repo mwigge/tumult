@@ -246,8 +246,9 @@ export const api = {
         one legal entity or, with none, for all. A refusal is an
         `ExportRefused` with each fault to fix. */
     roiB0601: async (lei = '') => {
-        const path = `/api/roi/b_06.01.csv${lei ? `?lei=${encodeURIComponent(lei)}` : ''}`;
-        const resp = await fetch(path);
+        const query = lei ? `?lei=${encodeURIComponent(lei)}` : '';
+        const resp = await fetch(`/api/roi/b_06.01.csv${query}`);
+        const path = `/api/roi/b_06.01.csv${query}`;
         if (resp.ok) return resp.blob();
         const body = await resp
             .clone()
