@@ -71,6 +71,19 @@ pub(crate) fn due(open: &OpenRetest<'_>) -> RetestDue {
     }
 }
 
+/// The load of every function the caller may see in `envs` (all when
+/// empty) as of `as_of_ns`.
+fn request(envs: &[String], as_of_ns: i64) -> Request<'_> {
+    Request {
+        envs,
+        lei: None,
+        profile: None,
+        as_of_ns,
+        workloads: &[],
+        proof_days: false,
+    }
+}
+
 /// The open re-tests of every legal entity the caller may see in `envs`
 /// (all when empty) as of `as_of_ns`.
 pub(crate) fn open(
@@ -79,18 +92,33 @@ pub(crate) fn open(
     envs: &[String],
     params: &HouseParams,
 ) -> Result<Vec<RetestDue>, String> {
-    let request = Request {
-        envs,
-        lei: None,
-        profile: None,
-        as_of_ns,
-        workloads: &[],
-        proof_days: false,
-    };
     let mut out = Vec::new();
-    for loaded in load_entities(reader, request, params)? {
+    for loaded in load_entities(reader, request(envs, as_of_ns), params)? {
         let ctx = Ctx::new(&loaded.inputs, params);
         out.extend(gate::open_retests(&ctx).iter().map(due));
     }
     Ok(out)
+}
+
+/// For each of `targets`, a target system and its environment, the open
+/// re-test that a DR test of it answers (`gate::dr_retest`), as of
+/// `as_of_ns` in `envs` (all when empty). The first legal entity with a
+/// function behind the target answers, as the gate reads one.
+pub(crate) fn for_dr_targets(
+    reader: &Reader,
+    as_of_ns: i64,
+    envs: &[String],
+    params: &HouseParams,
+    targets: &[(&str, Option<&str>)],
+) -> Result<Vec<Option<RetestDue>>, String> {
+    let mut found: Vec<Option<RetestDue>> = vec![None; targets.len()];
+    for loaded in load_entities(reader, request(envs, as_of_ns), params)? {
+        let open = gate::open_retests(&Ctx::new(&loaded.inputs, params));
+        for (slot, (system, environment)) in found.iter_mut().zip(targets) {
+            if slot.is_none() {
+                *slot = gate::dr_retest(&open, &loaded.inputs, system, *environment).map(due);
+            }
+        }
+    }
+    Ok(found)
 }

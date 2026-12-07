@@ -373,6 +373,98 @@ async fn the_gate_previews_whether_a_new_version_would_ask_for_a_retest() {
     assert_eq!(none["retest"]["preview"], Value::Null);
 }
 
+/// The target of the DR register of `system` in `env`.
+async fn dr_target(srv: &TestServer, system: &str, env: &str) -> Value {
+    let (status, body) = get(&srv.base, "/api/dr").await;
+    assert_eq!(status, 200, "{body}");
+    body["targets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["system"] == system && t["environment"] == env)
+        .cloned()
+        .unwrap_or_else(|| panic!("no target {system} in {env}: {body}"))
+}
+
+#[tokio::test]
+async fn a_recorded_change_makes_a_dr_target_of_the_function_due_until_a_passing_run() {
+    let srv = spawn_server().await;
+    let declared = tumult_compliance::dora::register::parse(FIRM).unwrap();
+    let at = now_ns();
+    exec_write(&srv, move |w| {
+        w.sync_ict_register(&declared.ict, at)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    })
+    .await;
+    store_runs(
+        &srv,
+        vec![
+            run("payments-dr", TestKind::Dr, "prod", 6, None),
+            run("payments-dr-staging", TestKind::Dr, "staging", 6, None),
+        ],
+    )
+    .await;
+    assert_eq!(
+        dr_target(&srv, "payments-api", "prod").await["cause"],
+        "interval"
+    );
+    let changed_at_ns = now_ns() - 3 * HOUR_NS;
+    let (status, change) = post(
+        &srv.base,
+        "/api/changes",
+        json!({"service": "payments-api", "environment": "prod", "version": "1.5.0",
+               "changed_at_ns": changed_at_ns, "source": "ci", "reference": "abc123",
+               "by": "release-bot"}),
+    )
+    .await;
+    assert_eq!(status, 201, "{change}");
+
+    let due = dr_target(&srv, "payments-api", "prod").await;
+
+    assert_eq!(due["cause"], "change", "{due}");
+    assert_eq!(due["state"], "due");
+    let due_at_ns = changed_at_ns + 30 * 24 * HOUR_NS;
+    assert_eq!(due["next_due_at_ns"], due_at_ns);
+    let retest = &due["retest"];
+    assert_eq!(
+        (
+            &retest["function"],
+            &retest["requirement"],
+            &retest["state"]
+        ),
+        (&json!("cif-0001"), &json!(CHANGE_ROW), &json!("asked"))
+    );
+    assert_eq!(retest["due_at_ns"], due_at_ns);
+    let cause = &retest["changes"][0];
+    assert_eq!(cause["id"], change["id"]);
+    assert_eq!(
+        (&cause["version"], &cause["origin"], &cause["reference"]),
+        (&json!("1.5.0"), &json!("declared"), &json!("abc123"))
+    );
+    let staging = dr_target(&srv, "payments-api", "staging").await;
+    assert_eq!(
+        (&staging["cause"], &staging["retest"], &staging["state"]),
+        (&json!("interval"), &Value::Null, &json!("ok")),
+        "the change was in prod"
+    );
+    let (_, view) = get(&srv.base, "/api/dr").await;
+    assert_eq!(view["summary"]["states"]["due"], 1, "{view}");
+
+    store_runs(
+        &srv,
+        vec![run("payments-dr-after", TestKind::Dr, "prod", 1, None)],
+    )
+    .await;
+
+    let answered = dr_target(&srv, "payments-api", "prod").await;
+    assert_eq!(
+        (&answered["cause"], &answered["retest"], &answered["state"]),
+        (&json!("interval"), &Value::Null, &json!("ok")),
+        "{answered}"
+    );
+}
+
 #[tokio::test]
 async fn a_bad_retest_setting_or_version_is_refused() {
     let srv = bumped_server().await;
