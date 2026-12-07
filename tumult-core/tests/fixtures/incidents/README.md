@@ -10,7 +10,9 @@ incident: the names, references and figures are made up, the LEIs are test
 values with valid check digits, the mail address is on `example.com` and the
 IP address is from a documentation range.
 
-## Finansinspektionen (Sweden), schema version 2
+## Finansinspektionen, schema version 2
+
+Finansinspektionen is the authority of Sweden.
 
 Folder `fi-se-v2/`: one file per report, as the FI DORA schemas of version 2
 (valid from 2026-10-19) describe it. The schemas are JSON Schema draft-07
@@ -28,7 +30,9 @@ Sources:
 - What changed in version 2:
   https://www.fi.se/sv/publicerat/nyheter/2026/andringar-i-dora-incidentrapportering-i-fidac/
 
-## CSSF (Luxembourg), DICTIR v1.0.0
+## CSSF, DICTIR v1.0.0
+
+The CSSF is the authority of Luxembourg.
 
 Folder `cssf-dictir-v1/`: the envelope of a DORA major incident report sent
 to the CSSF over S3, with a header and up to three sections
