@@ -212,7 +212,7 @@ fn check_roi_codes(
 }
 
 /// `F` and a natural number with no leading zero: `^F[1-9][0-9]*$`.
-fn is_roi_code(code: &str) -> bool {
+pub(crate) fn is_roi_code(code: &str) -> bool {
     let Some(number) = code.strip_prefix('F') else {
         return false;
     };
