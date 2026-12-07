@@ -29,6 +29,7 @@ mod faults;
 mod forecast;
 mod gamedays;
 mod gate;
+mod incidents;
 mod journal_only;
 mod kept_lake;
 mod logs_list;

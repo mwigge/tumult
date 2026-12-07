@@ -13,6 +13,7 @@ mod daemon_client;
 mod events;
 mod gameday;
 mod gate;
+mod incident;
 mod init;
 mod load;
 mod manual;
@@ -39,6 +40,7 @@ pub use usage::{usage_error, UsageError, EXIT_USAGE};
 pub use change::{cmd_change_list, cmd_change_record, ChangeQuery, NewChange};
 pub use gameday::{cmd_gameday_analyze, cmd_gameday_create, cmd_gameday_run, BelowTheBar};
 pub use gate::{cmd_gate, FailOn, GateArgs};
+pub use incident::{cmd_incident_import, cmd_incident_list, cmd_incident_show, IncidentImport};
 pub use manual::{
     cmd_manual_attach_file, cmd_manual_attach_link, cmd_manual_create, cmd_manual_list,
     cmd_manual_plans_cancel, cmd_manual_plans_create, cmd_manual_plans_list, cmd_manual_plans_show,

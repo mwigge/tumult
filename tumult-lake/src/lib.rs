@@ -155,7 +155,7 @@ pub use ict::{
 #[cfg(feature = "duckdb")]
 pub use incidents::{
     ImportedIncident, IncidentImport, IncidentLink, IncidentOutcome, IncidentVersion,
-    LatestIncident, StoredImport,
+    LatestIncident, LinkChange, StoredImport,
 };
 #[cfg(feature = "duckdb")]
 pub use lake_lock::{lock_path, LakeInUse, LakeLock, LockError};

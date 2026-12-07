@@ -47,6 +47,9 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("GET", "/api/dora/{article}", Role::Viewer),
     ("GET", "/api/maturity", Role::Viewer),
     ("GET", "/api/roi/b_06.01.csv", Role::Viewer),
+    // The handler gives the text of an incident to Operator and up only.
+    ("GET", "/api/incidents", Role::Viewer),
+    ("GET", "/api/incidents/{lei}/{ref}", Role::Viewer),
     ("GET", "/api/perf/{target}", Role::Viewer),
     ("GET", "/api/perf/{target}/version", Role::Viewer),
     ("POST", "/api/perf/{target}/verdicts", Role::Operator),
@@ -107,6 +110,9 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("POST", "/api/runs/{id}/stop", Role::Operator),
     ("POST", "/api/runs/validate", Role::Operator),
     ("POST", "/api/import/journal", Role::Operator),
+    ("POST", "/api/incidents/import", Role::Operator),
+    ("POST", "/api/incidents/{lei}/{ref}/links", Role::Operator),
+    ("DELETE", "/api/incidents/{lei}/{ref}/links", Role::Operator),
     ("POST", "/api/manual/experiments", Role::Operator),
     ("PUT", "/api/manual/experiments/{id}", Role::Operator),
     (
@@ -334,6 +340,31 @@ mod tests {
         assert_eq!(required_role("DELETE", "/api/entities"), Role::Admin);
         // The register of information is read as the DORA score is.
         assert_eq!(required_role("GET", "/api/roi/b_06.01.csv"), Role::Viewer);
+    }
+
+    #[test]
+    fn incidents_are_read_by_a_viewer_and_imported_and_linked_by_an_operator() {
+        assert_eq!(required_role("GET", "/api/incidents"), Role::Viewer);
+        assert_eq!(
+            required_role("GET", "/api/incidents/529900T8BM49AURSDO55/INC-1"),
+            Role::Viewer
+        );
+        assert_eq!(
+            required_role("POST", "/api/incidents/import"),
+            Role::Operator
+        );
+        assert_eq!(
+            required_role("POST", "/api/incidents/x/INC-1/links"),
+            Role::Operator
+        );
+        assert_eq!(
+            required_role("DELETE", "/api/incidents/x/INC-1/links"),
+            Role::Operator
+        );
+        assert_eq!(
+            required_role("DELETE", "/api/incidents/x/INC-1"),
+            Role::Admin
+        );
     }
 
     #[test]

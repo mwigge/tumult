@@ -8,6 +8,7 @@ pub mod entities;
 pub(crate) mod evidence;
 pub mod experiments;
 pub mod gate;
+pub mod incidents;
 pub mod logs;
 pub mod metrics;
 pub(crate) mod org;
