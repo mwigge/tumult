@@ -100,6 +100,14 @@ class ShopServer(ThreadingHTTPServer):
         self.restart_build: str | None = None
         super().__init__(address, Handler, bind_and_activate=bind)
 
+    def handle_error(self, request: object, client_address: object) -> None:
+        """A client that drops its connection is normal under load. Any other
+        failure of a request is an error, logged with its cause."""
+        if isinstance(sys.exc_info()[1], ConnectionError):
+            LOGGER.debug("shop_client_gone client=%s", client_address)
+            return
+        LOGGER.exception("shop_request_failed client=%s", client_address)
+
     def request_restart(self, build: str) -> None:
         """Stop serving, so that the program starts again with this build."""
         self.restart_build = build

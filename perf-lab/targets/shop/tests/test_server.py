@@ -1,6 +1,7 @@
 """The HTTP front of the shop, driven over a socket pair: no network, no sleep."""
 
 import json
+import logging
 import os
 import socket
 import sys
@@ -338,6 +339,32 @@ def test_unknown_routes_answer_404(shop_server, raw):
     assert answer.status == 404
 
 
+def failed_request(server: ShopServer, error: Exception) -> None:
+    try:
+        raise error
+    except Exception:
+        server.handle_error(None, ("lab", 0))
+
+
+def test_a_client_that_resets_its_connection_is_logged_without_a_traceback(
+    shop_server, caplog, capsys
+):
+    caplog.set_level(logging.DEBUG, logger="server")
+    failed_request(shop_server, ConnectionResetError(104, "reset by peer"))
+    assert [record.levelno for record in caplog.records] == [logging.DEBUG]
+    assert "Traceback" not in capsys.readouterr().err
+
+
+def test_any_other_failure_of_a_request_is_logged_as_an_error_with_its_cause(
+    shop_server, caplog, capsys
+):
+    failed_request(shop_server, RuntimeError("the shop broke"))
+    (record,) = caplog.records
+    assert record.levelno == logging.ERROR
+    assert record.exc_info and "the shop broke" in str(record.exc_info[1])
+    assert "Traceback" not in capsys.readouterr().err
+
+
 def test_the_server_refuses_a_short_token(clock):
     shop = Shop(Settings.from_env({}), clock=clock, sleep=clock.sleep)
     with pytest.raises(ValueError, match="16"):
@@ -394,7 +421,7 @@ def test_main_serves_the_settings_and_restarts_with_the_asked_build(one_round):
     env = {"LAB_CONTROL_TOKEN": TOKEN, "SHOP_BUILD": "1.1.1", "PORT": "5001"}
     server_module.main(env)
     (served,) = OneRound.seen
-    assert served.server_address == ("0.0.0.0", 5001)
+    assert served.server_address == (server_module.ALL_INTERFACES, 5001)
     assert served.shop.settings.build.id == "1.1.1"
     ((program, argv, new_env),) = one_round
     assert new_env["SHOP_BUILD"] == "1.2.0"
@@ -405,5 +432,5 @@ def test_main_serves_the_settings_and_restarts_with_the_asked_build(one_round):
 def test_main_ends_without_a_restart_when_none_was_asked(one_round):
     OneRound.next_build = None
     server_module.main({"LAB_CONTROL_TOKEN": TOKEN})
-    assert OneRound.seen[0].server_address == ("0.0.0.0", 5000)
+    assert OneRound.seen[0].server_address == (server_module.ALL_INTERFACES, 5000)
     assert one_round == []
