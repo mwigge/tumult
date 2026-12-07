@@ -18,7 +18,7 @@ use super::evidence::EvidenceStrength;
 
 /// Version of the requirement registry. Bump on any row change so a score
 /// can be traced to the rule set that produced it.
-pub const REQUIREMENTS_VERSION: &str = "2026.12.1";
+pub const REQUIREMENTS_VERSION: &str = "2026.12.2";
 
 /// The ELI of Regulation (EU) 2022/2554.
 const DORA_ELI: &str = "https://eur-lex.europa.eu/eli/reg/2022/2554/oj";
@@ -45,6 +45,9 @@ const YEAR: u32 = 365;
 const TELEMETRY: u32 = 90;
 /// SLO-class window, in days.
 const SLO: u32 = 30;
+/// Capacity and performance window: a quarter, in days. A load test
+/// speaks for the builds it measured, and builds change.
+const CAPACITY: u32 = 90;
 /// Threat-led penetration testing window: three years, in days.
 const THREE_YEARS: u32 = 1095;
 
@@ -327,6 +330,11 @@ pub enum Selector {
     /// scenarios, of the best test of each. A scenario with no test
     /// counts 0.
     Scenarios,
+    /// A run whose load measured capacity and performance: the load ran
+    /// its whole plan, and an objective on latency, throughput or
+    /// capacity was judged met or breached. A run of any kind counts. A
+    /// manual record is not such a run.
+    Load,
 }
 
 /// Who restricts a row to some functions.
@@ -942,6 +950,27 @@ pub const REQUIREMENTS: &[Requirement] = &[
         Selector::Attestation,
     )
     .full(),
+    // Load runs measure capacity and performance. Art. 9 binds every ICT
+    // system; the house asks it of critical or important functions.
+    row(
+        "rts1774.art9",
+        "rts1774",
+        "RTS 2024/1774 Art. 9",
+        "Capacity and performance of the ICT systems tested under load",
+        2,
+        Test,
+        Selector::Load,
+    )
+    .full()
+    .house_scope()
+    .window(CAPACITY)
+    .help(
+        "A run of any kind counts when its load ran its whole plan and an objective on \
+         latency, throughput or capacity was judged met or breached. A load that was cut short \
+         or aborted, or whose objectives were all inconclusive, is no evidence. The procedures \
+         that Art. 9 asks for, and its care for slow or resource-intensive systems in \
+         paragraph 2, are not seen from a run.",
+    ),
     row(
         "rts1774.art25",
         "rts1774",
@@ -1417,7 +1446,8 @@ mod tests {
 
     /// Art. 24(1), (3), (4) and (5) bind every function. Checking them
     /// on critical or important functions only is the house's choice,
-    /// and the row says so. Art. 8(5) is the fifth such row.
+    /// and the row says so. Art. 8(5) is the fifth such row, and Art. 9
+    /// of RTS 2024/1774 the sixth.
     #[test]
     fn the_house_restriction_of_art_24_rows_is_marked_as_such() {
         for id in [
@@ -1440,7 +1470,7 @@ mod tests {
             .filter(|r| r.scope_basis == ScopeBasis::House)
             .map(|r| r.id)
             .collect();
-        assert_eq!(house.len(), 5, "{house:?}");
+        assert_eq!(house.len(), 6, "{house:?}");
     }
 
     /// Art. 6(5): at least once a year, or periodically for a
@@ -1629,9 +1659,45 @@ mod tests {
         assert!(simplified.contains(&"rts1774.art39"));
         assert!(!simplified.contains(&"rts1774.art26"));
         // 55 with Art. 8(5). Tumult 3.0.8 shipped 2026.12; the one id
-        // form of 3.0.9 renames five rows, so the version is 2026.12.1.
-        assert_eq!(REQUIREMENTS.len(), 55);
-        assert_eq!(REQUIREMENTS_VERSION, "2026.12.1");
+        // form of 3.0.9 renames five rows, so it was 2026.12.1. The row of
+        // RTS 2024/1774 Art. 9 makes 56 and 2026.12.2.
+        assert_eq!(REQUIREMENTS.len(), 56);
+        assert_eq!(REQUIREMENTS_VERSION, "2026.12.2");
+    }
+
+    /// RTS 2024/1774 Art. 9 asks for capacity and performance management.
+    /// Load runs are direct evidence of it, so its row is scored from
+    /// them. Art. 9 is in Title II of the RTS, so it binds the full
+    /// framework only. It binds every ICT system: checking it on critical
+    /// or important functions only is the house's choice, and so is the
+    /// window of a quarter.
+    #[test]
+    fn the_capacity_row_of_rts_1774_art_9_is_scored_from_load_runs_under_the_full_framework() {
+        let row = requirement("rts1774.art9").expect("a row for RTS 2024/1774 Art. 9");
+        assert_eq!(row.article, "rts1774");
+        assert_eq!(row.cite, "RTS 2024/1774 Art. 9");
+        assert_eq!(row.selector, Selector::Load);
+        assert_eq!(row.evidence, EvidenceClass::Test);
+        assert_eq!(row.weight, 2);
+        assert_eq!(row.window_days, 90);
+        assert_eq!(row.profiles, ProfileSet::Full);
+        assert_eq!(row.micro, MicroRule::Any);
+        assert_eq!(row.flag, FlagRule::None);
+        assert_eq!(row.scope, FunctionScope::CriticalImportant);
+        assert_eq!(row.scope_basis, ScopeBasis::House);
+        assert_eq!(row.strength, EvidenceStrength::Direct);
+        assert_eq!(row.source_url(), super::super::scenarios::RTS_1774_ELI);
+        assert!(
+            row.help
+                .is_some_and(|text| text.contains("ran its whole plan")),
+            "{:?}",
+            row.help
+        );
+        assert!(ids(&profile("full", &[])).contains(&"rts1774.art9"));
+        assert!(ids(&profile("full", &["microenterprise"])).contains(&"rts1774.art9"));
+        assert!(!ids(&profile("simplified", &[])).contains(&"rts1774.art9"));
+        let cited = requirement("RTS 2024/1774 Art. 9").map(|r| r.id);
+        assert_eq!(cited, Some("rts1774.art9"));
     }
 
     /// Art. 8 is in Chapter II, so under Art. 16(1) it binds the full

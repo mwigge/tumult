@@ -264,6 +264,53 @@ flowchart LR
   `manual_kinds` maps to `dr` (`failover`, `drill`, `restore` and
   `backup` by default).
 
+## What counts as a capacity test
+
+Art. 9 of Delegated Regulation (EU) 2024/1774 asks for capacity and
+performance management: know the capacity your ICT systems need, use
+resources well, and watch availability, efficiency and capacity
+shortages. A [load run](load-testing-guide.md) is direct evidence of it.
+
+| Row | Profile | Functions | Window | Counts |
+|---|---|---|---|---|
+| `rts1774.art9` | full | Critical or important | 90 days | A run whose load ran its whole plan and judged an objective on latency, throughput or capacity |
+
+A run counts for the row when all three hold:
+
+1. Its target is bound to a critical or important function.
+2. Its load ran its whole plan: it measured requests, it was not
+   aborted, and no window of the plan is missing.
+3. At least one objective of kind `latency`, `throughput` or `capacity`
+   was judged: `met` or `breached`, not `inconclusive`.
+
+```mermaid
+flowchart LR
+  accTitle: Which runs count as a capacity test
+  accDescr: A run counts for RTS 2024/1774 Art. 9 only when it ran a load. The load must have run its whole plan, and an objective on latency, throughput or capacity must have been judged. A run with a breached objective is a failed test. Any other run is no evidence for the row.
+  run["A run"] --> load{"Ran a load?"}
+  load -->|no| none["No evidence for this row"]
+  load -->|yes| plan{"Ran its<br/>whole plan?"}
+  plan -->|no| none
+  plan -->|yes| judged{"Latency, throughput or<br/>capacity objective judged?"}
+  judged -->|no| none
+  judged -->|yes| outcome["The outcome of the run"]
+```
+
+- Under `simplified` the row is not applicable: Title II of the RTS,
+  where Art. 9 is, does not bind an Art. 16(1) entity.
+- Art. 9 binds every ICT system. The score asks it of critical or
+  important functions only, and the window of 90 days is a house choice.
+- The kind of the run does not decide. A chaos run with a load counts,
+  and a run of kind `load` is a performance run.
+- A run with a breached objective is a failed test: it counts with the
+  outcome of the run.
+- An objective on a probe, in a run with no `load` block, is no evidence
+  for this row.
+- A test plan of kind `performance` (or `load`) declares the row, so it
+  reads Designed until a run counts.
+- Art. 9(2), the care for systems that are slow to buy or use many
+  resources, is not seen from a run.
+
 ## Plan scenarios
 
 Delegated Regulation (EU) 2024/1774 names the scenarios that continuity

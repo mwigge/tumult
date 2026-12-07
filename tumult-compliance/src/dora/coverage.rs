@@ -22,14 +22,19 @@ use tumult_core::compliance::{
     applicable, required_by, requirement_id, EvidenceStrength, Feed, Requirement, Scenario,
     Selector, ARTICLES, REQUIREMENTS,
 };
-use tumult_core::types::discipline;
+use tumult_core::types::{canonical_kind, discipline};
 
-use super::model::{day_of, Evidence, Function, IncidentFeed, Inputs, Outcome, SloFeed, Source};
+use super::model::{
+    day_of, Evidence, Function, IncidentFeed, Inputs, LoadFacts, Outcome, SloFeed, Source,
+};
 use super::params::HouseParams;
 use super::status;
 
 /// The plan scenario a run counts for only when it ran a restore step.
 const BACKUP_RESTORE: &str = "backup_restore";
+/// The kind of a planned load test, by its canonical name: a plan that
+/// names it `load` means the same test.
+const PERFORMANCE: &str = "performance";
 
 /// Freshness `φ`: 1 inside the window `F`, then `2^(−(age − F) / (F · d))`
 /// with `d` the decay fraction.
@@ -355,6 +360,22 @@ impl<'a> Ctx<'a> {
             .collect()
     }
 
+    /// Runs whose load measured capacity and performance for a function,
+    /// scored against the row's window: a run of any kind whose load ran
+    /// its whole plan and judged an objective on latency, throughput or
+    /// capacity. A run counts with its own outcome, so one that breached
+    /// a blocking objective is a failed test. A manual record carries no
+    /// load.
+    fn load_rows(&self, req: &Requirement, function: &str, as_of_ns: i64) -> Vec<Scored<'a>> {
+        self.evidence_for(function, as_of_ns)
+            .filter(|e| e.load.is_some_and(LoadFacts::counts))
+            .map(|e| {
+                let o = e.outcome.factor(self.params);
+                self.score(e, as_of_ns, req.window_days, o, self.test_strength(req, e))
+            })
+            .collect()
+    }
+
     fn recovery_rows(
         &self,
         req: &Requirement,
@@ -598,6 +619,7 @@ impl<'a> Ctx<'a> {
             }
             Selector::Programme => self.programme_rows(req, function, as_of_ns),
             Selector::Scenarios => self.scenario_rows(req, id, as_of_ns),
+            Selector::Load => self.load_rows(req, id, as_of_ns),
             Selector::Telemetry | Selector::Topology | Selector::Feed(_) => Vec::new(),
         };
         rows.sort_by(|a, b| {
@@ -642,6 +664,7 @@ impl<'a> Ctx<'a> {
             Selector::Feed(Feed::Slo) => self.slo_feed(id),
             Selector::Feed(Feed::Register) => self.register_feed(req, as_of_ns),
             Selector::Scenarios => self.scenarios(req, id, as_of_ns),
+            Selector::Load => Cell::best_of(self.load_rows(req, id, as_of_ns)),
         }
     }
 
@@ -954,6 +977,10 @@ impl<'a> Ctx<'a> {
                         .iter()
                         .any(|p| kinds.is_empty() || kinds.contains(&p.kind.as_str()))
             }
+            Selector::Load => function
+                .test_plan
+                .iter()
+                .any(|p| canonical_kind(&p.kind) == PERFORMANCE),
             Selector::Disciplines { .. }
             | Selector::Remediation
             | Selector::PlanExecuted
@@ -1672,6 +1699,29 @@ mod tests {
             ns("2026-11-04"),
         ));
         assert_eq!(cell(&inputs), (1.0, None), "chaos is a second discipline");
+    }
+
+    /// A planned performance test declares the capacity row of RTS
+    /// 2024/1774 Art. 9, also when the plan names it `load`, the other
+    /// name of performance. A planned chaos test, or no plan, does not.
+    #[test]
+    fn a_planned_load_test_declares_the_capacity_row_and_a_planned_chaos_test_does_not() {
+        let inputs = Inputs::empty(ns("2026-11-13"), EntityProfile::full());
+        let params = HouseParams::default();
+        let ctx = Ctx::new(&inputs, &params);
+        let req = requirement("rts1774.art9").unwrap();
+        let planning = |kind: &str| Function {
+            test_plan: vec![PlannedTest {
+                kind: kind.into(),
+                interval_days: 90,
+            }],
+            ..Function::new("cif-0042", Tier::Critical)
+        };
+
+        assert!(ctx.declared(req, &planning("load")));
+        assert!(ctx.declared(req, &planning("performance")));
+        assert!(!ctx.declared(req, &planning("chaos")));
+        assert!(!ctx.declared(req, &Function::new("cif-0042", Tier::Critical)));
     }
 
     #[test]
