@@ -81,6 +81,26 @@ pub(crate) enum GateFailOn {
 }
 
 #[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum GateRetestArg {
+    /// An open re-test leaves the verdict alone
+    Off,
+    /// An open re-test makes the verdict at least `warn`
+    Warn,
+    /// An open re-test makes the verdict `fail`
+    Fail,
+}
+
+#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum GateFormatArg {
+    /// A short summary
+    Text,
+    /// The daemon's JSON answer
+    Json,
+    /// Markdown for the summary of a CI job
+    Markdown,
+}
+
+#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PerfFailOnArg {
     /// Exit 3 on a `regressed` verdict
     Regressed,
@@ -434,7 +454,19 @@ pub(crate) enum Commands {
         /// Which verdicts make the command exit non-zero
         #[arg(long, value_enum, default_value_t = GateFailOn::Fail)]
         fail_on: GateFailOn,
-        /// Print the daemon's JSON answer instead of the summary
+        /// What an open re-test after a change does to the verdict (daemon
+        /// default `warn`)
+        #[arg(long, value_enum)]
+        retest: Option<GateRetestArg>,
+        /// A new service.version of the target: say whether it would ask
+        /// for a re-test
+        #[arg(long)]
+        service_version: Option<String>,
+        /// How to print the answer
+        #[arg(long, value_enum, default_value_t = GateFormatArg::Text, conflicts_with = "json")]
+        format: GateFormatArg,
+        /// Print the daemon's JSON answer instead of the summary (as
+        /// `--format json`)
         #[arg(long)]
         json: bool,
     },

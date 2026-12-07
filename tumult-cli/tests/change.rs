@@ -93,6 +93,19 @@ impl Daemon {
             .expect("a write");
         token
     }
+
+    /// Run `write` on the lake through the daemon's single writer.
+    fn write(
+        &self,
+        write: impl FnOnce(&tumult_lake::Writer) -> Result<(), String> + Send + 'static,
+    ) {
+        self.runtime
+            .block_on(
+                self.ingest
+                    .write(tumult_ingest::Batch::Exec(Box::new(write))),
+            )
+            .expect("a write");
+    }
 }
 
 /// Serve the daemon API over the lake at `db_path`; its base URL and its
@@ -342,4 +355,131 @@ fn with_auth_on_the_user_of_the_token_records_the_change() {
     assert_eq!(stored["recorded_by"], "deployer");
     let listed = json_of(&daemon.tumult_as(Some(&viewer), &["change", "list", "--json"]));
     assert_eq!(listed["changes"], json!([stored]));
+}
+
+/// A firm under the full framework with one critical function, which
+/// payments-api supports.
+const FIRM: &str = "
+legal_entities:
+  - lei: 529900T8BM49AURSDO55
+    name: Review Firm
+    profile: full
+functions:
+  - id: cif-0001
+    name: Payments
+    tier: critical
+    services: [payments-api]
+";
+
+/// The register of the firm and a chaos run of payments-api in prod that
+/// passed six hours ago.
+fn tested_firm(daemon: &Daemon) {
+    use tumult_core::types::{Experiment, ExperimentStatus, ExperimentTarget, Journal, TestKind};
+    let declared = tumult_compliance::dora::register::parse(FIRM).expect("a register");
+    let at = now_ns();
+    daemon.write(move |w| {
+        w.sync_ict_register(&declared.ict, at)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    });
+    let started_at_ns = at - 6 * 3600 * 1_000_000_000;
+    let journal = Journal {
+        experiment_title: "payments-chaos".into(),
+        kind: TestKind::Chaos,
+        started_at_ns,
+        ended_at_ns: started_at_ns + 60_000_000_000,
+        duration_ms: 60_000,
+        ..tumult_lake::duckdb_store::sample_journal("payments-chaos", ExperimentStatus::Completed)
+    };
+    let definition = Experiment {
+        title: "payments-chaos".into(),
+        target: Some(ExperimentTarget {
+            system: "payments-api".into(),
+            technology: None,
+            environment: Some("prod".into()),
+            criticality: None,
+            namespace: None,
+            version: None,
+        }),
+        ..Experiment::default()
+    };
+    daemon.write(move |w| {
+        w.ingest_journal(&journal, Some(&definition))
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    });
+}
+
+#[test]
+fn a_recorded_change_asks_for_a_retest_that_the_gate_warns_or_fails_on() {
+    let daemon = Daemon::start();
+    tested_firm(&daemon);
+    ok(&daemon.tumult(&[
+        "change",
+        "record",
+        "--service",
+        "payments-api",
+        "--service-version",
+        "1.5.0",
+        "--previous-version",
+        "1.4.2",
+        "--env",
+        "prod",
+        "--source",
+        "ci",
+        "--by",
+        "release-bot",
+    ]));
+    let gate = |extra: &[&str]| {
+        let mut args = vec!["gate", "payments-api"];
+        args.extend_from_slice(extra);
+        daemon.tumult(&args)
+    };
+
+    let warned = ok(&gate(&[]));
+    let off = ok(&gate(&["--retest", "off", "--fail-on", "warn"]));
+    refused(&gate(&["--fail-on", "warn"]));
+    let failed = gate(&["--retest", "fail"]);
+    let markdown = ok(&gate(&[
+        "--format",
+        "markdown",
+        "--service-version",
+        "1.6.0",
+        "--env",
+        "prod",
+        "--fail-on",
+        "never",
+    ]));
+
+    assert!(warned.starts_with("gate payments-api: WARN"), "{warned}");
+    assert!(
+        warned.contains("  functions: cif-0001 (critical)\n")
+            && warned.contains("  re-test: asked (retest=warn)\n")
+            && warned.contains("  - re-test asked for cif-0001 after payments-api 1.5.0 in prod"),
+        "{warned}"
+    );
+    assert!(off.starts_with("gate payments-api: PASS"), "{off}");
+    assert_eq!(failed.status.code(), Some(1), "{}", stderr(&failed));
+    assert!(
+        stdout(&failed).starts_with("gate payments-api: FAIL"),
+        "{}",
+        stdout(&failed)
+    );
+    assert!(
+        markdown.starts_with("## Tumult gate: payments-api\n\n**WARN**"),
+        "{markdown}"
+    );
+    assert!(
+        markdown.contains(
+            "| cif-0001 | Art. 11(6)(a), substantive changes | prod | \
+             payments-api 1.4.2 to 1.5.0 | asked |"
+        ),
+        "{markdown}"
+    );
+    assert!(
+        markdown.contains(
+            "Version 1.6.0 in prod: substantive, asks for a re-test (dora.art11.6.a.change)."
+        ),
+        "{markdown}"
+    );
 }

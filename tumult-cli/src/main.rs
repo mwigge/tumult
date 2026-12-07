@@ -11,9 +11,9 @@ use tumult_otel::logging::{self, LogOptions};
 
 use cli::{
     AgenticAction, AutopilotAction, ChangeAction, ChaosGraphAction, Cli, Commands, GameDayAction,
-    GateFailOn, GraphFormat, IncidentAction, ManualAction, ManualPlansAction, McpAction,
-    McpTransport, OrgAction, OutputFormat, PerfFailOnArg, RoiAction, RollbackStrategy, StoreAction,
-    TopologyAction, TrendFormat,
+    GateFailOn, GateFormatArg, GateRetestArg, GraphFormat, IncidentAction, ManualAction,
+    ManualPlansAction, McpAction, McpTransport, OrgAction, OutputFormat, PerfFailOnArg, RoiAction,
+    RollbackStrategy, StoreAction, TopologyAction, TrendFormat,
 };
 
 mod cli;
@@ -589,12 +589,25 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
             env,
             daemon_url,
             fail_on,
+            retest,
+            service_version,
+            format,
             json,
         } => {
             let fail_on = match fail_on {
                 GateFailOn::Fail => commands::FailOn::Fail,
                 GateFailOn::Warn => commands::FailOn::Warn,
                 GateFailOn::Never => commands::FailOn::Never,
+            };
+            let retest = retest.map(|setting| match setting {
+                GateRetestArg::Off => commands::Retest::Off,
+                GateRetestArg::Warn => commands::Retest::Warn,
+                GateRetestArg::Fail => commands::Retest::Fail,
+            });
+            let format = match (json, format) {
+                (true, _) | (false, GateFormatArg::Json) => commands::GateFormat::Json,
+                (false, GateFormatArg::Text) => commands::GateFormat::Text,
+                (false, GateFormatArg::Markdown) => commands::GateFormat::Markdown,
             };
             let ok = commands::cmd_gate(&commands::GateArgs {
                 target: target.clone(),
@@ -603,7 +616,9 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                 env,
                 daemon_url,
                 fail_on,
-                json,
+                retest,
+                service_version,
+                format,
             })
             .await?;
             if !ok {
