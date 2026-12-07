@@ -301,3 +301,25 @@ fn bounds_s(value: Value) -> Result<Vec<f64>, StoreError> {
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::bound_ms;
+
+    #[test]
+    fn a_bucket_bound_is_the_lowest_whole_millisecond_that_keeps_the_bucket() {
+        assert_eq!(bound_ms(0.25), Some(250));
+        // 0.075 times 1,000 is a hair above 75 in floating point.
+        assert_eq!(bound_ms(0.075), Some(75));
+        assert_eq!(bound_ms(0.0012), Some(2));
+        assert_eq!(bound_ms(0.0004), Some(1));
+        assert_eq!(bound_ms(4_294_967.295), Some(u32::MAX));
+    }
+
+    #[test]
+    fn a_bound_that_is_no_time_above_0_or_too_large_gives_no_threshold() {
+        for bound in [0.0, -0.5, f64::NAN, f64::INFINITY, 4_294_967.296] {
+            assert_eq!(bound_ms(bound), None, "{bound}");
+        }
+    }
+}

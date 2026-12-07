@@ -222,8 +222,9 @@ fn the_target_is_never_above_the_day_of_the_tenth_percentile() {
 
 #[test]
 fn a_day_without_events_is_no_day_of_the_target() {
-    let days = [(0, 0), (1_000, 1_000), (0, 0)];
-    assert_eq!(availability_target(&days), Some(0.999));
+    // A day of 0 of 0 has no SLI: it is neither good nor bad.
+    let days = [(0, 0), (990, 1_000), (0, 0)];
+    assert_eq!(availability_target(&days), Some(0.99));
 }
 
 #[test]

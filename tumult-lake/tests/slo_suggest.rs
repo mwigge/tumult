@@ -214,6 +214,13 @@ fn the_roots_stand_in_on_a_day_without_server_spans() {
     );
     let roots = one(&proposals, "GET /orders", SliKind::Availability);
     assert_eq!((roots.valid_events, roots.days), (30, 1));
+    // The roots carry no HTTP status, so their SLI bounds none.
+    assert_eq!(
+        roots.slo.sli().good(),
+        &GoodEvents::Available {
+            http_status_below: None
+        }
+    );
 }
 
 #[test]
@@ -431,8 +438,10 @@ fn spans_count_on_the_utc_day_they_start() {
     seed(
         &store,
         &[
+            // The first day names no HTTP status; the second does.
             Span {
                 id: "one",
+                attrs: &[("http.route", "/orders")],
                 ..ORDERS
             }
             .times(10),
@@ -477,6 +486,13 @@ fn spans_count_on_the_utc_day_they_start() {
     assert_eq!(availability.days, 2);
     // The worse day is 9 of 10.
     assert_eq!(availability.target, 0.9);
+    // A status on any day bounds the status of the SLI.
+    assert_eq!(
+        availability.slo.sli().good(),
+        &GoodEvents::Available {
+            http_status_below: Some(500)
+        }
+    );
 }
 
 #[test]
