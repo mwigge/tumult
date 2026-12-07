@@ -593,6 +593,18 @@ table schema_meta
 column schema_meta 1 key VARCHAR NOT NULL
 column schema_meta 2 value BIGINT NOT NULL
 constraint schema_meta PRIMARY KEY("key")
+table service_changes
+column service_changes 1 id VARCHAR NOT NULL
+column service_changes 2 service_name VARCHAR NOT NULL
+column service_changes 3 environment VARCHAR NULL
+column service_changes 4 service_version VARCHAR NOT NULL
+column service_changes 5 previous_version VARCHAR NULL
+column service_changes 6 changed_at_ns BIGINT NOT NULL
+column service_changes 7 source VARCHAR NOT NULL
+column service_changes 8 reference VARCHAR NULL
+column service_changes 9 substantive BOOLEAN NULL
+column service_changes 10 recorded_by VARCHAR NOT NULL
+column service_changes 11 recorded_at_ns BIGINT NOT NULL
 table service_version_sightings
 column service_version_sightings 1 service_name VARCHAR NOT NULL
 column service_version_sightings 2 environment VARCHAR NULL
@@ -728,4 +740,4 @@ view experiment_runs | SELECT s.experiment_id, any_value(s.experiment_name) AS e
 view incident_latest | WITH ranked AS (SELECT lei, incident_ref, stage, submitted_at_ns, fields_json, records_json, row_number() OVER (PARTITION BY lei, incident_ref ORDER BY CASE WHEN ((stage = 'initial')) THEN (1) WHEN ((stage = 'intermediate')) THEN (2) WHEN ((stage = 'final')) THEN (3) WHEN ((stage = 'reclassified')) THEN (4) ELSE 0 END DESC, submitted_at_ns DESC, recorded_at_ns DESC, rowid DESC) AS newness FROM incident_versions), newest_fields AS (SELECT r.lei, r.incident_ref, f."key", f."value" FROM ranked AS r , json_each(r.fields_json) AS f QUALIFY (row_number() OVER (PARTITION BY r.lei, r.incident_ref, f."key" ORDER BY r.newness) = 1)), merged AS (SELECT lei, incident_ref, json_group_object("key", "value") AS fields_json FROM newest_fields GROUP BY lei, incident_ref) SELECT r.lei, r.incident_ref, arg_min(r.stage, r.newness) AS stage, (arg_min(r.stage, r.newness) != 'reclassified') AS major, arg_min(r.submitted_at_ns, r.newness) AS submitted_at_ns, count_star() AS versions, COALESCE(any_value(m.fields_json), '{}') AS fields_json, COALESCE(arg_min(r.records_json, r.newness) FILTER (WHERE (r.records_json != '[]')), '[]') AS records_json FROM (ranked AS r LEFT JOIN merged AS m ON (((r.lei = m.lei) AND (r.incident_ref = m.incident_ref)))) GROUP BY r.lei, r.incident_ref
 view run_completions | SELECT ts_ns, log_attrs, log_attrs['experiment_id'] AS experiment_id FROM logs WHERE (body = 'experiment.completed') QUALIFY (row_number() OVER (PARTITION BY log_attrs['experiment_id'] ORDER BY ts_ns DESC) = 1)
 view run_roots | (SELECT s.ts_ns, s.trace_id, s.span_id, s.parent_span_id, s.span_name, s.span_kind, s.duration_ns, s.status_code, s.status_message, s.service_name, s.service_version, s.experiment_id, s.experiment_name, s.outcome_status, s.fault_type, s.fault_subtype, s.fault_severity, s.blast_radius, s.target_system, s.target_technology, s.target_environment, s.plugin_name, s.hypothesis_met, "nullif"(s.recovery_time_s, 0) AS recovery_time_s, s.span_attrs, s.resource_attrs, s.events, false AS journal_only FROM spans AS s WHERE (s.span_name = 'resilience.experiment')) UNION ALL (SELECT e.started_at_ns AS ts_ns, NULL AS trace_id, NULL AS span_id, NULL AS parent_span_id, 'resilience.experiment' AS span_name, 'Internal' AS span_kind, (e.ended_at_ns - e.started_at_ns) AS duration_ns, CASE WHEN ((lower(e.status) = 'completed')) THEN ('Ok') ELSE 'Error' END AS status_code, '' AS status_message, 'tumult' AS service_name, NULL AS service_version, e.experiment_id, e.title AS experiment_name, lower(e.status) AS outcome_status, NULL AS fault_type, NULL AS fault_subtype, NULL AS fault_severity, NULL AS blast_radius, json_extract_string(g.attrs, '$.target_system') AS target_system, json_extract_string(g.attrs, '$.target_technology') AS target_technology, json_extract_string(g.attrs, '$.target_environment') AS target_environment, NULL AS plugin_name, COALESCE(e.hypothesis_after_met, CASE WHEN ((NOT e.hypothesis_before_met)) THEN (false) ELSE NULL END) AS hypothesis_met, "nullif"(COALESCE(e.mttr_s, e.rto_measured_s), 0) AS recovery_time_s, NULL AS span_attrs, NULL AS resource_attrs, NULL AS events, true AS journal_only FROM (experiments AS e LEFT JOIN graph_nodes AS g ON ((g.id = ('run:' || e.experiment_id)))) WHERE (NOT EXISTS(SELECT 1 FROM spans AS r WHERE ((r.span_name = 'resilience.experiment') AND (r.experiment_id = e.experiment_id)))))
-schema_meta version 30
+schema_meta version 31

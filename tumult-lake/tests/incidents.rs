@@ -10,7 +10,7 @@ use tumult_core::compliance::incidents::{
     parse, FieldValue, IncidentFile, LinkKind, Record, SourceFormat, Stage,
 };
 use tumult_lake::{
-    input_hash, ImportedIncident, IncidentImport, IncidentLink, IncidentOutcome, Store,
+    input_hash, ImportedIncident, IncidentImport, IncidentLink, IncidentOutcome, LinkChange, Store,
 };
 
 const LEI: &str = "529900T8BM49AURSDO55";
@@ -520,4 +520,136 @@ fn an_import_is_atomic_when_a_write_fails() {
     let reader = store.read_only().unwrap();
     assert!(reader.incident_imports(LEI).unwrap().is_empty());
     assert!(reader.incident_versions(LEI).unwrap().is_empty());
+}
+
+/// A link of INC-1 to `target` that a person adds, not an import.
+fn by_hand(kind: LinkKind, target: &str) -> IncidentLink {
+    IncidentLink {
+        reference: "INC-1".into(),
+        kind,
+        target: target.into(),
+        added_by: "olga".into(),
+        added_at_ns: 50,
+        import_id: None,
+    }
+}
+
+fn targets(store: &Store, lei: &str) -> Vec<(LinkKind, String)> {
+    store
+        .read_only()
+        .unwrap()
+        .incident_links(lei)
+        .unwrap()
+        .into_iter()
+        .map(|link| (link.kind, link.target))
+        .collect()
+}
+
+#[test]
+fn a_link_a_person_adds_to_a_kept_incident_is_kept_once_with_who_added_it() {
+    let (_dir, store) = fixture();
+    import(&store, "imp-1", 10, &first_file());
+    let later = IncidentLink {
+        added_by: "anna".into(),
+        added_at_ns: 60,
+        ..by_hand(LinkKind::Service, "payments-api")
+    };
+
+    let (added, again) = {
+        let writer = store.writer().unwrap();
+        let link = by_hand(LinkKind::Service, "payments-api");
+        (
+            writer.add_incident_link(LEI, &link).unwrap(),
+            writer.add_incident_link(LEI, &later).unwrap(),
+        )
+    };
+
+    assert_eq!(added, LinkChange::Changed);
+    assert_eq!(again, LinkChange::Unchanged, "the lake keeps it already");
+    let links = store.read_only().unwrap().incident_links(LEI).unwrap();
+    assert_eq!(links.len(), 3);
+    assert_eq!(links[2], by_hand(LinkKind::Service, "payments-api"));
+}
+
+#[test]
+fn a_link_to_an_incident_the_lake_does_not_keep_is_not_added() {
+    let (_dir, store) = fixture();
+    import(&store, "imp-1", 10, &first_file());
+    let unknown = IncidentLink {
+        reference: "INC-9".into(),
+        ..by_hand(LinkKind::Service, "payments-api")
+    };
+
+    let (of_another_incident, of_another_entity) = {
+        let writer = store.writer().unwrap();
+        let link = by_hand(LinkKind::Service, "payments-api");
+        (
+            writer.add_incident_link(LEI, &unknown).unwrap(),
+            writer.add_incident_link(OTHER_LEI, &link).unwrap(),
+        )
+    };
+
+    assert_eq!(of_another_incident, LinkChange::NoIncident);
+    assert_eq!(of_another_entity, LinkChange::NoIncident);
+    assert_eq!(targets(&store, LEI).len(), 2);
+    assert!(targets(&store, OTHER_LEI).is_empty());
+}
+
+#[test]
+fn a_removed_link_is_not_read_and_only_that_link_of_that_entity_goes() {
+    let (_dir, store) = fixture();
+    import(&store, "imp-1", 10, &first_file());
+    let mut other = first_file();
+    other["lei"] = json!(OTHER_LEI);
+    import(&store, "imp-2", 20, &other);
+
+    let changes = {
+        let writer = store.writer().unwrap();
+        let remove = |lei: &str, reference: &str, kind, target: &str| {
+            writer
+                .remove_incident_link(lei, reference, kind, target)
+                .unwrap()
+        };
+        [
+            remove(LEI, "INC-1", LinkKind::Test, "db-failover"),
+            remove(LEI, "INC-1", LinkKind::Test, "db-failover"),
+            remove(LEI, "INC-1", LinkKind::Service, "cif-0001"),
+            remove(LEI, "INC-1", LinkKind::Function, "cif-0002"),
+            remove(LEI, "INC-9", LinkKind::Function, "cif-0001"),
+        ]
+    };
+
+    assert_eq!(
+        changes,
+        [
+            LinkChange::Changed,
+            LinkChange::Unchanged,
+            LinkChange::Unchanged,
+            LinkChange::Unchanged,
+            LinkChange::NoIncident,
+        ]
+    );
+    assert_eq!(
+        targets(&store, LEI),
+        [(LinkKind::Function, "cif-0001".to_string())]
+    );
+    assert_eq!(targets(&store, OTHER_LEI).len(), 2, "another entity");
+    let reader = store.read_only().unwrap();
+    assert_eq!(reader.incident_versions(LEI).unwrap().len(), 1);
+}
+
+#[test]
+fn an_import_of_a_file_that_links_a_removed_link_adds_it_again() {
+    let (_dir, store) = fixture();
+    import(&store, "imp-1", 10, &first_file());
+    store
+        .writer()
+        .unwrap()
+        .remove_incident_link(LEI, "INC-1", LinkKind::Test, "db-failover")
+        .unwrap();
+
+    let again = import(&store, "imp-2", 20, &first_file());
+
+    assert_eq!(outcomes(&again), [("INC-1", IncidentOutcome::Updated)]);
+    assert_eq!(targets(&store, LEI).len(), 2);
 }

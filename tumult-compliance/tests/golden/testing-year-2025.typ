@@ -78,7 +78,7 @@ This report lists the tests of Ledger (cif\-0001), a critical function of Demo B
   )[
     #text(size: 7.5pt, fill: luma(100), tracking: 0.08em)[#smallcaps[Rows without evidence]]
     #v(3pt)
-    #text(size: 16pt, weight: "bold")[37]
+    #text(size: 16pt, weight: "bold")[38]
   ],
   block(
     width: 100%,
@@ -243,6 +243,9 @@ Each row of the DORA requirement registry that binds the function and holds no r
   [unknown],
   [Art. 10(2)],
   [Alert thresholds and criteria defined for the function],
+  [unknown],
+  [Art. 11(6)(a), substantive changes],
+  [Continuity and recovery plans tested after a substantive change],
   [unknown],
   [Art. 11(6), second subparagraph],
   [Switchover between primary and redundant capacity tested yearly],

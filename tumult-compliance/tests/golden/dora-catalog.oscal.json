@@ -1,14 +1,14 @@
 {
   "catalog": {
-    "uuid": "d443711f-abbe-51a1-b1cf-c5a6be4a71e9",
+    "uuid": "a5a056ee-fd33-534c-810d-826e1617170f",
     "metadata": {
       "title": "DORA requirement catalogue of Tumult",
       "last-modified": "2026-12-07T00:00:00Z",
-      "version": "2026.12.2",
+      "version": "2026.12.3",
       "oscal-version": "1.2.1",
       "links": [
         {
-          "href": "tumult-dora-catalogue-2026.12.2.json",
+          "href": "tumult-dora-catalogue-2026.12.3.json",
           "rel": "alternate",
           "media-type": "application/json",
           "text": "The same catalogue as Tumult JSON"
@@ -1654,6 +1654,124 @@
                 ]
               },
               {
+                "id": "dora.art11.6.a.change",
+                "title": "Continuity and recovery plans tested after a substantive change",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "Art. 11(6)(a), substantive changes"
+                  },
+                  {
+                    "name": "sort-id",
+                    "value": "015"
+                  },
+                  {
+                    "name": "weight",
+                    "ns": "https://tumult.rs/ns/oscal",
+                    "value": "2"
+                  },
+                  {
+                    "name": "evidence-class",
+                    "ns": "https://tumult.rs/ns/oscal",
+                    "value": "test"
+                  },
+                  {
+                    "name": "window-days",
+                    "ns": "https://tumult.rs/ns/oscal",
+                    "value": "365"
+                  },
+                  {
+                    "name": "scope",
+                    "ns": "https://tumult.rs/ns/oscal",
+                    "value": "critical,important"
+                  },
+                  {
+                    "name": "scope-basis",
+                    "ns": "https://tumult.rs/ns/oscal",
+                    "value": "regulation"
+                  },
+                  {
+                    "name": "micro-periodic",
+                    "ns": "https://tumult.rs/ns/oscal",
+                    "value": "false"
+                  },
+                  {
+                    "name": "strength",
+                    "ns": "https://tumult.rs/ns/oscal",
+                    "value": "direct"
+                  },
+                  {
+                    "name": "profiles",
+                    "ns": "https://tumult.rs/ns/oscal",
+                    "value": "full"
+                  },
+                  {
+                    "name": "micro",
+                    "ns": "https://tumult.rs/ns/oscal",
+                    "value": "any"
+                  },
+                  {
+                    "name": "flag",
+                    "ns": "https://tumult.rs/ns/oscal",
+                    "value": "none"
+                  }
+                ],
+                "links": [
+                  {
+                    "href": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_11/oj",
+                    "rel": "reference",
+                    "text": "ELI of the article"
+                  },
+                  {
+                    "href": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#011.006",
+                    "rel": "alternate",
+                    "media-type": "text/html",
+                    "text": "Text in the Official Journal"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "dora.art11.6.a.change_smt",
+                    "name": "statement",
+                    "props": [
+                      {
+                        "name": "reading",
+                        "ns": "https://tumult.rs/ns/oscal",
+                        "value": "house"
+                      }
+                    ],
+                    "prose": "Continuity and recovery plans tested after a substantive change"
+                  },
+                  {
+                    "id": "dora.art11.6.a.change_gdn",
+                    "name": "guidance",
+                    "prose": "A change is a new version of a service of the function. The house counts a new major or minor version, any change of a version that is not a semantic version, and a change recorded as substantive. A dr or chaos test after the change answers it: in the same environment, or on the new version in any environment. A change counts once its grace days are over, so the row drops only when a re-test is overdue. With no service.version in the telemetry and no recorded change, the row is unknown."
+                  },
+                  {
+                    "id": "dora.art11.6.a.change_asm",
+                    "name": "assessment-method",
+                    "props": [
+                      {
+                        "name": "method",
+                        "ns": "http://csrc.nist.gov/ns/rmf",
+                        "value": "TEST"
+                      },
+                      {
+                        "name": "selector",
+                        "ns": "https://tumult.rs/ns/oscal",
+                        "value": "after_change"
+                      },
+                      {
+                        "name": "kinds",
+                        "ns": "https://tumult.rs/ns/oscal",
+                        "value": "dr, chaos"
+                      }
+                    ],
+                    "prose": "A test, in one of these disciplines: dr, chaos, after each substantive change of a service of the function: in the environment of the change, or on its new version in any environment."
+                  }
+                ]
+              },
+              {
                 "id": "dora.art11.6.sub2",
                 "title": "Switchover between primary and redundant capacity tested yearly",
                 "props": [
@@ -1663,7 +1781,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "015"
+                    "value": "016"
                   },
                   {
                     "name": "alt-identifier",
@@ -1784,7 +1902,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "016"
+                    "value": "017"
                   },
                   {
                     "name": "alt-identifier",
@@ -1906,7 +2024,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "017"
+                    "value": "018"
                   },
                   {
                     "name": "weight",
@@ -2014,7 +2132,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "018"
+                    "value": "019"
                   },
                   {
                     "name": "weight",
@@ -2127,7 +2245,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "019"
+                    "value": "020"
                   },
                   {
                     "name": "weight",
@@ -2262,7 +2380,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "020"
+                    "value": "021"
                   },
                   {
                     "name": "weight",
@@ -2370,7 +2488,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "021"
+                    "value": "022"
                   },
                   {
                     "name": "weight",
@@ -2483,7 +2601,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "022"
+                    "value": "023"
                   },
                   {
                     "name": "weight",
@@ -2591,7 +2709,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "023"
+                    "value": "024"
                   },
                   {
                     "name": "alt-identifier",
@@ -2703,7 +2821,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "024"
+                    "value": "025"
                   },
                   {
                     "name": "weight",
@@ -2816,7 +2934,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "025"
+                    "value": "026"
                   },
                   {
                     "name": "weight",
@@ -2924,7 +3042,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "026"
+                    "value": "027"
                   },
                   {
                     "name": "weight",
@@ -3032,7 +3150,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "027"
+                    "value": "028"
                   },
                   {
                     "name": "weight",
@@ -3152,7 +3270,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "028"
+                    "value": "029"
                   },
                   {
                     "name": "weight",
@@ -3265,7 +3383,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "029"
+                    "value": "030"
                   },
                   {
                     "name": "weight",
@@ -3385,7 +3503,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "033"
+                    "value": "035"
                   },
                   {
                     "name": "weight",
@@ -3493,7 +3611,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "034"
+                    "value": "036"
                   },
                   {
                     "name": "weight",
@@ -3606,7 +3724,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "035"
+                    "value": "037"
                   },
                   {
                     "name": "weight",
@@ -3714,7 +3832,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "036"
+                    "value": "038"
                   },
                   {
                     "name": "weight",
@@ -3822,7 +3940,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "037"
+                    "value": "039"
                   },
                   {
                     "name": "weight",
@@ -3942,7 +4060,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "040"
+                    "value": "042"
                   },
                   {
                     "name": "weight",
@@ -4067,7 +4185,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "041"
+                    "value": "043"
                   },
                   {
                     "name": "weight",
@@ -4192,7 +4310,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "042"
+                    "value": "044"
                   },
                   {
                     "name": "weight",
@@ -4305,7 +4423,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "043"
+                    "value": "045"
                   },
                   {
                     "name": "weight",
@@ -4418,7 +4536,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "044"
+                    "value": "046"
                   },
                   {
                     "name": "weight",
@@ -4558,7 +4676,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "045"
+                    "value": "047"
                   },
                   {
                     "name": "weight",
@@ -4666,7 +4784,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "046"
+                    "value": "048"
                   },
                   {
                     "name": "weight",
@@ -4774,7 +4892,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "047"
+                    "value": "049"
                   },
                   {
                     "name": "weight",
@@ -4882,7 +5000,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "048"
+                    "value": "050"
                   },
                   {
                     "name": "weight",
@@ -4990,7 +5108,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "049"
+                    "value": "051"
                   },
                   {
                     "name": "weight",
@@ -5138,7 +5256,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "050"
+                    "value": "052"
                   },
                   {
                     "name": "weight",
@@ -5422,7 +5540,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "051"
+                    "value": "053"
                   },
                   {
                     "name": "weight",
@@ -5535,7 +5653,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "052"
+                    "value": "054"
                   },
                   {
                     "name": "weight",
@@ -5670,7 +5788,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "053"
+                    "value": "055"
                   },
                   {
                     "name": "weight",
@@ -5800,7 +5918,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "054"
+                    "value": "056"
                   },
                   {
                     "name": "weight",
@@ -5908,7 +6026,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "055"
+                    "value": "057"
                   },
                   {
                     "name": "weight",
@@ -6021,7 +6139,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "056"
+                    "value": "058"
                   },
                   {
                     "name": "weight",
@@ -6154,7 +6272,7 @@
               },
               {
                 "name": "sort-id",
-                "value": "030"
+                "value": "031"
               },
               {
                 "name": "weight",
@@ -6258,6 +6376,124 @@
             ]
           },
           {
+            "id": "rts1774.art17.2",
+            "title": "Central counterparty or securities depository: systems tested under stress after a significant change",
+            "props": [
+              {
+                "name": "label",
+                "value": "RTS 2024/1774 Art. 17(2)"
+              },
+              {
+                "name": "sort-id",
+                "value": "032"
+              },
+              {
+                "name": "weight",
+                "ns": "https://tumult.rs/ns/oscal",
+                "value": "2"
+              },
+              {
+                "name": "evidence-class",
+                "ns": "https://tumult.rs/ns/oscal",
+                "value": "test"
+              },
+              {
+                "name": "window-days",
+                "ns": "https://tumult.rs/ns/oscal",
+                "value": "365"
+              },
+              {
+                "name": "scope",
+                "ns": "https://tumult.rs/ns/oscal",
+                "value": "critical,important"
+              },
+              {
+                "name": "scope-basis",
+                "ns": "https://tumult.rs/ns/oscal",
+                "value": "house"
+              },
+              {
+                "name": "micro-periodic",
+                "ns": "https://tumult.rs/ns/oscal",
+                "value": "false"
+              },
+              {
+                "name": "strength",
+                "ns": "https://tumult.rs/ns/oscal",
+                "value": "direct"
+              },
+              {
+                "name": "profiles",
+                "ns": "https://tumult.rs/ns/oscal",
+                "value": "full"
+              },
+              {
+                "name": "micro",
+                "ns": "https://tumult.rs/ns/oscal",
+                "value": "any"
+              },
+              {
+                "name": "flag",
+                "ns": "https://tumult.rs/ns/oscal",
+                "value": "csd_or_ccp"
+              }
+            ],
+            "links": [
+              {
+                "href": "https://eur-lex.europa.eu/eli/reg_del/2024/1774/art_17/oj",
+                "rel": "reference",
+                "text": "ELI of the article"
+              },
+              {
+                "href": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32024R1774#017.002",
+                "rel": "alternate",
+                "media-type": "text/html",
+                "text": "Text in the Official Journal"
+              }
+            ],
+            "parts": [
+              {
+                "id": "rts1774.art17.2_smt",
+                "name": "statement",
+                "props": [
+                  {
+                    "name": "reading",
+                    "ns": "https://tumult.rs/ns/oscal",
+                    "value": "house"
+                  }
+                ],
+                "prose": "Central counterparty or securities depository: systems tested under stress after a significant change"
+              },
+              {
+                "id": "rts1774.art17.2_gdn",
+                "name": "guidance",
+                "prose": "A change counts as for the row of Art. 11(6)(a) on substantive changes. A performance or chaos test after the change answers it: in the same environment, or on the new version in any environment. Tumult sees the load and the faults a run puts on the systems, not whether they match the stressed conditions the entity plans for."
+              },
+              {
+                "id": "rts1774.art17.2_asm",
+                "name": "assessment-method",
+                "props": [
+                  {
+                    "name": "method",
+                    "ns": "http://csrc.nist.gov/ns/rmf",
+                    "value": "TEST"
+                  },
+                  {
+                    "name": "selector",
+                    "ns": "https://tumult.rs/ns/oscal",
+                    "value": "after_change"
+                  },
+                  {
+                    "name": "kinds",
+                    "ns": "https://tumult.rs/ns/oscal",
+                    "value": "performance, chaos"
+                  }
+                ],
+                "prose": "A test, in one of these disciplines: performance, chaos, after each substantive change of a service of the function: in the environment of the change, or on its new version in any environment."
+              }
+            ]
+          },
+          {
             "id": "rts1774.art25",
             "title": "Continuity plan tests cover the required scenarios and content",
             "props": [
@@ -6267,7 +6503,7 @@
               },
               {
                 "name": "sort-id",
-                "value": "031"
+                "value": "033"
               },
               {
                 "name": "weight",
@@ -6385,7 +6621,7 @@
               },
               {
                 "name": "sort-id",
-                "value": "032"
+                "value": "034"
               },
               {
                 "name": "weight",
@@ -6651,7 +6887,7 @@
               },
               {
                 "name": "sort-id",
-                "value": "038"
+                "value": "040"
               },
               {
                 "name": "weight",
@@ -6786,7 +7022,7 @@
               },
               {
                 "name": "sort-id",
-                "value": "039"
+                "value": "041"
               },
               {
                 "name": "weight",

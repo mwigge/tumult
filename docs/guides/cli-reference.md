@@ -17,7 +17,7 @@ flowchart TD
   W["Write an experiment<br/>init, new, templates, validate, discover"] --> R["Run it<br/>run, gameday, agentic"]
   R --> S["Keep the results<br/>store, import, export"]
   R --> A["Read the results<br/>analyze, report, trend, compliance, tui"]
-  S --> G["Ask the daemon<br/>gate, perf, manual"]
+  S --> G["Ask the daemon<br/>gate, perf, manual, change, incident"]
   S --> P["Plan the next run<br/>recommend, agents, chaosgraph, topology, autopilot, mcp"]
 ```
 
@@ -49,6 +49,8 @@ flowchart TD
 | [`gate`](#tumult-gate) | Pass or fail a target in CI |
 | [`perf`](#tumult-perf) | Performance regression verdict in CI |
 | [`manual`](#tumult-manual) | Manual records and planned exercises in the daemon |
+| [`change`](#tumult-change) | Record and list the changes of a service in the daemon |
+| [`incident`](#tumult-incident) | Import and read incident reports in the daemon |
 | [`tui`](#tumult-tui) | Dashboard of the store in the terminal |
 
 Every command also takes `-h, --help` and `-V, --version`. A flag or a
@@ -407,7 +409,7 @@ has is skipped, and each pair of files is committed only when both load.
 restores nothing:
 
 ```text
-the backup holds a lake at schema v31, newer than this build supports (v30); restore it with the build that made it, or a later one
+the backup holds a lake at schema v32, newer than this build supports (v31); restore it with the build that made it, or a later one
 ```
 
 An older backup restores. The first open of the restored lake copies it and
@@ -846,6 +848,90 @@ owner: alice
 due_at_ns: 1800000000000000000
 rto_target_s: 300
 ```
+
+## tumult change
+
+`tumult change <SUBCOMMAND>` records and lists the changes of a service in
+the daemon (`/api/changes`), such as a new version deployed. A CI job
+records each deploy, so that Tumult knows when a critical or important
+function may need a test after a change. Each subcommand is a request to
+the daemon. It takes `--daemon-url <DAEMON_URL>` (default
+`TUMULT_DAEMON_URL`) and sends `TUMULT_DAEMON_TOKEN`. A token with the
+operator role can record a change; a viewer can list them.
+
+```bash
+tumult change record --service payments-api --service-version 1.5.0 \
+  --previous-version 1.4.2 --env prod --source ci --reference "$GITHUB_SHA"
+tumult change list --service payments-api --from 2026-12-01
+```
+
+| Subcommand | Flags (default) | What it does |
+|---|---|---|
+| `record` | `--service <SERVICE>`, `--service-version <SERVICE_VERSION>`, `--previous-version`, `--env`, `--at` (now), `--source` (`manual`), `--reference`, `--substantive`, `--by`, `--json` | Record a change. `--source` is `ci`, `deploy`, `manual` or `webhook`. `--at` takes a date (`YYYY-MM-DD`, UTC) or an RFC 3339 time. `--substantive` is `true` or `false`; without it, the house rule decides |
+| `list` | `--service`, `--env`, `--from`, `--to`, `--limit` (`100`, at most `1000`), `--json` | List the recorded changes, newest first. `--from` and `--to` take a date or an RFC 3339 time; a date as `--to` counts its whole day |
+
+A service, an environment, a reference and `--by` are at most 256 bytes.
+A version is at most 128 bytes. A change goes live after 2000-01-01 and at
+most 5 minutes ahead of the clock of the daemon. A user with environment
+scopes must name one of them with `--env`. While the daemon runs without
+auth, `--by` names who records the change. With auth on, the user of the
+token does. The command exits `1` when the daemon refuses a request, and
+shows what it said.
+
+## tumult incident
+
+`tumult incident <SUBCOMMAND>` imports the reports of major ICT-related
+incidents into the lake of the daemon, and reads them back. Every
+subcommand is a request to the daemon API (`/api/incidents*`). The CLI
+never opens the lake. Each subcommand takes `--daemon-url <DAEMON_URL>`
+(default `TUMULT_DAEMON_URL`) and sends `TUMULT_DAEMON_TOKEN`. With
+`--json` it prints the JSON the daemon answered.
+
+```bash
+tumult incident import initial.json --format fi-se-v2 \
+  --link function=cif-0001 --link test=db-failover
+tumult incident list
+tumult incident show 529900T8BM49AURSDO55 INC-2026-042
+```
+
+| Subcommand | Flags (default) | What it does |
+|---|---|---|
+| `import <FILE>` | `--format <FORMAT>`, `--lei <LEI>`, `--submitted-at`, `--reference`, `--link <KIND=TARGET>`, `--json` | Import a file of incident reports. Prints per incident `created`, `updated` or `duplicate` |
+| `list` | `--lei <LEI>`, `--json` | List the incidents of a legal entity. By default, of the first legal entity of the register |
+| `show <LEI> <REFERENCE>` | `--json` | Show one incident with each report of it |
+
+`--format` is one of these. The formats are in
+[Incident files](../schemas/incidents.md).
+
+| Format | The file |
+|---|---|
+| `tumult` | A file of `tumult.incidents/v1` |
+| `fi-se-v2` | A report to Finansinspektionen (Sweden), DORA schema version 2 |
+| `cssf-dictir-v1` | A DICTIR report to the CSSF (Luxembourg), version 1.0.0 |
+
+A report to an authority may need more:
+
+- `--lei` names the affected entity. A report that names several needs it
+  once for each. The report is then imported for each entity.
+- `--submitted-at` is when the report was sent, in RFC 3339. A report to FI
+  gives only the day. Without the flag it counts as sent at the last second
+  of that day.
+- `--reference` names the incident (field 2.1), for a CSSF report of only
+  later sections.
+
+A file of `tumult.incidents/v1` states all three itself, so they are
+refused with it. `--link` links each incident of the file to a function,
+service, workload or test, such as `function=cif-0001` or
+`test=db-failover`. Give it once per link.
+
+The import needs the operator role. The legal entity must be in
+`legal_entities` of the org file. The same file imported again changes
+nothing and prints `duplicate`. A new report of a kept incident prints
+`updated`. The contact persons and the indicators of compromise are not
+kept, and the import says so. The text of an incident is for the operator
+role and up. To a viewer, `show` prints the ids, stages, dates and links
+only. The command exits `1` when the daemon refuses a request, and shows
+what it said.
 
 ## tumult tui
 

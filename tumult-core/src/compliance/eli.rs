@@ -432,11 +432,13 @@ mod tests {
         }
     }
 
+    /// A row that reads one clause of a paragraph links that paragraph:
+    /// `dora.art11.6.a.change` links Art. 11(6)(a).
     #[test]
     fn every_row_of_the_catalogue_links_its_article_and_paragraph() {
         let mut linked = 0;
         for row in REQUIREMENTS {
-            let found = parsed(row.id);
+            let found = parsed(row.law_reference());
             let act = found.act();
             assert_eq!(act.eur_lex_eli(), row.source_url(), "{}", row.id);
             assert_eq!(
@@ -455,17 +457,23 @@ mod tests {
                 "{}",
                 row.id
             );
-            assert_eq!(found.to_string(), row.id);
+            assert_eq!(found.to_string(), row.law_reference());
             linked += 1;
         }
         assert_eq!(linked, REQUIREMENTS.len());
-        assert_eq!(linked, 56, "the catalogue of 2026.12.2 has 56 rows");
+        assert_eq!(linked, 58, "the catalogue of 2026.12.3 has 58 rows");
+        let clause = parsed(
+            super::super::requirement("dora.art11.6.a.change")
+                .expect("the change clause row")
+                .law_reference(),
+        );
+        assert_eq!(clause, parsed("dora.art11.6.a"));
     }
 
     #[test]
     fn each_row_reference_agrees_with_the_article_key_of_the_row() {
         for row in REQUIREMENTS {
-            let found = parsed(row.id);
+            let found = parsed(row.law_reference());
             if row.article == "rts1774" {
                 assert_eq!(found.act().key, "rts1774", "{}", row.id);
                 continue;

@@ -24,6 +24,8 @@ tumult-forecast = { path = "../tumult-forecast" }
 tumult-graph = { path = "../tumult-graph" }
 sha2.workspace = true
 uuid.workspace = true
+# Reads the time an incident report was sent (RFC 3339).
+chrono.workspace = true
 axum.workspace = true
 tokio.workspace = true
 serde.workspace = true

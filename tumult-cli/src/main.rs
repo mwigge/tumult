@@ -10,9 +10,10 @@ use clap::Parser;
 use tumult_otel::logging::{self, LogOptions};
 
 use cli::{
-    AgenticAction, AutopilotAction, ChaosGraphAction, Cli, Commands, GameDayAction, GateFailOn,
-    GraphFormat, ManualAction, ManualPlansAction, McpAction, McpTransport, OrgAction, OutputFormat,
-    PerfFailOnArg, RoiAction, RollbackStrategy, StoreAction, TopologyAction, TrendFormat,
+    AgenticAction, AutopilotAction, ChangeAction, ChaosGraphAction, Cli, Commands, GameDayAction,
+    GateFailOn, GraphFormat, IncidentAction, ManualAction, ManualPlansAction, McpAction,
+    McpTransport, OrgAction, OutputFormat, PerfFailOnArg, RoiAction, RollbackStrategy, StoreAction,
+    TopologyAction, TrendFormat,
 };
 
 mod cli;
@@ -663,6 +664,12 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
         Commands::Manual { daemon_url, action } => {
             dispatch_manual(daemon_url.as_deref(), action).await?;
         }
+        Commands::Change { daemon_url, action } => {
+            dispatch_change(daemon_url.as_deref(), action).await?;
+        }
+        Commands::Incident { daemon_url, action } => {
+            dispatch_incident(daemon_url.as_deref(), action).await?;
+        }
         Commands::Tui {
             store,
             refresh_secs,
@@ -681,6 +688,39 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
     }
 
     Ok(())
+}
+
+/// Dispatch `tumult incident`: each subcommand is one request to the daemon.
+async fn dispatch_incident(daemon_url: Option<&str>, action: IncidentAction) -> anyhow::Result<()> {
+    let daemon = commands::Daemon::connect(daemon_url)?;
+    match action {
+        IncidentAction::Import {
+            file,
+            format,
+            lei,
+            submitted_at,
+            reference,
+            link,
+            json,
+        } => {
+            let import = commands::IncidentImport {
+                format: format.name(),
+                leis: &lei,
+                submitted_at: submitted_at.as_deref(),
+                reference: reference.as_deref(),
+                links: &link,
+            };
+            commands::cmd_incident_import(&daemon, &file, &import, json).await
+        }
+        IncidentAction::List { lei, json } => {
+            commands::cmd_incident_list(&daemon, lei.as_deref(), json).await
+        }
+        IncidentAction::Show {
+            lei,
+            reference,
+            json,
+        } => commands::cmd_incident_show(&daemon, &lei, &reference, json).await,
+    }
 }
 
 /// Dispatch `tumult manual`: each subcommand is one request to the daemon.
@@ -751,6 +791,55 @@ async fn dispatch_manual(daemon_url: Option<&str>, action: ManualAction) -> anyh
             commands::cmd_manual_verify(&daemon, &id, format.json()).await
         }
         ManualAction::Plans { action } => dispatch_manual_plans(&daemon, action).await,
+    }
+}
+
+/// Dispatch `tumult change`: each subcommand is one request to the daemon.
+async fn dispatch_change(daemon_url: Option<&str>, action: ChangeAction) -> anyhow::Result<()> {
+    let daemon = commands::Daemon::connect(daemon_url)?;
+    match action {
+        ChangeAction::Record {
+            service,
+            service_version,
+            previous_version,
+            env,
+            at,
+            source,
+            reference,
+            substantive,
+            by,
+            json,
+        } => {
+            let change = commands::NewChange {
+                service,
+                service_version,
+                previous_version,
+                env,
+                at,
+                source,
+                reference,
+                substantive,
+                by,
+            };
+            commands::cmd_change_record(&daemon, &change, json).await
+        }
+        ChangeAction::List {
+            service,
+            env,
+            from,
+            to,
+            limit,
+            json,
+        } => {
+            let query = commands::ChangeQuery {
+                service,
+                env,
+                from,
+                to,
+                limit,
+            };
+            commands::cmd_change_list(&daemon, &query, json).await
+        }
     }
 }
 
