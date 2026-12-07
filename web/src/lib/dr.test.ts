@@ -10,6 +10,7 @@ import {
     PERIOD_DAYS,
     recoveryGroups,
     registerSummary,
+    retestText,
     rpoAlarm,
     rtoAlarm,
     recoveryOption,
@@ -23,6 +24,7 @@ import {
     verdictLabel,
     viewQuery,
 } from './dr';
+import { changeSeen, retestDue } from './components/dr-test-data';
 import { chartTokens } from './echarts';
 import type { DrTarget, DrTest } from './types';
 
@@ -72,6 +74,8 @@ function drTarget(over: Partial<DrTarget>): DrTarget {
         rpo_measured_s: null,
         recovered: null,
         rto_at_least_s: null,
+        cause: 'interval',
+        retest: null,
         ...over,
     };
 }
@@ -159,6 +163,16 @@ describe('the summary of the view', () => {
         expect(testsSummary({ total: 1, automated: none, manual: { ...none, met: 1 } })).toBe(
             '1 DR test in the period: 0 automated, 1 manual',
         );
+    });
+});
+
+describe('a re-test after a change', () => {
+    it('names each change it asks a test for, oldest first', () => {
+        expect(retestText(retestDue({}))).toBe('re-test after payments-api 1.5.0');
+        const two = retestDue({
+            changes: [changeSeen('payments-api', '1.5.0'), changeSeen('ledger', '2.1.0')],
+        });
+        expect(retestText(two)).toBe('re-test after payments-api 1.5.0, ledger 2.1.0');
     });
 });
 
