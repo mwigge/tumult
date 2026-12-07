@@ -2,8 +2,8 @@
 //!
 //! Holds the `clap`-derived argument parser types (`Cli`, `Commands`, and the
 //! shared value enums). The per-command-group action enums live in the
-//! sibling modules (`agentic`, `autopilot`, `chaosgraph`, `gameday`, `mcp`,
-//! `org`, `roi`, `store`, `topology`) and are re-exported here so
+//! sibling modules (`agentic`, `autopilot`, `chaosgraph`, `dora`, `gameday`,
+//! `mcp`, `org`, `roi`, `store`, `topology`) and are re-exported here so
 //! `use crate::cli::*` keeps working. The dispatch logic lives in the crate
 //! root (`main.rs`);
 //! parser-behavior tests live in the `cli/tests/*` submodules.
@@ -14,6 +14,7 @@ mod tests;
 mod agentic;
 mod autopilot;
 mod chaosgraph;
+mod dora;
 mod gameday;
 mod manual;
 mod mcp;
@@ -33,11 +34,12 @@ pub(crate) use tumult_cli::commands::{
 pub(crate) use agentic::AgenticAction;
 pub(crate) use autopilot::AutopilotAction;
 pub(crate) use chaosgraph::ChaosGraphAction;
+pub(crate) use dora::{DoraAction, DoraExport, OscalProfileArg};
 pub(crate) use gameday::GameDayAction;
 pub(crate) use manual::{ManualAction, ManualPlansAction};
 pub(crate) use mcp::{McpAction, McpTransport};
 pub(crate) use org::OrgAction;
-pub(crate) use roi::RoiAction;
+pub(crate) use roi::{RoiAction, RoiExportArgs};
 pub(crate) use store::StoreAction;
 // Used by the parser tests via `crate::cli::*`; `main.rs` only calls methods
 // on the value, so the bare re-export would warn as unused there.
@@ -402,6 +404,12 @@ pub(crate) enum Commands {
     Roi {
         #[command(subcommand)]
         action: RoiAction,
+    },
+    /// Write the DORA exports: the catalogue, OSCAL, the results of a
+    /// legal entity and the register of information
+    Dora {
+        #[command(subcommand)]
+        action: DoraAction,
     },
     /// Policy-gated autopilot: decide, record, and (only when told to)
     /// enact the next compliance-driven fault injections

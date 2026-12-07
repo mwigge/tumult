@@ -7,12 +7,14 @@ use tumult_cli::commands::{build_load_override, parse_var_args};
 
 use anyhow::Context;
 use clap::Parser;
+use tumult_compliance::dora::oscal_catalog::ProfileKind;
 use tumult_otel::logging::{self, LogOptions};
 
 use cli::{
-    AgenticAction, AutopilotAction, ChaosGraphAction, Cli, Commands, GameDayAction, GateFailOn,
-    GraphFormat, ManualAction, ManualPlansAction, McpAction, McpTransport, OrgAction, OutputFormat,
-    PerfFailOnArg, RoiAction, RollbackStrategy, StoreAction, TopologyAction, TrendFormat,
+    AgenticAction, AutopilotAction, ChaosGraphAction, Cli, Commands, DoraAction, DoraExport,
+    GameDayAction, GateFailOn, GraphFormat, ManualAction, ManualPlansAction, McpAction,
+    McpTransport, OrgAction, OscalProfileArg, OutputFormat, PerfFailOnArg, RoiAction,
+    RoiExportArgs, RollbackStrategy, StoreAction, TopologyAction, TrendFormat,
 };
 
 mod cli;
@@ -526,9 +528,10 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
             OrgAction::Check { file } => commands::cmd_org_check(&file)?,
         },
         Commands::Roi { action } => match action {
-            RoiAction::Export { file, lei, out } => {
-                commands::cmd_roi_export(&file, lei.as_deref(), out.as_deref())?;
-            }
+            RoiAction::Export(args) => roi_export(&args)?,
+        },
+        Commands::Dora { action } => match action {
+            DoraAction::Export { export } => dispatch_dora_export(export).await?,
         },
         Commands::Autopilot { action } => match action {
             AutopilotAction::Once {
@@ -681,6 +684,43 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
     }
 
     Ok(())
+}
+
+/// `tumult roi export`, and `tumult dora export roi`, which is the same
+/// command.
+fn roi_export(args: &RoiExportArgs) -> anyhow::Result<()> {
+    commands::cmd_roi_export(&args.file, args.lei.as_deref(), args.out.as_deref())
+}
+
+/// Dispatch `tumult dora export`: one file each.
+async fn dispatch_dora_export(export: DoraExport) -> anyhow::Result<()> {
+    match export {
+        DoraExport::Catalog { out } => commands::cmd_dora_export_catalog(out.as_deref()),
+        DoraExport::Oscal { profile, out } => {
+            let profile = profile.map(|arg| match arg {
+                OscalProfileArg::Core => ProfileKind::Core,
+                OscalProfileArg::Full => ProfileKind::Full,
+            });
+            commands::cmd_dora_export_oscal(profile, out.as_deref())
+        }
+        DoraExport::Results {
+            lei,
+            profile,
+            env,
+            year,
+            daemon_url,
+            out,
+        } => {
+            let query = commands::ResultsQuery {
+                lei,
+                profile,
+                env,
+                year,
+            };
+            commands::cmd_dora_export_results(&query, daemon_url.as_deref(), out.as_deref()).await
+        }
+        DoraExport::Roi(args) => roi_export(&args),
+    }
 }
 
 /// Dispatch `tumult manual`: each subcommand is one request to the daemon.

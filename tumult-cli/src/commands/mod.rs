@@ -9,6 +9,7 @@ mod autopilot;
 mod chaosgraph;
 mod compliance;
 mod daemon_client;
+mod dora;
 mod events;
 mod gameday;
 mod gate;
@@ -69,6 +70,9 @@ pub use chaosgraph::{
     cmd_chaosgraph_coverage_gaps, cmd_chaosgraph_neighbors, cmd_chaosgraph_query,
 };
 pub use compliance::cmd_compliance;
+pub use dora::{
+    cmd_dora_export_catalog, cmd_dora_export_oscal, cmd_dora_export_results, ResultsQuery,
+};
 pub use init::cmd_init;
 pub use mcp::{cmd_mcp_serve, Transport as McpTransportKind};
 pub use new::{cmd_new, cmd_templates};
