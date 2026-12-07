@@ -139,6 +139,10 @@
 //!   is, and the counts per state, origin and verdict. A run that did not
 //!   recover says the least its RTO was. A query field it does not know is
 //!   refused.
+//! * `POST /api/changes` (Operator): record a change of a service, such as
+//!   a new version deployed, from a person or a CI job; `GET
+//!   /api/changes?service=&environment=&from=&to=&limit=` lists them,
+//!   newest first. See `handlers::changes`.
 //! * `GET /api/dora?lei=&profile=&by=entity|org&env=` — DORA coverage per
 //!   article and function of one legal entity, each number with its
 //!   unknown share, the expectation table (expected against actual
@@ -638,6 +642,10 @@ pub fn router(state: ApiState) -> Router {
         )
         .route("/api/posture", get(handlers::risks::posture))
         .route("/api/dr", get(handlers::dr::view))
+        .route(
+            "/api/changes",
+            get(handlers::changes::list).post(handlers::changes::record),
+        )
         .route("/api/forecast", get(forecast::forecast))
         .route("/api/runs/{id}/impact", get(forecast::run_impact))
         .route(
