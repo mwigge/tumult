@@ -15,7 +15,7 @@
 //!   catalog or profile come from the registry alone. The results are the
 //!   view of `/api/dora` as OSCAL assessment results, under the same
 //!   scope rules, built on each request. The fourth export, the register
-//!   of information, is [`super::roi`].
+//!   of information, is the handler of `handlers::roi`.
 //!
 //! Every number is served with its unknown share. `profile` scores the
 //! same lake under another entity profile without changing the register.
