@@ -17,6 +17,11 @@ An entity does not have to write this file by hand. Two adapters read the
 reports it already sent to its competent authority, and make each file into
 a file of this format.
 
+Import a file of either kind with
+[`tumult incident import`](../guides/cli-reference.md#tumult-incident), or
+with `POST /api/incidents/import` (see
+[HTTP API](../reference/http-api.md#incidents)).
+
 ## Adapters for national reports
 
 | Authority | Adapter | What one file holds | Source format |
