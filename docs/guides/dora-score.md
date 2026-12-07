@@ -555,6 +555,41 @@ times the share of incidents tested before (`score.loop_closure_weight`
 and `score.loop_previously_tested_weight`). With no incident it is the
 share of findings closed.
 
+## Read the incidents
+
+Import the reports you sent to your authority, and link each incident to
+the test of its failure mode:
+
+```bash
+tumult incident import reports.json --format tumult --link test=db-failover
+```
+
+Then open **Incidents** in Krönika. The feed line at the top says whether
+the score reads the incidents, and when the last file came in. Each row is
+one incident: its stage, when it occurred, its loop and how many of its
+reports were late.
+
+![Incidents: one incident with its loop, links, reports and dates](../images/3.0/screenshots/incident-detail.png)
+
+Open an incident to see:
+
+- **Loop:** `closed` when every linked test passed after the incident was
+  over. `open` says why: no test is linked, or none passed since.
+- **Links:** a function opens the DORA page, a service and a test their
+  runs.
+- **Reports:** each report as you sent it, and a sentence for each late
+  one, as the incident rows give it.
+- **Dates:** when it occurred, was detected, classified, recovered and
+  resolved.
+
+A viewer reads the ids, stages, dates and links. An operator also reads
+the text of each report and the records of activities. The DORA page
+links the incident feed to this page.
+
+The Krönika demo imports one made-up incident, `DEMO-INC-1`. Its
+intermediate report is late, and the seed runs its linked test after it,
+so it shows as closed.
+
 ## Plan scenarios
 
 Delegated Regulation (EU) 2024/1774 names the scenarios that continuity

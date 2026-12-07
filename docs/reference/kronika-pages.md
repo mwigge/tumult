@@ -269,6 +269,8 @@ what evidence exists; it does not say that an entity complies. Read the
   the daily snapshots, and the function register in `org.yaml`.
 - **Download:** **Download B_06.01** in the reporting readiness panel saves
   the function register as RoI template B_06.01.
+- **Feeds:** each feed of the score, connected or not, with the reason.
+  The incident feed links the [Incidents](#incidents) page.
 - **API:** `GET /api/dora` (with `by=entity` or `by=org`),
   `GET /api/dora/{article}`, `GET /api/maturity`,
   `GET /api/roi/b_06.01.csv`.
@@ -320,6 +322,33 @@ is refused with 400.
   [`dr_tests`](../guides/analytics-guide.md#dr-tests), the planned manual
   exercises, and the DR test plans of the functions in `org.yaml`.
 - **API:** `GET /api/dr`.
+
+### Incidents
+
+Routes `/incidents` and `/incidents/{lei}/{ref}`. The major ICT-related
+incidents of a legal entity, from the reports it sent to its authority.
+`?lei=` picks the legal entity; with none, the page shows the first one of
+the register. Read
+[Read the incidents](../guides/dora-score.md#read-the-incidents).
+
+![Incidents: one incident with its loop, links, reports and dates](../images/3.0/screenshots/incident-detail.png)
+
+- **List:** the incident feed of the DORA score, with the last import.
+  Then one row per incident: its reference, stage, when it occurred, when
+  its last report was sent, its loop (`closed`, `open` or `not scored`),
+  the number of late reports and its links.
+- **Incident:** the loop and why, its links, each report as it was sent
+  with a sentence for each late one, and its dates by name.
+- **Links:** a function opens the DORA page, a service and a test the
+  Experiments page. A workload is not a link.
+- **Roles:** a viewer reads the ids, stages, dates and links, and the page
+  says so. An operator also reads the text of the reports and the records
+  of activities.
+- An empty list says whether no file was imported yet, or whether the last
+  import said there was no incident in its period.
+- **Evidence:** the incident tables of the lake, and the runs of the
+  linked tests.
+- **API:** `GET /api/incidents`, `GET /api/incidents/{lei}/{ref}`.
 
 ### Star Map
 
