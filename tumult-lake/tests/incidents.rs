@@ -10,8 +10,7 @@ use tumult_core::compliance::incidents::{
     parse, FieldValue, IncidentFile, LinkKind, Record, SourceFormat, Stage,
 };
 use tumult_lake::{
-    input_hash, ImportedIncident, IncidentImport, IncidentLink, IncidentOutcome, LinkChange,
-    Store,
+    input_hash, ImportedIncident, IncidentImport, IncidentLink, IncidentOutcome, LinkChange, Store,
 };
 
 const LEI: &str = "529900T8BM49AURSDO55";

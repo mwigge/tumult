@@ -662,9 +662,8 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/maturity", get(handlers::dora::maturity))
         .route(
             "/api/incidents/import",
-            post(handlers::incidents::import).layer(DefaultBodyLimit::max(
-                handlers::incidents::IMPORT_MAX_BYTES,
-            )),
+            post(handlers::incidents::import)
+                .layer(DefaultBodyLimit::max(handlers::incidents::IMPORT_MAX_BYTES)),
         )
         .route("/api/incidents", get(handlers::incidents::list))
         .route(

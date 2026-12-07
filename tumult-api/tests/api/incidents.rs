@@ -159,13 +159,17 @@ fn outcomes(answer: &Value) -> Vec<(String, String, String)> {
         .unwrap()
         .iter()
         .flat_map(|import| {
-            import["incidents"].as_array().unwrap().iter().map(|incident| {
-                (
-                    text(&import["lei"]),
-                    text(&incident["reference"]),
-                    text(&incident["outcome"]),
-                )
-            })
+            import["incidents"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|incident| {
+                    (
+                        text(&import["lei"]),
+                        text(&incident["reference"]),
+                        text(&incident["outcome"]),
+                    )
+                })
         })
         .collect()
 }
@@ -265,7 +269,12 @@ async fn the_same_file_imported_twice_says_duplicate_and_keeps_one_version() {
 #[tokio::test]
 async fn a_new_stage_of_a_kept_incident_says_updated() {
     let srv = registered().await;
-    let initial = imported(&srv.base, "format=fi-se-v2", fixture("fi-se-v2/initial.json")).await;
+    let initial = imported(
+        &srv.base,
+        "format=fi-se-v2",
+        fixture("fi-se-v2/initial.json"),
+    )
+    .await;
 
     let intermediate = imported(
         &srv.base,
@@ -349,10 +358,7 @@ async fn a_cssf_file_of_a_later_section_takes_the_lei_and_the_reference_of_the_r
     .await;
 
     assert_eq!(answer["source_format"], "cssf-dictir-v1");
-    assert_eq!(
-        outcomes(&answer),
-        [outcome(LEI, "INC-2026-042", "created")]
-    );
+    assert_eq!(outcomes(&answer), [outcome(LEI, "INC-2026-042", "created")]);
     let detail = read(&srv.base, &format!("/api/incidents/{LEI}/INC-2026-042")).await;
     assert_eq!(detail["incident"]["stage"], "final");
     assert_eq!(detail["incident"]["submitted_at"], "2026-03-30T14:12:05Z");
@@ -526,7 +532,10 @@ async fn a_file_of_up_to_four_mib_is_read_and_a_larger_one_is_refused_unread() {
     let (at_limit, read_answer) = import(&srv.base, "format=tumult", " ".repeat(limit)).await;
     let (over, refused) = import(&srv.base, "format=tumult", " ".repeat(limit + 1)).await;
 
-    assert_eq!(at_limit, 400, "read and refused by the parser: {read_answer}");
+    assert_eq!(
+        at_limit, 400,
+        "read and refused by the parser: {read_answer}"
+    );
     assert!(
         read_answer["error"]
             .as_str()
@@ -546,13 +555,8 @@ async fn a_viewer_reads_ids_stages_dates_and_links_and_an_operator_reads_the_tex
     let (viewer, _) = add_token(&srv, &viewer, "vicky").await;
     let (operator, _) = add_token(&srv, &operator, "olga").await;
 
-    let (refused, refusal) = import_as(
-        &srv.base,
-        Some(&viewer),
-        "format=tumult",
-        TUMULT_FILE,
-    )
-    .await;
+    let (refused, refusal) =
+        import_as(&srv.base, Some(&viewer), "format=tumult", TUMULT_FILE).await;
     let (status, answer) =
         import_as(&srv.base, Some(&operator), "format=tumult", TUMULT_FILE).await;
     assert_eq!(refused, 403, "{refusal}");

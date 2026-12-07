@@ -351,7 +351,10 @@ mod tests {
             required_role("DELETE", "/api/incidents/x/INC-1/links"),
             Role::Operator
         );
-        assert_eq!(required_role("DELETE", "/api/incidents/x/INC-1"), Role::Admin);
+        assert_eq!(
+            required_role("DELETE", "/api/incidents/x/INC-1"),
+            Role::Admin
+        );
     }
 
     #[test]
