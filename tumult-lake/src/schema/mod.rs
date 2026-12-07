@@ -145,6 +145,13 @@
 //! register version, the parameters hash and the requirement registry
 //! version a day was scored with, NULL on the rows stored before v28.
 //!
+//! v29 keeps the service level objectives a team defines, step 29 of
+//! `crate::migrate`: `slo_definitions`, every version of each SLO,
+//! `slo_daily`, the good and the valid events of an SLO on
+//! a day, `run_slo_impacts`, what a run did to each SLO it checked, and
+//! `nfr_verdicts.slo_id`, the SLO an objective came from, NULL on the rows
+//! stored before v29.
+//!
 //! The DDL is split by feature area: [`telemetry`] (v1), [`manual`] (v2/v8
 //! shape), [`analytics`] (v3), [`runs`] (v4–v7), [`auth`] (v6/v9),
 //! [`table_stakes`] (v10–v13), [`migrations`] (the versioned rebuilds).
@@ -174,7 +181,7 @@ pub(crate) use table_stakes::DDL as TABLE_STAKES_DDL;
 
 /// The schema version of this build: the number of the last step of
 /// `crate::migrate`.
-pub const CURRENT_SCHEMA_VERSION: i64 = 28;
+pub const CURRENT_SCHEMA_VERSION: i64 = 29;
 
 /// The full DDL, one batch per feature area, executed in order. All DDL is
 /// `IF NOT EXISTS`. Step 26 of `crate::migrate` runs it on a new lake and

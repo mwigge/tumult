@@ -444,6 +444,7 @@ column nfr_verdicts 9 margin DOUBLE NULL
 column nfr_verdicts 10 criticality VARCHAR NOT NULL
 column nfr_verdicts 11 recovered BOOLEAN NULL
 column nfr_verdicts 12 reason VARCHAR NULL
+column nfr_verdicts 13 slo_id VARCHAR NULL
 table perf_verdicts
 column perf_verdicts 1 target VARCHAR NOT NULL
 column perf_verdicts 2 probe VARCHAR NOT NULL
@@ -532,6 +533,14 @@ column run_schedules 10 last_run_at_ns BIGINT NULL
 column run_schedules 11 last_run_id VARCHAR NULL
 column run_schedules 12 created_by VARCHAR NULL
 column run_schedules 13 created_at_ns BIGINT NOT NULL
+table run_slo_impacts
+column run_slo_impacts 1 experiment_id VARCHAR NOT NULL
+column run_slo_impacts 2 slo_id VARCHAR NOT NULL
+column run_slo_impacts 3 bad_events BIGINT NULL
+column run_slo_impacts 4 budget_burned DOUBLE NULL
+column run_slo_impacts 5 downtime_seen_s DOUBLE NULL
+column run_slo_impacts 6 projected_downtime_s DOUBLE NULL
+column run_slo_impacts 7 rts_json VARCHAR NULL
 table runs
 column runs 1 id VARCHAR NOT NULL
 column runs 2 registry_id VARCHAR NOT NULL
@@ -572,6 +581,22 @@ column sessions 4 expires_at_ns BIGINT NOT NULL
 table sightings_backfill
 column sightings_backfill 1 done BOOLEAN NOT NULL
 column sightings_backfill 2 cursor_ns BIGINT NULL
+table slo_daily
+column slo_daily 1 slo_id VARCHAR NOT NULL
+column slo_daily 2 slo_version BIGINT NOT NULL
+column slo_daily 3 as_of DATE NOT NULL
+column slo_daily 4 environment VARCHAR NULL
+column slo_daily 5 good BIGINT NOT NULL
+column slo_daily 6 valid BIGINT NOT NULL
+column slo_daily 7 computed_at_ns BIGINT NOT NULL
+table slo_definitions
+column slo_definitions 1 slo_id VARCHAR NOT NULL
+column slo_definitions 2 version BIGINT NOT NULL
+column slo_definitions 3 status VARCHAR NOT NULL
+column slo_definitions 4 spec_json VARCHAR NOT NULL
+column slo_definitions 5 content_hash VARCHAR NOT NULL
+column slo_definitions 6 created_by VARCHAR NOT NULL
+column slo_definitions 7 created_at_ns BIGINT NOT NULL
 table spans
 column spans 1 ts_ns BIGINT NOT NULL
 column spans 2 trace_id VARCHAR NOT NULL
@@ -672,4 +697,4 @@ view entities_current | SELECT entity_key, environment, entity_type, entity_id, 
 view experiment_runs | SELECT s.experiment_id, any_value(s.experiment_name) AS experiment_name, min(s.ts_ns) AS started_at_ns, max((s.ts_ns + s.duration_ns)) AS ended_at_ns, max(s.duration_ns) AS duration_ns, any_value(lower(COALESCE(s.outcome_status, l.log_attrs['status']))) AS outcome_status, any_value(s.hypothesis_met) AS hypothesis_met FROM (run_roots AS s LEFT JOIN run_completions AS l ON ((s.experiment_id = l.experiment_id))) GROUP BY s.experiment_id
 view run_completions | SELECT ts_ns, log_attrs, log_attrs['experiment_id'] AS experiment_id FROM logs WHERE (body = 'experiment.completed') QUALIFY (row_number() OVER (PARTITION BY log_attrs['experiment_id'] ORDER BY ts_ns DESC) = 1)
 view run_roots | (SELECT s.ts_ns, s.trace_id, s.span_id, s.parent_span_id, s.span_name, s.span_kind, s.duration_ns, s.status_code, s.status_message, s.service_name, s.service_version, s.experiment_id, s.experiment_name, s.outcome_status, s.fault_type, s.fault_subtype, s.fault_severity, s.blast_radius, s.target_system, s.target_technology, s.target_environment, s.plugin_name, s.hypothesis_met, "nullif"(s.recovery_time_s, 0) AS recovery_time_s, s.span_attrs, s.resource_attrs, s.events, false AS journal_only FROM spans AS s WHERE (s.span_name = 'resilience.experiment')) UNION ALL (SELECT e.started_at_ns AS ts_ns, NULL AS trace_id, NULL AS span_id, NULL AS parent_span_id, 'resilience.experiment' AS span_name, 'Internal' AS span_kind, (e.ended_at_ns - e.started_at_ns) AS duration_ns, CASE WHEN ((lower(e.status) = 'completed')) THEN ('Ok') ELSE 'Error' END AS status_code, '' AS status_message, 'tumult' AS service_name, NULL AS service_version, e.experiment_id, e.title AS experiment_name, lower(e.status) AS outcome_status, NULL AS fault_type, NULL AS fault_subtype, NULL AS fault_severity, NULL AS blast_radius, json_extract_string(g.attrs, '$.target_system') AS target_system, json_extract_string(g.attrs, '$.target_technology') AS target_technology, json_extract_string(g.attrs, '$.target_environment') AS target_environment, NULL AS plugin_name, COALESCE(e.hypothesis_after_met, CASE WHEN ((NOT e.hypothesis_before_met)) THEN (false) ELSE NULL END) AS hypothesis_met, "nullif"(COALESCE(e.mttr_s, e.rto_measured_s), 0) AS recovery_time_s, NULL AS span_attrs, NULL AS resource_attrs, NULL AS events, true AS journal_only FROM (experiments AS e LEFT JOIN graph_nodes AS g ON ((g.id = ('run:' || e.experiment_id)))) WHERE (NOT EXISTS(SELECT 1 FROM spans AS r WHERE ((r.span_name = 'resilience.experiment') AND (r.experiment_id = e.experiment_id)))))
-schema_meta version 28
+schema_meta version 29
