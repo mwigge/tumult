@@ -786,6 +786,32 @@ mod tests {
     }
 
     #[test]
+    fn the_markdown_says_what_each_setting_does_to_an_open_retest() {
+        let said = |setting: &str| {
+            let mut v = answer();
+            v["retest"]["setting"] = serde_json::json!(setting);
+            let markdown = render_markdown(&GateResponse::from_value(&v).unwrap());
+            markdown
+                .lines()
+                .find(|line| line.starts_with("Setting "))
+                .unwrap_or_default()
+                .to_owned()
+        };
+        assert_eq!(
+            said("off"),
+            "Setting `off`: an open re-test leaves the verdict alone. State: asked."
+        );
+        assert_eq!(
+            said("warn"),
+            "Setting `warn`: an open re-test makes the verdict at least `warn`. State: asked."
+        );
+        assert_eq!(
+            said("fail"),
+            "Setting `fail`: an open re-test makes the verdict `fail`. State: asked."
+        );
+    }
+
+    #[test]
     fn an_answer_without_the_retest_and_dora_blocks_prints_none_of_them() {
         let resp = GateResponse::from_value(&serde_json::json!({
             "target": "database", "score": 87.5, "band": "good", "verdict": "pass",
