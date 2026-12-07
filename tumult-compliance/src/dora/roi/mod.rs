@@ -3,6 +3,8 @@
 //!
 //! [`codes`] holds the closed lists of template `B_06.01` (functions) and
 //! the types of ICT service of `B_02.02`, with the `eba_` codes a register
-//! file carries.
+//! file carries. [`check`] keeps the function register of `org.yaml`
+//! within them, so it holds only values an authority takes.
 
+pub mod check;
 pub mod codes;

@@ -45,6 +45,9 @@ functions:
   - id: cif-0001               # the ict.entity.id your telemetry carries
     name: Order processing
     tier: critical             # critical, important or other
+    licensed_activities: [payment-services]
+    impact: high               # low, medium, high or not_assessed
+    roi_code: F1               # its code in your register of information
     org_unit: platform/compute
     rto_s: 3600
     services: ["api-worker*", order-archive]
@@ -67,6 +70,26 @@ Take the line away and it comes back, with the same id.
 
 The profile picks the rows: under `simplified`, Art. 16 and Delegated
 Regulation 2024/1774 replace Arts. 5 to 15. An id looks like `cif-0042`.
+
+### Fields for the register of information
+
+Some fields of a function are columns of template B_06.01 of the
+register of information (RoI). `tumult org check` and `POST /api/org`
+check them against the lists of the EBA (data point model 4.0):
+
+| Field | What it takes | Check |
+|---|---|---|
+| `licensed_activities` | The EBA code of each activity, such as `eba_TA:x28` (payment services), or `payment-services` or `supporting-function` | Refused when the EBA list does not have it. A warning when Annex II does not list it for the `entity_type` of the legal entity |
+| `impact` | `low`, `medium`, `high` or `not_assessed` | Refused for any other word |
+| `reasons` | Why the function is critical or important | Refused above 300 characters. A warning above 255, the length in the EBA data model |
+| `roi_code` | The code of the function in your RoI tool: `F` and a number, such as `F1` | Refused in another form, when two functions of one legal entity have it, or when the function has more than one licensed activity |
+| `entity_type`, on a legal entity | The EBA type of entity: its code, such as `eba_CT:x599`, or its label, such as `Investment firms` | A warning when it is not an EBA type. Then the activities are not checked against Annex II |
+
+Two functions of one legal entity must not have both the same name and
+the same licensed activity: the RoI keys a function by them. A warning
+does not refuse the file. A retired function is not checked. The daemon
+still reads a file that fails one of these checks, so an older file keeps
+working.
 
 ## Coverage
 
