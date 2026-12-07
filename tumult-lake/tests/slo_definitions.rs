@@ -2,10 +2,16 @@
 //! version (schema v29). A save that changes an SLO or its status adds a
 //! version and keeps the versions before it. A definition read back is
 //! checked again as an SLO, so a stored row that breaks a rule is refused.
+//! A verdict on an objective can name the SLO it came from.
 
 #![cfg(feature = "duckdb")]
 
+use serde_json::json;
 use tumult_core::slo::SloDefinition;
+use tumult_core::types::{
+    ExperimentStatus, NfrCriticality, NfrKind, NfrOperator, NfrState, NfrVerdict, ObjectiveOutcome,
+};
+use tumult_lake::duckdb_store::sample_journal;
 use tumult_lake::lake::{committed_file, export, LakeConfig};
 use tumult_lake::{backup, SloStatus, Store, StoredSlo};
 
@@ -306,4 +312,47 @@ fn a_backup_and_the_portable_export_hold_the_slo_tables() {
         )
         .unwrap();
     assert_eq!(versions(&other, "orders-availability"), kept);
+}
+
+/// No objective of a run names an SLO yet, so a verdict this build stores
+/// names none.
+#[test]
+fn a_verdict_stored_by_this_build_names_no_slo() {
+    let (_dir, store) = fixture();
+    let mut journal = sample_journal("dr-1", ExperimentStatus::Completed);
+    journal.objectives = Some(ObjectiveOutcome {
+        rto_target_s: Some(900.0),
+        rpo_target_s: None,
+        rto_measured_s: Some(42.5),
+        rpo_measured_s: None,
+        verdicts: vec![NfrVerdict {
+            nfr_id: "rto".into(),
+            kind: NfrKind::Rto,
+            metric: "recovery.mttr_s".into(),
+            operator: NfrOperator::Lte,
+            threshold: 900.0,
+            observed: Some(42.5),
+            state: NfrState::Met,
+            margin: Some(857.5),
+            criticality: NfrCriticality::Blocking,
+            recovered: Some(true),
+            reason: None,
+        }],
+    });
+
+    store
+        .writer()
+        .unwrap()
+        .ingest_journal(&journal, None)
+        .unwrap();
+
+    let verdicts = store
+        .read_only()
+        .unwrap()
+        .query_json_rows("SELECT nfr_id, state, slo_id FROM nfr_verdicts")
+        .unwrap();
+    assert_eq!(
+        verdicts,
+        [json!({"nfr_id": "rto", "state": "met", "slo_id": null})]
+    );
 }
