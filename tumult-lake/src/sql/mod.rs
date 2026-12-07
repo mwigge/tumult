@@ -14,6 +14,7 @@ pub(crate) mod auth;
 pub(crate) mod entities;
 pub(crate) mod forecast;
 pub(crate) mod ict;
+pub(crate) mod incidents;
 pub(crate) mod manual;
 pub(crate) mod perf;
 pub(crate) mod reader;
@@ -40,6 +41,7 @@ fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         entities::sql_corpus(),
         forecast::sql_corpus(),
         ict::sql_corpus(),
+        incidents::sql_corpus(),
         manual::sql_corpus(),
         perf::sql_corpus(),
         reader::sql_corpus(),

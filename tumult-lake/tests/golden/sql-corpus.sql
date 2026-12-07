@@ -1080,6 +1080,66 @@ SELECT
     plan_id
 FROM judged;
 
+-- tumult-lake/src/schema/mod.rs:incidents::latest_view()
+CREATE OR REPLACE VIEW incident_latest AS
+WITH ranked AS (
+    SELECT
+        lei,
+        incident_ref,
+        stage,
+        submitted_at_ns,
+        fields_json,
+        records_json,
+        row_number() OVER (
+            PARTITION BY lei, incident_ref
+            ORDER BY
+                CASE stage WHEN 'initial' THEN 1 WHEN 'intermediate' THEN 2 WHEN 'final' THEN 3 WHEN 'reclassified' THEN 4 ELSE 0 END DESC,
+                submitted_at_ns DESC,
+                recorded_at_ns DESC,
+                rowid DESC
+        ) AS newness
+    FROM incident_versions
+),
+
+newest_fields AS (
+    SELECT
+        r.lei,
+        r.incident_ref,
+        f.key,
+        f.value
+    FROM ranked AS r, json_each(r.fields_json) AS f
+    QUALIFY
+        row_number() OVER (
+            PARTITION BY r.lei, r.incident_ref, f.key
+            ORDER BY r.newness
+        ) = 1
+),
+
+merged AS (
+    SELECT
+        lei,
+        incident_ref,
+        json_group_object(key, value) AS fields_json
+    FROM newest_fields
+    GROUP BY lei, incident_ref
+)
+
+SELECT
+    r.lei,
+    r.incident_ref,
+    arg_min(r.stage, r.newness) AS stage,
+    arg_min(r.stage, r.newness) != 'reclassified' AS major,
+    arg_min(r.submitted_at_ns, r.newness) AS submitted_at_ns,
+    count(*) AS versions,
+    coalesce(any_value(m.fields_json), '{}') AS fields_json,
+    coalesce(
+        arg_min(r.records_json, r.newness) FILTER (WHERE r.records_json != '[]'),
+        '[]'
+    ) AS records_json
+FROM ranked AS r
+LEFT JOIN merged AS m ON r.lei = m.lei AND r.incident_ref = m.incident_ref
+GROUP BY r.lei, r.incident_ref;
+
 -- tumult-lake/src/schema/mod.rs:run_completions_sql(Some(1_774_980_000_000_000_000))
 SELECT
     ts_ns,
@@ -1760,6 +1820,50 @@ CREATE TABLE IF NOT EXISTS run_slo_impacts (
 
 ALTER TABLE nfr_verdicts ADD COLUMN IF NOT EXISTS slo_id VARCHAR;
 
+-- tumult-lake/migrations/V30__incidents.sql
+-- DORA gap G8: the incidents a financial entity imports, from files of
+-- tumult.incidents/v1. Each import is kept, each report of an incident is a
+-- version, and each link of an incident to a function, service, workload
+-- or test is a row. Nothing is changed or deleted: the view incident_latest
+-- reads the newest version of each incident. No key and no index, like the
+-- other tables that receive writes. Each statement is IF NOT EXISTS, like
+-- the DDL of step 26.
+CREATE TABLE IF NOT EXISTS incident_imports (
+    import_id VARCHAR NOT NULL,
+    lei VARCHAR NOT NULL,
+    source_format VARCHAR NOT NULL,
+    file_sha256 VARCHAR NOT NULL,
+    period_from DATE NOT NULL,
+    period_to DATE NOT NULL,
+    imported_by VARCHAR NOT NULL,
+    imported_at_ns BIGINT NOT NULL,
+    incident_count BIGINT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS incident_versions (
+    lei VARCHAR NOT NULL,
+    incident_ref VARCHAR NOT NULL,
+    authority_ref VARCHAR,
+    stage VARCHAR NOT NULL,
+    submitted_at_ns BIGINT NOT NULL,
+    content_sha256 VARCHAR NOT NULL,
+    fields_json VARCHAR NOT NULL,
+    records_json VARCHAR NOT NULL,
+    source VARCHAR NOT NULL,
+    import_id VARCHAR NOT NULL,
+    recorded_at_ns BIGINT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS incident_links (
+    lei VARCHAR NOT NULL,
+    incident_ref VARCHAR NOT NULL,
+    kind VARCHAR NOT NULL,
+    target VARCHAR NOT NULL,
+    added_by VARCHAR NOT NULL,
+    added_at_ns BIGINT NOT NULL,
+    import_id VARCHAR
+);
+
 -- tumult-lake/src/sql/analytics.rs:EXPERIMENT_EXISTS
 SELECT count(*) FROM experiments WHERE experiment_id = ?;
 
@@ -2038,6 +2142,93 @@ DELETE FROM requirement_status_daily WHERE as_of < DATE '1970-01-01' + CAST(2040
 
 -- tumult-lake/src/sql/ict.rs:prune_maturity(20_400)
 DELETE FROM maturity_daily WHERE as_of < DATE '1970-01-01' + CAST(20400 AS INTEGER);
+
+-- tumult-lake/src/sql/incidents.rs:INSERT_IMPORT
+INSERT INTO incident_imports (
+    import_id, lei, source_format, file_sha256, period_from, period_to,
+    imported_by, imported_at_ns, incident_count
+)
+VALUES (?, ?, ?, ?, CAST(? AS DATE), CAST(? AS DATE), ?, ?, ?);
+
+-- tumult-lake/src/sql/incidents.rs:INCIDENT_KEPT
+SELECT count(*) > 0 FROM incident_versions
+WHERE lei = ? AND incident_ref = ?;
+
+-- tumult-lake/src/sql/incidents.rs:VERSION_KEPT
+SELECT count(*) > 0 FROM incident_versions
+WHERE lei = ? AND incident_ref = ? AND stage = ? AND content_sha256 = ?;
+
+-- tumult-lake/src/sql/incidents.rs:INSERT_VERSION
+INSERT INTO incident_versions (
+    lei, incident_ref, authority_ref, stage, submitted_at_ns, content_sha256,
+    fields_json, records_json, source, import_id, recorded_at_ns
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- tumult-lake/src/sql/incidents.rs:LINK_KEPT
+SELECT count(*) > 0 FROM incident_links
+WHERE lei = ? AND incident_ref = ? AND kind = ? AND target = ?;
+
+-- tumult-lake/src/sql/incidents.rs:INSERT_LINK
+INSERT INTO incident_links (
+    lei, incident_ref, kind, target, added_by, added_at_ns, import_id
+)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
+-- tumult-lake/src/sql/incidents.rs:IMPORTS
+SELECT
+    import_id,
+    source_format,
+    file_sha256,
+    CAST(period_from AS VARCHAR) AS period_from,
+    CAST(period_to AS VARCHAR) AS period_to,
+    imported_by,
+    imported_at_ns,
+    incident_count
+FROM incident_imports
+WHERE lei = ?
+ORDER BY imported_at_ns, rowid;
+
+-- tumult-lake/src/sql/incidents.rs:VERSIONS
+SELECT
+    incident_ref,
+    authority_ref,
+    stage,
+    submitted_at_ns,
+    content_sha256,
+    fields_json,
+    records_json,
+    source,
+    import_id,
+    recorded_at_ns
+FROM incident_versions
+WHERE lei = ?
+ORDER BY incident_ref, submitted_at_ns, recorded_at_ns, rowid;
+
+-- tumult-lake/src/sql/incidents.rs:LINKS
+SELECT
+    incident_ref,
+    kind,
+    target,
+    added_by,
+    added_at_ns,
+    import_id
+FROM incident_links
+WHERE lei = ?
+ORDER BY incident_ref, added_at_ns, rowid;
+
+-- tumult-lake/src/sql/incidents.rs:LATEST
+SELECT
+    incident_ref,
+    stage,
+    major,
+    submitted_at_ns,
+    versions,
+    fields_json,
+    records_json
+FROM incident_latest
+WHERE lei = ?
+ORDER BY incident_ref;
 
 -- tumult-lake/src/sql/manual.rs:INSERT_SIGNOFF
 INSERT INTO manual_signoffs (
@@ -4303,6 +4494,15 @@ SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR
 
 -- tumult-lake/src/lake.rs:fingerprint_sql(run_slo_impacts)
 SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'run_slo_impacts') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM run_slo_impacts t);
+
+-- tumult-lake/src/lake.rs:fingerprint_sql(incident_imports)
+SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'incident_imports') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM incident_imports t);
+
+-- tumult-lake/src/lake.rs:fingerprint_sql(incident_versions)
+SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'incident_versions') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM incident_versions t);
+
+-- tumult-lake/src/lake.rs:fingerprint_sql(incident_links)
+SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'incident_links') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM incident_links t);
 
 -- tumult-lake/src/lake.rs:fingerprint_sql(entity_versions)
 SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'entity_versions') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM entity_versions t);

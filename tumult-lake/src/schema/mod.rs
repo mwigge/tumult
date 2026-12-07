@@ -152,6 +152,12 @@
 //! `nfr_verdicts.slo_id`, the SLO an objective came from, NULL on the rows
 //! stored before v29.
 //!
+//! v30 keeps the incidents a financial entity imports (DORA gap G8),
+//! step 30 of `crate::migrate`: `incident_imports`, one row per import of
+//! a file, `incident_versions`, one row per report of an incident, and
+//! `incident_links`, what an incident touches. The view `incident_latest`
+//! ([`incidents`]) reads the newest version of each incident.
+//!
 //! The DDL is split by feature area: [`telemetry`] (v1), [`manual`] (v2/v8
 //! shape), [`analytics`] (v3), [`runs`] (v4–v7), [`auth`] (v6/v9),
 //! [`table_stakes`] (v10–v13), [`migrations`] (the versioned rebuilds).
@@ -164,6 +170,7 @@ mod dr;
 mod entities;
 mod forecast;
 mod ict;
+mod incidents;
 mod manual;
 mod migrations;
 mod objectives;
@@ -181,7 +188,7 @@ pub(crate) use table_stakes::DDL as TABLE_STAKES_DDL;
 
 /// The schema version of this build: the number of the last step of
 /// `crate::migrate`.
-pub const CURRENT_SCHEMA_VERSION: i64 = 29;
+pub const CURRENT_SCHEMA_VERSION: i64 = 30;
 
 /// The full DDL, one batch per feature area, executed in order. All DDL is
 /// `IF NOT EXISTS`. Step 26 of `crate::migrate` runs it on a new lake and
@@ -206,10 +213,11 @@ pub const CREATE_TABLES: &[&str] = &[
 
 /// The views, in the order they are created: the root of every run, the
 /// completion log of every run, the rollup of every run, the current
-/// state of every entity and the DR tests. CREATE OR REPLACE so existing
-/// databases pick up view changes on startup.
+/// state of every entity, the DR tests and the newest version of every
+/// incident. CREATE OR REPLACE so existing databases pick up view changes
+/// on startup.
 #[must_use]
-pub fn create_views() -> [String; 5] {
+pub fn create_views() -> [String; 6] {
     let dr_types = crate::dr::DEFAULT_DR_EXERCISE_TYPES.map(crate::ExerciseType::as_str);
     [
         run_roots_view(),
@@ -217,6 +225,7 @@ pub fn create_views() -> [String; 5] {
         experiment_runs_view(),
         entities::VIEW.to_string(),
         dr::dr_tests_view(&dr_types),
+        incidents::latest_view(),
     ]
 }
 
@@ -680,6 +689,7 @@ pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         experiment_runs_view(),
         entities::VIEW,
         dr::dr_tests_view(&dr_types),
+        incidents::latest_view(),
     ];
     let listed: Vec<&str> = views.iter().map(|view| view.sql.as_str()).collect();
     assert_eq!(listed, create_views(), "the corpus lists every view");

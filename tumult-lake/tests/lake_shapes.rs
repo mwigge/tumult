@@ -339,7 +339,8 @@ fn assert_upgrades_to_a_fresh_lake(name: &str) {
             "26 converge to v26",
             "27 break glass default",
             "28 score input history",
-            "29 service level objectives"
+            "29 service level objectives",
+            "30 incidents"
         ],
         "the steps the open of the shape {name} ran"
     );

@@ -75,6 +75,8 @@ mod forecast;
 #[cfg(feature = "duckdb")]
 mod ict;
 #[cfg(feature = "duckdb")]
+mod incidents;
+#[cfg(feature = "duckdb")]
 mod instance;
 #[cfg(feature = "duckdb")]
 pub mod lake;
@@ -145,6 +147,11 @@ pub use forecast::{
 pub use ict::{
     input_hash, is_critical_or_important, IctFunction, IctFunctionService, IctLegalEntity,
     IctRegister, MaturityDailyRow, PlannedTest, RequirementStatusRow, ScoreInputs,
+};
+#[cfg(feature = "duckdb")]
+pub use incidents::{
+    ImportedIncident, IncidentImport, IncidentLink, IncidentOutcome, IncidentVersion,
+    LatestIncident, StoredImport,
 };
 #[cfg(feature = "duckdb")]
 pub use lake_lock::{lock_path, LakeInUse, LakeLock, LockError};

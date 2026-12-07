@@ -12,6 +12,7 @@ mod eli;
 mod evidence;
 mod framework;
 mod ids;
+pub mod incidents;
 mod refs;
 mod requirements;
 mod scenarios;

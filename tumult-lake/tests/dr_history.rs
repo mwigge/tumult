@@ -312,8 +312,8 @@ fn evidence_ids(rows: &[Value]) -> Vec<&str> {
 }
 
 #[test]
-fn the_schema_is_at_version_29() {
-    assert_eq!(CURRENT_SCHEMA_VERSION, 29);
+fn the_schema_is_at_version_30() {
+    assert_eq!(CURRENT_SCHEMA_VERSION, 30);
 }
 
 #[test]

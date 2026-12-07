@@ -88,4 +88,4 @@ param_regex = (?<![:\w\x5c])(?:\$(?P<param_name>\d+)|(?P<param_name>\?))
 # names of the schema (`value`, `name`, `version`) and column aliases that
 # are keys of the API, since a reader reads each row as JSON by its names.
 # Renaming one would break a stored lake or a client of the API.
-ignore_words = first, last, name, point, server, system, target, type, value, version
+ignore_words = first, last, name, point, server, stage, system, target, type, value, version
