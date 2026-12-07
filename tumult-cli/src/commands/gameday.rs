@@ -93,17 +93,25 @@ fn load_option_error(error: tumult_core::types::LoadSpecError) -> anyhow::Error 
 const GAMEDAY_WAYS_OUT: &str = "pass --force to overwrite";
 
 /// Runs a `GameDay` — executes all experiments under shared load. The
-/// journal of an earlier run is replaced only when `force` is set.
+/// journal of an earlier run is replaced only when `force` is set. With
+/// `auto_ingest`, each run of the day is stored as `tumult run` stores its
+/// run.
 ///
 /// # Errors
 ///
 /// Returns an error if the `GameDay` file cannot be read, parsed, or experiments fail,
 /// if the journal of an earlier run is there without `force`,
-/// and when the game day score is below
-/// [`ResilienceScore::SCORE_BAR`](tumult_core::types::ResilienceScore::SCORE_BAR).
+/// if the lake its runs would go into has another writer,
+/// when the game day score is below
+/// [`ResilienceScore::SCORE_BAR`](tumult_core::types::ResilienceScore::SCORE_BAR),
+/// and when a run that was meant to be stored was not.
 #[allow(clippy::too_many_lines)] // GameDay orchestration spans load setup, multi-experiment execution, and scoring summary
 #[must_use = "callers must handle gameday run errors"]
-pub fn cmd_gameday_run(gameday_path: &std::path::Path, force: bool) -> Result<()> {
+pub async fn cmd_gameday_run(
+    gameday_path: &std::path::Path,
+    force: bool,
+    auto_ingest: bool,
+) -> Result<()> {
     use tumult_core::controls::{ControlRegistry, ProviderControl};
     use tumult_core::engine::{
         apply_template_vars, build_config_env, build_secret_env, flatten_secrets, parse_experiment,
@@ -214,6 +222,10 @@ pub fn cmd_gameday_run(gameday_path: &std::path::Path, force: bool) -> Result<()
         load_executor: None,
     };
 
+    // One writer per lake, as for `tumult run`: a day whose runs would go
+    // into a lake that has a writer stops here, before its first fault.
+    super::run::refuse_a_held_lake(auto_ingest)?;
+
     // The journal is reserved before the first experiment runs, at the
     // path `gameday analyze` reads: the rule of the core refuses one that
     // is already there unless --force was given, and a path that cannot
@@ -289,12 +301,40 @@ pub fn cmd_gameday_run(gameday_path: &std::path::Path, force: bool) -> Result<()
         .map_err(|error| super::run::existing_journal_error(error, GAMEDAY_WAYS_OUT))?;
     crate::outln!("\nJournal: {}", journal_path.display());
 
+    // Each run of the day is stored as `tumult run` stores its run. A run
+    // that was meant to be stored and was not fails the day once its score
+    // is checked.
+    let not_stored = if auto_ingest {
+        store_the_runs(&journal, &experiments, &journal_path).await
+    } else {
+        None
+    };
+
     // Exit with non-zero if the game day did not reach its score
     if !journal.resilience_score.reaches_bar() {
         return Err(BelowTheBar(journal.resilience_score.bar_text()).into());
     }
+    if let Some(not_stored) = not_stored {
+        return Err(not_stored.into());
+    }
 
     Ok(())
+}
+
+/// Stores each run of `journal` with its definition, the experiment at the
+/// same place in `experiments`, as `tumult run` stores its run. Each run
+/// that was not stored is said on stderr; the first one is returned.
+async fn store_the_runs(
+    journal: &tumult_core::types::GameDayJournal,
+    experiments: &[tumult_core::types::Experiment],
+    journal_path: &std::path::Path,
+) -> Option<super::NotStored> {
+    let mut first = None;
+    for (run, experiment) in journal.experiment_journals.iter().zip(experiments) {
+        let not_stored = super::run::store_the_run(run, experiment, journal_path).await;
+        first = first.or(not_stored);
+    }
+    first
 }
 
 /// The journal of a `GameDay`: `path` itself when it names a journal
@@ -385,8 +425,8 @@ mod tests {
 
     /// A game day that maps an experiment to a DORA id the registry does
     /// not know is refused before any experiment is read or run.
-    #[test]
-    fn gameday_run_refuses_an_unknown_dora_id_before_anything_runs() {
+    #[tokio::test]
+    async fn gameday_run_refuses_an_unknown_dora_id_before_anything_runs() {
         let dir = tempfile::TempDir::new().unwrap();
         let gameday_path = dir.path().join("ids.gameday.toon");
         std::fs::write(
@@ -395,7 +435,9 @@ mod tests {
              experiments[1]:\n  - path: missing.toon\n    compliance_maps[1]: Art. 99\n",
         )
         .unwrap();
-        let err = cmd_gameday_run(&gameday_path, false).unwrap_err();
+        let err = cmd_gameday_run(&gameday_path, false, false)
+            .await
+            .unwrap_err();
         let message = format!("{err:#}");
         assert!(
             message.contains(
@@ -459,7 +501,7 @@ method[1]:
         )
         .unwrap();
 
-        cmd_gameday_run(&gameday_path, false).unwrap();
+        cmd_gameday_run(&gameday_path, false, false).await.unwrap();
 
         // The resolved config reached the method subprocess as TUMULT_CONFIG_*.
         let journal = std::fs::read_to_string(gameday_path.with_extension("journal.toon")).unwrap();
