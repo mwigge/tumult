@@ -81,7 +81,8 @@ flowchart LR
   Art. 26), and an incident response test at least once every 12 months
   (PCI DSS Req. 12.10.2).
 - **Load.** In this mapping, only DORA Art. 25 names performance testing,
-  so load tests count for DORA alone.
+  so load tests count for DORA alone. The DORA score also reads them for
+  capacity and performance management, Art. 9 of RTS 2024/1774.
 - **Security tests.** DORA Art. 26 asks for threat-led penetration tests,
   and PCI DSS Req. 11.4 and 11.4.5 for penetration and segmentation tests.
   A Tumult run is none of these.
