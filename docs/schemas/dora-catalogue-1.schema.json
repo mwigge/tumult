@@ -1,0 +1,278 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tumult.rs/schemas/dora-catalogue-1.schema.json",
+  "title": "Tumult DORA catalogue, version 1",
+  "description": "The DORA requirement registry of Tumult as one document: each row with its fields and its links to the law, the acts and articles it reads, the plan scenarios of RTS 2024/1774, the test types of Art. 25(1) and the older ids of rows. The titles are the house reading of each paragraph, not the text of the law.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "version",
+    "disclaimer",
+    "acts",
+    "articles",
+    "requirements",
+    "scenarios",
+    "test_types",
+    "old_ids"
+  ],
+  "properties": {
+    "$schema": {
+      "description": "Where this schema is published.",
+      "const": "https://tumult.rs/schemas/dora-catalogue-1.schema.json"
+    },
+    "version": {
+      "description": "The version of the registry, such as 2026.12.1. It goes up on any change of a row.",
+      "type": "string",
+      "pattern": "^[0-9]{4}\\.[0-9]{1,2}(\\.[0-9]+)?$"
+    },
+    "disclaimer": {
+      "description": "What the evidence of Tumult is and is not.",
+      "$ref": "#/$defs/text"
+    },
+    "acts": {
+      "description": "The acts of EU law that Tumult reads.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/act" }
+    },
+    "articles": {
+      "description": "The article keys the rows are grouped under, in display order. The key rts1774 holds the rows of RTS 2024/1774.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/article" }
+    },
+    "requirements": {
+      "description": "The rows of the registry, in display order.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/requirement" }
+    },
+    "scenarios": {
+      "description": "The plan scenarios of RTS 2024/1774 that a run or a record can name.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/scenario" }
+    },
+    "test_types": {
+      "description": "The twelve test types of DORA Art. 25(1), with the run kinds and exercise types that are evidence of each.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/test_type" }
+    },
+    "old_ids": {
+      "description": "Ids of rows in earlier versions of the registry, each with the id of the same row today.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/old_id" }
+    }
+  },
+  "$defs": {
+    "text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "key": {
+      "description": "A lower-case name, such as dora or power_outage.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "article_key": {
+      "description": "The number of a DORA article, such as 24, or the key of an act whose rows form one group, such as rts1774.",
+      "type": "string",
+      "pattern": "^([1-9][0-9]*|[a-z][a-z0-9]*)$"
+    },
+    "row_id": {
+      "description": "A registry id: the act, .art and the article, then an optional paragraph, then an optional point or sub and a subparagraph, as in dora.art11.6.a.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*\\.art[1-9][0-9]*(\\.[1-9][0-9]*(\\.([a-z]|sub[1-9][0-9]*))?)?$"
+    },
+    "act": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "short_name", "title", "celex", "eli", "eur_lex_eli", "text_url"],
+      "properties": {
+        "key": { "description": "The key a row id starts with.", "$ref": "#/$defs/key" },
+        "short_name": { "description": "Such as DORA or RTS 2024/1774.", "$ref": "#/$defs/text" },
+        "title": { "description": "The act and what it is about.", "$ref": "#/$defs/text" },
+        "celex": {
+          "description": "The CELEX number.",
+          "type": "string",
+          "pattern": "^[0-9]{5}[A-Z][0-9]{4}$"
+        },
+        "eli": {
+          "description": "The canonical ELI of the act.",
+          "type": "string",
+          "pattern": "^http://data\\.europa\\.eu/eli/[a-z_]+/[0-9]{4}/[0-9]+/oj$"
+        },
+        "eur_lex_eli": {
+          "description": "The ELI of the act on EUR-Lex.",
+          "type": "string",
+          "pattern": "^https://eur-lex\\.europa\\.eu/eli/[a-z_]+/[0-9]{4}/[0-9]+/oj$"
+        },
+        "text_url": {
+          "description": "The text of the act as published in the Official Journal, in English.",
+          "type": "string",
+          "pattern": "^https://eur-lex\\.europa\\.eu/legal-content/EN/TXT/HTML/\\?uri=CELEX:[0-9]{5}[A-Z][0-9]{4}$"
+        }
+      }
+    },
+    "article": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "title"],
+      "properties": {
+        "key": { "$ref": "#/$defs/article_key" },
+        "title": { "$ref": "#/$defs/text" }
+      }
+    },
+    "requirement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "act",
+        "article",
+        "cite",
+        "title",
+        "weight",
+        "evidence",
+        "window_days",
+        "scope",
+        "scope_basis",
+        "micro_periodic",
+        "strength",
+        "profiles",
+        "micro",
+        "flag",
+        "selector",
+        "article_eli",
+        "paragraph_url"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/row_id" },
+        "act": { "description": "The key of the act.", "$ref": "#/$defs/key" },
+        "article": { "description": "The article key the row is grouped under.", "$ref": "#/$defs/article_key" },
+        "cite": { "description": "Such as Art. 24(6).", "$ref": "#/$defs/text" },
+        "title": { "description": "What the row checks, in the words of the house.", "$ref": "#/$defs/text" },
+        "weight": { "description": "1 minor, 2 normal, 3 core, 5 gating.", "enum": [1, 2, 3, 5] },
+        "evidence": { "description": "The class of evidence the row is observed through.", "enum": ["test", "telemetry", "manual", "incident"] },
+        "window_days": { "description": "Days in which evidence counts at full freshness.", "type": "integer", "minimum": 1 },
+        "scope": { "description": "The functions the row binds.", "enum": ["all", "critical,important"] },
+        "scope_basis": { "description": "Whether the provision or the house draws that boundary.", "enum": ["regulation", "house"] },
+        "micro_periodic": { "description": "A microenterprise has no fixed interval for the row.", "type": "boolean" },
+        "strength": { "description": "The strength cap of automated evidence for the row.", "enum": ["direct", "supporting", "indirect"] },
+        "profiles": { "description": "The frameworks the row applies to.", "enum": ["full", "simplified", "any"] },
+        "micro": { "description": "How the microenterprise flag changes the row.", "enum": ["any", "exempt", "only"] },
+        "flag": { "description": "The sector or designation flag the row needs.", "enum": ["none", "csd", "ccp", "csd_or_ccp", "tlpt_designated"] },
+        "selector": { "$ref": "#/$defs/selector" },
+        "help": { "description": "A note for the reader of the row.", "$ref": "#/$defs/text" },
+        "article_eli": {
+          "description": "The ELI of the article on EUR-Lex.",
+          "type": "string",
+          "pattern": "^https://eur-lex\\.europa\\.eu/eli/[a-z_]+/[0-9]{4}/[0-9]+/art_[1-9][0-9]*/oj$"
+        },
+        "paragraph_url": {
+          "description": "The text of the act at the anchor of the paragraph, or of the article when the row names no paragraph.",
+          "type": "string",
+          "pattern": "^https://eur-lex\\.europa\\.eu/legal-content/EN/TXT/HTML/\\?uri=CELEX:[0-9]{5}[A-Z][0-9]{4}#([0-9]{3}\\.[0-9]{3}|art_[1-9][0-9]*)$"
+        }
+      }
+    },
+    "selector": {
+      "description": "How evidence of the row is chosen. The selector is the house reading of what evidences the paragraph.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "enum": [
+            "run",
+            "restore",
+            "disciplines",
+            "remediation",
+            "recovery_met",
+            "recovery_point",
+            "exercise",
+            "attestation",
+            "function_assessed",
+            "programme",
+            "plan_executed",
+            "telemetry",
+            "topology",
+            "feed",
+            "scenarios"
+          ]
+        },
+        "kinds": {
+          "description": "The run kinds that count. An empty list counts every kind.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/key" }
+        },
+        "types": {
+          "description": "The manual exercise types that count.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/key" }
+        },
+        "cited": { "description": "The record must also cite the row.", "type": "boolean" },
+        "feed": { "description": "The feed whose connection decides whether the row is observable.", "enum": ["incident", "slo", "register"] },
+        "min": { "description": "The least number of run kinds in the window.", "type": "integer", "minimum": 1 }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "enum": ["run", "restore"] } } },
+          "then": { "required": ["kinds"] }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "disciplines" } } },
+          "then": { "required": ["min"] }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "exercise" } } },
+          "then": { "required": ["types", "cited"] }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "feed" } } },
+          "then": { "required": ["feed"] }
+        }
+      ]
+    },
+    "scenario": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "cite", "rows", "micro_exempt"],
+      "properties": {
+        "id": { "$ref": "#/$defs/key" },
+        "title": { "$ref": "#/$defs/text" },
+        "cite": { "description": "Where the RTS names the scenario.", "$ref": "#/$defs/text" },
+        "rows": {
+          "description": "The rows that need a test of the scenario.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/row_id" }
+        },
+        "micro_exempt": { "description": "A microenterprise under the full framework need not test it.", "type": "boolean" }
+      }
+    },
+    "test_type": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "run_kinds", "exercise_types"],
+      "properties": {
+        "id": { "$ref": "#/$defs/key" },
+        "title": { "description": "The words of the regulation.", "$ref": "#/$defs/text" },
+        "run_kinds": { "description": "Run kinds that are evidence of the type.", "type": "array", "items": { "$ref": "#/$defs/key" } },
+        "exercise_types": { "description": "Manual exercise types that are evidence of the type. Both lists empty: other tools test the type.", "type": "array", "items": { "$ref": "#/$defs/key" } }
+      }
+    },
+    "old_id": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["old", "id"],
+      "properties": {
+        "old": { "description": "The id as an earlier registry wrote it.", "$ref": "#/$defs/text" },
+        "id": { "description": "The id of the same row today.", "$ref": "#/$defs/row_id" }
+      }
+    }
+  }
+}
