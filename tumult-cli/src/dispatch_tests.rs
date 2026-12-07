@@ -649,8 +649,10 @@ async fn dispatch_agentic_live_paths_validate_scenario_names() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn dispatch_gameday_create_run_analyze() {
-    let _env = EnvGuard::lock();
+    let mut env = EnvGuard::lock();
     let dir = TempDir::new().unwrap();
+    // A GameDay run stores its runs, so it must write a temp lake.
+    let db = use_temp_store(&mut env, dir.path());
     write_experiment(dir.path());
     let _cwd = CwdGuard::enter(dir.path());
 
@@ -674,6 +676,7 @@ async fn dispatch_gameday_create_run_analyze() {
         .unwrap();
     let journal = gameday.with_extension("journal.toon");
     assert!(journal.exists());
+    assert!(db.exists(), "the run went to the temp lake");
 
     // Analyze renders the completed journal.
     run_argv(&["tumult", "gameday", "analyze", gameday.to_str().unwrap()])
