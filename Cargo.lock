@@ -8281,6 +8281,7 @@ dependencies = [
 name = "tumult-compliance"
 version = "3.0.9"
 dependencies = [
+ "chrono",
  "jsonschema",
  "opentelemetry-proto",
  "opentelemetry_sdk",

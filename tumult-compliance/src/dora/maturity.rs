@@ -28,6 +28,7 @@ use tumult_core::compliance::{requirement_id, Requirement, CORE_WEIGHT_MIN, GATI
 use tumult_core::types::discipline;
 
 use super::coverage::{recovery_met, CellState, Ctx, Matrix};
+use super::incident;
 use super::model::{
     day_of, format_day, Evidence, Function, IncidentFeed, Service, Slo, SloCriticality, SloFeed,
 };
@@ -527,10 +528,17 @@ fn loop_pillar(matrix: &Matrix<'_>, scope: Scope) -> Pillar {
             findings.insert(finding.id.as_str(), closed);
         }
     }
+    let evidence = &ctx.inputs.evidence;
     let value = loop_closure(
         scoped.len(),
-        scoped.iter().filter(|i| i.closed).count(),
-        scoped.iter().filter(|i| i.previously_tested).count(),
+        scoped
+            .iter()
+            .filter(|i| incident::closed(i, evidence, as_of_ns))
+            .count(),
+        scoped
+            .iter()
+            .filter(|i| incident::previously_tested(i, evidence))
+            .count(),
         findings.len(),
         findings.values().filter(|closed| **closed).count(),
         ctx.params,

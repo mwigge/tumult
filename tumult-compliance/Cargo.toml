@@ -16,6 +16,8 @@ serde_json.workspace = true
 serde_yaml.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+# The deadline of a final incident report is a calendar month away.
+chrono.workspace = true
 # v5: the ids of the OSCAL exports are the same on every build.
 uuid = { workspace = true, features = ["v5"] }
 

@@ -200,6 +200,7 @@
             "telemetry",
             "topology",
             "feed",
+            "incident",
             "scenarios",
             "load",
             "after_change"
@@ -218,7 +219,11 @@
         },
         "cited": { "description": "The record must also cite the row.", "type": "boolean" },
         "feed": { "description": "The feed whose connection decides whether the row is observable.", "enum": ["incident", "slo", "register"] },
-        "min": { "description": "The least number of run kinds in the window.", "type": "integer", "minimum": 1 }
+        "min": { "description": "The least number of run kinds in the window.", "type": "integer", "minimum": 1 },
+        "fact": {
+          "description": "What the row reads of each imported incident. A report takes the name of its type of submission (ITS 2025/302 field 1.1).",
+          "enum": ["records", "lessons", "classified", "initial_notification", "intermediate_report", "final_report"]
+        }
       },
       "allOf": [
         {
@@ -236,6 +241,10 @@
         {
           "if": { "properties": { "kind": { "const": "feed" } } },
           "then": { "required": ["feed"] }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "incident" } } },
+          "then": { "required": ["fact"] }
         }
       ]
     },

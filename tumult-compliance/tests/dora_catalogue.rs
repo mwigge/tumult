@@ -353,6 +353,38 @@ fn the_json_catalogue_writes_each_selector_with_its_parameters() {
         selector("rts1774.art17.2"),
         json!({"kind": "after_change", "kinds": ["performance", "chaos"]})
     );
+    assert_eq!(
+        selector("dora.art11.8"),
+        json!({"kind": "incident", "fact": "records"})
+    );
+    assert_eq!(
+        selector("dora.art19.4.a"),
+        json!({"kind": "incident", "fact": "initial_notification"})
+    );
+}
+
+#[test]
+fn an_incident_row_names_the_fact_it_reads_in_its_assessment_method() {
+    let doc = catalog();
+    let method = |id: &str| {
+        let control = control(&doc, id);
+        let methods = parts_named(&control.parts, "assessment-method");
+        assert_eq!(methods.len(), 1, "{id}");
+        let part = methods[0];
+        let fact = prop(&part.props, Some(TUMULT_NS), "fact").map(str::to_owned);
+        let selector = prop(&part.props, Some(TUMULT_NS), "selector").map(str::to_owned);
+        (selector, fact, part.prose.clone().unwrap_or_default())
+    };
+    let (selector, fact, prose) = method("dora.art13.3");
+    assert_eq!(selector.as_deref(), Some("incident"));
+    assert_eq!(fact.as_deref(), Some("lessons"));
+    assert!(prose.contains("field 4.6"), "{prose}");
+    let (_, fact, prose) = method("dora.art19.4.c");
+    assert_eq!(fact.as_deref(), Some("final_report"));
+    assert!(
+        prose.contains("one month after the last intermediate report"),
+        "{prose}"
+    );
 }
 
 #[test]
@@ -369,13 +401,16 @@ fn the_json_catalogue_passes_its_json_schema() {
 fn the_catalogue_schema_refuses_a_document_that_breaks_its_shape() {
     let schema = catalogue_schema();
     let good = value(&tumult_catalogue());
-    let broken: [Break; 5] = [
+    let broken: [Break; 6] = [
         ("a field it does not know", |d| d["extra"] = json!(1)),
         ("a weight that is no weight", |d| {
             d["requirements"][0]["weight"] = json!(4);
         }),
         ("a run selector with no kinds", |d| {
             d["requirements"][0]["selector"] = json!({"kind": "run"});
+        }),
+        ("an incident selector with no fact", |d| {
+            d["requirements"][0]["selector"] = json!({"kind": "incident"});
         }),
         ("a row id in another form", |d| {
             d["requirements"][0]["id"] = json!("DORA Art. 5(2)");

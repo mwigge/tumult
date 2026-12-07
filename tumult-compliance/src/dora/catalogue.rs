@@ -117,6 +117,9 @@ pub struct Selector {
     pub feed: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min: Option<usize>,
+    /// What the row reads of each imported incident.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fact: Option<String>,
 }
 
 /// A plan scenario of RTS 2024/1774.
@@ -282,6 +285,7 @@ fn named(kind: &str) -> Selector {
         cited: None,
         feed: None,
         min: None,
+        fact: None,
     }
 }
 
@@ -317,6 +321,10 @@ fn selector(selector: &registry::Selector) -> Selector {
         S::Feed(feed) => Selector {
             feed: Some(feed.as_str().to_owned()),
             ..named("feed")
+        },
+        S::Incident(fact) => Selector {
+            fact: Some(fact.as_str().to_owned()),
+            ..named("incident")
         },
         S::Scenarios => named("scenarios"),
         S::Load => named("load"),

@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use tumult_core::compliance::EntityProfile;
+use tumult_core::compliance::{EntityProfile, IncidentFact};
 
 use super::change::Changes;
 use super::params::HouseParams;
@@ -435,20 +435,63 @@ pub enum SloFeed {
     Connected { slos: Vec<Slo>, history_days: u32 },
 }
 
-/// One major incident from the incident register.
+/// One incident the legal entity reported to its competent authority, as
+/// its imported reports give it. Whether it is closed, and whether its
+/// failure mode was tested before, the score derives from its tests and
+/// the evidence ([`super::incident`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Incident {
+    /// The reference the entity gave the incident (field 2.1).
     pub id: String,
     /// Functions affected; none means the whole legal entity.
     pub functions: Vec<String>,
+    /// When the incident occurred.
     pub at_ns: i64,
-    /// Requirement ids the handling of this incident satisfied
-    /// (classification, the three reports, the review).
-    pub satisfied: Vec<String>,
-    /// Review done and every test action verified by a passing run.
-    pub closed: bool,
-    /// The failure mode had been tested before the incident.
-    pub previously_tested: bool,
+    /// When the incident was over, as its reports tell. A test closes the
+    /// incident only with a pass after this time.
+    pub ended_ns: i64,
+    /// The experiments linked to the incident, the tests of its failure
+    /// mode. An incident with none never closes.
+    pub tests: Vec<String>,
+    /// What the incident rows ask of the incident, one obligation a fact.
+    /// A fact with no obligation is not asked of it: the reports of
+    /// Art. 19(4) of an incident reclassified as non-major.
+    pub obligations: Vec<Obligation>,
+}
+
+impl Incident {
+    /// What the incident rows ask of the incident about `fact`.
+    #[must_use]
+    pub fn obligation(&self, fact: IncidentFact) -> Option<&Obligation> {
+        self.obligations.iter().find(|o| o.fact == fact)
+    }
+}
+
+/// One fact an incident row asks of an incident, when the row asks it,
+/// and when the reports of the incident first showed it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Obligation {
+    pub fact: IncidentFact,
+    /// When the fact falls due: the deadline of a report of Art. 19(4).
+    /// `None` for a fact asked from the time of the incident.
+    pub due_ns: Option<i64>,
+    /// When the reports first showed the fact; `None` while they do not.
+    pub met_ns: Option<i64>,
+}
+
+impl Obligation {
+    /// Whether the reports showed the fact by `as_of_ns`.
+    #[must_use]
+    pub fn met(&self, as_of_ns: i64) -> bool {
+        self.met_ns.is_some_and(|met| met <= as_of_ns)
+    }
+
+    /// Whether the row asks the fact at `as_of_ns`: a fact with no
+    /// deadline at once, a report once it falls due or is submitted.
+    #[must_use]
+    pub fn asked(&self, as_of_ns: i64) -> bool {
+        self.due_ns.is_none_or(|due| due <= as_of_ns) || self.met(as_of_ns)
+    }
 }
 
 /// The incident register feed.

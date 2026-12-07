@@ -19,12 +19,13 @@
 use std::collections::BTreeMap;
 
 use tumult_core::compliance::{
-    applicable, required_by, requirement_id, EvidenceStrength, Feed, Requirement, Scenario,
-    Selector, ARTICLES, REQUIREMENTS,
+    applicable, required_by, requirement_id, EvidenceStrength, Feed, IncidentFact, Requirement,
+    Scenario, Selector, ARTICLES, REQUIREMENTS,
 };
 use tumult_core::types::{canonical_kind, discipline};
 
 use super::change::{self, Retest, RetestState};
+use super::incident;
 use super::model::{
     day_of, format_day, Evidence, Function, IncidentFeed, Inputs, LoadFacts, Outcome, SloFeed,
     Source,
@@ -733,7 +734,10 @@ impl<'a> Ctx<'a> {
             Selector::Scenarios => self.scenario_rows(req, id, as_of_ns),
             Selector::Load => self.load_rows(req, id, as_of_ns),
             Selector::AfterChange { kinds } => self.after_change_rows(req, id, kinds, as_of_ns),
-            Selector::Telemetry | Selector::Topology | Selector::Feed(_) => Vec::new(),
+            Selector::Telemetry
+            | Selector::Topology
+            | Selector::Feed(_)
+            | Selector::Incident(_) => Vec::new(),
         };
         rows.sort_by(|a, b| {
             if better(a, b) {
@@ -773,7 +777,7 @@ impl<'a> Ctx<'a> {
             Selector::PlanExecuted => self.plan_executed(req, function, as_of_ns),
             Selector::Telemetry => self.telemetry(req, id, as_of_ns),
             Selector::Topology => self.topology(id, as_of_ns),
-            Selector::Feed(Feed::Incident) => self.incident_feed(req, id, as_of_ns),
+            Selector::Incident(fact) => self.incident_feed(req, fact, id, as_of_ns),
             Selector::Feed(Feed::Slo) => self.slo_feed(id),
             Selector::Feed(Feed::Register) => self.register_feed(req, as_of_ns),
             Selector::Scenarios => self.scenarios(req, id, as_of_ns),
@@ -1012,24 +1016,39 @@ impl<'a> Ctx<'a> {
         Cell::value(seen as f64 / services.len() as f64)
     }
 
-    fn incident_feed(&self, req: &Requirement, function: &str, as_of_ns: i64) -> Cell<'a> {
+    /// The share of the incidents of the function in the window that show
+    /// `fact`, among those the row asks it of. How late a report was is
+    /// said in the reason, never scored.
+    fn incident_feed(
+        &self,
+        req: &Requirement,
+        fact: IncidentFact,
+        function: &str,
+        as_of_ns: i64,
+    ) -> Cell<'a> {
         let IncidentFeed::Connected(incidents) = &self.inputs.incidents else {
             return Cell::unknown("incident feed not connected");
         };
-        let relevant: Vec<_> = incidents
+        let asked: Vec<_> = incidents
             .iter()
             .filter(|i| i.functions.is_empty() || i.functions.iter().any(|f| f == function))
             .filter(|i| i.at_ns <= as_of_ns)
             .filter(|i| day_of(as_of_ns) - day_of(i.at_ns) <= i64::from(req.window_days))
+            .filter_map(|i| Some((i, i.obligation(fact)?)))
+            .filter(|(_, obligation)| obligation.asked(as_of_ns))
             .collect();
-        if relevant.is_empty() {
+        if asked.is_empty() {
             return Cell::no_events();
         }
-        let satisfied = relevant
+        let met = asked.iter().filter(|(_, o)| o.met(as_of_ns)).count();
+        let late: Vec<String> = asked
             .iter()
-            .filter(|i| i.satisfied.iter().any(|id| id == req.id))
-            .count();
-        Cell::value(satisfied as f64 / relevant.len() as f64)
+            .filter_map(|(i, o)| incident::late(i, o, as_of_ns))
+            .collect();
+        Cell {
+            reason: (!late.is_empty()).then(|| late.join("; ")),
+            ..Cell::value(met as f64 / asked.len() as f64)
+        }
     }
 
     fn slo_feed(&self, function: &str) -> Cell<'a> {
@@ -1105,6 +1124,7 @@ impl<'a> Ctx<'a> {
             | Selector::Telemetry
             | Selector::Topology
             | Selector::Feed(_)
+            | Selector::Incident(_)
             | Selector::Scenarios
             | Selector::AfterChange { .. } => false,
         }
