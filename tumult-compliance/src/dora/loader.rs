@@ -30,9 +30,14 @@
 //!   conformance level its telemetry reached inside the conformance
 //!   window. A service glob of the register that matches nothing becomes a
 //!   silent service: declared, never seen, and scored at the floor.
+//! - **SLOs**: the active SLOs of the entity, each with the days the
+//!   daemon counted for its active versions ([`super::slo`]). An SLO
+//!   belongs to the entity through the function it names, else the
+//!   functions its service supports. The SLO feed is connected while an
+//!   active SLO has a counted day in its window.
 //! - **Feeds**: a feed counts only through records of it stored in the
-//!   lake. The lake has no ingest path for incidents, SLOs, the register
-//!   of information, alert rules or forecasts, so every feed is not
+//!   lake. The lake has no ingest path for incidents, the register of
+//!   information, alert rules or forecasts, so those feeds are not
 //!   connected, every row that needs one is unknown, and no gate fact
 //!   that depends on one holds. Listing a feed in the register is a
 //!   declaration: it is reported ([`FeedState`]) and never scored.
@@ -52,12 +57,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use serde_json::Value;
-use tumult_core::compliance::{entity_id_is_valid, requirement_id, truncated, EntityProfile};
+use tumult_core::compliance::{entity_id_is_valid, requirement_id, truncated, EntityProfile, Feed};
+use tumult_core::slo::WINDOW_DAYS_MAX;
 use tumult_core::types::canonical_kind;
 use tumult_lake::bind::{Binds, Bound};
 use tumult_lake::{
     scope, ChangeFilter, IctFunction, IctFunctionService, IctLegalEntity, IctRegister, Reader,
-    RunVerdict, VersionSighting,
+    RunVerdict, SloDayKey, SloStatus, StoredSlo, VersionSighting,
 };
 
 use super::change::{self, Change, ChangeOrigin, Changes};
@@ -67,6 +73,7 @@ use super::model::{
 };
 use super::params::HouseParams;
 use super::register::{FEED_NAMES, MAP_ENTITY, MAP_SERVICE};
+use super::slo::{self, KeptSlo};
 use crate::org::glob_match;
 
 /// Source of a status row computed on its own day.
@@ -138,6 +145,9 @@ pub const CHANGE_ROW_LIMIT: u32 = 100_000;
 /// Why a feed is not connected: nothing of it is stored in the lake.
 pub const FEED_NO_INGEST: &str =
     "the lake has no ingest path for this feed, so no record of it is stored";
+/// Why the SLO feed is not connected.
+pub const FEED_NO_SLO_DAYS: &str =
+    "no active SLO of the legal entity has a day counted in its window";
 
 /// Why the inputs could not be read.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -226,19 +236,34 @@ pub struct FeedState {
     pub reason: Option<&'static str>,
 }
 
-/// The state of every feed for `entity`. No feed has an ingest path, so
-/// none is connected whatever the register declares.
+/// The state of every feed for `entity`, whatever the register declares.
+/// The SLO feed is connected as `inputs` hold it; no other feed has an
+/// ingest path, so none is connected.
 #[must_use]
-pub fn feed_states(entity: &IctLegalEntity) -> Vec<FeedState> {
+pub fn feed_states(entity: &IctLegalEntity, inputs: &Inputs) -> Vec<FeedState> {
     FEED_NAMES
         .iter()
-        .map(|name| FeedState {
-            name,
-            declared: entity.feeds.iter().any(|feed| feed == name),
-            connected: false,
-            reason: Some(FEED_NO_INGEST),
+        .map(|name| {
+            let (connected, reason) = feed_state(name, inputs);
+            FeedState {
+                name,
+                declared: entity.feeds.iter().any(|feed| feed == name),
+                connected,
+                reason,
+            }
         })
         .collect()
+}
+
+/// Whether the feed `name` is connected, and why not when it is not.
+fn feed_state(name: &str, inputs: &Inputs) -> (bool, Option<&'static str>) {
+    if name != Feed::Slo.as_str() {
+        return (false, Some(FEED_NO_INGEST));
+    }
+    match inputs.slos {
+        SloFeed::Connected { .. } => (true, None),
+        SloFeed::NotConnected => (false, Some(FEED_NO_SLO_DAYS)),
+    }
 }
 
 fn text(row: &Value, key: &str) -> Option<String> {
@@ -990,6 +1015,55 @@ impl Loader<'_> {
         Ok(())
     }
 
+    /// The SLOs of the entity in force at the as-of time, each with the
+    /// days of its active versions back to the look-back of the history
+    /// gate, and at least the longest window. An SLO in force that is not
+    /// active, of an environment the caller does not see, or of another
+    /// legal entity is left out.
+    fn slos(&self) -> Result<SloFeed, LoadError> {
+        let as_of_ns = self.request.as_of_ns;
+        let today = day_of(as_of_ns);
+        let from = today - i64::from(self.params.gates.l3_slo_history_days.max(WINDOW_DAYS_MAX));
+        let mut kept = Vec::new();
+        for current in self.reader.current_slos().map_err(store)? {
+            let versions: Vec<StoredSlo> = self
+                .reader
+                .slo_versions(current.definition.id())
+                .map_err(store)?
+                .into_iter()
+                .filter(|version| version.created_at_ns <= as_of_ns)
+                .collect();
+            let Some(in_force) = versions.last() else {
+                continue;
+            };
+            let definition = &in_force.definition;
+            if in_force.status != SloStatus::Active || !self.sees(definition.environment()) {
+                continue;
+            }
+            let Some(bound) = self.bind(definition.function(), &[Some(definition.service())])
+            else {
+                continue;
+            };
+            let function = slo::served(definition.function(), &bound);
+            let mut active = Vec::new();
+            for version in versions
+                .into_iter()
+                .filter(|v| v.status == SloStatus::Active)
+            {
+                let days = self
+                    .reader
+                    .slo_days(&SloDayKey::of(&version), from, today)
+                    .map_err(store)?;
+                active.push((version, days));
+            }
+            kept.push(KeptSlo {
+                versions: active,
+                function,
+            });
+        }
+        Ok(slo::feed(&kept, as_of_ns))
+    }
+
     /// Facts the gates read, each from what the lake holds. Alert
     /// rules, forecasts and the register of information have no ingest
     /// path, so their facts never hold.
@@ -1156,7 +1230,7 @@ fn load_entity(
         changes: loader.changes(&services)?,
         services,
         workloads: request.workloads.to_vec(),
-        slos: SloFeed::NotConnected,
+        slos: loader.slos()?,
         incidents: IncidentFeed::NotConnected,
         facts: loader.facts(stored.since)?,
         snapshots: stored.values,
@@ -1165,7 +1239,7 @@ fn load_entity(
     let profile_overridden = request.profile.is_some()
         && profile_of(&entity, None).map_or(true, |own| own.label() != profile.label());
     let loaded = Loaded {
-        feeds: feed_states(&entity),
+        feeds: feed_states(&entity, &inputs),
         entity,
         entities: register.legal_entities,
         register: rows,
@@ -1664,10 +1738,10 @@ functions:
                 ("forecast", true, false),
             ]
         );
-        assert!(loaded
-            .feeds
-            .iter()
-            .all(|f| f.reason == Some(FEED_NO_INGEST)));
+        let reasons: Vec<Option<&str>> = loaded.feeds.iter().map(|f| f.reason).collect();
+        assert_eq!(reasons[1], Some(FEED_NO_SLO_DAYS));
+        let others = [&reasons[..1], &reasons[2..]].concat();
+        assert!(others.iter().all(|r| *r == Some(FEED_NO_INGEST)));
     }
 
     /// A window no validated file can ask for still gives a statement

@@ -224,12 +224,13 @@ fn bank_slos() -> Vec<Slo> {
             function: Some((*function).to_string()),
             service: None,
             criticality: SloCriticality::Blocking,
-            met: true,
-            remaining: if matches!(*function, "cif-0001" | "cif-0011") {
+            alerting: true,
+            met: Some(true),
+            remaining: Some(if matches!(*function, "cif-0001" | "cif-0011") {
                 0.2
             } else {
                 0.6
-            },
+            }),
         })
         .collect()
 }

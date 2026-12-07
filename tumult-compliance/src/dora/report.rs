@@ -1593,7 +1593,7 @@ mod tests {
         };
         Loaded {
             entities: vec![entity.clone()],
-            feeds: super::super::loader::feed_states(&entity),
+            feeds: super::super::loader::feed_states(&entity, &inputs),
             entity,
             register: Vec::new(),
             profile_overridden: false,

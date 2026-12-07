@@ -30,6 +30,7 @@ pub mod register;
 pub mod report;
 pub mod roi;
 pub mod rollup;
+pub mod slo;
 pub mod status;
 pub mod test_types;
 #[cfg(test)]
