@@ -412,11 +412,17 @@ mod tests {
             Service::observed("payments-api", 2, &["cif-0042"], ns("2026-11-12")),
             Service::silent("pay-*", &["cif-0017"]),
         ];
-        inputs.evidence = vec![Evidence {
-            system: Some("batch".into()),
-            services: vec!["batch".into()],
-            ..Evidence::run("run-1", "cif-0090", "chaos", ns("2026-11-02"))
-        }];
+        inputs.evidence = vec![
+            Evidence {
+                system: Some("batch".into()),
+                services: vec!["batch".into(), "batch-1".into()],
+                ..Evidence::run("run-1", "cif-0090", "chaos", ns("2026-11-02"))
+            },
+            Evidence {
+                system: Some("vault".into()),
+                ..Evidence::manual("rec-1", &["cif-0017"], "tabletop", ns("2026-11-03"))
+            },
+        ];
         inputs.changes.list = vec![Change {
             service: "fx".into(),
             ..bump("prod", "1.5.0", "2026-11-01")
@@ -425,6 +431,16 @@ mod tests {
         assert_eq!(functions_of(&inputs, "payments-api"), [0]);
         assert_eq!(functions_of(&inputs, "pay-gw"), [1]);
         assert_eq!(functions_of(&inputs, "batch"), [2]);
+        assert_eq!(
+            functions_of(&inputs, "batch-1"),
+            [2],
+            "the target name of a run"
+        );
+        assert_eq!(
+            functions_of(&inputs, "vault"),
+            [1],
+            "the system of a manual record"
+        );
         assert_eq!(functions_of(&inputs, "ledger"), [3]);
         assert_eq!(functions_of(&inputs, "fx"), [0, 1, 2]);
         assert!(functions_of(&inputs, "nobody").is_empty());
