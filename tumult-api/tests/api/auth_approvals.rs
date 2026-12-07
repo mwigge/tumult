@@ -228,6 +228,145 @@ async fn approval_reject_makes_run_terminal() {
     assert_eq!(body["state"], "rejected", "{body}");
 }
 
+/// One rejection is one `rejected` event in the audit trail, and that
+/// event names the approver who rejected the run.
+#[tokio::test]
+async fn a_rejection_writes_one_rejected_audit_event_that_names_the_approver() {
+    let srv = spawn_server().await;
+    let (admin, anna, _, _, _) = approval_tokens(&srv).await;
+    let registry_id = register_run_def_auth(&srv.base, &admin).await;
+    let (run_id, _) = create_gated(&srv.base, &admin, &registry_id, "dev").await;
+
+    let (status, body) = post_auth(
+        &srv.base,
+        &format!("/api/runs/{run_id}/reject"),
+        &anna,
+        json!({"note": "not this week"}),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+
+    let detail = await_terminal_run_auth(&srv.base, &admin, &run_id).await;
+    let rejected: Vec<&Value> = detail["audit"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["event"] == "rejected")
+        .collect();
+    assert_eq!(rejected.len(), 1, "{rejected:?}");
+    assert_eq!(rejected[0]["actor"], "anna", "{rejected:?}");
+    assert_eq!(rejected[0]["detail"], "not this week", "{rejected:?}");
+    let (status, chain) = get_auth(
+        &srv.base,
+        &format!("/api/runs/{run_id}/audit/verify"),
+        &admin,
+    )
+    .await;
+    assert_eq!(status, 200, "{chain}");
+    assert_eq!(chain["chain_valid"], true, "{chain}");
+}
+
+/// The environment scopes of a user, as `GET /api/users` shows them.
+async fn scopes_of(base: &str, token: &str, username: &str) -> Value {
+    let (status, body) = get_auth(base, "/api/users", token).await;
+    assert_eq!(status, 200, "{body}");
+    body["users"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|u| u["username"] == username)
+        .unwrap_or_else(|| panic!("no {username}: {body}"))["env_scopes"]
+        .clone()
+}
+
+/// Both user routes take the scopes under `env_scopes`, the name the user
+/// list shows, and also under `environments`.
+#[tokio::test]
+async fn both_user_routes_take_the_scopes_under_either_name() {
+    let srv = spawn_server().await;
+    let (admin, _, _, _, _) = approval_tokens(&srv).await;
+
+    let (status, body) = post_auth(
+        &srv.base,
+        "/api/users",
+        &admin,
+        json!({"username": "dora", "role": "viewer", "environments": ["staging"]}),
+    )
+    .await;
+    assert_eq!(status, 201, "{body}");
+    let id = body["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        scopes_of(&srv.base, &admin, "dora").await,
+        json!(["staging"])
+    );
+
+    let (status, body) = post_auth(
+        &srv.base,
+        &format!("/api/users/{id}/scopes"),
+        &admin,
+        json!({"env_scopes": ["prod"]}),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(scopes_of(&srv.base, &admin, "dora").await, json!(["prod"]));
+
+    let (status, body) = post_auth(
+        &srv.base,
+        &format!("/api/users/{id}/scopes"),
+        &admin,
+        json!({"environments": ["dev"]}),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(scopes_of(&srv.base, &admin, "dora").await, json!(["dev"]));
+}
+
+/// Revoking a token the lake does not have is a 404, as for a user.
+#[tokio::test]
+async fn revoking_an_unknown_token_is_not_found() {
+    let srv = spawn_server().await;
+    let (admin, _, _, _, _) = approval_tokens(&srv).await;
+
+    let (status, body) = post_auth(&srv.base, "/api/tokens/t-nope/revoke", &admin, json!({})).await;
+    assert_eq!(status, 404, "{body}");
+    assert_eq!(body["error"], "unknown token", "{body}");
+
+    let (status, body) =
+        post_auth(&srv.base, "/api/tokens/t-t-vicky/revoke", &admin, json!({})).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["ok"], true, "{body}");
+}
+
+/// A decision takes a `note` and no other field: a `reason` is refused,
+/// not dropped without a word, and the run still waits for approval.
+#[tokio::test]
+async fn a_decision_with_an_unknown_field_is_refused() {
+    let srv = spawn_server().await;
+    let (admin, anna, _, _, _) = approval_tokens(&srv).await;
+    let registry_id = register_run_def_auth(&srv.base, &admin).await;
+    let (run_id, _) = create_gated(&srv.base, &admin, &registry_id, "dev").await;
+
+    for decision in ["approve", "reject"] {
+        let resp = reqwest::Client::new()
+            .post(format!("{}/api/runs/{run_id}/{decision}", srv.base))
+            .header("Authorization", format!("Bearer {anna}"))
+            .json(&json!({"reason": "too risky"}))
+            .send()
+            .await
+            .unwrap();
+        let status = resp.status().as_u16();
+        let text = resp.text().await.unwrap();
+        assert_eq!(status, 422, "{decision}: {text}");
+        assert!(
+            text.contains("unknown field `reason`"),
+            "{decision}: {text}"
+        );
+    }
+    let (status, detail) = get_auth(&srv.base, &format!("/api/runs/{run_id}"), &admin).await;
+    assert_eq!(status, 200, "{detail}");
+    assert_eq!(detail["run"]["state"], "pending_approval", "{detail}");
+}
+
 /// A run that waits for approval but has lost its approval request names
 /// a row the lake does not have: a 404, not a server error.
 #[tokio::test]
@@ -1012,7 +1151,9 @@ async fn bearer_token_flow() {
 
     // Revoked → 401.
     exec_write(&srv, move |w| {
-        w.revoke_token("t-ci-viewer").map_err(|e| e.to_string())
+        w.revoke_token("t-ci-viewer")
+            .map(drop)
+            .map_err(|e| e.to_string())
     })
     .await;
     let resp = client
@@ -1097,6 +1238,50 @@ async fn must_change_gates_until_password_change() {
         .await
         .unwrap();
     assert_eq!(resp.status().as_u16(), 200);
+}
+
+/// What `GET /api/experiments` answers the token `token`.
+async fn experiments_status(base: &str, token: &str) -> u16 {
+    get_auth(base, "/api/experiments", token).await.0
+}
+
+/// Sign in as `username` and change the password from `current` to `new`.
+async fn sign_in_and_change(base: &str, username: &str, current: &str, new: &str) {
+    let (status, _, cookie) = login(base, username, current).await;
+    assert_eq!(status, 200);
+    let resp = reqwest::Client::new()
+        .post(format!("{base}/api/auth/change-password"))
+        .header("Cookie", format!("kro_session={}", cookie.unwrap()))
+        .json(&json!({"current_password": current, "new_password": new}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status().as_u16(), 200);
+}
+
+/// The password change asked for at the first sign in is for the person
+/// at the browser. An API token the account was given before, as the
+/// bootstrap token of the first admin, keeps working through it. A later
+/// change revokes the tokens.
+#[tokio::test]
+async fn the_token_of_an_account_that_must_change_its_password_works_until_a_later_change() {
+    let srv = spawn_server().await;
+    add_user(&srv, "first", "first-password-1", "admin", true).await;
+    let (token, _) = add_token(&srv, "u-first", "bootstrap").await;
+
+    assert_eq!(experiments_status(&srv.base, &token).await, 200);
+    sign_in_and_change(&srv.base, "first", "first-password-1", "first-password-2").await;
+    assert_eq!(
+        experiments_status(&srv.base, &token).await,
+        200,
+        "the first change keeps the token"
+    );
+    sign_in_and_change(&srv.base, "first", "first-password-2", "first-password-3").await;
+    assert_eq!(
+        experiments_status(&srv.base, &token).await,
+        401,
+        "a later change revokes the token"
+    );
 }
 
 /// Admin password reset: a user locked out (password unknown — the demo

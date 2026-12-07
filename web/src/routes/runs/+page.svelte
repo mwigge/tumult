@@ -1,6 +1,7 @@
 <script lang="ts">
     import { onMount } from 'svelte';
     import { goto } from '$app/navigation';
+    import { page } from '$app/state';
     import { ACTIVE_RUN_STATES, api, fmtAgo, fmtDuration, fmtTs, shortId } from '#lib/api.js';
     import type { MeResponse, RunRow } from '#lib/types.js';
     import Badge from '#lib/components/Badge.svelte';
@@ -11,6 +12,7 @@
     import Panel from '#lib/components/Panel.svelte';
     import State from '#lib/components/State.svelte';
     import { onRow } from '#lib/rows.js';
+    import { oneOf, withParam } from '#lib/tabs.js';
 
     // Client-side state filter: '' = all, 'active' = anything in
     // ACTIVE_RUN_STATES, otherwise one terminal state.
@@ -28,7 +30,14 @@
     let rows = $state<RunRow[] | null>(null);
     let error = $state<string | null>(null);
     let me = $state<MeResponse | null>(null);
-    let filter = $state('');
+    // The filter lives in the URL (`?state=`), so a reload or a shared link keeps it.
+    const filter = $derived(oneOf(page.url.searchParams, 'state', FILTERS));
+    function setFilter(next: string) {
+        goto(withParam(page.url.searchParams, 'state', next || null), {
+            replace: true,
+            reset: false,
+        });
+    }
 
     // Global halt: two-step arm/confirm — the first click arms for 5s, the
     // second fires. No bare one-click kill switch.
@@ -121,7 +130,7 @@
             label="run state"
             options={FILTERS.map((f) => ({ value: f, label: f === '' ? 'all' : f }))}
             value={filter}
-            onchange={(f) => (filter = f)}
+            onchange={setFilter}
         />
         {#if canRun}
             {#if activeCount > 0}

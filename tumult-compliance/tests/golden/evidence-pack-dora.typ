@@ -52,13 +52,13 @@
 = Scope and methodology
 
 
-This pack summarises the resilience testing evidence Tumult recorded for the DORA framework over the period 2026\-10\-21 – 2026\-11\-20; 5 experiments are on record. An automated experiment is a chaos or continuity test that Tumult ran. The outcome of a run is the status that run recorded; a manual exercise has the outcome of its verified record.
+This pack summarises the resilience testing evidence Tumult recorded for the DORA framework over the period 2026\-10\-21 – 2026\-11\-20; 5 experiments ran in the period. The test register, the independence count, the attestation appendix and the findings log list only the runs and records executed in the period, each experiment by its latest run in the period. An automated experiment is a chaos or continuity test that Tumult ran. The outcome of a run is the status that run recorded; a manual exercise has the outcome of its verified record.
 
 
 == Independence
 
 
-Independence verified: 0 of 5 tests name an external tester.
+0 of 5 tests name an external tester.
 
 
 The count reads the tester each manual record names. A run names its tester only in its journal, which the lake does not keep, so no run counts as naming one.
@@ -317,6 +317,80 @@ Each row is a row of the DORA requirement registry, version 2026.12.1, scored fo
 #text(size: 8pt, fill: luma(110))[Tumult experiments produce technical EVIDENCE toward the controls below. Passing experiments do not by themselves establish regulatory compliance or constitute a legal attestation; a compliance determination requires assessment by a qualified auditor against the official source text. Citations are dated (last\_verified) and must be re\-checked against the official source before relying on them.]
 
 
+=== Art. 25(1) test types
+
+
+This view shows which test types of Art. 25(1) hold Tumult evidence. It is not a score: row dora.art25.1 still counts test disciplines. A type left to other tools is tested outside Tumult, or not at all.
+
+
+#[
+#set par(justify: false)
+#set text(hyphenate: false)
+#table(
+  columns: (2fr, 2.8fr, 1fr, 1fr),
+  stroke: none,
+  inset: (x: 6pt, y: 4.5pt),
+  align: (left, left, right, left),
+  table.hline(stroke: 0.8pt + luma(140)),
+  table.header(
+    [#text(size: 8.5pt, fill: luma(90))[#smallcaps[Test type]]],
+    [#text(size: 8.5pt, fill: luma(90))[#smallcaps[Evidenced by]]],
+    [#text(size: 8.5pt, fill: luma(90))[#smallcaps[Runs and records in 365 days]]],
+    [#text(size: 8.5pt, fill: luma(90))[#smallcaps[Source]]],
+  ),
+  table.hline(stroke: 0.5pt + luma(200)),
+  [Vulnerability assessments and scans],
+  [security runs],
+  [#text(number-width: "tabular")[0]],
+  [none],
+  [Open source analyses],
+  [left to other tools],
+  [#text(number-width: "tabular")[0]],
+  [none],
+  [Network security assessments],
+  [left to other tools],
+  [#text(number-width: "tabular")[0]],
+  [none],
+  [Gap analyses],
+  [left to other tools],
+  [#text(number-width: "tabular")[0]],
+  [none],
+  [Physical security reviews],
+  [left to other tools],
+  [#text(number-width: "tabular")[0]],
+  [none],
+  [Questionnaires and scanning software solutions],
+  [left to other tools],
+  [#text(number-width: "tabular")[0]],
+  [none],
+  [Source code reviews where feasible],
+  [left to other tools],
+  [#text(number-width: "tabular")[0]],
+  [none],
+  [Scenario\-based tests],
+  [chaos and dr runs; failover, drill, restore, backup, gameday and tabletop records],
+  [#text(number-width: "tabular")[0]],
+  [none],
+  [Compatibility testing],
+  [left to other tools],
+  [#text(number-width: "tabular")[0]],
+  [none],
+  [Performance testing],
+  [performance and robustness runs],
+  [#text(number-width: "tabular")[0]],
+  [none],
+  [End\-to\-end testing],
+  [left to other tools],
+  [#text(number-width: "tabular")[0]],
+  [none],
+  [Penetration testing],
+  [pentest and tlpt records],
+  [#text(number-width: "tabular")[0]],
+  [none],
+  table.hline(stroke: 0.8pt + luma(140)),
+)
+]
+
 #v(6pt)
 #text(size: 8pt, fill: luma(110))[Clause references should be verified against the licensed framework text before submission.]
 
@@ -433,19 +507,19 @@ The kind of each test, and the RTO and the RPO it planned and measured, in the o
   [Billing export resumes after a restart],
   [chaos],
   [2.0 s],
-  [0.0 s],
+  [not measured],
   [not set],
   [not measured],
   [Checkout survives a cache restart],
   [chaos],
   [2.0 s],
-  [0.0 s],
+  [not measured],
   [not set],
   [not measured],
   [Search answers after the loss of a node],
   [chaos],
   [2.0 s],
-  [0.0 s],
+  [not measured],
   [not set],
   [not measured],
   table.hline(stroke: 0.8pt + luma(140)),
@@ -498,10 +572,6 @@ Each manually executed test below was entered under the quoted attestation and v
   [Payments tolerate a slow ledger (payments): deviated — last run 2026\-11\-19],
   [Regional failover drill (checkout): partial — last run 2026\-11\-19],
 )
-
-#v(6pt)
-#text(size: 8pt, fill: luma(110))[Clause references should be verified against the licensed framework text before submission.]
-
 
 #v(12pt)
 #grid(

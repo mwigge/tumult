@@ -106,28 +106,14 @@ impl Daemon {
     /// Starts the daemon on a private store and free loopback ports and
     /// waits until it answers `/healthz`.
     fn start(dir: &Path) -> Self {
-        let grpc_port = free_port();
+        Self::start_with(dir, &[])
+    }
+
+    /// [`Daemon::start`], with the variables `vars` set as well.
+    fn start_with(dir: &Path, vars: &[(&str, &str)]) -> Self {
         let http_port = free_port();
-        let child = Command::new(env!("CARGO_BIN_EXE_tumultd"))
-            .arg("serve")
-            .env("HOME", dir)
-            .env("TUMULT_LAKE_PATH", dir.join("lake.duckdb"))
-            .env("KRONIKA_OTLP_GRPC_ADDR", format!("127.0.0.1:{grpc_port}"))
-            .env("KRONIKA_OTLP_HTTP_ADDR", format!("127.0.0.1:{http_port}"))
-            .env(
-                "KRONIKA_METRICS_DIR",
-                concat!(env!("CARGO_MANIFEST_DIR"), "/../metrics"),
-            )
-            .env_remove("RUST_LOG")
-            .env_remove("TUMULT_LOG_FORMAT")
-            .env_remove("OTEL_SERVICE_NAME")
-            .env_remove("KRONIKA_DB")
-            .env_remove("KRONIKA_INGEST_TOKEN")
-            .env_remove("KRONIKA_TLS_CERT")
-            .env_remove("KRONIKA_TLS_KEY")
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
+        let child = serve_command(dir, http_port)
+            .envs(vars.iter().copied())
             .spawn()
             .expect("spawn tumultd");
         // Owned before waiting, so a daemon that never answers is killed.
@@ -191,6 +177,39 @@ impl Drop for Daemon {
         let _ = child.kill();
         let _ = child.wait();
     }
+}
+
+/// `tumultd serve` on a private store under `dir`, its HTTP listener on
+/// `http_port` and its gRPC listener on another free loopback port, with
+/// no setting of the machine it runs on.
+#[cfg(unix)]
+fn serve_command(dir: &Path, http_port: u16) -> Command {
+    let grpc_port = free_port();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_tumultd"));
+    command
+        .arg("serve")
+        .env("HOME", dir)
+        .env("TUMULT_LAKE_PATH", dir.join("lake.duckdb"))
+        .env("KRONIKA_OTLP_GRPC_ADDR", format!("127.0.0.1:{grpc_port}"))
+        .env("KRONIKA_OTLP_HTTP_ADDR", format!("127.0.0.1:{http_port}"))
+        .env(
+            "KRONIKA_METRICS_DIR",
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../metrics"),
+        )
+        .env_remove("RUST_LOG")
+        .env_remove("TUMULT_LOG_FORMAT")
+        .env_remove("OTEL_SERVICE_NAME")
+        .env_remove("KRONIKA_DB")
+        .env_remove("KRONIKA_INGEST_TOKEN")
+        .env_remove("KRONIKA_TLS_CERT")
+        .env_remove("KRONIKA_TLS_KEY")
+        .env_remove("KRONIKA_SCORE_SNAPSHOT_INTERVAL")
+        .env_remove("KRONIKA_REGISTER_RELOAD_INTERVAL")
+        .env_remove("TUMULTD_FORECAST_URL")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    command
 }
 
 /// A loopback port that was free a moment ago. The daemon derives the
@@ -278,6 +297,91 @@ fn own_telemetry_export_begins_once_its_listener_is_bound() {
         position("auth.disabled.loopback") < position("otel.exporter.initialized"),
         "the exporters start after the bind guard: {events:#?}"
     );
+}
+
+/// The one event named `name` in `events`.
+#[cfg(unix)]
+fn event<'a>(events: &'a [Value], name: &str) -> &'a Value {
+    let found: Vec<&Value> = events
+        .iter()
+        .filter(|event| event["event.name"] == name)
+        .collect();
+    let [one] = found[..] else {
+        panic!("not one {name} event in {events:#?}");
+    };
+    one
+}
+
+/// A number in a log event is a JSON number and a value that is not set
+/// is left out: never the debug text of an option, as `Some(86400)`.
+#[cfg(unix)]
+#[test]
+fn the_score_jobs_event_logs_numbers_and_leaves_out_what_is_not_set() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = Daemon::start(dir.path()).terminate();
+    let events = json_lines(&output.stderr);
+    let enabled = event(&events, "score.jobs.enabled");
+    assert_eq!(enabled["score.snapshot.interval_s"], 86_400, "{enabled}");
+    assert_eq!(enabled["score.reload.interval_s"], 60, "{enabled}");
+    let path = enabled["file.path"].as_str().expect("the org file path");
+    assert!(path.ends_with("org.yaml"), "{enabled}");
+    assert!(!path.starts_with("Some("), "{enabled}");
+
+    let dir = tempfile::tempdir().unwrap();
+    let off = [
+        ("KRONIKA_SCORE_SNAPSHOT_INTERVAL", "off"),
+        ("KRONIKA_REGISTER_RELOAD_INTERVAL", "0"),
+    ];
+    let output = Daemon::start_with(dir.path(), &off).terminate();
+    let events = json_lines(&output.stderr);
+    let enabled = event(&events, "score.jobs.enabled");
+    assert!(
+        enabled.get("score.snapshot.interval_s").is_none(),
+        "{enabled}"
+    );
+    assert!(
+        enabled.get("score.reload.interval_s").is_none(),
+        "{enabled}"
+    );
+}
+
+/// A forecast URL the daemon can never use stops the start before the
+/// daemon binds an address or starts its own telemetry: the fatal event
+/// names the setting and comes first, with no export error before it.
+#[cfg(unix)]
+#[test]
+fn a_bad_forecast_url_stops_the_start_before_anything_is_bound() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = serve_command(dir.path(), free_port())
+        .env("TUMULTD_FORECAST_URL", "ftp://x")
+        .output()
+        .expect("run tumultd");
+
+    assert_eq!(output.status.code(), Some(1));
+    let events = json_lines(&output.stderr);
+    let names: Vec<&str> = events
+        .iter()
+        .filter_map(|event| event["event.name"].as_str())
+        .collect();
+    assert_eq!(names.last(), Some(&"process.fatal"), "{events:#?}");
+    let fatal = events.last().unwrap();
+    let message = fatal["error.message"].as_str().unwrap();
+    assert!(message.starts_with("TUMULTD_FORECAST_URL: "), "{message}");
+    for late in ["auth.disabled.loopback", "otel.exporter.initialized"] {
+        assert!(
+            !names.contains(&late),
+            "{late} before the refusal: {events:#?}"
+        );
+    }
+    let exporters: Vec<&Value> = events
+        .iter()
+        .filter(|event| {
+            event["target"]
+                .as_str()
+                .is_some_and(|target| target.starts_with("opentelemetry"))
+        })
+        .collect();
+    assert!(exporters.is_empty(), "{exporters:#?}");
 }
 
 /// The bodies of the log events the daemon ingested from itself, read from

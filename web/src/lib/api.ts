@@ -112,6 +112,11 @@ export class ApiError extends Error {
         this.name = 'ApiError';
         this.status = status;
     }
+
+    /** The reason alone: a page prints `String(e)`, and the name of the class means nothing to a user. */
+    override toString(): string {
+        return this.message;
+    }
 }
 
 /** The error of an answer that is not ok: the `error` of a JSON body, else
@@ -569,7 +574,8 @@ export const api = {
         return get<{ count: number; events: RunEvent[] }>(`/api/events${qs ? `?${qs}` : ''}`);
     },
 
-    webhooks: () => get<{ count: number; webhooks: Webhook[] }>('/api/webhooks'),
+    webhooks: () =>
+        get<{ count: number; webhooks: Webhook[]; known_events?: string[] }>('/api/webhooks'),
 
     createWebhook: (req: { name: string; url: string; events?: string[] }) =>
         send<CreateWebhookResponse>('POST', '/api/webhooks', req),
@@ -671,8 +677,16 @@ export function fmtDelta(delta: number | null, unit: string): { text: string; cl
     return { text, cls: delta > eps ? 'up' : delta < -eps ? 'down' : 'flat' };
 }
 
-export function fmtTs(ns: number): string {
-    return new Date(ns / 1_000_000).toLocaleString(undefined, {
+/**
+ * A time to the second. The year shows when it is not the current year:
+ * "19 Dec" of last year must not read as a date to come, and a time of
+ * this year stays short in a table.
+ */
+export function fmtTs(ns: number, nowMs = Date.now()): string {
+    const at = new Date(ns / 1_000_000);
+    const otherYear = at.getFullYear() !== new Date(nowMs).getFullYear();
+    return at.toLocaleString(undefined, {
+        ...(otherYear ? { year: 'numeric' } : {}),
         month: 'short',
         day: 'numeric',
         hour: '2-digit',

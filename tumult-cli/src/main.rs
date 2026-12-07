@@ -1,3 +1,4 @@
+use std::io::IsTerminal;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -51,10 +52,53 @@ async fn main() -> ExitCode {
     match dispatch(cli.command).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            logging::log_fatal(&error);
+            report_failure(&error, std::io::stderr().is_terminal());
             exit_code_for(&error)
         }
     }
+}
+
+/// Says why the command failed. Off a terminal, stderr is a log: the
+/// `process.fatal` event says it, for the readers of that log. On a
+/// terminal a person reads it: an outcome that the output of the command
+/// already shows adds nothing, and any other error is one plain `error:`
+/// line. The OTLP export gets the `process.fatal` event either way.
+fn report_failure(error: &anyhow::Error, on_a_terminal: bool) {
+    if !on_a_terminal {
+        logging::log_fatal(error);
+        return;
+    }
+    logging::export_fatal(error);
+    if already_shown(error) {
+        return;
+    }
+    tumult_cli::errln!(
+        "error: {}",
+        for_a_terminal(&logging::err(error).to_string())
+    );
+}
+
+/// Whether the output of the command already shows `error`: a run that
+/// did not complete or was not stored, or a game day below its bar.
+fn already_shown(error: &anyhow::Error) -> bool {
+    error.is::<commands::NotCompleted>()
+        || error.is::<commands::NotStored>()
+        || error.is::<commands::BelowTheBar>()
+}
+
+/// `message` with each control character but the line break escaped, so a
+/// message of many lines shows as lines and nothing in it can steer the
+/// terminal.
+fn for_a_terminal(message: &str) -> String {
+    message
+        .chars()
+        .map(|c| {
+            if c.is_control() && c != '\n' {
+                return c.escape_default().to_string();
+            }
+            c.to_string()
+        })
+        .collect()
 }
 
 /// The exit code of a failed command: that of its verdict for a gate that
@@ -585,7 +629,7 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
             let fail_on = if listed.is_empty() {
                 None
             } else {
-                Some(commands::PerfFailOn::of(&listed).map_err(|e| anyhow::anyhow!(e))?)
+                Some(commands::PerfFailOn::of(&listed).map_err(commands::usage_error)?)
             };
             commands::cmd_perf(&commands::PerfArgs {
                 target,
@@ -614,6 +658,13 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
             store,
             refresh_secs,
         } => {
+            // The TUI draws on stdout: without a terminal there it cannot run.
+            if !std::io::stdout().is_terminal() {
+                return Err(commands::usage_error(
+                    "tumult tui needs a terminal: run it in one, not with its output sent to \
+                     a file or a pipe",
+                ));
+            }
             // The TUI drives crossterm on a blocking terminal loop; keep it off
             // the async reactor so the runtime stays responsive.
             tokio::task::spawn_blocking(move || tumult_tui::run(store, refresh_secs)).await??;

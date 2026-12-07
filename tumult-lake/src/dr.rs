@@ -205,6 +205,33 @@ impl Reader {
             &[scope.types(), SqlParam::Int(as_of_ns), scope.envs(), target],
         )
     }
+
+    /// Whether a run, a manual record or a manual plan in the
+    /// environments of `scope` names the target system `target`. A name
+    /// that none of them carries, such as a typo, is no target.
+    ///
+    /// # Errors
+    /// Returns an error if the query fails.
+    pub fn dr_target_named(&self, scope: &DrScope, target: &str) -> Result<bool, StoreError> {
+        let rows = self.query_json_rows_bound(
+            &target_named_sql(),
+            &[SqlParam::Text(target.to_string()), scope.envs()],
+        )?;
+        Ok(!rows.is_empty())
+    }
+}
+
+/// One row when a run, a manual record or a manual plan names the target
+/// in `$1`, in the environments in `$2`.
+fn target_named_sql() -> String {
+    format!(
+        "SELECT 1 AS named FROM ( \
+         SELECT target_system, target_environment FROM run_roots \
+         UNION ALL SELECT target_system, target_environment FROM manual_experiments \
+         UNION ALL SELECT target_system, target_environment FROM manual_exercise_plans \
+         ) AS n WHERE n.target_system = $1 AND ({}) LIMIT 1",
+        in_envs("n.target_environment", 2)
+    )
 }
 
 /// The DR tests of a scope, over `$1` and `$2`: its manual types and its
@@ -283,5 +310,6 @@ pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         tests_page_sql(50),
         test_counts_sql(),
         targets_sql(),
+        target_named_sql(),
     ]
 }

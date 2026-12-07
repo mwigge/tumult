@@ -298,6 +298,17 @@
   ]
  },
  {
+  "name": "report-testing-year",
+  "file": "report-testing-year.html",
+  "height": 1050,
+  "steps": [
+   {
+    "scrollTo": "h2:has-text(\"Tests by kind\")",
+    "offset": 300
+   }
+  ]
+ },
+ {
   "name": "report-evidence-pack",
   "file": "report-evidence-pack.html",
   "height": 340,

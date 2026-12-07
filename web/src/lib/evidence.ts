@@ -35,14 +35,29 @@ export function fmtMargin(margin: number | null): string {
 }
 
 /**
+ * What a run that did not recover measured: at least `watched`, the time
+ * it watched after the outage, and that it did not recover. The words of
+ * `NfrVerdict::not_recovered_after`, which the reports use.
+ */
+export function notRecoveredAfter(watched: string): string {
+    return `at least ${watched}, not recovered`;
+}
+
+/**
  * The numbers of an objective verdict on one line, each rounded by
  * `fmtValue`, as the drawer of the Star Map shows them. The API sends the
- * numbers and the page writes the line, so the page rounds them.
+ * numbers and the page writes the line, so the page rounds them. A run
+ * that did not recover observed the time it watched, a lower bound, and
+ * the line says so.
  */
-export function verdictNumbers(cell: Pick<NfrCell, 'threshold' | 'observed' | 'margin'>): string {
+export function verdictNumbers(
+    cell: Pick<NfrCell, 'threshold' | 'observed' | 'margin' | 'recovered'>,
+): string {
+    const observed = fmtValue(cell.observed);
+    const unrecovered = cell.recovered === false && cell.observed !== null;
     return [
         `threshold ${fmtValue(cell.threshold)}`,
-        `observed ${fmtValue(cell.observed)}`,
+        `observed ${unrecovered ? notRecoveredAfter(observed) : observed}`,
         `margin ${fmtValue(cell.margin)}`,
     ].join(' · ');
 }
@@ -112,7 +127,7 @@ function recoveryRow(
 function rtoUnmeasured(verdict: EvidenceObjective | undefined): string {
     if (verdict === undefined) return NOT_MEASURED;
     if (verdict.recovered === false && verdict.observed !== null) {
-        return `at least ${fmtValue(verdict.observed)} s, not recovered`;
+        return notRecoveredAfter(`${fmtValue(verdict.observed)} s`);
     }
     return verdict.reason ?? NOT_MEASURED;
 }

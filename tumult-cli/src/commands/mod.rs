@@ -29,9 +29,12 @@ mod target_version;
 mod topology;
 mod trend;
 mod types;
+mod usage;
 mod validate;
 
-pub use gameday::{cmd_gameday_analyze, cmd_gameday_create, cmd_gameday_run};
+pub use usage::{usage_error, UsageError, EXIT_USAGE};
+
+pub use gameday::{cmd_gameday_analyze, cmd_gameday_create, cmd_gameday_run, BelowTheBar};
 pub use gate::{cmd_gate, FailOn, GateArgs};
 pub use manual::{
     cmd_manual_attach_file, cmd_manual_attach_link, cmd_manual_create, cmd_manual_list,

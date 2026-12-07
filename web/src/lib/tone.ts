@@ -13,6 +13,7 @@ import type {
     RiskSeverity,
     ScenarioState,
     Standing,
+    TestTypeSource,
 } from './types';
 
 /** How a status reads: good, in between, bad, or no judgement. */
@@ -134,6 +135,13 @@ export const TONES = {
         failed: 'fail',
         missing: 'neutral',
     } satisfies Record<ScenarioState, Tone>,
+    /** Where the evidence of a DORA Art. 25(1) test type comes from. */
+    testtype: {
+        runs: 'ok',
+        records: 'ok',
+        'runs and records': 'ok',
+        none: 'neutral',
+    } satisfies Record<TestTypeSource, Tone>,
     /** How an entry of the DORA score stands. */
     standing: {
         meets: 'ok',

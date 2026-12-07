@@ -142,7 +142,19 @@ The `functions` of the same file are the register of the
 is an entity on the map with its tier, also when it sends no telemetry.
 It shows as declared, and as a gap when nothing tests it.
 
+A function belongs to a legal entity, and its `org_unit` must be one of
+the `nodes`. So a file with functions also needs `legal_entities`, and
+the units the functions name. This file passes `tumult org check` and
+`POST /api/org`:
+
 ```yaml
+legal_entities:
+  - lei: 529900T8BM49AURSDO55
+    name: Demo Firm
+    profile: simplified
+nodes:
+  - {name: platform, kind: domain}
+  - {name: data-team, parent: platform}
 functions:
   - id: cif-0002
     tier: critical

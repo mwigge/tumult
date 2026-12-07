@@ -1,4 +1,4 @@
-# Tumult 2.2 — One-command demo stack
+# Tumult one-command demo stack
 #
 # A single, self-contained docker network (`tumult-demo`) that stands up:
 #   demo-postgres  →  demo-app (axum, OTel)  ←  demo-traffic (load)

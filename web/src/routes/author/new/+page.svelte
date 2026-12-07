@@ -21,6 +21,8 @@
 
     const plugin = $derived(page.url.searchParams.get('plugin') ?? '');
     const actionName = $derived(page.url.searchParams.get('action') ?? '');
+    // The page is opened from an action of the catalog; with none, it points there.
+    const chosen = $derived(plugin !== '' && actionName !== '');
 
     let action = $state<CatalogAction | null>(null);
     let loadError = $state<string | null>(null);
@@ -33,6 +35,7 @@
     let registered = $state<ValidateToonResponse | null>(null);
 
     onMount(() => {
+        if (!chosen) return;
         api.catalog()
             .then((c) => {
                 const found = c.domains
@@ -87,7 +90,11 @@
 
 <PageHeader title="Author an experiment" back={{ href: '/author', label: 'catalog' }} />
 
-{#if loadError}
+{#if !chosen}
+    <State kind="empty">
+        No action chosen. Pick one in <a href="/author">the catalog</a>.
+    </State>
+{:else if loadError}
     <State kind="error">Failed to load the action: {loadError}</State>
 {:else if !action}
     <State kind="loading" height={160} />

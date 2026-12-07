@@ -8,7 +8,13 @@
     import { goto } from '$app/navigation';
     import { onMount } from 'svelte';
     import { api } from '#lib/api.js';
-    import { detailToForm, emptyForm, errorText, targetFilterOf } from '#lib/manual.js';
+    import {
+        detailToForm,
+        emptyForm,
+        errorText,
+        REVIEW_STATUSES,
+        targetFilterOf,
+    } from '#lib/manual.js';
     import type { MeResponse } from '#lib/types.js';
     import ManualEntryTab from '#lib/components/ManualEntryTab.svelte';
     import ManualImport from '#lib/components/ManualImport.svelte';
@@ -17,7 +23,7 @@
     import PageHeader from '#lib/components/PageHeader.svelte';
     import TabPanel from '#lib/components/TabPanel.svelte';
     import Tabs from '#lib/components/Tabs.svelte';
-    import { withParam } from '#lib/tabs.js';
+    import { oneOf, withParam } from '#lib/tabs.js';
     import State from '#lib/components/State.svelte';
 
     const TABS = ['entry', 'plans', 'queue', 'records', 'import'] as const;
@@ -31,6 +37,14 @@
     const tab = $derived(page.url.searchParams.get('tab') ?? 'entry');
     // The record of the URL is open in the list; the DR page links here so.
     const record = $derived(page.url.searchParams.get('record'));
+    // The status filter of all records is in the URL, so a reload keeps it.
+    const status = $derived(oneOf(page.url.searchParams, 'status', REVIEW_STATUSES));
+    function setStatus(next: string) {
+        goto(withParam(page.url.searchParams, 'status', next || null), {
+            replace: true,
+            reset: false,
+        });
+    }
     // The target of the URL filters the records and the plans; the Star Map
     // drawer links here with the target of its system.
     const filter = $derived(targetFilterOf(page.url.searchParams));
@@ -175,6 +189,8 @@
                 canEdit={canWrite}
                 {filter}
                 {record}
+                statusFilter={status}
+                onstatus={setStatus}
                 onedit={editDraft}
             />
         {/if}

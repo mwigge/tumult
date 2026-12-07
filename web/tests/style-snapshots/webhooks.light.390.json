@@ -169,7 +169,7 @@
       "display": "table-cell",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row] > td[cell] \"run.failed\"": {
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row] > td[cell] \"run.failed (no such event)\"": {
       "display": "table-cell",
       "padding": "8px 12px"
     },
@@ -323,6 +323,17 @@
       "padding": "8px 16px"
     },
     "div.shell > main[main].main > div.panel #2 > div.hint": {
+      "color": "rgb(97, 109, 121)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "12px 0px 0px"
+    },
+    "div.shell > main[main].main > div.panel #2 > div.hint > span.mono": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.04px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel #2 > div.hint #2": {
       "color": "rgb(97, 109, 121)",
       "font-size": "12px",
       "display": "block",

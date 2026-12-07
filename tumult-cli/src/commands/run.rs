@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 
-use tumult_core::controls::{ControlRegistry, ProviderControl};
+use tumult_core::controls::{ControlHandler, ControlRegistry, LifecycleEvent, ProviderControl};
 use tumult_core::engine::{
     apply_template_vars, build_config_env, build_secret_env, flatten_secrets, resolve_config,
     resolve_secrets, validate_experiment,
@@ -36,8 +36,14 @@ pub struct NotStored {
     journal: PathBuf,
 }
 
-/// What `tumult run` can do about a journal that is already there.
-const RUN_WAYS_OUT: &str = "pass --force to overwrite, or choose a different --journal-path";
+/// What `tumult run` of `experiment_path` can do about a journal that is
+/// already there: the two command lines.
+fn run_ways_out(experiment_path: &Path) -> String {
+    let run = format!("tumult run {}", experiment_path.display());
+    format!(
+        "to replace it: {run} --force; to keep it: {run} --journal-path runs/<name>.journal.toon"
+    )
+}
 
 /// The error of a journal that could not be reserved or published. One
 /// that is already there says `ways_out`, the options of the command.
@@ -142,7 +148,7 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
             .with_context(|| "failed to apply template variables to experiment")?
     };
     // The values filled in must hold as well.
-    validate_experiment(&experiment)?;
+    validate_filled_in(&experiment)?;
 
     if dry_run {
         print_dry_run(&experiment);
@@ -163,8 +169,9 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
     // refuses one that is already there unless --force was given. Reserved
     // before anything runs, so a doomed run executes no fault; a dry run
     // writes no journal and reserves none.
+    make_the_journal_folder(journal_path)?;
     let output = JournalOutput::prepare(journal_path, ExistingJournal::replace_if(force))
-        .map_err(|error| existing_journal_error(error, RUN_WAYS_OUT))?;
+        .map_err(|error| existing_journal_error(error, &run_ways_out(experiment_path)))?;
 
     // Build the TUMULT_CONFIG_* / TUMULT_SECRET_* environment injected into
     // process and script provider subprocesses. Keys that cannot form valid
@@ -192,6 +199,11 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
             executor_arc.clone(),
         )));
     }
+    if has_steady_state_probes(&experiment) {
+        controls.register(Box::new(RecoveryWatch {
+            window_s: experiment.recovery.unwrap_or_default().window_s,
+        }));
+    }
     let controls_arc = std::sync::Arc::new(controls);
 
     // Spawn a task that cancels the experiment if SIGINT (Ctrl-C) is received.
@@ -209,11 +221,12 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
     });
 
     // The version that served the run is asked of the daemon, or of the
-    // local store the run reports to; a run nobody observes says so.
+    // local store the run reports to; a run nobody observes says so. The
+    // first run makes the store, and is observed by it.
     let version_resolver = super::target_version::resolver(auto_ingest);
-    if let Some(notice) =
-        super::target_version::unobserved_notice(&experiment, version_resolver.is_some())
-    {
+    let observed =
+        version_resolver.is_some() || super::target_version::reports_to_a_store(auto_ingest);
+    if let Some(notice) = super::target_version::unobserved_notice(&experiment, observed) {
         crate::errln!("{notice}");
     }
     let run_config = RunConfig {
@@ -233,7 +246,7 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
     let encoded = encode_journal(&journal)?;
     output
         .write(&encoded)
-        .map_err(|error| existing_journal_error(error, RUN_WAYS_OUT))?;
+        .map_err(|error| existing_journal_error(error, &run_ways_out(experiment_path)))?;
 
     crate::outln!("Status: {:?}", journal.status);
     if let Some(measured) = &journal.target_version {
@@ -272,6 +285,60 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
     }
 
     Ok(())
+}
+
+/// Checks the experiment again with its placeholders filled in. The first
+/// check logged its warnings, such as `recovery.window.shorter_than_rto`;
+/// this one keeps them to itself, so each warning is said once.
+pub(super) fn validate_filled_in(experiment: &Experiment) -> Result<()> {
+    tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), || {
+        validate_experiment(experiment)
+    })?;
+    Ok(())
+}
+
+/// Makes the folder of the journal and every folder above it that is not
+/// there: `--journal-path runs/2026/a.journal.toon` names where the journal
+/// goes, as `mkdir -p` would.
+fn make_the_journal_folder(journal_path: &Path) -> Result<()> {
+    let Some(folder) = journal_path.parent() else {
+        return Ok(());
+    };
+    std::fs::create_dir_all(folder).with_context(|| {
+        format!(
+            "failed to make the folder {} of the journal",
+            folder.display()
+        )
+    })
+}
+
+/// Whether a run of `experiment` watches its steady-state probes for
+/// recovery after the method.
+fn has_steady_state_probes(experiment: &Experiment) -> bool {
+    experiment
+        .steady_state_hypothesis
+        .as_ref()
+        .is_some_and(|hypothesis| !hypothesis.probes.is_empty())
+}
+
+/// Says on stderr when the method has ended and the run starts to watch
+/// for recovery, and for how long at most. The watch is silent otherwise:
+/// a target that does not come back holds the run for the whole window.
+struct RecoveryWatch {
+    window_s: f64,
+}
+
+impl ControlHandler for RecoveryWatch {
+    fn name(&self) -> &'static str {
+        "recovery-watch"
+    }
+
+    fn on_event(&self, event: &LifecycleEvent) {
+        if *event != LifecycleEvent::AfterMethod {
+            return;
+        }
+        crate::errln!("Watching for recovery for at most {} s", self.window_s);
+    }
 }
 
 /// Stores the journal of the run and says where it went. A run that was
@@ -650,5 +717,13 @@ mod tests {
         );
         assert_eq!(event["error.message"], reason.as_str());
         assert!(!logs.raw.contains("hunter2-daemon-pw"), "{}", logs.raw);
+    }
+
+    /// The registry names a control in the log of a panic; the watch the
+    /// CLI adds has a name of its own there.
+    #[test]
+    fn the_recovery_watch_has_a_name_of_its_own_among_the_controls() {
+        let watch = RecoveryWatch { window_s: 30.0 };
+        assert_eq!(watch.name(), "recovery-watch");
     }
 }

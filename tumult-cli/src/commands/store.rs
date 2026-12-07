@@ -55,7 +55,10 @@ pub fn cmd_store_export(output_dir: &Path) -> Result<()> {
         bail!("no persistent store found at: {}", db_path.display());
     }
     if output_dir.join(EXPERIMENTS).exists() {
-        bail!("{} already holds a backup", output_dir.display());
+        bail!(
+            "{} already holds an export: choose another --output, or remove it first",
+            output_dir.display()
+        );
     }
     std::fs::create_dir_all(output_dir)
         .with_context(|| format!("creating {}", output_dir.display()))?;
@@ -182,6 +185,12 @@ pub fn cmd_store_backup(output_dir: &Path) -> Result<()> {
     if !db_path.exists() {
         bail!("no persistent store found at: {}", db_path.display());
     }
+    if std::fs::symlink_metadata(output_dir).is_ok() {
+        bail!(
+            "{} already exists: a backup goes into a new folder, so choose another --output",
+            output_dir.display()
+        );
+    }
     let report = tumult_lake::backup::create(&db_path, output_dir)?;
     crate::outln!(
         "Complete operational backup: {} (includes credentials)",
@@ -200,6 +209,12 @@ pub fn cmd_store_backup(output_dir: &Path) -> Result<()> {
 /// Rejects corrupted backups and existing destinations.
 #[must_use = "callers must handle restore errors"]
 pub fn cmd_store_restore(input: &Path, output: &Path) -> Result<()> {
+    if !input.is_dir() {
+        bail!(
+            "no backup at {}: --input names the folder that tumult store backup wrote",
+            input.display()
+        );
+    }
     let files = tumult_lake::backup::restore(input, output)?;
     crate::outln!("Restored database: {}", output.display());
     crate::outln!("Attachment files restored: {files}");

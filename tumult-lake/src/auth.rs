@@ -184,13 +184,14 @@ impl Writer {
         Ok(())
     }
 
-    /// Revoke a token by its record id (the revocation handle).
+    /// Revoke a token by its record id (the revocation handle). `false`
+    /// when the lake has no token with that id.
     ///
     /// # Errors
     /// Returns an error if the update fails.
-    pub fn revoke_token(&self, id: &str) -> Result<(), StoreError> {
-        self.conn.execute(sql::auth::REVOKE_TOKEN, params![id])?;
-        Ok(())
+    pub fn revoke_token(&self, id: &str) -> Result<bool, StoreError> {
+        let changed = self.conn.execute(sql::auth::REVOKE_TOKEN, params![id])?;
+        Ok(changed > 0)
     }
 
     /// Revoke every token owned by a user — any password change or reset

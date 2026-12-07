@@ -41,7 +41,7 @@ tumult autopilot export <dir>                             # Parquet copy of the 
 |---|---|
 | `once` | One pass. It gates each candidate, stores each decision and prints one line for it. It exits 0 even when the gate vetoes every candidate |
 | `once --execute` | The same pass. The playbook of each `enact` decision also runs |
-| `status` | The decisions, newest first, each with its latest event. The text shows the first 8 characters of each id. `--format json` shows the full ids |
+| `status` | The decisions, newest first, each with its latest event. The text shows the first 8 characters of each id. `--format json` shows the full ids. `--verdict` keeps one of [the verdicts](#the-verdicts); another word exits `2` with the list |
 | `approve <decision-id>` | Runs the gate again on the current state. The playbook runs only if the answer is now `enact` |
 | `deny <decision-id>` | Records that a person said no |
 | `notify-change` | Records a deploy or a config change on a service |

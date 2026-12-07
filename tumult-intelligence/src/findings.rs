@@ -8,7 +8,8 @@ use std::path::Path;
 
 use tumult_graph::{AvailableAction, TestedFaults};
 use tumult_lake::{AnalyticsError, AnalyticsStore, QueryRow, RunVerdict};
-use tumult_plugin::ScriptPluginManifest;
+use tumult_plugin::catalog::FaultCatalog;
+use tumult_plugin::discovery::{discover_all_report, plugin_search_paths, DiscoveredPlugin};
 
 use crate::error::RecommendError;
 
@@ -34,6 +35,8 @@ pub(crate) struct Findings {
     pub(crate) runs: usize,
     /// The plugins with untested actions, the most untested first.
     pub(crate) gaps: Vec<Gap>,
+    /// Where script plugins are looked for, when the catalog has none.
+    pub(crate) catalog_hint: Option<String>,
     /// The experiments whose last judged run failed, the most failures first.
     pub(crate) failing: Vec<Failing>,
     /// The experiments not run for more than 30 days, the oldest first.
@@ -42,10 +45,12 @@ pub(crate) struct Findings {
 
 /// The actions of one plugin that no stored run injected, in the order of
 /// its manifest.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub(crate) struct Gap {
     pub(crate) plugin: String,
     pub(crate) actions: Vec<String>,
+    /// The script plugin and its folder. None for a native plugin.
+    pub(crate) script: Option<DiscoveredPlugin>,
 }
 
 /// An experiment whose last judged run failed. A judged run passed or
@@ -76,7 +81,8 @@ pub(crate) struct StoredRun {
 }
 
 /// The findings of the store at `path` at the time `now_ns`, against the
-/// script plugins that discovery finds.
+/// fault catalog: the script plugins that discovery finds and the native
+/// plugins of the runner.
 ///
 /// # Errors
 ///
@@ -97,11 +103,18 @@ pub(crate) fn read_findings(path: &Path, now_ns: i64) -> Result<Findings, Recomm
     let store = AnalyticsStore::open_read_only(path).map_err(store_error)?;
     let runs = stored_runs(&store).map_err(store_error)?;
     let tested = tumult_query::tested_faults(&store).map_err(store_error)?;
-    let plugins = tumult_plugin::discovery::discover_all_report().into_manifests();
+    let discovery = discover_all_report();
+    let scripts = discovery.plugins.clone();
+    let catalog = FaultCatalog::new(
+        discovery,
+        plugin_search_paths(),
+        tumult_exec::native_registry(),
+    );
     let (failing, stale) = experiment_findings(&runs, now_ns);
     Ok(Findings {
         runs: runs.len(),
-        gaps: coverage_gaps(&plugins, &tested),
+        gaps: coverage_gaps(&catalog, &scripts, &tested),
+        catalog_hint: catalog.hint(),
         failing,
         stale,
     })
@@ -132,33 +145,35 @@ fn stored_run(row: QueryRow) -> Result<StoredRun, AnalyticsError> {
     })
 }
 
-/// The actions of each plugin in `plugins` that `tested` does not hold,
-/// the plugin with the most first and then by name. A plugin whose actions
-/// were all injected has no gap.
-pub(crate) fn coverage_gaps(plugins: &[ScriptPluginManifest], tested: &TestedFaults) -> Vec<Gap> {
-    let mut gaps: Vec<Gap> = plugins
-        .iter()
-        .filter_map(|plugin| plugin_gap(plugin, tested))
-        .collect();
+/// The faults of each plugin of `catalog` that `tested` does not hold, the
+/// plugin with the most first and then by name. A plugin whose faults were
+/// all injected has no gap. `scripts` are the script plugins of the catalog.
+pub(crate) fn coverage_gaps(
+    catalog: &FaultCatalog,
+    scripts: &[DiscoveredPlugin],
+    tested: &TestedFaults,
+) -> Vec<Gap> {
+    let mut gaps: Vec<Gap> = Vec::new();
+    for fault in &catalog.faults {
+        if tested.contains(&AvailableAction::new(&fault.plugin, &fault.action)) {
+            continue;
+        }
+        if let Some(gap) = gaps.iter_mut().find(|gap| gap.plugin == fault.plugin) {
+            gap.actions.push(fault.action.clone());
+            continue;
+        }
+        gaps.push(Gap {
+            plugin: fault.plugin.clone(),
+            actions: vec![fault.action.clone()],
+            script: scripts
+                .iter()
+                .find(|found| found.manifest.name == fault.plugin)
+                .cloned(),
+        });
+    }
     gaps.sort_by(|a, b| a.plugin.cmp(&b.plugin));
     gaps.sort_by_key(|gap| Reverse(gap.actions.len()));
     gaps
-}
-
-fn plugin_gap(plugin: &ScriptPluginManifest, tested: &TestedFaults) -> Option<Gap> {
-    let actions: Vec<String> = plugin
-        .actions
-        .iter()
-        .filter(|action| !tested.contains(&AvailableAction::new(&plugin.name, &action.name)))
-        .map(|action| action.name.clone())
-        .collect();
-    if actions.is_empty() {
-        return None;
-    }
-    Some(Gap {
-        plugin: plugin.name.clone(),
-        actions,
-    })
 }
 
 /// What the runs of one experiment show, folded oldest first.

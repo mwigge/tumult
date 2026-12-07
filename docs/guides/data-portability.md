@@ -105,8 +105,13 @@ that is up to date, get no copy. The log has the event
   also keeps older versions and the leftovers of an interrupted export.
 - Check each file against `file_checksums` before you load it. Tumult's own
   reader refuses a damaged file, and the next export rebuilds it.
-- `watermark_ns` is when the snapshot was published. It does not prove that
-  every earlier event had arrived.
+- `last_export_ns` in `_meta.json` is when the last export ran. Its
+  `tables` map gives, for each table, when its snapshot was written; a
+  table that did not change keeps the time of its older snapshot. The
+  answer of `POST /api/lake/export` calls that time `watermark_ns`, and
+  `GET /api/lake/status` calls the map `watermarks`. It is when the
+  snapshot was written. It does not prove that every earlier event had
+  arrived.
 
 It holds telemetry, runs and their steps, load results, probe samples,
 verdicts, forecasts, manual evidence, approvals, audit trails, schedules, the

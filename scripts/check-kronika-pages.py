@@ -50,7 +50,8 @@ CLIENT_PATH = re.compile(
 )
 FETCH_METHOD = re.compile(r"method:\s*'([A-Z]+)'")
 IMPORT = re.compile(r"""(?:from|import)\s+['"]([$#]lib/[^'"]+|\.{1,2}/[^'"]+)['"]""")
-API_CALL = re.compile(r"\bapi\.(\w+)\(")
+# A call may break its chain over lines: `api\n    .posture(env)`.
+API_CALL = re.compile(r"\bapi\s*\.\s*(\w+)\(")
 ROUTE_LINE = re.compile(r"^Routes? (.*?)[.;]", re.M)
 DOC_ENDPOINT = re.compile(r"`((?:GET|POST|PUT|PATCH|DELETE) /api/[^`]*)`")
 COLOUR_ROW = re.compile(r"^\| (\w+) \| ([^|]*) \|", re.M)

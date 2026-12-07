@@ -425,8 +425,9 @@ def third_user(stack: Stack) -> None:
 
 def reports(stack: Stack, drill: str) -> None:
     """The reports of the Reports page. The HTML of the evidence pack, the DR
-    test report of config-service and the DR exercise report of the failover
-    drill of config-db goes to the work dir, for the report pictures."""
+    test report of config-service, the DR exercise report of the failover
+    drill of config-db and the testing year report of cif-0001 goes to the
+    work dir, for the report pictures."""
     stack.admin.post(
         "/api/reports/v2/generate", {"type": "executive-digest", "period": "7d"}
     )
@@ -437,11 +438,15 @@ def reports(stack: Stack, drill: str) -> None:
         ),
         ("report-dr-test", {"type": "dr-test", "target": "config-service"}),
         ("report-dr-exercise", {"type": "dr-exercise", "record_id": drill}),
+        ("report-testing-year", {"type": "testing-year", "function": "cif-0001"}),
     ):
         made = stack.admin.post("/api/reports/v2/generate", body)
         page = stack.admin.send("GET", f"/api/reports/v2/{made['doc_id']}/html")
         (stack.work / f"{name}.html").write_text(page, encoding="utf-8")
-    log("generated an executive digest, a DORA evidence pack and two DR reports")
+    log(
+        "generated an executive digest, a DORA evidence pack, two DR reports"
+        " and a testing year report"
+    )
 
 
 def html_report(stack: Stack, journal: Path) -> None:

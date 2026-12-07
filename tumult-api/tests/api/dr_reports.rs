@@ -180,10 +180,59 @@ async fn a_dr_test_report_needs_a_target_and_a_period_that_ends_after_it_starts(
     assert_eq!(body["error"], "from must not be later than to");
 }
 
+/// What a DR test report of a target says when nothing names it.
+const UNKNOWN_TARGET: &str = "target names no run, manual record or plan in your environments";
+
+/// A chaos run of `ledger` in staging: a run that names the target there,
+/// with no DR test.
+async fn seed_staging_chaos(srv: &TestServer) {
+    let mut journal =
+        tumult_lake::duckdb_store::sample_journal("ledger-chaos", ExperimentStatus::Completed);
+    journal.kind = TestKind::Chaos;
+    journal.experiment_title = "ledger cache loss".into();
+    let definition = Experiment {
+        title: journal.experiment_title.clone(),
+        target: Some(ExperimentTarget {
+            system: "ledger".into(),
+            technology: None,
+            environment: Some("staging".into()),
+            criticality: None,
+            namespace: None,
+            version: None,
+        }),
+        ..Experiment::default()
+    };
+    exec_write(srv, move |w| {
+        w.ingest_journal(&journal, Some(&definition))
+            .map(drop)
+            .map_err(|e| e.to_string())
+    })
+    .await;
+}
+
+/// A target that nothing names is a 404, not a report of a target with
+/// no DR test; so is a target named only outside the caller's scopes.
+#[tokio::test]
+async fn a_dr_test_report_of_a_target_nothing_names_is_not_found() {
+    let srv = spawn_server().await;
+    seed(&srv).await;
+
+    let (status, body) = generate(&srv.base, json!({"type": "dr-test", "target": "ledgr"})).await;
+    assert_eq!(status, 404, "{body}");
+    assert_eq!(body["error"], UNKNOWN_TARGET);
+
+    let token = add_scoped_token(&srv, "stg-only", "operator", &["staging"]).await;
+    let body = json!({"type": "dr-test", "target": "ledger"});
+    let (status, body) = post_auth(&srv.base, "/api/reports/v2/generate", &token, body).await;
+    assert_eq!(status, 404, "{body}");
+    assert_eq!(body["error"], UNKNOWN_TARGET);
+}
+
 #[tokio::test]
 async fn a_dr_test_report_of_a_scoped_user_reads_only_its_environments() {
     let srv = spawn_server().await;
     seed(&srv).await;
+    seed_staging_chaos(&srv).await;
     let token = add_scoped_token(&srv, "stg-only", "operator", &["staging"]).await;
     let body = json!({"type": "dr-test", "target": "ledger"});
 

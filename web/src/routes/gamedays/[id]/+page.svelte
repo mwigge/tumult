@@ -140,7 +140,8 @@
                 >
             </thead>
             <tbody>
-                {#each day.experiments as step, i (step.path)}
+                <!-- A step is its place in the campaign: one experiment can run twice. -->
+                {#each day.experiments as step, i (i)}
                     {@const child = children[i]}
                     <tr>
                         <td class="mono" style="color: var(--text-faint)">{i + 1}</td>
@@ -193,7 +194,8 @@
             <div class="campaign">
                 Campaign <a href="/runs/{campaign.id}" class="mono">{campaign.id.slice(0, 8)}</a>
                 <StatusBadge status={campaign.state} />
-                · {passedCount}/{children.length || day.experiments.length} steps passed
+                <!-- Every step of the plan counts: a step still waiting has no run yet. -->
+                · {passedCount}/{day.experiments.length} steps passed
             </div>
         {/if}
         {#if !canRun}

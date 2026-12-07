@@ -103,7 +103,15 @@ scale of today.
 
 - A page goes from a row of key numbers, to a trend, to a table, to one run.
 - A panel names the time window it shows, and says so when it has no data.
-- Filters live in the URL, so a view is a link you can share.
+- Filters live in the URL, so a view is a link you can share. This holds
+  for the state filter of Runs (`state`), the kind filter of Events
+  (`kind`), the status filter of the manual records (`status`) and the rows
+  of the DORA heatmap (`by`) too.
+- A time shows its year when it is not of the current year. A date of last
+  year must not read as a date to come, and a time of this year stays short
+  in a table.
+- The page of one item, such as a run or a trace, keeps its link back to
+  the list when the item is not there.
 - Headings go down one level at a time, from the h1 of the page.
 
 ## Components
@@ -179,7 +187,7 @@ next part has its kinds.
 | Kind | When | What the reader gets |
 |---|---|---|
 | `empty` | The answer has no rows. | A short message, and a link to what to do next where there is one. |
-| `error` | The answer failed. | The reason, as an alert, so a screen reader says it at once. |
+| `error` | The answer failed. | The reason the API gives, as an alert, so a screen reader says it at once. The name of the error class, such as `ApiError`, is not shown. |
 | `loading` | The answer is on its way. | A busy block that keeps the place of the data, with the hidden word "Loading". |
 
 ![An error state: failed to load runs](../images/3.0/ui-standard/state-error.png)
@@ -198,7 +206,8 @@ next part has its kinds.
 - **Titles.** Every page names the browser tab, such as "Runs · Krönika".
 - **Skip link.** The first Tab stop of a page is "Skip to main content".
   The navigation is named "Main" and marks the page it shows with
-  `aria-current`.
+  `aria-current`. At 1440 x 900 every entry of the navigation shows above
+  the theme button and the user, for an admin too.
 
 ![The skip link, shown when it has the focus](../images/3.0/ui-standard/skip-link.png)
 

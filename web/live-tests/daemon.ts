@@ -37,8 +37,12 @@ function freePort(): Promise<number> {
 }
 
 /** Start `tumultd` in a new home and wait until it answers. `org` is the
-    org file of the house, next to the lake, when the test needs one. */
-export async function startDaemon(org?: string): Promise<Daemon> {
+    org file of the house, next to the lake, when the test needs one.
+    `settings` are more settings of the daemon. */
+export async function startDaemon(
+    org?: string,
+    settings: Record<string, string> = {},
+): Promise<Daemon> {
     const home = mkdtempSync(join(tmpdir(), 'tumult-live-'));
     if (org) writeFileSync(join(home, 'org.yaml'), org);
     const env = (more: Record<string, string> = {}) => ({
@@ -54,6 +58,7 @@ export async function startDaemon(org?: string): Promise<Daemon> {
             TUMULT_LAKE_PATH: join(home, 'lake.duckdb'),
             KRONIKA_OTLP_GRPC_ADDR: `127.0.0.1:${grpc}`,
             KRONIKA_OTLP_HTTP_ADDR: `127.0.0.1:${http}`,
+            ...settings,
         }),
         stdio: ['ignore', 'pipe', 'pipe'],
     });

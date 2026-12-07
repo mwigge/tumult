@@ -82,8 +82,12 @@ impl RecoveryMetric {
 // The RTO runs are the runs that measured an RTO or declare a target. A
 // run that did not recover has an `rto` verdict that says so, with the
 // time it watched from the outage seen. Grouped, so that an objective of
-// the run that is also named `rto` makes no second row.
-const RTO_SQL: &str = "
+// the run that is also named `rto` makes no second row. The measured RTO
+// is read by the rule of the lake for a recovery time.
+fn rto_sql() -> String {
+    let measured = crate::schema::measured_recovery_sql("e.rto_measured_s");
+    format!(
+        "
 WITH unrecovered AS (
     SELECT experiment_id, max(observed) AS watched_s
     FROM nfr_verdicts
@@ -92,17 +96,19 @@ WITH unrecovered AS (
 )
 SELECT e.experiment_id, e.title, e.status, e.started_at_ns,
     CASE
-        WHEN e.rto_measured_s IS NOT NULL THEN 'measured'
+        WHEN {measured} IS NOT NULL THEN 'measured'
         WHEN u.watched_s IS NOT NULL THEN 'not_recovered'
         WHEN e.impact_observed = false THEN 'no_outage'
         ELSE 'not_measured'
     END AS point,
-    coalesce(e.rto_measured_s, u.watched_s) AS value,
+    coalesce({measured}, u.watched_s) AS value,
     e.rto_target_s AS target
 FROM experiments AS e
 LEFT JOIN unrecovered AS u ON u.experiment_id = e.experiment_id
-WHERE e.rto_measured_s IS NOT NULL OR e.rto_target_s IS NOT NULL
-ORDER BY e.started_at_ns, e.experiment_id";
+WHERE {measured} IS NOT NULL OR e.rto_target_s IS NOT NULL
+ORDER BY e.started_at_ns, e.experiment_id"
+    )
+}
 
 // The RPO runs are the runs that measured an RPO, declare a target or have
 // an `rpo` objective.
@@ -120,7 +126,7 @@ WHERE e.rpo_measured_s IS NOT NULL
     )
 ORDER BY e.started_at_ns, e.experiment_id";
 
-/// A row of [`RTO_SQL`] or [`RPO_SQL`].
+/// A row of [`rto_sql`] or [`RPO_SQL`].
 struct TrendRow {
     experiment_id: String,
     title: String,
@@ -206,8 +212,12 @@ impl AnalyticsStore {
     ///
     /// Returns an error if the query fails.
     pub fn recovery_trend(&self, metric: RecoveryMetric) -> Result<RecoveryTrend, AnalyticsError> {
-        let sql = if metric.is_rto() { RTO_SQL } else { RPO_SQL };
-        let mut stmt = self.conn.prepare(sql)?;
+        let sql = if metric.is_rto() {
+            rto_sql()
+        } else {
+            RPO_SQL.to_string()
+        };
+        let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map(params![], |row| {
             Ok(TrendRow {
                 experiment_id: row.get(0)?,
@@ -230,5 +240,5 @@ impl AnalyticsStore {
 /// The statements of the recovery trend, for the SQL corpus.
 #[cfg(test)]
 pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
-    tumult_test_utils::sql_statements![RTO_SQL, RPO_SQL]
+    tumult_test_utils::sql_statements![rto_sql(), RPO_SQL]
 }

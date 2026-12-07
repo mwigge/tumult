@@ -50,7 +50,17 @@ flowchart TD
 | [`manual`](#tumult-manual) | Manual records and planned exercises in the daemon |
 | [`tui`](#tumult-tui) | Dashboard of the store in the terminal |
 
-Every command also takes `-h, --help` and `-V, --version`.
+Every command also takes `-h, --help` and `-V, --version`. A flag or a
+value that a command does not take exits `2`, with the usage or the known
+values, and runs nothing.
+
+When a command fails on a terminal, it prints one line on stderr:
+`error: <message>`. A message of many lines shows as lines. A run that
+deviated or was not stored, and a GameDay below its bar, print nothing
+more than their summary. The exit code says how they ended. Off a
+terminal, stderr is a log: the error is one `process.fatal` JSON line, as
+[Logging](logging.md#when-a-process-ends-badly) says. The OTLP export gets
+that event in both cases.
 
 ## tumult run
 
@@ -59,7 +69,7 @@ and stores the run.
 
 | Flag | Default | What it does |
 |---|---|---|
-| `--journal-path <JOURNAL_PATH>` | `journal.toon` | Where the journal is written |
+| `--journal-path <JOURNAL_PATH>` | `journal.toon` | Where the journal is written. Folders that are not there are made |
 | `--force` | off | Overwrite a journal that exists |
 | `--dry-run` | off | Check the file and print the plan; run nothing |
 | `--rollback-strategy <ROLLBACK_STRATEGY>` | `on-deviation` | `always`, `on-deviation` (alias `deviated`) or `never` |
@@ -75,6 +85,9 @@ and stores the run.
 | `--load-duration <LOAD_DURATION>` | `30s` | How long the load runs, such as `30s` or `5m` |
 
 The load defaults apply only with `--load k6` or `--load oha`.
+`--load-script`, `--load-vus` and `--load-duration` need one of them. Without
+it, or with `--load none`, the run refuses them with exit code `2` and runs
+nothing. To change the load block of the file, edit the file.
 
 Before its first step, a run makes every check that
 [`tumult validate`](#tumult-validate) makes. A file that fails one stops
@@ -110,6 +123,19 @@ A load that measured no request prints `no requests measured` in place
 of its numbers. A load that a guard or an interrupt ended early adds
 `cut before its planned end`.
 
+When the method ends and the run starts to watch for recovery, one line
+on stderr says so, with the longest it waits:
+`Watching for recovery for at most 30 s`. When the steady state did not
+come back, the summary says so after the hypothesis line:
+`Recovery: the steady state did not come back in the 30.0 s the run watched`.
+
+A run never replaces a journal that is there without `--force`. It stops
+before its first step, and the error gives both ways on:
+
+```text
+error: journal already exists: journal.toon — to replace it: tumult run mine.toon --force; to keep it: tumult run mine.toon --journal-path runs/<name>.journal.toon
+```
+
 It exits `0` when the run completed and was stored, and `1` when it
 deviated, failed, halted, was interrupted or aborted, was not stored, or
 the command failed. The run is stored in `~/.tumult/lake.duckdb`
@@ -129,8 +155,8 @@ the run was not stored: daemon rejected journal import: HTTP 403 Forbidden: insu
 ```
 
 A deviation and a run that was not stored both exit `1`, and that line
-tells them apart. A run that deviated and was not stored ends with the
-error of its status, and the line still says that it was not stored.
+tells them apart. A run that deviated and was not stored ends as a
+deviation, and the line still says that it was not stored.
 `--no-ingest` and `--baseline-mode only` store nothing on purpose, so the
 exit code is that of the run.
 
@@ -281,7 +307,9 @@ prints how to turn it into a PDF. `junit` has one test case per step, per
 steady-state check and per objective, so a deviated run fails in CI. A
 breached blocking objective, such as the RTO, is a failure. An objective the
 run did not measure is skipped. `SOURCE_DATE_EPOCH` (seconds) fixes the date
-the report shows.
+the report shows. The folder of `--output` must exist: when it does not,
+the command fails with `cannot write the report to <file>: the folder
+<folder> does not exist` and writes nothing.
 
 ## tumult trend
 
@@ -331,7 +359,10 @@ refused.
 
 `tumult new [OPTIONS]` asks you to pick a fault step by step (domain,
 action, arguments, target, probe, title) and writes a checked experiment.
-With `--from` it fills a starter template and asks nothing.
+It asks for the arguments the script of the action stops without, and a
+step sets only arguments its script reads. The target names the
+experiment and its probe; it is not a step argument. With `--from` it
+fills a starter template and asks nothing.
 
 | Flag | Default | What it does |
 |---|---|---|
@@ -392,8 +423,9 @@ and not to the store, and warns that ClickHouse is deprecated.
 `tumult recommend [OPTIONS]` reads the store and suggests what to do next.
 It gives one item for each finding, in this order:
 
-1. Untested actions: one item for each script plugin with actions that no
-   stored run injected. The plugins are the ones discovery finds.
+1. Untested actions: one item for each plugin with actions that no stored
+   run injected. These are the script plugins that discovery finds and the
+   native plugins, the faults `tumult discover` lists. A probe is no fault.
 2. Failing experiments: one item for each experiment whose last judged run
    deviated, failed or halted. An aborted or interrupted run is not judged.
 3. Stale experiments: one item for each experiment whose last run started
@@ -402,11 +434,17 @@ It gives one item for each finding, in this order:
 
 Each item says what it is about, why, and the next step. A store with no
 runs gets one item: run a first experiment. A store path that does not
-exist is an error, and the command exits `1`.
+exist is an error, and the command exits `1`. The items come from rules over
+the store, not from a model, and a note says so. When discovery finds no
+script plugin, a `hint:` note names the folders it looked in.
 
 An item that suggests a new experiment carries a draft of it in TOON, which
-`tumult validate` accepts. A draft only uses actions that discovery finds.
-Set its target, and the arguments the next step names, before you run it.
+`tumult validate` accepts. The next step names every argument the script of
+the action reads. A script runs on the host that runs tumult: with no
+argument set, it acts there, with the defaults of the script. The draft sets
+only the arguments the script needs, each to `demo-target`. Set the real
+values before you run it. A native plugin lists no arguments, so its item has
+no draft, and a note says so.
 The text output prints the first draft. With `--format json`, each item has
 its draft in `draft_toon`, and its `kind` is `first_run`, `coverage_gap`,
 `failing` or `stale`.
@@ -429,9 +467,15 @@ An agent command line can add its own ideas; see
 ## tumult agents
 
 `tumult agents` lists the agent command lines (`claude-code`, `codex`):
-installed or not, version and sign-in state, with an install hint when one
-is missing. It has no flags. `CLAUDE_CODE_BIN` and `CODEX_BIN` point at a
+installed or not, and the version, with an install hint when one is
+missing. It has no flags. `CLAUDE_CODE_BIN` and `CODEX_BIN` point at a
 binary that is not on the `PATH`.
+
+It does not ask an agent whether you are signed in, as that is slow. The
+`DETAIL` column says `Authenticated via ANTHROPIC_API_KEY` (for
+`claude-code`) or `Authenticated via OPENAI_API_KEY` (for `codex`) when
+that key is set. Otherwise it says the sign-in state was not probed, and
+the first call to the agent shows it.
 
 ## tumult agentic
 
@@ -449,6 +493,15 @@ local fixtures, or through a proxy on live model traffic. See the
 | `proxy` | `--listen` (`127.0.0.1:8080`), `--upstream` (`https://api.anthropic.com`), `--scenario` (`malformed-json-recovery`), `--journal`, `--seed` (`1`), `--client` (`unknown`) | Stand between an agent and its model, and inject the pack's faults |
 | `run-live` | `--prompt`, `--scenario` (`malformed-json-recovery`), `--base-url` (`http://127.0.0.1:8080`), `--otlp`, `--client` (`claude-code`) | Run `claude -p` through the proxy with Tumult as the trace root, and check the pack's contracts |
 
+The default paths of `--journal` and `--fixture` are relative to the
+folder you run in. The `--fixture` default is a file of the Tumult
+repository, so outside a clone pass `--fixture`.
+
+`smoke`, `run` and `replay` write their journal first, then store the run
+in the lake. `trajectory`, `proxy` and `run-live` write no lake. The
+`next:` line of the output is a `cargo test` command, for a clone of the
+Tumult repository.
+
 ## tumult gameday
 
 `tumult gameday <SUBCOMMAND>` runs many experiments as one campaign under a
@@ -460,13 +513,23 @@ experiments only. To run a GameDay on a timer, use cron or a systemd timer
 |---|---|---|
 | `create <NAME>` | `--experiments <EXPERIMENTS>` (comma-separated), `--load` (`k6`, `oha` or `none`), `--load-script <LOAD_SCRIPT>`, `--load-vus <LOAD_VUS>`, `--framework` (`dora`, `nis2`, `pci-dss`, `iso-22301`, `iso-27001`, `soc2` or `basel-iii`) | Write a `.gameday.toon` file from experiment files |
 | `run <GAMEDAY>` | `--force` | Run every experiment of the GameDay. `--force` overwrites the journal of an earlier run |
-| `analyze <GAMEDAY>` | | Sum up a finished GameDay from the journals next to it |
+| `analyze <GAMEDAY>` | | Sum up a finished GameDay from its journal. Takes the `.gameday.toon` file or its `.gameday.journal.toon` |
 
 `tumult gameday run` writes its journal, then exits `0` when the GameDay
 score is `0.90` or more. It exits `1` when the score is below `0.90`, and
 when the GameDay could not run. The summary says which, for example
 `Status:  3/4 PASS (score 0.86 is below 0.90)`. That bar is the one
-threshold of a GameDay, and it is no compliance verdict.
+threshold of `gameday run`, and it is no compliance verdict.
+
+`tumult gameday create` also writes `scoring.pass_threshold: 0.75`.
+`gameday run` does not read it. Only a GameDay campaign of the daemon
+does: there it is the share of runs that must pass.
+
+`gameday run` keeps its runs in the GameDay journal, next to the GameDay
+file, and does not store them in the lake. So a read of the store, the
+Star Map and the daemon do not count them. To store each run, run its
+experiment with [`tumult run`](#tumult-run), or register the GameDay in
+the daemon and run it there.
 
 The GameDay score is a weighted mean of four parts.
 
@@ -540,7 +603,7 @@ services and journals in the store. Each subcommand takes `--format`
 
 | Subcommand | Flags (default) | What it does |
 |---|---|---|
-| `query` | `--kind <KIND>`, `--filter <FILTER>` | List the nodes of one kind, such as `experiment`, `fault`, `service` or `journal`; the filter matches the label, any case |
+| `query` | `--kind <KIND>`, `--filter <FILTER>` | List the nodes of one kind; the filter matches the label, any case. The kinds are `experiment`, `fault`, `service`, `journal`, `deviation`, `compliance_article`, `coverage_gap`, `fault_domain`, `recommendation`, `org_unit`, `ict_entity`, `system`, `component`, `workload`, `external` and `slo`. Another kind exits `2` with this list |
 | `neighbors` | `--node <NODE>`, `--rel <REL>`, `--depth` (`1`) | Show the nodes around one node, such as `exp:My experiment`, along one relation when `--rel` is given |
 | `coverage-gaps` | `--framework <FRAMEWORK>`, `--domain <DOMAIN>`, `--refresh` | List the faults of the catalog, script and native, that no tested run has used. With no script plugin found, a hint names the folders looked in. `--refresh` also writes the gaps into the store, which takes the write lock |
 
@@ -687,21 +750,77 @@ tumult manual verify 01KAQ...
 
 | Subcommand | Flags (default) | What it does |
 |---|---|---|
-| `list` | `--status`, `--type <TYPE>`, `--target`, `--from`, `--to`, `--format` | List the records, newest entry first. `--from` and `--to` take a date (`YYYY-MM-DD`, UTC) or an RFC 3339 time; a date as `--to` counts its whole day |
+| `list` | `--status`, `--type <TYPE>`, `--target`, `--from`, `--to`, `--format` | List the records, newest entry first. `--status` is `draft`, `submitted`, `verified` or `rejected`. `--from` and `--to` take a date (`YYYY-MM-DD`, UTC) or an RFC 3339 time; a date as `--to` counts its whole day |
 | `show <ID>` | `--format` | Show a record with its steps, actions, links, attachments and sign-offs, and how many sign-offs are still needed |
 | `create` | `--file <FILE>`, `--by` | Create a draft from a TOON or JSON file (JSON when the name ends in `.json`) with the record body the API takes. A field the API does not know is refused, with its name |
 | `submit <ID>` | `--attestation`, `--by` | Submit a draft for sign-off |
 | `sign-off <ID>` | `--approve` or `--reject`, `--note`, `--by` | Approve or reject a submitted record. A reject needs `--note` |
 | `attach <ID> [FILE]` | `--link <LINK>`, `--label`, `--by` | Attach a file (PDF, PNG, JPEG, text, CSV or JSON, at most 25 MB), or a link with `--link` |
 | `verify <ID>` | `--format` | Check the seal, the audit trail, the sign-offs and the files of a record. Prints each problem and exits `1` when it is not ok |
-| `plans list` | `--status`, `--target`, `--format` | List the plans, the soonest due first |
+| `plans list` | `--status`, `--target`, `--format` | List the plans, the soonest due first. `--status` is `planned`, `fulfilled` or `cancelled` |
 | `plans show <ID>` | `--format` | Show a plan with its audit trail |
 | `plans create` | `--file <FILE>`, `--by` | Create a plan from a TOON or JSON file with the plan body the API takes |
 | `plans cancel <ID>` | `--reason`, `--by` | Cancel a planned plan |
 
-While the daemon runs without auth (no user yet), `--by` names who acts. With
-auth on, the user of the token acts and `--by` is not used. The command exits
-`1` when the daemon refuses a request, and shows what it said.
+While the daemon runs without auth (no user yet), `--by` names who acts. A
+write without it is refused, and the error asks for `--by`. With auth on, the
+user of the token acts and `--by` is not used. The command exits `1` when the
+daemon refuses a request, and shows what it said. A value of `--status` that
+is not in the list, or a missing argument, exits `2` with the known values or
+the usage.
+
+### The record body
+
+`create --file` takes one object of fields. These are needed:
+
+| Field | What it holds |
+|---|---|
+| `experiment_name` | The name of the exercise |
+| `exercise_type` | `failover`, `restore`, `backup`, `drill`, `tabletop`, `gameday`, `pentest`, `tlpt` or `other` |
+| `executed_at_ns` | When it ran, in nanoseconds since 1970 (UTC) |
+| `hypothesis` | What the exercise was to show |
+| `method` | How it was run |
+| `outcome_status` | `passed`, `partial`, `failed` or `inconclusive` |
+| `attestation` | The statement the person who enters it stands by |
+
+Other fields are optional, such as `target_system`, `target_environment`,
+`hypothesis_met`, `findings`, `recovery_time_s`, `rto_target_s`,
+`rpo_target_s`, `rpo_measured_s`, `data_verified`, `participants`, `steps`,
+`actions`, `links`, `framework_refs` and `plan_id`. A sample file:
+
+```toon
+experiment_name: Payments database failover
+exercise_type: failover
+executed_at_ns: 1795000000000000000
+hypothesis: The replica takes over within five minutes
+method: Stop the primary and promote the replica
+outcome_status: passed
+target_system: payments-db
+target_environment: production
+recovery_time_s: 240
+rto_target_s: 300
+attestation: I attest this record is the exercise as it was run.
+steps[2]{title,actor,result}:
+  Stop the primary,bob,done
+  Promote the replica,bob,done
+```
+
+### The plan body
+
+`plans create --file` needs `name`, `exercise_type`, `owner` and
+`due_at_ns`. It can also take `target_system`, `target_environment`,
+`function_id`, `scope`, `planned_at_ns`, `interval_days`, `rto_target_s` and
+`rpo_target_s`. A sample file:
+
+```toon
+name: Payments failover next year
+exercise_type: failover
+target_system: payments-db
+target_environment: production
+owner: alice
+due_at_ns: 1800000000000000000
+rto_target_s: 300
+```
 
 ## tumult tui
 
@@ -713,6 +832,9 @@ terminal. `tumult dashboard` is the same command.
 | `--store <STORE>` | the store | Store to read |
 | `--refresh-secs <REFRESH_SECS>` | `2` | Seconds between refreshes, at least 1 |
 
+It needs a terminal. Run with its output sent to a file or a pipe, it
+exits `2` and says so.
+
 ## One writer per lake
 
 A lake has one writer at a time. The process that writes it holds a lock on
@@ -722,7 +844,8 @@ it runs. The system drops the lock when the process ends, also after a
 crash or a kill, so a lock file that is left behind blocks nothing.
 
 These commands write the lake. While another process holds it, each one
-stops at once, before it changes anything:
+stops at once, before it changes the lake. Only the `agentic` commands
+have written their journal file by then:
 
 | Command | Through the daemon |
 |---|---|
@@ -730,7 +853,7 @@ stops at once, before it changes anything:
 | `import`, `topology import`, `chaosgraph coverage-gaps --refresh` | None: stop the daemon first |
 | `store backup`, `store purge`, `store import-legacy`, `store migrate`, and `store restore` for the lake it writes | None: stop the daemon first |
 | `autopilot once`, `approve`, `deny` and `notify-change` | None: stop the daemon first |
-| `agentic smoke`, `run`, `replay` and `run-live` | None: stop the daemon first |
+| `agentic smoke`, `run` and `replay` | None: stop the daemon first |
 | The tools of `tumult mcp serve` that write | None: stop the daemon first |
 | `tumultd import` and `tumultd create-admin` | An admin creates a user with `POST /api/users` |
 
@@ -759,9 +882,16 @@ command asks the daemon (`GET /api/topology/suggest`) instead.
 | `TUMULT_DAEMON_TOKEN` | `kro_` API token sent to that daemon |
 | `TUMULT_DAEMON_CA_FILE` | PEM file of the CA of a daemon on `https://` with a private CA. Trusted as well as the system store; see [Clients of a TLS daemon](production-deployment.md#clients-of-a-tls-daemon) |
 | `TUMULT_TRACE_UI_BASE` | Default of `report --trace-ui-base` |
+| `SOURCE_DATE_EPOCH` | Seconds since 1970. Fixes the date that `report` shows |
+| `TUMULT_K6_BINARY`, `TUMULT_OHA_BINARY` | Path of the load tool. Default `k6` and `oha`; see [Load testing](load-testing-guide.md) |
+| `TUMULT_OHA_REQUEST_TIMEOUT_S` | Seconds one oha request may take. Default the length of its window, at most 30 |
+| `TUMULT_CONTROL_EVENT`, `TUMULT_CONTROL_ACTIVITY` | Set by the run for a control: the event, and the step of a step event; see [Guards and controls](experiment-format.md#guards-and-controls) |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Where traces, metrics and logs go. Unset: they are not sent |
 | `OTEL_EXPORTER_OTLP_CERTIFICATE` | PEM file of the CA of an `https://` endpoint. Trusted in place of the system store |
+| `OTEL_EXPORTER_OTLP_HEADERS` | Headers sent with the telemetry, such as `authorization=Bearer <token>` |
 | `OTEL_SERVICE_NAME` | Service name of the telemetry. Default `tumult` |
+| `OTEL_RESOURCE_ATTRIBUTES` | More attributes of the telemetry, such as `deployment.environment.name=staging` |
+| `TUMULT_ENVIRONMENT` | The environment of the log lines when `OTEL_RESOURCE_ATTRIBUTES` sets none; see [Logging](logging.md) |
 | `TUMULT_OTEL_ENABLED` | `false` or `0` turns telemetry off. Default `true` |
 | `TUMULT_OTEL_CONSOLE` | `true` also prints spans to the console. Default `false` |
 | `RUST_LOG`, `TUMULT_LOG_FORMAT` | Log level and format; see [Logging](logging.md) |
@@ -769,4 +899,6 @@ command asks the daemon (`GET /api/topology/suggest`) instead.
 | `TUMULT_MCP_ALLOWED_ORIGINS` | More browser origins the MCP server takes over HTTP, separated by commas; see [Clients and origins](mcp-guide.md#clients-and-origins) |
 | `CLAUDE_CODE_BIN`, `CODEX_BIN` | Path of an agent binary for `recommend` and `agents` |
 | `TUMULT_CLICKHOUSE_URL` | Deprecated: `run` writes to ClickHouse instead of the store |
+| `TUMULT_ANALYTICS_PATH` | Deprecated: the old path of the store. Used as the store, with a warning, when `TUMULT_LAKE_PATH` is not set. `store import-legacy` with no flag merges it |
+| `KRONIKA_DB` | The old Kronika lake. `store import-legacy` with no flag merges it |
 | Your own names | Read by the `configuration` and `secrets` blocks of an experiment |

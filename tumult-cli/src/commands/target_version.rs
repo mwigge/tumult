@@ -80,6 +80,13 @@ pub(crate) fn source(
         .map(Source::Lake)
 }
 
+/// Whether a run that is, or is not, ingested reports to the local store.
+/// The first run makes the store, so it reports to one that is not there
+/// yet: nobody is asked for its version, but the store keeps the run.
+pub(crate) fn reports_to_a_store(ingests: bool) -> bool {
+    ingests && tumult_lake::AnalyticsStore::default_path().is_ok()
+}
+
 /// The resolver for this process's environment and a run that is, or is
 /// not, ingested into the local store.
 pub(crate) fn resolver(ingests: bool) -> Option<Arc<dyn TargetVersionResolver>> {

@@ -33,15 +33,30 @@ pub(crate) fn init_at(path: &Path, plugin: Option<&str>) -> Result<()> {
 
     crate::outln!("Created {} from the starter template", path.display());
     if let Some(p) = plugin {
-        crate::outln!(
-            "The first step reads {p}::{}. Set its arguments, and add a fault of {p}.",
-            experiment.method[0].name
-        );
+        crate::outln!("{}", plugin_next_step(p, &experiment));
     }
     crate::outln!("Edit the file to configure your experiment, then run:");
     crate::outln!("  tumult run {}", path.display());
 
     Ok(())
+}
+
+/// What to do next with a file started for `plugin`. A script plugin's
+/// first probe opens the method; a native plugin gets the plain starter.
+fn plugin_next_step(plugin: &str, experiment: &Experiment) -> String {
+    let first = experiment.method.first();
+    let Some(step) = first.filter(
+        |s| matches!(&s.provider, Provider::Script { plugin: named, .. } if named == plugin),
+    ) else {
+        return format!(
+            "{plugin} is a native plugin, so the file is the plain starter: add a step and a \
+             fault of {plugin} to the method."
+        );
+    };
+    format!(
+        "The first step reads {plugin}::{}. Set its arguments, and add a fault of {plugin}.",
+        step.name
+    )
 }
 
 // ── Dry run ───────────────────────────────────────────────────

@@ -517,6 +517,11 @@ fn the_starter_that_init_writes_for_a_plugin_reads_a_probe_of_it_and_passes() {
     let output = init(&lab, &["--plugin", "lab-target"]);
 
     assert!(output.status.success(), "{}", fatal_error(&output.stderr));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("The first step reads lab-target::read. Set its arguments"),
+        "{stdout}"
+    );
     let starter = std::fs::read_to_string(lab.path("experiment.toon")).expect("the starter");
     let experiment = tumult_core::engine::parse_experiment(&starter).expect("an experiment");
     let reads_the_plugin = experiment.method.iter().any(|step| {

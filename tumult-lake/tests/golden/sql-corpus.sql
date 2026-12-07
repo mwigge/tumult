@@ -838,7 +838,7 @@ SELECT
     s.target_environment,
     s.plugin_name,
     s.hypothesis_met,
-    s.recovery_time_s,
+    nullif(s.recovery_time_s, 0) AS recovery_time_s,
     s.span_attrs,
     s.resource_attrs,
     s.events,
@@ -873,7 +873,7 @@ SELECT
         e.hypothesis_after_met,
         CASE WHEN NOT e.hypothesis_before_met THEN FALSE END
     ) AS hypothesis_met,
-    coalesce(e.mttr_s, e.rto_measured_s) AS recovery_time_s,
+    nullif(coalesce(e.mttr_s, e.rto_measured_s), 0) AS recovery_time_s,
     NULL AS span_attrs,
     NULL AS resource_attrs,
     NULL AS events,
@@ -981,10 +981,10 @@ automated AS (
         e.started_at_ns AS executed_at_ns,
         lower(e.status) AS outcome,
         e.rto_target_s,
-        coalesce(e.rto_measured_s, e.mttr_s) AS rto_measured_s,
+        nullif(coalesce(e.rto_measured_s, e.mttr_s), 0) AS rto_measured_s,
         coalesce(
             v.recovered,
-            CASE WHEN e.mttr_s IS NOT NULL THEN TRUE END
+            CASE WHEN nullif(e.mttr_s, 0) IS NOT NULL THEN TRUE END
         ) AS recovered,
         NOT e.impact_observed AS no_outage,
         e.rpo_target_s,
@@ -1126,10 +1126,10 @@ automated AS (
         e.started_at_ns AS executed_at_ns,
         lower(e.status) AS outcome,
         e.rto_target_s,
-        coalesce(e.rto_measured_s, e.mttr_s) AS rto_measured_s,
+        nullif(coalesce(e.rto_measured_s, e.mttr_s), 0) AS rto_measured_s,
         coalesce(
             v.recovered,
-            CASE WHEN e.mttr_s IS NOT NULL THEN TRUE END
+            CASE WHEN nullif(e.mttr_s, 0) IS NOT NULL THEN TRUE END
         ) AS recovered,
         NOT e.impact_observed AS no_outage,
         e.rpo_target_s,
@@ -1258,10 +1258,10 @@ dr_tests AS (
             e.started_at_ns AS executed_at_ns,
             lower(e.status) AS outcome,
             e.rto_target_s,
-            coalesce(e.rto_measured_s, e.mttr_s) AS rto_measured_s,
+            nullif(coalesce(e.rto_measured_s, e.mttr_s), 0) AS rto_measured_s,
             coalesce(
                 v.recovered,
-                CASE WHEN e.mttr_s IS NOT NULL THEN TRUE END
+                CASE WHEN nullif(e.mttr_s, 0) IS NOT NULL THEN TRUE END
             ) AS recovered,
             NOT e.impact_observed AS no_outage,
             e.rpo_target_s,
@@ -1600,6 +1600,12 @@ SELECT CASE lower(s.outcome_status)
 
 -- tumult-lake/src/schema/mod.rs:mean_recovery_time_sql("s")
 SELECT avg(s.recovery_time_s) AS mean_recovery_time_s FROM run_roots AS s;
+
+-- tumult-lake/src/schema/mod.rs:measured_recovery_sql("e.mttr_s")
+SELECT nullif(e.mttr_s, 0) AS mttr_s FROM experiments AS e;
+
+-- tumult-lake/src/schema/mod.rs:measured_verdict_sql("v")
+SELECT CASE WHEN (v.metric = 'recovery.mttr_s' AND v.observed IS NOT NULL AND nullif(v.observed, 0) IS NULL) THEN NULL ELSE v.observed END AS observed, CASE WHEN (v.metric = 'recovery.mttr_s' AND v.observed IS NOT NULL AND nullif(v.observed, 0) IS NULL) THEN 'inconclusive' ELSE v.state END AS state, CASE WHEN (v.metric = 'recovery.mttr_s' AND v.observed IS NOT NULL AND nullif(v.observed, 0) IS NULL) THEN NULL ELSE v.margin END AS margin FROM nfr_verdicts AS v;
 
 -- tumult-lake/src/schema/mod.rs:hypothesis_met_sql("e")
 SELECT coalesce(
@@ -2456,10 +2462,10 @@ automated AS (
         e.started_at_ns AS executed_at_ns,
         lower(e.status) AS outcome,
         e.rto_target_s,
-        coalesce(e.rto_measured_s, e.mttr_s) AS rto_measured_s,
+        nullif(coalesce(e.rto_measured_s, e.mttr_s), 0) AS rto_measured_s,
         coalesce(
             v.recovered,
-            CASE WHEN e.mttr_s IS NOT NULL THEN TRUE END
+            CASE WHEN nullif(e.mttr_s, 0) IS NOT NULL THEN TRUE END
         ) AS recovered,
         NOT e.impact_observed AS no_outage,
         e.rpo_target_s,
@@ -2588,10 +2594,10 @@ dr_tests AS (
             e.started_at_ns AS executed_at_ns,
             lower(e.status) AS outcome,
             e.rto_target_s,
-            coalesce(e.rto_measured_s, e.mttr_s) AS rto_measured_s,
+            nullif(coalesce(e.rto_measured_s, e.mttr_s), 0) AS rto_measured_s,
             coalesce(
                 v.recovered,
-                CASE WHEN e.mttr_s IS NOT NULL THEN TRUE END
+                CASE WHEN nullif(e.mttr_s, 0) IS NOT NULL THEN TRUE END
             ) AS recovered,
             NOT e.impact_observed AS no_outage,
             e.rpo_target_s,
@@ -2946,10 +2952,10 @@ automated AS (
         e.started_at_ns AS executed_at_ns,
         lower(e.status) AS outcome,
         e.rto_target_s,
-        coalesce(e.rto_measured_s, e.mttr_s) AS rto_measured_s,
+        nullif(coalesce(e.rto_measured_s, e.mttr_s), 0) AS rto_measured_s,
         coalesce(
             v.recovered,
-            CASE WHEN e.mttr_s IS NOT NULL THEN TRUE END
+            CASE WHEN nullif(e.mttr_s, 0) IS NOT NULL THEN TRUE END
         ) AS recovered,
         NOT e.impact_observed AS no_outage,
         e.rpo_target_s,
@@ -3076,10 +3082,10 @@ automated AS (
         e.started_at_ns AS executed_at_ns,
         lower(e.status) AS outcome,
         e.rto_target_s,
-        coalesce(e.rto_measured_s, e.mttr_s) AS rto_measured_s,
+        nullif(coalesce(e.rto_measured_s, e.mttr_s), 0) AS rto_measured_s,
         coalesce(
             v.recovered,
-            CASE WHEN e.mttr_s IS NOT NULL THEN TRUE END
+            CASE WHEN nullif(e.mttr_s, 0) IS NOT NULL THEN TRUE END
         ) AS recovered,
         NOT e.impact_observed AS no_outage,
         e.rpo_target_s,
@@ -3206,10 +3212,10 @@ automated AS (
         e.started_at_ns AS executed_at_ns,
         lower(e.status) AS outcome,
         e.rto_target_s,
-        coalesce(e.rto_measured_s, e.mttr_s) AS rto_measured_s,
+        nullif(coalesce(e.rto_measured_s, e.mttr_s), 0) AS rto_measured_s,
         coalesce(
             v.recovered,
-            CASE WHEN e.mttr_s IS NOT NULL THEN TRUE END
+            CASE WHEN nullif(e.mttr_s, 0) IS NOT NULL THEN TRUE END
         ) AS recovered,
         NOT e.impact_observed AS no_outage,
         e.rpo_target_s,
@@ -3338,10 +3344,10 @@ dr_tests AS (
             e.started_at_ns AS executed_at_ns,
             lower(e.status) AS outcome,
             e.rto_target_s,
-            coalesce(e.rto_measured_s, e.mttr_s) AS rto_measured_s,
+            nullif(coalesce(e.rto_measured_s, e.mttr_s), 0) AS rto_measured_s,
             coalesce(
                 v.recovered,
-                CASE WHEN e.mttr_s IS NOT NULL THEN TRUE END
+                CASE WHEN nullif(e.mttr_s, 0) IS NOT NULL THEN TRUE END
             ) AS recovered,
             NOT e.impact_observed AS no_outage,
             e.rpo_target_s,
@@ -3693,10 +3699,10 @@ automated AS (
         e.started_at_ns AS executed_at_ns,
         lower(e.status) AS outcome,
         e.rto_target_s,
-        coalesce(e.rto_measured_s, e.mttr_s) AS rto_measured_s,
+        nullif(coalesce(e.rto_measured_s, e.mttr_s), 0) AS rto_measured_s,
         coalesce(
             v.recovered,
-            CASE WHEN e.mttr_s IS NOT NULL THEN TRUE END
+            CASE WHEN nullif(e.mttr_s, 0) IS NOT NULL THEN TRUE END
         ) AS recovered,
         NOT e.impact_observed AS no_outage,
         e.rpo_target_s,
@@ -3791,6 +3797,9 @@ SELECT
     reviewer,
     plan_id
 FROM judged) AS t ON r.last_test_id = t.test_id LEFT JOIN manual_exercise_plans AS p ON r.plan_id = p.id WHERE ($3 IS NULL OR list_contains(from_json(CAST($3 AS VARCHAR), '["VARCHAR"]'), r.target_environment)) AND (CAST($4 AS VARCHAR) IS NULL OR r.target_system = CAST($4 AS VARCHAR)) ORDER BY r.target_system, r.target_environment NULLS FIRST;
+
+-- tumult-lake/src/dr.rs:target_named_sql()
+SELECT 1 AS named FROM ( SELECT target_system, target_environment FROM run_roots UNION ALL SELECT target_system, target_environment FROM manual_experiments UNION ALL SELECT target_system, target_environment FROM manual_exercise_plans ) AS n WHERE n.target_system = $1 AND ($2 IS NULL OR list_contains(from_json(CAST($2 AS VARCHAR), '["VARCHAR"]'), n.target_environment)) LIMIT 1;
 
 -- tumult-lake/src/duckdb_store/autopilot.rs:copy_sql("autopilot_decisions")
 -- Not linted: sqlfluff reads the placeholder of the path as a number, and COPY TO takes a string.
@@ -3888,7 +3897,7 @@ CREATE OR REPLACE TEMP TABLE import_stage AS SELECT * FROM probe_samples LIMIT 0
 -- Prepared after tumult-lake/src/duckdb_store/maintenance.rs:stage_like_sql(PROBE_SAMPLES.table).
 INSERT INTO probe_samples SELECT * FROM import_stage AS s WHERE NOT EXISTS (SELECT 1 FROM probe_samples AS t WHERE t.experiment_id IS NOT DISTINCT FROM s.experiment_id AND t.probe_name IS NOT DISTINCT FROM s.probe_name AND t.phase IS NOT DISTINCT FROM s.phase AND t.ts_ns IS NOT DISTINCT FROM s.ts_ns); DROP TABLE import_stage;
 
--- tumult-lake/src/duckdb_store/recovery_trend.rs:RTO_SQL
+-- tumult-lake/src/duckdb_store/recovery_trend.rs:rto_sql()
 WITH unrecovered AS (
     SELECT experiment_id, max(observed) AS watched_s
     FROM nfr_verdicts
@@ -3897,16 +3906,16 @@ WITH unrecovered AS (
 )
 SELECT e.experiment_id, e.title, e.status, e.started_at_ns,
     CASE
-        WHEN e.rto_measured_s IS NOT NULL THEN 'measured'
+        WHEN nullif(e.rto_measured_s, 0) IS NOT NULL THEN 'measured'
         WHEN u.watched_s IS NOT NULL THEN 'not_recovered'
         WHEN e.impact_observed = false THEN 'no_outage'
         ELSE 'not_measured'
     END AS point,
-    coalesce(e.rto_measured_s, u.watched_s) AS value,
+    coalesce(nullif(e.rto_measured_s, 0), u.watched_s) AS value,
     e.rto_target_s AS target
 FROM experiments AS e
 LEFT JOIN unrecovered AS u ON u.experiment_id = e.experiment_id
-WHERE e.rto_measured_s IS NOT NULL OR e.rto_target_s IS NOT NULL
+WHERE nullif(e.rto_measured_s, 0) IS NOT NULL OR e.rto_target_s IS NOT NULL
 ORDER BY e.started_at_ns, e.experiment_id;
 
 -- tumult-lake/src/duckdb_store/recovery_trend.rs:RPO_SQL

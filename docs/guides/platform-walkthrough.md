@@ -123,6 +123,9 @@ stopped run rolls back. **Halt all** on the Runs page stops every run.
 | R1 | Management | A short resilience digest |
 | R2 | Audit and risk | An evidence pack for DORA, NIS2, ISO 27001 and SOC 2, with the approval chain |
 | R3 | The team | One run in detail |
+| R4 | Audit and the DR owner | The DR tests of one target over a period, against their RTO and RPO |
+| R5 | Audit and the DR owner | One manual DR exercise, with its steps, people, files and sign-offs |
+| R6 | Management | The tests of one critical or important function in one calendar year. Made by the API and `tumultd report` |
 
 Reports summarise evidence. They do not certify compliance.
 

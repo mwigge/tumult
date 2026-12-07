@@ -8,8 +8,11 @@ use axum::response::{Html, IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
 use sha2::{Digest, Sha256};
-use tumult_compliance::builders::{build_dr_exercise, build_dr_test, DrTestRequest, House};
+use tumult_compliance::builders::{
+    build_dr_exercise, build_dr_test, build_testing_year, DrTestRequest, House, TestingYearRequest,
+};
 use tumult_compliance::dora::model::{end_of_day, parse_day, DAY_NS};
+use tumult_compliance::dora::year::Year;
 use tumult_compliance::html::fmt_datetime;
 use tumult_compliance::ReportDoc;
 use tumult_ingest::Config;
@@ -44,6 +47,8 @@ pub(crate) enum DrTemplate {
     DrTest,
     /// One manual DR exercise (R5).
     DrExercise,
+    /// The testing year of one critical or important function (R6).
+    TestingYear,
 }
 
 /// The file a DR report is written as.
@@ -59,8 +64,9 @@ pub(crate) enum DrFormat {
 #[derive(Debug, clap::Args)]
 pub(crate) struct DrReport {
     /// Write a DR report of the lake instead of a metric report:
-    /// `dr-test` (the DR tests of --target) or `dr-exercise` (the manual
-    /// record --record).
+    /// `dr-test` (the DR tests of --target), `dr-exercise` (the manual
+    /// record --record) or `testing-year` (the year --year of the
+    /// function --function).
     #[arg(long, value_enum)]
     template: Option<DrTemplate>,
     /// The target system of a DR test report.
@@ -69,6 +75,14 @@ pub(crate) struct DrReport {
     /// The id of the manual record of a DR exercise report.
     #[arg(long, required_if_eq("template", "dr-exercise"))]
     record: Option<String>,
+    /// The id of the critical or important function of a testing year
+    /// report.
+    #[arg(long, required_if_eq("template", "testing-year"))]
+    function: Option<String>,
+    /// The calendar year of a testing year report, as 2026, in UTC
+    /// (default: this year).
+    #[arg(long, requires = "function")]
+    year: Option<String>,
     /// Read this environment only.
     #[arg(long, requires = "template")]
     environment: Option<String>,
@@ -133,7 +147,11 @@ fn build_dr_report(args: &DrReport, db_path: &Path, now_ns: i64) -> Result<Repor
                 from_ns,
                 to_ns,
             };
-            build_dr_test(&reader, &house, &request, now_ns, &envs).map_err(anyhow::Error::msg)
+            build_dr_test(&reader, &house, &request, now_ns, &envs)
+                .map_err(anyhow::Error::msg)?
+                .with_context(|| {
+                    format!("unknown target {target:?}: no run, manual record or plan names it")
+                })
         }
         DrTemplate::DrExercise => {
             let record = args
@@ -146,12 +164,29 @@ fn build_dr_report(args: &DrReport, db_path: &Path, now_ns: i64) -> Result<Repor
                     format!("no submitted or verified DR exercise {record:?} in the lake")
                 })
         }
+        DrTemplate::TestingYear => {
+            let function = args
+                .function
+                .as_deref()
+                .context("testing-year needs --function")?;
+            let year = match args.year.as_deref() {
+                Some(text) => Year::parse(text, now_ns)?,
+                None => Year::containing(now_ns),
+            };
+            let request = TestingYearRequest { function, year };
+            build_testing_year(&reader, &house, &request, now_ns, &envs)
+                .map_err(anyhow::Error::msg)?
+                .with_context(|| {
+                    format!("no critical or important function {function:?} in the register")
+                })
+        }
     }
 }
 
 /// Write the DR report `args` asks for to `out`, then print its document
 /// id, the SHA-256 of the file and the time it was built. Opens the store
-/// read-only, as the metric report does: stop the daemon first.
+/// read-only, as the metric report does, so it works beside a running
+/// daemon.
 ///
 /// # Errors
 /// Returns an error when the store cannot be read, the record is not
@@ -206,10 +241,10 @@ fn render_metric_report(
         )));
     };
 
-    // Cross-process, DuckDB allows only one process with the store open
-    // read-write — so this fails while another daemon holds `db_path`. Inside
-    // the daemon process (the /report endpoint) the read-only connection
-    // shares the in-process instance and coexists with the ingest writer.
+    // A read-only open works beside a running daemon: only a writer takes
+    // the lake lock. Inside the daemon process (the /report endpoint) the
+    // read-only connection shares the in-process instance and coexists
+    // with the ingest writer.
     let store = Store::at(db_path);
     let reader = store.read_only().context("open store read-only")?;
     let report = tumult_report::build_report(

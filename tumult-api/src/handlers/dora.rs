@@ -1,18 +1,20 @@
 //! DORA coverage and the internal maturity level.
 //!
-//! * `GET /api/dora?lei=&profile=&by=entity|org&env=` — coverage per
+//! * `GET /api/dora?lei=&profile=&by=entity|org&env=&year=` — coverage per
 //!   article and per function (or org unit) of one legal entity, the
 //!   expectation table and the reporting-readiness facts.
 //! * `GET /api/dora/{article}?entity=&lei=&profile=&env=` — one article
 //!   with every evidence row behind each cell.
-//! * `GET /api/maturity?lei=&profile=&by=node|entity|org&env=` — the
+//! * `GET /api/maturity?lei=&profile=&by=node|entity|org&env=&year=` — the
 //!   level of the legal entity with its pillars and gates, its history by
 //!   quarter, and the per-node roll-up with the cap chain.
 //!
 //! Every number is served with its unknown share. `profile` scores the
 //! same lake under another entity profile without changing the register.
 //! Scoped principals see only their own environments; `env` narrows the
-//! score to one of them.
+//! score to one of them. `year` scores one calendar year (UTC) of the
+//! evidence, as of its end or as of now while it runs
+//! ([`tumult_compliance::dora::year`]).
 //!
 //! Every document carries the `params` block and the register state of
 //! [`crate::score::ScoreRuntime`], and is reused from its cache for a few
@@ -25,12 +27,13 @@ use crate::score::Stamp;
 use axum::extract::{Path, Query, State};
 use axum::{Extension, Json};
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 use tumult_compliance::dora::coverage::Matrix;
 use tumult_compliance::dora::loader::{self, LoadError, Loaded, Request};
 use tumult_compliance::dora::model::Workload;
 use tumult_compliance::dora::params::HouseParams;
 use tumult_compliance::dora::report::{self, DoraBy, MaturityBy, ReportError};
+use tumult_compliance::dora::year::{keep_year, Year};
 use tumult_lake::Reader;
 
 use crate::auth::Principal;
@@ -46,6 +49,9 @@ pub(crate) struct ScoreQuery {
     env: Option<String>,
     /// `/api/dora/{article}` only: narrow the cells to one function.
     entity: Option<String>,
+    /// `/api/dora` and `/api/maturity`: score one calendar year, as
+    /// `2026`.
+    year: Option<String>,
 }
 
 /// Why a score could not be served.
@@ -71,6 +77,8 @@ struct Scope {
     lei: Option<String>,
     profile: Option<String>,
     as_of_ns: i64,
+    /// The year the evidence is kept to, when the request names one.
+    year: Option<Year>,
     workloads: Arc<Vec<Workload>>,
     /// The daemon was started with the proof opt-in.
     proof_days: bool,
@@ -148,7 +156,7 @@ fn cache_key(
     q: &ScoreQuery,
 ) -> Option<String> {
     let key =
-        serde_json::json!([endpoint, article, envs, q.lei, q.profile, q.by, q.entity]).to_string();
+        json!([endpoint, article, envs, q.lei, q.profile, q.by, q.entity, q.year]).to_string();
     (key.len() <= CACHE_KEY_MAX_LEN).then_some(key)
 }
 
@@ -160,6 +168,13 @@ fn scope(
     article: Option<&str>,
 ) -> Result<Scope, ApiError> {
     let envs = envs_for(principal, q.env.clone())?;
+    let now = now_ns();
+    let year = q
+        .year
+        .as_deref()
+        .map(|text| Year::parse(text, now))
+        .transpose()
+        .map_err(|e| bad_request(e.to_string()))?;
     let runtime = state.score_runtime();
     // Read before the parameters and the workloads: a reload in between
     // moves the generation on, and this response is then not cached.
@@ -172,7 +187,8 @@ fn scope(
         envs,
         lei: q.lei.clone(),
         profile: q.profile.clone(),
-        as_of_ns: now_ns(),
+        as_of_ns: year.map_or(now, |year| year.as_of(now)),
+        year,
         workloads,
         proof_days: runtime.proof_days(),
         params: view.params,
@@ -181,12 +197,30 @@ fn scope(
 }
 
 /// A load failure is the caller's when it names an unknown LEI or
-/// profile, and the store's otherwise.
+/// profile, and the store's otherwise. With a year, only the evidence of
+/// that year is kept.
 fn load(reader: &Reader, scope: &Scope) -> Result<Result<Loaded, Refusal>, String> {
     match loader::load(reader, scope.request(), &scope.params) {
-        Ok(loaded) => Ok(Ok(loaded)),
+        Ok(mut loaded) => {
+            if let Some(year) = scope.year {
+                keep_year(&mut loaded, year);
+            }
+            Ok(Ok(loaded))
+        }
         Err(LoadError::Store(e)) => Err(e),
         Err(e) => Ok(Err(Refusal::Request(e.to_string()))),
+    }
+}
+
+/// Say in the document which year it scores and where the year starts
+/// and ends.
+fn name_year(doc: &mut Value, year: Year) {
+    let (from, to) = year.days();
+    if let Some(map) = doc.as_object_mut() {
+        map.insert(
+            "year".into(),
+            json!({"year": year.number(), "from": from, "to": to, "time_zone": "UTC"}),
+        );
     }
 }
 
@@ -202,6 +236,7 @@ async fn document(
     let runtime = Arc::clone(state.score_runtime());
     let (key, generation) = (scope.key.clone(), scope.generation);
     let stamp = scope.stamp.clone();
+    let year = scope.year;
     let hit = key.as_deref().and_then(|key| runtime.cached(key));
     if let Some(doc) = hit {
         return Ok(Json(doc));
@@ -217,6 +252,9 @@ async fn document(
     .await?;
     let mut doc = outcome?;
     stamp.apply(&mut doc);
+    if let Some(year) = year {
+        name_year(&mut doc, year);
+    }
     if let Some(key) = key {
         runtime.store(key, generation, &doc);
     }
@@ -315,6 +353,7 @@ mod tests {
             by: None,
             env: None,
             entity: entity.map(str::to_owned),
+            year: None,
         }
     }
 
@@ -334,13 +373,22 @@ mod tests {
             cache_key("dora", None, &demo, &query(None, None)),
             cache_key("dora", None, &[], &query(Some("X"), None)),
             cache_key("dora", None, &[], &query(None, Some("X"))),
+            cache_key(
+                "dora",
+                None,
+                &[],
+                &ScoreQuery {
+                    year: Some("2025".into()),
+                    ..query(None, None)
+                },
+            ),
         ];
         let mut seen = vec![base];
         for key in others.into_iter().flatten() {
             assert!(!seen.contains(&key), "{key} is not its own entry");
             seen.push(key);
         }
-        assert_eq!(seen.len(), 6);
+        assert_eq!(seen.len(), 7);
         // A field cannot be made to read as its neighbour.
         assert_ne!(
             cache_key("dora", None, &[], &query(Some("a\",\"b"), None)),

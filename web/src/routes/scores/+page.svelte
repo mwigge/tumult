@@ -44,6 +44,8 @@
 
     const view = $derived(page.url.searchParams.get('view') === 'dora' ? 'dora' : 'org');
     const lei = $derived(page.url.searchParams.get('lei') ?? '');
+    // The rows of the DORA heatmap: functions, or org units with `?by=org`.
+    const by = $derived(page.url.searchParams.get('by') === 'org' ? 'org' : 'entity');
 
     let tree: ScoreTree | null = $state(null);
     let error: string | null = $state(null);
@@ -60,6 +62,13 @@
         if (next) params.set('lei', next);
         else params.delete('lei');
         goto(`?${params}`, { replace: true, reset: false });
+    }
+
+    function setBy(next: 'entity' | 'org') {
+        goto(withParam(page.url.searchParams, 'by', next === 'org' ? 'org' : null), {
+            replace: true,
+            reset: false,
+        });
     }
 
     $effect(() => {
@@ -208,7 +217,7 @@
 
 <TabPanel id="scores" value={view}>
     {#if view === 'dora'}
-        <DoraScore {lei} onlei={setLei} />
+        <DoraScore {lei} onlei={setLei} {by} onby={setBy} />
     {:else if error}
         <Panel><State kind="error">Failed to load org scores: {error}</State></Panel>
     {:else if !tree}

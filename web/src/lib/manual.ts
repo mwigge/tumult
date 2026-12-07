@@ -528,6 +528,26 @@ export function importBody(
     return { body };
 }
 
+// --- review status and links ------------------------------------------------------
+
+/** The statuses the list of all records filters on; empty is every status. */
+export const REVIEW_STATUSES = ['', 'draft', 'submitted', 'verified', 'rejected'] as const;
+
+/** One manual record, open among the records of the Manual page. */
+export const recordHref = (id: string) => `/manual?tab=records&record=${encodeURIComponent(id)}`;
+
+/**
+ * The word on the badge of a manual record in the list of experiments, by
+ * its review status: a submitted record waits for review, a rejected one
+ * says so, and a verified one is a manual record. The tone module gives
+ * the badge its colour from the status.
+ */
+export function reviewLabel(status: string | null): string {
+    if (status === 'submitted') return 'waiting for review';
+    if (status === 'rejected') return 'rejected';
+    return 'manual';
+}
+
 // --- words ------------------------------------------------------------------------
 
 export function errorText(e: unknown): string {

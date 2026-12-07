@@ -50,22 +50,28 @@ flowchart TD
 | **aqe** | `docker-compose.aqe.yml` | `./start.sh aqe` | Agentic QE Fleet; needs a clone in `../agentic-qe` |
 
 `./start.sh` alone starts infra and observe. `./start.sh all` starts all
-four, `./start.sh status` lists the containers, and `./start.sh down`
-stops infra, observe and tumult. Start infra first: the other bundles use
-its `tumult-e2e` network.
+four; with no clone in `../agentic-qe` it skips aqe and says so.
+`./start.sh status` lists the containers, and `./start.sh down` stops
+infra, observe and tumult and keeps their data. Start infra first: the
+other bundles use its `tumult-e2e` network.
 
 The Krönika demo is separate. Copy `.env.example` to `.env`, fill in the
 `KRONIKA_*` values, then run
 `docker compose -f docker/docker-compose.kronika.yml up -d --build`.
+The [other ways to run](../docs/get-started/other-ways-to-run.md#the-whole-platform-in-the-web-ui)
+page gives the rules for the values.
 
 ## Run an experiment against the lab
 
 ```bash
 ./start.sh
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:14317
-tumult run examples/postgres-failover.toon
+tumult run examples/redis-chaos.toon
 open http://localhost:3301                     # the traces in SigNoz
 ```
+
+The PostgreSQL failover and restore examples need the demo stack, not the
+lab: see [the demo](../demo/README.md#the-dr-examples-and-the-demo-gameday).
 
 Settings for the plugins and the lab targets:
 
@@ -83,25 +89,26 @@ login only) to `/tmp/tumult-test-key`.
 ### The MCP server
 
 ```bash
-export OTEL_EXPORTER_OTLP_ENDPOINT=http://tumult-collector:4317
 ./start.sh tumult                              # then http://localhost:3100/mcp
 ```
 
-The MCP compose file falls back to `otel-collector`, while the observe
-bundle names its collector `tumult-collector`, so set the endpoint as
-above. To pull the image instead of building it:
+The MCP server and Agentic QE send their spans to `tumult-collector`, the
+collector of the observe bundle. `OTEL_EXPORTER_OTLP_ENDPOINT` changes it
+for the MCP server. The compose file reads it from your shell, so unset a
+`localhost` value first: inside the container, `localhost` is the
+container. To pull the image instead of building it:
 `docker compose -f docker/docker-compose.tumult.yml pull`.
-
-The aqe compose file sets `http://otel-collector:4317` itself. To send its
-spans to `tumult-collector`, add an override file with
-`OTEL_EXPORTER_OTLP_ENDPOINT` for the `agentic-qe` service, and pass it
-after the base file.
 
 ## Ports
 
-Targets and the collector use ports from 10000 up. The observe bundle and
-the Krönika demo both publish `14317` and `14318`, so do not run both with
-the default ports.
+Targets and the collector use ports from 10000 up. Two clashes:
+
+- The observe bundle and the Krönika demo both publish `14317` and
+  `14318`, so do not run both with the default ports.
+- The observe bundle publishes SigNoz on `4317` and `4318`. A `tumultd`
+  started on the host with its defaults listens on the same ports. Stop
+  one, or start `tumultd` with `KRONIKA_OTLP_GRPC_ADDR` and
+  `KRONIKA_OTLP_HTTP_ADDR` set to other ports.
 
 | Bundle | Service | Port |
 |---|---|---|

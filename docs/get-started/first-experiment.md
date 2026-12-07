@@ -87,8 +87,12 @@ Arrays carry their length: `probes[1]` has one item.
 ```bash
 tumult validate my-experiment.toon         # check the file
 tumult run my-experiment.toon --dry-run    # show the plan, run nothing
-tumult run my-experiment.toon
+tumult run my-experiment.toon --rollback-strategy always
 ```
+
+By default the rollbacks run only when the steady state fails. This file
+stops the dependency, so `--rollback-strategy always` starts it again after
+every run, also a run that passes.
 
 `tumult discover` lists every action and probe you can use.
 

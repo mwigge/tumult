@@ -22,8 +22,8 @@ impl ManualFormat {
 pub(crate) enum ManualAction {
     /// List the records, newest entry first
     List {
-        /// Only records in this status: draft, submitted, verified or rejected
-        #[arg(long)]
+        /// Only records in this status
+        #[arg(long, value_parser = ["draft", "submitted", "verified", "rejected"])]
         status: Option<String>,
         /// Only records of this exercise type, such as failover or restore
         #[arg(long = "type", value_name = "TYPE")]
@@ -45,6 +45,7 @@ pub(crate) enum ManualAction {
     /// Show one record with its steps, actions, links, attachments and
     /// sign-offs, and how many sign-offs are still needed
     Show {
+        /// The id of the record
         id: String,
         /// How to print the answer
         #[arg(long, value_enum, default_value_t)]
@@ -62,6 +63,7 @@ pub(crate) enum ManualAction {
     },
     /// Submit a draft for sign-off
     Submit {
+        /// The id of the record
         id: String,
         /// The statement the submitter stands by (default: the one of the draft)
         #[arg(long)]
@@ -71,10 +73,12 @@ pub(crate) enum ManualAction {
         by: Option<String>,
     },
     /// Approve or reject a submitted record
+    #[command(group(clap::ArgGroup::new("decision").required(true).args(["approve", "reject"])))]
     SignOff {
+        /// The id of the record
         id: String,
         /// Approve the record
-        #[arg(long, required_unless_present = "reject", conflicts_with = "reject")]
+        #[arg(long)]
         approve: bool,
         /// Reject the record (needs --note)
         #[arg(long, requires = "note")]
@@ -87,10 +91,11 @@ pub(crate) enum ManualAction {
         by: Option<String>,
     },
     /// Attach a file, or a link with --link, as evidence
+    #[command(group(clap::ArgGroup::new("evidence").required(true).args(["file", "link"])))]
     Attach {
+        /// The id of the record
         id: String,
         /// The file: PDF, PNG, JPEG, text, CSV or JSON, at most 25 MB
-        #[arg(required_unless_present = "link", conflicts_with = "link")]
         file: Option<PathBuf>,
         /// A link instead of a file
         #[arg(long)]
@@ -105,6 +110,7 @@ pub(crate) enum ManualAction {
     /// Check the seal, the audit trail, the sign-offs and the files of a
     /// record; exit 1 when it is not ok
     Verify {
+        /// The id of the record
         id: String,
         /// How to print the answer
         #[arg(long, value_enum, default_value_t)]
@@ -121,8 +127,8 @@ pub(crate) enum ManualAction {
 pub(crate) enum ManualPlansAction {
     /// List the plans, the soonest due first
     List {
-        /// Only plans in this status: planned, fulfilled or cancelled
-        #[arg(long)]
+        /// Only plans in this status
+        #[arg(long, value_parser = ["planned", "fulfilled", "cancelled"])]
         status: Option<String>,
         /// Only plans of this target system
         #[arg(long)]
@@ -133,6 +139,7 @@ pub(crate) enum ManualPlansAction {
     },
     /// Show one plan with its audit trail
     Show {
+        /// The id of the plan
         id: String,
         /// How to print the answer
         #[arg(long, value_enum, default_value_t)]
@@ -149,6 +156,7 @@ pub(crate) enum ManualPlansAction {
     },
     /// Cancel a planned plan
     Cancel {
+        /// The id of the plan
         id: String,
         /// Why, kept in the audit trail of the plan
         #[arg(long)]

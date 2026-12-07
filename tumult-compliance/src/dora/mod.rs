@@ -24,7 +24,9 @@ pub mod register;
 pub mod report;
 pub mod rollup;
 pub mod status;
+pub mod test_types;
 #[cfg(test)]
 mod worked;
+pub mod year;
 
 pub use params::HouseParams;

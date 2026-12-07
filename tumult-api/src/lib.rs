@@ -184,7 +184,7 @@
 //!   phase), the per-sample impact, and the measured recovery time; 404
 //!   when the run has no probe samples.
 //! * `GET /api/authoring/catalog` — the live fault catalog (domains →
-//!   actions → documented args) from plugin discovery;
+//!   actions → the args each script reads) from plugin discovery;
 //!   `POST /api/authoring/scaffold {plugin?, action, args, target, …}` —
 //!   generate experiment TOON from a catalog action plus whether it
 //!   validates. The same code paths as the MCP authoring tools; both are
@@ -446,6 +446,24 @@ impl ApiState {
             });
         self.with_forecast_cooldown(cooldown)
             .with_forecast_url(url)
+            .map_err(|e| format!("TUMULTD_FORECAST_URL: {e}"))
+    }
+
+    /// Check `TUMULTD_FORECAST_URL` as [`ApiState::forecast_from_env`]
+    /// does, before there is a state: the daemon calls it before it binds
+    /// an address, so a URL it can never use stops the start first.
+    ///
+    /// # Errors
+    /// The message [`ApiState::forecast_from_env`] gives for the same URL.
+    pub fn check_forecast_env() -> Result<(), String> {
+        let Some(url) = std::env::var("TUMULTD_FORECAST_URL")
+            .ok()
+            .filter(|u| !u.trim().is_empty())
+        else {
+            return Ok(());
+        };
+        forecast::client::TimestralClient::new(&url)
+            .map(drop)
             .map_err(|e| format!("TUMULTD_FORECAST_URL: {e}"))
     }
 

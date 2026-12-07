@@ -52,13 +52,13 @@
 = Scope and methodology
 
 
-This pack summarises the resilience testing evidence Tumult recorded for the NIS2 framework over the period 2026\-10\-21 – 2026\-11\-20; 5 experiments are on record. An automated experiment is a chaos or continuity test that Tumult ran. The outcome of a run is the status that run recorded; a manual exercise has the outcome of its verified record.
+This pack summarises the resilience testing evidence Tumult recorded for the NIS2 framework over the period 2026\-10\-21 – 2026\-11\-20; 5 experiments ran in the period. The test register, the independence count, the attestation appendix and the findings log list only the runs and records executed in the period, each experiment by its latest run in the period. An automated experiment is a chaos or continuity test that Tumult ran. The outcome of a run is the status that run recorded; a manual exercise has the outcome of its verified record.
 
 
 == Independence
 
 
-Independence verified: 0 of 5 tests name an external tester.
+0 of 5 tests name an external tester.
 
 
 The count reads the tester each manual record names. A run names its tester only in its journal, which the lake does not keep, so no run counts as naming one.
@@ -208,19 +208,19 @@ The kind of each test, and the RTO and the RPO it planned and measured, in the o
   [Billing export resumes after a restart],
   [chaos],
   [2.0 s],
-  [0.0 s],
+  [not measured],
   [not set],
   [not measured],
   [Checkout survives a cache restart],
   [chaos],
   [2.0 s],
-  [0.0 s],
+  [not measured],
   [not set],
   [not measured],
   [Search answers after the loss of a node],
   [chaos],
   [2.0 s],
-  [0.0 s],
+  [not measured],
   [not set],
   [not measured],
   table.hline(stroke: 0.8pt + luma(140)),
@@ -273,10 +273,6 @@ Each manually executed test below was entered under the quoted attestation and v
   [Payments tolerate a slow ledger (payments): deviated — last run 2026\-11\-19],
   [Regional failover drill (checkout): partial — last run 2026\-11\-19],
 )
-
-#v(6pt)
-#text(size: 8pt, fill: luma(110))[Clause references should be verified against the licensed framework text before submission.]
-
 
 #v(12pt)
 #grid(

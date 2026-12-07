@@ -356,7 +356,7 @@ fn objective_verdict(
     m: &Measurements<'_>,
 ) -> NfrVerdict {
     let Some(judged) = robustness::judge(&o.metric, profile, m.load) else {
-        return verdict_for(o, resolve(&o.metric, m));
+        return with_no_outage_reason(o, m, verdict_for(o, resolve(&o.metric, m)));
     };
     match judged {
         Judged::Value(value) => verdict_for(o, Some(value)),
@@ -370,6 +370,26 @@ fn objective_verdict(
             reason: Some(NfrVerdict::TOO_FEW_WINDOWS.into()),
             ..verdict_for(o, None)
         },
+    }
+}
+
+/// An `rto` objective that measured nothing, in a run whose probes saw no
+/// outage while the post phase watched in full, says why, as the verdict
+/// on `rto_target_s` does. Any other verdict is left as it is. Pure.
+fn with_no_outage_reason(
+    o: &NfrObjective,
+    m: &Measurements<'_>,
+    verdict: NfrVerdict,
+) -> NfrVerdict {
+    let saw_no_outage = m.watched_in_full
+        && m.post
+            .is_some_and(|post| post.impact_observed == Some(false));
+    if o.kind != NfrKind::Rto || verdict.observed.is_some() || !saw_no_outage {
+        return verdict;
+    }
+    NfrVerdict {
+        reason: Some(NfrVerdict::NO_OUTAGE_OBSERVED.into()),
+        ..verdict
     }
 }
 
@@ -1178,6 +1198,57 @@ mod tests {
         let verdict = rto(&out);
         assert_eq!(verdict.state, NfrState::Inconclusive);
         assert_eq!(verdict.reason, None);
+    }
+
+    /// The verdict on one objective of `kind` on `metric`, of a run with
+    /// the post phase `post`.
+    fn one_objective(kind: NfrKind, metric: &str, post: &PostResult, full: bool) -> NfrVerdict {
+        let experiment = Experiment {
+            nfr: vec![NfrObjective {
+                kind,
+                ..objective("back-fast", metric, NfrOperator::Lte, 5.0)
+            }],
+            ..Experiment::default()
+        };
+        let out = evaluate(&experiment, &watching(post, full)).expect("an objective");
+        out.verdicts
+            .into_iter()
+            .find(|v| v.nfr_id == "back-fast")
+            .expect("its verdict")
+    }
+
+    #[test]
+    fn an_rto_objective_of_a_run_that_saw_no_outage_says_so() {
+        let verdict = one_objective(NfrKind::Rto, "recovery.mttr_s", &no_outage(), true);
+
+        assert_eq!(verdict.state, NfrState::Inconclusive);
+        assert_eq!(
+            verdict.reason.as_deref(),
+            Some(NfrVerdict::NO_OUTAGE_OBSERVED)
+        );
+    }
+
+    #[test]
+    fn an_objective_gets_the_no_outage_reason_only_when_it_is_an_rto_watched_in_full() {
+        let not_in_full = one_objective(NfrKind::Rto, "recovery.mttr_s", &no_outage(), false);
+        assert_eq!(not_in_full.reason, None);
+        let not_an_rto = one_objective(NfrKind::Recovery, "recovery.mttr_s", &no_outage(), true);
+        assert_eq!(not_an_rto.reason, None);
+        let outage = PostResult {
+            impact_observed: Some(true),
+            mttr_s: None,
+            ..full_post()
+        };
+        let seen = one_objective(NfrKind::Rto, "recovery.mttr_s", &outage, true);
+        assert_eq!(seen.reason, None);
+        let measured = PostResult {
+            impact_observed: Some(false),
+            mttr_s: Some(1.0),
+            ..full_post()
+        };
+        let met = one_objective(NfrKind::Rto, "recovery.mttr_s", &measured, true);
+        assert_eq!(met.state, NfrState::Met);
+        assert_eq!(met.reason, None);
     }
 
     #[test]

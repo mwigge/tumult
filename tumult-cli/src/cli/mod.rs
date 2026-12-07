@@ -251,7 +251,7 @@ pub(crate) enum Commands {
         #[arg(long)]
         sources: bool,
     },
-    /// Generate report from journal (HTML or PDF)
+    /// Generate a report from a journal: HTML, JSON, junit XML, or HTML to print as a PDF
     Report {
         /// Journal file
         journal: PathBuf,

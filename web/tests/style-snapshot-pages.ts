@@ -603,7 +603,13 @@ export const PAGES: SnapshotPage[] = [
         name: 'webhooks',
         path: '/webhooks',
         heading: 'Webhooks',
-        api: { '/api/webhooks': { count: webhooks.length, webhooks } },
+        api: {
+            '/api/webhooks': {
+                count: webhooks.length,
+                webhooks,
+                known_events: ['enqueued', 'started', 'passed', 'failed'],
+            },
+        },
     },
     {
         name: 'schedules',

@@ -54,7 +54,7 @@
 <PageHeader
     title={shown ? shortId(id) : 'Trace'}
     mono={shown}
-    back={shown ? { href: keepRange('/traces', range), label: 'traces' } : undefined}
+    back={{ href: keepRange('/traces', range), label: 'traces' }}
 >
     {#if shown && experiment?.experiment_id}
         <a href="/experiments/{experiment.experiment_id}"

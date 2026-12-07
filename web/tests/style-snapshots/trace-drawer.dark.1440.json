@@ -61,7 +61,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "8px 20px",
+      "padding": "6px 20px",
       "gap": "8px"
     },
     "div.shell > aside.side > nav.nav > span": {
@@ -71,7 +71,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "8px 20px",
+      "padding": "6px 20px",
       "gap": "8px"
     },
     "div.shell > aside.side > nav.nav > span #2": {
@@ -81,7 +81,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "8px 20px",
+      "padding": "6px 20px",
       "gap": "8px"
     },
     "div.shell > aside.side > nav.nav > span #3": {
@@ -91,7 +91,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "8px 20px",
+      "padding": "6px 20px",
       "gap": "8px"
     },
     "div.shell > aside.side > nav.nav > span #4": {
@@ -101,7 +101,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "8px 20px",
+      "padding": "6px 20px",
       "gap": "8px"
     },
     "div.shell > aside.side > nav.nav > span #5": {
@@ -111,7 +111,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "8px 20px",
+      "padding": "6px 20px",
       "gap": "8px"
     },
     "div.shell > aside.side > nav.nav > span #6": {
@@ -121,7 +121,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "8px 20px",
+      "padding": "6px 20px",
       "gap": "8px"
     },
     "div.shell > aside.side > nav.nav > span #7": {
@@ -131,7 +131,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "8px 20px",
+      "padding": "6px 20px",
       "gap": "8px"
     },
     "div.shell > aside.side > nav.nav > span #8": {
@@ -141,7 +141,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "8px 20px",
+      "padding": "6px 20px",
       "gap": "8px"
     },
     "div.shell > aside.side > nav.nav > span #9": {
@@ -151,7 +151,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "8px 20px",
+      "padding": "6px 20px",
       "gap": "8px"
     },
     "div.shell > aside.side > nav.nav > span #10": {
@@ -161,7 +161,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "8px 20px",
+      "padding": "6px 20px",
       "gap": "8px"
     },
     "div.shell > aside.side > nav.nav > span #11": {
@@ -171,7 +171,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "8px 20px",
+      "padding": "6px 20px",
       "gap": "8px"
     },
     "div.shell > aside.side > nav.nav > span #12": {
@@ -181,7 +181,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "8px 20px",
+      "padding": "6px 20px",
       "gap": "8px"
     },
     "div.shell > aside.side > nav.nav > span #13": {
@@ -191,7 +191,7 @@
       "display": "flex",
       "background-color": "rgb(28, 36, 44)",
       "border-left": "2px solid rgb(94, 177, 239)",
-      "padding": "8px 20px",
+      "padding": "6px 20px",
       "gap": "8px"
     },
     "div.shell > aside.side > nav.nav > a.active > span": {
@@ -201,7 +201,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "8px 20px",
+      "padding": "6px 20px",
       "gap": "8px"
     },
     "div.shell > aside.side > nav.nav > span #14": {
@@ -211,7 +211,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "8px 20px",
+      "padding": "6px 20px",
       "gap": "8px"
     },
     "div.shell > aside.side > nav.nav > span #15": {
@@ -221,7 +221,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "8px 20px",
+      "padding": "6px 20px",
       "gap": "8px"
     },
     "div.shell > aside.side > nav.nav > span #16": {
@@ -231,7 +231,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "8px 20px",
+      "padding": "6px 20px",
       "gap": "8px"
     },
     "div.shell > aside.side > nav.nav > span #17": {
@@ -241,7 +241,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "8px 20px",
+      "padding": "6px 20px",
       "gap": "8px"
     },
     "div.shell > aside.side > nav.nav > span #18": {
@@ -251,7 +251,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "8px 20px",
+      "padding": "6px 20px",
       "gap": "8px"
     },
     "div.shell > aside.side > nav.nav > span #19": {
@@ -261,7 +261,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "8px 20px",
+      "padding": "6px 20px",
       "gap": "8px"
     },
     "div.shell > aside.side > nav.nav > span #20": {
@@ -271,7 +271,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "8px 20px",
+      "padding": "6px 20px",
       "gap": "8px"
     },
     "div.shell > aside.side > nav.nav > span #21": {

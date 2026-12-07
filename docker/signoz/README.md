@@ -55,11 +55,21 @@ Note: Tumult exports over **gRPC** — the endpoint is the bare
 
 ## Import
 
-After starting the stack and creating your SigNoz account:
+After starting the stack and creating your SigNoz account, run from the
+root of the repository:
 
 ```sh
-./import-dashboards.sh you@example.com yourpassword http://localhost:3301
+SIGNOZ_EMAIL=you@example.com SIGNOZ_PASSWORD=yourpassword make dashboards
+# or the script itself, with the same two variables:
+# docker/signoz/dashboards/import-dashboards.sh http://localhost:3301
 ```
+
+The SigNoz of the lab (0.87) takes no import without a sign-in: it answers
+401. So set `SIGNOZ_EMAIL` and `SIGNOZ_PASSWORD` to your SigNoz account.
+The script signs in with `POST /api/v1/login`, and with the sessions
+endpoint of newer SigNoz builds when that one is not there. Set
+`SIGNOZ_ORG_ID` too if SigNoz asks for it at sign-in. `make up` and `make demo` run the same
+script and say so when the import fails.
 
 Dashboards are plain SigNoz dashboard JSON — no credentials or instance
 ids — and can also be imported via the UI (Dashboards → New Dashboard →

@@ -247,11 +247,14 @@ probe did not come back, the time of its last failing sample), Required;
 | Attribute | Type | Level | Meaning | Values |
 |---|---|---|---|---|
 | `resilience.regulatory.frameworks` | `string[]` | Recommended | Frameworks the run is evidence for | `DORA`, `NIS2`, `PCI-DSS`, `ISO-22301`, `ISO-27001`, `SOC2`, `Basel-III` |
-| `resilience.regulatory.requirement_id` | `string` | Recommended | Control within the framework, such as `DORA-Art.25` | |
+| `resilience.regulatory.requirement_id` | `string` | Recommended | Control within the framework. A DORA control is its registry id, such as `dora.art25.1` | |
 | `resilience.regulatory.evidence_type` | `string` | Recommended | Kind of evidence, such as `recovery-test` | |
-| `resilience.regulatory.compliance_status` | `string` | Recommended | Status the outcome supports | `compliant`, `non-compliant`, `partial` |
 
-How Tumult maps runs to frameworks is in [Regulatory mapping](regulatory-mapping.md).
+A run gives evidence, not a verdict, so the standard has no attribute for
+a compliance status. `resilience.regulatory.compliance_status` is removed
+from it, and Tumult does not write it. How Tumult maps runs to frameworks is in
+[Regulatory mapping](regulatory-mapping.md), and the DORA ids are in
+[Requirement ids](guides/dora-score.md#requirement-ids).
 
 ### Load
 

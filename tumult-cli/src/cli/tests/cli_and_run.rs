@@ -32,6 +32,23 @@ fn run_help_says_execute_an_experiment() {
     assert_eq!(about.as_deref(), Some("Execute an experiment"));
 }
 
+/// The help of `report` names every format it writes, not HTML and PDF
+/// alone.
+#[test]
+fn report_help_names_every_format_it_writes() {
+    let command = Cli::command();
+    let report = command
+        .find_subcommand("report")
+        .expect("report subcommand");
+
+    let about = report.get_about().map(ToString::to_string);
+
+    assert_eq!(
+        about.as_deref(),
+        Some("Generate a report from a journal: HTML, JSON, junit XML, or HTML to print as a PDF")
+    );
+}
+
 #[test]
 fn no_command_help_calls_every_experiment_a_chaos_experiment() {
     for sub in Cli::command().get_subcommands() {

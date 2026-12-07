@@ -121,6 +121,7 @@ close to the outage as the probes read: once a second by default.
 
 A run whose probes never failed saw no outage. Its RTO is `inconclusive`
 with the reason `no outage observed`: the run is no evidence of recovery.
+An objective of kind `rto` in the `nfr` list says the same.
 The post phase of the journal says `impact_observed: false`. A run that saw
 an outage says `impact_observed: true`, with `outage_started_at_ns` and,
 when it recovered, `recovered_at_ns`.

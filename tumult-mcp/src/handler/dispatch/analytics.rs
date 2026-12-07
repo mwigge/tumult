@@ -49,7 +49,7 @@ pub(super) fn analyze_store(
 }
 
 /// Dispatch `tumult_compliance`: compute a regulatory compliance summary
-/// (pass rate, recovery compliance, verdict) over journals for a framework.
+/// (pass rate and recovery counts, no verdict) over journals for a framework.
 pub(super) fn compliance(handler: &TumultHandler, params: &CallToolRequestParams) -> Dispatched {
     let args: ComplianceTool = parse_args(params)?;
     let path = handler.resolve_path(&args.journals_path)?;

@@ -2,7 +2,7 @@
 title: Daemon settings and health
 parent: Operate
 nav_order: 2
-summary: "TUMULTD_* settings, health endpoints, metrics and alerts"
+summary: "Every setting of tumultd, its health endpoints, metrics and alerts"
 ---
 
 # Daemon settings and health
@@ -37,7 +37,7 @@ a whole number above 0 falls back to its default.
 | `TUMULTD_RUN_RETENTION_DAYS` | `0` | Must stay `0`: automatic deletion is off. Any other value stops the start. |
 | `TUMULTD_RUN_RETENTION_TICK_S` | `3600` | Seconds between retention sweeps. |
 | `TUMULTD_EXECUTION_BINDINGS` | next to the database | The bindings file; see [Execution bindings](../guides/execution-bindings.md). |
-| `TUMULTD_FORECAST_URL` | unset | The forecast sidecar, an `http` or `https` URL; another value stops the start. Unset uses the built-in model. See [Forecasting](../guides/forecasting.md). |
+| `TUMULTD_FORECAST_URL` | unset | The forecast sidecar, an `http` or `https` URL; another value stops the start before the daemon binds an address. Unset uses the built-in model. See [Forecasting](../guides/forecasting.md). |
 | `TUMULTD_FORECAST_COOLDOWN_S` | `30` | Seconds the daemon skips a failing sidecar. An invalid value keeps the default. |
 
 For labs and tests only, never in production:
@@ -49,15 +49,137 @@ For labs and tests only, never in production:
 
 The first start of an empty database can take `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`
 (12 characters or more) and `KRONIKA_BOOTSTRAP_TOKEN` (`kro_` and 20
-characters or more). Both are ignored once a user exists. In production, run
-`tumultd create-admin` instead. The listeners, TLS and the ingest token are
-on [Production deployment](../guides/production-deployment.md).
+characters or more). Both are ignored once a user exists. The `admin` user
+it makes must change the password at the first sign in; the bootstrap token
+keeps working through that first change. This works in production, as
+`tumultd create-admin` does. Remove both settings once you have your own
+users.
 
-## Webhook addresses
+### Listeners and the lake
 
-A webhook sends run events from the daemon to a URL. So that a webhook
-cannot reach the daemon's own machine or network, it may not reach these
-addresses:
+| Setting | Default | What it does |
+|---|---|---|
+| `KRONIKA_OTLP_HTTP_ADDR` | `0.0.0.0:4318` | The HTTP listener: the API, the web UI, the health endpoints and OTLP/HTTP. A value that is not `host:port` stops the start. |
+| `KRONIKA_OTLP_GRPC_ADDR` | `0.0.0.0:4317` | The OTLP/gRPC and OTel-Arrow listener. |
+| `KRONIKA_INGEST_TOKEN` | unset | The bearer token that OTLP senders must send. Without it, a listener on an address that is not loopback stops the start. |
+| `KRONIKA_TLS_CERT`, `KRONIKA_TLS_KEY` | unset | PEM files. Set both, and both listeners serve TLS. |
+| `TUMULT_LAKE_PATH` | `~/.tumult/lake.duckdb` | The lake. `KRONIKA_DB` is its old name: it is read only when `TUMULT_LAKE_PATH` is unset, and it logs a warning. |
+| `KRONIKA_RETENTION_DAYS` | `0` | Must stay `0`, as `TUMULTD_RUN_RETENTION_DAYS` must. |
+| `KRONIKA_LAKE_INTERVAL`, `KRONIKA_LAKE_DIR` | `24h`, and a `lake` folder next to the lake | The [portable archive](../guides/data-portability.md#portable-archive). |
+
+The listeners, TLS and the ingest token are on
+[Production deployment](../guides/production-deployment.md). The limits of
+the gRPC and OTel-Arrow ingest (`KRONIKA_GRPC_*` and `KRONIKA_OTAP_*`) are
+on the [telemetry reference](../guides/telemetry-reference.md#ingest-limits).
+The `KRONIKA_ENTITY_*` settings are on
+[Entity events](../guides/entity-events.md).
+
+### Org file, scores and approvals
+
+| Setting | Default | What it does |
+|---|---|---|
+| `KRONIKA_ORG_FILE` | `org.yaml` next to the lake | The org tree, the function register and the score parameters. See [DORA score](../guides/dora-score.md). |
+| `KRONIKA_REGISTER_RELOAD_INTERVAL` | `60s` | How often the daemon reads the org file again. |
+| `KRONIKA_SCORE_SNAPSHOT_INTERVAL` | `24h` | How often the daemon stores the DORA status of the day. |
+| `KRONIKA_SCORE_CACHE_TTL` | `5` | Seconds a score answer is kept. `0` turns the cache off. A value that is not a whole number keeps the default and logs a warning. |
+| `KRONIKA_SCORE_PROOF_DAYS` | off | `1` or `true` counts the past days that the proof tool of the DORA score stored. For proofs only, never in production: every score answer then says that proof days are in use. |
+| `KRONIKA_MANIFESTS_DIR` | unset | A folder of Kubernetes manifests for the [Star Map](../guides/star-map-data.md#workloads) and the score. |
+| `KRONIKA_AUTOPILOT_POLICY` | unset | The [autopilot](../guides/autopilot.md) policy file that each tier T3 approval asks. When it is unset, or the file does not load, no approval can release a T3 run. See [Runs and approvals](../architecture/runs-and-approvals.md#risk-tiers). |
+
+### Reports and questions
+
+| Setting | Default | What it does |
+|---|---|---|
+| `KRONIKA_METRICS_DIR` | `metrics`, in the folder tumultd starts in | The metric definitions of the quick digests, of `GET /report?metric=` and of `tumultd report --metric`. |
+| `KRONIKA_REPORT_INTERVAL` | off | Writes a digest of the metrics on this interval, such as `30m`, `1h` or `1d`, into the `reports` folder next to the lake. `0` or `off` turns it off. A value it cannot read turns it off too, and logs `report.interval.invalid`. |
+| `KRONIKA_LLM_BASE_URL` | `http://localhost:11434/v1` | A model API in the OpenAI form, such as Ollama. The Ask page sends it each question that is not one of its own, and a scheduled digest asks it for a summary. |
+| `KRONIKA_LLM_MODEL` | `qwen2.5:7b` | The model to ask. |
+| `KRONIKA_LLM_API_KEY` | unset | The key, sent as a bearer token. Empty means no key. |
+
+With no model that answers within 30 seconds, the Ask page answers only its
+own questions, and a digest has no summary. Nothing else needs the model.
+
+## Webhooks
+
+A webhook sends the events of runs from the daemon to a URL. An admin
+makes one on the Webhooks page, or with `POST /api/webhooks`
+`{"name", "url", "events"}`. The answer holds the secret of the webhook
+once: keep it to check the signatures. The URL must be `https://`.
+
+### What a webhook sends
+
+Every 15 seconds (`TUMULTD_WEBHOOK_TICK_S`), the daemon sends each new
+event to each webhook that is on: one `POST` per event, with a JSON body.
+A new webhook gets only the events that come after it is made.
+
+```json
+{
+  "event": "passed",
+  "run_id": "<run id>",
+  "at_ns": 1796401282290912820,
+  "actor": "alice",
+  "detail": null
+}
+```
+
+- `event` names a step of the audit trail of a run, the same as on the
+  Events page. A step that sets the state of a run has the name of the
+  state it ended in, such as `passed`, `deviated`, `failed`, `aborted`,
+  `rejected` or `expired`.
+- These are all the event names: `enqueued`, `requested`,
+  `requested_context`, `approved`, `gate_veto`, `overridden`,
+  `dispatch_queued`, `dispatch_refused`, `validating`, `consumed`,
+  `started`, `campaign_started`, `stop_requested`, `stopping`,
+  `execution_failed`, `orphan_detected`, `rollback_started`,
+  `rollback_completed`, `rollback_failed`, `rollback_pending`, `passed`,
+  `deviated`, `failed`, `aborted`, `rejected` and `expired`.
+- `events` of the webhook keeps only the names it lists. An empty list
+  sends every event. A name not in the list above is refused with a 422
+  that lists the known names; `GET /api/webhooks` gives them as
+  `known_events`, and the Webhooks page shows them under the form.
+- `actor` is who made the step, or `null`. `detail` is text or `null`;
+  for some events, such as `requested_context`, the text is JSON.
+
+### Check the signature
+
+Each request has three headers:
+
+| Header | Value |
+|---|---|
+| `X-Tumult-Signature` | `sha256=` and the HMAC-SHA256 of the body, in hex, with the secret as the key |
+| `X-Tumult-Timestamp` | The time it was sent, in unix seconds |
+| `X-Tumult-Signature-V2` | `sha256=` and the HMAC-SHA256 of the timestamp, a `.` and the body |
+
+Check the V2 signature on the raw body, and refuse a timestamp more than 5
+minutes from your clock, so that nobody can send a copy again later.
+Compare in constant time:
+
+```python
+import hashlib, hmac, time
+
+def from_tumult(secret: str, body: bytes, timestamp: str, signature_v2: str) -> bool:
+    if abs(time.time() - int(timestamp)) > 300:
+        return False
+    signed = timestamp.encode() + b"." + body
+    expected = "sha256=" + hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, signature_v2)
+```
+
+### Retries and dead letters
+
+Answer with a `2xx` status. Any other answer, a redirect too, is a failed
+delivery, and so is no answer. The daemon keeps the event and tries again
+on a later tick, waiting longer each time. After
+`TUMULTD_WEBHOOK_MAX_ATTEMPTS` failing ticks (5 by default), the events it
+could not deliver go to the table `webhook_dead_letters`, with the reason
+in `error`, and `tumultd_webhook_dead_letters_total` counts them. The
+audit trail of each run still holds every event, so you can send them
+again from `run_audit`.
+
+### Webhook addresses
+
+So that a webhook cannot reach the daemon's own machine or network, it may
+not reach these addresses:
 
 | Kind | IPv4 | IPv6 |
 |---|---|---|
@@ -150,7 +272,8 @@ as a failure, so use an exec probe that sends the token, as
 | `tumultd_active_campaigns` | gauge | GameDay campaigns in progress. |
 | `tumultd_supervisor_last_tick_ns` | gauge | The last supervisor heartbeat, in epoch nanoseconds. |
 
-The `tumultd_entity_*` metrics are on [Entity events](../guides/entity-events.md).
+The six `tumultd_entity_*` metrics are on
+[Entity events](../guides/entity-events.md#metrics).
 
 ```yaml
 scrape_configs:

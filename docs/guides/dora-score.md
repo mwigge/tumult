@@ -38,6 +38,9 @@ legal_entities:
   - lei: 529900T8BM49AURSDO55
     name: Demo Firm
     profile: simplified        # full or simplified
+nodes:                         # the org units a function may name
+  - {name: platform, kind: domain}
+  - {name: compute, parent: platform}
 functions:
   - id: cif-0001               # the ict.entity.id your telemetry carries
     name: Order processing
@@ -176,9 +179,10 @@ flowchart LR
   422 from the manual API, an error from `tumult validate` and
   `tumult run`, from `tumult gameday run` and `POST /api/gamedays/validate`
   (game day ids), and from `tumult org check` and `POST /api/org`
-  (declared ids). The daemon and the MCP server still run an experiment
-  file that holds one, and the daemon still reads an org file that holds
-  one.
+  (declared ids). Every other way to run an experiment refuses it too,
+  before the first step: the MCP tools, and the run queue of the daemon
+  for runs, schedules and GameDays. A daemon run fails with the error. The
+  daemon still reads a stored org file that holds one.
 - The error names the id the reference is read as, never another row:
   `dora.art24-6` gives `dora.art24.6`, and a paragraph with no row, such
   as `dora.art24.2`, gives its article `dora.art24`.
@@ -231,7 +235,7 @@ that only kills connections is no test of a restore.
 | Row | Profile | Asks for |
 |---|---|---|
 | Art. 12(2) | full | Backup and restoration tested |
-| Art. 11(6), switchover | full | Switchover to redundant capacity tested yearly |
+| Art. 11(6), second subparagraph | full | Switchover to redundant capacity tested yearly |
 | Art. 16(1)(f) | simplified | Continuity through backup and restoration |
 | RTS 2024/1774 Art. 40 | simplified | Backup and restore tested every year |
 
@@ -294,8 +298,8 @@ Name the scenarios a test covers:
 
 - An id that is not in the table is refused, with the nearest id: 422
   from the manual API, an error from `tumult validate` and `tumult run`.
-  The daemon and the MCP server still run an experiment file that holds
-  one.
+  The MCP tools and the run queue of the daemon refuse it too, before the
+  first step.
 - A run counts for `backup_restore` only when it ran a backup or restore
   step, as in [What counts as a restore test](#what-counts-as-a-restore-test).
   A record counts as written.
@@ -337,6 +341,45 @@ needs, of the best test of each scenario. A scenario never tested counts
 and 26(2). The view shows what was tested. It does not say that a plan
 complies.
 
+## Test types of article 25(1)
+
+DORA Art. 25(1)
+([ELI](https://eur-lex.europa.eu/eli/reg/2022/2554/oj)) lists twelve
+types of test a testing programme can hold. The DORA view has a panel
+that shows, for each type, how many runs and records of the legal entity
+are evidence of it in the last 365 days, and where they come from.
+
+| Id | Test type | Tumult evidence |
+|---|---|---|
+| `vulnerability_scans` | Vulnerability assessments and scans | `security` runs |
+| `open_source_analysis` | Open source analyses | Left to other tools |
+| `network_security` | Network security assessments | Left to other tools |
+| `gap_analysis` | Gap analyses | Left to other tools |
+| `physical_security` | Physical security reviews | Left to other tools |
+| `questionnaires_scanning` | Questionnaires and scanning software solutions | Left to other tools |
+| `source_code_review` | Source code reviews where feasible | Left to other tools |
+| `scenario_based` | Scenario-based tests | `chaos` and `dr` runs; `failover`, `drill`, `restore`, `backup`, `gameday` and `tabletop` records |
+| `compatibility` | Compatibility testing | Left to other tools |
+| `performance` | Performance testing | `performance` (or `load`) and `robustness` runs |
+| `end_to_end` | End-to-end testing | Left to other tools |
+| `penetration` | Penetration testing | `pentest` and `tlpt` records |
+
+- A run or a verified record counts once, for one type.
+- A manual record counts only when `manual_kinds` counts its exercise
+  type as a test. A `tabletop` is not on that list by default, so it
+  counts for no type until you add it. An `other` record counts for no
+  type.
+- The source of a type is `runs`, `records`, `runs and records` or
+  `none`.
+- A type left to other tools has no Tumult evidence. Test it with
+  another tool and keep the result there.
+
+This panel is a view, not a score. The row `dora.art25.1` keeps its own
+rule: it counts the four disciplines, as [Coverage](#coverage) says. The
+R2 evidence pack has the same table under **Art. 25(1) test types**. The
+mapping is in
+[`test_types.rs`](https://github.com/mwigge/tumult/blob/main/tumult-compliance/src/dora/test_types.rs).
+
 ## Maturity
 
 ![The maturity level with its pillars and gates](../images/3.0/screenshots/scores-maturity.png)
@@ -366,6 +409,39 @@ a service that sends nothing. Instrument it or test it, and the cap lifts.
 Incident, SLO, register, alert-rule and forecast records are not ingested
 yet, so a live lake reaches level 3 at most.
 
+## The testing year
+
+DORA Art. 13(5) asks for a yearly report to the management body. RTS
+2024/1774 Art. 25 asks that the results of the plan tests reach it. Tumult
+gives one calendar year in two ways.
+
+**The year view.** Add `year` to `GET /api/dora` or `GET /api/maturity`,
+for example `?year=2025`. The year runs from 1 January to 31 December, in
+UTC. Only the runs and records of that year count. A past year is scored
+as of its last moment, and the year that runs now as of now. Every other
+rule of the score stays the same. The answer names the year:
+
+```json
+"year": {"year": 2025, "from": "2025-01-01", "to": "2025-12-31", "time_zone": "UTC"}
+```
+
+A year with no tests answers with empty rows. A year that has not
+started, a year before 1970 or a value that is not four digits is an
+error 400.
+
+**The report.** The testing year report (R6) is a ready annex for the
+yearly report. It covers one critical or important function in one year:
+
+- the tests of the year by kind, and each test with its id;
+- the registry rows of the function with no run or record of the year;
+- the findings, each test that did not pass, with the re-tests after it
+  and the day a later passing test closed it.
+
+It gives numbers and ids only, no verdict. Make it with the API or with
+`tumultd report`, as the
+[reports reference](../reference/kronika-pages.md#testing-year-report-r6)
+shows.
+
 ## What each stored day keeps
 
 An auditor can ask which RTO, tier or weight gave a past day its status.
@@ -394,9 +470,9 @@ hold both tables.
 
 | Request | Returns |
 |---|---|
-| `GET /api/dora?lei=&profile=&by=entity\|org&env=` | Coverage per article and function, the expectation table, the plan scenarios per function (`scenarios`) and register readiness |
+| `GET /api/dora?lei=&profile=&by=entity\|org&env=&year=` | Coverage per article and function, the expectation table, the plan scenarios per function (`scenarios`), the Art. 25(1) test types for the legal entity and per function (`test_types`) and register readiness. `year` scores one calendar year |
 | `GET /api/dora/{article}?entity=&lei=&profile=&env=` | One article with every evidence row. `{article}` is the number (`24`), the registry id (`dora.art24`, or a row id such as `dora.art24.6`), an older form (`DORA-Art24`, `Art. 24`), or `rts1774` |
-| `GET /api/maturity?lei=&profile=&by=node\|entity\|org&env=` | Level, index, pillars, gates, the cap and four quarters of history, each with the inputs of its day |
+| `GET /api/maturity?lei=&profile=&by=node\|entity\|org&env=&year=` | Level, index, pillars, gates, the cap and four quarters of history, each with the inputs of its day. `year` scores one calendar year |
 
 All need the Viewer role. A user with environment scopes sees only the
 functions in those scopes.

@@ -334,10 +334,17 @@ fn recommend_prints_its_json_document_on_stdout() {
         .unwrap_or_else(|e| panic!("stdout is not one JSON document ({e}): {document}"));
     assert_eq!(value["source"], "heuristic-fallback", "{document}");
     assert_eq!(value["goal"], "improve postgres resilience", "{document}");
-    // One fresh passed run and no plugin: the store shows no finding.
-    assert_eq!(
-        value["recommendations"],
-        serde_json::json!([]),
+    // One fresh passed run and no script plugin: the only findings are the
+    // untested faults of the native plugins.
+    let kinds: Vec<&str> = value["recommendations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|item| item["kind"].as_str())
+        .collect();
+    assert!(!kinds.is_empty(), "{document}");
+    assert!(
+        kinds.iter().all(|kind| *kind == "coverage_gap"),
         "{document}"
     );
     // The run above is what the recommendation read from the store.

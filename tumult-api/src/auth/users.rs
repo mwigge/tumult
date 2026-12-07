@@ -47,6 +47,9 @@ pub struct CreateUserRequest {
     username: String,
     password: Option<String>,
     role: String,
+    /// The environment scopes; `environments`, the name of the scopes
+    /// route, is taken too.
+    #[serde(alias = "environments")]
     env_scopes: Option<Vec<String>>,
 }
 
@@ -184,11 +187,15 @@ pub async fn set_disabled(
 
 #[derive(Debug, Deserialize)]
 pub struct SetScopesRequest {
+    /// The environment scopes; `env_scopes`, the name the user list
+    /// shows, is taken too.
+    #[serde(alias = "env_scopes")]
     environments: Vec<String>,
 }
 
-/// `POST /api/users/{id}/scopes {environments}` — replace a user's
-/// environment scopes atomically; an empty list means every environment.
+/// `POST /api/users/{id}/scopes {environments}` or `{env_scopes}`:
+/// replace a user's environment scopes atomically; an empty list means
+/// every environment.
 pub async fn set_scopes(
     State(state): State<ApiState>,
     Path(id): Path<String>,

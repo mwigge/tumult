@@ -25,30 +25,51 @@ the journals grows with every run.
 ```mermaid
 flowchart TD
     accTitle: The ChaosGraph model
-    accDescr: An experiment injects a fault, targets a service and yields one journal per run. The fault is observed on the service. A run that did not complete exhibits a deviation, which can be caused by the fault. An experiment gives evidence for a compliance article. Services depend on other services.
+    accDescr: An experiment injects a fault, targets a service and yields one journal per run. The fault is observed on the service. A run that did not complete exhibits a deviation, which can be caused by the fault. An experiment maps to a compliance article and gives evidence for it. An autopilot recommendation enacted a run. A coverage gap is in a fault domain. Services depend on other services.
     E[experiment] -- injects --> F[fault]
     E -- targets --> S[service]
     E -- yielded --> J[journal]
     F -- observed_on --> S
     J -- exhibited --> D[deviation]
     D -- caused_by --> F
-    E -- evidences --> C[compliance_article]
+    E -- maps_to_compliance --> C[compliance_article]
+    E -- evidences --> C
+    R[recommendation] -- enacted --> J
+    G[coverage_gap] -- gap_in --> FD[fault_domain]
     S -- depends_on --> S2[service]
 ```
 
 | Node | Id | What it is |
 |---|---|---|
 | `experiment` | `exp:<title>` | One experiment, the same node for all its runs |
-| `fault` | `fault:<plugin>::<function>` | A fault, such as `fault:tumult-net::inject_latency` |
+| `fault` | `fault:<plugin>::<function>` | A fault, such as `fault:tumult-net::inject_latency`. A `process` step has no plugin: its fault is `fault:<step name>` |
 | `service` | `svc:<host>` | A service a run acts on, such as `svc:demo-app` |
 | `journal` | `run:<experiment_id>` | One run, labelled with how it ended |
 | `deviation` | `dev:<experiment_id>` | A run that did not complete |
 | `compliance_article` | `compliance:<framework>/<control>` | A control, such as `compliance:DORA/Art.25` |
 | `coverage_gap` | `gap:<plugin>::<action>` | A fault that no stored run injected |
 | `fault_domain` | `domain:<plugin>` | The plugin a gap belongs to |
+| `recommendation` | `rec:<decision id>` | A decision of the [autopilot](autopilot.md), with its verdict |
+
+| Edge | From, to | What it says |
+|---|---|---|
+| `injects` | experiment, fault | The experiment injects the fault |
+| `targets` | experiment, service | The experiment acts on the service |
+| `yielded` | experiment, journal | A run of the experiment |
+| `observed_on` | fault, service | The fault was injected on the service |
+| `exhibited` | journal, deviation | The run did not complete |
+| `caused_by` | deviation, fault | The fault that caused the deviation, when only one can have |
+| `maps_to_compliance` | experiment, compliance_article | The file names the control in its `regulatory` block. A claim, not evidence |
+| `evidences` | experiment, compliance_article | A run that passed gives evidence for the control |
+| `enacted` | recommendation, journal | The autopilot decision that started the run |
+| `gap_in` | coverage_gap, fault_domain | The gap is in the plugin |
+| `depends_on` | service, service | A declared call, from the [topology file](#declare-your-topology) |
 
 A hundred runs of one experiment share one `exp:` node and one `fault:`
-node, and add a hundred `run:` nodes. Two DuckDB tables hold the graph:
+node, and add a hundred `run:` nodes. Two `process` steps with the same
+name share one fault node, also in two experiments that have nothing else
+in common. So a fault such as `fault:restart` can show on services of
+both. Give such steps names that say what they break. Two DuckDB tables hold the graph:
 `graph_nodes` and `graph_edges`. The [Star Map](star-map.md) draws the
 same tables together with your organisation.
 
@@ -69,7 +90,8 @@ tumult chaosgraph coverage-gaps --framework dora
 Add `--format json` for structured output. Over MCP the same questions
 are `tumult_chaosgraph_query`, `tumult_chaosgraph_neighbors` and
 `tumult_chaosgraph_coverage_gaps`. `tumult_chaosgraph_cypher` runs any
-read-only openCypher query, up to 500 rows by default:
+read-only openCypher query, up to 500 rows by default. It reads every node
+and edge above but `recommendation` and `enacted`:
 
 ```text
 MATCH (e:experiment)-[:injects]->(f:fault)-[:observed_on]->(s:service)
@@ -153,8 +175,8 @@ an edge as declared only after a person imports the file. Calls to
 external peers, such as a database, are left out: an import would make
 each one a service. The daemon serves the same file at
 `GET /api/topology/suggest` (Operator). With no daemon set, the command
-reads a stopped lake. `--range` takes `24h`, `7d` (the default), `14d` or
-`30d`.
+reads a stopped lake. `--range` takes `15m`, `1h`, `6h`, `24h`, `7d` (the
+default), `14d` or `30d`.
 
 ## See where compliance breaks
 
