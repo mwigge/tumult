@@ -24,6 +24,7 @@ import os
 import sys
 import threading
 from collections.abc import Callable, Mapping
+from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -191,16 +192,21 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, {"status": "reset", "faults": []})
 
     def reply(self, status: int, payload: dict[str, Any], close: bool = False) -> None:
+        """Send the answer in one write. Headers and body in two small writes
+        meet Nagle and delayed acks on a keep-alive connection: 40 ms more."""
         body = json.dumps(payload).encode()
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        head = [
+            f"{self.protocol_version} {status} {HTTPStatus(status).phrase}",
+            "Content-Type: application/json",
+            f"Content-Length: {len(body)}",
+            "Cache-Control: no-store",
+        ]
         if close:
-            self.send_header("Connection", "close")
+            head.append("Connection: close")
+            self.close_connection = True
+        self.log_request(status)
         try:
-            self.end_headers()
-            self.wfile.write(body)
+            self.wfile.write(("\r\n".join(head) + "\r\n\r\n").encode() + body)
         except (BrokenPipeError, ConnectionResetError):
             LOGGER.debug("shop_client_gone status=%d", status)
 

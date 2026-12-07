@@ -102,6 +102,37 @@ def test_one_connection_serves_several_requests_with_keep_alive(shop_server):
     assert shop_server.shop.health()["served"] == 2
 
 
+class CountingSocket(socket.socket):
+    """A socket that counts the writes the handler makes on it."""
+
+    writes = 0
+
+    def send(self, data, *args):
+        CountingSocket.writes += 1
+        return super().send(data, *args)
+
+    def sendall(self, data, *args):
+        CountingSocket.writes += 1
+        return super().sendall(data, *args)
+
+
+def test_each_answer_leaves_in_one_write_so_no_tcp_delay_is_added(shop_server):
+    # Headers and body in two writes meet Nagle and delayed acks: 40 ms more.
+    client, peer = socket.socketpair()
+    counted = CountingSocket(fileno=peer.detach())
+    CountingSocket.writes = 0
+    with client:
+        client.sendall(request("GET", "/checkout") + request("GET", "/health"))
+        client.shutdown(socket.SHUT_WR)
+        with counted:
+            Handler(counted, ("lab", 0), shop_server)
+        data = b""
+        while chunk := client.recv(65536):
+            data += chunk
+    assert [answer.status for answer in parse(data)] == [200, 200]
+    assert CountingSocket.writes == 2
+
+
 def test_health_is_open_answers_at_once_and_counts_no_request(shop_server):
     answers = exchange(shop_server, *[request("GET", "/health")] * 3)
     assert [answer.status for answer in answers] == [200, 200, 200]
