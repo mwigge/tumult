@@ -318,5 +318,6 @@ fn selector(selector: &registry::Selector) -> Selector {
             ..named("feed")
         },
         S::Scenarios => named("scenarios"),
+        S::Load => named("load"),
     }
 }

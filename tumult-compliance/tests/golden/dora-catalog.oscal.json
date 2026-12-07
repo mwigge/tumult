@@ -1,14 +1,14 @@
 {
   "catalog": {
-    "uuid": "4d70ea3c-dad3-5c0b-8493-8f6c1d33a022",
+    "uuid": "d443711f-abbe-51a1-b1cf-c5a6be4a71e9",
     "metadata": {
       "title": "DORA requirement catalogue of Tumult",
-      "last-modified": "2026-12-05T00:00:00Z",
-      "version": "2026.12.1",
+      "last-modified": "2026-12-07T00:00:00Z",
+      "version": "2026.12.2",
       "oscal-version": "1.2.1",
       "links": [
         {
-          "href": "tumult-dora-catalogue-2026.12.1.json",
+          "href": "tumult-dora-catalogue-2026.12.2.json",
           "rel": "alternate",
           "media-type": "application/json",
           "text": "The same catalogue as Tumult JSON"
@@ -3385,7 +3385,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "032"
+                    "value": "033"
                   },
                   {
                     "name": "weight",
@@ -3493,7 +3493,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "033"
+                    "value": "034"
                   },
                   {
                     "name": "weight",
@@ -3606,7 +3606,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "034"
+                    "value": "035"
                   },
                   {
                     "name": "weight",
@@ -3714,7 +3714,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "035"
+                    "value": "036"
                   },
                   {
                     "name": "weight",
@@ -3822,7 +3822,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "036"
+                    "value": "037"
                   },
                   {
                     "name": "weight",
@@ -3942,7 +3942,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "039"
+                    "value": "040"
                   },
                   {
                     "name": "weight",
@@ -4067,7 +4067,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "040"
+                    "value": "041"
                   },
                   {
                     "name": "weight",
@@ -4192,7 +4192,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "041"
+                    "value": "042"
                   },
                   {
                     "name": "weight",
@@ -4305,7 +4305,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "042"
+                    "value": "043"
                   },
                   {
                     "name": "weight",
@@ -4418,7 +4418,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "043"
+                    "value": "044"
                   },
                   {
                     "name": "weight",
@@ -4558,7 +4558,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "044"
+                    "value": "045"
                   },
                   {
                     "name": "weight",
@@ -4666,7 +4666,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "045"
+                    "value": "046"
                   },
                   {
                     "name": "weight",
@@ -4774,7 +4774,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "046"
+                    "value": "047"
                   },
                   {
                     "name": "weight",
@@ -4882,7 +4882,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "047"
+                    "value": "048"
                   },
                   {
                     "name": "weight",
@@ -4990,7 +4990,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "048"
+                    "value": "049"
                   },
                   {
                     "name": "weight",
@@ -5138,7 +5138,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "049"
+                    "value": "050"
                   },
                   {
                     "name": "weight",
@@ -5422,7 +5422,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "050"
+                    "value": "051"
                   },
                   {
                     "name": "weight",
@@ -5535,7 +5535,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "051"
+                    "value": "052"
                   },
                   {
                     "name": "weight",
@@ -5670,7 +5670,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "052"
+                    "value": "053"
                   },
                   {
                     "name": "weight",
@@ -5800,7 +5800,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "053"
+                    "value": "054"
                   },
                   {
                     "name": "weight",
@@ -5908,7 +5908,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "054"
+                    "value": "055"
                   },
                   {
                     "name": "weight",
@@ -6021,7 +6021,7 @@
                   },
                   {
                     "name": "sort-id",
-                    "value": "055"
+                    "value": "056"
                   },
                   {
                     "name": "weight",
@@ -6145,6 +6145,119 @@
         ],
         "controls": [
           {
+            "id": "rts1774.art9",
+            "title": "Capacity and performance of the ICT systems tested under load",
+            "props": [
+              {
+                "name": "label",
+                "value": "RTS 2024/1774 Art. 9"
+              },
+              {
+                "name": "sort-id",
+                "value": "030"
+              },
+              {
+                "name": "weight",
+                "ns": "https://tumult.rs/ns/oscal",
+                "value": "2"
+              },
+              {
+                "name": "evidence-class",
+                "ns": "https://tumult.rs/ns/oscal",
+                "value": "test"
+              },
+              {
+                "name": "window-days",
+                "ns": "https://tumult.rs/ns/oscal",
+                "value": "90"
+              },
+              {
+                "name": "scope",
+                "ns": "https://tumult.rs/ns/oscal",
+                "value": "critical,important"
+              },
+              {
+                "name": "scope-basis",
+                "ns": "https://tumult.rs/ns/oscal",
+                "value": "house"
+              },
+              {
+                "name": "micro-periodic",
+                "ns": "https://tumult.rs/ns/oscal",
+                "value": "false"
+              },
+              {
+                "name": "strength",
+                "ns": "https://tumult.rs/ns/oscal",
+                "value": "direct"
+              },
+              {
+                "name": "profiles",
+                "ns": "https://tumult.rs/ns/oscal",
+                "value": "full"
+              },
+              {
+                "name": "micro",
+                "ns": "https://tumult.rs/ns/oscal",
+                "value": "any"
+              },
+              {
+                "name": "flag",
+                "ns": "https://tumult.rs/ns/oscal",
+                "value": "none"
+              }
+            ],
+            "links": [
+              {
+                "href": "https://eur-lex.europa.eu/eli/reg_del/2024/1774/art_9/oj",
+                "rel": "reference",
+                "text": "ELI of the article"
+              },
+              {
+                "href": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32024R1774#art_9",
+                "rel": "alternate",
+                "media-type": "text/html",
+                "text": "Text in the Official Journal"
+              }
+            ],
+            "parts": [
+              {
+                "id": "rts1774.art9_smt",
+                "name": "statement",
+                "props": [
+                  {
+                    "name": "reading",
+                    "ns": "https://tumult.rs/ns/oscal",
+                    "value": "house"
+                  }
+                ],
+                "prose": "Capacity and performance of the ICT systems tested under load"
+              },
+              {
+                "id": "rts1774.art9_gdn",
+                "name": "guidance",
+                "prose": "A run of any kind counts when its load ran its whole plan and an objective on latency, throughput or capacity was judged met or breached. A load that was cut short or aborted, or whose objectives were all inconclusive, is no evidence. The procedures that Art. 9 asks for, and its care for slow or resource-intensive systems in paragraph 2, are not seen from a run."
+              },
+              {
+                "id": "rts1774.art9_asm",
+                "name": "assessment-method",
+                "props": [
+                  {
+                    "name": "method",
+                    "ns": "http://csrc.nist.gov/ns/rmf",
+                    "value": "TEST"
+                  },
+                  {
+                    "name": "selector",
+                    "ns": "https://tumult.rs/ns/oscal",
+                    "value": "load"
+                  }
+                ],
+                "prose": "A run whose load ran its whole plan, with an objective on latency, throughput or capacity judged met or breached."
+              }
+            ]
+          },
+          {
             "id": "rts1774.art25",
             "title": "Continuity plan tests cover the required scenarios and content",
             "props": [
@@ -6154,7 +6267,7 @@
               },
               {
                 "name": "sort-id",
-                "value": "030"
+                "value": "031"
               },
               {
                 "name": "weight",
@@ -6272,7 +6385,7 @@
               },
               {
                 "name": "sort-id",
-                "value": "031"
+                "value": "032"
               },
               {
                 "name": "weight",
@@ -6538,7 +6651,7 @@
               },
               {
                 "name": "sort-id",
-                "value": "037"
+                "value": "038"
               },
               {
                 "name": "weight",
@@ -6673,7 +6786,7 @@
               },
               {
                 "name": "sort-id",
-                "value": "038"
+                "value": "039"
               },
               {
                 "name": "weight",

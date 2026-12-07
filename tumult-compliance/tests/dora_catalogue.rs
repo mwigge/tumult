@@ -638,6 +638,7 @@ fn the_catalog_groups_dora_by_article_and_the_rts_rows_by_their_act() {
     assert_eq!(
         ids,
         [
+            "rts1774.art9",
             "rts1774.art25",
             "rts1774.art26",
             "rts1774.art39",

@@ -200,7 +200,8 @@
             "telemetry",
             "topology",
             "feed",
-            "scenarios"
+            "scenarios",
+            "load"
           ]
         },
         "kinds": {

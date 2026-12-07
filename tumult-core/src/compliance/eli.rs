@@ -459,7 +459,7 @@ mod tests {
             linked += 1;
         }
         assert_eq!(linked, REQUIREMENTS.len());
-        assert_eq!(linked, 55, "the catalogue of 2026.12.1 has 55 rows");
+        assert_eq!(linked, 56, "the catalogue of 2026.12.2 has 56 rows");
     }
 
     #[test]

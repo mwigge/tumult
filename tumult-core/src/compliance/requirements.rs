@@ -23,7 +23,7 @@ pub const REQUIREMENTS_VERSION: &str = "2026.12.2";
 /// The day the registry took [`REQUIREMENTS_VERSION`], in UTC. Bump it with
 /// the version: an export of the registry is dated by it, so the same
 /// registry gives the same file on every build.
-pub const REQUIREMENTS_DATE: &str = "2026-12-05T00:00:00Z";
+pub const REQUIREMENTS_DATE: &str = "2026-12-07T00:00:00Z";
 
 /// The ELI of Regulation (EU) 2022/2554.
 const DORA_ELI: &str = "https://eur-lex.europa.eu/eli/reg/2022/2554/oj";

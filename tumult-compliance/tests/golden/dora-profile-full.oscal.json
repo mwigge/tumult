@@ -1,16 +1,16 @@
 {
   "profile": {
-    "uuid": "7d590f6f-37d4-5a5a-b7ba-d82353680723",
+    "uuid": "c1503d19-d3d3-5cb7-8b99-929dfb6ce2dd",
     "metadata": {
       "title": "DORA profile of Tumult: full framework",
-      "last-modified": "2026-12-05T00:00:00Z",
-      "version": "2026.12.1",
+      "last-modified": "2026-12-07T00:00:00Z",
+      "version": "2026.12.2",
       "oscal-version": "1.2.1",
       "remarks": "The rows that apply to an entity under the full framework with no flags set. A row that needs a flag (TLPT, CSD, CCP) or binds a microenterprise only is left out.\n\nEach statement is the house reading of a paragraph, not the text of the law. Each control links the ELI of its article and the paragraph in the Official Journal.\n\nTumult experiments produce technical EVIDENCE toward the controls below. Passing experiments do not by themselves establish regulatory compliance or constitute a legal attestation; a compliance determination requires assessment by a qualified auditor against the official source text. Citations are dated (last_verified) and must be re-checked against the official source before relying on them."
     },
     "imports": [
       {
-        "href": "tumult-dora-catalog-2026.12.1.oscal.json",
+        "href": "tumult-dora-catalog-2026.12.2.oscal.json",
         "include-controls": [
           {
             "with-ids": [
@@ -40,6 +40,7 @@
               "dora.art12.7",
               "dora.art13.3",
               "dora.art13.5",
+              "rts1774.art9",
               "rts1774.art25",
               "rts1774.art26",
               "dora.art17.3.a",
