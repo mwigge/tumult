@@ -16,6 +16,7 @@ pub mod recommend;
 pub mod reports;
 pub mod risks;
 pub(crate) mod roi;
+pub(crate) mod slo;
 pub mod starmap;
 pub(crate) mod starmap_cache;
 pub mod topology;
