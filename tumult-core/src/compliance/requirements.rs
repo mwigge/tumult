@@ -18,7 +18,7 @@ use super::evidence::EvidenceStrength;
 
 /// Version of the requirement registry. Bump on any row change so a score
 /// can be traced to the rule set that produced it.
-pub const REQUIREMENTS_VERSION: &str = "2026.12.3";
+pub const REQUIREMENTS_VERSION: &str = "2026.12.4";
 
 /// The day the registry took [`REQUIREMENTS_VERSION`], in UTC. Bump it with
 /// the version: an export of the registry is dated by it, so the same
@@ -54,6 +54,13 @@ const YEAR: u32 = 365;
 const TELEMETRY: u32 = 90;
 /// SLO-class window, in days.
 const SLO: u32 = 30;
+/// The note of the two rows that read the SLO feed: the house reading of
+/// alert thresholds and early warning indicators.
+const SLO_HELP: &str = "The house reads the burn-rate alerts of an SLO as its alert \
+     thresholds and its early warning. A function counts when an active SLO serves it, has a \
+     burn-rate alert, and counted events in its own window. An SLO serves the function it \
+     names, else the functions its service supports. A draft or retired SLO does not count. \
+     Whether the SLO met its target is read by pillar S, not by this row.";
 /// Capacity and performance window: a quarter, in days. A load test
 /// speaks for the builds it measured, and builds change.
 const CAPACITY: u32 = 90;
@@ -792,7 +799,8 @@ pub const REQUIREMENTS: &[Requirement] = &[
         Selector::Feed(Feed::Slo),
     )
     .full()
-    .window(SLO),
+    .window(SLO)
+    .help(SLO_HELP),
     row(
         "dora.art11.4",
         "11",
@@ -1145,7 +1153,8 @@ pub const REQUIREMENTS: &[Requirement] = &[
         TelemetryClass,
         Selector::Feed(Feed::Slo),
     )
-    .window(SLO),
+    .window(SLO)
+    .help(SLO_HELP),
     row(
         "dora.art18.1",
         "18",
@@ -1733,9 +1742,23 @@ mod tests {
         // 55 with Art. 8(5). Tumult 3.0.8 shipped 2026.12; the one id
         // form of 3.0.9 renames five rows, so it was 2026.12.1. The row of
         // RTS 2024/1774 Art. 9 makes 56 and 2026.12.2. The two rows of a
-        // re-test after a change make 58 and 2026.12.3.
+        // re-test after a change make 58 and 2026.12.3. The house reading
+        // of the two SLO rows makes 2026.12.4.
         assert_eq!(REQUIREMENTS.len(), 58);
-        assert_eq!(REQUIREMENTS_VERSION, "2026.12.3");
+        assert_eq!(REQUIREMENTS_VERSION, "2026.12.4");
+    }
+
+    /// The two SLO rows read the SLO feed, and each says the house
+    /// reading: what counts and what is left to pillar S.
+    #[test]
+    fn each_slo_row_reads_the_slo_feed_and_says_the_house_reading() {
+        for id in ["dora.art10.2", "dora.art17.3.a"] {
+            let row = requirement(id).unwrap_or_else(|| panic!("missing row {id}"));
+            assert_eq!(row.selector, Selector::Feed(Feed::Slo), "{id}");
+            assert_eq!(row.window_days, SLO, "{id}");
+            assert_eq!(row.help, Some(SLO_HELP), "{id}");
+        }
+        assert!(SLO_HELP.contains("burn-rate alert") && SLO_HELP.contains("pillar S"));
     }
 
     /// DORA Art. 11(6)(a) asks for a test after any substantive change of

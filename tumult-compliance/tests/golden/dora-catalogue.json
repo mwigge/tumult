@@ -1,6 +1,6 @@
 {
   "$schema": "https://tumult.rs/schemas/dora-catalogue-1.schema.json",
-  "version": "2026.12.3",
+  "version": "2026.12.4",
   "disclaimer": "Tumult experiments produce technical EVIDENCE toward the controls below. Passing experiments do not by themselves establish regulatory compliance or constitute a legal attestation; a compliance determination requires assessment by a qualified auditor against the official source text. Citations are dated (last_verified) and must be re-checked against the official source before relying on them.",
   "acts": [
     {
@@ -419,6 +419,7 @@
         "kind": "feed",
         "feed": "slo"
       },
+      "help": "The house reads the burn-rate alerts of an SLO as its alert thresholds and its early warning. A function counts when an active SLO serves it, has a burn-rate alert, and counted events in its own window. An SLO serves the function it names, else the functions its service supports. A draft or retired SLO does not count. Whether the SLO met its target is read by pillar S, not by this row.",
       "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_10/oj",
       "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#010.002"
     },
@@ -1130,6 +1131,7 @@
         "kind": "feed",
         "feed": "slo"
       },
+      "help": "The house reads the burn-rate alerts of an SLO as its alert thresholds and its early warning. A function counts when an active SLO serves it, has a burn-rate alert, and counted events in its own window. An SLO serves the function it names, else the functions its service supports. A draft or retired SLO does not count. Whether the SLO met its target is read by pillar S, not by this row.",
       "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_17/oj",
       "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#017.003"
     },
