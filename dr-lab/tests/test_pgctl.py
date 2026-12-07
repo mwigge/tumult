@@ -289,6 +289,13 @@ def test_reset_ends_a_copy_that_hangs_when_the_time_is_up(lab):
     assert standby.status()["state"] == "stopped"
 
 
+def test_a_copy_cut_off_by_the_deadline_keeps_the_error_before_it(lab):
+    standby = lab("standby", copy_failures=1, copy_args=("--hang",), copy_timeout_s=1.0)
+    with pytest.raises(module.Failed, match="could not connect to the primary"):
+        standby.reset()
+    assert (standby.settings.pgdata.parent / "copies").read_text() == "2"
+
+
 def test_reset_wipes_a_promoted_standby_before_it_copies(lab):
     standby = lab("standby")
     standby.reset()
@@ -384,7 +391,7 @@ def test_boot_starts_the_primary_and_copies_only_an_empty_standby(lab):
 
 
 def test_a_failed_boot_is_kept_in_the_status(lab):
-    standby = lab("standby", copy_failures=1000, copy_timeout_s=0.3)
+    standby = lab("standby", copy_failures=1000, copy_timeout_s=0.5)
     standby.boot()
     status = standby.status()
     assert status["state"] == "stopped"

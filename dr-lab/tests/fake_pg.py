@@ -1,14 +1,13 @@
 """Stand-ins for the postmaster and for pg_basebackup in the control tests.
 
 serve PGDATA: acts like a postmaster. It writes postmaster.pid with its own
-pid and a status line ("starting", then "ready", or "standby" when
-standby.signal is there), starts child processes like backends, counts
-SIGHUP reloads, and on SIGINT ends its children and exits 0, like a fast
-shutdown.
+pid and a status line ("starting", then "ready", for a hot standby too),
+starts child processes like backends, counts SIGHUP reloads, and on SIGINT
+ends its children and exits 0, like a fast shutdown.
 
 copy PGDATA COUNTER FAILURES [--hang]: acts like pg_basebackup. It fails the
 first FAILURES calls, then writes PG_VERSION and postgresql.conf. With
---hang it waits for a primary that never answers.
+--hang, the calls after the failures wait for a primary that never answers.
 """
 
 import argparse
@@ -71,8 +70,8 @@ def serve(args: argparse.Namespace) -> int:
         if elapsed >= args.foreign_pid_for:
             status = "starting"
             if elapsed >= args.foreign_pid_for + args.ready_after:
-                standby = (pgdata / "standby.signal").exists()
-                status = "standby" if standby else "ready"
+                # A hot standby says ready too, as a primary does.
+                status = "ready"
             if status != shown:
                 write_pid_file(pgdata, os.getpid(), status)
                 shown = status
@@ -84,7 +83,7 @@ def copy(args: argparse.Namespace) -> int:
     counter = Path(args.counter)
     count = int(counter.read_text()) + 1 if counter.exists() else 1
     counter.write_text(str(count))
-    if args.hang:
+    if args.hang and count > args.failures:
         time.sleep(60)
     if count <= args.failures:
         # pg_basebackup names the error first and ends with a hint.

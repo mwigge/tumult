@@ -61,7 +61,8 @@ PASSFILE = "lab-replication.pgpass"
 REPLICATION_FILE = "lab-replication.conf"
 INCLUDE_LINE = f"include_if_exists = '{REPLICATION_FILE}'"
 PAUSED = "primary_conninfo = ''\n"
-# The status line of postmaster.pid once the server takes connections.
+# The status line of postmaster.pid once the server is up: "ready" for a
+# primary and for a hot standby, "standby" for a standby without hot_standby.
 READY = ("ready", "standby")
 STOP_MODES = ("fast", "kill")
 MAX_STOP_TIMEOUT_S = 60
@@ -295,8 +296,7 @@ class Supervisor:
                 "last_error": self._last_error,
             }
         if answer["state"] == "running" and child is not None:
-            server = self._server_status(child.pid)
-            answer["takes_writes"] = {"ready": True, "standby": False}.get(server or "")
+            answer["takes_writes"] = self._takes_writes(child.pid)
         return answer
 
     def stop(self, mode: str, timeout_s: float = 10) -> dict[str, Any]:
@@ -425,6 +425,13 @@ class Supervisor:
             return None
         return lines[7].strip()
 
+    def _takes_writes(self, pid: int) -> bool | None:
+        """A server in recovery keeps standby.signal; the server removes it
+        when it is promoted. postmaster.pid cannot tell: it says ready either way."""
+        if self._server_status(pid) not in READY:
+            return None
+        return not (self.settings.pgdata / "standby.signal").exists()
+
     def _replication(self) -> str | None:
         pgdata = self.settings.pgdata
         if self.settings.role != "standby" or not (pgdata / "standby.signal").exists():
@@ -501,13 +508,17 @@ class Supervisor:
         with self._lock:
             self._set("copying")
         deadline = time.monotonic() + self.settings.copy_timeout_s
+        reason: str | None = None
         while True:
             self._wipe()
             error = self._run_copy(deadline)
             if error is None:
                 break
+            # A try that the deadline cut off says less than an error before it.
+            if reason is None or error != self._copy_too_long():
+                reason = error
             if self._closing.is_set() or time.monotonic() >= deadline:
-                message = f"the copy of the primary failed: {error}"
+                message = f"the copy of the primary failed: {reason}"
                 with self._lock:
                     self._set("stopped", message)
                 raise Failed(message)
@@ -533,13 +544,16 @@ class Supervisor:
         except subprocess.TimeoutExpired:
             copier.kill()
             copier.communicate()
-            return f"it took longer than {self.settings.copy_timeout_s:g} s"
+            return self._copy_too_long()
         finally:
             with self._lock:
                 self._copier = None
         if copier.returncode == 0:
             return None
         return _error_line(errors) or f"the copy exited with code {copier.returncode}"
+
+    def _copy_too_long(self) -> str:
+        return f"it took longer than {self.settings.copy_timeout_s:g} s"
 
     def _wipe(self) -> None:
         """Empty the data directory. It may be a mount point, so it stays."""
