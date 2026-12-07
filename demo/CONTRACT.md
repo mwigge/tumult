@@ -52,6 +52,9 @@ value here without updating every component that references it.
 - `GET /orders/:id` → one order (DB read; emits a span), 404 when there is none
 - `GET /checkout/:id` → simulated multi-step op (DB + internal work; the richest trace)
 - Every handler emits OTel spans to the collector; service name `demo-app`.
+- Each request is a server span named by its method and route, such as
+  `GET /orders/{id}`, with `http.request.method`, `http.route` and
+  `http.response.status_code`. A 5xx answer is an error status.
 - Each query is a client span with `db.system.name=postgresql` and
   `db.namespace=orders`. It names `server.address` only when `DATABASE_URL`
   names one server; the demo names two.

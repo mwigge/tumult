@@ -36,14 +36,18 @@ dependencies are attacked:
 
 ## Trace structure
 
-Every handler is its own span (`GET /health`, `GET /orders`, …), exported as an
-OTel span to the collector with `service.name = demo-app`.
+Every request is a server span named by its method and route (`GET /health`,
+`GET /orders/{id}`, …), exported as an OTel span to the collector with
+`service.name = demo-app`. The span has the kind `server` and the attributes
+`http.request.method`, `http.route` and `http.response.status_code`. A 5xx
+answer gives the span an error status; a 4xx answer leaves it unset. Tumult
+proposes SLIs from these spans (`tumult slo suggest`).
 
-`GET /checkout/{id}` is the richest trace — a parent span with three children so
-it has visible depth in SigNoz:
+`GET /checkout/{id}` is the richest trace — a server span with three children
+so it has visible depth in SigNoz:
 
 ```
-GET /checkout/:id
+GET /checkout/{id}
 ├── db query          (loads the order; nested db.get_order span)
 ├── inventory check   (simulated downstream reservation, 15 to 60 ms)
 └── payment           (simulated payment authorization, 25 to 85 ms)
