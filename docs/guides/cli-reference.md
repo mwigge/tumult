@@ -406,7 +406,7 @@ has is skipped, and each pair of files is committed only when both load.
 restores nothing:
 
 ```text
-the backup holds a lake at schema v30, newer than this build supports (v29); restore it with the build that made it, or a later one
+the backup holds a lake at schema v31, newer than this build supports (v30); restore it with the build that made it, or a later one
 ```
 
 An older backup restores. The first open of the restored lake copies it and
