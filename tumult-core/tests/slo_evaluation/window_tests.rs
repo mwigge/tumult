@@ -46,6 +46,17 @@ fn a_window_longer_than_the_data_reads_the_data_there_is() {
 }
 
 #[test]
+fn daily_counts_cover_only_the_days_they_hold() {
+    let slo = availability(0.99, 28, &[]);
+    // Four days between them that the lake does not hold.
+    let series = CountSeries::daily([(DAY - 5, counts(10, 10)), (DAY, counts(10, 10))]);
+
+    let found = evaluate(&slo, &series, end_of(DAY));
+
+    assert_eq!(found.covered, Duration::from_secs(2 * 86_400));
+}
+
+#[test]
 fn the_window_holds_its_last_days_and_no_day_after_its_end() {
     let slo = availability(0.99, 7, &[]);
     let days = (DAY - 29..=DAY + 1).map(|day| {
