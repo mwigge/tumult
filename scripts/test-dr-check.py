@@ -6,7 +6,8 @@ after the DR examples reported to it, recorded in testdata/dr-check with the
 journals of those runs. The answer of `GET /api/dora` is cut to its
 `scenarios` block, the reports to their markup without the style sheet, and
 the route module of the DR page to its first line and the template that
-holds the heading: the parts the check reads.
+holds the heading: the parts the check reads. The DORA exports are the
+files the tests of tumult-compliance keep, which are what the code exports.
 """
 
 import copy
@@ -22,8 +23,12 @@ from urllib.parse import parse_qs, urlsplit
 
 SCRIPT = Path(__file__).with_name("dr-check.py")
 DATA = Path(__file__).with_name("testdata") / "dr-check"
+GOLDEN = Path(__file__).parents[1] / "tumult-compliance" / "tests" / "golden"
 TOKEN = "kro_0123456789abcdef0123456789abcdef"
 FUNCTION = "cif-0001"
+LEI = "529900T8BM49AURSDO55"
+EXPORT = "/api/dora/export"
+CSV_TYPE = "text/csv; charset=utf-8"
 
 RPO_ID = "8196e02c-07b2-44de-b0d6-1ba4ff2fa224"
 RPO_TITLE = "PostgreSQL restore from the last backup"
@@ -59,6 +64,35 @@ DR_VIEW = recorded_json("api-dr.json")
 DORA = recorded_json("api-dora.json")
 REPORT = recorded("dr-test.html")
 PACK = recorded("evidence-pack.html")
+CATALOGUE = json.loads((GOLDEN / "dora-catalogue.json").read_text())
+CATALOG = json.loads((GOLDEN / "dora-catalog.oscal.json").read_text())
+RESULTS = json.loads((GOLDEN / "dora-results.oscal.json").read_text())
+B0601 = (GOLDEN / "roi-b_06.01-demo.csv").read_text()
+
+
+def results(**over):
+    """The kept OSCAL results with the fields of their result changed by
+    `over`."""
+    doc = copy.deepcopy(RESULTS)
+    doc["assessment-results"]["results"][0].update(over)
+    return doc
+
+
+def export_lines():
+    """The lines of the DORA exports when each answers as the code exports
+    it."""
+    oscal = CATALOG["catalog"]["metadata"]
+    observations = len(RESULTS["assessment-results"]["results"][0]["observations"])
+    return [
+        f"ok   dora export catalog: application/json, registry {CATALOGUE['version']}"
+        f" with {len(CATALOGUE['requirements'])} rows",
+        f"ok   dora export oscal: application/json, OSCAL {oscal['oscal-version']}"
+        f" catalog of registry {oscal['version']}",
+        f"ok   dora export results: application/json, {observations} observations"
+        f" of LEI {LEI}, no findings",
+        f"ok   dora export roi: {CSV_TYPE}, B_06.01 with"
+        f" {len(B0601.splitlines()) - 1} rows",
+    ]
 
 
 def replaced(text, old, new):
@@ -111,6 +145,10 @@ def answers(**over):
         "evidence-pack": answer(recorded_json("evidence-pack.meta.json")),
         REPORT_ID: html(REPORT),
         PACK_ID: html(PACK),
+        f"{EXPORT}/catalog": answer(CATALOGUE),
+        f"{EXPORT}/oscal": answer(CATALOG),
+        f"{EXPORT}/results": answer(RESULTS),
+        f"{EXPORT}/roi": answer(B0601, kind=CSV_TYPE),
     }
     return {**base, **over}
 
@@ -261,6 +299,7 @@ class DrCheckTests(unittest.TestCase):
                 " entity excludes this row",
                 f"ok   dora: backup_restore of {FUNCTION} (Order processing) is passed,"
                 f" last tested by run {RPO_ID} of postgres-restore-rpo.toon",
+                *export_lines(),
             ],
         )
 
@@ -430,9 +469,79 @@ class DrCheckTests(unittest.TestCase):
             examples = Examples(directory)
             status, lines, _ = examples.check(daemon, url="http://127.0.0.1:1")
         self.assertEqual(status, 1, lines)
-        self.assertEqual(len(lines), 5, lines)
+        self.assertEqual(len(lines), 9, lines)
         for line in lines:
             self.assertRegex(line, r"^FAIL .*: http://127\.0\.0\.1:1 did not answer")
+
+    def test_each_dora_export_is_read_once_with_the_token(self):
+        self.run_check()
+        for export in ("catalog", "oscal", "results", "roi"):
+            reads = self.daemon.reads(f"{EXPORT}/{export}")
+            self.assertEqual([r["path"] for r in reads], [f"{EXPORT}/{export}"])
+            self.assertEqual(reads[0]["auth"], f"Bearer {TOKEN}")
+
+    def test_an_export_refused_or_of_another_media_type_fails_on_its_own_line(self):
+        cases = {
+            "roi": (
+                answer({"error": "not exported", "faults": ["x"]}, 409),
+                f"FAIL dora export roi: GET {EXPORT}/roi answered 409",
+            ),
+            "catalog": (
+                html(json.dumps(CATALOGUE)),
+                f"FAIL dora export catalog: GET {EXPORT}/catalog answered text/html,"
+                " not application/json",
+            ),
+            "results": (
+                answer(json.dumps(RESULTS), kind="text/plain"),
+                f"FAIL dora export results: GET {EXPORT}/results answered text/plain,"
+                " not application/json",
+            ),
+        }
+        for export, (reply, line) in cases.items():
+            with self.subTest(export=export):
+                status, lines, _ = self.run_check(**{f"{EXPORT}/{export}": reply})
+                self.assertEqual(status, 1, lines)
+                self.assertEqual(failed(lines), [line])
+
+    def test_results_with_findings_or_no_legal_entity_fail(self):
+        no_lei = [
+            p
+            for p in results()["assessment-results"]["results"][0]["props"]
+            if p["name"] != "lei"
+        ]
+        cases = {
+            "findings": (results(findings=[]), f"of LEI {LEI}, with findings"),
+            "no lei": (results(props=no_lei), "of LEI None, no findings"),
+        }
+        for case, (doc, said) in cases.items():
+            with self.subTest(case=case):
+                status, lines, _ = self.run_check(**{f"{EXPORT}/results": answer(doc)})
+                self.assertEqual(status, 1, lines)
+                self.assertEqual(len(failed(lines)), 1, lines)
+                self.assertTrue(failed(lines)[0].endswith(said), lines)
+
+    def test_a_register_of_information_without_the_b_06_01_header_fails(self):
+        csv = replaced(B0601, "c0010,", "c0011,")
+        status, lines, _ = self.run_check(
+            **{f"{EXPORT}/roi": answer(csv, kind=CSV_TYPE)}
+        )
+        self.assertEqual(status, 1, lines)
+        self.assertEqual(len(failed(lines)), 1, lines)
+        self.assertIn("is not the header row of B_06.01", failed(lines)[0])
+
+    def test_an_export_without_its_key_field_fails_and_the_others_still_hold(self):
+        catalogue = {k: v for k, v in CATALOGUE.items() if k != "requirements"}
+        status, lines, _ = self.run_check(**{f"{EXPORT}/catalog": answer(catalogue)})
+        self.assertEqual(status, 1, lines)
+        self.assertEqual(
+            failed(lines),
+            [
+                "FAIL dora export catalog: http://127.0.0.1:"
+                f"{self.daemon.server.server_address[1]} did not answer as expected:"
+                " KeyError('requirements')"
+            ],
+        )
+        self.assertEqual(lines[-3:], export_lines()[1:])
 
 
 if __name__ == "__main__":
