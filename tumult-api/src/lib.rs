@@ -174,6 +174,12 @@
 //!   template `B_06.01` of the register of information, a CSV file in the
 //!   EBA format. A register the authority would reject is 409 with the
 //!   list of `faults` to fix. Viewer, with no environment scopes.
+//! * `GET /api/dora/export/catalog`, `/oscal?profile=core|full`,
+//!   `/results?lei=&profile=&env=&year=` and `/roi?lei=`: every DORA
+//!   export as a file to save. The Tumult JSON catalogue, the OSCAL
+//!   catalog or one of its profiles, the DORA view of one legal entity as
+//!   OSCAL assessment results (scoped as `/api/dora`), and the `B_06.01`
+//!   file of `/api/roi/b_06.01.csv` (with no environment scopes). Viewer.
 //! * `GET /api/otel/conformance?range=&env=` — per service, which naming
 //!   contract attributes every span in the window carried (target columns,
 //!   ICT spine), the resulting level (`none|target|spine`) and what is
@@ -673,6 +679,16 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/dora/{article}", get(handlers::dora::article))
         .route("/api/maturity", get(handlers::dora::maturity))
         .route("/api/roi/b_06.01.csv", get(handlers::roi::b_06_01))
+        .route(
+            "/api/dora/export/catalog",
+            get(handlers::dora::export_catalog),
+        )
+        .route("/api/dora/export/oscal", get(handlers::dora::export_oscal))
+        .route(
+            "/api/dora/export/results",
+            get(handlers::dora::export_results),
+        )
+        .route("/api/dora/export/roi", get(handlers::roi::b_06_01))
         .route(
             "/api/incidents/import",
             post(handlers::incidents::import)

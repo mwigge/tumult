@@ -144,6 +144,10 @@ The web pages that use a route are in the
 | `GET /api/dora/{article}` | viewer | The evidence rows behind one article. |
 | `GET /api/maturity` | viewer | The maturity level, its pillars and gates. |
 | `GET /api/roi/b_06.01.csv` | viewer | The functions of the org file as template B_06.01 of the register of information, as CSV. Query: `lei`. A register the authority would reject is a 409 with the list of `faults`. Not for a user with environment scopes. See [Export template B_06.01](../guides/dora-score.md#export-template-b_0601). |
+| `GET /api/dora/export/catalog` | viewer | The DORA catalogue as Tumult JSON, a file to save. See [Exports for auditors and authorities](../guides/dora-exports.md). |
+| `GET /api/dora/export/oscal` | viewer | The DORA catalogue as an OSCAL 1.2.1 catalog, a file to save. Query: `profile` (`core` or `full`) for that profile instead. |
+| `GET /api/dora/export/results` | viewer | The DORA view of one legal entity as OSCAL 1.2.1 assessment results, a file to save. Query: `lei`, `profile`, `env`, `year`, as for `GET /api/dora`. |
+| `GET /api/dora/export/roi` | viewer | The same file as `GET /api/roi/b_06.01.csv`. Not for a user with environment scopes. |
 | `POST /api/org` | admin | Check an org file and put it in force at once. The body is the YAML file. The answer has the counts and the `warnings` of the check. |
 
 ### Incidents

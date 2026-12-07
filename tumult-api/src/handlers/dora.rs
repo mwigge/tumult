@@ -8,6 +8,14 @@
 //! * `GET /api/maturity?lei=&profile=&by=node|entity|org&env=&year=` — the
 //!   level of the legal entity with its pillars and gates, its history by
 //!   quarter, and the per-node roll-up with the cap chain.
+//! * `GET /api/dora/export/catalog`, `GET /api/dora/export/oscal?profile=`
+//!   and `GET /api/dora/export/results?lei=&profile=&env=&year=`: the
+//!   DORA exports, each a JSON file to save
+//!   ([`tumult_compliance::dora::export`]). The catalogue and the OSCAL
+//!   catalog or profile come from the registry alone. The results are the
+//!   view of `/api/dora` as OSCAL assessment results, under the same
+//!   scope rules, built on each request. The fourth export, the register
+//!   of information, is the handler of `handlers::roi`.
 //!
 //! Every number is served with its unknown share. `profile` scores the
 //! same lake under another entity profile without changing the register.
@@ -25,12 +33,16 @@ use std::sync::Arc;
 
 use crate::score::Stamp;
 use axum::extract::{Path, Query, State};
+use axum::http::{header, HeaderValue};
+use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tumult_compliance::dora::coverage::Matrix;
+use tumult_compliance::dora::export::{self, ExportFile};
 use tumult_compliance::dora::loader::{self, LoadError, Loaded, Request};
 use tumult_compliance::dora::model::Workload;
+use tumult_compliance::dora::oscal_catalog::{ExportError, ProfileKind};
 use tumult_compliance::dora::params::HouseParams;
 use tumult_compliance::dora::report::{self, DoraBy, MaturityBy, ReportError};
 use tumult_compliance::dora::year::{keep_year, Year};
@@ -307,6 +319,79 @@ pub(crate) async fn maturity(
         Ok(Ok(report::maturity(loaded, &assessment, by, history)))
     })
     .await
+}
+
+/// `file` as an answer the browser saves under its name.
+fn attachment(file: ExportFile) -> Result<Response, ApiError> {
+    let disposition = HeaderValue::from_str(&format!("attachment; filename=\"{}\"", file.name))
+        .map_err(|e| internal(e.to_string()))?;
+    Ok((
+        [
+            (
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/json"),
+            ),
+            (header::CONTENT_DISPOSITION, disposition),
+            (
+                header::X_CONTENT_TYPE_OPTIONS,
+                HeaderValue::from_static("nosniff"),
+            ),
+        ],
+        file.text,
+    )
+        .into_response())
+}
+
+/// A file of the registry that cannot be built is a fault of the daemon.
+fn registry_file(file: Result<ExportFile, ExportError>) -> Result<Response, ApiError> {
+    attachment(file.map_err(|e| internal(e.to_string()))?)
+}
+
+pub(crate) async fn export_catalog() -> Result<Response, ApiError> {
+    registry_file(export::catalogue())
+}
+
+#[derive(Deserialize)]
+pub(crate) struct OscalQuery {
+    /// A profile of the catalog by its name; the catalog when it is left
+    /// out.
+    profile: Option<String>,
+}
+
+pub(crate) async fn export_oscal(Query(q): Query<OscalQuery>) -> Result<Response, ApiError> {
+    let profile = q.profile.as_deref().map(oscal_profile).transpose()?;
+    registry_file(export::oscal(profile))
+}
+
+fn oscal_profile(name: &str) -> Result<ProfileKind, ApiError> {
+    ProfileKind::ALL
+        .into_iter()
+        .find(|kind| kind.name() == name)
+        .ok_or_else(|| {
+            let known = ProfileKind::ALL.map(ProfileKind::name).join(" and ");
+            bad_request(format!(
+                "unknown OSCAL profile '{name}': the profiles are {known}"
+            ))
+        })
+}
+
+pub(crate) async fn export_results(
+    State(state): State<ApiState>,
+    Extension(principal): Extension<Principal>,
+    Query(q): Query<ScoreQuery>,
+) -> Result<Response, ApiError> {
+    let scope = scope(&state, &principal, &q, "results", None)?;
+    let file = with_reader(&state.db_path, move |reader| {
+        let loaded = match load(reader, &scope)? {
+            Ok(loaded) => loaded,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        let matrix = Matrix::build(&loaded.inputs, &scope.params);
+        let file = export::results(&loaded, &matrix, scope.year).map_err(|e| e.to_string())?;
+        Ok(Ok(file))
+    })
+    .await?;
+    attachment(file?)
 }
 
 #[cfg(test)]

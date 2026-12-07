@@ -47,6 +47,10 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("GET", "/api/dora/{article}", Role::Viewer),
     ("GET", "/api/maturity", Role::Viewer),
     ("GET", "/api/roi/b_06.01.csv", Role::Viewer),
+    ("GET", "/api/dora/export/catalog", Role::Viewer),
+    ("GET", "/api/dora/export/oscal", Role::Viewer),
+    ("GET", "/api/dora/export/results", Role::Viewer),
+    ("GET", "/api/dora/export/roi", Role::Viewer),
     // The handler gives the text of an incident to Operator and up only.
     ("GET", "/api/incidents", Role::Viewer),
     ("GET", "/api/incidents/{lei}/{ref}", Role::Viewer),
@@ -340,6 +344,11 @@ mod tests {
         assert_eq!(required_role("DELETE", "/api/entities"), Role::Admin);
         // The register of information is read as the DORA score is.
         assert_eq!(required_role("GET", "/api/roi/b_06.01.csv"), Role::Viewer);
+        // So is every DORA export.
+        for export in ["catalog", "oscal", "results", "roi"] {
+            let path = format!("/api/dora/export/{export}");
+            assert_eq!(required_role("GET", &path), Role::Viewer, "{path}");
+        }
     }
 
     #[test]

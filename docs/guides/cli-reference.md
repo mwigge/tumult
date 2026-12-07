@@ -46,6 +46,7 @@ flowchart TD
 | [`org`](#tumult-org) | Check an org file before the daemon reads it |
 | [`roi`](#tumult-roi) | Write the functions as template B_06.01 of the DORA register of information |
 | [`slo`](#tumult-slo) | Check an SLO against the samples of a run |
+| [`dora`](#tumult-dora-export) | Write the DORA exports: catalogue, OSCAL, results and register |
 | [`autopilot`](#tumult-autopilot) | Decide and record the next faults, by policy |
 | [`gate`](#tumult-gate) | Pass or fail a target in CI |
 | [`perf`](#tumult-perf) | Performance regression verdict in CI |
@@ -670,6 +671,7 @@ function with no `roi_code`, the command lists every fault, writes
 nothing and exits `1`. A rounded RTO or RPO and a function never assessed
 are warnings on stderr. See
 [DORA score](dora-score.md#export-template-b_0601).
+`tumult dora export roi` is the same command.
 
 | Subcommand | Flags (default) | What it does |
 |---|---|---|
@@ -692,6 +694,27 @@ A file that is not valid exits `1` with the reason. See
 | Subcommand | Flags (default) | What it does |
 |---|---|---|
 | `check <SLO>` | `--journal <JOURNAL>`, `--probe <PROBE>` (may be repeated; default: the probes the operations of the SLO name, or every probe) | Judge an SLO on the samples of one run |
+
+## tumult dora export
+
+`tumult dora export <EXPORT>` writes one DORA export: the file the daemon
+serves at `GET /api/dora/export/<EXPORT>`. It prints the file, or writes it
+to `--out` and says where. See
+[Exports for auditors and authorities](dora-exports.md).
+
+| Subcommand | Flags (default) | What it does |
+|---|---|---|
+| `catalog` | `--out <OUT>` (stdout) | Write the DORA catalogue of Tumult as Tumult JSON. Opens no lake and asks no daemon |
+| `oscal` | `--profile <PROFILE>` (none: the catalog), `--out <OUT>` | Write the catalogue as an OSCAL 1.2.1 catalog, or its profile `core` (rows of weight 3 or more) or `full` (every row of the full framework). Opens no lake and asks no daemon |
+| `results` | `--lei <LEI>`, `--profile <PROFILE>`, `--env <ENV>`, `--year <YEAR>`, `--daemon-url <DAEMON_URL>`, `--out <OUT>` | Ask the daemon for the DORA view of a legal entity as OSCAL assessment results. The flags are the query of `GET /api/dora`. The daemon is `--daemon-url`, else `TUMULT_DAEMON_URL`, with the token of `TUMULT_DAEMON_TOKEN` |
+| `roi <FILE>` | `--lei <LEI>`, `--out <OUT>` | The same command as `tumult roi export` |
+
+```bash
+tumult dora export catalog --out tumult-dora-catalogue.json
+tumult dora export oscal --profile full
+export TUMULT_DAEMON_URL=http://localhost:4318
+tumult dora export results --lei 529900T8BM49AURSDO55 --year 2025 --out results.json
+```
 
 ## tumult autopilot
 

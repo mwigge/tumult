@@ -14,6 +14,7 @@ mod changes;
 mod common;
 mod compliance_score;
 mod dora;
+mod dora_export;
 mod dora_test_types;
 mod dr;
 mod dr_reports;
