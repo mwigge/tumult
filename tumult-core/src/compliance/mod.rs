@@ -11,6 +11,7 @@ mod dora_refs;
 mod evidence;
 mod framework;
 mod ids;
+pub mod incidents;
 mod refs;
 mod requirements;
 mod scenarios;
