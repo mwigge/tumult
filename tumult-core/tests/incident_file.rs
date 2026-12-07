@@ -735,6 +735,23 @@ fn a_link_names_a_valid_function_id_and_no_empty_or_repeated_target() {
 }
 
 #[test]
+fn the_fields_give_the_reference_of_the_incident_and_of_the_authority() {
+    let named = with(initial("INC-1"), "3.1", json!("CAFIX0123456789AB"));
+    let file = parsed(&one_report(named));
+    let fields = &file.incidents[0].reports[0].fields;
+
+    assert_eq!(fields.reference(), Some("INC-1"));
+    assert_eq!(fields.authority_reference(), Some("CAFIX0123456789AB"));
+    assert_eq!(fields.stage(), Some(Stage::Initial));
+
+    let unnamed = parsed(&one_report(initial("INC-1")));
+    assert_eq!(
+        unnamed.incidents[0].reports[0].fields.authority_reference(),
+        None
+    );
+}
+
+#[test]
 fn the_fields_of_a_report_read_back_from_their_json() {
     let its = json!({
         "1.1": "final_report",
