@@ -299,6 +299,7 @@ mod tests {
                 resilience_score: Some(0.92),
             }),
             regulatory: None,
+            slo_impacts: vec![],
         }
     }
 

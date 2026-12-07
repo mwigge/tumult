@@ -185,6 +185,7 @@ fn cmd_export_writes_arrow_ipc_readable_file() {
         regulatory: None,
         halt: None,
         blast_radius: None,
+        slo_impacts: vec![],
     };
     let journal_path = dir.path().join("arrow-fixture.toon");
     tumult_core::journal::write_journal(&journal, &journal_path).unwrap();

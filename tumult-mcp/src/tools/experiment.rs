@@ -234,6 +234,7 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
         parent_context: request.parent_context,
         // The runner runs a declared load with the adapter of its tool.
         load_executor: None,
+        slos: Vec::new(),
     };
 
     let output = JournalOutput::prepare(

@@ -53,6 +53,7 @@ fn full_experiment_run_produces_complete_journal() {
         cancellation_token: None,
         parent_context: None,
         load_executor: None,
+        slos: Vec::new(),
     };
 
     let journal = run_experiment(&exp, &plugin, &controls, &config).unwrap();

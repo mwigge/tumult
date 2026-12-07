@@ -218,6 +218,7 @@ impl AnalyticsStore {
     ///     probe_samples: vec![],
     ///     target_version: None,
     ///     target: None,
+    ///     slo_impacts: vec![],
     /// };
     ///
     /// store.ingest_journal(&journal).unwrap();

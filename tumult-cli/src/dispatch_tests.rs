@@ -84,6 +84,7 @@ fn test_journal(id: &str) -> tumult_core::types::Journal {
         regulatory: None,
         halt: None,
         blast_radius: None,
+        slo_impacts: vec![],
     }
 }
 

@@ -406,6 +406,7 @@ fn objective(id: &str) -> NfrObjective {
         window_s: None,
         criticality: NfrCriticality::Major,
         description: None,
+        slo: None,
     }
 }
 

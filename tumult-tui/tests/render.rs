@@ -85,6 +85,7 @@ fn journal(id: &str, title: &str, status: ExperimentStatus, start_ns: i64, dur_m
             resilience_score: Some(if failed { 0.6 } else { 0.95 }),
         }),
         regulatory: None,
+        slo_impacts: vec![],
     }
 }
 

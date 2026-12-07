@@ -135,6 +135,11 @@ impl CountSeries {
         }
     }
 
+    /// The slices, in the order they were given.
+    pub(super) fn slices(&self) -> &[Slice] {
+        &self.slices
+    }
+
     /// The length of each slice: a day, or none for single events.
     #[must_use]
     pub fn step(&self) -> Duration {

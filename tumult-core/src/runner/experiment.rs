@@ -83,8 +83,9 @@ pub fn run_experiment(
 /// # Errors
 ///
 /// Returns [`RunnerError::EmptyMethod`] if the experiment has no method steps,
-/// and [`RunnerError::LoadStart`] if the declared load has no adapter or does
-/// not start; no fault runs then.
+/// [`RunnerError::LoadStart`] if the declared load has no adapter or does
+/// not start, and [`RunnerError::UnknownSlo`] if an objective names an SLO
+/// the config does not hold; no fault runs then.
 #[allow(clippy::too_many_lines)]
 // run_experiment_with_sampling is a top-level orchestrator; splitting it
 // further would harm readability.
@@ -95,6 +96,7 @@ pub fn run_experiment_with_sampling(
     config: &RunConfig,
     sampling: &SamplingConfig,
 ) -> Result<Journal, RunnerError> {
+    crate::slo::check_named(&experiment.nfr, &config.slos)?;
     if config.baseline_mode == super::BaselineMode::Only {
         return run_probe_only(experiment, executor, config);
     }
@@ -605,9 +607,10 @@ fn recovery_measured(post: PostResult, method_succeeded: bool) -> PostResult {
     }
 }
 
-/// Close a run that had a root span, whichever way it ended: freeze the
-/// version of the target it measured, write the outcome on the root span,
-/// log `experiment.completed`, and record the per-experiment metrics: the
+/// Close a run that had a root span, whichever way it ended: say what it
+/// did to each SLO its objectives name, freeze the version of the target it
+/// measured, write the outcome on the root span, log
+/// `experiment.completed`, and record the per-experiment metrics: the
 /// outcome counter, the lifecycle duration, and a deviation count tagged
 /// with the experiment title when the steady state was breached. Each one
 /// names the environment of the target when the definition names one.
@@ -618,6 +621,7 @@ fn seal(
     config: &RunConfig,
     started: &Instant,
 ) -> Journal {
+    journal.slo_impacts = crate::slo::run_impacts(&journal, &experiment.nfr, &config.slos);
     if journal.target_version.is_none() {
         journal.target_version = observed_target_version(experiment, config, &journal);
         record_observed_version(journal.target_version.as_ref());
