@@ -2985,7 +2985,8 @@ functions:
 
     /// A lake where payments-api moved from 1.4.2 to 1.5.0 in prod, a run
     /// tested 1.5.0, and a CI job then recorded 1.6.0, plus a change of a
-    /// service no function owns and one in staging.
+    /// service no function owns and one in staging, where 1.5.0 is the one
+    /// version seen.
     fn changed_lake() -> (tempfile::TempDir, Store) {
         use tumult_core::types::VersionSource;
         let (dir, store) = store_with(ORG);
@@ -2994,6 +2995,10 @@ functions:
             versioned_span("1.4.2", T0 + 60_000_000_000),
             versioned_span("1.5.0", T0 + HOUR_NS),
             versioned_span("1.5.0", T0 + 2 * HOUR_NS),
+            SpanRow {
+                target_environment: Some("staging".into()),
+                ..versioned_span("1.5.0", T0 + 30_000_000_000)
+            },
         ];
         seed(&store, &spans, &[]);
         run_on_version(&store, "v-1", "1.5.0", VersionSource::Observed, T0 + DAY_NS);
@@ -3077,7 +3082,7 @@ functions:
                     "payments-api",
                     Some("staging"),
                     "1.6.0",
-                    None,
+                    Some("1.5.0"),
                     ChangeOrigin::Declared,
                     T0 + 3 * DAY_NS
                 ),
@@ -3142,14 +3147,37 @@ functions:
         );
     }
 
+    /// Staging has seen one version of payments-api, so the caller scoped
+    /// to staging gets no observed change, and none of prod.
     #[test]
     fn a_scoped_caller_reads_only_the_changes_of_its_environments() {
         let (_dir, store) = changed_lake();
         let envs = ["staging".to_string()];
         let loaded = loaded(&store, request(&envs));
         let changes = &loaded.inputs.changes;
-        assert!(changes.versioned.is_empty(), "prod spans are out of scope");
+        assert_eq!(changes.versioned, ["cif-0001".to_string()].into());
         let ids: Vec<&str> = changes.list.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(ids, ["c-staging"]);
+    }
+
+    /// While the rollup is read back from the spans of an older lake, the
+    /// versions it holds may be incomplete, and the load says so.
+    #[test]
+    fn a_load_while_the_versions_are_read_back_says_so() {
+        let (_dir, store) = changed_lake();
+        let writer = store.writer().unwrap();
+        for sql in [
+            "DELETE FROM sightings_backfill",
+            "INSERT INTO sightings_backfill (done, cursor_ns) VALUES (false, NULL)",
+        ] {
+            writer.execute(sql, []).unwrap();
+        }
+        drop(writer);
+        let loaded = loaded(&store, request(&[]));
+        assert!(loaded.inputs.changes.backfill_running);
+        assert_eq!(
+            loaded.inputs.changes.unknown("cif-0001", T0 + DAY_NS),
+            Some(change::BACKFILL_RUNNING)
+        );
     }
 }
