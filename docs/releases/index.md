@@ -12,7 +12,7 @@ Short notes for each release: what is new and what to do before you upgrade.
 
 | Version | Date | In one line |
 |---|---|---|
-| [3.0.9](3.0.9.md) | 2026-12-06 | A review of the whole product and its fixes: one DORA catalogue, the Art. 25(1) test types, a testing year report, one check before every run, and numbers in place of verdict words |
+| [3.0.9](3.0.9.md) | 2026-12-07 | A review of the whole product and its fixes: one DORA catalogue, the Art. 25(1) test types, a testing year report, one check before every run, and numbers in place of verdict words |
 | [3.0.8](3.0.8.md) | 2026-12-03 | A fuller Star Map, built by rules with no model: databases and vendor APIs, every function of the register and deployments with their liveness, plus DORA Art. 8 |
 | [3.0.7](3.0.7.md) | 2026-12-01 | A safe lake: one writer, a copy before each upgrade, bound SQL values and one pass rate everywhere |
 | [3.0.6](3.0.6.md) | 2026-11-30 | Security fix: the SQL guard of the ask endpoint checks every table a query names |

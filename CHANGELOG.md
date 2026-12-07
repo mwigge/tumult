@@ -6,6 +6,114 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [3.0.9] - 2026-12-07
+
+This release comes from a functional review of the whole product, page by
+page and command by command, and the fixes it asked for. DORA gets one
+catalogue with one id per row, the twelve test types of Art. 25(1), a year
+view and the testing year report R6. Every way to run an experiment makes
+the check of `tumult validate` before the first step. The tools give
+evidence numbers in place of verdict words. There is no schema change: the
+lake stays at v28, so 3.0.7, 3.0.8 and 3.0.9 open the same lake. Read the
+[3.0.9 release notes](docs/releases/3.0.9.md).
+
+### Added
+
+- DORA: the twelve test types of Art. 25(1) on the DORA view, in `GET /api/dora` (`test_types`, for the legal entity and per function) and in the R2 evidence pack. Each type has its runs and records of the last 365 days and its source: runs, records, both or none. Chaos and DR runs, and failover, drill, restore, backup, GameDay and tabletop records, are scenario-based tests; performance and robustness runs are performance testing; security runs are vulnerability scans; pentest and TLPT records are penetration testing. The other seven types are left to other tools. It is a view, not a score: row `dora.art25.1` still counts disciplines. (D3)
+- DORA: a year view. `GET /api/dora` and `GET /api/maturity` take `year`, as `year=2025`, and count only the runs and records of that calendar year, 1 January to 31 December in UTC. The answer names the year in a `year` block. A year that has not started, a year before 1970 or a value that is not four digits is a 400. (D4)
+- The testing year report (R6): one critical or important function in one calendar year, for the management body (DORA Art. 13(5)). Tests by kind, each test with its id, the registry rows with no evidence of the year, the findings and their re-tests. Numbers and ids only. Make it with `POST /api/reports/v2/generate` (`{"type": "testing-year", "function": "cif-0001", "year": 2025}`) or `tumultd report --template testing-year --function cif-0001 --year 2025 --out year.pdf`. The report list shows it as R6. (D4)
+- The DORA heatmap shows org units on request, with a **Functions** and **Org units** switch; the URL keeps it as `by=org`. (C2)
+- Star Map: hosts from entity events, when `KRONIKA_ENTITY_EVENTS` is on: a node of the kind `host`, `host:<host.id>`, with its `liveness`, and a `runs_on` edge from each service whose spans name the same `host.id`. The link is never guessed from a name. `kinds=host` keeps only hosts.
+- Star Map: a **Refresh** button with the time the map was loaded, and a reload every 30 seconds while the page is visible.
+- Traces, Logs and the API take the ranges `15m`, `1h` and `6h`, and `interval` takes `15s` and `1m`. A trace opened from Traces or Logs keeps its range. `tumult topology suggest --range` takes the short ranges too. (T1)
+- MCP over HTTP: `TUMULT_MCP_ALLOWED_ORIGINS` names more origins a browser page may call the server from. (A1)
+- `tumult recommend` reads the store: one item for each untested script plugin, each experiment whose last judged run deviated, failed or halted, and each experiment not run in 30 days, with a draft experiment in TOON. `--no-draft` leaves the drafts out. `tumult_recommend` (MCP) shares it, with the new fields `kind`, `subject`, `next_step` and `draft_toon`. (A3)
+- The CLI and the MCP server export telemetry to an `https://` OTLP endpoint, trusting the system store or `OTEL_EXPORTER_OTLP_CERTIFICATE`. The CLI trusts a daemon with a private CA through `TUMULT_DAEMON_CA_FILE`. (A2)
+- tumult-net: the probes `reachable` and `measured_latency` can be called from a step. Native plugins say which of their functions are probes. (B6)
+- Docs: pages for tumult-net, tumult-cloud and tumult-timewarp under Plugins. (B6)
+- `make wipe` stops the lab and deletes its volumes. (C6)
+- `GET /api/webhooks` gives the run event names as `known_events`, and the Webhooks page shows them under the form. (A3F)
+- `tumult run` says on stderr when it starts to watch for recovery and for how long at most, and the summary says when the steady state did not come back in the time it watched. (U1)
+- `tumult gameday analyze` takes the `.gameday.journal.toon` file as well as the `.gameday.toon` file. (U1)
+- Each objective cell of `GET /api/posture` has `recovered`: true, false, or left out when the verdict measured no recovery. (P23)
+- Docs: a new HTTP API reference page (`docs/reference/http-api.md`) lists every route of the daemon with the role it needs and the body of each write. `scripts/check-docs.py` checks it against the route table, and checks that every `KRONIKA_*` and `TUMULTD_*` setting and `tumultd_*` metric the code reads is named. (C5)
+
+### Changed
+
+- DORA requirement ids have one form, written from the cite of the row. Five rows have a new id: `dora.art10.1` (was `dora.art10.1.spof`), `dora.art11.6.a` and `dora.art11.6.b` (were `dora.art11.6a` and `dora.art11.6b`), `dora.art11.6.sub2` (was `dora.art11.6.switchover`) and `dora.art12.3.sub2` (was `dora.art12.3.ccp`). The old ids still name the same row in stored records, days, journals, GameDays and org files; nothing stored is rewritten. The registry version is `2026.12.1`. (D1)
+- The hint for an unknown DORA id names the id the reference is read as, never another row. `GET /api/dora/{article}` takes every article form. The Star Map has a compliance node for every article of the requirement table. (D1)
+- `tumult compliance` and the MCP tool `tumult_compliance` give numbers, not a verdict: the line `Evidence verdict: COMPLIANT`, `PARTIAL` or `NON-COMPLIANT` is gone. (D2)
+- GameDays show their score against 0.90 in place of a verdict word, such as `Status:  3/4 PASS (score 0.86 is below 0.90)`. Exit codes keep their meaning. A new GameDay journal no longer writes `compliance_status`; an older one still reads. The demo control panel shows no verdict badge. (D2)
+- DORA score: a status of `none` while evidence is held reads `insufficient` in `status_text` and `actual_text`, R2, the DORA view and the level 3 gate. The value `none` stays in `status` and `actual`. Art. 25(1) counts disciplines: a DR run or exercise counts as robustness. (B16)
+- Every way to run an experiment makes the check of `tumult validate` before the first step: `tumult run` and `--dry-run`, `tumult gameday run`, the MCP tools `tumult_validate`, `tumult_run_experiment` and `tumult_gameday_run`, autopilot playbooks, and the run queue of the daemon (runs, schedules and GameDay campaigns). The check covers script files and argument names, DORA ids and plan scenarios, placeholders and plugins. A GameDay with one bad experiment runs nothing. A queued or scheduled run that fails the check is `failed` with the error and an `execution_failed` audit row. (B2, B2b)
+- `tumult run` refuses a DORA id or plan scenario the registry does not know. The dry-run plan lists the controls. (B2)
+- `tumult gameday run`, `POST /api/gamedays/validate`, `tumult org check` and `POST /api/org` refuse an unknown DORA id. The daemon still reads a stored org file with one. (D1)
+- Scores: one compliance score, the mean of experiments weighted by criticality, for a target, a unit and the company. The portfolio of `GET /api/scores` and R1 give the number of the Scores page. The gate score of a target weighs by criticality in `org.yaml`. R1 ends with the evidence disclaimer. (B14)
+- Charts cut a range into the buckets of one table, 15 seconds for `15m` up to 1 day for `7d` and more. `/api/timeseries` and `/api/metrics/query` with no `interval` read daily buckets over `7d`, `14d` and `30d`. A bucketed read has at most 8640 buckets. (T1)
+- API: each day of `experiments_per_day` in `GET /api/overview` has `pass`, `fail` and `no_evidence`, and its `v` is a whole number. (A4)
+- API: a metric point that names no environment is shown only to a user without scopes. (B9)
+- The run counters carry `resilience.target.environment` when the run names a target environment, and ingest keeps the resource `resilience.target.environment` on metric points and log records. (B9b)
+- Webhooks: enabling a webhook checks its stored URL against the address rule. A stored webhook the rule refuses fails each delivery and reaches the dead letters. While the rule is on, deliveries use no proxy from `HTTPS_PROXY`, `HTTP_PROXY` or `ALL_PROXY`. (B11)
+- MCP: a `store_path` is the configured lake or a store in the workspace. The `path` of `tumult_topology_import`, the `policy_path` of the autopilot tools and the `dir` of `tumult_autopilot_export` must be in the workspace. Input schemas mark only needed fields as required. `tumult_list_experiments` lists experiments only. `tumult_trend` prints the table of `tumult trend`. (B12, B12b)
+- `GET /api/registry` leaves out GameDays; a run, dry run or schedule of a GameDay is a 422. Approvals, runs and dry runs carry `cannot_approve`, and the pages show its hint in place of **Approve**. (B18)
+- `tumult analyze --query` prints each value as a person reads it, and takes a guard word inside a string, a quoted name or a comment. `tumult trend` fits 100 columns and counts runs with no objective. (B7)
+- `tumult chaosgraph coverage-gaps` and `tumult topology recommend` read one fault catalog with native plugins, and pick a fault that fits each service. `tumult topology import` refuses an unknown key. (B5)
+- `tumult discover` lists actions and probes apart, and native probes as probes. (B6)
+- `tumultd import` stores a journal as `POST /api/import/journal` does, and prints `imported 1 run from the journal`. A journal imported without its definition keeps the target it records. (B13, C1)
+- Autopilot: only a run that started counts for the daily budget, the cooldown and the autonomy ladder. `approve` and `deny` take a unique id prefix, find a decision however old, and refuse a decision that ran, was denied or was approved. (B4, B4b)
+- Each binary installs one TLS crypto provider, aws-lc-rs. (B21)
+- The bundled plugin scripts take every value as data and check its form before any tool runs. Pumba `random` and `restart` take `true` or `false` only. (B22)
+- `make down` stops the lab and keeps its data. (C6)
+- A load that measured no request says `no requests measured`. (C7)
+- MCP: `tumult_compliance` gives the numbers of `tumult compliance` and no verdict. Its structured answer has `passed`, `failed`, `no_evidence`, `pass_rate`, `recovered_within_target`, `recoveries_measured`, `recoveries_unmeasured` and `recovery_compliance`. The `verdict` field is gone from the answer and the output schema. (F3)
+- Evidence pack (R2): a pack follows its period. Its test register, independence count, attestation appendix and findings log list only the runs and records of the period, each experiment by its latest run in the period. A pack with no period still lists everything on record. (F2)
+- The first admin made from `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD` must change the password at the first sign in. An API token the account holds keeps working through that first change; a later password change still revokes the tokens. A restart with the setting still there keeps the password the admin chose. (A3F)
+- `POST /api/webhooks` refuses an event name that no run event has, with a 422 that lists the known names. A stored webhook with an unknown name still lists, marked "(no such event)" on the page. (A3F)
+- A journal of Tumult 3.0.3 or older no longer counts as a recovery of 0 s: a stored 0 reads as not measured, and the verdict on it as inconclusive, on every page, metric and report (R1 to R4). Means of the time to recover can change. The lake is not changed. (P23)
+- `tumult` on a terminal prints one plain `error: <message>` line for a mistake, and no more than its summary for a run that deviated or was not stored, or a GameDay below its bar. Exit codes are the same. Off a terminal, stderr still ends with the `process.fatal` JSON line. (U1)
+- `tumult run --journal-path` makes the folders of the path that are not there. A journal that is there still needs `--force`, and the error gives both command lines. (U1)
+- `tumult recommend`: a draft sets only the arguments its script reads, leaves out a rollback its plugin does not list, and passes `tumult validate`. Native plugins are in its catalog, actions only, with no draft. The header is `=== Recommendations ===`, with a note that the items come from rules over the store. (F1)
+- `tumult new`, the MCP `tumult_fault_catalog` and the authoring catalog name the arguments each script reads, from the script header. A scaffolded experiment sets no `target` argument that no script reads, and a rollback gets the arguments of its fault step. (F1b)
+- Docs: the CLI reference, the experiment format (a section on guards and controls), ChaosGraph, the analytics and autopilot guides were checked against the binary, and `tumult-cli/tests/doc_pages.rs` keeps them so. (C4)
+- Docs: the daemon settings name every setting, the Webhooks section gives the delivery body, the signature headers and the retries, and the reports pages cover R1, R3, the quick digests and who sees which report. (C5)
+
+### Fixed
+
+- `tumult run` exits `1` when the run was meant to be stored and was not, and names the journal. It no longer writes the local lake in place of a daemon it cannot trust over TLS. (B1)
+- A Kubernetes step no longer panics with "Could not automatically determine the process-level CryptoProvider". (B21)
+- Runner: the recovery watch covers the whole window, and a background step starts at its place in the method. (B3)
+- MCP over HTTP: a client that sends no `Origin` header is served again, checked by its token. (A1)
+- API: a scoped user sees the metric points and logs of their environments. (B9)
+- Daemon: an unknown path under `/api`, `/v1` and the ops routes answers a JSON 404, a wrong method a JSON 405 with `Allow`, and every 4xx body is `{"error": ...}`. OTLP/HTTP with a body that is not protobuf answers 415. (B10)
+- Overview: the deviation rate counts the runs of the pass rate; runs per day split by outcome; a change in seconds keeps its unit. (A4)
+- A DR run that was aborted or interrupted leaves `/api/dr`, the DR page, R4 and `dr_tests`. (B15)
+- A `file` secret loses one last line ending. Native plugins name a wrong argument type. `process-resources` finds its process by `pattern`. `dns-latency` fails with a message when the lookup gives no time. (B8)
+- Reports page: R3 lists runs only, R5 the DR records of all time, R1 and R2 offer 30 days; digests are listed newest first; a missing metrics folder is a notice, not a 500. (B17)
+- Resilience works at 390 px. Finding text rounds its numbers. A run that did not recover reads `at least N s, not recovered` in HTML, JUnit and R3. (B20)
+- Sign-in: after the first password change, the page asks you to sign in again, and you return to the page you came from. (B19)
+- Pages: a manual row opens its record, a refused call shows its reason alone, a date of another year shows its year, more filters live in the URL, and small slips. (C2)
+- CLI: wrong flags and unknown filter values exit `2`; `tumult tui` without a terminal exits `2`; clearer messages for `init`, `new`, `store`, `validate`, `gate`, `perf` and `manual`. (C1)
+- `tumult compliance` on a folder with no journal exits `1`. (D2)
+- API: one rejection writes one audit event; validate names a fault of the definition; approve and reject refuse an unknown field; revoking an unknown token is a 404; a bad `TUMULTD_FORECAST_URL` stops the start; R4 refuses a target nothing names. (C3)
+- Lab: the first experiment rolls back after a passing run, the failover example is not offered without the demo, `./start.sh all` works without the Agentic QE clone, one SigNoz dashboard import that can sign in. (C6)
+- Three tests that failed at random on CI. (C7)
+- The Logs page no longer fails with "500 Internal Error" after a daemon restart. Two log lines or two events of one run a few nanoseconds apart show as two rows. A GameDay that runs one experiment twice shows both steps. The Resilience page and the Star Map drawer no longer merge two rows whose texts read as one. (P1)
+- The Star Map drawer says "observed at least 3, not recovered" for a run that did not recover. (P23)
+- MCP: `tumult_compliance` over a folder with no journal it can read is a tool error. (F3)
+- The CLI explains a daemon certificate marked as a CA (`CaUsedAsEndEntity`). (A3F)
+- `tumult run` and `tumult gameday run` log the `recovery.window.shorter_than_rto` warning once per experiment. (U1)
+- Docs: the five load and DR charts are PNG pictures that read in a dark view too. The landing page picture grids are even. (C8)
+
+### Removed
+
+- MCP over HTTP: the deprecated HTTP with SSE transport (`/sse` and `/messages`) and `--transport sse`. Use Streamable HTTP at `/mcp`. (A1)
+- `tumult_core::compliance::compliance_verdict`. Nothing reads it now. (F3)
+- The hand list of action arguments (`documented_args`) of the fault catalog: the arguments come from the scripts. (F1b)
+
+### Security
+
+- Webhooks: the address rule holds for host names. At each delivery the daemon resolves the name, checks every address and connects only to a checked one. `localhost` and `*.localhost` are refused at create, and redirects are not followed. (B11)
+
 ## [3.0.8] - 2026-12-03
 
 This release grows the Star Map with ideas from a study of NVIDIA
