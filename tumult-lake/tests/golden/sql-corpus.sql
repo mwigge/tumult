@@ -2382,6 +2382,30 @@ INSERT INTO slo_definitions (slo_id, version, status, spec_json, content_hash, c
 -- tumult-lake/src/sql/slo.rs:VERSIONS
 SELECT version, status, spec_json, created_by, created_at_ns FROM slo_definitions WHERE slo_id = ? ORDER BY version;
 
+-- tumult-lake/src/sql/slo.rs:CURRENT
+SELECT d.slo_id, d.version, d.status, d.spec_json, d.created_by, d.created_at_ns FROM slo_definitions AS d WHERE d.version = (SELECT max(n.version) FROM slo_definitions AS n WHERE n.slo_id = d.slo_id) ORDER BY d.slo_id;
+
+-- tumult-lake/src/sql/slo.rs:INSERT_DAY
+INSERT INTO slo_daily (slo_id, slo_version, as_of, environment, good, valid, computed_at_ns) SELECT CAST($1 AS VARCHAR), CAST($2 AS BIGINT), DATE '1970-01-01' + CAST($3 AS INTEGER), CAST($4 AS VARCHAR), CAST($5 AS BIGINT), CAST($6 AS BIGINT), CAST($7 AS BIGINT) WHERE NOT EXISTS (SELECT 1 FROM slo_daily WHERE slo_id = CAST($1 AS VARCHAR) AND slo_version = CAST($2 AS BIGINT) AND as_of = DATE '1970-01-01' + CAST($3 AS INTEGER) AND environment IS NOT DISTINCT FROM CAST($4 AS VARCHAR));
+
+-- tumult-lake/src/sql/slo.rs:DAYS
+SELECT CAST(datediff('day', DATE '1970-01-01', as_of) AS BIGINT) AS day_no, good, valid FROM slo_daily WHERE slo_id = CAST($1 AS VARCHAR) AND slo_version = CAST($2 AS BIGINT) AND environment IS NOT DISTINCT FROM CAST($3 AS VARCHAR) AND as_of BETWEEN DATE '1970-01-01' + CAST($4 AS INTEGER) AND DATE '1970-01-01' + CAST($5 AS INTEGER) ORDER BY as_of;
+
+-- tumult-lake/src/sql/slo.rs:span_days("demo-app", Some("demo"), &routes, DAY, &below_500)
+WITH service_spans AS (SELECT ts_ns // 86400000000000 AS day_no, span_kind IN ('Server', 'Consumer') AS entry_kind, coalesce(parent_span_id, '') = '' AS is_root, coalesce(map_extract_value(span_attrs, 'http.route'), span_name) AS operation_name, status_code, duration_ns, TRY_CAST(coalesce(map_extract_value(span_attrs, 'http.response.status_code'), map_extract_value(span_attrs, 'http.status_code')) AS INTEGER) AS http_status FROM spans WHERE service_name = $1 AND ts_ns >= CAST($2 AS BIGINT) AND ts_ns < CAST($3 AS BIGINT) AND target_environment IN ($4)), day_spans AS (SELECT *, bool_or(entry_kind) OVER (PARTITION BY day_no) AS day_has_entry FROM service_spans) SELECT day_no, count(*) FILTER (WHERE status_code <> 'Error' AND (http_status IS NULL OR http_status < CAST($5 AS INTEGER))) AS good_events, count(*) AS valid_events FROM day_spans WHERE (entry_kind OR (NOT day_has_entry AND is_root)) AND operation_name IN ($6) GROUP BY day_no ORDER BY day_no;
+
+-- tumult-lake/src/sql/slo.rs:span_days("demo-app", None, &[], DAY, &not_failed)
+WITH service_spans AS (SELECT ts_ns // 86400000000000 AS day_no, span_kind IN ('Server', 'Consumer') AS entry_kind, coalesce(parent_span_id, '') = '' AS is_root, coalesce(map_extract_value(span_attrs, 'http.route'), span_name) AS operation_name, status_code, duration_ns, TRY_CAST(coalesce(map_extract_value(span_attrs, 'http.response.status_code'), map_extract_value(span_attrs, 'http.status_code')) AS INTEGER) AS http_status FROM spans WHERE service_name = $1 AND ts_ns >= CAST($2 AS BIGINT) AND ts_ns < CAST($3 AS BIGINT)), day_spans AS (SELECT *, bool_or(entry_kind) OVER (PARTITION BY day_no) AS day_has_entry FROM service_spans) SELECT day_no, count(*) FILTER (WHERE status_code <> 'Error') AS good_events, count(*) AS valid_events FROM day_spans WHERE (entry_kind OR (NOT day_has_entry AND is_root)) GROUP BY day_no ORDER BY day_no;
+
+-- tumult-lake/src/sql/slo.rs:span_days("demo-app", None, &[], DAY, &fast)
+WITH service_spans AS (SELECT ts_ns // 86400000000000 AS day_no, span_kind IN ('Server', 'Consumer') AS entry_kind, coalesce(parent_span_id, '') = '' AS is_root, coalesce(map_extract_value(span_attrs, 'http.route'), span_name) AS operation_name, status_code, duration_ns, TRY_CAST(coalesce(map_extract_value(span_attrs, 'http.response.status_code'), map_extract_value(span_attrs, 'http.status_code')) AS INTEGER) AS http_status FROM spans WHERE service_name = $1 AND ts_ns >= CAST($2 AS BIGINT) AND ts_ns < CAST($3 AS BIGINT)), day_spans AS (SELECT *, bool_or(entry_kind) OVER (PARTITION BY day_no) AS day_has_entry FROM service_spans) SELECT day_no, count(*) FILTER (WHERE duration_ns <= CAST($4 AS BIGINT)) AS good_events, count(*) AS valid_events FROM day_spans WHERE (entry_kind OR (NOT day_has_entry AND is_root)) GROUP BY day_no ORDER BY day_no;
+
+-- tumult-lake/src/sql/slo.rs:histogram_points("http.server.request.duration", "demo-app", Some("demo"), &routes, DAY)
+SELECT ts_ns // 86400000000000 AS day_no, TRY_CAST(coalesce(map_extract_value(attrs, 'http.response.status_code'), map_extract_value(attrs, 'http.status_code')) AS INTEGER) AS http_status, count, bucket_counts, explicit_bounds FROM metric_histograms WHERE metric_name = $1 AND map_extract_value(resource_attrs, 'service.name') = $2 AND ts_ns >= CAST($3 AS BIGINT) AND ts_ns < CAST($4 AS BIGINT) AND COALESCE(map_extract_value(metric_histograms.attrs, $5), map_extract_value(metric_histograms.resource_attrs, $5), map_extract_value(metric_histograms.resource_attrs, $6), map_extract_value(metric_histograms.resource_attrs, $7)) IN ($8) AND map_extract_value(attrs, 'http.route') IN ($9) ORDER BY ts_ns;
+
+-- tumult-lake/src/sql/slo.rs:histogram_points("http.server.request.duration", "demo-app", None, &[], DAY)
+SELECT ts_ns // 86400000000000 AS day_no, TRY_CAST(coalesce(map_extract_value(attrs, 'http.response.status_code'), map_extract_value(attrs, 'http.status_code')) AS INTEGER) AS http_status, count, bucket_counts, explicit_bounds FROM metric_histograms WHERE metric_name = $1 AND map_extract_value(resource_attrs, 'service.name') = $2 AND ts_ns >= CAST($3 AS BIGINT) AND ts_ns < CAST($4 AS BIGINT) ORDER BY ts_ns;
+
 -- tumult-lake/src/sql/store.rs:SCHEMA_META_EXISTS
 SELECT count(*) > 0 FROM information_schema.tables WHERE table_name = 'schema_meta';
 

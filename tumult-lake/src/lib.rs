@@ -107,6 +107,8 @@ mod sightings;
 #[cfg(feature = "duckdb")]
 mod slo;
 #[cfg(feature = "duckdb")]
+mod slo_daily;
+#[cfg(feature = "duckdb")]
 mod sql;
 #[cfg(feature = "duckdb")]
 mod store;
@@ -186,6 +188,8 @@ pub use schema::{
 pub use sightings::{StoredVersions, VersionSighting, REDEPLOY_GAP};
 #[cfg(feature = "duckdb")]
 pub use slo::{SloStatus, StoredSlo};
+#[cfg(feature = "duckdb")]
+pub use slo_daily::{SloDay, SloDayKey};
 #[cfg(feature = "duckdb")]
 pub(crate) use store::{query_json_rows_bound, with_tx};
 #[cfg(feature = "duckdb")]
