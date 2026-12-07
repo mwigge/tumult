@@ -139,7 +139,7 @@ The web pages that use a route are in the
 | `GET /api/dora` | viewer | The DORA score. See [DORA score](../guides/dora-score.md#the-api). |
 | `GET /api/dora/{article}` | viewer | The evidence rows behind one article. |
 | `GET /api/maturity` | viewer | The maturity level, its pillars and gates. |
-| `POST /api/org` | admin | Check an org file and put it in force at once. The body is the YAML file. |
+| `POST /api/org` | admin | Check an org file and put it in force at once. The body is the YAML file. The answer has the counts and the `warnings` of the check. |
 
 ### Performance and authoring
 

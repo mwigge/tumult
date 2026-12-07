@@ -22,6 +22,7 @@ mod no_evidence;
 pub mod params;
 pub mod register;
 pub mod report;
+pub mod roi;
 pub mod rollup;
 pub mod status;
 pub mod test_types;
