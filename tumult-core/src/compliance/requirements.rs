@@ -1643,6 +1643,15 @@ mod tests {
         assert!(!ccp.contains(&"dora.art11.9"));
     }
 
+    /// A feed row names its feed as the legal entity declares it.
+    #[test]
+    fn each_feed_keeps_the_name_a_legal_entity_declares_it_by() {
+        assert_eq!(
+            [Feed::Slo, Feed::Register].map(Feed::as_str),
+            ["slo", "register"]
+        );
+    }
+
     /// Each incident row reads one fact of an imported incident, and the
     /// fact keeps its name in the catalogue.
     #[test]

@@ -118,11 +118,13 @@ fn reclassified() -> Value {
     })
 }
 
-/// INC-D: an initial notification with the time of occurrence only.
+/// INC-D: an initial notification with the time of occurrence and the
+/// resolution, and no linked test.
 fn occurrence_only() -> Value {
     json!({
         "reports": [report("INC-D", "initial_notification", "2026-06-01T08:00:00Z", json!({
-            "3.2": "2026-06-01T06:00:00Z"
+            "3.2": "2026-06-01T06:00:00Z",
+            "4.6": "A restart of the queue cleared it."
         }))],
         "tumult": {"functions": ["cif-0001"]}
     })
@@ -409,6 +411,11 @@ fn an_import_connects_the_incident_feed_and_its_reports_become_obligations() {
     let d = incident(&loaded, "INC-D");
     assert_eq!(d.at_ns, at("2026-06-01T06:00:00Z"));
     assert_eq!(
+        obligations(d)[1],
+        ("lessons", None, None),
+        "a resolution with no linked test"
+    );
+    assert_eq!(
         obligations(d)[3..],
         [
             (
@@ -515,7 +522,13 @@ fn a_report_or_a_link_after_the_as_of_time_does_not_count_yet() {
     lake.link_test("INC-D", "restore-drill", AS_OF);
     lake.link_test("INC-D", "late-drill", AS_OF + 1);
     let loaded = lake.loaded(AS_OF);
-    assert_eq!(incident(&loaded, "INC-D").tests, ["restore-drill"]);
+    let d = incident(&loaded, "INC-D");
+    assert_eq!(d.tests, ["restore-drill"]);
+    assert_eq!(
+        obligations(d)[1],
+        ("lessons", None, Some(AS_OF)),
+        "the lessons count from the time the test was linked, not the function"
+    );
 
     // 2026-03-20, before the final report of INC-A.
     let march = lake.loaded(at("2026-03-20T10:00:00Z") - 1);
