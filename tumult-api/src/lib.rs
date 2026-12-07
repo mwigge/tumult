@@ -153,6 +153,16 @@
 //!   the check. A read-only org file, or none at the path the daemon
 //!   reads, is 409 with the reason, and nothing changes. Admin, with no
 //!   environment scopes.
+//! * `POST /api/incidents/import?format=&lei=&reference=&submitted_at=&link=`:
+//!   the body is a file of incident reports (`tumult.incidents/v1`, FI
+//!   Sweden v2 or CSSF DICTIR v1), at most 4 MiB, kept on the single
+//!   writer; answers per incident `created`, `updated` or `duplicate`
+//!   (Operator). `GET /api/incidents?lei=` and
+//!   `GET /api/incidents/{lei}/{ref}` read them back: the text for
+//!   Operator and up, the ids, stages, dates and links for a Viewer.
+//!   `POST` and `DELETE /api/incidents/{lei}/{ref}/links` add and remove a
+//!   link (Operator). No environment scopes
+//!   ([`handlers::incidents`]).
 //! * `GET /api/maturity?lei=&profile=&by=node|entity|org&env=` — the
 //!   internal maturity level (1–5, a house scale) with its pillars, gates
 //!   and history, and the per-node roll-up naming the nodes that cap it.
@@ -255,6 +265,7 @@ pub mod webhooks;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use axum::extract::DefaultBodyLimit;
 use axum::routing::{get, post};
 use axum::Router;
 
@@ -649,6 +660,21 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/dora", get(handlers::dora::dora))
         .route("/api/dora/{article}", get(handlers::dora::article))
         .route("/api/maturity", get(handlers::dora::maturity))
+        .route(
+            "/api/incidents/import",
+            post(handlers::incidents::import).layer(DefaultBodyLimit::max(
+                handlers::incidents::IMPORT_MAX_BYTES,
+            )),
+        )
+        .route("/api/incidents", get(handlers::incidents::list))
+        .route(
+            "/api/incidents/{lei}/{reference}",
+            get(handlers::incidents::detail),
+        )
+        .route(
+            "/api/incidents/{lei}/{reference}/links",
+            post(handlers::incidents::add_link).delete(handlers::incidents::remove_link),
+        )
         .route("/api/perf/{target}", get(handlers::perf::perf))
         .route("/api/perf/{target}/version", get(handlers::perf::version))
         .route("/api/perf/{target}/verdicts", post(handlers::perf::store))
