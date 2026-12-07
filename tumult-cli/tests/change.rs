@@ -1,7 +1,10 @@
 //! `tumult change` against a real daemon API on loopback: the router of
 //! the daemon over a lake in a temp dir, with its single writer. The
-//! commands run as the real `tumult` binary.
+//! commands run as the real `tumult` binary. The `tumult` steps of the CI
+//! templates in `deploy/ci` run there too, through the shell, as a job
+//! runs them.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::{Command, Output};
 use std::sync::Arc;
@@ -54,6 +57,34 @@ impl Daemon {
             command.env("TUMULT_DAEMON_TOKEN", token);
         }
         command.output().expect("run tumult")
+    }
+
+    /// `command`, a step of a CI template, run by `sh -e` as a job runs
+    /// it, against this daemon: with this `tumult` first on the path, a
+    /// home of its own and the variables `vars` of the job.
+    fn job(&self, command: &str, vars: &[(&str, &str)]) -> Output {
+        let bin = Path::new(env!("CARGO_BIN_EXE_tumult"))
+            .parent()
+            .expect("the directory of the binary");
+        let path = format!(
+            "{}:{}",
+            bin.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        Command::new("sh")
+            .args(["-e", "-c", command])
+            .current_dir(self.dir.path())
+            .env("PATH", path)
+            .env("HOME", self.dir.path())
+            .env("TUMULT_LAKE_PATH", self.dir.path().join("cli-lake.duckdb"))
+            .env("TUMULT_DAEMON_URL", &self.base)
+            .env_remove("TUMULT_DAEMON_TOKEN")
+            .env_remove("RUST_LOG")
+            .env_remove("TUMULT_LOG_FORMAT")
+            .env_remove("OTEL_EXPORTER_OTLP_ENDPOINT")
+            .envs(vars.iter().copied())
+            .output()
+            .expect("run sh")
     }
 
     fn tumult(&self, args: &[&str]) -> Output {
@@ -374,24 +405,34 @@ functions:
 /// The register of the firm and a chaos run of payments-api in prod that
 /// passed six hours ago.
 fn tested_firm(daemon: &Daemon) {
-    use tumult_core::types::{Experiment, ExperimentStatus, ExperimentTarget, Journal, TestKind};
     let declared = tumult_compliance::dora::register::parse(FIRM).expect("a register");
     let at = now_ns();
     daemon.write(move |w| {
         w.sync_ict_register(&declared.ict, at)
             .map_err(|e| e.to_string())
     });
-    let started_at_ns = at - 6 * 3600 * 1_000_000_000;
+    passed_run(
+        daemon,
+        "payments-chaos",
+        tumult_core::types::TestKind::Chaos,
+        at - 6 * 3600 * 1_000_000_000,
+    );
+}
+
+/// The run `name` of `kind` against payments-api in prod, started at
+/// `started_at_ns`, that passed.
+fn passed_run(daemon: &Daemon, name: &str, kind: tumult_core::types::TestKind, started_at_ns: i64) {
+    use tumult_core::types::{Experiment, ExperimentStatus, ExperimentTarget, Journal};
     let journal = Journal {
-        experiment_title: "payments-chaos".into(),
-        kind: TestKind::Chaos,
+        experiment_title: name.into(),
+        kind,
         started_at_ns,
         ended_at_ns: started_at_ns + 60_000_000_000,
         duration_ms: 60_000,
-        ..tumult_lake::duckdb_store::sample_journal("payments-chaos", ExperimentStatus::Completed)
+        ..tumult_lake::duckdb_store::sample_journal(name, ExperimentStatus::Completed)
     };
     let definition = Experiment {
-        title: "payments-chaos".into(),
+        title: name.into(),
         target: Some(ExperimentTarget {
             system: "payments-api".into(),
             technology: None,
@@ -481,4 +522,145 @@ fn a_recorded_change_asks_for_a_retest_that_the_gate_warns_or_fails_on() {
         ),
         "{markdown}"
     );
+}
+
+/// `line` of a template with each GitHub expression of a variable,
+/// `${{ vars.NAME }}`, as the shell variable `$NAME`, and the commit,
+/// `${{ github.sha }}`, as `$GITHUB_SHA`.
+fn with_variables(line: &str) -> String {
+    let mut out = String::new();
+    let mut rest = line;
+    while let Some(start) = rest.find("${{") {
+        out.push_str(&rest[..start]);
+        let end = start + rest[start..].find("}}").expect("a closed expression");
+        let expression = rest[start + 3..end].trim();
+        let name = match expression.strip_prefix("vars.") {
+            Some(name) => name,
+            None if expression == "github.sha" => "GITHUB_SHA",
+            None => panic!("an expression this test does not read: {expression}"),
+        };
+        out.push('$');
+        out.push_str(name);
+        rest = &rest[end + 2..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The `tumult` commands of the CI template `file` of `deploy/ci`, by job:
+/// the `run` of each step of a GitHub job, and each line of the `script`
+/// and the `after_script` of a GitLab job.
+fn template_jobs(file: &str) -> BTreeMap<String, Vec<String>> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../deploy/ci")
+        .join(file);
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {file}: {e}"));
+    let yaml: serde_yaml::Value =
+        serde_yaml::from_str(&text).unwrap_or_else(|e| panic!("{file} is no YAML: {e}"));
+    let jobs = yaml
+        .get("jobs")
+        .unwrap_or(&yaml)
+        .as_mapping()
+        .unwrap_or_else(|| panic!("{file} holds no jobs"));
+    let mut out = BTreeMap::new();
+    for (name, job) in jobs {
+        let lines: Vec<&str> = match job.get("steps").and_then(serde_yaml::Value::as_sequence) {
+            Some(steps) => steps
+                .iter()
+                .filter_map(|step| step.get("run")?.as_str())
+                .collect(),
+            None => ["script", "after_script"]
+                .iter()
+                .filter_map(|key| job.get(key)?.as_sequence())
+                .flatten()
+                .filter_map(serde_yaml::Value::as_str)
+                .collect(),
+        };
+        // A command may set variables before it: `NAME=value tumult ...`.
+        let commands = lines
+            .iter()
+            .map(|line| with_variables(line.trim()))
+            .filter(|line| line.split_whitespace().find(|w| !w.contains('=')) == Some("tumult"))
+            .collect();
+        let name = name
+            .as_str()
+            .unwrap_or_else(|| panic!("{file}: a job name"));
+        out.insert(name.to_owned(), commands);
+    }
+    out
+}
+
+#[test]
+fn each_ci_template_records_the_deployed_version_and_holds_the_release_until_a_retest() {
+    for file in ["github-gate.yml", "gitlab-gate.yml"] {
+        let jobs = template_jobs(file);
+        let gate = &jobs["resilience-gate"][0];
+        let record = jobs
+            .get("record-change")
+            .and_then(|commands| commands.first())
+            .unwrap_or_else(|| panic!("{file} records no change: {jobs:?}"));
+        let daemon = Daemon::start();
+        tested_firm(&daemon);
+        let viewer = daemon.user_with_token("gate", "viewer");
+        let operator = daemon.user_with_token("deployer", "operator");
+        // The variables of the jobs: the tokens, the target, its
+        // environment, the version the deploy put live and the commit.
+        let vars = [
+            ("TUMULT_DAEMON_TOKEN", viewer.as_str()),
+            ("TUMULT_CHANGE_TOKEN", operator.as_str()),
+            ("TUMULT_GATE_TARGET", "payments-api"),
+            ("TUMULT_GATE_ENV", "prod"),
+            ("TUMULT_SERVICE_VERSION", "1.5.0"),
+            ("GITHUB_SHA", "abc123"),
+            ("CI_COMMIT_SHA", "abc123"),
+        ];
+        let job = |command: &str| daemon.job(command, &vars);
+
+        let before = ok(&job(gate));
+        ok(&job(record));
+        let held = job(gate);
+        passed_run(
+            &daemon,
+            "payments-dr",
+            tumult_core::types::TestKind::Dr,
+            now_ns(),
+        );
+        let after = ok(&job(gate));
+
+        assert!(
+            before.starts_with("gate payments-api: PASS"),
+            "{file}: {before}"
+        );
+        let listed = json_of(&daemon.tumult_as(Some(&viewer), &["change", "list", "--json"]));
+        let change = &listed["changes"][0];
+        assert_eq!(
+            (
+                &change["service"],
+                &change["version"],
+                &change["environment"],
+                &change["source"],
+                &change["reference"],
+                &change["recorded_by"]
+            ),
+            (
+                &json!("payments-api"),
+                &json!("1.5.0"),
+                &json!("prod"),
+                &json!("ci"),
+                &json!("abc123"),
+                &json!("deployer")
+            ),
+            "{file}: the token of the change records it"
+        );
+        assert_eq!(held.status.code(), Some(1), "{file}: {}", stderr(&held));
+        assert!(
+            stdout(&held).contains("re-test asked for cif-0001 after payments-api 1.5.0 in prod"),
+            "{file}: {}",
+            stdout(&held)
+        );
+        assert!(
+            after.starts_with("gate payments-api: PASS"),
+            "{file}: {after}"
+        );
+    }
 }

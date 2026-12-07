@@ -67,6 +67,8 @@ axum = { workspace = true }
 # The daemon API over HTTPS, as tumultd serves it, with its provider.
 axum-server = { version = "0.9", features = ["tls-rustls"] }
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs"] }
+# Reads the CI templates of deploy/ci, whose commands the tests run.
+serde_yaml = { workspace = true }
 
 [lints]
 workspace = true
