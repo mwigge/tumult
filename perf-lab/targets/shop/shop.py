@@ -19,8 +19,12 @@ other settings, so every count and every fault starts again.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import threading
+import time
+from collections import deque
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from typing import Any
 
 DEFAULT_BUILD = "1.0.0"
 DEFAULT_WORKERS = 8
@@ -96,3 +100,123 @@ def _bounded(
     if not text.isdigit() or not low <= int(text) <= high:
         raise ValueError(f"{name} must be a whole number from {low} to {high}")
     return int(text)
+
+
+@dataclass(eq=False)
+class Ticket:
+    """One admitted request: its number, when it came and when it got a worker."""
+
+    number: int
+    admitted_at: float
+    started_at: float | None = None
+
+
+class Shop:
+    """The worker pool and the queue. One lock guards all of its state."""
+
+    def __init__(
+        self,
+        settings: Settings,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self.settings = settings
+        self._clock = clock
+        self._sleep = sleep
+        self._lock = threading.Condition()
+        self._busy = 0
+        self._waiting: deque[Ticket] = deque()
+        self._requests = 0
+        self._served = 0
+        self._shed = 0
+
+    def admit(self) -> Ticket | None:
+        """Give the request a worker, or a place in the queue, or None: shed."""
+        with self._lock:
+            self._dispatch()
+            if self._busy >= self._capacity() and (
+                len(self._waiting) >= self.settings.queue_size
+            ):
+                self._shed += 1
+                return None
+            self._requests += 1
+            ticket = Ticket(self._requests, self._clock())
+            self._waiting.append(ticket)
+            self._dispatch()
+            return ticket
+
+    def wait(self, ticket: Ticket) -> float:
+        """Block until the ticket has a worker, and return when it got one."""
+        with self._lock:
+            self._dispatch()
+            while ticket.started_at is None:
+                self._lock.wait()
+                self._dispatch()
+            return ticket.started_at
+
+    def release(self, ticket: Ticket) -> None:
+        """Give the worker of a finished request to the oldest waiting one."""
+        with self._lock:
+            self._busy -= 1
+            self._served += 1
+            self._dispatch()
+
+    def service_ms(self, ticket: Ticket) -> float:
+        """How long the request holds its worker."""
+        return self.settings.build.service_ms(ticket.number)
+
+    def checkout(self) -> tuple[int, dict[str, Any]]:
+        """One request through the pool, as the HTTP status and body."""
+        ticket = self.admit()
+        if ticket is None:
+            return 503, {
+                "status": "shed",
+                "error": "The queue is full",
+                "build": self.settings.build.id,
+                "simulation": True,
+            }
+        started_at = self.wait(ticket)
+        service_ms = self.service_ms(ticket)
+        try:
+            self._sleep(service_ms / 1000)
+        finally:
+            self.release(ticket)
+        return 200, {
+            "status": "ok",
+            "build": self.settings.build.id,
+            "service_ms": service_ms,
+            "queued_ms": round((started_at - ticket.admitted_at) * 1000, 3),
+            "latency_ms": round((self._clock() - ticket.admitted_at) * 1000, 3),
+            "simulation": True,
+        }
+
+    def health(self) -> dict[str, Any]:
+        """What the shop does now. It takes no worker and counts no request."""
+        with self._lock:
+            self._dispatch()
+            return {
+                "status": "ok",
+                "simulation": True,
+                "build": self.settings.build.id,
+                "workers": self.settings.workers,
+                "workers_available": self._capacity(),
+                "queue_size": self.settings.queue_size,
+                "busy": self._busy,
+                "waiting": len(self._waiting),
+                "requests": self._requests,
+                "served": self._served,
+                "shed": self._shed,
+            }
+
+    def _capacity(self) -> int:
+        return self.settings.workers
+
+    def _dispatch(self) -> None:
+        """Start the oldest waiting tickets while there are free workers."""
+        started = False
+        while self._waiting and self._busy < self._capacity():
+            self._waiting.popleft().started_at = self._clock()
+            self._busy += 1
+            started = True
+        if started:
+            self._lock.notify_all()
