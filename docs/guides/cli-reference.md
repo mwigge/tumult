@@ -512,12 +512,13 @@ experiments only. To run a GameDay on a timer, use cron or a systemd timer
 | Subcommand | Flags | What it does |
 |---|---|---|
 | `create <NAME>` | `--experiments <EXPERIMENTS>` (comma-separated), `--load` (`k6`, `oha` or `none`), `--load-script <LOAD_SCRIPT>`, `--load-vus <LOAD_VUS>`, `--framework` (`dora`, `nis2`, `pci-dss`, `iso-22301`, `iso-27001`, `soc2` or `basel-iii`) | Write a `.gameday.toon` file from experiment files |
-| `run <GAMEDAY>` | `--force` | Run every experiment of the GameDay. `--force` overwrites the journal of an earlier run |
+| `run <GAMEDAY>` | `--force`, `--no-ingest` | Run every experiment of the GameDay and store each run. `--force` overwrites the journal of an earlier run. `--no-ingest` stores no run |
 | `analyze <GAMEDAY>` | | Sum up a finished GameDay from its journal. Takes the `.gameday.toon` file or its `.gameday.journal.toon` |
 
 `tumult gameday run` writes its journal, then exits `0` when the GameDay
-score is `0.90` or more. It exits `1` when the score is below `0.90`, and
-when the GameDay could not run. The summary says which, for example
+score is `0.90` or more. It exits `1` when the score is below `0.90`, when
+a run was not stored, and when the GameDay could not run. The summary says
+which, for example
 `Status:  3/4 PASS (score 0.86 is below 0.90)`. That bar is the one
 threshold of `gameday run`, and it is no compliance verdict.
 
@@ -526,10 +527,12 @@ threshold of `gameday run`, and it is no compliance verdict.
 does: there it is the share of runs that must pass.
 
 `gameday run` keeps its runs in the GameDay journal, next to the GameDay
-file, and does not store them in the lake. So a read of the store, the
-Star Map and the daemon do not count them. To store each run, run its
-experiment with [`tumult run`](#tumult-run), or register the GameDay in
-the daemon and run it there.
+file. Then it stores each run as [`tumult run`](#tumult-run) stores a run:
+in the lake, or through the daemon when `TUMULT_DAEMON_URL` is set. So
+Krönika, the DR counts and the DORA rows see each run. Beside a daemon
+that holds the lake, the GameDay stops before its first step, as `run`
+does. A run that was not stored gets its own line on stderr. The GameDay
+journal and its score stay in the file.
 
 The GameDay score is a weighted mean of four parts.
 
@@ -849,7 +852,7 @@ have written their journal file by then:
 
 | Command | Through the daemon |
 |---|---|
-| `run`, without `--no-ingest` and `TUMULT_DAEMON_URL`. The run stops before its first step | Set `TUMULT_DAEMON_URL`: the journal goes to `POST /api/import/journal` |
+| `run` and `gameday run`, without `--no-ingest` and `TUMULT_DAEMON_URL`. They stop before the first step | Set `TUMULT_DAEMON_URL`: each journal goes to `POST /api/import/journal` |
 | `import`, `topology import`, `chaosgraph coverage-gaps --refresh` | None: stop the daemon first |
 | `store backup`, `store purge`, `store import-legacy`, `store migrate`, and `store restore` for the lake it writes | None: stop the daemon first |
 | `autopilot once`, `approve`, `deny` and `notify-change` | None: stop the daemon first |
@@ -878,7 +881,7 @@ command asks the daemon (`GET /api/topology/suggest`) instead.
 |---|---|
 | `TUMULT_LAKE_PATH` | Path of the store. Default `~/.tumult/lake.duckdb` |
 | `TUMULT_PLUGIN_PATH` | More script plugin folders, split by `:` |
-| `TUMULT_DAEMON_URL` | Daemon for `run`, `gate`, `perf`, `manual` and `topology suggest`, such as `http://localhost:4318` |
+| `TUMULT_DAEMON_URL` | Daemon for `run`, `gameday run`, `gate`, `perf`, `manual` and `topology suggest`, such as `http://localhost:4318` |
 | `TUMULT_DAEMON_TOKEN` | `kro_` API token sent to that daemon |
 | `TUMULT_DAEMON_CA_FILE` | PEM file of the CA of a daemon on `https://` with a private CA. Trusted as well as the system store; see [Clients of a TLS daemon](production-deployment.md#clients-of-a-tls-daemon) |
 | `TUMULT_TRACE_UI_BASE` | Default of `report --trace-ui-base` |
