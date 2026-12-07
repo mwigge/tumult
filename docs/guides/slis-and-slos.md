@@ -189,6 +189,54 @@ of the run:
 | Latency of 300 ms | `probe.<name>.p95_ms`, `lte`, `300`. Under load: `load.latency_p95_ms` |
 | Durability | `probe.<name>.lost_s`, `lte`, the RPO |
 
+### Name the SLO in an objective
+
+Give the objective the id of the SLO in `slo`, and give the run the SLO
+file with `--slo`:
+
+```toon
+nfr[1]:
+  - id: orders-up
+    kind: error_rate
+    metric: probe.orders.error_rate
+    operator: lte
+    threshold: 0.005
+    slo: orders-availability
+```
+
+```sh
+tumult run orders-down.toon --slo orders.slo.yaml
+```
+
+A run that names an SLO that no `--slo` file holds stops before its first
+step. It says which objective names which SLO. An SLO file that is not
+valid stops the run too.
+
+### What the run cost the SLO
+
+The run reads its probe samples as the events of the SLO, the way
+`tumult slo check` does. It reads the samples of the probe the metric
+names (`probe.<name>.p95_ms` reads `<name>`). Without one, it reads the
+probes the SLO names, and without those every sample. The journal keeps a
+block `slo_impacts` with one entry for each SLO:
+
+| Field | What it says |
+|---|---|
+| `bad_events`, `valid_events` | The samples read, and how many of them were bad |
+| `burn_rate` | How fast the run spent the budget, compared with the speed the target allows |
+| `budget_burned` | The share of the budget of one window the run spent: the burn rate, times the time the samples cover, divided by the window. Above 100 % when the run alone spent more than a window allows |
+| `downtime_seen_s` | From the first bad sample to the first good one after the last bad one. It counts only when the share of bad samples in that time is above what the target allows, so a lone error is no outage |
+| `rts` | The outage read against RTS 2024/1772, see below |
+
+For example, a 10-minute run with 5 minutes of full outage burns a 99.9 %
+SLO at 500. Over a 28-day window that spends 12 % of the budget.
+
+The [report](cli-reference.md#tumult-report) of the run has a section
+"SLO budget", and the page of the run in Krönika has a panel of the same
+name. The lake keeps one row of `run_slo_impacts` for each SLO, and
+`nfr_verdicts.slo_id` names the SLO of each objective. A purge of the run
+removes them with it.
+
 ## Check an SLO against a run
 
 `tumult slo check` judges the target of an SLO file on the probe samples of
@@ -264,9 +312,9 @@ A run gives the times to add up:
 
 | Time | Where it comes from |
 |---|---|
-| Time to detect | When the page alert would fire at the error share of the run |
-| Time to act | The time your team needs to start the fix. Agree a number and write it down |
-| Time to recover | The recovery the run measured (`recovery.mttr_s`) |
+| Time to detect | When the first burn-rate alert of the SLO would fire at the error share of the outage: the burn rate of the alert, times its long window, divided by the burn rate of the outage |
+| Time to act | The time your team needs to start the fix. The reading takes 15 minutes and always shows it |
+| Time to recover | The downtime the run saw on the samples the SLO reads, from the outage seen to the recovery seen |
 
 When the sum passes 2 hours, say it like this: handled as fast as in this
 run, the fault would meet the duration and downtime criterion, which is 1
@@ -274,6 +322,37 @@ of the 2 criteria Art. 8(1)(b) needs. Never call a run a major incident.
 Whether a real incident is major also depends on the clients, data, costs
 and spread, and a run measures none of them. Client numbers come from the
 business: mark a guess as an estimate.
+
+### The RTS 2024/1772 preset
+
+A run that [names an SLO](#name-the-slo-in-an-objective) reads each outage
+it saw against the preset. The preset is data in Tumult: each limb of Art.
+9(3) with its paragraph, its limit and the services it holds for.
+
+| Limb | Met when the time is longer than | Holds for |
+|---|---|---|
+| Art. 9(3)(a), duration | 24 hours | Every service |
+| Art. 9(3)(b), service downtime | 2 hours | A service that supports critical or important functions: the target of the run has `criticality: critical` or `criticality: important` |
+
+For each limb the reading gives the time left to act: the limit, less the
+time to detect and the time to recover. The limb is met when the team
+needs longer than that. The criterion is met when one limb is met.
+
+For example, a run takes the orders database of a critical service down
+for 1 h 50 min. The page alert of a 99.9 % SLO would fire after 52 s. With
+15 minutes to act the outage lasts 2 h 6 min, so the downtime limb is met:
+the team had 9 min 8 s to act, not 15 minutes.
+
+The reading cannot always tell:
+
+- When no alert of the SLO would fire at the error share of the outage,
+  nothing detects it, so the run cannot tell how long it would last.
+- When the target of the run names no criticality, the downtime limb may
+  not hold. An outage shorter than both limits still meets neither.
+
+The report and the page of the run show the reading below the SLO budget,
+with the sentence above. The block `rts` of `slo_impacts` in the journal,
+and `rts_json` in the lake, keep it.
 
 ## Sources
 
