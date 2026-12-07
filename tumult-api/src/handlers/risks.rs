@@ -3,8 +3,8 @@
 //! * `GET /api/risks?env=` — the ranked findings of [`tumult_risk::scan`]
 //!   over the lake (latest evidence per target and discipline, objective
 //!   verdicts, the span call graph, registered definitions, planned manual
-//!   exercises, the DR test register), the optional Kubernetes manifests
-//!   directory and the suppression table.
+//!   exercises, the DR test register, the open re-tests after a change),
+//!   the optional Kubernetes manifests directory and the suppression table.
 //! * `GET /api/posture?env=` — the continuous posture score next to the
 //!   risk summary, the coverage matrix and the top findings: the opening
 //!   view of the `/posture` page.
@@ -378,7 +378,8 @@ fn definitions(reader: &Reader) -> Result<Vec<Definition>, String> {
         .collect())
 }
 
-fn suppressions(reader: &Reader) -> Result<Vec<Suppression>, String> {
+/// Every risk suppression of the lake.
+pub(crate) fn suppressions(reader: &Reader) -> Result<Vec<Suppression>, String> {
     Ok(reader
         .list_risk_suppressions()
         .map_err(|e| e.to_string())?
@@ -499,6 +500,7 @@ pub(crate) fn gather(
         suppressions: suppressions(reader)?,
         plans: planned_exercises(reader, envs)?,
         dr_register: dr_register(reader, as_of_ns, envs, params)?,
+        retests: super::retest::open(reader, as_of_ns, envs, params)?,
     })
 }
 
