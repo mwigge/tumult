@@ -337,8 +337,8 @@ fn assert_an_upgrade_keeps_the_runs(version: i64) {
     );
     let verdicts = columns_of(&store, "nfr_verdicts");
     assert_eq!(
-        verdicts[verdicts.len() - 3..],
-        ["criticality", "recovered", "reason"]
+        verdicts[verdicts.len() - 4..],
+        ["criticality", "recovered", "reason", "slo_id"]
     );
     assert_eq!(
         columns_of(&store, "probe_samples").last().unwrap(),

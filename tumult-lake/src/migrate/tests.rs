@@ -66,6 +66,10 @@ fn the_checksum_of_each_step_is_pinned() {
                 28,
                 "3ce0fa29e14cc2b1908afb08520632ca8f48e146b27c48bb8e832ba55ee5cc39".to_string()
             ),
+            (
+                29,
+                "bf0214361ca94aa39a6ed67152c7cbc195700cb29df2f52ffb603fb2d5a20209".to_string()
+            ),
         ]
     );
 }
@@ -88,9 +92,9 @@ fn catalog(path: &Path) -> Vec<String> {
     lines.map(Result::unwrap).collect()
 }
 
-/// A lake that the build of step 27 made runs step 28 alone on its next
-/// open. The days it stored keep their values and read with no inputs,
-/// and its catalog is the catalog of a new lake.
+/// A lake that the build of step 27 made runs step 28 and the steps after
+/// it on its next open. The days it stored keep their values and read with
+/// no inputs, and its catalog is the catalog of a new lake.
 #[test]
 fn a_lake_at_v27_runs_step_28_and_its_stored_days_read_with_no_inputs() {
     // A day that the build of step 27 stored, in the columns it had.
@@ -121,7 +125,7 @@ fn a_lake_at_v27_runs_step_28_and_its_stored_days_read_with_no_inputs() {
         .iter()
         .map(|row| row.step)
         .collect();
-    assert_eq!(applied, [26, 27, 28]);
+    assert_eq!(applied, [26, 27, 28, 29]);
     let maturity = reader
         .maturity_daily_between("529900T8BM49AURSDO55", 0, 30_000)
         .unwrap();
@@ -132,6 +136,61 @@ fn a_lake_at_v27_runs_step_28_and_its_stored_days_read_with_no_inputs() {
     assert_eq!(status.len(), 1);
     assert_eq!(status[0].status, "existing");
     assert_eq!(status[0].inputs, crate::ScoreInputs::default());
+    drop(reader);
+    assert_eq!(catalog(&old), catalog(&fresh));
+}
+
+/// A lake that the build of step 28 made runs step 29 alone on its next
+/// open. The verdicts it stored keep their values and name no SLO, the
+/// SLO tables are there and empty, and its catalog is the catalog of a new
+/// lake.
+#[test]
+fn a_lake_at_v28_runs_step_29_and_its_stored_verdicts_name_no_slo() {
+    // A verdict that the build of step 28 stored, in the columns it had.
+    let v28_verdict = "
+        INSERT INTO nfr_verdicts (experiment_id, nfr_id, kind, metric, operator, threshold,
+            observed, state, margin, criticality, recovered, reason)
+        VALUES ('dr-1', 'rto', 'rto', 'recovery.mttr_s', 'lte', 900.0, 42.5, 'met', 857.5,
+            'blocking', TRUE, NULL);
+    ";
+    let dir = tempfile::TempDir::new().unwrap();
+    let old = dir.path().join("old.duckdb");
+    {
+        let conn = duckdb::Connection::open(&old).unwrap();
+        super::run_steps(&conn, &STEPS[..3], None).unwrap();
+        super::refresh(&conn).unwrap();
+        conn.execute_batch(v28_verdict).unwrap();
+    }
+    let fresh = dir.path().join("fresh.duckdb");
+    crate::Store::open(&fresh).unwrap();
+
+    let store = crate::Store::open(&old).unwrap();
+
+    let reader = store.read_only().unwrap();
+    let applied: Vec<i64> = super::applied(&reader.conn)
+        .unwrap()
+        .iter()
+        .map(|row| row.step)
+        .collect();
+    assert_eq!(applied, [26, 27, 28, 29]);
+    let verdicts = reader
+        .query_json_rows("SELECT nfr_id, observed, state, slo_id FROM nfr_verdicts")
+        .unwrap();
+    assert_eq!(
+        verdicts,
+        [serde_json::json!({
+            "nfr_id": "rto",
+            "observed": 42.5,
+            "state": "met",
+            "slo_id": null
+        })]
+    );
+    for table in ["slo_definitions", "slo_daily", "run_slo_impacts"] {
+        let count = reader
+            .query_json_rows(&format!("SELECT count(*) AS n FROM {table}"))
+            .unwrap();
+        assert_eq!(count[0]["n"], 0, "{table}");
+    }
     drop(reader);
     assert_eq!(catalog(&old), catalog(&fresh));
 }
