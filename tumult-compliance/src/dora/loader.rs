@@ -22,6 +22,10 @@
 //!   whole plan (`load_results`) and whether the run judged an objective
 //!   on latency, throughput or capacity (`nfr_verdicts`), what RTS
 //!   2024/1774 Art. 9 reads.
+//! - **Changes**: each later `service.version` of a service of a function
+//!   that the sightings rollup saw deployed, and each change recorded in
+//!   `service_changes`, for the rows read after a change ([`change`]). A
+//!   run carries the version of its target it recorded.
 //! - **Services**: every `service.name` that emitted spans, with the
 //!   conformance level its telemetry reached inside the conformance
 //!   window. A service glob of the register that matches nothing becomes a
@@ -52,9 +56,11 @@ use tumult_core::compliance::{entity_id_is_valid, requirement_id, truncated, Ent
 use tumult_core::types::canonical_kind;
 use tumult_lake::bind::{Binds, Bound};
 use tumult_lake::{
-    scope, IctFunction, IctFunctionService, IctLegalEntity, IctRegister, Reader, RunVerdict,
+    scope, ChangeFilter, IctFunction, IctFunctionService, IctLegalEntity, IctRegister, Reader,
+    RunVerdict, VersionSighting,
 };
 
+use super::change::{self, Change, ChangeOrigin, Changes};
 use super::model::{
     day_of, parse_day, Evidence, Facts, Function, IncidentFeed, Inputs, LoadFacts, Outcome,
     PlannedTest, Service, SloFeed, Snapshots, Source, Tier, Workload, DAY_NS,
@@ -122,6 +128,12 @@ pub const RESTORE_FUNCTIONS: [(&str, &str); 3] = [
 /// Name shown for the stand-in legal entity of a deployment that has
 /// registered none.
 pub const UNREGISTERED_NAME: &str = "(no legal entity registered)";
+/// The version source of a run that saw more than one version of its
+/// target.
+const MIXED_VERSIONS: &str = "mixed";
+/// Most recorded changes one load reads, the newest first. Over the limit
+/// the oldest changes of the look-back are left out.
+pub const CHANGE_ROW_LIMIT: u32 = 100_000;
 
 /// Why a feed is not connected: nothing of it is stored in the lake.
 pub const FEED_NO_INGEST: &str =
@@ -460,7 +472,8 @@ fn runs_sql(as_of_ns: i64, envs: &[String]) -> Bound {
          COALESCE({rto_measured}, s.recovery_time_s) AS rto_measured_s, \
          e.rpo_measured_s AS rpo_measured_s, {UNRECOVERED_SQL} AS unrecovered, \
          from_json(e.dora_scenarios, '[\"VARCHAR\"]') AS scenarios, \
-         {LOAD_RAN_PLAN_SQL} AS load_ran_plan, {LOAD_JUDGED_SQL} AS load_judged \
+         {LOAD_RAN_PLAN_SQL} AS load_ran_plan, {LOAD_JUDGED_SQL} AS load_judged, \
+         e.target_version AS version, e.version_source AS version_source \
          FROM run_roots s {completions} \
          LEFT JOIN experiments e ON e.experiment_id = s.experiment_id \
          WHERE s.experiment_name IS NOT NULL \
@@ -698,8 +711,19 @@ fn run_of(row: &Value, functions: Vec<String>) -> Option<Evidence> {
             .unwrap_or(false),
         scenarios: scenarios(row),
         load: load_of(row),
+        version: version_of(row),
         ..Evidence::run(&id, "", "", int(row, "ts")?)
     })
+}
+
+/// The version of its target a run recorded; `None` when it recorded
+/// none, or saw more than one (`mixed`), so it answers no change by its
+/// version.
+fn version_of(row: &Value) -> Option<String> {
+    if text(row, "version_source").as_deref() == Some(MIXED_VERSIONS) {
+        return None;
+    }
+    text(row, "version")
 }
 
 /// What the load of a run shows of capacity and performance; `None` when
@@ -877,6 +901,82 @@ impl Loader<'_> {
         services
     }
 
+    /// Whether the caller sees an environment: every one when it is not
+    /// scoped, else only those it is scoped to.
+    fn sees(&self, environment: Option<&str>) -> bool {
+        let envs = self.request.envs;
+        envs.is_empty() || environment.is_some_and(|e| envs.iter().any(|seen| seen == e))
+    }
+
+    /// The changes of the services of the entity: each later version the
+    /// sightings rollup saw deployed, and each change recorded in
+    /// `service_changes` inside the look-back of the rows read after a
+    /// change. A recorded change binds to functions as telemetry does, and
+    /// one with no version before it given takes the version the rollup
+    /// saw before it.
+    fn changes(&self, services: &[Service]) -> Result<Changes, LoadError> {
+        let as_of_ns = self.request.as_of_ns;
+        let mut changes = Changes {
+            backfill_running: self.reader.version_backfill_running().map_err(store)?,
+            ..Changes::default()
+        };
+        let mut sightings_of: BTreeMap<&str, Vec<VersionSighting>> = BTreeMap::new();
+        for service in services.iter().filter(|s| !s.functions.is_empty()) {
+            let sightings: Vec<VersionSighting> = self
+                .reader
+                .version_sightings(&service.name)
+                .map_err(store)?
+                .into_iter()
+                .filter(|s| s.first_seen_ns <= as_of_ns && self.sees(s.environment.as_deref()))
+                .collect();
+            if sightings.is_empty() {
+                continue;
+            }
+            changes.versioned.extend(service.functions.iter().cloned());
+            let seen = change::observed(&service.name, &service.functions, &sightings, as_of_ns);
+            changes.list.extend(seen);
+            sightings_of.insert(&service.name, sightings);
+        }
+        let filter = ChangeFilter {
+            service: None,
+            envs: self.request.envs.to_vec(),
+            from_ns: Some(window_start(as_of_ns, change::look_back_days())),
+            to_ns: Some(as_of_ns),
+        };
+        let recorded = self
+            .reader
+            .service_changes(&filter, CHANGE_ROW_LIMIT)
+            .map_err(store)?;
+        for row in recorded {
+            let functions = self
+                .bind(None, &[Some(row.service.as_str())])
+                .unwrap_or_default();
+            if functions.is_empty() {
+                continue;
+            }
+            let observed_before = || {
+                let sightings = sightings_of.get(row.service.as_str())?;
+                let environment = row.environment.as_deref()?;
+                change::previous_version(sightings, environment, &row.version, row.changed_at_ns)
+            };
+            let previous = row.previous_version.clone().or_else(observed_before);
+            changes.list.push(Change {
+                previous,
+                id: row.id,
+                service: row.service,
+                environment: row.environment,
+                version: row.version,
+                at_ns: row.changed_at_ns,
+                origin: ChangeOrigin::Declared,
+                substantive: row.substantive,
+                reference: row.reference,
+                last_seen_ns: None,
+                functions,
+            });
+        }
+        Ok(changes)
+    }
+
     fn scheduled(&self, functions: &mut [Function]) -> Result<(), LoadError> {
         for row in self.query(&schedules_sql(self.request.envs))? {
             let Some(target) = text(&row, "target") else {
@@ -1049,10 +1149,12 @@ fn load_entity(
     };
     let mut evidence = loader.runs(&run_rows, &loader.restore_steps()?);
     evidence.extend(loader.manual()?);
+    let services = loader.services(&service_rows);
     let inputs = Inputs {
         functions,
         evidence,
-        services: loader.services(&service_rows),
+        changes: loader.changes(&services)?,
+        services,
         workloads: request.workloads.to_vec(),
         slos: SloFeed::NotConnected,
         incidents: IncidentFeed::NotConnected,
@@ -1105,7 +1207,7 @@ fn scoped(mut loaded: Loaded) -> Loaded {
 
 #[cfg(test)]
 mod tests {
-    use tumult_lake::{LogRow, SpanRow, Store};
+    use tumult_lake::{ChangeSource, LogRow, ServiceChange, SpanRow, Store};
 
     use super::super::register;
     use super::*;
@@ -2807,5 +2909,247 @@ functions:
             .evidence
             .iter()
             .all(|e| e.functions == ["cif-0001"]));
+    }
+
+    /// 2026-09-21: before the wall clock, so the sightings rollup keeps
+    /// the spans of this time.
+    const T0: i64 = 1_790_000_000 * 1_000_000_000;
+    const HOUR_NS: i64 = 3_600_000_000_000;
+
+    /// A span of payments-api in prod that reports `version`.
+    fn versioned_span(version: &str, ts: i64) -> SpanRow {
+        SpanRow {
+            service_version: Some(version.into()),
+            target_environment: Some("prod".into()),
+            ..app_span("payments-api", ts, &[])
+        }
+    }
+
+    /// A passed dr run of payments-api in prod, stored as its journal,
+    /// that recorded `version` of its target from `source`.
+    fn run_on_version(
+        store: &Store,
+        id: &str,
+        version: &str,
+        source: tumult_core::types::VersionSource,
+        at: i64,
+    ) {
+        use tumult_core::types::{
+            Experiment, ExperimentStatus, ExperimentTarget, Journal, TargetVersion, TestKind,
+        };
+        let journal = Journal {
+            kind: TestKind::Dr,
+            started_at_ns: at,
+            ended_at_ns: at + 60_000_000_000,
+            target_version: Some(TargetVersion {
+                version: version.into(),
+                version_source: source,
+                shares: Vec::new(),
+            }),
+            ..tumult_lake::duckdb_store::sample_journal(id, ExperimentStatus::Completed)
+        };
+        let definition = Experiment {
+            title: journal.experiment_title.clone(),
+            target: Some(ExperimentTarget {
+                system: "payments-api".into(),
+                technology: None,
+                environment: Some("prod".into()),
+                criticality: None,
+                namespace: None,
+                version: None,
+            }),
+            ..Experiment::default()
+        };
+        assert!(store
+            .writer()
+            .unwrap()
+            .ingest_journal(&journal, Some(&definition))
+            .unwrap());
+    }
+
+    fn recorded(id: &str, service: &str, env: &str, version: &str, at: i64) -> ServiceChange {
+        ServiceChange {
+            id: id.into(),
+            service: service.into(),
+            environment: Some(env.into()),
+            version: version.into(),
+            previous_version: None,
+            changed_at_ns: at,
+            source: ChangeSource::Ci,
+            reference: Some("abc123".into()),
+            substantive: None,
+            recorded_by: "ci-bot".into(),
+            recorded_at_ns: at,
+        }
+    }
+
+    /// A lake where payments-api moved from 1.4.2 to 1.5.0 in prod, a run
+    /// tested 1.5.0, and a CI job then recorded 1.6.0, plus a change of a
+    /// service no function owns and one in staging.
+    fn changed_lake() -> (tempfile::TempDir, Store) {
+        use tumult_core::types::VersionSource;
+        let (dir, store) = store_with(ORG);
+        let spans = [
+            versioned_span("1.4.2", T0),
+            versioned_span("1.4.2", T0 + 60_000_000_000),
+            versioned_span("1.5.0", T0 + HOUR_NS),
+            versioned_span("1.5.0", T0 + 2 * HOUR_NS),
+        ];
+        seed(&store, &spans, &[]);
+        run_on_version(&store, "v-1", "1.5.0", VersionSource::Observed, T0 + DAY_NS);
+        run_on_version(
+            &store,
+            "v-mixed",
+            "1.4.2",
+            VersionSource::Mixed,
+            T0 + DAY_NS,
+        );
+        let writer = store.writer().unwrap();
+        for change in [
+            recorded("c-1", "payments-api", "prod", "1.6.0", T0 + 3 * DAY_NS),
+            recorded("c-other", "search-api", "prod", "9.0.0", T0 + 3 * DAY_NS),
+            recorded(
+                "c-staging",
+                "payments-api",
+                "staging",
+                "1.6.0",
+                T0 + 3 * DAY_NS,
+            ),
+        ] {
+            writer.record_service_change(&change).unwrap();
+        }
+        (dir, store)
+    }
+
+    /// (service, environment, version, version before, origin, time) of
+    /// one loaded change.
+    type ChangeSeen<'a> = (
+        &'a str,
+        Option<&'a str>,
+        &'a str,
+        Option<&'a str>,
+        ChangeOrigin,
+        i64,
+    );
+
+    #[test]
+    fn a_version_the_rollup_saw_deployed_and_a_recorded_change_reach_the_inputs() {
+        let (_dir, store) = changed_lake();
+        let loaded = loaded(&store, request(&[]));
+        let changes = &loaded.inputs.changes;
+        assert!(!changes.backfill_running);
+        assert_eq!(changes.versioned, ["cif-0001".to_string()].into());
+
+        let summary: Vec<ChangeSeen<'_>> = changes
+            .list
+            .iter()
+            .map(|c| {
+                (
+                    c.service.as_str(),
+                    c.environment.as_deref(),
+                    c.version.as_str(),
+                    c.previous.as_deref(),
+                    c.origin,
+                    c.at_ns,
+                )
+            })
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                (
+                    "payments-api",
+                    Some("prod"),
+                    "1.5.0",
+                    Some("1.4.2"),
+                    ChangeOrigin::Observed,
+                    T0 + HOUR_NS
+                ),
+                (
+                    "payments-api",
+                    Some("prod"),
+                    "1.6.0",
+                    Some("1.5.0"),
+                    ChangeOrigin::Declared,
+                    T0 + 3 * DAY_NS
+                ),
+                (
+                    "payments-api",
+                    Some("staging"),
+                    "1.6.0",
+                    None,
+                    ChangeOrigin::Declared,
+                    T0 + 3 * DAY_NS
+                ),
+            ],
+            "{:#?}",
+            changes.list
+        );
+        assert_eq!(changes.list[0].last_seen_ns, Some(T0 + 2 * HOUR_NS));
+        let declared = &changes.list[1];
+        assert_eq!(declared.id, "c-1");
+        assert_eq!(declared.reference.as_deref(), Some("abc123"));
+        assert!(changes.list.iter().all(|c| c.functions == ["cif-0001"]));
+
+        let version = |id: &str| {
+            loaded
+                .inputs
+                .evidence
+                .iter()
+                .find(|e| e.id == id)
+                .unwrap_or_else(|| panic!("no run {id}"))
+                .version
+                .clone()
+        };
+        assert_eq!(version("v-1").as_deref(), Some("1.5.0"));
+        assert_eq!(
+            version("v-mixed"),
+            None,
+            "a mixed run belongs to no version"
+        );
+    }
+
+    #[test]
+    fn the_runs_after_a_change_in_its_environment_answer_it_and_the_later_change_waits() {
+        let (_dir, store) = changed_lake();
+        let request = Request {
+            profile: Some("full"),
+            ..request(&[])
+        };
+        let loaded = loaded(&store, request);
+        let params = HouseParams::default();
+        let ctx = super::super::coverage::Ctx::new(&loaded.inputs, &params);
+        let req = tumult_core::compliance::requirement("dora.art11.6.a.change").unwrap();
+        let retests = ctx.retests(req, "cif-0001", &["dr", "chaos"], T0 + 10 * DAY_NS);
+        let states: Vec<(Option<&str>, change::RetestState, Vec<&str>)> = retests
+            .iter()
+            .map(|r| {
+                let answers = r.answers.iter().map(|e| e.id.as_str()).collect();
+                (r.environment, r.state, answers)
+            })
+            .collect();
+        assert_eq!(
+            states,
+            [
+                (
+                    Some("prod"),
+                    change::RetestState::Done,
+                    vec!["v-1", "v-mixed"]
+                ),
+                (Some("prod"), change::RetestState::Asked, vec![]),
+                (Some("staging"), change::RetestState::Asked, vec![]),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_scoped_caller_reads_only_the_changes_of_its_environments() {
+        let (_dir, store) = changed_lake();
+        let envs = ["staging".to_string()];
+        let loaded = loaded(&store, request(&envs));
+        let changes = &loaded.inputs.changes;
+        assert!(changes.versioned.is_empty(), "prod spans are out of scope");
+        let ids: Vec<&str> = changes.list.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(ids, ["c-staging"]);
     }
 }

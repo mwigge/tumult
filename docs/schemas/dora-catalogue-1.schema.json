@@ -82,9 +82,9 @@
       "pattern": "^([1-9][0-9]*|[a-z][a-z0-9]*)$"
     },
     "row_id": {
-      "description": "A registry id: the act, .art and the article, then an optional paragraph, then an optional point or sub and a subparagraph, as in dora.art11.6.a.",
+      "description": "A registry id: the act, .art and the article, then an optional paragraph, then an optional point or sub and a subparagraph, as in dora.art11.6.a. A row that reads the clause of a paragraph on substantive changes ends in .change, as in dora.art11.6.a.change.",
       "type": "string",
-      "pattern": "^[a-z][a-z0-9]*\\.art[1-9][0-9]*(\\.[1-9][0-9]*(\\.([a-z]|sub[1-9][0-9]*))?)?$"
+      "pattern": "^[a-z][a-z0-9]*\\.art[1-9][0-9]*(\\.[1-9][0-9]*(\\.([a-z]|sub[1-9][0-9]*))?(\\.change)?)?$"
     },
     "act": {
       "type": "object",
@@ -200,7 +200,9 @@
             "telemetry",
             "topology",
             "feed",
-            "scenarios"
+            "scenarios",
+            "load",
+            "after_change"
           ]
         },
         "kinds": {
@@ -220,7 +222,7 @@
       },
       "allOf": [
         {
-          "if": { "properties": { "kind": { "enum": ["run", "restore"] } } },
+          "if": { "properties": { "kind": { "enum": ["run", "restore", "after_change"] } } },
           "then": { "required": ["kinds"] }
         },
         {

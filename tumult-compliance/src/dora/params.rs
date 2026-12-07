@@ -343,6 +343,57 @@ impl ConformanceParams {
     }
 }
 
+/// The least part of a semantic version whose change makes a change of a
+/// service substantive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VersionPart {
+    /// Only a new major version: 1.4.2 to 2.0.0.
+    Major,
+    /// A new major or minor version: 1.4.2 to 1.5.0.
+    Minor,
+    /// Any new number: 1.4.2 to 1.4.3.
+    Patch,
+    /// Any other version text.
+    Any,
+}
+
+/// When a change of a service asks for a re-test of its function (DORA
+/// Art. 11(6)(a) and RTS 2024/1774 Art. 17(2)). See `dora::change`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RetestParams {
+    /// The least part of a semantic version that makes a change
+    /// substantive. Version text that is not a semantic version is
+    /// substantive on any change.
+    pub version_part: VersionPart,
+    /// Minutes a version seen in telemetry must keep speaking after it was
+    /// deployed before its change counts.
+    pub settle_minutes: u32,
+    /// The changes of one function and environment inside this many hours
+    /// of the first of them ask for one re-test.
+    pub debounce_hours: u32,
+    /// Days to run the re-test before it is overdue.
+    pub grace_days: u32,
+}
+
+impl Default for RetestParams {
+    fn default() -> Self {
+        Self {
+            version_part: VersionPart::Minor,
+            settle_minutes: 15,
+            debounce_hours: 24,
+            grace_days: 30,
+        }
+    }
+}
+
+/// The longest settle time of a change, in minutes: a day.
+pub const MAX_SETTLE_MINUTES: u32 = 24 * 60;
+
+/// The longest debounce window of changes, in hours: 30 days.
+pub const MAX_DEBOUNCE_HOURS: u32 = 30 * 24;
+
 /// Every house parameter of the two scores.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -397,6 +448,8 @@ pub struct HouseParams {
     pub band_good: f64,
     /// Coverage at or above this is band `fair`; below is `weak`.
     pub band_fair: f64,
+    /// When a change of a service asks for a re-test of its function.
+    pub retest: RetestParams,
 }
 
 impl Default for HouseParams {
@@ -451,6 +504,7 @@ impl Default for HouseParams {
             tlpt_row: "dora.art26.1".to_string(),
             band_good: 0.8,
             band_fair: 0.5,
+            retest: RetestParams::default(),
         }
     }
 }
@@ -543,8 +597,28 @@ impl HouseParams {
         self.check_weights()?;
         self.check_gates()?;
         self.check_levels_and_days()?;
+        self.check_retest()?;
         self.check_order()?;
         self.check_names()
+    }
+
+    /// The times of the re-test after a change: a settle time of at most
+    /// a day, a debounce window of at most 30 days, and some grace days.
+    fn check_retest(&self) -> Result<(), String> {
+        let r = &self.retest;
+        let ranges = [
+            ("settle_minutes", r.settle_minutes, 0, MAX_SETTLE_MINUTES),
+            ("debounce_hours", r.debounce_hours, 0, MAX_DEBOUNCE_HOURS),
+            ("grace_days", r.grace_days, 1, MAX_DAYS),
+        ];
+        for (name, value, low, high) in ranges {
+            if !(low..=high).contains(&value) {
+                return Err(format!(
+                    "score.retest.{name} must be within {low}..={high}, got {value}"
+                ));
+            }
+        }
+        Ok(())
     }
 
     fn check_shares(&self) -> Result<(), String> {
@@ -1503,6 +1577,49 @@ mod tests {
                 "score.expected_status.dora.art24.6",
             ),
         ]);
+    }
+
+    /// A change asks for a re-test after a new minor version that kept
+    /// speaking for a quarter of an hour. The changes of a day are one
+    /// re-test, and the house gives 30 days to run it.
+    #[test]
+    fn the_retest_defaults_are_the_documented_house_values() {
+        let p = HouseParams::default();
+        assert_eq!(p.retest.version_part, VersionPart::Minor);
+        assert_eq!(p.retest.settle_minutes, 15);
+        assert_eq!(p.retest.debounce_hours, 24);
+        assert_eq!(p.retest.grace_days, 30);
+        let set: HouseParams =
+            serde_yaml::from_str("retest: {version_part: major, grace_days: 7}\n").unwrap();
+        assert_eq!(set.retest.version_part, VersionPart::Major);
+        assert_eq!(set.retest.grace_days, 7);
+        assert_eq!(set.retest.settle_minutes, 15);
+        set.validate().unwrap();
+        assert!(serde_yaml::from_str::<HouseParams>("retest: {version_part: build}\n").is_err());
+        assert!(serde_yaml::from_str::<HouseParams>("retest: {settle: 5}\n").is_err());
+    }
+
+    #[test]
+    fn the_retest_times_are_in_range() {
+        assert_refused(&[
+            ("retest: {grace_days: 0}\n", "score.retest.grace_days"),
+            ("retest: {grace_days: 3651}\n", "score.retest.grace_days"),
+            (
+                "retest: {settle_minutes: 1441}\n",
+                "score.retest.settle_minutes",
+            ),
+            (
+                "retest: {debounce_hours: 721}\n",
+                "score.retest.debounce_hours",
+            ),
+        ]);
+        for yaml in [
+            "retest: {settle_minutes: 0, debounce_hours: 0, grace_days: 1}\n",
+            "retest: {settle_minutes: 1440, debounce_hours: 720, grace_days: 3650}\n",
+        ] {
+            let p: HouseParams = serde_yaml::from_str(yaml).unwrap();
+            p.validate().unwrap_or_else(|e| panic!("{yaml}: {e}"));
+        }
     }
 
     #[test]

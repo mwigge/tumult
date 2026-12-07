@@ -18,17 +18,21 @@ use super::evidence::EvidenceStrength;
 
 /// Version of the requirement registry. Bump on any row change so a score
 /// can be traced to the rule set that produced it.
-pub const REQUIREMENTS_VERSION: &str = "2026.12.2";
+pub const REQUIREMENTS_VERSION: &str = "2026.12.3";
 
 /// The day the registry took [`REQUIREMENTS_VERSION`], in UTC. Bump it with
 /// the version: an export of the registry is dated by it, so the same
 /// registry gives the same file on every build.
-pub const REQUIREMENTS_DATE: &str = "2026-12-05T00:00:00Z";
+pub const REQUIREMENTS_DATE: &str = "2026-12-07T00:00:00Z";
 
 /// The ELI of Regulation (EU) 2022/2554.
 const DORA_ELI: &str = "https://eur-lex.europa.eu/eli/reg/2022/2554/oj";
 /// The article key of the rows of Delegated Regulation (EU) 2024/1774.
 const RTS_1774: &str = "rts1774";
+/// The suffix of the id of a row that reads one clause of its paragraph:
+/// `dora.art11.6.a.change` reads the clause of Art. 11(6)(a) on
+/// substantive changes.
+const CHANGE_CLAUSE: &str = ".change";
 
 /// Evidence status code: a declaration exists but no qualifying evidence.
 pub const EXPECTED_STATUS_DESIGNED: u8 = 1;
@@ -340,6 +344,11 @@ pub enum Selector {
     /// capacity was judged met or breached. A run of any kind counts. A
     /// manual record is not such a run.
     Load,
+    /// A test of one of these disciplines after a substantive change of a
+    /// service of the function: the change asks for a re-test, and the
+    /// test answers it (`dora::change` of tumult-compliance). A change
+    /// inside its grace days does not count yet.
+    AfterChange { kinds: &'static [&'static str] },
 }
 
 /// Who restricts a row to some functions.
@@ -457,6 +466,14 @@ impl Requirement {
         DORA_ELI
     }
 
+    /// The paragraph of the law the row reads, as a reference in the one
+    /// form of [`super::LawRef`]: the id without the suffix of a clause, so
+    /// `dora.art11.6.a.change` reads `dora.art11.6.a`.
+    #[must_use]
+    pub fn law_reference(&self) -> &'static str {
+        self.id.strip_suffix(CHANGE_CLAUSE).unwrap_or(self.id)
+    }
+
     /// Whether the row binds a function of this tier.
     #[must_use]
     pub fn binds(&self, critical_or_important: bool) -> bool {
@@ -538,6 +555,8 @@ const ANY_KIND: &[&str] = &[];
 const DR: &[&str] = &["dr"];
 /// Continuity evidence: recovery drills and fault injection.
 const CONTINUITY: &[&str] = &["dr", "chaos"];
+/// Tests under stress: a load or injected faults.
+const STRESS: &[&str] = &["performance", "chaos"];
 /// Security testing evidence.
 const SECURITY: &[&str] = &["security"];
 /// Manual exercise types that rehearse crisis communication.
@@ -794,6 +813,27 @@ pub const REQUIREMENTS: &[Requirement] = &[
         Selector::Run { kinds: CONTINUITY },
     )
     .full(),
+    // The clause of 11(6)(a) on substantive changes binds critical or
+    // important functions only, so it is a row of its own.
+    row(
+        "dora.art11.6.a.change",
+        "11",
+        "Art. 11(6)(a), substantive changes",
+        "Continuity and recovery plans tested after a substantive change",
+        2,
+        Test,
+        Selector::AfterChange { kinds: CONTINUITY },
+    )
+    .full()
+    .critical_important()
+    .help(
+        "A change is a new version of a service of the function. The house counts a new major \
+         or minor version, any change of a version that is not a semantic version, and a \
+         change recorded as substantive. A dr or chaos test after the change answers it: in \
+         the same environment, or on the new version in any environment. A change counts once \
+         its grace days are over, so the row drops only when a re-test is overdue. With no \
+         service.version in the telemetry and no recorded change, the row is unknown.",
+    ),
     row(
         "dora.art11.6.sub2",
         "11",
@@ -975,6 +1015,29 @@ pub const REQUIREMENTS: &[Requirement] = &[
          or aborted, or whose objectives were all inconclusive, is no evidence. The procedures \
          that Art. 9 asks for, and its care for slow or resource-intensive systems in \
          paragraph 2, are not seen from a run.",
+    ),
+    // Art. 17(2) asks central counterparties and central securities
+    // depositories to test under stress after a significant change. It
+    // binds every ICT system; the house asks it of critical or important
+    // functions.
+    row(
+        "rts1774.art17.2",
+        "rts1774",
+        "RTS 2024/1774 Art. 17(2)",
+        "Central counterparty or securities depository: systems tested under stress after a \
+         significant change",
+        2,
+        Test,
+        Selector::AfterChange { kinds: STRESS },
+    )
+    .full()
+    .house_scope()
+    .flagged(FlagRule::CsdOrCcp)
+    .help(
+        "A change counts as for the row of Art. 11(6)(a) on substantive changes. A performance \
+         or chaos test after the change answers it: in the same environment, or on the new \
+         version in any environment. Tumult sees the load and the faults a run puts on the \
+         systems, not whether they match the stressed conditions the entity plans for.",
     ),
     row(
         "rts1774.art25",
@@ -1451,8 +1514,8 @@ mod tests {
 
     /// Art. 24(1), (3), (4) and (5) bind every function. Checking them
     /// on critical or important functions only is the house's choice,
-    /// and the row says so. Art. 8(5) is the fifth such row, and Art. 9
-    /// of RTS 2024/1774 the sixth.
+    /// and the row says so. Art. 8(5) is the fifth such row, Art. 9 of
+    /// RTS 2024/1774 the sixth and its Art. 17(2) the seventh.
     #[test]
     fn the_house_restriction_of_art_24_rows_is_marked_as_such() {
         for id in [
@@ -1475,7 +1538,7 @@ mod tests {
             .filter(|r| r.scope_basis == ScopeBasis::House)
             .map(|r| r.id)
             .collect();
-        assert_eq!(house.len(), 6, "{house:?}");
+        assert_eq!(house.len(), 7, "{house:?}");
     }
 
     /// Art. 6(5): at least once a year, or periodically for a
@@ -1577,16 +1640,20 @@ mod tests {
 
     /// The one id form, written from a cite: `Art. 11(6)(a)` is
     /// `dora.art11.6.a`, `Art. 12(3), second subparagraph` is
-    /// `dora.art12.3.sub2` and `RTS 2024/1774 Art. 25` is `rts1774.art25`.
+    /// `dora.art12.3.sub2`, `Art. 11(6)(a), substantive changes` is
+    /// `dora.art11.6.a.change`, `RTS 2024/1774 Art. 25` is `rts1774.art25`
+    /// and `RTS 2024/1774 Art. 17(2)` is `rts1774.art17.2`.
     fn id_of_cite(cite: &str) -> String {
         if let Some(number) = cite.strip_prefix("RTS 2024/1774 Art. ") {
-            return format!("rts1774.art{number}");
+            let dotted = number.replace('(', ".").replace(')', "");
+            return format!("rts1774.art{dotted}");
         }
         let rest = cite
             .strip_prefix("Art. ")
             .expect("a DORA cite starts with Art.");
         let (paragraphs, sub) = match rest.split_once(", ") {
             Some((paragraphs, "second subparagraph")) => (paragraphs, ".sub2"),
+            Some((paragraphs, "substantive changes")) => (paragraphs, ".change"),
             Some((_, other)) => panic!("unknown subparagraph '{other}' in {cite}"),
             None => (rest, ""),
         };
@@ -1665,9 +1732,87 @@ mod tests {
         assert!(!simplified.contains(&"rts1774.art26"));
         // 55 with Art. 8(5). Tumult 3.0.8 shipped 2026.12; the one id
         // form of 3.0.9 renames five rows, so it was 2026.12.1. The row of
-        // RTS 2024/1774 Art. 9 makes 56 and 2026.12.2.
-        assert_eq!(REQUIREMENTS.len(), 56);
-        assert_eq!(REQUIREMENTS_VERSION, "2026.12.2");
+        // RTS 2024/1774 Art. 9 makes 56 and 2026.12.2. The two rows of a
+        // re-test after a change make 58 and 2026.12.3.
+        assert_eq!(REQUIREMENTS.len(), 58);
+        assert_eq!(REQUIREMENTS_VERSION, "2026.12.3");
+    }
+
+    /// DORA Art. 11(6)(a) asks for a test after any substantive change of
+    /// the systems behind a critical or important function. The clause
+    /// itself names those functions, so the boundary is the regulation's.
+    /// Art. 11 is in Chapter II, so it binds the full framework only.
+    #[test]
+    fn the_change_clause_of_art_11_6_a_is_a_row_of_its_own_for_critical_or_important_functions() {
+        let row = requirement("dora.art11.6.a.change").expect("a row for the change clause");
+        assert_eq!(row.article, "11");
+        assert_eq!(row.cite, "Art. 11(6)(a), substantive changes");
+        assert_eq!(row.selector, Selector::AfterChange { kinds: CONTINUITY });
+        assert_eq!(row.evidence, EvidenceClass::Test);
+        assert_eq!(row.weight, 2);
+        assert_eq!(row.window_days, 365);
+        assert_eq!(row.profiles, ProfileSet::Full);
+        assert_eq!(row.micro, MicroRule::Any);
+        assert_eq!(row.flag, FlagRule::None);
+        assert_eq!(row.scope, FunctionScope::CriticalImportant);
+        assert_eq!(row.scope_basis, ScopeBasis::Regulation);
+        assert_eq!(row.strength, EvidenceStrength::Direct);
+        assert_eq!(row.source_url(), DORA_ELI);
+        assert_eq!(row.law_reference(), "dora.art11.6.a");
+        assert!(
+            row.help.is_some_and(|text| text.contains("grace days")),
+            "{:?}",
+            row.help
+        );
+        assert_eq!(
+            row.expected_status(&profile("full", &[])),
+            EXPECTED_STATUS_EXISTING
+        );
+        assert!(row.binds(true) && !row.binds(false));
+        assert!(ids(&profile("full", &[])).contains(&"dora.art11.6.a.change"));
+        assert!(ids(&profile("full", &["microenterprise"])).contains(&"dora.art11.6.a.change"));
+        assert!(!ids(&profile("simplified", &[])).contains(&"dora.art11.6.a.change"));
+        let cited = requirement("DORA Art. 11(6)(a), substantive changes").map(|r| r.id);
+        assert_eq!(cited, Some("dora.art11.6.a.change"));
+        let yearly = requirement("dora.art11.6.a").map(|r| r.id);
+        assert_eq!(
+            yearly,
+            Some("dora.art11.6.a"),
+            "the yearly row keeps its id"
+        );
+    }
+
+    /// RTS 2024/1774 Art. 17(2) asks a central counterparty or a central
+    /// securities depository to test under stress after a significant
+    /// change. It binds every ICT system: checking it on critical or
+    /// important functions only is the house's choice.
+    #[test]
+    fn the_stress_test_after_a_change_of_rts_1774_art_17_2_binds_a_ccp_or_a_csd() {
+        let row = requirement("rts1774.art17.2").expect("a row for RTS 2024/1774 Art. 17(2)");
+        assert_eq!(row.article, "rts1774");
+        assert_eq!(row.cite, "RTS 2024/1774 Art. 17(2)");
+        assert_eq!(
+            row.selector,
+            Selector::AfterChange {
+                kinds: &["performance", "chaos"]
+            }
+        );
+        assert_eq!(row.evidence, EvidenceClass::Test);
+        assert_eq!(row.weight, 2);
+        assert_eq!(row.window_days, 365);
+        assert_eq!(row.profiles, ProfileSet::Full);
+        assert_eq!(row.flag, FlagRule::CsdOrCcp);
+        assert_eq!(row.scope, FunctionScope::CriticalImportant);
+        assert_eq!(row.scope_basis, ScopeBasis::House);
+        assert_eq!(row.source_url(), super::super::scenarios::RTS_1774_ELI);
+        assert_eq!(row.law_reference(), "rts1774.art17.2");
+        assert!(row.help.is_some());
+        assert!(!ids(&profile("full", &[])).contains(&"rts1774.art17.2"));
+        assert!(ids(&profile("full", &["ccp"])).contains(&"rts1774.art17.2"));
+        assert!(ids(&profile("full", &["csd"])).contains(&"rts1774.art17.2"));
+        assert!(!ids(&profile("simplified", &["ccp"])).contains(&"rts1774.art17.2"));
+        let cited = requirement("RTS 2024/1774 Art. 17(2)").map(|r| r.id);
+        assert_eq!(cited, Some("rts1774.art17.2"));
     }
 
     /// RTS 2024/1774 Art. 9 asks for capacity and performance management.

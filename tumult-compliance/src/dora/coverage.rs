@@ -24,8 +24,10 @@ use tumult_core::compliance::{
 };
 use tumult_core::types::{canonical_kind, discipline};
 
+use super::change::{self, Retest, RetestState};
 use super::model::{
-    day_of, Evidence, Function, IncidentFeed, Inputs, LoadFacts, Outcome, SloFeed, Source,
+    day_of, format_day, Evidence, Function, IncidentFeed, Inputs, LoadFacts, Outcome, SloFeed,
+    Source,
 };
 use super::params::HouseParams;
 use super::status;
@@ -376,6 +378,116 @@ impl<'a> Ctx<'a> {
             .collect()
     }
 
+    /// The re-tests that the changes of a function's services ask for as
+    /// of `as_of_ns`, answered by tests of `kinds` inside the row's window
+    /// (see [`change`]).
+    #[must_use]
+    pub fn retests(
+        &self,
+        req: &Requirement,
+        function: &str,
+        kinds: &[&str],
+        as_of_ns: i64,
+    ) -> Vec<Retest<'a>> {
+        let inputs: &'a Inputs = self.inputs;
+        let changes = inputs.changes.of(function);
+        let tests: Vec<&'a Evidence> = self.evidence_for(function, as_of_ns).collect();
+        let rule = change::Rule {
+            kinds,
+            window_days: req.window_days,
+            params: &self.params.retest,
+        };
+        change::retests(&changes, &tests, &rule, as_of_ns)
+    }
+
+    /// The tests that answered a re-test, scored against the row's window.
+    fn answer_rows(
+        &self,
+        req: &Requirement,
+        retest: &Retest<'a>,
+        as_of_ns: i64,
+    ) -> Vec<Scored<'a>> {
+        retest
+            .answers
+            .iter()
+            .map(|e| {
+                let o = e.outcome.factor(self.params);
+                self.score(e, as_of_ns, req.window_days, o, self.test_strength(req, e))
+            })
+            .collect()
+    }
+
+    /// The tests that answered the re-tests a row after a change counts,
+    /// each once.
+    fn after_change_rows(
+        &self,
+        req: &Requirement,
+        function: &str,
+        kinds: &[&str],
+        as_of_ns: i64,
+    ) -> Vec<Scored<'a>> {
+        let retests = self.retests(req, function, kinds, as_of_ns);
+        let mut rows: Vec<Scored<'a>> = Vec::new();
+        for retest in change::standing(&retests) {
+            for row in self.answer_rows(req, retest, as_of_ns) {
+                if rows.iter().all(|held| held.evidence.id != row.evidence.id) {
+                    rows.push(row);
+                }
+            }
+        }
+        rows
+    }
+
+    /// A row read after a change: in each environment, the latest re-test
+    /// that is answered or overdue ([`change::standing`]), and the weakest
+    /// environment sets the value. An overdue re-test is 0, an answered one
+    /// takes the value of its best test. With nothing counted the cell has
+    /// no events, and its reason names a re-test that is asked. Unknown
+    /// when nothing tells the versions of the function's services.
+    fn after_change(
+        &self,
+        req: &Requirement,
+        function: &str,
+        kinds: &[&str],
+        as_of_ns: i64,
+    ) -> Cell<'a> {
+        if let Some(reason) = self.inputs.changes.unknown(function, as_of_ns) {
+            return Cell::unknown(reason);
+        }
+        let retests = self.retests(req, function, kinds, as_of_ns);
+        let weakest = change::standing(&retests)
+            .into_iter()
+            .map(|retest| self.retest_cell(req, retest, as_of_ns))
+            .min_by(|a, b| a.v.total_cmp(&b.v));
+        if let Some(cell) = weakest {
+            return cell;
+        }
+        let asked = change::open(&retests).map(|retest| {
+            format!(
+                "re-test asked for {}, due by {}",
+                retest.described(),
+                format_day(day_of(retest.due_at_ns))
+            )
+        });
+        Cell {
+            reason: asked,
+            ..Cell::no_events()
+        }
+    }
+
+    /// The cell of one re-test a row counts: 0 when overdue, else the best
+    /// test that answered it.
+    fn retest_cell(&self, req: &Requirement, retest: &Retest<'a>, as_of_ns: i64) -> Cell<'a> {
+        if retest.state == RetestState::Overdue {
+            return Cell::zero(format!(
+                "re-test overdue since {}: no test after {}",
+                format_day(day_of(retest.due_at_ns)),
+                retest.described()
+            ));
+        }
+        Cell::best_of(self.answer_rows(req, retest, as_of_ns))
+    }
+
     fn recovery_rows(
         &self,
         req: &Requirement,
@@ -620,6 +732,7 @@ impl<'a> Ctx<'a> {
             Selector::Programme => self.programme_rows(req, function, as_of_ns),
             Selector::Scenarios => self.scenario_rows(req, id, as_of_ns),
             Selector::Load => self.load_rows(req, id, as_of_ns),
+            Selector::AfterChange { kinds } => self.after_change_rows(req, id, kinds, as_of_ns),
             Selector::Telemetry | Selector::Topology | Selector::Feed(_) => Vec::new(),
         };
         rows.sort_by(|a, b| {
@@ -665,6 +778,7 @@ impl<'a> Ctx<'a> {
             Selector::Feed(Feed::Register) => self.register_feed(req, as_of_ns),
             Selector::Scenarios => self.scenarios(req, id, as_of_ns),
             Selector::Load => Cell::best_of(self.load_rows(req, id, as_of_ns)),
+            Selector::AfterChange { kinds } => self.after_change(req, id, kinds, as_of_ns),
         }
     }
 
@@ -991,7 +1105,8 @@ impl<'a> Ctx<'a> {
             | Selector::Telemetry
             | Selector::Topology
             | Selector::Feed(_)
-            | Selector::Scenarios => false,
+            | Selector::Scenarios
+            | Selector::AfterChange { .. } => false,
         }
     }
 }
@@ -1333,6 +1448,7 @@ pub fn ratio(rows: &[RatioRow]) -> Ratio {
 mod tests {
     use tumult_core::compliance::{requirement, EntityProfile};
 
+    use super::super::change::Change;
     use super::super::model::{parse_day, Outcome, PlannedTest, Tier, DAY_NS};
     use super::*;
 
@@ -2215,5 +2331,323 @@ mod tests {
         let cells = matrix.ctx.scenario_cells(req, "cif-0042", inputs.as_of_ns);
         assert_eq!(cells[0].state, ScenarioState::Overdue);
         assert!(matrix.row("rts1774.art39").unwrap().cells[0].cell.v < 1.0);
+    }
+
+    const CHANGE_ROW: &str = "dora.art11.6.a.change";
+    const STRESS_ROW: &str = "rts1774.art17.2";
+
+    /// A critical, an important and an other function, each with a
+    /// service that reports its version, and nothing changed yet.
+    fn change_inputs(entity: EntityProfile, as_of: &str) -> Inputs {
+        let mut inputs = Inputs::empty(ns(as_of), entity);
+        inputs.functions = vec![
+            Function::new("cif-0042", Tier::Critical),
+            Function::new("cif-0017", Tier::Important),
+            Function::new("cif-0090", Tier::Other),
+        ];
+        inputs.changes.versioned = ["cif-0042", "cif-0017", "cif-0090"]
+            .map(String::from)
+            .into();
+        inputs
+    }
+
+    /// payments-api of `function` went from `previous` to `version` in
+    /// `env`, as a CI job recorded it.
+    fn change_in(env: &str, function: &str, version: &str, previous: &str, day: &str) -> Change {
+        Change {
+            previous: Some(previous.into()),
+            ..Change::declared(
+                &format!("c-{env}-{version}"),
+                "payments-api",
+                Some(env),
+                version,
+                ns(day),
+                function,
+            )
+        }
+    }
+
+    /// A run of `kind` against `function` in `env`.
+    fn run_in(id: &str, env: &str, function: &str, kind: &str, day: &str) -> Evidence {
+        Evidence {
+            env: Some(env.into()),
+            ..Evidence::run(id, function, kind, ns(day))
+        }
+    }
+
+    fn change_cell<'m, 'a>(matrix: &'m Matrix<'a>, id: &str, function: usize) -> &'m Cell<'a> {
+        let row = matrix.row(id).unwrap();
+        &row.cells
+            .iter()
+            .find(|c| c.function == function)
+            .unwrap()
+            .cell
+    }
+
+    #[test]
+    fn the_change_row_binds_the_critical_and_important_functions_of_the_full_framework() {
+        let params = HouseParams::default();
+        let inputs = change_inputs(EntityProfile::full(), "2026-11-13");
+        let matrix = Matrix::build(&inputs, &params);
+        let bound: Vec<usize> = matrix
+            .row(CHANGE_ROW)
+            .unwrap()
+            .cells
+            .iter()
+            .map(|c| c.function)
+            .collect();
+        assert_eq!(
+            bound,
+            [0, 1],
+            "an important function is bound, an other one is not"
+        );
+        assert!(matrix.row(STRESS_ROW).is_none(), "no ccp or csd flag");
+
+        let simplified = change_inputs(
+            EntityProfile::parse("simplified", &[]).unwrap(),
+            "2026-11-13",
+        );
+        let matrix = Matrix::build(&simplified, &params);
+        assert!(matrix.row(CHANGE_ROW).is_none());
+        assert!(matrix.na.iter().any(|r| r.id == CHANGE_ROW));
+
+        let ccp = EntityProfile::parse("full", &["ccp".to_string()]).unwrap();
+        let inputs = change_inputs(ccp, "2026-11-13");
+        let matrix = Matrix::build(&inputs, &params);
+        let bound: Vec<usize> = matrix
+            .row(STRESS_ROW)
+            .unwrap()
+            .cells
+            .iter()
+            .map(|c| c.function)
+            .collect();
+        assert_eq!(bound, [0, 1]);
+    }
+
+    #[test]
+    fn a_retest_counts_nothing_inside_its_grace_days_and_holds_the_row_at_0_once_overdue() {
+        let params = HouseParams::default();
+        let mut inputs = change_inputs(EntityProfile::full(), "2026-11-13");
+        let quiet = Matrix::build(&inputs, &params);
+        let cell = change_cell(&quiet, CHANGE_ROW, 0);
+        assert_eq!(
+            (cell.state, cell.reason.as_deref()),
+            (CellState::NoEvents, None)
+        );
+
+        inputs.changes.list = vec![change_in(
+            "prod",
+            "cif-0042",
+            "1.5.0",
+            "1.4.2",
+            "2026-11-01",
+        )];
+        let asked = Matrix::build(&inputs, &params);
+        let cell = change_cell(&asked, CHANGE_ROW, 0);
+        assert_eq!(cell.state, CellState::NoEvents);
+        assert_eq!(
+            cell.reason.as_deref(),
+            Some("re-test asked for payments-api 1.5.0 in prod on 2026-11-01, due by 2026-12-01")
+        );
+        assert_eq!(
+            change_cell(&asked, CHANGE_ROW, 1).state,
+            CellState::NoEvents,
+            "not its change"
+        );
+
+        inputs.as_of_ns = ns("2026-12-02");
+        let overdue = Matrix::build(&inputs, &params);
+        let cell = change_cell(&overdue, CHANGE_ROW, 0);
+        assert_eq!((cell.state, cell.v), (CellState::Scored, 0.0));
+        assert_eq!(
+            cell.reason.as_deref(),
+            Some(
+                "re-test overdue since 2026-12-01: no test after payments-api 1.5.0 in prod on \
+                 2026-11-01"
+            )
+        );
+        let row = overdue.row(CHANGE_ROW).unwrap();
+        assert_eq!(
+            status::cell_status(&row.cells[0], &params),
+            status::Status::None
+        );
+
+        inputs.evidence = vec![run_in("run-dr", "prod", "cif-0042", "dr", "2026-11-05")];
+        let done = Matrix::build(&inputs, &params);
+        let cell = change_cell(&done, CHANGE_ROW, 0);
+        assert_eq!((cell.state, cell.v), (CellState::Scored, 1.0));
+        assert_eq!(cell.best.unwrap().evidence.id, "run-dr");
+        let row = done.row(CHANGE_ROW).unwrap();
+        assert_eq!(
+            status::cell_status(&row.cells[0], &params),
+            status::Status::Existing
+        );
+
+        inputs.evidence[0].outcome = Outcome::Failed;
+        let failed = Matrix::build(&inputs, &params);
+        assert_eq!(change_cell(&failed, CHANGE_ROW, 0).v, 0.5);
+
+        inputs.evidence = vec![run_in(
+            "run-pen",
+            "prod",
+            "cif-0042",
+            "security",
+            "2026-11-05",
+        )];
+        let other_kind = Matrix::build(&inputs, &params);
+        assert_eq!(change_cell(&other_kind, CHANGE_ROW, 0).v, 0.0);
+    }
+
+    #[test]
+    fn an_answered_retest_holds_its_value_while_a_later_one_is_inside_its_grace_days() {
+        let params = HouseParams::default();
+        let mut inputs = change_inputs(EntityProfile::full(), "2026-11-13");
+        inputs.changes.list = vec![
+            change_in("prod", "cif-0042", "1.5.0", "1.4.2", "2026-09-01"),
+            change_in("prod", "cif-0042", "1.6.0", "1.5.0", "2026-11-10"),
+        ];
+        inputs.evidence = vec![run_in(
+            "run-chaos",
+            "prod",
+            "cif-0042",
+            "chaos",
+            "2026-09-02",
+        )];
+        let matrix = Matrix::build(&inputs, &params);
+        let cell = change_cell(&matrix, CHANGE_ROW, 0);
+        assert_eq!((cell.state, cell.v), (CellState::Scored, 1.0));
+        assert_eq!(cell.best.unwrap().evidence.id, "run-chaos");
+    }
+
+    #[test]
+    fn the_weakest_environment_holds_the_change_row() {
+        let params = HouseParams::default();
+        let mut inputs = change_inputs(EntityProfile::full(), "2026-12-15");
+        inputs.changes.list = vec![
+            change_in("prod", "cif-0042", "1.5.0", "1.4.2", "2026-11-01"),
+            change_in("staging", "cif-0042", "1.5.0", "1.4.2", "2026-10-30"),
+        ];
+        inputs.evidence = vec![run_in("run-dr", "prod", "cif-0042", "dr", "2026-11-05")];
+        let matrix = Matrix::build(&inputs, &params);
+        let cell = change_cell(&matrix, CHANGE_ROW, 0);
+        assert_eq!(cell.v, 0.0);
+        assert!(
+            cell.reason
+                .as_deref()
+                .is_some_and(|r| r.contains("in staging")),
+            "{cell:?}"
+        );
+
+        inputs.evidence.push(run_in(
+            "run-staging",
+            "staging",
+            "cif-0042",
+            "dr",
+            "2026-11-06",
+        ));
+        let matrix = Matrix::build(&inputs, &params);
+        assert_eq!(change_cell(&matrix, CHANGE_ROW, 0).v, 1.0);
+        let req = requirement(CHANGE_ROW).unwrap();
+        let rows = matrix
+            .ctx
+            .evidence_rows(req, &inputs.functions[0], inputs.as_of_ns);
+        let ids: Vec<&str> = rows.iter().map(|r| r.evidence.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            ["run-staging", "run-dr"],
+            "each answer once, the best first"
+        );
+    }
+
+    #[test]
+    fn without_version_telemetry_or_a_recorded_change_the_change_row_is_unknown() {
+        let params = HouseParams::default();
+        let mut inputs = change_inputs(EntityProfile::full(), "2026-11-13");
+        inputs.changes.versioned.clear();
+        let matrix = Matrix::build(&inputs, &params);
+        let row = matrix.row(CHANGE_ROW).unwrap();
+        assert_eq!(row.state(None), RowState::Unknown);
+        assert_eq!(row.reason(None), Some(change::NO_VERSION));
+
+        inputs.changes.list = vec![change_in(
+            "prod",
+            "cif-0042",
+            "1.5.0",
+            "1.4.2",
+            "2026-11-01",
+        )];
+        let matrix = Matrix::build(&inputs, &params);
+        assert_eq!(
+            change_cell(&matrix, CHANGE_ROW, 0).state,
+            CellState::NoEvents
+        );
+        assert_eq!(
+            change_cell(&matrix, CHANGE_ROW, 1).state,
+            CellState::Unknown
+        );
+
+        inputs.changes.backfill_running = true;
+        let matrix = Matrix::build(&inputs, &params);
+        let cell = change_cell(&matrix, CHANGE_ROW, 0);
+        assert_eq!(
+            (cell.state, cell.reason.as_deref()),
+            (CellState::Unknown, Some(change::BACKFILL_RUNNING))
+        );
+    }
+
+    #[test]
+    fn the_stress_row_counts_a_performance_or_chaos_test_after_the_change() {
+        let params = HouseParams::default();
+        let ccp = EntityProfile::parse("full", &["ccp".to_string()]).unwrap();
+        let mut inputs = change_inputs(ccp, "2026-12-15");
+        inputs.changes.list = vec![change_in(
+            "prod",
+            "cif-0042",
+            "2.0.0",
+            "1.9.0",
+            "2026-11-01",
+        )];
+        let stress = |inputs: &Inputs| {
+            let matrix = Matrix::build(inputs, &params);
+            change_cell(&matrix, STRESS_ROW, 0).v
+        };
+        inputs.evidence = vec![run_in("run-dr", "prod", "cif-0042", "dr", "2026-11-05")];
+        assert_eq!(stress(&inputs), 0.0, "a dr run is no test under stress");
+        inputs.evidence = vec![run_in(
+            "run-load",
+            "prod",
+            "cif-0042",
+            "performance",
+            "2026-11-05",
+        )];
+        assert_eq!(stress(&inputs), 1.0);
+        inputs.evidence = vec![run_in(
+            "run-chaos",
+            "prod",
+            "cif-0042",
+            "chaos",
+            "2026-11-05",
+        )];
+        assert_eq!(stress(&inputs), 1.0);
+    }
+
+    /// A plan or a schedule runs on its own interval, not on a change: it
+    /// declares nothing of a re-test. The org file can declare the row.
+    #[test]
+    fn only_a_declaration_of_the_row_makes_a_change_row_designed() {
+        let params = HouseParams::default();
+        let inputs = change_inputs(EntityProfile::full(), "2026-11-13");
+        let ctx = Ctx::new(&inputs, &params);
+        let req = requirement(CHANGE_ROW).unwrap();
+        let mut function = Function::new("cif-0042", Tier::Critical);
+        function.scheduled = true;
+        planned(&mut function);
+        function.test_plan.push(PlannedTest {
+            kind: "dr".into(),
+            interval_days: 30,
+        });
+        assert!(!ctx.declared(req, &function));
+        function.declared = vec![CHANGE_ROW.to_string()];
+        assert!(ctx.declared(req, &function));
     }
 }

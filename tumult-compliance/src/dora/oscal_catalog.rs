@@ -354,7 +354,9 @@ fn method(selector: &registry::Selector) -> &'static str {
         | S::RecoveryPoint
         | S::Exercise { .. }
         | S::PlanExecuted
-        | S::Scenarios => "TEST",
+        | S::Scenarios
+        | S::Load
+        | S::AfterChange { .. } => "TEST",
         S::Attestation
         | S::FunctionAssessed
         | S::Programme
@@ -416,6 +418,14 @@ fn method_prose(selector: &registry::Selector) -> String {
         S::Scenarios => "A test of each plan scenario of RTS 2024/1774 that the row needs. Each \
              scenario is an assessment objective of the row."
             .into(),
+        S::Load => "A run whose load ran its whole plan and judged an objective on latency, \
+             throughput or capacity."
+            .into(),
+        S::AfterChange { kinds } => format!(
+            "A test, {}, after each substantive change of a service of the function: in the \
+             environment of the change, or on its new version in any environment.",
+            disciplines(kinds)
+        ),
     }
 }
 

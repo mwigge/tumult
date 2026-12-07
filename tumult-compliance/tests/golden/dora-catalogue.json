@@ -1,6 +1,6 @@
 {
   "$schema": "https://tumult.rs/schemas/dora-catalogue-1.schema.json",
-  "version": "2026.12.1",
+  "version": "2026.12.3",
   "disclaimer": "Tumult experiments produce technical EVIDENCE toward the controls below. Passing experiments do not by themselves establish regulatory compliance or constitute a legal attestation; a compliance determination requires assessment by a qualified auditor against the official source text. Citations are dated (last_verified) and must be re-checked against the official source before relying on them.",
   "acts": [
     {
@@ -475,6 +475,33 @@
       "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#011.006"
     },
     {
+      "id": "dora.art11.6.a.change",
+      "act": "dora",
+      "article": "11",
+      "cite": "Art. 11(6)(a), substantive changes",
+      "title": "Continuity and recovery plans tested after a substantive change",
+      "weight": 2,
+      "evidence": "test",
+      "window_days": 365,
+      "scope": "critical,important",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "after_change",
+        "kinds": [
+          "dr",
+          "chaos"
+        ]
+      },
+      "help": "A change is a new version of a service of the function. The house counts a new major or minor version, any change of a version that is not a semantic version, and a change recorded as substantive. A dr or chaos test after the change answers it: in the same environment, or on the new version in any environment. A change counts once its grace days are over, so the row drops only when a re-test is overdue. With no service.version in the telemetry and no recorded change, the row is unknown.",
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_11/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#011.006"
+    },
+    {
       "id": "dora.art11.6.sub2",
       "act": "dora",
       "article": "11",
@@ -820,6 +847,56 @@
       },
       "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_13/oj",
       "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#013.005"
+    },
+    {
+      "id": "rts1774.art9",
+      "act": "rts1774",
+      "article": "rts1774",
+      "cite": "RTS 2024/1774 Art. 9",
+      "title": "Capacity and performance of the ICT systems tested under load",
+      "weight": 2,
+      "evidence": "test",
+      "window_days": 90,
+      "scope": "critical,important",
+      "scope_basis": "house",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "load"
+      },
+      "help": "A run of any kind counts when its load ran its whole plan and an objective on latency, throughput or capacity was judged met or breached. A load that was cut short or aborted, or whose objectives were all inconclusive, is no evidence. The procedures that Art. 9 asks for, and its care for slow or resource-intensive systems in paragraph 2, are not seen from a run.",
+      "article_eli": "https://eur-lex.europa.eu/eli/reg_del/2024/1774/art_9/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32024R1774#art_9"
+    },
+    {
+      "id": "rts1774.art17.2",
+      "act": "rts1774",
+      "article": "rts1774",
+      "cite": "RTS 2024/1774 Art. 17(2)",
+      "title": "Central counterparty or securities depository: systems tested under stress after a significant change",
+      "weight": 2,
+      "evidence": "test",
+      "window_days": 365,
+      "scope": "critical,important",
+      "scope_basis": "house",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "any",
+      "flag": "csd_or_ccp",
+      "selector": {
+        "kind": "after_change",
+        "kinds": [
+          "performance",
+          "chaos"
+        ]
+      },
+      "help": "A change counts as for the row of Art. 11(6)(a) on substantive changes. A performance or chaos test after the change answers it: in the same environment, or on the new version in any environment. Tumult sees the load and the faults a run puts on the systems, not whether they match the stressed conditions the entity plans for.",
+      "article_eli": "https://eur-lex.europa.eu/eli/reg_del/2024/1774/art_17/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32024R1774#017.002"
     },
     {
       "id": "rts1774.art25",

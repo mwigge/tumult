@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 use tumult_core::compliance::EntityProfile;
 
+use super::change::Changes;
 use super::params::HouseParams;
 
 /// Nanoseconds in one day.
@@ -264,6 +265,9 @@ pub struct Evidence {
     /// What the load of a run measured of capacity and performance:
     /// `None` when the run ran no load, and for a manual record.
     pub load: Option<LoadFacts>,
+    /// The `service.version` of its target the run recorded; `None` when
+    /// it recorded none or saw more than one, and for a manual record.
+    pub version: Option<String>,
 }
 
 /// What the load of a run shows of capacity and performance, the
@@ -314,6 +318,7 @@ impl Evidence {
             restore_step: None,
             scenarios: Vec::new(),
             load: None,
+            version: None,
         }
     }
 
@@ -487,6 +492,8 @@ pub struct Inputs {
     pub incidents: IncidentFeed,
     pub facts: Facts,
     pub snapshots: Snapshots,
+    /// The changes of the services, for the re-test after a change.
+    pub changes: Changes,
 }
 
 impl Inputs {
@@ -504,6 +511,7 @@ impl Inputs {
             incidents: IncidentFeed::NotConnected,
             facts: Facts::default(),
             snapshots: Snapshots::new(),
+            changes: Changes::default(),
         }
     }
 
