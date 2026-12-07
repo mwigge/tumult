@@ -44,6 +44,7 @@ flowchart TD
 | [`chaosgraph`](#tumult-chaosgraph) | Query the graph of runs, faults and services |
 | [`topology`](#tumult-topology) | Service map and compliance lineage |
 | [`org`](#tumult-org) | Check an org file before the daemon reads it |
+| [`roi`](#tumult-roi) | Write the functions as template B_06.01 of the DORA register of information |
 | [`autopilot`](#tumult-autopilot) | Decide and record the next faults, by policy |
 | [`gate`](#tumult-gate) | Pass or fail a target in CI |
 | [`perf`](#tumult-perf) | Performance regression verdict in CI |
@@ -649,6 +650,25 @@ admin loads a checked file at once with `POST /api/org`. See
 | Subcommand | Flags (default) | What it does |
 |---|---|---|
 | `check <FILE>` | | Check an org file and print what it declares |
+
+## tumult roi
+
+`tumult roi export <FILE>` reads an org file with the parser of the daemon
+and writes its functions as template B_06.01 of the register of
+information: the CSV file `b_06.01.csv` of an EBA report package. It
+opens no lake. When the authority would reject the file, such as for a
+function with no `roi_code`, the command lists every fault, writes
+nothing and exits `1`. A rounded RTO or RPO and a function never assessed
+are warnings on stderr. See
+[DORA score](dora-score.md#export-template-b_0601).
+
+| Subcommand | Flags (default) | What it does |
+|---|---|---|
+| `export <FILE>` | `--lei <LEI>`, `--out <OUT>` (stdout) | Write B_06.01 of the org file, for one legal entity or for all |
+
+```bash
+tumult roi export org.yaml --out b_06.01.csv
+```
 
 ## tumult autopilot
 
