@@ -110,6 +110,29 @@ pub fn unknown_retests(inputs: &Inputs) -> Vec<(&Function, &'static str)> {
     out
 }
 
+/// The open re-test, of those in `open`, that a DR test of `target` in
+/// `environment` answers: of a row that a `dr` test counts for, of a
+/// function behind the target ([`functions_of`]), and asked in that
+/// environment or in none. Of several, the one due first. `None` when no
+/// change asks for a DR test of the target.
+#[must_use]
+pub fn dr_retest<'r, 'a>(
+    open: &'r [OpenRetest<'a>],
+    inputs: &Inputs,
+    target: &str,
+    environment: Option<&str>,
+) -> Option<&'r OpenRetest<'a>> {
+    let behind: Vec<&str> = functions_of(inputs, target)
+        .into_iter()
+        .map(|i| inputs.functions[i].id.as_str())
+        .collect();
+    open.iter()
+        .filter(|o| o.kinds.contains(&"dr"))
+        .filter(|o| behind.contains(&o.function.id.as_str()))
+        .filter(|o| o.retest.environment.is_none() || o.retest.environment == environment)
+        .min_by_key(|o| o.retest.due_at_ns)
+}
+
 /// Whether a piece of evidence is about `target`: a run against it, or a
 /// record of it.
 fn about(evidence: &Evidence, target: &str) -> bool {
@@ -444,6 +467,119 @@ mod tests {
         assert_eq!(functions_of(&inputs, "ledger"), [3]);
         assert_eq!(functions_of(&inputs, "fx"), [0, 1, 2]);
         assert!(functions_of(&inputs, "nobody").is_empty());
+    }
+
+    /// A passed dr run against payments-db in prod on 2026-10-15, before
+    /// every change, bound to the critical and the important function.
+    fn db_run() -> Evidence {
+        Evidence {
+            system: Some("payments-db".into()),
+            env: Some("prod".into()),
+            functions: vec!["cif-0042".into(), "cif-0017".into()],
+            ..Evidence::run("run-db", "cif-0042", "dr", ns("2026-10-15"))
+        }
+    }
+
+    /// (function, row, environment) of the re-test a DR test of `target`
+    /// in `environment` answers.
+    fn dr_of<'o>(
+        open: &'o [OpenRetest<'_>],
+        inputs: &Inputs,
+        target: &str,
+        environment: Option<&str>,
+    ) -> Option<(&'o str, &'o str, Option<&'o str>)> {
+        dr_retest(open, inputs, target, environment).map(|o| {
+            (
+                o.function.id.as_str(),
+                o.requirement.id,
+                o.retest.environment,
+            )
+        })
+    }
+
+    #[test]
+    fn a_dr_target_takes_the_open_retest_of_a_function_behind_it_in_its_environment() {
+        let params = HouseParams::default();
+        let ccp = EntityProfile::parse("full", &["ccp".to_string()]).unwrap();
+        let mut inputs = inputs(ccp);
+        inputs.evidence = vec![db_run()];
+        inputs.changes.list = vec![
+            bump("prod", "1.5.0", "2026-11-01"),
+            bump("staging", "1.5.0", "2026-10-01"),
+        ];
+        let open = open_retests(&Ctx::new(&inputs, &params));
+
+        assert_eq!(
+            dr_of(&open, &inputs, "payments-db", Some("prod")),
+            Some(("cif-0042", CHANGE_ROW, Some("prod"))),
+            "the first function its run binds"
+        );
+        assert_eq!(
+            dr_of(&open, &inputs, "payments-db", Some("staging")),
+            Some(("cif-0042", CHANGE_ROW, Some("staging")))
+        );
+        assert_eq!(dr_of(&open, &inputs, "payments-db", Some("dev")), None);
+        assert_eq!(
+            dr_of(&open, &inputs, "payments-db", None),
+            None,
+            "a test that names no environment answers no change in prod"
+        );
+        assert_eq!(dr_of(&open, &inputs, "ledger", Some("prod")), None);
+
+        inputs
+            .evidence
+            .push(run_on("run-dr", "dr", "prod", "1.5.0", "2026-11-02"));
+        let open = open_retests(&Ctx::new(&inputs, &params));
+        assert!(
+            !open.is_empty()
+                && summary(&open)
+                    .iter()
+                    .all(|(_, row, _, _)| *row == STRESS_ROW),
+            "only the stress row is open"
+        );
+
+        assert_eq!(
+            dr_of(&open, &inputs, "payments-db", Some("prod")),
+            None,
+            "the stress row asks for a performance or a chaos test"
+        );
+    }
+
+    #[test]
+    fn a_dr_target_takes_the_retest_due_first_and_one_that_names_no_environment() {
+        let params = HouseParams::default();
+        let mut inputs = inputs(EntityProfile::full());
+        inputs.evidence = vec![db_run()];
+        inputs.changes.list = vec![
+            Change {
+                functions: vec!["cif-0042".into()],
+                ..bump("prod", "1.5.0", "2026-11-05")
+            },
+            Change {
+                functions: vec!["cif-0017".into()],
+                ..bump("prod", "1.6.0", "2026-11-01")
+            },
+        ];
+        let open = open_retests(&Ctx::new(&inputs, &params));
+
+        assert_eq!(
+            dr_of(&open, &inputs, "payments-db", Some("prod")),
+            Some(("cif-0017", CHANGE_ROW, Some("prod"))),
+            "due on 2026-12-01, before the re-test of cif-0042"
+        );
+
+        inputs.changes.list = vec![Change {
+            environment: None,
+            origin: ChangeOrigin::Declared,
+            functions: vec!["cif-0042".into()],
+            ..bump("prod", "1.5.0", "2026-11-05")
+        }];
+        let open = open_retests(&Ctx::new(&inputs, &params));
+
+        assert_eq!(
+            dr_of(&open, &inputs, "payments-db", Some("dev")),
+            Some(("cif-0042", CHANGE_ROW, None))
+        );
     }
 
     #[test]
