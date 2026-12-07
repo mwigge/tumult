@@ -1077,8 +1077,10 @@ mod tests {
         // bank holds no record that cites them, so 8(1) is a gap on every
         // function and the five attestation rows are unknown. With four
         // attestation rows, before Art. 8(5), it was 0.13 and 0.88. 0.15
-        // before RTS 2024/1774 Art. 9, a known row more.
-        assert_eq!(round2(portfolio.unknown), 0.14);
+        // before RTS 2024/1774 Art. 9, a known row more. 0.14 before the
+        // row of Art. 11(6)(a) on substantive changes: no service of the
+        // bank reports a version, so that row is unknown.
+        assert_eq!(round2(portfolio.unknown), 0.16);
         // 0.96 before RTS 2024/1774 Art. 26: the bank tags no test with a
         // plan scenario, so the row is a gap on each critical or important
         // function. 0.87 before Art. 9: no run of the bank carries a load,
@@ -1093,8 +1095,9 @@ mod tests {
         let matrix = Matrix::build(&inputs, &params);
         let report = status::report(&matrix, None);
 
-        // 41 before Art. 8(5), 42 before RTS 2024/1774 Art. 9.
-        assert_eq!(report.rows.len(), 43, "applicable rows");
+        // 41 before Art. 8(5), 42 before RTS 2024/1774 Art. 9, 43 before
+        // the row of Art. 11(6)(a) on substantive changes.
+        assert_eq!(report.rows.len(), 44, "applicable rows");
         let gaps: Vec<&str> = report
             .rows
             .iter()
@@ -1129,6 +1132,7 @@ mod tests {
                 "dora.art8.5",
                 "dora.art8.6",
                 "dora.art8.7",
+                "dora.art11.6.a.change",
                 "dora.art24.4"
             ]
         );
@@ -1157,7 +1161,7 @@ mod tests {
         assert!((operating / total - 13.0 / 15.0).abs() < 1e-9);
 
         let portfolio = matrix.portfolio(None);
-        assert_eq!(round2(portfolio.unknown), 0.14);
+        assert_eq!(round2(portfolio.unknown), 0.16);
         assert_eq!(round2(portfolio.coverage.unwrap()), 0.86);
     }
 

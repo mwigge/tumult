@@ -1,8 +1,9 @@
 //! The incidents a financial entity imports (schema v30, DORA gap G8):
 //! each import of a file of `tumult.incidents/v1`, each report of an
-//! incident as a version, and the links of each incident. Nothing is
-//! changed or deleted. An import that brings a version or a link the lake
-//! keeps already adds nothing for it, so an import can be sent again.
+//! incident as a version, and the links of each incident. No import or
+//! version is changed or deleted. A person may add a link to a kept
+//! incident or remove one. An import that brings a version or a link the
+//! lake keeps already adds nothing for it, so an import can be sent again.
 
 use chrono::NaiveDate;
 use duckdb::params;
@@ -45,6 +46,17 @@ pub enum IncidentOutcome {
     Updated,
     /// The lake kept every version and link of the incident already.
     Duplicate,
+}
+
+/// What a person's change of a link of an incident did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkChange {
+    /// The lake keeps no version of the incident: nothing changed.
+    NoIncident,
+    /// The link was added, or removed.
+    Changed,
+    /// The lake kept the link already, or kept no such link to remove.
+    Unchanged,
 }
 
 /// One incident of an import and what the import did with it.
@@ -164,22 +176,75 @@ impl Writer {
         incident: &Incident,
     ) -> Result<ImportedIncident, StoreError> {
         let reference = incident.reference.as_str();
-        let known: bool = self.conn.query_row(
-            sql::incidents::INCIDENT_KEPT,
-            params![lei, reference],
-            |row| row.get(0),
-        )?;
+        let known = self.incident_kept(lei, reference)?;
         let mut added = false;
         for report in &incident.reports {
             added |= self.put_version(import, lei, reference, report)?;
         }
         for (kind, target) in incident.links.iter() {
-            added |= self.put_link(import, lei, reference, kind, target)?;
+            let link = IncidentLink {
+                reference: reference.to_string(),
+                kind,
+                target: target.to_string(),
+                added_by: import.imported_by.clone(),
+                added_at_ns: import.imported_at_ns,
+                import_id: Some(import.import_id.clone()),
+            };
+            added |= self.put_link(lei, &link)?;
         }
         Ok(ImportedIncident {
             reference: reference.to_string(),
             outcome: outcome(known, added),
         })
+    }
+
+    /// Whether the lake keeps a version of the incident `reference` of
+    /// `lei`.
+    fn incident_kept(&self, lei: &str, reference: &str) -> Result<bool, StoreError> {
+        let kept = self.conn.query_row(
+            sql::incidents::INCIDENT_KEPT,
+            params![lei, reference],
+            |row| row.get(0),
+        )?;
+        Ok(kept)
+    }
+
+    /// Add `link`, which a person gives, to the kept incident of `lei` it
+    /// names, unless the lake keeps that link already.
+    ///
+    /// # Errors
+    /// Returns an error if a statement fails.
+    pub fn add_incident_link(
+        &self,
+        lei: &str,
+        link: &IncidentLink,
+    ) -> Result<LinkChange, StoreError> {
+        if !self.incident_kept(lei, &link.reference)? {
+            return Ok(LinkChange::NoIncident);
+        }
+        Ok(link_change(self.put_link(lei, link)?))
+    }
+
+    /// Remove the link of the kept incident `reference` of `lei` to
+    /// `target`, of the kind `kind`.
+    ///
+    /// # Errors
+    /// Returns an error if a statement fails.
+    pub fn remove_incident_link(
+        &self,
+        lei: &str,
+        reference: &str,
+        kind: LinkKind,
+        target: &str,
+    ) -> Result<LinkChange, StoreError> {
+        if !self.incident_kept(lei, reference)? {
+            return Ok(LinkChange::NoIncident);
+        }
+        let removed = self.conn.execute(
+            sql::incidents::DELETE_LINK,
+            params![lei, reference, kind.as_str(), target],
+        )?;
+        Ok(link_change(removed > 0))
     }
 
     /// Keep `report` as a version, unless the lake keeps it already.
@@ -220,19 +285,13 @@ impl Writer {
         Ok(true)
     }
 
-    /// Keep a link, unless the lake keeps it already. Returns whether it
-    /// was added.
-    fn put_link(
-        &self,
-        import: &IncidentImport,
-        lei: &str,
-        reference: &str,
-        kind: LinkKind,
-        target: &str,
-    ) -> Result<bool, StoreError> {
+    /// Keep a link of an incident of `lei`, unless the lake keeps it
+    /// already. Returns whether it was added.
+    fn put_link(&self, lei: &str, link: &IncidentLink) -> Result<bool, StoreError> {
+        let kind = link.kind.as_str();
         let kept: bool = self.conn.query_row(
             sql::incidents::LINK_KEPT,
-            params![lei, reference, kind.as_str(), target],
+            params![lei, link.reference, kind, link.target],
             |row| row.get(0),
         )?;
         if kept {
@@ -242,12 +301,12 @@ impl Writer {
             sql::incidents::INSERT_LINK,
             params![
                 lei,
-                reference,
-                kind.as_str(),
-                target,
-                import.imported_by,
-                import.imported_at_ns,
-                import.import_id
+                link.reference,
+                kind,
+                link.target,
+                link.added_by,
+                link.added_at_ns,
+                link.import_id
             ],
         )?;
         Ok(true)
@@ -264,6 +323,15 @@ fn outcome(known: bool, added: bool) -> IncidentOutcome {
         return IncidentOutcome::Updated;
     }
     IncidentOutcome::Duplicate
+}
+
+/// What a change of a link of a kept incident did, as it changed a row or
+/// not.
+fn link_change(changed: bool) -> LinkChange {
+    if changed {
+        return LinkChange::Changed;
+    }
+    LinkChange::Unchanged
 }
 
 /// A row of `incident_imports` as the lake gives it.

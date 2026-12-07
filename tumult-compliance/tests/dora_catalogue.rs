@@ -199,7 +199,7 @@ fn the_json_catalogue_holds_every_row_once_with_its_links_to_the_law() {
     let ids: Vec<&str> = doc.requirements.iter().map(|r| r.id.as_str()).collect();
     assert_eq!(ids, registry_ids());
     for (row, entry) in REQUIREMENTS.iter().zip(&doc.requirements) {
-        let law = LawRef::parse(row.id).expect("a reference");
+        let law = LawRef::parse(row.law_reference()).expect("a reference");
         assert_eq!(entry.act, law.act().key, "{}", row.id);
         assert_eq!(entry.article, row.article, "{}", row.id);
         assert_eq!(entry.cite, row.cite, "{}", row.id);
@@ -344,6 +344,15 @@ fn the_json_catalogue_writes_each_selector_with_its_parameters() {
     );
     assert_eq!(selector("dora.art5.2"), json!({"kind": "attestation"}));
     assert_eq!(selector("rts1774.art26"), json!({"kind": "scenarios"}));
+    assert_eq!(selector("rts1774.art9"), json!({"kind": "load"}));
+    assert_eq!(
+        selector("dora.art11.6.a.change"),
+        json!({"kind": "after_change", "kinds": ["dr", "chaos"]})
+    );
+    assert_eq!(
+        selector("rts1774.art17.2"),
+        json!({"kind": "after_change", "kinds": ["performance", "chaos"]})
+    );
 }
 
 #[test]
@@ -396,7 +405,7 @@ fn the_oscal_catalog_holds_every_row_once_as_a_control_that_links_the_law() {
     assert_eq!(found, want, "each row once");
     for (position, row) in REQUIREMENTS.iter().enumerate() {
         let control = control(&doc, row.id);
-        let law = LawRef::parse(row.id).expect("a reference");
+        let law = LawRef::parse(row.law_reference()).expect("a reference");
         assert_eq!(control.title, row.title, "{}", row.id);
         assert_eq!(prop(&control.props, None, "label"), Some(row.cite));
         let sort_id = format!("{:03}", position + 1);
@@ -484,6 +493,9 @@ fn a_row_with_tested_evidence_is_assessed_by_test_and_a_record_by_examine() {
         "dora.art28.8",
         "dora.art25.3",
         "rts1774.art26",
+        "rts1774.art9",
+        "dora.art11.6.a.change",
+        "rts1774.art17.2",
     ] {
         assert_eq!(method(id).as_deref(), Some("TEST"), "{id}");
     }
@@ -639,6 +651,7 @@ fn the_catalog_groups_dora_by_article_and_the_rts_rows_by_their_act() {
         ids,
         [
             "rts1774.art9",
+            "rts1774.art17.2",
             "rts1774.art25",
             "rts1774.art26",
             "rts1774.art39",

@@ -31,7 +31,9 @@ flowchart LR
   `operator`, `approver`, `admin`. A higher role may do all a lower one
   may. See [Roles and sign-in](../architecture/runs-and-approvals.md#roles-and-sign-in).
 - **Environment scopes.** A user with scopes sees and starts only runs and
-  telemetry of those environments.
+  telemetry of those environments. Some routes are for every environment at
+  once, such as the users, the org file and the incidents. A user with
+  scopes gets a 403 there.
 - **Bodies** are JSON, except where this page says other. A body field the
   route does not know is refused where the route says so.
 - **Errors** have one shape, `{"error": "<reason>"}`. The status codes are
@@ -136,11 +138,33 @@ The web pages that use a route are in the
 | `POST /api/risks/{id}/recommend` | operator | Turn a finding into a registered experiment and an autopilot candidate. |
 | `GET /api/posture` | viewer | The resilience score, the risk summary and the top findings. Query: `env`. |
 | `GET /api/dr` | viewer | The DR register and the DR tests. See [Disaster recovery](kronika-pages.md#disaster-recovery). |
+| `GET /api/changes` | viewer | The recorded changes of services, newest first. Query: `service`, `environment`, `from`, `to` (unix nanoseconds, both included), `limit` (100, at most 1000). `truncated` says more match. |
+| `POST /api/changes` | operator | Record a change of a service, such as a new version deployed. See [`tumult change`](../guides/cli-reference.md#tumult-change). |
 | `GET /api/dora` | viewer | The DORA score. See [DORA score](../guides/dora-score.md#the-api). |
 | `GET /api/dora/{article}` | viewer | The evidence rows behind one article. |
 | `GET /api/maturity` | viewer | The maturity level, its pillars and gates. |
 | `GET /api/roi/b_06.01.csv` | viewer | The functions of the org file as template B_06.01 of the register of information, as CSV. Query: `lei`. A register the authority would reject is a 409 with the list of `faults`. Not for a user with environment scopes. See [Export template B_06.01](../guides/dora-score.md#export-template-b_0601). |
 | `POST /api/org` | admin | Check an org file and put it in force at once. The body is the YAML file. The answer has the counts and the `warnings` of the check. |
+
+### Incidents
+
+The major ICT-related incidents of a legal entity, from the reports it sent
+to its authority. The file formats are in
+[Incident files](../schemas/incidents.md).
+
+| Route | Role | What it does |
+|---|---|---|
+| `POST /api/incidents/import` | operator | Import a file of incident reports. The answer says per incident `created`, `updated` or `duplicate`. |
+| `GET /api/incidents` | viewer | The incidents of a legal entity, each as its newest reports give it, with its links. Query: `lei`, by default the first legal entity of the register. |
+| `GET /api/incidents/{lei}/{ref}` | viewer | One incident with its `history`: each report, in the order it was sent. |
+| `POST /api/incidents/{lei}/{ref}/links` | operator | Link an incident to a function, service, workload or test. |
+| `DELETE /api/incidents/{lei}/{ref}/links` | operator | Remove a link. Query: `kind`, `target`. |
+
+The text of an incident is for the operator role and up: every field and
+record, with `"view": "full"`. A viewer gets the ids, stages, dates and
+links, with `"view": "outline"`. An incident the lake does not keep is a
+404. The legal entity of an import must be in `legal_entities` of the org
+file. Else the import is a 400 and nothing is stored.
 
 ### Performance and authoring
 
@@ -266,15 +290,18 @@ the quorum and when no approval can release a run.
 | `POST /api/manual/plans` | The plan, as in [the plan body](../guides/cli-reference.md#the-plan-body) |
 | `PATCH /api/manual/plans/{id}` | The fields of the plan to change |
 | `POST /api/manual/plans/{id}/cancel` | `{"by"?, "reason"?}` |
+| `POST /api/incidents/import` | The file as `application/octet-stream`, at most 4 MiB. A larger one is a 413. Query: `format` (`tumult`, `fi-se-v2` or `cssf-dictir-v1`) and `link=<kind>=<target>`, once per link. For a report to an authority also `lei` (once per affected entity, one import each), `reference` (field 2.1) and `submitted_at` (RFC 3339). |
+| `POST /api/incidents/{lei}/{ref}/links` | `{"kind", "target"}`. The kind is `function`, `service`, `workload` or `test`. Any other field is a 422. |
 | `POST /api/risks/{id}/suppress` | `{"reason", "expires_in_days"?}` |
 | `POST /api/risks/{id}/recommend` | none. The answer holds the experiment it registered and, when the daemon has an autopilot policy, the decision of the gate. A finding no experiment fits is a 422. |
+| `POST /api/changes` | `{"service", "version", "source", "environment"?, "previous_version"?, "changed_at_ns"?, "reference"?, "substantive"?, "by"?}`. `source` is `ci`, `deploy`, `manual` or `webhook`. `changed_at_ns` is when the change went live, the time of the request by default. `substantive` is `true` or `false`; left out, the house rule decides. Any other field is a 422. The answer is the stored change with its `id`, `recorded_by` and `recorded_at_ns`. |
 | `POST /api/reports/v2/generate` | `{"type", ...}`. The fields of each type are in [Reports](kronika-pages.md#reports). |
 | `POST /api/webhooks` | `{"name", "url", "events"?}`. An empty `events` sends every event. |
 | `POST /api/webhooks/{id}/enable` | `{"enabled": true}` or `false` |
 
-While the daemon has no user, the writes of manual records and risks name
-who acts: `by`, `reviewer`, `added_by`, or `actor` on a suppress. With
-users, the user of the token acts.
+While the daemon has no user, the writes of manual records, risks and
+changes name who acts: `by`, `reviewer`, `added_by`, or `actor` on a
+suppress. With users, the user of the token acts.
 
 ## What a webhook sends
 

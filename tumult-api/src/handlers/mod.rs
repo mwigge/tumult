@@ -1,5 +1,6 @@
 //! HTTP handlers for the read-only query API, one module per domain.
 
+pub(crate) mod changes;
 pub mod conformance;
 pub mod dora;
 pub mod dr;
@@ -7,6 +8,7 @@ pub mod entities;
 pub(crate) mod evidence;
 pub mod experiments;
 pub mod gate;
+pub mod incidents;
 pub mod logs;
 pub mod metrics;
 pub(crate) mod org;

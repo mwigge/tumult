@@ -1,0 +1,345 @@
+//! `tumult change` against a real daemon API on loopback: the router of
+//! the daemon over a lake in a temp dir, with its single writer. The
+//! commands run as the real `tumult` binary.
+
+use std::path::Path;
+use std::process::{Command, Output};
+use std::sync::Arc;
+
+use serde_json::{json, Value};
+use tumult_lake::Store;
+
+/// The daemon of a test: its API on a loopback port, over a lake of its own.
+struct Daemon {
+    base: String,
+    dir: tempfile::TempDir,
+    ingest: tumult_ingest::IngestWriter,
+    runtime: tokio::runtime::Runtime,
+}
+
+impl Daemon {
+    fn start() -> Self {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let db_path = dir.path().join("lake.duckdb");
+        Store::open(&db_path).expect("a new lake");
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .expect("a runtime");
+        let (base, ingest) = runtime.block_on(serve(dir.path(), db_path));
+        Self {
+            base,
+            dir,
+            ingest,
+            runtime,
+        }
+    }
+
+    /// `tumult` with `args` against this daemon, with a home of its own,
+    /// sending `token` when there is one.
+    fn tumult_as(&self, token: Option<&str>, args: &[&str]) -> Output {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_tumult"));
+        command
+            .args(args)
+            .current_dir(self.dir.path())
+            .env("HOME", self.dir.path())
+            .env("TUMULT_LAKE_PATH", self.dir.path().join("cli-lake.duckdb"))
+            .env("TUMULT_DAEMON_URL", &self.base)
+            .env_remove("TUMULT_DAEMON_TOKEN")
+            .env_remove("RUST_LOG")
+            .env_remove("TUMULT_LOG_FORMAT")
+            .env_remove("OTEL_EXPORTER_OTLP_ENDPOINT");
+        if let Some(token) = token {
+            command.env("TUMULT_DAEMON_TOKEN", token);
+        }
+        command.output().expect("run tumult")
+    }
+
+    fn tumult(&self, args: &[&str]) -> Output {
+        self.tumult_as(None, args)
+    }
+
+    /// A user with `role` and a `kro_` token for it; the token.
+    fn user_with_token(&self, username: &str, role: &str) -> String {
+        let user = tumult_lake::UserRow {
+            id: format!("u-{username}"),
+            username: username.into(),
+            password_hash: tumult_auth::hash_password("a long test password").expect("a hash"),
+            role: role.into(),
+            must_change: false,
+            disabled: false,
+            created_at_ns: now_ns(),
+        };
+        let token = tumult_auth::new_token();
+        let row = tumult_lake::TokenRow {
+            id: format!("t-{username}"),
+            user_id: user.id.clone(),
+            name: username.into(),
+            token_hash: tumult_auth::sha256_hex(&token),
+            created_at_ns: now_ns(),
+            last_used_at_ns: None,
+            revoked: false,
+            expires_at_ns: None,
+        };
+        self.runtime
+            .block_on(
+                self.ingest
+                    .write(tumult_ingest::Batch::Exec(Box::new(move |w| {
+                        w.create_user(&user).map_err(|e| e.to_string())?;
+                        w.create_token(&row).map_err(|e| e.to_string())
+                    }))),
+            )
+            .expect("a write");
+        token
+    }
+}
+
+/// Serve the daemon API over the lake at `db_path`; its base URL and its
+/// single writer.
+async fn serve(dir: &Path, db_path: std::path::PathBuf) -> (String, tumult_ingest::IngestWriter) {
+    let ingest =
+        tumult_ingest::IngestWriter::spawn(Store::at(&db_path).writer().expect("a writer"), 16).0;
+    let reports = dir.join("reports");
+    std::fs::create_dir_all(&reports).expect("reports dir");
+    let metrics = Path::new(env!("CARGO_MANIFEST_DIR")).join("../metrics");
+    // No model is asked anything here: a closed port stands in for one.
+    let llm = Arc::new(tumult_intelligence::llm::OpenAiCompatClient::new(
+        "http://127.0.0.1:1".into(),
+        None,
+        "test-model".into(),
+    ));
+    let state = tumult_api::ApiState::new(
+        db_path,
+        metrics,
+        reports,
+        llm,
+        tumult_compliance::OrgTree::empty(),
+        Some(ingest.clone()),
+        None,
+        None,
+        false,
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("a loopback port");
+    let addr = listener.local_addr().expect("an address");
+    tokio::spawn(async move {
+        axum::serve(listener, tumult_api::router(state))
+            .await
+            .expect("the API serves");
+    });
+    (format!("http://{addr}"), ingest)
+}
+
+fn now_ns() -> i64 {
+    chrono::Utc::now()
+        .timestamp_nanos_opt()
+        .expect("a time in range")
+}
+
+fn stdout(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+fn stderr(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+/// Assert that `output` is a success and give its stdout.
+fn ok(output: &Output) -> String {
+    assert!(
+        output.status.success(),
+        "exit {:?}\nstdout: {}\nstderr: {}",
+        output.status.code(),
+        stdout(output),
+        stderr(output)
+    );
+    stdout(output)
+}
+
+fn json_of(output: &Output) -> Value {
+    let text = ok(output);
+    serde_json::from_str(&text).unwrap_or_else(|e| panic!("not JSON ({e}): {text}"))
+}
+
+/// Assert that `output` failed with exit code 1; its stderr.
+fn refused(output: &Output) -> String {
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "stdout: {}\nstderr: {}",
+        stdout(output),
+        stderr(output)
+    );
+    stderr(output)
+}
+
+/// 2026-11-18T11:06:40Z.
+const T0: i64 = 1_795_000_000_000_000_000;
+
+#[test]
+fn a_change_recorded_from_the_command_line_is_listed_by_it() {
+    let daemon = Daemon::start();
+
+    let stored = json_of(&daemon.tumult(&[
+        "change",
+        "record",
+        "--service",
+        "payments-api",
+        "--service-version",
+        "1.5.0",
+        "--previous-version",
+        "1.4.2",
+        "--env",
+        "prod",
+        "--at",
+        "2026-11-18T11:06:40Z",
+        "--source",
+        "ci",
+        "--reference",
+        "abc123",
+        "--substantive",
+        "false",
+        "--by",
+        "release-bot",
+        "--json",
+    ]));
+    let other = ok(&daemon.tumult(&[
+        "change",
+        "record",
+        "--service",
+        "ledger",
+        "--service-version",
+        "7",
+        "--by",
+        "alice",
+    ]));
+
+    let id = stored["id"].as_str().expect("an id");
+    assert_eq!(
+        stored,
+        json!({
+            "id": id,
+            "service": "payments-api",
+            "environment": "prod",
+            "version": "1.5.0",
+            "previous_version": "1.4.2",
+            "changed_at_ns": T0,
+            "source": "ci",
+            "reference": "abc123",
+            "substantive": false,
+            "recorded_by": "release-bot",
+            "recorded_at_ns": stored["recorded_at_ns"],
+        })
+    );
+    assert!(
+        other.starts_with("recorded change ") && other.ends_with(": ledger 7\n"),
+        "{other}"
+    );
+    let listed = json_of(&daemon.tumult(&[
+        "change",
+        "list",
+        "--service",
+        "payments-api",
+        "--env",
+        "prod",
+        "--from",
+        "2026-11-18",
+        "--to",
+        "2026-11-18",
+        "--json",
+    ]));
+    assert_eq!(
+        listed,
+        json!({"changes": [stored], "count": 1, "truncated": false})
+    );
+    let text = ok(&daemon.tumult(&["change", "list"]));
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 3, "{text}");
+    assert_eq!(lines[0], "2 changes");
+    assert!(
+        lines[1].ends_with("  ledger  7  -  manual  -  substantive: -  by alice"),
+        "{text}"
+    );
+    assert_eq!(
+        lines[2],
+        "2026-11-18T11:06:40Z  payments-api  1.4.2 -> 1.5.0  prod  ci  abc123  \
+         substantive: no  by release-bot"
+    );
+    let first = ok(&daemon.tumult(&["change", "list", "--limit", "1"]));
+    assert!(
+        first.starts_with("1 change\n")
+            && first.contains("  ledger  ")
+            && first.ends_with("more changes match: narrow the filter or raise --limit\n"),
+        "{first}"
+    );
+    let none = ok(&daemon.tumult(&["change", "list", "--service", "nothing"]));
+    assert_eq!(none, "no recorded changes\n");
+}
+
+#[test]
+fn a_change_the_daemon_refuses_exits_1_with_what_it_said() {
+    let daemon = Daemon::start();
+    let record = |extra: &[&str]| {
+        let mut args = vec![
+            "change",
+            "record",
+            "--service",
+            "payments-api",
+            "--service-version",
+            "1.5.0",
+        ];
+        args.extend_from_slice(extra);
+        daemon.tumult(&args)
+    };
+
+    let no_one = refused(&record(&[]));
+    assert!(no_one.contains("'by' must not be empty"), "{no_one}");
+    assert!(
+        no_one.contains("name who acts with --by <NAME>"),
+        "{no_one}"
+    );
+    let future = refused(&record(&["--by", "alice", "--at", "2200-01-01"]));
+    assert!(
+        future.contains("changed_at_ns must lie between 2000-01-01"),
+        "{future}"
+    );
+    let unreadable = refused(&record(&["--by", "alice", "--at", "soon"]));
+    assert!(unreadable.contains("'soon'"), "{unreadable}");
+    let unknown = record(&["--by", "alice", "--source", "cron"]);
+    assert_eq!(unknown.status.code(), Some(2), "{}", stderr(&unknown));
+    assert!(
+        stderr(&unknown).contains("[possible values: ci, deploy, manual, webhook]"),
+        "{}",
+        stderr(&unknown)
+    );
+    let listed = json_of(&daemon.tumult(&["change", "list", "--json"]));
+    assert_eq!(listed["changes"], json!([]));
+}
+
+#[test]
+fn with_auth_on_the_user_of_the_token_records_the_change() {
+    let daemon = Daemon::start();
+    let operator = daemon.user_with_token("deployer", "operator");
+    let viewer = daemon.user_with_token("auditor", "viewer");
+    let args = [
+        "change",
+        "record",
+        "--service",
+        "payments-api",
+        "--service-version",
+        "1.5.0",
+        "--env",
+        "prod",
+        "--json",
+    ];
+
+    let denied = refused(&daemon.tumult_as(Some(&viewer), &args));
+    let stored = json_of(&daemon.tumult_as(Some(&operator), &args));
+
+    assert!(denied.contains("403"), "{denied}");
+    assert_eq!(stored["recorded_by"], "deployer");
+    let listed = json_of(&daemon.tumult_as(Some(&viewer), &["change", "list", "--json"]));
+    assert_eq!(listed["changes"], json!([stored]));
+}
