@@ -1593,7 +1593,7 @@ mod tests {
         };
         Loaded {
             entities: vec![entity.clone()],
-            feeds: super::super::loader::feed_states(&entity),
+            feeds: super::super::loader::feed_states(&entity, &inputs.incidents),
             entity,
             register: Vec::new(),
             profile_overridden: false,
@@ -1958,10 +1958,14 @@ functions:
         let doc = dora_of(firm_b(), DoraBy::Entity);
         let feeds = doc["feeds"].as_array().expect("feeds");
         assert_eq!(feeds.len(), 5);
+        // The firm imported a file with no incident: the feed is connected.
         assert_eq!(feeds[0]["name"], "incident");
         assert_eq!(feeds[0]["declared"], false);
-        assert_eq!(feeds[0]["connected"], false);
-        assert!(feeds[0]["reason"]
+        assert_eq!(feeds[0]["connected"], true);
+        assert_eq!(feeds[0]["reason"], Value::Null);
+        assert_eq!(feeds[1]["name"], "slo");
+        assert_eq!(feeds[1]["connected"], false);
+        assert!(feeds[1]["reason"]
             .as_str()
             .unwrap()
             .contains("no ingest path"));
