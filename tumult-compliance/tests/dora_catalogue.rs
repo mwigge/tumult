@@ -167,7 +167,11 @@ fn the_vendored_oscal_schemas_have_the_digests_their_readme_records() {
         .collect();
     assert_eq!(
         rows.iter().map(|(file, _)| *file).collect::<Vec<_>>(),
-        ["oscal_catalog_schema.json", "oscal_profile_schema.json"]
+        [
+            "oscal_catalog_schema.json",
+            "oscal_profile_schema.json",
+            "oscal_assessment-results_schema.json"
+        ]
     );
     for (file, digest) in rows {
         let bytes = std::fs::read(dir.join(file)).expect("the vendored schema");
