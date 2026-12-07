@@ -160,6 +160,12 @@
 //!   template `B_06.01` of the register of information, a CSV file in the
 //!   EBA format. A register the authority would reject is 409 with the
 //!   list of `faults` to fix. Viewer, with no environment scopes.
+//! * `POST /api/roi/imports?name=&lei=`: the register of information an
+//!   entity files, as an EBA report package (zip) or one table file, at
+//!   most 64 MiB, read with guards and kept on the single writer; the same
+//!   file again is a `duplicate` (Operator). `GET /api/roi/imports?lei=`
+//!   lists the imports with their ids, dates and counts (Viewer). No
+//!   environment scopes (the `handlers::roi` module).
 //! * `GET /api/otel/conformance?range=&env=` — per service, which naming
 //!   contract attributes every span in the window carried (target columns,
 //!   ICT spine), the resulting level (`none|target|spine`) and what is
@@ -259,6 +265,7 @@ pub mod webhooks;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use axum::extract::DefaultBodyLimit;
 use axum::routing::{get, post};
 use axum::Router;
 
@@ -654,6 +661,12 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/dora/{article}", get(handlers::dora::article))
         .route("/api/maturity", get(handlers::dora::maturity))
         .route("/api/roi/b_06.01.csv", get(handlers::roi::b_06_01))
+        .route(
+            "/api/roi/imports",
+            get(handlers::roi::imports)
+                .post(handlers::roi::import)
+                .layer(DefaultBodyLimit::max(handlers::roi::IMPORT_MAX_BYTES)),
+        )
         .route("/api/perf/{target}", get(handlers::perf::perf))
         .route("/api/perf/{target}/version", get(handlers::perf::version))
         .route("/api/perf/{target}/verdicts", post(handlers::perf::store))
