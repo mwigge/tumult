@@ -232,11 +232,11 @@ fn function_scope(loaded: &Loaded, id: &str) -> Scope {
 }
 
 /// The value of S to one decimal, or a panic when it has none.
-fn value_of(pillar: &Pillar) -> f64 {
+fn value_of(pillar: &Pillar) -> String {
     let value = pillar
         .value()
         .unwrap_or_else(|| panic!("S has no value: {pillar:?}"));
-    (value * 10.0).round() / 10.0
+    format!("{value:.1}")
 }
 
 #[test]
@@ -335,11 +335,11 @@ fn a_met_objective_earns_s_and_a_missed_one_none_while_both_alerts_count_for_the
     }
     // S weighs each SLO by its criticality (major, 2) and the tier of its
     // function (critical 3, important 2): 100 x 6 / (6 + 4).
-    assert_eq!(value_of(&pillar_s(&loaded, Scope::Entity)), 60.0);
+    assert_eq!(value_of(&pillar_s(&loaded, Scope::Entity)), "60.0");
     let payments = function_scope(&loaded, "cif-0001");
     let reporting = function_scope(&loaded, "cif-0002");
-    assert_eq!(value_of(&pillar_s(&loaded, payments)), 100.0);
-    assert_eq!(value_of(&pillar_s(&loaded, reporting)), 0.0);
+    assert_eq!(value_of(&pillar_s(&loaded, payments)), "100.0");
+    assert_eq!(value_of(&pillar_s(&loaded, reporting)), "0.0");
 }
 
 #[test]
@@ -349,7 +349,7 @@ fn a_met_objective_with_under_a_quarter_of_its_budget_left_earns_three_quarters(
     lake.active(&Spec::of("payments-availability", "payments-api"), 992);
     let loaded = lake.loaded();
     assert_eq!(read(&loaded)[0].3, Some(true));
-    assert_eq!(value_of(&pillar_s(&loaded, Scope::Entity)), 75.0);
+    assert_eq!(value_of(&pillar_s(&loaded, Scope::Entity)), "75.0");
 }
 
 #[test]
@@ -377,7 +377,7 @@ fn an_slo_without_a_burn_rate_alert_counts_for_s_and_not_for_the_rows() {
             Some("no active SLO serves the function".into())
         )
     );
-    assert_eq!(value_of(&pillar_s(&loaded, Scope::Entity)), 100.0);
+    assert_eq!(value_of(&pillar_s(&loaded, Scope::Entity)), "100.0");
     let reporting = function_scope(&loaded, "cif-0002");
     assert_eq!(
         pillar_s(&loaded, reporting),
@@ -406,12 +406,12 @@ fn a_retired_slo_is_not_counted_and_a_past_view_reads_the_version_then_in_force(
             Some("no active SLO serves the function".into())
         )
     );
-    assert_eq!(value_of(&pillar_s(&today, Scope::Entity)), 100.0);
+    assert_eq!(value_of(&pillar_s(&today, Scope::Entity)), "100.0");
 
     // Two days ago the first version, active, was in force.
     let before = lake.loaded_for(&[], AS_OF - 2 * DAY);
     assert_eq!(read(&before).len(), 2);
-    assert_eq!(value_of(&pillar_s(&before, Scope::Entity)), 60.0);
+    assert_eq!(value_of(&pillar_s(&before, Scope::Entity)), "60.0");
 }
 
 #[test]
@@ -436,13 +436,14 @@ fn an_slo_serves_the_function_it_names_else_the_functions_of_its_service() {
         ]
     );
     for function in ["cif-0001", "cif-0002"] {
-        assert_eq!(slo_rows(&loaded, function).1, 1.0, "{function}");
+        let (state, value, _) = slo_rows(&loaded, function);
+        assert_eq!((state, value), (CellState::Scored, 1.0), "{function}");
     }
     // cif-0001 has only the shared SLO, which missed.
     let payments = function_scope(&loaded, "cif-0001");
-    assert_eq!(value_of(&pillar_s(&loaded, payments)), 0.0);
+    assert_eq!(value_of(&pillar_s(&loaded, payments)), "0.0");
     // The shared SLO weighs as its most critical function, 3.
-    assert_eq!(value_of(&pillar_s(&loaded, Scope::Entity)), 40.0);
+    assert_eq!(value_of(&pillar_s(&loaded, Scope::Entity)), "40.0");
 }
 
 #[test]
