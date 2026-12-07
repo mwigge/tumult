@@ -46,6 +46,8 @@ pub mod journal;
 pub mod report;
 /// Experiment runner — orchestrates the five-phase execution lifecycle.
 pub mod runner;
+/// Service level objectives: the SLO file, its rules and its `OpenSLO` form.
+pub mod slo;
 pub mod spawn;
 /// Bridge for driving async futures from synchronous code.
 pub mod sync_bridge;
