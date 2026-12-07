@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use crate::error::ToolError;
+use crate::tools::run_store::RunStore;
 use crate::tools::StructuredReport;
 
 /// Validate an experiment file. Returns a summary string on success.
@@ -88,25 +89,6 @@ fn parse_rollback_strategy(
     }
 }
 
-/// Outcome of the post-run ingestion step, reported to the client.
-enum IngestionStatus {
-    Ingested,
-    Duplicate,
-    Skipped,
-    Failed(String),
-}
-
-impl std::fmt::Display for IngestionStatus {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Ingested => f.write_str("ingested"),
-            Self::Duplicate => f.write_str("duplicate"),
-            Self::Skipped => f.write_str("skipped"),
-            Self::Failed(e) => write!(f, "failed: {e}"),
-        }
-    }
-}
-
 /// What `tumult_run_experiment` can do about a journal that is already
 /// there.
 const RUN_WAYS_OUT: &str = "pass force: true to replace it, or choose another journal_path";
@@ -135,7 +117,9 @@ pub(super) fn journal_error(
 /// journal encoded as TOON (`format: "toon"`); either is capped at 512 KiB.
 ///
 /// Ingestion failures are reported in `ingestion` rather than failing the
-/// call, matching the CLI's warning-only behavior.
+/// call, matching the CLI's warning-only behavior. When another process,
+/// such as a running tumultd, holds the lake at `store_path`, the journal
+/// goes to the daemon of `TUMULT_DAEMON_URL`, as for `tumult run`.
 ///
 /// # Errors
 ///
@@ -143,7 +127,8 @@ pub(super) fn journal_error(
 /// the rollback strategy or format is invalid, execution fails, or the
 /// journal cannot be encoded or written. A journal already at
 /// `journal_path` is [`ToolError::AlreadyExists`] without `force`, before
-/// anything runs.
+/// anything runs. A lake that another process holds, with no daemon URL
+/// set, is [`ToolError::Store`] before anything runs.
 pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredReport, ToolError> {
     use std::sync::Arc;
     use tumult_core::controls::{ControlRegistry, ProviderControl};
@@ -236,6 +221,9 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
         load_executor: None,
     };
 
+    // One writer per lake, as for `tumult run`: where the journal goes is
+    // decided before the journal is reserved and before any step.
+    let store = RunStore::decide(request.no_ingest, Path::new(request.store_path))?;
     let output = JournalOutput::prepare(
         request.journal_path,
         ExistingJournal::replace_if(request.force),
@@ -251,15 +239,7 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
 
     // Auto-ingest into the persistent analytics store (CLI parity:
     // ingest failures are warnings, not run failures).
-    let ingestion = if request.no_ingest {
-        IngestionStatus::Skipped
-    } else {
-        match ingest_journal(&journal, &experiment, request.store_path) {
-            Ok(true) => IngestionStatus::Ingested,
-            Ok(false) => IngestionStatus::Duplicate,
-            Err(e) => IngestionStatus::Failed(e.to_string()),
-        }
-    };
+    let ingestion = store.store(&journal, &experiment);
 
     let mut structured = serde_json::Map::new();
     structured.insert(
@@ -286,23 +266,6 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
         text: crate::tools::cap_text(text, "full journal persisted at journal_path"),
         structured,
     })
-}
-
-/// Ingest a journal into the persistent `DuckDB` analytics store, as the
-/// CLI's auto-ingest does. Returns `Ok(false)` for duplicates.
-///
-/// The experiment definition is passed through so `ChaosGraph` records the full
-/// `Fault = plugin::function` + `Service` model for this run.
-fn ingest_journal(
-    journal: &tumult_core::types::Journal,
-    experiment: &tumult_core::types::Experiment,
-    store_path: &str,
-) -> Result<bool, ToolError> {
-    let store = tumult_lake::AnalyticsStore::open(Path::new(store_path))
-        .map_err(|e| ToolError::Store(e.to_string()))?;
-    store
-        .ingest_journal_with_experiment(journal, Some(experiment))
-        .map_err(|e| ToolError::Store(e.to_string()))
 }
 
 /// Create an experiment file from the starter template. With `plugin`,
