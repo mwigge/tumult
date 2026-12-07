@@ -74,8 +74,9 @@ ORDER BY
 
 /// The objectives in the order the definition declared them. The verdict
 /// on the RTO says whether the run recovered, and a verdict whose numbers
-/// do not say why it is what it is gives its reason. Their numbers are read
-/// by the rule of the lake for a recovery time.
+/// do not say why it is what it is gives its reason. An objective that
+/// names an SLO gives its id. Their numbers are read by the rule of the
+/// lake for a recovery time.
 fn objectives_sql() -> String {
     format!(
         "\
@@ -88,13 +89,29 @@ SELECT
     {},
     v.criticality,
     v.recovered,
-    v.reason
+    v.reason,
+    v.slo_id
 FROM nfr_verdicts AS v
 WHERE v.experiment_id = $1
 ORDER BY v.rowid",
         tumult_lake::measured_verdict_sql("v")
     )
 }
+
+/// What the run cost each SLO its objectives name, in the order the run
+/// stored them. The RTS 2024/1772 reading is an object, and `null` for a
+/// run that saw no outage.
+const SLOS: &str = "\
+SELECT
+    slo_id,
+    bad_events,
+    budget_burned,
+    downtime_seen_s,
+    projected_downtime_s,
+    CAST(rts_json AS JSON) AS rts
+FROM run_slo_impacts
+WHERE experiment_id = $1
+ORDER BY rowid";
 
 const LOAD: &str = "\
 SELECT
@@ -239,6 +256,7 @@ pub(crate) fn of_run(reader: &Reader, experiment_id: &str) -> Result<Value, Stri
     evidence["steps"] = rows_of_run(reader, STEPS, experiment_id, MAX_ROWS)?.into();
     evidence["objectives"] =
         rows_of_run(reader, &objectives_sql(), experiment_id, MAX_ROWS)?.into();
+    evidence["slos"] = rows_of_run(reader, SLOS, experiment_id, MAX_ROWS)?.into();
     evidence["load"] = load(reader, experiment_id)?;
     evidence["probe_samples"] = samples.into();
     evidence["probe_samples_total"] = total;
@@ -252,6 +270,7 @@ pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         limited_sql(&summary_sql(), 1),
         limited_sql(STEPS, MAX_ROWS),
         limited_sql(&objectives_sql(), MAX_ROWS),
+        limited_sql(SLOS, MAX_ROWS),
         limited_sql(LOAD, 1),
         load_values_sql(),
         probe_samples_sql(),
