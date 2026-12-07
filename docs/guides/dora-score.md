@@ -194,6 +194,38 @@ flowchart LR
 - An id of another framework, such as `ISO 27001 A.5.30`, is kept as
   written. The registry holds DORA only.
 
+## Links to the law
+
+Tumult links each row to the law it reads. It builds the links from the
+registry id and calls no web site to do it:
+
+| Registry id | Article | Paragraph |
+|---|---|---|
+| `dora.art24.6` | [ELI of Art. 24](https://eur-lex.europa.eu/eli/reg/2022/2554/art_24/oj) | [Art. 24(6) in the text](https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#024.006) |
+| `rts1774.art26` | [ELI of Art. 26](https://eur-lex.europa.eu/eli/reg_del/2024/1774/art_26/oj) | [Art. 26 in the text](https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32024R1774#art_26) |
+
+- The article link is the ELI of the article on EUR-Lex.
+- The paragraph link opens the text of the act at the paragraph. A point,
+  such as (a), and a subparagraph open their paragraph. A row with no
+  paragraph opens its article.
+- The links point to the text as published in the Official Journal, not
+  to a consolidated version or a corrigendum.
+- An act that is not in the table below, or an article or paragraph that
+  the act does not have, gets no link. The paragraphs of each article
+  were read from the Official Journal text on 2026-12-07.
+
+| Key | Act | CELEX |
+|---|---|---|
+| `dora` | DORA, Regulation (EU) 2022/2554 | 32022R2554 |
+| `rts1772` | RTS 2024/1772, classification of incidents | 32024R1772 |
+| `rts1773` | RTS 2024/1773, policy on ICT services of third parties | 32024R1773 |
+| `rts1774` | RTS 2024/1774, ICT risk management | 32024R1774 |
+| `its2956` | ITS 2024/2956, register of information | 32024R2956 |
+| `rts301` | RTS 2025/301, content of major incident reports | 32025R0301 |
+| `its302` | ITS 2025/302, forms of major incident reports | 32025R0302 |
+| `rts532` | RTS 2025/532, subcontracting | 32025R0532 |
+| `rts1190` | RTS 2025/1190, threat-led penetration testing | 32025R1190 |
+
 ## Art. 8: identify functions and links
 
 Art. 8 asks you to identify your functions and ICT assets, and how they
