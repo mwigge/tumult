@@ -2114,6 +2114,102 @@ export interface RunImpact {
     probes: ProbeImpact[];
 }
 
+// --- Incidents: `GET /api/incidents`, `GET /api/incidents/{lei}/{ref}` ---
+
+/** The stage of a report of an incident. */
+export type IncidentStage = 'initial' | 'intermediate' | 'final' | 'reclassified';
+
+/** What a link of an incident points at in Tumult. */
+export type IncidentLinkKind = 'function' | 'service' | 'workload' | 'test';
+
+export interface IncidentLink {
+    kind: IncidentLinkKind;
+    target: string;
+    added_by: string;
+    added_at: string;
+    import_id: string | null;
+}
+
+/** A record of activities: what the entity did, and when. */
+export interface IncidentRecord {
+    at: string;
+    text: string;
+}
+
+/** What the score derives of an incident now. */
+export interface IncidentState {
+    /** Every linked test passed after the incident was over. */
+    closed: boolean;
+    /** A linked test ran before the incident occurred. */
+    tested_before: boolean;
+    /** How late each late report was, or is, as a sentence. */
+    late: string[];
+}
+
+/** An incident as its newest reports give it. `fields` and `records`
+    come only in the full view, for an Operator and up. */
+export interface Incident {
+    reference: string;
+    authority_reference: string | null;
+    stage: IncidentStage;
+    major: boolean;
+    submitted_at: string;
+    versions: number;
+    /** The date and time fields, by their number in the ITS template. */
+    dates: Record<string, string>;
+    links: IncidentLink[];
+    /** `null` when the legal entity is not in the register. */
+    state: IncidentState | null;
+    fields?: Record<string, unknown>;
+    records?: IncidentRecord[];
+}
+
+/** One report of an incident, as it was sent. */
+export interface IncidentVersion {
+    stage: IncidentStage;
+    submitted_at: string;
+    recorded_at: string;
+    authority_reference: string | null;
+    import_id: string;
+    source: string;
+    content_sha256: string;
+    fields?: Record<string, unknown>;
+    records?: IncidentRecord[];
+}
+
+/** The last file of incidents a legal entity imported. */
+export interface IncidentImport {
+    import_id: string;
+    imported_at: string;
+    imported_by: string;
+    source_format: string;
+    period: { from: string; to: string };
+    incidents: number;
+}
+
+/** The incident feed as the DORA score reads it. */
+export interface IncidentFeed {
+    connected: boolean;
+    reason: string | null;
+    last_import: IncidentImport | null;
+}
+
+export type IncidentView = 'full' | 'outline';
+
+export interface IncidentList {
+    lei: string | null;
+    view: IncidentView;
+    /** Absent with no register; `null` for a legal entity not in it. */
+    feed?: IncidentFeed | null;
+    incidents: Incident[];
+}
+
+export interface IncidentDetail {
+    lei: string;
+    view: IncidentView;
+    incident: Incident & { history: IncidentVersion[] };
+}
+
 // --- The DR view: `GET /api/dr` -------------------------------------------
 
 /** Where a target stands in the DR test register. */

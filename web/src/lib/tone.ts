@@ -193,6 +193,8 @@ export const TONES = {
     switch: { enabled: 'ok', connected: 'ok', disabled: 'neutral', 'not connected': 'neutral' },
     /** How a report file was made: by hand or by a schedule. */
     report: { manual: 'warn', scheduled: 'neutral' },
+    /** Whether a test closed the loop of an incident. */
+    loop: { closed: 'ok', open: 'warn', 'not scored': 'neutral' },
 } as const satisfies Record<string, Readonly<Record<string, Tone>>>;
 
 /** A kind of word that has a table of tones. */

@@ -25,6 +25,12 @@ import type {
 import { bodies, HOUR_NS, NOW_MS, NOW_NS } from './chart-theme-data';
 import { answerOf, fullLake } from './dr-data';
 import { dora, maturity, tree } from './dora-data';
+import {
+    LEI as INCIDENT_LEI,
+    REFERENCE as INCIDENT,
+    detail as incidentDetail,
+    list as incidentList,
+} from './incidents-data';
 import { manualApi } from './manual-data';
 import { experiment as evidenceRun, FULL } from './run-evidence-data';
 import { demoStar } from './starmap-demo';
@@ -457,6 +463,18 @@ export const PAGES: SnapshotPage[] = [
         path: '/dr',
         heading: 'Disaster recovery',
         api: { '/api/dr': (url: URL) => answerOf(lake, url, NOW_MS) },
+    },
+    {
+        name: 'incidents',
+        path: '/incidents',
+        heading: 'Incidents',
+        api: { '/api/incidents': incidentList('full') },
+    },
+    {
+        name: 'incident',
+        path: `/incidents/${INCIDENT_LEI}/${INCIDENT}`,
+        heading: INCIDENT,
+        api: { [`/api/incidents/${INCIDENT_LEI}/${INCIDENT}`]: incidentDetail('full') },
     },
     {
         name: 'experiments',
