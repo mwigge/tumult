@@ -1076,12 +1076,14 @@ mod tests {
         // 0.05 and 0.94 before the Art. 8 rows of registry 2026.12: the
         // bank holds no record that cites them, so 8(1) is a gap on every
         // function and the five attestation rows are unknown. With four
-        // attestation rows, before Art. 8(5), it was 0.13 and 0.88.
-        assert_eq!(round2(portfolio.unknown), 0.15);
+        // attestation rows, before Art. 8(5), it was 0.13 and 0.88. 0.15
+        // before RTS 2024/1774 Art. 9, a known row more.
+        assert_eq!(round2(portfolio.unknown), 0.14);
         // 0.96 before RTS 2024/1774 Art. 26: the bank tags no test with a
         // plan scenario, so the row is a gap on each critical or important
-        // function.
-        assert_eq!(round2(portfolio.coverage.unwrap()), 0.87);
+        // function. 0.87 before Art. 9: no run of the bank carries a load,
+        // so that row is a gap on the same functions.
+        assert_eq!(round2(portfolio.coverage.unwrap()), 0.86);
     }
 
     #[test]
@@ -1091,8 +1093,8 @@ mod tests {
         let matrix = Matrix::build(&inputs, &params);
         let report = status::report(&matrix, None);
 
-        // 41 before Art. 8(5).
-        assert_eq!(report.rows.len(), 42, "applicable rows");
+        // 41 before Art. 8(5), 42 before RTS 2024/1774 Art. 9.
+        assert_eq!(report.rows.len(), 43, "applicable rows");
         let gaps: Vec<&str> = report
             .rows
             .iter()
@@ -1100,12 +1102,14 @@ mod tests {
             .map(|r| r.req.id)
             .collect();
         // The bank declares an assessment date for each function in the
-        // org file and holds no record that cites Art. 8(1).
+        // org file and holds no record that cites Art. 8(1). No run of the
+        // bank carries a load, so RTS 2024/1774 Art. 9 is a gap too.
         assert_eq!(
             gaps,
             [
                 "dora.art8.1",
                 "dora.art11.6.b",
+                "rts1774.art9",
                 "rts1774.art26",
                 "dora.art28.8"
             ]
@@ -1153,8 +1157,8 @@ mod tests {
         assert!((operating / total - 13.0 / 15.0).abs() < 1e-9);
 
         let portfolio = matrix.portfolio(None);
-        assert_eq!(round2(portfolio.unknown), 0.15);
-        assert_eq!(round2(portfolio.coverage.unwrap()), 0.87);
+        assert_eq!(round2(portfolio.unknown), 0.14);
+        assert_eq!(round2(portfolio.coverage.unwrap()), 0.86);
     }
 
     /// A plan in the org file makes a row Designed. Lowering what the
