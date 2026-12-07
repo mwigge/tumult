@@ -541,6 +541,17 @@ async fn serve_on(bound: Bound) -> Result<()> {
         ingest.clone(),
         background_shutdown.clone(),
     );
+    // SLO days: count each complete UTC day of every SLO in use into
+    // slo_daily. Same shutdown-drain contract.
+    let slo_task = crate::slo_jobs::spawn_slo_jobs(
+        crate::slo_jobs::SloJobs {
+            db_path: config.db_path.clone(),
+            day_check: crate::slo_jobs::DAY_CHECK,
+            now: crate::score_jobs::now_ns,
+        },
+        ingest.clone(),
+        background_shutdown.clone(),
+    );
     // Schedule scheduler: fires due interval schedules through the normal
     // run path every tick. Holds an IngestWriter clone, so it is cancelled
     // and awaited before the writer drain below, like the lake task.
@@ -654,6 +665,7 @@ async fn serve_on(bound: Bound) -> Result<()> {
         ("run retention", retention_task),
         ("version backfill", backfill_task),
         ("score jobs", score_task),
+        ("slo days", slo_task),
     ];
     tasks.extend(lake_task.map(|task| ("lake scheduler", task)));
     let workers = Workers {
