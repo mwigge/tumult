@@ -77,7 +77,8 @@ pub enum StoreError {
 #[cfg(feature = "duckdb")]
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Refusal {
-    /// The approver asked for the run: segregation of duties.
+    /// The approver asked for the run, or saved the draft of the SLO:
+    /// segregation of duties.
     #[error("approver {approver} is the requester; self-approval is forbidden")]
     SelfApproval { approver: String },
     /// The approver already decided on the run.
@@ -86,6 +87,9 @@ pub enum Refusal {
     /// The run does not wait for an approval.
     #[error("run not awaiting approval")]
     NotAwaitingApproval,
+    /// A retired SLO is saved again as a draft before it is activated.
+    #[error("the SLO {slo_id} is retired: save it again as a draft before it is activated")]
+    SloRetired { slo_id: String },
 }
 
 /// What kind of failure a [`StoreError`] is, so that a caller can act on

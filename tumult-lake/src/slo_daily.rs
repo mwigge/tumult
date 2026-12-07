@@ -10,6 +10,7 @@
 //! nothing, so the window of an SLO adds up days that never move.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use duckdb::types::Value;
 use duckdb::{params, params_from_iter, Connection};
@@ -22,6 +23,19 @@ use crate::{Reader, StoredSlo, Writer};
 
 /// Nanoseconds in a day.
 const DAY_NS: i64 = 86_400 * 1_000_000_000;
+
+/// A day is counted this long after it ends, so the spans that exporters
+/// still held at midnight are in.
+pub const DAY_SETTLE: Duration = Duration::from_secs(600);
+
+/// The last UTC day, as days since the Unix epoch, that is complete at
+/// `now_ns`: it ended at least [`DAY_SETTLE`] ago. A day counted before then
+/// would be kept without the spans that came late.
+#[must_use]
+pub fn last_complete_day(now_ns: i64) -> i64 {
+    let settle_ns = i64::try_from(DAY_SETTLE.as_nanos()).unwrap_or(i64::MAX);
+    now_ns.saturating_sub(settle_ns).div_euclid(DAY_NS) - 1
+}
 
 /// The events of one UTC day of an SLO.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
