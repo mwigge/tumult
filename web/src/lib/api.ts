@@ -119,6 +119,24 @@ export class ApiError extends Error {
     }
 }
 
+/** A file the API would not make, with each fault to fix before it does. */
+export class ExportRefused extends ApiError {
+    readonly faults: string[];
+
+    constructor(message: string, status: number, faults: string[]) {
+        super(message, status);
+        this.name = 'ExportRefused';
+        this.faults = faults;
+    }
+}
+
+/** The `faults` of a JSON body: the texts of its list, else none. */
+function faultsOf(body: unknown): string[] {
+    const faults = (body as { faults?: unknown } | null)?.faults;
+    if (!Array.isArray(faults)) return [];
+    return faults.filter((fault): fault is string => typeof fault === 'string');
+}
+
 /** The error of an answer that is not ok: the `error` of a JSON body, else
     the text of a plain body (a proxy, or a daemon older than 3.0.9, answers
     in plain text), else the status. */
@@ -223,6 +241,21 @@ export const api = {
         get<MaturityReport>(
             `/api/maturity?by=${by}${lei ? `&lei=${encodeURIComponent(lei)}` : ''}`,
         ),
+
+    /** Template B_06.01 of the register of information as its CSV file, for
+        one legal entity or, with none, for all. A refusal is an
+        `ExportRefused` with each fault to fix. */
+    roiB0601: async (lei = '') => {
+        const path = `/api/roi/b_06.01.csv${lei ? `?lei=${encodeURIComponent(lei)}` : ''}`;
+        const resp = await fetch(path);
+        if (resp.ok) return resp.blob();
+        const body = await resp
+            .clone()
+            .json()
+            .catch(() => null);
+        const error = await failure(resp, path);
+        throw new ExportRefused(error.message, error.status, faultsOf(body));
+    },
 
     // --- The DR view: due register and DR tests -----------------------------
 
