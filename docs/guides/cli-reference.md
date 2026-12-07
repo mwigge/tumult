@@ -1018,7 +1018,8 @@ have written their journal file by then:
 | `store backup`, `store purge`, `store import-legacy`, `store migrate`, and `store restore` for the lake it writes | None: stop the daemon first |
 | `autopilot once`, `approve`, `deny` and `notify-change` | None: stop the daemon first |
 | `agentic smoke`, `run` and `replay` | None: stop the daemon first |
-| The tools of `tumult mcp serve` that write | None: stop the daemon first |
+| The `tumult_run_experiment` tool of `tumult mcp serve`, without `no_ingest` and `TUMULT_DAEMON_URL`. It stops before the first step | Set `TUMULT_DAEMON_URL` for the server: the journal goes to `POST /api/import/journal` |
+| The other tools of `tumult mcp serve` that write | None: stop the daemon first |
 | `tumultd import` and `tumultd create-admin` | An admin creates a user with `POST /api/users` |
 
 The error names the lake:

@@ -122,6 +122,23 @@ impl LakeLock {
         held.insert(key.clone(), Held { file, shares: 1 });
         Ok(Self { key })
     }
+
+    /// Check that no other process holds the writer lock of the lake at
+    /// `lake`. A run that stores its journal there checks this before its
+    /// first step, so it never runs a fault whose evidence it cannot store.
+    /// The lock is let go at once: the store takes it again when the run
+    /// has ended. A lock file that cannot be opened is no refusal: the open
+    /// of the lake makes its folder, and reports any error that stays.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LakeInUse`] when another process holds the lock.
+    pub fn check(lake: &Path) -> Result<(), LakeInUse> {
+        match Self::acquire(lake) {
+            Err(LockError::InUse(in_use)) => Err(in_use),
+            Ok(_) | Err(LockError::Io { .. }) => Ok(()),
+        }
+    }
 }
 
 impl Drop for LakeLock {
@@ -203,6 +220,19 @@ mod tests {
         let again = LakeLock::acquire(&lake);
         assert!(again.is_ok(), "the lock is free: {:?}", again.err());
         drop(copy);
+    }
+
+    /// The open of the lake makes its folder, so a lake that is not there
+    /// yet is no reason to refuse a run that would make it.
+    #[test]
+    fn a_check_leaves_a_lock_file_it_cannot_open_to_the_open_of_the_lake() {
+        let dir = tempfile::tempdir().unwrap();
+        let lake = dir.path().join("missing").join("lake.duckdb");
+
+        let checked = LakeLock::check(&lake);
+
+        assert!(checked.is_ok(), "{checked:?}");
+        assert!(!held().contains_key(&lock_path(&lake)), "no lock is kept");
     }
 
     #[test]

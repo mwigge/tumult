@@ -108,6 +108,23 @@ that worked. `no_ingest` turns it off, and `store_path` picks another store.
 It and `tumult_gameday_run` refuse to overwrite an earlier journal unless
 `force` is set.
 
+### When the lake is busy
+
+A lake has one writer. Before the first step, `tumult_run_experiment` checks
+that no other process, such as a running `tumultd`, holds the lake it stores
+into:
+
+| The lake | What the run does |
+|---|---|
+| Free, or held by this server | Runs. The server writes the journal into the lake. |
+| Held by another process, with `TUMULT_DAEMON_URL` set for the server | Runs. The server sends the journal to that daemon (`POST /api/import/journal`), with `TUMULT_DAEMON_TOKEN` as its token. |
+| Held by another process, with no `TUMULT_DAEMON_URL` | Refused before any step. The error names the lake and what to do. |
+
+With `no_ingest` the run does not check the lake. When the daemon does not
+take the journal, for example without a token, `ingestion` says
+`failed: ...` and the journal file is still written. `tumult_gameday_run`
+does not store its runs in the lake.
+
 `tumult_list_experiments` lists experiments only, and `tumult_list_journals`
 journals only. Workspace files are also resources: `tumult://journal/{file}`,
 `tumult://experiment/{file}` and `tumult://gameday/{file}`. The list tools and
