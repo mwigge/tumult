@@ -709,8 +709,8 @@ of a critical or important function asks for a re-test, which a `dr` test
 of a target of that function answers, in the environment of the change.
 When that re-test is due before the interval asks for a test, the DR page
 shows the target `due` by the day of the re-test, or `overdue` once that
-day is past, and `GET /api/dr` says `"cause": "change"`. A target never
-tested stays `never tested`. The finding of an open re-test is
+day is past, with the cause `change`. A target never tested stays
+`never tested`. The finding of an open re-test is
 `retest_after_change`, not `dr_test_overdue`. Read
 [Re-test after a change](../guides/retest-after-change.md).
 
