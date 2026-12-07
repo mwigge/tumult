@@ -1864,6 +1864,31 @@ CREATE TABLE IF NOT EXISTS incident_links (
     import_id VARCHAR
 );
 
+-- tumult-lake/migrations/V31__service_changes.sql
+-- DORA gap G19: the changes of a service that a person or a CI job
+-- records, so that a later rule can say when a critical or important
+-- function needs a test after a change. One row per recorded change; a
+-- row is never changed or removed. A change seen in telemetry is not
+-- copied here: the sightings rollup keeps it. The environment is NULL when
+-- the change names none, as in the rollup. `substantive` is what the
+-- recorder declares, NULL when the house rule decides. No key and no
+-- index, like the other tables that receive writes: a service changes a
+-- few times a day, so a read by service and time scans a small table. The
+-- statement is IF NOT EXISTS, like the DDL of the steps before it.
+CREATE TABLE IF NOT EXISTS service_changes (
+    id VARCHAR NOT NULL,
+    service_name VARCHAR NOT NULL,
+    environment VARCHAR,
+    service_version VARCHAR NOT NULL,
+    previous_version VARCHAR,
+    changed_at_ns BIGINT NOT NULL,
+    source VARCHAR NOT NULL,
+    reference VARCHAR,
+    substantive BOOLEAN,
+    recorded_by VARCHAR NOT NULL,
+    recorded_at_ns BIGINT NOT NULL
+);
+
 -- tumult-lake/src/sql/analytics.rs:EXPERIMENT_EXISTS
 SELECT count(*) FROM experiments WHERE experiment_id = ?;
 
@@ -2055,6 +2080,34 @@ SELECT t.id, t.user_id, t.name, t.token_hash, t.created_at_ns, t.last_used_at_ns
 
 -- tumult-lake/src/sql/auth.rs:ENV_SCOPES
 SELECT environment FROM user_env_scopes WHERE user_id = ? ORDER BY environment;
+
+-- tumult-lake/src/sql/changes.rs:INSERT_CHANGE
+INSERT INTO service_changes (
+       id, service_name, environment, service_version, previous_version,
+       changed_at_ns, source, reference, substantive, recorded_by, recorded_at_ns
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- tumult-lake/src/sql/changes.rs:CHANGES
+SELECT
+       id,
+       service_name AS service,
+       environment,
+       service_version AS version,
+       previous_version,
+       changed_at_ns,
+       source,
+       reference,
+       substantive,
+       recorded_by,
+       recorded_at_ns
+    FROM service_changes
+    WHERE (CAST($1 AS VARCHAR) IS NULL OR service_name = CAST($1 AS VARCHAR))
+      AND ($2 IS NULL OR list_contains(
+           from_json(CAST($2 AS VARCHAR), '["VARCHAR"]'), environment))
+      AND (CAST($3 AS BIGINT) IS NULL OR changed_at_ns >= CAST($3 AS BIGINT))
+      AND (CAST($4 AS BIGINT) IS NULL OR changed_at_ns <= CAST($4 AS BIGINT))
+    ORDER BY changed_at_ns DESC, recorded_at_ns DESC, id ASC
+    LIMIT $5;
 
 -- tumult-lake/src/sql/entities.rs:COUNT_VERSIONS
 SELECT count(*) FROM entity_versions;
@@ -4509,6 +4562,9 @@ SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR
 
 -- tumult-lake/src/lake.rs:fingerprint_sql(service_version_sightings)
 SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'service_version_sightings') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM service_version_sightings t);
+
+-- tumult-lake/src/lake.rs:fingerprint_sql(service_changes)
+SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'service_changes') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM service_changes t);
 
 -- tumult-lake/src/lake.rs:count_sql("runs")
 SELECT count(*) AS n FROM runs;

@@ -158,6 +158,10 @@
 //! `incident_links`, what an incident touches. The view `incident_latest`
 //! ([`incidents`]) reads the newest version of each incident.
 //!
+//! v31 keeps the changes of a service that a person or a CI job records
+//! (DORA gap G19), step 31 of `crate::migrate`: the insert-only table
+//! `service_changes` (`crate::changes`), one row per recorded change.
+//!
 //! The DDL is split by feature area: [`telemetry`] (v1), [`manual`] (v2/v8
 //! shape), [`analytics`] (v3), [`runs`] (v4–v7), [`auth`] (v6/v9),
 //! [`table_stakes`] (v10–v13), [`migrations`] (the versioned rebuilds).
@@ -188,7 +192,7 @@ pub(crate) use table_stakes::DDL as TABLE_STAKES_DDL;
 
 /// The schema version of this build: the number of the last step of
 /// `crate::migrate`.
-pub const CURRENT_SCHEMA_VERSION: i64 = 30;
+pub const CURRENT_SCHEMA_VERSION: i64 = 31;
 
 /// The full DDL, one batch per feature area, executed in order. All DDL is
 /// `IF NOT EXISTS`. Step 26 of `crate::migrate` runs it on a new lake and

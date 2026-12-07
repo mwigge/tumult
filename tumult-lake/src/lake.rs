@@ -95,6 +95,8 @@ const TABLES: &[&str] = &[
     "incident_links",
     "entity_versions",
     "service_version_sightings",
+    // The changes of a service that a person or a CI job recorded.
+    "service_changes",
 ];
 const EXCLUDED: &[&str] = &[
     "users",

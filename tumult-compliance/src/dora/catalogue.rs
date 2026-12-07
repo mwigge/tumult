@@ -220,9 +220,10 @@ fn scenario(scenario: &registry::Scenario) -> Scenario {
 ///
 /// # Errors
 ///
-/// [`EliError`] when the row is no reference to the law.
+/// [`EliError`] when the row is no reference to the law. A row that reads
+/// one clause of a paragraph links that paragraph.
 pub fn requirement(row: &registry::Requirement) -> Result<Requirement, EliError> {
-    let law = LawRef::parse(row.id)?;
+    let law = LawRef::parse(row.law_reference())?;
     Ok(Requirement {
         id: row.id.to_owned(),
         act: law.act().key.to_owned(),
@@ -319,5 +320,9 @@ fn selector(selector: &registry::Selector) -> Selector {
         },
         S::Scenarios => named("scenarios"),
         S::Load => named("load"),
+        S::AfterChange { kinds } => Selector {
+            kinds: Some(strings(kinds)),
+            ..named("after_change")
+        },
     }
 }

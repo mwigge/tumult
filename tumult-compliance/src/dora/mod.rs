@@ -10,10 +10,12 @@
 //!   organisation with the weakest critical child capping its parent.
 //!
 //! [`status`] turns coverage into the evidence status of each requirement
-//! (designed, existing, operating). Every tunable number lives in
-//! [`params::HouseParams`]: those are house choices, not regulation.
+//! (designed, existing, operating). [`change`] says when a change of a
+//! service asks for a re-test of its function. Every tunable number lives
+//! in [`params::HouseParams`]: those are house choices, not regulation.
 
 pub mod catalogue;
+pub mod change;
 pub mod coverage;
 pub mod loader;
 pub mod maturity;

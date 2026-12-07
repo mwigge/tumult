@@ -37,6 +37,10 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("POST", "/api/risks/{id}/recommend", Role::Operator),
     ("GET", "/api/posture", Role::Viewer),
     ("GET", "/api/dr", Role::Viewer),
+    // The recorded changes of services: a read for all, a record for
+    // those who deploy.
+    ("GET", "/api/changes", Role::Viewer),
+    ("POST", "/api/changes", Role::Operator),
     ("GET", "/api/otel/conformance", Role::Viewer),
     ("GET", "/api/perf", Role::Viewer),
     ("GET", "/api/dora", Role::Viewer),
@@ -269,6 +273,9 @@ mod tests {
         assert_eq!(required_role("GET", "/api/experiments"), Role::Viewer);
         // The DR view is a read, as the risk view is.
         assert_eq!(required_role("GET", "/api/dr"), Role::Viewer);
+        // A change of a service is recorded by those who deploy.
+        assert_eq!(required_role("GET", "/api/changes"), Role::Viewer);
+        assert_eq!(required_role("POST", "/api/changes"), Role::Operator);
         assert_eq!(required_role("GET", "/api/gate/payments-api"), Role::Viewer);
         assert_eq!(required_role("GET", "/api/perf"), Role::Viewer);
         assert_eq!(required_role("GET", "/api/perf/payments-api"), Role::Viewer);

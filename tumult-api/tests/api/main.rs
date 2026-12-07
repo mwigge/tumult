@@ -10,6 +10,7 @@ mod ask_llm;
 mod auth_approvals;
 mod authoring;
 mod bound_values;
+mod changes;
 mod common;
 mod compliance_score;
 mod dora;
