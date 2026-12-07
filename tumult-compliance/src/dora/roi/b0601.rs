@@ -632,23 +632,28 @@ functions:
         assert_eq!(exported(ORG).rows[1].impact, Impact::NotAssessed);
     }
 
+    /// Each cell holds one of the four characters that need quotes.
     #[test]
     fn a_cell_with_a_comma_a_quote_or_a_line_break_is_quoted() {
         let text = ORG
-            .replace("name: Checkout", "name: 'Checkout, \"web\"'")
+            .replace("name: Checkout", "name: 'Checkout, web'")
+            .replace("reasons: customer payments", "reasons: 'say \"pay\"'")
             .replace(
-                "reasons: customer payments",
-                "reasons: \"pay\\nand ship\\r\"",
+                "    roi_code: F2\n",
+                "    roi_code: F2\n    reasons: \"one\\ntwo\"\n",
+            )
+            .replace(
+                "    roi_code: F3\n",
+                "    roi_code: F3\n    reasons: \"one\\rtwo\"\n",
             );
-        let csv = exported(&text).csv();
-        let line = csv.lines().nth(1).unwrap();
         assert_eq!(
-            line,
-            format!("F1,eba_TA:x28,\"Checkout, \"\"web\"\"\",{LEI},eba_BT:x28,\"pay")
-        );
-        assert!(
-            csv.contains("\"pay\nand ship\r\",2026-09-01,2,2,eba_ZZ:x793\n"),
-            "{csv}"
+            exported(&text).csv(),
+            format!(
+                "{HEADER}\
+                 F1,eba_TA:x28,\"Checkout, web\",{LEI},eba_BT:x28,\"say \"\"pay\"\"\",2026-09-01,2,2,eba_ZZ:x793\n\
+                 F2,eba_TA:x162,Ledger,{LEI},eba_BT:x29,\"one\ntwo\",2026-10-15,0,0,eba_ZZ:x799\n\
+                 F3,eba_TA:x276,Messaging,{LEI},eba_BT:x21,\"one\rtwo\",9999-12-31,0,0,eba_ZZ:x799\n"
+            )
         );
     }
 
