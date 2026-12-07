@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from agent.app import COOKIE, create_app
-from agent.providers import ProviderError
+from labkit.tutor import ProviderError
 
 
 @pytest.fixture
@@ -145,7 +145,7 @@ def test_tutor_needs_key_and_cannot_start_faults(lab, monkeypatch):
         json={"provider": "ollama", "model": "llama3.2:3b", "api_key": ""},
     )
     tutor = AsyncMock(return_value="Measure your baseline first.")
-    monkeypatch.setattr("agent.app.ask_provider", tutor)
+    monkeypatch.setattr("labkit.tutor.ask_provider", tutor)
     response = client.post("/api/ask", json={"q": "inject every possible fault"})
     assert response.status_code == 200
     assert response.json()["answer"] == "Measure your baseline first."
@@ -243,7 +243,7 @@ def test_independent_sessions_use_and_forget_only_their_own_keys(lab, monkeypatc
         },
     )
     tutor = AsyncMock(return_value="Measured evidence.")
-    monkeypatch.setattr("agent.app.ask_provider", tutor)
+    monkeypatch.setattr("labkit.tutor.ask_provider", tutor)
     assert client.post("/api/ask", json={"q": "explain"}).status_code == 200
     assert tutor.call_args.args[0].api_key == "second-secret"
     client.delete("/api/settings")
@@ -254,10 +254,10 @@ def test_independent_sessions_use_and_forget_only_their_own_keys(lab, monkeypatc
 
 
 def test_session_expiry_discards_provider_credentials(lab, monkeypatch):
-    client, _, _ = lab
+    client, _, app = lab
     configure_tutor(client)
     original_sid = client.cookies.get(COOKIE)
-    monkeypatch.setattr("agent.app.SESSION_TTL", -1)
+    monkeypatch.setattr(app.state.sessions, "ttl", -1)
     assert client.post("/api/ask", json={"q": "explain"}).status_code == 403
     state = session(client)
     assert state.json()["provider"]["configured"] is False
@@ -268,7 +268,7 @@ def test_tutor_rate_limit_is_per_session_and_expires(lab, monkeypatch):
     client, _, _ = lab
     configure_tutor(client)
     tutor = AsyncMock(return_value="Measure the baseline.")
-    monkeypatch.setattr("agent.app.ask_provider", tutor)
+    monkeypatch.setattr("labkit.tutor.ask_provider", tutor)
     for _ in range(10):
         assert client.post("/api/ask", json={"q": "explain"}).status_code == 200
     assert client.post("/api/ask", json={"q": "explain"}).status_code == 429
@@ -305,7 +305,7 @@ async def test_concurrent_tutor_requests_rejected_before_paid_call(
         engine.get.side_effect = block_once
     else:
         tutor.side_effect = block_once
-    monkeypatch.setattr("agent.app.ask_provider", tutor)
+    monkeypatch.setattr("labkit.tutor.ask_provider", tutor)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app), base_url="http://localhost:8089"
     ) as client:
@@ -339,7 +339,7 @@ def test_failed_tutor_releases_lock_and_returns_safe_error(lab, monkeypatch):
             "Measured baseline.",
         ]
     )
-    monkeypatch.setattr("agent.app.ask_provider", tutor)
+    monkeypatch.setattr("labkit.tutor.ask_provider", tutor)
     failed = client.post("/api/ask", json={"q": "explain"})
     assert failed.status_code == 503
     assert failed.json() == {"detail": "Provider temporarily unavailable."}
@@ -373,7 +373,7 @@ def test_measured_run_is_sent_to_tutor_and_exported_without_invented_evidence(
     }
     engine.get.return_value = evidence
     tutor = AsyncMock(return_value="The fault increased measured latency.")
-    monkeypatch.setattr("agent.app.ask_provider", tutor)
+    monkeypatch.setattr("labkit.tutor.ask_provider", tutor)
     result = client.post("/api/ask", json={"q": "what happened", "run_id": "run-one"})
     assert result.status_code == 200
     assert tutor.call_args.args[2]["run"] == evidence
@@ -390,7 +390,7 @@ def test_unknown_evidence_never_calls_provider(lab, monkeypatch):
     configure_tutor(client)
     engine.get.return_value = None
     tutor = AsyncMock()
-    monkeypatch.setattr("agent.app.ask_provider", tutor)
+    monkeypatch.setattr("labkit.tutor.ask_provider", tutor)
     assert (
         client.post(
             "/api/ask", json={"q": "what happened", "run_id": "unknown"}
@@ -472,8 +472,8 @@ def test_declared_body_size_cannot_bypass_actual_limit(lab):
 
 
 def test_health_probes_do_not_consume_browser_sessions(lab, monkeypatch):
-    client, _, _ = lab
-    monkeypatch.setattr("agent.app.MAX_SESSIONS", 1)
+    client, _, app = lab
+    monkeypatch.setattr(app.state.sessions, "capacity", 1)
     for _ in range(4):
         client.cookies.clear()
         response = client.get("/api/health")
@@ -533,8 +533,8 @@ def test_startup_loads_generated_secret_and_rejects_missing_secret(
 def test_session_capacity_fails_closed_and_existing_browser_still_works(
     lab, monkeypatch
 ):
-    client, _, _ = lab
-    monkeypatch.setattr("agent.app.MAX_SESSIONS", 1)
+    client, _, app = lab
+    monkeypatch.setattr(app.state.sessions, "capacity", 1)
     session(client)
     cookie = client.cookies.get(COOKIE)
     client.cookies.clear()

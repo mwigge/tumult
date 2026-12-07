@@ -4,7 +4,8 @@ version = "1.0.0"
 requires-python = ">=3.12"
 
 [tool.pytest.ini_options]
-pythonpath = ["."]
+# The shared lab kit lives next to this folder, in labs/kit.
+pythonpath = [".", "../labs/kit"]
 asyncio_mode = "auto"
 testpaths = ["tests"]
 
@@ -14,6 +15,7 @@ target-version = ["py312"]
 [tool.ruff]
 target-version = "py312"
 line-length = 88
+src = [".", "../labs/kit"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
@@ -23,6 +25,7 @@ ignore = ["E501"]
 python_version = "3.12"
 check_untyped_defs = true
 ignore_missing_imports = true
+mypy_path = "../labs/kit"
 
 [tool.coverage.run]
 source = ["agent"]
