@@ -401,8 +401,8 @@ fn ingests_into_the_lake() -> bool {
 }
 
 /// Fail when another process holds the writer lock of the lake the run
-/// would ingest into: tumultd, or another tumult. The check is the one of
-/// an MCP run.
+/// would ingest into: tumultd, or another tumult. An MCP run makes the
+/// same check.
 fn refuse_a_lake_in_use() -> Result<()> {
     // Without a path, the ingest reports the error when it opens the lake.
     let Ok(db_path) = tumult_lake::AnalyticsStore::default_path() else {
