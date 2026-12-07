@@ -357,7 +357,7 @@ fn evidence_json(scored: &Scored<'_>) -> Value {
     })
 }
 
-fn cell_state(state: CellState) -> &'static str {
+pub(crate) fn cell_state(state: CellState) -> &'static str {
     match state {
         CellState::Unknown => "unknown",
         CellState::NoEvents => "no_events",

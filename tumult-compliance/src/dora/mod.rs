@@ -21,6 +21,7 @@ pub mod model;
 #[cfg(test)]
 mod no_evidence;
 pub mod oscal_catalog;
+pub mod oscal_results;
 pub mod params;
 pub mod register;
 pub mod report;
