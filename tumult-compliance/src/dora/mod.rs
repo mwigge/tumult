@@ -15,6 +15,7 @@
 
 pub mod catalogue;
 pub mod coverage;
+pub mod export;
 pub mod loader;
 pub mod maturity;
 pub mod model;
