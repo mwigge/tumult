@@ -156,6 +156,10 @@
 //! * `GET /api/maturity?lei=&profile=&by=node|entity|org&env=` — the
 //!   internal maturity level (1–5, a house scale) with its pillars, gates
 //!   and history, and the per-node roll-up naming the nodes that cap it.
+//! * `GET /api/roi/b_06.01.csv?lei=`: the functions of the org file as
+//!   template `B_06.01` of the register of information, a CSV file in the
+//!   EBA format. A register the authority would reject is 409 with the
+//!   list of `faults` to fix. Viewer, with no environment scopes.
 //! * `GET /api/otel/conformance?range=&env=` — per service, which naming
 //!   contract attributes every span in the window carried (target columns,
 //!   ICT spine), the resulting level (`none|target|spine`) and what is
@@ -649,6 +653,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/dora", get(handlers::dora::dora))
         .route("/api/dora/{article}", get(handlers::dora::article))
         .route("/api/maturity", get(handlers::dora::maturity))
+        .route("/api/roi/b_06.01.csv", get(handlers::roi::b_06_01))
         .route("/api/perf/{target}", get(handlers::perf::perf))
         .route("/api/perf/{target}/version", get(handlers::perf::version))
         .route("/api/perf/{target}/verdicts", post(handlers::perf::store))
