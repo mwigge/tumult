@@ -145,6 +145,13 @@
 //! register version, the parameters hash and the requirement registry
 //! version a day was scored with, NULL on the rows stored before v28.
 //!
+//! v29 keeps the service level objectives a team defines, step 29 of
+//! `crate::migrate`: `slo_definitions`, every version of each SLO,
+//! `slo_daily`, the good and the valid events of an SLO on
+//! a day, `run_slo_impacts`, what a run did to each SLO it checked, and
+//! `nfr_verdicts.slo_id`, the SLO an objective came from, NULL on the rows
+//! stored before v29.
+//!
 //! v30 keeps the incidents a financial entity imports (DORA gap G8),
 //! step 30 of `crate::migrate`: `incident_imports`, one row per import of
 //! a file, `incident_versions`, one row per report of an incident, and

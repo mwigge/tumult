@@ -149,9 +149,10 @@
 //!   parsers the daemon reads the file with (400 with the parser's
 //!   message), put in place of the daemon's org file in one step and read
 //!   again at once, so the next request sees the new units and owners;
-//!   answers `units`, `assignments` and `functions`. A read-only org file,
-//!   or none at the path the daemon reads, is 409 with the reason, and
-//!   nothing changes. Admin, with no environment scopes.
+//!   answers `units`, `assignments`, `functions` and the `warnings` of
+//!   the check. A read-only org file, or none at the path the daemon
+//!   reads, is 409 with the reason, and nothing changes. Admin, with no
+//!   environment scopes.
 //! * `GET /api/maturity?lei=&profile=&by=node|entity|org&env=` — the
 //!   internal maturity level (1–5, a house scale) with its pillars, gates
 //!   and history, and the per-node roll-up naming the nodes that cap it.

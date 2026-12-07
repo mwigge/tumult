@@ -25,8 +25,7 @@ the file, so keep it on an encrypted disk.
 
 ## The schema version
 
-The tables of the lake have a version. Tumult 3.0.7 to 3.0.9 write schema
-v28.
+The tables of the lake have a version. Tumult 3.0.10 writes schema v29.
 
 | Tumult | Schema |
 |---|---|
@@ -37,6 +36,7 @@ v28.
 | 3.0.0 to 3.0.3 | v21 |
 | 3.0.4 to 3.0.6 | v26 |
 | 3.0.7 to 3.0.9 | v28 |
+| 3.0.10 | v29 |
 
 `GET /readyz` shows the version as `schema`. Each open logs it in the event
 `lake.store.opened`. Two tables keep it:
@@ -61,6 +61,7 @@ ledger does not list, in the order of their numbers.
 | 26 | converge to v26 | The open of 3.0.5, frozen. It brings a lake of any older version to v26. |
 | 27 | break glass default | Writes the default of `approval_requests.break_glass` again, so an old lake has the same schema as a new one. |
 | 28 | score input history | Keeps each version of the function register and of the house parameters, for the DORA score. |
+| 29 | service level objectives | Keeps every version of each SLO, the good and the valid events of each SLO a day, and what each run did to an SLO. A verdict on an objective can name its SLO. |
 
 A new lake runs the same steps, from step 26 on. So a new lake and an
 upgraded lake cannot differ.
@@ -104,7 +105,7 @@ Before you start a new build on a lake you keep:
 2. Back up: `tumult store backup --output <dir>`. The copy is on the same
    disk as the lake, so it does not replace a backup.
 3. Start the new build. Its first open copies the lake, then upgrades it.
-4. Check `GET /readyz`: `"schema": 28`.
+4. Check `GET /readyz`: `"schema": 29`.
 
 ## When an upgrade fails
 
@@ -112,10 +113,10 @@ The daemon and the CLI log the error and stop with exit code `1`.
 
 | The error says | Why | What to do |
 |---|---|---|
-| `lake schema v29 is newer than this build supports (v28)` | A later build upgraded the lake. | Start that build. Or go back to the copy or a backup made before the upgrade. |
+| `lake schema v30 is newer than this build supports (v29)` | A later build upgraded the lake. | Start that build. Or go back to the copy or a backup made before the upgrade. |
 | `lake schema step 28 (score input history) failed, and the lake stays as it was before the step` | The step met an error. Its transaction rolled back. The steps before it are kept. | Read the cause at the end of the message, fix it, and start again. To run the older build, go back to the copy. |
 | `could not copy the lake to ... before the upgrade` | No disk space, or the folder is not writable. | Free space or fix the folder, then start again. No step ran. |
-| `lake schema step 29 (...) is in the ledger, but this build does not know it` | A later build ran a step that this build lacks. | Start the build that upgraded the lake, or restore a backup made before it. |
+| `lake schema step 30 (...) is in the ledger, but this build does not know it` | A later build ran a step that this build lacks. | Start the build that upgraded the lake, or restore a backup made before it. |
 | `lake schema step 27 (break glass default) was applied from other SQL than this build holds` | The build is not a release, or the lake was changed by hand. | Start a released build. A step never changes once it shipped. |
 | `the lake at ... is in use by another Tumult process` | Another process holds the writer lock. | See [one writer per lake](#one-writer-per-lake). |
 

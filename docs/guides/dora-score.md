@@ -45,6 +45,9 @@ functions:
   - id: cif-0001               # the ict.entity.id your telemetry carries
     name: Order processing
     tier: critical             # critical, important or other
+    licensed_activities: [payment-services]
+    impact: high               # low, medium, high or not_assessed
+    roi_code: F1               # its code in your register of information
     org_unit: platform/compute
     rto_s: 3600
     services: ["api-worker*", order-archive]
@@ -67,6 +70,26 @@ Take the line away and it comes back, with the same id.
 
 The profile picks the rows: under `simplified`, Art. 16 and Delegated
 Regulation 2024/1774 replace Arts. 5 to 15. An id looks like `cif-0042`.
+
+### Fields for the register of information
+
+Some fields of a function are columns of template B_06.01 of the
+register of information (RoI). `tumult org check` and `POST /api/org`
+check them against the lists of the EBA (data point model 4.0):
+
+| Field | What it takes | Check |
+|---|---|---|
+| `licensed_activities` | The EBA code of each activity, such as `eba_TA:x28` (payment services), or `payment-services` or `supporting-function` | Refused when the EBA list does not have it. A warning when Annex II does not list it for the `entity_type` of the legal entity |
+| `impact` | `low`, `medium`, `high` or `not_assessed` | Refused for any other word |
+| `reasons` | Why the function is critical or important | Refused above 300 characters. A warning above 255, the length in the EBA data model |
+| `roi_code` | The code of the function in your RoI tool: `F` and a number, such as `F1` | Refused in another form, when two functions of one legal entity have it, or when the function has more than one licensed activity |
+| `entity_type`, on a legal entity | The EBA type of entity: its code, such as `eba_CT:x599`, or its label, such as `Investment firms` | A warning when it is not an EBA type. Then the activities are not checked against Annex II |
+
+Two functions of one legal entity must not have both the same name and
+the same licensed activity: the RoI keys a function by them. A warning
+does not refuse the file. A retired function is not checked. The daemon
+still reads a file that fails one of these checks, so an older file keeps
+working.
 
 ## Coverage
 
@@ -194,6 +217,38 @@ flowchart LR
 - An id of another framework, such as `ISO 27001 A.5.30`, is kept as
   written. The registry holds DORA only.
 
+## Links to the law
+
+Tumult links each row to the law it reads. It builds the links from the
+registry id and calls no web site to do it:
+
+| Registry id | Article | Paragraph |
+|---|---|---|
+| `dora.art24.6` | [ELI of Art. 24](https://eur-lex.europa.eu/eli/reg/2022/2554/art_24/oj) | [Art. 24(6) in the text](https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#024.006) |
+| `rts1774.art26` | [ELI of Art. 26](https://eur-lex.europa.eu/eli/reg_del/2024/1774/art_26/oj) | [Art. 26 in the text](https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32024R1774#art_26) |
+
+- The article link is the ELI of the article on EUR-Lex.
+- The paragraph link opens the text of the act at the paragraph. A point,
+  such as (a), and a subparagraph open their paragraph. A row with no
+  paragraph opens its article.
+- The links point to the text as published in the Official Journal, not
+  to a consolidated version or a corrigendum.
+- An act that is not in the table below, or an article or paragraph that
+  the act does not have, gets no link. The paragraphs of each article
+  were read from the Official Journal text on 2026-12-07.
+
+| Key | Act | CELEX |
+|---|---|---|
+| `dora` | DORA, Regulation (EU) 2022/2554 | 32022R2554 |
+| `rts1772` | RTS 2024/1772, classification of incidents | 32024R1772 |
+| `rts1773` | RTS 2024/1773, policy on ICT services of third parties | 32024R1773 |
+| `rts1774` | RTS 2024/1774, ICT risk management | 32024R1774 |
+| `its2956` | ITS 2024/2956, register of information | 32024R2956 |
+| `rts301` | RTS 2025/301, content of major incident reports | 32025R0301 |
+| `its302` | ITS 2025/302, forms of major incident reports | 32025R0302 |
+| `rts532` | RTS 2025/532, subcontracting | 32025R0532 |
+| `rts1190` | RTS 2025/1190, threat-led penetration testing | 32025R1190 |
+
 ## Art. 8: identify functions and links
 
 Art. 8 asks you to identify your functions and ICT assets, and how they
@@ -263,6 +318,53 @@ flowchart LR
 - A verified manual record counts as before: an exercise whose type
   `manual_kinds` maps to `dr` (`failover`, `drill`, `restore` and
   `backup` by default).
+
+## What counts as a capacity test
+
+Art. 9 of Delegated Regulation (EU) 2024/1774 asks for capacity and
+performance management: know the capacity your ICT systems need, use
+resources well, and watch availability, efficiency and capacity
+shortages. A [load run](load-testing-guide.md) is direct evidence of it.
+
+| Row | Profile | Functions | Window | Counts |
+|---|---|---|---|---|
+| `rts1774.art9` | full | Critical or important | 90 days | A run whose load ran its whole plan and judged an objective on latency, throughput or capacity |
+
+A run counts for the row when all three hold:
+
+1. Its target is bound to a critical or important function.
+2. Its load ran its whole plan: it measured requests, it was not
+   aborted, and no window of the plan is missing.
+3. At least one objective of kind `latency`, `throughput` or `capacity`
+   was judged: `met` or `breached`, not `inconclusive`.
+
+```mermaid
+flowchart LR
+  accTitle: Which runs count as a capacity test
+  accDescr: A run counts for RTS 2024/1774 Art. 9 only when it ran a load. The load must have run its whole plan, and an objective on latency, throughput or capacity must have been judged. A run with a breached objective is a failed test. Any other run is no evidence for the row.
+  run["A run"] --> load{"Ran a load?"}
+  load -->|no| none["No evidence for this row"]
+  load -->|yes| plan{"Ran its<br/>whole plan?"}
+  plan -->|no| none
+  plan -->|yes| judged{"Latency, throughput or<br/>capacity objective judged?"}
+  judged -->|no| none
+  judged -->|yes| outcome["The outcome of the run"]
+```
+
+- Under `simplified` the row is not applicable: Title II of the RTS,
+  where Art. 9 is, does not bind an Art. 16(1) entity.
+- Art. 9 binds every ICT system. The score asks it of critical or
+  important functions only, and the window of 90 days is a house choice.
+- The kind of the run does not decide. A chaos run with a load counts,
+  and a run of kind `load` is a performance run.
+- A run with a breached objective is a failed test: it counts with the
+  outcome of the run.
+- An objective on a probe, in a run with no `load` block, is no evidence
+  for this row.
+- A test plan of kind `performance` (or `load`) declares the row, so it
+  reads Designed until a run counts.
+- Art. 9(2), the care for systems that are slow to buy or use many
+  resources, is not seen from a run.
 
 ## Plan scenarios
 

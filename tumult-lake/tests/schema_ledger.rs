@@ -10,10 +10,11 @@ use tumult_lake::duckdb_store::AnalyticsStore;
 use tumult_lake::{AnalyticsError, MigrationError, Store, StoreError, CURRENT_SCHEMA_VERSION};
 
 /// The steps of this build, by number and name.
-const STEPS: [(i64, &str); 4] = [
+const STEPS: [(i64, &str); 5] = [
     (26, "converge to v26"),
     (27, "break glass default"),
     (28, "score input history"),
+    (29, "service level objectives"),
     (30, "incidents"),
 ];
 
@@ -96,7 +97,7 @@ fn tables(path: &Path) -> Vec<String> {
 fn a_fresh_lake_lists_every_step_in_its_ledger() {
     let (_dir, path) = fresh_lake();
 
-    assert_eq!(ledger(&path), steps(4));
+    assert_eq!(ledger(&path), steps(5));
     assert_eq!(version(&path), 30);
     assert_eq!(CURRENT_SCHEMA_VERSION, 30);
     let checksums = texts(&path, "SELECT checksum FROM schema_ledger ORDER BY step");
@@ -112,6 +113,7 @@ fn a_fresh_lake_lists_every_step_in_its_ledger() {
     assert_ne!(checksums[0], checksums[1]);
     assert_ne!(checksums[1], checksums[2]);
     assert_ne!(checksums[2], checksums[3]);
+    assert_ne!(checksums[3], checksums[4]);
     let builds = texts(
         &path,
         "SELECT DISTINCT tumult_version FROM schema_ledger WHERE applied_at_ns > 0",
@@ -145,7 +147,7 @@ fn an_open_runs_only_the_steps_the_ledger_lacks() {
 
     Store::open(&path).unwrap();
 
-    assert_eq!(ledger(&path), steps(4));
+    assert_eq!(ledger(&path), steps(5));
     assert_eq!(ledger_rows(&path)[0], step_26);
     assert_eq!(version(&path), 30);
     assert!(!tables(&path).contains(&"risk_suppressions".to_string()));
@@ -215,7 +217,7 @@ fn a_step_unknown_to_this_build_fails_the_open() {
         ),
         "{message}"
     );
-    assert_eq!(ledger(&path).len(), 5);
+    assert_eq!(ledger(&path).len(), 6);
 }
 
 /// A later build moves the version too: the refusal by `schema_meta`
@@ -336,6 +338,6 @@ fn a_v26_lake_without_a_ledger_runs_every_step() {
 
     Store::open(&path).unwrap();
 
-    assert_eq!(ledger(&path), steps(4));
+    assert_eq!(ledger(&path), steps(5));
     assert_eq!(version(&path), 30);
 }

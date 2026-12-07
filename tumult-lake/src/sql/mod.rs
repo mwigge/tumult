@@ -22,6 +22,7 @@ pub(crate) mod risk;
 pub(crate) mod runs;
 pub(crate) mod schedules;
 pub(crate) mod sightings;
+pub(crate) mod slo;
 pub(crate) mod store;
 pub(crate) mod tx;
 pub(crate) mod webhooks;
@@ -48,6 +49,7 @@ fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         runs::sql_corpus(),
         schedules::sql_corpus(),
         sightings::sql_corpus(),
+        slo::sql_corpus(),
         store::sql_corpus(),
         tx::sql_corpus(),
         webhooks::sql_corpus(),

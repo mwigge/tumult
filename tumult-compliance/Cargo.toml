@@ -16,9 +16,12 @@ serde_json.workspace = true
 serde_yaml.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+# v5: the ids of the OSCAL exports are the same on every build.
+uuid = { workspace = true, features = ["v5"] }
 
 [dev-dependencies]
 tempfile.workspace = true
+jsonschema.workspace = true
 tumult-test-utils = { path = "../tumult-test-utils", features = ["otel", "recorded"] }
 # The executor of `tumult run`, for the report of a run of real steps.
 tumult-exec = { path = "../tumult-exec" }

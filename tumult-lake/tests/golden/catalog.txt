@@ -474,6 +474,7 @@ column nfr_verdicts 9 margin DOUBLE NULL
 column nfr_verdicts 10 criticality VARCHAR NOT NULL
 column nfr_verdicts 11 recovered BOOLEAN NULL
 column nfr_verdicts 12 reason VARCHAR NULL
+column nfr_verdicts 13 slo_id VARCHAR NULL
 table perf_verdicts
 column perf_verdicts 1 target VARCHAR NOT NULL
 column perf_verdicts 2 probe VARCHAR NOT NULL
@@ -562,6 +563,14 @@ column run_schedules 10 last_run_at_ns BIGINT NULL
 column run_schedules 11 last_run_id VARCHAR NULL
 column run_schedules 12 created_by VARCHAR NULL
 column run_schedules 13 created_at_ns BIGINT NOT NULL
+table run_slo_impacts
+column run_slo_impacts 1 experiment_id VARCHAR NOT NULL
+column run_slo_impacts 2 slo_id VARCHAR NOT NULL
+column run_slo_impacts 3 bad_events BIGINT NULL
+column run_slo_impacts 4 budget_burned DOUBLE NULL
+column run_slo_impacts 5 downtime_seen_s DOUBLE NULL
+column run_slo_impacts 6 projected_downtime_s DOUBLE NULL
+column run_slo_impacts 7 rts_json VARCHAR NULL
 table runs
 column runs 1 id VARCHAR NOT NULL
 column runs 2 registry_id VARCHAR NOT NULL
@@ -602,6 +611,22 @@ column sessions 4 expires_at_ns BIGINT NOT NULL
 table sightings_backfill
 column sightings_backfill 1 done BOOLEAN NOT NULL
 column sightings_backfill 2 cursor_ns BIGINT NULL
+table slo_daily
+column slo_daily 1 slo_id VARCHAR NOT NULL
+column slo_daily 2 slo_version BIGINT NOT NULL
+column slo_daily 3 as_of DATE NOT NULL
+column slo_daily 4 environment VARCHAR NULL
+column slo_daily 5 good BIGINT NOT NULL
+column slo_daily 6 valid BIGINT NOT NULL
+column slo_daily 7 computed_at_ns BIGINT NOT NULL
+table slo_definitions
+column slo_definitions 1 slo_id VARCHAR NOT NULL
+column slo_definitions 2 version BIGINT NOT NULL
+column slo_definitions 3 status VARCHAR NOT NULL
+column slo_definitions 4 spec_json VARCHAR NOT NULL
+column slo_definitions 5 content_hash VARCHAR NOT NULL
+column slo_definitions 6 created_by VARCHAR NOT NULL
+column slo_definitions 7 created_at_ns BIGINT NOT NULL
 table spans
 column spans 1 ts_ns BIGINT NOT NULL
 column spans 2 trace_id VARCHAR NOT NULL
