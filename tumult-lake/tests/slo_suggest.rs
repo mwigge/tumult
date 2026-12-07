@@ -255,6 +255,54 @@ fn a_service_with_no_entry_spans_gets_no_sli() {
 }
 
 #[test]
+fn the_root_of_a_tumult_run_is_no_entry() {
+    let (_dir, store) = lake();
+    // A run of Tumult: its root names the experiment, its steps do not.
+    let mut run = Span {
+        id: "run",
+        kind: "Internal",
+        name: "resilience.experiment",
+        attrs: &[],
+        service: "tumult",
+        ..ORDERS
+    }
+    .times(20);
+    for root in &mut run {
+        root.experiment_id = Some("exp-1".into());
+    }
+    let steps = Span {
+        id: "step",
+        kind: "Internal",
+        name: "resilience.action",
+        attrs: &[],
+        service: "tumult",
+        parent: Some("run-0"),
+        ..ORDERS
+    }
+    .times(20);
+    let job = Span {
+        id: "job",
+        kind: "Internal",
+        name: "nightly cleanup",
+        attrs: &[],
+        service: "tumult",
+        ..ORDERS
+    }
+    .times(20);
+    seed(&store, &[run, steps, job]);
+
+    let proposals = suggest(&store, None, &[]);
+
+    assert_eq!(
+        operations(&proposals),
+        [
+            ("tumult", "nightly cleanup", SliKind::Availability),
+            ("tumult", "nightly cleanup", SliKind::Latency),
+        ]
+    );
+}
+
+#[test]
 fn a_health_check_route_is_left_out_however_busy() {
     let (_dir, store) = lake();
     seed(

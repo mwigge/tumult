@@ -8,7 +8,9 @@
 //! The lake counts as it counts the days of an SLO: an entry span is of
 //! kind `Server` or `Consumer`, else on a day without those a root span;
 //! the operation is the `http.route`, else the span name. So the counts of
-//! a proposal are the counts its SLO gets once it is saved.
+//! a proposal are the counts its SLO gets once it is saved. The root of a
+//! Tumult run, which names its experiment, is a run and not the traffic of
+//! a service: it is never proposed.
 
 use std::collections::{BTreeMap, BTreeSet};
 

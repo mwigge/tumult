@@ -28,10 +28,11 @@ fn http_status(map: &str) -> String {
 /// long. Ordered by service, environment, operation and day.
 ///
 /// An entry span is of kind `Server` or `Consumer`; on a day when a
-/// service has neither in an environment, its root spans are the entries.
-/// The operation of a span is its `http.route`, else its name. An
-/// available span has no error status, and no HTTP status of 500 or more.
-/// Every value is bound.
+/// service has neither in an environment, its root spans are the entries,
+/// but for the root of a Tumult run, which names its experiment. The
+/// operation of a span is its `http.route`, else its name. An available
+/// span has no error status, and no HTTP status of 500 or more. Every
+/// value is bound.
 pub(crate) fn span_traffic(
     (from_ns, to_ns): (i64, i64),
     service: Option<&str>,
@@ -56,7 +57,7 @@ pub(crate) fn span_traffic(
     let sql = format!(
         "WITH service_spans AS (SELECT service_name, target_environment AS environment, \
          ts_ns // {DAY_NS} AS day_no, span_kind IN ('Server', 'Consumer') AS entry_kind, \
-         coalesce(parent_span_id, '') = '' AS is_root, \
+         coalesce(parent_span_id, '') = '' AS is_root, experiment_id IS NOT NULL AS is_run, \
          coalesce(map_extract_value(span_attrs, 'http.route'), span_name) AS operation_name, \
          status_code, duration_ns, {status} AS http_status \
          FROM spans WHERE service_name <> '' \
@@ -69,7 +70,7 @@ pub(crate) fn span_traffic(
          count(*) FILTER (WHERE status_code <> 'Error' \
          AND (http_status IS NULL OR http_status < {SERVER_ERROR_STATUS})) AS available_events, \
          count(http_status) AS with_http_status{within} \
-         FROM day_spans WHERE entry_kind OR (NOT day_has_entry AND is_root) \
+         FROM day_spans WHERE entry_kind OR (NOT day_has_entry AND is_root AND NOT is_run) \
          GROUP BY service_name, environment, operation_name, day_no \
          ORDER BY service_name, environment, operation_name, day_no"
     );
