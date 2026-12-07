@@ -41,9 +41,19 @@
 //! valid SLO. An unknown key is refused when the file is read.
 //! `SloDefinition::to_openslo` and `SloDefinition::from_openslo` convert the
 //! part of `OpenSLO` v1 that Tumult supports.
+//!
+//! [`propose_slis`](crate::slo::propose_slis) proposes SLIs from the
+//! traffic of the entry operations of each service, each as an SLO for a
+//! person to review.
 
 mod openslo;
 mod rules;
+mod suggest;
+
+pub use self::suggest::{
+    propose_slis, DataNote, OperationTraffic, ProposedSli, SliQuery, TrafficDay,
+    HTTP_SERVER_DURATION, SERVER_ERROR_STATUS, SPAN_THRESHOLDS_MS,
+};
 
 use std::num::NonZeroU32;
 use std::time::Duration;
