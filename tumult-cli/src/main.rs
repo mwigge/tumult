@@ -529,6 +529,15 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
             RoiAction::Export { file, lei, out } => {
                 commands::cmd_roi_export(&file, lei.as_deref(), out.as_deref())?;
             }
+            RoiAction::Import {
+                path,
+                lei,
+                json,
+                daemon_url,
+            } => {
+                let daemon = commands::Daemon::connect(daemon_url.as_deref())?;
+                commands::cmd_roi_import(&daemon, &path, lei.as_deref(), json).await?;
+            }
         },
         Commands::Autopilot { action } => match action {
             AutopilotAction::Once {

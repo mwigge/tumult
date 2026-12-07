@@ -1,0 +1,275 @@
+//! `tumult roi import` against a real daemon API on loopback: the router
+//! of the daemon over a lake in a temp dir, with its single writer and a
+//! function register of one legal entity. The command runs as the real
+//! `tumult` binary.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::sync::Arc;
+
+use serde_json::Value;
+use tumult_lake::Store;
+
+const LEI: &str = "529900T8BM49AURSDO55";
+
+/// The org file of the test daemon: one legal entity and one function.
+const ORG_FILE: &str = "nodes:
+  - {name: platform, kind: domain}
+legal_entities:
+  - {lei: 529900T8BM49AURSDO55, name: Demo Bank, profile: full}
+functions:
+  - {id: cif-0001, name: Payments, tier: critical, org_unit: platform}
+";
+
+/// The register of information of the reader tests, as a folder.
+fn package_folder() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../tumult-compliance/tests/fixtures/roi/package")
+}
+
+/// The daemon of a test: its API on a loopback port, over a lake of its own.
+struct Daemon {
+    base: String,
+    dir: tempfile::TempDir,
+    ingest: tumult_ingest::IngestWriter,
+    runtime: tokio::runtime::Runtime,
+}
+
+impl Daemon {
+    fn start() -> Self {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let db_path = dir.path().join("lake.duckdb");
+        Store::open(&db_path).expect("a new lake");
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .expect("a runtime");
+        let (base, ingest) = runtime.block_on(serve(dir.path(), db_path));
+        let daemon = Self {
+            base,
+            dir,
+            ingest,
+            runtime,
+        };
+        let declared = tumult_compliance::dora::register::parse(ORG_FILE).expect("a register");
+        daemon.write(move |w| {
+            w.sync_ict_register(&declared.ict, 1)
+                .map_err(|e| e.to_string())
+        });
+        daemon
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name)
+    }
+
+    /// `tumult` with `args` against this daemon, with a home of its own.
+    fn tumult(&self, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_tumult"))
+            .args(args)
+            .current_dir(self.dir.path())
+            .env("HOME", self.dir.path())
+            .env("TUMULT_LAKE_PATH", self.path("cli-lake.duckdb"))
+            .env("TUMULT_DAEMON_URL", &self.base)
+            .env_remove("TUMULT_DAEMON_TOKEN")
+            .env_remove("RUST_LOG")
+            .env_remove("TUMULT_LOG_FORMAT")
+            .env_remove("OTEL_EXPORTER_OTLP_ENDPOINT")
+            .output()
+            .expect("run tumult")
+    }
+
+    /// Run one write on the lake through the single writer of the daemon.
+    fn write(&self, f: impl FnOnce(&tumult_lake::Writer) -> Result<(), String> + Send + 'static) {
+        self.runtime
+            .block_on(self.ingest.write(tumult_ingest::Batch::Exec(Box::new(f))))
+            .expect("a write");
+    }
+
+    /// The imports the lake keeps, by id.
+    fn kept(&self) -> Vec<String> {
+        Store::at(&self.path("lake.duckdb"))
+            .read_only()
+            .expect("a reader")
+            .roi_imports(None)
+            .expect("the imports")
+            .into_iter()
+            .map(|kept| kept.import.import_id)
+            .collect()
+    }
+}
+
+/// Serve the daemon API over the lake at `db_path`; its base URL and its
+/// single writer.
+async fn serve(dir: &Path, db_path: PathBuf) -> (String, tumult_ingest::IngestWriter) {
+    let ingest =
+        tumult_ingest::IngestWriter::spawn(Store::at(&db_path).writer().expect("a writer"), 16).0;
+    let reports = dir.join("reports");
+    std::fs::create_dir_all(&reports).expect("reports dir");
+    let metrics = Path::new(env!("CARGO_MANIFEST_DIR")).join("../metrics");
+    // No model is asked anything here: a closed port stands in for one.
+    let llm = Arc::new(tumult_intelligence::llm::OpenAiCompatClient::new(
+        "http://127.0.0.1:1".into(),
+        None,
+        "test-model".into(),
+    ));
+    let org = tumult_compliance::OrgTree::from_yaml(ORG_FILE).expect("an org tree");
+    let state = tumult_api::ApiState::new(
+        db_path,
+        metrics,
+        reports,
+        llm,
+        org,
+        Some(ingest.clone()),
+        None,
+        None,
+        false,
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("a loopback port");
+    let addr = listener.local_addr().expect("an address");
+    tokio::spawn(async move {
+        axum::serve(listener, tumult_api::router(state))
+            .await
+            .expect("the API serves");
+    });
+    (format!("http://{addr}"), ingest)
+}
+
+fn stdout(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+fn stderr(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+/// Assert that `output` is a success and give its stdout.
+fn ok(output: &Output) -> String {
+    assert!(
+        output.status.success(),
+        "exit {:?}\nstdout: {}\nstderr: {}",
+        output.status.code(),
+        stdout(output),
+        stderr(output)
+    );
+    stdout(output)
+}
+
+/// A folder imports as one package, and the same folder again is a
+/// duplicate: it packs to the same bytes.
+#[test]
+fn a_package_folder_imports_once_and_again_is_a_duplicate() {
+    let daemon = Daemon::start();
+    let folder = package_folder();
+    let folder = folder.to_str().expect("a UTF-8 path");
+
+    let first = ok(&daemon.tumult(&["roi", "import", folder]));
+    let again = ok(&daemon.tumult(&["roi", "import", folder]));
+
+    let kept = daemon.kept();
+    assert_eq!(kept.len(), 1);
+    let id = &kept[0];
+    assert_eq!(
+        first,
+        format!(
+            "package.zip imported for {LEI} as {id}\n\
+             scope IND, reference date 2026-12-31, module dora/4.0\n\
+             rows: b_06.01 2, b_05.01 2, b_02.02 2, b_07.01 1\n\
+             personal data removed from 3 rows\n\
+             not kept: b_01.01.csv\n"
+        )
+    );
+    assert!(
+        again.starts_with(&format!(
+            "package.zip was imported for {LEI} before, as {id}: nothing added\n"
+        )),
+        "{again}"
+    );
+}
+
+#[test]
+fn a_table_file_imports_for_the_lei_it_is_given_and_prints_its_warnings() {
+    let daemon = Daemon::start();
+    std::fs::write(
+        daemon.path("b_06.01.csv"),
+        "c0010,c0020,c0030,c0040,c0050,c0060,c0070,c0080,c0090,c0100\n\
+         F1,eba_TA:x28,Payments,529900T8BM49AURSDO55,eba_BT:x30,,2026-09-01,2,1,eba_ZZ:x793\n",
+    )
+    .expect("a file");
+
+    let output = ok(&daemon.tumult(&["roi", "import", "b_06.01.csv", "--lei", LEI]));
+
+    let id = &daemon.kept()[0];
+    assert_eq!(
+        output,
+        format!(
+            "b_06.01.csv imported for {LEI} as {id}\n\
+             scope -, reference date -, module -\n\
+             rows: b_06.01 1, b_05.01 0, b_02.02 0, b_07.01 0\n\
+             warning: b_06.01.csv line 2: c0050 'eba_BT:x30' is not a criticality of the EBA list\n"
+        )
+    );
+}
+
+#[test]
+fn the_answer_prints_as_json() {
+    let daemon = Daemon::start();
+    let folder = package_folder();
+
+    let output = ok(&daemon.tumult(&[
+        "roi",
+        "import",
+        folder.to_str().expect("a UTF-8 path"),
+        "--json",
+    ]));
+
+    let answer: Value = serde_json::from_str(&output).expect("JSON");
+    assert_eq!(answer["outcome"], "created");
+    assert_eq!(answer["lei"], LEI);
+    assert_eq!(answer["file_name"], "package.zip");
+    assert_eq!(answer["skipped"], serde_json::json!(["b_01.01.csv"]));
+}
+
+#[test]
+fn a_refused_file_fails_with_the_reason_of_the_daemon_and_nothing_is_kept() {
+    let daemon = Daemon::start();
+    std::fs::write(daemon.path("b_06.01.csv"), "c0010,c0040\nF1,x\n").expect("a file");
+
+    let output = daemon.tumult(&["roi", "import", "b_06.01.csv"]);
+
+    assert!(!output.status.success());
+    let said = stderr(&output);
+    assert!(
+        said.contains("a table file does not name its legal entity: give its LEI"),
+        "{said}"
+    );
+    assert!(daemon.kept().is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_with_a_symbolic_link_is_refused_before_anything_is_sent() {
+    let daemon = Daemon::start();
+    let folder = daemon.path("package");
+    std::fs::create_dir_all(folder.join("reports")).expect("a folder");
+    std::fs::copy(
+        package_folder().join("reports/b_06.01.csv"),
+        folder.join("reports/b_06.01.csv"),
+    )
+    .expect("a copy");
+    std::os::unix::fs::symlink("/etc/passwd", folder.join("reports/b_07.01.csv")).expect("a link");
+
+    let output = daemon.tumult(&["roi", "import", "package", "--lei", LEI]);
+
+    assert!(!output.status.success());
+    let said = stderr(&output);
+    assert!(
+        said.contains(
+            "'reports/b_07.01.csv' is a symbolic link; a package holds files and folders only"
+        ),
+        "{said}"
+    );
+    assert!(daemon.kept().is_empty());
+}
