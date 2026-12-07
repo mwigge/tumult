@@ -16,6 +16,7 @@
 //! | `never_run_definition` | a registered definition has never run |
 //! | `manual_exercise_overdue` | a planned manual exercise is past its due date (more than 30 days: high); a planned DR exercise names the runs `recovery_not_measured` would |
 //! | `dr_test_overdue` | a target with no planned DR exercise is past the interval of its DR tests (more than 30 days: high; one step more on a critical target); it names the runs `recovery_not_measured` would |
+//! | `retest_after_change` | a change of a service of a critical function (high) or an important one (medium) asks for a re-test that no test answered yet; one step more once overdue; filed against the changed service |
 //! | `single_replica` | a `Deployment` or `StatefulSet` manifest runs one replica |
 //! | `no_resource_limits` | a container has no resource limits |
 //! | `no_pod_disruption_budget` | no `PodDisruptionBudget` selects the workload |
@@ -25,10 +26,33 @@ use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
 
 use crate::model::{
-    Dependency, DrTestDue, ExperimentLatest, Inputs, PlannedExercise, Risk, Severity,
-    TargetEvidence, Verdict, Workload, DAY_NS, EXTERNAL_SUBJECT, STALE_AFTER_NS,
+    ChangeSeen, Dependency, DrTestDue, ExperimentLatest, Inputs, PlannedExercise, RetestDue, Risk,
+    Severity, TargetEvidence, Verdict, Workload, DAY_NS, EXTERNAL_SUBJECT, STALE_AFTER_NS,
     VERY_STALE_AFTER_NS,
 };
+
+/// The rule of an open re-test after a change.
+pub const RETEST_RULE: &str = "retest_after_change";
+
+/// The subject of a re-test finding: its function and its registry row,
+/// so the two rows of one function are two findings.
+fn retest_subject(d: &RetestDue) -> String {
+    format!("{}:{}", d.function, d.requirement)
+}
+
+/// The id of the finding of an open re-test: its rule, the service of
+/// the change that asked for it, its environment and its subject. It
+/// holds while more changes join the re-test.
+#[must_use]
+pub fn retest_id(d: &RetestDue) -> String {
+    let service = d.cause().map(|c| c.service.as_str());
+    risk_id(
+        RETEST_RULE,
+        service,
+        d.environment.as_deref(),
+        &retest_subject(d),
+    )
+}
 
 /// Disciplines whose absence is a risk in itself. The other four only show
 /// in the coverage matrix.
@@ -631,6 +655,87 @@ fn raised(severity: Severity) -> Severity {
     }
 }
 
+/// The test kinds a re-test finding can recommend, as the rows name them.
+const RETEST_KINDS: [&str; 3] = ["dr", "chaos", "performance"];
+
+/// A change in words: the service, the version before it and the new one.
+fn change_words(c: &ChangeSeen) -> String {
+    match &c.previous {
+        Some(previous) => format!("{} {previous} to {}", c.service, c.version),
+        None => format!("{} {}", c.service, c.version),
+    }
+}
+
+/// `retest_after_change`: a re-test after a change of a service of a
+/// critical or important function that no test answered yet. High for a
+/// critical function, medium for an important one, and one step more
+/// once it is overdue. It is filed against the changed service.
+fn open_retests(inputs: &Inputs, out: &mut Vec<Risk>) {
+    for d in &inputs.retests {
+        let Some(cause) = d.cause() else {
+            continue;
+        };
+        let tiered = if d.tier == "critical" {
+            Severity::High
+        } else {
+            Severity::Medium
+        };
+        let (severity, title, due) = if d.overdue() {
+            (
+                raised(tiered),
+                format!(
+                    "{} is overdue for a re-test after a change of {}",
+                    d.function, cause.service
+                ),
+                format!("was due {} day(s) ago", days(inputs.as_of_ns - d.due_at_ns)),
+            )
+        } else {
+            (
+                tiered,
+                format!(
+                    "{} needs a re-test after a change of {}",
+                    d.function, cause.service
+                ),
+                format!("due in {} day(s)", days(d.due_at_ns - inputs.as_of_ns)),
+            )
+        };
+        let changes: Vec<String> = d.changes.iter().map(change_words).collect();
+        let place = d.environment.as_deref().map_or_else(
+            || "with no environment named".to_owned(),
+            |e| format!("in {e}"),
+        );
+        let mut evidence: Vec<String> = d
+            .changes
+            .iter()
+            .map(|c| format!("change={}", c.id))
+            .collect();
+        evidence.push(format!("asked_at_ns={}", d.asked_at_ns));
+        evidence.push(format!("due_at_ns={}", d.due_at_ns));
+        out.push(build(Draft {
+            rule: RETEST_RULE,
+            severity,
+            title,
+            detail: format!(
+                "{} {place} went live {} day(s) ago. It asks for a {} test of {} ({}) for {}, {due}.",
+                changes.join(", "),
+                days(inputs.as_of_ns - d.asked_at_ns),
+                d.kinds.join(" or "),
+                d.function,
+                d.tier,
+                d.cite
+            ),
+            target: Some(&cause.service),
+            environment: d.environment.as_deref(),
+            subject: retest_subject(d),
+            recommended_kind: d
+                .kinds
+                .iter()
+                .find_map(|k| RETEST_KINDS.iter().copied().find(|r| r == k)),
+            evidence,
+        }));
+    }
+}
+
 /// Targets of the DR register whose next DR test is past due. A target
 /// that a planned DR exercise covers is left to that plan: when the plan
 /// is overdue, `manual_exercise_overdue` says so, and one overdue test is
@@ -846,6 +951,7 @@ pub fn evaluate(inputs: &Inputs) -> Vec<Risk> {
     never_run(inputs, &mut out);
     overdue_exercises(inputs, &mut out);
     overdue_dr_tests(inputs, &mut out);
+    open_retests(inputs, &mut out);
     workload_rules(inputs, &mut out);
     // Target criticality lifts every finding against that target.
     for r in &mut out {
@@ -861,11 +967,149 @@ mod tests {
 
     use super::*;
     use crate::model::{
-        Container, Definition, Dependency, DisruptionBudget, DrTestDue, ExperimentLatest,
-        KindEvidence, PlannedExercise, Verdict,
+        ChangeSeen, Container, Definition, Dependency, DisruptionBudget, DrTestDue,
+        ExperimentLatest, KindEvidence, PlannedExercise, Verdict,
     };
 
     const NOW: i64 = 2000 * DAY_NS;
+
+    /// The change of payments-api in prod from 1.4.2 to `version`,
+    /// `days_ago` days before now.
+    fn payments_change(version: &str, days_ago: i64) -> ChangeSeen {
+        let at_ns = NOW - days_ago * DAY_NS;
+        ChangeSeen {
+            id: format!("payments-api@prod:{version}:{at_ns}"),
+            service: "payments-api".into(),
+            version: version.into(),
+            previous: Some("1.4.2".into()),
+            at_ns,
+            origin: "observed".into(),
+            reference: None,
+        }
+    }
+
+    /// The re-test of `function` of `tier` that payments-api 1.5.0 asked
+    /// for in prod three days ago, due 30 days after that.
+    fn retest_due(function: &str, tier: &str, state: &str) -> RetestDue {
+        let change = payments_change("1.5.0", 3);
+        RetestDue {
+            function: function.into(),
+            tier: tier.into(),
+            requirement: "dora.art11.6.a.change".into(),
+            cite: "Art. 11(6)(a), substantive changes".into(),
+            environment: Some("prod".into()),
+            kinds: vec!["dr".into(), "chaos".into()],
+            asked_at_ns: change.at_ns,
+            due_at_ns: change.at_ns + 30 * DAY_NS,
+            changes: vec![change],
+            state: state.into(),
+        }
+    }
+
+    fn retest_findings(risks: &[Risk]) -> Vec<&Risk> {
+        risks.iter().filter(|r| r.rule == RETEST_RULE).collect()
+    }
+
+    #[test]
+    fn an_open_retest_is_a_finding_whose_severity_follows_the_tier_and_rises_when_overdue() {
+        let overdue = |function: &str, tier: &str| RetestDue {
+            due_at_ns: NOW - 2 * DAY_NS,
+            ..retest_due(function, tier, "overdue")
+        };
+        let inputs = Inputs {
+            as_of_ns: NOW,
+            retests: vec![
+                retest_due("cif-0001", "critical", "asked"),
+                retest_due("cif-0002", "important", "asked"),
+                overdue("cif-0003", "critical"),
+                overdue("cif-0004", "important"),
+            ],
+            ..Default::default()
+        };
+
+        let risks = evaluate(&inputs);
+
+        let found: Vec<(&str, Severity)> = retest_findings(&risks)
+            .iter()
+            .map(|r| (r.subject.as_str(), r.severity))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("cif-0001:dora.art11.6.a.change", Severity::High),
+                ("cif-0002:dora.art11.6.a.change", Severity::Medium),
+                ("cif-0003:dora.art11.6.a.change", Severity::Critical),
+                ("cif-0004:dora.art11.6.a.change", Severity::High),
+            ]
+        );
+        let asked = retest_findings(&risks)[0];
+        assert_eq!(asked.id, retest_id(&inputs.retests[0]));
+        assert_eq!(
+            asked.id,
+            risk_id(
+                RETEST_RULE,
+                Some("payments-api"),
+                Some("prod"),
+                "cif-0001:dora.art11.6.a.change"
+            )
+        );
+        assert_eq!(asked.target.as_deref(), Some("payments-api"));
+        assert_eq!(asked.environment.as_deref(), Some("prod"));
+        assert_eq!(asked.recommended_kind.as_deref(), Some("dr"));
+        assert_eq!(asked.rank, Severity::High.base_rank());
+        assert_eq!(
+            asked.title,
+            "cif-0001 needs a re-test after a change of payments-api"
+        );
+        assert_eq!(
+            asked.detail,
+            "payments-api 1.4.2 to 1.5.0 in prod went live 3 day(s) ago. \
+             It asks for a dr or chaos test of cif-0001 (critical) for \
+             Art. 11(6)(a), substantive changes, due in 27 day(s)."
+        );
+        let at = NOW - 3 * DAY_NS;
+        assert_eq!(
+            asked.evidence,
+            [
+                format!("change=payments-api@prod:1.5.0:{at}"),
+                format!("asked_at_ns={at}"),
+                format!("due_at_ns={}", at + 30 * DAY_NS),
+            ]
+        );
+        let late = retest_findings(&risks)[2];
+        assert_eq!(
+            late.title,
+            "cif-0003 is overdue for a re-test after a change of payments-api"
+        );
+        assert!(
+            late.detail.ends_with("was due 2 day(s) ago."),
+            "{}",
+            late.detail
+        );
+    }
+
+    #[test]
+    fn the_finding_of_a_retest_keeps_its_id_while_changes_join_it() {
+        let first = retest_due("cif-0001", "critical", "asked");
+        let mut joined = first.clone();
+        joined.changes.push(payments_change("1.6.0", 2));
+        joined.asked_at_ns = NOW - 2 * DAY_NS;
+        assert_eq!(retest_id(&joined), retest_id(&first));
+
+        let stress = RetestDue {
+            requirement: "rts1774.art17.2".into(),
+            ..first.clone()
+        };
+        let staging = RetestDue {
+            environment: Some("staging".into()),
+            ..first.clone()
+        };
+        let mut other_cause = first.clone();
+        other_cause.changes[0].service = "ledger".into();
+        for other in [stress, staging, other_cause] {
+            assert_ne!(retest_id(&other), retest_id(&first), "{other:?}");
+        }
+    }
 
     fn evidence(kind: &str, age_days: i64) -> KindEvidence {
         KindEvidence {

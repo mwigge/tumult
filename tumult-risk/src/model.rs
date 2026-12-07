@@ -252,6 +252,66 @@ pub struct DrTestDue {
     pub plan_id: Option<String>,
 }
 
+/// One change of a service, as a re-test after a change names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangeSeen {
+    /// The id of a recorded change. For an observed one it is made from
+    /// the service, the environment, the version and the time.
+    pub id: String,
+    pub service: String,
+    pub version: String,
+    /// The version the service ran before, when known.
+    pub previous: Option<String>,
+    /// When the change went live.
+    pub at_ns: i64,
+    /// `observed` (the telemetry showed it) or `declared` (a person or a
+    /// CI job recorded it).
+    pub origin: String,
+    /// A commit, a pull request or a ticket.
+    pub reference: Option<String>,
+}
+
+/// A re-test that changes of the services of a function ask for and that
+/// no test answered yet (DORA Art. 11(6)(a), RTS 2024/1774 Art. 17(2)):
+/// the open one of one registry row, one function and one environment.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RetestDue {
+    /// The function the changed services support.
+    pub function: String,
+    /// The tier of the function: `critical` or `important`.
+    pub tier: String,
+    /// The id of the registry row that asks for the re-test.
+    pub requirement: String,
+    /// The cite of that row, such as `Art. 11(6)(a), substantive changes`.
+    pub cite: String,
+    /// The environment of the changes; `None` when they name none.
+    pub environment: Option<String>,
+    /// The test kinds that answer the re-test.
+    pub kinds: Vec<String>,
+    /// The changes, oldest first. The first one asked for the re-test.
+    pub changes: Vec<ChangeSeen>,
+    /// When the re-test was asked: its last change went live.
+    pub asked_at_ns: i64,
+    /// When the re-test is overdue.
+    pub due_at_ns: i64,
+    /// `asked` inside its grace days, `overdue` after them.
+    pub state: String,
+}
+
+impl RetestDue {
+    /// The change that asked for the re-test: the first one.
+    #[must_use]
+    pub fn cause(&self) -> Option<&ChangeSeen> {
+        self.changes.first()
+    }
+
+    /// Whether the grace days of the re-test are over.
+    #[must_use]
+    pub fn overdue(&self) -> bool {
+        self.state == "overdue"
+    }
+}
+
 /// Everything the scanner looks at.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct Inputs {
@@ -274,6 +334,9 @@ pub struct Inputs {
     /// The DR test register, one row per target.
     #[serde(default)]
     pub dr_register: Vec<DrTestDue>,
+    /// The open re-tests after a change.
+    #[serde(default)]
+    pub retests: Vec<RetestDue>,
 }
 
 /// How much a finding matters. Ordered so `Critical > High > Medium > Low`.
