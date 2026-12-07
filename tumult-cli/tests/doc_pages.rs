@@ -314,7 +314,7 @@ fn the_gameday_section_says_what_becomes_of_the_pass_threshold_that_create_write
         "{reference}"
     );
     assert!(
-        reference.contains("does not store them in the lake"),
+        reference.contains("Then it stores each run as [`tumult run`](#tumult-run) stores a run"),
         "{reference}"
     );
 }
