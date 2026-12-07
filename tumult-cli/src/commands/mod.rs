@@ -24,6 +24,7 @@ mod recommend;
 mod report;
 mod roi;
 mod run;
+mod slo;
 mod store;
 mod summary;
 mod target_version;
@@ -74,6 +75,7 @@ pub use mcp::{cmd_mcp_serve, Transport as McpTransportKind};
 pub use new::{cmd_new, cmd_templates};
 pub use org::cmd_org_check;
 pub use roi::cmd_roi_export;
+pub use slo::cmd_slo_suggest;
 pub use topology::{
     cmd_topology_discover_k8s, cmd_topology_import, cmd_topology_lineage, cmd_topology_map,
     cmd_topology_recommend, cmd_topology_suggest, SuggestRange,

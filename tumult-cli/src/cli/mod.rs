@@ -3,7 +3,7 @@
 //! Holds the `clap`-derived argument parser types (`Cli`, `Commands`, and the
 //! shared value enums). The per-command-group action enums live in the
 //! sibling modules (`agentic`, `autopilot`, `chaosgraph`, `gameday`, `mcp`,
-//! `org`, `roi`, `store`, `topology`) and are re-exported here so
+//! `org`, `roi`, `slo`, `store`, `topology`) and are re-exported here so
 //! `use crate::cli::*` keeps working. The dispatch logic lives in the crate
 //! root (`main.rs`);
 //! parser-behavior tests live in the `cli/tests/*` submodules.
@@ -19,6 +19,7 @@ mod manual;
 mod mcp;
 mod org;
 mod roi;
+mod slo;
 mod store;
 mod topology;
 
@@ -38,6 +39,7 @@ pub(crate) use manual::{ManualAction, ManualPlansAction};
 pub(crate) use mcp::{McpAction, McpTransport};
 pub(crate) use org::OrgAction;
 pub(crate) use roi::RoiAction;
+pub(crate) use slo::SloAction;
 pub(crate) use store::StoreAction;
 // Used by the parser tests via `crate::cli::*`; `main.rs` only calls methods
 // on the value, so the bare re-export would warn as unused there.
@@ -402,6 +404,11 @@ pub(crate) enum Commands {
     Roi {
         #[command(subcommand)]
         action: RoiAction,
+    },
+    /// Propose service level indicators from the telemetry of the daemon
+    Slo {
+        #[command(subcommand)]
+        action: SloAction,
     },
     /// Policy-gated autopilot: decide, record, and (only when told to)
     /// enact the next compliance-driven fault injections

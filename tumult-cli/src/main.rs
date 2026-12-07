@@ -12,7 +12,8 @@ use tumult_otel::logging::{self, LogOptions};
 use cli::{
     AgenticAction, AutopilotAction, ChaosGraphAction, Cli, Commands, GameDayAction, GateFailOn,
     GraphFormat, ManualAction, ManualPlansAction, McpAction, McpTransport, OrgAction, OutputFormat,
-    PerfFailOnArg, RoiAction, RollbackStrategy, StoreAction, TopologyAction, TrendFormat,
+    PerfFailOnArg, RoiAction, RollbackStrategy, SloAction, StoreAction, TopologyAction,
+    TrendFormat,
 };
 
 mod cli;
@@ -528,6 +529,17 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
         Commands::Roi { action } => match action {
             RoiAction::Export { file, lei, out } => {
                 commands::cmd_roi_export(&file, lei.as_deref(), out.as_deref())?;
+            }
+        },
+        Commands::Slo { action } => match action {
+            SloAction::Suggest {
+                service,
+                range,
+                json,
+                daemon_url,
+            } => {
+                commands::cmd_slo_suggest(service.as_deref(), range, json, daemon_url.as_deref())
+                    .await?;
             }
         },
         Commands::Autopilot { action } => match action {
