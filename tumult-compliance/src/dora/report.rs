@@ -2116,8 +2116,9 @@ functions:
         assert_eq!(doc["portfolio"]["band"], "good");
         let coverage = doc["portfolio"]["coverage"].as_f64().unwrap();
         // 0.94 before the Art. 8 rows of registry 2026.12, and 0.88
-        // before Art. 8(5): the bank holds no record that cites them.
-        assert_eq!(rounded(coverage, 2), 0.87);
+        // before Art. 8(5): the bank holds no record that cites them. 0.87
+        // before RTS 2024/1774 Art. 9: no run of the bank carries a load.
+        assert_eq!(rounded(coverage, 2), 0.86);
 
         let art24 = list(&doc["articles"])
             .iter()
@@ -2771,7 +2772,7 @@ functions:
         let doc = article_of(scenario_entity(), "rts1774");
         let rows = list(&doc["requirements"]);
         let ids: Vec<&str> = rows.iter().map(|r| r["id"].as_str().unwrap()).collect();
-        assert_eq!(ids, ["rts1774.art25", "rts1774.art26"]);
+        assert_eq!(ids, ["rts1774.art9", "rts1774.art25", "rts1774.art26"]);
         for row in rows {
             assert_eq!(
                 row["source_url"],

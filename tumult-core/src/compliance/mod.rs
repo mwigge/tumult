@@ -8,9 +8,11 @@
 mod citations;
 mod dates;
 mod dora_refs;
+mod eli;
 mod evidence;
 mod framework;
 mod ids;
+pub mod incidents;
 mod refs;
 mod requirements;
 mod scenarios;
@@ -21,6 +23,7 @@ pub use citations::{
 };
 pub use dates::{current_year_month, months_since_verified, parse_year_month, stale_citations};
 pub use dora_refs::{dora_paragraph_count, dora_ref_exists, parse_dora_ref, DoraRef};
+pub use eli::{act, Act, EliError, LawRef, Subdivision, ACTS};
 pub use evidence::{EvidenceStrength, EvidenceType};
 pub use framework::ComplianceFramework;
 pub use ids::{
@@ -29,13 +32,14 @@ pub use ids::{
 };
 pub use refs::{
     article_key, check_reference, check_run_requirement, citation_of, requirement_id,
-    run_requirement_id, UnknownRequirement,
+    run_requirement_id, UnknownRequirement, OLD_IDS,
 };
 pub use requirements::{
     applicable, article_title, requirement, EntityFlags, EntityProfile, EvidenceClass, Feed,
     FlagRule, FunctionScope, MicroRule, Profile, ProfileSet, Requirement, ScopeBasis, Selector,
     ARTICLES, CORE_WEIGHT_MIN, EXPECTED_STATUS_DESIGNED, EXPECTED_STATUS_EXISTING,
-    EXPECTED_STATUS_OPERATING, FLAG_NAMES, GATING_WEIGHT, REQUIREMENTS, REQUIREMENTS_VERSION,
+    EXPECTED_STATUS_OPERATING, FLAG_NAMES, GATING_WEIGHT, REQUIREMENTS, REQUIREMENTS_DATE,
+    REQUIREMENTS_VERSION,
 };
 pub use scenarios::{
     check_scenario, required_by, scenario, Scenario, UnknownScenario, RTS_1774_ELI, SCENARIOS,

@@ -2717,6 +2717,28 @@
       "font-size": "11.04px",
       "display": "block"
     },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > div.roi-export": {
+      "display": "flex",
+      "margin": "12px 0px 0px",
+      "gap": "12px"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > div.roi-export > button[button].btn \"Download B_06.01\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(233, 238, 242)",
+      "border-top": "1px solid rgb(197, 206, 214)",
+      "border-right": "1px solid rgb(197, 206, 214)",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "border-left": "1px solid rgb(197, 206, 214)",
+      "border-radius": "6px",
+      "padding": "8px 16px"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > div.roi-export > span.dim": {
+      "color": "rgb(97, 109, 121)",
+      "font-size": "12px",
+      "display": "block"
+    },
     "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > div.foot": {
       "color": "rgb(97, 109, 121)",
       "font-size": "12px",

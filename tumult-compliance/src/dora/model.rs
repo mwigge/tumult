@@ -261,6 +261,30 @@ pub struct Evidence {
     /// The plan scenarios of RTS 2024/1774 the test names (the
     /// `scenarios` of a run's regulatory block, or of a manual record).
     pub scenarios: Vec<String>,
+    /// What the load of a run measured of capacity and performance:
+    /// `None` when the run ran no load, and for a manual record.
+    pub load: Option<LoadFacts>,
+}
+
+/// What the load of a run shows of capacity and performance, the
+/// evidence RTS 2024/1774 Art. 9 asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LoadFacts {
+    /// The load ran its whole plan: it measured requests, it was not
+    /// aborted and no window of its plan is missing.
+    pub ran_plan: bool,
+    /// An objective on latency, throughput or capacity was judged: met
+    /// or breached, not inconclusive.
+    pub judged: bool,
+}
+
+impl LoadFacts {
+    /// Whether the load is evidence of capacity and performance: it ran
+    /// its whole plan and judged an objective on them.
+    #[must_use]
+    pub fn counts(self) -> bool {
+        self.ran_plan && self.judged
+    }
 }
 
 impl Evidence {
@@ -289,6 +313,7 @@ impl Evidence {
             unrecovered: false,
             restore_step: None,
             scenarios: Vec::new(),
+            load: None,
         }
     }
 

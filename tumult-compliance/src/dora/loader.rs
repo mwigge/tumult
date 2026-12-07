@@ -18,6 +18,10 @@
 //! - **Plan scenarios**: a run carries the scenarios of RTS 2024/1774 its
 //!   regulatory block names (the JSON list `experiments.dora_scenarios`), a
 //!   record those it was written with (`manual_experiments.scenarios`).
+//! - **Loads**: a run that ran a load carries whether the load ran its
+//!   whole plan (`load_results`) and whether the run judged an objective
+//!   on latency, throughput or capacity (`nfr_verdicts`), what RTS
+//!   2024/1774 Art. 9 reads.
 //! - **Services**: every `service.name` that emitted spans, with the
 //!   conformance level its telemetry reached inside the conformance
 //!   window. A service glob of the register that matches nothing becomes a
@@ -52,8 +56,8 @@ use tumult_lake::{
 };
 
 use super::model::{
-    day_of, parse_day, Evidence, Facts, Function, IncidentFeed, Inputs, Outcome, PlannedTest,
-    Service, SloFeed, Snapshots, Source, Tier, Workload, DAY_NS,
+    day_of, parse_day, Evidence, Facts, Function, IncidentFeed, Inputs, LoadFacts, Outcome,
+    PlannedTest, Service, SloFeed, Snapshots, Source, Tier, Workload, DAY_NS,
 };
 use super::params::HouseParams;
 use super::register::{FEED_NAMES, MAP_ENTITY, MAP_SERVICE};
@@ -420,6 +424,21 @@ const UNRECOVERED_SQL: &str = "EXISTS (SELECT 1 FROM nfr_verdicts v \
      WHERE v.experiment_id = s.experiment_id AND v.kind = 'rto' \
      AND v.nfr_id = 'rto' AND v.recovered = false)";
 
+/// SQL expression: whether the load of the run `s` ran its whole plan. It
+/// did when it measured requests, was not aborted and was not cut short
+/// (`load_results`). A row that does not say how its load ran proves no
+/// plan. NULL when the run ran no load.
+const LOAD_RAN_PLAN_SQL: &str = "(SELECT bool_or(COALESCE(lr.total_requests > 0 \
+     AND NOT lr.aborted AND NOT lr.truncated, false)) \
+     FROM load_results lr WHERE lr.experiment_id = s.experiment_id)";
+
+/// SQL predicate: the run `s` judged an objective on latency, throughput
+/// or capacity: met or breached, not inconclusive.
+const LOAD_JUDGED_SQL: &str = "EXISTS (SELECT 1 FROM nfr_verdicts v \
+     WHERE v.experiment_id = s.experiment_id \
+     AND v.kind IN ('latency', 'throughput', 'capacity') \
+     AND v.state IN ('met', 'breached'))";
+
 /// The runs up to `as_of_ns`, with or without a trace: the rows of
 /// `run_roots`, as the scorecard reads them.
 fn runs_sql(as_of_ns: i64, envs: &[String]) -> Bound {
@@ -440,7 +459,8 @@ fn runs_sql(as_of_ns: i64, envs: &[String]) -> Bound {
          e.rto_target_s AS rto_target_s, e.rpo_target_s AS rpo_target_s, \
          COALESCE({rto_measured}, s.recovery_time_s) AS rto_measured_s, \
          e.rpo_measured_s AS rpo_measured_s, {UNRECOVERED_SQL} AS unrecovered, \
-         from_json(e.dora_scenarios, '[\"VARCHAR\"]') AS scenarios \
+         from_json(e.dora_scenarios, '[\"VARCHAR\"]') AS scenarios, \
+         {LOAD_RAN_PLAN_SQL} AS load_ran_plan, {LOAD_JUDGED_SQL} AS load_judged \
          FROM run_roots s {completions} \
          LEFT JOIN experiments e ON e.experiment_id = s.experiment_id \
          WHERE s.experiment_name IS NOT NULL \
@@ -677,7 +697,21 @@ fn run_of(row: &Value, functions: Vec<String>) -> Option<Evidence> {
             .and_then(Value::as_bool)
             .unwrap_or(false),
         scenarios: scenarios(row),
+        load: load_of(row),
         ..Evidence::run(&id, "", "", int(row, "ts")?)
+    })
+}
+
+/// What the load of a run shows of capacity and performance; `None` when
+/// the run ran no load.
+fn load_of(row: &Value) -> Option<LoadFacts> {
+    let ran_plan = row.get("load_ran_plan").and_then(Value::as_bool)?;
+    Some(LoadFacts {
+        ran_plan,
+        judged: row
+            .get("load_judged")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
     })
 }
 

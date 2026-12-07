@@ -2,7 +2,8 @@
     // DORA coverage and the internal maturity level of one legal entity:
     // header, articles × functions heatmap, expectation table, maturity
     // with its gates and the per-node roll-up, the plan scenarios of each
-    // critical or important function, reporting readiness.
+    // critical or important function, reporting readiness with the download
+    // of the register as B_06.01.
     // Every number is shown with its unknown share.
     import { onMount } from 'svelte';
     import { api } from '#lib/api.js';
@@ -41,6 +42,7 @@
     import EChart from './EChart.svelte';
     import ScoreNumber from './ScoreNumber.svelte';
     import Panel from './Panel.svelte';
+    import RoiExport from './RoiExport.svelte';
     import Segmented from './Segmented.svelte';
     import State from './State.svelte';
 
@@ -606,6 +608,7 @@
                     {report.readiness.unmapped_services.join(', ') || 'none'}
                 </dd>
             </dl>
+            <RoiExport lei={report.lei ?? ''} />
             <div class="foot">
                 {pct(1 - unregistered(report))} of the functions seen are in the register.
             </div>

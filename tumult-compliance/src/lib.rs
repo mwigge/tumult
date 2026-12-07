@@ -17,6 +17,7 @@ pub mod html;
 pub mod markup;
 pub mod model;
 pub mod org;
+pub mod oscal;
 pub mod scoring;
 pub mod svg;
 pub mod typst_pdf;

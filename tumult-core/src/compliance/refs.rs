@@ -39,7 +39,7 @@ const RTS_LABEL: &str = "rts20241774";
 /// Row ids of earlier registry versions, each with the id of the same row
 /// today. `dora.art11.6` is here because `DORA Art. 11(6)` named the
 /// switchover row before the row had its own subparagraph cite.
-const OLD_IDS: &[(&str, &str)] = &[
+pub const OLD_IDS: &[(&str, &str)] = &[
     ("dora.art10.1.spof", "dora.art10.1"),
     ("dora.art11.6a", "dora.art11.6.a"),
     ("dora.art11.6b", "dora.art11.6.b"),

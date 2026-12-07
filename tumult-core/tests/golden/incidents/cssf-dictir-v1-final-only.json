@@ -1,0 +1,32 @@
+{
+  "format": "tumult.incidents/v1",
+  "lei": "529900T8BM49AURSDO55",
+  "period": {
+    "from": "2026-03-30",
+    "to": "2026-03-30"
+  },
+  "incidents": [
+    {
+      "reports": [
+        {
+          "submitted_at": "2026-03-30T14:12:05Z",
+          "its": {
+            "1.1": "final_report",
+            "2.1": "INC-2026-042",
+            "4.1": [
+              "system_failure_malfunction"
+            ],
+            "4.2": [
+              "system_failure_software_compatibility_configuration"
+            ],
+            "4.5": "A configuration change set a wrong connection limit on the replica.",
+            "4.6": "The limit was corrected and a failover test was added to the release checks.",
+            "4.7": "2026-03-20T10:00:00Z",
+            "4.8": "2026-03-21T10:00:00Z",
+            "4.13": 250000.0
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -158,12 +158,7 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
     // One writer per lake: a run whose journal would go into a lake that
     // has a writer stops here, before it reserves a journal or touches the
     // target.
-    if auto_ingest
-        && baseline_mode != tumult_core::runner::BaselineMode::Only
-        && ingests_into_the_lake()
-    {
-        refuse_a_lake_in_use()?;
-    }
+    refuse_a_held_lake(auto_ingest && baseline_mode != tumult_core::runner::BaselineMode::Only)?;
 
     // A journal holds the evidence of exactly one run: the rule of the core
     // refuses one that is already there unless --force was given. Reserved
@@ -343,7 +338,7 @@ impl ControlHandler for RecoveryWatch {
 
 /// Stores the journal of the run and says where it went. A run that was
 /// not stored is said in one line on stderr, and returned.
-async fn store_the_run(
+pub(super) async fn store_the_run(
     journal: &Journal,
     experiment: &Experiment,
     journal_path: &Path,
@@ -388,6 +383,16 @@ const DAEMON_TOKEN_ENV: &str = "TUMULT_DAEMON_TOKEN";
 /// What a run beside a lake with a writer can do instead.
 const LAKE_IN_USE_WAYS_OUT: &str = "the run did not start: set TUMULT_DAEMON_URL to send its \
      journal to the daemon (POST /api/import/journal), or pass --no-ingest";
+
+/// Fail when a run that `stores` its journal would store it into a lake
+/// that another process writes. Every command that stores runs the way
+/// `tumult run` does checks this before its first step.
+pub(super) fn refuse_a_held_lake(stores: bool) -> Result<()> {
+    if !stores || !ingests_into_the_lake() {
+        return Ok(());
+    }
+    refuse_a_lake_in_use()
+}
 
 /// Whether the auto-ingest writes the lake file itself: no `ClickHouse`
 /// and no daemon to send the journal to.

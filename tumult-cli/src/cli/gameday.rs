@@ -36,6 +36,9 @@ pub(crate) enum GameDayAction {
         /// Overwrite the journal file if it already exists
         #[arg(long)]
         force: bool,
+        /// Store no run of the GameDay, in the lake or in the daemon
+        #[arg(long)]
+        no_ingest: bool,
     },
     /// Show aggregate analysis of a completed GameDay
     Analyze {

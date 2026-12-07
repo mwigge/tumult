@@ -1,0 +1,20 @@
+{
+  "header": {
+    "reportUid": "c2e8f4a1-6b3d-4c9e-8f7a-0d5b2e1c9a44",
+    "reportType": "DICTIR",
+    "version": "v1.0.0",
+    "creationTimestamp": "2026-03-30T14:12:05Z"
+  },
+  "payload": {
+    "finalReport": {
+      "incidentHighLevelRootCause": ["SYSTEM_FAILURE_MALFUNCTION"],
+      "incidentDetailedRootCause": ["SF_SOFTWARE_COMPATIBILITY_CONFIGURATION"],
+      "incidentRootCauseInfo": "A configuration change set a wrong connection limit on the replica.",
+      "incidentResolution": "The limit was corrected and a failover test was added to the release checks.",
+      "incidentRootCauseDate": "2026-03-20T10:00:00Z",
+      "incidentResolutionDate": "2026-03-21T10:00:00Z",
+      "amountCostsLosses": 250000.0,
+      "summaryOfChanges": "Final report sent on its own; the tracking code is in the file name."
+    }
+  }
+}

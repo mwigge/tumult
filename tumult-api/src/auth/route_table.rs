@@ -42,6 +42,7 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("GET", "/api/dora", Role::Viewer),
     ("GET", "/api/dora/{article}", Role::Viewer),
     ("GET", "/api/maturity", Role::Viewer),
+    ("GET", "/api/roi/b_06.01.csv", Role::Viewer),
     ("GET", "/api/perf/{target}", Role::Viewer),
     ("GET", "/api/perf/{target}/version", Role::Viewer),
     ("POST", "/api/perf/{target}/verdicts", Role::Operator),
@@ -324,6 +325,8 @@ mod tests {
         assert_eq!(required_role("POST", "/api/tokens/x/revoke"), Role::Admin);
         // Removing stored evidence is not an operator's to do.
         assert_eq!(required_role("DELETE", "/api/entities"), Role::Admin);
+        // The register of information is read as the DORA score is.
+        assert_eq!(required_role("GET", "/api/roi/b_06.01.csv"), Role::Viewer);
     }
 
     #[test]

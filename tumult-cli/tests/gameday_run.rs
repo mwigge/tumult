@@ -263,8 +263,13 @@ fn a_game_day_below_the_score_bar_ends_with_exit_code_1_after_it_wrote_its_journ
         printed.contains("Status:  2/2 PASS (score 0.75 is below 0.90)\n"),
         "{printed}"
     );
+    // The runs of a day below its bar are stored all the same.
     assert!(
-        printed.ends_with("\nJournal: lab.gameday.journal.toon\n"),
+        printed.ends_with(
+            "\nJournal: lab.gameday.journal.toon\n\
+             Ingested into persistent analytics store\n\
+             Ingested into persistent analytics store\n"
+        ),
         "{printed}"
     );
     assert!(!printed.contains("COMPLIANT"), "{printed}");
@@ -460,7 +465,9 @@ fn a_game_day_run_with_force_replaces_the_journal_of_the_first() {
     let second = journal(&lab);
     assert_ne!(second.gameday_id, first.gameday_id);
     assert!(
-        printed.ends_with("\nJournal: lab.gameday.journal.toon\n"),
+        printed.ends_with(
+            "\nJournal: lab.gameday.journal.toon\nIngested into persistent analytics store\n"
+        ),
         "{printed}"
     );
 }

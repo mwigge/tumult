@@ -44,6 +44,7 @@ flowchart TD
 | [`chaosgraph`](#tumult-chaosgraph) | Query the graph of runs, faults and services |
 | [`topology`](#tumult-topology) | Service map and compliance lineage |
 | [`org`](#tumult-org) | Check an org file before the daemon reads it |
+| [`roi`](#tumult-roi) | Write the functions as template B_06.01 of the DORA register of information |
 | [`autopilot`](#tumult-autopilot) | Decide and record the next faults, by policy |
 | [`gate`](#tumult-gate) | Pass or fail a target in CI |
 | [`perf`](#tumult-perf) | Performance regression verdict in CI |
@@ -406,7 +407,7 @@ has is skipped, and each pair of files is committed only when both load.
 restores nothing:
 
 ```text
-the backup holds a lake at schema v29, newer than this build supports (v28); restore it with the build that made it, or a later one
+the backup holds a lake at schema v31, newer than this build supports (v30); restore it with the build that made it, or a later one
 ```
 
 An older backup restores. The first open of the restored lake copies it and
@@ -512,12 +513,13 @@ experiments only. To run a GameDay on a timer, use cron or a systemd timer
 | Subcommand | Flags | What it does |
 |---|---|---|
 | `create <NAME>` | `--experiments <EXPERIMENTS>` (comma-separated), `--load` (`k6`, `oha` or `none`), `--load-script <LOAD_SCRIPT>`, `--load-vus <LOAD_VUS>`, `--framework` (`dora`, `nis2`, `pci-dss`, `iso-22301`, `iso-27001`, `soc2` or `basel-iii`) | Write a `.gameday.toon` file from experiment files |
-| `run <GAMEDAY>` | `--force` | Run every experiment of the GameDay. `--force` overwrites the journal of an earlier run |
+| `run <GAMEDAY>` | `--force`, `--no-ingest` | Run every experiment of the GameDay and store each run. `--force` overwrites the journal of an earlier run. `--no-ingest` stores no run |
 | `analyze <GAMEDAY>` | | Sum up a finished GameDay from its journal. Takes the `.gameday.toon` file or its `.gameday.journal.toon` |
 
 `tumult gameday run` writes its journal, then exits `0` when the GameDay
-score is `0.90` or more. It exits `1` when the score is below `0.90`, and
-when the GameDay could not run. The summary says which, for example
+score is `0.90` or more. It exits `1` when the score is below `0.90`, when
+a run was not stored, and when the GameDay could not run. The summary says
+which, for example
 `Status:  3/4 PASS (score 0.86 is below 0.90)`. That bar is the one
 threshold of `gameday run`, and it is no compliance verdict.
 
@@ -526,10 +528,12 @@ threshold of `gameday run`, and it is no compliance verdict.
 does: there it is the share of runs that must pass.
 
 `gameday run` keeps its runs in the GameDay journal, next to the GameDay
-file, and does not store them in the lake. So a read of the store, the
-Star Map and the daemon do not count them. To store each run, run its
-experiment with [`tumult run`](#tumult-run), or register the GameDay in
-the daemon and run it there.
+file. Then it stores each run as [`tumult run`](#tumult-run) stores a run:
+in the lake, or through the daemon when `TUMULT_DAEMON_URL` is set. So
+Krönika, the DR counts and the DORA rows see each run. Beside a daemon
+that holds the lake, the GameDay stops before its first step, as `run`
+does. A run that was not stored gets its own line on stderr. The GameDay
+journal and its score stay in the file.
 
 The GameDay score is a weighted mean of four parts.
 
@@ -640,13 +644,34 @@ tumult topology suggest --range 7d --output suggested.toml
 `tumult org check <FILE>` reads an org file with the two parsers of the
 daemon, the org tree and the function register, and prints how many units,
 assignments and functions it declares. It opens no lake, so it works next
-to a running daemon. A file with an error exits `1` with the reason. An
+to a running daemon. A file with an error exits `1` with the reason. A
+warning, such as a licensed activity that Annex II does not list for the
+type of the legal entity, goes to stderr, and the file is still valid. An
 admin loads a checked file at once with `POST /api/org`. See
 [Star Map data](star-map-data.md#check-a-file-and-load-it-at-once).
 
 | Subcommand | Flags (default) | What it does |
 |---|---|---|
 | `check <FILE>` | | Check an org file and print what it declares |
+
+## tumult roi
+
+`tumult roi export <FILE>` reads an org file with the parser of the daemon
+and writes its functions as template B_06.01 of the register of
+information: the CSV file `b_06.01.csv` of an EBA report package. It
+opens no lake. When the authority would reject the file, such as for a
+function with no `roi_code`, the command lists every fault, writes
+nothing and exits `1`. A rounded RTO or RPO and a function never assessed
+are warnings on stderr. See
+[DORA score](dora-score.md#export-template-b_0601).
+
+| Subcommand | Flags (default) | What it does |
+|---|---|---|
+| `export <FILE>` | `--lei <LEI>`, `--out <OUT>` (stdout) | Write B_06.01 of the org file, for one legal entity or for all |
+
+```bash
+tumult roi export org.yaml --out b_06.01.csv
+```
 
 ## tumult autopilot
 
@@ -849,7 +874,7 @@ have written their journal file by then:
 
 | Command | Through the daemon |
 |---|---|
-| `run`, without `--no-ingest` and `TUMULT_DAEMON_URL`. The run stops before its first step | Set `TUMULT_DAEMON_URL`: the journal goes to `POST /api/import/journal` |
+| `run` and `gameday run`, without `--no-ingest` and `TUMULT_DAEMON_URL`. They stop before the first step | Set `TUMULT_DAEMON_URL`: each journal goes to `POST /api/import/journal` |
 | `import`, `topology import`, `chaosgraph coverage-gaps --refresh` | None: stop the daemon first |
 | `store backup`, `store purge`, `store import-legacy`, `store migrate`, and `store restore` for the lake it writes | None: stop the daemon first |
 | `autopilot once`, `approve`, `deny` and `notify-change` | None: stop the daemon first |
@@ -878,7 +903,7 @@ command asks the daemon (`GET /api/topology/suggest`) instead.
 |---|---|
 | `TUMULT_LAKE_PATH` | Path of the store. Default `~/.tumult/lake.duckdb` |
 | `TUMULT_PLUGIN_PATH` | More script plugin folders, split by `:` |
-| `TUMULT_DAEMON_URL` | Daemon for `run`, `gate`, `perf`, `manual` and `topology suggest`, such as `http://localhost:4318` |
+| `TUMULT_DAEMON_URL` | Daemon for `run`, `gameday run`, `gate`, `perf`, `manual` and `topology suggest`, such as `http://localhost:4318` |
 | `TUMULT_DAEMON_TOKEN` | `kro_` API token sent to that daemon |
 | `TUMULT_DAEMON_CA_FILE` | PEM file of the CA of a daemon on `https://` with a private CA. Trusted as well as the system store; see [Clients of a TLS daemon](production-deployment.md#clients-of-a-tls-daemon) |
 | `TUMULT_TRACE_UI_BASE` | Default of `report --trace-ui-base` |

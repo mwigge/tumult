@@ -14,6 +14,7 @@ pub(crate) mod auth;
 pub(crate) mod entities;
 pub(crate) mod forecast;
 pub(crate) mod ict;
+pub(crate) mod incidents;
 pub(crate) mod manual;
 pub(crate) mod perf;
 pub(crate) mod reader;
@@ -21,6 +22,7 @@ pub(crate) mod risk;
 pub(crate) mod runs;
 pub(crate) mod schedules;
 pub(crate) mod sightings;
+pub(crate) mod slo;
 pub(crate) mod store;
 pub(crate) mod tx;
 pub(crate) mod webhooks;
@@ -39,6 +41,7 @@ fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         entities::sql_corpus(),
         forecast::sql_corpus(),
         ict::sql_corpus(),
+        incidents::sql_corpus(),
         manual::sql_corpus(),
         perf::sql_corpus(),
         reader::sql_corpus(),
@@ -46,6 +49,7 @@ fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         runs::sql_corpus(),
         schedules::sql_corpus(),
         sightings::sql_corpus(),
+        slo::sql_corpus(),
         store::sql_corpus(),
         tx::sql_corpus(),
         webhooks::sql_corpus(),

@@ -75,6 +75,8 @@ mod forecast;
 #[cfg(feature = "duckdb")]
 mod ict;
 #[cfg(feature = "duckdb")]
+mod incidents;
+#[cfg(feature = "duckdb")]
 mod instance;
 #[cfg(feature = "duckdb")]
 pub mod lake;
@@ -104,6 +106,8 @@ mod schema;
 pub mod scope;
 #[cfg(feature = "duckdb")]
 mod sightings;
+#[cfg(feature = "duckdb")]
+mod slo;
 #[cfg(feature = "duckdb")]
 mod sql;
 #[cfg(feature = "duckdb")]
@@ -145,6 +149,11 @@ pub use ict::{
     IctRegister, MaturityDailyRow, PlannedTest, RequirementStatusRow, ScoreInputs,
 };
 #[cfg(feature = "duckdb")]
+pub use incidents::{
+    ImportedIncident, IncidentImport, IncidentLink, IncidentOutcome, IncidentVersion,
+    LatestIncident, StoredImport,
+};
+#[cfg(feature = "duckdb")]
 pub use lake_lock::{lock_path, LakeInUse, LakeLock, LockError};
 #[cfg(feature = "duckdb")]
 pub use manual::{
@@ -182,6 +191,8 @@ pub use schema::{
 };
 #[cfg(feature = "duckdb")]
 pub use sightings::{StoredVersions, VersionSighting, REDEPLOY_GAP};
+#[cfg(feature = "duckdb")]
+pub use slo::{SloStatus, StoredSlo};
 #[cfg(feature = "duckdb")]
 pub(crate) use store::{query_json_rows_bound, with_tx};
 #[cfg(feature = "duckdb")]

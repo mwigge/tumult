@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
@@ -25,6 +27,8 @@ interface Overrides {
     article?: Record<string, unknown>;
     /** Paths the API fails on, with the status it answers. */
     failing?: Record<string, number>;
+    /** The answer to the B_06.01 export. */
+    roi?: { status: number; contentType: string; body: string };
 }
 
 async function mockApi(page: Page, requested: string[] = [], over: Overrides = {}) {
@@ -35,6 +39,10 @@ async function mockApi(page: Page, requested: string[] = [], over: Overrides = {
         const failed = over.failing?.[url.pathname];
         if (failed) {
             await route.fulfill({ status: failed, json: { error: 'the lake is not readable' } });
+            return;
+        }
+        if (url.pathname === '/api/roi/b_06.01.csv' && over.roi) {
+            await route.fulfill(over.roi);
             return;
         }
         let body: unknown = {};
@@ -777,6 +785,52 @@ test('readiness lists the functions with their register codes', async ({ page })
     await expect(rows.nth(1)).toContainText('unknown 100 %');
     await expect(panel).toContainText('legacy-batch');
     await expect(panel).toContainText('cro@demo.example');
+});
+
+const B0601 = 'c0010,c0020,c0030\nF1,eba_TA:x28,"Order, processing"\n';
+
+test('the register downloads as the B_06.01 file of the legal entity', async ({ page }) => {
+    const requested: string[] = [];
+    await mockApi(page, requested, {
+        roi: { status: 200, contentType: 'text/csv; charset=utf-8', body: B0601 },
+    });
+    await page.goto('/scores?view=dora');
+    const panel = page.getByTestId('dora-readiness');
+    const [download] = await Promise.all([
+        page.waitForEvent('download'),
+        panel.getByRole('button', { name: 'Download B_06.01' }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe('b_06.01.csv');
+    expect(await readFile(await download.path(), 'utf8')).toBe(B0601);
+    expect(requested).toContain('/api/roi/b_06.01.csv?lei=529900T8BM49AURSDO55');
+    await expect(panel.getByTestId('roi-faults')).toHaveCount(0);
+});
+
+test('a refused B_06.01 export lists what to fix and downloads nothing', async ({ page }) => {
+    const faults = [
+        "function 'cif-0002': no roi_code; B_06.01 needs the code of the function",
+        "function 'cif-0003': no licensed activity",
+    ];
+    await mockApi(page, [], {
+        roi: {
+            status: 409,
+            contentType: 'application/json',
+            body: JSON.stringify({
+                error: 'the function register is not exported as B_06.01: 2 faults to fix',
+                faults,
+            }),
+        },
+    });
+    let downloads = 0;
+    page.on('download', () => (downloads += 1));
+    await page.goto('/scores?view=dora');
+    const panel = page.getByTestId('dora-readiness');
+    await panel.getByRole('button', { name: 'Download B_06.01' }).click();
+    await expect(panel.getByRole('alert')).toHaveText(
+        'the function register is not exported as B_06.01: 2 faults to fix',
+    );
+    await expect(panel.getByTestId('roi-faults').locator('li')).toHaveText(faults);
+    expect(downloads).toBe(0);
 });
 
 const scenarioBlock = {

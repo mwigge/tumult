@@ -14,6 +14,7 @@
 //!     name: Checkout
 //!     tier: critical               # critical | important | other
 //!     licensed_activities: [payment-services]
+//!     roi_code: F1                 # its code in the register of information
 //!     org_unit: platform/edge
 //!     rto_s: 3600
 //!     services: ["checkout*"]      # service.name globs
@@ -130,6 +131,10 @@ struct FunctionSpec {
     rpo_s: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     impact: Option<String>,
+    /// The code of the function in the register of information
+    /// (`B_06.01` column `c0010`), when the entity's RoI tool gave it one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    roi_code: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     org_unit: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -170,6 +175,9 @@ struct RegisterOut {
 pub struct Register {
     pub ict: IctRegister,
     pub params: HouseParams,
+    /// The declared `roi_code` of each function that has one, by function
+    /// id. The lake does not hold it.
+    pub roi_codes: BTreeMap<String, String>,
 }
 
 fn check_date(what: &str, date: Option<&str>) -> Result<(), RegisterError> {
@@ -367,6 +375,7 @@ fn build(file: RegisterFile, org: &OrgTree) -> Result<Register, RegisterError> {
         check_entity(spec, &mut leis)?;
     }
     let mut ict = IctRegister::default();
+    let mut roi_codes = BTreeMap::new();
     let mut ids = BTreeSet::new();
     for spec in &file.functions {
         check_function(spec, org)?;
@@ -376,9 +385,16 @@ fn build(file: RegisterFile, org: &OrgTree) -> Result<Register, RegisterError> {
         let lei = function_lei(spec, &leis)?;
         ict.functions.extend(function_rows(spec, &lei));
         ict.services.extend(mapping_rows(spec));
+        if let Some(code) = &spec.roi_code {
+            roi_codes.insert(spec.id.clone(), code.clone());
+        }
     }
     ict.legal_entities = file.legal_entities.into_iter().map(entity_row).collect();
-    Ok(Register { ict, params })
+    Ok(Register {
+        ict,
+        params,
+        roi_codes,
+    })
 }
 
 /// Parse and validate the register sections of an org file.
@@ -401,11 +417,14 @@ fn parse_with_tree(text: &str) -> Result<(Register, OrgTree), RegisterError> {
 
 /// What a valid org file declares. A function with more than one licensed
 /// activity counts once.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OrgCounts {
     pub units: usize,
     pub assignments: usize,
     pub functions: usize,
+    /// What the file may keep but should fix, such as a licensed activity
+    /// that Annex II does not list for the type of its legal entity.
+    pub warnings: Vec<String>,
 }
 
 /// Check an org file the way the daemon reads it, with both parsers: the
@@ -432,11 +451,13 @@ fn check_declared(register: &Register) -> Result<(), RegisterError> {
 }
 
 /// # Errors
-/// As [`parse`]: the first fault of the tree or of the register, and a
-/// declared row the requirement registry does not know.
+/// As [`parse`]: the first fault of the tree or of the register, a
+/// declared row the requirement registry does not know, and the first
+/// fault of the register of information (see [`super::roi::check`]).
 pub fn check_org_file(text: &str) -> Result<OrgCounts, RegisterError> {
     let (register, org) = parse_with_tree(text)?;
     check_declared(&register)?;
+    let warnings = super::roi::check::register(&register).map_err(RegisterError::Invalid)?;
     let functions: BTreeSet<&str> = register
         .ict
         .functions
@@ -447,6 +468,7 @@ pub fn check_org_file(text: &str) -> Result<OrgCounts, RegisterError> {
         units: org.unit_count(),
         assignments: org.assignment_count(),
         functions: functions.len(),
+        warnings,
     })
 }
 
@@ -506,6 +528,7 @@ fn function_spec(row: &IctFunction, register: &IctRegister) -> FunctionSpec {
         rto_s: row.rto_s,
         rpo_s: row.rpo_s,
         impact: row.impact.clone(),
+        roi_code: None,
         org_unit: row.org_unit.clone(),
         declared: row.declared.clone(),
         test_plan: row
@@ -524,7 +547,8 @@ fn function_spec(row: &IctFunction, register: &IctRegister) -> FunctionSpec {
 
 /// The `legal_entities` and `functions` sections that declare `register`,
 /// as YAML. Register codes are not part of a declaration: the store
-/// assigns them.
+/// assigns them. A declared `roi_code` is not either: the lake does not
+/// hold it.
 ///
 /// # Errors
 /// Returns `Yaml` when the register cannot be serialised.
@@ -616,6 +640,16 @@ score:
         }
     }
 
+    /// `ORG` with an activity and an entity type the register of
+    /// information takes, as `tumult org check` wants them. The daemon
+    /// reads `ORG` as it is.
+    fn checked_org() -> String {
+        ORG.replace("e-money]", "eba_TA:x180]").replace(
+            "entity_type: investment firm",
+            "entity_type: credit institutions",
+        )
+    }
+
     #[test]
     fn a_planned_load_test_is_a_performance_test() {
         let register = parse(&ORG.replace("{kind: dr,", "{kind: load,")).unwrap();
@@ -679,7 +713,7 @@ score:
     #[test]
     fn a_valid_org_file_counts_its_units_assignments_and_functions() {
         let edge = "  - {name: edge, kind: unit, parent: platform}\n";
-        let three_units = ORG.replace(
+        let three_units = checked_org().replace(
             edge,
             &format!("{edge}  - {{name: core, parent: platform}}\n"),
         );
@@ -692,6 +726,7 @@ score:
                 units: 3,
                 assignments: 2,
                 functions: 2,
+                warnings: Vec::new(),
             }
         );
     }
@@ -720,7 +755,7 @@ score:
     /// old id passes. The daemon still reads a stored file with one.
     #[test]
     fn a_declared_row_id_is_checked_with_a_hint_and_an_old_id_passes() {
-        let declared = |ids: &str| ORG.replace("declared: [dora.art28.8]", ids);
+        let declared = |ids: &str| checked_org().replace("declared: [dora.art28.8]", ids);
         assert!(check_org_file(&declared("declared: [dora.art28.8, dora.art11.6a]")).is_ok());
         let wrong = declared("declared: [dora.art28.8, dora.art28.9]");
         let fault = check_org_file(&wrong).unwrap_err().to_string();

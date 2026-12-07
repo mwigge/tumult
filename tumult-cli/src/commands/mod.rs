@@ -22,6 +22,7 @@ mod perf;
 mod query_guard;
 mod recommend;
 mod report;
+mod roi;
 mod run;
 mod store;
 mod summary;
@@ -72,6 +73,7 @@ pub use init::cmd_init;
 pub use mcp::{cmd_mcp_serve, Transport as McpTransportKind};
 pub use new::{cmd_new, cmd_templates};
 pub use org::cmd_org_check;
+pub use roi::cmd_roi_export;
 pub use topology::{
     cmd_topology_discover_k8s, cmd_topology_import, cmd_topology_lineage, cmd_topology_map,
     cmd_topology_recommend, cmd_topology_suggest, SuggestRange,
