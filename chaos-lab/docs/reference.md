@@ -35,6 +35,8 @@ Set optional overrides in `chaos-lab/.env`, then run `docker compose up -d --wai
 
 The lab downloads the checksum-pinned Tumult 2.22.0 release; it does not compile the repository’s current Rust source. Update and verify the release hashes in `scripts/install_tumult.py` when changing that version.
 
+The `lab` image also takes the shared lab kit from `labs/kit`, next to `chaos-lab/`. The kit holds the parts every lab shares: the local access guard, sessions, the run lifecycle, the tutor and the page shell. Keep both folders together when you copy the lab.
+
 All checkouts use the Compose project name `tumult-chaos-lab`. Starting the repo copy reuses an existing lab’s evidence volumes on the same Docker host. Run one copy at a time; use the repo copy for subsequent start/stop commands.
 
 ## Erase lab data

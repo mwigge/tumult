@@ -13,7 +13,7 @@ export TUMULT_TEST_BIN="$PWD/.lab/tumult"
 ./scripts/check.sh
 ```
 
-The full check requires the real binary; it does not silently skip those integration tests. The browser contract uses local fixture responses, while these commands exercise the running Compose lab without AI credentials:
+The full check requires the real binary; it does not silently skip those integration tests. It also checks the shared lab kit in `labs/kit`, with its own tests and coverage floor. The browser contract uses local fixture responses, while these commands exercise the running Compose lab without AI credentials:
 
 ```sh
 .venv/bin/python tests/browser_live.py
