@@ -2009,6 +2009,22 @@ functions:
         assert_eq!(loaded.inputs.services[0].functions, ["cif-0001"]);
     }
 
+    /// The workloads of the deployment manifests reach the inputs as the
+    /// request gives them.
+    #[test]
+    fn the_workloads_of_the_request_reach_the_inputs() {
+        let (_dir, store) = store_with(ORG);
+        let workloads = [Workload {
+            id: "wl:prod/deployment/payments".into(),
+            service: Some("payments-api".into()),
+        }];
+        let request = Request {
+            workloads: &workloads,
+            ..request(&[])
+        };
+        assert_eq!(loaded(&store, request).inputs.workloads, workloads);
+    }
+
     /// An id that is not in the canonical form is a sender's mistake or
     /// an attack, never a function: it would otherwise be shown as a row
     /// label on the page.
