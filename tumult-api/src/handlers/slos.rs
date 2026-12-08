@@ -32,7 +32,9 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::{Extension, Json};
 use serde_json::{json, Value};
-use tumult_core::slo::{burn_rate, evaluate, Burn, CountSeries, SloDefinition, SloSpec};
+use tumult_core::slo::{
+    burn_rate, evaluate, Burn, CountSeries, SloDefinition, SloEvaluation, SloSpec,
+};
 use tumult_ingest::Batch;
 use tumult_lake::{
     last_complete_day, Approval, SloDay, SloDayKey, SloSaved, StoreError, StoredSlo, Writer,
@@ -82,17 +84,35 @@ fn rate(burn: Burn) -> Option<f64> {
     }
 }
 
+/// How an SLO stands at the end of its window.
+struct Standing {
+    /// The first and the last day of the window.
+    window: (i64, i64),
+    found: SloEvaluation,
+    /// The burn rate of the last day of the window.
+    last_day: Option<f64>,
+}
+
 /// How `slo` stands on `days`, the days of its window `(first, last)`.
-fn evaluation(slo: &SloDefinition, days: &[SloDay], (first, last): (i64, i64)) -> Value {
+fn standing(slo: &SloDefinition, days: &[SloDay], window: (i64, i64)) -> Standing {
     let series = CountSeries::daily(days.iter().map(|day| (day.day, day.counts)));
-    let end_ns = (last + 1).saturating_mul(DAY_NS);
-    let found = evaluate(slo, &series, end_ns);
+    let end_ns = (window.1 + 1).saturating_mul(DAY_NS);
     let last_day = series
         .window(end_ns, DAY)
-        .and_then(|window| burn_rate(window.counts, slo.target()));
+        .and_then(|counted| burn_rate(counted.counts, slo.target()));
+    Standing {
+        window,
+        found: evaluate(slo, &series, end_ns),
+        last_day,
+    }
+}
+
+/// The numbers of `standing`, as the API answers them.
+fn evaluation(standing: &Standing) -> Value {
+    let found = &standing.found;
     json!({
-        "from_day": date(first),
-        "to_day": date(last),
+        "from_day": date(standing.window.0),
+        "to_day": date(standing.window.1),
         "covered_days": found.covered.as_secs() / DAY.as_secs(),
         "good": found.counts.good(),
         "valid": found.counts.valid(),
@@ -100,7 +120,7 @@ fn evaluation(slo: &SloDefinition, days: &[SloDay], (first, last): (i64, i64)) -
         "budget_left": found.budget_left,
         "met": found.met,
         "burn_rate": rate(found.burn),
-        "burn_rate_last_day": last_day,
+        "burn_rate_last_day": standing.last_day,
     })
 }
 
@@ -152,10 +172,8 @@ pub(crate) async fn list(
                 continue;
             }
             let (window, days) = days_of(reader, &stored, now)?;
-            out.push(summary(
-                &stored,
-                evaluation(&stored.definition, &days, window),
-            ));
+            let standing = standing(&stored.definition, &days, window);
+            out.push(summary(&stored, evaluation(&standing)));
         }
         Ok(out)
     })
@@ -163,14 +181,13 @@ pub(crate) async fn list(
     Ok(Json(json!({ "slos": slos })))
 }
 
-/// The alerts of `slo` read on `days`, each with the windows of its file.
-fn alerts(slo: &SloDefinition, days: &[SloDay], (_, last): (i64, i64)) -> Vec<Value> {
-    let series = CountSeries::daily(days.iter().map(|day| (day.day, day.counts)));
-    let found = evaluate(slo, &series, (last + 1).saturating_mul(DAY_NS));
+/// The alerts of `slo` as `standing` reads them, each with the windows of
+/// its file.
+fn alerts(slo: &SloDefinition, standing: &Standing) -> Vec<Value> {
     let spec = SloSpec::from(slo);
     spec.alerting
         .iter()
-        .zip(&found.alerts)
+        .zip(&standing.found.alerts)
         .map(|(written, read)| {
             json!({
                 "name": written.name,
@@ -201,9 +218,10 @@ pub(crate) async fn detail(
         }
         let (window, days) = days_of(reader, newest, now)?;
         let slo = &newest.definition;
+        let standing = standing(slo, &days, window);
         let yaml = slo.to_yaml().map_err(|e| e.to_string())?;
         Ok(Some(json!({
-            "slo": summary(newest, evaluation(slo, &days, window)),
+            "slo": summary(newest, evaluation(&standing)),
             "spec": SloSpec::from(slo),
             "yaml": yaml,
             "days": days
@@ -214,7 +232,7 @@ pub(crate) async fn detail(
                     "valid": day.counts.valid(),
                 }))
                 .collect::<Vec<_>>(),
-            "alerts": alerts(slo, &days, window),
+            "alerts": alerts(slo, &standing),
             "versions": versions
                 .iter()
                 .rev()

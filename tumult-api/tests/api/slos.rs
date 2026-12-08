@@ -350,6 +350,17 @@ async fn the_detail_holds_the_file_the_days_the_alerts_and_every_version() {
         (&counted[0]["good"], &counted[0]["valid"]),
         (&json!(190), &json!(200))
     );
+    let spans_day = chrono::DateTime::from_timestamp((now_ns() - 3 * DAY_NS) / NS, 0)
+        .unwrap()
+        .date_naive()
+        .to_string();
+    assert_eq!(counted[0]["day"], json!(spans_day), "a day is its UTC date");
+    let evaluation = &detail["slo"]["evaluation"];
+    assert_eq!(
+        (&evaluation["from_day"], &evaluation["to_day"]),
+        (&days[0]["day"], &days[27]["day"]),
+        "the window runs from its first day to its last"
+    );
     assert_eq!(
         detail["alerts"],
         json!([{"name": "page", "long": "1h", "short": "5m", "burn_rate": 5.0, "firing": null}]),
