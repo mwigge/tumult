@@ -682,15 +682,23 @@ the file was imported before. A refused file exits `1` with the reason. It
 needs the daemon URL and a token of the Operator role. See
 [DORA score](dora-score.md#import-the-register-of-information).
 
+`tumult roi reconcile` prints how the daemon sets the newest register of
+each legal entity against the external peers its functions reach: each
+peer with its provider, as your own, or not in the register with the id
+of its risk. It needs the daemon URL and a token of the Viewer role. See
+[DORA score](dora-score.md#reconcile-the-register-with-what-tumult-sees).
+
 | Subcommand | Flags (default) | What it does |
 |---|---|---|
 | `export <FILE>` | `--lei <LEI>`, `--out <OUT>` (stdout) | Write B_06.01 of the org file, for one legal entity or for all |
 | `import <PATH>` | `--lei <LEI>`, `--json`, `--daemon-url <URL>` (`TUMULT_DAEMON_URL`) | Import the register of information into the lake of the daemon |
+| `reconcile` | `--lei <LEI>`, `--json`, `--daemon-url <URL>` (`TUMULT_DAEMON_URL`) | Print the peers the functions reach and whether the register covers each |
 
 ```bash
 tumult roi export org.yaml --out b_06.01.csv
 tumult roi import 529900T8BM49AURSDO55.IND_SE_DORA010100_DORA_2026-12-31.zip
 tumult roi import b_06.01.csv --lei 529900T8BM49AURSDO55
+tumult roi reconcile --lei 529900T8BM49AURSDO55
 ```
 
 ## tumult slo

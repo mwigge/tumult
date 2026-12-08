@@ -32,6 +32,21 @@ pub(crate) enum RoiAction {
         #[arg(long)]
         daemon_url: Option<String>,
     },
+    /// Print how the daemon sets the newest register of information of
+    /// each legal entity against the external peers its functions reach:
+    /// each peer with its provider, as your own, or not in the register
+    /// with the id of its risk
+    Reconcile {
+        /// Only this legal entity, by its LEI
+        #[arg(long)]
+        lei: Option<String>,
+        /// Print the answer of the daemon as JSON
+        #[arg(long)]
+        json: bool,
+        /// Daemon base URL (default: `TUMULT_DAEMON_URL`)
+        #[arg(long)]
+        daemon_url: Option<String>,
+    },
 }
 
 // The arguments of `roi export`, and of `dora export roi`, which is the

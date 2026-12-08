@@ -410,7 +410,8 @@ pub(crate) enum Commands {
     // `--help`; backticks would leak into the help text.
     #[allow(clippy::doc_markdown)]
     /// The DORA register of information: write the functions of an org
-    /// file as template B_06.01, or import the register an entity files
+    /// file as template B_06.01, import the register an entity files, or
+    /// reconcile it with the peers the functions reach
     Roi {
         #[command(subcommand)]
         action: RoiAction,
