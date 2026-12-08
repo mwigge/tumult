@@ -667,6 +667,11 @@ A change is substantive when one of these holds:
    differs. Build metadata after `+` never counts.
 4. It is recorded with no version before it known.
 
+A recorded change with no version before it given takes the version of
+the change recorded before it, for the same service and environment.
+With none recorded, it takes the version the telemetry saw there before
+it.
+
 A change recorded with `substantive: false` cancels every change of the
 same service, environment and version. A change asks nothing when a
 passing test of the row recorded the same version of the service before
@@ -688,7 +693,9 @@ flowchart LR
 ```
 
 - The changes of one environment within 24 hours of the first of them ask
-  for one re-test, which names them all.
+  for one re-test, which names them all. A test that answers them ends
+  that re-test early: a later change asks for a new one, and the answer
+  keeps counting.
 - A test answers the re-test when it started after the last change, and
   ran in the same environment or recorded the new version for that
   service. A run that saw more than one version records none.
@@ -712,7 +719,7 @@ Change the house rule in the `score.retest` section of the org file:
 |---|---|---|
 | `version_part` | `minor` | The least part of a semantic version that makes a change substantive: `major`, `minor`, `patch` or `any` |
 | `settle_minutes` | 15 | Minutes a new version must keep speaking before its change counts, at most 1440 |
-| `debounce_hours` | 24 | The changes of one environment within this many hours of the first ask for one re-test, at most 720 |
+| `debounce_hours` | 24 | The changes of one environment within this many hours of the first ask for one re-test, until a test answers them, at most 720 |
 | `grace_days` | 30 | Days to run the re-test before it is overdue, 1 to 3650 |
 
 ### The finding and the gate
@@ -738,7 +745,8 @@ places show it before a release:
   field `verdict` keeps its pipeline meaning, and the DORA rows never
   change it. The gate reads the tests of every environment you may see,
   so a test in staging answers a change of the version it recorded in
-  prod. `env` narrows the open re-tests to that environment.
+  prod. `env` narrows the open re-tests to that environment, and keeps
+  those of a change that names no environment.
 
 The functions behind a target are the one whose id is the target's name,
 those of a service with that name or whose glob matches it, and those
@@ -748,7 +756,8 @@ and does not warn.
 
 To ask before a deploy whether a new version would ask for a re-test,
 pass it to the gate. The answer compares it with the version deployed
-last in the environment, by the house rule above, and names the rows
+last in the environment, seen in the telemetry or recorded, by the house
+rule above, and names the rows
 that would ask. A version a passing test of the row already recorded
 asks nothing.
 

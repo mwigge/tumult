@@ -73,7 +73,7 @@ use tumult_core::types::canonical_kind;
 use tumult_lake::bind::{Binds, Bound};
 use tumult_lake::{
     scope, ChangeFilter, IctFunction, IctFunctionService, IctLegalEntity, IctRegister, Reader,
-    RunVerdict, SloDayKey, SloStatus, StoredSlo, VersionSighting,
+    RunVerdict, ServiceChange, SloDayKey, SloStatus, StoredSlo, VersionSighting,
 };
 
 use super::change::{self, Change, ChangeOrigin, Changes};
@@ -627,6 +627,20 @@ fn attr(key: &'static str) -> String {
     format!("COALESCE(resource_attrs['{key}'], span_attrs['{key}'])")
 }
 
+/// The version of the change recorded last before `change`, for its
+/// service and environment, among `recorded`. `recorded` lists the change
+/// that went live last first, as `Reader::service_changes` reads them.
+fn recorded_before(recorded: &[ServiceChange], change: &ServiceChange) -> Option<String> {
+    recorded
+        .iter()
+        .find(|o| {
+            o.service == change.service
+                && o.environment == change.environment
+                && o.changed_at_ns < change.changed_at_ns
+        })
+        .map(|o| o.version.clone())
+}
+
 /// The first nanosecond of a window of `days` ending at `as_of_ns`.
 /// A window too long to count in nanoseconds opens at the start of time.
 fn window_start(as_of_ns: i64, days: u32) -> i64 {
@@ -967,8 +981,9 @@ impl Loader<'_> {
     /// sightings rollup saw deployed, and each change recorded in
     /// `service_changes` inside the look-back of the rows read after a
     /// change. A recorded change binds to functions as telemetry does, and
-    /// one with no version before it given takes the version the rollup
-    /// saw before it.
+    /// one with no version before it given takes the version of the change
+    /// recorded before it for its service and environment, else the version
+    /// the rollup saw before it.
     fn changes(&self, services: &[Service]) -> Result<Changes, LoadError> {
         let as_of_ns = self.request.as_of_ns;
         let mut changes = Changes {
@@ -1002,7 +1017,11 @@ impl Loader<'_> {
             .reader
             .service_changes(&filter, CHANGE_ROW_LIMIT)
             .map_err(store)?;
-        for row in recorded {
+        let earlier: Vec<Option<String>> = recorded
+            .iter()
+            .map(|row| recorded_before(&recorded, row))
+            .collect();
+        for (row, earlier) in recorded.into_iter().zip(earlier) {
             let functions = self
                 .bind(None, &[Some(row.service.as_str())])
                 .unwrap_or_default();
@@ -1014,7 +1033,11 @@ impl Loader<'_> {
                 let environment = row.environment.as_deref()?;
                 change::previous_version(sightings, environment, &row.version, row.changed_at_ns)
             };
-            let previous = row.previous_version.clone().or_else(observed_before);
+            let previous = row
+                .previous_version
+                .clone()
+                .or(earlier)
+                .or_else(observed_before);
             changes.list.push(Change {
                 previous,
                 id: row.id,
@@ -3384,6 +3407,62 @@ functions:
         assert_eq!(changes.versioned, ["cif-0001".to_string()].into());
         let ids: Vec<&str> = changes.list.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(ids, ["c-staging"]);
+    }
+
+    /// A CI job records each deploy with no version before it. The
+    /// version of the change recorded before it, for the same service and
+    /// environment, comes before the version the telemetry saw.
+    #[test]
+    fn a_recorded_change_with_no_version_before_it_takes_the_one_recorded_before_it() {
+        let (_dir, store) = changed_lake();
+        let writer = store.writer().unwrap();
+        let given = ServiceChange {
+            previous_version: Some("1.7.9".into()),
+            ..recorded("c-given", "payments-api", "prod", "1.8.0", T0 + 5 * DAY_NS)
+        };
+        // ledger records its deploys with no environment named.
+        let ledger = |id: &str, version: &str, at: i64| ServiceChange {
+            environment: None,
+            ..recorded(id, "ledger", "", version, at)
+        };
+        for change in [
+            recorded("c-2", "payments-api", "prod", "1.6.1", T0 + 4 * DAY_NS),
+            given,
+            recorded("c-test", "payments-api", "test", "1.6.1", T0 + 4 * DAY_NS),
+            ledger("c-ledger-1", "2.1.1", T0 + 4 * DAY_NS),
+            ledger("c-ledger-2", "2.1.2", T0 + 5 * DAY_NS),
+        ] {
+            writer.record_service_change(&change).unwrap();
+        }
+        drop(writer);
+
+        let loaded = loaded(&store, request(&[]));
+        let before = |id: &str| {
+            let change = loaded.inputs.changes.list.iter().find(|c| c.id == id);
+            change
+                .unwrap_or_else(|| panic!("no change {id}"))
+                .previous
+                .clone()
+        };
+
+        assert_eq!(
+            before("c-2").as_deref(),
+            Some("1.6.0"),
+            "the change recorded before it, not the telemetry"
+        );
+        assert_eq!(
+            before("c-1").as_deref(),
+            Some("1.5.0"),
+            "nothing recorded before it: the telemetry"
+        );
+        assert_eq!(before("c-given").as_deref(), Some("1.7.9"), "given");
+        assert_eq!(before("c-test"), None, "nothing before it in test");
+        assert_eq!(
+            before("c-ledger-2").as_deref(),
+            Some("2.1.1"),
+            "both name no environment"
+        );
+        assert_eq!(before("c-ledger-1"), None);
     }
 
     /// While the rollup is read back from the spans of an older lake, the

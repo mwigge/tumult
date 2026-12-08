@@ -53,6 +53,12 @@ tumult change record --service payments-api --service-version 1.5.0 \
   --env prod --source ci --reference "$GITHUB_SHA"
 ```
 
+Without `--previous-version`, the new version is compared with the
+change recorded before it in that environment, else with the version the
+telemetry saw. So 1.5.0 to 1.5.1 asks for no re-test. The first change
+recorded for a service, with no telemetry, has nothing to compare with:
+it asks for one.
+
 The token needs the operator role. For a change that needs no test, such
 as a fix of a typo, add `--substantive false`. It also cancels the change
 the telemetry shows for that version.
@@ -74,6 +80,12 @@ Autopilot reads the recorded changes too. A change of a service that a
 playbook names gives a candidate that checks the article of the playbook
 again, behind the policy gate. A change recorded as not substantive gives
 none.
+
+Autopilot opens the lake file itself, and a lake has one writer. Beside a
+running tumultd, `tumult autopilot once` stops with an error that says the
+lake is in use, so it reads no change. Record the changes through tumultd
+first. Then stop tumultd, run the pass and start tumultd again. See
+[one writer per lake](cli-reference.md#one-writer-per-lake).
 
 ## 4. Run the test
 

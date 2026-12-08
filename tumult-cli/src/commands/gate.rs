@@ -392,6 +392,9 @@ pub fn render(resp: &GateResponse) -> String {
     if let (Some(state), Some(setting)) = (&resp.retest.state, &resp.retest.setting) {
         let _ = writeln!(out, "  re-test: {state} (retest={setting})");
     }
+    for open in resp.retest.open.iter().filter(|o| o.accepted) {
+        let _ = writeln!(out, "  {}", accepted_words(open));
+    }
     if let Some(preview) = &resp.retest.preview {
         let _ = writeln!(out, "  {}", preview_words(preview));
     }
@@ -399,6 +402,20 @@ pub fn render(resp: &GateResponse) -> String {
         let _ = writeln!(out, "  - {reason}");
     }
     out
+}
+
+/// An open re-test whose finding is accepted, in one line that says why it
+/// holds nothing.
+fn accepted_words(open: &OpenRetest) -> String {
+    let place = open.environment.as_deref().map_or_else(
+        || "with no environment named".to_owned(),
+        |e| format!("in {e}"),
+    );
+    format!(
+        "re-test for {} {place}: {}, so it holds nothing",
+        open.function,
+        open_state(open)
+    )
 }
 
 /// `text` as one cell of a markdown table: a `|` is escaped and a line
@@ -774,14 +791,35 @@ mod tests {
 
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(
-            lines[2..5],
+            lines[2..6],
             [
                 "  functions: cif-0001 (critical), cif-0002 (important)",
                 "  re-test: asked (retest=warn)",
+                "  re-test for cif-0002 in staging: overdue, accepted until 2026-12-11, \
+                 so it holds nothing",
                 "  version 1.6.0 after 1.5.0 in prod: substantive, \
                  asks for a re-test (dora.art11.6.a.change)",
             ],
             "{text}"
+        );
+    }
+
+    #[test]
+    fn the_text_says_why_an_accepted_retest_holds_nothing() {
+        let mut v = answer();
+        v["retest"]["open"][1]["environment"] = Value::Null;
+        v["retest"]["open"][1]["suppression"]["expires_at_ns"] = Value::Null;
+
+        let text = render(&GateResponse::from_value(&v).unwrap());
+
+        let accepted: Vec<&str> = text.lines().filter(|l| l.contains("accepted")).collect();
+        assert_eq!(
+            accepted,
+            [
+                "  re-test for cif-0002 with no environment named: overdue, accepted, \
+                 so it holds nothing"
+            ],
+            "only the accepted one: {text}"
         );
     }
 
