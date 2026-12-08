@@ -62,7 +62,7 @@ the same error. The check looks at:
 | `tumult validate`, `tumult run`, `tumult run --dry-run` | Before the first step | The terminal, exit code `1` |
 | `tumult gameday run` | Every experiment, before the first one starts | The terminal, with the file of the experiment |
 | MCP `tumult_validate`, `tumult_run_experiment`, `tumult_gameday_run` and autopilot playbooks | Before the first step | The error of the tool |
-| A daemon run from Kronika or the API, and a scheduled run | When the run starts, before any step | The run: state `failed`, the error, and `execution_failed` in its audit trail |
+| A daemon run from Krönika or the API, and a scheduled run | When the run starts, before any step | The run: state `failed`, the error, and `execution_failed` in its audit trail |
 | A daemon GameDay | Every experiment, before the first one starts | The GameDay run, in the same way |
 
 So a GameDay with one bad experiment runs nothing, and its error names that

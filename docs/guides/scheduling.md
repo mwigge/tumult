@@ -43,9 +43,11 @@ resolves with the given variables, so a broken schedule fails at once with a
 
 ## How a schedule fires
 
-A schedule is one of the ways the daemon starts runs by itself. The
-others are the GameDay campaign, the approval sweep and the recovery at
-start.
+A schedule is one of two ways the daemon starts runs by itself. The other
+is the GameDay supervisor: an operator starts a campaign, and the
+supervisor starts each of its experiments. The approval sweep and the
+recovery at start start no run. The sweep ends the requests whose time is
+up, and the recovery ends the runs that a previous process left active.
 
 ```mermaid
 flowchart TD
