@@ -79,8 +79,9 @@ experiment. An experiment that fails while a GameDay of the CLI or MCP runs,
 such as one whose load does not start, stops the GameDay. The GameDay then
 fails whatever its score, names each experiment it skipped and why, and an
 article mapped only to a skipped experiment is not met. The daemon checks
-with the plugins it finds when the run starts. A schedule stored while its plugin was there fails at its next fire
-when the plugin is gone, and the error is on the run of that fire.
+with the plugins it finds when the run starts. A schedule stored while its
+plugin was there fails at its next fire when the plugin is gone, and the
+error is on the run of that fire.
 
 ## How a run ends
 
