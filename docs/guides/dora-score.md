@@ -48,8 +48,10 @@ functions:
     licensed_activities: [payment-services]
     impact: high               # low, medium, high or not_assessed
     roi_code: F1               # its code in your register of information
+    last_assessed: 2026-11-30  # the day of its last assessment
     org_unit: platform/compute
-    rto_s: 3600
+    rto_s: 3600                # recovery time objective, in seconds
+    rpo_s: 3600                # recovery point objective, in seconds
     services: ["api-worker*", order-archive]
 ```
 
@@ -79,17 +81,24 @@ check them against the lists of the EBA (data point model 4.0):
 
 | Field | What it takes | Check |
 |---|---|---|
-| `licensed_activities` | The EBA code of each activity, such as `eba_TA:x28` (payment services), or `payment-services` or `supporting-function` | Refused when the EBA list does not have it. A warning when Annex II does not list it for the `entity_type` of the legal entity |
+| `licensed_activities` | The EBA code of each activity, such as `eba_TA:x222` (execution of payment transactions), or the short name `payment-services` (`eba_TA:x28`) or `supporting-function` (`eba_TA:x276`) | Refused when the EBA list does not have it. A warning when Annex II does not list it for the `entity_type` of the legal entity |
 | `impact` | `low`, `medium`, `high` or `not_assessed` | Refused for any other word |
 | `reasons` | Why the function is critical or important | Refused above 300 characters. A warning above 255, the length in the EBA data model |
 | `roi_code` | The code of the function in your RoI tool: `F` and a number, such as `F1` | Refused in another form, when two functions of one legal entity have it, or when the function has more than one licensed activity |
+| `last_assessed` | The day the function was last assessed, as `YYYY-MM-DD` | Refused in another form, also by the daemon. With no date, B_06.01 says the function was never assessed, and the export warns |
+| `rto_s`, `rpo_s` | The recovery time and the recovery point the function aims at, in seconds | Refused when negative, also by the daemon. B_06.01 takes whole hours, so the export rounds up and warns |
 | `entity_type`, on a legal entity | The EBA type of entity: its code, such as `eba_CT:x599`, or its label, such as `Investment firms` | A warning when it is not an EBA type. Then the activities are not checked against Annex II |
+
+Annex II lists `eba_TA:x28`, the activity of `payment-services`, for credit
+institutions only. A payment institution names each of its own payment
+activities by its code, such as `eba_TA:x222`. When it sets its
+`entity_type` and uses the short name, the check warns.
 
 Two functions of one legal entity must not have both the same name and
 the same licensed activity: the RoI keys a function by them. A warning
 does not refuse the file. A retired function is not checked. The daemon
-still reads a file that fails one of these checks, so an older file keeps
-working.
+still reads a file that fails one of the other checks, so an older file
+keeps working.
 
 ### Export template B_06.01
 
@@ -381,8 +390,11 @@ flowchart LR
 
 ## Links to the law
 
-Tumult links each row to the law it reads. It builds the links from the
-registry id and calls no web site to do it:
+Two DORA exports link each row to the article and the paragraph of the
+law it reads: the catalogue and the OSCAL catalog. See
+[Exports for auditors and authorities](dora-exports.md). The DORA view in
+Krönika and `GET /api/dora` link the whole act. Tumult builds the links
+from the registry id and calls no web site to do it:
 
 | Registry id | Article | Paragraph |
 |---|---|---|

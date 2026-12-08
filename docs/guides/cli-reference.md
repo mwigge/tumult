@@ -44,7 +44,7 @@ flowchart TD
 | [`chaosgraph`](#tumult-chaosgraph) | Query the graph of runs, faults and services |
 | [`topology`](#tumult-topology) | Service map and compliance lineage |
 | [`org`](#tumult-org) | Check an org file before the daemon reads it |
-| [`roi`](#tumult-roi) | Write the functions as template B_06.01 of the DORA register of information, or import the register you file |
+| [`roi`](#tumult-roi) | Write the functions as template B_06.01 of the DORA register of information, import the register you file, or reconcile it with the peers the functions reach |
 | [`slo`](#tumult-slo) | Check an SLO against the samples of a run, or propose SLIs from the telemetry of the daemon |
 | [`dora`](#tumult-dora-export) | Write the DORA exports: catalogue, OSCAL, results and register |
 | [`autopilot`](#tumult-autopilot) | Decide and record the next faults, by policy |
@@ -739,7 +739,7 @@ to `--out` and says where. See
 | Subcommand | Flags (default) | What it does |
 |---|---|---|
 | `catalog` | `--out <OUT>` (stdout) | Write the DORA catalogue of Tumult as Tumult JSON. Opens no lake and asks no daemon |
-| `oscal` | `--profile <PROFILE>` (none: the catalog), `--out <OUT>` | Write the catalogue as an OSCAL 1.2.1 catalog, or its profile `core` (rows of weight 3 or more) or `full` (every row of the full framework). Opens no lake and asks no daemon |
+| `oscal` | `--profile <PROFILE>` (none: the catalog), `--out <OUT>` | Write the catalogue as an OSCAL 1.2.1 catalog, or its profile `core` (rows of weight 3 or more) or `full` (the rows of an entity under the full framework with no flags set: a row that needs a flag, TLPT, CSD or CCP, or that binds a microenterprise only, is left out). Opens no lake and asks no daemon |
 | `results` | `--lei <LEI>`, `--profile <PROFILE>`, `--env <ENV>`, `--year <YEAR>`, `--daemon-url <DAEMON_URL>`, `--out <OUT>` | Ask the daemon for the DORA view of a legal entity as OSCAL assessment results. The flags are the query of `GET /api/dora`. The daemon is `--daemon-url`, else `TUMULT_DAEMON_URL`, with the token of `TUMULT_DAEMON_TOKEN` |
 | `roi <FILE>` | `--lei <LEI>`, `--out <OUT>` | The same command as `tumult roi export` |
 

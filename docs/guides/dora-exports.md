@@ -52,7 +52,7 @@ Each export is a route, a command and a link in Krönika.
 | OSCAL results | `GET /api/dora/export/results?lei=&profile=&env=&year=` | `tumult dora export results --lei <LEI>` |
 | Register of information | `GET /api/dora/export/roi?lei=` | `tumult dora export roi org.yaml` |
 
-In Krönika, open **Scores**, then **DORA and maturity**. The links are
+In Krönika, open **DORA** in the side bar. The links are
 under **Reporting readiness**, next to **Download B_06.01**. The results
 link is for the legal entity on show.
 
@@ -96,7 +96,9 @@ keep the files in one folder.
 ## The OSCAL results
 
 The file is `tumult-dora-results-<LEI>-<day>.oscal.json`, for the day the
-view is scored at. It holds one result for the legal entity:
+view is scored at. A deployment that registers no legal entity gets
+`tumult-dora-results-<day>.oscal.json`. It holds one result for the legal
+entity:
 
 - an observation for each row and function, with the evidence status, the
   status the house expects and the value. A cell Tumult cannot see is
@@ -106,8 +108,10 @@ view is scored at. It holds one result for the legal entity:
 - a risk for each failed test, open until a later run of the same test
   passes.
 
-With `year`, the view keeps the evidence of that calendar year and is
-scored at its end, so every download gives the same file. Tumult writes
+With `year` of a past year, the view keeps the evidence of that calendar
+year and is scored at its end, so every download gives the same file. The
+running year is scored at the time of the download, as the view with no
+`year` is, so each download gives a new file. Tumult writes
 no OSCAL assessment plan, so `import-ap` points to a resource in the back
 matter. That resource names the catalog, and the profile when one holds
 exactly the rows of the result.
@@ -120,7 +124,7 @@ names do not change.
 | Object | Props |
 |---|---|
 | Catalog control | `weight`, `evidence-class`, `window-days`, `scope`, `scope-basis`, `profiles`, `micro`, `micro-periodic`, `flag`, `strength` |
-| Catalog part | `reading`, `selector`, `kinds`, `types`, `cited`, `feed`, `min`, `evidence`, `exercise-types`, `run-kinds`, `last-verified`, `micro-exempt` |
+| Catalog part | `reading`, `selector`, `kinds`, `types`, `cited`, `feed`, `min`, `fact`, `evidence`, `exercise-types`, `run-kinds`, `last-verified`, `micro-exempt` |
 | Act in the back matter | `celex` |
 | Result | `lei`, `profile`, `profile-flag`, `registry-version`, `params-hash`, `year`, `scoped` |
 | Function or service | `function-id`, `tier`, `registered`, `register-code`, `supports`, `observed` |

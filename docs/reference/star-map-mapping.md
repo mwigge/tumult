@@ -12,7 +12,9 @@ to the closest term in OpenTelemetry, Backstage, Dynatrace and the DORA
 register of information. "None" means there is no match.
 
 The mapping helps you compare tools. Tumult reads OpenTelemetry. It does not
-read Backstage or Dynatrace data, or a register of information file.
+read Backstage or Dynatrace data. It imports the register of information
+that you file, and sets it against the peers on the map; see
+[Reconcile the register](../guides/dora-score.md#reconcile-the-register-with-what-tumult-sees).
 
 A suggestion is never evidence: the map draws only what telemetry, runs,
 manual records and your own files say.
