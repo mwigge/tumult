@@ -2,7 +2,7 @@
 title: Re-test after a change
 parent: Read the evidence
 grand_parent: Guides
-nav_order: 2.5
+nav_order: 2.7
 summary: "Record a deploy, see the test it asks for, and hold the release until it runs"
 ---
 
