@@ -141,19 +141,46 @@ Read these with care:
 
 ```mermaid
 flowchart TD
-    accTitle: Where the data of a run goes
-    accDescr: The run writes a journal file. The CLI imports the journal into the lake, itself or through the daemon. With an OTLP endpoint set, the spans, metrics and logs of the run go to tumultd or to a collector.
-    run[Run] --> file[Journal file]
-    file --> lake[(Lake)]
-    run -.->|OTEL_EXPORTER_OTLP_ENDPOINT| otlp[tumultd or a collector]
+    accTitle: A run from the command line
+    accDescr: A person, cron, a CI job or the Krönika seed starts tumult run or tumult gameday run. The check of tumult validate comes first, and a dry run stops after it. A run that would store into a lake that another process holds, with no TUMULT_DAEMON_URL, stops before any step. Then the engine runs and writes the journal file. With TUMULT_DAEMON_URL, tumultd stores the run rows. Without it, or when no daemon answers, the CLI writes them itself. With --no-ingest or --baseline-mode only, no rows are written. Spans, metrics and logs go out only with OTEL_EXPORTER_OTLP_ENDPOINT.
+    who["A person, cron, a CI job<br/>or the Krönika seed"] --> cmd["tumult run<br/>tumult gameday run"]
+    cmd --> check{"The check of<br/>tumult validate"}
+    check -->|fails| bad["Exit 1. Nothing runs"]
+    check -->|"tumult run --dry-run"| plan["Prints the plan. Nothing runs"]
+    check -->|passes| held{"Would it store into a lake<br/>that another process holds,<br/>with no TUMULT_DAEMON_URL?"}
+    held -->|yes| refused["Refused before any step"]
+    held -->|no| engine["Engine: steps, load,<br/>recovery, rollbacks"]
+    engine --> file["Journal file"]
+    file --> store{"Store the run"}
+    store -->|"TUMULT_DAEMON_URL"| daemon["tumultd takes it:<br/>POST /api/import/journal"]
+    store -->|"no daemon URL,<br/>or no daemon answers"| self["The CLI writes the lake"]
+    store -->|"--no-ingest or<br/>--baseline-mode only"| none["No lake rows"]
+    daemon --> lake[("Lake: the run rows")]
+    self --> lake
+    engine -.->|"OTEL_EXPORTER_OTLP_ENDPOINT"| otlp["tumultd or a collector:<br/>spans, metrics, logs"]
 ```
+
+| Start | Journal file | Lake rows |
+|---|---|---|
+| `tumult run` | `journal.toon` | The run rows |
+| `tumult gameday run` | Next to the GameDay file, with `.journal.toon` in place of `.toon` | The run rows of each experiment. The GameDay journal itself is not stored. |
+| `--no-ingest`, or `tumult run --baseline-mode only` | Yes | None |
+| `tumult run --dry-run` | None | None |
+
+The run rows are what one run writes in one go: a row in `experiments`,
+and its rows in `activity_results`, `load_results`, `probe_samples`,
+`nfr_verdicts`, `run_slo_impacts` and the graph.
 
 - The CLI writes `journal.toon` (`--journal-path` sets another name and
   makes its folders), then imports it into the lake. `--no-ingest` skips
   the import. A journal that is there is replaced only with `--force`.
 - With `TUMULT_DAEMON_URL` set, the daemon does the import. Without it, the
   CLI opens the lake file itself (`TUMULT_LAKE_PATH`, by default
-  `~/.tumult/lake.duckdb`).
+  `~/.tumult/lake.duckdb`). When no daemon answers at all, the CLI writes
+  the lake itself. When the daemon refuses the journal, the run is not
+  stored and the command ends with an error.
+- With `TUMULT_CLICKHOUSE_URL` set, the run goes to ClickHouse instead.
+  ClickHouse is deprecated.
 - Only one process can write a lake. It holds a lock on the file next to
   the lake, `lake.duckdb.lock`, and a running daemon holds it all the time.
   A run that would import into a lake that another process writes stops
@@ -162,9 +189,7 @@ flowchart TD
 - Spans, metrics and logs go out only when `OTEL_EXPORTER_OTLP_ENDPOINT` is
   set. See [observability setup](observability-setup.md).
 
-The imported runs are in the tables `experiments`, `activity_results`,
-`load_results`, `probe_samples` and `nfr_verdicts`. For example, the failed
-steps of each run:
+For example, the failed steps of each run:
 
 ```sql
 SELECT e.title, a.name, a.phase, a.error
