@@ -9,7 +9,7 @@
     {
       "reports": [
         {
-          "submitted_at": "2026-03-02T23:59:59Z",
+          "submitted_by": "2026-03-02T23:59:59Z",
           "its": {
             "1.1": "initial_notification",
             "1.2": "Exempelbanken AB",

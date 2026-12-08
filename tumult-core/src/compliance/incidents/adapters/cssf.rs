@@ -5,10 +5,11 @@
 //! sections, `initialNotification`, `intermediateReport` and
 //! `finalReport`. Each section holds only the fields of its stage, and an
 //! entity sends them in one file or one by one. So each section that holds
-//! a field of the template is a report of its stage, sent at the time in
-//! the header. The reference of the incident (field 2.1) and the LEI of
-//! the entity are in the initial section only: a file of later sections
-//! needs them as options.
+//! a field of the template is a report of its stage. The last section was
+//! sent at the time in the header; each section before it was sent by
+//! then, at a time the file does not give (`submitted_by`). The reference
+//! of the incident (field 2.1) and the LEI of the entity are in the initial
+//! section only: a file of later sections needs them as options.
 //!
 //! A reclassification as non-major is the flag `incidentReclassifiedAsMinor`
 //! of the initial section. It is a report of its own, after the reports of
@@ -29,7 +30,7 @@ use super::cssf_values::{
 };
 use super::{
     entity_lei, error, finish, has_value, json, key_at, object, reference, refuse_unknown,
-    required, Adapted, Affected, Draft, Options, ValueTable,
+    required, Adapted, Affected, Draft, Options, Sent, ValueTable,
 };
 use crate::compliance::incidents::{field, IncidentFileError, Stage};
 use crate::compliance::lei_is_valid;
@@ -261,6 +262,7 @@ pub fn cssf_dictir_v1(bytes: &[u8], options: &Options) -> Result<Adapted, Incide
         reclassified,
         mut dropped,
     } = read_sections(payload)?;
+    let section_reports = sections.iter().flatten().count();
     let mut drafts: Vec<Draft> = sections.into_iter().flatten().chain(reclassified).collect();
     if drafts.is_empty() {
         return Err(error(
@@ -284,11 +286,14 @@ pub fn cssf_dictir_v1(bytes: &[u8], options: &Options) -> Result<Adapted, Incide
         .into_iter()
         .collect();
     let lei = entity_lei(options, &affected, initial.text("1.3a"), &lei_at)?;
-    let submitted_at_ns = match options.submitted_at_ns {
+    let at_ns = match options.submitted_at_ns {
         Some(ns) => ns,
         None => creation_time(header)?,
     };
-    finish(&lei, submitted_at_ns, &drafts, dropped)
+    // The last section is the one the file was made for; a
+    // reclassification is as new as it.
+    let untimed = section_reports.saturating_sub(1);
+    finish(&lei, &Sent { at_ns, untimed }, &drafts, dropped)
 }
 
 /// Check that the header names `wanted` as its `key`.

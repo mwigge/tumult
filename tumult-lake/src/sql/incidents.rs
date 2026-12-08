@@ -24,9 +24,10 @@ WHERE lei = ? AND incident_ref = ? AND stage = ? AND content_sha256 = ?
 pub(crate) const INSERT_VERSION: &str = "
 INSERT INTO incident_versions (
     lei, incident_ref, authority_ref, stage, submitted_at_ns, content_sha256,
-    fields_json, records_json, source, import_id, recorded_at_ns
+    fields_json, records_json, source, import_id, recorded_at_ns,
+    submitted_at_given
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ";
 
 /// Whether the lake keeps a link of an incident.
@@ -77,7 +78,8 @@ SELECT
     records_json,
     source,
     import_id,
-    recorded_at_ns
+    recorded_at_ns,
+    coalesce(submitted_at_given, TRUE) AS submitted_at_given
 FROM incident_versions
 WHERE lei = ?
 ORDER BY incident_ref, submitted_at_ns, recorded_at_ns, rowid

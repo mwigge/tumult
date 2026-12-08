@@ -7,9 +7,11 @@
 //! closed-list tokens of the template, so the values need no table: each
 //! is checked against the list of its field.
 //!
-//! The file gives only the day it was sent. The report counts as sent on
-//! the last second of that day in UTC, so it never shows as sent earlier
-//! than it was. The option `submitted_at_ns` gives the time instead.
+//! The file gives only the day it was sent. The report counts as sent by
+//! the last second of that day in UTC (`submitted_by`): it never shows as
+//! sent earlier than it was, and it is never called late by a time the
+//! file does not give. The option `submitted_at_ns` gives the time
+//! instead.
 
 use std::collections::BTreeSet;
 
@@ -18,7 +20,7 @@ use serde_json::{Map, Value};
 
 use super::{
     entity_lei, error, finish, has_value, json, key_at, object, reference, refuse_unknown,
-    required, Adapted, Affected, Draft, Options,
+    required, Adapted, Affected, Draft, Options, Sent,
 };
 use crate::compliance::incidents::{IncidentFileError, Stage};
 
@@ -187,11 +189,14 @@ pub fn fi_se_v2(bytes: &[u8], options: &Options) -> Result<Adapted, IncidentFile
     if let Some(row) = row {
         draft.0.extend(row.0.clone());
     }
-    let submitted_at_ns = match options.submitted_at_ns {
-        Some(ns) => ns,
-        None => reporting_day_end(top)?,
+    let sent = match options.submitted_at_ns {
+        Some(at_ns) => Sent { at_ns, untimed: 0 },
+        None => Sent {
+            at_ns: reporting_day_end(top)?,
+            untimed: 1,
+        },
     };
-    finish(&lei, submitted_at_ns, &[draft], dropped)
+    finish(&lei, &sent, &[draft], dropped)
 }
 
 /// The number of the field of `key` in `keys`.

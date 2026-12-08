@@ -78,7 +78,7 @@ The size limits of the gRPC port are in
   through `TUMULT_DAEMON_URL`, and a report comes from `GET /report`.
 - Tumult makes the folder of the lake readable by its owner only. DuckDB
   does not encrypt the file, so keep it on an encrypted disk.
-- The schema has a version, v32 since 3.0.10, which `/readyz` shows. An open
+- The schema has a version, v33 since 3.0.10, which `/readyz` shows. An open
   that writes runs the schema steps that the ledger, `schema_ledger`, does
   not list, each in one transaction. A build does not write a lake that a
   newer build made. Before a build upgrades the schema of a lake, it copies

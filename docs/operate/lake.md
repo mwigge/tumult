@@ -25,7 +25,7 @@ the file, so keep it on an encrypted disk.
 
 ## The schema version
 
-The tables of the lake have a version. Tumult 3.0.10 writes schema v32.
+The tables of the lake have a version. Tumult 3.0.10 writes schema v33.
 
 | Tumult | Schema |
 |---|---|
@@ -36,7 +36,7 @@ The tables of the lake have a version. Tumult 3.0.10 writes schema v32.
 | 3.0.0 to 3.0.3 | v21 |
 | 3.0.4 to 3.0.6 | v26 |
 | 3.0.7 to 3.0.9 | v28 |
-| 3.0.10 | v32 |
+| 3.0.10 | v33 |
 
 `GET /readyz` shows the version as `schema`. Each open logs it in the event
 `lake.store.opened`. Two tables keep it:
@@ -108,7 +108,7 @@ Before you start a new build on a lake you keep:
 2. Back up: `tumult store backup --output <dir>`. The copy is on the same
    disk as the lake, so it does not replace a backup.
 3. Start the new build. Its first open copies the lake, then upgrades it.
-4. Check `GET /readyz`: `"schema": 32`.
+4. Check `GET /readyz`: `"schema": 33`.
 
 ## When an upgrade fails
 
@@ -116,7 +116,7 @@ The daemon and the CLI log the error and stop with exit code `1`.
 
 | The error says | Why | What to do |
 |---|---|---|
-| `lake schema v33 is newer than this build supports (v32)` | A later build upgraded the lake. | Start that build. Or go back to the copy or a backup made before the upgrade. |
+| `lake schema v34 is newer than this build supports (v33)` | A later build upgraded the lake. | Start that build. Or go back to the copy or a backup made before the upgrade. |
 | `lake schema step 28 (score input history) failed, and the lake stays as it was before the step` | The step met an error. Its transaction rolled back. The steps before it are kept. | Read the cause at the end of the message, fix it, and start again. To run the older build, go back to the copy. |
 | `could not copy the lake to ... before the upgrade` | No disk space, or the folder is not writable. | Free space or fix the folder, then start again. No step ran. |
 | `lake schema step 33 (...) is in the ledger, but this build does not know it` | A later build ran a step that this build lacks. | Start the build that upgraded the lake, or restore a backup made before it. |

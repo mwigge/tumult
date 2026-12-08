@@ -342,7 +342,8 @@ fn assert_upgrades_to_a_fresh_lake(name: &str) {
             "29 service level objectives",
             "30 incidents",
             "31 service changes",
-            "32 roi imports"
+            "32 roi imports",
+            "33 incident submission time"
         ],
         "the steps the open of the shape {name} ran"
     );

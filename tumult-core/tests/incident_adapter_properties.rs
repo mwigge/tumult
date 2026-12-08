@@ -160,6 +160,9 @@ struct Expected {
     lei: String,
     reference: String,
     submitted_at_ns: i64,
+    /// How many reports, from the first, the file gives no time of their
+    /// own: each was sent by `submitted_at_ns`.
+    untimed: usize,
     /// The fields of each report, by stage.
     reports: BTreeMap<u8, (Stage, BTreeMap<&'static str, FieldValue>)>,
     dropped: BTreeSet<&'static str>,
@@ -196,10 +199,16 @@ fn check(round: u64, adapted: &Adapted, expected: &Expected) {
     let stages: Vec<Stage> = incident.reports.iter().map(|report| report.stage).collect();
     let wanted: Vec<Stage> = expected.reports.values().map(|(stage, _)| *stage).collect();
     assert_eq!(stages, wanted, "round {round}");
-    for (report, (stage, fields)) in incident.reports.iter().zip(expected.reports.values()) {
+    let reports = incident.reports.iter().zip(expected.reports.values());
+    for (place, (report, (stage, fields))) in reports.enumerate() {
         assert_eq!(
             report.submitted_at_ns, expected.submitted_at_ns,
             "round {round}"
+        );
+        assert_eq!(
+            report.time_given,
+            place >= expected.untimed,
+            "round {round}: report {place}"
         );
         let token = SUBMISSION_TYPES[usize::from(stage.rank() - 1)];
         assert_eq!(
@@ -246,6 +255,8 @@ fn fi_report(rng: &mut Lcg) -> (Value, Options, Expected) {
             .and_utc()
             .timestamp_nanos_opt()
             .unwrap(),
+        // A report to FI gives only its day.
+        untimed: 1,
         ..Expected::default()
     };
     let token = SUBMISSION_TYPES[usize::from(stage.rank() - 1)];
@@ -518,6 +529,14 @@ fn cssf_report(rng: &mut Lcg) -> (Value, Options, Expected) {
         options.lei = Some(LEI.to_string());
         options.reference = Some(reference.clone());
     }
+    // Each section before the last has no time of its own; the last, and a
+    // reclassification after it, have the time of the file.
+    let sections = expected
+        .reports
+        .values()
+        .filter(|(stage, _)| *stage != Stage::Reclassified)
+        .count();
+    expected.untimed = sections.saturating_sub(1);
     let file = json!({
         "header": {
             "reportUid": "4f6c2a52-8a0e-4d55-9b3e-2c1f0e7d9a10",

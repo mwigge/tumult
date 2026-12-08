@@ -110,11 +110,16 @@ fn schema() -> Value {
                 },
             },
             "report": {
+                "description": "A report gives submitted_at, the time it was sent, or, \
+                    when its source gives no time of its own, submitted_by, the latest time \
+                    it was sent by.",
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["submitted_at", "its"],
+                "required": ["its"],
+                "oneOf": [{"required": ["submitted_at"]}, {"required": ["submitted_by"]}],
                 "properties": {
                     "submitted_at": {"$ref": "#/$defs/time"},
+                    "submitted_by": {"$ref": "#/$defs/time"},
                     "its": {"$ref": "#/$defs/its"},
                     "records": {
                         "description": "What the entity did, with times: the records of \

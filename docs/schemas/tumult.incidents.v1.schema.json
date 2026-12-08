@@ -666,6 +666,19 @@
     },
     "report": {
       "additionalProperties": false,
+      "description": "A report gives submitted_at, the time it was sent, or, when its source gives no time of its own, submitted_by, the latest time it was sent by.",
+      "oneOf": [
+        {
+          "required": [
+            "submitted_at"
+          ]
+        },
+        {
+          "required": [
+            "submitted_by"
+          ]
+        }
+      ],
       "properties": {
         "its": {
           "$ref": "#/$defs/its"
@@ -679,10 +692,12 @@
         },
         "submitted_at": {
           "$ref": "#/$defs/time"
+        },
+        "submitted_by": {
+          "$ref": "#/$defs/time"
         }
       },
       "required": [
-        "submitted_at",
         "its"
       ],
       "type": "object"
