@@ -14,7 +14,7 @@ says how.
 ```mermaid
 sequenceDiagram
     accTitle: A run in the daemon
-    accDescr: An operator in Krönika, or a script with a token, dry-runs a registered definition and gets the plan, the risk tier and a hash. POST /api/runs checks the environment scope, the definition, the hash and the tier. A T0 run is queued. A T1 to T3 run waits for approval. A worker checks the approval pin again and marks the run validating. It checks the plugins, the binding, the hash and the tier again, marks the run running with its recovery plan, and runs the engine. The run rows and the final state go into the lake in one write. No journal file is written. The spans and logs of the run go to the daemon's own ingest.
+    accDescr: An operator in Krönika, or a script with a token, dry-runs a registered definition and gets the plan, the risk tier and a hash. POST /api/runs checks the environment scope, the definition, the hash and the tier. A T0 run is queued. A T1 to T3 run waits for approval. A worker checks the approval pin again and marks the run validating. It checks the plugins, the binding, the hash and the tier again. When an objective names an SLO, it reads the SLOs in use from the lake, a draft or active, and a run that names any other SLO fails. It marks the run running with its recovery plan, and runs the engine with those SLOs. The run rows and the final state go into the lake in one write. No journal file is written. The spans and logs of the run go to the daemon's own ingest.
     actor P as Operator in Krönika, or a script
     participant A as tumultd API
     participant W as Queue and worker
@@ -35,8 +35,12 @@ sequenceDiagram
     W->>W: the approval pin again
     W->>L: validating
     W->>W: plugins, binding, hash and tier again
+    opt An objective names an SLO
+        L-->>W: the SLOs in use, a draft or active
+        W->>W: each SLO named is one of them
+    end
     W->>L: running, with the recovery plan
-    W->>E: run the experiment
+    W->>E: run the experiment, with the SLOs
     E-->>W: the journal, in memory
     W->>L: run rows and the final state, in one write
     E-)L: spans and logs, through the daemon's own ingest
