@@ -16,8 +16,8 @@ pub(crate) enum RoiAction {
     /// Import the register of information an entity files into the lake of
     /// the daemon: an EBA report package as a zip or as its folder, or one
     /// table file (b_06.01.csv, b_05.01.csv, b_02.02.csv or b_07.01.csv).
-    /// Prints the rows of each template, the warnings, and whether the
-    /// file was imported before
+    /// Prints the rows of each template, the warnings, whether the file was
+    /// imported before, and which import is the register in force
     Import {
         /// The zip, the folder or the table file
         path: PathBuf,
@@ -32,7 +32,20 @@ pub(crate) enum RoiAction {
         #[arg(long)]
         daemon_url: Option<String>,
     },
-    /// Print how the daemon sets the newest register of information of
+    /// Remove an import of the register of information from the lake of
+    /// the daemon, with each of its rows. Prints which import is the
+    /// register in force after it
+    Remove {
+        /// The id of the import, as `roi import` printed it
+        import_id: String,
+        /// Print the answer of the daemon as JSON
+        #[arg(long)]
+        json: bool,
+        /// Daemon base URL (default: `TUMULT_DAEMON_URL`)
+        #[arg(long)]
+        daemon_url: Option<String>,
+    },
+    /// Print how the daemon sets the register of information in force of
     /// each legal entity against the external peers its functions reach:
     /// each peer with its provider, as your own, or not in the register
     /// with the id of its risk

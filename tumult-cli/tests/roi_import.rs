@@ -1,4 +1,5 @@
-//! `tumult roi import` against a real daemon API on loopback: the router
+//! `tumult roi import`, `remove` and `reconcile` against a real daemon API
+//! on loopback: the router
 //! of the daemon over a lake in a temp dir, with its single writer and a
 //! function register of one legal entity. The command runs as the real
 //! `tumult` binary.
@@ -158,7 +159,8 @@ fn ok(output: &Output) -> String {
 }
 
 /// A folder imports as one package, and the same folder again is a
-/// duplicate: it packs to the same bytes.
+/// duplicate: it packs to the same bytes. Sent again, it is the register
+/// in force again.
 #[test]
 fn a_package_folder_imports_once_and_again_is_a_duplicate() {
     let daemon = Daemon::start();
@@ -169,12 +171,13 @@ fn a_package_folder_imports_once_and_again_is_a_duplicate() {
     let again = ok(&daemon.tumult(&["roi", "import", folder]));
 
     let kept = daemon.kept();
-    assert_eq!(kept.len(), 1);
     let id = &kept[0];
+    assert_eq!(kept, [id.clone(), id.clone()]);
     assert_eq!(
         first,
         format!(
             "package.zip imported for {LEI} as {id}\n\
+             it is the register in force\n\
              scope IND, reference date 2026-12-31, module dora/4.0\n\
              rows: b_06.01 2, b_05.01 2, b_02.02 2, b_07.01 1\n\
              personal data removed from 3 rows\n\
@@ -183,10 +186,56 @@ fn a_package_folder_imports_once_and_again_is_a_duplicate() {
     );
     assert!(
         again.starts_with(&format!(
-            "package.zip was imported for {LEI} before, as {id}: nothing added\n"
+            "package.zip was imported for {LEI} before, as {id}: no row added, sent again now\n\
+             it is the register in force\n"
         )),
         "{again}"
     );
+}
+
+/// An import that is not in force says which one is. Removing an import
+/// says which register is in force after it.
+#[test]
+fn an_import_says_which_register_is_in_force_and_a_removed_one_says_what_is_left() {
+    let daemon = Daemon::start();
+    let folder = package_folder();
+    ok(&daemon.tumult(&["roi", "import", folder.to_str().expect("a UTF-8 path")]));
+    let table = folder.join("reports/b_06.01.csv");
+    let table = table.to_str().expect("a UTF-8 path");
+
+    let not_in_force = ok(&daemon.tumult(&["roi", "import", table, "--lei", LEI]));
+    let kept = daemon.kept();
+    let (package, loose) = (&kept[0], &kept[1]);
+    let removed = ok(&daemon.tumult(&["roi", "remove", package]));
+    let last = ok(&daemon.tumult(&["roi", "remove", loose]));
+    let unknown = daemon.tumult(&["roi", "remove", "no-such-import"]);
+
+    assert!(
+        not_in_force.starts_with(&format!(
+            "b_06.01.csv imported for {LEI} as {loose}\n\
+             not in force: import {package} (package.zip, reference date 2026-12-31) is the \
+             register in force\n"
+        )),
+        "{not_in_force}"
+    );
+    assert_eq!(
+        removed,
+        format!(
+            "removed import {package} of {LEI}\n\
+             the register in force is now import {loose} (b_06.01.csv, reference date -)\n"
+        )
+    );
+    assert_eq!(
+        last,
+        format!("removed import {loose} of {LEI}\nno register of {LEI} is imported now\n")
+    );
+    assert!(!unknown.status.success());
+    let said = stderr(&unknown);
+    assert!(
+        said.contains("no register of information was imported as no-such-import"),
+        "{said}"
+    );
+    assert!(daemon.kept().is_empty());
 }
 
 #[test]
@@ -206,6 +255,7 @@ fn a_table_file_imports_for_the_lei_it_is_given_and_prints_its_warnings() {
         output,
         format!(
             "b_06.01.csv imported for {LEI} as {id}\n\
+             it is the register in force\n\
              scope -, reference date -, module -\n\
              rows: b_06.01 1, b_05.01 0, b_02.02 0, b_07.01 0\n\
              warning: b_06.01.csv line 2: c0050 'eba_BT:x30' is not a criticality of the EBA list\n"
