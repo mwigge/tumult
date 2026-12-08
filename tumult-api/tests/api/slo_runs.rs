@@ -1,0 +1,148 @@
+//! A daemon run takes the SLOs the lake keeps in use, a draft or active.
+//! A run that names a retired SLO, or one the lake does not keep, is
+//! refused before anything is registered, approved or started: at
+//! `POST /api/runs/validate`, at the dry run, at `POST /api/runs` and at
+//! `POST /api/gamedays/validate`. Each case has its own words.
+
+use serde_json::{json, Value};
+
+use crate::common::*;
+
+/// One native step, with an objective that names the SLO
+/// `orders-availability`.
+const NAMING: &str = "
+title: slo api experiment
+nfr[1]:
+  - id: errors
+    kind: error_rate
+    metric: during.error_rate
+    operator: lte
+    threshold: 0.5
+    slo: orders-availability
+method[1]:
+  - name: action-1
+    activity_type: action
+    provider:
+      type: native
+      plugin: test
+      function: noop
+";
+
+/// What a run that names a retired SLO is told.
+const RETIRED: &str = "objective errors names the SLO orders-availability, which is retired: \
+                       save it again as a draft to use it in a run";
+
+/// What a run that names an SLO the lake does not keep is told.
+const UNKNOWN: &str = "objective errors names the SLO orders-availability, and the lake keeps \
+                       no SLO of that id: save the SLO first, on the SLOs page or with \
+                       POST /api/slos";
+
+/// POST `body` to `path` with no token; the status and the body.
+async fn post(base: &str, path: &str, body: Value) -> (u16, Value) {
+    let resp = reqwest::Client::new()
+        .post(format!("{base}{path}"))
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
+    let status = resp.status().as_u16();
+    (status, resp.json().await.unwrap())
+}
+
+/// Save the orders SLO as a draft.
+async fn save_orders_slo(base: &str) {
+    let slo = json!({
+        "id": "orders-availability",
+        "name": "Orders answer",
+        "service": "orders-api",
+        "environment": "dev",
+        "sli": {"kind": "availability", "source": "spans"},
+        "objective": {"target": 0.99, "window_days": 28},
+    });
+    let (status, body) = post(base, "/api/slos", slo).await;
+    assert_eq!(status, 201, "{body}");
+}
+
+async fn retire_orders_slo(base: &str) {
+    let (status, body) = post(base, "/api/slos/orders-availability/retire", json!({})).await;
+    assert_eq!(status, 200, "{body}");
+}
+
+#[tokio::test]
+async fn validate_refuses_a_run_that_names_an_slo_the_lake_does_not_keep() {
+    let srv = spawn_server().await;
+
+    let (status, body) = post(&srv.base, "/api/runs/validate", json!({"toon": NAMING})).await;
+
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body, json!({"valid": false, "error": UNKNOWN}));
+    let (_, registry) = get(&srv.base, "/api/registry").await;
+    assert_eq!(registry["count"], 0, "{registry}");
+}
+
+#[tokio::test]
+async fn validate_takes_a_run_that_names_an_slo_in_use() {
+    let srv = spawn_server().await;
+    save_orders_slo(&srv.base).await;
+
+    let (status, body) = post(&srv.base, "/api/runs/validate", json!({"toon": NAMING})).await;
+
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["valid"], true, "{body}");
+}
+
+#[tokio::test]
+async fn validate_dry_run_and_launch_refuse_a_run_that_names_a_retired_slo() {
+    let srv = spawn_server().await;
+    save_orders_slo(&srv.base).await;
+    let (_, registered) = post(&srv.base, "/api/runs/validate", json!({"toon": NAMING})).await;
+    let registry_id = registered["registry_id"].as_str().unwrap().to_string();
+    retire_orders_slo(&srv.base).await;
+
+    let (status, validated) = post(&srv.base, "/api/runs/validate", json!({"toon": NAMING})).await;
+    assert_eq!(status, 200, "{validated}");
+    assert_eq!(validated, json!({"valid": false, "error": RETIRED}));
+
+    let (status, dry_run) = post(
+        &srv.base,
+        "/api/runs/dry-run",
+        json!({"registry_id": registry_id}),
+    )
+    .await;
+    assert_eq!(status, 200, "{dry_run}");
+    assert_eq!(dry_run, json!({"valid": false, "error": RETIRED}));
+
+    let (status, launched) =
+        post(&srv.base, "/api/runs", json!({"registry_id": registry_id})).await;
+    assert_eq!(status, 400, "{launched}");
+    assert_eq!(launched["error"], RETIRED, "{launched}");
+    let (_, runs) = get(&srv.base, "/api/runs").await;
+    assert_eq!(runs["runs"], json!([]), "{runs}");
+}
+
+#[tokio::test]
+async fn gameday_validate_refuses_an_experiment_that_names_an_slo_the_lake_does_not_keep() {
+    let srv = spawn_server().await;
+    let gameday = "title: slo campaign\n\nexperiments[2]:\n  - path: a.toon\n    \
+                   compliance_maps[0]:\n  - path: slo.toon\n    compliance_maps[0]:\n";
+    let experiments = json!({
+        "a.toon": crate::gamedays::EXP_A,
+        "slo.toon": NAMING,
+    });
+
+    let (status, body) = post(
+        &srv.base,
+        "/api/gamedays/validate",
+        json!({"toon": gameday, "experiments": experiments}),
+    )
+    .await;
+
+    assert_eq!(status, 400, "{body}");
+    assert_eq!(
+        body["error"],
+        format!("experiment \"slo.toon\": {UNKNOWN}"),
+        "{body}"
+    );
+    let (_, gamedays) = get(&srv.base, "/api/gamedays").await;
+    assert_eq!(gamedays["gamedays"], json!([]), "{gamedays}");
+}

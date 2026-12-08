@@ -61,6 +61,7 @@ mod schedules;
 mod scoped_telemetry;
 mod scopes;
 mod short_ranges;
+mod slo_runs;
 mod slo_suggest;
 mod slos;
 mod starmap;
