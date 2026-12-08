@@ -30,9 +30,15 @@
 //!   conformance level its telemetry reached inside the conformance
 //!   window. A service glob of the register that matches nothing becomes a
 //!   silent service: declared, never seen, and scored at the floor.
+//! - **Incidents**: the reports and links of the incidents the legal
+//!   entity imported, as they stood at the as-of time
+//!   ([`super::incident::from_lake`]). The incident feed is connected
+//!   while the last import of the entity is at most
+//!   [`INCIDENT_FEED_DAYS`] old. An import with no incident says there was
+//!   none.
 //! - **Feeds**: a feed counts only through records of it stored in the
-//!   lake. The lake has no ingest path for incidents, SLOs, the register
-//!   of information, alert rules or forecasts, so every feed is not
+//!   lake. The lake has no ingest path for SLOs, the register of
+//!   information, alert rules or forecasts, so those feeds are not
 //!   connected, every row that needs one is unknown, and no gate fact
 //!   that depends on one holds. Listing a feed in the register is a
 //!   declaration: it is reported ([`FeedState`]) and never scored.
@@ -61,6 +67,7 @@ use tumult_lake::{
 };
 
 use super::change::{self, Change, ChangeOrigin, Changes};
+use super::incident;
 use super::model::{
     day_of, parse_day, Evidence, Facts, Function, IncidentFeed, Inputs, LoadFacts, Outcome,
     PlannedTest, Service, SloFeed, Snapshots, Source, Tier, Workload, DAY_NS,
@@ -138,6 +145,13 @@ pub const CHANGE_ROW_LIMIT: u32 = 100_000;
 /// Why a feed is not connected: nothing of it is stored in the lake.
 pub const FEED_NO_INGEST: &str =
     "the lake has no ingest path for this feed, so no record of it is stored";
+/// The name of the incident feed in the register.
+const INCIDENT_FEED: &str = "incident";
+/// Days an import of incidents keeps the incident feed connected.
+pub const INCIDENT_FEED_DAYS: u32 = 365;
+/// Why the incident feed is not connected.
+pub const FEED_NO_INCIDENT_IMPORT: &str =
+    "no file of incidents of the legal entity was imported in the year before";
 
 /// Why the inputs could not be read.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -226,19 +240,34 @@ pub struct FeedState {
     pub reason: Option<&'static str>,
 }
 
-/// The state of every feed for `entity`. No feed has an ingest path, so
-/// none is connected whatever the register declares.
+/// The state of every feed for `entity`, whatever the register declares.
+/// The incident feed is connected as `incidents` is; no other feed has
+/// an ingest path, so none is connected.
 #[must_use]
-pub fn feed_states(entity: &IctLegalEntity) -> Vec<FeedState> {
+pub fn feed_states(entity: &IctLegalEntity, incidents: &IncidentFeed) -> Vec<FeedState> {
     FEED_NAMES
         .iter()
-        .map(|name| FeedState {
-            name,
-            declared: entity.feeds.iter().any(|feed| feed == name),
-            connected: false,
-            reason: Some(FEED_NO_INGEST),
+        .map(|name| {
+            let (connected, reason) = feed_state(name, incidents);
+            FeedState {
+                name,
+                declared: entity.feeds.iter().any(|feed| feed == name),
+                connected,
+                reason,
+            }
         })
         .collect()
+}
+
+/// Whether the feed `name` is connected, and why not when it is not.
+fn feed_state(name: &str, incidents: &IncidentFeed) -> (bool, Option<&'static str>) {
+    if name != INCIDENT_FEED {
+        return (false, Some(FEED_NO_INGEST));
+    }
+    match incidents {
+        IncidentFeed::Connected(_) => (true, None),
+        IncidentFeed::NotConnected => (false, Some(FEED_NO_INCIDENT_IMPORT)),
+    }
 }
 
 fn text(row: &Value, key: &str) -> Option<String> {
@@ -977,6 +1006,26 @@ impl Loader<'_> {
         Ok(changes)
     }
 
+    /// The incidents of the legal entity `lei` as their reports stood at
+    /// the as-of time. Not connected unless the entity imported a file of
+    /// incidents in the [`INCIDENT_FEED_DAYS`] before.
+    fn incidents(&self, lei: &str) -> Result<IncidentFeed, LoadError> {
+        let as_of_ns = self.request.as_of_ns;
+        let since = window_start(as_of_ns, INCIDENT_FEED_DAYS);
+        let imports = self.reader.incident_imports(lei).map_err(store)?;
+        let fresh = imports
+            .iter()
+            .any(|i| (since..=as_of_ns).contains(&i.import.imported_at_ns));
+        if !fresh {
+            return Ok(IncidentFeed::NotConnected);
+        }
+        let versions = self.reader.incident_versions(lei).map_err(store)?;
+        let links = self.reader.incident_links(lei).map_err(store)?;
+        Ok(IncidentFeed::Connected(incident::from_lake(
+            &versions, &links, as_of_ns,
+        )))
+    }
+
     fn scheduled(&self, functions: &mut [Function]) -> Result<(), LoadError> {
         for row in self.query(&schedules_sql(self.request.envs))? {
             let Some(target) = text(&row, "target") else {
@@ -1157,7 +1206,7 @@ fn load_entity(
         services,
         workloads: request.workloads.to_vec(),
         slos: SloFeed::NotConnected,
-        incidents: IncidentFeed::NotConnected,
+        incidents: loader.incidents(&entity.lei)?,
         facts: loader.facts(stored.since)?,
         snapshots: stored.values,
         ..Inputs::empty(request.as_of_ns, profile)
@@ -1165,7 +1214,7 @@ fn load_entity(
     let profile_overridden = request.profile.is_some()
         && profile_of(&entity, None).map_or(true, |own| own.label() != profile.label());
     let loaded = Loaded {
-        feeds: feed_states(&entity),
+        feeds: feed_states(&entity, &inputs.incidents),
         entity,
         entities: register.legal_entities,
         register: rows,
@@ -1664,10 +1713,9 @@ functions:
                 ("forecast", true, false),
             ]
         );
-        assert!(loaded
-            .feeds
-            .iter()
-            .all(|f| f.reason == Some(FEED_NO_INGEST)));
+        let reasons: Vec<Option<&str>> = loaded.feeds.iter().map(|f| f.reason).collect();
+        assert_eq!(reasons[0], Some(FEED_NO_INCIDENT_IMPORT));
+        assert!(reasons[1..].iter().all(|r| *r == Some(FEED_NO_INGEST)));
     }
 
     /// A window no validated file can ask for still gives a statement

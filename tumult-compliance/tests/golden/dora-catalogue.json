@@ -1,6 +1,6 @@
 {
   "$schema": "https://tumult.rs/schemas/dora-catalogue-1.schema.json",
-  "version": "2026.12.3",
+  "version": "2026.12.4",
   "disclaimer": "Tumult experiments produce technical EVIDENCE toward the controls below. Passing experiments do not by themselves establish regulatory compliance or constitute a legal attestation; a compliance determination requires assessment by a qualified auditor against the official source text. Citations are dated (last_verified) and must be re-checked against the official source before relying on them.",
   "acts": [
     {
@@ -592,8 +592,8 @@
       "micro": "any",
       "flag": "none",
       "selector": {
-        "kind": "feed",
-        "feed": "incident"
+        "kind": "incident",
+        "fact": "records"
       },
       "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_11/oj",
       "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#011.008"
@@ -820,8 +820,8 @@
       "micro": "any",
       "flag": "none",
       "selector": {
-        "kind": "feed",
-        "feed": "incident"
+        "kind": "incident",
+        "fact": "lessons"
       },
       "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_13/oj",
       "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#013.003"
@@ -1150,8 +1150,8 @@
       "micro": "any",
       "flag": "none",
       "selector": {
-        "kind": "feed",
-        "feed": "incident"
+        "kind": "incident",
+        "fact": "classified"
       },
       "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_18/oj",
       "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#018.001"
@@ -1173,9 +1173,10 @@
       "micro": "any",
       "flag": "none",
       "selector": {
-        "kind": "feed",
-        "feed": "incident"
+        "kind": "incident",
+        "fact": "initial_notification"
       },
+      "help": "A report counts once it is submitted, late or not. The cell says how late each report was against its deadline in RTS 2025/301 Art. 5(1): 4 hours after classification, 72 hours after the initial notification, or one month after the last intermediate report.",
       "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_19/oj",
       "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#019.004"
     },
@@ -1196,9 +1197,10 @@
       "micro": "any",
       "flag": "none",
       "selector": {
-        "kind": "feed",
-        "feed": "incident"
+        "kind": "incident",
+        "fact": "intermediate_report"
       },
+      "help": "A report counts once it is submitted, late or not. The cell says how late each report was against its deadline in RTS 2025/301 Art. 5(1): 4 hours after classification, 72 hours after the initial notification, or one month after the last intermediate report.",
       "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_19/oj",
       "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#019.004"
     },
@@ -1219,9 +1221,10 @@
       "micro": "any",
       "flag": "none",
       "selector": {
-        "kind": "feed",
-        "feed": "incident"
+        "kind": "incident",
+        "fact": "final_report"
       },
+      "help": "A report counts once it is submitted, late or not. The cell says how late each report was against its deadline in RTS 2025/301 Art. 5(1): 4 hours after classification, 72 hours after the initial notification, or one month after the last intermediate report.",
       "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_19/oj",
       "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#019.004"
     },

@@ -1,0 +1,569 @@
+{
+  "page": "incidents",
+  "path": "/incidents",
+  "theme": "dark",
+  "width": 1440,
+  "height": 900,
+  "elements": {
+    "html": {
+      "color": "rgb(216, 222, 228)",
+      "font-family": "-apple-system, \"Segoe UI\", Inter, Roboto, sans-serif",
+      "font-size": "13px",
+      "font-weight": "400",
+      "line-height": "1.5",
+      "letter-spacing": "normal",
+      "text-transform": "none",
+      "visibility": "visible",
+      "display": "block",
+      "background-color": "rgb(11, 14, 17)"
+    },
+    "body": {
+      "display": "block",
+      "background-color": "rgb(11, 14, 17)"
+    },
+    "a[link].sr-only.skip-link \"Skip to main content\"": {
+      "color": "rgb(94, 177, 239)",
+      "display": "block"
+    },
+    "div.shell": {
+      "display": "grid",
+      "grid-template-columns": "208px 1fr"
+    },
+    "div.shell > aside[complementary].side": {
+      "display": "flex",
+      "background-color": "rgb(17, 22, 27)",
+      "border-right": "1px solid rgb(36, 45, 54)",
+      "padding": "16px 0px"
+    },
+    "div.shell > aside[complementary].side > div.brand": {
+      "display": "block",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "0px 20px 16px",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > aside[complementary].side > div.brand > div.name": {
+      "font-size": "18px",
+      "font-weight": "700",
+      "letter-spacing": "0.5px",
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > div.brand > div.tag": {
+      "color": "rgb(127, 140, 151)",
+      "font-size": "11px",
+      "display": "block",
+      "margin": "4px 0px 0px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\"": {
+      "display": "block",
+      "padding": "0px 0px 1px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◧ Overview\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "5px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◧ Overview\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◎ Resilience\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "5px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◎ Resilience\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◭ Performance\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "5px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◭ Performance\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"▦ Scores\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "5px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"▦ Scores\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚖ DORA\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "5px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚖ DORA\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⟲ Disaster recovery\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "5px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⟲ Disaster recovery\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link].active \"⚑ Incidents\"": {
+      "display": "flex",
+      "background-color": "rgb(28, 36, 44)",
+      "border-left": "2px solid rgb(94, 177, 239)",
+      "padding": "5px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link].active \"⚑ Incidents\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚗ Experiments\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "5px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚗ Experiments\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"▶ Runs\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "5px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"▶ Runs\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✚ Author\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "5px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✚ Author\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"☷ GameDays\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "5px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"☷ GameDays\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✓ Approvals\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "5px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✓ Approvals\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✎ Manual\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "5px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✎ Manual\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"≣ Logs\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "5px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"≣ Logs\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⌁ Traces\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "5px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⌁ Traces\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"∿ Metrics\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "5px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"∿ Metrics\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✳ Star Map\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "5px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✳ Star Map\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✦ Ask\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "5px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✦ Ask\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"▤ Reports\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "5px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"▤ Reports\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◔ Events\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "5px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◔ Events\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚿ Users\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "5px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚿ Users\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"➤ Webhooks\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "5px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"➤ Webhooks\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"↻ Schedules\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "5px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"↻ Schedules\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > button[button].theme \"◐ dark\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block",
+      "border-top": "1px solid rgb(36, 45, 54)",
+      "border-right": "1px solid rgb(36, 45, 54)",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "border-left": "1px solid rgb(36, 45, 54)",
+      "border-radius": "4px",
+      "padding": "4px 8px",
+      "margin": "8px 20px 0px"
+    },
+    "div.shell > main[main].main": {
+      "display": "block",
+      "padding": "24px 28px 60px"
+    },
+    "div.shell > main[main].main > div.page-head": {
+      "display": "flex",
+      "margin": "0px 0px 20px",
+      "gap": "16px"
+    },
+    "div.shell > main[main].main > div.page-head > h1[heading] \"Incidents\"": {
+      "font-size": "18px",
+      "font-weight": "600",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.page-head > span.sub": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > dl[DescriptionList].facts": {
+      "font-size": "12px",
+      "display": "grid",
+      "grid-template-columns": "max-content 1fr",
+      "margin": "0px 0px 16px",
+      "gap": "4px 16px"
+    },
+    "div.shell > main[main].main > dl[DescriptionList].facts > dt[term] \"Legal entity\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "block"
+    },
+    "div.shell > main[main].main > dl[DescriptionList].facts > dd[definition].mono": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.04px",
+      "display": "flex",
+      "gap": "4px 12px"
+    },
+    "div.shell > main[main].main > dl[DescriptionList].facts > dt[term] \"Incident feed\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "block"
+    },
+    "div.shell > main[main].main > dl[DescriptionList].facts > dd[definition]": {
+      "display": "flex",
+      "gap": "4px 12px"
+    },
+    "div.shell > main[main].main > dl[DescriptionList].facts > dd[definition] > span.badge.ok": {
+      "color": "rgb(52, 211, 153)",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "display": "block",
+      "background-color": "color(srgb 0.0993726 0.206902 0.195294)",
+      "border-radius": "999px",
+      "padding": "2px 8px"
+    },
+    "div.shell > main[main].main > dl[DescriptionList].facts > dd[definition] > span.dim": {
+      "color": "rgb(127, 140, 151)",
+      "display": "block"
+    },
+    "div.shell > main[main].main > section.panel": {
+      "display": "block",
+      "background-color": "rgb(21, 27, 33)",
+      "border-top": "1px solid rgb(36, 45, 54)",
+      "border-right": "1px solid rgb(36, 45, 54)",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "border-left": "1px solid rgb(36, 45, 54)",
+      "border-radius": "6px",
+      "padding": "16px"
+    },
+    "div.shell > main[main].main > section.panel > h2[heading] \"INCIDENTS\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data": {
+      "display": "table"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > thead[rowgroup]": {
+      "display": "table-header-group"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > thead[rowgroup] > tr[row]": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"REFERENCE\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"STAGE\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"OCCURRED\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"LAST REPORT SENT\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"LOOP\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"LATE REPORTS\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"LINKS\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > tbody": {
+      "display": "table-row-group"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > tr[row]": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > tr[row] > td[cell] \"DEMO-INC-1\"": {
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > tr[row] > td[cell] \"DEMO-INC-1\" > a[link].mono \"DEMO-INC-1\"": {
+      "color": "rgb(94, 177, 239)",
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > tr[row] > td[cell].one-line \"final report\"": {
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > tr[row] > td[cell].mono.one-line \"2026-11-07 07:55 UTC\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > tr[row] > td[cell].mono.one-line \"2026-11-27 15:00 UTC\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > tr[row] > td[cell] \"closed\"": {
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > tr[row] > td[cell] \"closed\" > span.badge.ok": {
+      "color": "rgb(52, 211, 153)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "display": "inline-block",
+      "background-color": "color(srgb 0.0993726 0.206902 0.195294)",
+      "border-radius": "999px",
+      "padding": "2px 8px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > tr[row] > td[cell].mono \"1\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > tr[row] > td[cell] \"function cif-0001 service api-worker tes…\"": {
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > tr[row] > td[cell] \"function cif-0001 service api-worker tes…\" > span.links": {
+      "display": "inline-flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > tr[row] > td[cell] \"function cif-0001 service api-worker tes…\" > span.links > a[link].chip \"function cif-0001\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "12px",
+      "display": "block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(51, 64, 76)",
+      "border-right": "1px solid rgb(51, 64, 76)",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "border-left": "1px solid rgb(51, 64, 76)",
+      "border-radius": "999px",
+      "padding": "2px 12px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > tr[row] > td[cell] \"function cif-0001 service api-worker tes…\" > span.links > a[link].chip \"function cif-0001\" > span.kind": {
+      "color": "rgb(139, 152, 165)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > tr[row] > td[cell] \"function cif-0001 service api-worker tes…\" > span.links > a[link].chip \"service api-worker\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "12px",
+      "display": "block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(51, 64, 76)",
+      "border-right": "1px solid rgb(51, 64, 76)",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "border-left": "1px solid rgb(51, 64, 76)",
+      "border-radius": "999px",
+      "padding": "2px 12px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > tr[row] > td[cell] \"function cif-0001 service api-worker tes…\" > span.links > a[link].chip \"service api-worker\" > span.kind": {
+      "color": "rgb(139, 152, 165)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > tr[row] > td[cell] \"function cif-0001 service api-worker tes…\" > span.links > a[link].chip \"test api-worker freeze — heartbeat recov…\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "12px",
+      "display": "block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(51, 64, 76)",
+      "border-right": "1px solid rgb(51, 64, 76)",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "border-left": "1px solid rgb(51, 64, 76)",
+      "border-radius": "999px",
+      "padding": "2px 12px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > tr[row] > td[cell] \"function cif-0001 service api-worker tes…\" > span.links > a[link].chip \"test api-worker freeze — heartbeat recov…\" > span.kind": {
+      "color": "rgb(139, 152, 165)",
+      "display": "inline"
+    },
+    "div": {
+      "display": "block"
+    }
+  }
+}

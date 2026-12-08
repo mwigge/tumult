@@ -35,9 +35,9 @@
 
 use serde::Serialize;
 use tumult_core::compliance::{
-    self as registry, act, ComplianceFramework, EliError, EntityProfile, LawRef, ARTICLES,
-    CITATIONS, CORE_WEIGHT_MIN, EVIDENCE_DISCLAIMER, OLD_IDS, REQUIREMENTS, REQUIREMENTS_DATE,
-    REQUIREMENTS_VERSION, SCENARIOS,
+    self as registry, act, ComplianceFramework, EliError, EntityProfile, IncidentFact, LawRef,
+    ARTICLES, CITATIONS, CORE_WEIGHT_MIN, EVIDENCE_DISCLAIMER, OLD_IDS, REQUIREMENTS,
+    REQUIREMENTS_DATE, REQUIREMENTS_VERSION, SCENARIOS,
 };
 use uuid::Uuid;
 
@@ -338,6 +338,9 @@ fn assessment_method(row: &registry::Requirement, entry: &Requirement) -> Part {
     if let Some(min) = selector.min {
         part.props.push(Property::tumult("min", min.to_string()));
     }
+    if let Some(fact) = &selector.fact {
+        part.props.push(Property::tumult("fact", fact));
+    }
     part
 }
 
@@ -362,7 +365,39 @@ pub(crate) fn method(selector: &registry::Selector) -> &'static str {
         | S::Programme
         | S::Telemetry
         | S::Topology
-        | S::Feed(_) => "EXAMINE",
+        | S::Feed(_)
+        | S::Incident(_) => "EXAMINE",
+    }
+}
+
+/// What a row reads of each imported incident, in words. A field is
+/// named by its number in the template of ITS (EU) 2025/302.
+fn fact_prose(fact: IncidentFact) -> &'static str {
+    match fact {
+        IncidentFact::Records => {
+            "The reports of the incident keep records of activities: a record with its time, \
+             or the temporary actions taken (field 3.34)."
+        }
+        IncidentFact::Lessons => {
+            "The reports of the incident give its resolution and lessons (field 4.6), and a \
+             test is linked to the incident."
+        }
+        IncidentFact::Classified => {
+            "The reports of the incident give the time of classification (field 2.3) and the \
+             criteria met (field 2.5), or reclassify it as non-major."
+        }
+        IncidentFact::InitialNotification => {
+            "The initial notification of a major incident is submitted. It falls due 4 hours \
+             after classification, and 24 hours after detection at the latest."
+        }
+        IncidentFact::IntermediateReport => {
+            "The intermediate report of a major incident is submitted. It falls due 72 hours \
+             after the initial notification."
+        }
+        IncidentFact::FinalReport => {
+            "The final report of a major incident is submitted. It falls due one month after \
+             the last intermediate report."
+        }
     }
 }
 
@@ -414,6 +449,11 @@ pub(crate) fn method_prose(selector: &registry::Selector) -> String {
         S::Feed(feed) => format!(
             "Only the {} feed can show evidence of this row.",
             feed.as_str()
+        ),
+        S::Incident(fact) => format!(
+            "{} The share of the imported incidents of the function that show it, among those \
+             it is asked of.",
+            fact_prose(fact)
         ),
         S::Scenarios => "A test of each plan scenario of RTS 2024/1774 that the row needs. Each \
              scenario is an assessment objective of the row."

@@ -538,6 +538,118 @@ Change the house rule in the `score.retest` section of the org file:
 | `debounce_hours` | 24 | The changes of one environment within this many hours of the first ask for one re-test, at most 720 |
 | `grace_days` | 30 | Days to run the re-test before it is overdue, 1 to 3650 |
 
+## Incident rows
+
+Six rows read the incidents of the legal entity. Import them with
+[`tumult incident import`](cli-reference.md#tumult-incident) or
+`POST /api/incidents/import`, from a file of the format in
+[Incident files](../schemas/incidents.md). A field below is named by its
+number in the template of ITS (EU) 2025/302.
+
+Each row reads one fact of each incident. Its value is the share of the
+incidents of the function that show the fact, among those the row asks it
+of.
+
+| Row | Profile | Fact | Met when | Asked |
+|---|---|---|---|---|
+| `dora.art11.8` | full | `records` | A report holds a record of activities, or the temporary actions (3.34) | From the incident |
+| `dora.art13.3` | full | `lessons` | A report holds the resolution (4.6), and a test is linked to the incident | From the incident |
+| `dora.art18.1` | every | `classified` | The reports give the time of classification (2.3) and the criteria (2.5), or reclassify it as non-major | From the incident |
+| `dora.art19.4.a` | every | `initial_notification` | The initial notification is submitted | 4 hours after classification, at most 24 hours after detection |
+| `dora.art19.4.b` | every | `intermediate_report` | The intermediate report is submitted | 72 hours after the initial notification |
+| `dora.art19.4.c` | every | `final_report` | The final report is submitted | One month after the last intermediate report |
+
+- The deadlines are those of RTS 2025/301 Art. 5(1). A report is asked
+  once it falls due, or once it is submitted. A report that is not
+  submitted yet starts the next deadline from its own.
+- A report counts once it is submitted, late or not. The cell says how
+  late as text, such as `INC-7: intermediate report sent 21 h 30 min after
+  its deadline (2026-03-05 12:30 UTC)` or `INC-7: final report not
+  submitted, due 2026-04-20 10:00 UTC`. Lateness never lowers the value.
+  The weekend relief of Art. 5(4) is not applied.
+- The three reports are asked of a major incident only. An incident
+  reclassified as non-major still counts as classified.
+- An incident counts for the functions it links. With no function link it
+  counts for every function of the entity. A link to a service alone binds
+  no function.
+- An incident counts for 365 days from the time it occurred (3.2), else
+  from the time it was detected (2.2).
+- Only the reports submitted, and the links added, by the as-of time
+  count. So a past year reads its incidents as they stood at its end.
+- The feed is connected while the entity imported a file of incidents in
+  the 365 days before. A file with no incident says there was none, and
+  the rows read no events. With no import in that time the rows are
+  unknown.
+
+The cell shows ids, stages, dates and how late a report was, never the
+text of an incident. Every role that reads the score can read the cell.
+
+### Loop closure
+
+Pillar L of the maturity reads the same incidents. An incident is closed
+when every test linked to it has a passing run after the incident was
+over. Over is the latest of the time it occurred, the time services
+recovered (3.3), the time the root cause was addressed (4.7) and the time
+it was resolved (4.8). A run of the linked experiment counts, and so does a
+verified manual record of a test discipline with that name. An incident
+with no linked test never closes.
+
+An incident was tested before when a linked test ran before it occurred,
+whether that run passed or failed.
+
+```mermaid
+flowchart LR
+  accTitle: How an incident closes the loop
+  accDescr: An imported incident links a test. A run of that test before the incident means the failure mode was tested before. A passing run after the incident was over closes it. Pillar L counts the incidents closed and the incidents tested before.
+  import["Imported incident"] --> linked["Linked test"]
+  linked -->|"ran before it occurred"| before["Tested before"]
+  linked -->|"passed after it was over"| closed["Closed"]
+  linked -->|"no pass yet, or no test linked"| open["Open"]
+  before --> pillar["Pillar L"]
+  closed --> pillar
+  open --> pillar
+```
+
+L is 0.75 times the share of incidents and findings closed, plus 0.25
+times the share of incidents tested before (`score.loop_closure_weight`
+and `score.loop_previously_tested_weight`). With no incident it is the
+share of findings closed.
+
+## Read the incidents
+
+Import the reports you sent to your authority, and link each incident to
+the test of its failure mode:
+
+```bash
+tumult incident import reports.json --format tumult --link test=db-failover
+```
+
+Then open **Incidents** in Krönika. The feed line at the top says whether
+the score reads the incidents, and when the last file came in. Each row is
+one incident: its stage, when it occurred, its loop and how many of its
+reports were late.
+
+![Incidents: one incident with its loop, links, reports and dates](../images/3.0/screenshots/incident-detail.png)
+
+Open an incident to see:
+
+- **Loop:** `closed` when every linked test passed after the incident was
+  over. `open` says why: no test is linked, or none passed since.
+- **Links:** a function opens the DORA page, a service and a test their
+  runs.
+- **Reports:** each report as you sent it, and a sentence for each late
+  one, as the incident rows give it.
+- **Dates:** when it occurred, was detected, classified, recovered and
+  resolved.
+
+A viewer reads the ids, stages, dates and links. An operator also reads
+the text of each report and the records of activities. The DORA page
+links the incident feed to this page.
+
+The Krönika demo imports one made-up incident, `DEMO-INC-1`. Its
+intermediate report is late, and the seed runs its linked test after it,
+so it shows as closed.
+
 ## Plan scenarios
 
 Delegated Regulation (EU) 2024/1774 names the scenarios that continuity
@@ -659,8 +771,8 @@ mapping is in
 ![The maturity level with its pillars and gates](../images/3.0/screenshots/scores-maturity.png)
 
 Five pillars, each 0 to 100: C conformance of telemetry, T test coverage,
-S service-level objectives, R recovery inside the target, L findings
-closed by a passing run.
+S service-level objectives, R recovery inside the target, L incidents and
+findings closed by a passing run.
 
 ```text
 index = 1 + 4 × weighted mean of the pillars / 100
@@ -680,8 +792,9 @@ The pillars roll up from workload to organisation, with two rules:
 So "level 1, capped by svc:order-archive" means a critical function names
 a service that sends nothing. Instrument it or test it, and the cap lifts.
 
-Incident, SLO, register, alert-rule and forecast records are not ingested
-yet, so a live lake reaches level 3 at most.
+SLO, register, alert-rule and forecast records are not ingested yet, so a
+live lake reaches level 3 at most. Imported incidents give L a value: see
+[Loop closure](#loop-closure).
 
 ## The testing year
 

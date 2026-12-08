@@ -22,6 +22,7 @@ SCRIPT = Path(__file__).with_name("starmap-check.py")
 DEMO_CHECK = Path(__file__).with_name("demo-check.sh")
 JOURNAL_CHECK = Path(__file__).with_name("check-proof-journals.py")
 DR_CHECK = Path(__file__).with_name("dr-check.py")
+INCIDENT_CHECK = Path(__file__).with_name("incident-check.py")
 COMPOSE_FILE = Path(__file__).parent.parent / "docker" / "docker-compose.kronika.yml"
 PROJECT = "tumult-demo-check-kronika"
 # Records each call (arguments and the Kronika variables) and plays the
@@ -89,6 +90,18 @@ asked = {"args": sys.argv[1:], "token": os.environ.get("TUMULT_DAEMON_TOKEN")}
 with open(os.environ["FAKE_DR_RECORD"], "a") as out:
     out.write(json.dumps(asked) + "\n")
 line = os.environ.get("FAKE_DR_LINE", "ok   dr: the stand-in holds")
+print(line)
+sys.exit(0 if line.startswith("ok") else 1)
+"""
+
+# Stands in for scripts/incident-check.py: keeps its arguments and the
+# token it was given in FAKE_INCIDENT_RECORD, and prints FAKE_INCIDENT_LINE.
+FAKE_INCIDENT_CHECK = r"""
+import json, os, sys
+asked = {"args": sys.argv[1:], "token": os.environ.get("TUMULT_DAEMON_TOKEN")}
+with open(os.environ["FAKE_INCIDENT_RECORD"], "a") as out:
+    out.write(json.dumps(asked) + "\n")
+line = os.environ.get("FAKE_INCIDENT_LINE", "ok   incidents: the stand-in holds")
 print(line)
 sys.exit(0 if line.startswith("ok") else 1)
 """
@@ -632,6 +645,10 @@ class Checkout:
         (self.root / "scripts" / DR_CHECK.name).write_text(FAKE_DR_CHECK)
         self.dr_record = Path(directory) / "dr-calls"
         self.dr_record.write_text("")
+        # scripts/test-incident-check.py checks the incident check itself.
+        (self.root / "scripts" / INCIDENT_CHECK.name).write_text(FAKE_INCIDENT_CHECK)
+        self.incident_record = Path(directory) / "incident-calls"
+        self.incident_record.write_text("")
         # What the fake docker hands out: journals that are as expected.
         self.journals = Path(directory) / "journals"
         self.expect("demo/kronika/experiments", "seed", SEED_EXPECTATIONS)
@@ -695,6 +712,7 @@ class Checkout:
         env["PATH"] = f"{self.bin}{os.pathsep}{env['PATH']}"
         env["FAKE_DOCKER_RECORD"] = str(self.record)
         env["FAKE_DR_RECORD"] = str(self.dr_record)
+        env["FAKE_INCIDENT_RECORD"] = str(self.incident_record)
         env["FAKE_JOURNALS"] = str(self.journals)
         env["STARMAP_WAIT"] = "0"
         env["TMPDIR"] = str(self.tmp)
@@ -716,6 +734,11 @@ class Checkout:
     def dr_calls(self):
         """Each call of the DR check: its arguments and its token."""
         lines = self.dr_record.read_text().splitlines()
+        return [json.loads(line) for line in lines]
+
+    def incident_calls(self):
+        """Each call of the incident check: its arguments and its token."""
+        lines = self.incident_record.read_text().splitlines()
         return [json.loads(line) for line in lines]
 
     def left_behind(self):
@@ -1336,9 +1359,61 @@ class DemoCheckDrTests(unittest.TestCase):
         self.assertEqual(asked, [])
         self.assertIn("the Krönika daemon did not come up", output)
         self.assertRegex(output, r"FAIL.*dr: not checked")
+        self.assertRegex(output, r"FAIL.*incidents: not checked")
         self.assertRegex(output, r"FAIL.*star map: not checked")
-        self.assertIn("3 check(s) failed", output)
+        self.assertIn("4 check(s) failed", output)
         self.assertEqual(left, [], "nothing is left behind")
+
+
+class DemoCheckIncidentTests(unittest.TestCase):
+    def test_the_full_check_asks_the_daemon_of_its_stack_for_the_seeded_incident(self):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            FakeDaemon(star=host_map) as daemon,
+        ):
+            checkout = Checkout(directory)
+            status, output = checkout.full(daemon, INCIDENT_WAIT="7")
+            calls = checkout.calls()
+            asked = checkout.incident_calls()
+        self.assertEqual(status, 0, output)
+        up = next(c for c in calls if PROJECT in c["args"] and "up" in c["args"])
+        self.assertEqual(len(asked), 1, output)
+        port = daemon.url.rsplit(":", 1)[1]
+        self.assertEqual(asked[0]["args"][0], f"http://127.0.0.1:{port}")
+        given = flags(asked[0]["args"])
+        self.assertEqual(
+            given["--file"],
+            str(
+                checkout.root / "demo" / "kronika" / "incidents" / "demo-incident.json"
+            ),
+        )
+        self.assertEqual(given["--wait"], "7")
+        self.assertEqual(asked[0]["token"], up["env"]["KRONIKA_BOOTSTRAP_TOKEN"])
+        self.assertRegex(output, r"PASS.*incidents: the stand-in holds")
+        # The same stack serves the incident check and the Star Map.
+        stack = [verb(c) for c in calls if PROJECT in c["args"]]
+        self.assertEqual(stack, ["down", "up", "run", "down"], output)
+
+    def test_a_failed_incident_line_fails_the_check(self):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            FakeDaemon(star=host_map) as daemon,
+        ):
+            checkout = Checkout(directory)
+            line = "FAIL incidents: the stand-in does not hold"
+            status, output = checkout.full(daemon, FAKE_INCIDENT_LINE=line)
+        self.assertEqual(status, 1, output)
+        self.assertRegex(output, r"FAIL.*incidents: the stand-in does not hold")
+        self.assertIn("1 check(s) failed", output)
+
+    def test_a_daemon_that_is_not_its_own_is_not_asked_for_the_incident(self):
+        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
+            checkout = Checkout(directory)
+            status, output = checkout.sweep(daemon)
+            asked = checkout.incident_calls()
+        self.assertEqual(status, 0, output)
+        self.assertEqual(asked, [])
+        self.assertRegex(output, r"WARN.*incidents: not checked: .*STARMAP_URL")
 
 
 COLLECTOR_UP = ["up", "-d", "--no-deps", "tumult-collector"]

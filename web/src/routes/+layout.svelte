@@ -82,6 +82,7 @@
         { href: '/scores', label: 'Scores', icon: '▦' },
         { href: '/scores?view=dora', label: 'DORA', icon: '⚖' },
         { href: '/dr', label: 'Disaster recovery', icon: '⟲' },
+        { href: '/incidents', label: 'Incidents', icon: '⚑' },
         { href: '/experiments', label: 'Experiments', icon: '⚗' },
         { href: '/runs', label: 'Runs', icon: '▶' },
         { href: '/author', label: 'Author', icon: '✚' },

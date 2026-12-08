@@ -162,8 +162,8 @@ to its authority. The file formats are in
 | Route | Role | What it does |
 |---|---|---|
 | `POST /api/incidents/import` | operator | Import a file of incident reports. The answer says per incident `created`, `updated` or `duplicate`. |
-| `GET /api/incidents` | viewer | The incidents of a legal entity, each as its newest reports give it, with its links. Query: `lei`, by default the first legal entity of the register. |
-| `GET /api/incidents/{lei}/{ref}` | viewer | One incident with its `history`: each report, in the order it was sent. |
+| `GET /api/incidents` | viewer | The incidents of a legal entity, each as its newest reports give it, with its links and its `state`, and the incident `feed`. Query: `lei`, by default the first legal entity of the register. |
+| `GET /api/incidents/{lei}/{ref}` | viewer | One incident with its `state` and its `history`: each report, in the order it was sent. |
 | `POST /api/incidents/{lei}/{ref}/links` | operator | Link an incident to a function, service, workload or test. |
 | `DELETE /api/incidents/{lei}/{ref}/links` | operator | Remove a link. Query: `kind`, `target`. |
 
@@ -172,6 +172,16 @@ record, with `"view": "full"`. A viewer gets the ids, stages, dates and
 links, with `"view": "outline"`. An incident the lake does not keep is a
 404. The legal entity of an import must be in `legal_entities` of the org
 file. Else the import is a 400 and nothing is stored.
+
+The `state` of an incident is what the
+[DORA score](../guides/dora-score.md#loop-closure) reads of it now, for
+every role: `closed` (every linked test passed after the incident was
+over), `tested_before` (a linked test ran before it occurred) and `late`
+(a sentence for each report sent, or due, after its deadline). The `feed`
+of the list is the incident feed of the score: `connected`, the `reason`
+when it is not, and the `last_import` of the legal entity, with its time,
+user, format, period and number of incidents. Both are `null` for a legal
+entity that is not in the register.
 
 ### Performance and authoring
 

@@ -1,14 +1,14 @@
 {
   "catalog": {
-    "uuid": "a5a056ee-fd33-534c-810d-826e1617170f",
+    "uuid": "4ee35093-e626-55df-967e-bfa7ef37d184",
     "metadata": {
       "title": "DORA requirement catalogue of Tumult",
       "last-modified": "2026-12-07T00:00:00Z",
-      "version": "2026.12.3",
+      "version": "2026.12.4",
       "oscal-version": "1.2.1",
       "links": [
         {
-          "href": "tumult-dora-catalogue-2026.12.3.json",
+          "href": "tumult-dora-catalogue-2026.12.4.json",
           "rel": "alternate",
           "media-type": "application/json",
           "text": "The same catalogue as Tumult JSON"
@@ -2223,15 +2223,15 @@
                       {
                         "name": "selector",
                         "ns": "https://tumult.rs/ns/oscal",
-                        "value": "feed"
+                        "value": "incident"
                       },
                       {
-                        "name": "feed",
+                        "name": "fact",
                         "ns": "https://tumult.rs/ns/oscal",
-                        "value": "incident"
+                        "value": "records"
                       }
                     ],
-                    "prose": "Only the incident feed can show evidence of this row."
+                    "prose": "The reports of the incident keep records of activities: a record with its time, or the temporary actions taken (field 3.34). The share of the imported incidents of the function that show it, among those it is asked of."
                   }
                 ]
               },
@@ -3361,15 +3361,15 @@
                       {
                         "name": "selector",
                         "ns": "https://tumult.rs/ns/oscal",
-                        "value": "feed"
+                        "value": "incident"
                       },
                       {
-                        "name": "feed",
+                        "name": "fact",
                         "ns": "https://tumult.rs/ns/oscal",
-                        "value": "incident"
+                        "value": "lessons"
                       }
                     ],
-                    "prose": "Only the incident feed can show evidence of this row."
+                    "prose": "The reports of the incident give its resolution and lessons (field 4.6), and a test is linked to the incident. The share of the imported incidents of the function that show it, among those it is asked of."
                   }
                 ]
               },
@@ -4276,15 +4276,15 @@
                       {
                         "name": "selector",
                         "ns": "https://tumult.rs/ns/oscal",
-                        "value": "feed"
+                        "value": "incident"
                       },
                       {
-                        "name": "feed",
+                        "name": "fact",
                         "ns": "https://tumult.rs/ns/oscal",
-                        "value": "incident"
+                        "value": "classified"
                       }
                     ],
-                    "prose": "Only the incident feed can show evidence of this row."
+                    "prose": "The reports of the incident give the time of classification (field 2.3) and the criteria met (field 2.5), or reclassify it as non-major. The share of the imported incidents of the function that show it, among those it is asked of."
                   }
                 ]
               }
@@ -4390,6 +4390,11 @@
                     "prose": "Initial notification of a major incident submitted"
                   },
                   {
+                    "id": "dora.art19.4.a_gdn",
+                    "name": "guidance",
+                    "prose": "A report counts once it is submitted, late or not. The cell says how late each report was against its deadline in RTS 2025/301 Art. 5(1): 4 hours after classification, 72 hours after the initial notification, or one month after the last intermediate report."
+                  },
+                  {
                     "id": "dora.art19.4.a_asm",
                     "name": "assessment-method",
                     "props": [
@@ -4401,15 +4406,15 @@
                       {
                         "name": "selector",
                         "ns": "https://tumult.rs/ns/oscal",
-                        "value": "feed"
+                        "value": "incident"
                       },
                       {
-                        "name": "feed",
+                        "name": "fact",
                         "ns": "https://tumult.rs/ns/oscal",
-                        "value": "incident"
+                        "value": "initial_notification"
                       }
                     ],
-                    "prose": "Only the incident feed can show evidence of this row."
+                    "prose": "The initial notification of a major incident is submitted. It falls due 4 hours after classification, and 24 hours after detection at the latest. The share of the imported incidents of the function that show it, among those it is asked of."
                   }
                 ]
               },
@@ -4503,6 +4508,11 @@
                     "prose": "Intermediate report of a major incident submitted"
                   },
                   {
+                    "id": "dora.art19.4.b_gdn",
+                    "name": "guidance",
+                    "prose": "A report counts once it is submitted, late or not. The cell says how late each report was against its deadline in RTS 2025/301 Art. 5(1): 4 hours after classification, 72 hours after the initial notification, or one month after the last intermediate report."
+                  },
+                  {
                     "id": "dora.art19.4.b_asm",
                     "name": "assessment-method",
                     "props": [
@@ -4514,15 +4524,15 @@
                       {
                         "name": "selector",
                         "ns": "https://tumult.rs/ns/oscal",
-                        "value": "feed"
+                        "value": "incident"
                       },
                       {
-                        "name": "feed",
+                        "name": "fact",
                         "ns": "https://tumult.rs/ns/oscal",
-                        "value": "incident"
+                        "value": "intermediate_report"
                       }
                     ],
-                    "prose": "Only the incident feed can show evidence of this row."
+                    "prose": "The intermediate report of a major incident is submitted. It falls due 72 hours after the initial notification. The share of the imported incidents of the function that show it, among those it is asked of."
                   }
                 ]
               },
@@ -4616,6 +4626,11 @@
                     "prose": "Final report of a major incident submitted"
                   },
                   {
+                    "id": "dora.art19.4.c_gdn",
+                    "name": "guidance",
+                    "prose": "A report counts once it is submitted, late or not. The cell says how late each report was against its deadline in RTS 2025/301 Art. 5(1): 4 hours after classification, 72 hours after the initial notification, or one month after the last intermediate report."
+                  },
+                  {
                     "id": "dora.art19.4.c_asm",
                     "name": "assessment-method",
                     "props": [
@@ -4627,15 +4642,15 @@
                       {
                         "name": "selector",
                         "ns": "https://tumult.rs/ns/oscal",
-                        "value": "feed"
+                        "value": "incident"
                       },
                       {
-                        "name": "feed",
+                        "name": "fact",
                         "ns": "https://tumult.rs/ns/oscal",
-                        "value": "incident"
+                        "value": "final_report"
                       }
                     ],
-                    "prose": "Only the incident feed can show evidence of this row."
+                    "prose": "The final report of a major incident is submitted. It falls due one month after the last intermediate report. The share of the imported incidents of the function that show it, among those it is asked of."
                   }
                 ]
               }

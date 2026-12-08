@@ -18,7 +18,7 @@ use super::evidence::EvidenceStrength;
 
 /// Version of the requirement registry. Bump on any row change so a score
 /// can be traced to the rule set that produced it.
-pub const REQUIREMENTS_VERSION: &str = "2026.12.3";
+pub const REQUIREMENTS_VERSION: &str = "2026.12.4";
 
 /// The day the registry took [`REQUIREMENTS_VERSION`], in UTC. Bump it with
 /// the version: an export of the registry is dated by it, so the same
@@ -271,8 +271,6 @@ pub enum FlagRule {
 /// An external feed whose connection decides whether a row is observable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Feed {
-    /// The incident register (Arts. 17–19).
-    Incident,
     /// The SLO registry.
     Slo,
     /// The register-of-information export and reconciliation.
@@ -284,9 +282,57 @@ impl Feed {
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Incident => "incident",
             Self::Slo => "slo",
             Self::Register => "register",
+        }
+    }
+}
+
+/// What a row reads of each incident the legal entity imported, the
+/// house reading of the incident rows. The reports of an incident are
+/// those of the ITS (EU) 2025/302 template; a field is named by its number
+/// there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IncidentFact {
+    /// Records of activities kept: a record with its time, or the
+    /// temporary actions taken (field 3.34).
+    Records,
+    /// Lessons fed back: the resolution (field 4.6), and a test linked to
+    /// the incident.
+    Lessons,
+    /// Classified: the time of classification (field 2.3) and the
+    /// criteria met (field 2.5), or a reclassification as non-major.
+    Classified,
+    /// The initial notification of a major incident submitted.
+    InitialNotification,
+    /// The intermediate report of a major incident submitted.
+    IntermediateReport,
+    /// The final report of a major incident submitted.
+    FinalReport,
+}
+
+impl IncidentFact {
+    /// Every fact, in the order of the rows that read them.
+    pub const ALL: [Self; 6] = [
+        Self::Records,
+        Self::Lessons,
+        Self::Classified,
+        Self::InitialNotification,
+        Self::IntermediateReport,
+        Self::FinalReport,
+    ];
+
+    /// Stable lower-case name, as the catalogue gives it. A report takes
+    /// the name of its type of submission (field 1.1).
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Records => "records",
+            Self::Lessons => "lessons",
+            Self::Classified => "classified",
+            Self::InitialNotification => "initial_notification",
+            Self::IntermediateReport => "intermediate_report",
+            Self::FinalReport => "final_report",
         }
     }
 }
@@ -334,6 +380,12 @@ pub enum Selector {
     Topology,
     /// Observable only through the named feed.
     Feed(Feed),
+    /// The share of the incidents of the function that show the fact,
+    /// among those the row asks it of. Observable only through imported
+    /// incidents. A report of Art. 19(4) is asked of a major incident
+    /// once it falls due under RTS 2025/301 Art. 5(1), or once it is
+    /// submitted.
+    Incident(IncidentFact),
     /// Tests of the plan scenarios of RTS 2024/1774 the row needs
     /// ([`super::scenarios::required_by`]): the mean, over those
     /// scenarios, of the best test of each. A scenario with no test
@@ -651,6 +703,12 @@ impl Requirement {
 
 use EvidenceClass::{Incident, Manual, Telemetry as TelemetryClass, Test};
 
+/// The note of the rows of the three reports of Art. 19(4).
+const REPORT_HELP: &str = "A report counts once it is submitted, late or not. The cell says \
+     how late each report was against its deadline in RTS 2025/301 Art. 5(1): 4 hours after \
+     classification, 72 hours after the initial notification, or one month after the last \
+     intermediate report.";
+
 /// The requirement registry, in display order.
 pub const REQUIREMENTS: &[Requirement] = &[
     // ── Chapter II, full framework (Arts. 5–15) ─────────────────────────
@@ -877,7 +935,7 @@ pub const REQUIREMENTS: &[Requirement] = &[
         "Records of activities kept during disruption events",
         1,
         Incident,
-        Selector::Feed(Feed::Incident),
+        Selector::Incident(IncidentFact::Records),
     )
     .full(),
     row(
@@ -982,7 +1040,7 @@ pub const REQUIREMENTS: &[Requirement] = &[
         "Lessons from incidents and threat-led tests fed into the risk assessment",
         2,
         Incident,
-        Selector::Feed(Feed::Incident),
+        Selector::Incident(IncidentFact::Lessons),
     )
     .full(),
     row(
@@ -1153,7 +1211,7 @@ pub const REQUIREMENTS: &[Requirement] = &[
         "ICT-related incidents classified",
         2,
         Incident,
-        Selector::Feed(Feed::Incident),
+        Selector::Incident(IncidentFact::Classified),
     ),
     row(
         "dora.art19.4.a",
@@ -1162,8 +1220,9 @@ pub const REQUIREMENTS: &[Requirement] = &[
         "Initial notification of a major incident submitted",
         2,
         Incident,
-        Selector::Feed(Feed::Incident),
-    ),
+        Selector::Incident(IncidentFact::InitialNotification),
+    )
+    .help(REPORT_HELP),
     row(
         "dora.art19.4.b",
         "19",
@@ -1171,8 +1230,9 @@ pub const REQUIREMENTS: &[Requirement] = &[
         "Intermediate report of a major incident submitted",
         2,
         Incident,
-        Selector::Feed(Feed::Incident),
-    ),
+        Selector::Incident(IncidentFact::IntermediateReport),
+    )
+    .help(REPORT_HELP),
     row(
         "dora.art19.4.c",
         "19",
@@ -1180,8 +1240,9 @@ pub const REQUIREMENTS: &[Requirement] = &[
         "Final report of a major incident submitted",
         2,
         Incident,
-        Selector::Feed(Feed::Incident),
-    ),
+        Selector::Incident(IncidentFact::FinalReport),
+    )
+    .help(REPORT_HELP),
     // ── Chapter IV: testing ─────────────────────────────────────────────
     row(
         "dora.art24.1",
@@ -1582,6 +1643,51 @@ mod tests {
         assert!(!ccp.contains(&"dora.art11.9"));
     }
 
+    /// A feed row names its feed as the legal entity declares it.
+    #[test]
+    fn each_feed_keeps_the_name_a_legal_entity_declares_it_by() {
+        assert_eq!(
+            [Feed::Slo, Feed::Register].map(Feed::as_str),
+            ["slo", "register"]
+        );
+    }
+
+    /// Each incident row reads one fact of an imported incident, and the
+    /// fact keeps its name in the catalogue.
+    #[test]
+    fn each_incident_row_reads_one_fact_of_an_imported_incident() {
+        let row = |id: &str| requirement(id).unwrap_or_else(|| panic!("missing row {id}"));
+        let facts = [
+            ("dora.art11.8", IncidentFact::Records),
+            ("dora.art13.3", IncidentFact::Lessons),
+            ("dora.art18.1", IncidentFact::Classified),
+            ("dora.art19.4.a", IncidentFact::InitialNotification),
+            ("dora.art19.4.b", IncidentFact::IntermediateReport),
+            ("dora.art19.4.c", IncidentFact::FinalReport),
+        ];
+        for (id, fact) in facts {
+            assert_eq!(row(id).selector, Selector::Incident(fact), "{id}");
+        }
+        let incident_rows: Vec<&str> = REQUIREMENTS
+            .iter()
+            .filter(|r| r.evidence == EvidenceClass::Incident)
+            .map(|r| r.id)
+            .collect();
+        assert_eq!(incident_rows, facts.map(|(id, _)| id));
+        let names = IncidentFact::ALL.map(IncidentFact::as_str);
+        assert_eq!(
+            names,
+            [
+                "records",
+                "lessons",
+                "classified",
+                "initial_notification",
+                "intermediate_report",
+                "final_report"
+            ]
+        );
+    }
+
     #[test]
     fn revisit_rows_carry_the_decided_class_scope_and_weight() {
         let row = |id: &str| requirement(id).unwrap_or_else(|| panic!("missing row {id}"));
@@ -1733,9 +1839,10 @@ mod tests {
         // 55 with Art. 8(5). Tumult 3.0.8 shipped 2026.12; the one id
         // form of 3.0.9 renames five rows, so it was 2026.12.1. The row of
         // RTS 2024/1774 Art. 9 makes 56 and 2026.12.2. The two rows of a
-        // re-test after a change make 58 and 2026.12.3.
+        // re-test after a change make 58 and 2026.12.3. The incident rows
+        // that read one fact each of an imported incident make 2026.12.4.
         assert_eq!(REQUIREMENTS.len(), 58);
-        assert_eq!(REQUIREMENTS_VERSION, "2026.12.3");
+        assert_eq!(REQUIREMENTS_VERSION, "2026.12.4");
     }
 
     /// DORA Art. 11(6)(a) asks for a test after any substantive change of

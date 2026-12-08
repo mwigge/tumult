@@ -43,6 +43,8 @@ import type {
     DoraReport,
     DrQuery,
     DrView,
+    IncidentDetail,
+    IncidentList,
     MaturityReport,
     PostureResponse,
     RiskReport,
@@ -257,6 +259,18 @@ export const api = {
         const error = await failure(resp, path);
         throw new ExportRefused(error.message, error.status, faultsOf(body));
     },
+
+    // --- Incidents: imported reports of major ICT-related incidents --------
+
+    /** The incidents of one legal entity; with none, of the first one registered. */
+    incidents: (lei = '') =>
+        get<IncidentList>(`/api/incidents${lei ? `?lei=${encodeURIComponent(lei)}` : ''}`),
+
+    /** One incident with each report as it was sent. */
+    incident: (lei: string, reference: string) =>
+        get<IncidentDetail>(
+            `/api/incidents/${encodeURIComponent(lei)}/${encodeURIComponent(reference)}`,
+        ),
 
     // --- The DR view: due register and DR tests -----------------------------
 

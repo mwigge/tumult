@@ -1,15 +1,15 @@
 {
   "assessment-results": {
-    "uuid": "90d4a7db-0990-596f-b0fa-215f7479302a",
+    "uuid": "7872369a-8b70-5e9a-86cb-5f67e0d1963c",
     "metadata": {
       "title": "DORA evidence of Demo Bank on 2026-12-01",
       "last-modified": "2026-12-01T12:34:56Z",
-      "version": "2026.12.3",
+      "version": "2026.12.4",
       "oscal-version": "1.2.1",
       "remarks": "Tumult gives no verdict on a row, so these results hold no findings. Each observation holds the evidence status of one row for one function, the status the house expects and the evidence behind it. A failed test is a risk until a later run of the same test passes.\n\nTumult experiments produce technical EVIDENCE toward the controls below. Passing experiments do not by themselves establish regulatory compliance or constitute a legal attestation; a compliance determination requires assessment by a qualified auditor against the official source text. Citations are dated (last_verified) and must be re-checked against the official source before relying on them."
     },
     "import-ap": {
-      "href": "#6b21d04a-b773-5864-a04d-c798e486c28a",
+      "href": "#342dc30e-3100-57f2-961f-8b3663bbb1e9",
       "remarks": "Tumult writes no assessment plan. This link goes to the basis of the assessment in the back matter: the catalog of the controls and, when one holds exactly the reviewed rows, the profile."
     },
     "local-definitions": {
@@ -521,7 +521,7 @@
         {
           "uuid": "cd21a12d-50d0-5e00-9cf9-66ec91770716",
           "title": "Evidence of Art. 11(8)",
-          "description": "Only the incident feed can show evidence of this row.",
+          "description": "The reports of the incident keep records of activities: a record with its time, or the temporary actions taken (field 3.34). The share of the imported incidents of the function that show it, among those it is asked of.",
           "props": [
             {
               "name": "method",
@@ -717,7 +717,7 @@
         {
           "uuid": "4e0c56d8-2c1c-5b27-bf4f-31482677630f",
           "title": "Evidence of Art. 13(3)",
-          "description": "Only the incident feed can show evidence of this row.",
+          "description": "The reports of the incident give its resolution and lessons (field 4.6), and a test is linked to the incident. The share of the imported incidents of the function that show it, among those it is asked of.",
           "props": [
             {
               "name": "method",
@@ -885,7 +885,7 @@
         {
           "uuid": "eb760fb2-13e2-59ca-a806-c4a380e6293b",
           "title": "Evidence of Art. 18(1)",
-          "description": "Only the incident feed can show evidence of this row.",
+          "description": "The reports of the incident give the time of classification (field 2.3) and the criteria met (field 2.5), or reclassify it as non-major. The share of the imported incidents of the function that show it, among those it is asked of.",
           "props": [
             {
               "name": "method",
@@ -913,7 +913,7 @@
         {
           "uuid": "340407f5-9530-5868-bac9-5bb01da748c4",
           "title": "Evidence of Art. 19(4)(a)",
-          "description": "Only the incident feed can show evidence of this row.",
+          "description": "The initial notification of a major incident is submitted. It falls due 4 hours after classification, and 24 hours after detection at the latest. The share of the imported incidents of the function that show it, among those it is asked of.",
           "props": [
             {
               "name": "method",
@@ -941,7 +941,7 @@
         {
           "uuid": "7fe750b5-8174-56b3-802c-65adaf57acb7",
           "title": "Evidence of Art. 19(4)(b)",
-          "description": "Only the incident feed can show evidence of this row.",
+          "description": "The intermediate report of a major incident is submitted. It falls due 72 hours after the initial notification. The share of the imported incidents of the function that show it, among those it is asked of.",
           "props": [
             {
               "name": "method",
@@ -969,7 +969,7 @@
         {
           "uuid": "dc9e472f-99f1-5457-9203-eb28bd180b4a",
           "title": "Evidence of Art. 19(4)(c)",
-          "description": "Only the incident feed can show evidence of this row.",
+          "description": "The final report of a major incident is submitted. It falls due one month after the last intermediate report. The share of the imported incidents of the function that show it, among those it is asked of.",
           "props": [
             {
               "name": "method",
@@ -1250,7 +1250,7 @@
     },
     "results": [
       {
-        "uuid": "41379b4d-83a7-53f7-a54b-6eaf53b65b99",
+        "uuid": "f2f22a3d-ab29-5d78-bc14-784ea5cd746d",
         "title": "DORA evidence of Demo Bank",
         "description": "The evidence of each row of the registry that applies to the legal entity, for each function the row binds, as Tumult holds it at the end of this result.",
         "start": "2025-12-01T12:34:56Z",
@@ -1269,7 +1269,7 @@
           {
             "name": "registry-version",
             "ns": "https://tumult.rs/ns/oscal",
-            "value": "2026.12.3"
+            "value": "2026.12.4"
           },
           {
             "name": "params-hash",
@@ -8943,16 +8943,16 @@
     "back-matter": {
       "resources": [
         {
-          "uuid": "6b21d04a-b773-5864-a04d-c798e486c28a",
+          "uuid": "342dc30e-3100-57f2-961f-8b3663bbb1e9",
           "title": "Basis of the assessment",
           "description": "Tumult writes no assessment plan and no system security plan. The controls are rows of the Tumult DORA catalog. A profile is linked when it holds exactly the reviewed rows.",
           "rlinks": [
             {
-              "href": "tumult-dora-catalog-2026.12.3.oscal.json",
+              "href": "tumult-dora-catalog-2026.12.4.oscal.json",
               "media-type": "application/json"
             },
             {
-              "href": "tumult-dora-profile-full-2026.12.3.oscal.json",
+              "href": "tumult-dora-profile-full-2026.12.4.oscal.json",
               "media-type": "application/json"
             }
           ]

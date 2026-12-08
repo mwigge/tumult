@@ -198,6 +198,8 @@ export const TONES = {
      * 2024/1772: a limb that is met is the news to act on.
      */
     limb: { yes: 'fail', no: 'ok' },
+    /** Whether a test closed the loop of an incident. */
+    loop: { closed: 'ok', open: 'warn', 'not scored': 'neutral' },
 } as const satisfies Record<string, Readonly<Record<string, Tone>>>;
 
 /** A kind of word that has a table of tones. */
