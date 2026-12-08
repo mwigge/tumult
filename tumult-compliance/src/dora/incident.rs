@@ -631,6 +631,13 @@ mod tests {
                     None,
                 ),
                 (
+                    "sent by the time of its deadline",
+                    -10 * H,
+                    Some(-10 * H),
+                    Some((1.0, None)),
+                    None,
+                ),
+                (
                     "overdue",
                     -H,
                     None,
@@ -695,6 +702,22 @@ mod tests {
             .filter(|o| o.due_ns.is_some())
             .map(|o| (o.fact, o.times_given))
             .collect()
+    }
+
+    #[test]
+    fn with_no_time_of_detection_the_initial_notification_is_due_a_day_after_it_occurred() {
+        let occurred = r#"{"3.2": "2027-01-01T08:00:00Z"}"#;
+        let initial = version(Stage::Initial, "2027-01-02T14:00:00Z", true, occurred);
+
+        let incident = &from_lake(&[initial], &[], AS_OF)[0];
+
+        let owed = incident
+            .obligation(IncidentFact::InitialNotification)
+            .unwrap_or_else(|| panic!("no initial notification asked"));
+        assert_eq!(
+            late(incident, owed, AS_OF).as_deref(),
+            Some("inc-1: initial notification sent 6 h after its deadline (2027-01-02 08:00 UTC)")
+        );
     }
 
     #[test]
