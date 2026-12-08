@@ -158,6 +158,9 @@ fn the_summary_of_a_run_given_the_slo_says_what_the_run_cost_it() {
         burned * 100.0
     );
     assert!(printed.contains(&line), "{line}\n{printed}");
+    // The objective names the SLO of the file: no notice says otherwise.
+    let notices = String::from_utf8_lossy(&output.stderr);
+    assert!(!notices.contains("no objective names the SLO"), "{notices}");
 }
 
 #[test]

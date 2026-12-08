@@ -11,7 +11,7 @@ use super::{ComplianceFramework, LoadToolArg};
 /// experiment, or its score is below the bar. Its summary already says so.
 #[derive(Debug, thiserror::Error)]
 #[error("game day {0}")]
-pub struct NotPassed(String);
+pub struct NotPassed(pub String);
 
 /// Creates a `.gameday.toon` file from experiment paths.
 ///
