@@ -252,6 +252,36 @@ pub struct DrTestDue {
     pub plan_id: Option<String>,
 }
 
+/// A function of the register that reaches a peer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FunctionTier {
+    pub id: String,
+    /// `critical`, `important` or `other`.
+    pub tier: String,
+}
+
+/// An external peer that functions of a legal entity reach and that the
+/// register of information of the entity does not cover (DORA Art.
+/// 28(3)): no provider of the register is bound to it, and it is not one
+/// of the entity's own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PeerNotInRegister {
+    /// The name of the peer.
+    pub peer: String,
+    /// The legal entity whose register does not cover the peer.
+    pub lei: String,
+    /// The import of the register in force.
+    pub import_id: String,
+    /// The reference date of that register, `YYYY-MM-DD`.
+    pub ref_date: Option<String>,
+    /// The active functions of the entity that reach the peer.
+    pub functions: Vec<FunctionTier>,
+    /// The provider codes the org file binds the peer to that the
+    /// register does not list.
+    #[serde(default)]
+    pub bound_to: Vec<String>,
+}
+
 /// Everything the scanner looks at.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct Inputs {
@@ -274,6 +304,10 @@ pub struct Inputs {
     /// The DR test register, one row per target.
     #[serde(default)]
     pub dr_register: Vec<DrTestDue>,
+    /// The peers the register of information of a legal entity does not
+    /// cover.
+    #[serde(default)]
+    pub unregistered_peers: Vec<PeerNotInRegister>,
 }
 
 /// How much a finding matters. Ordered so `Critical > High > Medium > Low`.
