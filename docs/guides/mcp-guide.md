@@ -113,10 +113,10 @@ It and `tumult_gameday_run` refuse to overwrite an earlier journal unless
 ```mermaid
 flowchart TD
     accTitle: Runs through MCP and autopilot
-    accDescr: An AI agent, an MCP client or the demo panel calls the MCP server. The server checks the token and the operator role, and runs one fault at a time. tumult_run_experiment makes the check of tumult validate, then decides where the journal goes. A lake that another process holds, with no TUMULT_DAEMON_URL, refuses the run before any step. The engine runs and the journal file is written. The run rows go into a free lake, written by the server, or to tumultd when another process holds the lake. With no_ingest no rows are written. tumult_gameday_run checks every experiment, runs them in turn and writes the GameDay journal file, with no lake rows. Autopilot, from tumult_autopilot_run or from tumult autopilot once with execute, opens the lake, stores each decision, and runs each enact decision with the same run tool. Its journals go to autopilot-journals.
+    accDescr: An AI agent, an MCP client or the demo panel calls the MCP server. The server checks the token and the operator role, and runs one fault at a time: while another runs, a run is refused and autopilot stores a veto. tumult_run_experiment makes the check of tumult validate, then decides where the journal goes. A lake that another process holds, with no TUMULT_DAEMON_URL, refuses the run before any step. The engine runs and the journal file is written. The run rows go into a free lake, written by the server, or to tumultd when another process holds the lake. With no_ingest no rows are written. tumult_gameday_run checks every experiment, runs them in turn and writes the GameDay journal file, with no lake rows. Autopilot, from tumult_autopilot_run or from tumult autopilot once with execute, opens the lake, stores each decision, and runs each enact decision with the same run tool. Its journals go to autopilot-journals.
     agent["AI agent, MCP client<br/>or the demo panel"] --> auth["Token and role:<br/>operator"]
     auth --> slot{"One fault at a time<br/>on this server"}
-    slot -->|"another fault<br/>is running"| busy["Refused"]
+    slot -->|"another fault<br/>is running"| busy["Refused. Autopilot stores<br/>a veto instead"]
     slot -->|"tumult_run_experiment"| check
     slot -->|"tumult_gameday_run"| gday["Check every experiment,<br/>then run them in turn"]
     slot -->|"tumult_autopilot_run,<br/>execute"| auto
