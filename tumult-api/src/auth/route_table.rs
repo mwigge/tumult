@@ -131,6 +131,7 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("POST", "/api/incidents/{lei}/{ref}/links", Role::Operator),
     ("DELETE", "/api/incidents/{lei}/{ref}/links", Role::Operator),
     ("POST", "/api/roi/imports", Role::Operator),
+    ("DELETE", "/api/roi/imports/{id}", Role::Operator),
     ("POST", "/api/manual/experiments", Role::Operator),
     ("PUT", "/api/manual/experiments/{id}", Role::Operator),
     (
@@ -361,6 +362,11 @@ mod tests {
         // So are its imports; an operator imports one, as a journal.
         assert_eq!(required_role("GET", "/api/roi/imports"), Role::Viewer);
         assert_eq!(required_role("POST", "/api/roi/imports"), Role::Operator);
+        // The one who imports removes a wrong import.
+        assert_eq!(
+            required_role("DELETE", "/api/roi/imports/x"),
+            Role::Operator
+        );
         // And its reconciliation with the peers seen.
         assert_eq!(
             required_role("GET", "/api/roi/reconciliation"),

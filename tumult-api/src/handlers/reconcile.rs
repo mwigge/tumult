@@ -1,7 +1,7 @@
 //! The reconciliation of the register of information (DORA Art. 28(3)):
-//! the newest register each legal entity imported, set against the
-//! external peers its functions reach through the calls of a window
-//! (`tumult_compliance::dora::roi::reconcile`).
+//! the register in force of each legal entity, the one the row of
+//! Art. 28(3) reads, set against the external peers its functions reach
+//! through the calls of a window (`tumult_compliance::dora::roi::reconcile`).
 //!
 //! `GET /api/roi/reconciliation` shows it, and the risk scan files each
 //! peer the register does not cover as `peer_not_in_register`. Both read

@@ -124,23 +124,58 @@ async fn server_on(
     (srv, runtime)
 }
 
-/// Import the fixture register of information: a package of `LEI` whose
+/// The fixture register of information: a package of `LEI` whose
 /// `B_05.01` lists `CLOUD`.
-async fn import_register(srv: &TestServer) -> String {
+fn package_folder() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../tumult-compliance/tests/fixtures/roi/package")
+}
+
+/// The fixture package as a zip, with `change` made to the text of each
+/// of its files first.
+fn package_with(change: impl Fn(&str) -> String) -> Vec<u8> {
     use tumult_compliance::dora::roi::import::{pack_folder, Limits};
-    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../tumult-compliance/tests/fixtures/roi/package");
-    let zip = pack_folder(&folder, &Limits::DEFAULT).unwrap();
+    let copy = tempfile::TempDir::new().unwrap();
+    for folder in ["META-INF", "reports"] {
+        std::fs::create_dir(copy.path().join(folder)).unwrap();
+        for entry in std::fs::read_dir(package_folder().join(folder)).unwrap() {
+            let path = entry.unwrap().path();
+            let text = std::fs::read_to_string(&path).unwrap();
+            let name = path.file_name().unwrap();
+            std::fs::write(copy.path().join(folder).join(name), change(&text)).unwrap();
+        }
+    }
+    pack_folder(copy.path(), &Limits::DEFAULT).unwrap()
+}
+
+/// POST `body` to `/api/roi/imports?{query}`: the answer of the import.
+async fn send(srv: &TestServer, query: &str, body: Vec<u8>) -> Value {
     let resp = reqwest::Client::new()
-        .post(format!("{}/api/roi/imports?name=package.zip", srv.base))
+        .post(format!("{}/api/roi/imports?{query}", srv.base))
         .header("content-type", "application/octet-stream")
-        .body(zip)
+        .body(body)
         .send()
         .await
         .unwrap();
-    assert_eq!(resp.status().as_u16(), 200);
+    let status = resp.status().as_u16();
     let answer: Value = resp.json().await.unwrap();
+    assert_eq!(status, 200, "{answer}");
+    answer
+}
+
+fn id_of(answer: &Value) -> String {
     answer["import_id"].as_str().unwrap().to_string()
+}
+
+/// Import the fixture register of information.
+async fn import_register(srv: &TestServer) -> String {
+    id_of(&send(srv, "name=package.zip", package_with(str::to_owned)).await)
+}
+
+/// The fixture package with another legal name of the cloud provider: a
+/// register of the same reference date that the entity filed again.
+fn fixed_package() -> Vec<u8> {
+    package_with(|text| text.replace("Cloud Provider GmbH", "Cloud Provider SE"))
 }
 
 fn list(value: &Value) -> &[Value] {
@@ -319,4 +354,151 @@ async fn a_viewer_reads_the_reconciliation_and_a_scoped_principal_does_not() {
     let (status, body) = get_auth(&srv.base, &format!("{PATH}?lei={other}"), &viewer).await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["reconciliations"], serde_json::json!([]));
+}
+
+// ---------------------------------------------------------------------------
+// The register in force: of the imports of a legal entity, the one that
+// holds B_05.01, then the one of the latest reference date, then the one
+// sent last. The reconciliation and the row of Art. 28(3) read the same.
+
+/// The reconciliation of `LEI`: its import, and the name of the provider
+/// that covers `card-gateway`, when one does.
+async fn in_force(srv: &TestServer) -> (Value, Value) {
+    let (status, body) = get(&srv.base, PATH).await;
+    assert_eq!(status, 200, "{body}");
+    let entity = &body["reconciliations"][0];
+    let gateway = list(&entity["peers"])
+        .iter()
+        .find(|p| p["peer"] == "card-gateway")
+        .map_or(Value::Null, |p| p["provider"]["name"].clone());
+    (entity["import_id"].clone(), gateway)
+}
+
+/// A table file of B_06.01 alone lists no provider. Imported after the
+/// package, it does not hide the providers of the package: the
+/// reconciliation and the row of Art. 28(3) still read the package.
+#[tokio::test]
+async fn a_table_file_imported_after_the_package_leaves_the_package_in_force() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let (srv, _runtime) = server_on(&dir, ORG).await;
+    let package = import_register(&srv).await;
+    let table = std::fs::read(package_folder().join("reports/b_06.01.csv")).unwrap();
+
+    let answer = send(&srv, &format!("name=b_06.01.csv&lei={LEI}"), table).await;
+
+    assert_eq!(answer["outcome"], "created");
+    assert_eq!(
+        in_force(&srv).await,
+        (
+            Value::from(package.as_str()),
+            Value::from("Cloud Provider GmbH")
+        )
+    );
+    assert_eq!(answer["in_force"]["import_id"], package.as_str());
+    let (_, body) = get(&srv.base, PATH).await;
+    assert_eq!(body["reconciliations"][0]["findings"], 2, "{body}");
+    let (_, dora) = get(&srv.base, &format!("/api/dora?lei={LEI}")).await;
+    assert_eq!(
+        dora["readiness"]["register"]["reconciled_ns"],
+        body["reconciliations"][0]["imported_at_ns"],
+        "{dora}"
+    );
+}
+
+/// A package of an older reference date, imported later, does not take
+/// the place of the register of the newer date.
+#[tokio::test]
+async fn a_register_of_an_older_reference_date_imported_later_is_not_in_force() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let (srv, _runtime) = server_on(&dir, ORG).await;
+    let package = import_register(&srv).await;
+    let older = package_with(|text| text.replace("refPeriod,2026-12-31", "refPeriod,2025-12-31"));
+
+    let answer = send(&srv, "name=older.zip", older).await;
+
+    assert_eq!(answer["ref_date"], "2025-12-31");
+    assert_eq!(in_force(&srv).await.0, package.as_str());
+    assert_eq!(answer["in_force"]["import_id"], package.as_str());
+    assert_eq!(answer["in_force"]["ref_date"], "2026-12-31");
+}
+
+/// A package sent again is in force again over another package of the
+/// same reference date that came after it.
+#[tokio::test]
+async fn a_package_sent_again_is_in_force_again() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let (srv, _runtime) = server_on(&dir, ORG).await;
+    let first = import_register(&srv).await;
+    let fixed = id_of(&send(&srv, "name=fixed.zip", fixed_package()).await);
+    assert_eq!(
+        in_force(&srv).await,
+        (Value::from(fixed), Value::from("Cloud Provider SE"))
+    );
+
+    let again = send(&srv, "name=package.zip", package_with(str::to_owned)).await;
+
+    assert_eq!(again["outcome"], "duplicate");
+    assert_eq!(again["import_id"], first.as_str());
+    assert_eq!(
+        in_force(&srv).await,
+        (
+            Value::from(first.as_str()),
+            Value::from("Cloud Provider GmbH")
+        )
+    );
+    assert_eq!(again["in_force"]["import_id"], first.as_str());
+}
+
+/// DELETE an import: the status and the answer.
+async fn remove(srv: &TestServer, import_id: &str) -> (u16, Value) {
+    let resp = reqwest::Client::new()
+        .delete(format!("{}/api/roi/imports/{import_id}", srv.base))
+        .send()
+        .await
+        .unwrap();
+    let status = resp.status().as_u16();
+    (status, resp.json().await.unwrap())
+}
+
+/// Removing the import in force puts the register before it in force
+/// again. With no import left, nothing is reconciled and the row of
+/// Art. 28(3) is unknown again.
+#[tokio::test]
+async fn removing_the_import_in_force_puts_the_one_before_it_back() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let (srv, _runtime) = server_on(&dir, ORG).await;
+    let first = import_register(&srv).await;
+    let fixed = id_of(&send(&srv, "name=fixed.zip", fixed_package()).await);
+
+    let (status, removed) = remove(&srv, &fixed).await;
+
+    assert_eq!(status, 200, "{removed}");
+    assert_eq!(
+        removed,
+        serde_json::json!({
+            "import_id": fixed,
+            "lei": LEI,
+            "in_force": {
+                "import_id": first,
+                "file_name": "package.zip",
+                "ref_date": "2026-12-31",
+            },
+        })
+    );
+    assert_eq!(
+        in_force(&srv).await,
+        (
+            Value::from(first.as_str()),
+            Value::from("Cloud Provider GmbH")
+        )
+    );
+
+    let (status, removed) = remove(&srv, &first).await;
+
+    assert_eq!(status, 200, "{removed}");
+    assert_eq!(removed["in_force"], Value::Null);
+    let (_, body) = get(&srv.base, PATH).await;
+    assert_eq!(body["reconciliations"], serde_json::json!([]));
+    let row = art_28_3(&srv).await;
+    assert_eq!(row["entities"][0]["state"], "unknown", "{row}");
 }

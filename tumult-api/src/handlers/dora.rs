@@ -2,7 +2,9 @@
 //!
 //! * `GET /api/dora?lei=&profile=&by=entity|org&env=&year=` — coverage per
 //!   article and per function (or org unit) of one legal entity, the
-//!   expectation table and the reporting-readiness facts.
+//!   expectation table and the reporting-readiness facts. Each function
+//!   carries the `roi_code` the last valid org file declares for it, the
+//!   code the export of `B_06.01` writes.
 //! * `GET /api/dora/{article}?entity=&lei=&profile=&env=` — one article
 //!   with every evidence row behind each cell.
 //! * `GET /api/maturity?lei=&profile=&by=node|entity|org&env=&year=` — the
@@ -28,6 +30,7 @@
 //! [`crate::score::ScoreRuntime`], and is reused from its cache for a few
 //! seconds: a score is at most the cache TTL behind the lake.
 
+use std::collections::BTreeMap;
 use std::path::Path as FsPath;
 use std::sync::Arc;
 
@@ -95,6 +98,8 @@ struct Scope {
     /// The daemon was started with the proof opt-in.
     proof_days: bool,
     params: Arc<HouseParams>,
+    /// The declared `roi_code` of each function, by function id.
+    roi_codes: Arc<BTreeMap<String, String>>,
     /// What the document says about those parameters and the register.
     stamp: Stamp,
     /// The generation of the score runtime the request started under.
@@ -204,8 +209,23 @@ fn scope(
         workloads,
         proof_days: runtime.proof_days(),
         params: view.params,
+        roi_codes: view.roi_codes,
         stamp: view.stamp,
     })
+}
+
+/// Give each function of the document `doc` the `roi_code` the org file
+/// declares for it, the code `B_06.01` writes in `c0010`, or `null`.
+fn name_roi_codes(doc: &mut Value, roi_codes: &BTreeMap<String, String>) {
+    let Some(functions) = doc.get_mut("functions").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for function in functions {
+        let code = function["entity_id"]
+            .as_str()
+            .and_then(|id| roi_codes.get(id));
+        function["roi_code"] = json!(code);
+    }
 }
 
 /// A load failure is the caller's when it names an unknown LEI or
@@ -280,8 +300,10 @@ pub(crate) async fn dora(
 ) -> Result<Json<Value>, ApiError> {
     let by = DoraBy::parse(q.by.as_deref()).map_err(bad_request)?;
     let scope = scope(&state, &principal, &q, "dora", None)?;
-    document(&state, scope, move |_, _, loaded, matrix| {
-        Ok(Ok(report::dora(loaded, matrix, by)))
+    document(&state, scope, move |_, scope, loaded, matrix| {
+        let mut doc = report::dora(loaded, matrix, by);
+        name_roi_codes(&mut doc, &scope.roi_codes);
+        Ok(Ok(doc))
     })
     .await
 }

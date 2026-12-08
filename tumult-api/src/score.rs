@@ -20,8 +20,10 @@
 //!   file to keep, as at start, the units of the refused file stand in
 //!   when they are valid on their own, else the empty tree does;
 //! * the binding of the register of information to the peers Tumult sees
-//!   (`providers` and `own_peers`), of the last valid org file
-//!   ([`ScoreRuntime::binding`]);
+//!   (`providers` and `own_peers`), the legal entities and the `roi_code`
+//!   of each function, of the last valid org file
+//!   ([`ScoreRuntime::binding`], [`ScoreRuntime::declares_legal_entity`],
+//!   [`ScoreView::roi_codes`]);
 //! * the workloads of the manifests directory, read when the runtime is
 //!   built and on each reload, never per request;
 //! * a short response cache. An entry is served for at most the TTL,
@@ -33,7 +35,7 @@
 //! writes the register it returns to the lake and reports back with
 //! [`ScoreRuntime::synced`] or [`ScoreRuntime::sync_failed`].
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
@@ -114,6 +116,10 @@ struct Org {
     tree_version: u64,
     /// How the register of information binds to the peers Tumult sees.
     binding: Arc<Binding>,
+    /// The LEI of each legal entity the org file declares.
+    legal_entities: BTreeSet<String>,
+    /// The declared `roi_code` of each function, by function id.
+    roi_codes: Arc<BTreeMap<String, String>>,
 }
 
 impl Org {
@@ -134,6 +140,8 @@ impl Org {
             tree: Arc::new(OrgTree::empty()),
             tree_version: 0,
             binding: Arc::default(),
+            legal_entities: BTreeSet::new(),
+            roi_codes: Arc::default(),
         }
     }
 
@@ -166,6 +174,8 @@ impl Org {
         self.pending = None;
         self.replace_tree(OrgTree::empty());
         self.binding = Arc::default();
+        self.legal_entities = BTreeSet::new();
+        self.roi_codes = Arc::default();
     }
 
     /// The file is refused. Parameters and units that came from a valid
@@ -191,6 +201,13 @@ impl Org {
         self.overridden = declared.params.overrides();
         self.params = Arc::new(declared.params);
         self.binding = Arc::new(declared.binding);
+        self.legal_entities = declared
+            .ict
+            .legal_entities
+            .iter()
+            .map(|entity| entity.lei.clone())
+            .collect();
+        self.roi_codes = Arc::new(declared.roi_codes);
         self.source = SOURCE_ORG_FILE;
         self.fallback = false;
         self.reason = None;
@@ -420,6 +437,14 @@ impl ScoreRuntime {
         Arc::clone(&self.org().binding)
     }
 
+    /// Whether the last valid org file declares the legal entity `lei`. It
+    /// does from the reload that reads the file, before the register is
+    /// written to the lake.
+    #[must_use]
+    pub fn declares_legal_entity(&self, lei: &str) -> bool {
+        self.org().legal_entities.contains(lei)
+    }
+
     /// The org tree in force: the units and assignments of the last
     /// valid org file. `None` when no org file is configured.
     #[must_use]
@@ -549,6 +574,7 @@ impl ScoreRuntime {
         let org = self.org();
         ScoreView {
             params: Arc::clone(&org.params),
+            roi_codes: Arc::clone(&org.roi_codes),
             stamp: Stamp {
                 params: json!({
                     "source": org.source,
@@ -702,6 +728,9 @@ impl ScoreRuntime {
 pub struct ScoreView {
     /// The parameters a document is computed with.
     pub params: Arc<HouseParams>,
+    /// The `roi_code` of each function of the last valid org file, by
+    /// function id: the code `B_06.01` writes in `c0010`.
+    pub roi_codes: Arc<BTreeMap<String, String>>,
     /// What that document says about them and about the register.
     pub stamp: Stamp,
 }

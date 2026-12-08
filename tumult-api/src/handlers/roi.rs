@@ -17,13 +17,21 @@
 //!   table file, and must match the `entityID` of a package. The reader
 //!   refuses a file it cannot read safely with 400 and keeps nothing; see
 //!   `tumult_compliance::dora::roi::import`. The write runs on the single
-//!   writer: the legal entity must be in the register the lake keeps. The
-//!   same file for the same entity again is a `duplicate` and adds
-//!   nothing.
-//! * `GET /api/roi/imports?lei=` (Viewer): the imports, oldest first, with
-//!   their ids, dates and counts. Not the rows, not the warnings, and not
-//!   who imported them.
-//! * `GET /api/roi/reconciliation?lei=` (Viewer): the newest register of
+//!   writer: the legal entity must be in the org file in force, or in the
+//!   register the lake keeps. The same file for the same entity again is a
+//!   `duplicate`: no row is kept twice, and the lake keeps when it was sent
+//!   again. The answer names the register in force after the import
+//!   (`in_force`): of the imports of the entity, the one that holds
+//!   `B_05.01`, then the one of the latest reference date, then the one
+//!   sent last (`tumult_compliance::dora::roi::reconcile::in_force`).
+//! * `GET /api/roi/imports?lei=` (Viewer): each time a file was sent,
+//!   oldest first, with its import id, dates and counts. A file sent again
+//!   is listed again under the id of its first import. Not the rows, not
+//!   the warnings, and not who imported them.
+//! * `DELETE /api/roi/imports/{id}` (Operator): remove the import `id`
+//!   with each of its rows, and answer the register in force after it. An
+//!   id the lake does not keep is a 404.
+//! * `GET /api/roi/reconciliation?lei=` (Viewer): the register in force of
 //!   each legal entity set against the external peers its functions
 //!   reached in the window of the risk list, with the cover of each peer
 //!   and the id of the risk of a peer the register does not cover
@@ -36,7 +44,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::body::Bytes;
-use axum::extract::{Query, State};
+use axum::extract::{Path as PathParam, Query, State};
 use axum::http::{header, HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
@@ -46,6 +54,7 @@ use sha2::{Digest, Sha256};
 use tumult_compliance::dora::register::{self, Register};
 use tumult_compliance::dora::roi::b0601;
 use tumult_compliance::dora::roi::import::{self, Imported, Limits};
+use tumult_compliance::dora::roi::reconcile::in_force;
 use tumult_ingest::Batch;
 use tumult_lake::{RoiImport, RoiImportOutcome, RoiPackage, StoreError, StoredRoiImport, Writer};
 
@@ -53,7 +62,7 @@ use super::reconcile;
 use super::risks::PEER_WINDOW_NS;
 use super::starmap::Window;
 use crate::auth::Principal;
-use crate::error::{bad_request, store_error, unavailable, ApiError};
+use crate::error::{bad_request, not_found, store_error, unavailable, ApiError};
 use crate::sql_util::{internal, now_ns, with_reader};
 use crate::ApiState;
 
@@ -157,19 +166,39 @@ enum NotKept {
     Store(StoreError),
 }
 
-/// Keep `package` as `import`, once the register names its legal entity.
+/// Keep `package` as `import`, once the org file in force (`declared`) or
+/// the register the lake keeps names its legal entity.
 fn keep(
     writer: &Writer,
     import: &RoiImport,
     package: &RoiPackage,
+    declared: bool,
 ) -> Result<RoiImportOutcome, NotKept> {
     let register = writer.ict_register().map_err(NotKept::Store)?;
-    if !register.legal_entities.iter().any(|e| e.lei == package.lei) {
+    let named = declared || register.legal_entities.iter().any(|e| e.lei == package.lei);
+    if !named {
         return Err(NotKept::Unregistered(package.lei.clone()));
     }
     writer
         .record_roi_import(import, package)
         .map_err(NotKept::Store)
+}
+
+/// The register in force of the legal entity `lei` now, as the
+/// reconciliation and the row of Art. 28(3) read it, or `null`.
+async fn in_force_now(state: &ApiState, lei: String) -> Result<Value, ApiError> {
+    let found = with_reader(&state.db_path, move |reader| {
+        let imports = reader.roi_imports(Some(&lei)).map_err(|e| e.to_string())?;
+        Ok(in_force(imports, now_ns()))
+    })
+    .await?;
+    Ok(found.map_or(Value::Null, |kept| {
+        json!({
+            "import_id": kept.import.import_id,
+            "file_name": kept.import.file_name,
+            "ref_date": kept.ref_date.map(|day| day.to_string()),
+        })
+    }))
 }
 
 /// Run `job` on the single writer of the daemon and give back what it
@@ -269,15 +298,20 @@ pub(crate) async fn import(
     };
     let kept = roi_import.clone();
     let package = imported.package.clone();
-    let outcome = on_writer(&state, move |writer| keep(writer, &kept, &package))
-        .await?
-        .map_err(|not_kept| match not_kept {
-            NotKept::Unregistered(lei) => bad_request(format!(
-                "legal entity {lei} is not in the register; add it to legal_entities in the \
-                 org file first"
-            )),
-            NotKept::Store(e) => store_error(e),
-        })?;
+    let declared = state
+        .score_runtime()
+        .declares_legal_entity(&imported.package.lei);
+    let outcome = on_writer(&state, move |writer| {
+        keep(writer, &kept, &package, declared)
+    })
+    .await?
+    .map_err(|not_kept| match not_kept {
+        NotKept::Unregistered(lei) => bad_request(format!(
+            "legal entity {lei} is not in the register; add it to legal_entities in the \
+             org file first"
+        )),
+        NotKept::Store(e) => store_error(e),
+    })?;
     tracing::info!(
         name: "roi.imported",
         {
@@ -287,7 +321,41 @@ pub(crate) async fn import(
         },
         "register of information imported"
     );
-    Ok(Json(import_answer(&roi_import, &outcome, &imported)))
+    let mut answer = import_answer(&roi_import, &outcome, &imported);
+    answer["in_force"] = in_force_now(&state, imported.package.lei.clone()).await?;
+    Ok(Json(answer))
+}
+
+/// `DELETE /api/roi/imports/{id}`: see the module docs.
+pub(crate) async fn remove(
+    State(state): State<ApiState>,
+    Extension(principal): Extension<Principal>,
+    PathParam(import_id): PathParam<String>,
+) -> Result<Json<Value>, ApiError> {
+    let id = import_id.clone();
+    let removed = on_writer(&state, move |writer| writer.remove_roi_import(&id))
+        .await?
+        .map_err(store_error)?;
+    let Some(lei) = removed else {
+        return Err(not_found(format!(
+            "no register of information was imported as {import_id}"
+        )));
+    };
+    tracing::info!(
+        name: "roi.removed",
+        {
+            user.name = %principal.username,
+            resilience.roi.lei = %lei,
+            resilience.roi.import_id = %import_id,
+        },
+        "register of information import removed"
+    );
+    let in_force = in_force_now(&state, lei.clone()).await?;
+    Ok(Json(json!({
+        "import_id": import_id,
+        "lei": lei,
+        "in_force": in_force,
+    })))
 }
 
 #[derive(Deserialize)]
