@@ -380,6 +380,7 @@ pub fn sample_journal(
             resilience_score: Some(0.95),
         }),
         regulatory: None,
+        slo_impacts: vec![],
     }
 }
 

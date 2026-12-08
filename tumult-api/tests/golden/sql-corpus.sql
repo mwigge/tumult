@@ -245,10 +245,23 @@ SELECT
     CASE WHEN (v.metric = 'recovery.mttr_s' AND v.observed IS NOT NULL AND nullif(v.observed, 0) IS NULL) THEN NULL ELSE v.observed END AS observed, CASE WHEN (v.metric = 'recovery.mttr_s' AND v.observed IS NOT NULL AND nullif(v.observed, 0) IS NULL) THEN 'inconclusive' ELSE v.state END AS state, CASE WHEN (v.metric = 'recovery.mttr_s' AND v.observed IS NOT NULL AND nullif(v.observed, 0) IS NULL) THEN NULL ELSE v.margin END AS margin,
     v.criticality,
     v.recovered,
-    v.reason
+    v.reason,
+    v.slo_id
 FROM nfr_verdicts AS v
 WHERE v.experiment_id = $1
 ORDER BY v.rowid LIMIT 2000;
+
+-- tumult-api/src/handlers/evidence.rs:limited_sql(SLOS, MAX_ROWS)
+SELECT
+    slo_id,
+    bad_events,
+    budget_burned,
+    downtime_seen_s,
+    projected_downtime_s,
+    CAST(rts_json AS JSON) AS rts
+FROM run_slo_impacts
+WHERE experiment_id = $1
+ORDER BY rowid LIMIT 2000;
 
 -- tumult-api/src/handlers/evidence.rs:limited_sql(LOAD, 1)
 SELECT

@@ -13,11 +13,11 @@ command and every flag; `tumult <command> --help` prints the same list.
 ```mermaid
 flowchart TD
   accTitle: The commands of tumult, grouped by task
-  accDescr: You write an experiment, run it, then keep and read the results. From the store you ask the daemon to gate a pipeline or to keep manual records, and you plan the next run.
+  accDescr: You write an experiment, run it, then keep and read the results. From the store you ask the daemon to gate a pipeline, to keep manual records or to propose SLIs, and you plan the next run.
   W["Write an experiment<br/>init, new, templates, validate, discover"] --> R["Run it<br/>run, gameday, agentic"]
   R --> S["Keep the results<br/>store, import, export"]
-  R --> A["Read the results<br/>analyze, report, trend, compliance, tui"]
-  S --> G["Ask the daemon<br/>gate, perf, manual, change, incident"]
+  R --> A["Read the results<br/>analyze, report, trend, compliance, slo, tui"]
+  S --> G["Ask the daemon<br/>gate, perf, manual, change, incident, slo"]
   S --> P["Plan the next run<br/>recommend, agents, chaosgraph, topology, autopilot, mcp"]
 ```
 
@@ -44,7 +44,9 @@ flowchart TD
 | [`chaosgraph`](#tumult-chaosgraph) | Query the graph of runs, faults and services |
 | [`topology`](#tumult-topology) | Service map and compliance lineage |
 | [`org`](#tumult-org) | Check an org file before the daemon reads it |
-| [`roi`](#tumult-roi) | Write the functions as template B_06.01 of the DORA register of information |
+| [`roi`](#tumult-roi) | Write the functions as template B_06.01 of the DORA register of information, or import the register you file |
+| [`slo`](#tumult-slo) | Check an SLO against the samples of a run, or propose SLIs from the telemetry of the daemon |
+| [`dora`](#tumult-dora-export) | Write the DORA exports: catalogue, OSCAL, results and register |
 | [`autopilot`](#tumult-autopilot) | Decide and record the next faults, by policy |
 | [`gate`](#tumult-gate) | Pass or fail a target in CI |
 | [`perf`](#tumult-perf) | Performance regression verdict in CI |
@@ -82,6 +84,7 @@ and stores the run.
 | `--var <KEY=VALUE>` | none | Fill `${KEY}` in every string of the file. Repeat for more |
 | `--target-version <VERSION>` | none | The version of the target this run measures, kept as `declared` |
 | `--recovery-window <SECONDS>` | none | How many seconds the run watches for recovery after the method. It sets `recovery.window_s` of the file, at most `3600` |
+| `--slo <FILE>` | none | An SLO file. An objective names its SLO with `slo: <id>`, and the journal says what the run cost it. Repeat for more. See [SLIs and SLOs](slis-and-slos.md#use-an-slo-in-a-run) |
 | `--load <LOAD>` | none | `k6` or `oha` runs this load with the method; `none` drops the load of the file |
 | `--load-script <LOAD_SCRIPT>` | `load.js` | The k6 script, or the URL that oha calls |
 | `--load-vus <LOAD_VUS>` | `10` | Virtual users of the load |
@@ -98,7 +101,9 @@ with the same error as `validate` and exit code `1`, and no step runs.
 The flags `--load`, `--target-version` and `--recovery-window` change the
 file before the checks, so the file that is checked is the one that runs.
 Then the run reads the values of `configuration` and `secrets`. A value
-that is not there stops the run too. `--dry-run` makes all these checks,
+that is not there stops the run too. So does an objective that names an
+SLO that no `--slo` file holds, and an SLO file that is not valid.
+`--dry-run` makes all these checks,
 then prints the plan: the hypothesis, guards, controls, method and
 rollbacks. It runs nothing and writes no journal.
 
@@ -409,7 +414,7 @@ has is skipped, and each pair of files is committed only when both load.
 restores nothing:
 
 ```text
-the backup holds a lake at schema v32, newer than this build supports (v31); restore it with the build that made it, or a later one
+the backup holds a lake at schema v33, newer than this build supports (v32); restore it with the build that made it, or a later one
 ```
 
 An older backup restores. The first open of the restored lake copies it and
@@ -666,13 +671,75 @@ function with no `roi_code`, the command lists every fault, writes
 nothing and exits `1`. A rounded RTO or RPO and a function never assessed
 are warnings on stderr. See
 [DORA score](dora-score.md#export-template-b_0601).
+`tumult dora export roi` is the same command.
+
+`tumult roi import <PATH>` sends the register of information you file to
+the daemon, which keeps it in the lake. `<PATH>` is the report package as
+a zip, the folder it unpacks to, or one table file such as `b_06.01.csv`.
+The command packs a folder into a zip first, with the limits and rules of
+the daemon. It prints the rows of each template, the warnings, and whether
+the file was imported before. A refused file exits `1` with the reason. It
+needs the daemon URL and a token of the Operator role. See
+[DORA score](dora-score.md#import-the-register-of-information).
 
 | Subcommand | Flags (default) | What it does |
 |---|---|---|
 | `export <FILE>` | `--lei <LEI>`, `--out <OUT>` (stdout) | Write B_06.01 of the org file, for one legal entity or for all |
+| `import <PATH>` | `--lei <LEI>`, `--json`, `--daemon-url <URL>` (`TUMULT_DAEMON_URL`) | Import the register of information into the lake of the daemon |
 
 ```bash
 tumult roi export org.yaml --out b_06.01.csv
+tumult roi import 529900T8BM49AURSDO55.IND_SE_DORA010100_DORA_2026-12-31.zip
+tumult roi import b_06.01.csv --lei 529900T8BM49AURSDO55
+```
+
+## tumult slo
+
+`tumult slo check <SLO> --journal <JOURNAL>` judges the target of an SLO
+file on the probe samples of one run. Each sample is one event. It prints
+the attainment, the error budget left, the burn rate and each alert of the
+SLO. It opens no lake and needs no daemon. A run that misses the target
+exits `1`, and a run with no sample of the probes the SLO reads exits `4`.
+A file that is not valid exits `1` with the reason. See
+[SLIs and SLOs](slis-and-slos.md#check-an-slo-against-a-run).
+
+`tumult slo suggest` asks the daemon (`GET /api/slo/suggest`) which SLIs
+the telemetry of a window proposes. For the busiest operations of each
+service it proposes an availability SLI and a latency SLI, each as an SLO
+with a target the service meets today. Health checks are left out. It
+stores nothing: review each one before you save it. See
+[SLIs and SLOs](slis-and-slos.md#let-tumult-propose-slis).
+
+| Subcommand | Flags (default) | What it does |
+|---|---|---|
+| `check <SLO>` | `--journal <JOURNAL>`, `--probe <PROBE>` (may be repeated; default: the probes the operations of the SLO name, or every probe) | Judge an SLO on the samples of one run |
+| `suggest` | `--service <SERVICE>`, `--range` (`7d`, or `15m`, `1h`, `6h`, `24h`, `14d`, `30d`), `--json`, `--daemon-url <DAEMON_URL>` | Propose SLIs for each service, as text, or with `--json` as the answer of the daemon |
+
+```bash
+export TUMULT_DAEMON_URL=http://localhost:4318
+export TUMULT_DAEMON_TOKEN=kro_...   # a viewer token is enough
+tumult slo suggest --service demo-app --range 7d
+```
+
+## tumult dora export
+
+`tumult dora export <EXPORT>` writes one DORA export: the file the daemon
+serves at `GET /api/dora/export/<EXPORT>`. It prints the file, or writes it
+to `--out` and says where. See
+[Exports for auditors and authorities](dora-exports.md).
+
+| Subcommand | Flags (default) | What it does |
+|---|---|---|
+| `catalog` | `--out <OUT>` (stdout) | Write the DORA catalogue of Tumult as Tumult JSON. Opens no lake and asks no daemon |
+| `oscal` | `--profile <PROFILE>` (none: the catalog), `--out <OUT>` | Write the catalogue as an OSCAL 1.2.1 catalog, or its profile `core` (rows of weight 3 or more) or `full` (every row of the full framework). Opens no lake and asks no daemon |
+| `results` | `--lei <LEI>`, `--profile <PROFILE>`, `--env <ENV>`, `--year <YEAR>`, `--daemon-url <DAEMON_URL>`, `--out <OUT>` | Ask the daemon for the DORA view of a legal entity as OSCAL assessment results. The flags are the query of `GET /api/dora`. The daemon is `--daemon-url`, else `TUMULT_DAEMON_URL`, with the token of `TUMULT_DAEMON_TOKEN` |
+| `roi <FILE>` | `--lei <LEI>`, `--out <OUT>` | The same command as `tumult roi export` |
+
+```bash
+tumult dora export catalog --out tumult-dora-catalogue.json
+tumult dora export oscal --profile full
+export TUMULT_DAEMON_URL=http://localhost:4318
+tumult dora export results --lei 529900T8BM49AURSDO55 --year 2025 --out results.json
 ```
 
 ## tumult autopilot
@@ -965,7 +1032,8 @@ have written their journal file by then:
 | `store backup`, `store purge`, `store import-legacy`, `store migrate`, and `store restore` for the lake it writes | None: stop the daemon first |
 | `autopilot once`, `approve`, `deny` and `notify-change` | None: stop the daemon first |
 | `agentic smoke`, `run` and `replay` | None: stop the daemon first |
-| The tools of `tumult mcp serve` that write | None: stop the daemon first |
+| The `tumult_run_experiment` tool of `tumult mcp serve`, without `no_ingest` and `TUMULT_DAEMON_URL`. It stops before the first step | Set `TUMULT_DAEMON_URL` for the server: the journal goes to `POST /api/import/journal` |
+| The other tools of `tumult mcp serve` that write | None: stop the daemon first |
 | `tumultd import` and `tumultd create-admin` | An admin creates a user with `POST /api/users` |
 
 The error names the lake:
@@ -989,7 +1057,7 @@ command asks the daemon (`GET /api/topology/suggest`) instead.
 |---|---|
 | `TUMULT_LAKE_PATH` | Path of the store. Default `~/.tumult/lake.duckdb` |
 | `TUMULT_PLUGIN_PATH` | More script plugin folders, split by `:` |
-| `TUMULT_DAEMON_URL` | Daemon for `run`, `gameday run`, `gate`, `perf`, `manual` and `topology suggest`, such as `http://localhost:4318` |
+| `TUMULT_DAEMON_URL` | Daemon for `run`, `gameday run`, `gate`, `perf`, `manual`, `topology suggest` and `slo suggest`, such as `http://localhost:4318` |
 | `TUMULT_DAEMON_TOKEN` | `kro_` API token sent to that daemon |
 | `TUMULT_DAEMON_CA_FILE` | PEM file of the CA of a daemon on `https://` with a private CA. Trusted as well as the system store; see [Clients of a TLS daemon](production-deployment.md#clients-of-a-tls-daemon) |
 | `TUMULT_TRACE_UI_BASE` | Default of `report --trace-ui-base` |

@@ -9,14 +9,41 @@ pub(crate) enum RoiAction {
     #[allow(clippy::doc_markdown)]
     /// Write the functions of an org file as template B_06.01 of the DORA
     /// register of information, a CSV file in the EBA format; opens no lake
-    Export {
-        /// Path to the org file, such as org.yaml
-        file: PathBuf,
-        /// Only the functions of this legal entity, by its LEI
+    Export(RoiExportArgs),
+    // `B_06.01` and the others are names of EBA templates rendered
+    // verbatim in `--help`.
+    #[allow(clippy::doc_markdown)]
+    /// Import the register of information an entity files into the lake of
+    /// the daemon: an EBA report package as a zip or as its folder, or one
+    /// table file (b_06.01.csv, b_05.01.csv, b_02.02.csv or b_07.01.csv).
+    /// Prints the rows of each template, the warnings, and whether the
+    /// file was imported before
+    Import {
+        /// The zip, the folder or the table file
+        path: PathBuf,
+        /// The LEI of the legal entity, for a table file; a package names
+        /// its own and must match it
         #[arg(long)]
         lei: Option<String>,
-        /// Write the file here instead of to stdout
+        /// Print the answer of the daemon as JSON
         #[arg(long)]
-        out: Option<PathBuf>,
+        json: bool,
+        /// Daemon base URL (default: `TUMULT_DAEMON_URL`)
+        #[arg(long)]
+        daemon_url: Option<String>,
     },
+}
+
+// The arguments of `roi export`, and of `dora export roi`, which is the
+// same command. A doc comment here would become the help of both.
+#[derive(clap::Args, Debug)]
+pub(crate) struct RoiExportArgs {
+    /// Path to the org file, such as org.yaml
+    pub(crate) file: PathBuf,
+    /// Only the functions of this legal entity, by its LEI
+    #[arg(long)]
+    pub(crate) lei: Option<String>,
+    /// Write the file here instead of to stdout
+    #[arg(long)]
+    pub(crate) out: Option<PathBuf>,
 }

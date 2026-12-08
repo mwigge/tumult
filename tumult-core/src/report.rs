@@ -312,6 +312,7 @@ mod tests {
             regulatory: None,
             halt: None,
             blast_radius: None,
+            slo_impacts: vec![],
         };
         let xml = junit_report(&journal);
         assert!(xml.contains(r#"<testsuite name="Report &amp; test" tests="2" failures="1""#));

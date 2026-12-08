@@ -65,6 +65,7 @@ mod ops;
 mod reports;
 mod score_jobs;
 mod serve;
+mod slo_jobs;
 
 use std::path::PathBuf;
 use std::process::ExitCode;

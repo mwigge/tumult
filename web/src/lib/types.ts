@@ -128,6 +128,53 @@ export interface EvidenceObjective {
     recovered: boolean | null;
     /** Why the verdict is what it is when its numbers do not say, such as `no outage observed`. */
     reason: string | null;
+    /** The SLO the objective names. `null` or absent: it names none. */
+    slo_id?: string | null;
+}
+
+/**
+ * How the outage of a run reads against one limb of RTS 2024/1772
+ * Art. 9(3): `LimbReading` in `tumult-core/src/slo/rts.rs`.
+ */
+export interface RtsLimbReading {
+    /** The paragraph, such as `rts1772.art9.3.b`. */
+    limb: string;
+    /** The limit of the limb, in seconds. */
+    over_s: number;
+    /** Whether the limb holds for the service. `null`: the run does not say. */
+    applies: boolean | null;
+    /** The limit less the time to detect and the time to recover. Absent: no alert would detect the outage. */
+    time_left_to_act_s?: number;
+    /** Whether the outage, handled as fast as in the run, passes the limit. `null`: not known. */
+    met: boolean | null;
+}
+
+/** The outage of a run read against the RTS 2024/1772 preset: `RtsReading` in `tumult-core`. */
+export interface RtsReading {
+    /** Whether the service supports critical or important functions. `null`: the run does not say. */
+    critical_service: boolean | null;
+    /** When the first alert of the SLO would fire. Absent: no alert would fire. */
+    time_to_detect_s?: number;
+    detected_by?: string;
+    time_to_act_s: number;
+    time_to_recover_s: number;
+    projected_downtime_s?: number;
+    limbs: RtsLimbReading[];
+    /** Whether the criterion of Art. 9(3) is met. `null`: not known. */
+    criterion_met: boolean | null;
+}
+
+/** What a run cost one SLO its objectives name. */
+export interface EvidenceSlo {
+    slo_id: string;
+    bad_events: number | null;
+    /** The share of the error budget of one window the run spent. `null`: no event. */
+    budget_burned: number | null;
+    /** The downtime the run saw: `0` for none, `null` for no event. */
+    downtime_seen_s: number | null;
+    projected_downtime_s: number | null;
+    /** `null`: the run saw no outage. */
+    rts: RtsReading | null;
 }
 
 /** One window of a load. The load tool tells the counts of some windows only. */
@@ -195,6 +242,8 @@ export interface RunEvidence {
     };
     steps: EvidenceStep[];
     objectives: EvidenceObjective[];
+    /** What the run cost each SLO its objectives name. Absent from a daemon before 3.0.10. */
+    slos?: EvidenceSlo[];
     load: EvidenceLoad | null;
     /** The earliest first; `probe_samples_total` says how many the run has. */
     probe_samples: EvidenceProbeSample[];

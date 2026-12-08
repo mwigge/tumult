@@ -2739,6 +2739,55 @@
       "font-size": "12px",
       "display": "block"
     },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > div.dora-exports": {
+      "display": "flex",
+      "margin": "8px 0px 0px",
+      "gap": "12px"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > div.dora-exports > span.dim": {
+      "color": "rgb(97, 109, 121)",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > div.dora-exports > ul[list]": {
+      "display": "flex",
+      "gap": "12px"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > div.dora-exports > ul[list] > li[listitem]": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > div.dora-exports > ul[list] > li[listitem] > a[link] \"OSCAL results\"": {
+      "color": "rgb(31, 111, 178)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > div.dora-exports > ul[list] > li[listitem] #2": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > div.dora-exports > ul[list] > li[listitem] #2 > a[link] \"Catalogue (JSON)\"": {
+      "color": "rgb(31, 111, 178)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > div.dora-exports > ul[list] > li[listitem] #3": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > div.dora-exports > ul[list] > li[listitem] #3 > a[link] \"OSCAL catalog\"": {
+      "color": "rgb(31, 111, 178)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > div.dora-exports > ul[list] > li[listitem] #4": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > div.dora-exports > ul[list] > li[listitem] #4 > a[link] \"OSCAL profile core\"": {
+      "color": "rgb(31, 111, 178)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > div.dora-exports > ul[list] > li[listitem] #5": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > div.dora-exports > ul[list] > li[listitem] #5 > a[link] \"OSCAL profile full\"": {
+      "color": "rgb(31, 111, 178)",
+      "display": "inline"
+    },
     "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > div.foot": {
       "color": "rgb(97, 109, 121)",
       "font-size": "12px",

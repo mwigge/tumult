@@ -21,6 +21,7 @@
         steadyState,
         stepOffset,
     } from '#lib/evidence.js';
+    import { rtsFacts, rtsLimbRows, rtsVerdict, sloRows } from '#lib/slo-budget.js';
     import type { RunEvidence } from '#lib/types.js';
     import Badge from './Badge.svelte';
     import EChart from './EChart.svelte';
@@ -125,6 +126,73 @@
             {/if}
         </Panel>
     </div>
+
+    {@const slos = sloRows(evidence)}
+    {#if slos.length > 0}
+        <div class="panel block" data-testid="evidence-slos" data-scroll>
+            <h2>SLO budget ({slos.length})</h2>
+            <p class="note lead">
+                What this run cost each SLO its objectives name. A run is shorter than the window of
+                an SLO, so it shows the cost, not whether the SLO is met.
+            </p>
+            <table class="data" aria-label="SLO budget">
+                <thead>
+                    <tr>
+                        <th>SLO</th><th>Objectives</th><th>Bad events</th><th>Budget burned</th>
+                        <th>Downtime seen</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {#each slos as row (row.slo)}
+                        <tr>
+                            <td class="mono">{row.slo}</td>
+                            <td class="mono">{row.objectives}</td>
+                            <td class="mono">{row.bad}</td>
+                            <td class="mono">{row.budget}</td>
+                            <td class="mono">{row.downtime}</td>
+                        </tr>
+                    {/each}
+                </tbody>
+            </table>
+            {#each evidence.slos ?? [] as slo (slo.slo_id)}
+                {#if slo.rts}
+                    <section class="rts" data-testid="rts-reading">
+                        <h3>RTS 2024/1772: <span class="mono">{slo.slo_id}</span></h3>
+                        <p data-testid="rts-verdict">{rtsVerdict(slo.rts)}</p>
+                        <dl class="facts small">
+                            {#each rtsFacts(slo.rts) as [name, value] (name)}
+                                <div>
+                                    <dt>{name}</dt>
+                                    <dd class="mono">{value}</dd>
+                                </div>
+                            {/each}
+                        </dl>
+                        <table class="data" aria-label={`Limbs of RTS 2024/1772 for ${slo.slo_id}`}>
+                            <thead>
+                                <tr>
+                                    <th>Limb</th><th>Limit</th><th>Holds</th><th
+                                        >Time left to act</th
+                                    >
+                                    <th>Met</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {#each rtsLimbRows(slo.rts) as limb (limb.limb)}
+                                    <tr>
+                                        <td>{limb.limb}</td>
+                                        <td class="mono">{limb.limit}</td>
+                                        <td>{limb.holds}</td>
+                                        <td class="mono">{limb.left}</td>
+                                        <td><Badge kind="limb" value={limb.met} /></td>
+                                    </tr>
+                                {/each}
+                            </tbody>
+                        </table>
+                    </section>
+                {/if}
+            {/each}
+        </div>
+    {/if}
 
     <div class="panel block" data-testid="evidence-steps" data-scroll>
         <h2>Steps ({evidence.steps.length})</h2>
@@ -240,5 +308,21 @@
         color: var(--text-dim);
         font-size: var(--font-size-xs);
         margin: var(--space-2) 0 0;
+    }
+    .note.lead {
+        margin: 0 0 var(--space-3);
+    }
+    .rts {
+        margin-top: var(--space-4);
+    }
+    .rts h3 {
+        font-size: var(--font-size-md);
+        margin: 0 0 var(--space-2);
+    }
+    .rts p {
+        margin: 0 0 var(--space-3);
+    }
+    .facts.small dd {
+        font-size: var(--font-size-md);
     }
 </style>

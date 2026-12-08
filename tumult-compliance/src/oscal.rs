@@ -1,5 +1,7 @@
-//! A subset of OSCAL 1.2.1 in JSON: the objects of the catalog and the
-//! profile models that the DORA exports use.
+//! A subset of OSCAL 1.2.1 in JSON: the objects of the catalog, the
+//! profile and the assessment-results models that the DORA exports use.
+//! The results hold no `findings`: a finding needs a verdict, and Tumult
+//! gives none.
 //!
 //! Each type is one object of the NIST JSON schema, with its field names.
 //! Every list of OSCAL holds at least one item, so an empty list is left
@@ -213,12 +215,14 @@ pub struct BackMatter {
     pub resources: Vec<Resource>,
 }
 
-/// One document that is cited, such as an act of EU law.
+/// One document that is cited, such as an act of EU law or a run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub struct Resource {
     pub uuid: Uuid,
     pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub props: Vec<Property>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -241,4 +245,291 @@ pub struct Rlink {
     pub href: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub media_type: Option<String>,
+}
+
+/// An assessment-results document: `{"assessment-results": ...}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct AssessmentResultsDocument {
+    pub assessment_results: AssessmentResults,
+}
+
+/// What was observed in an assessment, against the plan it imports.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct AssessmentResults {
+    pub uuid: Uuid,
+    pub metadata: Metadata,
+    pub import_ap: ImportAp,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_definitions: Option<SharedDefinitions>,
+    pub results: Vec<AssessmentResult>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub back_matter: Option<BackMatter>,
+}
+
+/// The assessment plan the results follow.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct ImportAp {
+    pub href: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remarks: Option<String>,
+}
+
+/// What every result of the document reads: the activities.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct SharedDefinitions {
+    pub activities: Vec<Activity>,
+}
+
+/// How evidence of some controls is gathered.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct Activity {
+    pub uuid: Uuid,
+    pub title: String,
+    pub description: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub props: Vec<Property>,
+    pub related_controls: ReviewedControls,
+}
+
+/// The controls some results or an activity cover.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct ReviewedControls {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    pub control_selections: Vec<ControlSelection>,
+}
+
+/// Controls named by their ids.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct ControlSelection {
+    pub include_controls: Vec<SelectControl>,
+}
+
+/// One control, by its id in the catalog.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct SelectControl {
+    pub control_id: String,
+}
+
+/// The results of one assessment: what was observed in a span of time.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct AssessmentResult {
+    pub uuid: Uuid,
+    pub title: String,
+    pub description: String,
+    pub start: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub props: Vec<Property>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_definitions: Option<ResultDefinitions>,
+    pub reviewed_controls: ReviewedControls,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub observations: Vec<Observation>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub risks: Vec<Risk>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remarks: Option<String>,
+}
+
+/// What a result reads: the components it observed, the tool that
+/// observed them and the tasks it carried out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct ResultDefinitions {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub components: Vec<Component>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assessment_assets: Option<AssessmentAssets>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tasks: Vec<Task>,
+}
+
+/// A part of a system, such as a service, or a tool.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct Component {
+    pub uuid: Uuid,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub title: String,
+    pub description: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub props: Vec<Property>,
+    pub status: ComponentStatus,
+}
+
+/// Whether a component is in use.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct ComponentStatus {
+    pub state: String,
+}
+
+/// The tools of an assessment.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct AssessmentAssets {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub components: Vec<Component>,
+    pub assessment_platforms: Vec<AssessmentPlatform>,
+}
+
+/// A set of tools, by the components they are.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct AssessmentPlatform {
+    pub uuid: Uuid,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub uses_components: Vec<UsesComponent>,
+}
+
+/// A component a platform uses.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct UsesComponent {
+    pub component_uuid: Uuid,
+}
+
+/// A piece of work of the assessment: here, gathering the evidence of one
+/// control.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct Task {
+    pub uuid: Uuid,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub title: String,
+    pub associated_activities: Vec<AssociatedActivity>,
+}
+
+/// An activity a task carries out, on some subjects.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct AssociatedActivity {
+    pub activity_uuid: Uuid,
+    pub subjects: Vec<AssessmentSubject>,
+}
+
+/// The subjects of an activity, by their UUIDs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct AssessmentSubject {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub include_subjects: Vec<SelectSubject>,
+}
+
+/// One subject of an activity.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct SelectSubject {
+    pub subject_uuid: Uuid,
+    #[serde(rename = "type")]
+    pub kind: String,
+}
+
+/// What was seen of some subjects, how and when, with the evidence.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct Observation {
+    pub uuid: Uuid,
+    pub title: String,
+    pub description: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub props: Vec<Property>,
+    pub methods: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub types: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub origins: Vec<Origin>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subjects: Vec<SubjectReference>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub relevant_evidence: Vec<RelevantEvidence>,
+    pub collected: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remarks: Option<String>,
+}
+
+/// Who or what made an observation, in which task.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct Origin {
+    pub actors: Vec<OriginActor>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub related_tasks: Vec<RelatedTask>,
+}
+
+/// A tool or a party that made an observation. Tumult names only tools.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct OriginActor {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub actor_uuid: Uuid,
+}
+
+/// A task, by its UUID.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct RelatedTask {
+    pub task_uuid: Uuid,
+}
+
+/// A subject of an observation, by its UUID.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct SubjectReference {
+    pub subject_uuid: Uuid,
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+/// Evidence behind an observation, with where it can be read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct RelevantEvidence {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub href: Option<String>,
+    pub description: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub props: Vec<Property>,
+}
+
+/// A weakness some observations point to, and whether it is still open.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct Risk {
+    pub uuid: Uuid,
+    pub title: String,
+    pub description: String,
+    pub statement: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub props: Vec<Property>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<Link>,
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub related_observations: Vec<RelatedObservation>,
+}
+
+/// An observation, by its UUID.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct RelatedObservation {
+    pub observation_uuid: Uuid,
 }

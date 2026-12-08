@@ -20,6 +20,11 @@ impl Server {
     /// Start the server in `workspace`, with `home` as its home and `lake`
     /// as its configured lake, and finish the `initialize` handshake.
     fn start(workspace: &Path, home: &Path, lake: &Path) -> Self {
+        Self::start_with(workspace, home, lake, &[])
+    }
+
+    /// [`Server::start`], with the variables of `env` set as well.
+    fn start_with(workspace: &Path, home: &Path, lake: &Path, env: &[(&str, &str)]) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_tumult-mcp"))
             .current_dir(workspace)
             .env("HOME", home)
@@ -28,8 +33,11 @@ impl Server {
             .env_remove("TUMULT_ANALYTICS_PATH")
             .env_remove("TUMULT_MCP_TOKEN")
             .env_remove("TUMULT_MCP_AUTH_CONFIG")
+            .env_remove("TUMULT_DAEMON_URL")
+            .env_remove("TUMULT_DAEMON_TOKEN")
             .env_remove("OTEL_EXPORTER_OTLP_ENDPOINT")
             .env_remove("RUST_LOG")
+            .envs(env.iter().copied())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -160,6 +168,11 @@ impl Setup {
 
     fn server(&self) -> Server {
         Server::start(&self.workspace, &self.home, &self.lake)
+    }
+
+    /// [`Setup::server`], with the variables of `env` set as well.
+    fn server_with(&self, env: &[(&str, &str)]) -> Server {
+        Server::start_with(&self.workspace, &self.home, &self.lake, env)
     }
 }
 
@@ -775,4 +788,280 @@ fn the_fault_catalog_names_the_arguments_each_script_reads() {
         .collect();
     answered.sort();
     assert_eq!(answered, shipped_script_reads());
+}
+
+// ── Beside a daemon that holds the lake ───────────────────────
+
+/// The daemon of a test: the API of tumultd on a loopback port, over a lake
+/// it holds with its single writer, as tumultd does. Its one user is an
+/// operator, and `token` is the token of that user.
+struct Daemon {
+    base: String,
+    token: String,
+    runtime: tokio::runtime::Runtime,
+}
+
+impl Daemon {
+    fn hold(lake: &Path) -> Self {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .expect("a runtime");
+        let (base, token) = runtime.block_on(serve_the_lake(lake));
+        Self {
+            base,
+            token,
+            runtime,
+        }
+    }
+
+    /// The ids of the runs that `GET /api/experiments` lists.
+    fn listed_runs(&self) -> Vec<String> {
+        let url = format!("{}/api/experiments", self.base);
+        let token = self.token.clone();
+        let list: Value = self.runtime.block_on(async move {
+            reqwest::Client::new()
+                .get(&url)
+                .bearer_auth(token)
+                .send()
+                .await
+                .expect("an answer")
+                .json()
+                .await
+                .expect("a JSON answer")
+        });
+        list["experiments"]
+            .as_array()
+            .unwrap_or_else(|| panic!("no list of runs: {list}"))
+            .iter()
+            .filter_map(|run| run["id"].as_str().map(str::to_string))
+            .collect()
+    }
+}
+
+/// Serve the API of the daemon over the lake at `lake`, which it makes and
+/// holds. Its base URL and the token of its operator.
+async fn serve_the_lake(lake: &Path) -> (String, String) {
+    let store = tumult_lake::Store::open(lake).expect("a new lake");
+    let writer = store.writer().expect("the writer of the lake");
+    let token = an_operator(&writer);
+    let ingest = tumult_ingest::IngestWriter::spawn(writer, 16).0;
+    let reports = lake.with_file_name("reports");
+    std::fs::create_dir_all(&reports).expect("reports dir");
+    let metrics = Path::new(env!("CARGO_MANIFEST_DIR")).join("../metrics");
+    // No model is asked anything here: a closed port stands in for one.
+    let llm = std::sync::Arc::new(tumult_intelligence::llm::OpenAiCompatClient::new(
+        "http://127.0.0.1:1".into(),
+        None,
+        "test-model".into(),
+    ));
+    let state = tumult_api::ApiState::new(
+        lake.to_path_buf(),
+        metrics,
+        reports,
+        llm,
+        tumult_compliance::OrgTree::empty(),
+        Some(ingest),
+        None,
+        None,
+        false,
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("a loopback port");
+    let addr = listener.local_addr().expect("an address");
+    tokio::spawn(async move {
+        axum::serve(listener, tumult_api::router(state))
+            .await
+            .expect("the API serves");
+    });
+    (format!("http://{addr}"), token)
+}
+
+/// Make an operator with a token in the lake of `writer`; the token. With a
+/// user in the lake, the API asks every request for a token.
+fn an_operator(writer: &tumult_lake::Writer) -> String {
+    let now_ns = chrono::Utc::now()
+        .timestamp_nanos_opt()
+        .expect("a time in range");
+    let user = tumult_lake::UserRow {
+        id: "u-operator".into(),
+        username: "operator".into(),
+        password_hash: tumult_auth::hash_password("a long test password").expect("a hash"),
+        role: "operator".into(),
+        must_change: false,
+        disabled: false,
+        created_at_ns: now_ns,
+    };
+    let token = tumult_auth::new_token();
+    let row = tumult_lake::TokenRow {
+        id: "t-operator".into(),
+        user_id: user.id.clone(),
+        name: "operator".into(),
+        token_hash: tumult_auth::sha256_hex(&token),
+        created_at_ns: now_ns,
+        last_used_at_ns: None,
+        revoked: false,
+        expires_at_ns: None,
+    };
+    writer.create_user(&user).expect("an operator");
+    writer.create_token(&row).expect("a token");
+    token
+}
+
+/// Write `counts.toon` in `dir`: an experiment whose one action adds a line
+/// to the file `steps` in `dir`. That file is there once a step has run.
+fn write_counting_experiment(dir: &Path) -> PathBuf {
+    let steps = dir.join("steps");
+    let experiment = tumult_core::types::Experiment {
+        title: "Counts its steps".into(),
+        method: vec![tumult_core::types::Activity {
+            name: "count".into(),
+            activity_type: tumult_core::types::ActivityType::Action,
+            provider: tumult_core::types::Provider::Process {
+                path: "sh".into(),
+                arguments: vec!["-c".into(), format!("echo step >> '{}'", steps.display())],
+                env: std::collections::HashMap::new(),
+                timeout_s: Some(5.0),
+            },
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let toon = toon_format::encode_default(&experiment).expect("encode the experiment");
+    std::fs::write(dir.join("counts.toon"), toon).expect("write the experiment");
+    steps
+}
+
+/// The id of the run that a `tumult_run_experiment` result holds.
+fn run_id(result: &Value) -> String {
+    result["structuredContent"]["journal"]["experiment_id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no run id: {result}"))
+        .to_string()
+}
+
+#[test]
+fn a_run_beside_a_daemon_that_holds_the_lake_is_refused_before_any_step() {
+    let setup = Setup::new();
+    let steps = write_counting_experiment(&setup.workspace);
+    let daemon = Daemon::hold(&setup.lake);
+    let mut server = setup.server();
+
+    let result = server.call(
+        "tumult_run_experiment",
+        json!({ "experiment_path": "counts.toon" }),
+    );
+
+    let message = text(&result);
+    assert!(is_error(&result), "{result}");
+    assert!(
+        message.contains(&format!(
+            "the lake at {} is in use by another Tumult process",
+            setup.lake.display()
+        )),
+        "{message}"
+    );
+    assert!(
+        message.contains(
+            "The run did not start, and no step ran: set TUMULT_DAEMON_URL on the server to \
+             send its journal to the daemon, or pass no_ingest: true to run it without \
+             storing it"
+        ),
+        "{message}"
+    );
+    assert!(!steps.exists(), "a step ran");
+    assert!(
+        !setup.workspace.join("journal.toon").exists(),
+        "a refused run wrote a journal"
+    );
+    assert_eq!(daemon.listed_runs(), Vec::<String>::new());
+}
+
+#[test]
+fn a_run_with_no_ingest_beside_a_daemon_that_holds_the_lake_runs_and_stores_nothing() {
+    let setup = Setup::new();
+    let steps = write_counting_experiment(&setup.workspace);
+    let daemon = Daemon::hold(&setup.lake);
+    let mut server = setup.server();
+
+    let result = server.call(
+        "tumult_run_experiment",
+        json!({ "experiment_path": "counts.toon", "no_ingest": true }),
+    );
+
+    assert!(!is_error(&result), "{result}");
+    assert_eq!(result["structuredContent"]["ingestion"], "skipped");
+    assert_eq!(std::fs::read_to_string(&steps).unwrap(), "step\n");
+    assert_eq!(daemon.listed_runs(), Vec::<String>::new());
+}
+
+#[test]
+fn a_run_beside_a_daemon_that_holds_the_lake_sends_its_journal_to_that_daemon() {
+    let setup = Setup::new();
+    let steps = write_counting_experiment(&setup.workspace);
+    let daemon = Daemon::hold(&setup.lake);
+    let mut server = setup.server_with(&[
+        ("TUMULT_DAEMON_URL", &daemon.base),
+        ("TUMULT_DAEMON_TOKEN", &daemon.token),
+    ]);
+
+    let result = server.call(
+        "tumult_run_experiment",
+        json!({ "experiment_path": "counts.toon" }),
+    );
+
+    assert!(!is_error(&result), "{result}");
+    assert_eq!(result["structuredContent"]["ingestion"], "ingested");
+    assert_eq!(std::fs::read_to_string(&steps).unwrap(), "step\n");
+    assert_eq!(daemon.listed_runs(), vec![run_id(&result)]);
+}
+
+#[test]
+fn a_journal_the_daemon_refuses_is_said_in_the_result_of_the_run() {
+    let setup = Setup::new();
+    write_counting_experiment(&setup.workspace);
+    let daemon = Daemon::hold(&setup.lake);
+    let mut server = setup.server_with(&[("TUMULT_DAEMON_URL", &daemon.base)]);
+
+    let result = server.call(
+        "tumult_run_experiment",
+        json!({ "experiment_path": "counts.toon" }),
+    );
+
+    assert!(!is_error(&result), "{result}");
+    let ingestion = result["structuredContent"]["ingestion"]
+        .as_str()
+        .expect("an ingestion outcome");
+    assert!(
+        ingestion.starts_with(&format!(
+            "failed: store error: the daemon at {} did not take the journal: HTTP 401",
+            daemon.base
+        )),
+        "{ingestion}"
+    );
+    assert_eq!(daemon.listed_runs(), Vec::<String>::new());
+}
+
+#[test]
+fn a_run_stores_into_a_free_lake_itself_when_a_daemon_url_is_set() {
+    let setup = Setup::new();
+    write_counting_experiment(&setup.workspace);
+    let daemon = Daemon::hold(&setup.lake.with_file_name("daemon.duckdb"));
+    let mut server = setup.server_with(&[
+        ("TUMULT_DAEMON_URL", &daemon.base),
+        ("TUMULT_DAEMON_TOKEN", &daemon.token),
+    ]);
+
+    let result = server.call(
+        "tumult_run_experiment",
+        json!({ "experiment_path": "counts.toon" }),
+    );
+
+    assert!(!is_error(&result), "{result}");
+    assert_eq!(result["structuredContent"]["ingestion"], "ingested");
+    assert_eq!(daemon.listed_runs(), Vec::<String>::new());
+    let lake = tumult_lake::AnalyticsStore::open_read_only(&setup.lake).expect("the lake");
+    assert_eq!(lake.experiment_count().unwrap(), 1);
 }

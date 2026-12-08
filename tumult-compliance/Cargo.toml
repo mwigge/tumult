@@ -18,6 +18,11 @@ thiserror.workspace = true
 tracing.workspace = true
 # v5: the ids of the OSCAL exports are the same on every build.
 uuid = { workspace = true, features = ["v5"] }
+# Read a register of information: its table files, its dates and its
+# report package.
+csv.workspace = true
+chrono.workspace = true
+zip.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

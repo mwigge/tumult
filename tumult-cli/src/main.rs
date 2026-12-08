@@ -7,12 +7,14 @@ use tumult_cli::commands::{build_load_override, parse_var_args};
 
 use anyhow::Context;
 use clap::Parser;
+use tumult_compliance::dora::oscal_catalog::ProfileKind;
 use tumult_otel::logging::{self, LogOptions};
 
 use cli::{
-    AgenticAction, AutopilotAction, ChangeAction, ChaosGraphAction, Cli, Commands, GameDayAction,
-    GateFailOn, GraphFormat, IncidentAction, ManualAction, ManualPlansAction, McpAction,
-    McpTransport, OrgAction, OutputFormat, PerfFailOnArg, RoiAction, RollbackStrategy, StoreAction,
+    AgenticAction, AutopilotAction, ChangeAction, ChaosGraphAction, Cli, Commands, DoraAction,
+    DoraExport, GameDayAction, GateFailOn, GraphFormat, IncidentAction, ManualAction,
+    ManualPlansAction, McpAction, McpTransport, OrgAction, OscalProfileArg, OutputFormat,
+    PerfFailOnArg, RoiAction, RoiExportArgs, RollbackStrategy, SloAction, StoreAction,
     TopologyAction, TrendFormat,
 };
 
@@ -80,11 +82,13 @@ fn report_failure(error: &anyhow::Error, on_a_terminal: bool) {
 }
 
 /// Whether the output of the command already shows `error`: a run that
-/// did not complete or was not stored, or a game day below its bar.
+/// did not complete or was not stored, a game day below its bar, or an SLO
+/// check that did not pass.
 fn already_shown(error: &anyhow::Error) -> bool {
     error.is::<commands::NotCompleted>()
         || error.is::<commands::NotStored>()
         || error.is::<commands::BelowTheBar>()
+        || error.is::<commands::SloCheckFailed>()
 }
 
 /// `message` with each control character but the line break escaped, so a
@@ -141,6 +145,7 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
             vars,
             target_version,
             recovery_window,
+            slos,
             load,
             load_script,
             load_vus,
@@ -178,6 +183,7 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                 },
                 target_version.as_deref(),
                 recovery_window,
+                &slos,
             )
             .await;
             // A run that did not complete, or was not stored, wrote a
@@ -527,8 +533,34 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
             OrgAction::Check { file } => commands::cmd_org_check(&file)?,
         },
         Commands::Roi { action } => match action {
-            RoiAction::Export { file, lei, out } => {
-                commands::cmd_roi_export(&file, lei.as_deref(), out.as_deref())?;
+            RoiAction::Export(args) => roi_export(&args)?,
+            RoiAction::Import {
+                path,
+                lei,
+                json,
+                daemon_url,
+            } => {
+                let daemon = commands::Daemon::connect(daemon_url.as_deref())?;
+                commands::cmd_roi_import(&daemon, &path, lei.as_deref(), json).await?;
+            }
+        },
+        Commands::Dora { action } => match action {
+            DoraAction::Export { export } => dispatch_dora_export(export).await?,
+        },
+        Commands::Slo { action } => match action {
+            SloAction::Check {
+                slo,
+                journal,
+                probes,
+            } => commands::cmd_slo_check(&slo, &journal, &probes)?,
+            SloAction::Suggest {
+                service,
+                range,
+                json,
+                daemon_url,
+            } => {
+                commands::cmd_slo_suggest(service.as_deref(), range, json, daemon_url.as_deref())
+                    .await?;
             }
         },
         Commands::Autopilot { action } => match action {
@@ -720,6 +752,43 @@ async fn dispatch_incident(daemon_url: Option<&str>, action: IncidentAction) -> 
             reference,
             json,
         } => commands::cmd_incident_show(&daemon, &lei, &reference, json).await,
+    }
+}
+
+/// `tumult roi export`, and `tumult dora export roi`, which is the same
+/// command.
+fn roi_export(args: &RoiExportArgs) -> anyhow::Result<()> {
+    commands::cmd_roi_export(&args.file, args.lei.as_deref(), args.out.as_deref())
+}
+
+/// Dispatch `tumult dora export`: one file each.
+async fn dispatch_dora_export(export: DoraExport) -> anyhow::Result<()> {
+    match export {
+        DoraExport::Catalog { out } => commands::cmd_dora_export_catalog(out.as_deref()),
+        DoraExport::Oscal { profile, out } => {
+            let profile = profile.map(|arg| match arg {
+                OscalProfileArg::Core => ProfileKind::Core,
+                OscalProfileArg::Full => ProfileKind::Full,
+            });
+            commands::cmd_dora_export_oscal(profile, out.as_deref())
+        }
+        DoraExport::Results {
+            lei,
+            profile,
+            env,
+            year,
+            daemon_url,
+            out,
+        } => {
+            let query = commands::ResultsQuery {
+                lei,
+                profile,
+                env,
+                year,
+            };
+            commands::cmd_dora_export_results(&query, daemon_url.as_deref(), out.as_deref()).await
+        }
+        DoraExport::Roi(args) => roi_export(&args),
     }
 }
 

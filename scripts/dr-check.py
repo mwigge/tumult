@@ -23,7 +23,11 @@ scenarios it tested. The check holds when:
   measured an RPO names its run, with that RPO and its verdict;
 - the DORA evidence pack holds the row of RTS 2024/1774 Art. 26;
 - `GET /api/dora` gives each plan scenario a DR example names the state
-  `passed` for the function FUNCTION, with that run as its last test.
+  `passed` for the function FUNCTION, with that run as its last test;
+- each DORA export of `GET /api/dora/export/<export>` answers 200 with the
+  media type of its file and the key field of that file: the rows of the
+  catalogue, the OSCAL version of the catalog, the LEI of the results and
+  no findings in them, the header row of B_06.01.
 
 The DR view and the DORA score are read again until they hold or `--wait`
 seconds have passed: the score is served from a cache for a few seconds.
@@ -58,6 +62,12 @@ ART26 = "RTS 2024/1774 Art. 26"
 GLYPHS = "●▲×○ "
 # The RPO a report prints is rounded to a tenth of a second.
 RPO_PLACES = 0.05 + 1e-9
+# The DORA exports, each a file to save.
+EXPORT = "/api/dora/export"
+JSON_TYPE = "application/json"
+CSV_TYPE = "text/csv; charset=utf-8"
+# The header row of template B_06.01: its columns, as the EBA names them.
+B0601_HEADER = ",".join(f"c{n:04d}" for n in range(10, 101, 10))
 # What a daemon that is absent, or one that answers something other than
 # the documented answer, raises somewhere in a check.
 UNEXPECTED = (
@@ -127,9 +137,9 @@ def dr_runs(expectations, journals):
     return runs, lines
 
 
-def call(base, path, token, body=None):
-    """One request: the status and the body of its answer. A read asks for
-    a fresh answer."""
+def send(base, path, token, body=None):
+    """One request: the status, the media type and the body of its answer.
+    A read asks for a fresh answer."""
     headers = {"Cache-Control": "no-cache"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -140,9 +150,16 @@ def call(base, path, token, body=None):
     request = urllib.request.Request(base + path, data=data, headers=headers)
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:
-            return response.status, response.read().decode()
+            kind = response.headers.get("Content-Type")
+            return response.status, kind, response.read().decode()
     except urllib.error.HTTPError as error:
-        return error.code, error.read().decode()
+        return error.code, error.headers.get("Content-Type"), error.read().decode()
+
+
+def call(base, path, token, body=None):
+    """One request: the status and the body of its answer."""
+    status, _, text = send(base, path, token, body)
+    return status, text
 
 
 def seconds(value):
@@ -377,6 +394,68 @@ def dora_lines(base, token, runs, function):
     return [scenario_line(functions, function, *pair) for pair in named]
 
 
+def catalogue_fact(text):
+    """The Tumult JSON catalogue holds the rows of its registry version."""
+    doc = json.loads(text)
+    rows = len(doc["requirements"])
+    return rows > 0, f"registry {doc['version']} with {rows} rows"
+
+
+def oscal_fact(text):
+    """The OSCAL catalog names its OSCAL version and its registry version."""
+    metadata = json.loads(text)["catalog"]["metadata"]
+    version = metadata["oscal-version"]
+    return bool(version), f"OSCAL {version} catalog of registry {metadata['version']}"
+
+
+def results_fact(text):
+    """The OSCAL results name their legal entity and hold no findings."""
+    result = json.loads(text)["assessment-results"]["results"][0]
+    props = {p["name"]: p["value"] for p in result.get("props", [])}
+    lei = props.get("lei")
+    findings = "findings" in result
+    said = (
+        f"{len(result.get('observations', []))} observations of LEI {lei}, "
+        f"{'with' if findings else 'no'} findings"
+    )
+    return lei is not None and not findings, said
+
+
+def roi_fact(text):
+    """The register of information starts with the header row of B_06.01."""
+    rows = text.splitlines()
+    if rows[:1] != [B0601_HEADER]:
+        return False, f"its first line {rows[:1]} is not the header row of B_06.01"
+    return True, f"B_06.01 with {len(rows) - 1} rows"
+
+
+EXPORTS = {
+    "catalog": (JSON_TYPE, catalogue_fact),
+    "oscal": (JSON_TYPE, oscal_fact),
+    "results": (JSON_TYPE, results_fact),
+    "roi": (CSV_TYPE, roi_fact),
+}
+
+
+def export_lines(base, token, export):
+    """The line of one DORA export: whether it answers with its media type
+    and the key field of its file."""
+    media_type, fact = EXPORTS[export]
+    path = f"{EXPORT}/{export}"
+    status, kind, text = send(base, path, token)
+    if status != 200:
+        return [(False, f"dora export {export}: GET {path} answered {status}")]
+    if kind != media_type:
+        return [
+            (
+                False,
+                f"dora export {export}: GET {path} answered {kind}, not {media_type}",
+            )
+        ]
+    holds, said = fact(text)
+    return [(holds, f"dora export {export}: {kind}, {said}")]
+
+
 def settled(read, wait_s):
     """Read until every line holds or the wait is over."""
     deadline = time.monotonic() + wait_s
@@ -407,6 +486,9 @@ def checked(base, token, args):
     lines += guarded("dr report", base, lambda: report_lines(base, token, runs))
     lines += guarded("evidence pack", base, lambda: [pack_line(base, token)])
     lines += guarded("dora", base, lambda: settled(scores, args.wait))
+    for export in EXPORTS:
+        check = functools.partial(export_lines, base, token, export)
+        lines += guarded(f"dora export {export}", base, check)
     return lines
 
 

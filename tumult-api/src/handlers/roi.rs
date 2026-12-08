@@ -1,31 +1,61 @@
-//! `GET /api/roi/b_06.01.csv?lei=`: the functions of the org file as
-//! template `B_06.01` of the register of information, the table file a
-//! tool for the register puts in an EBA report package (data point model
-//! 4.0).
+//! The register of information of DORA Art. 28(3).
 //!
-//! It reads the org file the daemon reads, as the file is now: the file
-//! holds the `roi_code` of each function, and the lake does not. A register
-//! the authority would reject is refused with 409 and the list of what to
-//! fix in `faults`, and no part of the file is sent. So are a daemon with
-//! no org file, an org file the parser refuses, and a `lei` the file does
-//! not declare. It needs the Viewer role and no environment scopes: the
-//! register belongs to every environment, and a part of it is a file the
-//! authority rejects.
+//! * `GET /api/roi/b_06.01.csv?lei=`: the functions of the org file as
+//!   template `B_06.01`, the table file a tool for the register puts in an
+//!   EBA report package (data point model 4.0).
+//!
+//!   It reads the org file the daemon reads, as the file is now: the file
+//!   holds the `roi_code` of each function, and the lake does not. A
+//!   register the authority would reject is refused with 409 and the list
+//!   of what to fix in `faults`, and no part of the file is sent. So are a
+//!   daemon with no org file, an org file the parser refuses, and a `lei`
+//!   the file does not declare. Viewer.
+//! * `POST /api/roi/imports?name=&lei=` (Operator): the register an entity
+//!   files, into the lake. The body is an EBA report package as a zip, or
+//!   one table file such as `b_06.01.csv`, at most [`IMPORT_MAX_BYTES`].
+//!   `name` is the name of the file; `lei` names the legal entity of a
+//!   table file, and must match the `entityID` of a package. The reader
+//!   refuses a file it cannot read safely with 400 and keeps nothing; see
+//!   `tumult_compliance::dora::roi::import`. The write runs on the single
+//!   writer: the legal entity must be in the register the lake keeps. The
+//!   same file for the same entity again is a `duplicate` and adds
+//!   nothing.
+//! * `GET /api/roi/imports?lei=` (Viewer): the imports, oldest first, with
+//!   their ids, dates and counts. Not the rows, not the warnings, and not
+//!   who imported them.
+//!
+//! None takes environment scopes: the register belongs to every
+//! environment.
 
 use std::path::Path;
+use std::sync::{Arc, Mutex, PoisonError};
 
+use axum::body::Bytes;
 use axum::extract::{Query, State};
 use axum::http::{header, HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::Json;
+use axum::{Extension, Json};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use tumult_compliance::dora::register::{self, Register};
 use tumult_compliance::dora::roi::b0601;
+use tumult_compliance::dora::roi::import::{self, Imported, Limits};
+use tumult_ingest::Batch;
+use tumult_lake::{RoiImport, RoiImportOutcome, RoiPackage, StoreError, StoredRoiImport, Writer};
 
-use crate::error::ApiError;
-use crate::sql_util::internal;
+use crate::auth::Principal;
+use crate::error::{bad_request, store_error, unavailable, ApiError};
+use crate::sql_util::{internal, now_ns, with_reader};
 use crate::ApiState;
+
+/// The largest body `POST /api/roi/imports` reads: the largest file the
+/// reader takes, 64 MiB. A larger body is refused with 413 before it is
+/// read.
+pub const IMPORT_MAX_BYTES: usize = 64 * 1024 * 1024;
+
+const NO_NAME: &str = "name is missing: give the name of the file, such as b_06.01.csv or the \
+                       name of the report package";
 
 const NO_ORG_FILE: &str =
     "the daemon reads no org file, so there is no function register to export";
@@ -94,4 +124,216 @@ fn refused(faults: Vec<String>) -> ApiError {
     )
         .into_response()
         .into()
+}
+
+#[derive(Deserialize)]
+pub(crate) struct ImportQuery {
+    /// The name of the file.
+    name: Option<String>,
+    /// The legal entity of a table file, by its LEI.
+    lei: Option<String>,
+}
+
+/// The SHA-256 of `bytes`, in lower-case hex.
+fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// Why the writer kept no import.
+enum NotKept {
+    /// The register does not name the legal entity of the file.
+    Unregistered(String),
+    Store(StoreError),
+}
+
+/// Keep `package` as `import`, once the register names its legal entity.
+fn keep(
+    writer: &Writer,
+    import: &RoiImport,
+    package: &RoiPackage,
+) -> Result<RoiImportOutcome, NotKept> {
+    let register = writer.ict_register().map_err(NotKept::Store)?;
+    if !register.legal_entities.iter().any(|e| e.lei == package.lei) {
+        return Err(NotKept::Unregistered(package.lei.clone()));
+    }
+    writer
+        .record_roi_import(import, package)
+        .map_err(NotKept::Store)
+}
+
+/// Run `job` on the single writer of the daemon and give back what it
+/// returns.
+async fn on_writer<T: Send + 'static>(
+    state: &ApiState,
+    job: impl FnOnce(&Writer) -> T + Send + 'static,
+) -> Result<T, ApiError> {
+    let Some(ingest) = state.ingest_handle() else {
+        return Err(unavailable(
+            "register imports are not wired (no ingest handle)",
+        ));
+    };
+    // The `Batch::Exec` closure always succeeds, so the channel ack stays
+    // clean; what the job returns travels in the slot.
+    let slot = Arc::new(Mutex::new(None));
+    let filled = Arc::clone(&slot);
+    ingest
+        .write(Batch::Exec(Box::new(move |writer: &Writer| {
+            *filled.lock().unwrap_or_else(PoisonError::into_inner) = Some(job(writer));
+            Ok(())
+        })))
+        .await
+        .map_err(|e| internal(e.to_string()))?;
+    let done = slot.lock().unwrap_or_else(PoisonError::into_inner).take();
+    done.ok_or_else(|| internal("the register import did not run".into()))
+}
+
+/// How many rows of each template a package holds, by template.
+fn rows(package: &RoiPackage) -> Value {
+    json!({
+        "b_06.01": package.functions.len(),
+        "b_05.01": package.providers.len(),
+        "b_02.02": package.service_links.len(),
+        "b_07.01": package.assessments.len(),
+    })
+}
+
+/// How many rows of a package lost personal data.
+fn redacted_rows(package: &RoiPackage) -> usize {
+    let flags = package
+        .functions
+        .iter()
+        .map(|row| row.redacted)
+        .chain(package.providers.iter().map(|row| row.redacted))
+        .chain(package.service_links.iter().map(|row| row.redacted))
+        .chain(package.assessments.iter().map(|row| row.redacted));
+    flags.filter(|redacted| *redacted).count()
+}
+
+fn import_answer(import: &RoiImport, outcome: &RoiImportOutcome, imported: &Imported) -> Value {
+    let package = &imported.package;
+    let (outcome, import_id) = match outcome {
+        RoiImportOutcome::Created => ("created", import.import_id.as_str()),
+        RoiImportOutcome::Duplicate { import_id } => ("duplicate", import_id.as_str()),
+    };
+    json!({
+        "import_id": import_id,
+        "outcome": outcome,
+        "lei": package.lei,
+        "scope": package.scope,
+        "ref_date": package.ref_date.map(|day| day.to_string()),
+        "module": package.module,
+        "file_name": import.file_name,
+        "file_sha256": import.file_sha256,
+        "rows": rows(package),
+        "redacted_rows": redacted_rows(package),
+        "skipped": imported.skipped,
+        "warnings": package.warnings,
+    })
+}
+
+/// `POST /api/roi/imports`: see the module docs.
+pub(crate) async fn import(
+    State(state): State<ApiState>,
+    Extension(principal): Extension<Principal>,
+    Query(query): Query<ImportQuery>,
+    body: Bytes,
+) -> Result<Json<Value>, ApiError> {
+    let name = query.name.ok_or_else(|| bad_request(NO_NAME))?;
+    let file_sha256 = sha256_hex(&body);
+    let file_name = name.clone();
+    let lei = query.lei;
+    // Unpacking and reading the tables is work for a blocking thread.
+    let imported = tokio::task::spawn_blocking(move || {
+        import::read(&file_name, &body, lei.as_deref(), &Limits::DEFAULT)
+    })
+    .await
+    .map_err(|e| internal(format!("the register read failed: {e}")))?
+    .map_err(|refusal| bad_request(refusal.to_string()))?;
+    let roi_import = RoiImport {
+        import_id: uuid::Uuid::new_v4().to_string(),
+        file_name: name,
+        file_sha256,
+        imported_by: principal.username.clone(),
+        imported_at_ns: now_ns(),
+    };
+    let kept = roi_import.clone();
+    let package = imported.package.clone();
+    let outcome = on_writer(&state, move |writer| keep(writer, &kept, &package))
+        .await?
+        .map_err(|not_kept| match not_kept {
+            NotKept::Unregistered(lei) => bad_request(format!(
+                "legal entity {lei} is not in the register; add it to legal_entities in the \
+                 org file first"
+            )),
+            NotKept::Store(e) => store_error(e),
+        })?;
+    tracing::info!(
+        name: "roi.imported",
+        {
+            user.name = %principal.username,
+            resilience.roi.lei = %imported.package.lei,
+            resilience.roi.duplicate = matches!(outcome, RoiImportOutcome::Duplicate { .. }),
+        },
+        "register of information imported"
+    );
+    Ok(Json(import_answer(&roi_import, &outcome, &imported)))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct ListQuery {
+    /// One legal entity, by its LEI; every one when it is left out.
+    lei: Option<String>,
+}
+
+fn listed(kept: &StoredRoiImport) -> Value {
+    json!({
+        "import_id": kept.import.import_id,
+        "lei": kept.lei,
+        "scope": kept.scope,
+        "ref_date": kept.ref_date.map(|day| day.to_string()),
+        "module": kept.module,
+        "file_name": kept.import.file_name,
+        "file_sha256": kept.import.file_sha256,
+        "imported_at_ns": kept.import.imported_at_ns,
+        "rows": {
+            "b_06.01": kept.counts.functions,
+            "b_05.01": kept.counts.providers,
+            "b_02.02": kept.counts.service_links,
+            "b_07.01": kept.counts.assessments,
+        },
+        "warnings": kept.warnings.len(),
+    })
+}
+
+/// `GET /api/roi/imports`: see the module docs.
+pub(crate) async fn imports(
+    State(state): State<ApiState>,
+    Query(query): Query<ListQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let kept = with_reader(&state.db_path, move |reader| {
+        reader
+            .roi_imports(query.lei.as_deref())
+            .map_err(|e| e.to_string())
+    })
+    .await?;
+    let imports: Vec<Value> = kept.iter().map(listed).collect();
+    Ok(Json(json!({ "imports": imports })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A body the route takes is never a file the reader refuses as too
+    /// large, and the other way round.
+    #[test]
+    fn the_body_limit_is_the_largest_file_the_reader_takes() {
+        assert_eq!(
+            u64::try_from(IMPORT_MAX_BYTES).unwrap(),
+            Limits::DEFAULT.file_bytes
+        );
+    }
 }

@@ -175,6 +175,7 @@ mod tests {
             regulatory: None,
             halt,
             blast_radius: None,
+            slo_impacts: vec![],
         }
     }
 

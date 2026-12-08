@@ -28,6 +28,8 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("GET", "/api/topology", Role::Viewer),
     // A proposal to import: for those who can change what is declared.
     ("GET", "/api/topology/suggest", Role::Operator),
+    // A read of the telemetry: it stores nothing and declares nothing.
+    ("GET", "/api/slo/suggest", Role::Viewer),
     ("GET", "/api/starmap", Role::Viewer),
     ("GET", "/api/scores", Role::Viewer),
     ("GET", "/api/scores/tree", Role::Viewer),
@@ -47,6 +49,11 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("GET", "/api/dora/{article}", Role::Viewer),
     ("GET", "/api/maturity", Role::Viewer),
     ("GET", "/api/roi/b_06.01.csv", Role::Viewer),
+    ("GET", "/api/roi/imports", Role::Viewer),
+    ("GET", "/api/dora/export/catalog", Role::Viewer),
+    ("GET", "/api/dora/export/oscal", Role::Viewer),
+    ("GET", "/api/dora/export/results", Role::Viewer),
+    ("GET", "/api/dora/export/roi", Role::Viewer),
     // The handler gives the text of an incident to Operator and up only.
     ("GET", "/api/incidents", Role::Viewer),
     ("GET", "/api/incidents/{lei}/{ref}", Role::Viewer),
@@ -113,6 +120,7 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("POST", "/api/incidents/import", Role::Operator),
     ("POST", "/api/incidents/{lei}/{ref}/links", Role::Operator),
     ("DELETE", "/api/incidents/{lei}/{ref}/links", Role::Operator),
+    ("POST", "/api/roi/imports", Role::Operator),
     ("POST", "/api/manual/experiments", Role::Operator),
     ("PUT", "/api/manual/experiments/{id}", Role::Operator),
     (
@@ -340,6 +348,16 @@ mod tests {
         assert_eq!(required_role("DELETE", "/api/entities"), Role::Admin);
         // The register of information is read as the DORA score is.
         assert_eq!(required_role("GET", "/api/roi/b_06.01.csv"), Role::Viewer);
+        // So are its imports; an operator imports one, as a journal.
+        assert_eq!(required_role("GET", "/api/roi/imports"), Role::Viewer);
+        assert_eq!(required_role("POST", "/api/roi/imports"), Role::Operator);
+        // So is every DORA export.
+        for export in ["catalog", "oscal", "results", "roi"] {
+            let path = format!("/api/dora/export/{export}");
+            assert_eq!(required_role("GET", &path), Role::Viewer, "{path}");
+        }
+        // Proposed SLIs are a read of the telemetry; saving one is not.
+        assert_eq!(required_role("GET", "/api/slo/suggest"), Role::Viewer);
     }
 
     #[test]

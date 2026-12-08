@@ -1,16 +1,27 @@
-//! `roi` subcommand: the register of information of an org file.
+//! `roi` subcommand: the register of information.
 //!
 //! `export` reads the org file with the parser of the daemon and writes its
 //! functions as template `B_06.01`, the table file a tool for the register
 //! of information puts in an EBA report package. It opens no lake: the
 //! `roi_code` of each function is in the file. `GET /api/roi/b_06.01.csv`
 //! gives the same file for the org file of a daemon.
+//!
+//! `import` sends the register an entity files to the daemon,
+//! `POST /api/roi/imports`, with the URL and the token of `tumult manual`.
+//! It never opens the lake: the daemon reads and checks the file and keeps
+//! the import. A folder is packed into a zip first, under the same limits
+//! and rules the daemon holds a zip to.
 
+use std::fmt::Write as _;
 use std::path::Path;
 
 use anyhow::{anyhow, Context, Result};
+use serde_json::Value;
 use tumult_compliance::dora::register;
 use tumult_compliance::dora::roi::b0601;
+use tumult_compliance::dora::roi::import::{pack_folder, Limits};
+
+use super::manual::Daemon;
 
 /// `roi export`: write `B_06.01` of the org file at `path`, of the legal
 /// entity `lei` or of all, to `out` or to stdout. Each warning goes to
@@ -43,5 +54,95 @@ pub fn cmd_roi_export(path: &Path, lei: Option<&str>, out: Option<&Path>) -> Res
     };
     std::fs::write(out, export.csv()).with_context(|| format!("cannot write {}", out.display()))?;
     crate::outln!("wrote B_06.01 to {}", out.display());
+    Ok(())
+}
+
+/// The name and the bytes `tumult roi import` sends for `path`: a folder
+/// packed into a zip, else the file as it is.
+fn upload(path: &Path) -> Result<(String, Vec<u8>)> {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if path.is_dir() {
+        let bytes = pack_folder(path, &Limits::DEFAULT)
+            .map_err(|e| anyhow!("the folder {} is not imported: {e}", path.display()))?;
+        return Ok((format!("{name}.zip"), bytes));
+    }
+    let bytes = std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
+    Ok((name, bytes))
+}
+
+fn text_of(value: &Value) -> &str {
+    value.as_str().unwrap_or("-")
+}
+
+fn items(value: &Value) -> &[Value] {
+    value.as_array().map_or(&[], Vec::as_slice)
+}
+
+/// An import answer as text.
+fn imported(answer: &Value) -> String {
+    let mut text = String::new();
+    let file = text_of(&answer["file_name"]);
+    let id = text_of(&answer["import_id"]);
+    let lei = text_of(&answer["lei"]);
+    if answer["outcome"] == "duplicate" {
+        let _ = writeln!(
+            text,
+            "{file} was imported for {lei} before, as {id}: nothing added"
+        );
+    } else {
+        let _ = writeln!(text, "{file} imported for {lei} as {id}");
+    }
+    let _ = writeln!(
+        text,
+        "scope {}, reference date {}, module {}",
+        text_of(&answer["scope"]),
+        text_of(&answer["ref_date"]),
+        text_of(&answer["module"])
+    );
+    let rows = &answer["rows"];
+    let counts: Vec<String> = ["b_06.01", "b_05.01", "b_02.02", "b_07.01"]
+        .iter()
+        .map(|table| format!("{table} {}", rows[table]))
+        .collect();
+    let _ = writeln!(text, "rows: {}", counts.join(", "));
+    let redacted = answer["redacted_rows"].as_u64().unwrap_or_default();
+    if redacted > 0 {
+        let _ = writeln!(text, "personal data removed from {redacted} rows");
+    }
+    let skipped: Vec<&str> = items(&answer["skipped"]).iter().map(text_of).collect();
+    if !skipped.is_empty() {
+        let _ = writeln!(text, "not kept: {}", skipped.join(", "));
+    }
+    for warning in items(&answer["warnings"]) {
+        let _ = writeln!(text, "warning: {}", text_of(warning));
+    }
+    text
+}
+
+/// `roi import <path>`: send the register at `path` to the daemon and
+/// print what it kept.
+///
+/// # Errors
+///
+/// Returns an error when the file cannot be read, the folder is refused,
+/// or the daemon refuses the import.
+pub async fn cmd_roi_import(
+    daemon: &Daemon,
+    path: &Path,
+    lei: Option<&str>,
+    json: bool,
+) -> Result<()> {
+    let (name, bytes) = upload(path)?;
+    let mut query = vec![("name", name)];
+    query.extend(lei.map(|lei| ("lei", lei.to_owned())));
+    let answer = daemon.post_file("/api/roi/imports", &query, bytes).await?;
+    if json {
+        crate::outln!("{}", serde_json::to_string_pretty(&answer)?);
+        return Ok(());
+    }
+    crate::out!("{}", imported(&answer));
     Ok(())
 }

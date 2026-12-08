@@ -9,6 +9,7 @@ use super::results::{
     AnalysisResult, BaselineResult, DuringResult, LoadResult, ObjectiveOutcome, PostResult,
     ProbeSample,
 };
+use crate::slo::SloImpact;
 
 /// Recorded outcome of a single executed activity.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -288,6 +289,11 @@ pub struct Journal {
     /// 3.0.2.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<ExperimentTarget>,
+    /// What the run did to each SLO its objectives name: the error budget
+    /// it burned and the outage it saw. Empty when no objective names an
+    /// SLO, and in a journal written before 3.0.10.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub slo_impacts: Vec<SloImpact>,
 }
 
 impl Journal {
@@ -329,6 +335,7 @@ impl Journal {
             probe_samples: vec![],
             target_version: TargetVersion::declared(experiment),
             target: experiment.target.clone(),
+            slo_impacts: vec![],
         }
     }
 
@@ -492,6 +499,7 @@ mod tests {
             regulatory: None,
             halt: None,
             blast_radius: None,
+            slo_impacts: vec![],
         };
         let decoded: Journal = toon_round_trip(&journal);
         assert_eq!(decoded, journal);
@@ -668,6 +676,7 @@ mod tests {
             regulatory: None,
             halt: None,
             blast_radius: None,
+            slo_impacts: vec![],
         };
         let decoded: Journal = toon_round_trip(&journal);
         assert_eq!(decoded, journal);

@@ -384,6 +384,48 @@ pub const SERVICE_TYPES: &[Member] = &[
     Member { code: "eba_TA:S19", label: "Cloud services: SaaS" },
 ];
 
+/// The types of identification code of an ICT third-party service
+/// provider, the closed list of `B_05.01` columns `c0020`, `c0040` and
+/// `c0120`, and of the columns that give the type of a provider code in
+/// `B_02.02` and `B_07.01`.
+#[rustfmt::skip]
+pub const CODE_TYPES: &[Member] = &[
+    Member { code: "eba_qCO:qx2000", label: "LEI" },
+    Member { code: "eba_qCO:qx2001", label: "National identity number" },
+    Member { code: "eba_qCO:qx2002", label: "EUID" },
+    Member { code: "eba_qCO:qx2003", label: "Company registration number" },
+    Member { code: "eba_qCO:qx2004", label: "VAT number" },
+    Member { code: "eba_qCO:qx2005", label: "Passport number" },
+];
+
+/// The types of code that name a person: a national identity number and
+/// a passport number.
+const PERSONAL_CODE_TYPES: [&str; 2] = ["eba_qCO:qx2001", "eba_qCO:qx2005"];
+
+/// Whether a code of the type `code_type` names a person.
+#[must_use]
+pub fn is_personal_code_type(code_type: &str) -> bool {
+    PERSONAL_CODE_TYPES.contains(&code_type)
+}
+
+/// A provider that is a legal person, in `B_05.01` column `c0070`.
+pub const LEGAL_PERSON: &str = "eba_CT:x212";
+/// A provider that is an individual, in `B_05.01` column `c0070`.
+pub const INDIVIDUAL: &str = "eba_CT:x213";
+
+/// The types of person of a provider, the closed list of `B_05.01`
+/// column `c0070`.
+pub const PERSON_TYPES: &[Member] = &[
+    Member {
+        code: LEGAL_PERSON,
+        label: "Legal person",
+    },
+    Member {
+        code: INDIVIDUAL,
+        label: "Individual",
+    },
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -547,5 +589,39 @@ mod tests {
         assert_eq!(name("c0020"), "Licenced activity");
         assert_eq!(name("c0050"), "Criticality or importance assessment");
         assert_eq!(name("c0100"), "Impact of discontinuing the function");
+    }
+
+    /// A passport number and a national identity number name a person.
+    /// The other types of code name a business in a public register.
+    #[test]
+    fn the_types_of_code_say_which_name_a_person() {
+        let found: Vec<(&str, bool)> = CODE_TYPES
+            .iter()
+            .map(|t| (t.code, is_personal_code_type(t.code)))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("eba_qCO:qx2000", false),
+                ("eba_qCO:qx2001", true),
+                ("eba_qCO:qx2002", false),
+                ("eba_qCO:qx2003", false),
+                ("eba_qCO:qx2004", false),
+                ("eba_qCO:qx2005", true),
+            ]
+        );
+        assert!(!is_personal_code_type("eba_qCO:qx2006"));
+        assert!(!is_personal_code_type(""));
+        let label = |code: &str| CODE_TYPES.iter().find(|t| t.code == code).unwrap().label;
+        assert_eq!(label("eba_qCO:qx2000"), "LEI");
+        assert_eq!(label("eba_qCO:qx2005"), "Passport number");
+    }
+
+    #[test]
+    fn a_provider_is_a_legal_person_or_an_individual() {
+        let found: Vec<&str> = PERSON_TYPES.iter().map(|t| t.code).collect();
+        assert_eq!(found, ["eba_CT:x212", "eba_CT:x213"]);
+        assert_eq!(LEGAL_PERSON, "eba_CT:x212");
+        assert_eq!(INDIVIDUAL, "eba_CT:x213");
     }
 }

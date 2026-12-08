@@ -17,12 +17,14 @@
 pub mod catalogue;
 pub mod change;
 pub mod coverage;
+pub mod export;
 pub mod loader;
 pub mod maturity;
 pub mod model;
 #[cfg(test)]
 mod no_evidence;
 pub mod oscal_catalog;
+pub mod oscal_results;
 pub mod params;
 pub mod register;
 pub mod report;

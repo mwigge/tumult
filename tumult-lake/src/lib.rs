@@ -98,6 +98,8 @@ mod reader;
 #[cfg(feature = "duckdb")]
 mod risk;
 #[cfg(feature = "duckdb")]
+mod roi;
+#[cfg(feature = "duckdb")]
 mod rows;
 #[cfg(feature = "duckdb")]
 mod runs;
@@ -110,6 +112,10 @@ pub mod scope;
 mod sightings;
 #[cfg(feature = "duckdb")]
 mod slo;
+#[cfg(feature = "duckdb")]
+mod slo_daily;
+#[cfg(feature = "duckdb")]
+mod slo_suggest;
 #[cfg(feature = "duckdb")]
 mod sql;
 #[cfg(feature = "duckdb")]
@@ -178,6 +184,11 @@ pub use reader::Reader;
 #[cfg(feature = "duckdb")]
 pub use risk::RiskSuppressionRow;
 #[cfg(feature = "duckdb")]
+pub use roi::{
+    RoiAssessment, RoiCounts, RoiFunction, RoiImport, RoiImportOutcome, RoiPackage, RoiProvider,
+    RoiServiceLink, StoredRoiImport,
+};
+#[cfg(feature = "duckdb")]
 pub use rows::{
     ExperimentRun, ImportBatch, LogRow, MetricGaugeRow, MetricHistogramRow, MetricSumRow, SpanRow,
 };
@@ -197,6 +208,8 @@ pub use schema::{
 pub use sightings::{StoredVersions, VersionSighting, CLOCK_SKEW, EARLIEST_SIGHT_NS, REDEPLOY_GAP};
 #[cfg(feature = "duckdb")]
 pub use slo::{SloStatus, StoredSlo};
+#[cfg(feature = "duckdb")]
+pub use slo_daily::{SloDay, SloDayKey};
 #[cfg(feature = "duckdb")]
 pub(crate) use store::{query_json_rows_bound, with_tx};
 #[cfg(feature = "duckdb")]

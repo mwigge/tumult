@@ -5,8 +5,13 @@
 //! the types of ICT service of `B_02.02`, with the `eba_` codes a register
 //! file carries. [`check`] keeps the function register of `org.yaml`
 //! within them, so it holds only values an authority takes. [`b0601`]
-//! writes the register as the table file of `B_06.01`.
+//! writes the register as the table file of `B_06.01`. [`import`] reads
+//! the register an entity files, as a report package or its table files,
+//! for the lake.
 
 pub mod b0601;
 pub mod check;
 pub mod codes;
+pub mod import;
+mod package;
+mod tables;

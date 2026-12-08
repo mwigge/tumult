@@ -833,6 +833,41 @@ test('a refused B_06.01 export lists what to fix and downloads nothing', async (
     expect(downloads).toBe(0);
 });
 
+// The daemon names each file, and the API tests check the names and the
+// bytes. The browser sends the request of a download link past the routes
+// a test mocks, so this test checks the links and the download a click
+// starts, not the file.
+test('the DORA exports are download links next to B_06.01, for the legal entity on show', async ({
+    page,
+}) => {
+    await mockApi(page);
+    await page.goto('/scores?view=dora');
+    const exports = page.getByTestId('dora-readiness').getByTestId('dora-exports');
+    const links = exports.getByRole('link');
+    await expect(links).toHaveText([
+        'OSCAL results',
+        'Catalogue (JSON)',
+        'OSCAL catalog',
+        'OSCAL profile core',
+        'OSCAL profile full',
+    ]);
+    const hrefs = await links.evaluateAll((all) =>
+        all.map((a) => [a.getAttribute('href'), a.hasAttribute('download')]),
+    );
+    expect(hrefs).toEqual([
+        ['/api/dora/export/results?lei=529900T8BM49AURSDO55', true],
+        ['/api/dora/export/catalog', true],
+        ['/api/dora/export/oscal', true],
+        ['/api/dora/export/oscal?profile=core', true],
+        ['/api/dora/export/oscal?profile=full', true],
+    ]);
+    const [download] = await Promise.all([page.waitForEvent('download'), links.first().click()]);
+    const url = new URL(download.url());
+    expect(url.pathname + url.search).toBe('/api/dora/export/results?lei=529900T8BM49AURSDO55');
+    // A download leaves the DORA view where it was.
+    await expect(page).toHaveURL(/\/scores\?view=dora$/);
+});
+
 const scenarioBlock = {
     source: 'Commission Delegated Regulation (EU) 2024/1774, Arts. 25, 26, 39 and 40',
     source_url: 'https://eur-lex.europa.eu/eli/reg_del/2024/1774/oj',

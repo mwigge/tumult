@@ -1,26 +1,31 @@
 //! HTTP API: router, handlers, and JSON error mapping.
 //!
-//! Every handler runs in its own tracing span (which becomes an `OTel` span).
-//! DB calls made through the [`OrderStore`] trait emit child spans (see
-//! `db.rs`), and `/checkout/{id}` builds a multi-step parent span with
-//! `db query`, `inventory check`, and `payment` children — the richest trace
-//! in the demo.
+//! Every request runs in a server span (an `OTel` span of kind `server`)
+//! named by its method and route, such as `GET /orders/{id}`, with the
+//! `http.request.method`, `http.route` and `http.response.status_code`
+//! attributes of the `OpenTelemetry` HTTP conventions. Tumult proposes SLIs
+//! from these spans. DB calls made through the [`OrderStore`] trait emit
+//! child spans (see `db.rs`), and `/checkout/{id}` adds `db query`,
+//! `inventory check`, and `payment` children — the richest trace in the
+//! demo.
 //!
 //! Failures never panic: when the database is unreachable `/health` returns
-//! 503 and the data endpoints return 5xx JSON errors, and the handler span is
+//! 503 and the data endpoints return 5xx JSON errors, and the server span is
 //! marked with an error status so the dashboards light up.
 
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::extract::{Path, State};
+use axum::extract::{MatchedPath, Path, Request, State};
 use axum::http::StatusCode;
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use rand::RngExt;
 use serde_json::{json, Value};
+use tracing::Instrument;
 
 use crate::db::{random_order, record_span_error, Order, OrderStore, StoreError};
 
@@ -43,7 +48,37 @@ pub fn router(state: AppState) -> Router {
         .route("/orders", get(list_orders).post(create_order))
         .route("/orders/{id}", get(get_order))
         .route("/checkout/{id}", get(checkout))
+        .route_layer(middleware::from_fn(server_span))
         .with_state(state)
+}
+
+/// Run a request in a server span named by its method and route, and
+/// record the status code of the answer. A 5xx answer marks the span as an
+/// error; a 4xx answer is the fault of the client and leaves it unset.
+async fn server_span(request: Request, next: Next) -> Response {
+    let method = request.method().as_str().to_owned();
+    let route = request.extensions().get::<MatchedPath>().map_or_else(
+        || request.uri().path().to_owned(),
+        |path| path.as_str().to_owned(),
+    );
+    let name = format!("{method} {route}");
+    let span = tracing::info_span!(
+        "http request",
+        otel.name = name.as_str(),
+        otel.kind = "server",
+        http.request.method = method.as_str(),
+        http.route = route.as_str(),
+        http.response.status_code = tracing::field::Empty,
+        otel.status_code = tracing::field::Empty,
+        otel.status_message = tracing::field::Empty,
+    );
+    let response = next.run(request).instrument(span.clone()).await;
+    let status = response.status();
+    span.record("http.response.status_code", i64::from(status.as_u16()));
+    if status.is_server_error() {
+        span.record("otel.status_code", "ERROR");
+    }
+    response
 }
 
 pub enum ApiError {
@@ -85,11 +120,6 @@ where
 
 /// `GET /health` — 200 `{"status":"ok"}` when the DB is reachable, else 503.
 /// This is the endpoint Tumult probes and the compose healthcheck hit.
-#[tracing::instrument(
-    name = "GET /health",
-    skip(state),
-    fields(otel.status_code = tracing::field::Empty, otel.status_message = tracing::field::Empty)
-)]
 async fn health(State(state): State<AppState>) -> Response {
     match tokio::time::timeout(HEALTH_PING_TIMEOUT, state.store.ping()).await {
         Ok(Ok(())) => (StatusCode::OK, Json(json!({ "status": "ok" }))).into_response(),
@@ -109,22 +139,12 @@ fn health_down(message: &str) -> Response {
 }
 
 /// `GET /orders`
-#[tracing::instrument(
-    name = "GET /orders",
-    skip(state),
-    fields(otel.status_code = tracing::field::Empty, otel.status_message = tracing::field::Empty)
-)]
 async fn list_orders(State(state): State<AppState>) -> Result<Json<Vec<Order>>, ApiError> {
     let orders = db_op(state.store.list_orders()).await?;
     Ok(Json(orders))
 }
 
 /// `GET /orders/{id}`
-#[tracing::instrument(
-    name = "GET /orders/:id",
-    skip(state),
-    fields(otel.status_code = tracing::field::Empty, otel.status_message = tracing::field::Empty)
-)]
 async fn get_order(
     State(state): State<AppState>,
     Path(id): Path<i32>,
@@ -136,11 +156,6 @@ async fn get_order(
 }
 
 /// `POST /orders` — inserts a randomly generated order.
-#[tracing::instrument(
-    name = "POST /orders",
-    skip(state),
-    fields(otel.status_code = tracing::field::Empty, otel.status_message = tracing::field::Empty)
-)]
 async fn create_order(
     State(state): State<AppState>,
 ) -> Result<(StatusCode, Json<Order>), ApiError> {
@@ -152,18 +167,13 @@ async fn create_order(
 
 /// `GET /checkout/{id}` — the demo's showcase multi-step trace.
 ///
-/// Parent span `GET /checkout/:id` with three child spans:
+/// Server span `GET /checkout/{id}` with three child spans:
 ///   1. `db query`        — load the order (emits nested `db.get_order`)
 ///   2. `inventory check`  — simulated downstream inventory reservation
 ///   3. `payment`          — simulated payment authorization
 ///
 /// A DB fault turns step 1 into a 503 with an error span status; the healthy
 /// path returns 200 with a confirmation body.
-#[tracing::instrument(
-    name = "GET /checkout/:id",
-    skip(state),
-    fields(otel.status_code = tracing::field::Empty, otel.status_message = tracing::field::Empty)
-)]
 async fn checkout(
     State(state): State<AppState>,
     Path(id): Path<i32>,
@@ -385,5 +395,140 @@ mod tests {
     async fn checkout_db_failure_maps_to_503() {
         let (status, _body) = send(test_router(StubStore::broken()), "GET", "/checkout/1").await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    mod spans {
+        //! The spans each request exports, through the same OpenTelemetry
+        //! bridge as `telemetry.rs`. Tumult proposes SLIs from the server
+        //! spans: their route, their status code and their status.
+
+        use std::sync::{Arc, Mutex};
+
+        use opentelemetry::trace::{SpanKind, Status, TracerProvider as _};
+        use opentelemetry::{Key, Value as OtelValue};
+        use opentelemetry_sdk::error::OTelSdkResult;
+        use opentelemetry_sdk::trace::{SdkTracerProvider, SpanData, SpanExporter};
+        use tracing_subscriber::layer::SubscriberExt;
+
+        use super::*;
+
+        /// An exporter that keeps every span it is given.
+        #[derive(Debug, Clone, Default)]
+        struct Kept(Arc<Mutex<Vec<SpanData>>>);
+
+        impl SpanExporter for Kept {
+            async fn export(&self, batch: Vec<SpanData>) -> OTelSdkResult {
+                self.0.lock().unwrap().extend(batch);
+                Ok(())
+            }
+        }
+
+        /// The spans the router exports for one request to `uri`.
+        async fn spans_of(store: StubStore, method: &str, uri: &str) -> Vec<SpanData> {
+            let kept = Kept::default();
+            let provider = SdkTracerProvider::builder()
+                .with_simple_exporter(kept.clone())
+                .build();
+            let subscriber = tracing_subscriber::registry()
+                .with(tracing_opentelemetry::layer().with_tracer(provider.tracer("test")));
+            let guard = tracing::subscriber::set_default(subscriber);
+            send(test_router(store), method, uri).await;
+            drop(guard);
+            provider.force_flush().unwrap();
+            let spans = kept.0.lock().unwrap().clone();
+            spans
+        }
+
+        fn server_span(spans: &[SpanData]) -> &SpanData {
+            let servers: Vec<&SpanData> = spans
+                .iter()
+                .filter(|s| s.span_kind == SpanKind::Server)
+                .collect();
+            assert_eq!(servers.len(), 1, "{spans:#?}");
+            servers[0]
+        }
+
+        fn attribute<'a>(span: &'a SpanData, key: &str) -> Option<&'a OtelValue> {
+            span.attributes
+                .iter()
+                .find(|kv| kv.key == Key::from(key.to_owned()))
+                .map(|kv| &kv.value)
+        }
+
+        #[tokio::test]
+        async fn a_request_is_a_server_span_named_by_its_method_and_route() {
+            let spans = spans_of(StubStore::healthy(), "GET", "/orders/2").await;
+
+            let server = server_span(&spans);
+            assert_eq!(server.name, "GET /orders/{id}");
+            assert_eq!(
+                attribute(server, "http.route"),
+                Some(&OtelValue::from("/orders/{id}"))
+            );
+            assert_eq!(
+                attribute(server, "http.request.method"),
+                Some(&OtelValue::from("GET"))
+            );
+            assert_eq!(
+                attribute(server, "http.response.status_code"),
+                Some(&OtelValue::I64(200))
+            );
+            assert_eq!(server.status, Status::Unset);
+        }
+
+        #[tokio::test]
+        async fn a_server_error_marks_the_server_span_as_an_error() {
+            let spans = spans_of(StubStore::broken(), "GET", "/orders").await;
+
+            let server = server_span(&spans);
+            assert_eq!(server.name, "GET /orders");
+            assert_eq!(
+                attribute(server, "http.response.status_code"),
+                Some(&OtelValue::I64(503))
+            );
+            assert!(matches!(server.status, Status::Error { .. }), "{server:#?}");
+        }
+
+        #[tokio::test]
+        async fn a_client_error_leaves_the_status_of_the_server_span_unset() {
+            let spans = spans_of(StubStore::healthy(), "GET", "/orders/999").await;
+
+            let server = server_span(&spans);
+            assert_eq!(
+                attribute(server, "http.response.status_code"),
+                Some(&OtelValue::I64(404))
+            );
+            assert_eq!(server.status, Status::Unset);
+        }
+
+        #[tokio::test]
+        async fn the_steps_of_a_checkout_are_children_of_its_server_span() {
+            let spans = spans_of(StubStore::healthy(), "GET", "/checkout/2").await;
+
+            let server = server_span(&spans);
+            assert_eq!(server.name, "GET /checkout/{id}");
+            let mut children: Vec<&str> = spans
+                .iter()
+                .filter(|s| s.parent_span_id == server.span_context.span_id())
+                .map(|s| s.name.as_ref())
+                .collect();
+            children.sort_unstable();
+            assert_eq!(children, ["db query", "inventory check", "payment"]);
+            assert!(spans
+                .iter()
+                .all(|s| s.span_context.trace_id() == server.span_context.trace_id()));
+        }
+
+        #[tokio::test]
+        async fn a_post_names_its_method() {
+            let spans = spans_of(StubStore::healthy(), "POST", "/orders").await;
+
+            let server = server_span(&spans);
+            assert_eq!(server.name, "POST /orders");
+            assert_eq!(
+                attribute(server, "http.response.status_code"),
+                Some(&OtelValue::I64(201))
+            );
+        }
     }
 }

@@ -56,6 +56,20 @@ fn ts(ts_unix_nano: u64) -> i64 {
     i64::try_from(ts_unix_nano).unwrap_or(i64::MAX)
 }
 
+/// The resource attributes a metric point keeps: those of every point, and
+/// the `service.name` of the resource, since the metric tables have no
+/// service column.
+fn point_resource_attrs(resource: &ResourceCtx) -> Vec<(String, String)> {
+    let mut attrs = resource.point_resource_attrs.clone();
+    if !resource.service_name.is_empty() {
+        attrs.push((
+            keys::SERVICE_NAME.to_string(),
+            resource.service_name.clone(),
+        ));
+    }
+    attrs
+}
+
 /// Convert an OTLP metrics export request into store rows (pure).
 ///
 /// Sums and gauges go to their own tables; histograms keep their buckets.
@@ -66,6 +80,7 @@ pub fn metrics_request_to_rows(request: &ExportMetricsServiceRequest) -> MetricR
     let mut out = MetricRows::default();
     for resource_metrics in &request.resource_metrics {
         let resource = ResourceCtx::from_resource(resource_metrics.resource.as_ref());
+        let resource_attrs = point_resource_attrs(&resource);
         for scope_metrics in &resource_metrics.scope_metrics {
             for metric in &scope_metrics.metrics {
                 match metric.data.as_ref() {
@@ -80,7 +95,7 @@ pub fn metrics_request_to_rows(request: &ExportMetricsServiceRequest) -> MetricR
                                 outcome_status: dims.outcome_status,
                                 plugin_name: dims.plugin_name,
                                 attrs: dims.attrs,
-                                resource_attrs: resource.point_resource_attrs.clone(),
+                                resource_attrs: resource_attrs.clone(),
                             });
                         }
                     }
@@ -95,7 +110,7 @@ pub fn metrics_request_to_rows(request: &ExportMetricsServiceRequest) -> MetricR
                                 outcome_status: dims.outcome_status,
                                 plugin_name: dims.plugin_name,
                                 attrs: dims.attrs,
-                                resource_attrs: resource.point_resource_attrs.clone(),
+                                resource_attrs: resource_attrs.clone(),
                             });
                         }
                     }
@@ -119,7 +134,7 @@ pub fn metrics_request_to_rows(request: &ExportMetricsServiceRequest) -> MetricR
                                 outcome_status: dims.outcome_status,
                                 plugin_name: dims.plugin_name,
                                 attrs: dims.attrs,
-                                resource_attrs: resource.point_resource_attrs.clone(),
+                                resource_attrs: resource_attrs.clone(),
                             });
                         }
                     }
@@ -365,5 +380,76 @@ mod tests {
         assert_eq!(hist.bucket_counts, vec![i64::MAX]);
         assert_eq!(hist.experiment_name.as_deref(), Some("pg-failover"));
         assert_eq!(hist.plugin_name.as_deref(), Some("pg"));
+    }
+
+    /// One point of each kind: a sum, a gauge and a histogram.
+    fn one_point_of_each_kind() -> Vec<Metric> {
+        let number = NumberDataPoint {
+            value: Some(number_data_point::Value::AsInt(1)),
+            ..NumberDataPoint::default()
+        };
+        vec![
+            bare_metric(
+                "requests",
+                Some(metric::Data::Sum(Sum {
+                    data_points: vec![number.clone()],
+                    aggregation_temporality: 2,
+                    is_monotonic: true,
+                })),
+            ),
+            bare_metric(
+                "pool.size",
+                Some(metric::Data::Gauge(Gauge {
+                    data_points: vec![number],
+                })),
+            ),
+            bare_metric(
+                "http.server.request.duration",
+                Some(metric::Data::Histogram(Histogram {
+                    data_points: vec![HistogramDataPoint {
+                        count: 1,
+                        bucket_counts: vec![1, 0],
+                        explicit_bounds: vec![0.25],
+                        ..HistogramDataPoint::default()
+                    }],
+                    aggregation_temporality: 2,
+                })),
+            ),
+        ]
+    }
+
+    /// The resource attributes of each point of `rows`.
+    fn point_resources(rows: &MetricRows) -> Vec<&Vec<(String, String)>> {
+        let sums = rows.sums.iter().map(|r| &r.resource_attrs);
+        let gauges = rows.gauges.iter().map(|r| &r.resource_attrs);
+        let histograms = rows.histograms.iter().map(|r| &r.resource_attrs);
+        sums.chain(gauges).chain(histograms).collect()
+    }
+
+    #[test]
+    fn a_metric_point_keeps_the_service_name_of_its_resource() {
+        // The metric tables have no service column: a reader such as the
+        // SLI proposer finds the service of a point in these attributes.
+        let request = request_with(one_point_of_each_kind());
+
+        let rows = metrics_request_to_rows(&request);
+
+        let resources = point_resources(&rows);
+        assert_eq!(resources.len(), 3);
+        for attrs in resources {
+            assert_eq!(attrs, &[("service.name".to_string(), "tumult".to_string())]);
+        }
+    }
+
+    #[test]
+    fn a_metric_point_of_a_resource_with_no_service_name_names_none() {
+        let mut request = request_with(one_point_of_each_kind());
+        request.resource_metrics[0].resource = None;
+
+        let rows = metrics_request_to_rows(&request);
+
+        let resources = point_resources(&rows);
+        assert_eq!(resources.len(), 3);
+        assert!(resources.iter().all(|attrs| attrs.is_empty()), "{rows:?}");
     }
 }

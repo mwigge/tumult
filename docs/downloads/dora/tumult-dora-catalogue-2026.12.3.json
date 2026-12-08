@@ -1,0 +1,1749 @@
+{
+  "$schema": "https://tumult.rs/schemas/dora-catalogue-1.schema.json",
+  "version": "2026.12.3",
+  "disclaimer": "Tumult experiments produce technical EVIDENCE toward the controls below. Passing experiments do not by themselves establish regulatory compliance or constitute a legal attestation; a compliance determination requires assessment by a qualified auditor against the official source text. Citations are dated (last_verified) and must be re-checked against the official source before relying on them.",
+  "acts": [
+    {
+      "key": "dora",
+      "short_name": "DORA",
+      "title": "Regulation (EU) 2022/2554 (digital operational resilience for the financial sector)",
+      "celex": "32022R2554",
+      "eli": "http://data.europa.eu/eli/reg/2022/2554/oj",
+      "eur_lex_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/oj",
+      "text_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554"
+    },
+    {
+      "key": "rts1772",
+      "short_name": "RTS 2024/1772",
+      "title": "Delegated Regulation (EU) 2024/1772 (classification of ICT-related incidents RTS)",
+      "celex": "32024R1772",
+      "eli": "http://data.europa.eu/eli/reg_del/2024/1772/oj",
+      "eur_lex_eli": "https://eur-lex.europa.eu/eli/reg_del/2024/1772/oj",
+      "text_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32024R1772"
+    },
+    {
+      "key": "rts1773",
+      "short_name": "RTS 2024/1773",
+      "title": "Delegated Regulation (EU) 2024/1773 (policy on ICT services of third-party providers RTS)",
+      "celex": "32024R1773",
+      "eli": "http://data.europa.eu/eli/reg_del/2024/1773/oj",
+      "eur_lex_eli": "https://eur-lex.europa.eu/eli/reg_del/2024/1773/oj",
+      "text_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32024R1773"
+    },
+    {
+      "key": "rts1774",
+      "short_name": "RTS 2024/1774",
+      "title": "Delegated Regulation (EU) 2024/1774 (ICT risk management RTS)",
+      "celex": "32024R1774",
+      "eli": "http://data.europa.eu/eli/reg_del/2024/1774/oj",
+      "eur_lex_eli": "https://eur-lex.europa.eu/eli/reg_del/2024/1774/oj",
+      "text_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32024R1774"
+    },
+    {
+      "key": "its2956",
+      "short_name": "ITS 2024/2956",
+      "title": "Implementing Regulation (EU) 2024/2956 (register of information ITS)",
+      "celex": "32024R2956",
+      "eli": "http://data.europa.eu/eli/reg_impl/2024/2956/oj",
+      "eur_lex_eli": "https://eur-lex.europa.eu/eli/reg_impl/2024/2956/oj",
+      "text_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32024R2956"
+    },
+    {
+      "key": "rts301",
+      "short_name": "RTS 2025/301",
+      "title": "Delegated Regulation (EU) 2025/301 (content and time limits of major incident reports RTS)",
+      "celex": "32025R0301",
+      "eli": "http://data.europa.eu/eli/reg_del/2025/301/oj",
+      "eur_lex_eli": "https://eur-lex.europa.eu/eli/reg_del/2025/301/oj",
+      "text_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32025R0301"
+    },
+    {
+      "key": "its302",
+      "short_name": "ITS 2025/302",
+      "title": "Implementing Regulation (EU) 2025/302 (forms and templates of major incident reports ITS)",
+      "celex": "32025R0302",
+      "eli": "http://data.europa.eu/eli/reg_impl/2025/302/oj",
+      "eur_lex_eli": "https://eur-lex.europa.eu/eli/reg_impl/2025/302/oj",
+      "text_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32025R0302"
+    },
+    {
+      "key": "rts532",
+      "short_name": "RTS 2025/532",
+      "title": "Delegated Regulation (EU) 2025/532 (subcontracting of ICT services RTS)",
+      "celex": "32025R0532",
+      "eli": "http://data.europa.eu/eli/reg_del/2025/532/oj",
+      "eur_lex_eli": "https://eur-lex.europa.eu/eli/reg_del/2025/532/oj",
+      "text_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32025R0532"
+    },
+    {
+      "key": "rts1190",
+      "short_name": "RTS 2025/1190",
+      "title": "Delegated Regulation (EU) 2025/1190 (threat-led penetration testing RTS)",
+      "celex": "32025R1190",
+      "eli": "http://data.europa.eu/eli/reg_del/2025/1190/oj",
+      "eur_lex_eli": "https://eur-lex.europa.eu/eli/reg_del/2025/1190/oj",
+      "text_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32025R1190"
+    }
+  ],
+  "articles": [
+    {
+      "key": "5",
+      "title": "Governance and organisation"
+    },
+    {
+      "key": "6",
+      "title": "ICT risk management framework"
+    },
+    {
+      "key": "8",
+      "title": "Identification"
+    },
+    {
+      "key": "9",
+      "title": "Protection and prevention"
+    },
+    {
+      "key": "10",
+      "title": "Detection"
+    },
+    {
+      "key": "11",
+      "title": "Response and recovery"
+    },
+    {
+      "key": "12",
+      "title": "Backup policies and procedures, restoration and recovery procedures and methods"
+    },
+    {
+      "key": "13",
+      "title": "Learning and evolving"
+    },
+    {
+      "key": "16",
+      "title": "Simplified ICT risk management framework"
+    },
+    {
+      "key": "17",
+      "title": "ICT-related incident management process"
+    },
+    {
+      "key": "18",
+      "title": "Classification of ICT-related incidents and cyber threats"
+    },
+    {
+      "key": "19",
+      "title": "Reporting of major ICT-related incidents"
+    },
+    {
+      "key": "24",
+      "title": "General requirements for digital operational resilience testing"
+    },
+    {
+      "key": "25",
+      "title": "Testing of ICT tools and systems"
+    },
+    {
+      "key": "26",
+      "title": "Advanced testing based on TLPT"
+    },
+    {
+      "key": "28",
+      "title": "ICT third-party risk: general principles"
+    },
+    {
+      "key": "rts1774",
+      "title": "Delegated Regulation (EU) 2024/1774 (ICT risk management RTS)"
+    }
+  ],
+  "requirements": [
+    {
+      "id": "dora.art5.2",
+      "act": "dora",
+      "article": "5",
+      "cite": "Art. 5(2)",
+      "title": "Management body approves and oversees the ICT risk arrangements",
+      "weight": 2,
+      "evidence": "manual",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "attestation"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_5/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#005.002"
+    },
+    {
+      "id": "dora.art6.5",
+      "act": "dora",
+      "article": "6",
+      "cite": "Art. 6(5)",
+      "title": "ICT risk management framework reviewed and the review recorded",
+      "weight": 2,
+      "evidence": "manual",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": true,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "attestation"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_6/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#006.005"
+    },
+    {
+      "id": "dora.art8.1",
+      "act": "dora",
+      "article": "8",
+      "cite": "Art. 8(1)",
+      "title": "Business functions and their ICT assets classified and documented, reviewed at least yearly",
+      "weight": 2,
+      "evidence": "manual",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "function_assessed"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_8/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#008.001"
+    },
+    {
+      "id": "dora.art8.2",
+      "act": "dora",
+      "article": "8",
+      "cite": "Art. 8(2)",
+      "title": "Sources of ICT risk, cyber threats and vulnerabilities identified; risk scenarios reviewed at least yearly",
+      "weight": 2,
+      "evidence": "manual",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "attestation"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_8/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#008.002"
+    },
+    {
+      "id": "dora.art8.3",
+      "act": "dora",
+      "article": "8",
+      "cite": "Art. 8(3)",
+      "title": "Risk assessed upon each major change in the network and information systems or the processes",
+      "weight": 2,
+      "evidence": "manual",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "exempt",
+      "flag": "none",
+      "selector": {
+        "kind": "attestation"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_8/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#008.003"
+    },
+    {
+      "id": "dora.art8.4",
+      "act": "dora",
+      "article": "8",
+      "cite": "Art. 8(4)",
+      "title": "Links and interdependencies of the ICT assets mapped from the observed topology",
+      "weight": 2,
+      "evidence": "telemetry",
+      "window_days": 90,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "topology"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_8/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#008.004"
+    },
+    {
+      "id": "dora.art8.5",
+      "act": "dora",
+      "article": "8",
+      "cite": "Art. 8(5)",
+      "title": "Processes dependent on ICT third-party service providers identified and documented; interconnections with ICT third-party service providers that support critical or important functions identified",
+      "weight": 2,
+      "evidence": "manual",
+      "window_days": 365,
+      "scope": "critical,important",
+      "scope_basis": "house",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "attestation"
+      },
+      "help": "The external peers on the Star Map (databases, brokers and vendor APIs seen in client spans) can help you find these interconnections. A peer is a technical endpoint, not an ICT third-party service provider, and it is not counted as evidence. A verified record that cites this row is the evidence.",
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_8/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#008.005"
+    },
+    {
+      "id": "dora.art8.6",
+      "act": "dora",
+      "article": "8",
+      "cite": "Art. 8(6)",
+      "title": "Inventories of functions and assets updated periodically and upon each major change",
+      "weight": 2,
+      "evidence": "manual",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "attestation"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_8/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#008.006"
+    },
+    {
+      "id": "dora.art8.7",
+      "act": "dora",
+      "article": "8",
+      "cite": "Art. 8(7)",
+      "title": "Legacy ICT systems risk-assessed at least yearly and before and after each new connection",
+      "weight": 2,
+      "evidence": "manual",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "exempt",
+      "flag": "none",
+      "selector": {
+        "kind": "attestation"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_8/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#008.007"
+    },
+    {
+      "id": "dora.art9.1",
+      "act": "dora",
+      "article": "9",
+      "cite": "Art. 9(1)",
+      "title": "ICT systems supporting the function are continuously monitored",
+      "weight": 2,
+      "evidence": "telemetry",
+      "window_days": 90,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "telemetry"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_9/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#009.001"
+    },
+    {
+      "id": "dora.art10.1",
+      "act": "dora",
+      "article": "10",
+      "cite": "Art. 10(1)",
+      "title": "Single points of failure identified from the observed topology",
+      "weight": 2,
+      "evidence": "telemetry",
+      "window_days": 90,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "topology"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_10/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#010.001"
+    },
+    {
+      "id": "dora.art10.2",
+      "act": "dora",
+      "article": "10",
+      "cite": "Art. 10(2)",
+      "title": "Alert thresholds and criteria defined for the function",
+      "weight": 2,
+      "evidence": "telemetry",
+      "window_days": 30,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "feed",
+        "feed": "slo"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_10/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#010.002"
+    },
+    {
+      "id": "dora.art11.4",
+      "act": "dora",
+      "article": "11",
+      "cite": "Art. 11(4)",
+      "title": "Business continuity and response plans tested periodically",
+      "weight": 3,
+      "evidence": "test",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "run",
+        "kinds": [
+          "dr",
+          "chaos"
+        ]
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_11/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#011.004"
+    },
+    {
+      "id": "dora.art11.6.a",
+      "act": "dora",
+      "article": "11",
+      "cite": "Art. 11(6)(a)",
+      "title": "Continuity and recovery plans tested at least yearly",
+      "weight": 3,
+      "evidence": "test",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "run",
+        "kinds": [
+          "dr",
+          "chaos"
+        ]
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_11/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#011.006"
+    },
+    {
+      "id": "dora.art11.6.a.change",
+      "act": "dora",
+      "article": "11",
+      "cite": "Art. 11(6)(a), substantive changes",
+      "title": "Continuity and recovery plans tested after a substantive change",
+      "weight": 2,
+      "evidence": "test",
+      "window_days": 365,
+      "scope": "critical,important",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "after_change",
+        "kinds": [
+          "dr",
+          "chaos"
+        ]
+      },
+      "help": "A change is a new version of a service of the function. The house counts a new major or minor version, any change of a version that is not a semantic version, and a change recorded as substantive. A dr or chaos test after the change answers it: in the same environment, or on the new version in any environment. A change counts once its grace days are over, so the row drops only when a re-test is overdue. With no service.version in the telemetry and no recorded change, the row is unknown.",
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_11/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#011.006"
+    },
+    {
+      "id": "dora.art11.6.sub2",
+      "act": "dora",
+      "article": "11",
+      "cite": "Art. 11(6), second subparagraph",
+      "title": "Switchover between primary and redundant capacity tested yearly",
+      "weight": 5,
+      "evidence": "test",
+      "window_days": 365,
+      "scope": "critical,important",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "exempt",
+      "flag": "none",
+      "selector": {
+        "kind": "restore",
+        "kinds": [
+          "dr"
+        ]
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_11/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#011.006"
+    },
+    {
+      "id": "dora.art11.6.b",
+      "act": "dora",
+      "article": "11",
+      "cite": "Art. 11(6)(b)",
+      "title": "Crisis communication plans tested",
+      "weight": 2,
+      "evidence": "manual",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "exercise",
+        "types": [
+          "tabletop",
+          "gameday"
+        ],
+        "cited": false
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_11/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#011.006"
+    },
+    {
+      "id": "dora.art11.7",
+      "act": "dora",
+      "article": "11",
+      "cite": "Art. 11(7)",
+      "title": "Crisis management function established",
+      "weight": 2,
+      "evidence": "manual",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "exempt",
+      "flag": "none",
+      "selector": {
+        "kind": "attestation"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_11/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#011.007"
+    },
+    {
+      "id": "dora.art11.8",
+      "act": "dora",
+      "article": "11",
+      "cite": "Art. 11(8)",
+      "title": "Records of activities kept during disruption events",
+      "weight": 1,
+      "evidence": "incident",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "feed",
+        "feed": "incident"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_11/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#011.008"
+    },
+    {
+      "id": "dora.art11.9",
+      "act": "dora",
+      "article": "11",
+      "cite": "Art. 11(9)",
+      "title": "Central securities depository: continuity test records provided to the authority",
+      "weight": 2,
+      "evidence": "manual",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "any",
+      "flag": "csd",
+      "selector": {
+        "kind": "attestation"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_11/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#011.009"
+    },
+    {
+      "id": "dora.art12.1",
+      "act": "dora",
+      "article": "12",
+      "cite": "Art. 12(1)",
+      "title": "Backup policies and restoration procedures documented",
+      "weight": 2,
+      "evidence": "manual",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "attestation"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_12/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#012.001"
+    },
+    {
+      "id": "dora.art12.2",
+      "act": "dora",
+      "article": "12",
+      "cite": "Art. 12(2)",
+      "title": "Backup and restoration procedures tested periodically",
+      "weight": 3,
+      "evidence": "test",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "restore",
+        "kinds": [
+          "dr"
+        ]
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_12/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#012.002"
+    },
+    {
+      "id": "dora.art12.3",
+      "act": "dora",
+      "article": "12",
+      "cite": "Art. 12(3)",
+      "title": "Restoration uses segregated systems",
+      "weight": 2,
+      "evidence": "manual",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "attestation"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_12/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#012.003"
+    },
+    {
+      "id": "dora.art12.3.sub2",
+      "act": "dora",
+      "article": "12",
+      "cite": "Art. 12(3), second subparagraph",
+      "title": "Central counterparty: recovery plans enable recovery of all transactions",
+      "weight": 2,
+      "evidence": "manual",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "any",
+      "flag": "ccp",
+      "selector": {
+        "kind": "attestation"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_12/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#012.003"
+    },
+    {
+      "id": "dora.art12.4",
+      "act": "dora",
+      "article": "12",
+      "cite": "Art. 12(4)",
+      "title": "Redundant ICT capacity exercised",
+      "weight": 2,
+      "evidence": "test",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "exempt",
+      "flag": "none",
+      "selector": {
+        "kind": "run",
+        "kinds": [
+          "dr",
+          "chaos"
+        ]
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_12/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#012.004"
+    },
+    {
+      "id": "dora.art12.5",
+      "act": "dora",
+      "article": "12",
+      "cite": "Art. 12(5)",
+      "title": "Central securities depository: secondary processing site maintained",
+      "weight": 2,
+      "evidence": "manual",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "any",
+      "flag": "csd",
+      "selector": {
+        "kind": "attestation"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_12/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#012.005"
+    },
+    {
+      "id": "dora.art12.6",
+      "act": "dora",
+      "article": "12",
+      "cite": "Art. 12(6)",
+      "title": "Recovery time and recovery point objectives declared and met",
+      "weight": 5,
+      "evidence": "test",
+      "window_days": 365,
+      "scope": "critical,important",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "recovery_met"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_12/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#012.006"
+    },
+    {
+      "id": "dora.art12.7",
+      "act": "dora",
+      "article": "12",
+      "cite": "Art. 12(7)",
+      "title": "Recovered data checked against its recovery point",
+      "weight": 3,
+      "evidence": "test",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "recovery_point"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_12/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#012.007"
+    },
+    {
+      "id": "dora.art13.3",
+      "act": "dora",
+      "article": "13",
+      "cite": "Art. 13(3)",
+      "title": "Lessons from incidents and threat-led tests fed into the risk assessment",
+      "weight": 2,
+      "evidence": "incident",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "feed",
+        "feed": "incident"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_13/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#013.003"
+    },
+    {
+      "id": "dora.art13.5",
+      "act": "dora",
+      "article": "13",
+      "cite": "Art. 13(5)",
+      "title": "Yearly report to the management body",
+      "weight": 2,
+      "evidence": "manual",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "attestation"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_13/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#013.005"
+    },
+    {
+      "id": "rts1774.art9",
+      "act": "rts1774",
+      "article": "rts1774",
+      "cite": "RTS 2024/1774 Art. 9",
+      "title": "Capacity and performance of the ICT systems tested under load",
+      "weight": 2,
+      "evidence": "test",
+      "window_days": 90,
+      "scope": "critical,important",
+      "scope_basis": "house",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "load"
+      },
+      "help": "A run of any kind counts when its load ran its whole plan and an objective on latency, throughput or capacity was judged met or breached. A load that was cut short or aborted, or whose objectives were all inconclusive, is no evidence. The procedures that Art. 9 asks for, and its care for slow or resource-intensive systems in paragraph 2, are not seen from a run.",
+      "article_eli": "https://eur-lex.europa.eu/eli/reg_del/2024/1774/art_9/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32024R1774#art_9"
+    },
+    {
+      "id": "rts1774.art17.2",
+      "act": "rts1774",
+      "article": "rts1774",
+      "cite": "RTS 2024/1774 Art. 17(2)",
+      "title": "Central counterparty or securities depository: systems tested under stress after a significant change",
+      "weight": 2,
+      "evidence": "test",
+      "window_days": 365,
+      "scope": "critical,important",
+      "scope_basis": "house",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "any",
+      "flag": "csd_or_ccp",
+      "selector": {
+        "kind": "after_change",
+        "kinds": [
+          "performance",
+          "chaos"
+        ]
+      },
+      "help": "A change counts as for the row of Art. 11(6)(a) on substantive changes. A performance or chaos test after the change answers it: in the same environment, or on the new version in any environment. Tumult sees the load and the faults a run puts on the systems, not whether they match the stressed conditions the entity plans for.",
+      "article_eli": "https://eur-lex.europa.eu/eli/reg_del/2024/1774/art_17/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32024R1774#017.002"
+    },
+    {
+      "id": "rts1774.art25",
+      "act": "rts1774",
+      "article": "rts1774",
+      "cite": "RTS 2024/1774 Art. 25",
+      "title": "Continuity plan tests cover the required scenarios and content",
+      "weight": 2,
+      "evidence": "manual",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "exercise",
+        "types": [
+          "drill",
+          "failover",
+          "gameday",
+          "tabletop"
+        ],
+        "cited": true
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg_del/2024/1774/art_25/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32024R1774#art_25"
+    },
+    {
+      "id": "rts1774.art26",
+      "act": "rts1774",
+      "article": "rts1774",
+      "cite": "RTS 2024/1774 Art. 26",
+      "title": "Response and recovery plans tested against each scenario of Art. 26(2)",
+      "weight": 2,
+      "evidence": "test",
+      "window_days": 365,
+      "scope": "critical,important",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "scenarios"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg_del/2024/1774/art_26/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32024R1774#art_26"
+    },
+    {
+      "id": "dora.art16.1.a",
+      "act": "dora",
+      "article": "16",
+      "cite": "Art. 16(1)(a)",
+      "title": "Sound and documented ICT risk management framework in place",
+      "weight": 2,
+      "evidence": "manual",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "simplified",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "attestation"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_16/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#016.001"
+    },
+    {
+      "id": "dora.art16.1.f",
+      "act": "dora",
+      "article": "16",
+      "cite": "Art. 16(1)(f)",
+      "title": "Continuity ensured through backup and restoration measures",
+      "weight": 3,
+      "evidence": "test",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "simplified",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "restore",
+        "kinds": [
+          "dr"
+        ]
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_16/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#016.001"
+    },
+    {
+      "id": "dora.art16.1.g",
+      "act": "dora",
+      "article": "16",
+      "cite": "Art. 16(1)(g)",
+      "title": "Plans and controls tested regularly",
+      "weight": 3,
+      "evidence": "test",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "simplified",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "run",
+        "kinds": []
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_16/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#016.001"
+    },
+    {
+      "id": "dora.art16.1.h",
+      "act": "dora",
+      "article": "16",
+      "cite": "Art. 16(1)(h)",
+      "title": "Lessons from tests and incidents fed into the ICT risk assessment and into training",
+      "weight": 1,
+      "evidence": "manual",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "simplified",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "attestation"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_16/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#016.001"
+    },
+    {
+      "id": "dora.art16.2",
+      "act": "dora",
+      "article": "16",
+      "cite": "Art. 16(2)",
+      "title": "Simplified framework reviewed and the review recorded",
+      "weight": 2,
+      "evidence": "manual",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "simplified",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "attestation"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_16/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#016.002"
+    },
+    {
+      "id": "rts1774.art39",
+      "act": "rts1774",
+      "article": "rts1774",
+      "cite": "RTS 2024/1774 Art. 39",
+      "title": "Continuity plan tested against a cyber attack and a restore from backups",
+      "weight": 2,
+      "evidence": "test",
+      "window_days": 365,
+      "scope": "critical,important",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "simplified",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "scenarios"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg_del/2024/1774/art_39/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32024R1774#art_39"
+    },
+    {
+      "id": "rts1774.art40",
+      "act": "rts1774",
+      "article": "rts1774",
+      "cite": "RTS 2024/1774 Art. 40",
+      "title": "Backup and restore procedures tested at least once every year",
+      "weight": 5,
+      "evidence": "test",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "simplified",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "restore",
+        "kinds": [
+          "dr"
+        ]
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg_del/2024/1774/art_40/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32024R1774#art_40"
+    },
+    {
+      "id": "dora.art17.3.a",
+      "act": "dora",
+      "article": "17",
+      "cite": "Art. 17(3)(a)",
+      "title": "Early warning indicators in place",
+      "weight": 2,
+      "evidence": "telemetry",
+      "window_days": 30,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "any",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "feed",
+        "feed": "slo"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_17/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#017.003"
+    },
+    {
+      "id": "dora.art18.1",
+      "act": "dora",
+      "article": "18",
+      "cite": "Art. 18(1)",
+      "title": "ICT-related incidents classified",
+      "weight": 2,
+      "evidence": "incident",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "any",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "feed",
+        "feed": "incident"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_18/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#018.001"
+    },
+    {
+      "id": "dora.art19.4.a",
+      "act": "dora",
+      "article": "19",
+      "cite": "Art. 19(4)(a)",
+      "title": "Initial notification of a major incident submitted",
+      "weight": 2,
+      "evidence": "incident",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "any",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "feed",
+        "feed": "incident"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_19/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#019.004"
+    },
+    {
+      "id": "dora.art19.4.b",
+      "act": "dora",
+      "article": "19",
+      "cite": "Art. 19(4)(b)",
+      "title": "Intermediate report of a major incident submitted",
+      "weight": 2,
+      "evidence": "incident",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "any",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "feed",
+        "feed": "incident"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_19/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#019.004"
+    },
+    {
+      "id": "dora.art19.4.c",
+      "act": "dora",
+      "article": "19",
+      "cite": "Art. 19(4)(c)",
+      "title": "Final report of a major incident submitted",
+      "weight": 2,
+      "evidence": "incident",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "any",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "feed",
+        "feed": "incident"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_19/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#019.004"
+    },
+    {
+      "id": "dora.art24.1",
+      "act": "dora",
+      "article": "24",
+      "cite": "Art. 24(1)",
+      "title": "Testing programme declared for the function",
+      "weight": 2,
+      "evidence": "test",
+      "window_days": 365,
+      "scope": "critical,important",
+      "scope_basis": "house",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "any",
+      "micro": "exempt",
+      "flag": "none",
+      "selector": {
+        "kind": "programme"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_24/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#024.001"
+    },
+    {
+      "id": "dora.art24.3",
+      "act": "dora",
+      "article": "24",
+      "cite": "Art. 24(3)",
+      "title": "Criticality assessed, so testing follows a risk-based approach",
+      "weight": 2,
+      "evidence": "test",
+      "window_days": 365,
+      "scope": "critical,important",
+      "scope_basis": "house",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "any",
+      "micro": "exempt",
+      "flag": "none",
+      "selector": {
+        "kind": "function_assessed"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_24/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#024.003"
+    },
+    {
+      "id": "dora.art24.4",
+      "act": "dora",
+      "article": "24",
+      "cite": "Art. 24(4)",
+      "title": "Tests undertaken by independent parties",
+      "weight": 2,
+      "evidence": "manual",
+      "window_days": 365,
+      "scope": "critical,important",
+      "scope_basis": "house",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "any",
+      "micro": "exempt",
+      "flag": "none",
+      "selector": {
+        "kind": "attestation"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_24/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#024.004"
+    },
+    {
+      "id": "dora.art24.5",
+      "act": "dora",
+      "article": "24",
+      "cite": "Art. 24(5)",
+      "title": "Issues revealed by tests remediated and re-tested",
+      "weight": 2,
+      "evidence": "test",
+      "window_days": 365,
+      "scope": "critical,important",
+      "scope_basis": "house",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "any",
+      "micro": "exempt",
+      "flag": "none",
+      "selector": {
+        "kind": "remediation"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_24/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#024.005"
+    },
+    {
+      "id": "dora.art24.6",
+      "act": "dora",
+      "article": "24",
+      "cite": "Art. 24(6)",
+      "title": "Systems supporting critical or important functions tested at least yearly",
+      "weight": 5,
+      "evidence": "test",
+      "window_days": 365,
+      "scope": "critical,important",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "any",
+      "micro": "exempt",
+      "flag": "none",
+      "selector": {
+        "kind": "run",
+        "kinds": []
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_24/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#024.006"
+    },
+    {
+      "id": "dora.art25.1",
+      "act": "dora",
+      "article": "25",
+      "cite": "Art. 25(1)",
+      "title": "Testing programme spans more than one kind of test",
+      "weight": 2,
+      "evidence": "test",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "any",
+      "micro": "exempt",
+      "flag": "none",
+      "selector": {
+        "kind": "disciplines",
+        "min": 2
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_25/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#025.001"
+    },
+    {
+      "id": "dora.art25.2",
+      "act": "dora",
+      "article": "25",
+      "cite": "Art. 25(2)",
+      "title": "Central securities depository or counterparty: vulnerability assessment before deployment",
+      "weight": 3,
+      "evidence": "test",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "any",
+      "micro": "any",
+      "flag": "csd_or_ccp",
+      "selector": {
+        "kind": "run",
+        "kinds": [
+          "security"
+        ]
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_25/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#025.002"
+    },
+    {
+      "id": "dora.art25.3",
+      "act": "dora",
+      "article": "25",
+      "cite": "Art. 25(3)",
+      "title": "Microenterprise: planned tests executed within their planned interval",
+      "weight": 5,
+      "evidence": "test",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "any",
+      "micro": "only",
+      "flag": "none",
+      "selector": {
+        "kind": "plan_executed"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_25/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#025.003"
+    },
+    {
+      "id": "dora.art26.1",
+      "act": "dora",
+      "article": "26",
+      "cite": "Art. 26(1)",
+      "title": "Threat-led penetration test carried out at least every three years",
+      "weight": 5,
+      "evidence": "manual",
+      "window_days": 1095,
+      "scope": "critical,important",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "exempt",
+      "flag": "tlpt_designated",
+      "selector": {
+        "kind": "exercise",
+        "types": [
+          "tlpt"
+        ],
+        "cited": false
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_26/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#026.001"
+    },
+    {
+      "id": "dora.art28.2",
+      "act": "dora",
+      "article": "28",
+      "cite": "Art. 28(2)",
+      "title": "Strategy on ICT third-party risk adopted and reviewed",
+      "weight": 2,
+      "evidence": "manual",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "full",
+      "micro": "exempt",
+      "flag": "none",
+      "selector": {
+        "kind": "attestation"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_28/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#028.002"
+    },
+    {
+      "id": "dora.art28.3",
+      "act": "dora",
+      "article": "28",
+      "cite": "Art. 28(3)",
+      "title": "Register of information exported and reconciled",
+      "weight": 2,
+      "evidence": "manual",
+      "window_days": 365,
+      "scope": "all",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "any",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "feed",
+        "feed": "register"
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_28/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#028.003"
+    },
+    {
+      "id": "dora.art28.8",
+      "act": "dora",
+      "article": "28",
+      "cite": "Art. 28(8)",
+      "title": "Exit plan tested",
+      "weight": 2,
+      "evidence": "manual",
+      "window_days": 365,
+      "scope": "critical,important",
+      "scope_basis": "regulation",
+      "micro_periodic": false,
+      "strength": "direct",
+      "profiles": "any",
+      "micro": "any",
+      "flag": "none",
+      "selector": {
+        "kind": "exercise",
+        "types": [
+          "drill",
+          "failover",
+          "gameday",
+          "tabletop"
+        ],
+        "cited": true
+      },
+      "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_28/oj",
+      "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#028.008"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "cyber_attack",
+      "title": "A cyber attack",
+      "cite": "Art. 26(2)(a); Art. 39(1)",
+      "rows": [
+        "rts1774.art26",
+        "rts1774.art39"
+      ],
+      "micro_exempt": false
+    },
+    {
+      "id": "switchover",
+      "title": "Switchover from the primary ICT infrastructure to the redundant capacity",
+      "cite": "Art. 25(2)(c); Art. 26(2)(a)",
+      "rows": [
+        "rts1774.art26"
+      ],
+      "micro_exempt": true
+    },
+    {
+      "id": "backup_restore",
+      "title": "Restore from backups",
+      "cite": "Art. 25(2)(c); Art. 26(2)(a); Art. 39(2)(g); Art. 40(1)",
+      "rows": [
+        "rts1774.art26",
+        "rts1774.art39"
+      ],
+      "micro_exempt": true
+    },
+    {
+      "id": "redundant_facility",
+      "title": "Switchover to redundant facilities",
+      "cite": "Art. 25(2)(c); Art. 26(2)(a)",
+      "rows": [
+        "rts1774.art26"
+      ],
+      "micro_exempt": true
+    },
+    {
+      "id": "function_degraded",
+      "title": "A critical or important function degrades to an unacceptable level or fails",
+      "cite": "Art. 26(2)(b)",
+      "rows": [
+        "rts1774.art26"
+      ],
+      "micro_exempt": false
+    },
+    {
+      "id": "third_party_failure",
+      "title": "An ICT third-party service provider fails or becomes insolvent",
+      "cite": "Art. 25(2)(b); Art. 26(2)(b); Art. 26(4)",
+      "rows": [
+        "rts1774.art26"
+      ],
+      "micro_exempt": false
+    },
+    {
+      "id": "premises_loss",
+      "title": "Partial or total failure of premises: offices, business premises or data centres",
+      "cite": "Art. 26(2)(c)",
+      "rows": [
+        "rts1774.art26"
+      ],
+      "micro_exempt": false
+    },
+    {
+      "id": "ict_asset_failure",
+      "title": "Substantial failure of ICT assets or of the communication infrastructure",
+      "cite": "Art. 26(2)(d)",
+      "rows": [
+        "rts1774.art26"
+      ],
+      "micro_exempt": false
+    },
+    {
+      "id": "staff_unavailable",
+      "title": "A critical number of staff, or the staff who keep operations going, not available",
+      "cite": "Art. 26(2)(e)",
+      "rows": [
+        "rts1774.art26"
+      ],
+      "micro_exempt": false
+    },
+    {
+      "id": "physical_event",
+      "title": "Climate or environment events, natural disasters, pandemics or physical attacks",
+      "cite": "Art. 26(2)(f)",
+      "rows": [
+        "rts1774.art26"
+      ],
+      "micro_exempt": false
+    },
+    {
+      "id": "insider_attack",
+      "title": "An insider attack",
+      "cite": "Art. 26(2)(g)",
+      "rows": [
+        "rts1774.art26"
+      ],
+      "micro_exempt": false
+    },
+    {
+      "id": "political_instability",
+      "title": "Political or social instability, also where a provider is or where data is kept",
+      "cite": "Art. 26(2)(h); Art. 25(2)(b)",
+      "rows": [
+        "rts1774.art26"
+      ],
+      "micro_exempt": false
+    },
+    {
+      "id": "power_outage",
+      "title": "A widespread power outage",
+      "cite": "Art. 26(2)(i)",
+      "rows": [
+        "rts1774.art26"
+      ],
+      "micro_exempt": false
+    }
+  ],
+  "test_types": [
+    {
+      "id": "vulnerability_scans",
+      "title": "Vulnerability assessments and scans",
+      "run_kinds": [
+        "security"
+      ],
+      "exercise_types": []
+    },
+    {
+      "id": "open_source_analysis",
+      "title": "Open source analyses",
+      "run_kinds": [],
+      "exercise_types": []
+    },
+    {
+      "id": "network_security",
+      "title": "Network security assessments",
+      "run_kinds": [],
+      "exercise_types": []
+    },
+    {
+      "id": "gap_analysis",
+      "title": "Gap analyses",
+      "run_kinds": [],
+      "exercise_types": []
+    },
+    {
+      "id": "physical_security",
+      "title": "Physical security reviews",
+      "run_kinds": [],
+      "exercise_types": []
+    },
+    {
+      "id": "questionnaires_scanning",
+      "title": "Questionnaires and scanning software solutions",
+      "run_kinds": [],
+      "exercise_types": []
+    },
+    {
+      "id": "source_code_review",
+      "title": "Source code reviews where feasible",
+      "run_kinds": [],
+      "exercise_types": []
+    },
+    {
+      "id": "scenario_based",
+      "title": "Scenario-based tests",
+      "run_kinds": [
+        "chaos",
+        "dr"
+      ],
+      "exercise_types": [
+        "failover",
+        "drill",
+        "restore",
+        "backup",
+        "gameday",
+        "tabletop"
+      ]
+    },
+    {
+      "id": "compatibility",
+      "title": "Compatibility testing",
+      "run_kinds": [],
+      "exercise_types": []
+    },
+    {
+      "id": "performance",
+      "title": "Performance testing",
+      "run_kinds": [
+        "performance",
+        "robustness"
+      ],
+      "exercise_types": []
+    },
+    {
+      "id": "end_to_end",
+      "title": "End-to-end testing",
+      "run_kinds": [],
+      "exercise_types": []
+    },
+    {
+      "id": "penetration",
+      "title": "Penetration testing",
+      "run_kinds": [],
+      "exercise_types": [
+        "pentest",
+        "tlpt"
+      ]
+    }
+  ],
+  "old_ids": [
+    {
+      "old": "dora.art10.1.spof",
+      "id": "dora.art10.1"
+    },
+    {
+      "old": "dora.art11.6a",
+      "id": "dora.art11.6.a"
+    },
+    {
+      "old": "dora.art11.6b",
+      "id": "dora.art11.6.b"
+    },
+    {
+      "old": "dora.art11.6.switchover",
+      "id": "dora.art11.6.sub2"
+    },
+    {
+      "old": "dora.art11.6",
+      "id": "dora.art11.6.sub2"
+    },
+    {
+      "old": "dora.art12.3.ccp",
+      "id": "dora.art12.3.sub2"
+    }
+  ]
+}

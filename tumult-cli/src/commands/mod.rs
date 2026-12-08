@@ -10,6 +10,7 @@ mod change;
 mod chaosgraph;
 mod compliance;
 mod daemon_client;
+mod dora;
 mod events;
 mod gameday;
 mod gate;
@@ -26,6 +27,7 @@ mod recommend;
 mod report;
 mod roi;
 mod run;
+mod slo;
 mod store;
 mod summary;
 mod target_version;
@@ -51,6 +53,7 @@ pub use perf::{cmd_perf, exit_code_of, PerfArgs, PerfFailOn};
 pub use recommend::{cmd_agents, cmd_recommend, AgentArgs};
 pub use report::cmd_report;
 pub use run::{cmd_run, cmd_run_with_baseline_mode, NotCompleted, NotStored};
+pub use slo::{cmd_slo_check, cmd_slo_suggest, SloCheckFailed};
 pub use store::{
     cmd_import, cmd_store_backup, cmd_store_export, cmd_store_import_legacy, cmd_store_migrate,
     cmd_store_path, cmd_store_purge, cmd_store_restore, cmd_store_stats,
@@ -73,11 +76,14 @@ pub use chaosgraph::{
     cmd_chaosgraph_coverage_gaps, cmd_chaosgraph_neighbors, cmd_chaosgraph_query,
 };
 pub use compliance::cmd_compliance;
+pub use dora::{
+    cmd_dora_export_catalog, cmd_dora_export_oscal, cmd_dora_export_results, ResultsQuery,
+};
 pub use init::cmd_init;
 pub use mcp::{cmd_mcp_serve, Transport as McpTransportKind};
 pub use new::{cmd_new, cmd_templates};
 pub use org::cmd_org_check;
-pub use roi::cmd_roi_export;
+pub use roi::{cmd_roi_export, cmd_roi_import};
 pub use topology::{
     cmd_topology_discover_k8s, cmd_topology_import, cmd_topology_lineage, cmd_topology_map,
     cmd_topology_recommend, cmd_topology_suggest, SuggestRange,

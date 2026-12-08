@@ -70,6 +70,7 @@ fn objective(id: &str, kind: NfrKind, metric: &str, threshold: f64) -> NfrObject
         window_s: None,
         criticality: NfrCriticality::Major,
         description: None,
+        slo: None,
     }
 }
 

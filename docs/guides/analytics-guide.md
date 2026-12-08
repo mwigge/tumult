@@ -69,7 +69,8 @@ FROM experiments;
 | Table | One row per |
 |---|---|
 | `experiments` | run: title, `status`, times, `duration_ms`, hypothesis before and after, `test_kind`, `target_version`, the RTO and RPO targets and measures. What the probes saw: `impact_observed`, `outage_started_at_ns`, `recovered_at_ns`, and `mttr_s`, the time to recovery |
-| `nfr_verdicts` | objective of a run: its target, what was observed and `state`. `recovered` says whether the run recovered (the RTO only), `reason` why the verdict is what it is, such as `no outage observed` |
+| `nfr_verdicts` | objective of a run: its target, what was observed and `state`. `recovered` says whether the run recovered (the RTO only), `reason` why the verdict is what it is, such as `no outage observed`, and `slo_id` the SLO the objective names |
+| `run_slo_impacts` | SLO a run named: `bad_events`, `budget_burned`, `downtime_seen_s`, `projected_downtime_s` and the RTS 2024/1772 reading in `rts_json`. See [SLIs and SLOs](slis-and-slos.md#what-the-run-cost-the-slo) |
 | `run_roots` | run: its root span, or the same columns from the journal of a run that sent no trace. Then `recovery_time_s` is the time to recovery of the journal |
 | `dr_tests` | DR test: a run of kind `dr`, or a manual DR record. See [DR tests](#dr-tests) |
 | `activity_results` | step of a run: `name`, `activity_type`, `status`, `phase`, `duration_ms`, `output`, `error` |
