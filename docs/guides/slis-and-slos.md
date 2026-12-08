@@ -196,7 +196,7 @@ how long the lake keeps the spans.
 ```mermaid
 flowchart LR
     accTitle: How a day of an SLO is counted
-    accDescr: The daemon reads the spans or the histogram of the service for one UTC day on a read-only connection. It counts the valid events and the good ones, and the writer stores the day once. The window of the SLO adds up its days, and the evaluation gives the attainment, the budget left and the burn rates.
+    accDescr: The daemon reads the spans or the histogram of the service for each UTC day of the window on a read-only connection. It counts the valid events and the good ones, and the writer stores a day the lake does not hold, or a day that now has more valid events. The window of the SLO adds up its days, and the evaluation gives the attainment, the budget left and the burn rates.
     telemetry[Spans or histogram of the service] --> count[Count one UTC day]
     count --> day[(One row a day in slo_daily)]
     day --> window[The window adds up its days]
@@ -211,12 +211,19 @@ flowchart LR
 | Environment | With `environment` in the file, only the events of that environment count |
 | Good, availability | The span status is not an error, and the HTTP status code, when there is one, is below `http_status_below` |
 | Good, latency | The span took at most `threshold_ms`. For a histogram, the requests of each bucket whose upper bound is at most the threshold. The bounds are in seconds, as OpenTelemetry measures durations |
-| When | At start, for each day of the window the lake does not hold yet, and then 10 minutes after each UTC midnight, so late spans are in. A save or a decision in Krönika that adds a version counts its window at once |
+| When | At start, 10 minutes after each UTC midnight, so late spans are in, and once an hour. Each pass counts every day of the window. A save or a decision in Krönika that adds a version counts its window at once |
 | Which SLOs | The newest version of each SLO, a draft or active. A retired SLO is no longer counted |
 
-A day is kept once for each version of an SLO. A second count of the same
-day changes nothing. A new version counts its window again from the spans
-still in the lake. A day without events is kept as 0 of 0.
+The lake keeps one row a day for each version of an SLO. A day without
+events is kept as 0 of 0. A new version counts its window again from the
+spans still in the lake.
+
+Telemetry can come late: a collector sends a backlog, you import old
+spans, or you save an SLO before its service sends telemetry. Each pass
+counts the days of the window again. A day that now has more valid events
+than the lake holds takes the new count, within the hour. A count with the
+same or fewer valid events changes nothing, so a day keeps its events when
+its spans are gone. You never need to recount by hand.
 
 ## How attainment and burn are computed
 
@@ -264,10 +271,16 @@ method of this guide in five steps:
    the user journey, and the two alerts this guide teaches: a page and a
    ticket.
 5. **Name and review.** Give the SLO an id and a name, then **Check the
-   SLO**. The page shows the file, or the rule the SLO breaks. **Save as
-   draft** saves the file as it stands at the check.
+   SLO**. The page shows the file, or the rule the SLO breaks. When the
+   lake keeps an SLO of the same id, the check says so: a save adds a new
+   draft version of it. **Save as draft** saves the file as it stands at
+   the check.
 
 ![The new SLO page, with a proposal picked and the file checked](../images/3.0/screenshots/slos-new.png)
+
+To change a saved SLO, choose **Edit** on its page. The flow opens with
+the fields of the SLO, and a save adds a new draft version. To use a
+retired SLO again, choose **Bring back as draft** on its page.
 
 ### The SLO file
 
@@ -285,7 +298,7 @@ sli:
   kind: availability        # availability or latency
   source: spans             # spans or metric
   metric: http.server.request.duration  # with source: metric only
-  operations: [GET /orders] # none means every entry operation
+  operations: [/orders]     # the http.route, else the span name; none means every entry operation
   good:
     http_status_below: 500  # availability; latency takes threshold_ms
 objective:
@@ -298,6 +311,30 @@ alerting:
     short: 5m
     burn_rate: 14.4         # at most 1 / (1 - target)
 ```
+
+An operation is the `http.route` of a span, such as `/orders`, and not
+the method with it. A span without a route counts by its name, such as
+`GET /orders`. So `GET` and `POST` of one route share one operation, and an
+SLO of that route counts both. The proposals of the New SLO page show the
+operations of the telemetry as Tumult reads them. When the operations of
+an SLO match no event of its window, its page says so.
+
+### Export and import OpenSLO
+
+[OpenSLO](https://github.com/OpenSLO/OpenSLO) is a file format for SLOs.
+`tumult slo export` writes an SLO file as one OpenSLO v1 document, and
+`tumult slo import` reads one back as an SLO file:
+
+```bash
+tumult slo export orders.slo.yaml --openslo --out orders.openslo.yaml
+tumult slo import orders.openslo.yaml --openslo --out orders.slo.yaml
+```
+
+The document has a `ratioMetric` indicator of type `Tumult`. The parts
+OpenSLO has no field for (environment, function, journey, criticality and
+alerts) are annotations under `tumult.rs/`. An import reads that subset
+and nothing more: it refuses any other part, and names it. Neither command
+opens the lake or asks the daemon.
 
 ### Activate an SLO
 
@@ -338,9 +375,13 @@ The page of one SLO adds:
 - the good and valid events of each day of the window;
 - its alerts. On daily counts an alert whose short window is under a day
   cannot be read, and the page says so;
-- the file, and every version with who saved it and when.
+- the file, and every version with who saved it and when;
+- a warning when the SLO names operations and no event of its window has
+  one of them, with the entry spans the service sent with other
+  operations.
 
-An approver activates or retires the SLO on its page.
+An approver activates or retires the SLO on its page. An operator edits
+it, or brings a retired SLO back as a draft.
 
 ![The page of one SLO: its numbers, its days, its alerts and its versions](../images/3.0/screenshots/slo-detail.png)
 
