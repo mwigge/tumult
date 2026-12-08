@@ -1136,11 +1136,12 @@ impl Loader<'_> {
     }
 
     /// `facts` with the register of information of the legal entity
-    /// `lei`: the newest register it imported by the as-of time
-    /// ([`reconcile::in_force`]) connects the register feed. Tumult
-    /// reconciles that register with the peers it sees on each read, from
-    /// the time it was imported, whatever the reconciliation finds: a peer
-    /// the register does not cover is a risk, not a fault of the feed.
+    /// `lei`: the register in force at the as-of time
+    /// ([`reconcile::in_force`]), the one the reconciliation reads,
+    /// connects the register feed. Tumult reconciles that register with
+    /// the peers it sees on each read, from the time it was last sent,
+    /// whatever the reconciliation finds: a peer the register does not
+    /// cover is a risk, not a fault of the feed.
     fn connect_register(&self, lei: &str, facts: &mut Facts) -> Result<(), LoadError> {
         let imports = self.reader.roi_imports(Some(lei)).map_err(store)?;
         let in_force = reconcile::in_force(imports, self.request.as_of_ns);

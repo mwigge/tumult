@@ -18,8 +18,8 @@
 //! `*` matches any run of characters. Tumult never matches a peer to a
 //! provider by a name or a domain alone.
 //!
-//! [`reconcile`] takes the register in force for one legal entity, its
-//! newest import, and each peer that an active function of the entity
+//! [`reconcile`] takes the register in force for one legal entity
+//! ([`in_force`]) and each peer that an active function of the entity
 //! reaches in at most four calls. It gives each peer its [`Cover`]:
 //!
 //! - `provider`: the binding names a provider for the peer, and `B_05.01`
@@ -135,7 +135,8 @@ pub struct Reconciliation {
     pub import_id: String,
     /// The reference date the register names.
     pub ref_date: Option<NaiveDate>,
-    /// When the register was imported: when Tumult first reconciled it.
+    /// When the register was last sent by the as-of time: Tumult
+    /// reconciles it from then.
     pub imported_at_ns: i64,
     /// Each peer, by name.
     pub peers: Vec<PeerCover>,
@@ -225,13 +226,17 @@ fn cover(peer: &str, binding: &Binding, listed: &BTreeMap<&str, Option<&str>>) -
 }
 
 /// The register in force at `as_of_ns`, of the imports `imports` of one
-/// legal entity: the newest import made by then.
+/// legal entity, each time a file was sent: of those sent by then, the one
+/// that holds `B_05.01`, then the one of the latest reference date, then
+/// the one sent last. A table file has no reference date, so a package
+/// with `B_05.01` stays in force over it. A file sent again counts from
+/// the time it was sent again.
 #[must_use]
 pub fn in_force(imports: Vec<StoredRoiImport>, as_of_ns: i64) -> Option<StoredRoiImport> {
     imports
         .into_iter()
         .filter(|i| i.import.imported_at_ns <= as_of_ns)
-        .max_by_key(|i| i.import.imported_at_ns)
+        .max_by_key(|i| (i.counts.providers > 0, i.ref_date, i.import.imported_at_ns))
 }
 
 /// Whether the pattern `pattern` names the peer `peer`.
@@ -488,20 +493,77 @@ mod tests {
         );
     }
 
+    /// The import `id` as it was sent at `at`: of the reference date
+    /// `ref_date`, with `providers` rows of `B_05.01`.
+    fn sent(id: &str, at: i64, ref_date: Option<&str>, providers: u64) -> StoredRoiImport {
+        let mut import = filed();
+        import.import.import_id = id.into();
+        import.import.imported_at_ns = at;
+        import.ref_date = ref_date.map(|day| NaiveDate::parse_from_str(day, "%Y-%m-%d").unwrap());
+        import.counts.providers = providers;
+        import
+    }
+
+    fn id(found: Option<StoredRoiImport>) -> Option<String> {
+        found.map(|i| i.import.import_id)
+    }
+
+    /// A table file of B_06.01 alone lists no provider. It does not take
+    /// the place of the package the entity filed.
     #[test]
-    fn the_register_in_force_is_the_newest_import_made_by_then() {
-        let made = |id: &str, at: i64| {
-            let mut import = filed();
-            import.import.import_id = id.into();
-            import.import.imported_at_ns = at;
-            import
+    fn an_import_with_b_05_01_stays_in_force_over_a_later_one_without_it() {
+        let package_then_table = vec![
+            sent("package", 10, Some("2026-12-31"), 2),
+            sent("table", 20, None, 0),
+        ];
+        let providers_then_bare = vec![
+            sent("providers", 10, None, 1),
+            sent("bare", 20, Some("2026-12-31"), 0),
+        ];
+
+        assert_eq!(id(in_force(package_then_table, 30)), Some("package".into()));
+        assert_eq!(
+            id(in_force(providers_then_bare, 30)),
+            Some("providers".into())
+        );
+    }
+
+    #[test]
+    fn the_register_of_the_latest_reference_date_is_in_force_whenever_it_was_sent() {
+        let imports = vec![
+            sent("2026", 10, Some("2026-12-31"), 2),
+            sent("2025", 20, Some("2025-12-31"), 2),
+            sent("table", 30, None, 2),
+        ];
+
+        assert_eq!(id(in_force(imports, 40)), Some("2026".into()));
+    }
+
+    /// A register sent again counts from the time it was sent again, so it
+    /// is in force again over another of the same reference date.
+    #[test]
+    fn a_register_sent_again_is_in_force_again() {
+        let imports = || {
+            vec![
+                sent("first", 10, Some("2026-12-31"), 2),
+                sent("fixed", 20, Some("2026-12-31"), 2),
+                sent("first", 30, Some("2026-12-31"), 2),
+            ]
         };
-        let imports = || vec![made("old", 10), made("new", 20), made("later", 30)];
-        let id = |found: Option<StoredRoiImport>| found.map(|i| i.import.import_id);
+
+        assert_eq!(id(in_force(imports(), 25)), Some("fixed".into()));
+        let again = in_force(imports(), 40).unwrap();
+        assert_eq!(again.import.import_id, "first");
+        assert_eq!(again.import.imported_at_ns, 30);
+    }
+
+    #[test]
+    fn of_imports_alike_the_newest_made_by_then_is_in_force() {
+        let imports = || vec![sent("old", 10, None, 0), sent("new", 20, None, 0)];
 
         assert_eq!(id(in_force(imports(), 25)), Some("new".into()));
         assert_eq!(id(in_force(imports(), 20)), Some("new".into()));
-        assert_eq!(id(in_force(imports(), 30)), Some("later".into()));
+        assert_eq!(id(in_force(imports(), 15)), Some("old".into()));
         assert_eq!(id(in_force(imports(), 9)), None);
         assert_eq!(id(in_force(Vec::new(), 30)), None);
     }
