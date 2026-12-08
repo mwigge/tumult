@@ -7,11 +7,14 @@ import {
     budgetTime,
     burnText,
     draftOf,
+    isSaver,
+    keptText,
     mayDecide,
     maySave,
     percent,
     sloHref,
     specOf,
+    unmatchedText,
     windowText,
 } from './slos';
 import type { MeResponse, Role, SloSpec } from './types';
@@ -40,6 +43,20 @@ describe('who may change an SLO', () => {
         expect(mayDecide({ auth_required: false, authenticated: false })).toBe(true);
         expect(mayDecide({ auth_required: true, authenticated: false, role: 'admin' })).toBe(false);
         expect(mayDecide(null)).toBe(false);
+    });
+
+    it('knows the approver who saved a draft, and no one while sign-in is off', () => {
+        const ada: MeResponse = { ...signedIn('approver'), username: 'ada' };
+
+        expect(isSaver(ada, 'ada')).toBe(true);
+        expect(isSaver(ada, 'bo')).toBe(false);
+        expect(isSaver(ada, undefined)).toBe(false);
+        expect(isSaver({ ...ada, authenticated: false }, 'ada')).toBe(false);
+        expect(isSaver({ auth_required: false, authenticated: true, username: 'ada' }, 'ada')).toBe(
+            false,
+        );
+        expect(isSaver({ ...signedIn('approver') }, undefined)).toBe(false);
+        expect(isSaver(null, 'ada')).toBe(false);
     });
 });
 
@@ -192,5 +209,92 @@ describe('the draft of the guided flow', () => {
             short: '6h',
             burn_rate: 1,
         });
+    });
+
+    it('keeps the alerts of a saved SLO that are not the two of the flow', () => {
+        const slow = { name: 'slow', long: '28d', short: '3d', burn_rate: 1 };
+        const saved: SloSpec = { ...PROPOSED, alerting: [ALERT_PRESETS.page, slow] };
+
+        const draft = draftOf(saved);
+
+        expect([draft.page, draft.ticket]).toEqual([true, false]);
+        expect(specOf(draft)).toEqual(saved);
+    });
+
+    it('keeps an alert named page with other windows as it is written', () => {
+        const page = { name: 'page', long: '2h', short: '10m', burn_rate: 10 };
+
+        const draft = draftOf({ ...PROPOSED, alerting: [page] });
+
+        expect(draft.page).toBe(false);
+        expect(specOf(draft).alerting).toEqual([page]);
+    });
+});
+
+describe('a save of an id the lake keeps', () => {
+    const kept = (status: 'draft' | 'active' | 'retired') => ({
+        id: 'orders-availability',
+        version: 2,
+        status,
+    });
+
+    it('says a change of a draft adds a draft version', () => {
+        expect(keptText(kept('draft'))).toBe(
+            'The SLO orders-availability is kept: version 2, draft. Saving a change adds a new ' +
+                'draft version of it.',
+        );
+    });
+
+    it('says an active SLO counts for DORA again only once the new version is activated', () => {
+        expect(keptText(kept('active'))).toBe(
+            'The SLO orders-availability is kept: version 2, active. Saving a change adds a ' +
+                'new draft version of it. An active SLO counts for DORA again once an approver ' +
+                'activates that version.',
+        );
+    });
+
+    it('says a save brings a retired SLO back as a draft', () => {
+        expect(keptText(kept('retired'))).toBe(
+            'The SLO orders-availability is kept: version 2, retired. Saving brings it back as ' +
+                'a new draft version.',
+        );
+    });
+});
+
+describe('an SLO whose operations match no event', () => {
+    const unmatched = (service_valid: number, operations = ['GET /orders']) => ({
+        operations,
+        service_valid,
+    });
+
+    it('says what an operation of an entry span is when the service sent others', () => {
+        expect(
+            unmatchedText('demo-app', 'spans', unmatched(4500, ['GET /orders', 'POST /x'])),
+        ).toBe(
+            'No entry span of demo-app in the window has the operations GET /orders, POST /x, ' +
+                'while the service sent 4500 entry spans. An operation is the http.route of a ' +
+                'span, such as /orders, else the span name.',
+        );
+    });
+
+    it('says when the service sent no entry span at all', () => {
+        expect(unmatchedText('demo-app', 'spans', unmatched(0))).toBe(
+            'No entry span of demo-app in the window has the operation GET /orders, and the ' +
+                'service sent no entry span in the window. Check the service and the ' +
+                'environment of the SLO.',
+        );
+    });
+
+    it('speaks of the points of the histogram of a metric SLI', () => {
+        expect(unmatchedText('demo-app', 'metric', unmatched(80))).toBe(
+            'No point of the histogram of demo-app in the window has the operation GET /orders, ' +
+                'while the histogram counted 80 requests of the service. An operation is the ' +
+                'http.route of a point, such as /orders.',
+        );
+        expect(unmatchedText('demo-app', 'metric', unmatched(0))).toBe(
+            'No point of the histogram of demo-app in the window has the operation GET /orders, ' +
+                'and the histogram has no point of the service in the window. Check the ' +
+                'service, the environment and the histogram of the SLO.',
+        );
     });
 });

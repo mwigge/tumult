@@ -10,6 +10,8 @@ import type {
     SloCriticality,
     SloEvaluation,
     SloSpec,
+    SloSummary,
+    SloUnmatched,
     SliKind,
 } from './types';
 
@@ -31,6 +33,16 @@ export function maySave(me: MeResponse | null): boolean {
 /** Whether `me` may activate or retire an SLO: an approver or an admin. */
 export function mayDecide(me: MeResponse | null): boolean {
     return signedInAs(me, ['approver', 'admin']);
+}
+
+/**
+ * Whether `me` signed in as `saver`, the person who saved the newest
+ * version: the one approver who may not activate that draft. While sign-in
+ * is off, one open identity saves and activates.
+ */
+export function isSaver(me: MeResponse | null, saver: string | undefined): boolean {
+    if (!me?.auth_required || !me.authenticated) return false;
+    return me.username !== undefined && me.username === saver;
 }
 
 /**
@@ -66,6 +78,41 @@ export function windowText(
     const span = `${evaluation.from_day} to ${evaluation.to_day}`;
     if (evaluation.covered_days >= windowDays) return span;
     return `${span}, ${evaluation.covered_days} of ${windowDays} days counted`;
+}
+
+/** What a save does to the SLO `kept`, which the lake keeps with the same id. */
+export function keptText(kept: Pick<SloSummary, 'id' | 'version' | 'status'>): string {
+    const head = `The SLO ${kept.id} is kept: version ${kept.version}, ${kept.status}.`;
+    if (kept.status === 'retired') return `${head} Saving brings it back as a new draft version.`;
+    const change = `${head} Saving a change adds a new draft version of it.`;
+    if (kept.status === 'draft') return change;
+    return `${change} An active SLO counts for DORA again once an approver activates that version.`;
+}
+
+/**
+ * Why an SLO whose operations match no event of its window counts nothing:
+ * whether the service sent other events, and what an operation is.
+ */
+export function unmatchedText(
+    service: string,
+    source: 'spans' | 'metric',
+    unmatched: SloUnmatched,
+): string {
+    const word = unmatched.operations.length === 1 ? 'operation' : 'operations';
+    const named = `${word} ${unmatched.operations.join(', ')}`;
+    const sent = unmatched.service_valid;
+    if (source === 'metric') {
+        const head = `No point of the histogram of ${service} in the window has the ${named}`;
+        if (sent === 0) {
+            return `${head}, and the histogram has no point of the service in the window. Check the service, the environment and the histogram of the SLO.`;
+        }
+        return `${head}, while the histogram counted ${sent} requests of the service. An operation is the http.route of a point, such as /orders.`;
+    }
+    const head = `No entry span of ${service} in the window has the ${named}`;
+    if (sent === 0) {
+        return `${head}, and the service sent no entry span in the window. Check the service and the environment of the SLO.`;
+    }
+    return `${head}, while the service sent ${sent} entry spans. An operation is the http.route of a span, such as /orders, else the span name.`;
 }
 
 /**
@@ -114,6 +161,8 @@ export interface SloDraft {
     journey: string;
     page: boolean;
     ticket: boolean;
+    /** The alerts of a saved SLO that are not the page or the ticket of the flow, kept as written. */
+    otherAlerts: SloAlertSpec[];
 }
 
 /** An empty draft, with the target and the window the guide starts from. */
@@ -136,6 +185,7 @@ export function blankDraft(): SloDraft {
         journey: '',
         page: false,
         ticket: false,
+        otherAlerts: [],
     };
 }
 
@@ -144,10 +194,21 @@ function percentText(share: number): string {
     return String(Number((share * 100).toFixed(6)));
 }
 
-/** The draft of the SLO `spec`, such as a proposal. */
+/** Whether `alert` is the alert `preset` of the flow, with the same windows and rate. */
+function isPreset(alert: SloAlertSpec, preset: SloAlertSpec): boolean {
+    return (
+        alert.name === preset.name &&
+        alert.long === preset.long &&
+        alert.short === preset.short &&
+        alert.burn_rate === preset.burn_rate
+    );
+}
+
+/** The draft of the SLO `spec`, such as a proposal or a saved SLO to change. */
 export function draftOf(spec: SloSpec): SloDraft {
     const alerts = spec.alerting ?? [];
-    const on = (name: string) => alerts.some((alert) => alert.name === name);
+    const presets = [ALERT_PRESETS.page, ALERT_PRESETS.ticket];
+    const on = (preset: SloAlertSpec) => alerts.some((alert) => isPreset(alert, preset));
     const good = spec.sli.good ?? {};
     return {
         id: spec.id,
@@ -165,8 +226,11 @@ export function draftOf(spec: SloSpec): SloDraft {
         criticality: spec.criticality ?? 'major',
         fn: spec.function ?? '',
         journey: spec.journey ?? '',
-        page: on(ALERT_PRESETS.page.name),
-        ticket: on(ALERT_PRESETS.ticket.name),
+        page: on(ALERT_PRESETS.page),
+        ticket: on(ALERT_PRESETS.ticket),
+        otherAlerts: alerts
+            .filter((alert) => !presets.some((preset) => isPreset(alert, preset)))
+            .map((alert) => ({ ...alert })),
     };
 }
 
@@ -194,6 +258,7 @@ export function specOf(draft: SloDraft): SloSpec {
     const alerting = [
         ...(draft.page ? [ALERT_PRESETS.page] : []),
         ...(draft.ticket ? [ALERT_PRESETS.ticket] : []),
+        ...draft.otherAlerts,
     ];
     return {
         id: draft.id.trim(),

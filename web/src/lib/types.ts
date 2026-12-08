@@ -2470,6 +2470,13 @@ export interface SloSummary {
     evaluation: SloEvaluation;
 }
 
+/** The operations of an SLO that match no event of its window. */
+export interface SloUnmatched {
+    operations: string[];
+    /** The valid events of the service in the window, with any operation. */
+    service_valid: number;
+}
+
 /** One SLO with its file, its days, its alerts and its versions: `GET /api/slos/{id}`. */
 export interface SloDetail {
     slo: SloSummary;
@@ -2480,6 +2487,8 @@ export interface SloDetail {
     alerts: (SloAlertSpec & { firing: boolean | null })[];
     /** Newest first. */
     versions: { version: number; status: SloStatus; saved_by: string; saved_at_ns: number }[];
+    /** Set when the SLO names operations and none matched an event of its window. */
+    unmatched_operations: SloUnmatched | null;
 }
 
 /** What a save or a decision did to an SLO. */

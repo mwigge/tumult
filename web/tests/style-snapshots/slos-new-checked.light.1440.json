@@ -797,7 +797,7 @@
     "div.shell > main[main].main > div.steps > div.panel #2 > div.grid.cols-2 > label[LabelText].wide > span.label-caps > i": {
       "display": "inline"
     },
-    "div.shell > main[main].main > div.steps > div.panel #2 > div.grid.cols-2 > label[LabelText].wide > textarea[textbox] \"OPERATIONS (ONE ON EACH LINE; NONE MEANS…\"": {
+    "div.shell > main[main].main > div.steps > div.panel #2 > div.grid.cols-2 > label[LabelText].wide > textarea[textbox] \"OPERATIONS (ONE ON EACH LINE: THE HTTP.R…\"": {
       "font-family": "monospace",
       "line-height": "normal",
       "display": "inline-block",

@@ -46,12 +46,12 @@
             <thead>
                 <tr>
                     <th scope="col">SLO</th>
-                    <th scope="col">Service</th>
-                    <th scope="col">Status</th>
-                    <th scope="col">Target</th>
                     <th scope="col">Attainment</th>
                     <th scope="col">Budget left</th>
                     <th scope="col">Burn, last day</th>
+                    <th scope="col">Target</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Service</th>
                 </tr>
             </thead>
             <tbody>
@@ -64,22 +64,22 @@
                             >
                             <span class="line mono dim">{slo.id}</span>
                         </th>
-                        <td>
-                            {slo.service}
-                            {#if slo.environment}<span class="dim">· {slo.environment}</span>{/if}
-                            <span class="line dim">{slo.kind}</span>
-                        </td>
-                        <td><Badge kind="slo" value={slo.status} /></td>
-                        <td class="mono">
-                            {percent(slo.target)}
-                            <span class="line dim">{slo.window_days} days</span>
-                        </td>
                         <td class="mono">
                             {percent(evaluation.attainment)}
                             <Badge kind="verdict" value={verdict(evaluation.met)} />
                         </td>
                         <td class="mono">{budgetText(evaluation.budget_left)}</td>
                         <td class="mono">{burnText(evaluation.burn_rate_last_day)}</td>
+                        <td class="mono">
+                            {percent(slo.target)}
+                            <span class="line dim">{slo.window_days} days</span>
+                        </td>
+                        <td><Badge kind="slo" value={slo.status} /></td>
+                        <td>
+                            {slo.service}
+                            {#if slo.environment}<span class="dim">· {slo.environment}</span>{/if}
+                            <span class="line dim">{slo.kind}</span>
+                        </td>
                     </tr>
                 {/each}
             </tbody>
@@ -96,5 +96,12 @@
     }
     table.data th[scope='row'] {
         white-space: nowrap;
+    }
+    /* On a phone the name and the id wrap, so the numbers beside them show
+       without a scroll of the table. */
+    @media (max-width: 800px) {
+        table.data th[scope='row'] {
+            white-space: normal;
+        }
     }
 </style>

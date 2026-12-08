@@ -479,6 +479,9 @@ export const PAGES: SnapshotPage[] = [
         api: {
             '/api/slo/suggest': proposals,
             '/api/slo/check': { yaml: 'id: demo-app-demo-get-orders-availability\n' },
+            '/api/slos/demo-app-demo-get-orders-availability': new Refusal(404, {
+                error: 'no SLO demo-app-demo-get-orders-availability',
+            }),
         },
     },
     {
