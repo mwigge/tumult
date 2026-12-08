@@ -17,7 +17,7 @@ it, how a new build upgrades it, and why only one process writes it.
 |---|---|
 | The lake | `TUMULT_LAKE_PATH`, by default `~/.tumult/lake.duckdb` |
 | The writer lock | The lake path with `.lock` added: `lake.duckdb.lock` |
-| The copy before an upgrade | The lake path with both versions added: `lake.duckdb.v26-to-v28.bak` |
+| The copy before an upgrade | The lake path with both versions added: `lake.duckdb.v28-to-v32.bak` |
 | Files of manual records | The `attachments` folder next to the lake |
 
 Only the owner can read the folder of the lake. DuckDB does not encrypt
@@ -83,7 +83,7 @@ flowchart TD
   ledger -->|"yes"| missing{"Steps missing?"}
   missing -->|"none"| refresh["Make the views again"]
   missing -->|"yes, on a new lake"| steps
-  missing -->|"yes, on an older lake"| copy["Copy the file:<br/>lake.duckdb.v26-to-v28.bak"]
+  missing -->|"yes, on an older lake"| copy["Copy the file:<br/>lake.duckdb.v28-to-v32.bak"]
   copy --> steps["Run each step in one transaction,<br/>with its ledger row and version"]
   steps --> refresh
   refresh --> open(["Lake open"])
