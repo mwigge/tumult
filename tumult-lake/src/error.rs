@@ -77,10 +77,12 @@ pub enum StoreError {
 #[cfg(feature = "duckdb")]
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Refusal {
-    /// The approver asked for the run, or saved the draft of the SLO:
-    /// segregation of duties.
+    /// The approver asked for the run: segregation of duties.
     #[error("approver {approver} is the requester; self-approval is forbidden")]
     SelfApproval { approver: String },
+    /// The approver saved the draft of the SLO: segregation of duties.
+    #[error("{approver} saved this draft of the SLO {slo_id}; another approver activates it")]
+    SloSavedBy { approver: String, slo_id: String },
     /// The approver already decided on the run.
     #[error("approver {approver} already decided on run {run_id}")]
     AlreadyDecided { approver: String, run_id: String },
