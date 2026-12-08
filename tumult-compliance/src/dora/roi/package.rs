@@ -173,7 +173,7 @@ pub(crate) fn from_zip(bytes: &[u8], limits: &Limits) -> Result<Vec<Entry>, Refu
     let mut files = Files::default();
     for index in 0..archive.len() {
         let file = archive.by_index(index).map_err(zip_fault)?;
-        let path = file.name().to_string();
+        let path = file.name().map_err(zip_fault)?.to_string();
         if !inside(&path) || file.enclosed_name().is_none() {
             return Err(Refusal::UnsafePath(path));
         }
