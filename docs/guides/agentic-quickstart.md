@@ -33,6 +33,8 @@ flowchart TD
     proxy --> jsonl["Optional journal,<br/>one line per request.<br/>No lake rows"]
 ```
 
+Every way to start a run is in [How a run starts](how-a-run-starts.md).
+
 ## Run the smoke test
 
 ```bash

@@ -44,6 +44,8 @@ sequenceDiagram
 
 A schedule and a daemon GameDay ask for their runs in the same way. See
 [runs the daemon starts by itself](../guides/scheduling.md#how-a-schedule-fires).
+Every way to start a run is in
+[How a run starts](../guides/how-a-run-starts.md).
 
 ## A run, step by step
 

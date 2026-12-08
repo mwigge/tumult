@@ -137,6 +137,7 @@ flowchart TD
   set.
 - Autopilot opens the lake for writing, so it does not run beside a
   `tumultd` on the same lake. See [Autopilot](autopilot.md).
+- Every way to start a run is in [How a run starts](how-a-run-starts.md).
 
 ### When the lake is busy
 

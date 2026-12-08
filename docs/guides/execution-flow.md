@@ -139,6 +139,9 @@ Read these with care:
 
 ## Where the data goes
 
+This is a run from the command line. The other ways to start a run are in
+[How a run starts](how-a-run-starts.md).
+
 ```mermaid
 flowchart TD
     accTitle: A run from the command line
