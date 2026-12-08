@@ -205,7 +205,7 @@ test('the page of an SLO shows its numbers, its days, its alerts and its version
 
     const tiles = page.locator('.panel.meta');
     await expect(tiles).toHaveText([
-        /Attainment\s*99\.82 %\s*met/,
+        /Attainment\s*99\.82 %\s*the target is met/,
         /Error budget\s*64 % left\s*3 h 22 min in the window/,
         /Burn rate\s*0\.36×\s*last day 1\.20×/,
         /Objective\s*99\.50 %\s*availability over 28 days/,

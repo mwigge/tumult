@@ -55,8 +55,8 @@
         }
     }
 
-    const verdict = (met: boolean | null) =>
-        met === null ? 'not checked' : met ? 'met' : 'missed';
+    const reading = (met: boolean | null) =>
+        met === null ? 'no event to judge yet' : met ? 'the target is met' : 'the target is missed';
     const firing = (on: boolean | null) =>
         on === null ? 'needs counts finer than a day' : on ? 'firing' : 'quiet';
     const share = (good: number, valid: number) => (valid === 0 ? null : good / valid);
@@ -105,19 +105,19 @@
     <MetaRow>
         <Panel variant="meta" title="Attainment">
             <b class="mono">{percent(evaluation.attainment)}</b>
-            <Badge kind="verdict" value={verdict(evaluation.met)} />
+            <p class="small">{reading(evaluation.met)}</p>
         </Panel>
         <Panel variant="meta" title="Error budget">
             <b class="mono">{budgetText(evaluation.budget_left)}</b>
-            <span class="small">{budgetTime(slo.target, slo.window_days)} in the window</span>
+            <p class="small">{budgetTime(slo.target, slo.window_days)} in the window</p>
         </Panel>
         <Panel variant="meta" title="Burn rate">
             <b class="mono">{burnText(evaluation.burn_rate)}</b>
-            <span class="small">last day {burnText(evaluation.burn_rate_last_day)}</span>
+            <p class="small">last day {burnText(evaluation.burn_rate_last_day)}</p>
         </Panel>
         <Panel variant="meta" title="Objective">
             <b class="mono">{percent(slo.target)}</b>
-            <span class="small">{slo.kind} over {slo.window_days} days</span>
+            <p class="small">{slo.kind} over {slo.window_days} days</p>
         </Panel>
     </MetaRow>
 
@@ -232,7 +232,7 @@
         margin: 0 0 var(--space-3);
     }
     .small {
-        display: block;
+        margin: var(--space-1) 0 0;
     }
     .sections {
         display: grid;

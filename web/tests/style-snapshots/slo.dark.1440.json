@@ -379,17 +379,11 @@
       "font-weight": "600",
       "display": "inline"
     },
-    "div.shell > main[main].main > div.grid > div.panel.meta > span.badge.ok": {
+    "div.shell > main[main].main > div.grid > div.panel.meta > p[paragraph].small": {
       "color": "rgb(139, 152, 165)",
-      "font-size": "11px",
-      "font-weight": "600",
-      "letter-spacing": "0.6px",
-      "text-transform": "uppercase",
+      "font-size": "12px",
       "display": "block",
-      "background-color": "color(srgb 0.0993726 0.206902 0.195294)",
-      "border-radius": "999px",
-      "padding": "2px 8px",
-      "margin": "0px 0px 4px"
+      "margin": "4px 0px 0px"
     },
     "div.shell > main[main].main > div.grid > div.panel.meta #2": {
       "display": "block",
@@ -415,13 +409,11 @@
       "font-weight": "600",
       "display": "inline"
     },
-    "div.shell > main[main].main > div.grid > div.panel.meta #2 > span.small": {
+    "div.shell > main[main].main > div.grid > div.panel.meta #2 > p[paragraph].small": {
       "color": "rgb(139, 152, 165)",
-      "font-size": "11px",
-      "letter-spacing": "0.6px",
-      "text-transform": "uppercase",
+      "font-size": "12px",
       "display": "block",
-      "margin": "0px 0px 4px"
+      "margin": "4px 0px 0px"
     },
     "div.shell > main[main].main > div.grid > div.panel.meta #3": {
       "display": "block",
@@ -447,13 +439,11 @@
       "font-weight": "600",
       "display": "inline"
     },
-    "div.shell > main[main].main > div.grid > div.panel.meta #3 > span.small": {
+    "div.shell > main[main].main > div.grid > div.panel.meta #3 > p[paragraph].small": {
       "color": "rgb(139, 152, 165)",
-      "font-size": "11px",
-      "letter-spacing": "0.6px",
-      "text-transform": "uppercase",
+      "font-size": "12px",
       "display": "block",
-      "margin": "0px 0px 4px"
+      "margin": "4px 0px 0px"
     },
     "div.shell > main[main].main > div.grid > div.panel.meta #4": {
       "display": "block",
@@ -479,13 +469,11 @@
       "font-weight": "600",
       "display": "inline"
     },
-    "div.shell > main[main].main > div.grid > div.panel.meta #4 > span.small": {
+    "div.shell > main[main].main > div.grid > div.panel.meta #4 > p[paragraph].small": {
       "color": "rgb(139, 152, 165)",
-      "font-size": "11px",
-      "letter-spacing": "0.6px",
-      "text-transform": "uppercase",
+      "font-size": "12px",
       "display": "block",
-      "margin": "0px 0px 4px"
+      "margin": "4px 0px 0px"
     },
     "div.shell > main[main].main > div.sections": {
       "display": "grid",
