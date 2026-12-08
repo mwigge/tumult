@@ -269,3 +269,22 @@ fn a_status_reads_and_writes_as_its_lower_case_word() {
     }
     assert!(serde_json::from_str::<SloStatus>("\"paused\"").is_err());
 }
+
+#[test]
+fn the_writer_reads_the_newest_version_before_it_changes_an_slo() {
+    let (_dir, store) = fixture();
+    let writer = store.writer().unwrap();
+    assert_eq!(writer.newest_slo("orders-availability").unwrap(), None);
+    writer.save_slo_draft(&orders(0.995), "alice", 1).unwrap();
+    writer
+        .activate_slo("orders-availability", "bo", Approval::SecondPerson, 2)
+        .unwrap();
+
+    let newest = writer.newest_slo("orders-availability").unwrap().unwrap();
+
+    assert_eq!(
+        (newest.version, newest.status, newest.created_by.as_str()),
+        (2, SloStatus::Active, "bo")
+    );
+    assert_eq!(newest.definition, orders(0.995));
+}
