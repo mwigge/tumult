@@ -2157,21 +2157,6 @@ async fn slo_run(status: Option<tumult_lake::SloStatus>) -> (Fixture, String) {
     (fx, run_id)
 }
 
-/// The state the run `run_id` ends in, polled for up to 30 s; the panic
-/// names the row of the run.
-async fn ended(fx: &Fixture, run_id: &str) -> String {
-    for _ in 0..600 {
-        if let Some(state) = read_run_state(&fx.db_path, run_id) {
-            if run_state::TERMINAL.contains(&state.as_str()) {
-                return state;
-            }
-        }
-        // sleep: poll interval, the loop gives up after 600 attempts
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    panic!("run {run_id} never ended: {}", run_row(fx, run_id));
-}
-
 /// The SLOs of the run `run_id` that `run_slo_impacts` keeps.
 fn slo_impacts(fx: &Fixture, run_id: &str) -> Vec<serde_json::Value> {
     let experiment_id = run_row(fx, run_id)["experiment_id"].clone();
@@ -2195,7 +2180,7 @@ async fn a_daemon_run_names_an_slo_the_lake_keeps_and_keeps_what_it_did_to_it() 
         let (fx, run_id) = slo_run(Some(status)).await;
 
         assert_eq!(
-            ended(&fx, &run_id).await,
+            await_terminal(&fx, &run_id).await,
             run_state::PASSED,
             "{status:?}: {}",
             run_row(&fx, &run_id)
@@ -2213,7 +2198,7 @@ async fn a_daemon_run_that_names_a_retired_or_unknown_slo_fails_before_its_first
     for status in [Some(tumult_lake::SloStatus::Retired), None] {
         let (fx, run_id) = slo_run(status).await;
 
-        assert_eq!(ended(&fx, &run_id).await, run_state::FAILED);
+        assert_eq!(await_terminal(&fx, &run_id).await, run_state::FAILED);
         let error = run_row(&fx, &run_id)["error"].as_str().unwrap().to_string();
         assert!(
             error.contains("names the SLO orders-availability"),
