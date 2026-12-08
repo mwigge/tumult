@@ -233,3 +233,45 @@ pub async fn cmd_roi_reconcile(daemon: &Daemon, lei: Option<&str>, json: bool) -
     crate::out!("{}", reconciled(&answer));
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    /// Each cover reads as its own words: a provider by its code and its
+    /// name when the register keeps one, a peer of your own, and a peer
+    /// bound to a provider the register does not list.
+    #[test]
+    fn each_cover_of_a_peer_reads_in_its_own_words() {
+        let reached = json!([{ "id": "cif-0002", "tier": "other" }]);
+        let answer = json!({ "reconciliations": [{
+            "lei": "529900T8BM49AURSDO55",
+            "ref_date": "2026-12-31",
+            "import_id": "imp-1",
+            "findings": 1,
+            "peers": [
+                { "peer": "card-gateway", "cover": "provider", "functions": reached,
+                  "provider": { "code": "549300CLOUDPROVIDR38", "name": "Cloud Provider GmbH" } },
+                { "peer": "mail-api", "cover": "provider", "functions": reached,
+                  "provider": { "code": "549300MAILPROVIDER55", "name": null } },
+                { "peer": "payments-db", "cover": "own", "functions": reached },
+                { "peer": "ledger-api", "cover": "not_in_register", "functions": reached,
+                  "bound_to": ["549300GONEPROVIDER77"], "risk_id": "r_1" },
+            ],
+        }]});
+
+        assert_eq!(
+            reconciled(&answer),
+            "529900T8BM49AURSDO55: the register of 2026-12-31, import imp-1\n  \
+             card-gateway: provider 549300CLOUDPROVIDR38 (Cloud Provider GmbH); reached by \
+             cif-0002 (other)\n  \
+             mail-api: provider 549300MAILPROVIDER55; reached by cif-0002 (other)\n  \
+             payments-db: your own; reached by cif-0002 (other)\n  \
+             ledger-api: not in the register, bound to 549300GONEPROVIDER77 which B_05.01 \
+             does not list, risk r_1; reached by cif-0002 (other)\n\
+             1 of 4 peers not in the register\n"
+        );
+    }
+}
