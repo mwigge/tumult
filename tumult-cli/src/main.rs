@@ -775,6 +775,18 @@ async fn dispatch_incident(daemon_url: Option<&str>, action: IncidentAction) -> 
             reference,
             json,
         } => commands::cmd_incident_show(&daemon, &lei, &reference, json).await,
+        IncidentAction::Link {
+            lei,
+            reference,
+            link,
+            json,
+        } => commands::cmd_incident_link(&daemon, &lei, &reference, &link, json).await,
+        IncidentAction::Unlink {
+            lei,
+            reference,
+            link,
+            json,
+        } => commands::cmd_incident_unlink(&daemon, &lei, &reference, &link, json).await,
     }
 }
 

@@ -54,10 +54,39 @@ pub(crate) enum IncidentAction {
         #[arg(long)]
         reference: Option<String>,
         /// Link each incident of the file to a function, service, workload
-        /// or test, as function=cif-0001 or test=db-failover; may be given
-        /// more than once
+        /// or test, as function=cif-0001 or test=db-failover; a test is
+        /// named by the title of its experiment; may be given more than
+        /// once
         #[arg(long, value_name = "KIND=TARGET")]
         link: Vec<String>,
+        /// Print the JSON the daemon answered
+        #[arg(long)]
+        json: bool,
+    },
+    /// Link a kept incident to a function, service, workload or test.
+    /// Warns when no run or manual record names a linked test yet
+    Link {
+        /// The LEI of the legal entity
+        lei: String,
+        /// The reference of the incident (field 2.1)
+        reference: String,
+        /// The link, as function=cif-0001, or test= and the title of the
+        /// experiment
+        #[arg(value_name = "KIND=TARGET")]
+        link: String,
+        /// Print the JSON the daemon answered
+        #[arg(long)]
+        json: bool,
+    },
+    /// Remove a link of a kept incident
+    Unlink {
+        /// The LEI of the legal entity
+        lei: String,
+        /// The reference of the incident (field 2.1)
+        reference: String,
+        /// The link, as it was added
+        #[arg(value_name = "KIND=TARGET")]
+        link: String,
         /// Print the JSON the daemon answered
         #[arg(long)]
         json: bool,
