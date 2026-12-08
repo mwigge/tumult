@@ -2260,3 +2260,119 @@ export interface DrView {
         tests: { total: number; automated: DrVerdictCounts; manual: DrVerdictCounts };
     };
 }
+
+// --- SLOs: the service level objectives the lake keeps ----------------------
+
+/** Where an SLO stands: saved, approved for use, or no longer in use. */
+export type SloStatus = 'draft' | 'active' | 'retired';
+
+/** What an SLI measures. */
+export type SliKind = 'availability' | 'latency';
+
+/** How much a missed SLO matters, as for an objective of a run. */
+export type SloCriticality = 'blocking' | 'major' | 'minor';
+
+/** One burn-rate alert of an SLO file: windows such as `5m`, `1h` or `3d`. */
+export interface SloAlertSpec {
+    name: string;
+    long: string;
+    short: string;
+    burn_rate: number;
+}
+
+/** An SLO as its file is written, in JSON: the body of `POST /api/slos`. */
+export interface SloSpec {
+    id: string;
+    name: string;
+    service: string;
+    environment?: string;
+    function?: string;
+    journey?: string;
+    sli: {
+        kind: SliKind;
+        source: 'spans' | 'metric';
+        metric?: string;
+        operations?: string[];
+        good?: { http_status_below?: number; threshold_ms?: number };
+    };
+    objective: { target: number; window_days: number };
+    criticality?: SloCriticality;
+    alerting?: SloAlertSpec[];
+}
+
+/** How an SLO stands over its window: the days up to the last complete UTC day. */
+export interface SloEvaluation {
+    from_day: string;
+    to_day: string;
+    /** The days of the window the lake has counted. */
+    covered_days: number;
+    good: number;
+    valid: number;
+    /** Share of the valid events that were good; null with no event. */
+    attainment: number | null;
+    /** Share of the error budget not spent, from 0 to 1; null with no event. */
+    budget_left: number | null;
+    met: boolean | null;
+    /** How many times as fast as the target allows the window spent its budget. */
+    burn_rate: number | null;
+    /** The burn rate of the last day of the window. */
+    burn_rate_last_day: number | null;
+}
+
+/** The newest version of an SLO, with how it stands: a row of `GET /api/slos`. */
+export interface SloSummary {
+    id: string;
+    name: string;
+    service: string;
+    environment: string | null;
+    function: string | null;
+    journey: string | null;
+    kind: SliKind;
+    target: number;
+    window_days: number;
+    criticality: SloCriticality;
+    status: SloStatus;
+    version: number;
+    saved_by: string;
+    saved_at_ns: number;
+    evaluation: SloEvaluation;
+}
+
+/** One SLO with its file, its days, its alerts and its versions: `GET /api/slos/{id}`. */
+export interface SloDetail {
+    slo: SloSummary;
+    spec: SloSpec;
+    yaml: string;
+    days: { day: string; good: number; valid: number }[];
+    /** Each alert; `firing` is null when daily counts cannot tell its windows. */
+    alerts: (SloAlertSpec & { firing: boolean | null })[];
+    /** Newest first. */
+    versions: { version: number; status: SloStatus; saved_by: string; saved_at_ns: number }[];
+}
+
+/** What a save or a decision did to an SLO. */
+export interface SloSaved {
+    id: string;
+    version: number;
+    status: SloStatus;
+    /** Whether the request added the version. */
+    added: boolean;
+}
+
+/** An SLI the telemetry proposes, as an SLO to review: `GET /api/slo/suggest`. */
+export interface ProposedSli {
+    service: string;
+    environment: string | null;
+    operation: string;
+    kind: SliKind;
+    threshold_ms: number | null;
+    query: { good: string; valid: string };
+    good_events: number;
+    valid_events: number;
+    /** The days with valid events. */
+    days: number;
+    /** A share the service meets today. */
+    target: number;
+    notes: ('few_days' | 'few_events')[];
+    slo: SloSpec;
+}

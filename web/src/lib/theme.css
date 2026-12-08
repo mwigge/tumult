@@ -106,9 +106,9 @@ code,
     display: flex;
     gap: var(--space-2);
     align-items: center;
-    /* Six pixels above and below: every entry, Webhooks and Schedules too,
+    /* Four pixels above and below: every entry, Webhooks and Schedules too,
        shows above the theme button and the user at 1440 x 900. */
-    padding: calc(var(--space-1) + var(--space-0-5)) var(--space-5);
+    padding: var(--space-1) var(--space-5);
     color: var(--text-dim);
     font-size: var(--font-size-md);
     border-left: var(--border-width-md) solid transparent;

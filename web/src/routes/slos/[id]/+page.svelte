@@ -1,0 +1,246 @@
+<script lang="ts">
+    // One SLO: how it stands over its window, the days the lake counted, its
+    // alerts, its file and every version. An approver activates a draft, so
+    // it counts for DORA, or retires the SLO; the person who saved a draft
+    // may not activate it. The API checks the role and the rule again.
+    import { page } from '$app/state';
+    import { api, fmtTs } from '#lib/api.js';
+    import { budgetText, budgetTime, burnText, mayDecide, percent, windowText } from '#lib/slos.js';
+    import type { MeResponse, SloDetail } from '#lib/types.js';
+    import Badge from '#lib/components/Badge.svelte';
+    import MetaRow from '#lib/components/MetaRow.svelte';
+    import PageHeader from '#lib/components/PageHeader.svelte';
+    import Panel from '#lib/components/Panel.svelte';
+    import State from '#lib/components/State.svelte';
+
+    const id = $derived(page.params.id ?? '');
+
+    let detail = $state<SloDetail | null>(null);
+    let error = $state<string | null>(null);
+    let me = $state<MeResponse | null>(null);
+    let busy = $state(false);
+    let refused = $state<string | null>(null);
+
+    const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+    $effect(() => {
+        const wanted = id;
+        detail = null;
+        error = null;
+        api.slo(wanted)
+            .then((answer) => {
+                if (wanted === id) detail = answer;
+            })
+            .catch((e) => {
+                if (wanted === id) error = reason(e);
+            });
+    });
+
+    $effect(() => {
+        api.me()
+            .then((answer) => (me = answer))
+            .catch(() => (me = null));
+    });
+
+    async function decide(decision: 'activate' | 'retire') {
+        busy = true;
+        refused = null;
+        try {
+            await (decision === 'activate' ? api.activateSlo(id) : api.retireSlo(id));
+            detail = await api.slo(id);
+        } catch (e) {
+            refused = reason(e);
+        } finally {
+            busy = false;
+        }
+    }
+
+    const verdict = (met: boolean | null) =>
+        met === null ? 'not checked' : met ? 'met' : 'missed';
+    const firing = (on: boolean | null) =>
+        on === null ? 'needs counts finer than a day' : on ? 'firing' : 'quiet';
+    const share = (good: number, valid: number) => (valid === 0 ? null : good / valid);
+</script>
+
+{#if error}
+    <PageHeader title="SLO" back={{ href: '/slos', label: 'SLOs' }} />
+    <State kind="error">Failed to load the SLO {id}: {error}</State>
+{:else if !detail}
+    <PageHeader title="SLO" back={{ href: '/slos', label: 'SLOs' }} />
+    <State kind="loading" height={320} />
+{:else}
+    {@const slo = detail.slo}
+    {@const evaluation = slo.evaluation}
+    <PageHeader
+        title={slo.name}
+        back={{ href: '/slos', label: 'SLOs' }}
+        sub="{slo.id} · {slo.service}{slo.environment ? ` · ${slo.environment}` : ''}"
+    >
+        <Badge kind="slo" value={slo.status} />
+        {#if mayDecide(me)}
+            <div class="decide">
+                {#if slo.status === 'draft'}
+                    <button class="btn primary" disabled={busy} onclick={() => decide('activate')}
+                        >Activate</button
+                    >
+                {/if}
+                {#if slo.status !== 'retired'}
+                    <button class="btn" disabled={busy} onclick={() => decide('retire')}
+                        >Retire</button
+                    >
+                {/if}
+            </div>
+        {/if}
+    </PageHeader>
+
+    {#if refused}
+        <State kind="error">The SLO was not changed: {refused}</State>
+    {/if}
+    {#if slo.status === 'draft'}
+        <p class="note">
+            A draft counts its days but not for DORA. An approver who did not save it activates it.
+        </p>
+    {/if}
+
+    <MetaRow>
+        <Panel variant="meta" title="Attainment">
+            <b class="mono">{percent(evaluation.attainment)}</b>
+            <Badge kind="verdict" value={verdict(evaluation.met)} />
+        </Panel>
+        <Panel variant="meta" title="Error budget">
+            <b class="mono">{budgetText(evaluation.budget_left)}</b>
+            <span class="small">{budgetTime(slo.target, slo.window_days)} in the window</span>
+        </Panel>
+        <Panel variant="meta" title="Burn rate">
+            <b class="mono">{burnText(evaluation.burn_rate)}</b>
+            <span class="small">last day {burnText(evaluation.burn_rate_last_day)}</span>
+        </Panel>
+        <Panel variant="meta" title="Objective">
+            <b class="mono">{percent(slo.target)}</b>
+            <span class="small">{slo.kind} over {slo.window_days} days</span>
+        </Panel>
+    </MetaRow>
+
+    <div class="sections">
+        <Panel title="Days of the window" scroll>
+            <p class="summary">
+                {windowText(evaluation, slo.window_days)}: {evaluation.good} good of {evaluation.valid}
+                valid events.
+            </p>
+            {#if detail.days.length === 0}
+                <State kind="empty">
+                    No day counted yet. The daemon counts each day after it ends.
+                </State>
+            {:else}
+                <table class="data">
+                    <caption class="sr-only">The good and valid events of each day</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">Day</th>
+                            <th scope="col">Good</th>
+                            <th scope="col">Valid</th>
+                            <th scope="col">SLI</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {#each detail.days as day (day.day)}
+                            <tr>
+                                <th scope="row" class="mono">{day.day}</th>
+                                <td class="mono">{day.good}</td>
+                                <td class="mono">{day.valid}</td>
+                                <td class="mono">{percent(share(day.good, day.valid))}</td>
+                            </tr>
+                        {/each}
+                    </tbody>
+                </table>
+            {/if}
+        </Panel>
+
+        <Panel title="Burn-rate alerts" scroll>
+            {#if detail.alerts.length === 0}
+                <State kind="empty">
+                    No alert. An alert warns early when the budget burns too fast.
+                </State>
+            {:else}
+                <table class="data">
+                    <caption class="sr-only">Each burn-rate alert of the SLO</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">Alert</th>
+                            <th scope="col">Windows</th>
+                            <th scope="col">Burn rate</th>
+                            <th scope="col">Now</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {#each detail.alerts as alert (alert.name)}
+                            <tr>
+                                <th scope="row">{alert.name}</th>
+                                <td class="mono">{alert.long} and {alert.short}</td>
+                                <td class="mono">{burnText(alert.burn_rate)}</td>
+                                <td>{firing(alert.firing)}</td>
+                            </tr>
+                        {/each}
+                    </tbody>
+                </table>
+            {/if}
+        </Panel>
+
+        <Panel title="File">
+            <pre class="mono file">{detail.yaml}</pre>
+        </Panel>
+
+        <Panel title="Versions" scroll>
+            <table class="data">
+                <caption class="sr-only">Every version of the SLO, newest first</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">Version</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Saved by</th>
+                        <th scope="col">At</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {#each detail.versions as version (version.version)}
+                        <tr>
+                            <th scope="row" class="mono">{version.version}</th>
+                            <td><Badge kind="slo" value={version.status} /></td>
+                            <td>{version.saved_by}</td>
+                            <td class="mono">{fmtTs(version.saved_at_ns)}</td>
+                        </tr>
+                    {/each}
+                </tbody>
+            </table>
+        </Panel>
+    </div>
+{/if}
+
+<style>
+    .decide {
+        display: flex;
+        gap: var(--space-2);
+        margin-left: auto;
+    }
+    .summary,
+    .small {
+        color: var(--text-dim);
+        font-size: var(--font-size-xs);
+    }
+    .note,
+    .summary {
+        margin: 0 0 var(--space-3);
+    }
+    .small {
+        display: block;
+    }
+    .sections {
+        display: grid;
+        gap: var(--space-4);
+    }
+    .file {
+        margin: 0;
+        white-space: pre-wrap;
+        font-size: var(--font-size-xs);
+    }
+</style>

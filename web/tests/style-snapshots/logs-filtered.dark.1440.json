@@ -61,7 +61,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "6px 20px",
+      "padding": "4px 20px",
       "gap": "8px"
     },
     "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◧ Overview\" > span": {
@@ -71,7 +71,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "6px 20px",
+      "padding": "4px 20px",
       "gap": "8px"
     },
     "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◎ Resilience\" > span": {
@@ -81,7 +81,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "6px 20px",
+      "padding": "4px 20px",
       "gap": "8px"
     },
     "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◭ Performance\" > span": {
@@ -91,7 +91,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "6px 20px",
+      "padding": "4px 20px",
       "gap": "8px"
     },
     "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"▦ Scores\" > span": {
@@ -101,7 +101,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "6px 20px",
+      "padding": "4px 20px",
       "gap": "8px"
     },
     "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚖ DORA\" > span": {
@@ -111,17 +111,27 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "6px 20px",
+      "padding": "4px 20px",
       "gap": "8px"
     },
     "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⟲ Disaster recovery\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◴ SLOs\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◴ SLOs\" > span": {
       "display": "block"
     },
     "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚗ Experiments\"": {
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "6px 20px",
+      "padding": "4px 20px",
       "gap": "8px"
     },
     "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚗ Experiments\" > span": {
@@ -131,7 +141,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "6px 20px",
+      "padding": "4px 20px",
       "gap": "8px"
     },
     "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"▶ Runs\" > span": {
@@ -141,7 +151,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "6px 20px",
+      "padding": "4px 20px",
       "gap": "8px"
     },
     "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✚ Author\" > span": {
@@ -151,7 +161,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "6px 20px",
+      "padding": "4px 20px",
       "gap": "8px"
     },
     "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"☷ GameDays\" > span": {
@@ -161,7 +171,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "6px 20px",
+      "padding": "4px 20px",
       "gap": "8px"
     },
     "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✓ Approvals\" > span": {
@@ -171,7 +181,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "6px 20px",
+      "padding": "4px 20px",
       "gap": "8px"
     },
     "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✎ Manual\" > span": {
@@ -181,7 +191,7 @@
       "display": "flex",
       "background-color": "rgb(28, 36, 44)",
       "border-left": "2px solid rgb(94, 177, 239)",
-      "padding": "6px 20px",
+      "padding": "4px 20px",
       "gap": "8px"
     },
     "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link].active \"≣ Logs\" > span": {
@@ -191,7 +201,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "6px 20px",
+      "padding": "4px 20px",
       "gap": "8px"
     },
     "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⌁ Traces\" > span": {
@@ -201,7 +211,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "6px 20px",
+      "padding": "4px 20px",
       "gap": "8px"
     },
     "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"∿ Metrics\" > span": {
@@ -211,7 +221,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "6px 20px",
+      "padding": "4px 20px",
       "gap": "8px"
     },
     "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✳ Star Map\" > span": {
@@ -221,7 +231,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "6px 20px",
+      "padding": "4px 20px",
       "gap": "8px"
     },
     "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✦ Ask\" > span": {
@@ -231,7 +241,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "6px 20px",
+      "padding": "4px 20px",
       "gap": "8px"
     },
     "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"▤ Reports\" > span": {
@@ -241,7 +251,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "6px 20px",
+      "padding": "4px 20px",
       "gap": "8px"
     },
     "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◔ Events\" > span": {
@@ -251,7 +261,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "6px 20px",
+      "padding": "4px 20px",
       "gap": "8px"
     },
     "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚿ Users\" > span": {
@@ -261,7 +271,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "6px 20px",
+      "padding": "4px 20px",
       "gap": "8px"
     },
     "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"➤ Webhooks\" > span": {
@@ -271,7 +281,7 @@
       "color": "rgb(139, 152, 165)",
       "display": "flex",
       "border-left": "2px solid rgba(0, 0, 0, 0)",
-      "padding": "6px 20px",
+      "padding": "4px 20px",
       "gap": "8px"
     },
     "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"↻ Schedules\" > span": {

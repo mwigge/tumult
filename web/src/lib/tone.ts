@@ -12,6 +12,7 @@ import type {
     RegisterState,
     RiskSeverity,
     ScenarioState,
+    SloStatus,
     Standing,
     TestTypeSource,
 } from './types';
@@ -198,6 +199,8 @@ export const TONES = {
      * 2024/1772: a limb that is met is the news to act on.
      */
     limb: { yes: 'fail', no: 'ok' },
+    /** Where an SLO stands: an active one counts, a draft waits for an approver. */
+    slo: { active: 'ok', draft: 'warn', retired: 'neutral' } satisfies Record<SloStatus, Tone>,
 } as const satisfies Record<string, Readonly<Record<string, Tone>>>;
 
 /** A kind of word that has a table of tones. */

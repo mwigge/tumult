@@ -1,0 +1,1133 @@
+{
+  "page": "slos-new-checked",
+  "path": "/slos/new",
+  "theme": "dark",
+  "width": 1440,
+  "height": 900,
+  "elements": {
+    "html": {
+      "color": "rgb(216, 222, 228)",
+      "font-family": "-apple-system, \"Segoe UI\", Inter, Roboto, sans-serif",
+      "font-size": "13px",
+      "font-weight": "400",
+      "line-height": "1.5",
+      "letter-spacing": "normal",
+      "text-transform": "none",
+      "visibility": "visible",
+      "display": "block",
+      "background-color": "rgb(11, 14, 17)"
+    },
+    "body": {
+      "display": "block",
+      "background-color": "rgb(11, 14, 17)"
+    },
+    "a[link].sr-only.skip-link \"Skip to main content\"": {
+      "color": "rgb(94, 177, 239)",
+      "display": "block"
+    },
+    "div.shell": {
+      "display": "grid",
+      "grid-template-columns": "208px 1fr"
+    },
+    "div.shell > aside[complementary].side": {
+      "display": "flex",
+      "background-color": "rgb(17, 22, 27)",
+      "border-right": "1px solid rgb(36, 45, 54)",
+      "padding": "16px 0px"
+    },
+    "div.shell > aside[complementary].side > div.brand": {
+      "display": "block",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "0px 20px 16px",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > aside[complementary].side > div.brand > div.name": {
+      "font-size": "18px",
+      "font-weight": "700",
+      "letter-spacing": "0.5px",
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > div.brand > div.tag": {
+      "color": "rgb(127, 140, 151)",
+      "font-size": "11px",
+      "display": "block",
+      "margin": "4px 0px 0px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\"": {
+      "display": "block",
+      "padding": "0px 0px 1px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◧ Overview\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◧ Overview\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◎ Resilience\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◎ Resilience\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◭ Performance\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◭ Performance\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"▦ Scores\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"▦ Scores\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚖ DORA\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚖ DORA\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⟲ Disaster recovery\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⟲ Disaster recovery\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link].active \"◴ SLOs\"": {
+      "display": "flex",
+      "background-color": "rgb(28, 36, 44)",
+      "border-left": "2px solid rgb(94, 177, 239)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link].active \"◴ SLOs\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚗ Experiments\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚗ Experiments\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"▶ Runs\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"▶ Runs\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✚ Author\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✚ Author\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"☷ GameDays\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"☷ GameDays\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✓ Approvals\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✓ Approvals\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✎ Manual\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✎ Manual\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"≣ Logs\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"≣ Logs\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⌁ Traces\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⌁ Traces\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"∿ Metrics\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"∿ Metrics\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✳ Star Map\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✳ Star Map\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✦ Ask\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✦ Ask\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"▤ Reports\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"▤ Reports\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◔ Events\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◔ Events\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚿ Users\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚿ Users\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"➤ Webhooks\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"➤ Webhooks\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"↻ Schedules\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"↻ Schedules\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > button[button].theme \"◐ dark\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block",
+      "border-top": "1px solid rgb(36, 45, 54)",
+      "border-right": "1px solid rgb(36, 45, 54)",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "border-left": "1px solid rgb(36, 45, 54)",
+      "border-radius": "4px",
+      "padding": "4px 8px",
+      "margin": "8px 20px 0px"
+    },
+    "div.shell > main[main].main": {
+      "display": "block",
+      "padding": "24px 28px 60px"
+    },
+    "div.shell > main[main].main > div.page-head": {
+      "display": "flex",
+      "margin": "0px 0px 20px",
+      "gap": "16px"
+    },
+    "div.shell > main[main].main > div.page-head > a[link].back \"← SLOs\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.page-head > h1[heading] \"New SLO\"": {
+      "font-size": "18px",
+      "font-weight": "600",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.page-head > span.sub": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.steps": {
+      "display": "grid",
+      "grid-template-columns": "minmax(0px, 1fr)",
+      "gap": "16px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel": {
+      "display": "block",
+      "background-color": "rgb(21, 27, 33)",
+      "border-top": "1px solid rgb(36, 45, 54)",
+      "border-right": "1px solid rgb(36, 45, 54)",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "border-left": "1px solid rgb(36, 45, 54)",
+      "border-radius": "6px",
+      "padding": "16px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > h2[heading] \"1 · START FROM\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div[group].seg \"start from\"": {
+      "display": "inline-flex",
+      "border-top": "1px solid rgb(51, 64, 76)",
+      "border-right": "1px solid rgb(51, 64, 76)",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "border-left": "1px solid rgb(51, 64, 76)",
+      "border-radius": "6px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div[group].seg \"start from\" > button[button].active \"A proposal\"": {
+      "color": "rgb(255, 255, 255)",
+      "font-family": "Arial",
+      "font-size": "12px",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(58, 106, 145)",
+      "padding": "4px 12px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div[group].seg \"start from\" > button[button] \"A blank SLO\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-family": "Arial",
+      "font-size": "12px",
+      "line-height": "normal",
+      "display": "block",
+      "border-left": "1px solid rgb(51, 64, 76)",
+      "padding": "4px 12px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > p[paragraph].hint": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "8px 0px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.row": {
+      "display": "flex",
+      "margin": "12px 0px",
+      "gap": "12px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.row > label[LabelText]": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.row > label[LabelText] > span.label-caps": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 4px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.row > label[LabelText] > span.label-caps > i": {
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.row > label[LabelText] > input[textbox] \"SERVICE (OPTIONAL)\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "inline-block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.row > label[LabelText] #2": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.row > label[LabelText] #2 > span.label-caps": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 4px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.row > label[LabelText] #2 > select[combobox] \"TELEMETRY OF THE LAST\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "inline-block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.row > button[button].btn \"Propose SLIs\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(28, 36, 44)",
+      "border-top": "1px solid rgb(51, 64, 76)",
+      "border-right": "1px solid rgb(51, 64, 76)",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "border-left": "1px solid rgb(51, 64, 76)",
+      "border-radius": "6px",
+      "padding": "8px 16px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.scroll": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.scroll > table[table].data \"The SLIs the telemetry proposes\"": {
+      "display": "table"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.scroll > table[table].data \"The SLIs the telemetry proposes\" > caption[caption].sr-only": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.scroll > table[table].data \"The SLIs the telemetry proposes\" > thead[rowgroup]": {
+      "display": "table-header-group"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.scroll > table[table].data \"The SLIs the telemetry proposes\" > thead[rowgroup] > tr[row]": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.scroll > table[table].data \"The SLIs the telemetry proposes\" > thead[rowgroup] > tr[row] > th[columnheader] \"OPERATION\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.scroll > table[table].data \"The SLIs the telemetry proposes\" > thead[rowgroup] > tr[row] > th[columnheader] \"SLI\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.scroll > table[table].data \"The SLIs the telemetry proposes\" > thead[rowgroup] > tr[row] > th[columnheader] \"EVENTS\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.scroll > table[table].data \"The SLIs the telemetry proposes\" > thead[rowgroup] > tr[row] > th[columnheader] \"PROPOSED TARGET\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.scroll > table[table].data \"The SLIs the telemetry proposes\" > thead[rowgroup] > tr[row] > th[columnheader] \"USE\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.scroll > table[table].data \"The SLIs the telemetry proposes\" > thead[rowgroup] > tr[row] > th[columnheader] \"USE\" > span.sr-only": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.scroll > table[table].data \"The SLIs the telemetry proposes\" > tbody": {
+      "display": "table-row-group"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.scroll > table[table].data \"The SLIs the telemetry proposes\" > tr[row].picked": {
+      "display": "table-row",
+      "background-color": "rgb(28, 36, 44)"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.scroll > table[table].data \"The SLIs the telemetry proposes\" > tr[row].picked > th[rowheader] \"GET /orders demo-app · demo\"": {
+      "font-weight": "600",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.scroll > table[table].data \"The SLIs the telemetry proposes\" > tr[row].picked > th[rowheader] \"GET /orders demo-app · demo\" > span.line.dim": {
+      "color": "rgb(127, 140, 151)",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.scroll > table[table].data \"The SLIs the telemetry proposes\" > tr[row].picked > td[cell] \"availability\"": {
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.scroll > table[table].data \"The SLIs the telemetry proposes\" > tr[row].picked > td[cell].mono \"25100 of 25130 7 days\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.scroll > table[table].data \"The SLIs the telemetry proposes\" > tr[row].picked > td[cell].mono \"25100 of 25130 7 days\" > span.line.dim": {
+      "color": "rgb(127, 140, 151)",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.scroll > table[table].data \"The SLIs the telemetry proposes\" > tr[row].picked > td[cell].mono \"99.50 %\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.scroll > table[table].data \"The SLIs the telemetry proposes\" > tr[row].picked > td[cell] \"Use demo-app-demo-get-orders-availabilit…\"": {
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.scroll > table[table].data \"The SLIs the telemetry proposes\" > tr[row].picked > td[cell] \"Use demo-app-demo-get-orders-availabilit…\" > button[button].btn \"Use demo-app-demo-get-orders-availabilit…\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "inline-block",
+      "background-color": "rgb(28, 36, 44)",
+      "border-top": "1px solid rgb(51, 64, 76)",
+      "border-right": "1px solid rgb(51, 64, 76)",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "border-left": "1px solid rgb(51, 64, 76)",
+      "border-radius": "6px",
+      "padding": "8px 16px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.scroll > table[table].data \"The SLIs the telemetry proposes\" > tr[row]": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.scroll > table[table].data \"The SLIs the telemetry proposes\" > tr[row] > th[rowheader] \"GET /orders demo-app · demo\"": {
+      "font-weight": "600",
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.scroll > table[table].data \"The SLIs the telemetry proposes\" > tr[row] > th[rowheader] \"GET /orders demo-app · demo\" > span.line.dim": {
+      "color": "rgb(127, 140, 151)",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.scroll > table[table].data \"The SLIs the telemetry proposes\" > tr[row] > td[cell] \"latency, at most 300 ms\"": {
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.scroll > table[table].data \"The SLIs the telemetry proposes\" > tr[row] > td[cell].mono \"24000 of 25130 3 days, fewer than 7 days\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.scroll > table[table].data \"The SLIs the telemetry proposes\" > tr[row] > td[cell].mono \"24000 of 25130 3 days, fewer than 7 days\" > span.line.dim": {
+      "color": "rgb(127, 140, 151)",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.scroll > table[table].data \"The SLIs the telemetry proposes\" > tr[row] > td[cell].mono \"95.00 %\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.scroll > table[table].data \"The SLIs the telemetry proposes\" > tr[row] > td[cell] \"Use demo-app-demo-get-orders-latency\"": {
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel > div.scroll > table[table].data \"The SLIs the telemetry proposes\" > tr[row] > td[cell] \"Use demo-app-demo-get-orders-latency\" > button[button].btn \"Use demo-app-demo-get-orders-latency\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "inline-block",
+      "background-color": "rgb(28, 36, 44)",
+      "border-top": "1px solid rgb(51, 64, 76)",
+      "border-right": "1px solid rgb(51, 64, 76)",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "border-left": "1px solid rgb(51, 64, 76)",
+      "border-radius": "6px",
+      "padding": "8px 16px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #2": {
+      "display": "block",
+      "background-color": "rgb(21, 27, 33)",
+      "border-top": "1px solid rgb(36, 45, 54)",
+      "border-right": "1px solid rgb(36, 45, 54)",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "border-left": "1px solid rgb(36, 45, 54)",
+      "border-radius": "6px",
+      "padding": "16px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #2 > h2[heading] \"2 · SLI\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #2 > p[paragraph].hint": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "8px 0px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #2 > div.grid.cols-2": {
+      "display": "grid",
+      "grid-template-columns": "1fr 1fr",
+      "gap": "16px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #2 > div.grid.cols-2 > label[LabelText]": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #2 > div.grid.cols-2 > label[LabelText] > span.label-caps": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 4px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #2 > div.grid.cols-2 > label[LabelText] > span.label-caps > b.req": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #2 > div.grid.cols-2 > label[LabelText] > input[textbox] \"SERVICE *\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "inline-block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #2 > div.grid.cols-2 > label[LabelText] #2": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #2 > div.grid.cols-2 > label[LabelText] #2 > span.label-caps": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 4px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #2 > div.grid.cols-2 > label[LabelText] #2 > span.label-caps > i": {
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #2 > div.grid.cols-2 > label[LabelText] #2 > input[textbox] \"ENVIRONMENT (OPTIONAL)\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "inline-block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #2 > div.grid.cols-2 > label[LabelText] #3": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #2 > div.grid.cols-2 > label[LabelText] #3 > span.label-caps": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 4px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #2 > div.grid.cols-2 > label[LabelText] #3 > select[combobox] \"KIND\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "inline-block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #2 > div.grid.cols-2 > label[LabelText] #4": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #2 > div.grid.cols-2 > label[LabelText] #4 > span.label-caps": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 4px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #2 > div.grid.cols-2 > label[LabelText] #4 > select[combobox] \"EVENTS FROM\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "inline-block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #2 > div.grid.cols-2 > label[LabelText] #5": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #2 > div.grid.cols-2 > label[LabelText] #5 > span.label-caps": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 4px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #2 > div.grid.cols-2 > label[LabelText] #5 > input[textbox] \"GOOD BELOW STATUS\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "inline-block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #2 > div.grid.cols-2 > label[LabelText].wide": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #2 > div.grid.cols-2 > label[LabelText].wide > span.label-caps": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 4px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #2 > div.grid.cols-2 > label[LabelText].wide > span.label-caps > i": {
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #2 > div.grid.cols-2 > label[LabelText].wide > textarea[textbox] \"OPERATIONS (ONE ON EACH LINE; NONE MEANS…\"": {
+      "font-family": "monospace",
+      "line-height": "normal",
+      "display": "inline-block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #3": {
+      "display": "block",
+      "background-color": "rgb(21, 27, 33)",
+      "border-top": "1px solid rgb(36, 45, 54)",
+      "border-right": "1px solid rgb(36, 45, 54)",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "border-left": "1px solid rgb(36, 45, 54)",
+      "border-radius": "6px",
+      "padding": "16px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #3 > h2[heading] \"3 · TARGET AND WINDOW\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #3 > div.grid.cols-2": {
+      "display": "grid",
+      "grid-template-columns": "1fr 1fr",
+      "gap": "16px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #3 > div.grid.cols-2 > label[LabelText]": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #3 > div.grid.cols-2 > label[LabelText] > span.label-caps": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 4px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #3 > div.grid.cols-2 > label[LabelText] > span.label-caps > b.req": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #3 > div.grid.cols-2 > label[LabelText] > input[textbox] \"TARGET, IN % *\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "inline-block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #3 > div.grid.cols-2 > label[LabelText] #2": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #3 > div.grid.cols-2 > label[LabelText] #2 > span.label-caps": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 4px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #3 > div.grid.cols-2 > label[LabelText] #2 > span.label-caps > b.req": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #3 > div.grid.cols-2 > label[LabelText] #2 > input[textbox] \"WINDOW, IN DAYS *\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "inline-block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #3 > p[paragraph].hint": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "8px 0px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #4": {
+      "display": "block",
+      "background-color": "rgb(21, 27, 33)",
+      "border-top": "1px solid rgb(36, 45, 54)",
+      "border-right": "1px solid rgb(36, 45, 54)",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "border-left": "1px solid rgb(36, 45, 54)",
+      "border-radius": "6px",
+      "padding": "16px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #4 > h2[heading] \"4 · ALERTS AND DORA\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #4 > div.grid.cols-2": {
+      "display": "grid",
+      "grid-template-columns": "1fr 1fr",
+      "gap": "16px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #4 > div.grid.cols-2 > label[LabelText]": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #4 > div.grid.cols-2 > label[LabelText] > span.label-caps": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 4px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #4 > div.grid.cols-2 > label[LabelText] > select[combobox] \"CRITICALITY\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "inline-block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #4 > div.grid.cols-2 > label[LabelText] #2": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #4 > div.grid.cols-2 > label[LabelText] #2 > span.label-caps": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 4px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #4 > div.grid.cols-2 > label[LabelText] #2 > span.label-caps > i": {
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #4 > div.grid.cols-2 > label[LabelText] #2 > input[textbox] \"FUNCTION (OPTIONAL ICT.ENTITY.ID)\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "inline-block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #4 > div.grid.cols-2 > label[LabelText].wide": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #4 > div.grid.cols-2 > label[LabelText].wide > span.label-caps": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 4px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #4 > div.grid.cols-2 > label[LabelText].wide > span.label-caps > i": {
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #4 > div.grid.cols-2 > label[LabelText].wide > input[textbox] \"USER JOURNEY (OPTIONAL)\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "inline-block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #4 > label.check": {
+      "display": "block",
+      "margin": "8px 0px 0px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #4 > label.check > input[checkbox] \"Page: 14.4× burn over 1h and 5m, 2 % of …\"": {
+      "color": "rgb(255, 255, 255)",
+      "font-family": "Arial",
+      "font-size": "13.3333px",
+      "line-height": "normal",
+      "display": "inline-block",
+      "margin": "3px 3px 3px 4px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #4 > label.check #2": {
+      "display": "block",
+      "margin": "8px 0px 0px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #4 > label.check #2 > input[checkbox] \"Ticket: 1× burn over 3d and 6h, 10 % of …\"": {
+      "color": "rgb(255, 255, 255)",
+      "font-family": "Arial",
+      "font-size": "13.3333px",
+      "line-height": "normal",
+      "display": "inline-block",
+      "margin": "3px 3px 3px 4px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #4 > p[paragraph].hint": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "8px 0px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #5": {
+      "display": "block",
+      "background-color": "rgb(21, 27, 33)",
+      "border-top": "1px solid rgb(36, 45, 54)",
+      "border-right": "1px solid rgb(36, 45, 54)",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "border-left": "1px solid rgb(36, 45, 54)",
+      "border-radius": "6px",
+      "padding": "16px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #5 > h2[heading] \"5 · NAME AND REVIEW\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #5 > div.grid.cols-2": {
+      "display": "grid",
+      "grid-template-columns": "1fr 1fr",
+      "gap": "16px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #5 > div.grid.cols-2 > label[LabelText]": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #5 > div.grid.cols-2 > label[LabelText] > span.label-caps": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 4px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #5 > div.grid.cols-2 > label[LabelText] > span.label-caps > b.req": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #5 > div.grid.cols-2 > label[LabelText] > input[textbox] \"ID *\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "inline-block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #5 > div.grid.cols-2 > label[LabelText] #2": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #5 > div.grid.cols-2 > label[LabelText] #2 > span.label-caps": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 4px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #5 > div.grid.cols-2 > label[LabelText] #2 > span.label-caps > b.req": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #5 > div.grid.cols-2 > label[LabelText] #2 > input[textbox] \"NAME *\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "inline-block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #5 > div.row": {
+      "display": "flex",
+      "margin": "12px 0px",
+      "gap": "12px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #5 > div.row > button[button].btn \"Check the SLO\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(28, 36, 44)",
+      "border-top": "1px solid rgb(58, 106, 145)",
+      "border-right": "1px solid rgb(58, 106, 145)",
+      "border-bottom": "1px solid rgb(58, 106, 145)",
+      "border-left": "1px solid rgb(58, 106, 145)",
+      "border-radius": "6px",
+      "padding": "8px 16px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #5 > div.row > button[button].btn.primary \"Save as draft\"": {
+      "color": "rgb(255, 255, 255)",
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(58, 106, 145)",
+      "border-top": "1px solid rgb(58, 106, 145)",
+      "border-right": "1px solid rgb(58, 106, 145)",
+      "border-bottom": "1px solid rgb(58, 106, 145)",
+      "border-left": "1px solid rgb(58, 106, 145)",
+      "border-radius": "6px",
+      "padding": "8px 16px"
+    },
+    "div.shell > main[main].main > div.steps > div.panel #5 > pre.mono.file": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "12px 0px 0px"
+    },
+    "div": {
+      "display": "block"
+    }
+  }
+}
