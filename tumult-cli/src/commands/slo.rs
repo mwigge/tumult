@@ -1,5 +1,5 @@
-//! `slo` subcommand: check an SLO against the events of one run, or ask
-//! the daemon to propose SLIs.
+//! `slo` subcommand: check an SLO against the events of one run, ask the
+//! daemon to propose SLIs, or write an SLO as `OpenSLO` and read one back.
 //!
 //! `check` reads an SLO file and a journal, and judges the target of the
 //! SLO on the probe samples of the run. It opens no lake and needs no
@@ -7,6 +7,7 @@
 //! the run did to the SLO; it does not say the SLO is met over its window.
 //!
 //! `suggest` asks the daemon for the SLIs it proposes, in `suggest.rs`.
+//! `export` and `import` convert files, in `openslo.rs`.
 
 use std::path::Path;
 use std::time::Duration;
@@ -15,8 +16,10 @@ use anyhow::{anyhow, Context, Result};
 use tumult_core::journal::read_journal;
 use tumult_core::slo::{evaluate, run_events, AlertReading, Burn, SliKind, SloDefinition};
 
+mod openslo;
 mod suggest;
 
+pub use openslo::{cmd_slo_export, cmd_slo_import};
 pub use suggest::cmd_slo_suggest;
 
 /// The exit code of a run whose events miss the target.

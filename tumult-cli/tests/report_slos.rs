@@ -147,3 +147,23 @@ fn the_report_reads_an_outage_of_almost_two_hours_against_rts_2024_1772() {
         ]
     );
 }
+
+/// A time to detect of an hour or more reads in hours and minutes, as on
+/// the page of the run, and not as a count of minutes.
+#[test]
+fn a_time_to_detect_of_hours_is_written_in_hours_and_minutes() {
+    let lab = lab_with_the_two_hour_outage();
+    let path = lab.path("journal.toon");
+    let mut journal = read_journal(&path).expect("the journal of the lab");
+    let reading = journal.slo_impacts[0].rts.as_mut().expect("the reading");
+    reading.time_to_detect_s = Some(77_760.0);
+    reading.detected_by = Some("slow".into());
+    write_journal(&journal, &path).expect("the journal");
+
+    let reading = words(section(&report(&lab), "slos"));
+
+    assert!(
+        reading.contains("Time to detect 21 h 36 min, by the alert slow"),
+        "{reading}"
+    );
+}

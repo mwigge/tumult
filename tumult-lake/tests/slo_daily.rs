@@ -455,18 +455,48 @@ fn a_stored_day_reads_back_with_its_counts() {
     );
 }
 
+/// A count with no more valid events changes nothing: the spans of the day
+/// may be gone, and a day never loses the events it counted.
 #[test]
-fn a_day_is_stored_once_and_a_second_count_of_it_changes_nothing() {
+fn a_second_count_of_a_day_with_no_more_valid_events_changes_nothing() {
     let (_dir, store) = fixture();
     let demo = key(1, Some("demo"));
     store_days(&store, &demo, &[day(DAY, 5, 8)]);
 
-    let written = store_days(&store, &demo, &[day(DAY, 9, 9), day(DAY + 1, 1, 2)]);
+    let written = store_days(
+        &store,
+        &demo,
+        &[day(DAY, 8, 8), day(DAY, 0, 0), day(DAY + 1, 1, 2)],
+    );
 
     assert_eq!(written, 1, "only the day the lake did not hold");
     assert_eq!(
         read_days(&store, &demo, DAY, DAY + 1),
         [day(DAY, 5, 8), day(DAY + 1, 1, 2)]
+    );
+}
+
+/// Telemetry that arrives after a day was counted enters the SLO: a count
+/// with more valid events takes the place of the day.
+#[test]
+fn a_day_counted_again_with_more_valid_events_takes_the_new_count() {
+    let (_dir, store) = fixture();
+    let demo = key(1, Some("demo"));
+    let other = key(2, Some("demo"));
+    store_days(&store, &demo, &[day(DAY, 0, 0), day(DAY + 1, 1, 2)]);
+    store_days(&store, &other, &[day(DAY, 0, 0)]);
+
+    let written = store_days(&store, &demo, &[day(DAY, 9, 10), day(DAY + 1, 1, 2)]);
+
+    assert_eq!(written, 1, "only the day with more valid events");
+    assert_eq!(
+        read_days(&store, &demo, DAY, DAY + 1),
+        [day(DAY, 9, 10), day(DAY + 1, 1, 2)]
+    );
+    assert_eq!(
+        read_days(&store, &other, DAY, DAY),
+        [day(DAY, 0, 0)],
+        "another version keeps its day"
     );
 }
 

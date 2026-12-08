@@ -1,40 +1,57 @@
 <script lang="ts">
-    // A new SLO, step by step: start from an SLI the telemetry proposes or
-    // from a blank SLO, say what the SLI counts, pick a target and a window,
-    // add the alerts and the DORA function, then check the file and save it
-    // as a draft. The API checks every rule; the page saves only a file the
-    // check passed as it stands now.
+    // A new SLO, step by step: start from an SLI the telemetry proposes, from
+    // a blank SLO or, with `?from=<id>`, from a saved SLO to change; say what
+    // the SLI counts, pick a target and a window, add the alerts and the
+    // DORA function, then check the file and save it as a draft. The check
+    // also says when the lake keeps an SLO of the same id, as a save then
+    // adds a version of it. The API checks every rule; the page saves only a
+    // file the check passed as it stands now.
     import { goto } from '$app/navigation';
+    import { page } from '$app/state';
     import { onMount } from 'svelte';
-    import { api } from '#lib/api.js';
+    import { api, ApiError } from '#lib/api.js';
     import {
         ALERT_PRESETS,
         blankDraft,
         budgetTime,
         draftOf,
+        keptText,
         maySave,
         percent,
         specOf,
     } from '#lib/slos.js';
     import type { SloDraft } from '#lib/slos.js';
-    import type { MeResponse, ProposedSli } from '#lib/types.js';
+    import type { MeResponse, ProposedSli, SloDetail, SloSummary } from '#lib/types.js';
     import PageHeader from '#lib/components/PageHeader.svelte';
     import Panel from '#lib/components/Panel.svelte';
     import Segmented from '#lib/components/Segmented.svelte';
     import State from '#lib/components/State.svelte';
 
-    const STARTS = [
+    type Start = 'proposal' | 'blank' | 'saved';
+
+    const STARTS: { value: Start; label: string }[] = [
         { value: 'proposal', label: 'A proposal' },
         { value: 'blank', label: 'A blank SLO' },
-    ] as const;
+    ];
     const RANGES = ['7d', '14d', '30d'];
     const NOTES: Record<ProposedSli['notes'][number], string> = {
         few_days: 'fewer than 7 days',
         few_events: 'fewer than 1,000 events',
     };
 
+    /** The SLO a save of an id would add a version to, or why that is not known. */
+    interface Kept {
+        slo: SloSummary | null;
+        failed: string | null;
+    }
+
+    /** The id of the saved SLO to change, from `?from=`. */
+    const from = page.url.searchParams.get('from');
+
     let me = $state<MeResponse | null>(null);
-    let start = $state<'proposal' | 'blank'>('proposal');
+    let start = $state<Start>(from ? 'saved' : 'proposal');
+    let saved = $state<SloDetail | null>(null);
+    let savedError = $state<string | null>(null);
     let service = $state('');
     let range = $state('7d');
     let proposals = $state<ProposedSli[] | null>(null);
@@ -43,7 +60,7 @@
     let picked = $state<string | null>(null);
 
     let draft = $state<SloDraft>(blankDraft());
-    let checked = $state<{ spec: string; yaml: string } | null>(null);
+    let checked = $state<{ spec: string; yaml: string; kept: Kept } | null>(null);
     let checkError = $state<string | null>(null);
     let checking = $state(false);
     let saving = $state(false);
@@ -53,12 +70,43 @@
     const spec = $derived(specOf(draft));
     const ready = $derived(checked !== null && checked.spec === JSON.stringify(spec));
     const target = $derived(Number(draft.targetPercent) / 100);
+    const starts = $derived(
+        from ? [...STARTS, { value: 'saved' as const, label: 'The saved SLO' }] : STARTS,
+    );
 
     onMount(() => {
         api.me()
             .then((answer) => (me = answer))
             .catch(() => (me = null));
+        if (from) loadSaved(from);
     });
+
+    async function loadSaved(id: string) {
+        try {
+            saved = await api.slo(id);
+            if (start === 'saved') useSaved();
+        } catch (e) {
+            savedError = reason(e);
+        }
+    }
+
+    /** Fill the fields with the file of the saved SLO. */
+    function useSaved() {
+        if (!saved) return;
+        draft = draftOf(saved.spec);
+        picked = null;
+        checked = null;
+    }
+
+    /** The SLO the lake keeps with `id`: none on a 404. */
+    async function keptAs(id: string): Promise<Kept> {
+        try {
+            return { slo: (await api.slo(id)).slo, failed: null };
+        } catch (e) {
+            if (e instanceof ApiError && e.status === 404) return { slo: null, failed: null };
+            return { slo: null, failed: reason(e) };
+        }
+    }
 
     async function propose() {
         proposing = true;
@@ -79,8 +127,9 @@
         checked = null;
     }
 
-    function chooseStart(next: 'proposal' | 'blank') {
+    function chooseStart(next: Start) {
         start = next;
+        if (next === 'saved') useSaved();
         if (next === 'blank') {
             draft = blankDraft();
             picked = null;
@@ -92,9 +141,10 @@
         checking = true;
         checkError = null;
         const asked = JSON.stringify(spec);
+        const id = spec.id;
         try {
             const answer = await api.checkSlo(spec);
-            checked = { spec: asked, yaml: answer.yaml };
+            checked = { spec: asked, yaml: answer.yaml, kept: await keptAs(id) };
         } catch (e) {
             checked = null;
             checkError = reason(e);
@@ -118,15 +168,28 @@
 </script>
 
 <PageHeader
-    title="New SLO"
-    back={{ href: '/slos', label: 'SLOs' }}
+    title={from ? 'Edit SLO' : 'New SLO'}
+    back={from
+        ? { href: `/slos/${encodeURIComponent(from)}`, label: from }
+        : { href: '/slos', label: 'SLOs' }}
     sub="Pick what users feel, count it as good events of valid events, set a target you meet today"
 />
 
 <div class="steps">
     <Panel title="1 · Start from">
-        <Segmented label="start from" options={STARTS} value={start} onchange={chooseStart} />
-        {#if start === 'proposal'}
+        <Segmented label="start from" options={starts} value={start} onchange={chooseStart} />
+        {#if start === 'saved'}
+            {#if savedError}
+                <State kind="error">Failed to load the SLO {from}: {savedError}</State>
+            {:else if saved}
+                <p class="hint">
+                    The fields hold version {saved.slo.version} of {saved.slo.id}, {saved.slo
+                        .status}. A save adds a new draft version; an approver activates it.
+                </p>
+            {:else}
+                <State kind="loading">Loading the SLO {from}</State>
+            {/if}
+        {:else if start === 'proposal'}
             <p class="hint">
                 Tumult reads the entry spans or the request histogram of each service and proposes
                 SLIs, each with a target the service met on most days.
@@ -256,9 +319,12 @@
                 </label>
             {/if}
             <label class="wide">
-                <span class="label-caps">Operations <i>(one on each line; none means all)</i></span>
-                <textarea rows="3" placeholder="GET /orders" bind:value={draft.operations}
-                ></textarea>
+                <span class="label-caps"
+                    >Operations <i
+                        >(one on each line: the http.route, else the span name; none means all)</i
+                    ></span
+                >
+                <textarea rows="3" placeholder="/orders" bind:value={draft.operations}></textarea>
             </label>
         </div>
     </Panel>
@@ -344,6 +410,12 @@
             <State kind="error">The SLO breaks a rule: {checkError}</State>
         {:else if checked && !ready}
             <p class="hint">The fields changed since the check: check the SLO again.</p>
+        {:else if checked?.kept.slo}
+            <p class="hint warn" data-testid="slo-exists">{keptText(checked.kept.slo)}</p>
+        {:else if checked?.kept.failed}
+            <p class="hint warn" data-testid="slo-kept-unknown">
+                Could not tell whether the lake keeps an SLO of this id: {checked.kept.failed}
+            </p>
         {/if}
         {#if saveError}
             <State kind="error">The SLO was not saved: {saveError}</State>
@@ -363,6 +435,9 @@
     }
     .hint {
         margin: var(--space-2) 0;
+    }
+    .warn {
+        color: var(--warn);
     }
     .row {
         display: flex;

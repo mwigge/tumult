@@ -2,10 +2,22 @@
     // One SLO: how it stands over its window, the days the lake counted, its
     // alerts, its file and every version. An approver activates a draft, so
     // it counts for DORA, or retires the SLO; the person who saved a draft
-    // may not activate it. The API checks the role and the rule again.
+    // may not activate it. An operator edits the SLO in the guided flow, or
+    // brings a retired one back as a draft. The API checks the role and the
+    // rule again.
     import { page } from '$app/state';
     import { api, fmtTs } from '#lib/api.js';
-    import { budgetText, budgetTime, burnText, mayDecide, percent, windowText } from '#lib/slos.js';
+    import {
+        budgetText,
+        budgetTime,
+        burnText,
+        isSaver,
+        mayDecide,
+        maySave,
+        percent,
+        unmatchedText,
+        windowText,
+    } from '#lib/slos.js';
     import type { MeResponse, SloDetail } from '#lib/types.js';
     import Badge from '#lib/components/Badge.svelte';
     import MetaRow from '#lib/components/MetaRow.svelte';
@@ -42,11 +54,12 @@
             .catch(() => (me = null));
     });
 
-    async function decide(decision: 'activate' | 'retire') {
+    /** Make `change` to the SLO, then read it again; a refusal stays on the page. */
+    async function act(change: () => Promise<unknown>) {
         busy = true;
         refused = null;
         try {
-            await (decision === 'activate' ? api.activateSlo(id) : api.retireSlo(id));
+            await change();
             detail = await api.slo(id);
         } catch (e) {
             refused = reason(e);
@@ -54,6 +67,12 @@
             busy = false;
         }
     }
+
+    const decide = (decision: 'activate' | 'retire') =>
+        act(() => (decision === 'activate' ? api.activateSlo(id) : api.retireSlo(id)));
+
+    /** Save the file of a retired SLO again: a new draft of the same SLO. */
+    const bringBack = (current: SloDetail) => act(() => api.saveSlo(current.spec));
 
     const reading = (met: boolean | null) =>
         met === null ? 'no event to judge yet' : met ? 'the target is met' : 'the target is missed';
@@ -69,22 +88,34 @@
     <PageHeader title="SLO" back={{ href: '/slos', label: 'SLOs' }} />
     <State kind="loading" height={320} />
 {:else}
+    {@const current = detail}
     {@const slo = detail.slo}
     {@const evaluation = slo.evaluation}
+    {@const saver = isSaver(me, detail.versions[0]?.saved_by)}
     <PageHeader
         title={slo.name}
         back={{ href: '/slos', label: 'SLOs' }}
         sub="{slo.id} · {slo.service}{slo.environment ? ` · ${slo.environment}` : ''}"
     >
         <Badge kind="slo" value={slo.status} />
-        {#if mayDecide(me)}
+        {#if maySave(me) || mayDecide(me)}
             <div class="decide">
-                {#if slo.status === 'draft'}
+                {#if maySave(me)}
+                    <a class="btn" href="/slos/new?from={encodeURIComponent(slo.id)}">Edit</a>
+                    {#if slo.status === 'retired'}
+                        <button
+                            class="btn primary"
+                            disabled={busy}
+                            onclick={() => bringBack(current)}>Bring back as draft</button
+                        >
+                    {/if}
+                {/if}
+                {#if mayDecide(me) && slo.status === 'draft' && !saver}
                     <button class="btn primary" disabled={busy} onclick={() => decide('activate')}
                         >Activate</button
                     >
                 {/if}
-                {#if slo.status !== 'retired'}
+                {#if mayDecide(me) && slo.status !== 'retired'}
                     <button class="btn" disabled={busy} onclick={() => decide('retire')}
                         >Retire</button
                     >
@@ -96,9 +127,24 @@
     {#if refused}
         <State kind="error">The SLO was not changed: {refused}</State>
     {/if}
-    {#if slo.status === 'draft'}
+    {#if slo.status === 'draft' && saver}
+        <p class="note">
+            A draft counts its days but not for DORA. You saved it, so another approver activates
+            it.
+        </p>
+    {:else if slo.status === 'draft'}
         <p class="note">
             A draft counts its days but not for DORA. An approver who did not save it activates it.
+        </p>
+    {:else if slo.status === 'retired'}
+        <p class="note">
+            A retired SLO is no longer counted. Bring it back as a draft to count it again; an
+            approver then activates it.
+        </p>
+    {/if}
+    {#if detail.unmatched_operations}
+        <p class="note warn" data-testid="slo-unmatched">
+            {unmatchedText(slo.service, detail.spec.sli.source, detail.unmatched_operations)}
         </p>
     {/if}
 
@@ -230,6 +276,9 @@
     .note,
     .summary {
         margin: 0 0 var(--space-3);
+    }
+    .warn {
+        color: var(--warn);
     }
     .small {
         margin: var(--space-1) 0 0;

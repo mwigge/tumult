@@ -120,6 +120,7 @@ export const ordersDetail: SloDetail = {
         { version: 2, status: 'active', saved_by: 'bo', saved_at_ns: NOW_NS - 3 * DAY_NS },
         { version: 1, status: 'draft', saved_by: 'ada', saved_at_ns: NOW_NS - 4 * DAY_NS },
     ],
+    unmatched_operations: null,
 };
 
 /** The page of the draft, before an approver activates it. */

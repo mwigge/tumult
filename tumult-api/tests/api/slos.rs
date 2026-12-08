@@ -200,9 +200,10 @@ async fn the_approver_who_saved_a_draft_may_not_activate_it() {
     let (status, active) = post_auth(&srv.base, activate, &second, json!({})).await;
 
     assert_eq!(own_status, 403, "{own}");
-    assert!(
-        own["error"].as_str().unwrap().contains("self-approval"),
-        "{own}"
+    assert_eq!(
+        own["error"],
+        json!("ada saved this draft of the SLO orders-availability; another approver activates it"),
+        "the words of the SLO flow, not of a run approval"
     );
     assert_eq!(status, 200, "{active}");
     assert_eq!(active["status"], json!("active"));
@@ -386,6 +387,77 @@ async fn the_detail_holds_the_file_the_days_the_alerts_and_every_version() {
         ],
         "newest first"
     );
+}
+
+/// The detail of `id` as `token` reads it.
+async fn detail_of(srv: &TestServer, id: &str, token: &str) -> Value {
+    let (status, detail) = get_auth(&srv.base, &format!("/api/slos/{id}"), token).await;
+    assert_eq!(status, 200, "{detail}");
+    detail
+}
+
+/// An SLO whose operations match no entry span of its service says so, with
+/// the entry spans the service has in the window. An SLO whose operations
+/// match, or that names none, says nothing: also when its spans came after
+/// its days were counted, or are gone after they were.
+#[tokio::test]
+async fn an_slo_whose_operations_match_no_entry_span_says_so() {
+    let srv = spawn_server().await;
+    let operator = add_scoped_token(&srv, "ada", "operator", &[]).await;
+    let mut late = orders("prod", 0.9);
+    late["id"] = json!("orders-late");
+    post_auth(&srv.base, "/api/slos", &operator, late).await;
+    insert_spans(&srv, spans("prod", 200, 10)).await;
+    let mut unmatched = orders("prod", 0.9);
+    unmatched["id"] = json!("orders-by-route");
+    unmatched["sli"]["operations"] = json!(["/orders", "POST /orders"]);
+    let mut every = orders("prod", 0.9);
+    every["id"] = json!("orders-every-operation");
+    every["sli"].as_object_mut().unwrap().remove("operations");
+    let mut quiet = unmatched.clone();
+    quiet["id"] = json!("orders-quiet");
+    quiet["environment"] = json!("staging");
+    let mut quiet_every = every.clone();
+    quiet_every["id"] = json!("orders-quiet-every-operation");
+    quiet_every["environment"] = json!("staging");
+    for slo in [orders("prod", 0.9), unmatched, every, quiet, quiet_every] {
+        let (status, saved) = post_auth(&srv.base, "/api/slos", &operator, slo).await;
+        assert_eq!(status, 201, "{saved}");
+    }
+
+    let found = detail_of(&srv, "orders-by-route", &operator).await;
+
+    assert_eq!(
+        found["unmatched_operations"],
+        json!({"operations": ["/orders", "POST /orders"], "service_valid": 200}),
+        "{found}"
+    );
+    assert_eq!(
+        detail_of(&srv, "orders-quiet", &operator).await["unmatched_operations"],
+        json!({"operations": ["/orders", "POST /orders"], "service_valid": 0}),
+        "no entry span of the service in its environment"
+    );
+    for id in [
+        "orders-availability",
+        "orders-every-operation",
+        "orders-quiet-every-operation",
+        "orders-late",
+    ] {
+        let detail = detail_of(&srv, id, &operator).await;
+        assert_eq!(
+            detail["unmatched_operations"],
+            Value::Null,
+            "{id}: {detail}"
+        );
+    }
+    exec_write(&srv, |w| {
+        w.execute("DELETE FROM spans", [])
+            .map(drop)
+            .map_err(|e| e.to_string())
+    })
+    .await;
+    let kept = detail_of(&srv, "orders-availability", &operator).await;
+    assert_eq!(kept["unmatched_operations"], Value::Null, "{kept}");
 }
 
 #[tokio::test]

@@ -316,8 +316,9 @@ impl Writer {
             let own = approval == Approval::SecondPerson && row.created_by == by;
             if step != Step::Keep && own {
                 return Err(StoreError::Refused {
-                    reason: Refusal::SelfApproval {
+                    reason: Refusal::SloSavedBy {
                         approver: by.to_string(),
+                        slo_id: slo_id.to_string(),
                     },
                 });
             }

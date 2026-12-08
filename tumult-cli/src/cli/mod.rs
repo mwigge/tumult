@@ -436,8 +436,11 @@ pub(crate) enum Commands {
         #[command(subcommand)]
         action: RoiAction,
     },
-    /// Check an SLO against the events of a run, or propose SLIs from
-    /// the telemetry of the daemon
+    // `OpenSLO` is the name of a file format rendered verbatim in `--help`;
+    // backticks would leak into the help text.
+    #[allow(clippy::doc_markdown)]
+    /// Check an SLO against the events of a run, propose SLIs from the
+    /// telemetry of the daemon, or export and import OpenSLO
     Slo {
         #[command(subcommand)]
         action: SloAction,

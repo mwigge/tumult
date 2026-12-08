@@ -3,7 +3,10 @@
 //! * `GET /api/slos` (Viewer): the newest version of each SLO, with the
 //!   attainment, the error budget left and the burn rate of its window.
 //! * `GET /api/slos/{id}` (Viewer): one SLO with its file, the days of its
-//!   window, its alerts and every version, newest first.
+//!   window, its alerts and every version, newest first. When the SLO names
+//!   operations and no event of its window has one of them,
+//!   `unmatched_operations` says so, with the valid events of the service
+//!   with any operation.
 //! * `POST /api/slo/check` (Viewer): the file of the SLO in the body, or
 //!   the first rule it breaks. Nothing is stored.
 //! * `POST /api/slos` (Operator): save the SLO in the body as a draft.
@@ -200,6 +203,48 @@ fn alerts(slo: &SloDefinition, standing: &Standing) -> Vec<Value> {
         .collect()
 }
 
+/// The valid events of `slo` from the telemetry of the days `(first, last)`.
+fn valid_events(
+    reader: &tumult_lake::Reader,
+    slo: &SloDefinition,
+    (first, last): (i64, i64),
+) -> Result<u64, String> {
+    let days = reader
+        .count_slo_days(slo, first, last)
+        .map_err(|e| e.to_string())?;
+    Ok(days
+        .iter()
+        .fold(0, |sum: u64, day| sum.saturating_add(day.counts.valid())))
+}
+
+/// `slo` with no operations: every entry operation of its service.
+fn every_operation(slo: &SloDefinition) -> Result<SloDefinition, String> {
+    let mut spec = SloSpec::from(slo);
+    spec.sli.operations.clear();
+    SloDefinition::try_from(spec).map_err(|e| e.to_string())
+}
+
+/// When `slo` names operations and no event of `window` has one of them:
+/// the operations, and the valid events of its service with any operation.
+/// Null otherwise. A stored day with events answers at once; with none,
+/// the telemetry is counted, as it may have come after the days were.
+fn unmatched_operations(
+    reader: &tumult_lake::Reader,
+    slo: &SloDefinition,
+    days: &[SloDay],
+    window: (i64, i64),
+) -> Result<Value, String> {
+    let operations = slo.sli().operations();
+    if operations.is_empty() || days.iter().any(|day| day.counts.valid() > 0) {
+        return Ok(Value::Null);
+    }
+    if valid_events(reader, slo, window)? > 0 {
+        return Ok(Value::Null);
+    }
+    let service_valid = valid_events(reader, &every_operation(slo)?, window)?;
+    Ok(json!({ "operations": operations, "service_valid": service_valid }))
+}
+
 /// `GET /api/slos/{id}`: see the module docs.
 pub(crate) async fn detail(
     State(state): State<ApiState>,
@@ -220,6 +265,7 @@ pub(crate) async fn detail(
         let slo = &newest.definition;
         let standing = standing(slo, &days, window);
         let yaml = slo.to_yaml().map_err(|e| e.to_string())?;
+        let unmatched = unmatched_operations(reader, slo, &days, window)?;
         Ok(Some(json!({
             "slo": summary(newest, evaluation(&standing)),
             "spec": SloSpec::from(slo),
@@ -243,6 +289,7 @@ pub(crate) async fn detail(
                     "saved_at_ns": version.created_at_ns,
                 }))
                 .collect::<Vec<_>>(),
+            "unmatched_operations": unmatched,
         })))
     })
     .await?;

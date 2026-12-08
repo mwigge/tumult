@@ -366,11 +366,12 @@ its `window_days` days up to the last complete UTC day. Read
 
 ![SLOs: each SLO with its attainment, error budget left and burn rate](../images/3.0/screenshots/slos.png)
 
-- **Table.** One row per SLO: its name and id, the service with its
-  environment and the kind of SLI, the status (`draft`, `active` or
-  `retired`), the target with the window, the attainment with `met` or
-  `missed`, the error budget left, and the burn rate of the last day. A
-  window with no event shows a dash and `not checked`.
+- **Table.** One row per SLO: its name and id, the attainment with `met` or
+  `missed`, the error budget left, the burn rate of the last day, the
+  target with the window, the status (`draft`, `active` or `retired`), and
+  the service with its environment and the kind of SLI. The numbers come
+  first, so a phone shows them beside the name. A window with no event
+  shows a dash and `not checked`.
 - **New SLO.** The button opens the guided flow.
 - A lake with no SLO says so, and links to the guided flow.
 - **Evidence:** `slo_definitions` and `slo_daily`, in the environments of
@@ -389,12 +390,20 @@ file and every version with who saved it and when.
 - **Decide.** An approver sees **Activate** on a draft and **Retire** on a
   draft or an active SLO. The person who saved a draft may not activate it.
   A refused decision shows the reason of the API.
+- **Edit.** An operator sees **Edit**. It opens the guided flow with the
+  fields of the SLO, and a save adds a new draft version.
+- **Bring back as draft.** On a retired SLO, an operator saves its file
+  again as a new draft. An approver then activates it.
+- **Operations that match nothing.** When the SLO names operations and no
+  event of its window has one of them, the page says so. It says how many
+  entry spans the service sent with other operations, and that an
+  operation is the `http.route` of a span, else its name.
 - **Alerts.** An alert whose windows are shorter than a day says that daily
   counts cannot tell them.
 - An SLO that is not there, or is outside your scopes, shows the error of
   the API with the link back to the list.
-- **API:** `GET /api/slos/{id}`, `POST /api/slos/{id}/activate` and
-  `POST /api/slos/{id}/retire`.
+- **API:** `GET /api/slos/{id}`, `POST /api/slos`,
+  `POST /api/slos/{id}/activate` and `POST /api/slos/{id}/retire`.
 
 ### New SLO
 
@@ -408,11 +417,16 @@ name and a check of the file.
 - **Proposals.** A service to narrow them (optional) and the window of
   telemetry they read: 7, 14 or 30 days. **Use** fills the steps from a
   proposal.
+- **Edit.** `/slos/new?from={id}`, the link **Edit** of an SLO page, starts
+  from the saved SLO. Its title is **Edit SLO**. Alerts other than the page
+  and the ticket of the flow are kept as written.
 - **Check.** The page saves only a file that the check passed as it
-  stands. A field changed after the check asks for a new check.
+  stands. A field changed after the check asks for a new check. When the
+  lake keeps an SLO of the same id, the check says its version and status:
+  a save adds a new draft version of that SLO.
 - **Save as draft** needs the operator role, and opens the page of the SLO.
-- **API:** `GET /api/slo/suggest`, `POST /api/slo/check` and
-  `POST /api/slos`.
+- **API:** `GET /api/slo/suggest`, `POST /api/slo/check`,
+  `GET /api/slos/{id}` and `POST /api/slos`.
 
 ### Star Map
 

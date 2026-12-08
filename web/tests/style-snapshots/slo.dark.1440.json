@@ -347,6 +347,16 @@
       "margin": "0px 0px 0px auto",
       "gap": "8px"
     },
+    "div.shell > main[main].main > div.page-head > div.decide > a[link].btn \"Edit\"": {
+      "display": "block",
+      "background-color": "rgb(28, 36, 44)",
+      "border-top": "1px solid rgb(51, 64, 76)",
+      "border-right": "1px solid rgb(51, 64, 76)",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "border-left": "1px solid rgb(51, 64, 76)",
+      "border-radius": "6px",
+      "padding": "8px 16px"
+    },
     "div.shell > main[main].main > div.page-head > div.decide > button[button].btn \"Retire\"": {
       "font-family": "Arial",
       "line-height": "normal",

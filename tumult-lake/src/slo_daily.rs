@@ -6,8 +6,10 @@
 //! a span of kind `Server` or `Consumer`; on a day when the service sent
 //! neither, its root spans stand in for them. The operation of a span is
 //! its `http.route`, else its name. A day is stored once for each version
-//! of an SLO and environment: a later count of the same day changes
-//! nothing, so the window of an SLO adds up days that never move.
+//! of an SLO and environment. A later count of the same day takes its place
+//! only when it holds more valid events: telemetry that came late enters
+//! the SLO, and a day never loses the events it counted when its spans are
+//! gone.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -99,9 +101,10 @@ fn day_of(owner: &str, day: i64, good: i64, valid: i64) -> Result<SloDay, StoreE
 }
 
 impl Writer {
-    /// Keep each day of `days` for `key` that the lake does not hold yet,
-    /// counted at `computed_at_ns`, and return how many it kept. A day the
-    /// lake holds keeps its counts.
+    /// Keep each day of `days` for `key`, counted at `computed_at_ns`, and
+    /// return how many days it wrote: a day the lake does not hold yet, or
+    /// holds with fewer valid events. A day the lake holds with as many
+    /// valid events or more keeps its counts.
     ///
     /// # Errors
     /// Returns an error if a count is too large to keep or a statement
@@ -114,18 +117,23 @@ impl Writer {
     ) -> Result<usize, StoreError> {
         let owner = key.owner();
         with_tx(&self.conn, || {
-            let mut stmt = self.conn.prepare(sql::slo::INSERT_DAY)?;
+            let mut raise = self.conn.prepare(sql::slo::RAISE_DAY)?;
+            let mut insert = self.conn.prepare(sql::slo::INSERT_DAY)?;
             let mut written = 0;
             for day in days {
-                written += stmt.execute(params![
+                let good = kept(&owner, day.counts.good())?;
+                let valid = kept(&owner, day.counts.valid())?;
+                let row = params![
                     key.slo_id,
                     key.version,
                     day.day,
                     key.environment,
-                    kept(&owner, day.counts.good())?,
-                    kept(&owner, day.counts.valid())?,
+                    good,
+                    valid,
                     computed_at_ns,
-                ])?;
+                ];
+                written += raise.execute(row)?;
+                written += insert.execute(row)?;
             }
             Ok(written)
         })

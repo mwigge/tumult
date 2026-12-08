@@ -123,7 +123,7 @@ The web pages that use a route are in the
 | `GET /api/otel/conformance` | viewer | Which naming attributes the spans of each service carry. |
 | `GET /api/slo/suggest` | viewer | The SLIs the entry spans or the request histogram of each service propose, each as an SLO to review. Query: `service`, `range` (default `7d`). Scoped to the environments of the caller. Stores nothing. See [SLIs and SLOs](../guides/slis-and-slos.md#let-tumult-propose-slis). |
 | `GET /api/slos` | viewer | The newest version of each SLO, with the attainment, the error budget left and the burn rate of its window. Only the SLOs of the environments of the caller. See [Define and follow SLOs in Krönika](../guides/slis-and-slos.md#define-and-follow-slos-in-krönika). |
-| `GET /api/slos/{id}` | viewer | One SLO: how it stands, its file, the days of its window, its alerts and every version. An SLO outside the environments of the caller is a 404. |
+| `GET /api/slos/{id}` | viewer | One SLO: how it stands, its file, the days of its window, its alerts and every version. `unmatched_operations` is `{"operations", "service_valid"}` when the SLO names operations and no event of its window has one, with the valid events of the service with any operation; else `null`. An SLO outside the environments of the caller is a 404. |
 | `POST /api/slo/check` | viewer | The file of the SLO in the body as YAML, or a 400 that names the first rule it breaks. Stores nothing. |
 | `POST /api/slos` | operator | Save the SLO in the body as a draft: a 201 when it adds a version, a 200 when the SLO did not change. An SLO that breaks a rule is a 400. |
 | `POST /api/slos/{id}/activate` | approver | Activate a draft, so it counts for DORA. The person who saved the draft may not (403). A retired SLO is a 409. |

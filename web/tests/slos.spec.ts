@@ -3,7 +3,15 @@ import type { Page } from '@playwright/test';
 
 import type { SloSpec, StarMap } from '../src/lib/types';
 import { NOW_MS } from './chart-theme-data';
-import { latency, latencyDetail, orders, ordersDetail, proposals, sloList } from './slo-data';
+import {
+    latency,
+    latencyDetail,
+    orders,
+    ordersDetail,
+    ordersSpec,
+    proposals,
+    sloList,
+} from './slo-data';
 import { PAGES, Refusal, serve } from './style-snapshot-pages';
 import type { SnapshotPage } from './style-snapshot-pages';
 
@@ -55,21 +63,21 @@ test('the SLOs page lists each SLO with how it stands, beside the evidence pages
     expect(await rows(page)).toEqual([
         [
             'Orders answer orders-availability',
-            'demo-app · demo availability',
-            'active',
-            '99.50 % 28 days',
             '99.82 % met',
             '64 % left',
             '1.20×',
+            '99.50 % 28 days',
+            'active',
+            'demo-app · demo availability',
         ],
         [
             'Orders are fast orders-latency',
-            'demo-app · demo latency',
-            'draft',
-            '99.00 % 28 days',
             '— not checked',
             'no events',
             '—',
+            '99.00 % 28 days',
+            'draft',
+            'demo-app · demo latency',
         ],
     ]);
     await expect(page.getByRole('link', { name: 'Orders answer' })).toHaveAttribute(
@@ -78,6 +86,19 @@ test('the SLOs page lists each SLO with how it stands, beside the evidence pages
     );
     await expect(page.getByRole('link', { name: 'New SLO' })).toHaveAttribute('href', '/slos/new');
     expect(missing).toEqual([]);
+});
+
+test('on a phone the numbers of each SLO show beside its name without a scroll', async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, '/slos', { '/api/slos': sloList });
+
+    for (const name of ['Attainment', 'Budget left']) {
+        const box = await page.getByRole('columnheader', { name }).boundingBox();
+        expect(box, name).not.toBeNull();
+        expect((box?.x ?? 0) + (box?.width ?? 0), name).toBeLessThanOrEqual(390);
+    }
 });
 
 test('a lake with no SLO says so and links to the guided flow', async ({ page }) => {
@@ -93,11 +114,16 @@ test('a lake with no SLO says so and links to the guided flow', async ({ page })
 test('a team starts from a proposal, checks the file and saves a draft', async ({ page }) => {
     const checked: SloSpec[] = [];
     const saved: SloSpec[] = [];
+    let stored = false;
     const missing = await open(page, '/slos/new', {
         '/api/slo/suggest': proposals,
         '/api/slo/check': { yaml: `id: ${SAVED_ID}\n` },
-        '/api/slos': { id: SAVED_ID, version: 1, status: 'draft', added: true },
-        [`/api/slos/${SAVED_ID}`]: ordersDetail,
+        '/api/slos': () => {
+            stored = true;
+            return { id: SAVED_ID, version: 1, status: 'draft', added: true };
+        },
+        [`/api/slos/${SAVED_ID}`]: () =>
+            stored ? ordersDetail : new Refusal(404, { error: `no SLO ${SAVED_ID}` }),
     });
     page.on('request', (request) => {
         const path = new URL(request.url()).pathname;
@@ -120,6 +146,7 @@ test('a team starts from a proposal, checks the file and saves a draft', async (
     await page.getByRole('button', { name: 'Check the SLO' }).click();
     await expect(page.getByTestId('slo-file')).toContainText(`id: ${SAVED_ID}`);
     await expect(save).toBeEnabled();
+    await expect(page.getByTestId('slo-exists')).toHaveCount(0);
 
     // A field changed after the check needs a check again.
     await page.getByLabel(/Page:/).check();
@@ -177,10 +204,21 @@ test('an approver activates a draft on its page and the page shows it active', a
     await expect(page.getByRole('button', { name: 'Retire' })).toBeVisible();
 });
 
+test('the approver who saved a draft is not offered to activate it, and is told why', async ({
+    page,
+}) => {
+    const ada = { auth_required: true, authenticated: true, username: 'ada', role: 'approver' };
+    await open(page, '/slos/orders-latency', { '/api/slos/orders-latency': latencyDetail }, ada);
+
+    await expect(page.getByText('You saved it, so another approver activates it.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Retire' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Activate' })).toHaveCount(0);
+});
+
 test('a refused decision shows the reason of the API and leaves the SLO as it was', async ({
     page,
 }) => {
-    const reason = 'approver ada is the requester; self-approval is forbidden';
+    const reason = 'ada saved this draft of the SLO orders-latency; another approver activates it';
     await open(page, '/slos/orders-latency', {
         '/api/slos/orders-latency': latencyDetail,
         '/api/slos/orders-latency/activate': new Refusal(403, { error: reason }),
@@ -228,6 +266,117 @@ test('an SLO that is not there shows the error with the way back', async ({ page
 
     await expect(page.getByRole('alert')).toHaveText('Failed to load the SLO nope: no SLO nope');
     await expect(page.getByRole('link', { name: '← SLOs' })).toHaveAttribute('href', '/slos');
+});
+
+const operator = { auth_required: true, authenticated: true, username: 'ada', role: 'operator' };
+
+/** The bodies of the saves of `page`, as they are sent. */
+function saves(page: Page): SloSpec[] {
+    const sent: SloSpec[] = [];
+    page.on('request', (request) => {
+        const path = new URL(request.url()).pathname;
+        if (request.method() === 'POST' && path === '/api/slos') sent.push(request.postDataJSON());
+    });
+    return sent;
+}
+
+test('an SLO whose operations match no entry span says what an operation is', async ({ page }) => {
+    const detail = {
+        ...latencyDetail,
+        unmatched_operations: { operations: ['GET /orders'], service_valid: 4500 },
+    };
+    await open(page, '/slos/orders-latency', { '/api/slos/orders-latency': detail });
+
+    await expect(page.getByTestId('slo-unmatched')).toHaveText(
+        'No entry span of demo-app in the window has the operation GET /orders, while the ' +
+            'service sent 4500 entry spans. An operation is the http.route of a span, such as ' +
+            '/orders, else the span name.',
+    );
+});
+
+test('an operator edits an SLO from its page and saves the change as a new draft', async ({
+    page,
+}) => {
+    const missing = await open(
+        page,
+        '/slos/orders-availability',
+        {
+            '/api/slos/orders-availability': ordersDetail,
+            '/api/slo/check': { yaml: 'id: orders-availability\n' },
+            '/api/slos': { id: 'orders-availability', version: 3, status: 'draft', added: true },
+        },
+        operator,
+    );
+    const saved = saves(page);
+
+    await expect(page.getByRole('button', { name: 'Activate' })).toHaveCount(0);
+    await page.getByRole('link', { name: 'Edit' }).click();
+
+    await expect(page).toHaveURL(/\/slos\/new\?from=orders-availability$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Edit SLO' })).toBeVisible();
+    await expect(page.getByLabel('Id *')).toHaveValue('orders-availability');
+    await expect(page.getByLabel('Service *')).toHaveValue('demo-app');
+    await expect(page.getByLabel(/Page:/)).toBeChecked();
+    await page.getByLabel(/Target, in %/).fill('99.9');
+    await page.getByRole('button', { name: 'Check the SLO' }).click();
+    await expect(page.getByTestId('slo-exists')).toHaveText(
+        'The SLO orders-availability is kept: version 2, active. Saving a change adds a new ' +
+            'draft version of it. An active SLO counts for DORA again once an approver ' +
+            'activates that version.',
+    );
+    await page.getByRole('button', { name: 'Save as draft' }).click();
+
+    await expect(page).toHaveURL(/\/slos\/orders-availability$/);
+    expect(saved).toEqual([{ ...ordersSpec, objective: { target: 0.999, window_days: 28 } }]);
+    expect(missing).toEqual([]);
+});
+
+test('a blank SLO with the id of a kept SLO is warned before it is saved', async ({ page }) => {
+    await open(
+        page,
+        '/slos/new',
+        {
+            '/api/slo/check': { yaml: 'id: orders-latency\n' },
+            '/api/slos/orders-latency': latencyDetail,
+        },
+        operator,
+    );
+
+    await page.getByRole('button', { name: 'A blank SLO' }).click();
+    await page.getByLabel('Service *').fill('demo-app');
+    await page.getByLabel('Id *').fill('orders-latency');
+    await page.getByLabel('Name *').fill('Orders are fast');
+    await page.getByRole('button', { name: 'Check the SLO' }).click();
+
+    await expect(page.getByTestId('slo-exists')).toContainText(
+        'The SLO orders-latency is kept: version 1, draft.',
+    );
+});
+
+test('an operator brings back a retired SLO as a draft from its page', async ({ page }) => {
+    let back = false;
+    const retired = { ...latencyDetail, slo: { ...latency, status: 'retired', version: 2 } };
+    const draft = { ...latencyDetail, slo: { ...latency, status: 'draft', version: 3 } };
+    await open(
+        page,
+        '/slos/orders-latency',
+        {
+            '/api/slos/orders-latency': () => (back ? draft : retired),
+            '/api/slos': () => {
+                back = true;
+                return { id: 'orders-latency', version: 3, status: 'draft', added: true };
+            },
+        },
+        operator,
+    );
+    const saved = saves(page);
+
+    await expect(page.getByText('A retired SLO is no longer counted.')).toBeVisible();
+    await page.getByRole('button', { name: 'Bring back as draft' }).click();
+
+    await expect(page.locator('.page-head .badge')).toHaveText('draft');
+    await expect(page.getByRole('button', { name: 'Bring back as draft' })).toHaveCount(0);
+    expect(saved).toEqual([latencyDetail.spec]);
 });
 
 test('an SLO on the Star Map opens its page from the drawer', async ({ page }) => {

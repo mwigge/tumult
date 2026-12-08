@@ -171,9 +171,13 @@ fn the_person_who_saved_a_draft_may_not_activate_it() {
     let own = activate(&store, "alice", Approval::SecondPerson, 2).unwrap_err();
 
     assert!(
-        matches!(&own, StoreError::Refused { reason: Refusal::SelfApproval { approver } }
-            if approver == "alice"),
+        matches!(&own, StoreError::Refused { reason: Refusal::SloSavedBy { approver, slo_id } }
+            if approver == "alice" && slo_id == "orders-availability"),
         "{own:?}"
+    );
+    assert_eq!(
+        own.to_string(),
+        "alice saved this draft of the SLO orders-availability; another approver activates it"
     );
     assert_eq!(
         history(&store).len(),
