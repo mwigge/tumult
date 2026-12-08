@@ -1,11 +1,13 @@
 <script lang="ts">
     // The download of template B_06.01 of the register of information: the
     // functions of the org file as the CSV file an RoI tool takes. When the
-    // daemon refuses it, the faults to fix in the org file are listed.
+    // daemon refuses it, the faults to fix in the org file are listed. A
+    // user with environment scopes (`scoped`) is refused the register of
+    // every environment, so they get a note in place of the button.
     import { api, ExportRefused } from '#lib/api.js';
     import State from './State.svelte';
 
-    let { lei }: { lei: string } = $props();
+    let { lei, scoped = false }: { lei: string; scoped?: boolean } = $props();
 
     let busy = $state(false);
     let refusal = $state<{ text: string; faults: string[] } | null>(null);
@@ -35,10 +37,19 @@
     }
 </script>
 
-<div class="roi-export">
-    <button class="btn" disabled={busy} onclick={download}>Download B_06.01</button>
-    <span class="dim">The functions as template B_06.01 of the register of information (CSV).</span>
-</div>
+{#if scoped}
+    <div class="roi-export dim" data-testid="roi-scoped">
+        B_06.01 holds the register of every environment, so only a user with no environment scopes
+        downloads it.
+    </div>
+{:else}
+    <div class="roi-export">
+        <button class="btn" disabled={busy} onclick={download}>Download B_06.01</button>
+        <span class="dim"
+            >The functions as template B_06.01 of the register of information (CSV).</span
+        >
+    </div>
+{/if}
 {#if refusal}
     <State kind="error">{refusal.text}</State>
     {#if refusal.faults.length > 0}

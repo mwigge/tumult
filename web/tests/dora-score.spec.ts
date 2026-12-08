@@ -833,6 +833,26 @@ test('a refused B_06.01 export lists what to fix and downloads nothing', async (
     expect(downloads).toBe(0);
 });
 
+// The register belongs to every environment, so the daemon refuses
+// B_06.01 to a user with environment scopes. The page says who can
+// download it and offers no button that always fails.
+test('a user with environment scopes is told who downloads B_06.01 and gets no button', async ({
+    page,
+}) => {
+    const requested: string[] = [];
+    await mockApi(page, requested, { dora: { scoped: true, scope_note: 'Partial view.' } });
+    await page.goto('/scores?view=dora');
+    const panel = page.getByTestId('dora-readiness');
+    await expect(panel.getByTestId('roi-scoped')).toHaveText(
+        'B_06.01 holds the register of every environment, so only a user with no environment scopes downloads it.',
+    );
+    await expect(panel.getByRole('button', { name: 'Download B_06.01' })).toHaveCount(0);
+    await expect(panel.getByTestId('dora-exports').getByRole('link').first()).toHaveText(
+        'OSCAL results',
+    );
+    expect(requested.filter((path) => path.startsWith('/api/roi/'))).toEqual([]);
+});
+
 // The daemon names each file, and the API tests check the names and the
 // bytes. The browser sends the request of a download link past the routes
 // a test mocks, so this test checks the links and the download a click
