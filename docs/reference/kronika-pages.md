@@ -340,6 +340,8 @@ incidents of a legal entity, from the reports it sent to its authority.
 the register. Read
 [Read the incidents](../guides/dora-score.md#read-the-incidents).
 
+![Incidents: the incident feed and one row per incident, with its stage, dates, loop, late reports and links](../images/3.0/screenshots/incidents.png)
+
 ![Incidents: one incident with its loop, links, reports and dates](../images/3.0/screenshots/incident-detail.png)
 
 - **List:** the incident feed of the DORA score, with the last import.

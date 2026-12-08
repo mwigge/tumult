@@ -56,6 +56,8 @@ In Krönika, open **DORA** in the side bar. The links are
 under **Reporting readiness**, next to **Download B_06.01**. The results
 link is for the legal entity on show.
 
+![Reporting readiness on the DORA view: the RoI code of each function, the Download B_06.01 button and the links to the files for auditors](../images/3.0/screenshots/dora-exports.png)
+
 - The catalogue and the OSCAL files come from the registry in the binary.
   The command needs no daemon and no lake for them.
 - The results come from the daemon, since they are its view of its lake.
