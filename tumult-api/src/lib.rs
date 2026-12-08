@@ -77,6 +77,10 @@
 //! * `GET /api/slo/suggest?service=&range=`: the SLIs the entry spans or
 //!   the request histogram of each service propose, each as an SLO to
 //!   review, in the environments of the principal. Nothing is stored.
+//! * `GET /api/slos`, `GET /api/slos/{id}`: the SLOs of the lake with how
+//!   each stands over its window. `POST /api/slo/check` (Viewer) checks an
+//!   SLO, `POST /api/slos` (Operator) saves it as a draft, and
+//!   `POST /api/slos/{id}/activate` and `/retire` (Approver) decide on it.
 //! * `GET /api/starmap?range=&env=&focus=&depth=&kinds=&budget=&include=` —
 //!   the Star Map: organisation, ICT entities, systems, components,
 //!   services, workloads and the evidence against them as one graph,
@@ -661,6 +665,14 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/topology", get(topology))
         .route("/api/topology/suggest", get(handlers::topology::suggest))
         .route("/api/slo/suggest", get(handlers::slo::suggest))
+        .route(
+            "/api/slos",
+            get(handlers::slos::list).post(handlers::slos::save),
+        )
+        .route("/api/slo/check", post(handlers::slos::check))
+        .route("/api/slos/{id}", get(handlers::slos::detail))
+        .route("/api/slos/{id}/activate", post(handlers::slos::activate))
+        .route("/api/slos/{id}/retire", post(handlers::slos::retire))
         .route("/api/starmap", get(handlers::starmap::starmap))
         .route("/api/ask", post(ask::ask))
         .route("/api/scores/tree", get(scores_tree))
