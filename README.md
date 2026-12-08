@@ -62,6 +62,49 @@ web UI Krönika, a CI gate and PDF reports show what it means.
 
 [More pictures](https://tumult.rs/guides/platform-walkthrough.html).
 
+## DORA data exchange
+
+| ![Reporting readiness on the DORA view: the RoI code of each function, Download B_06.01 and the files for auditors](docs/images/3.0/screenshots/dora-exports.png) | ![The Incidents page: one row per incident, with its stage, dates, loop, late reports and links](docs/images/3.0/screenshots/incidents.png) |
+|---|---|
+| **Register of information.** B_06.01 out, your EBA package in. | **Incidents.** The reports you sent, and the tests that close them. |
+
+- **Register of information.** Export template B_06.01, import the package
+  you file, and check it against what the Star Map sees.
+- **Incidents.** Import the reports you sent to Finansinspektionen or the
+  CSSF. They score the incident rows of DORA.
+- **OSCAL.** The DORA catalogue and your DORA view as OSCAL 1.2.1 files for
+  an auditor.
+- **Re-test after a change.** A new version of a critical service asks for
+  a test. `tumult gate --retest fail` holds the release until one passes.
+
+```mermaid
+flowchart LR
+  accTitle: DORA data exchange in 3.0.10
+  accDescr: Three kinds of file come in, the register of information, incident reports and recorded changes, and go into the lake. The DORA score reads them. Four kinds of file go out, the B_06.01 table, the catalogue as JSON, the OSCAL catalog and profiles, and the DORA view as OSCAL results.
+  roi["Register of information<br/>EBA package"] --> lake
+  inc["Incident reports<br/>FI, CSSF or Tumult JSON"] --> lake
+  chg["Recorded changes<br/>from CI or a person"] --> lake
+  lake[("Lake")] --> score["DORA score"]
+  score --> b0601["B_06.01 CSV"]
+  score --> results["OSCAL results"]
+  registry["Requirement registry"] --> catalog["Catalogue JSON,<br/>OSCAL catalog and profiles"]
+```
+
+## SLOs
+
+| ![The SLOs page: each SLO with its attainment, error budget left and burn rate](docs/images/3.0/screenshots/slos.png) | ![The New SLO page, with a proposed SLI picked and the file checked](docs/images/3.0/screenshots/slos-new.png) |
+|---|---|
+| **SLOs.** Attainment, error budget left and burn rate. | **New SLO.** Five steps, from an SLI Tumult proposes. |
+
+- **Follow** each SLO day by day. An approver activates it.
+- **Run against it.** A run says what it cost the SLO, and reads an outage
+  against RTS 2024/1772.
+- **Share it** as OpenSLO v1. Active SLOs feed the DORA rows of Art. 10(2)
+  and 17(3)(a).
+
+Read the [3.0.10 notes](https://tumult.rs/releases/3.0.10.html) and the
+[SLO guide](https://tumult.rs/guides/slis-and-slos.html).
+
 ## DORA evidence, type by type and year by year
 
 | ![The twelve Art. 25(1) test types on the DORA view](docs/images/3.0/screenshots/scores-dora-test-types.png) | ![A testing year report (R6)](docs/images/3.0/screenshots/report-testing-year.png) |
@@ -160,12 +203,13 @@ More in the [MCP guide](https://tumult.rs/guides/mcp-guide.html).
 
 ## Upgrading
 
-Read the [3.0.9 notes](https://tumult.rs/releases/3.0.9.html) first. 3.0.9
-has no schema change: the lake stays at v28, so 3.0.7, 3.0.8 and 3.0.9
-open the same lake. Replace the binaries and restart. Wrong flags now exit
-`2`, the old MCP SSE transport is gone, and `make down` keeps the lab data
-(`make wipe` deletes it). Coming from 3.0.6 or older, read
-[the lake and its upgrades](https://tumult.rs/operate/lake.html) first.
+Read the [3.0.10 notes](https://tumult.rs/releases/3.0.10.html) first.
+3.0.10 moves the lake from v28 to v33. Back up the lake, replace the
+binaries and restart: the first open copies the lake to
+`lake.duckdb.v28-to-v33.bak`, then upgrades it. A 3.0.9 build refuses a
+v33 lake. An open re-test after a change makes `tumult gate` warn, and a
+GameDay or an MCP run beside `tumultd` needs `TUMULT_DAEMON_URL`. Read
+[the lake and its upgrades](https://tumult.rs/operate/lake.html).
 
 ## Documentation
 
