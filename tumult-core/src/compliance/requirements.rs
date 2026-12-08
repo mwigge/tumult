@@ -1377,10 +1377,10 @@ pub const REQUIREMENTS: &[Requirement] = &[
         Selector::Feed(Feed::Register),
     )
     .help(
-        "Tumult reconciles the newest register of information you import (tumult roi import) \
-         with the external peers your functions reach. The row counts the reconciliation from \
-         the import on, fresh for a year. A peer the register does not cover is the risk \
-         peer_not_in_register; it does not lower the row.",
+        "Tumult reconciles the register of information in force (tumult roi import): the import \
+         with B_05.01, then the latest reference date, then the one sent last. The row counts \
+         the reconciliation from the import on, fresh for a year. A peer the register does not \
+         cover is the risk peer_not_in_register; it does not lower the row.",
     ),
     row(
         "dora.art28.8",
