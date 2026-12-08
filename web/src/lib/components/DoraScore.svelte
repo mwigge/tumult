@@ -557,7 +557,7 @@
             <table class="data functions">
                 <thead>
                     <tr>
-                        <th>Function</th><th>Code</th><th>Tier</th><th>RTO</th><th>RPO</th>
+                        <th>Function</th><th>RoI code</th><th>Tier</th><th>RTO</th><th>RPO</th>
                         <th>Assessed</th><th>Coverage</th>
                     </tr>
                 </thead>
@@ -571,7 +571,7 @@
                                     <Badge tone="warn" label="not in register" />
                                 {/if}
                             </td>
-                            <td class="mono">{f.register_codes.join(', ') || '–'}</td>
+                            <td class="mono">{f.roi_code ?? '–'}</td>
                             <td>{f.tier}</td>
                             <td class="mono">{durationText(f.rto_s)}</td>
                             <td class="mono">{durationText(f.rpo_s)}</td>

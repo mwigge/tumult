@@ -184,12 +184,13 @@
 //! * `POST /api/roi/imports?name=&lei=`: the register of information an
 //!   entity files, as an EBA report package (zip) or one table file, at
 //!   most 64 MiB, read with guards and kept on the single writer; the same
-//!   file again is a `duplicate` (Operator). `GET /api/roi/imports?lei=`
-//!   lists the imports with their ids, dates and counts (Viewer).
-//!   `GET /api/roi/reconciliation?lei=` sets the newest register of each
-//!   legal entity against the external peers its functions reach, with
-//!   the cover of each peer (Viewer). No environment scopes (the
-//!   `handlers::roi` module).
+//!   file again is a `duplicate`, and the answer names the register in
+//!   force (Operator). `GET /api/roi/imports?lei=` lists the imports with
+//!   their ids, dates and counts (Viewer). `DELETE /api/roi/imports/{id}`
+//!   removes an import (Operator). `GET /api/roi/reconciliation?lei=` sets
+//!   the register in force of each legal entity against the external
+//!   peers its functions reach, with the cover of each peer (Viewer). No
+//!   environment scopes (the `handlers::roi` module).
 //! * `GET /api/dora/export/catalog`, `/oscal?profile=core|full`,
 //!   `/results?lei=&profile=&env=&year=` and `/roi?lei=`: every DORA
 //!   export as a file to save. The Tumult JSON catalogue, the OSCAL
@@ -296,7 +297,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::extract::DefaultBodyLimit;
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::Router;
 
 use handlers::entities::{entities, entity_history, purge_entities};
@@ -710,6 +711,7 @@ pub fn router(state: ApiState) -> Router {
                 .post(handlers::roi::import)
                 .layer(DefaultBodyLimit::max(handlers::roi::IMPORT_MAX_BYTES)),
         )
+        .route("/api/roi/imports/{id}", delete(handlers::roi::remove))
         .route(
             "/api/roi/reconciliation",
             get(handlers::roi::reconciliation),

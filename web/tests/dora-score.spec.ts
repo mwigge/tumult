@@ -773,14 +773,16 @@ test('listed nodes are never headed as no nodes on record', async ({ page }) => 
     await expect(section.getByRole('heading')).toHaveText('Maturity per node');
 });
 
-test('readiness lists the functions with their register codes', async ({ page }) => {
+test('readiness lists the functions with the RoI code the export writes', async ({ page }) => {
     await mockApi(page);
     await page.goto('/scores?view=dora');
     const panel = page.getByTestId('dora-readiness');
     const rows = panel.locator('table.functions tbody tr');
     await expect(rows).toHaveCount(2);
+    await expect(panel.locator('table.functions thead th').nth(1)).toHaveText('RoI code');
     await expect(rows.nth(0)).toContainText('cif-0001');
-    await expect(rows.nth(0)).toContainText('F1');
+    await expect(rows.nth(0).locator('td').nth(1)).toHaveText('F7');
+    await expect(rows.nth(1).locator('td').nth(1)).toHaveText('–');
     await expect(rows.nth(0)).toContainText('1 h');
     await expect(rows.nth(1)).toContainText('unknown 100 %');
     await expect(panel).toContainText('legacy-batch');

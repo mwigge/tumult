@@ -1,7 +1,8 @@
 //! The register of information a financial entity imports (schema v32,
 //! DORA gap G9): the writer keeps each import with every row it read, an
-//! import of the same file for the same entity again is a duplicate, and
-//! the readers give back what was kept.
+//! import of the same file for the same entity again is a duplicate, an
+//! import is removed with each of its rows, and the readers give back what
+//! was kept.
 
 #![cfg(feature = "duckdb")]
 
@@ -273,17 +274,22 @@ fn an_import_of_a_loose_table_file_keeps_no_scope_date_or_module() {
     );
 }
 
+/// The same file for the same legal entity again is a duplicate: no row of
+/// a template is kept twice. The lake keeps who sent it again and when,
+/// under the id of the first import, so the register is in force again.
 #[test]
-fn the_same_file_for_the_same_entity_again_is_a_duplicate_and_adds_nothing() {
+fn the_same_file_for_the_same_entity_again_keeps_no_row_twice_and_keeps_when_it_was_sent() {
     let (_dir, store) = fixture();
-    record(&store, &import("imp-1", "aa11", SECOND_NS), &package(LEI));
+    let first = import("imp-1", "aa11", SECOND_NS);
+    record(&store, &first, &package(LEI));
     let before = rows(&store);
+    let sent_again = RoiImport {
+        file_name: "again.zip".to_string(),
+        imported_by: "olga".to_string(),
+        ..import("imp-2", "aa11", 2 * SECOND_NS)
+    };
 
-    let again = record(
-        &store,
-        &import("imp-2", "aa11", 2 * SECOND_NS),
-        &package(LEI),
-    );
+    let again = record(&store, &sent_again, &package(LEI));
 
     assert_eq!(
         again,
@@ -291,9 +297,60 @@ fn the_same_file_for_the_same_entity_again_is_a_duplicate_and_adds_nothing() {
             import_id: "imp-1".to_string()
         }
     );
-    assert_eq!(rows(&store), before);
+    let mut expected = before.clone();
+    expected[0].1 += 1;
+    assert_eq!(rows(&store), expected);
     let reader = store.read_only().unwrap();
     assert!(reader.roi_functions("imp-2").unwrap().is_empty());
+    let sent = reader.roi_imports(Some(LEI)).unwrap();
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[0].import, first);
+    assert_eq!(
+        sent[1].import,
+        RoiImport {
+            import_id: "imp-1".to_string(),
+            ..sent_again
+        }
+    );
+    assert_eq!(
+        (sent[1].counts, &sent[1].ref_date, &sent[1].warnings),
+        (sent[0].counts, &sent[0].ref_date, &sent[0].warnings)
+    );
+}
+
+/// Removing an import takes away each row of it, also each time it was
+/// sent again, and no row of another import.
+#[test]
+fn removing_an_import_removes_every_row_of_it_and_no_other() {
+    let (_dir, store) = fixture();
+    record(&store, &import("imp-2", "bb22", SECOND_NS), &package(LEI));
+    let only_the_other = rows(&store);
+    record(
+        &store,
+        &import("imp-1", "aa11", 2 * SECOND_NS),
+        &package(LEI),
+    );
+    record(
+        &store,
+        &import("imp-3", "aa11", 3 * SECOND_NS),
+        &package(LEI),
+    );
+
+    let removed = store.writer().unwrap().remove_roi_import("imp-1").unwrap();
+    let removed_again = store.writer().unwrap().remove_roi_import("imp-1").unwrap();
+
+    assert_eq!(removed.as_deref(), Some(LEI));
+    assert_eq!(removed_again, None);
+    assert_eq!(rows(&store), only_the_other);
+    let reader = store.read_only().unwrap();
+    let ids: Vec<String> = reader
+        .roi_imports(None)
+        .unwrap()
+        .into_iter()
+        .map(|kept| kept.import.import_id)
+        .collect();
+    assert_eq!(ids, ["imp-2"]);
+    assert_eq!(reader.roi_functions("imp-2").unwrap().len(), 2);
 }
 
 #[test]

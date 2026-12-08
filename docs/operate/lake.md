@@ -64,7 +64,7 @@ ledger does not list, in the order of their numbers.
 | 29 | service level objectives | Keeps every version of each SLO, the good and the valid events of each SLO a day, and what each run did to an SLO. A verdict on an objective can name its SLO. |
 | 30 | incidents | Keeps each import of an incident file, each report of an incident and what an incident touches. Nothing is changed or deleted. |
 | 31 | service changes | Keeps each change of a service that a person or a CI job records. Nothing is changed or deleted. |
-| 32 | roi imports | Keeps each import of a register of information, with the rows of the templates B_06.01, B_05.01, B_02.02 and B_07.01. Nothing is changed or deleted. |
+| 32 | roi imports | Keeps each import of a register of information, with the rows of the templates B_06.01, B_05.01, B_02.02 and B_07.01, and each time a file was sent again. No row is changed. An operator can remove an import with each of its rows. |
 
 A new lake runs the same steps, from step 26 on. So a new lake and an
 upgraded lake cannot differ.

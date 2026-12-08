@@ -543,6 +543,14 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                 let daemon = commands::Daemon::connect(daemon_url.as_deref())?;
                 commands::cmd_roi_import(&daemon, &path, lei.as_deref(), json).await?;
             }
+            RoiAction::Remove {
+                import_id,
+                json,
+                daemon_url,
+            } => {
+                let daemon = commands::Daemon::connect(daemon_url.as_deref())?;
+                commands::cmd_roi_remove(&daemon, &import_id, json).await?;
+            }
             RoiAction::Reconcile {
                 lei,
                 json,

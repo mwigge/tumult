@@ -677,12 +677,19 @@ are warnings on stderr. See
 the daemon, which keeps it in the lake. `<PATH>` is the report package as
 a zip, the folder it unpacks to, or one table file such as `b_06.01.csv`.
 The command packs a folder into a zip first, with the limits and rules of
-the daemon. It prints the rows of each template, the warnings, and whether
-the file was imported before. A refused file exits `1` with the reason. It
-needs the daemon URL and a token of the Operator role. See
+the daemon. It prints the rows of each template, the warnings, whether the
+file was imported before, and which import is the register in force. A
+refused file exits `1` with the reason. It needs the daemon URL and a token
+of the Operator role. See
 [DORA score](dora-score.md#import-the-register-of-information).
 
-`tumult roi reconcile` prints how the daemon sets the newest register of
+`tumult roi remove <IMPORT ID>` removes a wrong import from the lake of
+the daemon, with each of its rows, and prints which import is the register
+in force after it. An unknown id exits `1`. It needs the daemon URL and a
+token of the Operator role. See
+[DORA score](dora-score.md#the-register-in-force).
+
+`tumult roi reconcile` prints how the daemon sets the register in force of
 each legal entity against the external peers its functions reach: each
 peer with its provider, as your own, or not in the register with the id
 of its risk. It needs the daemon URL and a token of the Viewer role. See
@@ -692,6 +699,7 @@ of its risk. It needs the daemon URL and a token of the Viewer role. See
 |---|---|---|
 | `export <FILE>` | `--lei <LEI>`, `--out <OUT>` (stdout) | Write B_06.01 of the org file, for one legal entity or for all |
 | `import <PATH>` | `--lei <LEI>`, `--json`, `--daemon-url <URL>` (`TUMULT_DAEMON_URL`) | Import the register of information into the lake of the daemon |
+| `remove <IMPORT ID>` | `--json`, `--daemon-url <URL>` (`TUMULT_DAEMON_URL`) | Remove an import and print the register in force after it |
 | `reconcile` | `--lei <LEI>`, `--json`, `--daemon-url <URL>` (`TUMULT_DAEMON_URL`) | Print the peers the functions reach and whether the register covers each |
 
 ```bash

@@ -10,9 +10,13 @@
 //! `POST /api/roi/imports`, with the URL and the token of `tumult manual`.
 //! It never opens the lake: the daemon reads and checks the file and keeps
 //! the import. A folder is packed into a zip first, under the same limits
-//! and rules the daemon holds a zip to.
+//! and rules the daemon holds a zip to. It prints which import is the
+//! register in force after it.
 //!
-//! `reconcile` prints `GET /api/roi/reconciliation`: the newest register
+//! `remove` removes an import, `DELETE /api/roi/imports/{id}`, and prints
+//! which import is the register in force after it.
+//!
+//! `reconcile` prints `GET /api/roi/reconciliation`: the register in force
 //! of each legal entity set against the external peers its functions
 //! reach, as the daemon sees them.
 
@@ -25,6 +29,7 @@ use tumult_compliance::dora::register;
 use tumult_compliance::dora::roi::b0601;
 use tumult_compliance::dora::roi::import::{pack_folder, Limits};
 
+use super::gate::encode_segment;
 use super::manual::Daemon;
 
 /// `roi export`: write `B_06.01` of the org file at `path`, of the legal
@@ -85,6 +90,26 @@ fn items(value: &Value) -> &[Value] {
     value.as_array().map_or(&[], Vec::as_slice)
 }
 
+/// The import `in_force` names, in words: its id, its file and its
+/// reference date.
+fn named(in_force: &Value) -> String {
+    format!(
+        "import {} ({}, reference date {})",
+        text_of(&in_force["import_id"]),
+        text_of(&in_force["file_name"]),
+        text_of(&in_force["ref_date"])
+    )
+}
+
+/// Whether the import of `answer` is the register in force, in words.
+fn in_force_words(answer: &Value) -> String {
+    let in_force = &answer["in_force"];
+    if in_force["import_id"] == answer["import_id"] {
+        return "it is the register in force".to_owned();
+    }
+    format!("not in force: {} is the register in force", named(in_force))
+}
+
 /// An import answer as text.
 fn imported(answer: &Value) -> String {
     let mut text = String::new();
@@ -94,11 +119,12 @@ fn imported(answer: &Value) -> String {
     if answer["outcome"] == "duplicate" {
         let _ = writeln!(
             text,
-            "{file} was imported for {lei} before, as {id}: nothing added"
+            "{file} was imported for {lei} before, as {id}: no row added, sent again now"
         );
     } else {
         let _ = writeln!(text, "{file} imported for {lei} as {id}");
     }
+    let _ = writeln!(text, "{}", in_force_words(answer));
     let _ = writeln!(
         text,
         "scope {}, reference date {}, module {}",
@@ -148,6 +174,38 @@ pub async fn cmd_roi_import(
         return Ok(());
     }
     crate::out!("{}", imported(&answer));
+    Ok(())
+}
+
+/// A removal answer as text.
+fn removed(answer: &Value) -> String {
+    let lei = text_of(&answer["lei"]);
+    let id = text_of(&answer["import_id"]);
+    let mut text = format!("removed import {id} of {lei}\n");
+    let in_force = &answer["in_force"];
+    if in_force.is_null() {
+        let _ = writeln!(text, "no register of {lei} is imported now");
+        return text;
+    }
+    let _ = writeln!(text, "the register in force is now {}", named(in_force));
+    text
+}
+
+/// `roi remove <import_id>`: remove the import from the lake of the daemon
+/// and print which import is the register in force after it.
+///
+/// # Errors
+///
+/// Returns an error when the daemon cannot be reached or refuses the
+/// removal, such as for an import it does not keep.
+pub async fn cmd_roi_remove(daemon: &Daemon, import_id: &str, json: bool) -> Result<()> {
+    let path = format!("/api/roi/imports/{}", encode_segment(import_id));
+    let answer = daemon.delete(&path).await?;
+    if json {
+        crate::outln!("{}", serde_json::to_string_pretty(&answer)?);
+        return Ok(());
+    }
+    crate::out!("{}", removed(&answer));
     Ok(())
 }
 
