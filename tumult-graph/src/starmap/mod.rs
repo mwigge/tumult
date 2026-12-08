@@ -17,6 +17,8 @@ mod overlay;
 mod prune;
 mod rollup;
 mod same;
+#[cfg(test)]
+mod slo_tests;
 mod spine;
 #[cfg(test)]
 mod tests;
@@ -24,7 +26,7 @@ mod tests;
 pub use input::{
     ArticleRow, CallRow, CoverFrom, CoverRow, DefinitionRow, DependsRow, DeploymentRow,
     ExperimentRow, FunctionRow, GapRow, HostRow, OrgUnitRow, PeerRow, PostureRow, RiskRow,
-    RiskSubject, RunRow, ServiceHostRow, ServiceRow, StarInputs, StarQuery, SuppressionRow,
+    RiskSubject, RunRow, ServiceHostRow, ServiceRow, SloRow, StarInputs, StarQuery, SuppressionRow,
     SystemRow, WorkloadRow, DEFAULT_BUDGET, DEFAULT_DEPTH, MAX_BUDGET, MAX_DEPTH,
 };
 pub use model::{
