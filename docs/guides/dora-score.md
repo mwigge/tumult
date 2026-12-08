@@ -128,8 +128,10 @@ a function never assessed are warnings.
 
 ### Import the register of information
 
-Tumult can keep the RoI you file with your authority. A later release
-compares it with the peers your services call. Give Tumult what you have:
+Tumult can keep the RoI you file with your authority, and compare it with
+the peers your services call (see
+[Reconcile the register](#reconcile-the-register-with-what-tumult-sees)).
+Give Tumult what you have:
 
 - The report package, the zip that your RoI tool makes.
 - The folder that the zip unpacks to.
@@ -181,6 +183,74 @@ refuses a file it cannot read safely, and keeps nothing of it:
 `GET /api/roi/imports?lei=` lists the imports with their dates and the
 rows of each template.
 
+### Reconcile the register with what Tumult sees
+
+Tumult sets the register you imported against the external peers your
+functions call: the databases, brokers and vendor APIs on the
+[Star Map](star-map.md). An ext node is not a provider. So you say which
+peers belong to which provider, in two sections of the org file:
+
+```yaml
+providers:
+  - code: 549300CLOUDPROVIDR38   # the provider code in B_05.01 (c0010)
+    peers: [card-gateway, "*.stripe.com"]
+own_peers: [payments-db]         # peers that are your own
+```
+
+A pattern names a peer as the Star Map does, with or without `ext:`. A `*`
+matches any run of characters. Tumult never matches a peer to a provider
+by a name or a domain alone. A provider with no code or no peer, a code
+listed twice and an empty pattern are refused.
+
+```mermaid
+flowchart LR
+  accTitle: How Tumult reconciles the register of information
+  accDescr: The providers of the imported register, the binding in the org file and the peers that telemetry shows meet in one check. Each peer that a function reaches is covered by a provider, is your own, or is not in the register. A peer not in the register is a risk.
+  roi["Imported register: providers of B_05.01"]
+  org["org.yaml: providers and own_peers"]
+  spans["Telemetry: peers the functions reach"]
+  check{"Each peer"}
+  provider["provider"]
+  own["own"]
+  risk["not_in_register: risk peer_not_in_register"]
+  roi --> check
+  org --> check
+  spans --> check
+  check --> provider
+  check --> own
+  check --> risk
+```
+
+Tumult reads the newest import of each legal entity. It takes each peer
+that an active function of the entity reaches in at most four calls, as
+the `dora` block of an ext node counts them, but for every tier. Each peer
+gets one cover:
+
+| Cover | When |
+|---|---|
+| `provider` | You bound the peer to a provider, and B_05.01 of the register lists that provider |
+| `own` | A pattern of `own_peers` names the peer |
+| `not_in_register` | Nothing covers the peer |
+
+A peer that is `not_in_register` is the risk `peer_not_in_register`, in
+`GET /api/risks` and on its ext node of the Star Map. It is high when a
+critical or important function reaches the peer, and medium otherwise.
+When you bound the peer to a provider that B_05.01 does not list, the
+finding says so, so you know which side to fix. Fix the register or the
+org file, or suppress the finding with a reason. The finding goes when the
+daemon next reads an org file that covers the peer.
+
+See the reconciliation in one of two ways:
+
+- From the CLI: `tumult roi reconcile`. Add `--lei <LEI>` for one legal
+  entity, or `--json` for the answer of the daemon.
+- From the API: `GET /api/roi/reconciliation?lei=<LEI>`. This needs the
+  Viewer role and no environment scopes.
+
+The row `dora.art28.3` reads the reconciliation. It is known from the
+first import, and stays fresh for a year after the newest one. Open
+findings do not lower the row: they show as risks.
+
 ## Coverage
 
 For each function and requirement row, Tumult takes the best evidence:
@@ -206,7 +276,7 @@ and by the tier of the function (critical 3, important 2, other 1.5).
 Every number comes with its unknown share, the hatched part of a cell:
 rows Tumult cannot see because no source is connected. For example,
 `dora.art28.3` reads the register of information, so it is unknown until
-that feed is connected.
+you import one.
 
 Some rows count critical or important functions only. `dora.art28.8`
 (exit plan tested) is one: as Art. 28(8) asks, a function of the tier
