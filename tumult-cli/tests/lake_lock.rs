@@ -225,6 +225,36 @@ fn a_refused_run_names_the_way_through_the_daemon() {
     drop(daemon);
 }
 
+/// A change is recorded through the daemon, and autopilot reads it only
+/// in a pass that opens the lake itself. So the guides that promise
+/// autopilot reads recorded changes say to stop the daemon for the pass.
+#[test]
+fn the_guides_say_an_autopilot_pass_reads_recorded_changes_only_with_the_daemon_stopped() {
+    let lab = seeded_lab();
+    let daemon = Daemon::hold(&lab.path("lake.duckdb"));
+    let output = lab.tumult(&["autopilot", "once", "--policy", "policy.toml"]);
+    drop(daemon);
+    assert!(
+        fatal_error(&output.stderr).contains(IN_USE),
+        "{}",
+        stderr(&output)
+    );
+
+    for page in ["autopilot.md", "retest-after-change.md"] {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../docs/guides")
+            .join(page);
+        let text = std::fs::read_to_string(&path).expect("the guide");
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(
+            text.contains("stop tumultd")
+                && text.contains("start tumultd again")
+                && text.contains("(cli-reference.md#one-writer-per-lake)"),
+            "{page} says to stop tumultd for the pass"
+        );
+    }
+}
+
 #[test]
 fn a_run_that_does_not_write_the_lake_itself_starts_beside_the_daemon() {
     let lab = seeded_lab();

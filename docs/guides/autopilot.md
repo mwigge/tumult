@@ -163,6 +163,10 @@ downgrades it.
   source of the candidate, and its version, environment and reference are
   the detail. A change recorded with `--substantive false` gives no
   candidate. See [Re-test after a change](retest-after-change.md).
+  Such a change is recorded through tumultd, and a pass cannot open the
+  lake while tumultd runs: a lake has one writer. Record the change, stop
+  tumultd, run `once`, then start tumultd again. See
+  [one writer per lake](cli-reference.md#one-writer-per-lake).
 - `TUMULT_CRITICALITY_FILE` names a JSON file of service to observed span
   rate, such as `{"checkout": 1200}`. Busier services rank higher.
   `scripts/demo-topology.sh 5` builds one from the span counts of SigNoz on
