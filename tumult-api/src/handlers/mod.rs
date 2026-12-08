@@ -15,6 +15,7 @@ pub(crate) mod org;
 pub mod overview;
 pub mod perf;
 pub mod recommend;
+pub(crate) mod reconcile;
 pub mod reports;
 pub mod risks;
 pub(crate) mod roi;

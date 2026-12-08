@@ -47,6 +47,7 @@ mod perf;
 mod query;
 #[cfg(unix)]
 mod real_runs;
+mod reconciliation;
 mod recovery;
 mod reports;
 mod reports_page;

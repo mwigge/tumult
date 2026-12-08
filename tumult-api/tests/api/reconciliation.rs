@@ -1,0 +1,312 @@
+use crate::common::*;
+use serde_json::Value;
+use tumult_lake::SpanRow;
+
+// ---------------------------------------------------------------------------
+// GET /api/roi/reconciliation and the risk `peer_not_in_register`: the
+// register of information an entity filed, set against the external peers
+// its functions reach.
+
+const LEI: &str = "529900T8BM49AURSDO55";
+/// The provider of `B_05.01` in the fixture register.
+const CLOUD: &str = "549300CLOUDPROVIDR38";
+const PATH: &str = "/api/roi/reconciliation";
+const RULE: &str = "peer_not_in_register";
+
+/// The legal entity of the fixture register, a critical function behind
+/// `checkout` and a function of the tier `other` behind `reports`. The
+/// gateway the checkout calls is bound to the cloud provider of the
+/// register.
+const ORG: &str = "\
+nodes:
+  - {name: platform, kind: domain}
+legal_entities:
+  - lei: 529900T8BM49AURSDO55
+    name: Demo Bank
+    profile: full
+functions:
+  - id: cif-0001
+    name: Checkout
+    tier: critical
+    services: [checkout]
+  - id: cif-0002
+    name: Reports
+    tier: other
+    services: [reports]
+providers:
+  - code: 549300CLOUDPROVIDR38
+    peers: [card-gateway]
+";
+
+/// The server span of `service` in the environment `demo`.
+fn server_span(service: &str) -> SpanRow {
+    SpanRow {
+        ts_ns: now_ns() - 300 * NS,
+        trace_id: format!("trace-{service}"),
+        span_id: format!("span-{service}"),
+        parent_span_id: None,
+        span_name: "GET /".into(),
+        span_kind: "Server".into(),
+        duration_ns: NS / 100,
+        status_code: "Ok".into(),
+        status_message: String::new(),
+        service_name: service.into(),
+        service_version: Some("1.0.0".into()),
+        experiment_id: None,
+        experiment_name: None,
+        outcome_status: None,
+        fault_type: None,
+        fault_subtype: None,
+        fault_severity: None,
+        blast_radius: None,
+        target_system: Some(service.into()),
+        target_technology: Some("http".into()),
+        target_environment: Some("demo".into()),
+        plugin_name: None,
+        hypothesis_met: None,
+        recovery_time_s: None,
+        span_attrs: vec![],
+        resource_attrs: vec![],
+        events: "[]".into(),
+    }
+}
+
+/// A call of `service` to the peer `peer`, which sends no span of its own.
+fn peer_call(service: &str, peer: &str) -> SpanRow {
+    SpanRow {
+        span_id: format!("client-{service}-{peer}"),
+        parent_span_id: Some(format!("span-{service}")),
+        span_name: "query".into(),
+        span_kind: "Client".into(),
+        span_attrs: vec![("peer.service".into(), peer.into())],
+        ..server_span(service)
+    }
+}
+
+/// A server on the org file `text` in `dir`, whose lake holds the register
+/// of the file and the calls of the checkout to `card-gateway` and
+/// `payments-db` and of the reports to `report-store`.
+async fn server_on(
+    dir: &tempfile::TempDir,
+    text: &str,
+) -> (TestServer, std::sync::Arc<tumult_api::score::ScoreRuntime>) {
+    let org_file = dir.path().join("org.yaml");
+    std::fs::write(&org_file, text).unwrap();
+    let (srv, runtime) = spawn_server_with_org_file(org_file).await;
+    let declared = tumult_compliance::dora::register::parse(text).unwrap();
+    let at = now_ns();
+    exec_write(&srv, move |w| {
+        w.sync_ict_register(&declared.ict, at)
+            .map_err(|e| e.to_string())
+    })
+    .await;
+    let spans = vec![
+        server_span("checkout"),
+        server_span("reports"),
+        peer_call("checkout", "card-gateway"),
+        peer_call("checkout", "payments-db"),
+        peer_call("reports", "report-store"),
+    ];
+    exec_write(&srv, move |w| {
+        w.insert_spans(&spans).map_err(|e| e.to_string())
+    })
+    .await;
+    (srv, runtime)
+}
+
+/// Import the fixture register of information: a package of `LEI` whose
+/// `B_05.01` lists `CLOUD`.
+async fn import_register(srv: &TestServer) -> String {
+    use tumult_compliance::dora::roi::import::{pack_folder, Limits};
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../tumult-compliance/tests/fixtures/roi/package");
+    let zip = pack_folder(&folder, &Limits::DEFAULT).unwrap();
+    let resp = reqwest::Client::new()
+        .post(format!("{}/api/roi/imports?name=package.zip", srv.base))
+        .header("content-type", "application/octet-stream")
+        .body(zip)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status().as_u16(), 200);
+    let answer: Value = resp.json().await.unwrap();
+    answer["import_id"].as_str().unwrap().to_string()
+}
+
+fn list(value: &Value) -> &[Value] {
+    value.as_array().map_or(&[], Vec::as_slice)
+}
+
+/// The findings `peer_not_in_register` of a risk report: (peer, subject,
+/// severity).
+fn unregistered(report: &Value) -> Vec<(String, String, String)> {
+    let mut found: Vec<(String, String, String)> = list(&report["risks"])
+        .iter()
+        .filter(|r| r["rule"] == RULE)
+        .map(|r| {
+            let text = |key: &str| r[key].as_str().unwrap_or_default().to_string();
+            (text("target"), text("subject"), text("severity"))
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+/// The row of Art. 28(3) of the function `entity` in the article document
+/// of Art. 28.
+async fn art_28_3(srv: &TestServer) -> Value {
+    let (status, doc) = get(
+        &srv.base,
+        &format!("/api/dora/28?lei={LEI}&entity=cif-0001"),
+    )
+    .await;
+    assert_eq!(status, 200, "{doc}");
+    list(&doc["requirements"])
+        .iter()
+        .find(|r| r["id"] == "dora.art28.3")
+        .unwrap_or_else(|| panic!("no row dora.art28.3 in {doc}"))
+        .clone()
+}
+
+/// A peer that only an own pattern or a provider of the register covers is
+/// in the register. Every other peer a function reaches is a risk, high
+/// when a critical function reaches it. The findings do not undo the
+/// reconciliation: the row of Art. 28(3) counts it.
+#[tokio::test]
+async fn each_peer_a_function_reaches_is_reconciled_and_one_the_register_lacks_is_a_risk() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let (srv, _runtime) = server_on(&dir, ORG).await;
+    let import_id = import_register(&srv).await;
+
+    let (status, body) = get(&srv.base, PATH).await;
+
+    assert_eq!(status, 200, "{body}");
+    let reconciled = list(&body["reconciliations"]);
+    assert_eq!(reconciled.len(), 1, "{body}");
+    let entity = &reconciled[0];
+    assert_eq!(entity["lei"], LEI);
+    assert_eq!(entity["import_id"], import_id.as_str());
+    assert_eq!(entity["ref_date"], "2026-12-31");
+    assert!(entity["imported_at_ns"].as_i64().unwrap() > 0);
+    assert_eq!(entity["findings"], 2);
+    let peers = list(&entity["peers"]);
+    let covers: Vec<(&str, &str)> = peers
+        .iter()
+        .map(|p| (p["peer"].as_str().unwrap(), p["cover"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        covers,
+        [
+            ("card-gateway", "provider"),
+            ("payments-db", "not_in_register"),
+            ("report-store", "not_in_register"),
+        ]
+    );
+    assert_eq!(peers[0]["provider"]["code"], CLOUD);
+    assert_eq!(peers[0]["provider"]["name"], "Cloud Provider GmbH");
+    assert_eq!(
+        peers[1]["functions"],
+        serde_json::json!([{"id": "cif-0001", "tier": "critical"}])
+    );
+    let risk_id = peers[1]["risk_id"].as_str().unwrap();
+
+    let (status, report) = get(&srv.base, "/api/risks").await;
+    assert_eq!(status, 200, "{report}");
+    let high_and_medium = [
+        (
+            "payments-db".to_string(),
+            LEI.to_string(),
+            "high".to_string(),
+        ),
+        (
+            "report-store".to_string(),
+            LEI.to_string(),
+            "medium".to_string(),
+        ),
+    ];
+    assert_eq!(unregistered(&report), high_and_medium);
+    assert!(
+        list(&report["risks"]).iter().any(|r| r["id"] == risk_id),
+        "{report}"
+    );
+
+    let row = art_28_3(&srv).await;
+    assert_eq!(row["entities"][0]["state"], "known", "{row}");
+    assert_eq!(row["entities"][0]["v"], 1.0, "{row}");
+    assert!(
+        row["help"].as_str().unwrap().contains(RULE),
+        "{}",
+        row["help"]
+    );
+    let (_, dora) = get(&srv.base, &format!("/api/dora?lei={LEI}")).await;
+    assert_eq!(dora["readiness"]["register"]["connected"], true, "{dora}");
+
+    let (_, map) = get(&srv.base, "/api/starmap").await;
+    let db = list(&map["nodes"])
+        .iter()
+        .find(|n| n["id"] == "ext:payments-db")
+        .unwrap_or_else(|| panic!("no ext:payments-db in {map}"));
+    // Never tested, and not in the register: two risks on its node.
+    assert_eq!(db["risks"]["open"], 2, "{db}");
+    assert_eq!(map["counts"]["risks_unplaced"], 0, "{map}");
+}
+
+/// A person who binds the peers in the org file clears the risks, at the
+/// next read of the file.
+#[tokio::test]
+async fn a_risk_clears_once_the_org_file_covers_its_peer() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let (srv, runtime) = server_on(&dir, ORG).await;
+    import_register(&srv).await;
+    let (_, before) = get(&srv.base, "/api/risks").await;
+    assert_eq!(unregistered(&before).len(), 2, "{before}");
+
+    let covered = format!("{ORG}own_peers: [payments-db, 'report-*']\n");
+    std::fs::write(dir.path().join("org.yaml"), covered).unwrap();
+    runtime.check(now_ns());
+
+    let (_, after) = get(&srv.base, "/api/risks").await;
+    assert_eq!(unregistered(&after), [], "{after}");
+    let (_, body) = get(&srv.base, PATH).await;
+    let peers = list(&body["reconciliations"][0]["peers"]);
+    let covers: Vec<&str> = peers.iter().map(|p| p["cover"].as_str().unwrap()).collect();
+    assert_eq!(covers, ["provider", "own", "own"], "{body}");
+    assert_eq!(body["reconciliations"][0]["findings"], 0);
+}
+
+/// Without an imported register there is nothing to reconcile: no peer is
+/// a risk, and the row of Art. 28(3) stays unknown.
+#[tokio::test]
+async fn without_an_imported_register_no_peer_is_a_risk_and_the_row_is_unknown() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let (srv, _runtime) = server_on(&dir, ORG).await;
+
+    let (status, body) = get(&srv.base, PATH).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["reconciliations"], serde_json::json!([]));
+    let (_, report) = get(&srv.base, "/api/risks").await;
+    assert_eq!(unregistered(&report), [], "{report}");
+    let row = art_28_3(&srv).await;
+    assert_eq!(row["entities"][0]["state"], "unknown", "{row}");
+}
+
+/// A Viewer reads the reconciliation. A principal with environment scopes
+/// does not: the register belongs to every environment.
+#[tokio::test]
+async fn a_viewer_reads_the_reconciliation_and_a_scoped_principal_does_not() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let (srv, _runtime) = server_on(&dir, ORG).await;
+    import_register(&srv).await;
+    let viewer = add_scoped_token(&srv, "vicky", "viewer", &[]).await;
+    let scoped = add_scoped_token(&srv, "sam", "admin", &["demo"]).await;
+
+    let (status, body) = get_auth(&srv.base, &format!("{PATH}?lei={LEI}"), &viewer).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(list(&body["reconciliations"]).len(), 1, "{body}");
+    let (status, body) = get_auth(&srv.base, PATH, &scoped).await;
+    assert_eq!(status, 403, "{body}");
+    let other = "506700GE1G29325QX363";
+    let (status, body) = get_auth(&srv.base, &format!("{PATH}?lei={other}"), &viewer).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["reconciliations"], serde_json::json!([]));
+}

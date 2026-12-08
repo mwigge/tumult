@@ -181,8 +181,11 @@
 //!   entity files, as an EBA report package (zip) or one table file, at
 //!   most 64 MiB, read with guards and kept on the single writer; the same
 //!   file again is a `duplicate` (Operator). `GET /api/roi/imports?lei=`
-//!   lists the imports with their ids, dates and counts (Viewer). No
-//!   environment scopes (the `handlers::roi` module).
+//!   lists the imports with their ids, dates and counts (Viewer).
+//!   `GET /api/roi/reconciliation?lei=` sets the newest register of each
+//!   legal entity against the external peers its functions reach, with
+//!   the cover of each peer (Viewer). No environment scopes (the
+//!   `handlers::roi` module).
 //! * `GET /api/dora/export/catalog`, `/oscal?profile=core|full`,
 //!   `/results?lei=&profile=&env=&year=` and `/roi?lei=`: every DORA
 //!   export as a file to save. The Tumult JSON catalogue, the OSCAL
@@ -694,6 +697,10 @@ pub fn router(state: ApiState) -> Router {
             get(handlers::roi::imports)
                 .post(handlers::roi::import)
                 .layer(DefaultBodyLimit::max(handlers::roi::IMPORT_MAX_BYTES)),
+        )
+        .route(
+            "/api/roi/reconciliation",
+            get(handlers::roi::reconciliation),
         )
         .route(
             "/api/dora/export/catalog",

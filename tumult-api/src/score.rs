@@ -19,6 +19,9 @@
 //!   refused file keeps the tree of the last valid one. With no valid
 //!   file to keep, as at start, the units of the refused file stand in
 //!   when they are valid on their own, else the empty tree does;
+//! * the binding of the register of information to the peers Tumult sees
+//!   (`providers` and `own_peers`), of the last valid org file
+//!   ([`ScoreRuntime::binding`]);
 //! * the workloads of the manifests directory, read when the runtime is
 //!   built and on each reload, never per request;
 //! * a short response cache. An entry is served for at most the TTL,
@@ -40,6 +43,7 @@ use serde_json::{json, Value};
 use tumult_compliance::dora::model::Workload;
 use tumult_compliance::dora::params::{HouseParams, Override};
 use tumult_compliance::dora::register;
+use tumult_compliance::dora::roi::reconcile::Binding;
 use tumult_compliance::OrgTree;
 use tumult_core::compliance::truncated;
 use tumult_lake::IctRegister;
@@ -108,6 +112,8 @@ struct Org {
     tree: Arc<OrgTree>,
     /// Moves each time `tree` is replaced.
     tree_version: u64,
+    /// How the register of information binds to the peers Tumult sees.
+    binding: Arc<Binding>,
 }
 
 impl Org {
@@ -127,6 +133,7 @@ impl Org {
             pending: None,
             tree: Arc::new(OrgTree::empty()),
             tree_version: 0,
+            binding: Arc::default(),
         }
     }
 
@@ -158,6 +165,7 @@ impl Org {
         self.seen = None;
         self.pending = None;
         self.replace_tree(OrgTree::empty());
+        self.binding = Arc::default();
     }
 
     /// The file is refused. Parameters and units that came from a valid
@@ -182,6 +190,7 @@ impl Org {
         self.replace_tree(tree);
         self.overridden = declared.params.overrides();
         self.params = Arc::new(declared.params);
+        self.binding = Arc::new(declared.binding);
         self.source = SOURCE_ORG_FILE;
         self.fallback = false;
         self.reason = None;
@@ -402,6 +411,13 @@ impl ScoreRuntime {
     #[must_use]
     pub fn params(&self) -> Arc<HouseParams> {
         Arc::clone(&self.org().params)
+    }
+
+    /// How the register of information binds to the peers Tumult sees,
+    /// as the last valid org file declares it. None without one.
+    #[must_use]
+    pub fn binding(&self) -> Arc<Binding> {
+        Arc::clone(&self.org().binding)
     }
 
     /// The org tree in force: the units and assignments of the last
@@ -949,6 +965,34 @@ spec:
         assert!(runtime.check(6).is_some(), "the new register to write");
         assert_eq!(owner(&runtime).as_deref(), Some("b"));
         assert!(runtime.org_version() > version);
+    }
+
+    /// The binding of the register of information follows the file as its
+    /// units do: a refused file keeps the binding of the last valid one,
+    /// and with no file there is none.
+    #[test]
+    fn the_binding_of_the_register_of_information_follows_the_last_valid_file() {
+        let files = Files::new();
+        files.write_org(&format!("{}own_peers: [payments-db]\n", teams("a")));
+        let runtime = files.runtime();
+        assert_eq!(runtime.binding().own_peers, ["payments-db"]);
+
+        files.write_org(&format!("{}own_peers: ['']\n", teams("a")));
+        assert_eq!(runtime.check(2), None);
+        assert_eq!(runtime.register_state(), RegisterState::Invalid);
+        assert_eq!(
+            runtime.binding().own_peers,
+            ["payments-db"],
+            "the binding of the last valid file"
+        );
+
+        files.write_org(&format!("{}own_peers: [ledger-db]\n", teams("a")));
+        runtime.check(3);
+        assert_eq!(runtime.binding().own_peers, ["ledger-db"]);
+
+        std::fs::remove_file(files.org()).unwrap();
+        runtime.check(4);
+        assert_eq!(*runtime.binding(), Binding::default());
     }
 
     /// With no valid file to keep, as at start, a refused file gives its
