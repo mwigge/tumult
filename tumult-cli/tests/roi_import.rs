@@ -273,3 +273,88 @@ fn a_folder_with_a_symbolic_link_is_refused_before_anything_is_sent() {
     );
     assert!(daemon.kept().is_empty());
 }
+
+// `tumult roi reconcile`: the register in force, set against the peers
+// the functions reach, as the daemon reconciles it.
+
+/// A span of `payments-api`, the service of `cif-0001` by its telemetry:
+/// its server span, or with `peer` a call to that peer, which sends no
+/// span of its own.
+fn payments_span(peer: Option<&str>) -> tumult_lake::SpanRow {
+    let now = i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("a clock after 1970")
+            .as_nanos(),
+    )
+    .expect("a time in range");
+    tumult_lake::SpanRow {
+        ts_ns: now - 60_000_000_000,
+        trace_id: "trace-payments".into(),
+        span_id: peer.map_or_else(|| "span-payments".into(), |p| format!("client-{p}")),
+        parent_span_id: peer.map(|_| "span-payments".into()),
+        span_name: "call".into(),
+        span_kind: if peer.is_some() { "Client" } else { "Server" }.into(),
+        duration_ns: 1_000_000,
+        status_code: "Ok".into(),
+        status_message: String::new(),
+        service_name: "payments-api".into(),
+        service_version: Some("1.0.0".into()),
+        experiment_id: None,
+        experiment_name: None,
+        outcome_status: None,
+        fault_type: None,
+        fault_subtype: None,
+        fault_severity: None,
+        blast_radius: None,
+        target_system: Some("payments".into()),
+        target_technology: Some("http".into()),
+        target_environment: Some("prod".into()),
+        plugin_name: None,
+        hypothesis_met: None,
+        recovery_time_s: None,
+        span_attrs: peer
+            .map(|p| vec![("peer.service".to_string(), p.to_string())])
+            .unwrap_or_default(),
+        resource_attrs: vec![("ict.entity.id".into(), "cif-0001".into())],
+        events: "[]".into(),
+    }
+}
+
+#[test]
+fn the_reconciliation_prints_each_peer_a_function_reaches_and_whether_the_register_covers_it() {
+    let daemon = Daemon::start();
+    let folder = package_folder();
+    ok(&daemon.tumult(&["roi", "import", folder.to_str().expect("a UTF-8 path")]));
+    let spans = vec![payments_span(None), payments_span(Some("payments-db"))];
+    daemon.write(move |w| w.insert_spans(&spans).map_err(|e| e.to_string()));
+
+    let answer: Value =
+        serde_json::from_str(&ok(&daemon.tumult(&["roi", "reconcile", "--json"]))).expect("JSON");
+    let text = ok(&daemon.tumult(&["roi", "reconcile", "--lei", LEI]));
+
+    let id = &daemon.kept()[0];
+    let peer = &answer["reconciliations"][0]["peers"][0];
+    assert_eq!(peer["peer"], "payments-db", "{answer}");
+    let risk = peer["risk_id"].as_str().expect("a risk id");
+    assert_eq!(
+        text,
+        format!(
+            "{LEI}: the register of 2026-12-31, import {id}\n\
+             \x20 payments-db: not in the register, risk {risk}; reached by cif-0001 (critical)\n\
+             1 of 1 peers not in the register\n"
+        )
+    );
+}
+
+#[test]
+fn with_no_register_imported_nothing_is_reconciled() {
+    let daemon = Daemon::start();
+
+    let text = ok(&daemon.tumult(&["roi", "reconcile"]));
+
+    assert_eq!(
+        text,
+        "no register of information is imported, so nothing is reconciled\n"
+    );
+}

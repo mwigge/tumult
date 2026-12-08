@@ -1375,6 +1375,12 @@ pub const REQUIREMENTS: &[Requirement] = &[
         2,
         Manual,
         Selector::Feed(Feed::Register),
+    )
+    .help(
+        "Tumult reconciles the newest register of information you import (tumult roi import) \
+         with the external peers your functions reach. The row counts the reconciliation from \
+         the import on, fresh for a year. A peer the register does not cover is the risk \
+         peer_not_in_register; it does not lower the row.",
     ),
     row(
         "dora.art28.8",
@@ -1848,10 +1854,11 @@ mod tests {
         // 55 with Art. 8(5). Tumult 3.0.8 shipped 2026.12; the one id
         // form of 3.0.9 renames five rows, so it was 2026.12.1. The row of
         // RTS 2024/1774 Art. 9 makes 56 and 2026.12.2. The two rows of a
-        // re-test after a change make 58 and 2026.12.3. Two branches each
-        // made a 2026.12.4 of their own: the incident rows that read one
-        // fact each of an imported incident, and the house reading of the
-        // two SLO rows. Both together make 2026.12.5.
+        // re-test after a change make 58 and 2026.12.3. Three branches
+        // each made a 2026.12.4 of their own: the incident rows that read
+        // one fact each of an imported incident, the house reading of the
+        // two SLO rows, and the note of Art. 28(3) on the reconciled
+        // register. All three together make 2026.12.5.
         assert_eq!(REQUIREMENTS.len(), 58);
         assert_eq!(REQUIREMENTS_VERSION, "2026.12.5");
     }
@@ -1867,6 +1874,26 @@ mod tests {
             assert_eq!(row.help, Some(SLO_HELP), "{id}");
         }
         assert!(SLO_HELP.contains("burn-rate alert") && SLO_HELP.contains("pillar S"));
+    }
+
+    /// Art. 28(3) reads the register of information the entity imported,
+    /// reconciled with the peers its functions reach. A peer the register
+    /// does not cover is a risk, not a lower value of the row.
+    #[test]
+    fn the_row_of_art_28_3_reads_the_register_reconciled_with_the_peers_seen() {
+        let row = requirement("dora.art28.3").expect("a row for Art. 28(3)");
+        assert_eq!(row.selector, Selector::Feed(Feed::Register));
+        assert_eq!(row.evidence, EvidenceClass::Manual);
+        assert_eq!(row.window_days, 365);
+        assert_eq!(row.scope, FunctionScope::All);
+        let help = row.help.unwrap_or_default();
+        for words in [
+            "tumult roi import",
+            "peer_not_in_register",
+            "does not lower the row",
+        ] {
+            assert!(help.contains(words), "{words}: {help}");
+        }
     }
 
     /// DORA Art. 11(6)(a) asks for a test after any substantive change of

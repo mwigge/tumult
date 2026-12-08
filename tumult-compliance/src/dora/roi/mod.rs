@@ -7,11 +7,13 @@
 //! within them, so it holds only values an authority takes. [`b0601`]
 //! writes the register as the table file of `B_06.01`. [`import`] reads
 //! the register an entity files, as a report package or its table files,
-//! for the lake.
+//! for the lake. [`reconcile`] sets the register in force against the
+//! external peers the functions reach.
 
 pub mod b0601;
 pub mod check;
 pub mod codes;
 pub mod import;
 mod package;
+pub mod reconcile;
 mod tables;

@@ -38,7 +38,10 @@ pub(super) fn apply(graph: &mut Graph, functions: &BTreeSet<String>) {
 }
 
 /// Peer id to the ids of the functions that reach it.
-fn reach(graph: &Graph, functions: &BTreeSet<String>) -> BTreeMap<String, BTreeSet<String>> {
+pub(super) fn reach(
+    graph: &Graph,
+    functions: &BTreeSet<String>,
+) -> BTreeMap<String, BTreeSet<String>> {
     let calls = calls_from(graph);
     let implementers = implementers(graph);
     let mut reached: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();

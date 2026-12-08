@@ -50,6 +50,7 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("GET", "/api/maturity", Role::Viewer),
     ("GET", "/api/roi/b_06.01.csv", Role::Viewer),
     ("GET", "/api/roi/imports", Role::Viewer),
+    ("GET", "/api/roi/reconciliation", Role::Viewer),
     ("GET", "/api/dora/export/catalog", Role::Viewer),
     ("GET", "/api/dora/export/oscal", Role::Viewer),
     ("GET", "/api/dora/export/results", Role::Viewer),
@@ -351,6 +352,11 @@ mod tests {
         // So are its imports; an operator imports one, as a journal.
         assert_eq!(required_role("GET", "/api/roi/imports"), Role::Viewer);
         assert_eq!(required_role("POST", "/api/roi/imports"), Role::Operator);
+        // And its reconciliation with the peers seen.
+        assert_eq!(
+            required_role("GET", "/api/roi/reconciliation"),
+            Role::Viewer
+        );
         // So is every DORA export.
         for export in ["catalog", "oscal", "results", "roi"] {
             let path = format!("/api/dora/export/{export}");

@@ -37,6 +37,7 @@ use axum::Extension;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tumult_compliance::dora::register::MAP_SERVICE;
+use tumult_compliance::dora::roi::reconcile::{Binding, Reach};
 use tumult_compliance::dora::HouseParams;
 use tumult_compliance::org::glob_match;
 use tumult_compliance::OrgTree;
@@ -48,6 +49,7 @@ use tumult_graph::starmap::{
 };
 use tumult_lake::bind::{Binds, Bound};
 use tumult_lake::{scope, IctRegister, Reader, RunVerdict};
+use tumult_risk::rules::PEER_RULE;
 use tumult_risk::{CoverageStatus, Inputs, Report, Risk, EXTERNAL_SUBJECT};
 
 use crate::auth::Principal;
@@ -720,6 +722,27 @@ fn peers(reader: &Reader, window: &Window, limit: usize) -> Result<Capped<PeerRo
     Ok((rows, cut))
 }
 
+/// The external peers that the active functions of `register` reach
+/// through the calls of `window`, by the name of the peer: the rule of
+/// the `dora` block of an ext node, for every tier. The reconciliation of
+/// the register of information reads them.
+pub(super) fn functions_by_peer(
+    reader: &Reader,
+    window: &Window,
+    register: &IctRegister,
+) -> Result<Reach, String> {
+    let (peers, _) = peers(reader, window, PEER_ROW_LIMIT)?;
+    let mut inputs = StarInputs {
+        services: services(reader, window, &BTreeMap::new())?,
+        calls: calls(reader, window)?,
+        peers,
+        ..StarInputs::default()
+    };
+    inputs.functions = functions(register, &inputs.service_names());
+    let scope = (!window.envs.is_empty()).then_some(window.envs.as_slice());
+    Ok(tumult_graph::starmap::functions_by_peer(&inputs, scope))
+}
+
 /// Runs and verified manual records that started inside the window. A run
 /// is read from its root, which is built from the journal when the run
 /// sent no trace. The outcome of a run is on its root or its completion
@@ -886,10 +909,12 @@ fn subjects(inputs: &Inputs) -> BTreeMap<String, RiskSubject> {
     workloads.chain(definitions).collect()
 }
 
-/// The subject of a risk about an untested external peer: its `ext`
-/// node, never a service or a system of the same name.
+/// The subject of a risk about an external peer, untested or not in the
+/// register of information: its `ext` node, never a service or a system
+/// of the same name.
 fn peer_subject(risk: &Risk) -> Option<RiskSubject> {
-    let peer = risk.rule == "untested_dependency" && risk.subject == EXTERNAL_SUBJECT;
+    let untested = risk.rule == "untested_dependency" && risk.subject == EXTERNAL_SUBJECT;
+    let peer = untested || risk.rule == PEER_RULE;
     if !peer {
         return None;
     }
@@ -1047,6 +1072,7 @@ fn depends(reader: &Reader, limit: usize) -> Result<Capped<DependsRow>, String> 
     Ok((edges, cut))
 }
 
+#[allow(clippy::too_many_arguments)] // what the org file and the daemon give the map
 fn load(
     reader: &Reader,
     window: &Window,
@@ -1054,6 +1080,7 @@ fn load(
     org: &OrgTree,
     caps: Caps,
     params: &HouseParams,
+    binding: &Binding,
     entity_events: bool,
 ) -> Result<StarInputs, String> {
     let risk_inputs = risks::gather(
@@ -1063,6 +1090,7 @@ fn load(
         &window.envs,
         manifests_dir,
         params,
+        binding,
     )?;
     let report = tumult_risk::scan(&risk_inputs);
     let levels = conformance::levels(reader, window.from_ns, &window.envs)?;
@@ -1216,6 +1244,7 @@ async fn build(state: &ApiState, query: StarQuery, window: Window) -> Result<Cac
     let org = state.org();
     let manifests_dir: Option<PathBuf> = state.manifests_dir().cloned();
     let params = state.score_runtime().params();
+    let binding = state.score_runtime().binding();
     let entity_events = state.entity_events;
     let parent = tracing::Span::current();
     with_reader(&state.db_path, move |reader| {
@@ -1231,6 +1260,7 @@ async fn build(state: &ApiState, query: StarQuery, window: Window) -> Result<Cac
             &org,
             caps,
             &params,
+            &binding,
             entity_events,
         )?;
         let map = assemble_traced(&parent, &inputs, &query, window.envs.len());
@@ -1613,7 +1643,18 @@ mod tests {
         let org = OrgTree::empty();
         let read = |caps: Caps| {
             let params = HouseParams::default();
-            let inputs = load(&reader, &any_time(), None, &org, caps, &params, true).expect("load");
+            let binding = Binding::default();
+            let inputs = load(
+                &reader,
+                &any_time(),
+                None,
+                &org,
+                caps,
+                &params,
+                &binding,
+                true,
+            )
+            .expect("load");
             (
                 inputs.truncated,
                 assemble(&inputs, &StarQuery::default()).truncated,

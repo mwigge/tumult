@@ -23,6 +23,11 @@
 //! * `GET /api/roi/imports?lei=` (Viewer): the imports, oldest first, with
 //!   their ids, dates and counts. Not the rows, not the warnings, and not
 //!   who imported them.
+//! * `GET /api/roi/reconciliation?lei=` (Viewer): the newest register of
+//!   each legal entity set against the external peers its functions
+//!   reached in the window of the risk list, with the cover of each peer
+//!   and the id of the risk of a peer the register does not cover
+//!   (`super::reconcile`).
 //!
 //! None takes environment scopes: the register belongs to every
 //! environment.
@@ -44,6 +49,9 @@ use tumult_compliance::dora::roi::import::{self, Imported, Limits};
 use tumult_ingest::Batch;
 use tumult_lake::{RoiImport, RoiImportOutcome, RoiPackage, StoreError, StoredRoiImport, Writer};
 
+use super::reconcile;
+use super::risks::PEER_WINDOW_NS;
+use super::starmap::Window;
 use crate::auth::Principal;
 use crate::error::{bad_request, store_error, unavailable, ApiError};
 use crate::sql_util::{internal, now_ns, with_reader};
@@ -321,6 +329,32 @@ pub(crate) async fn imports(
     .await?;
     let imports: Vec<Value> = kept.iter().map(listed).collect();
     Ok(Json(json!({ "imports": imports })))
+}
+
+/// `GET /api/roi/reconciliation`: see the module docs. It reads every
+/// environment, as the register does.
+pub(crate) async fn reconciliation(
+    State(state): State<ApiState>,
+    Query(query): Query<ListQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let binding = state.score_runtime().binding();
+    let as_of_ns = now_ns();
+    let window = Window {
+        from_ns: as_of_ns - PEER_WINDOW_NS,
+        to_ns: as_of_ns,
+        envs: Vec::new(),
+    };
+    let from_ns = window.from_ns;
+    let reconciled = with_reader(&state.db_path, move |reader| {
+        reconcile::reconciliations(reader, &window, &binding, query.lei.as_deref())
+    })
+    .await?;
+    let reconciliations: Vec<Value> = reconciled.iter().map(reconcile::to_json).collect();
+    Ok(Json(json!({
+        "as_of_ns": as_of_ns,
+        "from_ns": from_ns,
+        "reconciliations": reconciliations,
+    })))
 }
 
 #[cfg(test)]

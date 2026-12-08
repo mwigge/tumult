@@ -107,6 +107,12 @@ The `dora` block of an ext node counts the critical or important functions
 of the register that reach it through calls. It supports a concentration
 review. It is not a count of providers.
 
+You can bind ext nodes to the providers of the register of information you
+imported, in the org file. A peer that a function reaches and that no
+provider of the register and no own pattern covers carries the risk
+`peer_not_in_register`. See
+[Reconcile the register](../guides/dora-score.md#reconcile-the-register-with-what-tumult-sees).
+
 ## Next
 
 - [Star Map data](../guides/star-map-data.md): where each kind and relation

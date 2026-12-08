@@ -11,6 +11,10 @@
 //! It never opens the lake: the daemon reads and checks the file and keeps
 //! the import. A folder is packed into a zip first, under the same limits
 //! and rules the daemon holds a zip to.
+//!
+//! `reconcile` prints `GET /api/roi/reconciliation`: the newest register
+//! of each legal entity set against the external peers its functions
+//! reach, as the daemon sees them.
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -145,4 +149,129 @@ pub async fn cmd_roi_import(
     }
     crate::out!("{}", imported(&answer));
     Ok(())
+}
+
+/// How the register covers one peer of a reconciliation, in words.
+fn cover_words(peer: &Value) -> String {
+    match text_of(&peer["cover"]) {
+        "provider" => {
+            let provider = &peer["provider"];
+            let code = text_of(&provider["code"]);
+            match provider["name"].as_str() {
+                Some(name) => format!("provider {code} ({name})"),
+                None => format!("provider {code}"),
+            }
+        }
+        "own" => "your own".to_owned(),
+        _ => {
+            let bound: Vec<&str> = items(&peer["bound_to"]).iter().map(text_of).collect();
+            let mut words = "not in the register".to_owned();
+            if !bound.is_empty() {
+                let _ = write!(
+                    words,
+                    ", bound to {} which B_05.01 does not list",
+                    bound.join(", ")
+                );
+            }
+            format!("{words}, risk {}", text_of(&peer["risk_id"]))
+        }
+    }
+}
+
+/// A reconciliation answer as text.
+fn reconciled(answer: &Value) -> String {
+    let entities = items(&answer["reconciliations"]);
+    if entities.is_empty() {
+        return "no register of information is imported, so nothing is reconciled\n".to_owned();
+    }
+    let mut text = String::new();
+    for entity in entities {
+        let _ = writeln!(
+            text,
+            "{}: the register of {}, import {}",
+            text_of(&entity["lei"]),
+            text_of(&entity["ref_date"]),
+            text_of(&entity["import_id"])
+        );
+        let peers = items(&entity["peers"]);
+        for peer in peers {
+            let functions: Vec<String> = items(&peer["functions"])
+                .iter()
+                .map(|f| format!("{} ({})", text_of(&f["id"]), text_of(&f["tier"])))
+                .collect();
+            let _ = writeln!(
+                text,
+                "  {}: {}; reached by {}",
+                text_of(&peer["peer"]),
+                cover_words(peer),
+                functions.join(", ")
+            );
+        }
+        let _ = writeln!(
+            text,
+            "{} of {} peers not in the register",
+            entity["findings"],
+            peers.len()
+        );
+    }
+    text
+}
+
+/// `roi reconcile`: print how the daemon reconciles the register in force
+/// of each legal entity, or of `lei` alone.
+///
+/// # Errors
+///
+/// Returns an error when the daemon cannot be reached or refuses the read.
+pub async fn cmd_roi_reconcile(daemon: &Daemon, lei: Option<&str>, json: bool) -> Result<()> {
+    let query: Vec<(&str, String)> = lei.map(|lei| ("lei", lei.to_owned())).into_iter().collect();
+    let answer = daemon.get("/api/roi/reconciliation", &query).await?;
+    if json {
+        crate::outln!("{}", serde_json::to_string_pretty(&answer)?);
+        return Ok(());
+    }
+    crate::out!("{}", reconciled(&answer));
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    /// Each cover reads as its own words: a provider by its code and its
+    /// name when the register keeps one, a peer of your own, and a peer
+    /// bound to a provider the register does not list.
+    #[test]
+    fn each_cover_of_a_peer_reads_in_its_own_words() {
+        let reached = json!([{ "id": "cif-0002", "tier": "other" }]);
+        let answer = json!({ "reconciliations": [{
+            "lei": "529900T8BM49AURSDO55",
+            "ref_date": "2026-12-31",
+            "import_id": "imp-1",
+            "findings": 1,
+            "peers": [
+                { "peer": "card-gateway", "cover": "provider", "functions": reached,
+                  "provider": { "code": "549300CLOUDPROVIDR38", "name": "Cloud Provider GmbH" } },
+                { "peer": "mail-api", "cover": "provider", "functions": reached,
+                  "provider": { "code": "549300MAILPROVIDER55", "name": null } },
+                { "peer": "payments-db", "cover": "own", "functions": reached },
+                { "peer": "ledger-api", "cover": "not_in_register", "functions": reached,
+                  "bound_to": ["549300GONEPROVIDER77"], "risk_id": "r_1" },
+            ],
+        }]});
+
+        assert_eq!(
+            reconciled(&answer),
+            "529900T8BM49AURSDO55: the register of 2026-12-31, import imp-1\n  \
+             card-gateway: provider 549300CLOUDPROVIDR38 (Cloud Provider GmbH); reached by \
+             cif-0002 (other)\n  \
+             mail-api: provider 549300MAILPROVIDER55; reached by cif-0002 (other)\n  \
+             payments-db: your own; reached by cif-0002 (other)\n  \
+             ledger-api: not in the register, bound to 549300GONEPROVIDER77 which B_05.01 \
+             does not list, risk r_1; reached by cif-0002 (other)\n\
+             1 of 4 peers not in the register\n"
+        );
+    }
 }
