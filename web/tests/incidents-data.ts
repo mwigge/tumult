@@ -8,6 +8,7 @@ import type {
     Incident,
     IncidentDetail,
     IncidentFeed,
+    IncidentLinkAdded,
     IncidentList,
     IncidentVersion,
 } from '../src/lib/types';
@@ -46,9 +47,14 @@ export const FEED: IncidentFeed = {
     },
 };
 
-const version = (stage: IncidentVersion['stage'], submitted_at: string): IncidentVersion => ({
+export const version = (
+    stage: IncidentVersion['stage'],
+    submitted_at: string,
+    time_given = true,
+): IncidentVersion => ({
     stage,
     submitted_at,
+    time_given,
     recorded_at: '2026-12-07T09:00:00Z',
     authority_reference: null,
     import_id: 'imp-0001',
@@ -98,7 +104,8 @@ export function fullIncident(over: Partial<Incident> = {}): Incident {
                 import_id: 'imp-0001',
             },
         ],
-        state: { closed: true, tested_before: false, late: [LATE] },
+        state: { closed: true, tested_before: false, late: [LATE], time_not_given: [] },
+        not_scored: null,
         fields: FIELDS,
         records: RECORDS,
         ...over,
@@ -128,8 +135,12 @@ export function list(
     return { lei: LEI, view, feed, incidents: shown };
 }
 
-export function detail(view: 'full' | 'outline', over: Partial<Incident> = {}): IncidentDetail {
-    const history = view === 'full' ? HISTORY : HISTORY.map(outline);
+export function detail(
+    view: 'full' | 'outline',
+    over: Partial<Incident> = {},
+    reports: IncidentVersion[] = HISTORY,
+): IncidentDetail {
+    const history = view === 'full' ? reports : reports.map(outline);
     const incident = { ...fullIncident(over), history };
     return { lei: LEI, view, incident: view === 'full' ? incident : outline(incident) };
 }
@@ -143,20 +154,25 @@ const me = (role: 'viewer' | 'operator') => ({
 });
 
 /** Serve the incident routes as the API gives them to `role`: a Viewer
-    the outline view, an Operator the full one. Returns the paths asked. */
+    the outline view, an Operator the full one. A change of a link gets
+    `answers.added` or `{"removed": true}`. Returns the paths asked, a
+    change with its method first. */
 export async function serveIncidents(
     page: Page,
     role: 'viewer' | 'operator',
-    answers: { list?: IncidentList; detail?: IncidentDetail } = {},
+    answers: { list?: IncidentList; detail?: IncidentDetail; added?: IncidentLinkAdded } = {},
 ): Promise<string[]> {
     const view = role === 'viewer' ? 'outline' : 'full';
     const asked: string[] = [];
     await page.route('**/api/**', async (route) => {
         const url = new URL(route.request().url());
-        asked.push(url.pathname + url.search);
+        const method = route.request().method();
+        asked.push(`${method === 'GET' ? '' : `${method} `}${url.pathname}${url.search}`);
         let body: unknown = {};
         if (url.pathname === '/api/me') body = me(role);
         else if (url.pathname === '/api/incidents') body = answers.list ?? list(view);
+        else if (method === 'POST') body = answers.added ?? { added: true, warnings: [] };
+        else if (method === 'DELETE') body = { removed: true };
         else if (url.pathname.startsWith('/api/incidents/')) body = answers.detail ?? detail(view);
         await route.fulfill({ status: 200, json: body });
     });

@@ -794,6 +794,13 @@ of.
   its deadline (2026-03-05 12:30 UTC)` or `INC-7: final report not
   submitted, due 2026-04-20 10:00 UTC`. Lateness never lowers the value.
   The weekend relief of Art. 5(4) is not applied.
+- A report is called late only by times its file gives. A report to
+  Finansinspektionen gives only its day, and a CSSF file one time for all
+  its sections. Such a report counts as sent by that time. When that is
+  past its deadline, the cell says `time not given` instead of how late,
+  such as `INC-7: initial notification sent by 2026-03-02 23:59 UTC, time
+  not given (deadline 2026-03-02 13:00 UTC)`. So does a later report whose
+  deadline counts from such a time.
 - The three reports are asked of a major incident only. An incident
   reclassified as non-major still counts as classified.
 - An incident counts for the functions it links. With no function link it
@@ -817,9 +824,11 @@ Pillar L of the maturity reads the same incidents. An incident is closed
 when every test linked to it has a passing run after the incident was
 over. Over is the latest of the time it occurred, the time services
 recovered (3.3), the time the root cause was addressed (4.7) and the time
-it was resolved (4.8). A run of the linked experiment counts, and so does a
-verified manual record of a test discipline with that name. An incident
-with no linked test never closes.
+it was resolved (4.8). A test link names an experiment by its title,
+exactly as the `title` of the experiment file. A run of the experiment of
+that title counts, and so does a verified manual record of a test
+discipline with that name. A link that names no run or record yet is kept
+with a warning. An incident with no linked test never closes.
 
 An incident was tested before when a linked test ran before it occurred,
 whether that run passed or failed.
@@ -862,10 +871,15 @@ Open an incident to see:
 
 - **Loop:** `closed` when every linked test passed after the incident was
   over. `open` says why: no test is linked, or none passed since.
+  `not scored` says why the score does not read it.
 - **Links:** a function opens the DORA page, a service and a test their
-  runs.
+  runs. An operator adds a link with the form under them, and removes one
+  with its `×`. The command line does the same with `tumult incident link`
+  and `tumult incident unlink`.
 - **Reports:** each report as you sent it, and a sentence for each late
-  one, as the incident rows give it.
+  one, as the incident rows give it. A report whose file gives no time of
+  its own reads `by` its time, and says `time not given` when that is past
+  its deadline.
 - **Dates:** when it occurred, was detected, classified, recovered and
   resolved.
 

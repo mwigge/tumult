@@ -265,6 +265,7 @@ fn bank_incidents() -> Vec<Incident> {
                     fact,
                     due_ns: Some(at_ns + DAY_NS),
                     met_ns: Some(at_ns + DAY_NS / 24),
+                    times_given: true,
                 })
                 .collect(),
         }

@@ -2195,6 +2195,9 @@ export interface IncidentState {
     tested_before: boolean;
     /** How late each late report was, or is, as a sentence. */
     late: string[];
+    /** Each report sent after its deadline by a time its file does not
+        give, as a sentence: whether it was late is not known. */
+    time_not_given: string[];
 }
 
 /** An incident as its newest reports give it. `fields` and `records`
@@ -2209,8 +2212,10 @@ export interface Incident {
     /** The date and time fields, by their number in the ITS template. */
     dates: Record<string, string>;
     links: IncidentLink[];
-    /** `null` when the legal entity is not in the register. */
+    /** `null` when the score does not read the incident: `not_scored` says why. */
     state: IncidentState | null;
+    /** Why the incident has no state; `null` when it has one. */
+    not_scored: string | null;
     fields?: Record<string, unknown>;
     records?: IncidentRecord[];
 }
@@ -2218,7 +2223,10 @@ export interface Incident {
 /** One report of an incident, as it was sent. */
 export interface IncidentVersion {
     stage: IncidentStage;
+    /** When it was sent, or, when `time_given` is false, the latest time it was sent by. */
     submitted_at: string;
+    /** Whether its file gives the time it was sent. */
+    time_given: boolean;
     recorded_at: string;
     authority_reference: string | null;
     import_id: string;
@@ -2226,6 +2234,13 @@ export interface IncidentVersion {
     content_sha256: string;
     fields?: Record<string, unknown>;
     records?: IncidentRecord[];
+}
+
+/** The answer of adding a link to an incident. */
+export interface IncidentLinkAdded {
+    added: boolean;
+    /** Each test link that no run or manual record names yet. */
+    warnings: string[];
 }
 
 /** The last file of incidents a legal entity imported. */

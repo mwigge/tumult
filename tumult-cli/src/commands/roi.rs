@@ -200,7 +200,7 @@ fn removed(answer: &Value) -> String {
 /// removal, such as for an import it does not keep.
 pub async fn cmd_roi_remove(daemon: &Daemon, import_id: &str, json: bool) -> Result<()> {
     let path = format!("/api/roi/imports/{}", encode_segment(import_id));
-    let answer = daemon.delete(&path).await?;
+    let answer = daemon.delete(&path, &[]).await?;
     if json {
         crate::outln!("{}", serde_json::to_string_pretty(&answer)?);
         return Ok(());

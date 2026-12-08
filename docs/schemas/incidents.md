@@ -22,6 +22,38 @@ Import a file of either kind with
 with `POST /api/incidents/import` (see
 [HTTP API](../reference/http-api.md#incidents)).
 
+## When a report was sent
+
+Each report gives one of two keys:
+
+- `submitted_at`: the time it was sent, in UTC to the second.
+- `submitted_by`: the latest time it was sent, when its source gives no
+  time of its own. A report to Finansinspektionen gives only its day, and a
+  CSSF file gives one time for all its sections.
+
+A report counts as sent at the time of either key. It is called late only
+by a time its file gives. A report sent by a time past its deadline says
+"time not given" instead, on the Incidents page and in the reasons of the
+DORA rows. A report sent after the time of the import refuses the file.
+
+## Links
+
+The `tumult` block of an incident, and each `--link` of an import, names
+what the incident touches in Tumult.
+
+| Key | Link | A target is |
+|---|---|---|
+| `functions` | `function` | The id of a function of the legal entity in the register, such as `cif-0001`. Another id refuses the import, and the error names the functions the entity has. |
+| `services` | `service` | The name of a service, such as `payments-api`. |
+| `workloads` | `workload` | The name of a workload. |
+| `tests` | `test` | The title of an experiment, exactly as its `title`, or the name of a manual record of a test discipline. |
+
+A test link closes the incident once a run of that title passes after the
+incident was over. A test that no run or manual record names yet is kept,
+and the import warns of it. Add or remove a link of a kept incident with
+`tumult incident link` and `tumult incident unlink`, or on the Incidents
+page.
+
 ## Adapters for national reports
 
 | Authority | Adapter | What one file holds | Source format |
@@ -56,15 +88,18 @@ the time the report was sent. A value the file gives too must be the same.
 - FI writes the tokens of the template, so the values need no table.
 - The table of affected entities gives fields 1.4 to 1.6.
 - The file gives only the day it was sent (`reportingDate`). The report
-  counts as sent at 23:59:59 UTC on that day, so it never shows as sent
-  earlier than it was. Give the time as an option when you know it.
+  counts as sent by 23:59:59 UTC on that day (`submitted_by`), so it never
+  shows as sent earlier than it was, and it is never called late. Give the
+  time as an option when you know it.
 
 ### CSSF, DICTIR v1.0.0
 
 - The header must say `DICTIR` and `v1.0.0`. Its `creationTimestamp` is the
-  time the reports were sent.
+  time the last section of the file was sent.
 - Each section that holds a field of the template is a report of its stage.
-  A file of all three sections gives three reports.
+  A file of all three sections gives three reports. Each section before
+  the last was sent by the time of the file (`submitted_by`), at a time the
+  file does not give, so it is never called late.
 - The reference (2.1) and the LEI are in the initial section. A file of only
   later sections needs them as options.
 - A value table maps each CSSF token to the token of the template, for

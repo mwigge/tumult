@@ -604,6 +604,101 @@ fn a_time_is_utc_to_the_second_and_ends_in_z() {
     );
 }
 
+/// A report of the fields `its` that its file says was sent by `by` at
+/// the latest, with no time of its own.
+fn report_by(by: &str, its: Value) -> Value {
+    let mut report = json!({"submitted_by": by});
+    report["its"] = its;
+    report
+}
+
+#[test]
+fn a_report_gives_the_time_it_was_sent_or_only_the_latest_time_it_was_sent_by() {
+    let by = parsed(&file(json!([{"reports": [
+        report_by("2026-03-02T23:59:59Z", initial("INC-1")),
+    ]}])));
+    let given = parsed(&one_report(initial("INC-1")));
+
+    let by = &by.incidents[0].reports[0];
+    assert_eq!(by.to_json()["submitted_by"], "2026-03-02T23:59:59Z");
+    assert_eq!(by.to_json().get("submitted_at"), None);
+    assert_eq!(
+        by.submitted_at_ns / SECOND_NS,
+        1_772_495_999,
+        "it counts as sent by the end of that second"
+    );
+    let given = &given.incidents[0].reports[0];
+    assert_eq!(given.to_json()["submitted_at"], "2026-03-02T12:30:00Z");
+    assert_eq!(given.to_json().get("submitted_by"), None);
+    assert_eq!(given.submitted_at_ns, SUBMITTED_NS);
+}
+
+#[test]
+fn a_report_sent_after_now_by_a_time_its_file_gives_is_refused() {
+    let intermediate = with(initial("INC-2"), "1.1", json!("intermediate_report"));
+    let document = parsed(&file(json!([
+        {"reports": [report("2026-03-02T12:30:00Z", initial("INC-1"))]},
+        {"reports": [
+            report_by("2026-03-05T00:00:00Z", initial("INC-2")),
+            report("2026-03-04T10:00:00Z", intermediate),
+        ]},
+    ])));
+    let at = |text: &str| {
+        chrono::DateTime::parse_from_rfc3339(text)
+            .unwrap()
+            .timestamp_nanos_opt()
+            .unwrap()
+    };
+
+    let refused = document
+        .check_sent_before(at("2026-03-04T09:59:59Z"))
+        .expect_err("a report is sent after now");
+
+    assert_eq!(refused.at, "incidents[1].reports[1].submitted_at");
+    assert_eq!(
+        refused.reason,
+        "is 2026-03-04T10:00:00Z, after the time now (2026-03-04T09:59:59Z): give the time \
+         the report was sent"
+    );
+    assert_eq!(
+        document.check_sent_before(at("2026-03-04T10:00:00Z")),
+        Ok(()),
+        "a report sent now, and one sent by a later time"
+    );
+}
+
+#[test]
+fn a_report_gives_one_of_the_time_it_was_sent_and_the_time_it_was_sent_by() {
+    let mut both = report("2026-03-02T12:30:00Z", initial("INC-1"));
+    both["submitted_by"] = json!("2026-03-02T23:59:59Z");
+    let neither = json!({"its": initial("INC-1")});
+    let cases = [
+        (
+            both,
+            "incidents[0].reports[0]",
+            "gives both submitted_at and submitted_by: give one of the two",
+        ),
+        (
+            neither,
+            "incidents[0].reports[0]",
+            "gives neither submitted_at nor submitted_by: give the time the report was \
+             sent, or the latest time it was sent by",
+        ),
+        (
+            report_by("2026-03-02", initial("INC-1")),
+            "incidents[0].reports[0].submitted_by",
+            "is not a UTC time like 2026-03-02T08:10:00Z",
+        ),
+    ];
+    for (one, at, reason) in cases {
+        assert_eq!(
+            refusal(&file(json!([{ "reports": [one] }]))),
+            (at.to_string(), reason.to_string()),
+            "{at}"
+        );
+    }
+}
+
 #[test]
 fn a_duration_is_days_hours_and_minutes() {
     assert_eq!(

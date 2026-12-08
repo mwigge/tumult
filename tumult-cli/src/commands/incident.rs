@@ -2,13 +2,13 @@
 //! the command line. Every command is one request to the daemon API
 //! (`/api/incidents*`), with the URL and the token of `tumult manual`; the
 //! CLI never opens the lake. The daemon reads and checks the file, checks
-//! the role, and keeps the import.
+//! the role, and keeps the import, or the link.
 
 use std::fmt::Write as _;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use super::gate::encode_segment;
 use super::manual::Daemon;
@@ -100,7 +100,86 @@ fn imported(answer: &Value) -> String {
             );
         }
     }
+    warnings(&mut text, answer);
     text
+}
+
+/// Write each warning of the answer `answer` as a line of its own.
+fn warnings(text: &mut String, answer: &Value) {
+    for warning in items(&answer["warnings"]) {
+        let _ = writeln!(text, "warning: {}", text_of(warning));
+    }
+}
+
+/// The path of the links of the incident `reference` of `lei`.
+fn links_path(lei: &str, reference: &str) -> String {
+    format!(
+        "/api/incidents/{}/{}/links",
+        encode_segment(lei),
+        encode_segment(reference)
+    )
+}
+
+/// The kind and the target of a link given as `KIND=TARGET`.
+fn link_parts(link: &str) -> Result<(&str, &str)> {
+    link.split_once('=')
+        .with_context(|| format!("link '{link}' is not KIND=TARGET, such as function=cif-0001"))
+}
+
+/// `tumult incident link <lei> <reference> <KIND=TARGET>`: link a kept
+/// incident, and warn of a test that no run names yet.
+///
+/// # Errors
+///
+/// Returns an error when the link is not `KIND=TARGET` or the daemon
+/// refuses it, such as for a function the register does not hold.
+pub async fn cmd_incident_link(
+    daemon: &Daemon,
+    lei: &str,
+    reference: &str,
+    link: &str,
+    json: bool,
+) -> Result<()> {
+    let (kind, target) = link_parts(link)?;
+    let body = json!({"kind": kind, "target": target});
+    let answer = daemon.post(&links_path(lei, reference), &body).await?;
+    print(json, &answer, || {
+        let done = if answer["added"] == true {
+            "linked"
+        } else {
+            "linked already"
+        };
+        let mut text = format!("{lei} {reference}: {link} {done}\n");
+        warnings(&mut text, &answer);
+        text
+    })
+}
+
+/// `tumult incident unlink <lei> <reference> <KIND=TARGET>`: remove a link
+/// of a kept incident.
+///
+/// # Errors
+///
+/// Returns an error when the link is not `KIND=TARGET` or the daemon
+/// refuses the request, such as for an incident it does not keep.
+pub async fn cmd_incident_unlink(
+    daemon: &Daemon,
+    lei: &str,
+    reference: &str,
+    link: &str,
+    json: bool,
+) -> Result<()> {
+    let (kind, target) = link_parts(link)?;
+    let query = [("kind", kind.to_owned()), ("target", target.to_owned())];
+    let answer = daemon.delete(&links_path(lei, reference), &query).await?;
+    print(json, &answer, || {
+        let done = if answer["removed"] == true {
+            "unlinked"
+        } else {
+            "was not linked"
+        };
+        format!("{lei} {reference}: {link} {done}\n")
+    })
 }
 
 /// `tumult incident list`: the incidents of one legal entity.

@@ -1095,8 +1095,8 @@ impl<'a> Ctx<'a> {
     }
 
     /// The share of the incidents of the function in the window that show
-    /// `fact`, among those the row asks it of. How late a report was is
-    /// said in the reason, never scored.
+    /// `fact`, among those the row asks it of. How late a report was, or
+    /// that its time is not given, is said in the reason, never scored.
     fn incident_feed(
         &self,
         req: &Requirement,
@@ -1113,7 +1113,9 @@ impl<'a> Ctx<'a> {
         let met = asked.iter().filter(|(_, o)| o.met(as_of_ns)).count();
         let late: Vec<String> = asked
             .iter()
-            .filter_map(|(i, o)| incident::late(i, o, as_of_ns))
+            .filter_map(|(i, o)| {
+                incident::late(i, o, as_of_ns).or_else(|| incident::time_not_given(i, o, as_of_ns))
+            })
             .collect();
         Cell {
             reason: (!late.is_empty()).then(|| late.join("; ")),

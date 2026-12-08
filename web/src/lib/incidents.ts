@@ -1,9 +1,19 @@
 // The Incidents page: how each stage, date, field and loop state of an
-// imported incident reads, what the incident feed says, and where each
-// link of an incident goes. A field is named by its number in the incident
-// template of ITS (EU) 2025/302.
+// imported incident reads, what the incident feed says, where each link of
+// an incident goes, and who may change the links. A field is named by its
+// number in the incident template of ITS (EU) 2025/302.
 
-import type { Incident, IncidentFeed, IncidentLink, IncidentStage, IncidentState } from './types';
+import type {
+    Incident,
+    IncidentFeed,
+    IncidentLink,
+    IncidentLinkKind,
+    IncidentStage,
+    IncidentState,
+    IncidentVersion,
+    MeResponse,
+    Role,
+} from './types';
 
 /** How to import incidents and read them: the DORA score guide. */
 export const INCIDENTS_GUIDE_URL = 'https://tumult.rs/guides/dora-score.html#read-the-incidents';
@@ -97,10 +107,10 @@ export function loopLabel(state: IncidentState | null): 'closed' | 'open' | 'not
     return state.closed ? 'closed' : 'open';
 }
 
-/** Why the loop of an incident is closed or open. */
+/** Why the loop of an incident is closed or open, or why it is not scored. */
 export function loopText(incident: Incident): string {
     const { state } = incident;
-    if (!state) return 'Not scored: the legal entity is not in the register.';
+    if (!state) return `Not scored: ${incident.not_scored ?? 'the score does not read it'}.`;
     if (state.closed) return 'Every linked test passed after the incident was over.';
     if (!incident.links.some((l) => l.kind === 'test')) {
         return 'No test is linked, so it never closes. Link the test of its failure mode.';
@@ -129,6 +139,54 @@ export function linkHref(link: IncidentLink, lei: string): string | null {
         case 'workload':
             return null;
     }
+}
+
+/** When a report was sent, to the minute, or the latest time it was sent
+    by when its file gives no time of its own. */
+export function sentText(version: IncidentVersion): string {
+    const at = when(version.submitted_at);
+    return version.time_given ? at : `by ${at}`;
+}
+
+/** What the page says under the reports: each late report, then each
+    report sent after its deadline by a time its file does not give. */
+export function lateLines(state: IncidentState | null): string[] {
+    if (!state) return [];
+    return [...state.late, ...state.time_not_given];
+}
+
+/** The kinds of link, in the order of the API. */
+export const LINK_KINDS: readonly IncidentLinkKind[] = ['function', 'service', 'workload', 'test'];
+
+/** What the target of each kind of link is, as a hint in the empty field. */
+export const LINK_TARGET_HINTS: Readonly<Record<IncidentLinkKind, string>> = {
+    function: 'a function id of the register, such as cif-0001',
+    service: 'a service name, such as payments-api',
+    workload: 'a workload name',
+    test: 'the title of the experiment',
+};
+
+/** What a Viewer is told about the links it cannot change. */
+export const LINK_NOTE =
+    'An Operator adds and removes links here, or with tumult incident link and unlink.';
+
+const LINKERS: readonly Role[] = ['operator', 'approver', 'admin'];
+
+/** Whether `me` may add and remove links: an Operator and up, with no
+    environment scope, as an incident belongs to no environment. The API
+    checks it again. */
+export function mayLink(me: MeResponse | null): boolean {
+    if (!me) return false;
+    if (!me.auth_required) return true;
+    if ((me.env_scopes ?? []).length > 0) return false;
+    return me.authenticated && me.role !== undefined && LINKERS.includes(me.role);
+}
+
+/** What the page says after a link was added: whether it was new, then
+    each warning. */
+export function addedText(added: boolean, warnings: readonly string[]): string {
+    const head = added ? 'Linked.' : 'It was linked already.';
+    return [head, ...warnings].join(' ');
 }
 
 /** The page of one incident. */

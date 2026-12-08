@@ -19,6 +19,10 @@
 //! The three reports are asked of a major incident only, so an incident
 //! reclassified as non-major has no obligation for them. A report counts
 //! once it is submitted, late or not: [`late`] says how late, as text.
+//! Lateness rests only on times the files give. A report whose file gives
+//! only a time it was sent by, such as the day of a report to
+//! Finansinspektionen, and that time is past its deadline, is not late:
+//! [`time_not_given`] says so instead.
 //!
 //! Pillar L reads [`closed`] and [`previously_tested`]. An incident closes
 //! when every test linked to it has a passing run after the incident was
@@ -142,10 +146,11 @@ fn incident(reference: &str, reports: &[&Report], links: &[&IncidentLink]) -> In
 
 /// The obligations of the three reports of Art. 19(4), each due by RTS
 /// 2025/301 Art. 5(1). A report not submitted takes the deadline of the
-/// report before it as its start.
+/// report before it as its start. A deadline that counts from a report
+/// whose file gives no time of its own is not given either.
 fn report_obligations(reports: &[&Report], at_ns: i64) -> [Obligation; 3] {
     let newest = |id: &str| newest_time(reports, id);
-    let submitted = |stage: Stage| first_submitted(reports, &|r| r.stage == stage);
+    let sent = |stage: Stage| first_sent(reports, &|r| r.stage == stage);
     let initial_due = [
         newest("2.3").map(|t| t + INITIAL_AFTER_CLASSIFICATION_NS),
         newest("2.2").map(|t| t + INITIAL_AFTER_DETECTION_NS),
@@ -154,34 +159,54 @@ fn report_obligations(reports: &[&Report], at_ns: i64) -> [Obligation; 3] {
     .flatten()
     .min()
     .unwrap_or(at_ns + INITIAL_AFTER_DETECTION_NS);
-    let initial = submitted(Stage::Initial);
-    let intermediate_due = initial.unwrap_or(initial_due) + INTERMEDIATE_AFTER_INITIAL_NS;
+    let initial = sent(Stage::Initial);
+    let (initial_at, initial_given) = initial.unwrap_or((initial_due, true));
+    let intermediate_due = initial_at + INTERMEDIATE_AFTER_INITIAL_NS;
     let last_intermediate = reports
         .iter()
         .filter(|r| r.stage == Stage::Intermediate)
-        .map(|r| r.submitted_at_ns)
+        .map(|r| (r.submitted_at_ns, r.time_given))
         .max();
-    let final_due = months_after(
-        last_intermediate.unwrap_or(intermediate_due),
-        FINAL_AFTER_INTERMEDIATE_MONTHS,
-    );
+    let (intermediate_at, intermediate_given) =
+        last_intermediate.unwrap_or((intermediate_due, initial_given));
+    let final_due = months_after(intermediate_at, FINAL_AFTER_INTERMEDIATE_MONTHS);
     [
-        Obligation {
-            fact: IncidentFact::InitialNotification,
-            due_ns: Some(initial_due),
-            met_ns: initial,
-        },
-        Obligation {
-            fact: IncidentFact::IntermediateReport,
-            due_ns: Some(intermediate_due),
-            met_ns: submitted(Stage::Intermediate),
-        },
-        Obligation {
-            fact: IncidentFact::FinalReport,
-            due_ns: Some(final_due),
-            met_ns: submitted(Stage::Final),
-        },
+        report_obligation(
+            IncidentFact::InitialNotification,
+            initial_due,
+            true,
+            initial,
+        ),
+        report_obligation(
+            IncidentFact::IntermediateReport,
+            intermediate_due,
+            initial_given,
+            sent(Stage::Intermediate),
+        ),
+        report_obligation(
+            IncidentFact::FinalReport,
+            final_due,
+            intermediate_given,
+            sent(Stage::Final),
+        ),
     ]
+}
+
+/// The obligation of a report due at `due_ns`, and sent as `sent` says.
+/// `due_given` says whether the files give the time its deadline counts
+/// from.
+fn report_obligation(
+    fact: IncidentFact,
+    due_ns: i64,
+    due_given: bool,
+    sent: Option<Sent>,
+) -> Obligation {
+    Obligation {
+        fact,
+        due_ns: Some(due_ns),
+        met_ns: sent.map(|(at, _)| at),
+        times_given: due_given && sent.is_none_or(|(_, given)| given),
+    }
 }
 
 fn asked_at_once(fact: IncidentFact, met_ns: Option<i64>) -> Obligation {
@@ -189,6 +214,7 @@ fn asked_at_once(fact: IncidentFact, met_ns: Option<i64>) -> Obligation {
         fact,
         due_ns: None,
         met_ns,
+        times_given: true,
     }
 }
 
@@ -200,13 +226,24 @@ fn newest_time(reports: &[&Report], id: &str) -> Option<i64> {
     })
 }
 
-/// When the first report that `shows` was submitted.
-fn first_submitted(reports: &[&Report], shows: &dyn Fn(&Report) -> bool) -> Option<i64> {
+/// When a report was sent, and whether its file gives that time: when it
+/// does not, the time is the latest the report was sent by.
+type Sent = (i64, bool);
+
+/// When the first report that `shows` was sent. Of two reports sent at
+/// one time, the one whose file gives the time comes first.
+fn first_sent(reports: &[&Report], shows: &dyn Fn(&Report) -> bool) -> Option<Sent> {
     reports
         .iter()
         .filter(|r| shows(r))
-        .map(|r| r.submitted_at_ns)
+        .map(|r| (r.submitted_at_ns, !r.time_given))
         .min()
+        .map(|(at, untimed)| (at, !untimed))
+}
+
+/// When the first report that `shows` was submitted.
+fn first_submitted(reports: &[&Report], shows: &dyn Fn(&Report) -> bool) -> Option<i64> {
+    first_sent(reports, shows).map(|(at, _)| at)
 }
 
 /// When both facts were shown: the later of the two times.
@@ -229,7 +266,8 @@ fn months_after(at_ns: i64, months: u32) -> i64 {
 }
 
 /// How late a report of `incident` was, or is, at `as_of_ns`, as text:
-/// `None` when it was on time, is not due yet, or has no deadline.
+/// `None` when it was on time, is not due yet, has no deadline, or was
+/// sent after it by a time the files do not give ([`time_not_given`]).
 #[must_use]
 pub fn late(incident: &Incident, obligation: &Obligation, as_of_ns: i64) -> Option<String> {
     let due = obligation.due_ns?;
@@ -237,7 +275,7 @@ pub fn late(incident: &Incident, obligation: &Obligation, as_of_ns: i64) -> Opti
     let id = &incident.id;
     if obligation.met(as_of_ns) {
         let met = obligation.met_ns?;
-        return (met > due).then(|| {
+        return (met > due && obligation.times_given).then(|| {
             format!(
                 "{id}: {report} sent {} after its deadline ({})",
                 span_text(met - due),
@@ -246,6 +284,32 @@ pub fn late(incident: &Incident, obligation: &Obligation, as_of_ns: i64) -> Opti
         });
     }
     (due < as_of_ns).then(|| format!("{id}: {report} not submitted, due {}", time_text(due)))
+}
+
+/// What a report of `incident` sent by `as_of_ns` says when it counts as
+/// sent after its deadline by a time the files do not give: the time it
+/// was sent by, or the time its deadline counts from, is not given, so
+/// whether it was late is not known. `None` for any other report.
+#[must_use]
+pub fn time_not_given(
+    incident: &Incident,
+    obligation: &Obligation,
+    as_of_ns: i64,
+) -> Option<String> {
+    let due = obligation.due_ns?;
+    if obligation.times_given || !obligation.met(as_of_ns) {
+        return None;
+    }
+    let met = obligation.met_ns?;
+    (met > due).then(|| {
+        format!(
+            "{}: {} sent by {}, time not given (deadline {})",
+            incident.id,
+            report_name(obligation.fact),
+            time_text(met),
+            time_text(due)
+        )
+    })
 }
 
 /// The name of a fact in a sentence.
@@ -309,6 +373,15 @@ pub fn previously_tested(incident: &Incident, evidence: &[Evidence]) -> bool {
     })
 }
 
+/// Whether any of `evidence` is a test that a link to `test` names: a run
+/// of the experiment of that title, or a manual record of a test
+/// discipline of that name. A link that names none closes no incident
+/// until one comes.
+#[must_use]
+pub fn test_known(evidence: &[Evidence], test: &str) -> bool {
+    evidence.iter().any(|e| is_test_of(e, test))
+}
+
 /// Whether `evidence` is a test of the experiment `test`: a run, or a
 /// manual record of a test discipline.
 fn is_test_of(evidence: &Evidence, test: &str) -> bool {
@@ -317,6 +390,7 @@ fn is_test_of(evidence: &Evidence, test: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use tumult_core::compliance::incidents::Fields;
     use tumult_core::compliance::{requirement, EntityProfile};
 
     use super::super::coverage::{CellState, Ctx, Matrix};
@@ -374,6 +448,16 @@ mod tests {
             fact,
             due_ns: due.map(|d| AS_OF + d),
             met_ns: met.map(|m| AS_OF + m),
+            times_given: true,
+        }
+    }
+
+    /// [`owed`], with the time it was sent, or the time its deadline counts
+    /// from, not given.
+    fn owed_untimed(fact: IncidentFact, due: Option<i64>, met: Option<i64>) -> Obligation {
+        Obligation {
+            times_given: false,
+            ..owed(fact, due, met)
         }
     }
 
@@ -520,6 +604,195 @@ mod tests {
         assert_eq!(
             cell(&inputs(incidents), "dora.art19.4.a"),
             want(Some((0.5, Some(reason))))
+        );
+    }
+
+    #[test]
+    fn a_report_past_its_deadline_by_a_time_not_given_is_not_called_late() {
+        for (id, fact, name) in REPORTS {
+            let not_given = format!(
+                "inc-1: {name} sent by 2027-01-15 00:30 UTC, time not given (deadline \
+                 2027-01-14 22:00 UTC)"
+            );
+            let overdue = format!("inc-1: {name} not submitted, due 2027-01-15 07:00 UTC");
+            let cases = [
+                (
+                    "sent by a time past its deadline",
+                    -10 * H,
+                    Some(-15 * H / 2),
+                    Some((1.0, Some(not_given.as_str()))),
+                    None,
+                ),
+                (
+                    "sent by its deadline",
+                    -10 * H,
+                    Some(-12 * H),
+                    Some((1.0, None)),
+                    None,
+                ),
+                (
+                    "sent by the time of its deadline",
+                    -10 * H,
+                    Some(-10 * H),
+                    Some((1.0, None)),
+                    None,
+                ),
+                (
+                    "overdue",
+                    -H,
+                    None,
+                    Some((0.0, Some(overdue.as_str()))),
+                    Some(overdue.as_str()),
+                ),
+                (
+                    "sent by a time after the as-of time",
+                    -H,
+                    Some(H),
+                    Some((0.0, Some(overdue.as_str()))),
+                    Some(overdue.as_str()),
+                ),
+            ];
+            for (what, due, met, wanted, is_late) in cases {
+                let obligation = owed_untimed(fact, Some(due), met);
+                let one = incident("inc-1", vec![obligation]);
+                assert_eq!(
+                    late(&one, &obligation, AS_OF).as_deref(),
+                    is_late,
+                    "{id}: {what}"
+                );
+                let incidents = vec![one];
+                assert_eq!(cell(&inputs(incidents), id), want(wanted), "{id}: {what}");
+            }
+            let given = owed(fact, Some(-10 * H), Some(-15 * H / 2));
+            let one = incident("inc-1", vec![given]);
+            assert_eq!(time_not_given(&one, &given, AS_OF), None, "{id}: given");
+        }
+    }
+
+    /// A version of `inc-1` of `stage`, sent at `at` with the fields of
+    /// the JSON `fields`, whose file gives that time or not.
+    fn version(stage: Stage, at: &str, time_given: bool, fields: &str) -> IncidentVersion {
+        let at_ns = DateTime::parse_from_rfc3339(at)
+            .unwrap_or_else(|e| panic!("{at}: {e}"))
+            .timestamp_nanos_opt()
+            .unwrap_or_else(|| panic!("{at} fits"));
+        IncidentVersion {
+            reference: "inc-1".into(),
+            authority_reference: None,
+            report: Report {
+                stage,
+                submitted_at_ns: at_ns,
+                time_given,
+                fields: Fields::from_json(fields).unwrap_or_else(|e| panic!("{e}")),
+                records: Vec::new(),
+            },
+            content_sha256: String::new(),
+            source: "dora-its".into(),
+            import_id: "imp-1".into(),
+            recorded_at_ns: at_ns,
+        }
+    }
+
+    /// Whether the times of each report obligation of the first incident
+    /// of `versions` are given.
+    fn timed(versions: &[IncidentVersion]) -> Vec<(IncidentFact, bool)> {
+        from_lake(versions, &[], AS_OF)[0]
+            .obligations
+            .iter()
+            .filter(|o| o.due_ns.is_some())
+            .map(|o| (o.fact, o.times_given))
+            .collect()
+    }
+
+    #[test]
+    fn with_no_time_of_detection_the_initial_notification_is_due_a_day_after_it_occurred() {
+        let occurred = r#"{"3.2": "2027-01-01T08:00:00Z"}"#;
+        let initial = version(Stage::Initial, "2027-01-02T14:00:00Z", true, occurred);
+
+        let incident = &from_lake(&[initial], &[], AS_OF)[0];
+
+        let owed = incident
+            .obligation(IncidentFact::InitialNotification)
+            .unwrap_or_else(|| panic!("no initial notification asked"));
+        assert_eq!(
+            late(incident, owed, AS_OF).as_deref(),
+            Some("inc-1: initial notification sent 6 h after its deadline (2027-01-02 08:00 UTC)")
+        );
+    }
+
+    #[test]
+    fn a_deadline_that_counts_from_a_time_not_given_is_not_given_either() {
+        use IncidentFact::{FinalReport, InitialNotification, IntermediateReport};
+        let classified = r#"{"2.3": "2027-01-01T08:00:00Z"}"#;
+        let initial_by = version(Stage::Initial, "2027-01-01T23:59:59Z", false, classified);
+        let initial_at = version(Stage::Initial, "2027-01-01T23:59:59Z", true, classified);
+        let intermediate = version(Stage::Intermediate, "2027-01-05T10:00:00Z", true, "{}");
+        let intermediate_by = version(Stage::Intermediate, "2027-01-05T10:00:00Z", false, "{}");
+
+        let both = [initial_by.clone(), intermediate.clone()];
+        assert_eq!(
+            timed(&both),
+            [
+                (InitialNotification, false),
+                (IntermediateReport, false),
+                (FinalReport, true),
+            ],
+            "the intermediate report counts from the initial notification"
+        );
+        assert_eq!(
+            timed(std::slice::from_ref(&initial_by)),
+            [
+                (InitialNotification, false),
+                (IntermediateReport, false),
+                (FinalReport, false),
+            ],
+            "an unsent report counts from the deadline before it"
+        );
+        assert_eq!(
+            timed(&[initial_at.clone(), intermediate_by.clone()]),
+            [
+                (InitialNotification, true),
+                (IntermediateReport, false),
+                (FinalReport, false),
+            ],
+        );
+        assert_eq!(
+            timed(&[
+                initial_by.clone(),
+                initial_at,
+                intermediate,
+                intermediate_by
+            ]),
+            [
+                (InitialNotification, true),
+                (IntermediateReport, true),
+                (FinalReport, true),
+            ],
+            "of two reports sent at one time, the one whose file gives it counts"
+        );
+
+        let incident = &from_lake(&both, &[], AS_OF)[0];
+        let said: Vec<Option<String>> = incident
+            .obligations
+            .iter()
+            .filter(|o| o.due_ns.is_some())
+            .map(|o| time_not_given(incident, o, AS_OF))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                Some(
+                    "inc-1: initial notification sent by 2027-01-01 23:59 UTC, time not given \
+                     (deadline 2027-01-01 12:00 UTC)"
+                        .to_string()
+                ),
+                Some(
+                    "inc-1: intermediate report sent by 2027-01-05 10:00 UTC, time not given \
+                     (deadline 2027-01-04 23:59 UTC)"
+                        .to_string()
+                ),
+                None,
+            ]
         );
     }
 
@@ -719,6 +992,31 @@ mod tests {
         }
         let before = [run("db-failover", Outcome::Passed, at - DAY_NS)];
         assert!(!previously_tested(&linked(&[]), &before), "no linked test");
+    }
+
+    #[test]
+    fn a_test_is_known_by_a_run_or_a_test_record_of_its_exact_name() {
+        let cases = [
+            (
+                "a failed run",
+                run("db-failover", Outcome::Failed, -DAY_NS),
+                true,
+            ),
+            (
+                "a run of another title",
+                run("db-failover-2", Outcome::Passed, -DAY_NS),
+                false,
+            ),
+            (
+                "a record that is no test",
+                no_test("db-failover", -DAY_NS),
+                false,
+            ),
+        ];
+        for (what, evidence, known) in cases {
+            assert_eq!(test_known(&[evidence], "db-failover"), known, "{what}");
+        }
+        assert!(!test_known(&[], "db-failover"), "no evidence");
     }
 
     #[test]

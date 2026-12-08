@@ -16,7 +16,7 @@ flowchart TD
   accTitle: Three ways to copy data out of the lake
   accDescr: tumult store backup copies the whole lake with credentials, and tumult store restore writes it to a new database file. The lake export writes a portable Parquet archive without credentials. tumult store export writes runs and their evidence as Parquet, and tumult import reads them into another store. A build that upgrades the schema copies the lake file next to it first.
   lake[("Live lake<br/>lake.duckdb")]
-  lake -->|"an open that upgrades the schema"| copy["Upgrade copy<br/>lake.duckdb.v28-to-v32.bak"]
+  lake -->|"an open that upgrades the schema"| copy["Upgrade copy<br/>lake.duckdb.v28-to-v33.bak"]
   lake -->|"tumult store backup<br/>writers stopped"| backup["Full backup<br/>store.duckdb, manifest.json<br/>with credentials"]
   backup -->|"tumult store restore"| restored[("New database file")]
   lake -->|"POST /api/lake/export<br/>or the daily lake job"| archive["Portable archive<br/>Parquet per table, _meta.json<br/>no credentials"]
@@ -73,7 +73,7 @@ an isolated installation before you trust your backups.
 
 When a build opens a lake of an older schema, it first copies the lake file
 next to it, and then upgrades the lake. The name of the copy holds both
-schema versions, such as `lake.duckdb.v28-to-v32.bak`. A new lake, and a lake
+schema versions, such as `lake.duckdb.v28-to-v33.bak`. A new lake, and a lake
 that is up to date, get no copy. The log has the event
 `lake.upgrade_copy.made` with the path of the copy.
 
@@ -87,7 +87,7 @@ that is up to date, get no copy. The log has the event
   stops and changes nothing:
 
   ```text
-  could not copy the lake to /srv/tumult/lake.duckdb.v28-to-v32.bak before the upgrade from schema v28 to v32, so no schema step ran and the lake stays as it was: No space left on device (os error 28)
+  could not copy the lake to /srv/tumult/lake.duckdb.v28-to-v33.bak before the upgrade from schema v28 to v33, so no schema step ran and the lake stays as it was: No space left on device (os error 28)
   ```
 
   Free space or fix the folder of the lake, then start Tumult again.

@@ -1992,6 +1992,15 @@ CREATE TABLE IF NOT EXISTS roi_assessments (
     redacted BOOLEAN NOT NULL
 );
 
+-- tumult-lake/migrations/V33__incident_submission_time.sql
+-- The reports of step 30 keep whether their file gives the time each was
+-- sent. A report to Finansinspektionen gives only its day, and a CSSF file
+-- gives one time for all its sections, so such a report keeps the latest
+-- time it was sent by, and false here. A report is never called late by a
+-- time its file does not give. A version stored before this step reads as
+-- given, as it did. Like the DDL of step 26, the statement is IF NOT EXISTS.
+ALTER TABLE incident_versions ADD COLUMN IF NOT EXISTS submitted_at_given BOOLEAN DEFAULT TRUE;
+
 -- tumult-lake/src/sql/analytics.rs:EXPERIMENT_EXISTS
 SELECT count(*) FROM experiments WHERE experiment_id = ?;
 
@@ -2317,9 +2326,10 @@ WHERE lei = ? AND incident_ref = ? AND stage = ? AND content_sha256 = ?;
 -- tumult-lake/src/sql/incidents.rs:INSERT_VERSION
 INSERT INTO incident_versions (
     lei, incident_ref, authority_ref, stage, submitted_at_ns, content_sha256,
-    fields_json, records_json, source, import_id, recorded_at_ns
+    fields_json, records_json, source, import_id, recorded_at_ns,
+    submitted_at_given
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- tumult-lake/src/sql/incidents.rs:LINK_KEPT
 SELECT count(*) > 0 FROM incident_links
@@ -2360,7 +2370,8 @@ SELECT
     records_json,
     source,
     import_id,
-    recorded_at_ns
+    recorded_at_ns,
+    coalesce(submitted_at_given, TRUE) AS submitted_at_given
 FROM incident_versions
 WHERE lei = ?
 ORDER BY incident_ref, submitted_at_ns, recorded_at_ns, rowid;

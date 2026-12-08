@@ -84,13 +84,13 @@ impl Daemon {
         answer(self.request(Method::POST, path).json(body), path).await
     }
 
-    /// `DELETE path`, the JSON answer.
+    /// `DELETE path?query`, the JSON answer.
     ///
     /// # Errors
     ///
     /// As [`Daemon::get`].
-    pub async fn delete(&self, path: &str) -> Result<Value> {
-        answer(self.request(Method::DELETE, path), path).await
+    pub async fn delete(&self, path: &str, query: &[(&str, String)]) -> Result<Value> {
+        answer(self.request(Method::DELETE, path).query(query), path).await
     }
 
     /// `POST path?query` with `bytes` as an `application/octet-stream`

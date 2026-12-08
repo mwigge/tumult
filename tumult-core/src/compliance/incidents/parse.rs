@@ -55,7 +55,10 @@ struct RawIncident {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawReport {
-    submitted_at: String,
+    #[serde(default)]
+    submitted_at: Option<String>,
+    #[serde(default)]
+    submitted_by: Option<String>,
     its: ItsMap,
     #[serde(default)]
     records: Vec<RawRecord>,
@@ -254,14 +257,43 @@ fn check_same_incident(
     Ok(())
 }
 
+/// When a report was sent, and whether its file gives that time: the time
+/// of `submitted_at`, or the latest time of `submitted_by`. A report gives
+/// one of the two.
+fn submission(
+    at: &str,
+    given: Option<&str>,
+    by: Option<&str>,
+) -> Result<(i64, bool), IncidentFileError> {
+    let (key, text, time_given) = match (given, by) {
+        (Some(text), None) => ("submitted_at", text, true),
+        (None, Some(text)) => ("submitted_by", text, false),
+        (Some(_), Some(_)) => {
+            return Err(error(
+                at,
+                "gives both submitted_at and submitted_by: give one of the two",
+            ))
+        }
+        (None, None) => {
+            return Err(error(
+                at,
+                "gives neither submitted_at nor submitted_by: give the time the report was \
+                 sent, or the latest time it was sent by",
+            ))
+        }
+    };
+    let ns = parse_time(text).ok_or_else(|| error(format!("{at}.{key}"), TIME_REASON))?;
+    Ok((ns, time_given))
+}
+
 fn parse_report(
     at: &str,
     lei: &str,
     raw: RawReport,
     dropped: &mut BTreeSet<&'static str>,
 ) -> Result<Report, IncidentFileError> {
-    let submitted_at_ns = parse_time(&raw.submitted_at)
-        .ok_or_else(|| error(format!("{at}.submitted_at"), TIME_REASON))?;
+    let (submitted_at_ns, time_given) =
+        submission(at, raw.submitted_at.as_deref(), raw.submitted_by.as_deref())?;
     let its_at = format!("{at}.its");
     let fields = parse_fields(&its_at, raw.its, dropped)?;
     let Some(stage) = fields.stage() else {
@@ -282,6 +314,7 @@ fn parse_report(
     Ok(Report {
         stage,
         submitted_at_ns,
+        time_given,
         fields,
         records,
     })
@@ -360,7 +393,7 @@ fn parse_links(at: &str, raw: RawLinks) -> Result<Links, IncidentFileError> {
 
 /// Check one target of a link: a function is an id of the register, any
 /// other target a name that is not empty.
-fn check_target(kind: LinkKind, target: &str) -> Result<(), String> {
+pub(super) fn check_target(kind: LinkKind, target: &str) -> Result<(), String> {
     if kind == LinkKind::Function {
         return check_entity_id(target).map_err(|cause| cause.to_string());
     }

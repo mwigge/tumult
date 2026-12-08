@@ -572,6 +572,7 @@ async fn a_viewer_reads_ids_stages_dates_and_links_and_an_operator_reads_the_tex
         "dates",
         "links",
         "major",
+        "not_scored",
         "reference",
         "stage",
         "state",
@@ -592,7 +593,8 @@ async fn a_viewer_reads_ids_stages_dates_and_links_and_an_operator_reads_the_tex
             "recorded_at",
             "source",
             "stage",
-            "submitted_at"
+            "submitted_at",
+            "time_given"
         ]
     );
     assert_eq!(
@@ -715,8 +717,15 @@ async fn a_link_is_added_once_and_removed_once() {
     let removed_again = send(remove(), None).await;
     let unlinked = read(&srv.base, &detail).await;
 
-    assert_eq!(added, (200, json!({"added": true})));
-    assert_eq!(added_again, (200, json!({"added": false})));
+    let warnings = json!([unmatched("db-failover")]);
+    assert_eq!(
+        added,
+        (200, json!({"added": true, "warnings": warnings.clone()}))
+    );
+    assert_eq!(
+        added_again,
+        (200, json!({"added": false, "warnings": warnings}))
+    );
     assert_eq!(
         links(&linked["incident"]),
         [("function", "cif-0001"), ("test", "db-failover")]
@@ -788,6 +797,158 @@ async fn each_refused_change_of_a_link_says_why() {
     assert_eq!(status, 400, "no target: {body}");
     let detail = read(&srv.base, &format!("/api/incidents/{LEI}/INC-1")).await;
     assert_eq!(links(&detail["incident"]), [("function", "cif-0001")]);
+}
+
+/// Why a link to `target` is refused: it is no function of `lei` in the
+/// register of [`REGISTER`], where `LEI` has `cif-0001` and `OTHER_LEI`
+/// has none.
+fn no_function(lei: &str, target: &str) -> String {
+    let fix = if lei == LEI {
+        "link one of its functions (cif-0001), or add it to functions in the org file first"
+    } else {
+        "it has no function there: add one to functions in the org file first"
+    };
+    format!("function '{target}' is not in the register of the legal entity {lei}: {fix}")
+}
+
+#[tokio::test]
+async fn an_import_refuses_a_function_link_the_register_does_not_hold_and_says_what_to_fix() {
+    let srv = registered().await;
+    let mut unknown: Value = serde_json::from_str(TUMULT_FILE).unwrap();
+    unknown["incidents"][0]["tumult"]["functions"] = json!(["cif-9999"]);
+    let malformed = "ict.entity.id 'Bad Id' is malformed: must start with a lower-case letter \
+                     (expected lower-case groups joined by '-', e.g. cif-0042)";
+    let cases: Vec<(&str, String, String)> = vec![
+        (
+            "format=tumult",
+            unknown.to_string(),
+            format!("incident INC-1: {}", no_function(LEI, "cif-9999")),
+        ),
+        (
+            "format=tumult&link=function%3Dcif-9999",
+            tumult_file(LEI, &["INC-2"]),
+            format!("incident INC-2: {}", no_function(LEI, "cif-9999")),
+        ),
+        (
+            "format=tumult&link=function%3Dcif-0001",
+            tumult_file(OTHER_LEI, &["INC-3"]),
+            format!("incident INC-3: {}", no_function(OTHER_LEI, "cif-0001")),
+        ),
+        (
+            "format=tumult&link=function%3DBad%20Id",
+            tumult_file(LEI, &["INC-4"]),
+            format!("link 'function=Bad Id': {malformed}"),
+        ),
+        (
+            "format=fi-se-v2&link=function%3Dcif-9999",
+            String::from_utf8(fixture("fi-se-v2/initial.json")).unwrap(),
+            format!("incident INC-2026-042: {}", no_function(LEI, "cif-9999")),
+        ),
+    ];
+
+    for (query, body, reason) in cases {
+        let (status, answer) = import(&srv.base, query, body).await;
+        assert_eq!(status, 400, "{query}: {answer}");
+        assert_eq!(answer["error"], reason, "{query}");
+    }
+    let reader = Store::at(&srv.db_path).read_only().unwrap();
+    for lei in [LEI, OTHER_LEI] {
+        assert!(reader.incident_imports(lei).unwrap().is_empty(), "{lei}");
+        assert!(reader.incident_links(lei).unwrap().is_empty(), "{lei}");
+    }
+}
+
+#[tokio::test]
+async fn a_link_to_a_function_the_register_does_not_hold_is_refused_and_a_stored_one_still_goes() {
+    let srv = registered().await;
+    imported(&srv.base, "format=tumult", TUMULT_FILE).await;
+    let client = reqwest::Client::new();
+    let links_path = format!("{}/api/incidents/{LEI}/INC-1/links", srv.base);
+    let add = |target: &str| {
+        client
+            .post(&links_path)
+            .json(&json!({"kind": "function", "target": target}))
+    };
+    let malformed = "ict.entity.id 'NOT A FUNCTION' is malformed: must start with a lower-case \
+                     letter (expected lower-case groups joined by '-', e.g. cif-0042)";
+
+    let (bad_id, bad_id_answer) = send(add("NOT A FUNCTION"), None).await;
+    let (unknown, unknown_answer) = send(add("cif-9999"), None).await;
+    let (remove, removed) = send(
+        client.delete(format!(
+            "{links_path}?kind=function&target=NOT%20A%20FUNCTION"
+        )),
+        None,
+    )
+    .await;
+
+    assert_eq!(bad_id, 400, "{bad_id_answer}");
+    assert_eq!(bad_id_answer["error"], malformed);
+    assert_eq!(unknown, 400, "{unknown_answer}");
+    assert_eq!(unknown_answer["error"], no_function(LEI, "cif-9999"));
+    assert_eq!(
+        (remove, removed),
+        (200, json!({"removed": false})),
+        "a removal is not checked, so a link stored before the check can go"
+    );
+    let detail = read(&srv.base, &format!("/api/incidents/{LEI}/INC-1")).await;
+    assert_eq!(links(&detail["incident"]), [("function", "cif-0001")]);
+}
+
+/// What the daemon says of a test link that no run or manual record
+/// names yet.
+fn unmatched(test: &str) -> String {
+    format!(
+        "test '{test}' matches no run or manual record yet: a test link names an experiment \
+         by its title, and the incident closes once a run of that title passes"
+    )
+}
+
+#[tokio::test]
+async fn a_test_link_that_matches_no_run_is_kept_with_a_warning_and_a_matching_one_is_not() {
+    let srv = registered().await;
+    crate::risks::store_runs(
+        &srv,
+        vec![passed_run("payments-failover", now_ns() - 60 * MINUTE)],
+    )
+    .await;
+    let client = reqwest::Client::new();
+    let links_path = format!("{}/api/incidents/{LEI}/INC-1/links", srv.base);
+    let add = |target: &str| {
+        client
+            .post(&links_path)
+            .json(&json!({"kind": "test", "target": target}))
+    };
+
+    let answer = imported(
+        &srv.base,
+        "format=tumult&link=test%3Ddb-failover&link=test%3Dpayments-failover",
+        TUMULT_FILE,
+    )
+    .await;
+    let unknown = send(add("orders-failover"), None).await;
+    let known = send(add("payments-failover"), None).await;
+
+    assert_eq!(answer["warnings"], json!([unmatched("db-failover")]));
+    assert_eq!(
+        unknown,
+        (
+            200,
+            json!({"added": true, "warnings": [unmatched("orders-failover")]})
+        )
+    );
+    assert_eq!(known, (200, json!({"added": false, "warnings": []})));
+    let detail = read(&srv.base, &format!("/api/incidents/{LEI}/INC-1")).await;
+    assert_eq!(
+        links(&detail["incident"]),
+        [
+            ("function", "cif-0001"),
+            ("test", "db-failover"),
+            ("test", "payments-failover"),
+            ("test", "orders-failover"),
+        ],
+        "a warned link is kept: its run may come later"
+    );
 }
 
 #[tokio::test]
@@ -919,12 +1080,163 @@ async fn each_incident_says_whether_a_test_closed_it_ran_before_it_and_how_late_
     )]);
     assert_eq!(
         open["incidents"][0]["state"],
-        json!({"closed": false, "tested_before": false, "late": late}),
+        json!({"closed": false, "tested_before": false, "late": late, "time_not_given": []}),
         "no test passed after it yet"
     );
-    let closed = json!({"closed": true, "tested_before": false, "late": late});
+    let closed =
+        json!({"closed": true, "tested_before": false, "late": late, "time_not_given": []});
     assert_eq!(list["incidents"][0]["state"], closed);
     assert_eq!(detail["incident"]["state"], closed);
+    assert_eq!(detail["incident"]["not_scored"], Value::Null);
+}
+
+/// Whether the file of each report of the detail `detail` gave the time
+/// it was sent.
+fn times_given(detail: &Value) -> Vec<Value> {
+    detail["incident"]["history"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|version| version["time_given"].clone())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_report_whose_file_gives_only_a_day_or_no_time_of_its_own_is_never_called_late() {
+    let fi_srv = registered().await;
+    for stage in ["initial", "intermediate", "final"] {
+        let name = format!("fi-se-v2/{stage}.json");
+        imported(&fi_srv.base, "format=fi-se-v2", fixture(&name)).await;
+    }
+    let cssf_srv = registered().await;
+    imported(
+        &cssf_srv.base,
+        "format=cssf-dictir-v1",
+        fixture("cssf-dictir-v1/all-sections.json"),
+    )
+    .await;
+    let timed_srv = registered().await;
+    imported(
+        &timed_srv.base,
+        "format=fi-se-v2&submitted_at=2026-03-02T14:00:00Z",
+        fixture("fi-se-v2/initial.json"),
+    )
+    .await;
+
+    let path = format!("/api/incidents/{LEI}/INC-2026-042");
+    let fi = read(&fi_srv.base, &path).await;
+    let cssf = read(&cssf_srv.base, &path).await;
+    let timed = read(&timed_srv.base, &path).await;
+
+    let not_given = |sent: &str| {
+        json!([format!(
+            "INC-2026-042: initial notification sent by {sent}, time not given (deadline \
+             2026-03-02 13:00 UTC)"
+        )])
+    };
+    assert_eq!(fi["incident"]["state"]["late"], json!([]));
+    assert_eq!(
+        fi["incident"]["state"]["time_not_given"],
+        not_given("2026-03-02 23:59 UTC")
+    );
+    assert_eq!(times_given(&fi), [false, false, false]);
+    assert_eq!(cssf["incident"]["state"]["late"], json!([]));
+    assert_eq!(
+        cssf["incident"]["state"]["time_not_given"],
+        not_given("2026-03-30 14:12 UTC")
+    );
+    assert_eq!(times_given(&cssf), [false, false, true]);
+    assert_eq!(
+        timed["incident"]["state"]["late"][0],
+        "INC-2026-042: initial notification sent 1 h after its deadline (2026-03-02 13:00 UTC)",
+        "a time the request gives is the time of the report"
+    );
+    assert_eq!(timed["incident"]["state"]["time_not_given"], json!([]));
+    assert_eq!(times_given(&timed), [true]);
+}
+
+#[tokio::test]
+async fn a_report_sent_after_now_is_refused_and_nothing_is_stored() {
+    let srv = registered().await;
+    let tomorrow = utc(now_ns() + DAY);
+    let future = json!({
+        "format": "tumult.incidents/v1",
+        "lei": LEI,
+        "period": {"from": "2026-01-01", "to": day(now_ns() + DAY)},
+        "incidents": [{"reports": [{
+            "submitted_at": tomorrow,
+            "its": {"1.1": "initial_notification", "2.1": "FUT-1"},
+        }]}],
+    });
+    let cases = [
+        ("format=tumult".to_string(), future.to_string().into_bytes()),
+        (
+            format!("format=fi-se-v2&submitted_at={tomorrow}"),
+            fixture("fi-se-v2/initial.json"),
+        ),
+    ];
+
+    for (query, body) in cases {
+        let (status, answer) = import(&srv.base, &query, body).await;
+        assert_eq!(status, 400, "{query}: {answer}");
+        let error = answer["error"].as_str().unwrap();
+        let start =
+            format!("incidents[0].reports[0].submitted_at: is {tomorrow}, after the time now (");
+        assert!(error.starts_with(&start), "{query}: {error}");
+        assert!(
+            error.ends_with("): give the time the report was sent"),
+            "{query}: {error}"
+        );
+    }
+    let reader = Store::at(&srv.db_path).read_only().unwrap();
+    assert!(reader.incident_imports(LEI).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_incident_the_score_does_not_read_yet_says_why() {
+    let srv = registered().await;
+    let mut tomorrow = fixture_json("fi-se-v2/initial.json");
+    tomorrow["reportingDate"] = json!(day(now_ns() + DAY));
+    imported(&srv.base, "format=fi-se-v2", tomorrow.to_string()).await;
+    imported(
+        &srv.base,
+        "format=tumult",
+        tumult_file(OTHER_LEI, &["INC-7"]),
+    )
+    .await;
+    let only_lei = tumult_compliance::dora::register::parse(
+        "
+nodes:
+  - {name: platform, kind: domain}
+legal_entities:
+  - {lei: 529900T8BM49AURSDO55, name: Demo Firm, profile: full}
+",
+    )
+    .unwrap();
+    let at = now_ns();
+    exec_write(&srv, move |w| {
+        w.sync_ict_register(&only_lei.ict, at)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    })
+    .await;
+
+    let own = read(&srv.base, &format!("/api/incidents/{LEI}/INC-2026-042")).await;
+    let gone = read(&srv.base, &format!("/api/incidents?lei={OTHER_LEI}")).await;
+
+    assert_eq!(own["incident"]["state"], Value::Null);
+    assert_eq!(
+        own["incident"]["not_scored"],
+        format!(
+            "its first report counts as sent at {} 23:59 UTC, after now",
+            day(now_ns() + DAY)
+        )
+    );
+    assert_eq!(gone["incidents"][0]["state"], Value::Null);
+    assert_eq!(
+        gone["incidents"][0]["not_scored"],
+        "the legal entity is not in the register"
+    );
 }
 
 #[tokio::test]

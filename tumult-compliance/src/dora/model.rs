@@ -536,6 +536,11 @@ pub struct Obligation {
     pub due_ns: Option<i64>,
     /// When the reports first showed the fact; `None` while they do not.
     pub met_ns: Option<i64>,
+    /// Whether the files give the times the lateness of a report rests
+    /// on: when it was sent, and when the report its deadline counts from
+    /// was sent. When one is only a time it was sent by, a report sent
+    /// after its deadline is not called late.
+    pub times_given: bool,
 }
 
 impl Obligation {

@@ -576,7 +576,8 @@ pub(crate) enum Commands {
         action: ChangeAction,
     },
     /// Major ICT-related incidents in the daemon: import the reports an
-    /// entity sent to its authority, list and show them (`/api/incidents*`)
+    /// entity sent to its authority, list and show them, and change their
+    /// links (`/api/incidents*`)
     Incident {
         /// Daemon base URL (default: `TUMULT_DAEMON_URL`)
         #[arg(long, global = true)]

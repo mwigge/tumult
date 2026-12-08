@@ -6,27 +6,37 @@
 //!   (Operator): one file in the body, at most [`IMPORT_MAX_BYTES`].
 //!   `format` is `tumult` (`tumult.incidents/v1`), `fi-se-v2` (a report to
 //!   Finansinspektionen, Sweden) or `cssf-dictir-v1` (a report to the
-//!   CSSF, Luxembourg). For a report to an authority, `lei` names the
-//!   affected entity and may be given once for each entity the report
-//!   names: the report is imported once for each. `reference` (field 2.1)
-//!   and `submitted_at` (RFC 3339) state what the report does not. Each
-//!   `link=<kind>=<target>` links each incident of the file to a function,
-//!   service, workload or test. The write runs on the single writer: the
-//!   legal entity of each file must be in the register the lake keeps, and
-//!   nothing is stored when one is not. The answer says, per incident,
-//!   whether the import `created` it, `updated` it with a version or a
-//!   link, or found it all kept already (`duplicate`).
+//!   CSSF, Luxembourg). A report sent after now, by a time its file or
+//!   the request gives, refuses the file. For a report to an authority,
+//!   `lei` names the affected entity and may be given once for each
+//!   entity the report names: the report is imported once for each.
+//!   `reference` (field 2.1) and `submitted_at` (RFC 3339) state what the
+//!   report does not. Each `link=<kind>=<target>` links each incident of
+//!   the file to a function, service, workload or test. The write runs on
+//!   the single writer: the legal entity of each file, and each function a
+//!   link names, must be in the register the lake keeps, and nothing is
+//!   stored when one is not. The answer says, per incident, whether the
+//!   import `created` it, `updated` it with a version or a link, or found
+//!   it all kept already (`duplicate`). Its `warnings` name each test link
+//!   that no run or manual record names yet: a test link names an
+//!   experiment by its title.
 //! * `GET /api/incidents?lei=`: the incidents of one legal entity, each as
 //!   its newest versions give it, with its links. Without `lei`, of the
 //!   first legal entity of the register. The answer has the incident
 //!   `feed` of the DORA score with the newest import, and each incident
 //!   its `state`: whether it is closed, whether a linked test ran before
-//!   it, and how late each late report is, as the score reads them now.
+//!   it, how late each late report is (`late`), and each report sent after
+//!   its deadline by a time its file does not give (`time_not_given`), as
+//!   the score reads them now. An incident the score does not read has no
+//!   state, and `not_scored` says why.
 //! * `GET /api/incidents/{lei}/{ref}`: one incident with its `state` and
-//!   its `history`, each version in the order it was sent.
+//!   its `history`, each version in the order it was sent, with whether
+//!   its file gives the time it was sent (`time_given`).
 //! * `POST /api/incidents/{lei}/{ref}/links {"kind", "target"}` and
 //!   `DELETE /api/incidents/{lei}/{ref}/links?kind=&target=` (Operator):
-//!   add or remove a link of a kept incident.
+//!   add or remove a link of a kept incident. An added target is checked
+//!   as an import checks it, with the same `warnings`; a removal is not
+//!   checked, so any stored link can go.
 //!
 //! The text of an incident is confidential. Operator and up read every
 //! field and record (`"view": "full"`). A Viewer reads the ids, stages,
@@ -47,7 +57,7 @@ use serde_json::{json, Map, Value};
 use tumult_auth::Role;
 use tumult_compliance::dora::incident as derived;
 use tumult_compliance::dora::loader::{self, LoadError, Loaded, Request};
-use tumult_compliance::dora::model::Workload;
+use tumult_compliance::dora::model::{Incident, Obligation, Workload};
 use tumult_compliance::dora::HouseParams;
 use tumult_core::compliance::incidents::adapters::{self, Adapted, Options};
 use tumult_core::compliance::incidents::{
@@ -56,7 +66,7 @@ use tumult_core::compliance::incidents::{
 };
 use tumult_ingest::Batch;
 use tumult_lake::{
-    ImportedIncident, IncidentImport, IncidentLink, IncidentOutcome, IncidentVersion,
+    IctRegister, ImportedIncident, IncidentImport, IncidentLink, IncidentOutcome, IncidentVersion,
     LatestIncident, LinkChange, Reader, StoreError, StoredImport, Writer,
 };
 
@@ -164,7 +174,8 @@ fn kinds() -> String {
     format!("the kind is one of {}", names.join(", "))
 }
 
-/// A link of the query: `<kind>=<target>`.
+/// A link of the query: `<kind>=<target>`, with the target checked as a
+/// file has it checked.
 fn query_link(text: &str) -> Result<(LinkKind, String), String> {
     let Some((kind, target)) = text.split_once('=') else {
         return Err(format!("link '{text}' is not kind=target"));
@@ -173,7 +184,47 @@ fn query_link(text: &str) -> Result<(LinkKind, String), String> {
     if target.trim().is_empty() {
         return Err(format!("link '{text}' names no target"));
     }
+    kind.check_target(target)
+        .map_err(|reason| format!("link '{text}': {reason}"))?;
     Ok((kind, target.to_string()))
+}
+
+/// Why `target` is no function of the legal entity `lei` in `register`,
+/// with what to fix, or `None` when it is one of its functions.
+fn unknown_function(register: &IctRegister, lei: &str, target: &str) -> Option<String> {
+    let own: Vec<&str> = register
+        .functions
+        .iter()
+        .filter(|function| function.lei == lei)
+        .map(|function| function.function_id.as_str())
+        .collect();
+    if own.contains(&target) {
+        return None;
+    }
+    let fix = if own.is_empty() {
+        "it has no function there: add one to functions in the org file first".to_string()
+    } else {
+        format!(
+            "link one of its functions ({}), or add it to functions in the org file first",
+            own.join(", ")
+        )
+    };
+    Some(format!(
+        "function '{target}' is not in the register of the legal entity {lei}: {fix}"
+    ))
+}
+
+/// The first function link of `files` that the register does not hold,
+/// named with its incident.
+fn unknown_function_of(register: &IctRegister, files: &[IncidentFile]) -> Option<String> {
+    files.iter().find_map(|file| {
+        file.incidents.iter().find_map(|incident| {
+            incident.links.functions.iter().find_map(|target| {
+                unknown_function(register, &file.lei, target)
+                    .map(|why| format!("incident {}: {why}", incident.reference))
+            })
+        })
+    })
 }
 
 /// The files of `text`, as `request` reads it: one, or one for each LEI
@@ -219,11 +270,27 @@ fn targets(links: &mut Links, kind: LinkKind) -> &mut Vec<String> {
     }
 }
 
-/// Why the writer kept no import.
+/// Why the writer kept no import, or no link.
 enum NotKept {
     /// The register does not name this legal entity of a file.
     Unregistered(String),
+    /// A link names a function the register does not hold: why, and what
+    /// to fix.
+    UnknownFunction(String),
     Store(StoreError),
+}
+
+impl NotKept {
+    fn into_api(self) -> ApiError {
+        match self {
+            Self::Unregistered(lei) => bad_request(format!(
+                "legal entity {lei} is not in the register; add it to legal_entities in the \
+                 org file first"
+            )),
+            Self::UnknownFunction(why) => bad_request(why),
+            Self::Store(e) => store_error(e),
+        }
+    }
 }
 
 /// One file as the writer kept it.
@@ -234,7 +301,8 @@ struct Kept {
 }
 
 /// Keep each of `files` as an import like `like`, each with an id of its
-/// own, once the register names the legal entity of every file.
+/// own, once the register names the legal entity of every file and each
+/// function a link names.
 fn keep(
     writer: &Writer,
     like: &IncidentImport,
@@ -244,6 +312,9 @@ fn keep(
     let registered = |lei: &str| register.legal_entities.iter().any(|e| e.lei == lei);
     if let Some(file) = files.iter().find(|file| !registered(&file.lei)) {
         return Err(NotKept::Unregistered(file.lei.clone()));
+    }
+    if let Some(why) = unknown_function_of(&register, &files) {
+        return Err(NotKept::UnknownFunction(why));
     }
     files
         .into_iter()
@@ -298,7 +369,59 @@ fn outcome_name(outcome: IncidentOutcome) -> &'static str {
     }
 }
 
-fn import_answer(format: SourceFormat, file_sha256: &str, kept: &[Kept]) -> Value {
+/// What an import or a link says of a test link that no run or manual
+/// record names yet: kept, but it closes nothing until such a test comes.
+fn unmatched_test(test: &str) -> String {
+    format!(
+        "test '{test}' matches no run or manual record yet: a test link names an experiment \
+         by its title, and the incident closes once a run of that title passes"
+    )
+}
+
+/// A warning for each of `tests` that no run or manual record of the
+/// legal entity `lei` names, as the score reads them now.
+fn test_warnings(
+    reader: &Reader,
+    scoring: &Scoring,
+    lei: &str,
+    tests: &[String],
+) -> Result<Vec<String>, String> {
+    if tests.is_empty() {
+        return Ok(Vec::new());
+    }
+    let Some(loaded) = scoring.load(reader, lei)? else {
+        return Ok(Vec::new());
+    };
+    Ok(tests
+        .iter()
+        .filter(|test| !derived::test_known(&loaded.inputs.evidence, test))
+        .map(|test| unmatched_test(test))
+        .collect())
+}
+
+/// The test links of the incidents of each kept file, once each, by the
+/// legal entity of the file.
+fn kept_tests(kept: &[Kept]) -> Vec<(String, Vec<String>)> {
+    kept.iter()
+        .map(|kept| {
+            let mut tests: Vec<String> = Vec::new();
+            let linked = kept.file.incidents.iter().flat_map(|i| &i.links.tests);
+            for test in linked {
+                if !tests.contains(test) {
+                    tests.push(test.clone());
+                }
+            }
+            (kept.file.lei.clone(), tests)
+        })
+        .collect()
+}
+
+fn import_answer(
+    format: SourceFormat,
+    file_sha256: &str,
+    kept: &[Kept],
+    warnings: Vec<String>,
+) -> Value {
     let imports: Vec<Value> = kept
         .iter()
         .map(|kept| {
@@ -328,6 +451,7 @@ fn import_answer(format: SourceFormat, file_sha256: &str, kept: &[Kept]) -> Valu
         "source_format": format.as_str(),
         "file_sha256": file_sha256,
         "imports": imports,
+        "warnings": warnings,
     })
 }
 
@@ -341,6 +465,11 @@ pub(crate) async fn import(
     let request = ImportRequest::parse(pairs).map_err(bad_request)?;
     let text = std::str::from_utf8(&body).map_err(|_| bad_request(NOT_UTF8))?;
     let mut files = files(&request, text).map_err(|e| bad_request(e.to_string()))?;
+    let imported_at_ns = now_ns();
+    for file in &files {
+        file.check_sent_before(imported_at_ns)
+            .map_err(|e| bad_request(e.to_string()))?;
+    }
     link_each(&mut files, &request.links);
     let file_sha256 = tumult_auth::sha256_hex(text);
     let like = IncidentImport {
@@ -348,17 +477,11 @@ pub(crate) async fn import(
         source_format: request.format,
         file_sha256: file_sha256.clone(),
         imported_by: principal.username.clone(),
-        imported_at_ns: now_ns(),
+        imported_at_ns,
     };
     let kept = on_writer(&state, move |writer| keep(writer, &like, files))
         .await?
-        .map_err(|not_kept| match not_kept {
-            NotKept::Unregistered(lei) => bad_request(format!(
-                "legal entity {lei} is not in the register; add it to legal_entities in the \
-                 org file first"
-            )),
-            NotKept::Store(e) => store_error(e),
-        })?;
+        .map_err(NotKept::into_api)?;
     tracing::info!(
         name: "incidents.imported",
         {
@@ -368,7 +491,22 @@ pub(crate) async fn import(
         },
         "incident file imported"
     );
-    Ok(Json(import_answer(request.format, &file_sha256, &kept)))
+    let scoring = Scoring::of(&state)?;
+    let tests = kept_tests(&kept);
+    let warnings = with_reader(&state.db_path, move |reader| {
+        let mut warnings = Vec::new();
+        for (lei, tests) in &tests {
+            warnings.extend(test_warnings(reader, &scoring, lei, tests)?);
+        }
+        Ok(warnings)
+    })
+    .await?;
+    Ok(Json(import_answer(
+        request.format,
+        &file_sha256,
+        &kept,
+        warnings,
+    )))
 }
 
 /// How much of an incident the caller reads.
@@ -458,6 +596,7 @@ fn summary(
         "dates": dates(&incident.fields),
         "links": links,
         "state": state,
+        "not_scored": scored.not_scored(&incident.reference),
     });
     view.add_text(&mut summary, &incident.fields, &incident.records);
     summary
@@ -506,13 +645,23 @@ impl Scoring {
     }
 }
 
+/// Why the score reads no incident of a legal entity it does not hold.
+const NOT_REGISTERED: &str = "the legal entity is not in the register";
+
 /// What the score derives of the incidents of one legal entity: its
-/// incident feed, and the state of each incident by reference. Both are
-/// null for a legal entity the register does not hold.
+/// incident feed, the state of each incident by reference, and why an
+/// incident has no state. The feed and the states are null for a legal
+/// entity the register does not hold.
 #[derive(Default)]
 struct Derived {
     feed: Value,
     states: BTreeMap<String, Value>,
+    /// Why an incident of a legal entity the score reads has no state, by
+    /// reference.
+    not_scored: BTreeMap<String, String>,
+    /// Why no incident has a state, when the score does not read the
+    /// legal entity.
+    entity_not_scored: Option<&'static str>,
 }
 
 impl Derived {
@@ -523,19 +672,63 @@ impl Derived {
         scoring: &Scoring,
     ) -> Result<Self, String> {
         let Some(loaded) = scoring.load(reader, lei)? else {
-            return Ok(Self::default());
+            return Ok(Self {
+                entity_not_scored: Some(NOT_REGISTERED),
+                ..Self::default()
+            });
         };
         let versions = reader.incident_versions(lei).map_err(|e| e.to_string())?;
         let imports = reader.incident_imports(lei).map_err(|e| e.to_string())?;
+        let states = states(&versions, links, &loaded, scoring.now_ns);
         Ok(Self {
             feed: feed_json(&loaded, &imports),
-            states: states(&versions, links, &loaded, scoring.now_ns),
+            not_scored: not_sent_yet(&versions, &states),
+            states,
+            entity_not_scored: None,
         })
     }
 
     fn state(&self, reference: &str) -> Value {
         self.states.get(reference).cloned().unwrap_or_default()
     }
+
+    /// Why the incident `reference` has no state, or null when it has one.
+    fn not_scored(&self, reference: &str) -> Value {
+        if self.states.contains_key(reference) {
+            return Value::Null;
+        }
+        self.not_scored
+            .get(reference)
+            .map(String::as_str)
+            .or(self.entity_not_scored)
+            .map_or(Value::Null, Value::from)
+    }
+}
+
+/// Why each incident of `versions` that has no state in `states` is not
+/// scored: none of its reports counts as sent by now.
+fn not_sent_yet(
+    versions: &[IncidentVersion],
+    states: &BTreeMap<String, Value>,
+) -> BTreeMap<String, String> {
+    let mut first: BTreeMap<&str, i64> = BTreeMap::new();
+    for version in versions
+        .iter()
+        .filter(|v| !states.contains_key(&v.reference))
+    {
+        let at = first
+            .entry(&version.reference)
+            .or_insert(version.report.submitted_at_ns);
+        *at = (*at).min(version.report.submitted_at_ns);
+    }
+    first
+        .into_iter()
+        .map(|(reference, at)| {
+            let when = DateTime::from_timestamp_nanos(at).format("%Y-%m-%d %H:%M UTC");
+            let why = format!("its first report counts as sent at {when}, after now");
+            (reference.to_string(), why)
+        })
+        .collect()
 }
 
 /// The incident feed as the score reads it, with the newest import of the
@@ -567,7 +760,8 @@ fn feed_json(loaded: &Loaded, imports: &[StoredImport]) -> Value {
 
 /// The state of each incident of the lake rows at `now_ns`, by reference:
 /// whether every linked test passed after it, whether a linked test ran
-/// before it, and how late each late report is, as the score reads them.
+/// before it, how late each late report is, and each report sent after
+/// its deadline by a time the files do not give, as the score reads them.
 fn states(
     versions: &[IncidentVersion],
     links: &[IncidentLink],
@@ -578,15 +772,18 @@ fn states(
     derived::from_lake(versions, links, now_ns)
         .iter()
         .map(|incident| {
-            let late: Vec<String> = incident
-                .obligations
-                .iter()
-                .filter_map(|obligation| derived::late(incident, obligation, now_ns))
-                .collect();
+            let said = |say: fn(&Incident, &Obligation, i64) -> Option<String>| -> Vec<String> {
+                incident
+                    .obligations
+                    .iter()
+                    .filter_map(|obligation| say(incident, obligation, now_ns))
+                    .collect()
+            };
             let state = json!({
                 "closed": derived::closed(incident, evidence, now_ns),
                 "tested_before": derived::previously_tested(incident, evidence),
-                "late": late,
+                "late": said(derived::late),
+                "time_not_given": said(derived::time_not_given),
             });
             (incident.id.clone(), state)
         })
@@ -602,6 +799,7 @@ fn version_json(version: &IncidentVersion, view: View) -> Value {
         "import_id": version.import_id,
         "source": version.source,
         "content_sha256": version.content_sha256,
+        "time_given": version.report.time_given,
     });
     view.add_text(&mut entry, &version.report.fields, &version.report.records);
     entry
@@ -748,6 +946,18 @@ fn changed(change: LinkChange, lei: &str, reference: &str) -> Result<bool, ApiEr
     }
 }
 
+/// Add `link` to the kept incident of `lei` it names, once the register
+/// holds the function a function link names.
+fn add_checked(writer: &Writer, lei: &str, link: &IncidentLink) -> Result<LinkChange, NotKept> {
+    if link.kind == LinkKind::Function {
+        let register = writer.ict_register().map_err(NotKept::Store)?;
+        if let Some(why) = unknown_function(&register, lei, &link.target) {
+            return Err(NotKept::UnknownFunction(why));
+        }
+    }
+    writer.add_incident_link(lei, link).map_err(NotKept::Store)
+}
+
 /// `POST /api/incidents/{lei}/{ref}/links`: see the module docs.
 pub(crate) async fn add_link(
     State(state): State<ApiState>,
@@ -756,6 +966,12 @@ pub(crate) async fn add_link(
     Json(request): Json<LinkRequest>,
 ) -> Result<Json<Value>, ApiError> {
     let (kind, target) = request.checked()?;
+    kind.check_target(&target).map_err(bad_request)?;
+    let scoring = Scoring::of(&state)?;
+    let tests: Vec<String> = (kind == LinkKind::Test)
+        .then(|| target.clone())
+        .into_iter()
+        .collect();
     let link = IncidentLink {
         reference: reference.clone(),
         kind,
@@ -765,9 +981,9 @@ pub(crate) async fn add_link(
         import_id: None,
     };
     let at = lei.clone();
-    let change = on_writer(&state, move |writer| writer.add_incident_link(&at, &link))
+    let change = on_writer(&state, move |writer| add_checked(writer, &at, &link))
         .await?
-        .map_err(store_error)?;
+        .map_err(NotKept::into_api)?;
     let added = changed(change, &lei, &reference)?;
     tracing::info!(
         name: "incidents.link.added",
@@ -778,7 +994,12 @@ pub(crate) async fn add_link(
         },
         "incident link added"
     );
-    Ok(Json(json!({ "added": added })))
+    let at = lei.clone();
+    let warnings = with_reader(&state.db_path, move |reader| {
+        test_warnings(reader, &scoring, &at, &tests)
+    })
+    .await?;
+    Ok(Json(json!({ "added": added, "warnings": warnings })))
 }
 
 /// `DELETE /api/incidents/{lei}/{ref}/links`: see the module docs.

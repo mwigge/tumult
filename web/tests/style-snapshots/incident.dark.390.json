@@ -142,7 +142,10 @@
       "display": "inline-flex",
       "gap": "4px"
     },
-    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > span.links > a[link].chip \"function cif-0001\"": {
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > span.links > span.removable": {
+      "display": "flex"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > span.links > span.removable > a[link].chip \"function cif-0001\"": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "12px",
       "display": "block",
@@ -154,11 +157,22 @@
       "border-radius": "999px",
       "padding": "2px 12px"
     },
-    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > span.links > a[link].chip \"function cif-0001\" > span.kind": {
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > span.links > span.removable > a[link].chip \"function cif-0001\" > span.kind": {
       "color": "rgb(139, 152, 165)",
       "display": "inline"
     },
-    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > span.links > a[link].chip \"service api-worker\"": {
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > span.links > span.removable > button[button].remove \"Remove the function link cif-0001\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-family": "Arial",
+      "font-size": "12px",
+      "line-height": "normal",
+      "display": "block",
+      "padding": "0px 4px"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > span.links > span.removable #2": {
+      "display": "flex"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > span.links > span.removable #2 > a[link].chip \"service api-worker\"": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "12px",
       "display": "block",
@@ -170,11 +184,22 @@
       "border-radius": "999px",
       "padding": "2px 12px"
     },
-    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > span.links > a[link].chip \"service api-worker\" > span.kind": {
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > span.links > span.removable #2 > a[link].chip \"service api-worker\" > span.kind": {
       "color": "rgb(139, 152, 165)",
       "display": "inline"
     },
-    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > span.links > a[link].chip \"test api-worker freeze — heartbeat recov…\"": {
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > span.links > span.removable #2 > button[button].remove \"Remove the service link api-worker\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-family": "Arial",
+      "font-size": "12px",
+      "line-height": "normal",
+      "display": "block",
+      "padding": "0px 4px"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > span.links > span.removable #3": {
+      "display": "flex"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > span.links > span.removable #3 > a[link].chip \"test api-worker freeze — heartbeat recov…\"": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "12px",
       "display": "block",
@@ -186,9 +211,80 @@
       "border-radius": "999px",
       "padding": "2px 12px"
     },
-    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > span.links > a[link].chip \"test api-worker freeze — heartbeat recov…\" > span.kind": {
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > span.links > span.removable #3 > a[link].chip \"test api-worker freeze — heartbeat recov…\" > span.kind": {
       "color": "rgb(139, 152, 165)",
       "display": "inline"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > span.links > span.removable #3 > button[button].remove \"Remove the test link api-worker freeze —…\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-family": "Arial",
+      "font-size": "12px",
+      "line-height": "normal",
+      "display": "block",
+      "padding": "0px 4px"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > form[form].add-link": {
+      "display": "grid",
+      "grid-template-columns": "max-content minmax(0px, 1fr) max-content",
+      "margin": "12px 0px 0px",
+      "gap": "8px 12px"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > form[form].add-link > label[LabelText]": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > form[form].add-link > label[LabelText] > select[combobox] \"Kind\"": {
+      "color": "rgb(216, 222, 228)",
+      "font-family": "Arial",
+      "font-size": "13px",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > form[form].add-link > label[LabelText] #2": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > form[form].add-link > label[LabelText] #2 > input[textbox] \"Target\"": {
+      "color": "rgb(216, 222, 228)",
+      "font-family": "Arial",
+      "font-size": "13px",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > form[form].add-link > div": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > form[form].add-link > button[button].primary \"Add link\"": {
+      "color": "rgb(255, 255, 255)",
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "inline-block",
+      "opacity": "0.5",
+      "background-color": "rgb(58, 106, 145)",
+      "border-top": "1px solid rgb(94, 177, 239)",
+      "border-right": "1px solid rgb(94, 177, 239)",
+      "border-bottom": "1px solid rgb(94, 177, 239)",
+      "border-left": "1px solid rgb(94, 177, 239)",
+      "border-radius": "6px",
+      "padding": "8px 16px"
     },
     "div.shell > main[main].main > div.grid > section.panel": {
       "display": "block",

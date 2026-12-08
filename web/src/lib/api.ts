@@ -44,6 +44,8 @@ import type {
     DrQuery,
     DrView,
     IncidentDetail,
+    IncidentLinkAdded,
+    IncidentLinkKind,
     IncidentList,
     MaturityReport,
     PostureResponse,
@@ -276,6 +278,27 @@ export const api = {
         get<IncidentDetail>(
             `/api/incidents/${encodeURIComponent(lei)}/${encodeURIComponent(reference)}`,
         ),
+
+    /** Link a kept incident to a function, service, workload or test (Operator). */
+    addIncidentLink: (lei: string, reference: string, kind: IncidentLinkKind, target: string) =>
+        send<IncidentLinkAdded>(
+            'POST',
+            `/api/incidents/${encodeURIComponent(lei)}/${encodeURIComponent(reference)}/links`,
+            { kind, target },
+        ),
+
+    /** Remove a link of a kept incident (Operator). */
+    removeIncidentLink: async (
+        lei: string,
+        reference: string,
+        kind: IncidentLinkKind,
+        target: string,
+    ) => {
+        const query = new URLSearchParams({ kind, target });
+        const path = `/api/incidents/${encodeURIComponent(lei)}/${encodeURIComponent(reference)}/links`;
+        const resp = await raw('DELETE', `${path}?${query}`);
+        return (await resp.json()) as { removed: boolean };
+    },
 
     // --- The DR view: due register and DR tests -----------------------------
 
