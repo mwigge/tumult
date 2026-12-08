@@ -820,12 +820,13 @@ hold both tables.
 | `GET /api/roi/b_06.01.csv?lei=` | The functions as template B_06.01, see [Export template B_06.01](#export-template-b_0601). A refusal is a 409 with the list of `faults` to fix |
 | `POST /api/roi/imports?name=&lei=` | Imports the register of information in the body, see [Import the register of information](#import-the-register-of-information). Answers `outcome` (`created` or `duplicate`), the rows of each template, the rows with personal data removed and the warnings. A refused file is a 400 with the reason |
 | `GET /api/roi/imports?lei=` | The imports, oldest first: ids, the reference date, the module, the time of the import and the rows of each template |
+| `GET /api/roi/reconciliation?lei=` | The newest register of each legal entity set against the peers its functions reach, with the cover of each peer, see [Reconcile the register](#reconcile-the-register-with-what-tumult-sees) |
 | `GET /api/dora/export/{catalog,oscal,results,roi}` | Each DORA export as a file to save, see [Exports for auditors and authorities](dora-exports.md) |
 
 All need the Viewer role, except `POST /api/roi/imports`, which needs the
 Operator role. A user with environment scopes sees only the functions in
-those scopes, and cannot download B_06.01 or import or list the register:
-the register belongs to every environment.
+those scopes, and cannot download B_06.01, import or list the register,
+or read its reconciliation: the register belongs to every environment.
 
 ## Change the house numbers
 
