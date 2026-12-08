@@ -47,9 +47,10 @@
 //!   and no gate fact that depends on one holds. Listing a feed in the
 //!   register is a declaration: it is reported ([`FeedState`]) and never
 //!   scored.
-//! - **Register of information**: the newest register the legal entity
-//!   imported by the as-of time connects the register feed, and dates its
-//!   reconciliation with the peers Tumult sees.
+//! - **Register of information**: the register in force of the legal
+//!   entity at the as-of time (`roi::reconcile::in_force`) connects the
+//!   register feed, and dates its reconciliation with the peers Tumult
+//!   sees.
 //! - **Snapshots**: rows of `requirement_status_daily` stored by the
 //!   daily job on the day they describe. Only these count toward the
 //!   Operating streak: a day without a stored row, or stored as unknown,
