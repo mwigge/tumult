@@ -778,7 +778,10 @@ tumult gate payments-api --min-score 70 --max-age-days 30 --env prod
 | `--env <ENV>` | none | One environment only |
 | `--daemon-url <DAEMON_URL>` | `TUMULT_DAEMON_URL` | The daemon |
 | `--fail-on <FAIL_ON>` | `fail` | `fail`, `warn` or `never`: which verdicts exit non-zero |
-| `--json` | off | Print the daemon's JSON answer |
+| `--retest <RETEST>` | `warn` (daemon) | `off`, `warn` or `fail`: what an open re-test after a change does to the verdict |
+| `--service-version <SERVICE_VERSION>` | none | A new `service.version` of the target: say whether it would ask for a re-test |
+| `--format <FORMAT>` | `text` | `text`, `json` or `markdown` |
+| `--json` | off | Print the daemon's JSON answer, as `--format json` |
 
 The score is the [compliance score](../reference/kronika-pages.md#the-scores)
 of the target, the number the drawer of the Star Map and the digest R1
@@ -787,6 +790,23 @@ The verdict is `fail` below the score or with no run, `warn` on stale
 evidence or a failed experiment, and `pass` otherwise. The command exits
 `0` when the verdict passes `--fail-on`, and `1` when it does not or when
 the daemon answers with an error, such as for an unknown target.
+
+The answer also names the functions behind the target, the evidence
+status of their DORA rows and each
+[re-test after a change](dora-score.md#re-test-after-a-change) that no
+test answered yet. An open re-test makes the verdict `warn`. With
+`--retest fail` it makes the verdict `fail`, and with `--retest off` it
+leaves the verdict alone. A re-test whose finding is accepted on the
+Resilience page holds nothing. The DORA rows never change the verdict.
+
+`--format markdown` prints the answer for the summary of a CI job: the
+verdict and its reasons, the functions, a table of the open re-tests and
+the DORA rows below their expected status.
+
+```bash
+tumult gate payments-api --env prod --service-version 1.6.0 \
+  --fail-on never --format markdown >> "$GITHUB_STEP_SUMMARY"
+```
 
 ## tumult perf
 

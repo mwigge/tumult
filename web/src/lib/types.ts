@@ -2307,6 +2307,42 @@ export interface DrTarget {
     recovered: boolean | null;
     /** The least the RTO was, when the last test did not recover. */
     rto_at_least_s: number | null;
+    /** What asks for the next DR test first: the interval, or a change whose re-test is due sooner. */
+    cause: 'interval' | 'change';
+    /** The open re-test after a change that a DR test of the target answers. */
+    retest: RetestDue | null;
+}
+
+/** One change of a service that a re-test after a change names. */
+export interface ChangeSeen {
+    /** The id of a recorded change; made from the service, environment, version and time for an observed one. */
+    id: string;
+    service: string;
+    version: string;
+    /** The version the service ran before, when known. */
+    previous: string | null;
+    at_ns: number;
+    /** `observed` in the telemetry, or `declared` by a person or a CI job. */
+    origin: 'observed' | 'declared';
+    /** A commit, a pull request or a ticket. */
+    reference: string | null;
+}
+
+/** A re-test after a substantive change that no test answered yet: one row, function and environment. */
+export interface RetestDue {
+    function: string;
+    tier: string;
+    /** The id of the DORA row that asks for it. */
+    requirement: string;
+    cite: string;
+    environment: string | null;
+    /** The test kinds that answer it. */
+    kinds: string[];
+    /** The changes, oldest first. */
+    changes: ChangeSeen[];
+    asked_at_ns: number;
+    due_at_ns: number;
+    state: 'asked' | 'overdue';
 }
 
 /** One DR test: a row of the lake view `dr_tests`. */

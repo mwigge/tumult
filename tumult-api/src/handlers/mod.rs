@@ -16,6 +16,7 @@ pub mod overview;
 pub mod perf;
 pub mod recommend;
 pub mod reports;
+pub(crate) mod retest;
 pub mod risks;
 pub(crate) mod roi;
 pub(crate) mod slo;

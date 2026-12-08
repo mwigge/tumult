@@ -4,7 +4,10 @@
 //! * `targets`: one entry per target of the DR test register, read as of
 //!   now: its state, the last DR test, when the next one is due and where
 //!   the interval comes from, the planned DR exercise that covers it, the
-//!   RTO and RPO it is held to and what the last test measured.
+//!   RTO and RPO it is held to and what the last test measured. `retest`
+//!   is the open re-test after a change that a DR test of the target
+//!   answers, and `cause` says what asks for the next test first: the
+//!   `interval`, or the `change` when its re-test is due sooner.
 //! * `tests`: the rows of the lake view `dr_tests` in the period, newest
 //!   first, one page at a time as the entity list pages (`limit`, default
 //!   100 and at most 1000, `total`, `truncated` and `next_cursor`).
@@ -25,6 +28,7 @@
 //! parameter.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Query, State};
@@ -32,11 +36,14 @@ use axum::{Extension, Json};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tumult_compliance::dora::HouseParams;
 use tumult_lake::{DrScope, DrTestFilter, DrTestPosition, Reader, SqlParam};
+use tumult_risk::RetestDue;
 
 use crate::auth::Principal;
 use crate::error::{bad_request, ApiError};
 use crate::handlers::entities::page::{decode_cursor, encode_cursor, row_limit};
+use crate::handlers::retest;
 use crate::handlers::risks::envs_for;
 use crate::sql_util::{now_ns, with_reader};
 use crate::ApiState;
@@ -118,6 +125,44 @@ pub(crate) struct DrTarget {
     /// The least the RTO was, when the last test is a run that did not
     /// recover.
     rto_at_least_s: Option<f64>,
+    /// What asks for the next DR test first.
+    cause: DrCause,
+    /// The open re-test after a change that a DR test of the target
+    /// answers, the one due first; none when no change asks for one.
+    retest: Option<RetestDue>,
+}
+
+/// What asks for the next DR test of a target first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum DrCause {
+    /// The interval since its last DR test.
+    Interval,
+    /// A re-test after a substantive change that no test answered yet.
+    Change,
+}
+
+impl DrTarget {
+    /// The target with `retest`, the open re-test that a DR test of it
+    /// answers. A re-test due before the next test of the interval asks
+    /// first: the target is due by the day of the re-test, or overdue once
+    /// the re-test is. A target never tested is due now, so the interval
+    /// keeps asking first.
+    fn with_retest(mut self, retest: Option<RetestDue>) -> Self {
+        let Some(retest) = retest else {
+            return self;
+        };
+        if self
+            .next_due_at_ns
+            .is_some_and(|due| retest.due_at_ns < due)
+        {
+            self.cause = DrCause::Change;
+            self.next_due_at_ns = Some(retest.due_at_ns);
+            self.state = if retest.overdue() { "overdue" } else { "due" }.to_owned();
+        }
+        self.retest = Some(retest);
+        self
+    }
 }
 
 /// The last DR test of a target.
@@ -256,6 +301,8 @@ impl From<TargetRow> for DrTarget {
             rpo_measured_s: row.rpo_measured_s,
             recovered: row.recovered,
             rto_at_least_s: None,
+            cause: DrCause::Interval,
+            retest: None,
         }
     }
 }
@@ -263,6 +310,8 @@ impl From<TargetRow> for DrTarget {
 /// What one request reads.
 struct DrRequest {
     scope: DrScope,
+    /// The house parameters in force, for the re-tests after a change.
+    params: Arc<HouseParams>,
     target: Option<String>,
     from_ns: i64,
     to_ns: i64,
@@ -422,14 +471,34 @@ struct TestPage {
     next_cursor: Option<String>,
 }
 
-/// The targets of the register in the scope of `request`.
+/// The targets of the register in the scope of `request`, each with the
+/// open re-test after a change that a DR test of it answers.
 fn read_targets(reader: &Reader, request: &DrRequest) -> Result<Vec<DrTarget>, String> {
     let rows = reader
         .dr_targets(&request.scope, request.target.as_deref(), request.as_of_ns)
         .map_err(|e| e.to_string())?;
-    Ok(rows_as::<TargetRow>(rows)?
+    let targets: Vec<DrTarget> = rows_as::<TargetRow>(rows)?
         .into_iter()
         .map(DrTarget::from)
+        .collect();
+    if targets.is_empty() {
+        return Ok(targets);
+    }
+    let keys: Vec<(&str, Option<&str>)> = targets
+        .iter()
+        .map(|t| (t.system.as_str(), t.environment.as_deref()))
+        .collect();
+    let retests = retest::for_dr_targets(
+        reader,
+        request.as_of_ns,
+        &request.scope.envs,
+        &request.params,
+        &keys,
+    )?;
+    Ok(targets
+        .into_iter()
+        .zip(retests)
+        .map(|(target, retest)| target.with_retest(retest))
         .collect())
 }
 
@@ -496,11 +565,13 @@ pub(crate) async fn view(
     let as_of_ns = now_ns();
     let (from_ns, to_ns) = period(q.from, q.to, as_of_ns).map_err(bad_request)?;
     let after: Option<DrTestPosition> = decode_cursor(q.cursor.as_deref()).map_err(bad_request)?;
+    let params = state.score_runtime().params();
     let request = DrRequest {
         scope: DrScope {
-            dr_types: state.score_runtime().params().dr_exercise_types(),
+            dr_types: params.dr_exercise_types(),
             envs,
         },
+        params,
         target: q.target.filter(|t| !t.is_empty()),
         from_ns,
         to_ns,
@@ -540,6 +611,76 @@ mod tests {
             period(None, Some(i64::MIN + 1), now),
             Ok((i64::MIN, i64::MIN + 1)),
             "a start before the first time there is is that time"
+        );
+    }
+
+    /// A target of the register in `state`, next due on day `next_due`.
+    fn target(state: &str, next_due: Option<i64>) -> DrTarget {
+        let row: TargetRow = serde_json::from_value(serde_json::json!({
+            "target_system": "payments-api",
+            "target_environment": "prod",
+            "state": state,
+            "next_due_at_ns": next_due.map(|day| day * DAY_NS),
+            "interval_days": 365,
+            "interval_source": "default",
+        }))
+        .unwrap();
+        DrTarget::from(row)
+    }
+
+    /// A re-test of cif-0001 in `state`, due on day `due`.
+    fn retest(state: &str, due: i64) -> RetestDue {
+        RetestDue {
+            function: "cif-0001".into(),
+            tier: "critical".into(),
+            requirement: "dora.art11.6.a.change".into(),
+            cite: "Art. 11(6)(a), substantive changes".into(),
+            environment: Some("prod".into()),
+            kinds: vec!["dr".into(), "chaos".into()],
+            changes: Vec::new(),
+            asked_at_ns: (due - 30) * DAY_NS,
+            due_at_ns: due * DAY_NS,
+            state: state.into(),
+        }
+    }
+
+    /// (cause, state, next due day, whether it names a re-test).
+    fn read(target: &DrTarget) -> (DrCause, &str, Option<i64>, bool) {
+        (
+            target.cause,
+            target.state.as_str(),
+            target.next_due_at_ns.map(|ns| ns / DAY_NS),
+            target.retest.is_some(),
+        )
+    }
+
+    #[test]
+    fn a_retest_due_before_the_next_interval_test_asks_first() {
+        let asked = target("ok", Some(400)).with_retest(Some(retest("asked", 120)));
+        assert_eq!(read(&asked), (DrCause::Change, "due", Some(120), true));
+
+        let overdue = target("ok", Some(400)).with_retest(Some(retest("overdue", 90)));
+        assert_eq!(read(&overdue), (DrCause::Change, "overdue", Some(90), true));
+    }
+
+    #[test]
+    fn the_interval_asks_first_when_it_is_due_no_later_or_the_target_was_never_tested() {
+        let sooner = target("due", Some(110)).with_retest(Some(retest("asked", 120)));
+        assert_eq!(read(&sooner), (DrCause::Interval, "due", Some(110), true));
+
+        let same_day = target("due", Some(120)).with_retest(Some(retest("asked", 120)));
+        assert_eq!(read(&same_day), (DrCause::Interval, "due", Some(120), true));
+
+        let never = target("never_tested", None).with_retest(Some(retest("asked", 120)));
+        assert_eq!(
+            read(&never),
+            (DrCause::Interval, "never_tested", None, true)
+        );
+
+        let no_change = target("ok", Some(400)).with_retest(None);
+        assert_eq!(
+            read(&no_change),
+            (DrCause::Interval, "ok", Some(400), false)
         );
     }
 }

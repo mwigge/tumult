@@ -50,6 +50,7 @@ mod real_runs;
 mod recovery;
 mod reports;
 mod reports_page;
+mod retest;
 mod risks;
 mod roi;
 mod runnable;
