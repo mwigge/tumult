@@ -2891,6 +2891,9 @@ INSERT INTO run_slo_impacts (experiment_id, slo_id, bad_events, budget_burned, d
 -- tumult-lake/src/sql/slo.rs:INSERT_DAY
 INSERT INTO slo_daily (slo_id, slo_version, as_of, environment, good, valid, computed_at_ns) SELECT CAST($1 AS VARCHAR), CAST($2 AS BIGINT), DATE '1970-01-01' + CAST($3 AS INTEGER), CAST($4 AS VARCHAR), CAST($5 AS BIGINT), CAST($6 AS BIGINT), CAST($7 AS BIGINT) WHERE NOT EXISTS (SELECT 1 FROM slo_daily WHERE slo_id = CAST($1 AS VARCHAR) AND slo_version = CAST($2 AS BIGINT) AND as_of = DATE '1970-01-01' + CAST($3 AS INTEGER) AND environment IS NOT DISTINCT FROM CAST($4 AS VARCHAR));
 
+-- tumult-lake/src/sql/slo.rs:RAISE_DAY
+UPDATE slo_daily SET good = CAST($5 AS BIGINT), valid = CAST($6 AS BIGINT), computed_at_ns = CAST($7 AS BIGINT) WHERE slo_id = CAST($1 AS VARCHAR) AND slo_version = CAST($2 AS BIGINT) AND as_of = DATE '1970-01-01' + CAST($3 AS INTEGER) AND environment IS NOT DISTINCT FROM CAST($4 AS VARCHAR) AND valid < CAST($6 AS BIGINT);
+
 -- tumult-lake/src/sql/slo.rs:DAYS
 SELECT CAST(datediff('day', DATE '1970-01-01', as_of) AS BIGINT) AS day_no, good, valid FROM slo_daily WHERE slo_id = CAST($1 AS VARCHAR) AND slo_version = CAST($2 AS BIGINT) AND environment IS NOT DISTINCT FROM CAST($3 AS VARCHAR) AND as_of BETWEEN DATE '1970-01-01' + CAST($4 AS INTEGER) AND DATE '1970-01-01' + CAST($5 AS INTEGER) ORDER BY as_of;
 

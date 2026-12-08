@@ -1,21 +1,26 @@
 //! The SLO day job: for each SLO in use, count the good and the valid
-//! events of each UTC day of its window that the lake does not hold yet,
-//! and store them in `slo_daily`.
+//! events of each UTC day of its window, and store in `slo_daily` the days
+//! the lake does not hold yet and the days that now have more valid events.
 //!
 //! The job runs at start, which fills the days missed while the daemon was
-//! down, and again as soon as a new UTC day is complete. A day is complete
-//! [`DAY_SETTLE`](tumult_lake::DAY_SETTLE) after it ends, so the spans that
-//! exporters still held at midnight are in. The counts are read on a
-//! read-only connection, beside
-//! the writer; the writer only stores the counted days, in one short
-//! transaction for each SLO. A day is stored once, so a pass that runs
-//! again, or a restart, stores nothing twice.
+//! down, again as soon as a new UTC day is complete, and once an hour
+//! ([`RECOUNT`]). A day is complete [`DAY_SETTLE`](tumult_lake::DAY_SETTLE)
+//! after it ends, so the spans that exporters still held at midnight are
+//! in. Each pass counts every day of the window again, so telemetry that
+//! arrives after its day was counted (a backlog of a collector, an import
+//! of old spans, an SLO saved before its telemetry came) enters the SLO
+//! within the hour. A count with no more valid events than the lake holds
+//! changes nothing: a day keeps its events when its spans are gone.
+//!
+//! The counts are read on a read-only connection, beside the writer; the
+//! writer only stores the days that changed, in one short transaction for
+//! each SLO. A pass that runs again, or a restart, stores nothing twice.
 //!
 //! An SLO in use is the newest version of each SLO, a draft or active; a
 //! retired SLO is no longer counted. A new version fills its window of
 //! days from the telemetry still in the lake.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -33,6 +38,10 @@ use crate::score_jobs::until_cancelled;
 /// A new complete day is noticed, and counted, within this time.
 pub(crate) const DAY_CHECK: Duration = Duration::from_secs(60);
 
+/// The job counts the windows again this long after the last pass ended,
+/// so telemetry that came late enters the SLO.
+pub(crate) const RECOUNT: Duration = Duration::from_secs(3_600);
+
 /// Most bytes of an error in one log event.
 const LOG_VALUE_MAX_LEN: usize = 512;
 
@@ -49,9 +58,9 @@ pub(crate) struct SloJobs {
 /// The days of one SLO version still to store.
 type Pending = Vec<(SloDayKey, Vec<SloDay>)>;
 
-/// Count the days up to `last_day` of every SLO in use that the lake does
-/// not hold.
-fn count_missing(db_path: &Path, last_day: i64) -> Result<Pending> {
+/// Count every day of the window up to `last_day` of each SLO in use, and
+/// keep the days the lake does not hold, or holds with fewer valid events.
+fn count_new(db_path: &Path, last_day: i64) -> Result<Pending> {
     let reader = Store::at(db_path)
         .read_only()
         .context("open store read-only")?;
@@ -62,36 +71,36 @@ fn count_missing(db_path: &Path, last_day: i64) -> Result<Pending> {
         }
         let key = SloDayKey::of(&stored);
         let first_day = last_day - i64::from(stored.definition.window_days()) + 1;
-        let held: BTreeSet<i64> = reader
+        let held: BTreeMap<i64, u64> = reader
             .slo_days(&key, first_day, last_day)
             .with_context(|| format!("read the days of {}", key.slo_id))?
             .iter()
-            .map(|day| day.day)
+            .map(|day| (day.day, day.counts.valid()))
             .collect();
-        let missing: Vec<i64> = (first_day..=last_day)
-            .filter(|day| !held.contains(day))
-            .collect();
-        let (Some(&from), Some(&to)) = (missing.first(), missing.last()) else {
-            continue;
-        };
-        let days = reader
-            .count_slo_days(&stored.definition, from, to)
+        let days: Vec<SloDay> = reader
+            .count_slo_days(&stored.definition, first_day, last_day)
             .with_context(|| format!("count the days of {}", key.slo_id))?
             .into_iter()
-            .filter(|day| !held.contains(&day.day))
+            .filter(|day| {
+                held.get(&day.day)
+                    .is_none_or(|valid| day.counts.valid() > *valid)
+            })
             .collect();
+        if days.is_empty() {
+            continue;
+        }
         pending.push((key, days));
     }
     Ok(pending)
 }
 
 /// Count the days of every SLO in use up to the last day complete at
-/// `now_ns` that the lake does not hold, and store them. Returns how many
-/// days were stored.
-async fn store_missing_days(jobs: &SloJobs, ingest: &IngestWriter, now_ns: i64) -> Result<usize> {
+/// `now_ns`, and store those the lake does not hold or that now have more
+/// valid events. Returns how many days were stored.
+async fn store_new_days(jobs: &SloJobs, ingest: &IngestWriter, now_ns: i64) -> Result<usize> {
     let db = jobs.db_path.clone();
     let last_day = last_complete_day(now_ns);
-    let pending = tokio::task::spawn_blocking(move || count_missing(&db, last_day))
+    let pending = tokio::task::spawn_blocking(move || count_new(&db, last_day))
         .await
         .context("count the SLO days")??;
     if pending.is_empty() {
@@ -113,8 +122,8 @@ async fn store_missing_days(jobs: &SloJobs, ingest: &IngestWriter, now_ns: i64) 
 
 /// One pass at `now_ns`. `false` when it failed and the days are still to
 /// store.
-async fn store_missing_days_logged(jobs: &SloJobs, ingest: &IngestWriter, now_ns: i64) -> bool {
-    match store_missing_days(jobs, ingest, now_ns).await {
+async fn store_new_days_logged(jobs: &SloJobs, ingest: &IngestWriter, now_ns: i64) -> bool {
+    match store_new_days(jobs, ingest, now_ns).await {
         Ok(days) => {
             tracing::info!(
                 name: "slo.days.stored",
@@ -137,11 +146,30 @@ async fn store_missing_days_logged(jobs: &SloJobs, ingest: &IngestWriter, now_ns
     }
 }
 
-/// Spawn the SLO day job: one pass at once, and one each time the day
-/// check finds a complete day that no pass ended for. A pass that failed
-/// is tried again on the next day check. The task holds an `IngestWriter`
-/// clone, so it stops on `shutdown`, giving up a running pass, and the
-/// returned handle is awaited before the daemon drains the writer channel.
+/// The last pass that ended well: the last complete day it counted to, and
+/// when it ran, in nanoseconds since the Unix epoch.
+#[derive(Debug, Clone, Copy)]
+struct Counted {
+    to_day: i64,
+    at_ns: i64,
+}
+
+/// Whether a pass is due at `now_ns`: no pass ended yet, a new UTC day is
+/// complete since the last one, or [`RECOUNT`] went by since it ran.
+fn pass_due(last: Option<Counted>, now_ns: i64) -> bool {
+    let Some(last) = last else {
+        return true;
+    };
+    let recount_ns = i64::try_from(RECOUNT.as_nanos()).unwrap_or(i64::MAX);
+    last.to_day != last_complete_day(now_ns) || now_ns.saturating_sub(last.at_ns) >= recount_ns
+}
+
+/// Spawn the SLO day job: one pass at once, one each time the day check
+/// finds a complete day that no pass ended for, and one when [`RECOUNT`]
+/// went by since the last pass. A pass that failed is tried again on the
+/// next day check. The task holds an `IngestWriter` clone, so it stops on
+/// `shutdown`, giving up a running pass, and the returned handle is
+/// awaited before the daemon drains the writer channel.
 pub(crate) fn spawn_slo_jobs(
     jobs: SloJobs,
     ingest: IngestWriter,
@@ -153,8 +181,7 @@ pub(crate) fn spawn_slo_jobs(
         "SLO day job enabled"
     );
     tokio::spawn(async move {
-        // The last complete day a pass ended for.
-        let mut counted_to: Option<i64> = None;
+        let mut last: Option<Counted> = None;
         // The first tick is at once: the pass at start.
         let mut day_watch = tokio::time::interval(jobs.day_check);
         loop {
@@ -162,17 +189,19 @@ pub(crate) fn spawn_slo_jobs(
                 _ = day_watch.tick() => (jobs.now)(),
                 () = shutdown.cancelled() => break,
             };
-            let last_day = last_complete_day(now);
-            if counted_to == Some(last_day) {
+            if !pass_due(last, now) {
                 continue;
             }
             let Some(ended) =
-                until_cancelled(store_missing_days_logged(&jobs, &ingest, now), &shutdown).await
+                until_cancelled(store_new_days_logged(&jobs, &ingest, now), &shutdown).await
             else {
                 break;
             };
             if ended {
-                counted_to = Some(last_day);
+                last = Some(Counted {
+                    to_day: last_complete_day(now),
+                    at_ns: now,
+                });
             }
         }
         tracing::info!(name: "slo.days.stopping", "SLO day job stopping (shutdown)");
@@ -248,7 +277,7 @@ objective:
         }
 
         async fn pass(&self, now_ns: i64) -> usize {
-            store_missing_days(&self.jobs, &self.ingest, now_ns)
+            store_new_days(&self.jobs, &self.ingest, now_ns)
                 .await
                 .unwrap()
         }
@@ -413,6 +442,82 @@ objective:
         d.stop().await;
     }
 
+    /// Spans that arrive after their day was counted, such as a backlog of
+    /// a collector or an import of old spans, enter the SLO on the next
+    /// pass. A pass that finds nothing new stores nothing.
+    #[tokio::test]
+    async fn spans_that_arrive_after_their_day_was_counted_enter_on_the_next_pass() {
+        let d = daemon(scope_clock);
+        seed(&d);
+        d.save(SloStatus::Active);
+        d.pass(after(DAY)).await;
+        let late = [span("g", DAY - 3, 6, false), span("h", DAY - 5, 1, true)];
+        d.store.writer().unwrap().insert_spans(&late).unwrap();
+
+        assert_eq!(d.pass(after(DAY) + HOUR_NS).await, 2);
+
+        let days = d.days(1);
+        assert_eq!(days[1], (DAY - 5, 0, 1));
+        assert_eq!(days[3], (DAY - 3, 1, 2));
+        assert_eq!(days[6], (DAY, 3, 4), "a day with no late span stays");
+        assert_eq!(d.pass(after(DAY) + 2 * HOUR_NS).await, 0);
+        d.stop().await;
+    }
+
+    /// A day whose spans are gone keeps the events it counted.
+    #[tokio::test]
+    async fn a_day_whose_spans_are_gone_keeps_its_count() {
+        let d = daemon(scope_clock);
+        seed(&d);
+        d.save(SloStatus::Active);
+        d.pass(after(DAY)).await;
+        let kept = d.days(1);
+        d.store
+            .writer()
+            .unwrap()
+            .execute("DELETE FROM spans", [])
+            .unwrap();
+
+        assert_eq!(d.pass(after(DAY) + HOUR_NS).await, 0);
+
+        assert_eq!(d.days(1), kept);
+        d.stop().await;
+    }
+
+    /// A count that finds the days the lake holds sends no day to the
+    /// writer.
+    #[tokio::test]
+    async fn a_count_of_a_window_the_lake_holds_has_no_day_to_store() {
+        let d = daemon(scope_clock);
+        seed(&d);
+        d.save(SloStatus::Active);
+        d.pass(after(DAY)).await;
+
+        let pending = count_new(&d.jobs.db_path, DAY).unwrap();
+
+        assert!(pending.is_empty(), "{pending:?}");
+        d.stop().await;
+    }
+
+    #[test]
+    fn a_pass_is_due_at_start_on_a_new_day_and_an_hour_after_the_last() {
+        let hour = i64::try_from(RECOUNT.as_nanos()).unwrap();
+        let at = after(DAY);
+        let last = Some(Counted {
+            to_day: DAY,
+            at_ns: at,
+        });
+        let a_minute_before = Counted {
+            to_day: DAY - 1,
+            at_ns: at - 60 * 1_000_000_000,
+        };
+
+        assert!(pass_due(None, at), "the pass at start");
+        assert!(!pass_due(last, at + hour - 1));
+        assert!(pass_due(last, at + hour));
+        assert!(pass_due(Some(a_minute_before), at), "a new day");
+    }
+
     /// A pass that cannot read the lake ends as failed, so the job tries
     /// the day again on its next day check; a pass that stored ends well.
     #[tokio::test]
@@ -423,10 +528,10 @@ objective:
         let mut broken = d.jobs.clone();
         broken.db_path = d._dir.path().join("missing.duckdb");
 
-        assert!(!store_missing_days_logged(&broken, &d.ingest, after(DAY)).await);
+        assert!(!store_new_days_logged(&broken, &d.ingest, after(DAY)).await);
         assert_eq!(d.days(1), []);
 
-        assert!(store_missing_days_logged(&d.jobs, &d.ingest, after(DAY)).await);
+        assert!(store_new_days_logged(&d.jobs, &d.ingest, after(DAY)).await);
         assert_eq!(d.days(1).len(), 7);
         d.stop().await;
     }
@@ -460,6 +565,40 @@ objective:
         })
         .await;
         assert_eq!(d.days(1).len(), 8);
+
+        shutdown.cancel();
+        wait(task, "SLO day job").await;
+        d.stop().await;
+    }
+
+    static LATE_CLOCK: AtomicI64 = AtomicI64::new(0);
+
+    fn late_clock() -> i64 {
+        LATE_CLOCK.load(Ordering::SeqCst)
+    }
+
+    /// The job counts the window again each hour, so spans that arrive
+    /// late enter the SLO on the same day.
+    #[tokio::test]
+    async fn the_job_counts_the_window_again_each_hour() {
+        LATE_CLOCK.store(after(DAY), Ordering::SeqCst);
+        let mut d = daemon(late_clock);
+        d.jobs.day_check = Duration::from_millis(20);
+        seed(&d);
+        d.save(SloStatus::Active);
+        let shutdown = CancellationToken::new();
+
+        let task = spawn_slo_jobs(d.jobs.clone(), d.ingest.clone(), shutdown.clone());
+
+        eventually("the days are not counted at start", || d.days(1).len() == 7).await;
+        let late = [span("g", DAY - 3, 6, false)];
+        d.store.writer().unwrap().insert_spans(&late).unwrap();
+        LATE_CLOCK.store(after(DAY) + HOUR_NS, Ordering::SeqCst);
+        eventually("the late span is not counted", || {
+            d.days(1).get(3) == Some(&(DAY - 3, 1, 2))
+        })
+        .await;
+        assert_eq!(d.days(1).len(), 7, "no day is added");
 
         shutdown.cancel();
         wait(task, "SLO day job").await;
