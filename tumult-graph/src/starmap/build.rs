@@ -8,7 +8,7 @@ use super::concentration::critical_or_important;
 use super::graph::Graph;
 use super::ids;
 use super::input::{
-    CallRow, DeploymentRow, FunctionRow, HostRow, PeerRow, RunRow, ServiceRow, StarInputs,
+    CallRow, DeploymentRow, FunctionRow, HostRow, PeerRow, RunRow, ServiceRow, SloRow, StarInputs,
     SystemRow, WorkloadRow, ENTITY_LABEL,
 };
 use super::model::{EdgeSource, Flag, Gap, Posture, StarKind, StarNode, StarRel};
@@ -127,6 +127,12 @@ pub(super) fn sys_id(env: Option<&str>, system: &str) -> String {
 
 pub(super) fn svc_id(service: &str) -> String {
     format!("svc:{}", ids::seg(service))
+}
+
+/// Id of an entity: the lower-case form of its trimmed id, so two
+/// spellings of one id are one node.
+pub(super) fn ent_id(raw: &str) -> String {
+    format!("ent:{}", ids::seg(&raw.trim().to_lowercase()))
 }
 
 /// Id of an external peer: one node per name, whatever the environment.
@@ -249,6 +255,7 @@ impl<'a> Builder<'a> {
         self.add_peers();
         self.add_depends();
         self.add_functions();
+        self.add_slos();
         self.add_covers();
         self.add_gaps();
     }
@@ -324,7 +331,7 @@ impl<'a> Builder<'a> {
         declared: bool,
     ) -> String {
         let key = raw.trim();
-        let id = format!("ent:{}", ids::seg(&key.to_lowercase()));
+        let id = ent_id(key);
         let node = self.graph.ensure(&id, StarKind::Entity, key, declared);
         node.label = ids::shown_entity(&node.label, key).to_string();
         if !ids::well_formed_entity(key) {
@@ -951,6 +958,34 @@ impl<'a> Builder<'a> {
                 let links = self.facts.svc_links.entry(svc).or_default();
                 links.functions.insert(entity.clone());
             }
+        }
+    }
+
+    /// Each SLO in the scope of the caller is a declared `slo` node that
+    /// measures its service, and the service counts it. A service no span
+    /// names is declared, in the environment of the SLO.
+    fn add_slos(&mut self) {
+        let mut rows: Vec<&SloRow> = self
+            .inputs
+            .slos
+            .iter()
+            .filter(|row| in_scope(self.scope, row.environment.as_deref()))
+            .collect();
+        rows.sort_by(|a, b| a.id.cmp(&b.id));
+        for row in rows {
+            let id = format!("slo:{}", ids::seg(&row.id));
+            let node = self.graph.ensure(&id, StarKind::Slo, &row.name, true);
+            node.env.clone_from(&row.environment);
+            let svc = svc_id(&row.service);
+            let service = self
+                .graph
+                .ensure(&svc, StarKind::Service, &row.service, true);
+            if service.declared {
+                keep_min(&mut service.env, row.environment.as_deref());
+            }
+            service.slo_count += 1;
+            self.graph
+                .link(&id, StarRel::Measures, &svc, EdgeSource::Declared);
         }
     }
 

@@ -184,6 +184,55 @@ fn the_reference_of_the_authority_is_kept_beside_the_report() {
 }
 
 #[test]
+fn a_report_sent_by_a_time_its_file_gives_no_time_of_its_own_stays_so() {
+    let (_dir, store) = fixture();
+    let by = json!({
+        "submitted_by": "2026-03-02T23:59:59Z",
+        "its": its("initial_notification", "INC-1", json!({})),
+    });
+    let at = report(
+        "2026-03-04T10:00:00Z",
+        its("intermediate_report", "INC-1", json!({})),
+    );
+
+    import(
+        &store,
+        "imp-1",
+        10,
+        &file_of(LEI, json!([{"reports": [by, at]}])),
+    );
+    let again = import(
+        &store,
+        "imp-2",
+        20,
+        &file_of(
+            LEI,
+            json!([{"reports": [
+                {"submitted_by": "2026-03-02T23:59:59Z",
+                 "its": its("initial_notification", "INC-1", json!({}))},
+            ]}]),
+        ),
+    );
+
+    let versions = store.read_only().unwrap().incident_versions(LEI).unwrap();
+    let sent: Vec<(Value, Value)> = versions
+        .iter()
+        .map(|version| {
+            let json = version.report.to_json();
+            (json["submitted_at"].clone(), json["submitted_by"].clone())
+        })
+        .collect();
+    assert_eq!(
+        sent,
+        [
+            (Value::Null, json!("2026-03-02T23:59:59Z")),
+            (json!("2026-03-04T10:00:00Z"), Value::Null),
+        ]
+    );
+    assert_eq!(outcomes(&again), [("INC-1", IncidentOutcome::Duplicate)]);
+}
+
+#[test]
 fn importing_the_same_file_again_adds_nothing_and_says_duplicate() {
     let (_dir, store) = fixture();
     import(&store, "imp-1", 10, &first_file());

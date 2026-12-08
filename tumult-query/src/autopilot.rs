@@ -243,7 +243,40 @@ pub fn autopilot_last_run_started_on(
     Ok(ts)
 }
 
-/// Change events newer than `since_ns`, newest first per service.
+/// The changes since the time in both parameters, newest first per
+/// service: the change events of the autopilot, and the changes a person
+/// or a CI job recorded in `service_changes` that are not declared small.
+/// A recorded change has no detail of its own: the version, environment
+/// and reference make it.
+const CHANGES_SINCE: &str = "SELECT service_id, at_ns, source, detail,
+            NULL AS service_version, NULL AS environment, NULL AS reference
+     FROM autopilot_change_events
+     WHERE at_ns >= ?
+     UNION ALL
+     SELECT service_name, changed_at_ns, source, NULL,
+            service_version, environment, reference
+     FROM service_changes
+     WHERE changed_at_ns >= ? AND substantive IS DISTINCT FROM FALSE
+     ORDER BY service_id, at_ns DESC";
+
+/// The detail of a recorded change, such as `1.5.0 in prod (abc123)`.
+fn recorded_detail(version: &str, environment: Option<&str>, reference: Option<&str>) -> String {
+    let mut detail = version.to_owned();
+    if let Some(environment) = environment {
+        detail.push_str(" in ");
+        detail.push_str(environment);
+    }
+    if let Some(reference) = reference {
+        detail.push_str(" (");
+        detail.push_str(reference);
+        detail.push(')');
+    }
+    detail
+}
+
+/// Change events newer than `since_ns`, newest first per service: those
+/// of the autopilot, and the changes recorded with `tumult change record`
+/// or `POST /api/changes`, but a change recorded as not substantive.
 ///
 /// # Errors
 ///
@@ -253,17 +286,25 @@ pub fn change_events_since(
     store: &AnalyticsStore,
     since_ns: i64,
 ) -> Result<Vec<ChangeEventRecord>, AnalyticsError> {
-    let mut stmt = store.__connection().prepare(
-        "SELECT service_id, at_ns, source, detail FROM autopilot_change_events
-         WHERE at_ns >= ? ORDER BY service_id, at_ns DESC",
-    )?;
+    let mut stmt = store.__connection().prepare(CHANGES_SINCE)?;
     let rows = stmt
-        .query_map(params![since_ns], |row| {
+        .query_map(params![since_ns, since_ns], |row| {
+            let detail: Option<String> = row.get(3)?;
+            let version: Option<String> = row.get(4)?;
+            let environment: Option<String> = row.get(5)?;
+            let reference: Option<String> = row.get(6)?;
             Ok(ChangeEventRecord {
                 service_id: row.get(0)?,
                 at_ns: row.get(1)?,
                 source: row.get(2)?,
-                detail: row.get(3)?,
+                detail: detail.or_else(|| {
+                    let version = version?;
+                    Some(recorded_detail(
+                        &version,
+                        environment.as_deref(),
+                        reference.as_deref(),
+                    ))
+                }),
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -459,5 +500,76 @@ mod tests {
 
         // A cutoff beyond every event yields nothing.
         assert!(change_events_since(&s, 1_000).unwrap().is_empty());
+    }
+
+    /// A change of payments-api to `version` at `at_ns` that CI recorded.
+    fn recorded(id: &str, version: &str, at_ns: i64) -> tumult_lake::ServiceChange {
+        tumult_lake::ServiceChange {
+            id: id.into(),
+            service: "payments-api".into(),
+            environment: None,
+            version: version.into(),
+            previous_version: None,
+            changed_at_ns: at_ns,
+            source: tumult_lake::ChangeSource::Ci,
+            reference: None,
+            substantive: None,
+            recorded_by: "ci-bot".into(),
+            recorded_at_ns: at_ns + 5,
+        }
+    }
+
+    #[test]
+    fn change_events_since_reads_the_recorded_changes_of_a_service_beside_its_own() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("lake.duckdb");
+        let lake = tumult_lake::Store::open(&path).unwrap();
+        let writer = lake.writer().unwrap();
+        for change in [
+            tumult_lake::ServiceChange {
+                environment: Some("prod".into()),
+                reference: Some("abc123".into()),
+                ..recorded("c-1", "1.5.0", 150)
+            },
+            recorded("c-2", "1.6.0", 300),
+            tumult_lake::ServiceChange {
+                substantive: Some(false),
+                ..recorded("c-small", "1.6.1", 250)
+            },
+            recorded("c-old", "1.4.0", 10),
+        ] {
+            writer.record_service_change(&change).unwrap();
+        }
+        drop(writer);
+        drop(lake);
+        let s = AnalyticsStore::open(&path).unwrap();
+        s.record_change_event("svc:db", 200, "deploy", Some("v2"))
+            .unwrap();
+
+        let rows: Vec<(String, i64, String, Option<String>)> = change_events_since(&s, 50)
+            .unwrap()
+            .into_iter()
+            .map(|r| (r.service_id, r.at_ns, r.source, r.detail))
+            .collect();
+
+        assert_eq!(
+            rows,
+            [
+                (
+                    "payments-api".into(),
+                    300,
+                    "ci".into(),
+                    Some("1.6.0".into())
+                ),
+                (
+                    "payments-api".into(),
+                    150,
+                    "ci".into(),
+                    Some("1.5.0 in prod (abc123)".into())
+                ),
+                ("svc:db".into(), 200, "deploy".into(), Some("v2".into())),
+            ],
+            "a change recorded as not substantive asks for nothing"
+        );
     }
 }

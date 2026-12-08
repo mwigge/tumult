@@ -207,6 +207,47 @@ pub struct GameDayJournal {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compliance_status: Option<String>,
     pub regulatory: Option<RegulatoryMapping>,
+    /// Where and why the game day stopped before its last experiment. A
+    /// game day that stopped fails, whatever its score. `None` when every
+    /// experiment ran, and in a journal written before 3.0.10.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stopped: Option<GameDayStop>,
+}
+
+/// The first experiment of a game day that has no run, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GameDayStop {
+    /// The path of the experiment, as the game day file names it.
+    pub experiment: PathBuf,
+    /// Its place in the game day, from 1.
+    pub position: usize,
+    /// Why it has no run: the error that stopped the game day, or the
+    /// cancel.
+    pub reason: String,
+}
+
+impl GameDayJournal {
+    /// Whether the game day passed: it ran every experiment, and its score
+    /// reaches the bar.
+    #[must_use]
+    pub fn passed(&self) -> bool {
+        self.stopped.is_none() && self.resilience_score.reaches_bar()
+    }
+
+    /// The status of the game day as a report shows it: where and why it
+    /// stopped, or its score against the bar.
+    #[must_use]
+    pub fn status_text(&self) -> String {
+        let Some(stop) = &self.stopped else {
+            return self.resilience_score.bar_text();
+        };
+        format!(
+            "failed, stopped at experiment {} ({}): {}",
+            stop.position,
+            stop.experiment.display(),
+            stop.reason
+        )
+    }
 }
 
 // ── GameDay scaffolding template ──────────────────────────────
@@ -444,6 +485,11 @@ mod tests {
             resilience_score: ResilienceScore::compute(Some(1.0), Some(1.0), 0.9, 1.0),
             compliance_status: None,
             regulatory: None,
+            stopped: Some(GameDayStop {
+                experiment: "exp-2.toon".into(),
+                position: 2,
+                reason: "the game day was cancelled".into(),
+            }),
         };
         let decoded: GameDayJournal = toon_round_trip(&journal);
         assert_eq!(decoded, journal);
@@ -462,6 +508,7 @@ mod tests {
             resilience_score: ResilienceScore::compute(Some(0.5), Some(1.0), 1.0, 1.0),
             compliance_status: compliance_status.map(String::from),
             regulatory: None,
+            stopped: None,
         }
     }
 

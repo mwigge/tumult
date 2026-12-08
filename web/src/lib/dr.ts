@@ -7,7 +7,16 @@ import { chartTokens, PALETTE } from './echarts';
 import type { ChartTheme } from './chart-theme';
 import { recordHref } from './manual';
 import { strong, tip, tipFormatter } from './tooltip';
-import type { DrLastTest, DrQuery, DrState, DrTarget, DrTest, DrVerdict, DrView } from './types';
+import type {
+    DrLastTest,
+    DrQuery,
+    DrState,
+    DrTarget,
+    DrTest,
+    DrVerdict,
+    DrView,
+    RetestDue,
+} from './types';
 
 const DAY_MS = 86_400_000;
 
@@ -55,6 +64,12 @@ const VERDICTS: Record<DrVerdict, string> = {
 
 export const stateLabel = (state: DrState): string => STATES[state];
 export const verdictLabel = (verdict: DrVerdict): string => VERDICTS[verdict];
+
+/** The changes a re-test asks a test for: `re-test after payments-api 1.5.0`. */
+export function retestText(retest: RetestDue): string {
+    const changes = retest.changes.map((c) => `${c.service} ${c.version}`);
+    return `re-test after ${changes.join(', ')}`;
+}
 
 const tenths = (value: number) => String(Math.round(value * 10) / 10);
 

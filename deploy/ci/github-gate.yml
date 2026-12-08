@@ -1,10 +1,16 @@
 # Resilience gate for GitHub Actions.
 #
-# Add this job to a workflow and make the deploy job `needs: resilience-gate`.
-# Secrets: TUMULT_DAEMON_URL, TUMULT_DAEMON_TOKEN (viewer role).
-# Variables: TUMULT_GATE_TARGET (the target name recorded on experiments),
-#            TUMULT_GATE_ENV (optional environment restriction).
-# The job runs inside the published CLI image, so nothing is installed on
+# Add these jobs to a workflow and make the deploy job `needs: resilience-gate`.
+# `record-change` runs after the deploy job: rename `deploy` in it to the
+# name of yours. The deploy job sets the output `service_version`, the
+# service.version it put live.
+# Secrets: TUMULT_DAEMON_URL, TUMULT_DAEMON_TOKEN (viewer role),
+#          TUMULT_CHANGE_TOKEN (operator role, records the change).
+# Variables: TUMULT_GATE_TARGET (the target name recorded on experiments,
+#            the service.name the deploy changes),
+#            TUMULT_GATE_ENV (optional environment restriction),
+#            TUMULT_GATE_RETEST (optional: fail by default, warn or off).
+# The jobs run inside the published CLI image, so nothing is installed on
 # the runner.
 
 jobs:
@@ -17,6 +23,7 @@ jobs:
       TUMULT_DAEMON_URL: ${{ secrets.TUMULT_DAEMON_URL }}
       TUMULT_DAEMON_TOKEN: ${{ secrets.TUMULT_DAEMON_TOKEN }}
       TUMULT_GATE_ENV: ${{ vars.TUMULT_GATE_ENV }}
+      TUMULT_GATE_RETEST: ${{ vars.TUMULT_GATE_RETEST }}
     steps:
       - name: Gate on resilience evidence
         run: |
@@ -24,6 +31,7 @@ jobs:
             --min-score 70 \
             --max-age-days 30 \
             ${TUMULT_GATE_ENV:+--env "$TUMULT_GATE_ENV"} \
+            --retest "${TUMULT_GATE_RETEST:-fail}" \
             --fail-on fail
       - name: Record the verdict
         if: always()
@@ -34,3 +42,28 @@ jobs:
         with:
           name: resilience-gate
           path: gate.json
+
+  # A substantive change of a service of a critical or important function
+  # asks for a re-test, and the gate above holds the next release until a
+  # test answered it.
+  record-change:
+    name: Record the change
+    needs: deploy
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/mwigge/tumult:latest
+    env:
+      TUMULT_DAEMON_URL: ${{ secrets.TUMULT_DAEMON_URL }}
+      TUMULT_CHANGE_TOKEN: ${{ secrets.TUMULT_CHANGE_TOKEN }}
+      TUMULT_GATE_TARGET: ${{ vars.TUMULT_GATE_TARGET }}
+      TUMULT_GATE_ENV: ${{ vars.TUMULT_GATE_ENV }}
+      TUMULT_SERVICE_VERSION: ${{ needs.deploy.outputs.service_version }}
+    steps:
+      - name: Record the deployed version
+        run: |
+          TUMULT_DAEMON_TOKEN="$TUMULT_CHANGE_TOKEN" tumult change record \
+            --service "$TUMULT_GATE_TARGET" \
+            --service-version "$TUMULT_SERVICE_VERSION" \
+            ${TUMULT_GATE_ENV:+--env "$TUMULT_GATE_ENV"} \
+            --source ci \
+            --reference "$GITHUB_SHA"

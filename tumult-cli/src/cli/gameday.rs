@@ -39,6 +39,11 @@ pub(crate) enum GameDayAction {
         /// Store no run of the GameDay, in the lake or in the daemon
         #[arg(long)]
         no_ingest: bool,
+        /// An SLO file whose SLO an objective of an experiment names by
+        /// its id; the journal of each run says what it cost the SLO (may
+        /// be repeated)
+        #[arg(long = "slo", value_name = "FILE", action = clap::ArgAction::Append)]
+        slos: Vec<PathBuf>,
     },
     /// Show aggregate analysis of a completed GameDay
     Analyze {

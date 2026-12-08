@@ -194,9 +194,9 @@ pub(crate) fn unavailable(msg: impl Into<String>) -> ApiError {
 }
 
 /// The answer for an error of the lake: 409 for a refused change or a
-/// change that conflicts with stored data, 403 for a self-approval and 404
-/// for a missing row. Anything else is a 500, with the detail in the log
-/// only.
+/// change that conflicts with stored data, 403 for a self-approval of a run
+/// or of an SLO draft and 404 for a missing row. Anything else is a 500,
+/// with the detail in the log only.
 ///
 /// A refused run transition is a 409 and not a 422: the request itself is
 /// valid, but the run has moved on since the client read it.
@@ -204,7 +204,7 @@ pub(crate) fn store_error(error: StoreError) -> ApiError {
     if matches!(
         error,
         StoreError::Refused {
-            reason: Refusal::SelfApproval { .. }
+            reason: Refusal::SelfApproval { .. } | Refusal::SloSavedBy { .. }
         }
     ) {
         return forbidden(error.to_string());

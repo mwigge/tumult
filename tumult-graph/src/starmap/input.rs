@@ -245,6 +245,18 @@ pub struct FunctionRow {
     pub services: BTreeSet<String>,
 }
 
+/// One SLO in use, a draft or active, as the caller read it from the lake.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SloRow {
+    /// The id of the SLO; its node is `slo:<id>`.
+    pub id: String,
+    pub name: String,
+    /// The `service.name` the SLO measures.
+    pub service: String,
+    /// `None` when the SLO reads every environment of the service.
+    pub environment: Option<String>,
+}
+
 /// Label a manifest uses to name the entity behind a workload.
 pub(super) const ENTITY_LABEL: &str = "ict.entity.id";
 
@@ -283,6 +295,7 @@ pub struct StarInputs {
     pub depends: Vec<DependsRow>,
     pub gaps: Vec<GapRow>,
     pub functions: Vec<FunctionRow>,
+    pub slos: Vec<SloRow>,
     /// The caller stopped reading a table at its row limit, so rows
     /// are missing from the vectors above.
     pub truncated: bool,

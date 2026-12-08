@@ -2271,7 +2271,7 @@
       "border-bottom": "1px solid rgb(197, 206, 214)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > table[table].data.functions > thead[rowgroup] > tr[row] > th[columnheader] \"CODE\"": {
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > table[table].data.functions > thead[rowgroup] > tr[row] > th[columnheader] \"ROI CODE\"": {
       "color": "rgb(59, 71, 81)",
       "font-size": "11px",
       "font-weight": "600",
@@ -2347,7 +2347,7 @@
       "font-size": "11.96px",
       "display": "inline"
     },
-    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > table[table].data.functions > tr[row] > td[cell].mono \"F1\"": {
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > table[table].data.functions > tr[row] > td[cell].mono \"F7\"": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.96px",
       "display": "table-cell",
@@ -2408,19 +2408,13 @@
       "font-size": "11.96px",
       "display": "inline"
     },
-    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > table[table].data.functions > tr[row] #2 > td[cell].mono \"F2\"": {
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > table[table].data.functions > tr[row] #2 > td[cell].mono \"–\"": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.96px",
       "display": "table-cell",
       "padding": "8px 12px"
     },
     "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > table[table].data.functions > tr[row] #2 > td[cell] \"important\"": {
-      "display": "table-cell",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > table[table].data.functions > tr[row] #2 > td[cell].mono \"–\"": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "11.96px",
       "display": "table-cell",
       "padding": "8px 12px"
     },
@@ -2431,6 +2425,12 @@
       "padding": "8px 12px"
     },
     "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > table[table].data.functions > tr[row] #2 > td[cell].mono \"–\" #3": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > table[table].data.functions > tr[row] #2 > td[cell].mono \"–\" #4": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.96px",
       "display": "table-cell",

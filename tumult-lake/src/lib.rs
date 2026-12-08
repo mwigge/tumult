@@ -207,9 +207,9 @@ pub use schema::{
 #[cfg(feature = "duckdb")]
 pub use sightings::{StoredVersions, VersionSighting, CLOCK_SKEW, EARLIEST_SIGHT_NS, REDEPLOY_GAP};
 #[cfg(feature = "duckdb")]
-pub use slo::{SloStatus, StoredSlo};
+pub use slo::{Approval, SloSaved, SloStatus, StoredSlo};
 #[cfg(feature = "duckdb")]
-pub use slo_daily::{SloDay, SloDayKey};
+pub use slo_daily::{last_complete_day, SloDay, SloDayKey, DAY_SETTLE};
 #[cfg(feature = "duckdb")]
 pub(crate) use store::{query_json_rows_bound, with_tx};
 #[cfg(feature = "duckdb")]

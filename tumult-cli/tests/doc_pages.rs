@@ -11,7 +11,8 @@ use std::process::Output;
 
 use lab::{experiment, leave_marker, step, Lab};
 use tumult_core::types::ExperimentStatus;
-use tumult_lake::AnalyticsStore;
+use tumult_ingest::{IngestError, ManualImporter};
+use tumult_lake::{AnalyticsStore, Store};
 
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
@@ -389,4 +390,50 @@ fn the_chaosgraph_page_names_every_range_of_topology_suggest() {
             "{value} is not on the page"
         );
     }
+}
+
+// ── How a run starts ──────────────────────────────────────────
+
+/// The first span in backticks of `text` that starts with `start`.
+fn code_starting(text: &str, start: &str) -> Option<String> {
+    text.split('`')
+        .skip(1)
+        .step_by(2)
+        .find(|span| span.starts_with(start))
+        .map(str::to_string)
+}
+
+#[test]
+fn the_tumultd_import_row_names_the_export_that_turns_a_toon_journal_into_the_json_it_takes() {
+    let said = row(
+        &page("docs/guides/how-a-run-starts.md"),
+        "`tumultd import <file>`",
+    );
+    let export = code_starting(&said, "tumult export ")
+        .unwrap_or_else(|| panic!("the row names no tumult export: {said}"));
+    let lab = Lab::with_state("ok");
+    lab.run(&step("touch", "action", "touch method-ran"));
+    let args: Vec<String> = export
+        .split_whitespace()
+        .skip(1)
+        .map(|word| word.replace("<journal>", "journal.toon"))
+        .collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let output = lab.tumult(&args);
+    assert!(output.status.success(), "{export}: {}", stderr(&output));
+
+    // `tumultd import` reads a file with this importer.
+    let writer = Store::open(&lab.path("import.duckdb"))
+        .and_then(|store| store.writer())
+        .expect("a lake to import into");
+    let importer = ManualImporter::new(&writer);
+    let toon = importer.import_file(&lab.path("journal.toon"), None);
+    assert!(
+        matches!(toon, Err(IngestError::UnknownFormat(_))),
+        "{toon:?}"
+    );
+    let json = importer
+        .import_file(&lab.path("journal.json"), None)
+        .expect("tumultd import takes the JSON");
+    assert_eq!((json.format, json.rows), ("json", 1));
 }

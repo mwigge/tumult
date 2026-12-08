@@ -9,7 +9,7 @@
     {
       "reports": [
         {
-          "submitted_at": "2026-05-12T23:59:59Z",
+          "submitted_by": "2026-05-12T23:59:59Z",
           "its": {
             "1.1": "major_incident_reclassified_as_non-major",
             "1.2": "Exempelbanken AB",

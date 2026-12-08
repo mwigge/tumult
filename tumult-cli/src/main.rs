@@ -12,10 +12,10 @@ use tumult_otel::logging::{self, LogOptions};
 
 use cli::{
     AgenticAction, AutopilotAction, ChangeAction, ChaosGraphAction, Cli, Commands, DoraAction,
-    DoraExport, GameDayAction, GateFailOn, GraphFormat, IncidentAction, ManualAction,
-    ManualPlansAction, McpAction, McpTransport, OrgAction, OscalProfileArg, OutputFormat,
-    PerfFailOnArg, RoiAction, RoiExportArgs, RollbackStrategy, SloAction, StoreAction,
-    TopologyAction, TrendFormat,
+    DoraExport, GameDayAction, GateFailOn, GateFormatArg, GateRetestArg, GraphFormat,
+    IncidentAction, ManualAction, ManualPlansAction, McpAction, McpTransport, OrgAction,
+    OscalProfileArg, OutputFormat, PerfFailOnArg, RoiAction, RoiExportArgs, RollbackStrategy,
+    SloAction, StoreAction, TopologyAction, TrendFormat,
 };
 
 mod cli;
@@ -82,12 +82,12 @@ fn report_failure(error: &anyhow::Error, on_a_terminal: bool) {
 }
 
 /// Whether the output of the command already shows `error`: a run that
-/// did not complete or was not stored, a game day below its bar, or an SLO
-/// check that did not pass.
+/// did not complete or was not stored, a game day that did not pass, or an
+/// SLO check that did not pass.
 fn already_shown(error: &anyhow::Error) -> bool {
     error.is::<commands::NotCompleted>()
         || error.is::<commands::NotStored>()
-        || error.is::<commands::BelowTheBar>()
+        || error.is::<commands::NotPassed>()
         || error.is::<commands::SloCheckFailed>()
 }
 
@@ -393,8 +393,9 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                 gameday,
                 force,
                 no_ingest,
+                slos,
             } => {
-                commands::cmd_gameday_run(&gameday, force, !no_ingest).await?;
+                commands::cmd_gameday_run(&gameday, force, !no_ingest, &slos).await?;
             }
             GameDayAction::Analyze { gameday } => {
                 commands::cmd_gameday_analyze(&gameday)?;
@@ -543,6 +544,22 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                 let daemon = commands::Daemon::connect(daemon_url.as_deref())?;
                 commands::cmd_roi_import(&daemon, &path, lei.as_deref(), json).await?;
             }
+            RoiAction::Remove {
+                import_id,
+                json,
+                daemon_url,
+            } => {
+                let daemon = commands::Daemon::connect(daemon_url.as_deref())?;
+                commands::cmd_roi_remove(&daemon, &import_id, json).await?;
+            }
+            RoiAction::Reconcile {
+                lei,
+                json,
+                daemon_url,
+            } => {
+                let daemon = commands::Daemon::connect(daemon_url.as_deref())?;
+                commands::cmd_roi_reconcile(&daemon, lei.as_deref(), json).await?;
+            }
         },
         Commands::Dora { action } => match action {
             DoraAction::Export { export } => dispatch_dora_export(export).await?,
@@ -561,6 +578,11 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
             } => {
                 commands::cmd_slo_suggest(service.as_deref(), range, json, daemon_url.as_deref())
                     .await?;
+            }
+            // `--openslo` is required: OpenSLO is the one format yet.
+            SloAction::Export { slo, out, .. } => commands::cmd_slo_export(&slo, out.as_deref())?,
+            SloAction::Import { file, out, .. } => {
+                commands::cmd_slo_import(&file, out.as_deref())?;
             }
         },
         Commands::Autopilot { action } => match action {
@@ -621,12 +643,25 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
             env,
             daemon_url,
             fail_on,
+            retest,
+            service_version,
+            format,
             json,
         } => {
             let fail_on = match fail_on {
                 GateFailOn::Fail => commands::FailOn::Fail,
                 GateFailOn::Warn => commands::FailOn::Warn,
                 GateFailOn::Never => commands::FailOn::Never,
+            };
+            let retest = retest.map(|setting| match setting {
+                GateRetestArg::Off => commands::Retest::Off,
+                GateRetestArg::Warn => commands::Retest::Warn,
+                GateRetestArg::Fail => commands::Retest::Fail,
+            });
+            let format = match (json, format) {
+                (true, _) | (false, GateFormatArg::Json) => commands::GateFormat::Json,
+                (false, GateFormatArg::Text) => commands::GateFormat::Text,
+                (false, GateFormatArg::Markdown) => commands::GateFormat::Markdown,
             };
             let ok = commands::cmd_gate(&commands::GateArgs {
                 target: target.clone(),
@@ -635,7 +670,9 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                 env,
                 daemon_url,
                 fail_on,
-                json,
+                retest,
+                service_version,
+                format,
             })
             .await?;
             if !ok {
@@ -752,6 +789,18 @@ async fn dispatch_incident(daemon_url: Option<&str>, action: IncidentAction) -> 
             reference,
             json,
         } => commands::cmd_incident_show(&daemon, &lei, &reference, json).await,
+        IncidentAction::Link {
+            lei,
+            reference,
+            link,
+            json,
+        } => commands::cmd_incident_link(&daemon, &lei, &reference, &link, json).await,
+        IncidentAction::Unlink {
+            lei,
+            reference,
+            link,
+            json,
+        } => commands::cmd_incident_unlink(&daemon, &lei, &reference, &link, json).await,
     }
 }
 

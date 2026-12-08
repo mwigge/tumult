@@ -784,3 +784,18 @@ fn an_slo_check_that_did_not_pass_is_shown_by_its_output_and_exits_with_its_code
     assert!(!crate::already_shown(&unreadable));
     assert_eq!(tumult_cli::commands::exit_code_of(&missed), Some(4));
 }
+
+/// The summary of a run that did not complete, and of a game day that did
+/// not pass, says so already: a terminal gets no second line for either.
+#[test]
+fn a_run_that_did_not_complete_and_a_game_day_that_did_not_pass_are_shown_by_their_summary() {
+    let deviated: anyhow::Error =
+        tumult_cli::commands::NotCompleted(tumult_core::types::ExperimentStatus::Deviated).into();
+    let stopped: anyhow::Error = tumult_cli::commands::NotPassed(
+        "failed, stopped at experiment 2 (b.toon): the load did not start".into(),
+    )
+    .into();
+
+    assert!(crate::already_shown(&deviated));
+    assert!(crate::already_shown(&stopped));
+}

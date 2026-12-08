@@ -37,8 +37,8 @@ results hold no findings: a finding says whether a control is satisfied,
 and Tumult does not say that. Each statement of the catalog is the house
 reading of a paragraph, not the text of the law, and each row links its
 article and paragraph in the Official Journal. No export names a person.
-A link to a run or a record is relative to the daemon, such as
-`/api/experiments/{id}`.
+A link to a run, a record, an incident, an SLO or an import of the
+register is relative to the daemon, such as `/api/experiments/{id}`.
 
 ## Get the files
 
@@ -52,7 +52,7 @@ Each export is a route, a command and a link in Krönika.
 | OSCAL results | `GET /api/dora/export/results?lei=&profile=&env=&year=` | `tumult dora export results --lei <LEI>` |
 | Register of information | `GET /api/dora/export/roi?lei=` | `tumult dora export roi org.yaml` |
 
-In Krönika, open **Scores**, then **DORA and maturity**. The links are
+In Krönika, open **DORA** in the side bar. The links are
 under **Reporting readiness**, next to **Download B_06.01**. The results
 link is for the legal entity on show.
 
@@ -75,17 +75,17 @@ to every environment.
 ## The files of the registry
 
 The catalogue, the catalog and the profiles depend only on the registry
-version. These are the files of registry `2026.12.3`:
+version. These are the files of registry `2026.12.5`:
 
-- [tumult-dora-catalogue-2026.12.3.json](../downloads/dora/tumult-dora-catalogue-2026.12.3.json):
+- [tumult-dora-catalogue-2026.12.5.json](../downloads/dora/tumult-dora-catalogue-2026.12.5.json):
   the catalogue as Tumult JSON, with every row, its links to the law, the
   plan scenarios and the test types. Its schema is
   [dora-catalogue-1.schema.json](../schemas/dora-catalogue-1.schema.json).
-- [tumult-dora-catalog-2026.12.3.oscal.json](../downloads/dora/tumult-dora-catalog-2026.12.3.oscal.json):
+- [tumult-dora-catalog-2026.12.5.oscal.json](../downloads/dora/tumult-dora-catalog-2026.12.5.oscal.json):
   the OSCAL catalog, with a control per row, grouped by act and article.
-- [tumult-dora-profile-full-2026.12.3.oscal.json](../downloads/dora/tumult-dora-profile-full-2026.12.3.oscal.json):
+- [tumult-dora-profile-full-2026.12.5.oscal.json](../downloads/dora/tumult-dora-profile-full-2026.12.5.oscal.json):
   the rows of an entity under the full framework with no flags set.
-- [tumult-dora-profile-core-2026.12.3.oscal.json](../downloads/dora/tumult-dora-profile-core-2026.12.3.oscal.json):
+- [tumult-dora-profile-core-2026.12.5.oscal.json](../downloads/dora/tumult-dora-profile-core-2026.12.5.oscal.json):
   those rows of weight 3 or more.
 
 A daemon of the same registry version serves the same bytes. A new
@@ -96,21 +96,41 @@ keep the files in one folder.
 ## The OSCAL results
 
 The file is `tumult-dora-results-<LEI>-<day>.oscal.json`, for the day the
-view is scored at. It holds one result for the legal entity:
+view is scored at. A deployment that registers no legal entity gets
+`tumult-dora-results-<day>.oscal.json`. It holds one result for the legal
+entity:
 
 - an observation for each row and function, with the evidence status, the
   status the house expects and the value. A cell Tumult cannot see is
   kept, with the reason;
 - the run or record that sets each value, and a link to the article view
-  that lists the rest;
+  that lists the rest. A row of incidents, of SLOs or of the register cites
+  each incident, SLO or import of the register it reads;
 - a risk for each failed test, open until a later run of the same test
   passes.
 
-With `year`, the view keeps the evidence of that calendar year and is
-scored at its end, so every download gives the same file. Tumult writes
+With `year` of a past year, the view keeps the evidence of that calendar
+year and is scored at its end, so every download gives the same file. The
+running year is scored at the time of the download, as the view with no
+`year` is, so each download gives a new file. Tumult writes
 no OSCAL assessment plan, so `import-ap` points to a resource in the back
 matter. That resource names the catalog, and the profile when one holds
 exactly the rows of the result.
+
+Each piece of evidence the file cites links the route that shows it:
+
+| Evidence | Links |
+|---|---|
+| Run | `/api/experiments/{id}` |
+| Manual record | `/api/manual/experiments/{id}` and its `/audit/verify` |
+| Incident | `/api/incidents/{lei}/{reference}` |
+| SLO | `/api/slos/{id}` |
+| Import of the register of information | `/api/roi/imports?lei=` and `/api/roi/reconciliation?lei=` |
+
+The link to the article view repeats the `lei`, `profile`, `env` and
+`year` of the request. So the view it opens holds the same values as the
+file. The article view lists the same incidents, SLOs and imports, each
+with what it gives the cell.
 
 ## Props of Tumult
 
@@ -120,14 +140,14 @@ names do not change.
 | Object | Props |
 |---|---|
 | Catalog control | `weight`, `evidence-class`, `window-days`, `scope`, `scope-basis`, `profiles`, `micro`, `micro-periodic`, `flag`, `strength` |
-| Catalog part | `reading`, `selector`, `kinds`, `types`, `cited`, `feed`, `min`, `evidence`, `exercise-types`, `run-kinds`, `last-verified`, `micro-exempt` |
+| Catalog part | `reading`, `selector`, `kinds`, `types`, `cited`, `feed`, `min`, `fact`, `evidence`, `exercise-types`, `run-kinds`, `last-verified`, `micro-exempt` |
 | Act in the back matter | `celex` |
 | Result | `lei`, `profile`, `profile-flag`, `registry-version`, `params-hash`, `year`, `scoped` |
 | Function or service | `function-id`, `tier`, `registered`, `register-code`, `supports`, `observed` |
 | Activity | `requirement-id` |
 | Observation | `requirement-id`, `function-id`, `state`, `evidence-status`, `expected-status`, `value`, `streak-days` |
 | Relevant evidence | `value`, `age-days` |
-| Run or record | `evidence-id`, `source`, `kind`, `exercise-type`, `outcome`, `at` |
+| Run, record, incident, SLO or import | `evidence-id`, `source`, `kind`, `exercise-type`, `outcome`, `at` |
 | Risk | `function-id`, `evidence-id`, `failed-at`, `re-tests`, `closed-at` |
 
 ## Next

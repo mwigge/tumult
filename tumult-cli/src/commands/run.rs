@@ -156,7 +156,9 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
     // The values filled in must hold as well.
     validate_filled_in(&experiment)?;
     // Each SLO an objective names must be in a file of --slo.
-    let slos = read_slos(slo_files, &experiment)?;
+    let slos = read_slo_files(slo_files)?;
+    check_slos_named(&experiment, &slos)?;
+    notice_unnamed_slos(&slos, std::slice::from_ref(&experiment));
 
     if dry_run {
         print_dry_run(&experiment);
@@ -301,9 +303,8 @@ pub(super) fn validate_filled_in(experiment: &Experiment) -> Result<()> {
     Ok(())
 }
 
-/// Reads the SLO files `paths`, and checks that each SLO an objective of
-/// `experiment` names is in one of them, before any step runs.
-fn read_slos(paths: &[PathBuf], experiment: &Experiment) -> Result<Vec<SloDefinition>> {
+/// Reads the SLO files `paths` of `--slo`.
+pub(super) fn read_slo_files(paths: &[PathBuf]) -> Result<Vec<SloDefinition>> {
     let mut slos = Vec::with_capacity(paths.len());
     for path in paths {
         let text = std::fs::read_to_string(path)
@@ -312,9 +313,32 @@ fn read_slos(paths: &[PathBuf], experiment: &Experiment) -> Result<Vec<SloDefini
             .map_err(|e| anyhow::anyhow!("{} is not valid: {e}", path.display()))?;
         slos.push(slo);
     }
-    check_named(&experiment.nfr, &slos)
-        .map_err(|unknown| anyhow::anyhow!("{unknown}: give its file with --slo"))?;
     Ok(slos)
+}
+
+/// Checks that each SLO an objective of `experiment` names is one of
+/// `slos`, before any step runs.
+pub(super) fn check_slos_named(experiment: &Experiment, slos: &[SloDefinition]) -> Result<()> {
+    check_named(&experiment.nfr, slos)
+        .map_err(|unknown| anyhow::anyhow!("{unknown}: give its file with --slo"))
+}
+
+/// Says on stderr which SLO of `--slo` no objective of `experiments` names:
+/// the journal says nothing about such an SLO.
+pub(super) fn notice_unnamed_slos(slos: &[SloDefinition], experiments: &[Experiment]) {
+    for slo in slos {
+        let named = experiments
+            .iter()
+            .flat_map(|experiment| &experiment.nfr)
+            .any(|objective| objective.slo.as_deref() == Some(slo.id()));
+        if !named {
+            crate::errln!(
+                "notice: no objective names the SLO {} of --slo, so the journal says nothing \
+                 about it",
+                slo.id()
+            );
+        }
+    }
 }
 
 /// Makes the folder of the journal and every folder above it that is not

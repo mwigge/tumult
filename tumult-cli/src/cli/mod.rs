@@ -85,6 +85,26 @@ pub(crate) enum GateFailOn {
 }
 
 #[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum GateRetestArg {
+    /// An open re-test leaves the verdict alone
+    Off,
+    /// An open re-test makes the verdict at least `warn`
+    Warn,
+    /// An open re-test makes the verdict `fail`
+    Fail,
+}
+
+#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum GateFormatArg {
+    /// A short summary
+    Text,
+    /// The daemon's JSON answer
+    Json,
+    /// Markdown for the summary of a CI job
+    Markdown,
+}
+
+#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PerfFailOnArg {
     /// Exit 3 on a `regressed` verdict
     Regressed,
@@ -410,13 +430,17 @@ pub(crate) enum Commands {
     // `--help`; backticks would leak into the help text.
     #[allow(clippy::doc_markdown)]
     /// The DORA register of information: write the functions of an org
-    /// file as template B_06.01, or import the register an entity files
+    /// file as template B_06.01, import the register an entity files, or
+    /// reconcile it with the peers the functions reach
     Roi {
         #[command(subcommand)]
         action: RoiAction,
     },
-    /// Check an SLO against the events of a run, or propose SLIs from
-    /// the telemetry of the daemon
+    // `OpenSLO` is the name of a file format rendered verbatim in `--help`;
+    // backticks would leak into the help text.
+    #[allow(clippy::doc_markdown)]
+    /// Check an SLO against the events of a run, propose SLIs from the
+    /// telemetry of the daemon, or export and import OpenSLO
     Slo {
         #[command(subcommand)]
         action: SloAction,
@@ -454,7 +478,19 @@ pub(crate) enum Commands {
         /// Which verdicts make the command exit non-zero
         #[arg(long, value_enum, default_value_t = GateFailOn::Fail)]
         fail_on: GateFailOn,
-        /// Print the daemon's JSON answer instead of the summary
+        /// What an open re-test after a change does to the verdict (daemon
+        /// default `warn`)
+        #[arg(long, value_enum)]
+        retest: Option<GateRetestArg>,
+        /// A new service.version of the target: say whether it would ask
+        /// for a re-test
+        #[arg(long)]
+        service_version: Option<String>,
+        /// How to print the answer
+        #[arg(long, value_enum, default_value_t = GateFormatArg::Text, conflicts_with = "json")]
+        format: GateFormatArg,
+        /// Print the daemon's JSON answer instead of the summary (as
+        /// `--format json`)
         #[arg(long)]
         json: bool,
     },
@@ -540,7 +576,8 @@ pub(crate) enum Commands {
         action: ChangeAction,
     },
     /// Major ICT-related incidents in the daemon: import the reports an
-    /// entity sent to its authority, list and show them (`/api/incidents*`)
+    /// entity sent to its authority, list and show them, and change their
+    /// links (`/api/incidents*`)
     Incident {
         /// Daemon base URL (default: `TUMULT_DAEMON_URL`)
         #[arg(long, global = true)]

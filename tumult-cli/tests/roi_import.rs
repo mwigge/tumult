@@ -1,4 +1,5 @@
-//! `tumult roi import` against a real daemon API on loopback: the router
+//! `tumult roi import`, `remove` and `reconcile` against a real daemon API
+//! on loopback: the router
 //! of the daemon over a lake in a temp dir, with its single writer and a
 //! function register of one legal entity. The command runs as the real
 //! `tumult` binary.
@@ -158,7 +159,8 @@ fn ok(output: &Output) -> String {
 }
 
 /// A folder imports as one package, and the same folder again is a
-/// duplicate: it packs to the same bytes.
+/// duplicate: it packs to the same bytes. Sent again, it is the register
+/// in force again.
 #[test]
 fn a_package_folder_imports_once_and_again_is_a_duplicate() {
     let daemon = Daemon::start();
@@ -169,12 +171,13 @@ fn a_package_folder_imports_once_and_again_is_a_duplicate() {
     let again = ok(&daemon.tumult(&["roi", "import", folder]));
 
     let kept = daemon.kept();
-    assert_eq!(kept.len(), 1);
     let id = &kept[0];
+    assert_eq!(kept, [id.clone(), id.clone()]);
     assert_eq!(
         first,
         format!(
             "package.zip imported for {LEI} as {id}\n\
+             it is the register in force\n\
              scope IND, reference date 2026-12-31, module dora/4.0\n\
              rows: b_06.01 2, b_05.01 2, b_02.02 2, b_07.01 1\n\
              personal data removed from 3 rows\n\
@@ -183,10 +186,56 @@ fn a_package_folder_imports_once_and_again_is_a_duplicate() {
     );
     assert!(
         again.starts_with(&format!(
-            "package.zip was imported for {LEI} before, as {id}: nothing added\n"
+            "package.zip was imported for {LEI} before, as {id}: no row added, sent again now\n\
+             it is the register in force\n"
         )),
         "{again}"
     );
+}
+
+/// An import that is not in force says which one is. Removing an import
+/// says which register is in force after it.
+#[test]
+fn an_import_says_which_register_is_in_force_and_a_removed_one_says_what_is_left() {
+    let daemon = Daemon::start();
+    let folder = package_folder();
+    ok(&daemon.tumult(&["roi", "import", folder.to_str().expect("a UTF-8 path")]));
+    let table = folder.join("reports/b_06.01.csv");
+    let table = table.to_str().expect("a UTF-8 path");
+
+    let not_in_force = ok(&daemon.tumult(&["roi", "import", table, "--lei", LEI]));
+    let kept = daemon.kept();
+    let (package, loose) = (&kept[0], &kept[1]);
+    let removed = ok(&daemon.tumult(&["roi", "remove", package]));
+    let last = ok(&daemon.tumult(&["roi", "remove", loose]));
+    let unknown = daemon.tumult(&["roi", "remove", "no-such-import"]);
+
+    assert!(
+        not_in_force.starts_with(&format!(
+            "b_06.01.csv imported for {LEI} as {loose}\n\
+             not in force: import {package} (package.zip, reference date 2026-12-31) is the \
+             register in force\n"
+        )),
+        "{not_in_force}"
+    );
+    assert_eq!(
+        removed,
+        format!(
+            "removed import {package} of {LEI}\n\
+             the register in force is now import {loose} (b_06.01.csv, reference date -)\n"
+        )
+    );
+    assert_eq!(
+        last,
+        format!("removed import {loose} of {LEI}\nno register of {LEI} is imported now\n")
+    );
+    assert!(!unknown.status.success());
+    let said = stderr(&unknown);
+    assert!(
+        said.contains("no register of information was imported as no-such-import"),
+        "{said}"
+    );
+    assert!(daemon.kept().is_empty());
 }
 
 #[test]
@@ -206,6 +255,7 @@ fn a_table_file_imports_for_the_lei_it_is_given_and_prints_its_warnings() {
         output,
         format!(
             "b_06.01.csv imported for {LEI} as {id}\n\
+             it is the register in force\n\
              scope -, reference date -, module -\n\
              rows: b_06.01 1, b_05.01 0, b_02.02 0, b_07.01 0\n\
              warning: b_06.01.csv line 2: c0050 'eba_BT:x30' is not a criticality of the EBA list\n"
@@ -272,4 +322,89 @@ fn a_folder_with_a_symbolic_link_is_refused_before_anything_is_sent() {
         "{said}"
     );
     assert!(daemon.kept().is_empty());
+}
+
+// `tumult roi reconcile`: the register in force, set against the peers
+// the functions reach, as the daemon reconciles it.
+
+/// A span of `payments-api`, the service of `cif-0001` by its telemetry:
+/// its server span, or with `peer` a call to that peer, which sends no
+/// span of its own.
+fn payments_span(peer: Option<&str>) -> tumult_lake::SpanRow {
+    let now = i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("a clock after 1970")
+            .as_nanos(),
+    )
+    .expect("a time in range");
+    tumult_lake::SpanRow {
+        ts_ns: now - 60_000_000_000,
+        trace_id: "trace-payments".into(),
+        span_id: peer.map_or_else(|| "span-payments".into(), |p| format!("client-{p}")),
+        parent_span_id: peer.map(|_| "span-payments".into()),
+        span_name: "call".into(),
+        span_kind: if peer.is_some() { "Client" } else { "Server" }.into(),
+        duration_ns: 1_000_000,
+        status_code: "Ok".into(),
+        status_message: String::new(),
+        service_name: "payments-api".into(),
+        service_version: Some("1.0.0".into()),
+        experiment_id: None,
+        experiment_name: None,
+        outcome_status: None,
+        fault_type: None,
+        fault_subtype: None,
+        fault_severity: None,
+        blast_radius: None,
+        target_system: Some("payments".into()),
+        target_technology: Some("http".into()),
+        target_environment: Some("prod".into()),
+        plugin_name: None,
+        hypothesis_met: None,
+        recovery_time_s: None,
+        span_attrs: peer
+            .map(|p| vec![("peer.service".to_string(), p.to_string())])
+            .unwrap_or_default(),
+        resource_attrs: vec![("ict.entity.id".into(), "cif-0001".into())],
+        events: "[]".into(),
+    }
+}
+
+#[test]
+fn the_reconciliation_prints_each_peer_a_function_reaches_and_whether_the_register_covers_it() {
+    let daemon = Daemon::start();
+    let folder = package_folder();
+    ok(&daemon.tumult(&["roi", "import", folder.to_str().expect("a UTF-8 path")]));
+    let spans = vec![payments_span(None), payments_span(Some("payments-db"))];
+    daemon.write(move |w| w.insert_spans(&spans).map_err(|e| e.to_string()));
+
+    let answer: Value =
+        serde_json::from_str(&ok(&daemon.tumult(&["roi", "reconcile", "--json"]))).expect("JSON");
+    let text = ok(&daemon.tumult(&["roi", "reconcile", "--lei", LEI]));
+
+    let id = &daemon.kept()[0];
+    let peer = &answer["reconciliations"][0]["peers"][0];
+    assert_eq!(peer["peer"], "payments-db", "{answer}");
+    let risk = peer["risk_id"].as_str().expect("a risk id");
+    assert_eq!(
+        text,
+        format!(
+            "{LEI}: the register of 2026-12-31, import {id}\n\
+             \x20 payments-db: not in the register, risk {risk}; reached by cif-0001 (critical)\n\
+             1 of 1 peers not in the register\n"
+        )
+    );
+}
+
+#[test]
+fn with_no_register_imported_nothing_is_reconciled() {
+    let daemon = Daemon::start();
+
+    let text = ok(&daemon.tumult(&["roi", "reconcile"]));
+
+    assert_eq!(
+        text,
+        "no register of information is imported, so nothing is reconciled\n"
+    );
 }

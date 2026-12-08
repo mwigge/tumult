@@ -19,15 +19,16 @@
 use std::collections::BTreeMap;
 
 use tumult_core::compliance::{
-    applicable, required_by, requirement_id, EvidenceStrength, Feed, Requirement, Scenario,
-    Selector, ARTICLES, REQUIREMENTS,
+    applicable, required_by, requirement_id, EvidenceStrength, Feed, IncidentFact, Requirement,
+    Scenario, Selector, ARTICLES, REQUIREMENTS,
 };
 use tumult_core::types::{canonical_kind, discipline};
 
 use super::change::{self, Retest, RetestState};
+use super::incident;
 use super::model::{
-    day_of, format_day, Evidence, Function, IncidentFeed, Inputs, LoadFacts, Outcome, SloFeed,
-    Source,
+    day_of, format_day, Evidence, FeedRecord, FeedSource, Function, Incident, IncidentFeed, Inputs,
+    LoadFacts, Obligation, Outcome, Slo, SloFeed, Source,
 };
 use super::params::HouseParams;
 use super::status;
@@ -733,7 +734,10 @@ impl<'a> Ctx<'a> {
             Selector::Scenarios => self.scenario_rows(req, id, as_of_ns),
             Selector::Load => self.load_rows(req, id, as_of_ns),
             Selector::AfterChange { kinds } => self.after_change_rows(req, id, kinds, as_of_ns),
-            Selector::Telemetry | Selector::Topology | Selector::Feed(_) => Vec::new(),
+            Selector::Telemetry
+            | Selector::Topology
+            | Selector::Feed(_)
+            | Selector::Incident(_) => Vec::new(),
         };
         rows.sort_by(|a, b| {
             if better(a, b) {
@@ -773,7 +777,7 @@ impl<'a> Ctx<'a> {
             Selector::PlanExecuted => self.plan_executed(req, function, as_of_ns),
             Selector::Telemetry => self.telemetry(req, id, as_of_ns),
             Selector::Topology => self.topology(id, as_of_ns),
-            Selector::Feed(Feed::Incident) => self.incident_feed(req, id, as_of_ns),
+            Selector::Incident(fact) => self.incident_feed(req, fact, id, as_of_ns),
             Selector::Feed(Feed::Slo) => self.slo_feed(id),
             Selector::Feed(Feed::Register) => self.register_feed(req, as_of_ns),
             Selector::Scenarios => self.scenarios(req, id, as_of_ns),
@@ -1012,37 +1016,191 @@ impl<'a> Ctx<'a> {
         Cell::value(seen as f64 / services.len() as f64)
     }
 
-    fn incident_feed(&self, req: &Requirement, function: &str, as_of_ns: i64) -> Cell<'a> {
-        let IncidentFeed::Connected(incidents) = &self.inputs.incidents else {
-            return Cell::unknown("incident feed not connected");
+    /// Every record a feed row reads for a function: the incidents an
+    /// incident row asks its fact of, the active SLOs that serve the
+    /// function, or the import of the register of information in force.
+    /// The value of the cell comes from these records alone. Other rows
+    /// read none.
+    #[must_use]
+    pub fn feed_records(
+        &self,
+        req: &Requirement,
+        function: &Function,
+        as_of_ns: i64,
+    ) -> Vec<FeedRecord<'a>> {
+        let id = function.id.as_str();
+        match req.selector {
+            Selector::Incident(fact) => self.incident_records(req, fact, id, as_of_ns),
+            Selector::Feed(Feed::Slo) => self.slo_records(id, as_of_ns),
+            Selector::Feed(Feed::Register) => self.register_records(req, as_of_ns),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The incidents of the function in the window of the row that the
+    /// row asks `fact` of at `as_of_ns`, each with what it asks; `None`
+    /// while the incident feed is not connected.
+    fn asked(
+        &self,
+        req: &Requirement,
+        fact: IncidentFact,
+        function: &str,
+        as_of_ns: i64,
+    ) -> Option<Vec<(&'a Incident, &'a Obligation)>> {
+        let inputs: &'a Inputs = self.inputs;
+        let IncidentFeed::Connected(incidents) = &inputs.incidents else {
+            return None;
         };
-        let relevant: Vec<_> = incidents
+        let asked = incidents
             .iter()
             .filter(|i| i.functions.is_empty() || i.functions.iter().any(|f| f == function))
             .filter(|i| i.at_ns <= as_of_ns)
             .filter(|i| day_of(as_of_ns) - day_of(i.at_ns) <= i64::from(req.window_days))
+            .filter_map(|i| Some((i, i.obligation(fact)?)))
+            .filter(|(_, obligation)| obligation.asked(as_of_ns))
             .collect();
-        if relevant.is_empty() {
-            return Cell::no_events();
-        }
-        let satisfied = relevant
-            .iter()
-            .filter(|i| i.satisfied.iter().any(|id| id == req.id))
-            .count();
-        Cell::value(satisfied as f64 / relevant.len() as f64)
+        Some(asked)
     }
 
+    /// Each incident the row asks `fact` of: 1 when its reports show the
+    /// fact, else 0.
+    fn incident_records(
+        &self,
+        req: &Requirement,
+        fact: IncidentFact,
+        function: &str,
+        as_of_ns: i64,
+    ) -> Vec<FeedRecord<'a>> {
+        let asked = self
+            .asked(req, fact, function, as_of_ns)
+            .unwrap_or_default();
+        asked
+            .into_iter()
+            .map(|(incident, obligation)| {
+                let (outcome, v) = if obligation.met(as_of_ns) {
+                    ("met", 1.0)
+                } else {
+                    ("not met", 0.0)
+                };
+                FeedRecord {
+                    source: FeedSource::Incident,
+                    id: &incident.id,
+                    at_ns: incident.at_ns,
+                    age_days: day_of(as_of_ns) - day_of(incident.at_ns),
+                    outcome,
+                    v,
+                }
+            })
+            .collect()
+    }
+
+    /// The share of the incidents of the function in the window that show
+    /// `fact`, among those the row asks it of. How late a report was, or
+    /// that its time is not given, is said in the reason, never scored.
+    fn incident_feed(
+        &self,
+        req: &Requirement,
+        fact: IncidentFact,
+        function: &str,
+        as_of_ns: i64,
+    ) -> Cell<'a> {
+        let Some(asked) = self.asked(req, fact, function, as_of_ns) else {
+            return Cell::unknown("incident feed not connected");
+        };
+        if asked.is_empty() {
+            return Cell::no_events();
+        }
+        let met = asked.iter().filter(|(_, o)| o.met(as_of_ns)).count();
+        let late: Vec<String> = asked
+            .iter()
+            .filter_map(|(i, o)| {
+                incident::late(i, o, as_of_ns).or_else(|| incident::time_not_given(i, o, as_of_ns))
+            })
+            .collect();
+        Cell {
+            reason: (!late.is_empty()).then(|| late.join("; ")),
+            ..Cell::value(met as f64 / asked.len() as f64)
+        }
+    }
+
+    /// The house reading of the alert thresholds of Art. 10(2) and the
+    /// early warning of Art. 17(3)(a): an active SLO serves the function,
+    /// has a burn-rate alert, and counted events in its window. Whether
+    /// it met its target is pillar S, not this row.
     fn slo_feed(&self, function: &str) -> Cell<'a> {
-        let SloFeed::Connected { slos, .. } = &self.inputs.slos else {
+        let Some(serving) = self.serving(function) else {
             return Cell::unknown("SLO registry not connected");
         };
-        if slos
-            .iter()
-            .any(|slo| slo.function.as_deref() == Some(function))
-        {
-            return Cell::value(1.0);
+        if serving.is_empty() {
+            return Cell::zero("no active SLO serves the function");
         }
-        Cell::zero("no SLO declared for the function")
+        let alerting: Vec<&Slo> = serving.into_iter().filter(|slo| slo.alerting).collect();
+        if alerting.is_empty() {
+            return Cell::zero("no SLO of the function has a burn-rate alert");
+        }
+        if alerting.iter().all(|slo| slo.met.is_none()) {
+            return Cell::no_events();
+        }
+        Cell::value(1.0)
+    }
+
+    /// The active SLOs that serve the function; `None` while the SLO feed
+    /// is not connected.
+    fn serving(&self, function: &str) -> Option<Vec<&'a Slo>> {
+        let inputs: &'a Inputs = self.inputs;
+        let SloFeed::Connected { slos, .. } = &inputs.slos else {
+            return None;
+        };
+        let serving = slos
+            .iter()
+            .filter(|slo| self.slo_serves(slo, function))
+            .collect();
+        Some(serving)
+    }
+
+    /// Each SLO that serves the function: 1 when it has a burn-rate alert
+    /// and counted events in its window, else 0. An SLO is dated by the
+    /// as-of time, the end of the window it is judged over.
+    fn slo_records(&self, function: &str, as_of_ns: i64) -> Vec<FeedRecord<'a>> {
+        let serving = self.serving(function).unwrap_or_default();
+        serving
+            .into_iter()
+            .map(|slo| {
+                let (outcome, v) = match (slo.alerting, slo.met) {
+                    (false, _) => ("no alert", 0.0),
+                    (true, None) => ("no events", 0.0),
+                    (true, Some(_)) => ("alerting", 1.0),
+                };
+                FeedRecord {
+                    source: FeedSource::Slo,
+                    id: &slo.id,
+                    at_ns: as_of_ns,
+                    age_days: 0,
+                    outcome,
+                    v,
+                }
+            })
+            .collect()
+    }
+
+    /// The import of the register of information in force, when it was
+    /// made by `as_of_ns`, with the freshness the row gives it.
+    fn register_records(&self, req: &Requirement, as_of_ns: i64) -> Vec<FeedRecord<'a>> {
+        let inputs: &'a Inputs = self.inputs;
+        let facts = &inputs.facts;
+        let in_force = facts.register_reconciled_ns.filter(|at| *at <= as_of_ns);
+        let (Some(id), Some(at)) = (facts.register_import.as_deref(), in_force) else {
+            return Vec::new();
+        };
+        let age_days = day_of(as_of_ns) - day_of(at);
+        vec![FeedRecord {
+            source: FeedSource::Register,
+            id,
+            at_ns: at,
+            age_days,
+            outcome: "in force",
+            v: freshness(age_days, req.window_days, self.params),
+        }]
     }
 
     fn register_feed(&self, req: &Requirement, as_of_ns: i64) -> Cell<'a> {
@@ -1066,6 +1224,20 @@ impl<'a> Ctx<'a> {
             .services
             .iter()
             .filter(move |s| s.functions.iter().any(|f| f == function))
+    }
+
+    /// Whether `slo` serves `function`: it names the function, or it names
+    /// none and its service supports the function.
+    #[must_use]
+    pub fn slo_serves(&self, slo: &Slo, function: &str) -> bool {
+        if slo.function.as_deref() == Some(function) {
+            return true;
+        }
+        slo.function.is_none()
+            && slo
+                .service
+                .as_deref()
+                .is_some_and(|name| self.services_of(function).any(|s| s.name == name))
     }
 
     /// Whether the owner has declared a target, plan, schedule or policy
@@ -1105,6 +1277,7 @@ impl<'a> Ctx<'a> {
             | Selector::Telemetry
             | Selector::Topology
             | Selector::Feed(_)
+            | Selector::Incident(_)
             | Selector::Scenarios
             | Selector::AfterChange { .. } => false,
         }

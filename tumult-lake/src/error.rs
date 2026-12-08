@@ -80,12 +80,18 @@ pub enum Refusal {
     /// The approver asked for the run: segregation of duties.
     #[error("approver {approver} is the requester; self-approval is forbidden")]
     SelfApproval { approver: String },
+    /// The approver saved the draft of the SLO: segregation of duties.
+    #[error("{approver} saved this draft of the SLO {slo_id}; another approver activates it")]
+    SloSavedBy { approver: String, slo_id: String },
     /// The approver already decided on the run.
     #[error("approver {approver} already decided on run {run_id}")]
     AlreadyDecided { approver: String, run_id: String },
     /// The run does not wait for an approval.
     #[error("run not awaiting approval")]
     NotAwaitingApproval,
+    /// A retired SLO is saved again as a draft before it is activated.
+    #[error("the SLO {slo_id} is retired: save it again as a draft before it is activated")]
+    SloRetired { slo_id: String },
 }
 
 /// What kind of failure a [`StoreError`] is, so that a caller can act on

@@ -11,13 +11,18 @@
 //!
 //! [`status`] turns coverage into the evidence status of each requirement
 //! (designed, existing, operating). [`change`] says when a change of a
-//! service asks for a re-test of its function. Every tunable number lives
-//! in [`params::HouseParams`]: those are house choices, not regulation.
+//! service asks for a re-test of its function, and [`gate`] lists the
+//! re-tests still open for the risk list and the CI gate. [`incident`]
+//! reads the imported incidents for the incident rows and the loop
+//! closure. Every tunable number lives in [`params::HouseParams`]: those
+//! are house choices, not regulation.
 
 pub mod catalogue;
 pub mod change;
 pub mod coverage;
 pub mod export;
+pub mod gate;
+pub mod incident;
 pub mod loader;
 pub mod maturity;
 pub mod model;
@@ -30,6 +35,7 @@ pub mod register;
 pub mod report;
 pub mod roi;
 pub mod rollup;
+pub mod slo;
 pub mod status;
 pub mod test_types;
 #[cfg(test)]

@@ -443,3 +443,70 @@ async fn a_campaign_whose_second_experiment_fails_the_check_fails_before_the_fir
         "{error}"
     );
 }
+
+/// `PROBE_TOON` with an objective that names the SLO `orders-availability`.
+fn naming_the_orders_slo() -> String {
+    PROBE_TOON.replace(
+        "method[1]:",
+        "nfr[1]:\n  - id: errors\n    kind: error_rate\n    metric: during.error_rate\n    \
+         operator: lte\n    threshold: 0.5\n    slo: orders-availability\nmethod[1]:",
+    )
+}
+
+/// The orders SLO, saved in the lake with `status`.
+async fn save_orders_slo(fx: &Fixture, status: tumult_lake::SloStatus) {
+    write(fx, move |writer| {
+        let slo = tumult_core::slo::SloDefinition::from_yaml(
+            "id: orders-availability\nname: Orders answer\nservice: demo-app\nsli:\n  \
+             kind: availability\n  source: spans\nobjective:\n  target: 0.99\n  window_days: 28\n",
+        )
+        .map_err(|e| e.to_string())?;
+        writer
+            .save_slo(&slo, status, "alice", 1)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_campaign_whose_second_experiment_names_a_retired_slo_fails_before_the_first_starts() {
+    let fx = fixture().await;
+    save_orders_slo(&fx, tumult_lake::SloStatus::Retired).await;
+    let naming = naming_the_orders_slo();
+    seed_campaign(&fx, &[("probe one", PROBE_TOON), ("slo probe", &naming)]).await;
+
+    let enqueued = tumult_ingest::gamedays::advance_campaigns(&fx.db_path, &fx.ingest, &fx.runs)
+        .await
+        .unwrap();
+
+    assert_eq!(enqueued, 0);
+    assert!(children_of(&fx, "parent-1").is_empty(), "a step started");
+    let parent = Store::at(&fx.db_path)
+        .read_only()
+        .unwrap()
+        .run_get("parent-1")
+        .unwrap()
+        .unwrap();
+    assert_eq!(parent["state"], "failed");
+    assert_eq!(
+        parent["error"],
+        "experiment 'slo probe' (reg-step-1): objective errors names the SLO \
+         orders-availability, which is retired: save it again as a draft to use it in a run"
+    );
+}
+
+#[tokio::test]
+async fn a_campaign_whose_experiment_names_an_slo_in_use_starts() {
+    let fx = fixture().await;
+    save_orders_slo(&fx, tumult_lake::SloStatus::Active).await;
+    let naming = naming_the_orders_slo();
+    seed_campaign(&fx, &[("slo probe", &naming)]).await;
+
+    let enqueued = tumult_ingest::gamedays::advance_campaigns(&fx.db_path, &fx.ingest, &fx.runs)
+        .await
+        .unwrap();
+
+    assert_eq!(enqueued, 1);
+    assert_eq!(children_of(&fx, "parent-1").len(), 1);
+}

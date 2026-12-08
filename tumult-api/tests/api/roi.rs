@@ -329,6 +329,11 @@ async fn a_package_is_imported_and_listed_with_its_dates_and_counts() {
             "redacted_rows": 3,
             "skipped": ["b_01.01.csv"],
             "warnings": [],
+            "in_force": {
+                "import_id": import_id,
+                "file_name": "package.zip",
+                "ref_date": "2026-12-31",
+            },
         })
     );
     let imports = listed(&srv.base, "").await;
@@ -356,8 +361,10 @@ async fn a_package_is_imported_and_listed_with_its_dates_and_counts() {
         .is_empty());
 }
 
+/// The same package again keeps no row twice. It is listed again, under
+/// the id of the first import, with the time it was sent again.
 #[tokio::test]
-async fn the_same_package_again_is_a_duplicate_and_adds_nothing() {
+async fn the_same_package_again_is_a_duplicate_listed_again_under_the_first_id() {
     let srv = registered().await;
     let (_, first) = import(&srv.base, "name=package.zip", package_zip()).await;
 
@@ -366,7 +373,21 @@ async fn the_same_package_again_is_a_duplicate_and_adds_nothing() {
     assert_eq!(status, 200, "{again}");
     assert_eq!(again["outcome"], "duplicate");
     assert_eq!(again["import_id"], first["import_id"]);
-    assert_eq!(listed(&srv.base, "").await.len(), 1);
+    assert_eq!(again["in_force"]["import_id"], first["import_id"]);
+    assert_eq!(again["in_force"]["file_name"], "again.zip");
+    let imports = listed(&srv.base, "").await;
+    let sent: Vec<(&Value, &Value)> = imports
+        .iter()
+        .map(|kept| (&kept["import_id"], &kept["file_name"]))
+        .collect();
+    assert_eq!(
+        sent,
+        [
+            (&first["import_id"], &json!("package.zip")),
+            (&first["import_id"], &json!("again.zip")),
+        ]
+    );
+    assert_eq!(imports[1]["rows"], imports[0]["rows"]);
 }
 
 #[tokio::test]
@@ -489,4 +510,138 @@ async fn an_operator_imports_a_viewer_lists_and_a_scoped_principal_does_neither(
     assert_eq!(body["imports"].as_array().unwrap().len(), 1);
     let (status, _) = get_auth(&srv.base, IMPORTS, &scoped).await;
     assert_eq!(status, 403);
+}
+
+/// An admin adds a legal entity to the org file. An import for it is taken
+/// at once, before the daemon writes the new register to the lake at its
+/// next reload.
+#[tokio::test]
+async fn a_legal_entity_added_to_the_org_file_takes_an_import_at_once() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let srv = server_on(&dir, ORG).await;
+    let added = ORG
+        .replace(
+            "legal_entities:\n",
+            &format!(
+                "legal_entities:\n  - lei: {OTHER_LEI}\n    name: Demo Pay\n    profile: full\n"
+            ),
+        )
+        .replace("    tier: ", &format!("    lei: {LEI}\n    tier: "));
+    let posted = reqwest::Client::new()
+        .post(format!("{}/api/org", srv.base))
+        .body(added)
+        .send()
+        .await
+        .unwrap();
+    let status = posted.status().as_u16();
+    assert_eq!(status, 200, "{}", posted.text().await.unwrap());
+
+    let (status, answer) = import(
+        &srv.base,
+        &format!("name=b_06.01.csv&lei={OTHER_LEI}"),
+        fixture_table("b_06.01.csv"),
+    )
+    .await;
+
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer["outcome"], "created");
+    assert_eq!(answer["lei"], OTHER_LEI);
+}
+
+/// The DORA view names each function by the `roi_code` that the export
+/// writes in `c0010`, not by the code the lake numbers it with.
+#[tokio::test]
+async fn the_dora_view_names_each_function_by_the_code_the_export_writes() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let org = ORG
+        .replace("roi_code: F1", "roi_code: F9")
+        .replace("roi_code: F2", "roi_code: F12");
+    let srv = server_on(&dir, &org).await;
+    let declared = tumult_compliance::dora::register::parse(&org).unwrap();
+    let at = now_ns();
+    exec_write(&srv, move |w| {
+        w.sync_ict_register(&declared.ict, at)
+            .map_err(|e| e.to_string())
+    })
+    .await;
+
+    let (status, doc) = get(&srv.base, &format!("/api/dora?lei={LEI}")).await;
+    let (exported, _, csv) = download(&srv.base, PATH, None).await;
+
+    assert_eq!(status, 200, "{doc}");
+    assert_eq!(exported, 200, "{csv}");
+    let named: Vec<(&Value, &Value)> = doc["functions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| (&f["entity_id"], &f["roi_code"]))
+        .collect();
+    assert_eq!(
+        named,
+        [
+            (&json!("cif-0042"), &json!("F9")),
+            (&json!("cif-0043"), &json!("F12")),
+        ]
+    );
+    let written: Vec<&str> = csv
+        .lines()
+        .skip(1)
+        .filter_map(|row| row.split(',').next())
+        .collect();
+    assert_eq!(written, ["F9", "F12"]);
+}
+
+/// DELETE `path` with a bearer token when one is given: the status and
+/// the JSON answer.
+async fn remove_as(base: &str, path: &str, token: Option<&str>) -> (u16, Value) {
+    let mut request = reqwest::Client::new().delete(format!("{base}{path}"));
+    if let Some(token) = token {
+        request = request.bearer_auth(token);
+    }
+    let resp = request.send().await.unwrap();
+    let status = resp.status().as_u16();
+    let text = resp.text().await.unwrap();
+    (
+        status,
+        serde_json::from_str(&text).unwrap_or(Value::String(text)),
+    )
+}
+
+/// An Operator removes an import. A Viewer and a principal with
+/// environment scopes may not, and an id the lake does not keep is a 404.
+#[tokio::test]
+async fn an_operator_removes_an_import_and_a_viewer_or_a_scoped_principal_does_not() {
+    let srv = registered().await;
+    let (_, answer) = import(&srv.base, "name=p.zip", package_zip()).await;
+    let import_id = answer["import_id"].as_str().unwrap().to_string();
+    let operator = add_scoped_token(&srv, "olga", "operator", &[]).await;
+    let viewer = add_scoped_token(&srv, "vicky", "viewer", &[]).await;
+    let scoped = add_scoped_token(&srv, "sam", "admin", &["demo"]).await;
+    let path = format!("{IMPORTS}/{import_id}");
+
+    let (as_viewer, _) = remove_as(&srv.base, &path, Some(&viewer)).await;
+    let (as_scoped, _) = remove_as(&srv.base, &path, Some(&scoped)).await;
+    let (unknown, missing) = remove_as(
+        &srv.base,
+        &format!("{IMPORTS}/no-such-import"),
+        Some(&operator),
+    )
+    .await;
+    let (as_operator, removed) = remove_as(&srv.base, &path, Some(&operator)).await;
+
+    assert_eq!(as_viewer, 403);
+    assert_eq!(as_scoped, 403);
+    assert_eq!(unknown, 404, "{missing}");
+    assert_eq!(
+        missing["error"],
+        "no register of information was imported as no-such-import"
+    );
+    assert_eq!(as_operator, 200, "{removed}");
+    assert_eq!(
+        removed,
+        json!({ "import_id": import_id, "lei": LEI, "in_force": null })
+    );
+    let (status, body) = get_auth(&srv.base, IMPORTS, &viewer).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["imports"], json!([]));
 }

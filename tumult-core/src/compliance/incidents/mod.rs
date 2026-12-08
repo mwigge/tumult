@@ -6,7 +6,10 @@
 //! competent authority, keyed by the field numbers of the incident
 //! template of ITS (EU) 2025/302. Field 1.1 of a report gives its stage and
 //! field 2.1 the reference of the incident, the same in every report. A
-//! file with no incident says the entity had none in the period.
+//! report gives the time it was sent (`submitted_at`) or, when its source
+//! gives no time of its own, the latest time it was sent by
+//! (`submitted_by`). A file with no incident says the entity had none in
+//! the period.
 //!
 //! ```json
 //! {
@@ -89,8 +92,16 @@ pub struct Incident {
 pub struct Report {
     /// The stage, from field 1.1.
     pub stage: Stage,
-    /// When the report was sent, in nanoseconds since the Unix epoch.
+    /// When the report was sent, in nanoseconds since the Unix epoch: the
+    /// time its file gives, or the latest time it was sent by when the
+    /// file gives no time of its own ([`Report::time_given`]).
     pub submitted_at_ns: i64,
+    /// Whether the file gives the time the report was sent (`submitted_at`)
+    /// or only the latest time it was sent by (`submitted_by`): a report to
+    /// Finansinspektionen gives only its day, and a CSSF file one time for
+    /// all its sections. A report is never called late by a time its file
+    /// does not give.
+    pub time_given: bool,
     /// The fields of the template the report holds.
     pub fields: Fields,
     /// What the entity did, with times: the records of activities of
@@ -189,6 +200,37 @@ pub fn parse(text: &str) -> Result<IncidentFile, IncidentFileError> {
     parse::parse(text)
 }
 
+impl IncidentFile {
+    /// Check that no report is sent after `now_ns` by a time its file
+    /// gives: a report is sent before it is imported. A time a report was
+    /// sent by may be later, such as the end of the day of a report to
+    /// Finansinspektionen sent today.
+    ///
+    /// # Errors
+    /// Returns where the first report sent after `now_ns` is, and when it
+    /// is sent.
+    pub fn check_sent_before(&self, now_ns: i64) -> Result<(), IncidentFileError> {
+        for (i, incident) in self.incidents.iter().enumerate() {
+            let late = incident
+                .reports
+                .iter()
+                .position(|report| report.time_given && report.submitted_at_ns > now_ns);
+            let Some(r) = late else {
+                continue;
+            };
+            return Err(parse::error(
+                format!("incidents[{i}].reports[{r}].submitted_at"),
+                format!(
+                    "is {}, after the time now ({}): give the time the report was sent",
+                    values::time_text(incident.reports[r].submitted_at_ns),
+                    values::time_text(now_ns)
+                ),
+            ));
+        }
+        Ok(())
+    }
+}
+
 impl Stage {
     /// Every stage, from the lowest rank to the highest.
     pub const ALL: [Self; 4] = [
@@ -257,6 +299,17 @@ impl LinkKind {
     #[must_use]
     pub fn parse(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|kind| kind.as_str() == name)
+    }
+
+    /// Check a target of a link of this kind as a file names it: a
+    /// function is an `ict.entity.id`, any other target a name that is not
+    /// empty. Whether the register holds the function is for the caller,
+    /// which reads the register.
+    ///
+    /// # Errors
+    /// Returns why the target is refused.
+    pub fn check_target(self, target: &str) -> Result<(), String> {
+        parse::check_target(self, target)
     }
 
     /// The key of the list of the kind in the `tumult` block of a file.
@@ -375,15 +428,22 @@ impl Fields {
 
 impl Report {
     /// The report as a JSON object: its stage, time, fields and records.
-    /// The keys are in order, so the text is the same in every build.
+    /// The time is `submitted_at` when the file gives it, else
+    /// `submitted_by`, as a file writes it. The keys are in order, so the
+    /// text is the same in every build.
     #[must_use]
     pub fn to_json(&self) -> Value {
         let mut map = Map::new();
         map.insert("fields".into(), self.fields.to_json());
         map.insert("records".into(), records_to_json(&self.records));
         map.insert("stage".into(), Value::from(self.stage.as_str()));
+        let sent = if self.time_given {
+            "submitted_at"
+        } else {
+            "submitted_by"
+        };
         map.insert(
-            "submitted_at".into(),
+            sent.into(),
             Value::from(values::time_text(self.submitted_at_ns)),
         );
         Value::Object(map)

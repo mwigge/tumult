@@ -77,6 +77,10 @@
 //! * `GET /api/slo/suggest?service=&range=`: the SLIs the entry spans or
 //!   the request histogram of each service propose, each as an SLO to
 //!   review, in the environments of the principal. Nothing is stored.
+//! * `GET /api/slos`, `GET /api/slos/{id}`: the SLOs of the lake with how
+//!   each stands over its window. `POST /api/slo/check` (Viewer) checks an
+//!   SLO, `POST /api/slos` (Operator) saves it as a draft, and
+//!   `POST /api/slos/{id}/activate` and `/retire` (Approver) decide on it.
 //! * `GET /api/starmap?range=&env=&focus=&depth=&kinds=&budget=&include=` —
 //!   the Star Map: organisation, ICT entities, systems, components,
 //!   services, workloads and the evidence against them as one graph,
@@ -180,8 +184,12 @@
 //! * `POST /api/roi/imports?name=&lei=`: the register of information an
 //!   entity files, as an EBA report package (zip) or one table file, at
 //!   most 64 MiB, read with guards and kept on the single writer; the same
-//!   file again is a `duplicate` (Operator). `GET /api/roi/imports?lei=`
-//!   lists the imports with their ids, dates and counts (Viewer). No
+//!   file again is a `duplicate`, and the answer names the register in
+//!   force (Operator). `GET /api/roi/imports?lei=` lists the imports with
+//!   their ids, dates and counts (Viewer). `DELETE /api/roi/imports/{id}`
+//!   removes an import (Operator). `GET /api/roi/reconciliation?lei=` sets
+//!   the register in force of each legal entity against the external
+//!   peers its functions reach, with the cover of each peer (Viewer). No
 //!   environment scopes (the `handlers::roi` module).
 //! * `GET /api/dora/export/catalog`, `/oscal?profile=core|full`,
 //!   `/results?lei=&profile=&env=&year=` and `/roi?lei=`: every DORA
@@ -289,7 +297,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::extract::DefaultBodyLimit;
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::Router;
 
 use handlers::entities::{entities, entity_history, purge_entities};
@@ -661,6 +669,14 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/topology", get(topology))
         .route("/api/topology/suggest", get(handlers::topology::suggest))
         .route("/api/slo/suggest", get(handlers::slo::suggest))
+        .route(
+            "/api/slos",
+            get(handlers::slos::list).post(handlers::slos::save),
+        )
+        .route("/api/slo/check", post(handlers::slos::check))
+        .route("/api/slos/{id}", get(handlers::slos::detail))
+        .route("/api/slos/{id}/activate", post(handlers::slos::activate))
+        .route("/api/slos/{id}/retire", post(handlers::slos::retire))
         .route("/api/starmap", get(handlers::starmap::starmap))
         .route("/api/ask", post(ask::ask))
         .route("/api/scores/tree", get(scores_tree))
@@ -694,6 +710,11 @@ pub fn router(state: ApiState) -> Router {
             get(handlers::roi::imports)
                 .post(handlers::roi::import)
                 .layer(DefaultBodyLimit::max(handlers::roi::IMPORT_MAX_BYTES)),
+        )
+        .route("/api/roi/imports/{id}", delete(handlers::roi::remove))
+        .route(
+            "/api/roi/reconciliation",
+            get(handlers::roi::reconciliation),
         )
         .route(
             "/api/dora/export/catalog",

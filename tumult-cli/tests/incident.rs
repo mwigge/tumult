@@ -242,6 +242,73 @@ fn an_import_prints_what_it_did_with_each_incident_and_again_says_duplicate() {
 }
 
 #[test]
+fn link_and_unlink_change_the_links_of_a_kept_incident_and_say_what_they_did() {
+    let daemon = Daemon::start();
+    std::fs::write(daemon.path("incidents.json"), TUMULT_FILE).expect("a file");
+    let not_kept = "not kept: 1.8 (personal or security data that Tumult does not store)";
+    let unmatched = "warning: test 'db-failover' matches no run or manual record yet: a test \
+                     link names an experiment by its title, and the incident closes once a \
+                     run of that title passes";
+
+    let imported = ok(&daemon.tumult(&[
+        "incident",
+        "import",
+        "incidents.json",
+        "--format",
+        "tumult",
+        "--link",
+        "test=db-failover",
+    ]));
+    let again = ok(&daemon.tumult(&["incident", "link", LEI, "INC-1", "test=db-failover"]));
+    let function = ok(&daemon.tumult(&["incident", "link", LEI, "INC-1", "function=cif-0001"]));
+    let shown = ok(&daemon.tumult(&["incident", "show", LEI, "INC-1"]));
+    let unlinked = ok(&daemon.tumult(&["incident", "unlink", LEI, "INC-1", "test=db-failover"]));
+    let gone = ok(&daemon.tumult(&["incident", "unlink", LEI, "INC-1", "test=db-failover"]));
+    let unknown = daemon.tumult(&["incident", "link", LEI, "INC-1", "function=cif-9999"]);
+    let shapeless = daemon.tumult(&["incident", "link", LEI, "INC-1", "cif-0001"]);
+    let after = ok(&daemon.tumult(&["incident", "show", LEI, "INC-1"]));
+
+    assert_eq!(
+        imported,
+        format!("{LEI} INC-1: created\n{not_kept}\n{unmatched}\n")
+    );
+    assert_eq!(
+        again,
+        format!("{LEI} INC-1: test=db-failover linked already\n{unmatched}\n")
+    );
+    assert_eq!(function, format!("{LEI} INC-1: function=cif-0001 linked\n"));
+    assert!(
+        shown.contains("links: test db-failover, function cif-0001\n"),
+        "{shown}"
+    );
+    assert_eq!(
+        unlinked,
+        format!("{LEI} INC-1: test=db-failover unlinked\n")
+    );
+    assert_eq!(
+        gone,
+        format!("{LEI} INC-1: test=db-failover was not linked\n")
+    );
+    assert_eq!(unknown.status.code(), Some(1), "{}", stdout(&unknown));
+    assert!(
+        stderr(&unknown).contains(
+            "function 'cif-9999' is not in the register of the legal entity \
+             529900T8BM49AURSDO55: link one of its functions (cif-0001)"
+        ),
+        "{}",
+        stderr(&unknown)
+    );
+    assert_eq!(shapeless.status.code(), Some(1), "{}", stdout(&shapeless));
+    assert!(
+        stderr(&shapeless)
+            .contains("link 'cif-0001' is not KIND=TARGET, such as function=cif-0001"),
+        "{}",
+        stderr(&shapeless)
+    );
+    assert!(after.contains("links: function cif-0001\n"), "{after}");
+}
+
+#[test]
 fn a_file_with_no_incident_prints_its_period() {
     let daemon = Daemon::start();
     let none = format!(

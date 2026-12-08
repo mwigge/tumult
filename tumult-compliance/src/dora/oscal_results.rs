@@ -26,13 +26,19 @@
 //!   that is unknown or has no events is kept, with the reason.
 //! - **Relevant evidence.** The run or manual record that sets the value of
 //!   the cell, and the article view of Tumult, which lists every piece of
-//!   evidence behind the cell.
+//!   evidence behind the cell. A row of incidents, of SLOs or of the
+//!   register of information reads no run: it cites each incident, SLO or
+//!   import of the register it reads, with what that gives the cell. The
+//!   link to the article view repeats the view the request asked for: its
+//!   legal entity, profile, environment and year.
 //! - **Risks.** Each failed test of a function is a risk: open until a
 //!   later run of the same test passes, then closed. It points to the
 //!   observation of the function on remediation and re-tests (Art. 24(5)).
 //! - **The back matter.** Each run and record the document cites, with
 //!   links to the API: the journal of a run, a manual record and the check
-//!   of its audit chain. And the basis of the assessment.
+//!   of its audit chain, an incident, an SLO, and the imports of the
+//!   register with the reconciliation of the one in force. And the basis
+//!   of the assessment.
 //!
 //! OSCAL wants the assessment plan that results follow in `import-ap`.
 //! Tumult writes no plan: a plan imports a system security plan, which
@@ -46,7 +52,8 @@
 //! document has the UUID v5 of that name in
 //! [`super::oscal_catalog::namespace`]: `activity/<row>`,
 //! `function/<lei>/<id>`, `service/<lei>/<name>`, `evidence/<source>/<id>`,
-//! `tool/tumult` and `platform/tumult`. A statement of the view (a task, an
+//! `evidence/incident/<lei>/<reference>`, `tool/tumult` and
+//! `platform/tumult`. A statement of the view (a task, an
 //! observation, a risk, the basis, the result, the document) has the UUID
 //! v5 of its own compact JSON with the nil UUID in its place. So the same
 //! view gives the same document, byte for byte.
@@ -66,6 +73,7 @@
 //! | observation | `requirement-id`, `function-id`, `state`, `evidence-status`, `expected-status`, `value`, `streak-days` |
 //! | relevant evidence | `value`, `age-days` |
 //! | run or record | `evidence-id`, `source`, `kind`, `exercise-type`, `outcome`, `at` |
+//! | incident, SLO or import | `evidence-id`, `source`, `at` |
 //! | risk | `function-id`, `evidence-id`, `failed-at`, `re-tests`, `closed-at` |
 
 use std::collections::BTreeMap;
@@ -77,7 +85,9 @@ use uuid::Uuid;
 
 use super::coverage::{CellState, Matrix, MatrixCell, MatrixRow, Scored};
 use super::loader::Loaded;
-use super::model::{day_of, format_day, Evidence, Function, Service, Source, DAY_NS};
+use super::model::{
+    day_of, format_day, Evidence, FeedRecord, FeedSource, Function, Service, Source, DAY_NS,
+};
 use super::oscal_catalog::{self, document_uuid, namespace, ExportError, ProfileKind};
 use super::report::{cell_state, SCOPE_NOTE};
 use super::status;
@@ -118,6 +128,8 @@ const COMPONENT: &str = "component";
 /// The assessment results of a DORA view: the view of one legal entity as
 /// [`super::report::dora`] serves it, from `loaded` and its `matrix`.
 /// `year` is the year the view keeps its evidence to, when it is one.
+/// `env` is the environment the request narrowed the view to, when it
+/// named one: each link to the article view repeats it.
 ///
 /// # Errors
 ///
@@ -126,11 +138,13 @@ pub fn assessment_results(
     loaded: &Loaded,
     matrix: &Matrix<'_>,
     year: Option<Year>,
+    env: Option<&str>,
 ) -> Result<AssessmentResultsDocument, ExportError> {
     let view = View {
         loaded,
         matrix,
         year,
+        env,
     };
     let mut cited = Cited::default();
     let mut tasks = Vec::new();
@@ -166,7 +180,9 @@ pub fn assessment_results(
             }),
             results: vec![result],
             back_matter: Some(BackMatter {
-                resources: std::iter::once(basis).chain(cited.resources()).collect(),
+                resources: std::iter::once(basis)
+                    .chain(cited.resources(view.lei()))
+                    .collect(),
             }),
         },
     };
@@ -282,20 +298,40 @@ fn activity(row: &MatrixRow<'_>) -> Activity {
     }
 }
 
-/// The runs and records the document cites, by source and id.
+/// The runs, records, incidents, SLOs and imports of the register the
+/// document cites, by source and id.
 #[derive(Default)]
-struct Cited<'a>(BTreeMap<(&'static str, &'a str), &'a Evidence>);
+struct Cited<'a> {
+    tests: BTreeMap<(&'static str, &'a str), &'a Evidence>,
+    records: BTreeMap<(&'static str, &'a str), FeedRecord<'a>>,
+}
 
 impl<'a> Cited<'a> {
     /// Cite a run or a record; the UUID of its resource.
     fn cite(&mut self, evidence: &'a Evidence) -> Uuid {
-        self.0
+        self.tests
             .insert((evidence.source.as_str(), evidence.id.as_str()), evidence);
         evidence_uuid(evidence)
     }
 
-    fn resources(&self) -> impl Iterator<Item = Resource> + '_ {
-        self.0.values().map(|evidence| evidence_resource(evidence))
+    /// Cite an incident, an SLO or an import of the register of the legal
+    /// entity `lei`; the UUID of its resource.
+    fn cite_record(&mut self, record: FeedRecord<'a>, lei: &str) -> Uuid {
+        self.records
+            .insert((record.source.as_str(), record.id), record);
+        record_uuid(&record, lei)
+    }
+
+    fn resources<'s>(&'s self, lei: &'s str) -> impl Iterator<Item = Resource> + 's {
+        let tests = self
+            .tests
+            .values()
+            .map(|evidence| evidence_resource(evidence));
+        let records = self
+            .records
+            .values()
+            .map(move |record| record_resource(record, lei));
+        tests.chain(records)
     }
 }
 
@@ -372,11 +408,76 @@ fn evidence_resource(evidence: &Evidence) -> Resource {
     }
 }
 
+/// The UUID of an incident, an SLO or an import of the register. An
+/// incident is named by its legal entity and its reference.
+fn record_uuid(record: &FeedRecord<'_>, lei: &str) -> Uuid {
+    let source = record.source.as_str();
+    match record.source {
+        FeedSource::Incident => named(&format!("evidence/{source}/{lei}/{}", record.id)),
+        FeedSource::Slo | FeedSource::Register => {
+            named(&format!("evidence/{source}/{}", record.id))
+        }
+    }
+}
+
+/// The routes that show an incident, an SLO or an import of the register
+/// of the legal entity `lei`.
+fn record_links(record: &FeedRecord<'_>, lei: &str) -> Vec<Rlink> {
+    let id = encoded(record.id);
+    let lei = encoded(lei);
+    match record.source {
+        FeedSource::Incident => vec![rlink(format!("/api/incidents/{lei}/{id}"))],
+        FeedSource::Slo => vec![rlink(format!("/api/slos/{id}"))],
+        FeedSource::Register => vec![
+            rlink(format!("/api/roi/imports?lei={lei}")),
+            rlink(format!("/api/roi/reconciliation?lei={lei}")),
+        ],
+    }
+}
+
+/// An incident, an SLO or an import of the register in the back matter,
+/// with its links to the API.
+fn record_resource(record: &FeedRecord<'_>, lei: &str) -> Resource {
+    let on = day(record.at_ns);
+    let (title, description) = match record.source {
+        FeedSource::Incident => (
+            format!("Incident {} of {on}", record.id),
+            "The incident as its imported reports give it, with each version and its links.",
+        ),
+        FeedSource::Slo => (
+            format!("SLO {}", record.id),
+            "The SLO with its days, its alerts and its versions.",
+        ),
+        FeedSource::Register => (
+            format!(
+                "Import {} of the register of information on {on}",
+                record.id
+            ),
+            "The imports of the register of information of the legal entity, and the \
+             reconciliation of the register in force with the peers Tumult sees.",
+        ),
+    };
+    let props = vec![
+        Property::tumult("evidence-id", record.id),
+        Property::tumult("source", record.source.as_str()),
+        Property::tumult("at", date_time(record.at_ns)),
+    ];
+    Resource {
+        uuid: record_uuid(record, lei),
+        title,
+        description: Some(description.to_owned()),
+        props: kept(props),
+        document_ids: Vec::new(),
+        rlinks: record_links(record, lei),
+    }
+}
+
 /// The DORA view the results are built from.
 struct View<'v, 'a> {
     loaded: &'v Loaded,
     matrix: &'v Matrix<'a>,
     year: Option<Year>,
+    env: Option<&'v str>,
 }
 
 impl<'v, 'a> View<'v, 'a> {
@@ -472,6 +573,12 @@ impl<'v, 'a> View<'v, 'a> {
             .iter()
             .map(|best| best_evidence(best, cited))
             .collect();
+        let records = self.matrix.ctx.feed_records(req, function, self.as_of());
+        evidence.extend(
+            records
+                .into_iter()
+                .map(|record| record_evidence(record, self.lei(), cited)),
+        );
         evidence.push(self.article_view(req, function));
         let mut subjects = vec![SubjectReference {
             subject_uuid: self.function_uuid(function),
@@ -515,7 +622,8 @@ impl<'v, 'a> View<'v, 'a> {
     }
 
     /// The article view of Tumult for one function: every piece of
-    /// evidence behind a cell, with the same entity, profile and year.
+    /// evidence behind a cell, with the same entity, profile, environment
+    /// and year.
     fn article_view(&self, req: &Requirement, function: &Function) -> RelevantEvidence {
         let mut query = vec![
             ("lei", self.lei().to_owned()),
@@ -524,6 +632,9 @@ impl<'v, 'a> View<'v, 'a> {
         if self.loaded.profile_overridden {
             let profile = self.loaded.inputs.entity.profile.as_str();
             query.push(("profile", profile.to_owned()));
+        }
+        if let Some(env) = self.env {
+            query.push(("env", env.to_owned()));
         }
         if let Some(year) = self.year {
             query.push(("year", year.number().to_string()));
@@ -763,6 +874,33 @@ fn best_evidence<'a>(best: &Scored<'a>, cited: &mut Cited<'a>) -> RelevantEviden
         props: vec![
             Property::tumult("value", share(best.v)),
             Property::tumult("age-days", best.age_days.to_string()),
+        ],
+    }
+}
+
+/// An incident, an SLO or an import of the register a feed row reads for
+/// a cell, and what it gives the cell.
+fn record_evidence<'a>(
+    record: FeedRecord<'a>,
+    lei: &str,
+    cited: &mut Cited<'a>,
+) -> RelevantEvidence {
+    let uuid = cited.cite_record(record, lei);
+    let on = day(record.at_ns);
+    let what = match record.source {
+        FeedSource::Incident => format!("An incident this cell reads: {} of {on}", record.id),
+        FeedSource::Slo => format!("An SLO this cell reads: {}", record.id),
+        FeedSource::Register => format!(
+            "The import of the register of information this cell reads: {} of {on}",
+            record.id
+        ),
+    };
+    RelevantEvidence {
+        href: Some(format!("#{uuid}")),
+        description: format!("{what}, {}.", record.outcome),
+        props: vec![
+            Property::tumult("value", share(record.v)),
+            Property::tumult("age-days", record.age_days.to_string()),
         ],
     }
 }

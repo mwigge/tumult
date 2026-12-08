@@ -119,7 +119,7 @@ The new standby copies the primary when it starts.
 ## make demo-check
 
 The smoke test of the demo. It starts the stack, waits for health, runs
-the sweep, the DR examples and the demo GameDay, and checks four
+the sweep, the DR examples and the demo GameDay, and checks five
 things. It exits with a code other than 0 on any failure.
 
 1. **Each journal is as expected**: `scripts/check-proof-journals.py`
@@ -146,7 +146,18 @@ things. It exits with a code other than 0 on any failure.
      the restore, for `cif-0001`, the function `demo/kronika/org.yaml`
      binds `demo-postgres` to.
 3. **Telemetry arrived**: the collector counts accepted spans on `:18888`.
-4. **The Star Map holds**: on the same Krönika demo, it checks the Star
+4. **The demo incident is read back**: the seed of the Krönika demo
+   imports `kronika/incidents/demo-incident.json`, a made-up incident of
+   the demo entity, through `POST /api/incidents/import`. Its days count
+   back from the day of the seed. `scripts/incident-check.py` then asks
+   the daemon:
+   - `GET /api/incidents` lists `DEMO-INC-1` with its three reports and
+     its links to `cif-0001`, `api-worker` and the api-worker freeze test,
+     and the incident feed is connected;
+   - the incident is closed, as the seed ran the linked test after it, and
+     its intermediate report reads as late;
+   - `GET /api/dora` lists the incident feed as connected.
+5. **The Star Map holds**: on the same Krönika demo, it checks the Star
    Map, and then removes the demo. The Krönika demo has entity events
    on, and the collector sends it the host the demo runs on. So the map
    must show that host as `live`, with `demo-app` on it. The collector

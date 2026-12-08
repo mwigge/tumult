@@ -56,19 +56,32 @@ the same error. The check looks at:
   there.
 - For a script step: that its script is in its plugin folder, and that each
   argument name can be a variable name.
+- That the run has every [SLO](slis-and-slos.md#which-runs-take-an-slo) an
+  objective names. Each way to run gets its SLOs in one place:
+
+| Way to run | Its SLOs |
+|---|---|
+| `tumult run`, `tumult gameday run` | The files of `--slo` |
+| MCP `tumult_run_experiment`, `tumult_gameday_run` | The files of `slo_paths` |
+| A daemon run or a daemon GameDay | The SLOs the lake keeps, a draft or active. Validate, the dry run and `POST /api/runs` check them too, and say when an SLO is retired |
+| MCP autopilot playbooks | None |
 
 | Way to run | When it checks | Where the error goes |
 |---|---|---|
 | `tumult validate`, `tumult run`, `tumult run --dry-run` | Before the first step | The terminal, exit code `1` |
 | `tumult gameday run` | Every experiment, before the first one starts | The terminal, with the file of the experiment |
 | MCP `tumult_validate`, `tumult_run_experiment`, `tumult_gameday_run` and autopilot playbooks | Before the first step | The error of the tool |
-| A daemon run from Kronika or the API, and a scheduled run | When the run starts, before any step | The run: state `failed`, the error, and `execution_failed` in its audit trail |
+| A daemon run from Krönika or the API, and a scheduled run | When the run starts, before any step | The run: state `failed`, the error, and `execution_failed` in its audit trail |
 | A daemon GameDay | Every experiment, before the first one starts | The GameDay run, in the same way |
 
 So a GameDay with one bad experiment runs nothing, and its error names that
-experiment. The daemon checks with the plugins it finds when the run
-starts. A schedule stored while its plugin was there fails at its next fire
-when the plugin is gone, and the error is on the run of that fire.
+experiment. An experiment that fails while a GameDay of the CLI or MCP runs,
+such as one whose load does not start, stops the GameDay. The GameDay then
+fails whatever its score, names each experiment it skipped and why, and an
+article mapped only to a skipped experiment is not met. The daemon checks
+with the plugins it finds when the run starts. A schedule stored while its
+plugin was there fails at its next fire when the plugin is gone, and the
+error is on the run of that fire.
 
 ## How a run ends
 
@@ -139,21 +152,51 @@ Read these with care:
 
 ## Where the data goes
 
+This is a run from the command line. The other ways to start a run are in
+[How a run starts](how-a-run-starts.md).
+
 ```mermaid
 flowchart TD
-    accTitle: Where the data of a run goes
-    accDescr: The run writes a journal file. The CLI imports the journal into the lake, itself or through the daemon. With an OTLP endpoint set, the spans, metrics and logs of the run go to tumultd or to a collector.
-    run[Run] --> file[Journal file]
-    file --> lake[(Lake)]
-    run -.->|OTEL_EXPORTER_OTLP_ENDPOINT| otlp[tumultd or a collector]
+    accTitle: A run from the command line
+    accDescr: A person, cron, a CI job or the Krönika seed starts tumult run or tumult gameday run. The check of tumult validate comes first, and a dry run stops after it. A run that would store into a lake that another process holds, with no TUMULT_DAEMON_URL, stops before any step. Then the engine runs and writes the journal file. With TUMULT_DAEMON_URL, tumultd stores the run rows. Without it, or when no daemon answers, the CLI writes them itself. With --no-ingest or --baseline-mode only, no rows are written. Spans, metrics and logs go out only with OTEL_EXPORTER_OTLP_ENDPOINT.
+    who["A person, cron, a CI job<br/>or the Krönika seed"] --> cmd["tumult run<br/>tumult gameday run"]
+    cmd --> check{"The check of<br/>tumult validate"}
+    check -->|fails| bad["Exit 1. Nothing runs"]
+    check -->|"tumult run --dry-run"| plan["Prints the plan. Nothing runs"]
+    check -->|passes| held{"Would it store into a lake<br/>that another process holds,<br/>with no TUMULT_DAEMON_URL?"}
+    held -->|yes| refused["Refused before any step"]
+    held -->|no| engine["Engine: steps, load,<br/>recovery, rollbacks"]
+    engine --> file["Journal file"]
+    file --> store{"Store the run"}
+    store -->|"TUMULT_DAEMON_URL"| daemon["tumultd takes it:<br/>POST /api/import/journal"]
+    store -->|"no daemon URL,<br/>or no daemon answers"| self["The CLI writes the lake"]
+    store -->|"--no-ingest or<br/>--baseline-mode only"| none["No lake rows"]
+    daemon --> lake[("Lake: the run rows")]
+    self --> lake
+    engine -.->|"OTEL_EXPORTER_OTLP_ENDPOINT"| otlp["tumultd or a collector:<br/>spans, metrics, logs"]
 ```
+
+| Start | Journal file | Lake rows |
+|---|---|---|
+| `tumult run` | `journal.toon` | The run rows |
+| `tumult gameday run` | Next to the GameDay file, with `.journal.toon` in place of `.toon` | The run rows of each experiment. The GameDay journal itself is not stored. |
+| `--no-ingest`, or `tumult run --baseline-mode only` | Yes | None |
+| `tumult run --dry-run` | None | None |
+
+The run rows are what one run writes in one go: a row in `experiments`,
+and its rows in `activity_results`, `load_results`, `probe_samples`,
+`nfr_verdicts`, `run_slo_impacts` and the graph.
 
 - The CLI writes `journal.toon` (`--journal-path` sets another name and
   makes its folders), then imports it into the lake. `--no-ingest` skips
   the import. A journal that is there is replaced only with `--force`.
 - With `TUMULT_DAEMON_URL` set, the daemon does the import. Without it, the
   CLI opens the lake file itself (`TUMULT_LAKE_PATH`, by default
-  `~/.tumult/lake.duckdb`).
+  `~/.tumult/lake.duckdb`). When no daemon answers at all, the CLI writes
+  the lake itself. When the daemon refuses the journal, the run is not
+  stored and the command ends with an error.
+- With `TUMULT_CLICKHOUSE_URL` set, the run goes to ClickHouse instead.
+  ClickHouse is deprecated.
 - Only one process can write a lake. It holds a lock on the file next to
   the lake, `lake.duckdb.lock`, and a running daemon holds it all the time.
   A run that would import into a lake that another process writes stops
@@ -162,9 +205,7 @@ flowchart TD
 - Spans, metrics and logs go out only when `OTEL_EXPORTER_OTLP_ENDPOINT` is
   set. See [observability setup](observability-setup.md).
 
-The imported runs are in the tables `experiments`, `activity_results`,
-`load_results`, `probe_samples` and `nfr_verdicts`. For example, the failed
-steps of each run:
+For example, the failed steps of each run:
 
 ```sql
 SELECT e.title, a.name, a.phase, a.error

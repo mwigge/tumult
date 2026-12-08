@@ -337,6 +337,85 @@ fn the_option_submitted_at_takes_the_place_of_the_reporting_day() {
     );
 }
 
+/// When each report of `adapted` was sent, as the file of
+/// `tumult.incidents/v1` writes it: `submitted_at` when the file of the
+/// authority gives the time, else `submitted_by`.
+fn sent(adapted: &Adapted) -> Vec<(Stage, String)> {
+    adapted.file.incidents[0]
+        .reports
+        .iter()
+        .map(|report| {
+            let json = report.to_json();
+            let key = ["submitted_at", "submitted_by"]
+                .into_iter()
+                .find(|key| json.get(key).is_some())
+                .unwrap_or("none");
+            (report.stage, format!("{key} {}", json[key]))
+        })
+        .collect()
+}
+
+#[test]
+fn a_fi_report_gives_only_its_day_so_it_was_sent_by_the_end_of_it_unless_the_option_says() {
+    let day_only = fi(&fixture("fi-se-v2/initial.json"));
+    let options = Options {
+        submitted_at_ns: Some(time("2026-03-02T12:30:00Z")),
+        ..Options::default()
+    };
+    let timed = adapt(fi_se_v2, &fixture("fi-se-v2/initial.json"), &options);
+
+    assert_eq!(
+        sent(&day_only),
+        [(
+            Stage::Initial,
+            r#"submitted_by "2026-03-02T23:59:59Z""#.into()
+        )]
+    );
+    assert!(day_only
+        .document
+        .contains(r#""submitted_by": "2026-03-02T23:59:59Z""#));
+    assert_eq!(
+        sent(&timed),
+        [(
+            Stage::Initial,
+            r#"submitted_at "2026-03-02T12:30:00Z""#.into()
+        )]
+    );
+}
+
+#[test]
+fn a_cssf_section_before_the_last_of_its_file_has_no_time_of_its_own() {
+    let at = r#"submitted_at "2026-03-30T14:12:05Z""#.to_string();
+    let by = r#"submitted_by "2026-03-30T14:12:05Z""#.to_string();
+    let mut reclassified = fixture("cssf-dictir-v1/all-sections.json");
+    reclassified["payload"]["initialNotification"]["incidentReclassifiedAsMinor"] = json!(true);
+
+    assert_eq!(
+        sent(&cssf(&fixture("cssf-dictir-v1/all-sections.json"))),
+        [
+            (Stage::Initial, by.clone()),
+            (Stage::Intermediate, by.clone()),
+            (Stage::Final, at.clone()),
+        ]
+    );
+    assert_eq!(
+        sent(&cssf(&reclassified)),
+        [
+            (Stage::Initial, by.clone()),
+            (Stage::Intermediate, by),
+            (Stage::Final, at.clone()),
+            (Stage::Reclassified, at.clone()),
+        ],
+        "a reclassification is as new as the last section"
+    );
+    let final_only = adapt(
+        cssf_dictir_v1,
+        &fixture("cssf-dictir-v1/final-only.json"),
+        &naming(LEI, "INC-2026-042"),
+    );
+    assert_eq!(sent(&final_only), [(Stage::Final, at)]);
+}
+
 #[test]
 fn a_fi_file_without_a_reporting_day_is_refused() {
     let mut source = fixture("fi-se-v2/initial.json");

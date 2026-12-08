@@ -18,6 +18,7 @@
 mod queue;
 mod reconcile;
 mod recovery_plan;
+mod slos;
 #[cfg(test)]
 mod tests;
 mod worker;
@@ -36,6 +37,7 @@ pub use queue::{
     RunRequest, StopError,
 };
 pub use reconcile::reconcile_orphans;
+pub use slos::{slos_for_run, SlosRefused};
 
 struct Shared {
     db_path: PathBuf,

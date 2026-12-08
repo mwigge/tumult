@@ -1992,6 +1992,15 @@ CREATE TABLE IF NOT EXISTS roi_assessments (
     redacted BOOLEAN NOT NULL
 );
 
+-- tumult-lake/migrations/V33__incident_submission_time.sql
+-- The reports of step 30 keep whether their file gives the time each was
+-- sent. A report to Finansinspektionen gives only its day, and a CSSF file
+-- gives one time for all its sections, so such a report keeps the latest
+-- time it was sent by, and false here. A report is never called late by a
+-- time its file does not give. A version stored before this step reads as
+-- given, as it did. Like the DDL of step 26, the statement is IF NOT EXISTS.
+ALTER TABLE incident_versions ADD COLUMN IF NOT EXISTS submitted_at_given BOOLEAN DEFAULT TRUE;
+
 -- tumult-lake/src/sql/analytics.rs:EXPERIMENT_EXISTS
 SELECT count(*) FROM experiments WHERE experiment_id = ?;
 
@@ -2317,9 +2326,10 @@ WHERE lei = ? AND incident_ref = ? AND stage = ? AND content_sha256 = ?;
 -- tumult-lake/src/sql/incidents.rs:INSERT_VERSION
 INSERT INTO incident_versions (
     lei, incident_ref, authority_ref, stage, submitted_at_ns, content_sha256,
-    fields_json, records_json, source, import_id, recorded_at_ns
+    fields_json, records_json, source, import_id, recorded_at_ns,
+    submitted_at_given
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- tumult-lake/src/sql/incidents.rs:LINK_KEPT
 SELECT count(*) > 0 FROM incident_links
@@ -2360,7 +2370,8 @@ SELECT
     records_json,
     source,
     import_id,
-    recorded_at_ns
+    recorded_at_ns,
+    coalesce(submitted_at_given, TRUE) AS submitted_at_given
 FROM incident_versions
 WHERE lei = ?
 ORDER BY incident_ref, submitted_at_ns, recorded_at_ns, rowid;
@@ -2578,6 +2589,57 @@ INSERT INTO roi_imports (
     service_link_rows, assessment_rows, warnings_json
 )
 VALUES (?, ?, ?, CAST(? AS DATE), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- tumult-lake/src/sql/roi.rs:INSERT_SENT_AGAIN
+INSERT INTO roi_imports (
+    import_id, lei, scope, ref_date, module, file_name, file_sha256,
+    imported_by, imported_at_ns, function_rows, provider_rows,
+    service_link_rows, assessment_rows, warnings_json
+)
+SELECT
+    import_id,
+    lei,
+    scope,
+    ref_date,
+    module,
+    ? AS file_name,
+    file_sha256,
+    ? AS imported_by,
+    ? AS imported_at_ns,
+    function_rows,
+    provider_rows,
+    service_link_rows,
+    assessment_rows,
+    warnings_json
+FROM roi_imports
+WHERE import_id = ?
+ORDER BY imported_at_ns, rowid
+LIMIT 1;
+
+-- tumult-lake/src/sql/roi.rs:IMPORT_LEI
+SELECT lei FROM roi_imports
+WHERE import_id = ?
+LIMIT 1;
+
+-- tumult-lake/src/sql/roi.rs:DELETE_IMPORT
+DELETE FROM roi_imports
+WHERE import_id = ?;
+
+-- tumult-lake/src/sql/roi.rs:DELETE_FUNCTIONS
+DELETE FROM roi_functions
+WHERE import_id = ?;
+
+-- tumult-lake/src/sql/roi.rs:DELETE_PROVIDERS
+DELETE FROM roi_providers
+WHERE import_id = ?;
+
+-- tumult-lake/src/sql/roi.rs:DELETE_SERVICE_LINKS
+DELETE FROM roi_service_links
+WHERE import_id = ?;
+
+-- tumult-lake/src/sql/roi.rs:DELETE_ASSESSMENTS
+DELETE FROM roi_assessments
+WHERE import_id = ?;
 
 -- tumult-lake/src/sql/roi.rs:INSERT_FUNCTION
 INSERT INTO roi_functions (
@@ -2890,6 +2952,9 @@ INSERT INTO run_slo_impacts (experiment_id, slo_id, bad_events, budget_burned, d
 
 -- tumult-lake/src/sql/slo.rs:INSERT_DAY
 INSERT INTO slo_daily (slo_id, slo_version, as_of, environment, good, valid, computed_at_ns) SELECT CAST($1 AS VARCHAR), CAST($2 AS BIGINT), DATE '1970-01-01' + CAST($3 AS INTEGER), CAST($4 AS VARCHAR), CAST($5 AS BIGINT), CAST($6 AS BIGINT), CAST($7 AS BIGINT) WHERE NOT EXISTS (SELECT 1 FROM slo_daily WHERE slo_id = CAST($1 AS VARCHAR) AND slo_version = CAST($2 AS BIGINT) AND as_of = DATE '1970-01-01' + CAST($3 AS INTEGER) AND environment IS NOT DISTINCT FROM CAST($4 AS VARCHAR));
+
+-- tumult-lake/src/sql/slo.rs:RAISE_DAY
+UPDATE slo_daily SET good = CAST($5 AS BIGINT), valid = CAST($6 AS BIGINT), computed_at_ns = CAST($7 AS BIGINT) WHERE slo_id = CAST($1 AS VARCHAR) AND slo_version = CAST($2 AS BIGINT) AND as_of = DATE '1970-01-01' + CAST($3 AS INTEGER) AND environment IS NOT DISTINCT FROM CAST($4 AS VARCHAR) AND valid < CAST($6 AS BIGINT);
 
 -- tumult-lake/src/sql/slo.rs:DAYS
 SELECT CAST(datediff('day', DATE '1970-01-01', as_of) AS BIGINT) AS day_no, good, valid FROM slo_daily WHERE slo_id = CAST($1 AS VARCHAR) AND slo_version = CAST($2 AS BIGINT) AND environment IS NOT DISTINCT FROM CAST($3 AS VARCHAR) AND as_of BETWEEN DATE '1970-01-01' + CAST($4 AS INTEGER) AND DATE '1970-01-01' + CAST($5 AS INTEGER) ORDER BY as_of;

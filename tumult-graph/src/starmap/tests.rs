@@ -2545,6 +2545,97 @@ fn a_scoped_caller_counts_only_functions_it_reaches_through_services_and_calls_i
     );
 }
 
+/// Peer name to the ids of the functions that reach it.
+fn reach_of(rows: &[(&str, &[&str])]) -> BTreeMap<String, std::collections::BTreeSet<String>> {
+    rows.iter()
+        .map(|(peer, ids)| {
+            let ids = ids.iter().map(|id| (*id).to_string()).collect();
+            ((*peer).to_string(), ids)
+        })
+        .collect()
+}
+
+/// The register of information covers every ICT service, so the
+/// reconciliation reads each function of the register that reaches a
+/// peer, whatever its tier, by the id the register gives it. An entity
+/// only the telemetry names is not a function of the register, and a
+/// declared dependency is not a call.
+#[test]
+fn each_register_function_of_any_tier_is_listed_by_the_peers_it_reaches() {
+    let inputs = concentrated();
+
+    let reached = functions_by_peer(&inputs, None);
+
+    assert_eq!(
+        reached,
+        reach_of(&[
+            ("cache", &["cif-0004"]),
+            (
+                "payments-db",
+                &["cif-0001", "cif-0002", "cif-0003", "cif-0004"]
+            ),
+        ])
+    );
+}
+
+/// A peer and a function keep the names the telemetry and the register
+/// give them, not the ids of their nodes.
+#[test]
+fn a_peer_reached_keeps_its_name_and_a_function_its_register_id() {
+    let inputs = StarInputs {
+        services: vec![svc("gateway"), svc_ent("billing", "CIF-0008")],
+        peers: vec![
+            peer("gateway", "Vendor/API", 1),
+            peer("billing", "Vendor/API", 1),
+        ],
+        functions: vec![
+            function("cif-0007", "other", None, &["gateway"]),
+            function("CIF-0008", "important", None, &[]),
+        ],
+        ..StarInputs::default()
+    };
+
+    let reached = functions_by_peer(&inputs, None);
+
+    assert_eq!(
+        reached,
+        reach_of(&[("Vendor/API", &["CIF-0008", "cif-0007"])])
+    );
+}
+
+#[test]
+fn a_scoped_caller_reaches_only_peers_through_services_and_calls_it_may_see() {
+    let production = |row: ServiceRow| ServiceRow {
+        environment: Some("production".to_string()),
+        ..row
+    };
+    let inputs = StarInputs {
+        services: vec![svc("orders"), production(svc("billing"))],
+        peers: vec![
+            peer("orders", "payments-db", 1),
+            PeerRow {
+                environment: Some("production".to_string()),
+                ..peer("billing", "ledger-db", 1)
+            },
+        ],
+        functions: vec![
+            function("cif-0001", "other", None, &["orders"]),
+            function("cif-0002", "critical", None, &["billing"]),
+        ],
+        ..StarInputs::default()
+    };
+    let demo = ["demo".to_string()];
+
+    assert_eq!(
+        functions_by_peer(&inputs, Some(&demo)),
+        reach_of(&[("payments-db", &["cif-0001"])])
+    );
+    assert_eq!(
+        functions_by_peer(&inputs, None),
+        reach_of(&[("ledger-db", &["cif-0002"]), ("payments-db", &["cif-0001"])])
+    );
+}
+
 // Possibly the same: two nodes that may be one thing under two names,
 // listed for a person to review.
 

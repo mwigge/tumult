@@ -6,14 +6,17 @@
 //! a span of kind `Server` or `Consumer`; on a day when the service sent
 //! neither, its root spans stand in for them. The operation of a span is
 //! its `http.route`, else its name. A day is stored once for each version
-//! of an SLO and environment: a later count of the same day changes
-//! nothing, so the window of an SLO adds up days that never move.
+//! of an SLO and environment. A later count of the same day takes its place
+//! only when it holds more valid events: telemetry that came late enters
+//! the SLO, and a day never loses the events it counted when its spans are
+//! gone.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use duckdb::types::Value;
 use duckdb::{params, params_from_iter, Connection};
-use tumult_core::slo::{EventCounts, EventSource, HistogramPoint, SloDefinition};
+use tumult_core::slo::{EventCounts, EventSource, HistogramPoint, SloDefinition, WINDOW_DAYS_MAX};
 
 use crate::error::StoreError;
 use crate::sql;
@@ -22,6 +25,19 @@ use crate::{Reader, StoredSlo, Writer};
 
 /// Nanoseconds in a day.
 const DAY_NS: i64 = 86_400 * 1_000_000_000;
+
+/// A day is counted this long after it ends, so the spans that exporters
+/// still held at midnight are in.
+pub const DAY_SETTLE: Duration = Duration::from_secs(600);
+
+/// The last UTC day, as days since the Unix epoch, that is complete at
+/// `now_ns`: it ended at least [`DAY_SETTLE`] ago. A day counted before then
+/// would be kept without the spans that came late.
+#[must_use]
+pub fn last_complete_day(now_ns: i64) -> i64 {
+    let settle_ns = i64::try_from(DAY_SETTLE.as_nanos()).unwrap_or(i64::MAX);
+    now_ns.saturating_sub(settle_ns).div_euclid(DAY_NS) - 1
+}
 
 /// The events of one UTC day of an SLO.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,9 +101,10 @@ fn day_of(owner: &str, day: i64, good: i64, valid: i64) -> Result<SloDay, StoreE
 }
 
 impl Writer {
-    /// Keep each day of `days` for `key` that the lake does not hold yet,
-    /// counted at `computed_at_ns`, and return how many it kept. A day the
-    /// lake holds keeps its counts.
+    /// Keep each day of `days` for `key`, counted at `computed_at_ns`, and
+    /// return how many days it wrote: a day the lake does not hold yet, or
+    /// holds with fewer valid events. A day the lake holds with as many
+    /// valid events or more keeps its counts.
     ///
     /// # Errors
     /// Returns an error if a count is too large to keep or a statement
@@ -100,18 +117,23 @@ impl Writer {
     ) -> Result<usize, StoreError> {
         let owner = key.owner();
         with_tx(&self.conn, || {
-            let mut stmt = self.conn.prepare(sql::slo::INSERT_DAY)?;
+            let mut raise = self.conn.prepare(sql::slo::RAISE_DAY)?;
+            let mut insert = self.conn.prepare(sql::slo::INSERT_DAY)?;
             let mut written = 0;
             for day in days {
-                written += stmt.execute(params![
+                let good = kept(&owner, day.counts.good())?;
+                let valid = kept(&owner, day.counts.valid())?;
+                let row = params![
                     key.slo_id,
                     key.version,
                     day.day,
                     key.environment,
-                    kept(&owner, day.counts.good())?,
-                    kept(&owner, day.counts.valid())?,
+                    good,
+                    valid,
                     computed_at_ns,
-                ])?;
+                ];
+                written += raise.execute(row)?;
+                written += insert.execute(row)?;
             }
             Ok(written)
         })
@@ -146,16 +168,27 @@ impl Reader {
 
     /// Count the events of `slo` on each day from `from_day` to `to_day`,
     /// both in, from the telemetry of its service: one entry for each day,
-    /// a day without events as none of none.
+    /// a day without events as none of none. At most the days of the
+    /// longest window ([`WINDOW_DAYS_MAX`]) are counted in one call.
     ///
     /// # Errors
-    /// Returns an error if the telemetry cannot be read.
+    /// Returns an error if the days are more than the longest window, or
+    /// the telemetry cannot be read.
     pub fn count_slo_days(
         &self,
         slo: &SloDefinition,
         from_day: i64,
         to_day: i64,
     ) -> Result<Vec<SloDay>, StoreError> {
+        let asked = to_day.saturating_sub(from_day).saturating_add(1);
+        if asked > i64::from(WINDOW_DAYS_MAX) {
+            return Err(refused(
+                &format!("SLO {}", slo.id()),
+                &format!(
+                    "{asked} days are more than the {WINDOW_DAYS_MAX} days of the longest window"
+                ),
+            ));
+        }
         let mut days: BTreeMap<i64, EventCounts> = (from_day..=to_day)
             .map(|day| (day, EventCounts::default()))
             .collect();

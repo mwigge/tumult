@@ -2,6 +2,8 @@
 //! workloads and the evidence against them, assembled per request from
 //! rows the caller already has. Pure: no I/O, nothing persisted.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 mod build;
 mod cluster;
 mod concentration;
@@ -17,6 +19,8 @@ mod overlay;
 mod prune;
 mod rollup;
 mod same;
+#[cfg(test)]
+mod slo_tests;
 mod spine;
 #[cfg(test)]
 mod tests;
@@ -24,7 +28,7 @@ mod tests;
 pub use input::{
     ArticleRow, CallRow, CoverFrom, CoverRow, DefinitionRow, DependsRow, DeploymentRow,
     ExperimentRow, FunctionRow, GapRow, HostRow, OrgUnitRow, PeerRow, PostureRow, RiskRow,
-    RiskSubject, RunRow, ServiceHostRow, ServiceRow, StarInputs, StarQuery, SuppressionRow,
+    RiskSubject, RunRow, ServiceHostRow, ServiceRow, SloRow, StarInputs, StarQuery, SuppressionRow,
     SystemRow, WorkloadRow, DEFAULT_BUDGET, DEFAULT_DEPTH, MAX_BUDGET, MAX_DEPTH,
 };
 pub use model::{
@@ -118,6 +122,40 @@ pub fn assemble(inputs: &StarInputs, query: &StarQuery) -> StarMap {
         clusters,
         possibly_same,
     }
+}
+
+/// The external peers that the functions of the register reach, by the
+/// name of the peer, each with the ids of the functions that reach it.
+/// Every function of `inputs.functions` counts, whatever its tier, by the
+/// rule of the `dora` block of an ext node: at most four calls from a
+/// service that implements it. `scope` hides what it hides on the map.
+#[must_use]
+pub fn functions_by_peer(
+    inputs: &StarInputs,
+    scope: Option<&[String]>,
+) -> BTreeMap<String, BTreeSet<String>> {
+    let mut builder = build::Builder::new(inputs, scope, false);
+    builder.build();
+    let mut graph = builder.graph;
+    prune::apply_scope(&mut graph, scope);
+    let ids: BTreeMap<String, &str> = inputs
+        .functions
+        .iter()
+        .map(|f| (build::ent_id(&f.id), f.id.as_str()))
+        .collect();
+    let starts: BTreeSet<String> = ids.keys().cloned().collect();
+    concentration::reach(&graph, &starts)
+        .into_iter()
+        .filter_map(|(peer, entities)| {
+            let name = graph.nodes.get(&peer)?.label.clone();
+            let functions = entities
+                .iter()
+                .filter_map(|entity| ids.get(entity))
+                .map(|id| (*id).to_owned())
+                .collect();
+            Some((name, functions))
+        })
+        .collect()
 }
 
 fn count_children(graph: &mut graph::Graph) {

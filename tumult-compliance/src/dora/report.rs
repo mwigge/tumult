@@ -31,7 +31,9 @@ use super::loader::{
     self, LoadError, Loaded, Request, PROOF_DAYS_NOTE, PROOF_SOURCE, SNAPSHOT_SOURCE,
 };
 use super::maturity::{self, Maturity, Pillar, Scope, CONFORMANCE_LABELS};
-use super::model::{day_of, days_from_civil, end_of_day, format_day, Function, Source, Workload};
+use super::model::{
+    day_of, days_from_civil, end_of_day, format_day, FeedRecord, Function, Source, Workload,
+};
 use super::params::{HouseParams, PillarWeights};
 use super::rollup::{self, Cap, CapRule, Kind, NodeScore, ROOT_ID};
 use super::status::{self, RowStatus, Standing, Status, StatusReport};
@@ -357,6 +359,25 @@ fn evidence_json(scored: &Scored<'_>) -> Value {
     })
 }
 
+/// A record a feed row reads, in the shape of an evidence row. It has no
+/// kind, experiment or factors of a test.
+fn record_json(record: &FeedRecord<'_>) -> Value {
+    json!({
+        "evidence_id": record.id,
+        "source": record.source.as_str(),
+        "kind": null,
+        "exercise_type": null,
+        "experiment": null,
+        "at_ns": record.at_ns,
+        "age_days": record.age_days,
+        "outcome": record.outcome,
+        "phi": null,
+        "o": null,
+        "s": null,
+        "v": share(record.v),
+    })
+}
+
 pub(crate) fn cell_state(state: CellState) -> &'static str {
     match state {
         CellState::Unknown => "unknown",
@@ -410,8 +431,9 @@ fn row_coverage(matrix: &Matrix<'_>, row: &MatrixRow<'_>) -> Option<f64> {
     (den > 0.0).then(|| num / den)
 }
 
-/// One requirement row. `detail` adds every evidence row to each cell and
-/// narrows the cells to one function when `only` names it.
+/// One requirement row. `detail` adds every evidence row to each cell,
+/// with each incident, SLO or import a feed row reads, and narrows the
+/// cells to one function when `only` names it.
 fn requirement_json(
     matrix: &Matrix<'_>,
     row: &MatrixRow<'_>,
@@ -424,10 +446,14 @@ fn requirement_json(
         .scoped(only)
         .map(|cell| {
             let function = &ctx.inputs.functions[cell.function];
+            let as_of_ns = ctx.inputs.as_of_ns;
             let evidence = detail.then(|| {
-                ctx.evidence_rows(row.req, function, ctx.inputs.as_of_ns)
+                let tests = ctx.evidence_rows(row.req, function, as_of_ns);
+                let records = ctx.feed_records(row.req, function, as_of_ns);
+                tests
                     .iter()
                     .map(evidence_json)
+                    .chain(records.iter().map(record_json))
                     .collect()
             });
             entity_json(matrix, cell, evidence)
@@ -1593,7 +1619,7 @@ mod tests {
         };
         Loaded {
             entities: vec![entity.clone()],
-            feeds: super::super::loader::feed_states(&entity),
+            feeds: super::super::loader::feed_states(&entity, &inputs),
             entity,
             register: Vec::new(),
             profile_overridden: false,
@@ -1958,10 +1984,18 @@ functions:
         let doc = dora_of(firm_b(), DoraBy::Entity);
         let feeds = doc["feeds"].as_array().expect("feeds");
         assert_eq!(feeds.len(), 5);
+        // The firm imported a file with no incident: the feed is connected.
         assert_eq!(feeds[0]["name"], "incident");
         assert_eq!(feeds[0]["declared"], false);
-        assert_eq!(feeds[0]["connected"], false);
-        assert!(feeds[0]["reason"]
+        assert_eq!(feeds[0]["connected"], true);
+        assert_eq!(feeds[0]["reason"], Value::Null);
+        // It has no active SLO with a counted day.
+        assert_eq!(feeds[1]["name"], "slo");
+        assert_eq!(feeds[1]["connected"], false);
+        assert_eq!(feeds[1]["reason"], loader::FEED_NO_SLO_DAYS);
+        assert_eq!(feeds[3]["name"], "alert_rules");
+        assert_eq!(feeds[3]["connected"], false);
+        assert!(feeds[3]["reason"]
             .as_str()
             .unwrap()
             .contains("no ingest path"));

@@ -25,8 +25,15 @@ import type {
 import { bodies, HOUR_NS, NOW_MS, NOW_NS } from './chart-theme-data';
 import { answerOf, fullLake } from './dr-data';
 import { dora, maturity, tree } from './dora-data';
+import {
+    LEI as INCIDENT_LEI,
+    REFERENCE as INCIDENT,
+    detail as incidentDetail,
+    list as incidentList,
+} from './incidents-data';
 import { manualApi } from './manual-data';
 import { experiment as evidenceRun, FULL } from './run-evidence-data';
+import { ordersDetail, proposals, sloList } from './slo-data';
 import { demoStar } from './starmap-demo';
 
 export { NOW_MS };
@@ -458,6 +465,37 @@ export const PAGES: SnapshotPage[] = [
         heading: 'Disaster recovery',
         api: { '/api/dr': (url: URL) => answerOf(lake, url, NOW_MS) },
     },
+    { name: 'slos', path: '/slos', heading: 'SLOs', api: { '/api/slos': sloList } },
+    {
+        name: 'slo',
+        path: '/slos/orders-availability',
+        heading: 'Orders answer',
+        api: { '/api/slos/orders-availability': ordersDetail },
+    },
+    {
+        name: 'slos-new',
+        path: '/slos/new',
+        heading: 'New SLO',
+        api: {
+            '/api/slo/suggest': proposals,
+            '/api/slo/check': { yaml: 'id: demo-app-demo-get-orders-availability\n' },
+            '/api/slos/demo-app-demo-get-orders-availability': new Refusal(404, {
+                error: 'no SLO demo-app-demo-get-orders-availability',
+            }),
+        },
+    },
+    {
+        name: 'incidents',
+        path: '/incidents',
+        heading: 'Incidents',
+        api: { '/api/incidents': incidentList('full') },
+    },
+    {
+        name: 'incident',
+        path: `/incidents/${INCIDENT_LEI}/${INCIDENT}`,
+        heading: INCIDENT,
+        api: { [`/api/incidents/${INCIDENT_LEI}/${INCIDENT}`]: incidentDetail('full') },
+    },
     {
         name: 'experiments',
         path: '/experiments',
@@ -880,6 +918,17 @@ export const STATES: SnapshotPage[] = [
             '/api/auth/change-password': { changed: true },
         },
         open: changePassword,
+    }),
+    stateOf('slos-new', {
+        name: 'slos-new-checked',
+        path: '/slos/new',
+        shows: 'a proposal in use and its file checked',
+        open: async (page) => {
+            await page.getByRole('button', { name: 'Propose SLIs' }).click();
+            await page.getByRole('button', { name: /^Use / }).first().click();
+            await page.getByRole('button', { name: 'Check the SLO' }).click();
+            await expect(page.getByTestId('slo-file')).toBeVisible();
+        },
     }),
 ];
 

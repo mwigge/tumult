@@ -37,6 +37,8 @@
 //!
 //! The counted changes of one environment, from the first of them to
 //! `debounce_hours` after it, ask for one re-test, which names them all. A
+//! test that answers them ends the group sooner: a change after that test
+//! asks for a new re-test, so a later change never takes an answer away. A
 //! test of the row's kinds answers the re-test when it started after the
 //! last of its changes, and either ran in its environment (any environment
 //! when the changes name none) or recorded the version of its last change
@@ -397,7 +399,8 @@ pub fn previous_version(
 
 /// The re-tests that the changes of one function ask for as of
 /// `as_of_ns`, given the tests of that function: one per environment and
-/// debounce window, in the order of the environment, then of time.
+/// debounce window, or up to a test that answers it, in the order of the
+/// environment, then of time.
 #[must_use]
 pub fn retests<'a>(
     changes: &[&'a Change],
@@ -412,7 +415,7 @@ pub fn retests<'a>(
         .collect();
     counted.sort_by(|a, b| (&a.environment, a.at_ns, &a.id).cmp(&(&b.environment, b.at_ns, &b.id)));
     counted.dedup_by(|a, b| a.id == b.id);
-    debounced(counted, rule.params)
+    debounced(counted, tests, rule)
         .into_iter()
         .filter_map(|group| retest(group, tests, rule, as_of_ns))
         .collect()
@@ -518,23 +521,57 @@ fn tested_before(change: &Change, tests: &[&Evidence], kinds: &[&str]) -> bool {
     })
 }
 
-/// The changes of one environment, sorted by time, cut into groups that
-/// each end `debounce_hours` after their first change.
-fn debounced<'a>(counted: Vec<&'a Change>, params: &RetestParams) -> Vec<Vec<&'a Change>> {
-    let window = i64::from(params.debounce_hours) * HOUR_NS;
+/// The changes of one environment, sorted by time, cut into groups. A
+/// group ends `debounce_hours` after its first change, or at a test that
+/// answers it, whichever comes first.
+fn debounced<'a>(
+    counted: Vec<&'a Change>,
+    tests: &[&Evidence],
+    rule: &Rule<'_>,
+) -> Vec<Vec<&'a Change>> {
+    let window = i64::from(rule.params.debounce_hours) * HOUR_NS;
     let mut groups: Vec<Vec<&'a Change>> = Vec::new();
     for change in counted {
         match groups.last_mut() {
-            Some(group)
-                if group[0].environment == change.environment
-                    && change.at_ns - group[0].at_ns <= window =>
-            {
-                group.push(change);
-            }
+            Some(group) if joins(group, change, tests, rule.kinds, window) => group.push(change),
             _ => groups.push(vec![change]),
         }
     }
     groups
+}
+
+/// Whether `change` joins `group`: it is of the same environment, inside
+/// the debounce window of the first change of the group, and no test
+/// answered the group before it went live.
+fn joins(
+    group: &[&Change],
+    change: &Change,
+    tests: &[&Evidence],
+    kinds: &[&str],
+    window: i64,
+) -> bool {
+    let (first, last) = (group[0], group[group.len() - 1]);
+    first.environment == change.environment
+        && change.at_ns - first.at_ns <= window
+        && !answering(tests, kinds, last).any(|t| t.at_ns <= change.at_ns)
+}
+
+/// The tests of `kinds` that answer a re-test whose last change is
+/// `last`: each started after it, and ran in its environment (any
+/// environment when it names none) or recorded its version.
+fn answering<'t, 'a: 't>(
+    tests: &'t [&'a Evidence],
+    kinds: &'t [&'t str],
+    last: &'t Change,
+) -> impl Iterator<Item = &'a Evidence> + 't {
+    let environment = last.environment.as_deref();
+    tests
+        .iter()
+        .copied()
+        .filter(move |t| of_kind(t, kinds) && t.at_ns > last.at_ns)
+        .filter(move |t| {
+            environment.is_none() || t.env.as_deref() == environment || records(t, last)
+        })
 }
 
 /// The re-test one group of changes asks for, with the tests that answer
@@ -547,12 +584,7 @@ fn retest<'a>(
 ) -> Option<Retest<'a>> {
     let last = *changes.last()?;
     let environment = last.environment.as_deref();
-    let answers: Vec<&'a Evidence> = tests
-        .iter()
-        .copied()
-        .filter(|t| of_kind(t, rule.kinds) && t.at_ns > last.at_ns)
-        .filter(|t| environment.is_none() || t.env.as_deref() == environment || records(t, last))
-        .collect();
+    let answers: Vec<&'a Evidence> = answering(tests, rule.kinds, last).collect();
     let due_at_ns = last.at_ns + i64::from(rule.params.grace_days) * DAY_NS;
     let state = if answers.iter().any(|t| t.outcome == Outcome::Passed) {
         RetestState::Done
@@ -851,6 +883,57 @@ mod tests {
             asked(&[first, next_day], &[], &no_window, ns("2026-11-10")).len(),
             2
         );
+    }
+
+    #[test]
+    fn a_test_between_two_changes_inside_the_debounce_window_keeps_answering_the_first() {
+        let params = RetestParams::default();
+        let at = ns("2026-11-02");
+        let first = seen("1.6.0", "1.5.0", at);
+        let second = seen("1.7.0", "1.6.0", at + 3 * HOUR_NS);
+        let changes = [first.clone(), second.clone()];
+        let as_of = ns("2026-11-10");
+        let between = at + HOUR_NS;
+        let split = |state| {
+            vec![
+                (state, vec![first.id.clone()]),
+                (RetestState::Asked, vec![second.id.clone()]),
+            ]
+        };
+        let state_with = |test: Evidence| asked(&changes, &[test], &params, as_of);
+
+        let pass = run("dr-between", "prod", between);
+        assert_eq!(state_with(pass.clone()), split(RetestState::Done));
+        assert_eq!(
+            state_with(failed(pass.clone())),
+            split(RetestState::Failed),
+            "a failed test answers it too"
+        );
+        assert_eq!(
+            state_with(run_on("staging-run", "staging", "1.6.0", between)),
+            split(RetestState::Done),
+            "a test on the version of the first change, in another environment"
+        );
+        assert_eq!(
+            state_with(run("at-the-change", "prod", second.at_ns)),
+            split(RetestState::Done),
+            "a test that starts as the second change goes live"
+        );
+        assert_eq!(
+            state_with(run("staging-run", "staging", between)),
+            [(
+                RetestState::Asked,
+                vec![first.id.clone(), second.id.clone()]
+            )],
+            "a test that answers nothing keeps one re-test"
+        );
+
+        let all = [&first, &second];
+        let found = retests(&all, &[&pass], &rule(&params), as_of);
+        let open = open(&found).expect("the second change waits");
+        assert_eq!(ids(&open.changes), [second.id.as_str()]);
+        let counted: Vec<RetestState> = standing(&found).iter().map(|r| r.state).collect();
+        assert_eq!(counted, [RetestState::Done], "the row keeps the answer");
     }
 
     #[test]

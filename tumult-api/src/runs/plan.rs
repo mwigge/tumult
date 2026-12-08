@@ -30,7 +30,8 @@ pub struct DryRunRequest {
 /// additive `scope` block summarizes the
 /// blast radius for the launch preview: declared note, targeted fault
 /// actions, guards and the concurrent-fault cap. A GameDay is a 422: it
-/// starts on its own page.
+/// starts on its own page. A definition whose objective names a retired
+/// SLO, or one the lake does not keep, is not valid.
 pub async fn dry_run(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
@@ -58,6 +59,9 @@ pub async fn dry_run(
     match crate::runs::prepare_for_api(&def.definition_toon, &req.vars) {
         Err(e) => Ok(Json(json!({"valid": false, "error": e}))),
         Ok((resolved, injected)) => {
+            if let Some(refusal) = super::slo_refusal(&state, &resolved).await? {
+                return Ok(Json(json!({"valid": false, "error": refusal})));
+            }
             let execution_hash =
                 tumult_ingest::execution_policy::execution_hash(&resolved, &injected)
                     .map_err(crate::error::bad_request)?;

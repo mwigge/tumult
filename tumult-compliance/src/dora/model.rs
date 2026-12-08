@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use tumult_core::compliance::EntityProfile;
+use tumult_core::compliance::{EntityProfile, IncidentFact};
 
 use super::change::Changes;
 use super::params::HouseParams;
@@ -188,6 +188,49 @@ impl Source {
             Self::Manual => "manual",
         }
     }
+}
+
+/// Where a record of a feed came from. The rows of incidents, of SLOs and
+/// of the register of information read no run and no manual record: they
+/// read these.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FeedSource {
+    /// An incident, as its imported reports give it.
+    Incident,
+    /// An active SLO.
+    Slo,
+    /// The import of the register of information in force.
+    Register,
+}
+
+impl FeedSource {
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Incident => "incident",
+            Self::Slo => "slo",
+            Self::Register => "register",
+        }
+    }
+}
+
+/// One record a feed row reads for a cell, and what it gives the cell.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FeedRecord<'a> {
+    pub source: FeedSource,
+    /// The reference of the incident, the id of the SLO or the id of the
+    /// import.
+    pub id: &'a str,
+    /// When the incident occurred or the register was imported. An SLO is
+    /// dated by the as-of time: the end of the window it is judged over.
+    pub at_ns: i64,
+    pub age_days: i64,
+    /// What the record shows the row: `met` or `not met` for an incident;
+    /// `alerting`, `no alert` or `no events` for an SLO; `in force` for an
+    /// import.
+    pub outcome: &'static str,
+    /// What the record gives the cell, 0 to 1.
+    pub v: f64,
 }
 
 /// Outcome of a piece of evidence. Inconclusive evidence is dropped at
@@ -416,39 +459,103 @@ pub enum SloCriticality {
     Minor,
 }
 
-/// One SLO from the SLO registry.
+/// One active SLO of the legal entity, judged over its window at the
+/// as-of time ([`super::slo`]).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Slo {
     pub id: String,
+    /// The function the SLO serves: the one it names, else the one
+    /// function its service supports. `None` when the service supports
+    /// several or none: the SLO then serves each function of its service.
     pub function: Option<String>,
     pub service: Option<String>,
     pub criticality: SloCriticality,
-    pub met: bool,
-    /// Share of the error budget left, 0–1.
-    pub remaining: f64,
+    /// The SLO has a burn-rate alert: its alert thresholds and early
+    /// warning.
+    pub alerting: bool,
+    /// Whether the window met the target; `None` when the window holds no
+    /// valid event.
+    pub met: Option<bool>,
+    /// Share of the error budget left, 0–1; `None` when the window holds
+    /// no valid event.
+    pub remaining: Option<f64>,
 }
 
-/// The SLO registry feed.
+/// The SLO feed: the active SLOs of the legal entity and the days the
+/// daemon counted for them.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SloFeed {
     NotConnected,
-    Connected { slos: Vec<Slo>, history_days: u32 },
+    /// `history_days` are the days before the as-of day on which an
+    /// active SLO counted a valid event.
+    Connected {
+        slos: Vec<Slo>,
+        history_days: u32,
+    },
 }
 
-/// One major incident from the incident register.
+/// One incident the legal entity reported to its competent authority, as
+/// its imported reports give it. Whether it is closed, and whether its
+/// failure mode was tested before, the score derives from its tests and
+/// the evidence ([`super::incident`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Incident {
+    /// The reference the entity gave the incident (field 2.1).
     pub id: String,
     /// Functions affected; none means the whole legal entity.
     pub functions: Vec<String>,
+    /// When the incident occurred.
     pub at_ns: i64,
-    /// Requirement ids the handling of this incident satisfied
-    /// (classification, the three reports, the review).
-    pub satisfied: Vec<String>,
-    /// Review done and every test action verified by a passing run.
-    pub closed: bool,
-    /// The failure mode had been tested before the incident.
-    pub previously_tested: bool,
+    /// When the incident was over, as its reports tell. A test closes the
+    /// incident only with a pass after this time.
+    pub ended_ns: i64,
+    /// The experiments linked to the incident, the tests of its failure
+    /// mode. An incident with none never closes.
+    pub tests: Vec<String>,
+    /// What the incident rows ask of the incident, one obligation a fact.
+    /// A fact with no obligation is not asked of it: the reports of
+    /// Art. 19(4) of an incident reclassified as non-major.
+    pub obligations: Vec<Obligation>,
+}
+
+impl Incident {
+    /// What the incident rows ask of the incident about `fact`.
+    #[must_use]
+    pub fn obligation(&self, fact: IncidentFact) -> Option<&Obligation> {
+        self.obligations.iter().find(|o| o.fact == fact)
+    }
+}
+
+/// One fact an incident row asks of an incident, when the row asks it,
+/// and when the reports of the incident first showed it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Obligation {
+    pub fact: IncidentFact,
+    /// When the fact falls due: the deadline of a report of Art. 19(4).
+    /// `None` for a fact asked from the time of the incident.
+    pub due_ns: Option<i64>,
+    /// When the reports first showed the fact; `None` while they do not.
+    pub met_ns: Option<i64>,
+    /// Whether the files give the times the lateness of a report rests
+    /// on: when it was sent, and when the report its deadline counts from
+    /// was sent. When one is only a time it was sent by, a report sent
+    /// after its deadline is not called late.
+    pub times_given: bool,
+}
+
+impl Obligation {
+    /// Whether the reports showed the fact by `as_of_ns`.
+    #[must_use]
+    pub fn met(&self, as_of_ns: i64) -> bool {
+        self.met_ns.is_some_and(|met| met <= as_of_ns)
+    }
+
+    /// Whether the row asks the fact at `as_of_ns`: a fact with no
+    /// deadline at once, a report once it falls due or is submitted.
+    #[must_use]
+    pub fn asked(&self, as_of_ns: i64) -> bool {
+        self.due_ns.is_none_or(|due| due <= as_of_ns) || self.met(as_of_ns)
+    }
 }
 
 /// The incident register feed.
@@ -468,6 +575,8 @@ pub struct Facts {
     pub register_connected: bool,
     /// When the register of information was last reconciled.
     pub register_reconciled_ns: Option<i64>,
+    /// The id of the import of the register of information in force.
+    pub register_import: Option<String>,
     /// Whether any dependency topology has been observed.
     pub topology_observed: bool,
 }

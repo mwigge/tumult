@@ -1,14 +1,14 @@
 {
   "catalog": {
-    "uuid": "a5a056ee-fd33-534c-810d-826e1617170f",
+    "uuid": "8ddd15b8-3e6c-5bef-9931-8e098901f726",
     "metadata": {
       "title": "DORA requirement catalogue of Tumult",
-      "last-modified": "2026-12-07T00:00:00Z",
-      "version": "2026.12.3",
+      "last-modified": "2026-12-08T00:00:00Z",
+      "version": "2026.12.5",
       "oscal-version": "1.2.1",
       "links": [
         {
-          "href": "tumult-dora-catalogue-2026.12.3.json",
+          "href": "tumult-dora-catalogue-2026.12.5.json",
           "rel": "alternate",
           "media-type": "application/json",
           "text": "The same catalogue as Tumult JSON"
@@ -1373,6 +1373,11 @@
                     "prose": "Alert thresholds and criteria defined for the function"
                   },
                   {
+                    "id": "dora.art10.2_gdn",
+                    "name": "guidance",
+                    "prose": "The house reads the burn-rate alerts of an SLO as its alert thresholds and its early warning. A function counts when an active SLO serves it, has a burn-rate alert, and counted events in its own window. An SLO serves the function it names, else the functions its service supports. A draft or retired SLO does not count. Whether the SLO met its target is read by pillar S, not by this row."
+                  },
+                  {
                     "id": "dora.art10.2_asm",
                     "name": "assessment-method",
                     "props": [
@@ -2223,15 +2228,15 @@
                       {
                         "name": "selector",
                         "ns": "https://tumult.rs/ns/oscal",
-                        "value": "feed"
+                        "value": "incident"
                       },
                       {
-                        "name": "feed",
+                        "name": "fact",
                         "ns": "https://tumult.rs/ns/oscal",
-                        "value": "incident"
+                        "value": "records"
                       }
                     ],
-                    "prose": "Only the incident feed can show evidence of this row."
+                    "prose": "The reports of the incident keep records of activities: a record with its time, or the temporary actions taken (field 3.34). The share of the imported incidents of the function that show it, among those it is asked of."
                   }
                 ]
               },
@@ -3361,15 +3366,15 @@
                       {
                         "name": "selector",
                         "ns": "https://tumult.rs/ns/oscal",
-                        "value": "feed"
+                        "value": "incident"
                       },
                       {
-                        "name": "feed",
+                        "name": "fact",
                         "ns": "https://tumult.rs/ns/oscal",
-                        "value": "incident"
+                        "value": "lessons"
                       }
                     ],
-                    "prose": "Only the incident feed can show evidence of this row."
+                    "prose": "The reports of the incident give its resolution and lessons (field 4.6), and a test is linked to the incident. The share of the imported incidents of the function that show it, among those it is asked of."
                   }
                 ]
               },
@@ -4140,6 +4145,11 @@
                     "prose": "Early warning indicators in place"
                   },
                   {
+                    "id": "dora.art17.3.a_gdn",
+                    "name": "guidance",
+                    "prose": "The house reads the burn-rate alerts of an SLO as its alert thresholds and its early warning. A function counts when an active SLO serves it, has a burn-rate alert, and counted events in its own window. An SLO serves the function it names, else the functions its service supports. A draft or retired SLO does not count. Whether the SLO met its target is read by pillar S, not by this row."
+                  },
+                  {
                     "id": "dora.art17.3.a_asm",
                     "name": "assessment-method",
                     "props": [
@@ -4276,15 +4286,15 @@
                       {
                         "name": "selector",
                         "ns": "https://tumult.rs/ns/oscal",
-                        "value": "feed"
+                        "value": "incident"
                       },
                       {
-                        "name": "feed",
+                        "name": "fact",
                         "ns": "https://tumult.rs/ns/oscal",
-                        "value": "incident"
+                        "value": "classified"
                       }
                     ],
-                    "prose": "Only the incident feed can show evidence of this row."
+                    "prose": "The reports of the incident give the time of classification (field 2.3) and the criteria met (field 2.5), or reclassify it as non-major. The share of the imported incidents of the function that show it, among those it is asked of."
                   }
                 ]
               }
@@ -4390,6 +4400,11 @@
                     "prose": "Initial notification of a major incident submitted"
                   },
                   {
+                    "id": "dora.art19.4.a_gdn",
+                    "name": "guidance",
+                    "prose": "A report counts once it is submitted, late or not. The cell says how late each report was against its deadline in RTS 2025/301 Art. 5(1): 4 hours after classification, 72 hours after the initial notification, or one month after the last intermediate report."
+                  },
+                  {
                     "id": "dora.art19.4.a_asm",
                     "name": "assessment-method",
                     "props": [
@@ -4401,15 +4416,15 @@
                       {
                         "name": "selector",
                         "ns": "https://tumult.rs/ns/oscal",
-                        "value": "feed"
+                        "value": "incident"
                       },
                       {
-                        "name": "feed",
+                        "name": "fact",
                         "ns": "https://tumult.rs/ns/oscal",
-                        "value": "incident"
+                        "value": "initial_notification"
                       }
                     ],
-                    "prose": "Only the incident feed can show evidence of this row."
+                    "prose": "The initial notification of a major incident is submitted. It falls due 4 hours after classification, and 24 hours after detection at the latest. The share of the imported incidents of the function that show it, among those it is asked of."
                   }
                 ]
               },
@@ -4503,6 +4518,11 @@
                     "prose": "Intermediate report of a major incident submitted"
                   },
                   {
+                    "id": "dora.art19.4.b_gdn",
+                    "name": "guidance",
+                    "prose": "A report counts once it is submitted, late or not. The cell says how late each report was against its deadline in RTS 2025/301 Art. 5(1): 4 hours after classification, 72 hours after the initial notification, or one month after the last intermediate report."
+                  },
+                  {
                     "id": "dora.art19.4.b_asm",
                     "name": "assessment-method",
                     "props": [
@@ -4514,15 +4534,15 @@
                       {
                         "name": "selector",
                         "ns": "https://tumult.rs/ns/oscal",
-                        "value": "feed"
+                        "value": "incident"
                       },
                       {
-                        "name": "feed",
+                        "name": "fact",
                         "ns": "https://tumult.rs/ns/oscal",
-                        "value": "incident"
+                        "value": "intermediate_report"
                       }
                     ],
-                    "prose": "Only the incident feed can show evidence of this row."
+                    "prose": "The intermediate report of a major incident is submitted. It falls due 72 hours after the initial notification. The share of the imported incidents of the function that show it, among those it is asked of."
                   }
                 ]
               },
@@ -4616,6 +4636,11 @@
                     "prose": "Final report of a major incident submitted"
                   },
                   {
+                    "id": "dora.art19.4.c_gdn",
+                    "name": "guidance",
+                    "prose": "A report counts once it is submitted, late or not. The cell says how late each report was against its deadline in RTS 2025/301 Art. 5(1): 4 hours after classification, 72 hours after the initial notification, or one month after the last intermediate report."
+                  },
+                  {
                     "id": "dora.art19.4.c_asm",
                     "name": "assessment-method",
                     "props": [
@@ -4627,15 +4652,15 @@
                       {
                         "name": "selector",
                         "ns": "https://tumult.rs/ns/oscal",
-                        "value": "feed"
+                        "value": "incident"
                       },
                       {
-                        "name": "feed",
+                        "name": "fact",
                         "ns": "https://tumult.rs/ns/oscal",
-                        "value": "incident"
+                        "value": "final_report"
                       }
                     ],
-                    "prose": "Only the incident feed can show evidence of this row."
+                    "prose": "The final report of a major incident is submitted. It falls due one month after the last intermediate report. The share of the imported incidents of the function that show it, among those it is asked of."
                   }
                 ]
               }
@@ -6104,6 +6129,11 @@
                       }
                     ],
                     "prose": "Register of information exported and reconciled"
+                  },
+                  {
+                    "id": "dora.art28.3_gdn",
+                    "name": "guidance",
+                    "prose": "Tumult reconciles the register of information in force (tumult roi import): the import with B_05.01, then the latest reference date, then the one sent last. The row counts the reconciliation from the import on, fresh for a year. A peer the register does not cover is the risk peer_not_in_register; it does not lower the row."
                   },
                   {
                     "id": "dora.art28.3_asm",

@@ -4,6 +4,8 @@
 //! version is changed or deleted. A person may add a link to a kept
 //! incident or remove one. An import that brings a version or a link the
 //! lake keeps already adds nothing for it, so an import can be sent again.
+//! Since v33 a version keeps whether its file gives the time the report was
+//! sent (`submitted_at_given`).
 
 use chrono::NaiveDate;
 use duckdb::params;
@@ -279,7 +281,8 @@ impl Writer {
                 records_to_json(&report.records).to_string(),
                 SOURCE,
                 import.import_id,
-                import.imported_at_ns
+                import.imported_at_ns,
+                report.time_given
             ],
         )?;
         Ok(true)
@@ -358,6 +361,7 @@ struct VersionRow {
     source: String,
     import_id: String,
     recorded_at_ns: i64,
+    time_given: bool,
 }
 
 /// A row of `incident_links` as the lake gives it.
@@ -422,6 +426,7 @@ impl Reader {
                 source: row.get(7)?,
                 import_id: row.get(8)?,
                 recorded_at_ns: row.get(9)?,
+                time_given: row.get(10)?,
             })
         })?;
         rows.map(|row| version(lei, row?)).collect()
@@ -507,6 +512,7 @@ fn version(lei: &str, row: VersionRow) -> Result<IncidentVersion, StoreError> {
     let report = Report {
         stage: stage(&what, &row.stage)?,
         submitted_at_ns: row.submitted_at_ns,
+        time_given: row.time_given,
         fields: Fields::from_json(&row.fields_json).map_err(|cause| unreadable(&what, cause))?,
         records: records_from_json(&row.records_json).map_err(|cause| unreadable(&what, cause))?,
     };

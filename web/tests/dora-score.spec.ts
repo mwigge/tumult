@@ -773,14 +773,16 @@ test('listed nodes are never headed as no nodes on record', async ({ page }) => 
     await expect(section.getByRole('heading')).toHaveText('Maturity per node');
 });
 
-test('readiness lists the functions with their register codes', async ({ page }) => {
+test('readiness lists the functions with the RoI code the export writes', async ({ page }) => {
     await mockApi(page);
     await page.goto('/scores?view=dora');
     const panel = page.getByTestId('dora-readiness');
     const rows = panel.locator('table.functions tbody tr');
     await expect(rows).toHaveCount(2);
+    await expect(panel.locator('table.functions thead th').nth(1)).toHaveText('RoI code');
     await expect(rows.nth(0)).toContainText('cif-0001');
-    await expect(rows.nth(0)).toContainText('F1');
+    await expect(rows.nth(0).locator('td').nth(1)).toHaveText('F7');
+    await expect(rows.nth(1).locator('td').nth(1)).toHaveText('–');
     await expect(rows.nth(0)).toContainText('1 h');
     await expect(rows.nth(1)).toContainText('unknown 100 %');
     await expect(panel).toContainText('legacy-batch');
@@ -831,6 +833,26 @@ test('a refused B_06.01 export lists what to fix and downloads nothing', async (
     );
     await expect(panel.getByTestId('roi-faults').locator('li')).toHaveText(faults);
     expect(downloads).toBe(0);
+});
+
+// The register belongs to every environment, so the daemon refuses
+// B_06.01 to a user with environment scopes. The page says who can
+// download it and offers no button that always fails.
+test('a user with environment scopes is told who downloads B_06.01 and gets no button', async ({
+    page,
+}) => {
+    const requested: string[] = [];
+    await mockApi(page, requested, { dora: { scoped: true, scope_note: 'Partial view.' } });
+    await page.goto('/scores?view=dora');
+    const panel = page.getByTestId('dora-readiness');
+    await expect(panel.getByTestId('roi-scoped')).toHaveText(
+        'B_06.01 holds the register of every environment, so only a user with no environment scopes downloads it.',
+    );
+    await expect(panel.getByRole('button', { name: 'Download B_06.01' })).toHaveCount(0);
+    await expect(panel.getByTestId('dora-exports').getByRole('link').first()).toHaveText(
+        'OSCAL results',
+    );
+    expect(requested.filter((path) => path.startsWith('/api/roi/'))).toEqual([]);
 });
 
 // The daemon names each file, and the API tests check the names and the

@@ -30,12 +30,27 @@
 //!   conformance level its telemetry reached inside the conformance
 //!   window. A service glob of the register that matches nothing becomes a
 //!   silent service: declared, never seen, and scored at the floor.
+//! - **Incidents**: the reports and links of the incidents the legal
+//!   entity imported, as they stood at the as-of time
+//!   ([`super::incident::from_lake`]). The incident feed is connected
+//!   while the last import of the entity is at most
+//!   [`INCIDENT_FEED_DAYS`] old. An import with no incident says there was
+//!   none.
+//! - **SLOs**: the active SLOs of the entity, each with the days the
+//!   daemon counted for its active versions ([`super::slo`]). An SLO
+//!   belongs to the entity through the function it names, else the
+//!   functions its service supports. The SLO feed is connected while an
+//!   active SLO has a counted day in its window.
 //! - **Feeds**: a feed counts only through records of it stored in the
-//!   lake. The lake has no ingest path for incidents, SLOs, the register
-//!   of information, alert rules or forecasts, so every feed is not
-//!   connected, every row that needs one is unknown, and no gate fact
-//!   that depends on one holds. Listing a feed in the register is a
-//!   declaration: it is reported ([`FeedState`]) and never scored.
+//!   lake. The lake has no ingest path for alert rules or forecasts, so
+//!   those feeds are not connected, every row that needs one is unknown,
+//!   and no gate fact that depends on one holds. Listing a feed in the
+//!   register is a declaration: it is reported ([`FeedState`]) and never
+//!   scored.
+//! - **Register of information**: the register in force of the legal
+//!   entity at the as-of time (`roi::reconcile::in_force`) connects the
+//!   register feed, and dates its reconciliation with the peers Tumult
+//!   sees.
 //! - **Snapshots**: rows of `requirement_status_daily` stored by the
 //!   daily job on the day they describe. Only these count toward the
 //!   Operating streak: a day without a stored row, or stored as unknown,
@@ -52,21 +67,25 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use serde_json::Value;
-use tumult_core::compliance::{entity_id_is_valid, requirement_id, truncated, EntityProfile};
+use tumult_core::compliance::{entity_id_is_valid, requirement_id, truncated, EntityProfile, Feed};
+use tumult_core::slo::WINDOW_DAYS_MAX;
 use tumult_core::types::canonical_kind;
 use tumult_lake::bind::{Binds, Bound};
 use tumult_lake::{
     scope, ChangeFilter, IctFunction, IctFunctionService, IctLegalEntity, IctRegister, Reader,
-    RunVerdict, VersionSighting,
+    RunVerdict, ServiceChange, SloDayKey, SloStatus, StoredSlo, VersionSighting,
 };
 
 use super::change::{self, Change, ChangeOrigin, Changes};
+use super::incident;
 use super::model::{
     day_of, parse_day, Evidence, Facts, Function, IncidentFeed, Inputs, LoadFacts, Outcome,
     PlannedTest, Service, SloFeed, Snapshots, Source, Tier, Workload, DAY_NS,
 };
 use super::params::HouseParams;
 use super::register::{FEED_NAMES, MAP_ENTITY, MAP_SERVICE};
+use super::roi::reconcile;
+use super::slo::{self, KeptSlo};
 use crate::org::glob_match;
 
 /// Source of a status row computed on its own day.
@@ -134,10 +153,25 @@ const MIXED_VERSIONS: &str = "mixed";
 /// Most recorded changes one load reads, the newest first. Over the limit
 /// the oldest changes of the look-back are left out.
 pub const CHANGE_ROW_LIMIT: u32 = 100_000;
+/// The name of the register feed: the register of information.
+const REGISTER_FEED: &str = "register";
+/// Why the register feed is not connected.
+pub const FEED_NO_REGISTER_IMPORT: &str =
+    "no register of information of the legal entity was imported";
 
 /// Why a feed is not connected: nothing of it is stored in the lake.
 pub const FEED_NO_INGEST: &str =
     "the lake has no ingest path for this feed, so no record of it is stored";
+/// The name of the incident feed in the register.
+const INCIDENT_FEED: &str = "incident";
+/// Days an import of incidents keeps the incident feed connected.
+pub const INCIDENT_FEED_DAYS: u32 = 365;
+/// Why the incident feed is not connected.
+pub const FEED_NO_INCIDENT_IMPORT: &str =
+    "no file of incidents of the legal entity was imported in the year before";
+/// Why the SLO feed is not connected.
+pub const FEED_NO_SLO_DAYS: &str =
+    "no active SLO of the legal entity has a day counted in its window";
 
 /// Why the inputs could not be read.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -226,19 +260,40 @@ pub struct FeedState {
     pub reason: Option<&'static str>,
 }
 
-/// The state of every feed for `entity`. No feed has an ingest path, so
-/// none is connected whatever the register declares.
+/// The state of every feed for `entity`, whatever the register declares.
+/// The incident, SLO and register feeds are connected as `inputs` hold
+/// them; no other feed has an ingest path, so none is connected.
 #[must_use]
-pub fn feed_states(entity: &IctLegalEntity) -> Vec<FeedState> {
+pub fn feed_states(entity: &IctLegalEntity, inputs: &Inputs) -> Vec<FeedState> {
     FEED_NAMES
         .iter()
-        .map(|name| FeedState {
-            name,
-            declared: entity.feeds.iter().any(|feed| feed == name),
-            connected: false,
-            reason: Some(FEED_NO_INGEST),
+        .map(|name| {
+            let (connected, reason) = feed_state(name, inputs);
+            FeedState {
+                name,
+                declared: entity.feeds.iter().any(|feed| feed == name),
+                connected,
+                reason,
+            }
         })
         .collect()
+}
+
+/// Whether the feed `name` is connected, and why not when it is not.
+fn feed_state(name: &str, inputs: &Inputs) -> (bool, Option<&'static str>) {
+    let (connected, reason) = match name {
+        INCIDENT_FEED => (
+            matches!(inputs.incidents, IncidentFeed::Connected(_)),
+            FEED_NO_INCIDENT_IMPORT,
+        ),
+        slo if slo == Feed::Slo.as_str() => (
+            matches!(inputs.slos, SloFeed::Connected { .. }),
+            FEED_NO_SLO_DAYS,
+        ),
+        REGISTER_FEED => (inputs.facts.register_connected, FEED_NO_REGISTER_IMPORT),
+        _ => (false, FEED_NO_INGEST),
+    };
+    (connected, (!connected).then_some(reason))
 }
 
 fn text(row: &Value, key: &str) -> Option<String> {
@@ -570,6 +625,20 @@ fn attr(key: &'static str) -> String {
             .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_');
     assert!(plain, "attribute key is not a plain name");
     format!("COALESCE(resource_attrs['{key}'], span_attrs['{key}'])")
+}
+
+/// The version of the change recorded last before `change`, for its
+/// service and environment, among `recorded`. `recorded` lists the change
+/// that went live last first, as `Reader::service_changes` reads them.
+fn recorded_before(recorded: &[ServiceChange], change: &ServiceChange) -> Option<String> {
+    recorded
+        .iter()
+        .find(|o| {
+            o.service == change.service
+                && o.environment == change.environment
+                && o.changed_at_ns < change.changed_at_ns
+        })
+        .map(|o| o.version.clone())
 }
 
 /// The first nanosecond of a window of `days` ending at `as_of_ns`.
@@ -912,8 +981,9 @@ impl Loader<'_> {
     /// sightings rollup saw deployed, and each change recorded in
     /// `service_changes` inside the look-back of the rows read after a
     /// change. A recorded change binds to functions as telemetry does, and
-    /// one with no version before it given takes the version the rollup
-    /// saw before it.
+    /// one with no version before it given takes the version of the change
+    /// recorded before it for its service and environment, else the version
+    /// the rollup saw before it.
     fn changes(&self, services: &[Service]) -> Result<Changes, LoadError> {
         let as_of_ns = self.request.as_of_ns;
         let mut changes = Changes {
@@ -947,7 +1017,11 @@ impl Loader<'_> {
             .reader
             .service_changes(&filter, CHANGE_ROW_LIMIT)
             .map_err(store)?;
-        for row in recorded {
+        let earlier: Vec<Option<String>> = recorded
+            .iter()
+            .map(|row| recorded_before(&recorded, row))
+            .collect();
+        for (row, earlier) in recorded.into_iter().zip(earlier) {
             let functions = self
                 .bind(None, &[Some(row.service.as_str())])
                 .unwrap_or_default();
@@ -959,7 +1033,11 @@ impl Loader<'_> {
                 let environment = row.environment.as_deref()?;
                 change::previous_version(sightings, environment, &row.version, row.changed_at_ns)
             };
-            let previous = row.previous_version.clone().or_else(observed_before);
+            let previous = row
+                .previous_version
+                .clone()
+                .or(earlier)
+                .or_else(observed_before);
             changes.list.push(Change {
                 previous,
                 id: row.id,
@@ -977,6 +1055,26 @@ impl Loader<'_> {
         Ok(changes)
     }
 
+    /// The incidents of the legal entity `lei` as their reports stood at
+    /// the as-of time. Not connected unless the entity imported a file of
+    /// incidents in the [`INCIDENT_FEED_DAYS`] before.
+    fn incidents(&self, lei: &str) -> Result<IncidentFeed, LoadError> {
+        let as_of_ns = self.request.as_of_ns;
+        let since = window_start(as_of_ns, INCIDENT_FEED_DAYS);
+        let imports = self.reader.incident_imports(lei).map_err(store)?;
+        let fresh = imports
+            .iter()
+            .any(|i| (since..=as_of_ns).contains(&i.import.imported_at_ns));
+        if !fresh {
+            return Ok(IncidentFeed::NotConnected);
+        }
+        let versions = self.reader.incident_versions(lei).map_err(store)?;
+        let links = self.reader.incident_links(lei).map_err(store)?;
+        Ok(IncidentFeed::Connected(incident::from_lake(
+            &versions, &links, as_of_ns,
+        )))
+    }
+
     fn scheduled(&self, functions: &mut [Function]) -> Result<(), LoadError> {
         for row in self.query(&schedules_sql(self.request.envs))? {
             let Some(target) = text(&row, "target") else {
@@ -990,9 +1088,59 @@ impl Loader<'_> {
         Ok(())
     }
 
+    /// The SLOs of the entity in force at the as-of time, each with the
+    /// days of its active versions back to the look-back of the history
+    /// gate, and at least the longest window. An SLO in force that is not
+    /// active, of an environment the caller does not see, or of another
+    /// legal entity is left out.
+    fn slos(&self) -> Result<SloFeed, LoadError> {
+        let as_of_ns = self.request.as_of_ns;
+        let today = day_of(as_of_ns);
+        let from = today - i64::from(self.params.gates.l3_slo_history_days.max(WINDOW_DAYS_MAX));
+        let mut kept = Vec::new();
+        for current in self.reader.current_slos().map_err(store)? {
+            let versions: Vec<StoredSlo> = self
+                .reader
+                .slo_versions(current.definition.id())
+                .map_err(store)?
+                .into_iter()
+                .filter(|version| version.created_at_ns <= as_of_ns)
+                .collect();
+            let Some(in_force) = versions.last() else {
+                continue;
+            };
+            let definition = &in_force.definition;
+            if in_force.status != SloStatus::Active || !self.sees(definition.environment()) {
+                continue;
+            }
+            let Some(bound) = self.bind(definition.function(), &[Some(definition.service())])
+            else {
+                continue;
+            };
+            let function = slo::served(definition.function(), &bound);
+            let mut active = Vec::new();
+            for version in versions
+                .into_iter()
+                .filter(|v| v.status == SloStatus::Active)
+            {
+                let days = self
+                    .reader
+                    .slo_days(&SloDayKey::of(&version), from, today)
+                    .map_err(store)?;
+                active.push((version, days));
+            }
+            kept.push(KeptSlo {
+                versions: active,
+                function,
+            });
+        }
+        Ok(slo::feed(&kept, as_of_ns))
+    }
+
     /// Facts the gates read, each from what the lake holds. Alert
-    /// rules, forecasts and the register of information have no ingest
-    /// path, so their facts never hold.
+    /// rules and forecasts have no ingest path, so their facts never
+    /// hold. The facts of the register of information are set by
+    /// [`Self::connect_register`].
     fn facts(&self, stored_since: Option<i64>) -> Result<Facts, LoadError> {
         let request = &self.request;
         let edges = self.query(&topology_sql(request.as_of_ns, request.envs, self.params))?;
@@ -1004,11 +1152,28 @@ impl Loader<'_> {
                 .is_some_and(|first| today - first >= TWO_QUARTERS_DAYS),
             register_connected: false,
             register_reconciled_ns: None,
+            register_import: None,
             topology_observed: edges
                 .first()
                 .and_then(|row| int(row, "edges"))
                 .is_some_and(|n| n > 0),
         })
+    }
+
+    /// `facts` with the register of information of the legal entity
+    /// `lei`: the register in force at the as-of time
+    /// ([`reconcile::in_force`]), the one the reconciliation reads,
+    /// connects the register feed. Tumult reconciles that register with
+    /// the peers it sees on each read, from the time it was last sent,
+    /// whatever the reconciliation finds: a peer the register does not
+    /// cover is a risk, not a fault of the feed.
+    fn connect_register(&self, lei: &str, facts: &mut Facts) -> Result<(), LoadError> {
+        let imports = self.reader.roi_imports(Some(lei)).map_err(store)?;
+        let in_force = reconcile::in_force(imports, self.request.as_of_ns);
+        facts.register_connected = in_force.is_some();
+        facts.register_reconciled_ns = in_force.as_ref().map(|i| i.import.imported_at_ns);
+        facts.register_import = in_force.map(|i| i.import.import_id);
+        Ok(())
     }
 
     /// Stored snapshot values of the Operating window, and the first day
@@ -1150,22 +1315,23 @@ fn load_entity(
     let mut evidence = loader.runs(&run_rows, &loader.restore_steps()?);
     evidence.extend(loader.manual()?);
     let services = loader.services(&service_rows);
-    let inputs = Inputs {
+    let mut inputs = Inputs {
         functions,
         evidence,
         changes: loader.changes(&services)?,
         services,
         workloads: request.workloads.to_vec(),
-        slos: SloFeed::NotConnected,
-        incidents: IncidentFeed::NotConnected,
+        slos: loader.slos()?,
+        incidents: loader.incidents(&entity.lei)?,
         facts: loader.facts(stored.since)?,
         snapshots: stored.values,
         ..Inputs::empty(request.as_of_ns, profile)
     };
+    loader.connect_register(&entity.lei, &mut inputs.facts)?;
     let profile_overridden = request.profile.is_some()
         && profile_of(&entity, None).map_or(true, |own| own.label() != profile.label());
     let loaded = Loaded {
-        feeds: feed_states(&entity),
+        feeds: feed_states(&entity, &inputs),
         entity,
         entities: register.legal_entities,
         register: rows,
@@ -1664,10 +1830,77 @@ functions:
                 ("forecast", true, false),
             ]
         );
-        assert!(loaded
-            .feeds
-            .iter()
-            .all(|f| f.reason == Some(FEED_NO_INGEST)));
+        for feed in &loaded.feeds {
+            let reason = match feed.name {
+                "incident" => FEED_NO_INCIDENT_IMPORT,
+                "slo" => FEED_NO_SLO_DAYS,
+                "register" => FEED_NO_REGISTER_IMPORT,
+                _ => FEED_NO_INGEST,
+            };
+            assert_eq!(feed.reason, Some(reason), "{}", feed.name);
+        }
+    }
+
+    /// Keep an import of the register of information of `LEI` in the lake,
+    /// made at `at`.
+    fn import_register(store: &Store, id: &str, at: i64) {
+        let import = tumult_lake::RoiImport {
+            import_id: id.into(),
+            file_name: format!("{id}.zip"),
+            file_sha256: format!("sha-{id}"),
+            imported_by: "olga".into(),
+            imported_at_ns: at,
+        };
+        let package = tumult_lake::RoiPackage {
+            lei: "529900T8BM49AURSDO55".into(),
+            ..tumult_lake::RoiPackage::default()
+        };
+        store
+            .writer()
+            .unwrap()
+            .record_roi_import(&import, &package)
+            .unwrap();
+    }
+
+    /// Tumult reconciles the register in force with what it sees on each
+    /// read, from the time the register was imported. So an import
+    /// connects the register feed and dates the reconciliation, and the
+    /// row of Art. 28(3) is observed. An import after the as-of time is
+    /// not read.
+    #[test]
+    fn an_imported_register_of_information_connects_the_register_feed_from_its_import() {
+        let (_dir, store) = store_with(ORG);
+        import_register(&store, "older", NOW - 40 * DAY_NS);
+        import_register(&store, "newer", NOW - 10 * DAY_NS);
+        import_register(&store, "later", NOW + DAY_NS);
+
+        let now = loaded(&store, request(&[]));
+
+        let facts = &now.inputs.facts;
+        assert!(facts.register_connected);
+        assert_eq!(facts.register_reconciled_ns, Some(NOW - 10 * DAY_NS));
+        assert_eq!(facts.register_import.as_deref(), Some("newer"));
+        let feed = now.feeds.iter().find(|f| f.name == "register").unwrap();
+        assert!(feed.connected && feed.declared, "{feed:?}");
+        assert_eq!(feed.reason, None);
+        let row = tumult_core::compliance::requirement("dora.art28.3").unwrap();
+        let params = HouseParams::default();
+        let ctx = super::super::coverage::Ctx::new(&now.inputs, &params);
+        let cell = ctx.evaluate(row, &now.inputs.functions[0], NOW);
+        assert_eq!(cell.state, super::super::coverage::CellState::Scored);
+        assert!((cell.v - 1.0).abs() < f64::EPSILON, "{cell:?}");
+
+        let before = Request {
+            as_of_ns: NOW - 50 * DAY_NS,
+            ..request(&[])
+        };
+        let then = loaded(&store, before);
+        assert!(!then.inputs.facts.register_connected);
+        assert_eq!(then.inputs.facts.register_reconciled_ns, None);
+        assert_eq!(then.inputs.facts.register_import, None);
+        let feed = then.feeds.iter().find(|f| f.name == "register").unwrap();
+        assert!(!feed.connected);
+        assert_eq!(feed.reason, Some(FEED_NO_REGISTER_IMPORT));
     }
 
     /// A window no validated file can ask for still gives a statement
@@ -1933,6 +2166,22 @@ functions:
             ("cif-0001", Tier::Critical, false)
         );
         assert_eq!(loaded.inputs.services[0].functions, ["cif-0001"]);
+    }
+
+    /// The workloads of the deployment manifests reach the inputs as the
+    /// request gives them.
+    #[test]
+    fn the_workloads_of_the_request_reach_the_inputs() {
+        let (_dir, store) = store_with(ORG);
+        let workloads = [Workload {
+            id: "wl:prod/deployment/payments".into(),
+            service: Some("payments-api".into()),
+        }];
+        let request = Request {
+            workloads: &workloads,
+            ..request(&[])
+        };
+        assert_eq!(loaded(&store, request).inputs.workloads, workloads);
     }
 
     /// An id that is not in the canonical form is a sender's mistake or
@@ -3158,6 +3407,62 @@ functions:
         assert_eq!(changes.versioned, ["cif-0001".to_string()].into());
         let ids: Vec<&str> = changes.list.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(ids, ["c-staging"]);
+    }
+
+    /// A CI job records each deploy with no version before it. The
+    /// version of the change recorded before it, for the same service and
+    /// environment, comes before the version the telemetry saw.
+    #[test]
+    fn a_recorded_change_with_no_version_before_it_takes_the_one_recorded_before_it() {
+        let (_dir, store) = changed_lake();
+        let writer = store.writer().unwrap();
+        let given = ServiceChange {
+            previous_version: Some("1.7.9".into()),
+            ..recorded("c-given", "payments-api", "prod", "1.8.0", T0 + 5 * DAY_NS)
+        };
+        // ledger records its deploys with no environment named.
+        let ledger = |id: &str, version: &str, at: i64| ServiceChange {
+            environment: None,
+            ..recorded(id, "ledger", "", version, at)
+        };
+        for change in [
+            recorded("c-2", "payments-api", "prod", "1.6.1", T0 + 4 * DAY_NS),
+            given,
+            recorded("c-test", "payments-api", "test", "1.6.1", T0 + 4 * DAY_NS),
+            ledger("c-ledger-1", "2.1.1", T0 + 4 * DAY_NS),
+            ledger("c-ledger-2", "2.1.2", T0 + 5 * DAY_NS),
+        ] {
+            writer.record_service_change(&change).unwrap();
+        }
+        drop(writer);
+
+        let loaded = loaded(&store, request(&[]));
+        let before = |id: &str| {
+            let change = loaded.inputs.changes.list.iter().find(|c| c.id == id);
+            change
+                .unwrap_or_else(|| panic!("no change {id}"))
+                .previous
+                .clone()
+        };
+
+        assert_eq!(
+            before("c-2").as_deref(),
+            Some("1.6.0"),
+            "the change recorded before it, not the telemetry"
+        );
+        assert_eq!(
+            before("c-1").as_deref(),
+            Some("1.5.0"),
+            "nothing recorded before it: the telemetry"
+        );
+        assert_eq!(before("c-given").as_deref(), Some("1.7.9"), "given");
+        assert_eq!(before("c-test"), None, "nothing before it in test");
+        assert_eq!(
+            before("c-ledger-2").as_deref(),
+            Some("2.1.1"),
+            "both name no environment"
+        );
+        assert_eq!(before("c-ledger-1"), None);
     }
 
     /// While the rollup is read back from the spans of an older lake, the

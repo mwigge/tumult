@@ -59,7 +59,8 @@ pub async fn validate(
     tumult_core::engine::validate_gameday_requirements(&gameday)
         .map_err(|e| bad_request(e.to_string()))?;
     // Every referenced path must come with its TOON; validate each through
-    // the normal run pipeline before anything is registered.
+    // the normal run pipeline, with the SLOs its objectives name, before
+    // anything is registered.
     for step in &gameday.experiments {
         let path = step.path.to_string_lossy().into_owned();
         let Some(toon) = req.experiments.get(&path) else {
@@ -67,8 +68,10 @@ pub async fn validate(
                 "experiment {path:?} referenced by the gameday was not supplied"
             )));
         };
-        if let Err(e) = crate::runs::prepare_for_api(toon, &HashMap::new()) {
-            return Err(bad_request(format!("experiment {path:?}: {e}")));
+        let (experiment, _) = crate::runs::prepare_for_api(toon, &HashMap::new())
+            .map_err(|e| bad_request(format!("experiment {path:?}: {e}")))?;
+        if let Some(refusal) = crate::runs::slo_refusal(&state, &experiment).await? {
+            return Err(bad_request(format!("experiment {path:?}: {refusal}")));
         }
     }
 

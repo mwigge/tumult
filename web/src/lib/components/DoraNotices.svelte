@@ -21,6 +21,11 @@
 
     const skipped = $derived(snapshotSkippedText(doc.snapshot.skipped));
     const proof = $derived(proofDaysText(doc.proof_days));
+    // The incident feed links the Incidents page of the legal entity scored.
+    const INCIDENT_FEED = 'incident';
+    const incidentsHref = $derived(
+        doc.lei ? `/incidents?lei=${encodeURIComponent(doc.lei)}` : '/incidents',
+    );
 </script>
 
 {#if doc.proof_days.enabled}
@@ -89,6 +94,7 @@
                 <span class="mono">{feed.name}</span>
                 <Badge kind="switch" value={feed.connected ? 'connected' : 'not connected'} />
                 {#if !feed.connected && feed.reason}<span class="dim">{feed.reason}</span>{/if}
+                {#if feed.name === INCIDENT_FEED}<a href={incidentsHref}>incidents</a>{/if}
             </span>
         {:else}
             none on record

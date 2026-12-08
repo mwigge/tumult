@@ -1,11 +1,13 @@
 <script lang="ts">
     // The DR test register: per target, where it stands, its last DR test,
-    // when the next one is due and why, the plan that covers it, and the RTO
-    // and RPO it is held to against what its last test measured.
+    // when the next one is due and why, the changes whose re-test a DR test
+    // of it answers, the plan that covers it, and the RTO and RPO it is held
+    // to against what its last test measured.
     import {
         PLANS_HREF,
         lastTestHref,
         localDay,
+        retestText,
         rpoAlarm,
         rpoText,
         rtoAlarm,
@@ -70,6 +72,9 @@
                 </td>
                 <td class="mono nowrap">
                     {target.next_due_at_ns === null ? 'test now' : localDay(target.next_due_at_ns)}
+                    {#if target.retest}
+                        <span class="line dim retest">{retestText(target.retest)}</span>
+                    {/if}
                 </td>
                 <td class="nowrap">
                     <span class="line">every {target.interval_days} days</span>
@@ -110,6 +115,10 @@
     }
     .line {
         display: block;
+    }
+    /* The changes are words under a date, not a number. */
+    .retest {
+        font-family: var(--font-body);
     }
     /* The row header keeps the target on one line, which the global row
        header does not. */

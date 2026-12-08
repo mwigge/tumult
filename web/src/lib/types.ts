@@ -1809,6 +1809,8 @@ export interface DoraFunction {
     tier: string;
     registered: boolean;
     register_codes: string[];
+    /** The code of the function in the register of information, as B_06.01 writes it. */
+    roi_code: string | null;
     org_unit: string | null;
     rto_s: number | null;
     rpo_s: number | null;
@@ -2163,6 +2165,117 @@ export interface RunImpact {
     probes: ProbeImpact[];
 }
 
+// --- Incidents: `GET /api/incidents`, `GET /api/incidents/{lei}/{ref}` ---
+
+/** The stage of a report of an incident. */
+export type IncidentStage = 'initial' | 'intermediate' | 'final' | 'reclassified';
+
+/** What a link of an incident points at in Tumult. */
+export type IncidentLinkKind = 'function' | 'service' | 'workload' | 'test';
+
+export interface IncidentLink {
+    kind: IncidentLinkKind;
+    target: string;
+    added_by: string;
+    added_at: string;
+    import_id: string | null;
+}
+
+/** A record of activities: what the entity did, and when. */
+export interface IncidentRecord {
+    at: string;
+    text: string;
+}
+
+/** What the score derives of an incident now. */
+export interface IncidentState {
+    /** Every linked test passed after the incident was over. */
+    closed: boolean;
+    /** A linked test ran before the incident occurred. */
+    tested_before: boolean;
+    /** How late each late report was, or is, as a sentence. */
+    late: string[];
+    /** Each report sent after its deadline by a time its file does not
+        give, as a sentence: whether it was late is not known. */
+    time_not_given: string[];
+}
+
+/** An incident as its newest reports give it. `fields` and `records`
+    come only in the full view, for an Operator and up. */
+export interface Incident {
+    reference: string;
+    authority_reference: string | null;
+    stage: IncidentStage;
+    major: boolean;
+    submitted_at: string;
+    versions: number;
+    /** The date and time fields, by their number in the ITS template. */
+    dates: Record<string, string>;
+    links: IncidentLink[];
+    /** `null` when the score does not read the incident: `not_scored` says why. */
+    state: IncidentState | null;
+    /** Why the incident has no state; `null` when it has one. */
+    not_scored: string | null;
+    fields?: Record<string, unknown>;
+    records?: IncidentRecord[];
+}
+
+/** One report of an incident, as it was sent. */
+export interface IncidentVersion {
+    stage: IncidentStage;
+    /** When it was sent, or, when `time_given` is false, the latest time it was sent by. */
+    submitted_at: string;
+    /** Whether its file gives the time it was sent. */
+    time_given: boolean;
+    recorded_at: string;
+    authority_reference: string | null;
+    import_id: string;
+    source: string;
+    content_sha256: string;
+    fields?: Record<string, unknown>;
+    records?: IncidentRecord[];
+}
+
+/** The answer of adding a link to an incident. */
+export interface IncidentLinkAdded {
+    added: boolean;
+    /** Each test link that no run or manual record names yet. */
+    warnings: string[];
+}
+
+/** The last file of incidents a legal entity imported. */
+export interface IncidentImport {
+    import_id: string;
+    imported_at: string;
+    imported_by: string;
+    source_format: string;
+    period: { from: string; to: string };
+    incidents: number;
+}
+
+/** The incident feed as the DORA score reads it. */
+export interface IncidentFeed {
+    connected: boolean;
+    reason: string | null;
+    last_import: IncidentImport | null;
+}
+
+export type IncidentView = 'full' | 'outline';
+
+export interface IncidentList {
+    lei: string | null;
+    view: IncidentView;
+    /** Absent with no register; `null` for a legal entity not in it. */
+    feed?: IncidentFeed | null;
+    incidents: Incident[];
+}
+
+export interface IncidentDetail {
+    lei: string;
+    view: IncidentView;
+    incident: Incident & { history: IncidentVersion[] };
+}
+
 // --- The DR view: `GET /api/dr` -------------------------------------------
 
 /** Where a target stands in the DR test register. */
@@ -2211,6 +2324,42 @@ export interface DrTarget {
     recovered: boolean | null;
     /** The least the RTO was, when the last test did not recover. */
     rto_at_least_s: number | null;
+    /** What asks for the next DR test first: the interval, or a change whose re-test is due sooner. */
+    cause: 'interval' | 'change';
+    /** The open re-test after a change that a DR test of the target answers. */
+    retest: RetestDue | null;
+}
+
+/** One change of a service that a re-test after a change names. */
+export interface ChangeSeen {
+    /** The id of a recorded change; made from the service, environment, version and time for an observed one. */
+    id: string;
+    service: string;
+    version: string;
+    /** The version the service ran before, when known. */
+    previous: string | null;
+    at_ns: number;
+    /** `observed` in the telemetry, or `declared` by a person or a CI job. */
+    origin: 'observed' | 'declared';
+    /** A commit, a pull request or a ticket. */
+    reference: string | null;
+}
+
+/** A re-test after a substantive change that no test answered yet: one row, function and environment. */
+export interface RetestDue {
+    function: string;
+    tier: string;
+    /** The id of the DORA row that asks for it. */
+    requirement: string;
+    cite: string;
+    environment: string | null;
+    /** The test kinds that answer it. */
+    kinds: string[];
+    /** The changes, oldest first. */
+    changes: ChangeSeen[];
+    asked_at_ns: number;
+    due_at_ns: number;
+    state: 'asked' | 'overdue';
 }
 
 /** One DR test: a row of the lake view `dr_tests`. */
@@ -2259,4 +2408,129 @@ export interface DrView {
         states: Record<DrState, number>;
         tests: { total: number; automated: DrVerdictCounts; manual: DrVerdictCounts };
     };
+}
+
+// --- SLOs: the service level objectives the lake keeps ----------------------
+
+/** Where an SLO stands: saved, approved for use, or no longer in use. */
+export type SloStatus = 'draft' | 'active' | 'retired';
+
+/** What an SLI measures. */
+export type SliKind = 'availability' | 'latency';
+
+/** How much a missed SLO matters, as for an objective of a run. */
+export type SloCriticality = 'blocking' | 'major' | 'minor';
+
+/** One burn-rate alert of an SLO file: windows such as `5m`, `1h` or `3d`. */
+export interface SloAlertSpec {
+    name: string;
+    long: string;
+    short: string;
+    burn_rate: number;
+}
+
+/** An SLO as its file is written, in JSON: the body of `POST /api/slos`. */
+export interface SloSpec {
+    id: string;
+    name: string;
+    service: string;
+    environment?: string;
+    function?: string;
+    journey?: string;
+    sli: {
+        kind: SliKind;
+        source: 'spans' | 'metric';
+        metric?: string;
+        operations?: string[];
+        good?: { http_status_below?: number; threshold_ms?: number };
+    };
+    objective: { target: number; window_days: number };
+    criticality?: SloCriticality;
+    alerting?: SloAlertSpec[];
+}
+
+/** How an SLO stands over its window: the days up to the last complete UTC day. */
+export interface SloEvaluation {
+    from_day: string;
+    to_day: string;
+    /** The days of the window the lake has counted. */
+    covered_days: number;
+    good: number;
+    valid: number;
+    /** Share of the valid events that were good; null with no event. */
+    attainment: number | null;
+    /** Share of the error budget not spent, from 0 to 1; null with no event. */
+    budget_left: number | null;
+    met: boolean | null;
+    /** How many times as fast as the target allows the window spent its budget. */
+    burn_rate: number | null;
+    /** The burn rate of the last day of the window. */
+    burn_rate_last_day: number | null;
+}
+
+/** The newest version of an SLO, with how it stands: a row of `GET /api/slos`. */
+export interface SloSummary {
+    id: string;
+    name: string;
+    service: string;
+    environment: string | null;
+    function: string | null;
+    journey: string | null;
+    kind: SliKind;
+    target: number;
+    window_days: number;
+    criticality: SloCriticality;
+    status: SloStatus;
+    version: number;
+    saved_by: string;
+    saved_at_ns: number;
+    evaluation: SloEvaluation;
+}
+
+/** The operations of an SLO that match no event of its window. */
+export interface SloUnmatched {
+    operations: string[];
+    /** The valid events of the service in the window, with any operation. */
+    service_valid: number;
+}
+
+/** One SLO with its file, its days, its alerts and its versions: `GET /api/slos/{id}`. */
+export interface SloDetail {
+    slo: SloSummary;
+    spec: SloSpec;
+    yaml: string;
+    days: { day: string; good: number; valid: number }[];
+    /** Each alert; `firing` is null when daily counts cannot tell its windows. */
+    alerts: (SloAlertSpec & { firing: boolean | null })[];
+    /** Newest first. */
+    versions: { version: number; status: SloStatus; saved_by: string; saved_at_ns: number }[];
+    /** Set when the SLO names operations and none matched an event of its window. */
+    unmatched_operations: SloUnmatched | null;
+}
+
+/** What a save or a decision did to an SLO. */
+export interface SloSaved {
+    id: string;
+    version: number;
+    status: SloStatus;
+    /** Whether the request added the version. */
+    added: boolean;
+}
+
+/** An SLI the telemetry proposes, as an SLO to review: `GET /api/slo/suggest`. */
+export interface ProposedSli {
+    service: string;
+    environment: string | null;
+    operation: string;
+    kind: SliKind;
+    threshold_ms: number | null;
+    query: { good: string; valid: string };
+    good_events: number;
+    valid_events: number;
+    /** The days with valid events. */
+    days: number;
+    /** A share the service meets today. */
+    target: number;
+    notes: ('few_days' | 'few_events')[];
+    slo: SloSpec;
 }

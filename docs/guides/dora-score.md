@@ -48,8 +48,10 @@ functions:
     licensed_activities: [payment-services]
     impact: high               # low, medium, high or not_assessed
     roi_code: F1               # its code in your register of information
+    last_assessed: 2026-11-30  # the day of its last assessment
     org_unit: platform/compute
-    rto_s: 3600
+    rto_s: 3600                # recovery time objective, in seconds
+    rpo_s: 3600                # recovery point objective, in seconds
     services: ["api-worker*", order-archive]
 ```
 
@@ -79,17 +81,24 @@ check them against the lists of the EBA (data point model 4.0):
 
 | Field | What it takes | Check |
 |---|---|---|
-| `licensed_activities` | The EBA code of each activity, such as `eba_TA:x28` (payment services), or `payment-services` or `supporting-function` | Refused when the EBA list does not have it. A warning when Annex II does not list it for the `entity_type` of the legal entity |
+| `licensed_activities` | The EBA code of each activity, such as `eba_TA:x222` (execution of payment transactions), or the short name `payment-services` (`eba_TA:x28`) or `supporting-function` (`eba_TA:x276`) | Refused when the EBA list does not have it. A warning when Annex II does not list it for the `entity_type` of the legal entity |
 | `impact` | `low`, `medium`, `high` or `not_assessed` | Refused for any other word |
 | `reasons` | Why the function is critical or important | Refused above 300 characters. A warning above 255, the length in the EBA data model |
 | `roi_code` | The code of the function in your RoI tool: `F` and a number, such as `F1` | Refused in another form, when two functions of one legal entity have it, or when the function has more than one licensed activity |
+| `last_assessed` | The day the function was last assessed, as `YYYY-MM-DD` | Refused in another form, also by the daemon. With no date, B_06.01 says the function was never assessed, and the export warns |
+| `rto_s`, `rpo_s` | The recovery time and the recovery point the function aims at, in seconds | Refused when negative, also by the daemon. B_06.01 takes whole hours, so the export rounds up and warns |
 | `entity_type`, on a legal entity | The EBA type of entity: its code, such as `eba_CT:x599`, or its label, such as `Investment firms` | A warning when it is not an EBA type. Then the activities are not checked against Annex II |
+
+Annex II lists `eba_TA:x28`, the activity of `payment-services`, for credit
+institutions only. A payment institution names each of its own payment
+activities by its code, such as `eba_TA:x222`. When it sets its
+`entity_type` and uses the short name, the check warns.
 
 Two functions of one legal entity must not have both the same name and
 the same licensed activity: the RoI keys a function by them. A warning
 does not refuse the file. A retired function is not checked. The daemon
-still reads a file that fails one of these checks, so an older file keeps
-working.
+still reads a file that fails one of the other checks, so an older file
+keeps working.
 
 ### Export template B_06.01
 
@@ -126,10 +135,16 @@ reject the file, the export lists every fault, such as a function with no
 `roi_code` or no licensed activity, and writes nothing. A rounded time and
 a function never assessed are warnings.
 
+In Krönika, the **RoI code** column of the functions under reporting
+readiness shows the `roi_code` of each function: the code the export
+writes in `c0010`. A dash means the function has none.
+
 ### Import the register of information
 
-Tumult can keep the RoI you file with your authority. A later release
-compares it with the peers your services call. Give Tumult what you have:
+Tumult can keep the RoI you file with your authority, and compare it with
+the peers your services call (see
+[Reconcile the register](#reconcile-the-register-with-what-tumult-sees)).
+Give Tumult what you have:
 
 - The report package, the zip that your RoI tool makes.
 - The folder that the zip unpacks to.
@@ -153,9 +168,11 @@ header, so the order of the columns does not matter.
 | B_07.01 | The assessment of each service | |
 
 The other templates of the package are passed over. The legal entity must
-be in `legal_entities` of your org file. The same file for the same legal
-entity again is a duplicate: Tumult adds nothing and names the first
-import.
+be in `legal_entities` of your org file. An entity you add with
+`POST /api/org` takes an import at once. The same file for the same legal
+entity again is a duplicate: Tumult keeps no row twice and names the first
+import. It counts the file as sent again (see
+[The register in force](#the-register-in-force)).
 
 Tumult keeps no personal data:
 
@@ -178,8 +195,103 @@ refuses a file it cannot read safely, and keeps nothing of it:
   missing key column.
 - A file that is not UTF-8.
 
-`GET /api/roi/imports?lei=` lists the imports with their dates and the
-rows of each template.
+`GET /api/roi/imports?lei=` lists each time a file was sent, with its
+import id, its dates and the rows of each template. A file sent again is
+listed again under the id of its first import.
+
+### The register in force
+
+You can import more than one register for a legal entity: a new package
+each year, a fixed package, or one table file. Tumult reads one of them,
+the register in force. Of the imports of the entity, it takes:
+
+1. The ones that hold B_05.01, the providers. A table file of B_06.01
+   alone does not hide the providers of your package.
+2. Of those, the one of the latest reference date (`refPeriod`). A table
+   file has no reference date, so a package comes first.
+3. Of those, the one you sent last. Send a package again to put it back
+   in force.
+
+The reconciliation and the row `dora.art28.3` read the same register in
+force. The answer of an import names it in `in_force`, and
+`tumult roi import` prints it.
+
+To take a wrong import away, remove it. Tumult removes each of its rows
+and takes the register in force again from the imports that are left:
+
+- From the CLI: `tumult roi remove <IMPORT ID>`.
+- From the API: `DELETE /api/roi/imports/<IMPORT ID>`. This needs the
+  Operator role.
+
+### Reconcile the register with what Tumult sees
+
+Tumult sets the register you imported against the external peers your
+functions call: the databases, brokers and vendor APIs on the
+[Star Map](star-map.md). An ext node is not a provider. So you say which
+peers belong to which provider, in two sections of the org file:
+
+```yaml
+providers:
+  - code: 549300CLOUDPROVIDR38   # the provider code in B_05.01 (c0010)
+    peers: [card-gateway, "*.stripe.com"]
+own_peers: [payments-db]         # peers that are your own
+```
+
+A pattern names a peer as the Star Map does, with or without `ext:`. A `*`
+matches any run of characters. Tumult never matches a peer to a provider
+by a name or a domain alone. A provider with no code or no peer, a code
+listed twice and an empty pattern are refused.
+
+```mermaid
+flowchart LR
+  accTitle: How Tumult reconciles the register of information
+  accDescr: The providers of the imported register, the binding in the org file and the peers that telemetry shows meet in one check. Each peer that a function reaches is covered by a provider, is your own, or is not in the register. A peer not in the register is a risk.
+  roi["Imported register: providers of B_05.01"]
+  org["org.yaml: providers and own_peers"]
+  spans["Telemetry: peers the functions reach"]
+  check{"Each peer"}
+  provider["provider"]
+  own["own"]
+  risk["not_in_register: risk peer_not_in_register"]
+  roi --> check
+  org --> check
+  spans --> check
+  check --> provider
+  check --> own
+  check --> risk
+```
+
+Tumult reads the [register in force](#the-register-in-force) of each
+legal entity. It takes each peer
+that an active function of the entity reaches in at most four calls, as
+the `dora` block of an ext node counts them, but for every tier. Each peer
+gets one cover:
+
+| Cover | When |
+|---|---|
+| `provider` | You bound the peer to a provider, and B_05.01 of the register lists that provider |
+| `own` | A pattern of `own_peers` names the peer |
+| `not_in_register` | Nothing covers the peer |
+
+A peer that is `not_in_register` is the risk `peer_not_in_register`, in
+`GET /api/risks` and on its ext node of the Star Map. It is high when a
+critical or important function reaches the peer, and medium otherwise.
+When you bound the peer to a provider that B_05.01 does not list, the
+finding says so, so you know which side to fix. Fix the register or the
+org file, or suppress the finding with a reason. The finding goes when the
+daemon next reads an org file that covers the peer.
+
+See the reconciliation in one of two ways:
+
+- From the CLI: `tumult roi reconcile`. Add `--lei <LEI>` for one legal
+  entity, or `--json` for the answer of the daemon.
+- From the API: `GET /api/roi/reconciliation?lei=<LEI>`. This needs the
+  Viewer role and no environment scopes.
+
+The row `dora.art28.3` reads the reconciliation of the register in force.
+It is known from the first import, and stays fresh for a year after the
+register in force was last sent. Open findings do not lower the row: they
+show as risks.
 
 ## Coverage
 
@@ -206,7 +318,7 @@ and by the tier of the function (critical 3, important 2, other 1.5).
 Every number comes with its unknown share, the hatched part of a cell:
 rows Tumult cannot see because no source is connected. For example,
 `dora.art28.3` reads the register of information, so it is unknown until
-that feed is connected.
+you import one.
 
 Some rows count critical or important functions only. `dora.art28.8`
 (exit plan tested) is one: as Art. 28(8) asks, a function of the tier
@@ -311,8 +423,11 @@ flowchart LR
 
 ## Links to the law
 
-Tumult links each row to the law it reads. It builds the links from the
-registry id and calls no web site to do it:
+Two DORA exports link each row to the article and the paragraph of the
+law it reads: the catalogue and the OSCAL catalog. See
+[Exports for auditors and authorities](dora-exports.md). The DORA view in
+Krönika and `GET /api/dora` link the whole act. Tumult builds the links
+from the registry id and calls no web site to do it:
 
 | Registry id | Article | Paragraph |
 |---|---|---|
@@ -459,6 +574,67 @@ flowchart LR
 - Art. 9(2), the care for systems that are slow to buy or use many
   resources, is not seen from a run.
 
+## SLO rows and pillar S
+
+Two rows and pillar S of the maturity read the SLOs of the legal entity.
+Write and save an SLO as in [SLIs and SLOs](slis-and-slos.md). The daemon
+counts its events one UTC day at a time.
+
+| Row | Profile | Counts a function when |
+|---|---|---|
+| `dora.art10.2` | full | An active SLO serves it, has a burn-rate alert, and counted events in its window |
+| `dora.art17.3.a` | every | The same |
+
+```mermaid
+flowchart LR
+  accTitle: How an SLO row reads a function
+  accDescr: The row is unknown when no active SLO of the entity has a counted day. It is 0 when no active SLO serves the function, or none of them has a burn-rate alert. It reads no events when those SLOs counted no event in their window. Otherwise it is 1.
+  feed{"An active SLO of the<br/>entity has a counted day?"} -->|no| unknown["Unknown"]
+  feed -->|yes| serves{"An active SLO<br/>serves the function?"}
+  serves -->|no| zero["0"]
+  serves -->|yes| alert{"It has a<br/>burn-rate alert?"}
+  alert -->|no| zero
+  alert -->|yes| events{"It counted events<br/>in its window?"}
+  events -->|no| none["No events"]
+  events -->|yes| one["1"]
+```
+
+- The house reads the burn-rate alerts of an SLO as its alert thresholds
+  (Art. 10(2)) and its early warning (Art. 17(3)(a)). Whether the SLO met
+  its target does not change the row. Pillar S reads that.
+- An SLO serves the function it names. With no function named, it
+  serves the functions its service supports in the register.
+- Only an active SLO counts. A draft is not approved yet, and a retired
+  SLO is no longer in use. A past view reads each SLO in the version it
+  had then.
+- The window is that of the SLO, 1 to 90 days, not the 30 days of the
+  row. A day with no event is kept as 0 of 0: it is a counted day with no
+  event.
+- The feed is connected while an active SLO of the entity has a counted
+  day in its window. With none, the rows and S are unknown.
+
+**Pillar S** is the attainment of the active SLOs over their windows.
+Each SLO weighs its criticality (blocking 3, major 2, minor 1) times the
+tier of the function it serves (critical 3, important 2, other 1.5). An
+SLO that serves several functions weighs as the most critical one.
+
+| An SLO over its window | Credit |
+|---|---|
+| Met, with a quarter or more of the budget left | 1 |
+| Met, with less than a quarter of the budget left | 0.75 |
+| Missed | 0 |
+| No valid event | Left out |
+
+S is 100 times the weighted credit over the weights. With only SLOs that
+counted no event, S reads no events and leaves the index. The numbers
+are in the `score.slo` section of the org file.
+
+Level 3 also needs 180 days of SLO history (`score.gates.l3_slo_history_days`).
+A day of history is a day on which an active SLO counted a valid event,
+in any of its active versions. When you activate an SLO, the daemon
+counts the days of its window from the spans still in the lake, so its
+history can start before that day.
+
 ## Re-test after a change
 
 DORA Art. 11(6)(a) asks you to test the continuity and recovery plans
@@ -466,7 +642,8 @@ after any substantive change to the ICT systems behind a critical or
 important function. Art. 17(2) of RTS 2024/1774 asks a central
 counterparty or a central securities depository to test under stress
 after a significant change. Neither text says what substantive means,
-so the house rule below decides.
+so the house rule below decides. For the steps of a team, from a deploy
+to a release, read [Re-test after a change](retest-after-change.md).
 
 | Row | Profile | Functions | Window | Counts |
 |---|---|---|---|---|
@@ -490,6 +667,11 @@ A change is substantive when one of these holds:
    differs. Build metadata after `+` never counts.
 4. It is recorded with no version before it known.
 
+A recorded change with no version before it given takes the version of
+the change recorded before it, for the same service and environment.
+With none recorded, it takes the version the telemetry saw there before
+it.
+
 A change recorded with `substantive: false` cancels every change of the
 same service, environment and version. A change asks nothing when a
 passing test of the row recorded the same version of the service before
@@ -511,7 +693,9 @@ flowchart LR
 ```
 
 - The changes of one environment within 24 hours of the first of them ask
-  for one re-test, which names them all.
+  for one re-test, which names them all. A test that answers them ends
+  that re-test early: a later change asks for a new one, and the answer
+  keeps counting.
 - A test answers the re-test when it started after the last change, and
   ran in the same environment or recorded the new version for that
   service. A run that saw more than one version records none.
@@ -535,8 +719,177 @@ Change the house rule in the `score.retest` section of the org file:
 |---|---|---|
 | `version_part` | `minor` | The least part of a semantic version that makes a change substantive: `major`, `minor`, `patch` or `any` |
 | `settle_minutes` | 15 | Minutes a new version must keep speaking before its change counts, at most 1440 |
-| `debounce_hours` | 24 | The changes of one environment within this many hours of the first ask for one re-test, at most 720 |
+| `debounce_hours` | 24 | The changes of one environment within this many hours of the first ask for one re-test, until a test answers them, at most 720 |
 | `grace_days` | 30 | Days to run the re-test before it is overdue, 1 to 3650 |
+
+### The finding and the gate
+
+A re-test that no test answered yet is open. Each row, function and
+environment has at most one open re-test: the one asked first. Two
+places show it before a release:
+
+- **The risk list** (`GET /api/risks` and the Resilience page) shows it
+  as the finding `retest_after_change`. It is high for a critical
+  function and medium for an important one, one step more once it is
+  overdue. The finding names the changed service, the changes, the
+  function, the row and the day it is due, and it recommends the first
+  test kind of the row. It stays one finding while more changes join the
+  re-test. Accept it to snooze it: the row keeps its value, since an
+  accepted finding is not a test.
+- **The CI gate** (`GET /api/gate/{target}` and
+  [`tumult gate`](cli-reference.md#tumult-gate)) names the functions
+  behind the target, the evidence status of their DORA rows, and each
+  open re-test with the id of its finding. An open re-test makes the
+  verdict `warn` by default. `retest=fail` makes it `fail` and
+  `retest=off` leaves it alone. An accepted finding holds nothing. The
+  field `verdict` keeps its pipeline meaning, and the DORA rows never
+  change it. The gate reads the tests of every environment you may see,
+  so a test in staging answers a change of the version it recorded in
+  prod. `env` narrows the open re-tests to that environment, and keeps
+  those of a change that names no environment.
+
+The functions behind a target are the one whose id is the target's name,
+those of a service with that name or whose glob matches it, and those
+its runs and changes bind to. A function whose versions nothing tells
+has no open re-test: the gate lists it under `unknown`, with the reason,
+and does not warn.
+
+To ask before a deploy whether a new version would ask for a re-test,
+pass it to the gate. The answer compares it with the version deployed
+last in the environment, seen in the telemetry or recorded, by the house
+rule above, and names the rows
+that would ask. A version a passing test of the row already recorded
+asks nothing.
+
+```bash
+tumult gate payments-api --env prod --service-version 1.6.0 --fail-on never
+```
+
+## Incident rows
+
+Six rows read the incidents of the legal entity. Import them with
+[`tumult incident import`](cli-reference.md#tumult-incident) or
+`POST /api/incidents/import`, from a file of the format in
+[Incident files](../schemas/incidents.md). A field below is named by its
+number in the template of ITS (EU) 2025/302.
+
+Each row reads one fact of each incident. Its value is the share of the
+incidents of the function that show the fact, among those the row asks it
+of.
+
+| Row | Profile | Fact | Met when | Asked |
+|---|---|---|---|---|
+| `dora.art11.8` | full | `records` | A report holds a record of activities, or the temporary actions (3.34) | From the incident |
+| `dora.art13.3` | full | `lessons` | A report holds the resolution (4.6), and a test is linked to the incident | From the incident |
+| `dora.art18.1` | every | `classified` | The reports give the time of classification (2.3) and the criteria (2.5), or reclassify it as non-major | From the incident |
+| `dora.art19.4.a` | every | `initial_notification` | The initial notification is submitted | 4 hours after classification, at most 24 hours after detection |
+| `dora.art19.4.b` | every | `intermediate_report` | The intermediate report is submitted | 72 hours after the initial notification |
+| `dora.art19.4.c` | every | `final_report` | The final report is submitted | One month after the last intermediate report |
+
+- The deadlines are those of RTS 2025/301 Art. 5(1). A report is asked
+  once it falls due, or once it is submitted. A report that is not
+  submitted yet starts the next deadline from its own.
+- A report counts once it is submitted, late or not. The cell says how
+  late as text, such as `INC-7: intermediate report sent 21 h 30 min after
+  its deadline (2026-03-05 12:30 UTC)` or `INC-7: final report not
+  submitted, due 2026-04-20 10:00 UTC`. Lateness never lowers the value.
+  The weekend relief of Art. 5(4) is not applied.
+- A report is called late only by times its file gives. A report to
+  Finansinspektionen gives only its day, and a CSSF file one time for all
+  its sections. Such a report counts as sent by that time. When that is
+  past its deadline, the cell says `time not given` instead of how late,
+  such as `INC-7: initial notification sent by 2026-03-02 23:59 UTC, time
+  not given (deadline 2026-03-02 13:00 UTC)`. So does a later report whose
+  deadline counts from such a time.
+- The three reports are asked of a major incident only. An incident
+  reclassified as non-major still counts as classified.
+- An incident counts for the functions it links. With no function link it
+  counts for every function of the entity. A link to a service alone binds
+  no function.
+- An incident counts for 365 days from the time it occurred (3.2), else
+  from the time it was detected (2.2).
+- Only the reports submitted, and the links added, by the as-of time
+  count. So a past year reads its incidents as they stood at its end.
+- The feed is connected while the entity imported a file of incidents in
+  the 365 days before. A file with no incident says there was none, and
+  the rows read no events. With no import in that time the rows are
+  unknown.
+
+The cell shows ids, stages, dates and how late a report was, never the
+text of an incident. Every role that reads the score can read the cell.
+
+### Loop closure
+
+Pillar L of the maturity reads the same incidents. An incident is closed
+when every test linked to it has a passing run after the incident was
+over. Over is the latest of the time it occurred, the time services
+recovered (3.3), the time the root cause was addressed (4.7) and the time
+it was resolved (4.8). A test link names an experiment by its title,
+exactly as the `title` of the experiment file. A run of the experiment of
+that title counts, and so does a verified manual record of a test
+discipline with that name. A link that names no run or record yet is kept
+with a warning. An incident with no linked test never closes.
+
+An incident was tested before when a linked test ran before it occurred,
+whether that run passed or failed.
+
+```mermaid
+flowchart LR
+  accTitle: How an incident closes the loop
+  accDescr: An imported incident links a test. A run of that test before the incident means the failure mode was tested before. A passing run after the incident was over closes it. Pillar L counts the incidents closed and the incidents tested before.
+  import["Imported incident"] --> linked["Linked test"]
+  linked -->|"ran before it occurred"| before["Tested before"]
+  linked -->|"passed after it was over"| closed["Closed"]
+  linked -->|"no pass yet, or no test linked"| open["Open"]
+  before --> pillar["Pillar L"]
+  closed --> pillar
+  open --> pillar
+```
+
+L is 0.75 times the share of incidents and findings closed, plus 0.25
+times the share of incidents tested before (`score.loop_closure_weight`
+and `score.loop_previously_tested_weight`). With no incident it is the
+share of findings closed.
+
+## Read the incidents
+
+Import the reports you sent to your authority, and link each incident to
+the test of its failure mode:
+
+```bash
+tumult incident import reports.json --format tumult --link test=db-failover
+```
+
+Then open **Incidents** in Krönika. The feed line at the top says whether
+the score reads the incidents, and when the last file came in. Each row is
+one incident: its stage, when it occurred, its loop and how many of its
+reports were late.
+
+![Incidents: one incident with its loop, links, reports and dates](../images/3.0/screenshots/incident-detail.png)
+
+Open an incident to see:
+
+- **Loop:** `closed` when every linked test passed after the incident was
+  over. `open` says why: no test is linked, or none passed since.
+  `not scored` says why the score does not read it.
+- **Links:** a function opens the DORA page, a service and a test their
+  runs. An operator adds a link with the form under them, and removes one
+  with its `×`. The command line does the same with `tumult incident link`
+  and `tumult incident unlink`.
+- **Reports:** each report as you sent it, and a sentence for each late
+  one, as the incident rows give it. A report whose file gives no time of
+  its own reads `by` its time, and says `time not given` when that is past
+  its deadline.
+- **Dates:** when it occurred, was detected, classified, recovered and
+  resolved.
+
+A viewer reads the ids, stages, dates and links. An operator also reads
+the text of each report and the records of activities. The DORA page
+links the incident feed to this page.
+
+The Krönika demo imports one made-up incident, `DEMO-INC-1`. Its
+intermediate report is late, and the seed runs its linked test after it,
+so it shows as closed.
 
 ## Plan scenarios
 
@@ -659,8 +1012,8 @@ mapping is in
 ![The maturity level with its pillars and gates](../images/3.0/screenshots/scores-maturity.png)
 
 Five pillars, each 0 to 100: C conformance of telemetry, T test coverage,
-S service-level objectives, R recovery inside the target, L findings
-closed by a passing run.
+S service-level objectives, R recovery inside the target, L incidents and
+findings closed by a passing run.
 
 ```text
 index = 1 + 4 × weighted mean of the pillars / 100
@@ -680,8 +1033,10 @@ The pillars roll up from workload to organisation, with two rules:
 So "level 1, capped by svc:order-archive" means a critical function names
 a service that sends nothing. Instrument it or test it, and the cap lifts.
 
-Incident, SLO, register, alert-rule and forecast records are not ingested
-yet, so a live lake reaches level 3 at most.
+Alert-rule and forecast records are not ingested yet, so a live lake
+reaches level 3 at most. Imported incidents give L a value: see
+[Loop closure](#loop-closure). Active SLOs give S a value: see
+[SLO rows and pillar S](#slo-rows-and-pillar-s).
 
 ## The testing year
 
@@ -748,14 +1103,17 @@ hold both tables.
 | `GET /api/dora/{article}?entity=&lei=&profile=&env=` | One article with every evidence row. `{article}` is the number (`24`), the registry id (`dora.art24`, or a row id such as `dora.art24.6`), an older form (`DORA-Art24`, `Art. 24`), or `rts1774` |
 | `GET /api/maturity?lei=&profile=&by=node\|entity\|org&env=&year=` | Level, index, pillars, gates, the cap and four quarters of history, each with the inputs of its day. `year` scores one calendar year |
 | `GET /api/roi/b_06.01.csv?lei=` | The functions as template B_06.01, see [Export template B_06.01](#export-template-b_0601). A refusal is a 409 with the list of `faults` to fix |
-| `POST /api/roi/imports?name=&lei=` | Imports the register of information in the body, see [Import the register of information](#import-the-register-of-information). Answers `outcome` (`created` or `duplicate`), the rows of each template, the rows with personal data removed and the warnings. A refused file is a 400 with the reason |
-| `GET /api/roi/imports?lei=` | The imports, oldest first: ids, the reference date, the module, the time of the import and the rows of each template |
+| `POST /api/roi/imports?name=&lei=` | Imports the register of information in the body, see [Import the register of information](#import-the-register-of-information). Answers `outcome` (`created` or `duplicate`), the rows of each template, the rows with personal data removed, the warnings and the register in force (`in_force`). A refused file is a 400 with the reason |
+| `GET /api/roi/imports?lei=` | Each time a file was sent, oldest first: import ids, the reference date, the module, the time it was sent and the rows of each template |
+| `DELETE /api/roi/imports/{id}` | Removes an import with each of its rows, see [The register in force](#the-register-in-force). Answers the register in force after it (`in_force`). An unknown id is a 404 |
+| `GET /api/roi/reconciliation?lei=` | The register in force of each legal entity set against the peers its functions reach, with the cover of each peer, see [Reconcile the register](#reconcile-the-register-with-what-tumult-sees) |
 | `GET /api/dora/export/{catalog,oscal,results,roi}` | Each DORA export as a file to save, see [Exports for auditors and authorities](dora-exports.md) |
 
-All need the Viewer role, except `POST /api/roi/imports`, which needs the
-Operator role. A user with environment scopes sees only the functions in
-those scopes, and cannot download B_06.01 or import or list the register:
-the register belongs to every environment.
+All need the Viewer role, except `POST /api/roi/imports` and
+`DELETE /api/roi/imports/{id}`, which need the Operator role. A user with
+environment scopes sees only the functions in those scopes, and cannot
+download B_06.01, import, list or remove the register, or read its
+reconciliation: the register belongs to every environment.
 
 ## Change the house numbers
 

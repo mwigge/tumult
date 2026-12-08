@@ -43,8 +43,13 @@ import type {
     DoraReport,
     DrQuery,
     DrView,
+    IncidentDetail,
+    IncidentLinkAdded,
+    IncidentLinkKind,
+    IncidentList,
     MaturityReport,
     PostureResponse,
+    ProposedSli,
     RiskReport,
     SuppressionRow,
     RegistryDefinition,
@@ -59,6 +64,10 @@ import type {
     ScaffoldRequest,
     ScaffoldResponse,
     Schedule,
+    SloDetail,
+    SloSaved,
+    SloSpec,
+    SloSummary,
     StarMap,
     GateVerdict,
     PerfParams,
@@ -258,6 +267,41 @@ export const api = {
         throw new ExportRefused(error.message, error.status, faultsOf(body));
     },
 
+    // --- Incidents: imported reports of major ICT-related incidents --------
+
+    /** The incidents of one legal entity; with none, of the first one registered. */
+    incidents: (lei = '') =>
+        get<IncidentList>(`/api/incidents${lei ? `?lei=${encodeURIComponent(lei)}` : ''}`),
+
+    /** One incident with each report as it was sent. */
+    incident: (lei: string, reference: string) =>
+        get<IncidentDetail>(
+            `/api/incidents/${encodeURIComponent(lei)}/${encodeURIComponent(reference)}`,
+        ),
+
+    /** Link a kept incident to a function, service, workload or test (Operator). */
+    addIncidentLink: (lei: string, reference: string, kind: IncidentLinkKind, target: string) =>
+        send<IncidentLinkAdded>(
+            'POST',
+            `/api/incidents/${encodeURIComponent(lei)}/${encodeURIComponent(reference)}/links`,
+            { kind, target },
+        ),
+
+    /** Remove a link of a kept incident (Operator). */
+    removeIncidentLink: async (
+        lei: string,
+        reference: string,
+        kind: IncidentLinkKind,
+        target: string,
+    ) => {
+        const query = new URLSearchParams({ kind, target });
+        const resp = await raw(
+            'DELETE',
+            `/api/incidents/${encodeURIComponent(lei)}/${encodeURIComponent(reference)}/links?${query}`,
+        );
+        return (await resp.json()) as { removed: boolean };
+    },
+
     // --- The DR view: due register and DR tests -----------------------------
 
     /** The DR view of a period; times are unix nanoseconds. An empty filter is left out. */
@@ -277,6 +321,30 @@ export const api = {
         const qs = q.toString();
         return get<DrView>(`/api/dr${qs ? `?${qs}` : ''}`);
     },
+
+    // --- SLOs: the list, one SLO, the guided flow and the decisions --------
+
+    slos: () => get<{ slos: SloSummary[] }>('/api/slos'),
+
+    slo: (id: string) => get<SloDetail>(`/api/slos/${encodeURIComponent(id)}`),
+
+    /** The SLIs the telemetry of the last `range` proposes, of one service or of all. */
+    suggestSlis: (service = '', range = '7d') =>
+        get<{ range: string; slis: ProposedSli[] }>(
+            `/api/slo/suggest?range=${range}${service ? `&service=${encodeURIComponent(service)}` : ''}`,
+        ),
+
+    /** The file of an SLO, or the first rule it breaks. Nothing is stored. */
+    checkSlo: (spec: SloSpec) => send<{ yaml: string }>('POST', '/api/slo/check', spec),
+
+    /** Save an SLO as a draft. */
+    saveSlo: (spec: SloSpec) => send<SloSaved>('POST', '/api/slos', spec),
+
+    activateSlo: (id: string) =>
+        send<SloSaved>('POST', `/api/slos/${encodeURIComponent(id)}/activate`, {}),
+
+    retireSlo: (id: string) =>
+        send<SloSaved>('POST', `/api/slos/${encodeURIComponent(id)}/retire`, {}),
 
     suppressRisk: (id: string, reason: string, expiresInDays?: number, actor?: string) =>
         send<SuppressionRow>('POST', `/api/risks/${encodeURIComponent(id)}/suppress`, {

@@ -49,6 +49,17 @@ pub(crate) const INSERT_DAY: &str = "INSERT INTO slo_daily (slo_id, slo_version,
     AND as_of = DATE '1970-01-01' + CAST($3 AS INTEGER) \
     AND environment IS NOT DISTINCT FROM CAST($4 AS VARCHAR))";
 
+/// Take a new count of a day of an SLO version in an environment, when it
+/// holds more valid events than the day the lake holds: the same `$1` to
+/// `$7` as [`INSERT_DAY`]. A count with no more valid events changes
+/// nothing, so a day never loses events when its spans are gone.
+pub(crate) const RAISE_DAY: &str = "UPDATE slo_daily SET good = CAST($5 AS BIGINT), \
+    valid = CAST($6 AS BIGINT), computed_at_ns = CAST($7 AS BIGINT) \
+    WHERE slo_id = CAST($1 AS VARCHAR) AND slo_version = CAST($2 AS BIGINT) \
+    AND as_of = DATE '1970-01-01' + CAST($3 AS INTEGER) \
+    AND environment IS NOT DISTINCT FROM CAST($4 AS VARCHAR) \
+    AND valid < CAST($6 AS BIGINT)";
+
 /// The days of an SLO version in an environment, oldest first: `$1` the
 /// SLO, `$2` its version, `$3` the environment or NULL, `$4` the first and
 /// `$5` the last day, as days since the Unix epoch.
@@ -200,6 +211,7 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         CURRENT,
         INSERT_RUN_IMPACT,
         INSERT_DAY,
+        RAISE_DAY,
         DAYS,
         span_days("demo-app", Some("demo"), &routes, DAY, &below_500),
         span_days("demo-app", None, &[], DAY, &not_failed),

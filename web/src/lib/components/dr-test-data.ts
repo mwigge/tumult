@@ -1,5 +1,5 @@
 // Targets and tests of the DR view for the tests of the DR components.
-import type { DrTarget, DrTest } from '../types';
+import type { ChangeSeen, DrTarget, DrTest, RetestDue } from '../types';
 
 export const DAY_MS = 86_400_000;
 export const NOW_MS = Date.UTC(2026, 10, 23, 12);
@@ -47,6 +47,38 @@ export function drTarget(over: Partial<DrTarget>): DrTarget {
         rpo_measured_s: null,
         recovered: null,
         rto_at_least_s: null,
+        cause: 'interval',
+        retest: null,
+        ...over,
+    };
+}
+
+/** A change of `service` to `version` in prod, recorded by CI three days ago. */
+export function changeSeen(service: string, version: string): ChangeSeen {
+    return {
+        id: `${service}-${version}`,
+        service,
+        version,
+        previous: null,
+        at_ns: ns(NOW_MS - 3 * DAY_MS),
+        origin: 'declared',
+        reference: 'abc123',
+    };
+}
+
+/** A re-test of the critical function cif-0001 in prod, asked three days ago. */
+export function retestDue(over: Partial<RetestDue>): RetestDue {
+    return {
+        function: 'cif-0001',
+        tier: 'critical',
+        requirement: 'dora.art11.6.a.change',
+        cite: 'Art. 11(6)(a), substantive changes',
+        environment: 'prod',
+        kinds: ['dr', 'chaos'],
+        changes: [changeSeen('payments-api', '1.5.0')],
+        asked_at_ns: ns(NOW_MS - 3 * DAY_MS),
+        due_at_ns: ns(NOW_MS + 27 * DAY_MS),
+        state: 'asked',
         ...over,
     };
 }

@@ -49,7 +49,8 @@ pub struct Options {
     /// CSSF file of only later sections does not hold it.
     pub reference: Option<String>,
     /// When the report was sent, in nanoseconds since the Unix epoch. It
-    /// takes the place of the day or the time the file gives.
+    /// takes the place of the day or the time the file gives. A section
+    /// of a CSSF file before its last still has no time of its own.
     pub submitted_at_ns: Option<i64>,
 }
 
@@ -177,21 +178,32 @@ struct Incident<'a> {
 
 #[derive(Serialize)]
 struct Report<'a> {
-    submitted_at: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    submitted_at: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    submitted_by: Option<&'a str>,
     its: Its<'a>,
 }
 
-/// Write the reports of one incident of `lei`, all sent at
-/// `submitted_at_ns`, as a file of `tumult.incidents/v1`, and read it back
-/// with the parser.
+/// When the reports of a file of an authority were sent.
+struct Sent {
+    /// The time of the file, or of the option.
+    at_ns: i64,
+    /// How many reports, from the first, the file gives no time of their
+    /// own: each was sent by `at_ns` at the latest.
+    untimed: usize,
+}
+
+/// Write the reports of one incident of `lei`, sent as `sent` says, as a
+/// file of `tumult.incidents/v1`, and read it back with the parser.
 fn finish(
     lei: &str,
-    submitted_at_ns: i64,
+    sent: &Sent,
     drafts: &[Draft],
     dropped: BTreeSet<&'static str>,
 ) -> Result<Adapted, IncidentFileError> {
-    let submitted_at = time_text(submitted_at_ns);
-    let day = DateTime::from_timestamp_nanos(submitted_at_ns)
+    let submitted_at = time_text(sent.at_ns);
+    let day = DateTime::from_timestamp_nanos(sent.at_ns)
         .format("%Y-%m-%d")
         .to_string();
     let document = Document {
@@ -204,9 +216,14 @@ fn finish(
         incidents: [Incident {
             reports: drafts
                 .iter()
-                .map(|draft| Report {
-                    submitted_at: &submitted_at,
-                    its: Its(draft),
+                .enumerate()
+                .map(|(place, draft)| {
+                    let untimed = place < sent.untimed;
+                    Report {
+                        submitted_at: (!untimed).then_some(submitted_at.as_str()),
+                        submitted_by: untimed.then_some(submitted_at.as_str()),
+                        its: Its(draft),
+                    }
                 })
                 .collect(),
         }],

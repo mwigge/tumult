@@ -1,5 +1,5 @@
-//! `slo` subcommand: check an SLO against the events of a run, or propose
-//! SLIs from the telemetry the daemon holds.
+//! `slo` subcommand: check an SLO against the events of a run, propose
+//! SLIs from the telemetry the daemon holds, or export and import `OpenSLO`.
 
 use std::path::PathBuf;
 
@@ -42,5 +42,33 @@ pub(crate) enum SloAction {
         /// Daemon base URL (default: `TUMULT_DAEMON_URL`)
         #[arg(long)]
         daemon_url: Option<String>,
+    },
+    // `OpenSLO` is the name of a file format rendered verbatim in `--help`;
+    // backticks would leak into the help text.
+    #[allow(clippy::doc_markdown)]
+    /// Write an SLO file as an OpenSLO v1 document; opens no lake and needs
+    /// no daemon
+    Export {
+        /// Path to the SLO file, such as slo.yaml
+        slo: PathBuf,
+        /// Write OpenSLO v1, the format of the export
+        #[arg(long, required = true)]
+        openslo: bool,
+        /// Write the document to this file instead of stdout
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    #[allow(clippy::doc_markdown)]
+    /// Read an OpenSLO v1 document as an SLO file; opens no lake and needs
+    /// no daemon. A part Tumult does not read is refused, by name
+    Import {
+        /// Path to the OpenSLO file
+        file: PathBuf,
+        /// Read OpenSLO v1, the format of the import
+        #[arg(long, required = true)]
+        openslo: bool,
+        /// Write the SLO file to this file instead of stdout
+        #[arg(long)]
+        out: Option<PathBuf>,
     },
 }

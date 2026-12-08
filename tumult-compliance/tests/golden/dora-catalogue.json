@@ -1,6 +1,6 @@
 {
   "$schema": "https://tumult.rs/schemas/dora-catalogue-1.schema.json",
-  "version": "2026.12.3",
+  "version": "2026.12.5",
   "disclaimer": "Tumult experiments produce technical EVIDENCE toward the controls below. Passing experiments do not by themselves establish regulatory compliance or constitute a legal attestation; a compliance determination requires assessment by a qualified auditor against the official source text. Citations are dated (last_verified) and must be re-checked against the official source before relying on them.",
   "acts": [
     {
@@ -419,6 +419,7 @@
         "kind": "feed",
         "feed": "slo"
       },
+      "help": "The house reads the burn-rate alerts of an SLO as its alert thresholds and its early warning. A function counts when an active SLO serves it, has a burn-rate alert, and counted events in its own window. An SLO serves the function it names, else the functions its service supports. A draft or retired SLO does not count. Whether the SLO met its target is read by pillar S, not by this row.",
       "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_10/oj",
       "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#010.002"
     },
@@ -592,8 +593,8 @@
       "micro": "any",
       "flag": "none",
       "selector": {
-        "kind": "feed",
-        "feed": "incident"
+        "kind": "incident",
+        "fact": "records"
       },
       "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_11/oj",
       "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#011.008"
@@ -820,8 +821,8 @@
       "micro": "any",
       "flag": "none",
       "selector": {
-        "kind": "feed",
-        "feed": "incident"
+        "kind": "incident",
+        "fact": "lessons"
       },
       "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_13/oj",
       "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#013.003"
@@ -1130,6 +1131,7 @@
         "kind": "feed",
         "feed": "slo"
       },
+      "help": "The house reads the burn-rate alerts of an SLO as its alert thresholds and its early warning. A function counts when an active SLO serves it, has a burn-rate alert, and counted events in its own window. An SLO serves the function it names, else the functions its service supports. A draft or retired SLO does not count. Whether the SLO met its target is read by pillar S, not by this row.",
       "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_17/oj",
       "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#017.003"
     },
@@ -1150,8 +1152,8 @@
       "micro": "any",
       "flag": "none",
       "selector": {
-        "kind": "feed",
-        "feed": "incident"
+        "kind": "incident",
+        "fact": "classified"
       },
       "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_18/oj",
       "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#018.001"
@@ -1173,9 +1175,10 @@
       "micro": "any",
       "flag": "none",
       "selector": {
-        "kind": "feed",
-        "feed": "incident"
+        "kind": "incident",
+        "fact": "initial_notification"
       },
+      "help": "A report counts once it is submitted, late or not. The cell says how late each report was against its deadline in RTS 2025/301 Art. 5(1): 4 hours after classification, 72 hours after the initial notification, or one month after the last intermediate report.",
       "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_19/oj",
       "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#019.004"
     },
@@ -1196,9 +1199,10 @@
       "micro": "any",
       "flag": "none",
       "selector": {
-        "kind": "feed",
-        "feed": "incident"
+        "kind": "incident",
+        "fact": "intermediate_report"
       },
+      "help": "A report counts once it is submitted, late or not. The cell says how late each report was against its deadline in RTS 2025/301 Art. 5(1): 4 hours after classification, 72 hours after the initial notification, or one month after the last intermediate report.",
       "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_19/oj",
       "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#019.004"
     },
@@ -1219,9 +1223,10 @@
       "micro": "any",
       "flag": "none",
       "selector": {
-        "kind": "feed",
-        "feed": "incident"
+        "kind": "incident",
+        "fact": "final_report"
       },
+      "help": "A report counts once it is submitted, late or not. The cell says how late each report was against its deadline in RTS 2025/301 Art. 5(1): 4 hours after classification, 72 hours after the initial notification, or one month after the last intermediate report.",
       "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_19/oj",
       "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#019.004"
     },
@@ -1474,6 +1479,7 @@
         "kind": "feed",
         "feed": "register"
       },
+      "help": "Tumult reconciles the register of information in force (tumult roi import): the import with B_05.01, then the latest reference date, then the one sent last. The row counts the reconciliation from the import on, fresh for a year. A peer the register does not cover is the risk peer_not_in_register; it does not lower the row.",
       "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_28/oj",
       "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#028.003"
     },
