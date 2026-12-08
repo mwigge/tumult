@@ -1809,6 +1809,8 @@ export interface DoraFunction {
     tier: string;
     registered: boolean;
     register_codes: string[];
+    /** The code of the function in the register of information, as B_06.01 writes it. */
+    roi_code: string | null;
     org_unit: string | null;
     rto_s: number | null;
     rpo_s: number | null;
