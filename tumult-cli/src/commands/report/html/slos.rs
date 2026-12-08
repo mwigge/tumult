@@ -121,7 +121,9 @@ fn verdict(reading: &RtsReading) -> &'static str {
 
 fn times(reading: &RtsReading) -> String {
     let detect = match (reading.time_to_detect_s, &reading.detected_by) {
-        (Some(detect), Some(alert)) => format!("{}, by the alert {}", seconds(detect), text(alert)),
+        (Some(detect), Some(alert)) => {
+            format!("{}, by the alert {}", long_time(detect), text(alert))
+        }
         _ => "no alert would fire".to_string(),
     };
     let critical = match reading.critical_service {
