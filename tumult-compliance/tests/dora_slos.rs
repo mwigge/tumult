@@ -35,6 +35,7 @@ legal_entities:
 functions:
   - {id: cif-0001, name: Payments, tier: critical, org_unit: firm, services: [payments-api, shared-api]}
   - {id: cif-0002, name: Reporting, tier: important, org_unit: firm, services: [reporting-api, shared-api]}
+  - {id: cif-0003, name: Archive, tier: other, org_unit: firm, services: [archive-api]}
 ";
 
 /// How an SLO is written for a test.
@@ -439,6 +440,15 @@ fn an_slo_serves_the_function_it_names_else_the_functions_of_its_service() {
         let (state, value, _) = slo_rows(&loaded, function);
         assert_eq!((state, value), (CellState::Scored, 1.0), "{function}");
     }
+    // The shared service does not support cif-0003.
+    assert_eq!(
+        slo_rows(&loaded, "cif-0003"),
+        (
+            CellState::Scored,
+            0.0,
+            Some("no active SLO serves the function".into())
+        )
+    );
     // cif-0001 has only the shared SLO, which missed.
     let payments = function_scope(&loaded, "cif-0001");
     assert_eq!(value_of(&pillar_s(&loaded, payments)), "0.0");
