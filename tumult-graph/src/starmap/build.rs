@@ -129,6 +129,12 @@ pub(super) fn svc_id(service: &str) -> String {
     format!("svc:{}", ids::seg(service))
 }
 
+/// Id of an entity: the lower-case form of its trimmed id, so two
+/// spellings of one id are one node.
+pub(super) fn ent_id(raw: &str) -> String {
+    format!("ent:{}", ids::seg(&raw.trim().to_lowercase()))
+}
+
 /// Id of an external peer: one node per name, whatever the environment.
 pub(super) fn ext_id(peer: &str) -> String {
     format!("ext:{}", ids::seg(peer))
@@ -324,7 +330,7 @@ impl<'a> Builder<'a> {
         declared: bool,
     ) -> String {
         let key = raw.trim();
-        let id = format!("ent:{}", ids::seg(&key.to_lowercase()));
+        let id = ent_id(key);
         let node = self.graph.ensure(&id, StarKind::Entity, key, declared);
         node.label = ids::shown_entity(&node.label, key).to_string();
         if !ids::well_formed_entity(key) {
