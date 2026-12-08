@@ -76,6 +76,8 @@ three places:
 - **The Resilience page.** The finding `retest_after_change`.
 - **The gate.** `tumult gate payments-api --env prod` warns.
 
+![The due register of the DR page: ledger is due on the day of its re-test after ledger-api 2.4.0](../images/3.0/screenshots/dr-retest.png)
+
 Autopilot reads the recorded changes too. A change of a service that a
 playbook names gives a candidate that checks the article of the playbook
 again, behind the policy gate. A change recorded as not substantive gives

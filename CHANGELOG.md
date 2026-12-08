@@ -6,6 +6,78 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [3.0.10] - 2026-12-08
+
+This release brings DORA data exchange: Tumult reads and writes the files
+that a financial entity, its authority and its auditor already use. The
+register of information goes out as template B_06.01 and comes in as an
+EBA report package. Major incidents come in from the reports sent to the
+authority. The DORA catalogue and the DORA view go out as JSON and OSCAL.
+A change of a service asks for a re-test. And SLOs: define one, follow its
+error budget, and read a run against it. The lake moves from v28 to v33.
+Read the [3.0.10 release notes](docs/releases/3.0.10.md). The learn labs
+are not in this release: they come in 3.0.11.
+
+### Added
+
+- Register of information, out: template B_06.01 of the function register as the CSV file of an EBA report package, with the DPM columns `c0010` to `c0100` and the EBA codes of data point model 4.0, one row per active function. Get it from `GET /api/dora/export/roi?lei=` (the same file as `GET /api/roi/b_06.01.csv`), `tumult roi export` (the same as `tumult dora export roi`) or **Download B_06.01** on the DORA view. RTO and RPO go in whole hours, rounded up. A function never assessed is written as `9999-12-31`. An export the authority would reject is refused and lists every fault to fix: the API answers 409 with `faults`, the CLI exits `1`. (R7a, R7b)
+- `org.yaml` takes `roi_code` on a function: its code in your RoI tool, `F` and a number, such as `F1`. The DORA view shows it in an **RoI code** column. (R7a, FX3)
+- Register of information, in: `tumult roi import <PATH>` and `POST /api/roi/imports` (Operator) read the package as a zip, the folder it unpacks to, or one table file. Tumult reads B_06.01, B_05.01, B_02.02 and B_07.01 by the DPM codes of their header. `GET /api/roi/imports` lists the imports, and `tumult roi remove` or `DELETE /api/roi/imports/{id}` removes a wrong one with its rows. The register in force is the import that holds B_05.01, then the one of the latest reference date, then the one sent last. (R9a, FX3)
+- Reconciliation: two new sections of the org file, `providers` and `own_peers`, bind the external peers of the Star Map to the providers of B_05.01. Each peer is covered by a provider, is your own, or is not in the register. A peer that a function reaches and that the register does not cover is the new risk `peer_not_in_register`. Read it with `GET /api/roi/reconciliation?lei=` or `tumult roi reconcile`. (R9b)
+- Incident import: `POST /api/incidents/import` and `tumult incident import <file> --format tumult|fi-se-v2|cssf-dictir-v1` read the file format `tumult.incidents/v1`, a report to Finansinspektionen (Sweden, DORA schemas v2) or a DICTIR report to the CSSF (Luxembourg). The answer says `created`, `updated` or `duplicate` per incident. A file is 4 MiB at most. The JSON Schema is `docs/schemas/tumult.incidents.v1.schema.json`. (I1, I2, I3)
+- Incidents: `GET /api/incidents`, `GET /api/incidents/{lei}/{ref}`, `tumult incident list` and `tumult incident show`. `tumult incident link` and `unlink`, the links routes and the incident page add and remove a link to a function, service, workload or test. An operator reads the text of the reports; a viewer reads the ids, stages, dates and links. (I3, I5, FX4)
+- Krönika: an **Incidents** page in the side bar. It lists the incidents of a legal entity with their stage, dates, loop (`closed`, `open` or `not scored`), late reports and links. The page of one incident says why its loop is closed or open and shows each report as it was sent. The demo imports one made-up incident, `DEMO-INC-1`. (I5)
+- DORA score: imported incidents score the rows of Art. 11(8), 13(3), 18(1) and 19(4)(a) to (c), and pillar L. An incident closes when every test linked to it passes after the incident was over. A late report is said in words, such as `intermediate report sent 21 h 30 min after its deadline`; lateness never lowers the value. (I4, FX4)
+- Files for auditors: `GET /api/dora/export/catalog` (the requirement registry as Tumult JSON, schema `docs/schemas/dora-catalogue-1.schema.json`), `GET /api/dora/export/oscal` (an OSCAL 1.2.1 catalog, or with `profile=core` or `profile=full` a profile) and `GET /api/dora/export/results` (the DORA view of one legal entity as OSCAL assessment results: observations and risks, no findings and no verdict). `tumult dora export catalog|oscal|results|roi` writes the same files, and the DORA view links them. Each row links its article on EUR-Lex and its paragraph in the Official Journal. The files of each registry version are in `docs/downloads/dora/`. No export names a person. (O1, O2, O3, O4, FX6)
+- Re-test after a change: record a change of a service with `POST /api/changes` (Operator) or `tumult change record --service payments-api --service-version 1.5.0 --env prod --source ci`, and list them with `GET /api/changes` or `tumult change list`. (C19a)
+- DORA rows `dora.art11.6.a.change` (DORA Art. 11(6)(a)) and `rts1774.art17.2` (RTS 2024/1774 Art. 17(2)) ask for a test after a substantive change of a service of a critical or important function: a new major or minor version, any change of other version text, or a change recorded as substantive. A re-test is due 30 days later. `score.retest` in the org file sets the version part, the settle time, the debounce and the grace days. (C19b, FX5)
+- An open re-test shows as the risk `retest_after_change`, on the DR page under the day the next test is due (`GET /api/dr` gives `retest` and `cause`), and in the gate. Autopilot reads the recorded changes too. (C19c, C19d)
+- Gate: `GET /api/gate/{target}` names the functions behind the target (`functions`), the status of their DORA rows (`dora`) and the open re-tests (`retest`). `retest=off|warn|fail` says what an open re-test does, and `version=` asks whether a new version would ask for one. `tumult gate` takes `--retest`, `--service-version` and `--format text|json|markdown`. (C19c, FX5)
+- CI templates: `deploy/ci/github-gate.yml` and `deploy/ci/gitlab-gate.yml` have a job `record-change` that records each deploy, with an operator token in `TUMULT_CHANGE_TOKEN`. (C19d)
+- SLOs: an SLO file names a service, an SLI (`availability` or `latency`, from spans or a request histogram), a target, a rolling window of 1 to 90 days, a criticality and burn-rate alerts. Every rule is checked when the file is read. (S2)
+- Krönika: an **SLOs** page in the side bar, the page of one SLO (attainment, error budget left, burn rate, the events of each day, alerts and versions) and **New SLO**, a guided flow in five steps. **Edit** saves a new draft, and a retired SLO can come back as a draft. A save is a draft; an approver activates it. (S8, FX2)
+- `GET /api/slos`, `GET /api/slos/{id}` and `POST /api/slo/check` (Viewer), `POST /api/slos` (Operator), and `POST /api/slos/{id}/activate` and `/retire` (Approver). (S8)
+- Proposed SLIs: `GET /api/slo/suggest` and `tumult slo suggest` propose an availability SLI and a latency SLI for the busiest operations of each service, with a target the service meets today. (S4)
+- The daemon counts the good and the valid events of each SLO in use per UTC day, and counts each day of the window again every hour, so late telemetry is counted. (S5, FX2)
+- An SLO in a run: an objective names it with `slo: <id>`, and `tumult run --slo <file>`, `tumult gameday run --slo <file>` and the MCP `slo_paths` give it. A daemon run reads the SLOs the lake keeps in use. The journal (`slo_impacts`), the run summary, the HTML report and the run page say what the run cost each SLO, and read an outage against RTS 2024/1772. (S7, FX1)
+- `tumult slo check <slo.yaml> --journal <journal>` judges an SLO on one run, with no daemon. `tumult slo export --openslo` and `tumult slo import --openslo` write and read OpenSLO v1. (S5, FX2)
+- DORA: active SLOs connect the SLO feed. Rows `dora.art10.2` and `dora.art17.3.a` count a function served by an active SLO with a burn-rate alert, and pillar S reads the SLOs over their windows. (S6)
+- Star Map: each SLO in use is an `slo` node that `measures` its service. (S8)
+- DORA row `rts1774.art9` (RTS 2024/1774 Art. 9, capacity and performance management) counts load runs that ran their whole plan with a judged latency, throughput or capacity objective. (P6)
+- `tumult gameday run --no-ingest` stores none of the runs. (R5)
+- MCP: beside a process that holds the lake, `tumult_run_experiment` sends the journal to `TUMULT_DAEMON_URL` when it is set. (K1)
+- Guides: [SLIs and SLOs](docs/guides/slis-and-slos.md), [Exports for auditors and authorities](docs/guides/dora-exports.md), [Re-test after a change](docs/guides/retest-after-change.md) and [How a run starts](docs/guides/how-a-run-starts.md), with new diagrams of each way to run. (S1, O4, C19d, L1)
+
+### Changed
+
+- Lake schema v33, from v28: step 29 keeps SLOs, step 30 incidents, step 31 service changes, step 32 imports of the register of information and step 33 whether an incident report gives the time it was sent. A lake of 3.0.9 upgrades on its first open, after a copy named `lake.duckdb.v28-to-v33.bak`. A 3.0.9 build refuses a v33 lake.
+- The requirement registry is `2026.12.5`, from `2026.12.1`. It adds `rts1774.art9`, `dora.art11.6.a.change` and `rts1774.art17.2`, and scores the incident rows, the SLO rows and `dora.art28.3` from imported data. A full-framework entity has more applicable rows, so its coverage and unknown share can move. Stored days keep their registry version.
+- Gate: an open re-test after a change makes the verdict `warn` by default. A pipeline that runs `tumult gate --fail-on warn` fails on it; pass `--retest off` to keep the old verdict. The shipped CI templates pass `--retest fail`, so they fail while a change waits for its re-test; set `TUMULT_GATE_RETEST` to `warn` or `off` to keep a pipeline passing. (C19c, C19d)
+- `tumult gameday run` stores each run of the GameDay as `tumult run` does: in the local lake, or through the daemon when `TUMULT_DAEMON_URL` is set. Beside a daemon that holds the lake, it stops before its first step unless `TUMULT_DAEMON_URL` or `--no-ingest` is set. (R5)
+- MCP: `tumult_run_experiment` checks the lake before its first step. Beside a running `tumultd` with no `TUMULT_DAEMON_URL`, the run is refused before any step; before, the fault ran and then the store failed. (K1)
+- A GameDay of the CLI or MCP that stops before its last experiment fails, whatever its score, and says where and why it stopped. (FX1)
+- `tumult org check` and `POST /api/org` check the fields of a function that fill B_06.01: the licensed activity, `impact`, `reasons` (300 characters at most), a name and activity taken once per legal entity, and `roi_code`. Some cases are warnings only. The daemon still reads a stored file that fails a check. (R7a)
+- The side bar has **Incidents** and **SLOs** after Disaster recovery. Each entry is 4 px shorter, so all show at 1440 x 900. (I5, S8)
+
+### Fixed
+
+- A metric point keeps the `service.name` of its resource. Points stored before name no service. (S4)
+
+### Security
+
+- The new `zip` dependency (MIT), used to read register packages, is version 9, clear of RUSTSEC-2026-0367, RUSTSEC-2026-0368 and RUSTSEC-2026-0369. It reads stored and deflated entries only. (R9a)
+- serde_json 1.0.157, for RUSTSEC-2026-0649. pin-project-lite 0.2.19, since 0.2.17 was yanked.
+- A register import refuses a file it cannot read safely and keeps nothing of it: over 64 MiB, over 64 entries, over 512 MiB unpacked, a path outside the package or a symbolic link. It keeps no personal data: a provider that is a person keeps no name, the codes of a person are kept as a SHA-256 hash, and email addresses are removed. (R9a)
+- An incident import drops the contact persons and the indicators of compromise. (I1, I2)
+- While sign-in is on, the person who saved an SLO draft may not activate it. (S8, FX2)
+
+### Upgrade notes
+
+- Back up the lake, replace the binaries and restart `tumultd`. The first open upgrades the lake from v28 to v33 and keeps a copy, `lake.duckdb.v28-to-v33.bak`. To go back to 3.0.9, stop Tumult, copy the `.bak` file to a new name, point `TUMULT_LAKE_PATH` at it and start 3.0.9; what was stored after the upgrade is not in the copy. Read [the lake and its upgrades](docs/operate/lake.md).
+- The registry `2026.12.5` adds rows, so DORA coverage and the unknown share can move on the first day scored after the upgrade.
+- Gate and CI: see the re-test lines under Changed. Pass `--retest off`, or set `TUMULT_GATE_RETEST`, to keep the old verdicts.
+- Scripts that run `tumult gameday run`, or an MCP client that runs experiments, beside a running `tumultd`: set `TUMULT_DAEMON_URL` (and a token), or the run stops before its first step.
+
 ## [3.0.9] - 2026-12-07
 
 This release comes from a functional review of the whole product, page by

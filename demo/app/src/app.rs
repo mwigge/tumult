@@ -235,6 +235,8 @@ fn jitter_ms(base: u64, span: u64) -> Duration {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Once;
+
     use super::*;
     use async_trait::async_trait;
     use axum::body::Body;
@@ -313,9 +315,27 @@ mod tests {
     }
 
     fn test_router(store: StubStore) -> Router {
+        every_thread_has_a_subscriber();
         router(AppState {
             store: Arc::new(store),
         })
+    }
+
+    /// Give every thread a subscriber, as `telemetry.rs` does in the app,
+    /// before any test serves a request.
+    ///
+    /// Tracing keeps, for each callsite, whether any subscriber wants it.
+    /// When a test subscriber is the only one, tracing asks the subscriber
+    /// of the thread that reaches a callsite first. A test thread with no
+    /// subscriber then marks the callsite as never wanted, and a span test
+    /// that runs at the same time loses its spans. With a global subscriber
+    /// no thread is without one, so no callsite is marked as never wanted.
+    fn every_thread_has_a_subscriber() {
+        static GLOBAL: Once = Once::new();
+        GLOBAL.call_once(|| {
+            tracing::subscriber::set_global_default(tracing_subscriber::registry())
+                .expect("the tests set no other global subscriber");
+        });
     }
 
     async fn send(router: Router, method: &str, uri: &str) -> (StatusCode, Value) {
@@ -425,6 +445,11 @@ mod tests {
 
         /// The spans the router exports for one request to `uri`.
         async fn spans_of(store: StubStore, method: &str, uri: &str) -> Vec<SpanData> {
+            record(send(test_router(store), method, uri)).await
+        }
+
+        /// The spans exported while `work` runs on this thread.
+        async fn record(work: impl Future) -> Vec<SpanData> {
             let kept = Kept::default();
             let provider = SdkTracerProvider::builder()
                 .with_simple_exporter(kept.clone())
@@ -432,11 +457,25 @@ mod tests {
             let subscriber = tracing_subscriber::registry()
                 .with(tracing_opentelemetry::layer().with_tracer(provider.tracer("test")));
             let guard = tracing::subscriber::set_default(subscriber);
-            send(test_router(store), method, uri).await;
+            work.await;
             drop(guard);
             provider.force_flush().unwrap();
             let spans = kept.0.lock().unwrap().clone();
             spans
+        }
+
+        /// Serve one request on a new thread with no subscriber, as the
+        /// tests outside this module do.
+        fn serve_on_a_thread_without_a_subscriber(uri: &'static str) {
+            std::thread::spawn(move || {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_time()
+                    .build()
+                    .unwrap()
+                    .block_on(send(test_router(StubStore::healthy()), "GET", uri))
+            })
+            .join()
+            .unwrap();
         }
 
         fn server_span(spans: &[SpanData]) -> &SpanData {
@@ -517,6 +556,24 @@ mod tests {
             assert!(spans
                 .iter()
                 .all(|s| s.span_context.trace_id() == server.span_context.trace_id()));
+        }
+
+        #[tokio::test]
+        async fn a_route_first_served_without_a_subscriber_still_makes_a_server_span() {
+            // The other thread reaches the callsites of the route first,
+            // while this test holds the only test subscriber.
+            let spans = record(async {
+                serve_on_a_thread_without_a_subscriber("/orders/1");
+                send(test_router(StubStore::healthy()), "GET", "/orders/1").await;
+            })
+            .await;
+
+            let server = server_span(&spans);
+            assert_eq!(server.name, "GET /orders/{id}");
+            assert_eq!(
+                attribute(server, "http.response.status_code"),
+                Some(&OtelValue::I64(200))
+            );
         }
 
         #[tokio::test]
