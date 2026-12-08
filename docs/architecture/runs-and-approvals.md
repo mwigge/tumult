@@ -12,18 +12,38 @@ a second person, and leaves an audit trail that shows any change. This page
 says how.
 
 ```mermaid
-flowchart TD
-    accTitle: The life of a daemon run
-    accDescr: A definition is checked and registered. A run request gets a risk tier. A T0 run goes to the queue. A T1, T2 or T3 run waits for approval first. A worker checks the pin again and runs the experiment. Every step goes into the audit trail.
-    reg[Check and register] --> ask[Ask for a run]
-    ask --> tier{Risk tier}
-    tier -->|T0| queue[Queue]
-    tier -->|T1 to T3| wait[Wait for approval]
-    wait -->|approved| queue
-    queue --> pin[Check the pin again]
-    pin --> run[Run, with rollbacks]
-    run --> audit[(Audit trail)]
+sequenceDiagram
+    accTitle: A run in the daemon
+    accDescr: An operator in Krönika, or a script with a token, dry-runs a registered definition and gets the plan, the risk tier and a hash. POST /api/runs checks the environment scope, the definition, the hash and the tier. A T0 run is queued. A T1 to T3 run waits for approval. A worker checks the approval pin again and marks the run validating. It checks the plugins, the binding, the hash and the tier again, marks the run running with its recovery plan, and runs the engine. The run rows and the final state go into the lake in one write. No journal file is written. The spans and logs of the run go to the daemon's own ingest.
+    actor P as Operator in Krönika, or a script
+    participant A as tumultd API
+    participant W as Queue and worker
+    participant E as Engine
+    participant L as Lake, one writer
+    P->>A: POST /api/runs/dry-run
+    A-->>P: plan, risk tier, hash
+    P->>A: POST /api/runs, with the hash
+    A->>A: scope, definition, check, hash, tier
+    alt T0
+        A->>L: runs row, queued, and its audit
+        A-->>P: 202 queued
+    else T1 to T3
+        A->>L: runs row, pending_approval, and the approval request
+        A-->>P: 202 pending_approval
+        Note over P,L: Approvers decide. See the states of a run below.
+    end
+    W->>W: the approval pin again
+    W->>L: validating
+    W->>W: plugins, binding, hash and tier again
+    W->>L: running, with the recovery plan
+    W->>E: run the experiment
+    E-->>W: the journal, in memory
+    W->>L: run rows and the final state, in one write
+    E-)L: spans and logs, through the daemon's own ingest
 ```
+
+A schedule and a daemon GameDay ask for their runs in the same way. See
+[runs the daemon starts by itself](../guides/scheduling.md#how-a-schedule-fires).
 
 ## A run, step by step
 
@@ -48,6 +68,46 @@ The queue runs 2 runs at a time and holds 32 more (`TUMULTD_RUN_CONCURRENCY`,
 When the daemon starts, a run that was still active is marked `orphaned`,
 and its rollbacks run again. If one fails, the run shows `rollback_pending`
 for an operator to check.
+
+## The states of a run
+
+The state is in `runs.state`, and each change is in the audit trail.
+
+```mermaid
+stateDiagram-v2
+    accTitle: The states of a daemon run
+    accDescr: A T0 run starts queued. A T1 to T3 run starts in pending_approval. It goes to queued when its approvals are in or an admin uses break-glass. A reject makes it rejected, the end of its approval time makes it expired, and a stop makes it aborted. A worker takes a queued run to validating, then to running. A check that fails makes it failed. A run ends passed, deviated, failed or aborted, as its journal says. A stop moves a running run to stopping, then to aborted. A rollback or a runner that fails leaves rollback_pending. When the daemon starts, a run that was running becomes orphaned, its rollbacks run, and it ends aborted, or rollback_pending when a rollback fails.
+    [*] --> queued: T0
+    [*] --> pending_approval: T1 to T3
+    pending_approval --> queued: approvals in, or break-glass
+    pending_approval --> rejected: reject
+    pending_approval --> expired: approval time ends
+    pending_approval --> aborted: stop
+    queued --> validating: a worker takes it
+    queued --> aborted: stop
+    validating --> running: the checks pass
+    validating --> failed: a check fails
+    validating --> aborted: stop
+    running --> passed: journal completed
+    running --> deviated: journal deviated
+    running --> failed: journal failed
+    running --> aborted: journal aborted or halted
+    running --> stopping: stop
+    stopping --> aborted: the run stops
+    running --> rollback_pending: a rollback or the runner fails
+    running --> orphaned: daemon start
+    stopping --> orphaned: daemon start
+    rollback_pending --> orphaned: daemon start
+    orphaned --> aborted: rollbacks done
+    orphaned --> rollback_pending: a rollback fails
+```
+
+- `passed`, `deviated`, `failed`, `aborted`, `rejected` and `expired` are
+  final.
+- A run that was `queued` or `validating` when the daemon stopped ends
+  `aborted` at the next start. No step ran, so no rollback runs.
+- A run in `pending_approval` keeps waiting across a restart.
+- A queued run whose pin no longer matches ends `failed` before any step.
 
 ## Risk tiers
 
