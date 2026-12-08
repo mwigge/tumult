@@ -210,7 +210,7 @@ flowchart LR
 | Environment | With `environment` in the file, only the events of that environment count |
 | Good, availability | The span status is not an error, and the HTTP status code, when there is one, is below `http_status_below` |
 | Good, latency | The span took at most `threshold_ms`. For a histogram, the requests of each bucket whose upper bound is at most the threshold. The bounds are in seconds, as OpenTelemetry measures durations |
-| When | At start, for each day of the window the lake does not hold yet, and then 10 minutes after each UTC midnight, so late spans are in |
+| When | At start, for each day of the window the lake does not hold yet, and then 10 minutes after each UTC midnight, so late spans are in. A save or a decision in Krönika that adds a version counts its window at once |
 | Which SLOs | The newest version of each SLO, a draft or active. A retired SLO is no longer counted |
 
 A day is kept once for each version of an SLO. A second count of the same
@@ -239,6 +239,112 @@ Over the valid events of a window:
 - Days cannot tell a window shorter than a day. On the daily counts of the
   lake, an alert with a short window of 6 h cannot be read. On the samples
   of a run, every window can.
+
+## Define and follow SLOs in Krönika
+
+Krönika has a page for the SLOs of the lake. An operator defines an SLO,
+an approver activates it, and everyone follows it.
+
+![The SLOs page: each SLO with its attainment, error budget left and burn rate](../images/3.0/screenshots/slos.png)
+
+### Define an SLO
+
+Open **SLOs** in the sidebar and choose **New SLO**. The page walks the
+method of this guide in five steps:
+
+1. **Start from.** Pick a proposal of the telemetry, as in
+   [Let Tumult propose SLIs](#let-tumult-propose-slis), or a blank SLO.
+2. **SLI.** The service, the environment, the kind (availability or
+   latency), where the events come from, the operations and what makes an
+   event good.
+3. **Target and window.** The page shows the error budget as a time, so
+   you see what a target costs.
+4. **Alerts and DORA.** The criticality, the function the service supports,
+   the user journey, and the two alerts this guide teaches: a page and a
+   ticket.
+5. **Name and review.** Give the SLO an id and a name, then **Check the
+   SLO**. The page shows the file, or the rule the SLO breaks. **Save as
+   draft** saves the file as it stands at the check.
+
+![The new SLO page, with a proposal picked and the file checked](../images/3.0/screenshots/slos-new.png)
+
+### The SLO file
+
+The flow writes this file, and `POST /api/slos` takes the same keys as
+JSON:
+
+```yaml
+id: orders-availability     # lower-case groups joined by '-', at most 63 characters
+name: Orders answer
+service: demo-app           # the service.name of the telemetry
+environment: demo           # optional: else every environment
+function: cif-0042          # optional: the ict.entity.id of the function it serves
+journey: place an order     # optional
+sli:
+  kind: availability        # availability or latency
+  source: spans             # spans or metric
+  metric: http.server.request.duration  # with source: metric only
+  operations: [GET /orders] # none means every entry operation
+  good:
+    http_status_below: 500  # availability; latency takes threshold_ms
+objective:
+  target: 0.995             # above 0 and below 1
+  window_days: 28           # 1 to 90
+criticality: major          # blocking, major or minor
+alerting:
+  - name: page
+    long: 1h
+    short: 5m
+    burn_rate: 14.4         # at most 1 / (1 - target)
+```
+
+### Activate an SLO
+
+A saved SLO is a draft. An approver activates it, so it counts for DORA.
+Every step that changes the SLO or its status is a new version, and the
+lake keeps them all.
+
+| Request | From a draft | From an active SLO | From a retired SLO |
+|---|---|---|---|
+| Save the same SLO | no change | no change | a new draft |
+| Save a changed SLO | a new draft | a new draft | a new draft |
+| Activate | active | no change | refused: save it again first |
+| Retire | retired | retired | no change |
+
+- The person who saved a draft may not activate it. Another approver does.
+  While the daemon has no user, one open identity saves and activates.
+- A change to an active SLO is a draft until an approver activates it
+  again. Until then the SLO does not count for DORA.
+- A step that changes nothing adds no version, so a retry is safe.
+
+The newest version is the SLO. What each part of Tumult reads:
+
+| Part | Draft | Active | Retired |
+|---|---|---|---|
+| The day job counts its days | yes | yes | no |
+| A run the daemon starts may name it | yes | yes | no |
+| The [DORA score](dora-score.md) counts it | no | yes | no |
+| The Star Map shows it | yes | yes | no |
+
+### Follow an SLO
+
+The window of an SLO is its `window_days` days up to the last complete UTC
+day. The list shows, for each SLO, its status, its target, the attainment
+over the window, the error budget left and the burn rate of the last day.
+The page of one SLO adds:
+
+- the error budget as a time, and the burn rate of the whole window;
+- the good and valid events of each day of the window;
+- its alerts. On daily counts an alert whose short window is under a day
+  cannot be read, and the page says so;
+- the file, and every version with who saved it and when.
+
+An approver activates or retires the SLO on its page.
+
+![The page of one SLO: its numbers, its days, its alerts and its versions](../images/3.0/screenshots/slo-detail.png)
+
+On the [Star Map](star-map.md), each SLO in use is a node that measures
+its service, and the service counts its SLOs.
 
 ## Use an SLO in a run
 

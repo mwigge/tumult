@@ -31,7 +31,7 @@ manual records and your own files say.
 | `ext` | a peer that sends no spans: a database, a broker, a vendor API | a [`CLIENT` span](https://opentelemetry.io/docs/specs/otel/trace/api/#spankind) with a peer key, see [ext peers](#ext-peers) | [Resource](https://backstage.io/docs/features/software-catalog/descriptor-format), such as type `database` | a database such as [`DB_DATABASE_POSTGRES`](https://docs.dynatrace.com/docs/semantic-dictionary/model/smartscape/core), only when Dynatrace monitors it | none; see [not a provider](#an-ext-node-is-not-a-provider) |
 | `def` | an experiment definition | none | none | none | none |
 | `run` | one run of an experiment | none; a run is a trace of `resilience.*` spans | none | none | none |
-| `slo` | an objective; nothing builds it yet | none | none | a [service-level objective](https://docs.dynatrace.com/docs/deliver/service-level-objectives) | none |
+| `slo` | an [SLO](../guides/slis-and-slos.md#define-and-follow-slos-in-krönika) of the lake, a draft or active, as `slo:<id>`; a retired one is not on the map | none | none | a [service-level objective](https://docs.dynatrace.com/docs/deliver/service-level-objectives) | none |
 | `article` | an article of a regulation, such as DORA Art. 25 | none | none | none | none; the article is in the [act](https://eur-lex.europa.eu/eli/reg/2022/2554/oj), not in the register |
 | `gap` | a fault that no stored run injected | none | none | none | none |
 | `cluster` | nodes folded to fit the budget; drawing only | none | none | none | none |
@@ -48,7 +48,7 @@ manual records and your own files say.
 | `tested_by` | system to definition or run; run to definition | evidence | none | none | none | none |
 | `broke` | definition or run to system | evidence | none | none | none | none |
 | `covers` | definition or manual record to article | evidence, declared | none | none | none | none |
-| `measures` | objective to entity or service; nothing builds it yet | none | none | none | none | none |
+| `measures` | SLO to the service it names; the service counts its SLOs in `slo_count` | declared: the SLOs of the lake | none | none | none | none |
 
 The Star Map page also draws a `PART_OF` arrow from a node to its parent
 when no relation joins them. It is not a relation of the API.
