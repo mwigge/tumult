@@ -30,6 +30,15 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("GET", "/api/topology/suggest", Role::Operator),
     // A read of the telemetry: it stores nothing and declares nothing.
     ("GET", "/api/slo/suggest", Role::Viewer),
+    // The SLOs of the lake: a read and a check for all, a draft for those
+    // who can change what is declared, and a decision for an approver,
+    // since an active SLO counts for DORA.
+    ("GET", "/api/slos", Role::Viewer),
+    ("GET", "/api/slos/{id}", Role::Viewer),
+    ("POST", "/api/slo/check", Role::Viewer),
+    ("POST", "/api/slos", Role::Operator),
+    ("POST", "/api/slos/{id}/activate", Role::Approver),
+    ("POST", "/api/slos/{id}/retire", Role::Approver),
     ("GET", "/api/starmap", Role::Viewer),
     ("GET", "/api/scores", Role::Viewer),
     ("GET", "/api/scores/tree", Role::Viewer),
@@ -364,6 +373,23 @@ mod tests {
         }
         // Proposed SLIs are a read of the telemetry; saving one is not.
         assert_eq!(required_role("GET", "/api/slo/suggest"), Role::Viewer);
+    }
+
+    #[test]
+    fn slos_are_read_and_checked_by_a_viewer_saved_by_an_operator_and_decided_by_an_approver() {
+        assert_eq!(required_role("GET", "/api/slos"), Role::Viewer);
+        assert_eq!(required_role("GET", "/api/slos/orders"), Role::Viewer);
+        assert_eq!(required_role("POST", "/api/slo/check"), Role::Viewer);
+        assert_eq!(required_role("POST", "/api/slos"), Role::Operator);
+        assert_eq!(
+            required_role("POST", "/api/slos/orders/activate"),
+            Role::Approver
+        );
+        assert_eq!(
+            required_role("POST", "/api/slos/orders/retire"),
+            Role::Approver
+        );
+        assert_eq!(required_role("DELETE", "/api/slos/orders"), Role::Admin);
     }
 
     #[test]

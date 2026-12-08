@@ -2091,3 +2091,119 @@ async fn the_check_of_a_plain_queue_refuses_a_placeholder_that_nothing_fills() {
     assert!(error.starts_with("nothing fills ${MISSING}"), "{error}");
     assert!(fx.executed.lock().unwrap().is_empty());
 }
+
+/// One action, with an objective that names the SLO `orders-availability`.
+const SLO_TOON: &str = r"
+title: slo queue experiment
+nfr[1]:
+  - id: errors
+    kind: error_rate
+    metric: during.error_rate
+    operator: lte
+    threshold: 0.5
+    slo: orders-availability
+method[1]:
+  - name: action-1
+    activity_type: action
+    provider:
+      type: native
+      plugin: test
+      function: noop
+";
+
+const ORDERS_SLO: &str = "\
+id: orders-availability
+name: Orders answer
+service: demo-app
+sli:
+  kind: availability
+  source: spans
+objective:
+  target: 0.99
+  window_days: 28
+";
+
+/// Run `SLO_TOON` on a daemon queue whose lake keeps the orders SLO with
+/// `status`, or no SLO; the fixture and the id of the run.
+async fn slo_run(status: Option<tumult_lake::SloStatus>) -> (Fixture, String) {
+    let fx = fixture_for(SLO_TOON).await;
+    if let Some(status) = status {
+        exec_write(&fx.ingest, move |writer| {
+            let slo = tumult_core::slo::SloDefinition::from_yaml(ORDERS_SLO).unwrap();
+            writer
+                .save_slo(&slo, status, "alice", 1)
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        })
+        .await
+        .unwrap();
+    }
+    let queue = RunQueue::spawn(
+        fx.ingest.clone(),
+        fx.db_path.clone(),
+        RunQueueConfig::default(),
+        recording_factory(&fx.executed, Duration::ZERO),
+    );
+    let run_id = queue
+        .enqueue(
+            RunRequest {
+                definition_toon: SLO_TOON.into(),
+                ..request()
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    (fx, run_id)
+}
+
+/// The SLOs of the run `run_id` that `run_slo_impacts` keeps.
+fn slo_impacts(fx: &Fixture, run_id: &str) -> Vec<serde_json::Value> {
+    let experiment_id = run_row(fx, run_id)["experiment_id"].clone();
+    Store::at(&fx.db_path)
+        .read_only()
+        .unwrap()
+        .query_json_rows("SELECT experiment_id, slo_id FROM run_slo_impacts")
+        .unwrap()
+        .into_iter()
+        .filter(|row| row["experiment_id"] == experiment_id)
+        .map(|row| row["slo_id"].clone())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_daemon_run_names_an_slo_the_lake_keeps_and_keeps_what_it_did_to_it() {
+    for status in [
+        tumult_lake::SloStatus::Draft,
+        tumult_lake::SloStatus::Active,
+    ] {
+        let (fx, run_id) = slo_run(Some(status)).await;
+
+        assert_eq!(
+            await_terminal(&fx, &run_id).await,
+            run_state::PASSED,
+            "{status:?}: {}",
+            run_row(&fx, &run_id)
+        );
+        assert_eq!(
+            slo_impacts(&fx, &run_id),
+            [serde_json::json!("orders-availability")],
+            "{status:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_daemon_run_that_names_a_retired_or_unknown_slo_fails_before_its_first_step() {
+    for status in [Some(tumult_lake::SloStatus::Retired), None] {
+        let (fx, run_id) = slo_run(status).await;
+
+        assert_eq!(await_terminal(&fx, &run_id).await, run_state::FAILED);
+        let error = run_row(&fx, &run_id)["error"].as_str().unwrap().to_string();
+        assert!(
+            error.contains("names the SLO orders-availability"),
+            "{status:?}: {error}"
+        );
+        assert!(fx.executed.lock().unwrap().is_empty(), "{status:?}");
+    }
+}

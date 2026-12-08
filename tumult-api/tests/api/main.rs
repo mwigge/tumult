@@ -62,6 +62,7 @@ mod scoped_telemetry;
 mod scopes;
 mod short_ranges;
 mod slo_suggest;
+mod slos;
 mod starmap;
 mod starmap_entities;
 mod testing_year;

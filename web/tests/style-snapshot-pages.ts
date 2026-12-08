@@ -33,6 +33,7 @@ import {
 } from './incidents-data';
 import { manualApi } from './manual-data';
 import { experiment as evidenceRun, FULL } from './run-evidence-data';
+import { ordersDetail, proposals, sloList } from './slo-data';
 import { demoStar } from './starmap-demo';
 
 export { NOW_MS };
@@ -463,6 +464,22 @@ export const PAGES: SnapshotPage[] = [
         path: '/dr',
         heading: 'Disaster recovery',
         api: { '/api/dr': (url: URL) => answerOf(lake, url, NOW_MS) },
+    },
+    { name: 'slos', path: '/slos', heading: 'SLOs', api: { '/api/slos': sloList } },
+    {
+        name: 'slo',
+        path: '/slos/orders-availability',
+        heading: 'Orders answer',
+        api: { '/api/slos/orders-availability': ordersDetail },
+    },
+    {
+        name: 'slos-new',
+        path: '/slos/new',
+        heading: 'New SLO',
+        api: {
+            '/api/slo/suggest': proposals,
+            '/api/slo/check': { yaml: 'id: demo-app-demo-get-orders-availability\n' },
+        },
     },
     {
         name: 'incidents',
@@ -898,6 +915,17 @@ export const STATES: SnapshotPage[] = [
             '/api/auth/change-password': { changed: true },
         },
         open: changePassword,
+    }),
+    stateOf('slos-new', {
+        name: 'slos-new-checked',
+        path: '/slos/new',
+        shows: 'a proposal in use and its file checked',
+        open: async (page) => {
+            await page.getByRole('button', { name: 'Propose SLIs' }).click();
+            await page.getByRole('button', { name: /^Use / }).first().click();
+            await page.getByRole('button', { name: 'Check the SLO' }).click();
+            await expect(page.getByTestId('slo-file')).toBeVisible();
+        },
     }),
 ];
 

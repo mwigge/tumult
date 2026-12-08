@@ -6,7 +6,9 @@
 #![cfg(feature = "duckdb")]
 
 use tumult_core::slo::{EventCounts, SloDefinition};
-use tumult_lake::{MetricHistogramRow, SloDay, SloDayKey, SloStatus, SpanRow, Store};
+use tumult_lake::{
+    last_complete_day, MetricHistogramRow, SloDay, SloDayKey, SloStatus, SpanRow, Store, DAY_SETTLE,
+};
 
 const NS_PER_MS: i64 = 1_000_000;
 const HOUR_NS: i64 = 3_600 * 1_000 * NS_PER_MS;
@@ -542,4 +544,33 @@ fn the_current_slos_are_the_newest_version_of_each() {
         ]
     );
     assert_eq!(SloDayKey::of(&current[0]), key(2, None));
+}
+
+#[test]
+fn a_day_is_complete_once_it_ended_and_settled() {
+    let settle_ns = i64::try_from(DAY_SETTLE.as_nanos()).unwrap();
+    assert_eq!(last_complete_day((DAY + 1) * DAY_NS + settle_ns), DAY);
+    assert_eq!(
+        last_complete_day((DAY + 1) * DAY_NS + settle_ns - 1),
+        DAY - 1
+    );
+    assert_eq!(last_complete_day((DAY + 1) * DAY_NS), DAY - 1);
+}
+
+#[test]
+fn the_lake_counts_at_most_the_days_of_the_longest_window() {
+    let (_dir, store) = fixture();
+    let reader = store.read_only().unwrap();
+    let slo = demo_slo(AVAILABLE_SPANS, "");
+
+    let longest = reader.count_slo_days(&slo, DAY - 89, DAY).unwrap();
+    let longer = reader.count_slo_days(&slo, DAY - 90, DAY).unwrap_err();
+
+    assert_eq!(longest.len(), 90);
+    assert!(
+        longer
+            .to_string()
+            .contains("91 days are more than the 90 days of the longest window"),
+        "{longer}"
+    );
 }

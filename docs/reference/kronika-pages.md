@@ -358,12 +358,67 @@ the register. Read
 - **Evidence:** the incident tables of the lake, and the runs of the
   linked tests.
 - **API:** `GET /api/incidents`, `GET /api/incidents/{lei}/{ref}`.
+### SLOs
+
+Route `/slos`. Each SLO the lake keeps, with how it stands over its window:
+its `window_days` days up to the last complete UTC day. Read
+[Define and follow SLOs in Krönika](../guides/slis-and-slos.md#define-and-follow-slos-in-krönika).
+
+![SLOs: each SLO with its attainment, error budget left and burn rate](../images/3.0/screenshots/slos.png)
+
+- **Table.** One row per SLO: its name and id, the service with its
+  environment and the kind of SLI, the status (`draft`, `active` or
+  `retired`), the target with the window, the attainment with `met` or
+  `missed`, the error budget left, and the burn rate of the last day. A
+  window with no event shows a dash and `not checked`.
+- **New SLO.** The button opens the guided flow.
+- A lake with no SLO says so, and links to the guided flow.
+- **Evidence:** `slo_definitions` and `slo_daily`, in the environments of
+  your scopes.
+- **API:** `GET /api/slos`.
+
+### SLO detail
+
+Route `/slos/{id}`. One SLO: the attainment, the error budget left as a
+share and as a time, the burn rate of the window and of the last day, the
+good and valid events of each day of the window, its burn-rate alerts, its
+file and every version with who saved it and when.
+
+![The page of one SLO](../images/3.0/screenshots/slo-detail.png)
+
+- **Decide.** An approver sees **Activate** on a draft and **Retire** on a
+  draft or an active SLO. The person who saved a draft may not activate it.
+  A refused decision shows the reason of the API.
+- **Alerts.** An alert whose windows are shorter than a day says that daily
+  counts cannot tell them.
+- An SLO that is not there, or is outside your scopes, shows the error of
+  the API with the link back to the list.
+- **API:** `GET /api/slos/{id}`, `POST /api/slos/{id}/activate` and
+  `POST /api/slos/{id}/retire`.
+
+### New SLO
+
+Route `/slos/new`. The guided flow in five steps: start from a proposal of
+the telemetry or a blank SLO, the SLI, the target and window with the
+error budget as a time, the alerts and the DORA function, then the id, the
+name and a check of the file.
+
+![The new SLO page](../images/3.0/screenshots/slos-new.png)
+
+- **Proposals.** A service to narrow them (optional) and the window of
+  telemetry they read: 7, 14 or 30 days. **Use** fills the steps from a
+  proposal.
+- **Check.** The page saves only a file that the check passed as it
+  stands. A field changed after the check asks for a new check.
+- **Save as draft** needs the operator role, and opens the page of the SLO.
+- **API:** `GET /api/slo/suggest`, `POST /api/slo/check` and
+  `POST /api/slos`.
 
 ### Star Map
 
 Route `/starmap`; old `/topology` links point to it. One graph of org units,
 ICT entities, systems, components, services, external peers, workloads,
-hosts and definitions, with three lenses (evidence, risk, conformance) and an evidence
+hosts, definitions and SLOs, with three lenses (evidence, risk, conformance) and an evidence
 drawer per node.
 Read the [Star Map guide](../guides/star-map.md).
 
@@ -374,6 +429,8 @@ Read the [Star Map guide](../guides/star-map.md).
   `KRONIKA_MANIFESTS_DIR`, and entity events when they are on.
 - **Drawer of a system:** links to its manual records and to its DR page,
   with the target and environment of the system in the URL.
+- **Drawer of an SLO:** a link to the page of the SLO. The drawer of a
+  service with SLOs links to the SLOs page.
 - **Node list:** two nodes of the same kind and name show their
   environment, such as `system cdn · demo` and `system cdn · production`.
 - **API:** `GET /api/starmap`, and in the drawer `GET /api/experiments`,

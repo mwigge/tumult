@@ -47,6 +47,7 @@ import type {
     IncidentList,
     MaturityReport,
     PostureResponse,
+    ProposedSli,
     RiskReport,
     SuppressionRow,
     RegistryDefinition,
@@ -61,6 +62,10 @@ import type {
     ScaffoldRequest,
     ScaffoldResponse,
     Schedule,
+    SloDetail,
+    SloSaved,
+    SloSpec,
+    SloSummary,
     StarMap,
     GateVerdict,
     PerfParams,
@@ -291,6 +296,30 @@ export const api = {
         const qs = q.toString();
         return get<DrView>(`/api/dr${qs ? `?${qs}` : ''}`);
     },
+
+    // --- SLOs: the list, one SLO, the guided flow and the decisions --------
+
+    slos: () => get<{ slos: SloSummary[] }>('/api/slos'),
+
+    slo: (id: string) => get<SloDetail>(`/api/slos/${encodeURIComponent(id)}`),
+
+    /** The SLIs the telemetry of the last `range` proposes, of one service or of all. */
+    suggestSlis: (service = '', range = '7d') =>
+        get<{ range: string; slis: ProposedSli[] }>(
+            `/api/slo/suggest?range=${range}${service ? `&service=${encodeURIComponent(service)}` : ''}`,
+        ),
+
+    /** The file of an SLO, or the first rule it breaks. Nothing is stored. */
+    checkSlo: (spec: SloSpec) => send<{ yaml: string }>('POST', '/api/slo/check', spec),
+
+    /** Save an SLO as a draft. */
+    saveSlo: (spec: SloSpec) => send<SloSaved>('POST', '/api/slos', spec),
+
+    activateSlo: (id: string) =>
+        send<SloSaved>('POST', `/api/slos/${encodeURIComponent(id)}/activate`, {}),
+
+    retireSlo: (id: string) =>
+        send<SloSaved>('POST', `/api/slos/${encodeURIComponent(id)}/retire`, {}),
 
     suppressRisk: (id: string, reason: string, expiresInDays?: number, actor?: string) =>
         send<SuppressionRow>('POST', `/api/risks/${encodeURIComponent(id)}/suppress`, {

@@ -22,6 +22,7 @@
     import { concentrationNote, flagText, livenessText, rollupLines } from '#lib/starmap/style.js';
     import type { SameLine } from '#lib/starmap/same.js';
     import { targetQuery } from '#lib/manual.js';
+    import { sloHref } from '#lib/slos.js';
     import Badge from './Badge.svelte';
     import Drawer from './Drawer.svelte';
     import State from './State.svelte';
@@ -244,6 +245,12 @@
                 <a href="/traces?service={encodeURIComponent(node.label)}&range={range}">
                     Traces
                 </a>
+                {#if node.slo_count > 0}
+                    <a href="/slos">SLOs ({node.slo_count})</a>
+                {/if}
+            {/if}
+            {#if node.kind === 'slo'}
+                <a href={sloHref(node.id)}>SLO page</a>
             {/if}
             {#if isSystem}
                 <a href="/resilience{node.env ? `?env=${encodeURIComponent(node.env)}` : ''}">

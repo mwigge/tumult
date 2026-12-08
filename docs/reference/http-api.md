@@ -121,6 +121,12 @@ The web pages that use a route are in the
 | `GET /api/forecast` | viewer | A forecast of a metric with a band. Query: `metric`, `target`, `env`, `range`, `horizon`. |
 | `GET /api/otel/conformance` | viewer | Which naming attributes the spans of each service carry. |
 | `GET /api/slo/suggest` | viewer | The SLIs the entry spans or the request histogram of each service propose, each as an SLO to review. Query: `service`, `range` (default `7d`). Scoped to the environments of the caller. Stores nothing. See [SLIs and SLOs](../guides/slis-and-slos.md#let-tumult-propose-slis). |
+| `GET /api/slos` | viewer | The newest version of each SLO, with the attainment, the error budget left and the burn rate of its window. Only the SLOs of the environments of the caller. See [Define and follow SLOs in Krönika](../guides/slis-and-slos.md#define-and-follow-slos-in-krönika). |
+| `GET /api/slos/{id}` | viewer | One SLO: how it stands, its file, the days of its window, its alerts and every version. An SLO outside the environments of the caller is a 404. |
+| `POST /api/slo/check` | viewer | The file of the SLO in the body as YAML, or a 400 that names the first rule it breaks. Stores nothing. |
+| `POST /api/slos` | operator | Save the SLO in the body as a draft: a 201 when it adds a version, a 200 when the SLO did not change. An SLO that breaks a rule is a 400. |
+| `POST /api/slos/{id}/activate` | approver | Activate a draft, so it counts for DORA. The person who saved the draft may not (403). A retired SLO is a 409. |
+| `POST /api/slos/{id}/retire` | approver | Retire an SLO: it is no longer counted. Its versions stay. |
 | `GET /api/entities` | viewer | The entities that [entity events](../guides/entity-events.md) report. |
 | `GET /api/entities/{key}/history` | viewer | The stored rows of one entity. |
 | `DELETE /api/entities` | admin | Remove the entities of one environment, with their history. |
@@ -313,6 +319,8 @@ the quorum and when no approval can release a run.
 | `POST /api/risks/{id}/suppress` | `{"reason", "expires_in_days"?}` |
 | `POST /api/risks/{id}/recommend` | none. The answer holds the experiment it registered and, when the daemon has an autopilot policy, the decision of the gate. A finding no experiment fits is a 422. |
 | `POST /api/changes` | `{"service", "version", "source", "environment"?, "previous_version"?, "changed_at_ns"?, "reference"?, "substantive"?, "by"?}`. `source` is `ci`, `deploy`, `manual` or `webhook`. `changed_at_ns` is when the change went live, the time of the request by default. `substantive` is `true` or `false`; left out, the house rule decides. Any other field is a 422. The answer is the stored change with its `id`, `recorded_by` and `recorded_at_ns`. |
+| `POST /api/slos`, `POST /api/slo/check` | The SLO file as JSON, with the keys of [the SLO file](../guides/slis-and-slos.md#the-slo-file). Any other key is a 400. |
+| `POST /api/slos/{id}/activate`, `POST /api/slos/{id}/retire` | none. The answer is `{"id", "version", "status", "added"}`. |
 | `POST /api/reports/v2/generate` | `{"type", ...}`. The fields of each type are in [Reports](kronika-pages.md#reports). |
 | `POST /api/webhooks` | `{"name", "url", "events"?}`. An empty `events` sends every event. |
 | `POST /api/webhooks/{id}/enable` | `{"enabled": true}` or `false` |

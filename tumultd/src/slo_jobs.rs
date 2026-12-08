@@ -4,8 +4,9 @@
 //!
 //! The job runs at start, which fills the days missed while the daemon was
 //! down, and again as soon as a new UTC day is complete. A day is complete
-//! [`SETTLE`] after it ends, so the spans that exporters still held at
-//! midnight are in. The counts are read on a read-only connection, beside
+//! [`DAY_SETTLE`](tumult_lake::DAY_SETTLE) after it ends, so the spans that
+//! exporters still held at midnight are in. The counts are read on a
+//! read-only connection, beside
 //! the writer; the writer only stores the counted days, in one short
 //! transaction for each SLO. A day is stored once, so a pass that runs
 //! again, or a restart, stores nothing twice.
@@ -24,17 +25,14 @@ use anyhow::{Context, Result};
 use tokio_util::sync::CancellationToken;
 use tumult_core::compliance::truncated;
 use tumult_ingest::{Batch, IngestWriter};
-use tumult_lake::{SloDay, SloDayKey, SloStatus, Store, Writer};
+use tumult_lake::{last_complete_day, SloDay, SloDayKey, SloStatus, Store, Writer};
 use tumult_otel::logging::err;
 
 use crate::score_jobs::until_cancelled;
 
-/// A day is counted this long after it ends.
-pub(crate) const SETTLE: Duration = Duration::from_secs(600);
 /// A new complete day is noticed, and counted, within this time.
 pub(crate) const DAY_CHECK: Duration = Duration::from_secs(60);
 
-const DAY_NS: i64 = 86_400 * 1_000_000_000;
 /// Most bytes of an error in one log event.
 const LOG_VALUE_MAX_LEN: usize = 512;
 
@@ -46,13 +44,6 @@ pub(crate) struct SloJobs {
     pub day_check: Duration,
     /// The wall clock, in nanoseconds since the Unix epoch.
     pub now: fn() -> i64,
-}
-
-/// The last UTC day, as days since the Unix epoch, that is complete at
-/// `now_ns`: it ended at least [`SETTLE`] ago.
-fn last_complete_day(now_ns: i64) -> i64 {
-    let settle_ns = i64::try_from(SETTLE.as_nanos()).unwrap_or(i64::MAX);
-    now_ns.saturating_sub(settle_ns).div_euclid(DAY_NS) - 1
 }
 
 /// The days of one SLO version still to store.
@@ -193,10 +184,11 @@ mod tests {
     use std::sync::atomic::AtomicI64;
 
     use tumult_core::slo::SloDefinition;
-    use tumult_lake::SpanRow;
+    use tumult_lake::{SpanRow, DAY_SETTLE};
 
     use super::*;
 
+    const DAY_NS: i64 = 86_400 * 1_000_000_000;
     const HOUR_NS: i64 = 3_600 * 1_000_000_000;
     /// 2027-01-15, as days since the Unix epoch.
     const DAY: i64 = 20_833;
@@ -311,7 +303,7 @@ objective:
 
     /// Just after the day `day` became complete.
     fn after(day: i64) -> i64 {
-        (day + 1) * DAY_NS + i64::try_from(SETTLE.as_nanos()).unwrap() + 1
+        (day + 1) * DAY_NS + i64::try_from(DAY_SETTLE.as_nanos()).unwrap() + 1
     }
 
     async fn wait(task: tokio::task::JoinHandle<()>, what: &str) {
@@ -329,17 +321,6 @@ objective:
             // sleep: the interval of this bounded poll
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
-    }
-
-    #[test]
-    fn a_day_is_complete_once_it_ended_and_settled() {
-        let settle_ns = i64::try_from(SETTLE.as_nanos()).unwrap();
-        assert_eq!(last_complete_day((DAY + 1) * DAY_NS + settle_ns), DAY);
-        assert_eq!(
-            last_complete_day((DAY + 1) * DAY_NS + settle_ns - 1),
-            DAY - 1
-        );
-        assert_eq!(last_complete_day((DAY + 1) * DAY_NS), DAY - 1);
     }
 
     #[tokio::test]

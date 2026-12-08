@@ -44,11 +44,12 @@ use tumult_compliance::OrgTree;
 use tumult_graph::starmap::{
     assemble, ArticleRow, CallRow, CoverFrom, CoverRow, DefinitionRow, DependsRow, DeploymentRow,
     ExperimentRow, FunctionRow, GapRow, HostRow, Liveness, OrgUnitRow, PeerRow, PostureRow,
-    RiskRow, RiskSubject, RunRow, ServiceHostRow, ServiceRow, StarInputs, StarKind, StarMap,
-    StarQuery, SuppressionRow, SystemRow, WorkloadRow, DEFAULT_BUDGET, MAX_BUDGET, MAX_DEPTH,
+    RiskRow, RiskSubject, RunRow, ServiceHostRow, ServiceRow, SloRow, StarInputs, StarKind,
+    StarMap, StarQuery, SuppressionRow, SystemRow, WorkloadRow, DEFAULT_BUDGET, MAX_BUDGET,
+    MAX_DEPTH,
 };
 use tumult_lake::bind::{Binds, Bound};
-use tumult_lake::{scope, IctRegister, Reader, RunVerdict};
+use tumult_lake::{scope, IctRegister, Reader, RunVerdict, SloStatus};
 use tumult_risk::rules::PEER_RULE;
 use tumult_risk::{CoverageStatus, Inputs, Report, Risk, EXTERNAL_SUBJECT};
 
@@ -1072,6 +1073,22 @@ fn depends(reader: &Reader, limit: usize) -> Result<Capped<DependsRow>, String> 
     Ok((edges, cut))
 }
 
+/// The SLOs in use, a draft or active: the newest version of each SLO that
+/// is not retired.
+fn slos(reader: &Reader) -> Result<Vec<SloRow>, String> {
+    let stored = reader.current_slos().map_err(|e| e.to_string())?;
+    Ok(stored
+        .into_iter()
+        .filter(|slo| slo.status != SloStatus::Retired)
+        .map(|slo| SloRow {
+            id: slo.definition.id().to_string(),
+            name: slo.definition.name().to_string(),
+            service: slo.definition.service().to_string(),
+            environment: slo.definition.environment().map(str::to_string),
+        })
+        .collect())
+}
+
 #[allow(clippy::too_many_arguments)] // what the org file and the daemon give the map
 fn load(
     reader: &Reader,
@@ -1120,6 +1137,7 @@ fn load(
         articles,
         depends,
         gaps,
+        slos: slos(reader)?,
         truncated: cut_covers
             || cut_articles
             || cut_depends
