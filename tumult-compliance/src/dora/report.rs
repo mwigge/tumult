@@ -1593,7 +1593,7 @@ mod tests {
         };
         Loaded {
             entities: vec![entity.clone()],
-            feeds: super::super::loader::feed_states(&entity, &inputs.incidents),
+            feeds: super::super::loader::feed_states(&entity, &inputs),
             entity,
             register: Vec::new(),
             profile_overridden: false,
@@ -1963,9 +1963,13 @@ functions:
         assert_eq!(feeds[0]["declared"], false);
         assert_eq!(feeds[0]["connected"], true);
         assert_eq!(feeds[0]["reason"], Value::Null);
+        // It has no active SLO with a counted day.
         assert_eq!(feeds[1]["name"], "slo");
         assert_eq!(feeds[1]["connected"], false);
-        assert!(feeds[1]["reason"]
+        assert_eq!(feeds[1]["reason"], loader::FEED_NO_SLO_DAYS);
+        assert_eq!(feeds[3]["name"], "alert_rules");
+        assert_eq!(feeds[3]["connected"], false);
+        assert!(feeds[3]["reason"]
             .as_str()
             .unwrap()
             .contains("no ingest path"));

@@ -8,7 +8,10 @@ use tumult_core::compliance::{EntityProfile, REQUIREMENTS};
 
 use super::coverage::Matrix;
 use super::maturity::{self, Scope};
-use super::model::{Function, IncidentFeed, Inputs, PlannedTest, Service, SloFeed, Tier, Workload};
+use super::model::{
+    Function, IncidentFeed, Inputs, PlannedTest, Service, Slo, SloCriticality, SloFeed, Tier,
+    Workload,
+};
 use super::params::{HouseParams, PillarWeights, MAX_DAYS, MAX_WEIGHT};
 use super::rollup::{self, NodeScore};
 use super::status::{self, Standing};
@@ -194,7 +197,8 @@ const PROFILES: [(&str, &[&str]); 5] = [
 
 /// An organisation as the org file alone describes it: functions with
 /// their targets, plans, declarations and org units, services and
-/// workloads that never reported, and not one ingested row.
+/// workloads that never reported, and not one ingested row. With the feeds
+/// connected, its SLOs counted no event.
 fn declared_only(profile: &str, flags: &[&str], feeds_connected: bool) -> Inputs {
     let flags: Vec<String> = flags.iter().map(|flag| (*flag).to_string()).collect();
     let entity = EntityProfile::parse(profile, &flags).unwrap_or_else(|e| panic!("{e}"));
@@ -234,8 +238,19 @@ fn declared_only(profile: &str, flags: &[&str], feeds_connected: bool) -> Inputs
     }
     inputs.services.push(Service::silent("stray", &[]));
     if feeds_connected {
+        // Each function has an active SLO with an alert whose window held
+        // no event: nothing happened, so nothing is credited.
+        let quiet = |(id, ..): (&str, Tier, Option<&str>)| Slo {
+            id: format!("{id}-availability"),
+            function: Some(id.to_string()),
+            service: Some(format!("{id}-svc")),
+            criticality: SloCriticality::Blocking,
+            alerting: true,
+            met: None,
+            remaining: None,
+        };
         inputs.slos = SloFeed::Connected {
-            slos: Vec::new(),
+            slos: functions.into_iter().map(quiet).collect(),
             history_days: 0,
         };
         inputs.incidents = IncidentFeed::Connected(Vec::new());

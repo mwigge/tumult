@@ -75,17 +75,17 @@ to every environment.
 ## The files of the registry
 
 The catalogue, the catalog and the profiles depend only on the registry
-version. These are the files of registry `2026.12.4`:
+version. These are the files of registry `2026.12.5`:
 
-- [tumult-dora-catalogue-2026.12.4.json](../downloads/dora/tumult-dora-catalogue-2026.12.4.json):
+- [tumult-dora-catalogue-2026.12.5.json](../downloads/dora/tumult-dora-catalogue-2026.12.5.json):
   the catalogue as Tumult JSON, with every row, its links to the law, the
   plan scenarios and the test types. Its schema is
   [dora-catalogue-1.schema.json](../schemas/dora-catalogue-1.schema.json).
-- [tumult-dora-catalog-2026.12.4.oscal.json](../downloads/dora/tumult-dora-catalog-2026.12.4.oscal.json):
+- [tumult-dora-catalog-2026.12.5.oscal.json](../downloads/dora/tumult-dora-catalog-2026.12.5.oscal.json):
   the OSCAL catalog, with a control per row, grouped by act and article.
-- [tumult-dora-profile-full-2026.12.4.oscal.json](../downloads/dora/tumult-dora-profile-full-2026.12.4.oscal.json):
+- [tumult-dora-profile-full-2026.12.5.oscal.json](../downloads/dora/tumult-dora-profile-full-2026.12.5.oscal.json):
   the rows of an entity under the full framework with no flags set.
-- [tumult-dora-profile-core-2026.12.4.oscal.json](../downloads/dora/tumult-dora-profile-core-2026.12.4.oscal.json):
+- [tumult-dora-profile-core-2026.12.5.oscal.json](../downloads/dora/tumult-dora-profile-core-2026.12.5.oscal.json):
   those rows of weight 3 or more.
 
 A daemon of the same registry version serves the same bytes. A new

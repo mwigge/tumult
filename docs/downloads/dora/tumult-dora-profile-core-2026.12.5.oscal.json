@@ -1,16 +1,16 @@
 {
   "profile": {
-    "uuid": "c899994b-d70c-5cb9-a0a9-e7aea5aa41de",
+    "uuid": "3502eeb8-c431-56d6-a6a9-6239e0c64feb",
     "metadata": {
       "title": "DORA profile of Tumult: core rows of the full framework",
-      "last-modified": "2026-12-07T00:00:00Z",
-      "version": "2026.12.4",
+      "last-modified": "2026-12-08T00:00:00Z",
+      "version": "2026.12.5",
       "oscal-version": "1.2.1",
       "remarks": "The rows of weight 3 or more that apply to an entity under the full framework with no flags set. The house expects such an entity to hold them at Operating.\n\nEach statement is the house reading of a paragraph, not the text of the law. Each control links the ELI of its article and the paragraph in the Official Journal.\n\nTumult experiments produce technical EVIDENCE toward the controls below. Passing experiments do not by themselves establish regulatory compliance or constitute a legal attestation; a compliance determination requires assessment by a qualified auditor against the official source text. Citations are dated (last_verified) and must be re-checked against the official source before relying on them."
     },
     "imports": [
       {
-        "href": "tumult-dora-catalog-2026.12.4.oscal.json",
+        "href": "tumult-dora-catalog-2026.12.5.oscal.json",
         "include-controls": [
           {
             "with-ids": [

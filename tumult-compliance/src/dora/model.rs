@@ -416,23 +416,39 @@ pub enum SloCriticality {
     Minor,
 }
 
-/// One SLO from the SLO registry.
+/// One active SLO of the legal entity, judged over its window at the
+/// as-of time ([`super::slo`]).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Slo {
     pub id: String,
+    /// The function the SLO serves: the one it names, else the one
+    /// function its service supports. `None` when the service supports
+    /// several or none: the SLO then serves each function of its service.
     pub function: Option<String>,
     pub service: Option<String>,
     pub criticality: SloCriticality,
-    pub met: bool,
-    /// Share of the error budget left, 0–1.
-    pub remaining: f64,
+    /// The SLO has a burn-rate alert: its alert thresholds and early
+    /// warning.
+    pub alerting: bool,
+    /// Whether the window met the target; `None` when the window holds no
+    /// valid event.
+    pub met: Option<bool>,
+    /// Share of the error budget left, 0–1; `None` when the window holds
+    /// no valid event.
+    pub remaining: Option<f64>,
 }
 
-/// The SLO registry feed.
+/// The SLO feed: the active SLOs of the legal entity and the days the
+/// daemon counted for them.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SloFeed {
     NotConnected,
-    Connected { slos: Vec<Slo>, history_days: u32 },
+    /// `history_days` are the days before the as-of day on which an
+    /// active SLO counted a valid event.
+    Connected {
+        slos: Vec<Slo>,
+        history_days: u32,
+    },
 }
 
 /// One incident the legal entity reported to its competent authority, as

@@ -183,8 +183,9 @@ pages in about 1 minute. When 2 % of the requests fail, it burns at 20 and
 pages after about 43 minutes.
 
 Burn-rate alerts are the alert thresholds of DORA Art. 10(2) and the early
-warning indicators of Art. 17(3)(a). The [DORA score](dora-score.md) has a
-row for each.
+warning indicators of Art. 17(3)(a). The [DORA score](dora-score.md#slo-rows-and-pillar-s)
+has a row for each, and its pillar S reads how each active SLO met its
+target.
 
 ## How Tumult counts the events of a day
 

@@ -1,14 +1,14 @@
 {
   "catalog": {
-    "uuid": "4ee35093-e626-55df-967e-bfa7ef37d184",
+    "uuid": "78dc6aa2-b4ea-5366-b882-9421439b84f8",
     "metadata": {
       "title": "DORA requirement catalogue of Tumult",
-      "last-modified": "2026-12-07T00:00:00Z",
-      "version": "2026.12.4",
+      "last-modified": "2026-12-08T00:00:00Z",
+      "version": "2026.12.5",
       "oscal-version": "1.2.1",
       "links": [
         {
-          "href": "tumult-dora-catalogue-2026.12.4.json",
+          "href": "tumult-dora-catalogue-2026.12.5.json",
           "rel": "alternate",
           "media-type": "application/json",
           "text": "The same catalogue as Tumult JSON"
@@ -1371,6 +1371,11 @@
                       }
                     ],
                     "prose": "Alert thresholds and criteria defined for the function"
+                  },
+                  {
+                    "id": "dora.art10.2_gdn",
+                    "name": "guidance",
+                    "prose": "The house reads the burn-rate alerts of an SLO as its alert thresholds and its early warning. A function counts when an active SLO serves it, has a burn-rate alert, and counted events in its own window. An SLO serves the function it names, else the functions its service supports. A draft or retired SLO does not count. Whether the SLO met its target is read by pillar S, not by this row."
                   },
                   {
                     "id": "dora.art10.2_asm",
@@ -4138,6 +4143,11 @@
                       }
                     ],
                     "prose": "Early warning indicators in place"
+                  },
+                  {
+                    "id": "dora.art17.3.a_gdn",
+                    "name": "guidance",
+                    "prose": "The house reads the burn-rate alerts of an SLO as its alert thresholds and its early warning. A function counts when an active SLO serves it, has a burn-rate alert, and counted events in its own window. An SLO serves the function it names, else the functions its service supports. A draft or retired SLO does not count. Whether the SLO met its target is read by pillar S, not by this row."
                   },
                   {
                     "id": "dora.art17.3.a_asm",

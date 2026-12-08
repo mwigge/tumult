@@ -27,7 +27,7 @@ use tumult_core::types::{canonical_kind, discipline};
 use super::change::{self, Retest, RetestState};
 use super::incident;
 use super::model::{
-    day_of, format_day, Evidence, Function, IncidentFeed, Inputs, LoadFacts, Outcome, SloFeed,
+    day_of, format_day, Evidence, Function, IncidentFeed, Inputs, LoadFacts, Outcome, Slo, SloFeed,
     Source,
 };
 use super::params::HouseParams;
@@ -1051,17 +1051,29 @@ impl<'a> Ctx<'a> {
         }
     }
 
+    /// The house reading of the alert thresholds of Art. 10(2) and the
+    /// early warning of Art. 17(3)(a): an active SLO serves the function,
+    /// has a burn-rate alert, and counted events in its window. Whether
+    /// it met its target is pillar S, not this row.
     fn slo_feed(&self, function: &str) -> Cell<'a> {
         let SloFeed::Connected { slos, .. } = &self.inputs.slos else {
             return Cell::unknown("SLO registry not connected");
         };
-        if slos
+        let serving: Vec<&Slo> = slos
             .iter()
-            .any(|slo| slo.function.as_deref() == Some(function))
-        {
-            return Cell::value(1.0);
+            .filter(|slo| self.slo_serves(slo, function))
+            .collect();
+        if serving.is_empty() {
+            return Cell::zero("no active SLO serves the function");
         }
-        Cell::zero("no SLO declared for the function")
+        let alerting: Vec<&Slo> = serving.into_iter().filter(|slo| slo.alerting).collect();
+        if alerting.is_empty() {
+            return Cell::zero("no SLO of the function has a burn-rate alert");
+        }
+        if alerting.iter().all(|slo| slo.met.is_none()) {
+            return Cell::no_events();
+        }
+        Cell::value(1.0)
     }
 
     fn register_feed(&self, req: &Requirement, as_of_ns: i64) -> Cell<'a> {
@@ -1085,6 +1097,20 @@ impl<'a> Ctx<'a> {
             .services
             .iter()
             .filter(move |s| s.functions.iter().any(|f| f == function))
+    }
+
+    /// Whether `slo` serves `function`: it names the function, or it names
+    /// none and its service supports the function.
+    #[must_use]
+    pub fn slo_serves(&self, slo: &Slo, function: &str) -> bool {
+        if slo.function.as_deref() == Some(function) {
+            return true;
+        }
+        slo.function.is_none()
+            && slo
+                .service
+                .as_deref()
+                .is_some_and(|name| self.services_of(function).any(|s| s.name == name))
     }
 
     /// Whether the owner has declared a target, plan, schedule or policy
