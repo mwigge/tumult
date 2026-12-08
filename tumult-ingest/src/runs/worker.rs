@@ -9,7 +9,7 @@ use tumult_lake::{approval_pin, rollback_status, run_state, CanonicalPin, Store,
 
 use super::queue::build_controls;
 use super::recovery_plan::{preparation_error, RecoveryPlan};
-use super::slos::{names_an_slo, slos_for_run};
+use super::slos::slos_for_run;
 use super::{exec_write, now_ns, read_run_state, store_write, ExecutorFactory, Shared, WorkItem};
 use crate::{IngestError, IngestWriter};
 
@@ -222,7 +222,11 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
 /// `db_path` ([`slos_for_run`]). The lake is opened only when an objective
 /// names an SLO.
 fn slos_named(db_path: &Path, experiment: &Experiment) -> Result<Vec<SloDefinition>, String> {
-    if !names_an_slo(experiment) {
+    if experiment
+        .nfr
+        .iter()
+        .all(|objective| objective.slo.is_none())
+    {
         return Ok(Vec::new());
     }
     let reader = Store::at(db_path)

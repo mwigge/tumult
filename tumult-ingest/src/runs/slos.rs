@@ -27,19 +27,9 @@ pub enum SlosRefused {
     Read(#[from] StoreError),
 }
 
-/// Whether an objective of `experiment` names an SLO.
-#[must_use]
-pub fn names_an_slo(experiment: &Experiment) -> bool {
-    experiment
-        .nfr
-        .iter()
-        .any(|objective| objective.slo.is_some())
-}
-
 /// The SLOs a daemon run of `experiment` is given, read with `reader`: the
 /// newest version of each SLO the lake keeps, a draft or an active one. A
-/// retired SLO is no longer in use. Nothing is read when no objective names
-/// an SLO.
+/// retired SLO is no longer in use.
 ///
 /// # Errors
 /// [`SlosRefused`] for the first objective that names a retired SLO or one
@@ -48,9 +38,6 @@ pub fn slos_for_run(
     reader: &Reader,
     experiment: &Experiment,
 ) -> Result<Vec<SloDefinition>, SlosRefused> {
-    if !names_an_slo(experiment) {
-        return Ok(Vec::new());
-    }
     let (retired, in_use): (Vec<StoredSlo>, Vec<StoredSlo>) = reader
         .current_slos()?
         .into_iter()

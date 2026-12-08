@@ -58,8 +58,12 @@ pub(crate) async fn slo_refusal(
     state: &ApiState,
     experiment: &tumult_core::types::Experiment,
 ) -> Result<Option<String>, ApiError> {
-    use tumult_ingest::runs::{names_an_slo, slos_for_run, SlosRefused};
-    if !names_an_slo(experiment) {
+    use tumult_ingest::runs::{slos_for_run, SlosRefused};
+    if experiment
+        .nfr
+        .iter()
+        .all(|objective| objective.slo.is_none())
+    {
         return Ok(None);
     }
     let experiment = experiment.clone();
