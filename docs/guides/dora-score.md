@@ -126,6 +126,10 @@ reject the file, the export lists every fault, such as a function with no
 `roi_code` or no licensed activity, and writes nothing. A rounded time and
 a function never assessed are warnings.
 
+In Krönika, the **RoI code** column of the functions under reporting
+readiness shows the `roi_code` of each function: the code the export
+writes in `c0010`. A dash means the function has none.
+
 ### Import the register of information
 
 Tumult can keep the RoI you file with your authority, and compare it with
@@ -155,9 +159,11 @@ header, so the order of the columns does not matter.
 | B_07.01 | The assessment of each service | |
 
 The other templates of the package are passed over. The legal entity must
-be in `legal_entities` of your org file. The same file for the same legal
-entity again is a duplicate: Tumult adds nothing and names the first
-import.
+be in `legal_entities` of your org file. An entity you add with
+`POST /api/org` takes an import at once. The same file for the same legal
+entity again is a duplicate: Tumult keeps no row twice and names the first
+import. It counts the file as sent again (see
+[The register in force](#the-register-in-force)).
 
 Tumult keeps no personal data:
 
@@ -180,8 +186,33 @@ refuses a file it cannot read safely, and keeps nothing of it:
   missing key column.
 - A file that is not UTF-8.
 
-`GET /api/roi/imports?lei=` lists the imports with their dates and the
-rows of each template.
+`GET /api/roi/imports?lei=` lists each time a file was sent, with its
+import id, its dates and the rows of each template. A file sent again is
+listed again under the id of its first import.
+
+### The register in force
+
+You can import more than one register for a legal entity: a new package
+each year, a fixed package, or one table file. Tumult reads one of them,
+the register in force. Of the imports of the entity, it takes:
+
+1. The ones that hold B_05.01, the providers. A table file of B_06.01
+   alone does not hide the providers of your package.
+2. Of those, the one of the latest reference date (`refPeriod`). A table
+   file has no reference date, so a package comes first.
+3. Of those, the one you sent last. Send a package again to put it back
+   in force.
+
+The reconciliation and the row `dora.art28.3` read the same register in
+force. The answer of an import names it in `in_force`, and
+`tumult roi import` prints it.
+
+To take a wrong import away, remove it. Tumult removes each of its rows
+and takes the register in force again from the imports that are left:
+
+- From the CLI: `tumult roi remove <IMPORT ID>`.
+- From the API: `DELETE /api/roi/imports/<IMPORT ID>`. This needs the
+  Operator role.
 
 ### Reconcile the register with what Tumult sees
 
@@ -221,7 +252,8 @@ flowchart LR
   check --> risk
 ```
 
-Tumult reads the newest import of each legal entity. It takes each peer
+Tumult reads the [register in force](#the-register-in-force) of each
+legal entity. It takes each peer
 that an active function of the entity reaches in at most four calls, as
 the `dora` block of an ext node counts them, but for every tier. Each peer
 gets one cover:
@@ -247,9 +279,10 @@ See the reconciliation in one of two ways:
 - From the API: `GET /api/roi/reconciliation?lei=<LEI>`. This needs the
   Viewer role and no environment scopes.
 
-The row `dora.art28.3` reads the reconciliation. It is known from the
-first import, and stays fresh for a year after the newest one. Open
-findings do not lower the row: they show as risks.
+The row `dora.art28.3` reads the reconciliation of the register in force.
+It is known from the first import, and stays fresh for a year after the
+register in force was last sent. Open findings do not lower the row: they
+show as risks.
 
 ## Coverage
 
@@ -1035,15 +1068,17 @@ hold both tables.
 | `GET /api/dora/{article}?entity=&lei=&profile=&env=` | One article with every evidence row. `{article}` is the number (`24`), the registry id (`dora.art24`, or a row id such as `dora.art24.6`), an older form (`DORA-Art24`, `Art. 24`), or `rts1774` |
 | `GET /api/maturity?lei=&profile=&by=node\|entity\|org&env=&year=` | Level, index, pillars, gates, the cap and four quarters of history, each with the inputs of its day. `year` scores one calendar year |
 | `GET /api/roi/b_06.01.csv?lei=` | The functions as template B_06.01, see [Export template B_06.01](#export-template-b_0601). A refusal is a 409 with the list of `faults` to fix |
-| `POST /api/roi/imports?name=&lei=` | Imports the register of information in the body, see [Import the register of information](#import-the-register-of-information). Answers `outcome` (`created` or `duplicate`), the rows of each template, the rows with personal data removed and the warnings. A refused file is a 400 with the reason |
-| `GET /api/roi/imports?lei=` | The imports, oldest first: ids, the reference date, the module, the time of the import and the rows of each template |
-| `GET /api/roi/reconciliation?lei=` | The newest register of each legal entity set against the peers its functions reach, with the cover of each peer, see [Reconcile the register](#reconcile-the-register-with-what-tumult-sees) |
+| `POST /api/roi/imports?name=&lei=` | Imports the register of information in the body, see [Import the register of information](#import-the-register-of-information). Answers `outcome` (`created` or `duplicate`), the rows of each template, the rows with personal data removed, the warnings and the register in force (`in_force`). A refused file is a 400 with the reason |
+| `GET /api/roi/imports?lei=` | Each time a file was sent, oldest first: import ids, the reference date, the module, the time it was sent and the rows of each template |
+| `DELETE /api/roi/imports/{id}` | Removes an import with each of its rows, see [The register in force](#the-register-in-force). Answers the register in force after it (`in_force`). An unknown id is a 404 |
+| `GET /api/roi/reconciliation?lei=` | The register in force of each legal entity set against the peers its functions reach, with the cover of each peer, see [Reconcile the register](#reconcile-the-register-with-what-tumult-sees) |
 | `GET /api/dora/export/{catalog,oscal,results,roi}` | Each DORA export as a file to save, see [Exports for auditors and authorities](dora-exports.md) |
 
-All need the Viewer role, except `POST /api/roi/imports`, which needs the
-Operator role. A user with environment scopes sees only the functions in
-those scopes, and cannot download B_06.01, import or list the register,
-or read its reconciliation: the register belongs to every environment.
+All need the Viewer role, except `POST /api/roi/imports` and
+`DELETE /api/roi/imports/{id}`, which need the Operator role. A user with
+environment scopes sees only the functions in those scopes, and cannot
+download B_06.01, import, list or remove the register, or read its
+reconciliation: the register belongs to every environment.
 
 ## Change the house numbers
 
