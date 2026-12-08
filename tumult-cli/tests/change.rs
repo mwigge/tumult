@@ -518,7 +518,8 @@ fn a_recorded_change_asks_for_a_retest_that_the_gate_warns_or_fails_on() {
     );
     assert!(
         markdown.contains(
-            "Version 1.6.0 in prod: substantive, asks for a re-test (dora.art11.6.a.change)."
+            "Version 1.6.0 after 1.5.0 in prod: substantive, \
+             asks for a re-test (dora.art11.6.a.change)."
         ),
         "{markdown}"
     );

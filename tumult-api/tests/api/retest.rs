@@ -480,3 +480,165 @@ async fn a_bad_retest_setting_or_version_is_refused() {
         assert!(body["error"].is_string(), "{body}");
     }
 }
+
+/// The firm's register and a passing dr run of payments-api in prod six
+/// hours ago, with no telemetry: the team records each deploy.
+async fn recorded_server() -> TestServer {
+    let srv = spawn_server().await;
+    let declared = tumult_compliance::dora::register::parse(FIRM).unwrap();
+    let at = now_ns();
+    exec_write(&srv, move |w| {
+        w.sync_ict_register(&declared.ict, at)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    })
+    .await;
+    store_runs(
+        &srv,
+        vec![run("payments-dr", TestKind::Dr, "prod", 6, None)],
+    )
+    .await;
+    srv
+}
+
+/// Record that payments-api went from `previous` to `version` in `env`
+/// `hours` ago, as a CI job does.
+async fn record(
+    srv: &TestServer,
+    version: &str,
+    previous: Option<&str>,
+    env: Option<&str>,
+    hours: i64,
+) {
+    let (status, body) = post(
+        &srv.base,
+        "/api/changes",
+        json!({"service": "payments-api", "environment": env, "version": version,
+               "previous_version": previous, "changed_at_ns": now_ns() - hours * HOUR_NS,
+               "source": "ci", "by": "release-bot"}),
+    )
+    .await;
+    assert_eq!(status, 201, "{body}");
+}
+
+/// The change row of cif-0001 in a gate answer.
+fn change_row(body: &Value) -> Value {
+    body["dora"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == CHANGE_ROW && r["function"] == "cif-0001")
+        .cloned()
+        .unwrap_or_else(|| panic!("no change row in {body}"))
+}
+
+/// The versions of the changes of the one open re-test of a gate answer.
+fn open_versions(body: &Value) -> Vec<&str> {
+    let open = body["retest"]["open"].as_array().unwrap();
+    assert_eq!(open.len(), 1, "{body}");
+    open[0]["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["version"].as_str().unwrap())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_run_between_two_deploys_of_one_day_answers_the_first_and_the_row_keeps_it() {
+    let srv = recorded_server().await;
+    record(&srv, "1.6.0", Some("1.5.0"), Some("prod"), 3).await;
+    store_runs(
+        &srv,
+        vec![run("payments-dr-between", TestKind::Dr, "prod", 2, None)],
+    )
+    .await;
+    let answered = gate(&srv, "?env=prod").await;
+    assert_eq!(answered["retest"]["state"], "none", "{answered}");
+
+    record(&srv, "1.7.0", Some("1.6.0"), Some("prod"), 1).await;
+    let body = gate(&srv, "?env=prod").await;
+
+    assert_eq!(open_versions(&body), ["1.7.0"]);
+    assert_eq!(
+        change_row(&body)["status"],
+        change_row(&answered)["status"],
+        "the row keeps the value of the run between the deploys"
+    );
+    assert_ne!(change_row(&body)["status"], "no_events", "{body}");
+}
+
+#[tokio::test]
+async fn a_deploy_recorded_with_no_version_before_it_compares_with_the_deploy_recorded_before() {
+    let srv = recorded_server().await;
+    record(&srv, "2.1.1", Some("2.1.0"), Some("prod"), 3).await;
+    record(&srv, "2.1.2", None, Some("prod"), 1).await;
+
+    let body = gate(&srv, "?env=prod&retest=fail").await;
+
+    assert_eq!(body["retest"]["open"], json!([]), "{body}");
+    assert_eq!(body["retest"]["state"], "none");
+    assert_eq!(body["verdict"], "pass", "a patch release holds nothing");
+}
+
+/// payments-api runs 1.5.0 in prod since three hours ago, by its
+/// telemetry. The preview compares a new version with the version
+/// deployed last there, seen in the telemetry or recorded.
+#[tokio::test]
+async fn the_gate_preview_compares_with_the_version_seen_or_recorded_last() {
+    let srv = bumped_server().await;
+    record(&srv, "0.9.0", None, Some("prod"), 10).await;
+
+    let seen = gate(&srv, "?env=prod&version=1.5.1").await;
+    assert_eq!(
+        seen["retest"]["preview"]["previous"], "1.5.0",
+        "the telemetry saw 1.5.0 after the recorded 0.9.0: {seen}"
+    );
+
+    record(&srv, "1.6.0", Some("1.5.0"), Some("prod"), 1).await;
+    let patch = gate(&srv, "?env=prod&version=1.6.1").await;
+    assert_eq!(
+        patch["retest"]["preview"],
+        json!({
+            "version": "1.6.1",
+            "previous": "1.6.0",
+            "environment": "prod",
+            "substantive": false,
+            "rows": [],
+        })
+    );
+    let minor = gate(&srv, "?version=1.7.0").await;
+    assert_eq!(
+        (
+            &minor["retest"]["preview"]["previous"],
+            &minor["retest"]["preview"]["environment"],
+            &minor["retest"]["preview"]["substantive"]
+        ),
+        (&json!("1.6.0"), &json!("prod"), &json!(true)),
+        "every environment: {minor}"
+    );
+    store_runs(
+        &srv,
+        vec![run("staging-chaos", TestKind::Chaos, "staging", 6, None)],
+    )
+    .await;
+    let staging = gate(&srv, "?env=staging&version=1.6.1").await;
+    assert_eq!(staging["retest"]["preview"]["previous"], Value::Null);
+}
+
+/// A change recorded with no environment asks for a test in any
+/// environment, so the gate of prod holds it, as the DR page does.
+#[tokio::test]
+async fn the_gate_of_one_environment_keeps_a_retest_whose_change_names_no_environment() {
+    let srv = recorded_server().await;
+    record(&srv, "2.2.0", Some("2.1.2"), None, 1).await;
+
+    let prod = gate(&srv, "?env=prod&retest=fail").await;
+
+    assert_eq!(open_versions(&prod), ["2.2.0"]);
+    assert_eq!(prod["retest"]["open"][0]["environment"], Value::Null);
+    assert_eq!(prod["retest"]["state"], "asked");
+    assert_eq!(prod["verdict"], "fail", "{prod}");
+    let every = gate(&srv, "?retest=fail").await;
+    assert_eq!(every["retest"]["open"], prod["retest"]["open"]);
+}

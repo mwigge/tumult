@@ -11,8 +11,8 @@
 //! status of their DORA rows and the re-tests after a change that are
 //! still open (`tumult_compliance::dora::gate`), read as `GET /api/dora`
 //! reads them over every environment the caller may see; `env` narrows
-//! the re-tests to its own. An open re-test makes the verdict `warn` by
-//! default;
+//! the re-tests to its own and those of changes that name none. An open
+//! re-test makes the verdict `warn` by default;
 //! `retest=fail` makes it `fail` and `retest=off` leaves it alone. A
 //! re-test whose finding is accepted (`POST /api/risks/{id}/suppress`)
 //! holds nothing. The DORA rows never change the verdict. With `version=`
@@ -34,7 +34,7 @@ use tumult_compliance::dora::HouseParams;
 use tumult_compliance::scoring::{ExperimentScore, RunState, Scorecard};
 use tumult_core::compliance::REQUIREMENTS_VERSION;
 use tumult_core::types::check_version_text;
-use tumult_lake::{Reader, VersionSighting};
+use tumult_lake::{ChangeFilter, Reader};
 use tumult_risk::{RetestDue, Suppression};
 
 use super::{retest, risks};
@@ -328,31 +328,64 @@ fn dora_rows(
     (rows, counts)
 }
 
-/// The version of `service` deployed last in a named environment among
-/// `envs` (every one when empty).
+/// A version of a service deployed in an environment, seen in the
+/// telemetry or recorded.
+struct Deployed {
+    version: String,
+    environment: Option<String>,
+    at_ns: i64,
+}
+
+/// The version of `service` deployed last as of `as_of_ns` among `envs`
+/// (every one when empty): the latest of the versions the sightings
+/// rollup saw deployed in a named environment and the changes recorded.
 fn deployed(
     reader: &Reader,
     service: &str,
     envs: &[String],
-) -> Result<Option<VersionSighting>, String> {
+    as_of_ns: i64,
+) -> Result<Option<Deployed>, String> {
     let sightings = reader
         .version_sightings(service)
         .map_err(|e| e.to_string())?;
-    Ok(sightings
+    let seen = sightings
         .into_iter()
         .filter(|s| {
             s.environment
                 .as_ref()
                 .is_some_and(|e| envs.is_empty() || envs.contains(e))
         })
-        .max_by(|a, b| (a.last_deployed_ns, &a.version).cmp(&(b.last_deployed_ns, &b.version))))
+        .map(|s| Deployed {
+            version: s.version,
+            environment: s.environment,
+            at_ns: s.last_deployed_ns,
+        });
+    let filter = ChangeFilter {
+        service: Some(service.to_owned()),
+        envs: envs.to_vec(),
+        from_ns: None,
+        to_ns: Some(as_of_ns),
+    };
+    let recorded = reader
+        .service_changes(&filter, 1)
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|c| Deployed {
+            version: c.version,
+            environment: c.environment,
+            at_ns: c.changed_at_ns,
+        });
+    Ok(seen
+        .chain(recorded)
+        .max_by(|a, b| (a.at_ns, &a.version).cmp(&(b.at_ns, &b.version))))
 }
 
 /// Read the DORA score of the legal entity behind `target` for the gate,
 /// over every environment of `request`: a test in staging answers a
 /// change of the version it recorded in prod. `env`, the environment the
-/// query names, narrows the open re-tests and the version a preview
-/// compares with; `version` is the version to preview.
+/// query names, narrows the open re-tests (keeping those of changes that
+/// name no environment) and the version a preview compares with; `version`
+/// is the version to preview.
 fn dora_view(
     reader: &Reader,
     request: Request<'_>,
@@ -381,7 +414,7 @@ fn dora_view(
     let open = dora_gate::open_retests(&matrix.ctx)
         .iter()
         .filter(|o| behind.contains(o.function.id.as_str()))
-        .filter(|o| env.is_none() || o.retest.environment == env)
+        .filter(|o| env.is_none() || o.retest.environment.is_none() || o.retest.environment == env)
         .map(retest::due)
         .collect();
     let unknown = dora_gate::unknown_retests(inputs)
@@ -399,9 +432,9 @@ fn dora_view(
             } else {
                 &named
             };
-            let now = deployed(reader, target, envs)?;
-            let previous = now.as_ref().map(|s| s.version.as_str());
-            let environment = now.as_ref().and_then(|s| s.environment.as_deref()).or(env);
+            let now = deployed(reader, target, envs, request.as_of_ns)?;
+            let previous = now.as_ref().map(|d| d.version.as_str());
+            let environment = now.as_ref().and_then(|d| d.environment.as_deref()).or(env);
             let p = dora_gate::preview(&matrix.ctx, &functions, target, version, previous);
             Some(json!({
                 "version": version,
