@@ -1,9 +1,13 @@
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use tokio_util::sync::CancellationToken;
 use tumult_core::runner::RunConfig;
+use tumult_core::slo::SloDefinition;
 use tumult_core::types::{Experiment, ExperimentStatus, Journal};
-use tumult_lake::{approval_pin, rollback_status, run_state, CanonicalPin, Store, StoreError};
+use tumult_lake::{
+    approval_pin, rollback_status, run_state, CanonicalPin, SloStatus, Store, StoreError,
+};
 
 use super::queue::build_controls;
 use super::recovery_plan::{preparation_error, RecoveryPlan};
@@ -137,6 +141,16 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
         return;
     }
 
+    // Before the durable start: a run that names an SLO the lake does not
+    // keep in use fails here, with nothing to roll back.
+    let slos = match slos_named(&shared.db_path, &experiment) {
+        Ok(slos) => slos,
+        Err(error) => {
+            record_failure(ingest, &run_id, &error).await;
+            return;
+        }
+    };
+
     let plan_json = match serde_json::to_string(&plan) {
         Ok(json) => json,
         Err(error) => {
@@ -171,6 +185,7 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
         version_resolver: Some(std::sync::Arc::new(tumult_lake::StoredVersions::at(
             &shared.db_path,
         ))),
+        slos,
         ..RunConfig::default()
     };
     let run_experiment = {
@@ -202,6 +217,27 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
         journal,
     )
     .await;
+}
+
+/// The SLOs a daemon run of `experiment` is given: the newest version of
+/// each SLO the lake at `db_path` keeps, a draft or active. A retired SLO is
+/// no longer in use. The lake is read only when an objective names an SLO,
+/// and every SLO named must be one of them.
+fn slos_named(db_path: &Path, experiment: &Experiment) -> Result<Vec<SloDefinition>, String> {
+    if experiment.nfr.iter().all(|objective| objective.slo.is_none()) {
+        return Ok(Vec::new());
+    }
+    let stored = Store::at(db_path)
+        .read_only()
+        .and_then(|reader| reader.current_slos())
+        .map_err(|e| format!("read the SLOs: {e}"))?;
+    let slos: Vec<SloDefinition> = stored
+        .into_iter()
+        .filter(|slo| slo.status != SloStatus::Retired)
+        .map(|slo| slo.definition)
+        .collect();
+    tumult_core::slo::check_named(&experiment.nfr, &slos).map_err(|e| e.to_string())?;
+    Ok(slos)
 }
 
 /// The check of a stored definition with the template values `vars`, as
