@@ -21,10 +21,15 @@
 //! score: {}                        # house-parameter overrides
 //! ```
 //!
+//! Two more bind the register of information to the external peers
+//! Tumult sees ([`Binding`]): `providers` (a code of `B_05.01` and the
+//! patterns of its peers) and `own_peers`. The lake does not hold them.
+//!
 //! The declaration is validated as a whole and refused on the first
 //! fault: a malformed or duplicate function id, a LEI that fails its
-//! check digits, an unknown profile, flag, feed, tier or org unit. A
-//! refused declaration changes nothing in the lake.
+//! check digits, an unknown profile, flag, feed, tier or org unit, or a
+//! provider listed twice or with no code or peer. A refused declaration
+//! changes nothing in the lake.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -37,6 +42,7 @@ use tumult_lake::{IctFunction, IctFunctionService, IctLegalEntity, IctRegister, 
 
 use super::model::parse_day;
 use super::params::HouseParams;
+use super::roi::reconcile::{Binding, ProviderPeers, EXT_PREFIX};
 use crate::org::OrgTree;
 
 /// Licensed activity recorded for a function that names none.
@@ -154,6 +160,15 @@ struct FunctionSpec {
     retired: bool,
 }
 
+/// A provider of the register of information and the patterns of its
+/// peers.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProviderSpec {
+    code: String,
+    peers: Vec<String>,
+}
+
 #[derive(Debug, Default, Deserialize)]
 struct RegisterFile {
     #[serde(default)]
@@ -162,6 +177,10 @@ struct RegisterFile {
     functions: Vec<FunctionSpec>,
     #[serde(default)]
     score: Option<HouseParams>,
+    #[serde(default)]
+    providers: Vec<ProviderSpec>,
+    #[serde(default)]
+    own_peers: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -178,6 +197,9 @@ pub struct Register {
     /// The declared `roi_code` of each function that has one, by function
     /// id. The lake does not hold it.
     pub roi_codes: BTreeMap<String, String>,
+    /// How the register of information binds to the peers Tumult sees.
+    /// The lake does not hold it.
+    pub binding: Binding,
 }
 
 fn check_date(what: &str, date: Option<&str>) -> Result<(), RegisterError> {
@@ -389,11 +411,59 @@ fn build(file: RegisterFile, org: &OrgTree) -> Result<Register, RegisterError> {
             roi_codes.insert(spec.id.clone(), code.clone());
         }
     }
+    let binding = binding(file.providers, file.own_peers)?;
     ict.legal_entities = file.legal_entities.into_iter().map(entity_row).collect();
     Ok(Register {
         ict,
         params,
         roi_codes,
+        binding,
+    })
+}
+
+/// Whether a peer pattern names nothing: empty once the prefix of an ext
+/// node is taken off.
+fn empty_pattern(pattern: &str) -> bool {
+    let pattern = pattern.trim();
+    pattern
+        .strip_prefix(EXT_PREFIX)
+        .unwrap_or(pattern)
+        .is_empty()
+}
+
+/// The binding of the register of information to the peers Tumult sees:
+/// each provider once, by a code, with at least one peer pattern, and no
+/// empty pattern.
+fn binding(providers: Vec<ProviderSpec>, own_peers: Vec<String>) -> Result<Binding, RegisterError> {
+    let mut codes = BTreeSet::new();
+    for spec in &providers {
+        let code = spec.code.trim();
+        if code.is_empty() {
+            return invalid("a provider has no code: give its code in B_05.01 (c0010)".into());
+        }
+        if !codes.insert(code) {
+            return invalid(format!("provider '{code}' is listed twice"));
+        }
+        if spec.peers.is_empty() {
+            return invalid(format!("provider '{code}' names no peer"));
+        }
+        if spec.peers.iter().any(|p| empty_pattern(p)) {
+            return invalid(format!("provider '{code}': a peer pattern is empty"));
+        }
+    }
+    if own_peers.iter().any(|p| empty_pattern(p)) {
+        return invalid("own_peers: a peer pattern is empty".into());
+    }
+    let providers = providers
+        .into_iter()
+        .map(|spec| ProviderPeers {
+            code: spec.code.trim().to_owned(),
+            peers: spec.peers,
+        })
+        .collect();
+    Ok(Binding {
+        providers,
+        own_peers,
     })
 }
 
@@ -909,6 +979,78 @@ score:
     fn unknown_fields_are_a_parse_error() {
         let text = ORG.replace("tier: other", "tier: other\n    rto: 5");
         assert!(matches!(parse(&text), Err(RegisterError::Yaml(_))));
+    }
+
+    /// The binding of the register of information to the peers Tumult
+    /// sees: two sections next to the functions.
+    const BINDING: &str = "\
+providers:
+  - code: 549300CLOUDPROVIDR38
+    peers: [card-gateway, '*.stripe.com']
+  - code: 549300GONEPROVIDER77
+    peers: [ext:ledger-api]
+own_peers: [payments-db, ext:cache-*]
+";
+
+    #[test]
+    fn the_org_file_binds_providers_and_own_peers_to_the_peers_tumult_sees() {
+        let register = parse(&format!("{ORG}{BINDING}")).unwrap();
+
+        let provider = |code: &str, peers: &[&str]| ProviderPeers {
+            code: code.into(),
+            peers: peers.iter().map(|p| (*p).to_string()).collect(),
+        };
+        assert_eq!(
+            register.binding,
+            Binding {
+                providers: vec![
+                    provider("549300CLOUDPROVIDR38", &["card-gateway", "*.stripe.com"]),
+                    provider("549300GONEPROVIDER77", &["ext:ledger-api"]),
+                ],
+                own_peers: vec!["payments-db".into(), "ext:cache-*".into()],
+            }
+        );
+        assert_eq!(parse(ORG).unwrap().binding, Binding::default());
+    }
+
+    #[test]
+    fn a_binding_with_a_fault_is_refused() {
+        let cases = [
+            (
+                "  - code: 549300GONEPROVIDER77\n",
+                "  - code: 549300CLOUDPROVIDR38\n",
+                "provider '549300CLOUDPROVIDR38' is listed twice",
+            ),
+            (
+                "  - code: 549300GONEPROVIDER77\n",
+                "  - code: ' '\n",
+                "a provider has no code: give its code in B_05.01 (c0010)",
+            ),
+            (
+                "peers: [ext:ledger-api]",
+                "peers: []",
+                "provider '549300GONEPROVIDER77' names no peer",
+            ),
+            (
+                "peers: [ext:ledger-api]",
+                "peers: ['ext:']",
+                "provider '549300GONEPROVIDER77': a peer pattern is empty",
+            ),
+            (
+                "own_peers: [payments-db, ext:cache-*]",
+                "own_peers: [payments-db, '']",
+                "own_peers: a peer pattern is empty",
+            ),
+        ];
+        for (from, to, expected) in cases {
+            let text = format!("{ORG}{}", BINDING.replace(from, to));
+            assert_eq!(fault(&text), expected, "{to}");
+        }
+        let unknown = BINDING.replace("    peers: [ext:", "    name: x\n    peers: [ext:");
+        assert!(matches!(
+            parse(&format!("{ORG}{unknown}")),
+            Err(RegisterError::Yaml(_))
+        ));
     }
 
     #[test]
