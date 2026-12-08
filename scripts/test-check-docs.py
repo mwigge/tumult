@@ -249,5 +249,225 @@ class DaemonSettings(RepoTest):
         )
 
 
+def front_matter(parent, order, grand_parent=None):
+    lines = ["---", "title: A page", f"parent: {parent}"]
+    if grand_parent:
+        lines.append(f"grand_parent: {grand_parent}")
+    return "\n".join([*lines, f"nav_order: {order}", "---", "", "# A page", ""])
+
+
+class NavOrders(RepoTest):
+    def errors(self):
+        errors = []
+        check_docs.check_nav_orders(errors, self.root)
+        return errors
+
+    def test_pages_of_one_parent_with_their_own_places_pass(self):
+        self.write("docs/guides/a.md", front_matter("Evidence", 2, "Guides"))
+        self.write("docs/guides/b.md", front_matter("Evidence", 2.5, "Guides"))
+        self.write("docs/guides/c.md", front_matter("Run", 2.5, "Guides"))
+        self.write("docs/operate/d.md", front_matter("Operate", 2.5))
+        self.assertEqual(self.errors(), [])
+
+    def test_two_pages_of_one_parent_in_one_place_fail(self):
+        self.write("docs/guides/a.md", front_matter("Evidence", "2.5", "Guides"))
+        self.write("docs/guides/b.md", front_matter("Evidence", "2.50", "Guides"))
+        self.assertEqual(
+            self.errors(),
+            [
+                "docs/guides/b.md: nav_order 2.50 under Evidence is the place of"
+                " docs/guides/a.md already"
+            ],
+        )
+
+
+SCHEMA = "pub const CURRENT_SCHEMA_VERSION: i64 = 32;\n"
+
+
+class LakeVersion(RepoTest):
+    def errors(self):
+        errors = []
+        check_docs.check_lake_version(errors, self.root)
+        return errors
+
+    def setUp(self):
+        super().setUp()
+        self.write("tumult-lake/src/schema/mod.rs", SCHEMA)
+
+    def test_pages_and_pictures_that_name_the_current_upgrade_pass(self):
+        self.write(
+            "docs/operate/lake.md",
+            "The copy is `lake.duckdb.v28-to-v32.bak`, or `v26-to-v32.bak`.\n"
+            "A 3.0.9 build wrote schema v28. A lake at v33 is refused.\n",
+        )
+        self.write(
+            "docs/guides/data-portability.md",
+            "could not copy the lake before the upgrade from schema v28 to v32\n",
+        )
+        self.write(
+            "docs/images/3.0/diagrams/flow-lake.json",
+            '{"sublabel": "v28-to-v32.bak"}\n{"sublabel": "schema v32"}\n',
+        )
+        self.write("docs/releases/3.0.7.md", "Writes `lake.duckdb.v26-to-v28.bak`.\n")
+        self.assertEqual(self.errors(), [])
+
+    def test_an_upgrade_or_a_picture_of_an_older_schema_fails(self):
+        self.write("docs/operate/lake.md", "| Copy | `lake.duckdb.v26-to-v28.bak` |\n")
+        self.write(
+            "docs/guides/data-portability.md",
+            "Fine.\nbefore the upgrade from schema v26 to v28, so\n",
+        )
+        self.write(
+            "docs/images/3.0/diagrams/flow-lake.json",
+            '{\n  "sublabel": "schema v28"\n}\n',
+        )
+        self.write("docs/index.html", "<p>schema v28</p>\n")
+        self.assertEqual(
+            self.errors(),
+            [
+                "docs/guides/data-portability.md:2: names the upgrade to schema"
+                " v28, but this build upgrades a lake to v32",
+                "docs/images/3.0/diagrams/flow-lake.json:2: says schema v28, but"
+                " this build writes v32",
+                "docs/operate/lake.md:1: names the upgrade to schema v28, but this"
+                " build upgrades a lake to v32",
+            ],
+        )
+
+    def test_no_schema_version_in_the_code_fails(self):
+        self.write("tumult-lake/src/schema/mod.rs", "// no version\n")
+        self.assertEqual(
+            self.errors(),
+            [
+                "tumult-lake/src/schema/mod.rs: no CURRENT_SCHEMA_VERSION to check"
+                " the docs against"
+            ],
+        )
+
+
+PROPS = """part.props = vec![Property::tumult("reading", "house")];
+props.push(Property::tumult(
+    "exercise-types",
+    t.exercise_types.join(", "),
+));
+part.props.push(Property::tumult("fact", fact));
+"""
+
+
+class OscalProps(RepoTest):
+    def errors(self):
+        errors = []
+        check_docs.check_oscal_props(errors, self.root)
+        return errors
+
+    def page(self, props):
+        self.write(
+            "docs/guides/dora-exports.md",
+            "# Exports\n\n`fact` in prose does not count.\n\n## Props of Tumult\n\n"
+            f"| Object | Props |\n|---|---|\n| Catalog part | {props} |\n\n## Next\n",
+        )
+
+    def setUp(self):
+        super().setUp()
+        self.write("tumult-compliance/src/dora/oscal_catalog.rs", PROPS)
+
+    def test_a_table_that_names_every_prop_the_exports_write_passes(self):
+        self.page("`reading`, `exercise-types`, `fact`")
+        self.assertEqual(self.errors(), [])
+
+    def test_a_prop_the_table_leaves_out_fails(self):
+        self.page("`reading`, `exercise-types`")
+        self.assertEqual(
+            self.errors(),
+            [
+                "docs/guides/dora-exports.md: the props table does not name fact,"
+                " a prop the OSCAL exports write"
+            ],
+        )
+
+
+GATE = """jobs:
+  gate:
+    env:
+      TUMULT_DAEMON_TOKEN: ${{ secrets.TUMULT_DAEMON_TOKEN }}
+  record:
+    env:
+      TUMULT_CHANGE_TOKEN: ${{ secrets.TUMULT_CHANGE_TOKEN }}
+      TUMULT_GATE_TARGET: ${{ vars.TUMULT_GATE_TARGET }}
+"""
+
+
+class CiPrerequisites(RepoTest):
+    def errors(self):
+        errors = []
+        check_docs.check_ci_prerequisites(errors, self.root)
+        return errors
+
+    def setUp(self):
+        super().setUp()
+        self.write("deploy/ci/github-gate.yml", GATE)
+
+    def test_prerequisites_that_name_every_secret_pass(self):
+        self.write(
+            "deploy/ci/README.md",
+            "# Gate\n\nPrerequisites:\n\n- A token (`TUMULT_DAEMON_TOKEN`);\n"
+            "  a scoped token gates its environment.\n"
+            "- An operator token (`TUMULT_CHANGE_TOKEN`).\n\n| File |\n",
+        )
+        self.assertEqual(self.errors(), [])
+
+    def test_a_secret_named_only_further_down_the_page_fails(self):
+        self.write(
+            "deploy/ci/README.md",
+            "# Gate\n\nPrerequisites:\n\n- A token (`TUMULT_DAEMON_TOKEN`).\n\n"
+            "## Re-test\n\n- an operator token in `TUMULT_CHANGE_TOKEN`.\n",
+        )
+        self.assertEqual(
+            self.errors(),
+            [
+                "deploy/ci/README.md: the prerequisites do not name"
+                " TUMULT_CHANGE_TOKEN, a secret of deploy/ci/github-gate.yml"
+            ],
+        )
+
+
+class WrongClaims(RepoTest):
+    CLAIMS = (
+        (
+            "docs/guides/runs.md",
+            "go into the lake in one write",
+            "the run rows and the final state are two commits",
+        ),
+    )
+
+    def errors(self):
+        errors = []
+        check_docs.check_wrong_claims(errors, self.root, self.CLAIMS)
+        return errors
+
+    def test_a_page_without_the_claim_passes(self):
+        self.write("docs/guides/runs.md", "The run rows go in first.\n")
+        self.assertEqual(self.errors(), [])
+
+    def test_a_page_that_makes_the_claim_across_a_line_break_fails(self):
+        self.write("docs/guides/runs.md", "The rows go into the lake in\none write.\n")
+        self.assertEqual(
+            self.errors(),
+            [
+                "docs/guides/runs.md: says 'go into the lake in one write', but"
+                " the run rows and the final state are two commits"
+            ],
+        )
+
+    def test_a_claim_of_a_page_that_is_gone_fails(self):
+        self.assertEqual(
+            self.errors(),
+            [
+                "scripts/check-docs.py: WRONG_CLAIMS names docs/guides/runs.md,"
+                " which is not there"
+            ],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -391,6 +391,239 @@ def check_daemon_metrics(errors: list[str], root: Path = ROOT) -> None:
             errors.append(f"{page}: does not name the metric {name}")
 
 
+FRONT_MATTER_FIELD = re.compile(r"^(\w+):\s*[\"']?(.*?)[\"']?\s*$", re.M)
+
+
+def front_matter(text: str) -> dict[str, str]:
+    """The fields of the front matter of a page, or none when it has none."""
+    if not text.startswith("---\n"):
+        return {}
+    end = text.find("\n---", 4)
+    return dict(FRONT_MATTER_FIELD.findall(text[4:end])) if end > 0 else {}
+
+
+def check_nav_orders(errors: list[str], root: Path = ROOT) -> None:
+    """No two pages of one parent share a `nav_order`: the site would show
+    them in an order of its own choosing."""
+    taken: dict[tuple[str, str, float], str] = {}
+    for page in repository_files(root):
+        if not (page.startswith("docs/") and page.endswith(".md")):
+            continue
+        fields = front_matter((root / page).read_text(encoding="utf-8"))
+        if "nav_order" not in fields:
+            continue
+        parent = fields.get("parent", "")
+        order = fields["nav_order"]
+        place = (fields.get("grand_parent", ""), parent, float(order))
+        if place in taken:
+            errors.append(
+                f"{page}: nav_order {order} under {parent} is the place of"
+                f" {taken[place]} already"
+            )
+            continue
+        taken[place] = page
+
+
+SCHEMA_SOURCE = "tumult-lake/src/schema/mod.rs"
+SCHEMA_VERSION = re.compile(r"CURRENT_SCHEMA_VERSION: i64 = (\d+);")
+# The copy an upgrade makes, `lake.duckdb.v28-to-v32.bak`, and its error.
+UPGRADE = re.compile(r"\bv\d+-to-v(\d+)\b|\bfrom schema v\d+ to v(\d+)\b")
+DIAGRAM_SCHEMA = re.compile(r"\bschema v(\d+)\b")
+
+
+def check_lake_version(errors: list[str], root: Path = ROOT) -> None:
+    """The pages and the diagram sources name the upgrade of this build:
+    each upgrade copy or upgrade error goes to the current schema version,
+    and a diagram shows the lake at that version. Dated records keep the
+    versions of their day."""
+    found = SCHEMA_VERSION.search(read(root, SCHEMA_SOURCE))
+    if not found:
+        errors.append(
+            f"{SCHEMA_SOURCE}: no CURRENT_SCHEMA_VERSION to check the docs against"
+        )
+        return
+    current = found[1]
+    for page in repository_files(root):
+        diagram = page.startswith("docs/images/") and page.endswith(".json")
+        active = page.endswith(".md") or page == "docs/index.html" or diagram
+        if not active or page.endswith("CHANGELOG.md") or page.startswith(DATED):
+            continue
+        text = (root / page).read_text(encoding="utf-8")
+        for number, line in enumerate(text.splitlines(), 1):
+            for upgrade in UPGRADE.finditer(line):
+                target = upgrade[1] or upgrade[2]
+                if target != current:
+                    errors.append(
+                        f"{page}:{number}: names the upgrade to schema v{target},"
+                        f" but this build upgrades a lake to v{current}"
+                    )
+            if not diagram:
+                continue
+            for version in DIAGRAM_SCHEMA.findall(line):
+                if version != current:
+                    errors.append(
+                        f"{page}:{number}: says schema v{version}, but this build"
+                        f" writes v{current}"
+                    )
+
+
+EXPORTS_PAGE = "docs/guides/dora-exports.md"
+OSCAL_PROP = re.compile(r'Property::tumult\(\s*"([a-z0-9-]+)"')
+
+
+def check_oscal_props(errors: list[str], root: Path = ROOT) -> None:
+    """The props table of the exports page names every prop of Tumult that
+    the OSCAL exports write."""
+    page = read(root, EXPORTS_PAGE)
+    start = page.find("\n## Props of Tumult\n")
+    end = page.find("\n## ", start + 1)
+    table = page[start:end] if start >= 0 else ""
+    named = set(BACKTICKED.findall(table))
+    for name in sorted(code_names(root, OSCAL_PROP, "tumult-compliance/src/") - named):
+        errors.append(
+            f"{EXPORTS_PAGE}: the props table does not name {name}, a prop the"
+            " OSCAL exports write"
+        )
+
+
+CI_README = "deploy/ci/README.md"
+CI_SECRET = re.compile(r"\bsecrets\.([A-Z0-9_]+)")
+
+
+def prerequisites(text: str) -> str:
+    """The list under `Prerequisites:`: its items and their wrapped lines."""
+    lines = text.splitlines()
+    if "Prerequisites:" not in lines:
+        return ""
+    block = []
+    for line in lines[lines.index("Prerequisites:") + 1 :]:
+        if line and not line.startswith(("- ", "  ")):
+            break
+        block.append(line)
+    return "\n".join(block)
+
+
+def check_ci_prerequisites(errors: list[str], root: Path = ROOT) -> None:
+    """The prerequisites of the CI templates name every secret a template
+    reads, so a reader who sets up the list has every job working."""
+    listed = prerequisites(read(root, CI_README))
+    for page in repository_files(root):
+        if not (page.startswith("deploy/ci/") and page.endswith(".yml")):
+            continue
+        for name in sorted(set(CI_SECRET.findall(read(root, page)))):
+            if f"`{name}`" not in listed:
+                errors.append(
+                    f"{CI_README}: the prerequisites do not name {name}, a secret"
+                    f" of {page}"
+                )
+
+
+# Claims the review of 3.0.10 found wrong: the page, the words, and what
+# the code does instead. A page that says them again fails.
+WRONG_CLAIMS = (
+    (
+        "docs/architecture/runs-and-approvals.md",
+        "in one write",
+        "the worker stores the run rows, then the final state: two commits",
+    ),
+    (
+        "docs/guides/scheduling.md",
+        "The others are the GameDay campaign, the approval sweep and the"
+        " recovery at start",
+        "the approval sweep and the recovery at start start no run",
+    ),
+    (
+        "docs/guides/how-a-run-starts.md",
+        "| A schedule, a daemon GameDay | The daemon |",
+        "an operator starts a GameDay campaign, and the daemon starts its"
+        " experiments",
+    ),
+    (
+        "docs/guides/how-a-run-starts.md",
+        "It writes draft files and runs nothing",
+        "tumult recommend prints its drafts; only --generate-experiments"
+        " writes files",
+    ),
+    (
+        "docs/guides/how-a-run-starts.md",
+        "| `tumult run` with `TUMULT_DAEMON_URL`, a script with the operator role |",
+        "tumult gameday run and the MCP server send their journals there too",
+    ),
+    (
+        "docs/guides/how-a-run-starts.md",
+        "`experiments` and `activity_results` from `tumult store export`",
+        "tumult import also reads the load results, the probe samples, the run"
+        " roots and the version history",
+    ),
+    (
+        "docs/guides/how-a-run-starts.md",
+        "| A draft in `manual_experiments`, written by the MCP server |",
+        "the MCP server cannot write the lake while tumultd holds it",
+    ),
+    (
+        "docs/guides/execution-flow.md",
+        "from Kronika or the API",
+        "the name is Krönika",
+    ),
+    (
+        EXPORTS_PAGE,
+        "With `year`, the view keeps the evidence of that calendar year and is"
+        " scored at its end",
+        "the running year is scored now, so its file changes with each download",
+    ),
+    (
+        EXPORTS_PAGE,
+        "open **Scores**, then **DORA and maturity**. The links",
+        "the side bar has a DORA entry that opens the view",
+    ),
+    (
+        "docs/guides/cli-reference.md",
+        "`full` (every row of the full framework)",
+        "the full profile leaves out the rows that need a flag or bind a"
+        " microenterprise only",
+    ),
+    (
+        "docs/guides/cli-reference.md",
+        "or import the register you file |",
+        "tumult roi also reconciles the register",
+    ),
+    (
+        "docs/guides/dora-score.md",
+        "Tumult links each row to the law it reads",
+        "only the exports link the article and the paragraph; the DORA view"
+        " links the whole act",
+    ),
+    (
+        "docs/guides/dora-score.md",
+        "(payment services), or `payment-services` or `supporting-function`",
+        "payment-services is eba_TA:x28, which Annex II lists for credit"
+        " institutions only",
+    ),
+    (
+        "docs/reference/star-map-mapping.md",
+        "or a register of information file",
+        "Tumult imports the register of information an entity files",
+    ),
+)
+
+
+def check_wrong_claims(
+    errors: list[str],
+    root: Path = ROOT,
+    claims: tuple[tuple[str, str, str], ...] = WRONG_CLAIMS,
+) -> None:
+    """No page says a claim of `claims` again, also across a line break."""
+    for page, words, fact in claims:
+        if not (root / page).is_file():
+            errors.append(
+                f"scripts/check-docs.py: WRONG_CLAIMS names {page}, which is not there"
+            )
+            continue
+        text = " ".join(read(root, page).split())
+        if words in text:
+            errors.append(f"{page}: says {words!r}, but {fact}")
+
+
 def main() -> int:
     errors: list[str] = []
     check_links(errors)
@@ -406,6 +639,11 @@ def main() -> int:
     check_api_reference(errors)
     check_daemon_settings(errors)
     check_daemon_metrics(errors)
+    check_nav_orders(errors)
+    check_lake_version(errors)
+    check_oscal_props(errors)
+    check_ci_prerequisites(errors)
+    check_wrong_claims(errors)
     if errors:
         print("Documentation checks failed:", file=sys.stderr)
         for error in errors:
@@ -413,7 +651,8 @@ def main() -> int:
         return 1
     print(
         "Documentation checks passed: local links and anchors, repository paths,"
-        " 27-post index, MCP inventory, API routes, daemon settings and metrics."
+        " 27-post index, MCP inventory, API routes, daemon settings and metrics,"
+        " nav orders, lake version, OSCAL props, CI prerequisites, wrong claims."
     )
     return 0
 
