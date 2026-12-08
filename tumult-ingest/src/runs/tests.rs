@@ -2195,14 +2195,25 @@ async fn a_daemon_run_names_an_slo_the_lake_keeps_and_keeps_what_it_did_to_it() 
 
 #[tokio::test]
 async fn a_daemon_run_that_names_a_retired_or_unknown_slo_fails_before_its_first_step() {
-    for status in [Some(tumult_lake::SloStatus::Retired), None] {
+    for (status, why) in [
+        (
+            Some(tumult_lake::SloStatus::Retired),
+            "which is retired: save it again as a draft to use it in a run",
+        ),
+        (
+            None,
+            "and the lake keeps no SLO of that id: save the SLO first, on the SLOs page \
+             or with POST /api/slos",
+        ),
+    ] {
         let (fx, run_id) = slo_run(status).await;
 
         assert_eq!(await_terminal(&fx, &run_id).await, run_state::FAILED);
         let error = run_row(&fx, &run_id)["error"].as_str().unwrap().to_string();
-        assert!(
-            error.contains("names the SLO orders-availability"),
-            "{status:?}: {error}"
+        assert_eq!(
+            error,
+            format!("objective errors names the SLO orders-availability, {why}"),
+            "{status:?}"
         );
         assert!(fx.executed.lock().unwrap().is_empty(), "{status:?}");
     }
