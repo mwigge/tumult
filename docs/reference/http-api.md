@@ -168,23 +168,36 @@ to its authority. The file formats are in
 
 | Route | Role | What it does |
 |---|---|---|
-| `POST /api/incidents/import` | operator | Import a file of incident reports. The answer says per incident `created`, `updated` or `duplicate`. |
+| `POST /api/incidents/import` | operator | Import a file of incident reports. The answer says per incident `created`, `updated` or `duplicate`, and has `warnings`. |
 | `GET /api/incidents` | viewer | The incidents of a legal entity, each as its newest reports give it, with its links and its `state`, and the incident `feed`. Query: `lei`, by default the first legal entity of the register. |
-| `GET /api/incidents/{lei}/{ref}` | viewer | One incident with its `state` and its `history`: each report, in the order it was sent. |
-| `POST /api/incidents/{lei}/{ref}/links` | operator | Link an incident to a function, service, workload or test. |
-| `DELETE /api/incidents/{lei}/{ref}/links` | operator | Remove a link. Query: `kind`, `target`. |
+| `GET /api/incidents/{lei}/{ref}` | viewer | One incident with its `state` and its `history`: each report, in the order it was sent, with `time_given`. |
+| `POST /api/incidents/{lei}/{ref}/links` | operator | Link an incident to a function, service, workload or test. The answer is `{"added", "warnings"}`. |
+| `DELETE /api/incidents/{lei}/{ref}/links` | operator | Remove a link. Query: `kind`, `target`. The answer is `{"removed"}`. |
 
 The text of an incident is for the operator role and up: every field and
 record, with `"view": "full"`. A viewer gets the ids, stages, dates and
 links, with `"view": "outline"`. An incident the lake does not keep is a
 404. The legal entity of an import must be in `legal_entities` of the org
-file. Else the import is a 400 and nothing is stored.
+file. Else the import is a 400 and nothing is stored. So is an import of a
+report sent after now, by a time its file or `submitted_at` gives.
+
+A link is checked as the file format checks it. A function must be a
+function of the legal entity in the register, else the import or the link
+is a 400 that names the functions it has. A test names an experiment by
+its title. A test that no run or manual record names yet is kept, and
+`warnings` says so: it closes the incident once a run of that title
+passes. A removal is not checked, so any kept link can go.
 
 The `state` of an incident is what the
 [DORA score](../guides/dora-score.md#loop-closure) reads of it now, for
 every role: `closed` (every linked test passed after the incident was
-over), `tested_before` (a linked test ran before it occurred) and `late`
-(a sentence for each report sent, or due, after its deadline). The `feed`
+over), `tested_before` (a linked test ran before it occurred), `late` (a
+sentence for each report sent, or due, after its deadline) and
+`time_not_given` (a sentence for each report that counts as sent after its
+deadline by a time its file does not give, so it is not called late). An
+incident the score does not read has a `state` of `null`, and
+`not_scored` says why. In the `history`, `time_given` is `false` for a
+report whose file gives only the latest time it was sent by. The `feed`
 of the list is the incident feed of the score: `connected`, the `reason`
 when it is not, and the `last_import` of the legal entity, with its time,
 user, format, period and number of incidents. Both are `null` for a legal

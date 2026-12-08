@@ -414,7 +414,7 @@ has is skipped, and each pair of files is committed only when both load.
 restores nothing:
 
 ```text
-the backup holds a lake at schema v33, newer than this build supports (v32); restore it with the build that made it, or a later one
+the backup holds a lake at schema v34, newer than this build supports (v33); restore it with the build that made it, or a later one
 ```
 
 An older backup restores. The first open of the restored lake copies it and
@@ -987,6 +987,8 @@ tumult incident import initial.json --format fi-se-v2 \
   --link function=cif-0001 --link test=db-failover
 tumult incident list
 tumult incident show 529900T8BM49AURSDO55 INC-2026-042
+tumult incident link 529900T8BM49AURSDO55 INC-2026-042 test=db-failover
+tumult incident unlink 529900T8BM49AURSDO55 INC-2026-042 test=db-failover
 ```
 
 | Subcommand | Flags (default) | What it does |
@@ -994,6 +996,8 @@ tumult incident show 529900T8BM49AURSDO55 INC-2026-042
 | `import <FILE>` | `--format <FORMAT>`, `--lei <LEI>`, `--submitted-at`, `--reference`, `--link <KIND=TARGET>`, `--json` | Import a file of incident reports. Prints per incident `created`, `updated` or `duplicate` |
 | `list` | `--lei <LEI>`, `--json` | List the incidents of a legal entity. By default, of the first legal entity of the register |
 | `show <LEI> <REFERENCE>` | `--json` | Show one incident with each report of it |
+| `link <LEI> <REFERENCE> <KIND=TARGET>` | `--json` | Link a kept incident to a function, service, workload or test. Prints `linked` or `linked already` |
+| `unlink <LEI> <REFERENCE> <KIND=TARGET>` | `--json` | Remove a link of a kept incident. Prints `unlinked` or `was not linked` |
 
 `--format` is one of these. The formats are in
 [Incident files](../schemas/incidents.md).
@@ -1009,18 +1013,27 @@ A report to an authority may need more:
 - `--lei` names the affected entity. A report that names several needs it
   once for each. The report is then imported for each entity.
 - `--submitted-at` is when the report was sent, in RFC 3339. A report to FI
-  gives only the day. Without the flag it counts as sent at the last second
-  of that day.
+  gives only the day. Without the flag it counts as sent by the last second
+  of that day, and is never called late, as its time is not given.
 - `--reference` names the incident (field 2.1), for a CSSF report of only
   later sections.
 
 A file of `tumult.incidents/v1` states all three itself, so they are
 refused with it. `--link` links each incident of the file to a function,
 service, workload or test, such as `function=cif-0001` or
-`test=db-failover`. Give it once per link.
+`test=db-failover`. Give it once per link. `link` and `unlink` add or
+remove one link of a kept incident.
 
-The import needs the operator role. The legal entity must be in
-`legal_entities` of the org file. The same file imported again changes
+A link is checked as the [file format](../schemas/incidents.md#links)
+checks it. A function must be a function of the legal entity in the
+register, else the daemon refuses it and names the functions it has. A test
+names an experiment by its title, exactly as the `title` of the experiment
+file. Quote a title with spaces, as `"test=db failover keeps the orders"`.
+A test that no run or manual record names yet is kept, with a `warning:`
+line: the incident closes once a run of that title passes.
+
+The import and the links need the operator role. The legal entity must be
+in `legal_entities` of the org file. The same file imported again changes
 nothing and prints `duplicate`. A new report of a kept incident prints
 `updated`. The contact persons and the indicators of compromise are not
 kept, and the import says so. The text of an incident is for the operator
