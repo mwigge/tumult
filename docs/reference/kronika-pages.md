@@ -352,12 +352,15 @@ the register. Read
   Experiments page. A workload is not a link.
 - **Roles:** a viewer reads the ids, stages, dates and links, and the page
   says so. An operator also reads the text of the reports and the records
-  of activities.
+  of activities, adds a link with the form under the links, and removes
+  one with its `×`.
 - An empty list says whether no file was imported yet, or whether the last
   import said there was no incident in its period.
 - **Evidence:** the incident tables of the lake, and the runs of the
   linked tests.
-- **API:** `GET /api/incidents`, `GET /api/incidents/{lei}/{ref}`.
+- **API:** `GET /api/incidents`, `GET /api/incidents/{lei}/{ref}`,
+  `POST /api/incidents/{lei}/{ref}/links`,
+  `DELETE /api/incidents/{lei}/{ref}/links`.
 ### SLOs
 
 Route `/slos`. Each SLO the lake keeps, with how it stands over its window:

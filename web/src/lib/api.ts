@@ -295,8 +295,10 @@ export const api = {
         target: string,
     ) => {
         const query = new URLSearchParams({ kind, target });
-        const path = `/api/incidents/${encodeURIComponent(lei)}/${encodeURIComponent(reference)}/links`;
-        const resp = await raw('DELETE', `${path}?${query}`);
+        const resp = await raw(
+            'DELETE',
+            `/api/incidents/${encodeURIComponent(lei)}/${encodeURIComponent(reference)}/links?${query}`,
+        );
         return (await resp.json()) as { removed: boolean };
     },
 
