@@ -1,14 +1,14 @@
 {
   "catalog": {
-    "uuid": "a5a056ee-fd33-534c-810d-826e1617170f",
+    "uuid": "e1e0a824-dcf9-5723-8b2b-b2af1ef1eeb3",
     "metadata": {
       "title": "DORA requirement catalogue of Tumult",
       "last-modified": "2026-12-07T00:00:00Z",
-      "version": "2026.12.3",
+      "version": "2026.12.4",
       "oscal-version": "1.2.1",
       "links": [
         {
-          "href": "tumult-dora-catalogue-2026.12.3.json",
+          "href": "tumult-dora-catalogue-2026.12.4.json",
           "rel": "alternate",
           "media-type": "application/json",
           "text": "The same catalogue as Tumult JSON"
@@ -6104,6 +6104,11 @@
                       }
                     ],
                     "prose": "Register of information exported and reconciled"
+                  },
+                  {
+                    "id": "dora.art28.3_gdn",
+                    "name": "guidance",
+                    "prose": "Tumult reconciles the newest register of information you import (tumult roi import) with the external peers your functions reach. The row counts the reconciliation from the import on, fresh for a year. A peer the register does not cover is the risk peer_not_in_register; it does not lower the row."
                   },
                   {
                     "id": "dora.art28.3_asm",

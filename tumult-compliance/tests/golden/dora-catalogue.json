@@ -1,6 +1,6 @@
 {
   "$schema": "https://tumult.rs/schemas/dora-catalogue-1.schema.json",
-  "version": "2026.12.3",
+  "version": "2026.12.4",
   "disclaimer": "Tumult experiments produce technical EVIDENCE toward the controls below. Passing experiments do not by themselves establish regulatory compliance or constitute a legal attestation; a compliance determination requires assessment by a qualified auditor against the official source text. Citations are dated (last_verified) and must be re-checked against the official source before relying on them.",
   "acts": [
     {
@@ -1474,6 +1474,7 @@
         "kind": "feed",
         "feed": "register"
       },
+      "help": "Tumult reconciles the newest register of information you import (tumult roi import) with the external peers your functions reach. The row counts the reconciliation from the import on, fresh for a year. A peer the register does not cover is the risk peer_not_in_register; it does not lower the row.",
       "article_eli": "https://eur-lex.europa.eu/eli/reg/2022/2554/art_28/oj",
       "paragraph_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554#028.003"
     },
