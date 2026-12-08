@@ -82,12 +82,12 @@ fn report_failure(error: &anyhow::Error, on_a_terminal: bool) {
 }
 
 /// Whether the output of the command already shows `error`: a run that
-/// did not complete or was not stored, a game day below its bar, or an SLO
-/// check that did not pass.
+/// did not complete or was not stored, a game day that did not pass, or an
+/// SLO check that did not pass.
 fn already_shown(error: &anyhow::Error) -> bool {
     error.is::<commands::NotCompleted>()
         || error.is::<commands::NotStored>()
-        || error.is::<commands::BelowTheBar>()
+        || error.is::<commands::NotPassed>()
         || error.is::<commands::SloCheckFailed>()
 }
 
@@ -393,8 +393,9 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                 gameday,
                 force,
                 no_ingest,
+                slos,
             } => {
-                commands::cmd_gameday_run(&gameday, force, !no_ingest).await?;
+                commands::cmd_gameday_run(&gameday, force, !no_ingest, &slos).await?;
             }
             GameDayAction::Analyze { gameday } => {
                 commands::cmd_gameday_analyze(&gameday)?;

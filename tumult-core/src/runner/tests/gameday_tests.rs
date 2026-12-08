@@ -206,6 +206,158 @@ fn gameday_experiment_count_mismatch_returns_error() {
     ));
 }
 
+// -- A game day that stops early
+
+/// A game day of three experiments: the first maps `dora.art24`, the third
+/// `dora.art11`, and the third names an SLO the day was not given.
+fn gameday_whose_third_experiment_cannot_run() -> (crate::types::GameDay, Vec<Experiment>) {
+    use crate::types::{GameDay, GameDayExperiment, ScoringConfig};
+
+    let mapped = |path: &str, maps: &[&str]| GameDayExperiment {
+        path: path.into(),
+        compliance_maps: maps.iter().map(|id| (*id).to_string()).collect(),
+    };
+    let gameday = GameDay {
+        title: "Stops early".into(),
+        description: None,
+        tags: vec![],
+        regulatory: None,
+        load: None,
+        experiments: vec![
+            mapped("a.toon", &["dora.art24"]),
+            mapped("b.toon", &[]),
+            mapped("slo-run.toon", &["dora.art11"]),
+        ],
+        scoring: ScoringConfig::default(),
+    };
+    let mut third = minimal_experiment();
+    third.nfr = vec![NfrObjective {
+        id: "pay-up".into(),
+        kind: NfrKind::ErrorRate,
+        metric: "during.error_rate".into(),
+        operator: NfrOperator::Lte,
+        threshold: 0.01,
+        window_s: None,
+        criticality: NfrCriticality::Major,
+        description: None,
+        slo: Some("payments-availability".into()),
+    }];
+    (
+        gameday,
+        vec![minimal_experiment(), minimal_experiment(), third],
+    )
+}
+
+#[test]
+fn a_game_day_that_stops_early_fails_and_names_the_experiment_and_why() {
+    let (mut gameday, experiments) = gameday_whose_third_experiment_cannot_run();
+    // With no article mapped, the runs that ran score the day at the bar.
+    for declared in &mut gameday.experiments {
+        declared.compliance_maps.clear();
+    }
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(MockExecutor::always_succeed());
+
+    let journal = run_gameday(
+        &gameday,
+        &experiments,
+        &executor,
+        &Arc::new(ControlRegistry::new()),
+        &default_config(),
+    )
+    .expect("the game day keeps the runs that ended");
+
+    assert_eq!(journal.experiment_journals.len(), 2);
+    let stop = journal.stopped.as_ref().expect("the day says it stopped");
+    assert_eq!(stop.position, 3);
+    assert_eq!(stop.experiment, std::path::Path::new("slo-run.toon"));
+    assert!(
+        stop.reason.contains("names the SLO payments-availability"),
+        "{}",
+        stop.reason
+    );
+    assert!(
+        journal.resilience_score.reaches_bar(),
+        "the runs that ran passed"
+    );
+    assert!(!journal.passed(), "a day that stopped early passed");
+    assert_eq!(
+        journal.status_text(),
+        format!(
+            "failed, stopped at experiment 3 (slo-run.toon): {}",
+            stop.reason
+        )
+    );
+}
+
+#[test]
+fn an_article_mapped_only_to_an_experiment_that_did_not_run_is_not_met() {
+    let (gameday, experiments) = gameday_whose_third_experiment_cannot_run();
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(MockExecutor::always_succeed());
+
+    let journal = run_gameday(
+        &gameday,
+        &experiments,
+        &executor,
+        &Arc::new(ControlRegistry::new()),
+        &default_config(),
+    )
+    .expect("the game day keeps the runs that ended");
+
+    // dora.art24 has a passing run; dora.art11 has none.
+    assert!(
+        (journal.resilience_score.compliance_coverage - 0.5).abs() < 1e-9,
+        "{:?}",
+        journal.resilience_score
+    );
+}
+
+#[test]
+fn a_game_day_cancelled_before_its_first_experiment_says_so() {
+    let (gameday, experiments) = gameday_whose_third_experiment_cannot_run();
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(MockExecutor::always_succeed());
+    let token = tokio_util::sync::CancellationToken::new();
+    token.cancel();
+    let config = RunConfig {
+        cancellation_token: Some(token),
+        ..default_config()
+    };
+
+    let journal = run_gameday(
+        &gameday,
+        &experiments,
+        &executor,
+        &Arc::new(ControlRegistry::new()),
+        &config,
+    )
+    .expect("a cancelled game day ends");
+
+    let stop = journal.stopped.expect("the day says it stopped");
+    assert_eq!(stop.position, 1);
+    assert_eq!(stop.experiment, std::path::Path::new("a.toon"));
+    assert_eq!(stop.reason, "the game day was cancelled");
+}
+
+#[test]
+fn a_game_day_that_ran_every_experiment_did_not_stop() {
+    let (mut gameday, mut experiments) = gameday_whose_third_experiment_cannot_run();
+    gameday.experiments.pop();
+    experiments.pop();
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(MockExecutor::always_succeed());
+
+    let journal = run_gameday(
+        &gameday,
+        &experiments,
+        &executor,
+        &Arc::new(ControlRegistry::new()),
+        &default_config(),
+    )
+    .expect("the game day runs");
+
+    assert_eq!(journal.stopped, None);
+    assert!(journal.passed());
+    assert_eq!(journal.status_text(), journal.resilience_score.bar_text());
+}
+
 // -- GameDay scoring tests
 
 /// Probes answer, except the first read after an action, which fails: the

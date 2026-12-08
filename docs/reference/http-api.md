@@ -298,6 +298,12 @@ The bodies of the write routes. A field with `?` may be left out.
 | `POST /api/gamedays/{id}/runs` | `{"env"?}`, `dev` by default |
 | `POST /api/import/journal` | `{"journal", "experiment"?}`: the journal as JSON, and its definition |
 
+A definition whose objective names a retired SLO, or an SLO the lake does
+not keep, is refused before anything is registered or queued. Validate and
+the dry run answer `valid: false` with the reason. `POST /api/runs` and
+`POST /api/gamedays/validate` answer `400`. See
+[which runs take an SLO](../guides/slis-and-slos.md#which-runs-take-an-slo).
+
 A tier T3 approval also asks the autopilot policy. Read
 [Runs and approvals](../architecture/runs-and-approvals.md) for the tiers,
 the quorum and when no approval can release a run.

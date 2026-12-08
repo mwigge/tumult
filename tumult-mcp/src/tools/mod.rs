@@ -357,6 +357,7 @@ pub(crate) mod test_support {
             no_ingest: true,
             format: "toon",
             parent_context: None,
+            slo_paths: &[],
         })
         .unwrap();
     }

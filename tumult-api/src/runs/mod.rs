@@ -50,6 +50,33 @@ pub(crate) async fn registry_or_404(
     def.ok_or_else(|| not_found(format!("unknown registry id {registry_id:?}")))
 }
 
+/// Why a run of `experiment` may not start: an objective names a retired
+/// SLO, or one the lake does not keep ([`tumult_ingest::runs::slos_for_run`]).
+/// `None` when it may. The lake is read only when an objective names an
+/// SLO.
+pub(crate) async fn slo_refusal(
+    state: &ApiState,
+    experiment: &tumult_core::types::Experiment,
+) -> Result<Option<String>, ApiError> {
+    use tumult_ingest::runs::{slos_for_run, SlosRefused};
+    if experiment
+        .nfr
+        .iter()
+        .all(|objective| objective.slo.is_none())
+    {
+        return Ok(None);
+    }
+    let experiment = experiment.clone();
+    with_reader(&state.db_path, move |reader| {
+        match slos_for_run(reader, &experiment) {
+            Ok(_) => Ok(None),
+            Err(SlosRefused::Read(error)) => Err(error.to_string()),
+            Err(refused) => Ok(Some(refused.to_string())),
+        }
+    })
+    .await
+}
+
 /// Preparation failures may contain a resolved credential in a parser diagnostic.
 /// Keep those diagnostics out of HTTP responses and logs.
 ///

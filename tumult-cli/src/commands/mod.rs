@@ -40,7 +40,7 @@ mod validate;
 pub use usage::{usage_error, UsageError, EXIT_USAGE};
 
 pub use change::{cmd_change_list, cmd_change_record, ChangeQuery, NewChange};
-pub use gameday::{cmd_gameday_analyze, cmd_gameday_create, cmd_gameday_run, BelowTheBar};
+pub use gameday::{cmd_gameday_analyze, cmd_gameday_create, cmd_gameday_run, NotPassed};
 pub use gate::{cmd_gate, FailOn, Format as GateFormat, GateArgs, Retest};
 pub use incident::{cmd_incident_import, cmd_incident_list, cmd_incident_show, IncidentImport};
 pub use manual::{

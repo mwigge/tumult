@@ -841,3 +841,166 @@ fn the_demo_gameday_scores_what_its_expectations_say() {
         );
     }
 }
+
+/// The SLO an objective of the lab names: the steady probe answers for
+/// 99 % of its samples.
+const LAB_SLO: &str = "id: lab-availability
+name: The lab answers
+service: lab-target
+sli:
+  kind: availability
+  source: spans
+objective:
+  target: 0.99
+  window_days: 28
+";
+
+/// An experiment on the target `name` whose fault changes nothing, with an
+/// objective on its steady probe that names the SLO `lab-availability`.
+fn naming_the_lab_slo(name: &str) -> String {
+    with_block(
+        &experiment(name, &step("fault", "action", "true"), 1),
+        "nfr[1]:\n  - id: steady-up\n    kind: error_rate\n    metric: probe.steady.error_rate\n    \
+         operator: lte\n    threshold: 0.01\n    slo: lab-availability\n",
+    )
+}
+
+/// A game day whose first experiment leaves the file `first-ran`, and whose
+/// second names the SLO `lab-availability`.
+fn write_slo_gameday(lab: &Lab) {
+    std::fs::write(lab.path("lab.slo.yaml"), LAB_SLO).expect("SLO file");
+    write_gameday(
+        lab,
+        &[
+            (
+                "first",
+                experiment("first", &step("fault", "action", "touch first-ran"), 1),
+            ),
+            ("slo-run", naming_the_lab_slo("slo-run")),
+        ],
+        "",
+    );
+}
+
+#[test]
+fn a_game_day_whose_experiment_names_an_slo_it_was_not_given_runs_nothing() {
+    let lab = Lab::with_state("ok");
+    write_slo_gameday(&lab);
+
+    let output = lab
+        .command(&["gameday", "run", "lab.gameday.toon", "--no-ingest"])
+        .output()
+        .expect("run tumult");
+
+    let printed = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "{printed}");
+    let error = fatal_error(&output.stderr);
+    assert!(
+        error.starts_with(
+            "invalid experiment: slo-run.toon: objective steady-up names the SLO \
+             lab-availability, and the run has no SLO of that id: give its file with --slo"
+        ),
+        "{error}"
+    );
+    assert!(!lab.path("first-ran").exists(), "the first experiment ran");
+    assert!(!lab.path("lab.gameday.journal.toon").exists());
+}
+
+#[test]
+fn a_game_day_given_the_slo_file_runs_the_experiment_that_names_it() {
+    let lab = Lab::with_state("ok");
+    write_slo_gameday(&lab);
+
+    let output = lab
+        .command(&[
+            "gameday",
+            "run",
+            "lab.gameday.toon",
+            "--no-ingest",
+            "--slo",
+            "lab.slo.yaml",
+        ])
+        .output()
+        .expect("run tumult");
+
+    let printed = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success(),
+        "{printed}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let runs = journal(&lab).experiment_journals;
+    assert_eq!(runs.len(), 2, "{printed}");
+    assert!(runs[0].slo_impacts.is_empty(), "{:?}", runs[0].slo_impacts);
+    let slos: Vec<&str> = runs[1]
+        .slo_impacts
+        .iter()
+        .map(|impact| impact.slo_id.as_str())
+        .collect();
+    assert_eq!(slos, ["lab-availability"]);
+}
+
+#[test]
+fn a_game_day_that_stops_early_fails_and_names_each_experiment_it_skipped() {
+    let lab = Lab::with_state("ok");
+    // The second experiment declares a load whose tool is not there: its
+    // run ends before its first step, and the game day stops.
+    write_gameday(
+        &lab,
+        &[
+            (
+                "stays-up",
+                experiment("stays-up", &step("fault", "action", "true"), 1),
+            ),
+            (
+                "no-load",
+                with_block(
+                    &experiment("no-load", &step("fault", "action", "true"), 1),
+                    &load_block(1.0, ""),
+                ),
+            ),
+            (
+                "after",
+                experiment("after", &step("fault", "action", "touch after-ran"), 1),
+            ),
+        ],
+        "",
+    );
+
+    let output = lab
+        .command(&["gameday", "run", "lab.gameday.toon", "--no-ingest"])
+        .env("TUMULT_OHA_BINARY", lab.path("no-oha"))
+        .output()
+        .expect("run tumult");
+
+    let printed = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "{printed}");
+    let stop = journal(&lab).stopped.expect("the journal says it stopped");
+    assert_eq!(stop.position, 2);
+    assert!(
+        stop.reason.contains("failed to start oha"),
+        "{}",
+        stop.reason
+    );
+    let status = format!(
+        "Status:  failed, stopped at experiment 2 (no-load.toon): {}\n",
+        stop.reason
+    );
+    assert!(printed.contains(&status), "{printed}");
+    assert!(
+        printed.contains("  #1 [PASS] stays-up (")
+            && printed.contains("  #2 [SKIP] no-load.toon\n  #3 [SKIP] after.toon\n"),
+        "{printed}"
+    );
+    assert_eq!(
+        fatal_error(&output.stderr),
+        format!(
+            "game day failed, stopped at experiment 2 (no-load.toon): {}",
+            stop.reason
+        )
+    );
+    assert!(
+        !lab.path("after-ran").exists(),
+        "an experiment ran after the stop"
+    );
+}

@@ -28,6 +28,7 @@ pub(super) fn run_experiment(
     let journal_rel = args.journal_path.as_deref().unwrap_or(DEFAULT_JOURNAL_PATH);
     let journal_path = handler.resolve_output_path(journal_rel)?;
     let store_path = handler.confined_store_path(&args.store_path)?;
+    let slo_paths = handler.resolve_paths(args.slo_paths.as_deref().unwrap_or_default())?;
     // An enact path like any other: while another enactment holds the
     // server-wide slot, refuse rather than queue — a queued fault is a
     // stale fault. The RAII guard releases on completion and on error.
@@ -48,6 +49,7 @@ pub(super) fn run_experiment(
             no_ingest: args.no_ingest,
             format: &args.format,
             parent_context: Some(mcp_context),
+            slo_paths: &slo_paths,
         })
     });
     drop(guard);

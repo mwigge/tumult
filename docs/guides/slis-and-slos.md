@@ -421,7 +421,29 @@ tumult run orders-down.toon --slo orders.slo.yaml
 
 A run that names an SLO that no `--slo` file holds stops before its first
 step. It says which objective names which SLO. An SLO file that is not
-valid stops the run too.
+valid stops the run too. An SLO file that no objective names gets a
+notice, and the journal says nothing about it.
+
+### Which runs take an SLO
+
+Each way to run gets its SLOs in one place. Each checks every SLO its
+objectives name before the first step, or before the first experiment of a
+GameDay.
+
+| Run | Where its SLOs come from | An SLO it does not have |
+|---|---|---|
+| `tumult run` | `--slo <file>`, once for each SLO | Refused before the first step |
+| `tumult gameday run` | `--slo <file>`, for every experiment of the GameDay | Refused before the first experiment |
+| MCP `tumult_run_experiment` and `tumult_gameday_run` | `slo_paths`, a list of SLO files in the workspace | Refused before the first step or experiment |
+| A daemon run from Krönika, the API or a schedule, and a daemon GameDay | The SLOs the lake keeps, a draft or active | Refused by validate, by the dry run and by `POST /api/runs`, and when the run or the GameDay starts |
+| An MCP autopilot playbook | None | Refused before the first step |
+
+The daemon has its own words for a retired SLO: save it again as a draft to
+use it in a run. For an id the lake does not keep, save the SLO first.
+
+A run on your machine reads SLO files, not the lake: the daemon holds the
+lake while it runs. To use an SLO saved in Krönika, copy its file from the
+page of the SLO.
 
 ### What the run cost the SLO
 
@@ -442,7 +464,9 @@ block `slo_impacts` with one entry for each SLO:
 For example, a 10-minute run with 5 minutes of full outage burns a 99.9 %
 SLO at 500. Over a 28-day window that spends 12 % of the budget.
 
-The [report](cli-reference.md#tumult-report) of the run has a section
+The summary that `tumult run` prints has one line for each SLO, such as
+`SLO orders-availability: 6 of 7 events bad, budget burned 0.02 %`. The
+[report](cli-reference.md#tumult-report) of the run has a section
 "SLO budget", and the page of the run in Krönika has a panel of the same
 name. The lake keeps one row of `run_slo_impacts` for each SLO, and
 `nfr_verdicts.slo_id` names the SLO of each objective. A purge of the run

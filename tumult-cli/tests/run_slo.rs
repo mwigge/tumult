@@ -135,3 +135,53 @@ fn the_journal_of_a_run_given_the_slo_says_what_the_outage_cost_it() {
     assert_eq!(rts.limbs[1].applies, None, "{rts:?}");
     assert_eq!(rts.criterion_met, Some(false), "{rts:?}");
 }
+
+#[test]
+fn the_summary_of_a_run_given_the_slo_says_what_the_run_cost_it() {
+    let lab = Lab::with_state("ok");
+    std::fs::write(lab.path("lab.slo.yaml"), SLO).expect("SLO file");
+
+    let output = lab
+        .run_command(&outage_naming("lab-availability"))
+        .args(["--slo", "lab.slo.yaml"])
+        .output()
+        .expect("run tumult");
+
+    let printed = String::from_utf8_lossy(&output.stdout);
+    let journal = lab.journal(&output);
+    let impact = &journal.slo_impacts[0];
+    let burned = impact.budget_burned.expect("the run spent some budget");
+    let line = format!(
+        "SLO lab-availability: {} of {} events bad, budget burned {:.2} %\n",
+        impact.bad_events,
+        impact.valid_events,
+        burned * 100.0
+    );
+    assert!(printed.contains(&line), "{line}\n{printed}");
+    // The objective names the SLO of the file: no notice says otherwise.
+    let notices = String::from_utf8_lossy(&output.stderr);
+    assert!(!notices.contains("no objective names the SLO"), "{notices}");
+}
+
+#[test]
+fn a_run_given_an_slo_that_no_objective_names_says_so() {
+    let lab = Lab::with_state("ok");
+    std::fs::write(lab.path("lab.slo.yaml"), SLO).expect("SLO file");
+
+    let output = lab
+        .run_command(&experiment(&heal(), &leave_marker()))
+        .args(["--slo", "lab.slo.yaml"])
+        .output()
+        .expect("run tumult");
+
+    let notices = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{notices}");
+    assert!(
+        notices.contains(
+            "notice: no objective names the SLO lab-availability of --slo, so the journal \
+             says nothing about it\n"
+        ),
+        "{notices}"
+    );
+    assert!(lab.journal(&output).slo_impacts.is_empty());
+}
