@@ -2,20 +2,28 @@
     // One incident: whether a linked test closed it, its links, each report
     // as it was sent with how late the late ones were, and its dates. An
     // Operator also reads the text of the reports and the records of
-    // activities; a Viewer is told what it does not see.
+    // activities, and adds and removes links; a Viewer is told what it does
+    // not see.
     import { page } from '$app/state';
     import { api } from '#lib/api.js';
     import {
+        LINK_KINDS,
+        LINK_NOTE,
+        LINK_TARGET_HINTS,
         OUTLINE_NOTE,
+        addedText,
         datesOf,
         fieldRows,
+        lateLines,
         loopLabel,
         loopText,
+        mayLink,
+        sentText,
         stageLabel,
         testedBeforeText,
         when,
     } from '#lib/incidents.js';
-    import type { IncidentDetail } from '#lib/types.js';
+    import type { IncidentDetail, IncidentLink, IncidentLinkKind, MeResponse } from '#lib/types.js';
     import Badge from '#lib/components/Badge.svelte';
     import IncidentLinks from '#lib/components/IncidentLinks.svelte';
     import PageHeader from '#lib/components/PageHeader.svelte';
@@ -27,6 +35,17 @@
 
     let detail = $state<IncidentDetail | null>(null);
     let error = $state<string | null>(null);
+    let me = $state<MeResponse | null>(null);
+    let kind = $state<IncidentLinkKind>('test');
+    let target = $state('');
+    let changing = $state(false);
+    let linkText = $state<string | null>(null);
+
+    $effect(() => {
+        api.me()
+            .then((answer) => (me = answer))
+            .catch(() => (me = null));
+    });
 
     $effect(() => {
         const [at, of] = [lei, reference];
@@ -41,10 +60,43 @@
         };
     });
 
+    /** Read the incident again after a change of its links. */
+    async function reload() {
+        detail = await api.incident(lei, reference);
+    }
+
+    async function addLink() {
+        changing = true;
+        try {
+            const answer = await api.addIncidentLink(lei, reference, kind, target.trim());
+            linkText = addedText(answer.added, answer.warnings);
+            target = '';
+            await reload();
+        } catch (e) {
+            linkText = String(e);
+        } finally {
+            changing = false;
+        }
+    }
+
+    async function removeLink(link: IncidentLink) {
+        changing = true;
+        try {
+            await api.removeIncidentLink(lei, reference, link.kind, link.target);
+            linkText = `Removed the ${link.kind} link ${link.target}.`;
+            await reload();
+        } catch (e) {
+            linkText = String(e);
+        } finally {
+            changing = false;
+        }
+    }
+
     const incident = $derived(detail?.incident ?? null);
     const reports = $derived(
         incident ? `${incident.versions} report${incident.versions === 1 ? '' : 's'}` : '',
     );
+    const canLink = $derived(mayLink(me));
 </script>
 
 <PageHeader
@@ -76,7 +128,54 @@
                 </p>
             </Panel>
             <Panel title="Links" tag="section">
-                <IncidentLinks links={incident.links} {lei} />
+                <IncidentLinks
+                    links={incident.links}
+                    {lei}
+                    onremove={canLink ? removeLink : undefined}
+                    busy={changing}
+                />
+                {#if canLink}
+                    <form
+                        class="add-link"
+                        data-testid="link-form"
+                        onsubmit={(e) => {
+                            e.preventDefault();
+                            addLink();
+                        }}
+                    >
+                        <label>
+                            Kind
+                            <select bind:value={kind}>
+                                {#each LINK_KINDS as each (each)}
+                                    <option value={each}>{each}</option>
+                                {/each}
+                            </select>
+                        </label>
+                        <label>
+                            Target
+                            <input
+                                type="text"
+                                bind:value={target}
+                                placeholder={LINK_TARGET_HINTS[kind]}
+                                autocomplete="off"
+                            />
+                        </label>
+                        <div>
+                            <button
+                                class="primary"
+                                type="submit"
+                                disabled={changing || !target.trim()}
+                            >
+                                Add link
+                            </button>
+                        </div>
+                    </form>
+                    {#if linkText}
+                        <p class="line said" data-testid="link-said">{linkText}</p>
+                    {/if}
+                {:else}
+                    <p class="line said" data-testid="link-note">{LINK_NOTE}</p>
+                {/if}
             </Panel>
         </div>
         <Panel title="Reports" tag="section" scroll data-testid="incident-reports">
@@ -93,7 +192,7 @@
                     {#each incident.history as version (version.content_sha256 + version.import_id)}
                         <tr>
                             <td>{stageLabel(version.stage)}</td>
-                            <td class="mono">{when(version.submitted_at)}</td>
+                            <td class="mono">{sentText(version)}</td>
                             <td class="mono">{when(version.recorded_at)}</td>
                             <td class="mono">{version.authority_reference ?? '—'}</td>
                         </tr>
@@ -101,7 +200,7 @@
                 </tbody>
             </table>
             <ul class="late" data-testid="late-reports">
-                {#each incident.state?.late ?? [] as line (line)}
+                {#each lateLines(incident.state) as line (line)}
                     <li>{line}</li>
                 {:else}
                     <li class="dim">No report was late.</li>
@@ -149,6 +248,24 @@
     .line {
         margin: 0;
         font-size: var(--font-size-xs);
+    }
+    .said {
+        margin-top: var(--space-3);
+        color: var(--text-dim);
+    }
+    .add-link {
+        display: grid;
+        grid-template-columns: max-content minmax(0, 1fr) max-content;
+        gap: var(--space-2) var(--space-3);
+        align-items: end;
+        margin-top: var(--space-3);
+    }
+    .add-link label {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-1);
+        font-size: var(--font-size-xs);
+        color: var(--text-dim);
     }
     .late,
     .records {

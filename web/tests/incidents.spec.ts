@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { INCIDENTS_GUIDE_URL, OUTLINE_NOTE } from '../src/lib/incidents';
+import { INCIDENTS_GUIDE_URL, LINK_NOTE, OUTLINE_NOTE } from '../src/lib/incidents';
 import { dora, maturity, tree } from './dora-data';
 import {
     DESCRIPTION,
@@ -14,6 +14,7 @@ import {
     fullIncident,
     list,
     serveIncidents,
+    version,
 } from './incidents-data';
 
 // The incident routes are mocked as the API gives them: the outline view
@@ -101,7 +102,7 @@ test('a late report shows how late it was, and the loop says why it is closed', 
 });
 
 test('an incident with no test linked says that it never closes', async ({ page }) => {
-    const open = { closed: false, tested_before: false, late: [] };
+    const open = { closed: false, tested_before: false, late: [], time_not_given: [] };
     await serveIncidents(page, 'operator', {
         detail: detail('full', { links: [], state: open }),
     });
@@ -110,6 +111,73 @@ test('an incident with no test linked says that it never closes', async ({ page 
     await expect(page.getByTestId('incident-loop')).toHaveText('open');
     await expect(page.getByTestId('loop-text')).toContainText('No test is linked');
     await expect(page.getByTestId('late-reports')).toHaveText('No report was late.');
+});
+
+test('an Operator links a test, is told no run names it yet, and removes a link', async ({
+    page,
+}) => {
+    const warning = "test 'db-failover' matches no run or manual record yet";
+    const asked = await serveIncidents(page, 'operator', {
+        added: { added: true, warnings: [warning] },
+    });
+    await page.goto(DETAIL);
+
+    const form = page.getByTestId('link-form');
+    await form.getByLabel('Kind').selectOption('test');
+    await expect(form.getByLabel('Target')).toHaveAttribute(
+        'placeholder',
+        'the title of the experiment',
+    );
+    await form.getByLabel('Target').fill('db-failover');
+    await form.getByRole('button', { name: 'Add link' }).click();
+    await expect(page.getByTestId('link-said')).toHaveText(`Linked. ${warning}`);
+    expect(asked).toContain(`POST /api/incidents/${LEI}/${REFERENCE}/links`);
+
+    await page.getByRole('button', { name: 'Remove the service link api-worker' }).click();
+    await expect(page.getByTestId('link-said')).toHaveText('Removed the service link api-worker.');
+    expect(asked).toContain(
+        `DELETE /api/incidents/${LEI}/${REFERENCE}/links?kind=service&target=api-worker`,
+    );
+    await expect(page.getByTestId('link-note')).toHaveCount(0);
+});
+
+test('a Viewer reads the links and is told who changes them', async ({ page }) => {
+    await serveIncidents(page, 'viewer');
+    await page.goto(DETAIL);
+
+    await expect(page.getByTestId('link-note')).toHaveText(LINK_NOTE);
+    await expect(page.getByTestId('link-form')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Remove the/ })).toHaveCount(0);
+});
+
+test('a report sent by a time its file does not give reads by that time and is not late', async ({
+    page,
+}) => {
+    const notGiven =
+        'DEMO-INC-1: initial notification sent by 2026-11-07 23:59 UTC, time not given ' +
+        '(deadline 2026-11-07 13:00 UTC)';
+    const state = { closed: false, tested_before: false, late: [], time_not_given: [notGiven] };
+    await serveIncidents(page, 'operator', {
+        detail: detail('full', { state }, [version('initial', '2026-11-07T23:59:59Z', false)]),
+    });
+    await page.goto(DETAIL);
+
+    const reports = page.getByTestId('incident-reports');
+    await expect(reports.getByRole('row', { name: /initial notification/ })).toContainText(
+        'by 2026-11-07 23:59 UTC',
+    );
+    await expect(page.getByTestId('late-reports')).toHaveText(notGiven);
+});
+
+test('an incident the score does not read says why', async ({ page }) => {
+    const why = 'its first report counts as sent at 2026-12-09 23:59 UTC, after now';
+    await serveIncidents(page, 'operator', {
+        detail: detail('full', { state: null, not_scored: why }),
+    });
+    await page.goto(DETAIL);
+
+    await expect(page.getByTestId('incident-loop')).toHaveText('not scored');
+    await expect(page.getByTestId('loop-text')).toHaveText(`Not scored: ${why}.`);
 });
 
 test('an empty list says that nothing was imported yet and links the guide', async ({ page }) => {

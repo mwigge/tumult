@@ -2,21 +2,27 @@ import { describe, expect, it } from 'vitest';
 
 import {
     INCIDENTS_GUIDE_URL,
+    LINK_KINDS,
+    LINK_TARGET_HINTS,
     OUTLINE_NOTE,
+    addedText,
     datesOf,
     emptyText,
     feedText,
     fieldRows,
     incidentHref,
+    lateLines,
     linkHref,
     loopLabel,
     loopText,
+    mayLink,
     occurred,
+    sentText,
     stageLabel,
     testedBeforeText,
     when,
 } from './incidents';
-import type { Incident, IncidentFeed, IncidentLink } from './types';
+import type { Incident, IncidentFeed, IncidentLink, IncidentVersion, MeResponse } from './types';
 
 const LEI = '529900T8BM49AURSDO55';
 
@@ -30,7 +36,8 @@ function incident(over: Partial<Incident> = {}): Incident {
         versions: 3,
         dates: {},
         links: [],
-        state: { closed: false, tested_before: false, late: [] },
+        state: { closed: false, tested_before: false, late: [], time_not_given: [] },
+        not_scored: null,
         ...over,
     };
 }
@@ -99,13 +106,17 @@ describe('incidents', () => {
     });
 
     it('says whether the loop of an incident is closed, open or not scored', () => {
-        expect(loopLabel({ closed: true, tested_before: false, late: [] })).toBe('closed');
-        expect(loopLabel({ closed: false, tested_before: true, late: [] })).toBe('open');
+        expect(
+            loopLabel({ closed: true, tested_before: false, late: [], time_not_given: [] }),
+        ).toBe('closed');
+        expect(
+            loopLabel({ closed: false, tested_before: true, late: [], time_not_given: [] }),
+        ).toBe('open');
         expect(loopLabel(null)).toBe('not scored');
     });
 
     it('says why an open incident is open: no test linked, or none passed since', () => {
-        const open = { closed: false, tested_before: false, late: [] };
+        const open = { closed: false, tested_before: false, late: [], time_not_given: [] };
         expect(loopText(incident({ state: open }))).toBe(
             'No test is linked, so it never closes. Link the test of its failure mode.',
         );
@@ -115,18 +126,88 @@ describe('incidents', () => {
         expect(loopText(incident({ state: { ...open, closed: true } }))).toBe(
             'Every linked test passed after the incident was over.',
         );
-        expect(loopText(incident({ state: null }))).toBe(
-            'Not scored: the legal entity is not in the register.',
+        expect(
+            loopText(
+                incident({ state: null, not_scored: 'the legal entity is not in the register' }),
+            ),
+        ).toBe('Not scored: the legal entity is not in the register.');
+    });
+
+    it('says why the score does not read an incident, as the API gives it', () => {
+        const later = 'its first report counts as sent at 2026-12-09 23:59 UTC, after now';
+        expect(loopText(incident({ state: null, not_scored: later }))).toBe(
+            `Not scored: ${later}.`,
+        );
+        expect(loopText(incident({ state: null, not_scored: null }))).toBe(
+            'Not scored: the score does not read it.',
         );
     });
 
+    it('says a report was sent by a time when its file gives no time of its own', () => {
+        const version = (time_given: boolean): IncidentVersion => ({
+            stage: 'initial',
+            submitted_at: '2026-03-02T23:59:59Z',
+            time_given,
+            recorded_at: '2026-12-07T09:00:00Z',
+            authority_reference: null,
+            import_id: 'imp-1',
+            source: 'dora-its',
+            content_sha256: 'sha',
+        });
+        expect(sentText(version(true))).toBe('2026-03-02 23:59 UTC');
+        expect(sentText(version(false))).toBe('by 2026-03-02 23:59 UTC');
+    });
+
+    it('lists each late report, then each whose time is not given', () => {
+        const state = {
+            closed: false,
+            tested_before: false,
+            late: ['INC-1: final report not submitted, due 2026-04-04 23:59 UTC'],
+            time_not_given: ['INC-1: initial notification sent by 2026-03-02 23:59 UTC'],
+        };
+        expect(lateLines(state)).toEqual([state.late[0], state.time_not_given[0]]);
+        expect(lateLines(null)).toEqual([]);
+    });
+
+    it('lets an Operator and up with no environment scope change the links', () => {
+        const signedIn = (role: MeResponse['role'], env_scopes: string[] = []): MeResponse => ({
+            auth_required: true,
+            authenticated: true,
+            username: 'u',
+            role,
+            env_scopes,
+        });
+        expect(mayLink(null)).toBe(false);
+        expect(mayLink({ auth_required: false, authenticated: false })).toBe(true);
+        expect(mayLink(signedIn('viewer'))).toBe(false);
+        expect(mayLink(signedIn('operator'))).toBe(true);
+        expect(mayLink(signedIn('approver'))).toBe(true);
+        expect(mayLink(signedIn('admin'))).toBe(true);
+        expect(mayLink(signedIn('admin', ['staging']))).toBe(false);
+        expect(mayLink({ auth_required: true, authenticated: false })).toBe(false);
+    });
+
+    it('says whether a link was new, then each warning of the daemon', () => {
+        expect(addedText(true, [])).toBe('Linked.');
+        expect(addedText(false, [])).toBe('It was linked already.');
+        expect(addedText(true, ["test 'x' matches no run or manual record yet"])).toBe(
+            "Linked. test 'x' matches no run or manual record yet",
+        );
+    });
+
+    it('offers each kind of link with a hint of its target', () => {
+        expect(LINK_KINDS).toEqual(['function', 'service', 'workload', 'test']);
+        expect(LINK_TARGET_HINTS.test).toBe('the title of the experiment');
+        expect(LINK_TARGET_HINTS.function).toBe('a function id of the register, such as cif-0001');
+    });
+
     it('says whether a linked test ran before the incident', () => {
-        expect(testedBeforeText({ closed: false, tested_before: true, late: [] })).toBe(
-            'A linked test ran before it occurred.',
-        );
-        expect(testedBeforeText({ closed: false, tested_before: false, late: [] })).toBe(
-            'No linked test ran before it occurred.',
-        );
+        expect(
+            testedBeforeText({ closed: false, tested_before: true, late: [], time_not_given: [] }),
+        ).toBe('A linked test ran before it occurred.');
+        expect(
+            testedBeforeText({ closed: false, tested_before: false, late: [], time_not_given: [] }),
+        ).toBe('No linked test ran before it occurred.');
     });
 
     it('links a function to the DORA page, a service and a test to their runs', () => {
