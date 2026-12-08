@@ -570,6 +570,11 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                 commands::cmd_slo_suggest(service.as_deref(), range, json, daemon_url.as_deref())
                     .await?;
             }
+            // `--openslo` is required: OpenSLO is the one format yet.
+            SloAction::Export { slo, out, .. } => commands::cmd_slo_export(&slo, out.as_deref())?,
+            SloAction::Import { file, out, .. } => {
+                commands::cmd_slo_import(&file, out.as_deref())?;
+            }
         },
         Commands::Autopilot { action } => match action {
             AutopilotAction::Once {

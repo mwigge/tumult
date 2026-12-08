@@ -45,7 +45,7 @@ flowchart TD
 | [`topology`](#tumult-topology) | Service map and compliance lineage |
 | [`org`](#tumult-org) | Check an org file before the daemon reads it |
 | [`roi`](#tumult-roi) | Write the functions as template B_06.01 of the DORA register of information, or import the register you file |
-| [`slo`](#tumult-slo) | Check an SLO against the samples of a run, or propose SLIs from the telemetry of the daemon |
+| [`slo`](#tumult-slo) | Check an SLO against the samples of a run, propose SLIs from the telemetry of the daemon, or export and import OpenSLO |
 | [`dora`](#tumult-dora-export) | Write the DORA exports: catalogue, OSCAL, results and register |
 | [`autopilot`](#tumult-autopilot) | Decide and record the next faults, by policy |
 | [`gate`](#tumult-gate) | Pass or fail a target in CI |
@@ -718,10 +718,19 @@ with a target the service meets today. Health checks are left out. It
 stores nothing: review each one before you save it. See
 [SLIs and SLOs](slis-and-slos.md#let-tumult-propose-slis).
 
+`tumult slo export <SLO> --openslo` writes an SLO file as an OpenSLO v1
+document, and `tumult slo import <FILE> --openslo` reads one back as an SLO
+file. Each prints the file, or writes it to `--out` and says where. A file
+that is not valid, or an OpenSLO part Tumult does not read, exits `1` with
+the reason. Neither opens a lake or asks a daemon. See
+[SLIs and SLOs](slis-and-slos.md#export-and-import-openslo).
+
 | Subcommand | Flags (default) | What it does |
 |---|---|---|
 | `check <SLO>` | `--journal <JOURNAL>`, `--probe <PROBE>` (may be repeated; default: the probes the operations of the SLO name, or every probe) | Judge an SLO on the samples of one run |
 | `suggest` | `--service <SERVICE>`, `--range` (`7d`, or `15m`, `1h`, `6h`, `24h`, `14d`, `30d`), `--json`, `--daemon-url <DAEMON_URL>` | Propose SLIs for each service, as text, or with `--json` as the answer of the daemon |
+| `export <SLO>` | `--openslo` (needed), `--out <OUT>` (stdout) | Write an SLO file as an OpenSLO v1 document |
+| `import <FILE>` | `--openslo` (needed), `--out <OUT>` (stdout) | Read an OpenSLO v1 document as an SLO file |
 
 ```bash
 export TUMULT_DAEMON_URL=http://localhost:4318
