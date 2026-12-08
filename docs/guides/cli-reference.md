@@ -52,7 +52,7 @@ flowchart TD
 | [`perf`](#tumult-perf) | Performance regression verdict in CI |
 | [`manual`](#tumult-manual) | Manual records and planned exercises in the daemon |
 | [`change`](#tumult-change) | Record and list the changes of a service in the daemon |
-| [`incident`](#tumult-incident) | Import and read incident reports in the daemon |
+| [`incident`](#tumult-incident) | Import and read incident reports in the daemon, and link them |
 | [`tui`](#tumult-tui) | Dashboard of the store in the terminal |
 
 Every command also takes `-h, --help` and `-V, --version`. A flag or a
