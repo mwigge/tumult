@@ -7,14 +7,16 @@
 use std::collections::BTreeSet;
 
 use reqwest::header::HeaderMap;
-use serde_json::Value;
+use serde_json::{json, Value};
 use tumult_compliance::dora::export::{self, ExportFile};
 use tumult_compliance::dora::oscal_catalog::ProfileKind;
-use tumult_compliance::oscal::AssessmentResultsDocument;
+use tumult_compliance::oscal::{AssessmentResultsDocument, Observation, Property, Resource};
 use tumult_core::compliance::REQUIREMENTS_VERSION;
+use tumult_core::types::{Experiment, ExperimentStatus, ExperimentTarget, Journal, TestKind};
 
 use crate::common::*;
 use crate::dora::{insert_spans, register, spine_span};
+use crate::risks::{store_runs, StoredRun};
 
 const LEI: &str = "529900T8BM49AURSDO55";
 const DAY: i64 = 86_400 * NS;
@@ -197,6 +199,243 @@ async fn a_scoped_principal_gets_the_results_of_its_own_view() {
 
     let (status, _, body) = download(&srv.base, &format!("{path}?env=prod"), Some(&demo)).await;
     assert_eq!(status, 403, "{body}");
+}
+
+/// The value of the Tumult prop `name`.
+fn prop<'a>(props: &'a [Property], name: &str) -> Option<&'a str> {
+    props
+        .iter()
+        .find(|p| p.name == name)
+        .map(|p| p.value.as_str())
+}
+
+/// The observation of `row` for `function`.
+fn observation<'a>(
+    doc: &'a AssessmentResultsDocument,
+    row: &str,
+    function: &str,
+) -> &'a Observation {
+    doc.assessment_results.results[0]
+        .observations
+        .iter()
+        .find(|o| {
+            prop(&o.props, "requirement-id") == Some(row)
+                && prop(&o.props, "function-id") == Some(function)
+        })
+        .unwrap_or_else(|| panic!("no observation of {row} for {function}"))
+}
+
+/// The link of an observation to the article view of its row and
+/// function.
+fn article_link(observation: &Observation) -> &str {
+    observation
+        .relevant_evidence
+        .iter()
+        .filter_map(|e| e.href.as_deref())
+        .find(|href| href.starts_with("/api/dora/"))
+        .unwrap_or_else(|| panic!("no article view in {}", observation.title))
+}
+
+/// The back matter resources an observation cites.
+fn cited<'a>(doc: &'a AssessmentResultsDocument, observation: &Observation) -> Vec<&'a Resource> {
+    let resources = &doc
+        .assessment_results
+        .back_matter
+        .as_ref()
+        .expect("back matter")
+        .resources;
+    observation
+        .relevant_evidence
+        .iter()
+        .filter_map(|e| e.href.as_deref()?.strip_prefix('#'))
+        .map(|uuid| {
+            resources
+                .iter()
+                .find(|r| r.uuid.to_string() == uuid)
+                .unwrap_or_else(|| panic!("no resource {uuid}"))
+        })
+        .collect()
+}
+
+/// The cell of `row` for `function` in an article view.
+fn article_cell<'a>(view: &'a Value, row: &str, function: &str) -> &'a Value {
+    view["requirements"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no rows in {view}"))
+        .iter()
+        .filter(|r| r["id"] == row)
+        .flat_map(|r| r["entities"].as_array().into_iter().flatten())
+        .find(|cell| cell["entity_id"] == function)
+        .unwrap_or_else(|| panic!("no cell of {row} for {function}"))
+}
+
+/// A chaos run of `payments-api`, a service of `cif-0001`, in `env`, that
+/// passed `days_ago` days ago.
+fn passed_run(id: &str, env: &str, days_ago: i64) -> StoredRun {
+    let started_at_ns = now_ns() - days_ago * DAY;
+    let journal = Journal {
+        experiment_title: id.into(),
+        kind: TestKind::Chaos,
+        started_at_ns,
+        ended_at_ns: started_at_ns + 60 * NS,
+        ..tumult_lake::duckdb_store::sample_journal(id, ExperimentStatus::Completed)
+    };
+    let definition = Experiment {
+        title: id.into(),
+        target: Some(ExperimentTarget {
+            system: "payments-api".into(),
+            technology: None,
+            environment: Some(env.into()),
+            criticality: None,
+            namespace: None,
+            version: None,
+        }),
+        ..Experiment::default()
+    };
+    (journal, definition)
+}
+
+/// A results file narrowed to `demo` shows the view of `demo`. Each
+/// observation links the article view of that same view, so the cell
+/// it links holds the same status and value. The only run is in `prod`,
+/// so it counts in the wider view only.
+#[tokio::test]
+async fn a_results_file_narrowed_to_an_environment_links_the_article_views_of_that_environment() {
+    let srv = spawn_server().await;
+    register(&srv).await;
+    insert_spans(
+        &srv,
+        vec![spine_span("payments-api", "cif-0001", now_ns() - DAY)],
+    )
+    .await;
+    store_runs(&srv, vec![passed_run("prod-pod-kill", "prod", 2)]).await;
+
+    let path = "/api/dora/export/results?env=demo";
+    let (status, _, body) = download(&srv.base, path, None).await;
+    assert_eq!(status, 200, "{body}");
+    let (doc, _) = read_results(&body);
+
+    let observations = &doc.assessment_results.results[0].observations;
+    assert!(!observations.is_empty());
+    for observation in observations {
+        let row = prop(&observation.props, "requirement-id").unwrap();
+        let function = prop(&observation.props, "function-id").unwrap();
+        let href = article_link(observation);
+        let (status, view) = get(&srv.base, href).await;
+        assert_eq!(status, 200, "{href}: {view}");
+        let cell = article_cell(&view, row, function);
+        assert_eq!(
+            prop(&observation.props, "evidence-status"),
+            cell["status"].as_str(),
+            "{row} of {function}: {href}"
+        );
+        let value = prop(&observation.props, "value").map(|v| v.parse::<f64>().unwrap());
+        assert_eq!(value, cell["v"].as_f64(), "{row} of {function}: {href}");
+    }
+}
+
+/// A file of `tumult.incidents/v1` with the incident `INC-1` of
+/// `cif-0001`: it occurred three days ago and its initial notification
+/// went out three hours later.
+fn incident_file() -> String {
+    let utc = |ns: i64| {
+        chrono::DateTime::from_timestamp_nanos(ns)
+            .format("%Y-%m-%dT%H:%M:%SZ")
+            .to_string()
+    };
+    let occurred = now_ns() - 3 * DAY;
+    let hour = 3600 * NS;
+    json!({
+        "format": "tumult.incidents/v1",
+        "lei": LEI,
+        "period": {"from": "2026-01-01", "to": "2026-12-31"},
+        "incidents": [{
+            "reports": [{
+                "submitted_at": utc(occurred + 3 * hour),
+                "its": {
+                    "1.1": "initial_notification",
+                    "2.1": "INC-1",
+                    "3.2": utc(occurred),
+                    "2.2": utc(occurred + hour),
+                    "2.3": utc(occurred + 2 * hour),
+                },
+            }],
+            "tumult": {"functions": ["cif-0001"]},
+        }],
+    })
+    .to_string()
+}
+
+/// An auditor follows a row of an incident to the incident behind it: the
+/// incident rows of the results cite the imported incident with a link
+/// to it, every link of the back matter answers, and the article view
+/// the observation links lists the same incident.
+#[tokio::test]
+async fn the_results_cite_an_imported_incident_and_each_link_of_their_evidence_answers() {
+    let srv = spawn_server().await;
+    register(&srv).await;
+    let resp = reqwest::Client::new()
+        .post(format!("{}/api/incidents/import?format=tumult", srv.base))
+        .header("content-type", "application/octet-stream")
+        .body(incident_file())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        resp.status().as_u16(),
+        200,
+        "{}",
+        resp.text().await.unwrap()
+    );
+
+    let (status, _, body) = download(&srv.base, "/api/dora/export/results", None).await;
+    assert_eq!(status, 200, "{body}");
+    let (doc, _) = read_results(&body);
+
+    let initial = observation(&doc, "dora.art19.4.a", "cif-0001");
+    let records: Vec<(Option<&str>, Option<&str>, Vec<&str>)> = cited(&doc, initial)
+        .into_iter()
+        .map(|r| {
+            (
+                prop(&r.props, "source"),
+                prop(&r.props, "evidence-id"),
+                r.rlinks.iter().map(|l| l.href.as_str()).collect(),
+            )
+        })
+        .collect();
+    let link = format!("/api/incidents/{LEI}/INC-1");
+    assert_eq!(
+        records,
+        [(Some("incident"), Some("INC-1"), vec![link.as_str()])]
+    );
+    let resources = &doc
+        .assessment_results
+        .back_matter
+        .as_ref()
+        .unwrap()
+        .resources;
+    for href in resources.iter().flat_map(|r| &r.rlinks).map(|l| &l.href) {
+        if !href.starts_with("/api/") {
+            continue;
+        }
+        let (status, _, body) = download(&srv.base, href, None).await;
+        assert_eq!(status, 200, "{href}: {body}");
+    }
+    let href = article_link(initial);
+    let (status, view) = get(&srv.base, href).await;
+    assert_eq!(status, 200, "{href}: {view}");
+    let listed: Vec<(&str, &str)> = article_cell(&view, "dora.art19.4.a", "cif-0001")["evidence"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no evidence in {view}"))
+        .iter()
+        .map(|e| {
+            (
+                e["source"].as_str().unwrap_or_default(),
+                e["evidence_id"].as_str().unwrap_or_default(),
+            )
+        })
+        .collect();
+    assert_eq!(listed, [("incident", "INC-1")]);
 }
 
 /// Same org file as the B_06.01 tests: one legal entity, two functions.

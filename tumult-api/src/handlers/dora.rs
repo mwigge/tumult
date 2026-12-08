@@ -5,8 +5,9 @@
 //!   expectation table and the reporting-readiness facts. Each function
 //!   carries the `roi_code` the last valid org file declares for it, the
 //!   code the export of `B_06.01` writes.
-//! * `GET /api/dora/{article}?entity=&lei=&profile=&env=` — one article
-//!   with every evidence row behind each cell.
+//! * `GET /api/dora/{article}?entity=&lei=&profile=&env=&year=` — one
+//!   article with every evidence row behind each cell, and each incident,
+//!   SLO or import of the register a row reads.
 //! * `GET /api/maturity?lei=&profile=&by=node|entity|org&env=&year=` — the
 //!   level of the legal entity with its pillars and gates, its history by
 //!   quarter, and the per-node roll-up with the cap chain.
@@ -403,13 +404,17 @@ pub(crate) async fn export_results(
     Query(q): Query<ScoreQuery>,
 ) -> Result<Response, ApiError> {
     let scope = scope(&state, &principal, &q, "results", None)?;
+    // The links to the article view repeat the environment the request
+    // named, so each opens the view the file holds.
+    let env = q.env;
     let file = with_reader(&state.db_path, move |reader| {
         let loaded = match load(reader, &scope)? {
             Ok(loaded) => loaded,
             Err(refusal) => return Ok(Err(refusal)),
         };
         let matrix = Matrix::build(&loaded.inputs, &scope.params);
-        let file = export::results(&loaded, &matrix, scope.year).map_err(|e| e.to_string())?;
+        let file = export::results(&loaded, &matrix, scope.year, env.as_deref())
+            .map_err(|e| e.to_string())?;
         Ok(Ok(file))
     })
     .await?;

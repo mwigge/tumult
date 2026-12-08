@@ -190,6 +190,49 @@ impl Source {
     }
 }
 
+/// Where a record of a feed came from. The rows of incidents, of SLOs and
+/// of the register of information read no run and no manual record: they
+/// read these.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FeedSource {
+    /// An incident, as its imported reports give it.
+    Incident,
+    /// An active SLO.
+    Slo,
+    /// The import of the register of information in force.
+    Register,
+}
+
+impl FeedSource {
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Incident => "incident",
+            Self::Slo => "slo",
+            Self::Register => "register",
+        }
+    }
+}
+
+/// One record a feed row reads for a cell, and what it gives the cell.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FeedRecord<'a> {
+    pub source: FeedSource,
+    /// The reference of the incident, the id of the SLO or the id of the
+    /// import.
+    pub id: &'a str,
+    /// When the incident occurred or the register was imported. An SLO is
+    /// dated by the as-of time: the end of the window it is judged over.
+    pub at_ns: i64,
+    pub age_days: i64,
+    /// What the record shows the row: `met` or `not met` for an incident;
+    /// `alerting`, `no alert` or `no events` for an SLO; `in force` for an
+    /// import.
+    pub outcome: &'static str,
+    /// What the record gives the cell, 0 to 1.
+    pub v: f64,
+}
+
 /// Outcome of a piece of evidence. Inconclusive evidence is dropped at
 /// load time: it is not evidence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -527,6 +570,8 @@ pub struct Facts {
     pub register_connected: bool,
     /// When the register of information was last reconciled.
     pub register_reconciled_ns: Option<i64>,
+    /// The id of the import of the register of information in force.
+    pub register_import: Option<String>,
     /// Whether any dependency topology has been observed.
     pub topology_observed: bool,
 }

@@ -609,7 +609,7 @@
                     {report.readiness.unmapped_services.join(', ') || 'none'}
                 </dd>
             </dl>
-            <RoiExport lei={report.lei ?? ''} />
+            <RoiExport lei={report.lei ?? ''} scoped={report.scoped} />
             <DoraExports lei={report.lei ?? ''} />
             <div class="foot">
                 {pct(1 - unregistered(report))} of the functions seen are in the register.

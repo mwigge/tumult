@@ -37,8 +37,8 @@ results hold no findings: a finding says whether a control is satisfied,
 and Tumult does not say that. Each statement of the catalog is the house
 reading of a paragraph, not the text of the law, and each row links its
 article and paragraph in the Official Journal. No export names a person.
-A link to a run or a record is relative to the daemon, such as
-`/api/experiments/{id}`.
+A link to a run, a record, an incident, an SLO or an import of the
+register is relative to the daemon, such as `/api/experiments/{id}`.
 
 ## Get the files
 
@@ -104,7 +104,8 @@ entity:
   status the house expects and the value. A cell Tumult cannot see is
   kept, with the reason;
 - the run or record that sets each value, and a link to the article view
-  that lists the rest;
+  that lists the rest. A row of incidents, of SLOs or of the register cites
+  each incident, SLO or import of the register it reads;
 - a risk for each failed test, open until a later run of the same test
   passes.
 
@@ -115,6 +116,21 @@ running year is scored at the time of the download, as the view with no
 no OSCAL assessment plan, so `import-ap` points to a resource in the back
 matter. That resource names the catalog, and the profile when one holds
 exactly the rows of the result.
+
+Each piece of evidence the file cites links the route that shows it:
+
+| Evidence | Links |
+|---|---|
+| Run | `/api/experiments/{id}` |
+| Manual record | `/api/manual/experiments/{id}` and its `/audit/verify` |
+| Incident | `/api/incidents/{lei}/{reference}` |
+| SLO | `/api/slos/{id}` |
+| Import of the register of information | `/api/roi/imports?lei=` and `/api/roi/reconciliation?lei=` |
+
+The link to the article view repeats the `lei`, `profile`, `env` and
+`year` of the request. So the view it opens holds the same values as the
+file. The article view lists the same incidents, SLOs and imports, each
+with what it gives the cell.
 
 ## Props of Tumult
 
@@ -131,7 +147,7 @@ names do not change.
 | Activity | `requirement-id` |
 | Observation | `requirement-id`, `function-id`, `state`, `evidence-status`, `expected-status`, `value`, `streak-days` |
 | Relevant evidence | `value`, `age-days` |
-| Run or record | `evidence-id`, `source`, `kind`, `exercise-type`, `outcome`, `at` |
+| Run, record, incident, SLO or import | `evidence-id`, `source`, `kind`, `exercise-type`, `outcome`, `at` |
 | Risk | `function-id`, `evidence-id`, `failed-at`, `re-tests`, `closed-at` |
 
 ## Next

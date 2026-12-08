@@ -21,17 +21,21 @@ use tumult_compliance::dora::model::{days_from_civil, Source};
 use tumult_compliance::dora::oscal_catalog::{self, ProfileKind};
 use tumult_compliance::dora::oscal_results::assessment_results;
 use tumult_compliance::dora::params::HouseParams;
+use tumult_compliance::dora::report;
 use tumult_compliance::dora::status;
 use tumult_compliance::dora::year::{keep_year, Year};
 use tumult_compliance::oscal::{
-    AssessmentResult, AssessmentResultsDocument, Component, Observation, Property, Resource,
-    OSCAL_VERSION, RMF_NS, TUMULT_NS,
+    AssessmentResult, AssessmentResultsDocument, Component, Observation, Property,
+    RelevantEvidence, Resource, OSCAL_VERSION, RMF_NS, TUMULT_NS,
 };
-use tumult_core::compliance::{EVIDENCE_DISCLAIMER, REQUIREMENTS_VERSION};
+use tumult_core::compliance::incidents::{parse, SourceFormat};
+use tumult_core::compliance::{requirement, EVIDENCE_DISCLAIMER, REQUIREMENTS_VERSION};
+use tumult_core::slo::{EventCounts, SloDefinition};
 use tumult_core::types::{Experiment, ExperimentStatus, ExperimentTarget, Journal, TestKind};
 use tumult_lake::{
-    ExerciseDetail, ExerciseType, IctFunction, IctFunctionService, IctLegalEntity, IctRegister,
-    ManualOutcome, NewManualExperiment, Store, Writer,
+    input_hash, ExerciseDetail, ExerciseType, IctFunction, IctFunctionService, IctLegalEntity,
+    IctRegister, IncidentImport, ManualOutcome, NewManualExperiment, RoiImport, RoiPackage, SloDay,
+    SloDayKey, SloStatus, Store, Writer,
 };
 use tumult_test_utils::{assert_kept, recorded};
 use uuid::Uuid;
@@ -284,7 +288,7 @@ impl Lake {
 
 fn build(loaded: &Loaded, params: &HouseParams, year: Option<Year>) -> AssessmentResultsDocument {
     let matrix = Matrix::build(&loaded.inputs, params);
-    assessment_results(loaded, &matrix, year).expect("the results")
+    assessment_results(loaded, &matrix, year, None).expect("the results")
 }
 
 fn year_2026() -> Year {
@@ -1131,6 +1135,25 @@ fn a_view_under_another_profile_says_so_in_its_props_and_its_links() {
 }
 
 #[test]
+fn a_view_narrowed_to_an_environment_links_article_views_of_that_environment() {
+    let lake = Lake::new();
+    let loaded = lake.view(None, Some(year_2026()));
+    let matrix = Matrix::build(&loaded.inputs, &lake.params);
+
+    let doc = assessment_results(&loaded, &matrix, Some(year_2026()), Some("prod")).unwrap();
+
+    let observation = observation(the_result(&doc), "dora.art24.6", "cif-0001");
+    assert_eq!(
+        observation.relevant_evidence[1].href.as_deref(),
+        Some("/api/dora/24?lei=529900T8BM49AURSDO55&entity=cif-0001&env=prod&year=2026")
+    );
+    let unnarrowed = build(&loaded, &lake.params, Some(year_2026()));
+    let mut hrefs = Vec::new();
+    strings_at(&value(&unnarrowed), "href", &mut hrefs);
+    assert!(hrefs.iter().all(|href| !href.contains("env=")), "{hrefs:?}");
+}
+
+#[test]
 fn a_scoped_view_says_it_is_partial() {
     let lake = Lake::new();
     let mut loaded = lake.view(None, None);
@@ -1338,4 +1361,339 @@ fn the_results_read_back_into_their_types_and_refuse_a_finding() {
     let mut with_finding = value(&doc);
     with_finding["assessment-results"]["results"][0]["findings"] = json!([]);
     assert!(serde_json::from_value::<AssessmentResultsDocument>(with_finding).is_err());
+}
+
+// ── Incidents, SLOs and the register ─────────────────────────────────────
+
+/// The incident of the ledger.
+const INCIDENT: &str = "INC-1";
+/// The SLO of the ledger.
+const SLO: &str = "ledger-availability";
+/// The import of the register of information.
+const ROI_IMPORT: &str = "roi-2026-11";
+/// Who imported the incident and the register, and who saved the SLO.
+const FILED_BY: &str = "Dana Example";
+
+/// The incident `INC-1` of the ledger. It occurred on 20 November 2026 at
+/// 07:30 UTC and was classified at 09:00. The initial notification went
+/// out at 12:00, on time. No intermediate report followed, though it was
+/// due 72 hours after the initial notification.
+fn import_incident(writer: &Writer) {
+    let file = json!({
+        "format": "tumult.incidents/v1",
+        "lei": LEI,
+        "period": {"from": "2026-01-01", "to": "2026-12-31"},
+        "incidents": [{
+            "reports": [{
+                "submitted_at": "2026-11-20T12:00:00Z",
+                "its": {
+                    "1.1": "initial_notification",
+                    "2.1": INCIDENT,
+                    "3.2": "2026-11-20T07:30:00Z",
+                    "2.2": "2026-11-20T08:00:00Z",
+                    "2.3": "2026-11-20T09:00:00Z",
+                },
+            }],
+            "tumult": {"functions": ["cif-0001"]},
+        }],
+    });
+    let text = file.to_string();
+    let parsed = parse(&text).unwrap_or_else(|e| panic!("{e}\n{file:#}"));
+    let import = IncidentImport {
+        import_id: "incidents-2026-11".into(),
+        source_format: SourceFormat::TumultV1,
+        file_sha256: input_hash(&text),
+        imported_by: FILED_BY.into(),
+        imported_at_ns: day(2026, 11, 21),
+    };
+    writer.record_incident_import(&import, &parsed).unwrap();
+}
+
+/// The SLO of `ledger` with a page alert, active since 1 June 2026, with
+/// 999 good of 1000 events on each of the 30 days before the view.
+fn save_slo(writer: &Writer) {
+    let yaml = format!(
+        "id: {SLO}\nname: {SLO}\nservice: ledger\n\
+         sli:\n  kind: availability\n  source: spans\n  good:\n    http_status_below: 500\n\
+         objective:\n  target: 0.99\n  window_days: 28\n\
+         alerting:\n  - {{name: page, long: 1h, short: 5m, burn_rate: 14.4}}\n"
+    );
+    let definition = SloDefinition::from_yaml(&yaml).unwrap_or_else(|e| panic!("{e}:\n{yaml}"));
+    let version = writer
+        .save_slo(&definition, SloStatus::Active, FILED_BY, day(2026, 6, 1))
+        .unwrap();
+    let key = SloDayKey {
+        slo_id: SLO.into(),
+        version,
+        environment: None,
+    };
+    let counts = EventCounts::new(999, 1000).unwrap();
+    let today = days_from_civil(2026, 12, 1);
+    let days: Vec<SloDay> = (1..=30)
+        .map(|back| SloDay {
+            day: today - back,
+            counts,
+        })
+        .collect();
+    writer
+        .store_slo_days(&key, &days, day(2026, 11, 30))
+        .unwrap();
+}
+
+/// The register of information of the legal entity, imported on
+/// 1 November 2026.
+fn import_register(writer: &Writer) {
+    let import = RoiImport {
+        import_id: ROI_IMPORT.into(),
+        file_name: format!("{ROI_IMPORT}.zip"),
+        file_sha256: format!("sha-{ROI_IMPORT}"),
+        imported_by: FILED_BY.into(),
+        imported_at_ns: day(2026, 11, 1),
+    };
+    let package = RoiPackage {
+        lei: LEI.into(),
+        ..RoiPackage::default()
+    };
+    writer.record_roi_import(&import, &package).unwrap();
+}
+
+impl Lake {
+    /// The lake with the records the feed rows read besides runs and
+    /// manual records: an incident of the ledger, an SLO of the ledger
+    /// and an import of the register of information.
+    fn with_feeds() -> Self {
+        let lake = Self::new();
+        {
+            let writer = lake.store.writer().unwrap();
+            import_incident(&writer);
+            save_slo(&writer);
+            import_register(&writer);
+        }
+        lake
+    }
+}
+
+/// The relevant evidence of an observation that points into the back
+/// matter.
+fn cited_evidence(observation: &Observation) -> Vec<&RelevantEvidence> {
+    observation
+        .relevant_evidence
+        .iter()
+        .filter(|e| e.href.as_deref().is_some_and(|href| href.starts_with('#')))
+        .collect()
+}
+
+/// What an observation cites in the back matter: the source, the id and
+/// the links of each piece of evidence.
+fn cited<'a>(
+    doc: &'a AssessmentResultsDocument,
+    observation: &Observation,
+) -> Vec<(&'a str, &'a str, Vec<&'a str>)> {
+    cited_evidence(observation)
+        .into_iter()
+        .map(|e| {
+            let r = resource(doc, e.href.as_deref().unwrap());
+            (
+                prop(&r.props, "source").expect("a source"),
+                prop(&r.props, "evidence-id").expect("an id"),
+                r.rlinks.iter().map(|l| l.href.as_str()).collect(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn the_incident_rows_cite_the_incident_they_read_with_a_link_to_it() {
+    let lake = Lake::with_feeds();
+    let doc = lake.results(None, None);
+    let result = the_result(&doc);
+    let link = format!("/api/incidents/{LEI}/{INCIDENT}");
+
+    let initial = observation(result, "dora.art19.4.a", "cif-0001");
+    let intermediate = observation(result, "dora.art19.4.b", "cif-0001");
+
+    for o in [initial, intermediate] {
+        assert_eq!(
+            cited(&doc, o),
+            [("incident", INCIDENT, vec![link.as_str()])],
+            "{}",
+            o.title
+        );
+    }
+    let sent = cited_evidence(initial)[0];
+    assert_eq!(prop(&sent.props, "value"), Some("1"));
+    assert_eq!(prop(&sent.props, "age-days"), Some("11"));
+    assert_eq!(
+        sent.description,
+        "An incident this cell reads: INC-1 of 2026-11-20, met."
+    );
+    let missing = cited_evidence(intermediate)[0];
+    assert_eq!(prop(&missing.props, "value"), Some("0"));
+    assert_eq!(
+        missing.description,
+        "An incident this cell reads: INC-1 of 2026-11-20, not met."
+    );
+    let incident = resource(&doc, sent.href.as_deref().unwrap());
+    assert_eq!(incident.title, "Incident INC-1 of 2026-11-20");
+    assert_eq!(prop(&incident.props, "at"), Some("2026-11-20T07:30:00Z"));
+    assert_eq!(
+        incident.uuid,
+        named_uuid(&format!("evidence/incident/{LEI}/{INCIDENT}"))
+    );
+    // The incident names the ledger only.
+    let other = observation(result, "dora.art19.4.a", "cif-0002");
+    assert!(cited(&doc, other).is_empty());
+}
+
+#[test]
+fn the_slo_rows_cite_the_slo_that_serves_the_function_with_a_link_to_it() {
+    let lake = Lake::with_feeds();
+    let doc = lake.results(None, None);
+    let result = the_result(&doc);
+    let link = format!("/api/slos/{SLO}");
+
+    for row in ["dora.art10.2", "dora.art17.3.a"] {
+        let o = observation(result, row, "cif-0001");
+        assert_eq!(cited(&doc, o), [("slo", SLO, vec![link.as_str()])], "{row}");
+        let slo = cited_evidence(o)[0];
+        assert_eq!(prop(&slo.props, "value"), Some("1"), "{row}");
+        assert_eq!(prop(&o.props, "value"), Some("1"), "{row}");
+        assert_eq!(
+            slo.description,
+            "An SLO this cell reads: ledger-availability, alerting."
+        );
+        // No SLO serves the statements.
+        assert!(cited(&doc, observation(result, row, "cif-0002")).is_empty());
+    }
+    let o = observation(result, "dora.art10.2", "cif-0001");
+    let slo = resource(&doc, cited_evidence(o)[0].href.as_deref().unwrap());
+    assert_eq!(slo.title, "SLO ledger-availability");
+    assert_eq!(slo.uuid, named_uuid(&format!("evidence/slo/{SLO}")));
+}
+
+#[test]
+fn the_register_row_cites_the_import_in_force_with_links_to_the_imports_and_the_reconciliation() {
+    let lake = Lake::with_feeds();
+    let doc = lake.results(None, None);
+    let result = the_result(&doc);
+    let imports = format!("/api/roi/imports?lei={LEI}");
+    let reconciliation = format!("/api/roi/reconciliation?lei={LEI}");
+
+    for function in ["cif-0001", "cif-0002"] {
+        let o = observation(result, "dora.art28.3", function);
+        assert_eq!(
+            cited(&doc, o),
+            [(
+                "register",
+                ROI_IMPORT,
+                vec![imports.as_str(), reconciliation.as_str()]
+            )],
+            "{function}"
+        );
+        let import = cited_evidence(o)[0];
+        assert_eq!(prop(&import.props, "value"), prop(&o.props, "value"));
+        assert_eq!(prop(&import.props, "age-days"), Some("30"));
+    }
+    let o = observation(result, "dora.art28.3", "cif-0001");
+    let import = resource(&doc, cited_evidence(o)[0].href.as_deref().unwrap());
+    assert_eq!(
+        import.title,
+        "Import roi-2026-11 of the register of information on 2026-11-01"
+    );
+    assert_eq!(prop(&import.props, "at"), Some("2026-11-01T00:00:00Z"));
+    assert_eq!(
+        import.uuid,
+        named_uuid(&format!("evidence/register/{ROI_IMPORT}"))
+    );
+}
+
+/// The article view lists every piece of evidence behind a cell. So each
+/// record an observation cites is in the cell of its article view, with
+/// the same value, and a feed row lists the very records it cites.
+#[test]
+fn the_article_view_lists_the_records_each_observation_cites() {
+    let lake = Lake::with_feeds();
+    let loaded = lake.view(None, None);
+    let matrix = Matrix::build(&loaded.inputs, &lake.params);
+    let doc = build(&loaded, &lake.params, None);
+    let result = the_result(&doc);
+    let feed_rows = [
+        "dora.art10.2",
+        "dora.art17.3.a",
+        "dora.art19.4.a",
+        "dora.art19.4.b",
+        "dora.art28.3",
+    ];
+
+    let mut feeds_checked = 0;
+    for o in &result.observations {
+        let row = prop(&o.props, "requirement-id").unwrap();
+        let function = prop(&o.props, "function-id").unwrap();
+        let article = requirement(row).unwrap().article;
+        let view = report::article(&loaded, &matrix, article, Some(function)).unwrap();
+        let cell = view["requirements"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == row)
+            .map_or_else(
+                || panic!("no {row} in the article view"),
+                |r| &r["entities"][0],
+            );
+        let listed: Vec<(&str, &str, f64)> = cell["evidence"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{row}: {cell}"))
+            .iter()
+            .map(|e| {
+                (
+                    e["source"].as_str().unwrap(),
+                    e["evidence_id"].as_str().unwrap(),
+                    e["v"].as_f64().unwrap(),
+                )
+            })
+            .collect();
+        let records = cited(&doc, o);
+        for (evidence, (source, id, _)) in cited_evidence(o).iter().zip(&records) {
+            let value: f64 = prop(&evidence.props, "value").unwrap().parse().unwrap();
+            assert!(
+                listed.contains(&(source, id, value)),
+                "{row} of {function}: {source} {id} {value} is not in {listed:?}"
+            );
+        }
+        if !feed_rows.contains(&row) {
+            continue;
+        }
+        let cited_ids: Vec<(&str, &str)> = records.iter().map(|(s, id, _)| (*s, *id)).collect();
+        let listed_ids: Vec<(&str, &str)> = listed.iter().map(|(s, id, _)| (*s, *id)).collect();
+        assert_eq!(cited_ids, listed_ids, "{row} of {function}");
+        feeds_checked += usize::from(!listed_ids.is_empty());
+    }
+    assert_eq!(
+        feeds_checked, 6,
+        "five rows of the ledger, and 28(3) of the statements"
+    );
+}
+
+#[test]
+fn the_results_with_feeds_keep_the_schema_name_no_person_and_link_inside_the_daemon() {
+    let lake = Lake::with_feeds();
+    let doc = lake.results(None, None);
+    let doc_value = value(&doc);
+
+    let found = problems(&schema(), &doc_value);
+    assert!(found.is_empty(), "{}", found.join("\n"));
+    assert!(!doc_value.to_string().contains(FILED_BY));
+    let mut hrefs = Vec::new();
+    strings_at(&doc_value, "href", &mut hrefs);
+    for href in &hrefs {
+        if href.starts_with('#') {
+            resource(&doc, href);
+            continue;
+        }
+        assert!(!href.contains("://") && !href.starts_with("//"), "{href}");
+    }
+    let mut uuids = Vec::new();
+    strings_at(&doc_value, "uuid", &mut uuids);
+    let unique: BTreeSet<&String> = uuids.iter().collect();
+    assert_eq!(unique.len(), uuids.len());
 }
