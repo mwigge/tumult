@@ -2579,6 +2579,57 @@ INSERT INTO roi_imports (
 )
 VALUES (?, ?, ?, CAST(? AS DATE), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
+-- tumult-lake/src/sql/roi.rs:INSERT_SENT_AGAIN
+INSERT INTO roi_imports (
+    import_id, lei, scope, ref_date, module, file_name, file_sha256,
+    imported_by, imported_at_ns, function_rows, provider_rows,
+    service_link_rows, assessment_rows, warnings_json
+)
+SELECT
+    import_id,
+    lei,
+    scope,
+    ref_date,
+    module,
+    ? AS file_name,
+    file_sha256,
+    ? AS imported_by,
+    ? AS imported_at_ns,
+    function_rows,
+    provider_rows,
+    service_link_rows,
+    assessment_rows,
+    warnings_json
+FROM roi_imports
+WHERE import_id = ?
+ORDER BY imported_at_ns, rowid
+LIMIT 1;
+
+-- tumult-lake/src/sql/roi.rs:IMPORT_LEI
+SELECT lei FROM roi_imports
+WHERE import_id = ?
+LIMIT 1;
+
+-- tumult-lake/src/sql/roi.rs:DELETE_IMPORT
+DELETE FROM roi_imports
+WHERE import_id = ?;
+
+-- tumult-lake/src/sql/roi.rs:DELETE_FUNCTIONS
+DELETE FROM roi_functions
+WHERE import_id = ?;
+
+-- tumult-lake/src/sql/roi.rs:DELETE_PROVIDERS
+DELETE FROM roi_providers
+WHERE import_id = ?;
+
+-- tumult-lake/src/sql/roi.rs:DELETE_SERVICE_LINKS
+DELETE FROM roi_service_links
+WHERE import_id = ?;
+
+-- tumult-lake/src/sql/roi.rs:DELETE_ASSESSMENTS
+DELETE FROM roi_assessments
+WHERE import_id = ?;
+
 -- tumult-lake/src/sql/roi.rs:INSERT_FUNCTION
 INSERT INTO roi_functions (
     import_id, line, function_code, activity, function_name, lei,

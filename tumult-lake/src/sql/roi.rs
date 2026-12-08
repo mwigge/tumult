@@ -17,6 +17,67 @@ INSERT INTO roi_imports (
 VALUES (?, ?, ?, CAST(? AS DATE), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ";
 
+/// The import of a file sent again: its first row, with the name of the
+/// file, who sent it and when.
+pub(crate) const INSERT_SENT_AGAIN: &str = "
+INSERT INTO roi_imports (
+    import_id, lei, scope, ref_date, module, file_name, file_sha256,
+    imported_by, imported_at_ns, function_rows, provider_rows,
+    service_link_rows, assessment_rows, warnings_json
+)
+SELECT
+    import_id,
+    lei,
+    scope,
+    ref_date,
+    module,
+    ? AS file_name,
+    file_sha256,
+    ? AS imported_by,
+    ? AS imported_at_ns,
+    function_rows,
+    provider_rows,
+    service_link_rows,
+    assessment_rows,
+    warnings_json
+FROM roi_imports
+WHERE import_id = ?
+ORDER BY imported_at_ns, rowid
+LIMIT 1
+";
+
+/// The legal entity of an import, if the lake keeps it.
+pub(crate) const IMPORT_LEI: &str = "
+SELECT lei FROM roi_imports
+WHERE import_id = ?
+LIMIT 1
+";
+
+pub(crate) const DELETE_IMPORT: &str = "
+DELETE FROM roi_imports
+WHERE import_id = ?
+";
+
+pub(crate) const DELETE_FUNCTIONS: &str = "
+DELETE FROM roi_functions
+WHERE import_id = ?
+";
+
+pub(crate) const DELETE_PROVIDERS: &str = "
+DELETE FROM roi_providers
+WHERE import_id = ?
+";
+
+pub(crate) const DELETE_SERVICE_LINKS: &str = "
+DELETE FROM roi_service_links
+WHERE import_id = ?
+";
+
+pub(crate) const DELETE_ASSESSMENTS: &str = "
+DELETE FROM roi_assessments
+WHERE import_id = ?
+";
+
 pub(crate) const INSERT_FUNCTION: &str = "
 INSERT INTO roi_functions (
     import_id, line, function_code, activity, function_name, lei,
@@ -57,8 +118,8 @@ INSERT INTO roi_assessments (
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS DATE), ?, ?, ?, ?, ?, ?)
 ";
 
-/// The imports of one legal entity, or of every one when the LEI is NULL,
-/// oldest first.
+/// Each time a file was sent for one legal entity, or for every one when
+/// the LEI is NULL, oldest first.
 pub(crate) const IMPORTS: &str = "
 SELECT
     import_id,
@@ -169,6 +230,13 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
     tumult_test_utils::sql_statements![
         IMPORT_KEPT,
         INSERT_IMPORT,
+        INSERT_SENT_AGAIN,
+        IMPORT_LEI,
+        DELETE_IMPORT,
+        DELETE_FUNCTIONS,
+        DELETE_PROVIDERS,
+        DELETE_SERVICE_LINKS,
+        DELETE_ASSESSMENTS,
         INSERT_FUNCTION,
         INSERT_PROVIDER,
         INSERT_SERVICE_LINK,

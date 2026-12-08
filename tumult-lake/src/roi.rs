@@ -1,8 +1,10 @@
 //! The register of information a financial entity imports (schema v32,
 //! DORA gap G9): each import of an EBA report package or of its table
-//! files, with the rows of the four templates Tumult reads. Nothing is
-//! changed or deleted. The same file for the same legal entity again adds
-//! nothing, so an import can be sent again.
+//! files, with the rows of the four templates Tumult reads. No row is
+//! changed. The same file for the same legal entity again adds no row of a
+//! template, so an import can be sent again: the lake keeps who sent it
+//! again and when, under the id of the first import. An import is removed
+//! with each of its rows.
 //!
 //! The rows keep the cells as the file gave them: the raw EBA codes, an
 //! empty cell as `None`. The reader of the file (`tumult-compliance`)
@@ -193,7 +195,8 @@ pub enum RoiImportOutcome {
     /// The lake keeps the import and its rows.
     Created,
     /// The lake kept the same file for the same legal entity already, as
-    /// the import `import_id`. Nothing was added.
+    /// the import `import_id`. No row of a template was added; the lake
+    /// keeps who sent the file again and when, under that id.
     Duplicate { import_id: String },
 }
 
@@ -206,7 +209,8 @@ pub struct RoiCounts {
     pub assessments: u64,
 }
 
-/// One row of `roi_imports`.
+/// One row of `roi_imports`: one time a file was sent. A file sent again
+/// has a row of its own, under the id of its first import.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredRoiImport {
     pub import: RoiImport,
@@ -244,8 +248,9 @@ fn hours_stored(hours: Option<u32>) -> Option<i64> {
 impl Writer {
     /// Keep an import of `package`: the import, then each row, in one
     /// transaction. When the lake keeps an import of the same file for the
-    /// same legal entity, nothing is added and the answer names that
-    /// import.
+    /// same legal entity, no row of a template is added: the lake keeps the
+    /// name of the file, who sent it and when, under the id of that import,
+    /// and the answer names it.
     ///
     /// # Errors
     /// Returns an error if a statement fails (the transaction is rolled back).
@@ -264,10 +269,47 @@ impl Writer {
                 )
                 .optional()?;
             if let Some(import_id) = kept {
+                self.conn.execute(
+                    sql::roi::INSERT_SENT_AGAIN,
+                    params![
+                        import.file_name,
+                        import.imported_by,
+                        import.imported_at_ns,
+                        import_id
+                    ],
+                )?;
                 return Ok(RoiImportOutcome::Duplicate { import_id });
             }
             self.put_roi_import(import, package)?;
             Ok(RoiImportOutcome::Created)
+        })
+    }
+
+    /// Remove the import `import_id`, each time it was sent and each of its
+    /// rows, in one transaction. Returns its legal entity, or `None` when
+    /// the lake keeps no import of that id.
+    ///
+    /// # Errors
+    /// Returns an error if a statement fails (the transaction is rolled back).
+    pub fn remove_roi_import(&self, import_id: &str) -> Result<Option<String>, StoreError> {
+        with_tx(&self.conn, || {
+            let lei: Option<String> = self
+                .conn
+                .query_row(sql::roi::IMPORT_LEI, params![import_id], |row| row.get(0))
+                .optional()?;
+            let Some(lei) = lei else {
+                return Ok(None);
+            };
+            for statement in [
+                sql::roi::DELETE_FUNCTIONS,
+                sql::roi::DELETE_PROVIDERS,
+                sql::roi::DELETE_SERVICE_LINKS,
+                sql::roi::DELETE_ASSESSMENTS,
+                sql::roi::DELETE_IMPORT,
+            ] {
+                self.conn.execute(statement, params![import_id])?;
+            }
+            Ok(Some(lei))
         })
     }
 
@@ -424,8 +466,9 @@ struct ImportRow {
 type Cells = (i64, Vec<Option<String>>);
 
 impl Reader {
-    /// The imports of the legal entity `lei`, or of every one, oldest
-    /// first.
+    /// Each time a file was sent for the legal entity `lei`, or for every
+    /// one, oldest first. A file sent again is there again, under the id
+    /// of its first import, with who sent it and when.
     ///
     /// # Errors
     /// Returns an error if the query fails or a row does not hold.
