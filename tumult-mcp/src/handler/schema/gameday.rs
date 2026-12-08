@@ -7,7 +7,7 @@ use super::default_list_limit;
 /// Arguments for the `tumult_gameday_run` tool.
 #[macros::mcp_tool(
     name = "tumult_gameday_run",
-    description = "Run a GameDay: execute all experiments in a .gameday.toon file under shared load. Returns the GameDay score and compliance status. Refuses, before any experiment runs, while the journal of an earlier run (the .journal.toon alongside the file) is there: set force to replace it.",
+    description = "Run a GameDay: execute all experiments in a .gameday.toon file under shared load. Returns the GameDay score and compliance status. Refuses, before any experiment runs, while the journal of an earlier run (the .journal.toon alongside the file) is there: set force to replace it. An objective that names an SLO needs its SLO file in slo_paths. A GameDay that stops before its last experiment fails, and says where and why.",
     destructive_hint = true,
     read_only_hint = false,
     idempotent_hint = false,
@@ -21,6 +21,10 @@ pub struct GameDayRunTool {
     /// `--force`). Without it that journal is kept and the run refused.
     #[serde(default)]
     pub force: bool,
+    /// SLO files in the workspace, as `--slo` of `tumult gameday run`: an
+    /// objective of an experiment that names an SLO by its id needs the
+    /// file of that SLO.
+    pub slo_paths: Option<Vec<String>>,
 }
 
 /// Arguments for the `tumult_gameday_analyze` tool.

@@ -97,6 +97,46 @@ async fn call_tool_gameday_run_is_refused_while_an_enactment_is_in_flight() {
     );
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn call_tool_run_tools_refuse_an_slo_path_outside_the_workspace_and_run_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let _home = private_home(tmp.path());
+    let mark = tmp.path().join("ran");
+    crate::tools::test_support::write_marking_experiment(tmp.path(), &mark);
+    let handler = open_handler(tmp.path());
+    create_runnable_gameday(&handler, "mark-gd").await;
+
+    for (tool, arguments) in [
+        (
+            "tumult_run_experiment",
+            serde_json::json!({
+                "experiment_path": "test.toon",
+                "no_ingest": true,
+                "slo_paths": ["../outside.slo.yaml"],
+            }),
+        ),
+        (
+            "tumult_gameday_run",
+            serde_json::json!({
+                "gameday_path": "mark-gd.gameday.toon",
+                "slo_paths": ["../outside.slo.yaml"],
+            }),
+        ),
+    ] {
+        let refused = handler
+            .handle_call_tool_request(call_params(tool, arguments, None), stub_runtime())
+            .await;
+
+        assert!(
+            refused.is_err(),
+            "{tool}: an SLO path outside the workspace"
+        );
+    }
+    assert!(!mark.exists(), "a step ran");
+    assert!(!tmp.path().join("journal.toon").exists());
+    assert!(!tmp.path().join("mark-gd.gameday.journal.toon").exists());
+}
+
 /// Run the campaign `mark-gd.gameday.toon`, with `force` when it is given.
 async fn run_marking_gameday(handler: &TumultHandler, force: Option<bool>) -> CallToolResult {
     let mut arguments = serde_json::json!({ "gameday_path": "mark-gd.gameday.toon" });
