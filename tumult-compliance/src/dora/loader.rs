@@ -31,11 +31,14 @@
 //!   window. A service glob of the register that matches nothing becomes a
 //!   silent service: declared, never seen, and scored at the floor.
 //! - **Feeds**: a feed counts only through records of it stored in the
-//!   lake. The lake has no ingest path for incidents, SLOs, the register
-//!   of information, alert rules or forecasts, so every feed is not
-//!   connected, every row that needs one is unknown, and no gate fact
-//!   that depends on one holds. Listing a feed in the register is a
-//!   declaration: it is reported ([`FeedState`]) and never scored.
+//!   lake. The lake has no ingest path for incidents, SLOs, alert rules
+//!   or forecasts, so those feeds are not connected, every row that needs
+//!   one is unknown, and no gate fact that depends on one holds. Listing
+//!   a feed in the register is a declaration: it is reported
+//!   ([`FeedState`]) and never scored.
+//! - **Register of information**: the newest register the legal entity
+//!   imported by the as-of time connects the register feed, and dates its
+//!   reconciliation with the peers Tumult sees.
 //! - **Snapshots**: rows of `requirement_status_daily` stored by the
 //!   daily job on the day they describe. Only these count toward the
 //!   Operating streak: a day without a stored row, or stored as unknown,
@@ -67,6 +70,7 @@ use super::model::{
 };
 use super::params::HouseParams;
 use super::register::{FEED_NAMES, MAP_ENTITY, MAP_SERVICE};
+use super::roi::reconcile;
 use crate::org::glob_match;
 
 /// Source of a status row computed on its own day.
@@ -134,6 +138,11 @@ const MIXED_VERSIONS: &str = "mixed";
 /// Most recorded changes one load reads, the newest first. Over the limit
 /// the oldest changes of the look-back are left out.
 pub const CHANGE_ROW_LIMIT: u32 = 100_000;
+/// The name of the register feed: the register of information.
+const REGISTER_FEED: &str = "register";
+/// Why the register feed is not connected.
+pub const FEED_NO_REGISTER_IMPORT: &str =
+    "no register of information of the legal entity was imported";
 
 /// Why a feed is not connected: nothing of it is stored in the lake.
 pub const FEED_NO_INGEST: &str =
@@ -991,8 +1000,9 @@ impl Loader<'_> {
     }
 
     /// Facts the gates read, each from what the lake holds. Alert
-    /// rules, forecasts and the register of information have no ingest
-    /// path, so their facts never hold.
+    /// rules and forecasts have no ingest path, so their facts never
+    /// hold. The facts of the register of information are set by
+    /// [`Self::connect_register`].
     fn facts(&self, stored_since: Option<i64>) -> Result<Facts, LoadError> {
         let request = &self.request;
         let edges = self.query(&topology_sql(request.as_of_ns, request.envs, self.params))?;
@@ -1009,6 +1019,29 @@ impl Loader<'_> {
                 .and_then(|row| int(row, "edges"))
                 .is_some_and(|n| n > 0),
         })
+    }
+
+    /// `loaded` with its register of information: the newest register its
+    /// legal entity imported by the as-of time
+    /// ([`reconcile::in_force`]) connects the register feed. Tumult
+    /// reconciles that register with the peers it sees on each read, from
+    /// the time it was imported, whatever the reconciliation finds: a peer
+    /// the register does not cover is a risk, not a fault of the feed.
+    fn connect_register(&self, mut loaded: Loaded) -> Result<Loaded, LoadError> {
+        let imports = self
+            .reader
+            .roi_imports(Some(&loaded.entity.lei))
+            .map_err(store)?;
+        let in_force = reconcile::in_force(imports, self.request.as_of_ns);
+        let facts = &mut loaded.inputs.facts;
+        facts.register_connected = in_force.is_some();
+        facts.register_reconciled_ns = in_force.map(|i| i.import.imported_at_ns);
+        let connected = facts.register_connected;
+        if let Some(feed) = loaded.feeds.iter_mut().find(|f| f.name == REGISTER_FEED) {
+            feed.connected = connected;
+            feed.reason = (!connected).then_some(FEED_NO_REGISTER_IMPORT);
+        }
+        Ok(loaded)
     }
 
     /// Stored snapshot values of the Operating window, and the first day
@@ -1174,6 +1207,7 @@ fn load_entity(
         proof: stored.proof,
         inputs,
     };
+    let loaded = loader.connect_register(loaded)?;
     if request.envs.is_empty() {
         return Ok(loaded);
     }
@@ -1664,10 +1698,74 @@ functions:
                 ("forecast", true, false),
             ]
         );
-        assert!(loaded
-            .feeds
-            .iter()
-            .all(|f| f.reason == Some(FEED_NO_INGEST)));
+        for feed in &loaded.feeds {
+            let reason = if feed.name == "register" {
+                FEED_NO_REGISTER_IMPORT
+            } else {
+                FEED_NO_INGEST
+            };
+            assert_eq!(feed.reason, Some(reason), "{}", feed.name);
+        }
+    }
+
+    /// Keep an import of the register of information of `LEI` in the lake,
+    /// made at `at`.
+    fn import_register(store: &Store, id: &str, at: i64) {
+        let import = tumult_lake::RoiImport {
+            import_id: id.into(),
+            file_name: format!("{id}.zip"),
+            file_sha256: format!("sha-{id}"),
+            imported_by: "olga".into(),
+            imported_at_ns: at,
+        };
+        let package = tumult_lake::RoiPackage {
+            lei: "529900T8BM49AURSDO55".into(),
+            ..tumult_lake::RoiPackage::default()
+        };
+        store
+            .writer()
+            .unwrap()
+            .record_roi_import(&import, &package)
+            .unwrap();
+    }
+
+    /// Tumult reconciles the register in force with what it sees on each
+    /// read, from the time the register was imported. So an import
+    /// connects the register feed and dates the reconciliation, and the
+    /// row of Art. 28(3) is observed. An import after the as-of time is
+    /// not read.
+    #[test]
+    fn an_imported_register_of_information_connects_the_register_feed_from_its_import() {
+        let (_dir, store) = store_with(ORG);
+        import_register(&store, "older", NOW - 40 * DAY_NS);
+        import_register(&store, "newer", NOW - 10 * DAY_NS);
+        import_register(&store, "later", NOW + DAY_NS);
+
+        let now = loaded(&store, request(&[]));
+
+        let facts = &now.inputs.facts;
+        assert!(facts.register_connected);
+        assert_eq!(facts.register_reconciled_ns, Some(NOW - 10 * DAY_NS));
+        let feed = now.feeds.iter().find(|f| f.name == "register").unwrap();
+        assert!(feed.connected && feed.declared, "{feed:?}");
+        assert_eq!(feed.reason, None);
+        let row = tumult_core::compliance::requirement("dora.art28.3").unwrap();
+        let params = HouseParams::default();
+        let ctx = super::super::coverage::Ctx::new(&now.inputs, &params);
+        let cell = ctx.evaluate(row, &now.inputs.functions[0], NOW);
+        assert_eq!(cell.state, super::super::coverage::CellState::Scored);
+        assert!((cell.v - 1.0).abs() < f64::EPSILON, "{cell:?}");
+
+        let before = Request {
+            as_of_ns: NOW - 50 * DAY_NS,
+            ..request(&[])
+        };
+        let then = loaded(&store, before);
+        assert!(!then.inputs.facts.register_connected);
+        assert_eq!(then.inputs.facts.register_reconciled_ns, None);
+        let feed = then.feeds.iter().find(|f| f.name == "register").unwrap();
+        assert!(!feed.connected);
+        assert_eq!(feed.reason, Some(FEED_NO_REGISTER_IMPORT));
     }
 
     /// A window no validated file can ask for still gives a statement
