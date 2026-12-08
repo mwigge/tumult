@@ -733,7 +733,6 @@ pub(super) fn functions_by_peer(
 ) -> Result<Reach, String> {
     let (peers, _) = peers(reader, window, PEER_ROW_LIMIT)?;
     let mut inputs = StarInputs {
-        as_of_ns: window.to_ns,
         services: services(reader, window, &BTreeMap::new())?,
         calls: calls(reader, window)?,
         peers,

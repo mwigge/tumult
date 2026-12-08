@@ -38,13 +38,17 @@ providers:
     peers: [card-gateway]
 ";
 
-/// The server span of `service` in the environment `demo`.
-fn server_span(service: &str) -> SpanRow {
+const DAY_NS: i64 = 86_400 * NS;
+
+/// The server span of `service` in the environment `demo`, two days ago:
+/// inside the seven days the reconciliation reads, and older than one.
+/// `caller` names the service whose span called it.
+fn server_span(service: &str, caller: Option<&str>) -> SpanRow {
     SpanRow {
-        ts_ns: now_ns() - 300 * NS,
-        trace_id: format!("trace-{service}"),
+        ts_ns: now_ns() - 2 * DAY_NS,
+        trace_id: "trace-shop".into(),
         span_id: format!("span-{service}"),
-        parent_span_id: None,
+        parent_span_id: caller.map(|c| format!("span-{c}")),
         span_name: "GET /".into(),
         span_kind: "Server".into(),
         duration_ns: NS / 100,
@@ -71,21 +75,25 @@ fn server_span(service: &str) -> SpanRow {
     }
 }
 
-/// A call of `service` to the peer `peer`, which sends no span of its own.
-fn peer_call(service: &str, peer: &str) -> SpanRow {
+/// A call of `service` to the peer `peer`, which sends no span of its own,
+/// `days` days ago.
+fn peer_call(service: &str, peer: &str, days: i64) -> SpanRow {
     SpanRow {
+        ts_ns: now_ns() - days * DAY_NS,
         span_id: format!("client-{service}-{peer}"),
         parent_span_id: Some(format!("span-{service}")),
         span_name: "query".into(),
         span_kind: "Client".into(),
         span_attrs: vec![("peer.service".into(), peer.into())],
-        ..server_span(service)
+        ..server_span(service, None)
     }
 }
 
 /// A server on the org file `text` in `dir`, whose lake holds the register
-/// of the file and the calls of the checkout to `card-gateway` and
-/// `payments-db` and of the reports to `report-store`.
+/// of the file and the calls of two days ago: the checkout calls
+/// `card-gateway` and `payments-db`, and the reports reach `report-store`
+/// through the service `archive`. The checkout called `old-db` eight days
+/// ago, before the window.
 async fn server_on(
     dir: &tempfile::TempDir,
     text: &str,
@@ -101,11 +109,13 @@ async fn server_on(
     })
     .await;
     let spans = vec![
-        server_span("checkout"),
-        server_span("reports"),
-        peer_call("checkout", "card-gateway"),
-        peer_call("checkout", "payments-db"),
-        peer_call("reports", "report-store"),
+        server_span("checkout", None),
+        server_span("reports", None),
+        server_span("archive", Some("reports")),
+        peer_call("checkout", "card-gateway", 2),
+        peer_call("checkout", "payments-db", 2),
+        peer_call("archive", "report-store", 2),
+        peer_call("checkout", "old-db", 8),
     ];
     exec_write(&srv, move |w| {
         w.insert_spans(&spans).map_err(|e| e.to_string())
