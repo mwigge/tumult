@@ -60,7 +60,8 @@ pub fn oscal(profile: Option<ProfileKind>) -> Result<ExportFile, ExportError> {
 }
 
 /// The OSCAL assessment results of the view of `loaded`, scored as
-/// `matrix`, kept to `year` when it is one.
+/// `matrix`, kept to `year` when it is one, narrowed to the environment
+/// `env` when the request named one.
 ///
 /// # Errors
 ///
@@ -69,11 +70,12 @@ pub fn results(
     loaded: &Loaded,
     matrix: &Matrix<'_>,
     year: Option<Year>,
+    env: Option<&str>,
 ) -> Result<ExportFile, ExportError> {
     let name = results_file_name(&loaded.entity.lei, loaded.inputs.as_of_ns);
     file(
         name,
-        &oscal_results::assessment_results(loaded, matrix, year)?,
+        &oscal_results::assessment_results(loaded, matrix, year, env)?,
     )
 }
 

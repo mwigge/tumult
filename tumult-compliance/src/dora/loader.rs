@@ -1128,6 +1128,7 @@ impl Loader<'_> {
                 .is_some_and(|first| today - first >= TWO_QUARTERS_DAYS),
             register_connected: false,
             register_reconciled_ns: None,
+            register_import: None,
             topology_observed: edges
                 .first()
                 .and_then(|row| int(row, "edges"))
@@ -1145,7 +1146,8 @@ impl Loader<'_> {
         let imports = self.reader.roi_imports(Some(lei)).map_err(store)?;
         let in_force = reconcile::in_force(imports, self.request.as_of_ns);
         facts.register_connected = in_force.is_some();
-        facts.register_reconciled_ns = in_force.map(|i| i.import.imported_at_ns);
+        facts.register_reconciled_ns = in_force.as_ref().map(|i| i.import.imported_at_ns);
+        facts.register_import = in_force.map(|i| i.import.import_id);
         Ok(())
     }
 
@@ -1852,6 +1854,7 @@ functions:
         let facts = &now.inputs.facts;
         assert!(facts.register_connected);
         assert_eq!(facts.register_reconciled_ns, Some(NOW - 10 * DAY_NS));
+        assert_eq!(facts.register_import.as_deref(), Some("newer"));
         let feed = now.feeds.iter().find(|f| f.name == "register").unwrap();
         assert!(feed.connected && feed.declared, "{feed:?}");
         assert_eq!(feed.reason, None);
@@ -1869,6 +1872,7 @@ functions:
         let then = loaded(&store, before);
         assert!(!then.inputs.facts.register_connected);
         assert_eq!(then.inputs.facts.register_reconciled_ns, None);
+        assert_eq!(then.inputs.facts.register_import, None);
         let feed = then.feeds.iter().find(|f| f.name == "register").unwrap();
         assert!(!feed.connected);
         assert_eq!(feed.reason, Some(FEED_NO_REGISTER_IMPORT));

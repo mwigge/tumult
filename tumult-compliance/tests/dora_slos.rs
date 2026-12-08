@@ -353,6 +353,60 @@ fn a_met_objective_with_under_a_quarter_of_its_budget_left_earns_three_quarters(
     assert_eq!(value_of(&pillar_s(&loaded, Scope::Entity)), "75.0");
 }
 
+/// `(source, id, outcome, value, days old)` of each record the row `id`
+/// reads for the function `function`.
+fn records<'a>(
+    loaded: &'a Loaded,
+    params: &'a HouseParams,
+    id: &str,
+    function: &str,
+) -> Vec<(&'static str, &'a str, &'static str, f64, i64)> {
+    let row = requirement(id).unwrap_or_else(|| panic!("no row {id}"));
+    let function = loaded
+        .inputs
+        .function(function)
+        .unwrap_or_else(|| panic!("no function {function}"));
+    Ctx::new(&loaded.inputs, params)
+        .feed_records(row, function, AS_OF)
+        .into_iter()
+        .map(|r| (r.source.as_str(), r.id, r.outcome, r.v, r.age_days))
+        .collect()
+}
+
+/// The SLO rows name each SLO they read, so an auditor can open it. Only
+/// an SLO with a burn-rate alert and counted events gives the cell its
+/// value. An SLO is dated by the as-of time, the end of its window.
+#[test]
+fn the_slo_rows_read_each_slo_of_the_function_and_say_what_it_gives_the_cell() {
+    let lake = Lake::new();
+    lake.active(&Spec::of("payments-availability", "payments-api"), 995);
+    let silent = Spec {
+        alert: false,
+        ..Spec::of("payments-latency", "payments-api")
+    };
+    lake.active(&silent, 995);
+    let quiet = Spec::of("payments-errors", "payments-api");
+    let version = lake.save(&quiet, SloStatus::Active, AS_OF - 365 * DAY);
+    lake.days(&quiet, version, (1, 30), 0, 0);
+    let loaded = lake.loaded();
+    let params = HouseParams::default();
+
+    for row in SLO_ROWS {
+        assert_eq!(
+            records(&loaded, &params, row, "cif-0001"),
+            [
+                ("slo", "payments-availability", "alerting", 1.0, 0),
+                ("slo", "payments-errors", "no events", 0.0, 0),
+                ("slo", "payments-latency", "no alert", 0.0, 0),
+            ],
+            "{row}"
+        );
+        let archive = records(&loaded, &params, row, "cif-0003");
+        assert!(archive.is_empty(), "{row}");
+    }
+    assert!(records(&loaded, &params, "dora.art24.6", "cif-0001").is_empty());
+}
+
 #[test]
 fn an_slo_without_a_burn_rate_alert_counts_for_s_and_not_for_the_rows() {
     let lake = Lake::new();
