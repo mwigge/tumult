@@ -224,7 +224,11 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
 /// no longer in use. The lake is read only when an objective names an SLO,
 /// and every SLO named must be one of them.
 fn slos_named(db_path: &Path, experiment: &Experiment) -> Result<Vec<SloDefinition>, String> {
-    if experiment.nfr.iter().all(|objective| objective.slo.is_none()) {
+    if experiment
+        .nfr
+        .iter()
+        .all(|objective| objective.slo.is_none())
+    {
         return Ok(Vec::new());
     }
     let stored = Store::at(db_path)
