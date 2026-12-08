@@ -64,6 +64,7 @@ link, is refused before the server reads or writes anything.
 | `tumult_analyze`, `tumult_compliance`, `tumult_trend` | `journals_path` | reads it |
 | `tumult_list_journals`, `tumult_list_experiments`, `tumult_gameday_list` | `path` | reads the folder |
 | `tumult_gameday_run`, `tumult_gameday_analyze` | `gameday_path` | reads it |
+| `tumult_run_experiment`, `tumult_gameday_run` | `slo_paths` | reads each |
 | `tumult_topology_import` | `path` | reads it |
 | `tumult_autopilot_run`, `tumult_autopilot_respond` | `policy_path` | reads it |
 | `tumult_run_experiment` | `journal_path` | writes it |
@@ -106,7 +107,9 @@ larger margin as `improving`.
 `tumult_run_experiment` stores its journal in the lake by default and says if
 that worked. `no_ingest` turns it off, and `store_path` picks another store.
 It and `tumult_gameday_run` refuse to overwrite an earlier journal unless
-`force` is set.
+`force` is set. An objective that names an SLO needs the SLO file in
+`slo_paths`, as `--slo` of the CLI
+([which runs take an SLO](slis-and-slos.md#which-runs-take-an-slo)).
 
 ### How a run flows
 

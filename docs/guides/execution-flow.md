@@ -56,6 +56,15 @@ the same error. The check looks at:
   there.
 - For a script step: that its script is in its plugin folder, and that each
   argument name can be a variable name.
+- That the run has every [SLO](slis-and-slos.md#which-runs-take-an-slo) an
+  objective names. Each way to run gets its SLOs in one place:
+
+| Way to run | Its SLOs |
+|---|---|
+| `tumult run`, `tumult gameday run` | The files of `--slo` |
+| MCP `tumult_run_experiment`, `tumult_gameday_run` | The files of `slo_paths` |
+| A daemon run or a daemon GameDay | The SLOs the lake keeps, a draft or active. Validate, the dry run and `POST /api/runs` check them too, and say when an SLO is retired |
+| MCP autopilot playbooks | None |
 
 | Way to run | When it checks | Where the error goes |
 |---|---|---|
@@ -66,8 +75,11 @@ the same error. The check looks at:
 | A daemon GameDay | Every experiment, before the first one starts | The GameDay run, in the same way |
 
 So a GameDay with one bad experiment runs nothing, and its error names that
-experiment. The daemon checks with the plugins it finds when the run
-starts. A schedule stored while its plugin was there fails at its next fire
+experiment. An experiment that fails while a GameDay of the CLI or MCP runs,
+such as one whose load does not start, stops the GameDay. The GameDay then
+fails whatever its score, names each experiment it skipped and why, and an
+article mapped only to a skipped experiment is not met. The daemon checks
+with the plugins it finds when the run starts. A schedule stored while its plugin was there fails at its next fire
 when the plugin is gone, and the error is on the run of that fire.
 
 ## How a run ends
