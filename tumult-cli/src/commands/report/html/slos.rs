@@ -196,3 +196,76 @@ fn lower_first(sentence: &str) -> String {
         first.to_lowercase().chain(chars).collect()
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use tumult_core::slo::{read_rts, Outage, TIME_TO_ACT_S};
+
+    use super::{limb_row, long_time, verdict, RtsReading};
+
+    /// The reading of an outage with `recover_s` of downtime. The alert
+    /// `page` detects it after `detect_s`, when that is some.
+    fn reading(
+        critical_service: Option<bool>,
+        detect_s: Option<f64>,
+        recover_s: f64,
+    ) -> RtsReading {
+        read_rts(&Outage {
+            critical_service,
+            detected: detect_s.map(|detect| (detect, "page".to_string())),
+            time_to_act_s: TIME_TO_ACT_S,
+            time_to_recover_s: recover_s,
+        })
+    }
+
+    #[test]
+    fn a_time_from_one_hour_on_is_written_in_hours_and_minutes() {
+        let written: Vec<String> = [3_599.0, 3_600.0, 6_600.0]
+            .into_iter()
+            .map(long_time)
+            .collect();
+
+        assert_eq!(written, ["59 min 59 s", "1 h 0 min", "1 h 50 min"]);
+    }
+
+    #[test]
+    fn an_outage_no_alert_would_detect_reads_as_one_whose_length_is_not_known() {
+        let undetected = reading(Some(true), None, 600.0);
+
+        assert_eq!(undetected.criterion_met, None);
+        assert_eq!(
+            verdict(&undetected),
+            "No alert of the SLO would fire at the error share of this outage, so the \
+             run cannot tell how long it would last."
+        );
+    }
+
+    #[test]
+    fn a_detected_outage_of_a_service_of_unknown_criticality_asks_for_the_criticality() {
+        let detected = reading(None, Some(120.0), 7_000.0);
+
+        assert_eq!(detected.criterion_met, None);
+        assert_eq!(
+            verdict(&detected),
+            "The run does not say whether the service supports critical or important \
+             functions: set target.criticality to read the downtime limb."
+        );
+    }
+
+    #[test]
+    fn a_limb_with_no_time_left_to_act_says_none() {
+        let limbs = reading(Some(true), Some(200.0), 7_000.0).limbs;
+
+        assert_eq!(limbs[1].time_left_to_act_s, Some(0.0));
+        assert_eq!(
+            limbs.iter().map(limb_row).collect::<Vec<_>>(),
+            [
+                "<tr><td>Art. 9(3)(a): the incident lasts longer than 24 hours.</td>\
+                 <td>24 h</td><td>yes</td><td>22 h 0 min</td><td>no</td></tr>\n",
+                "<tr class=\"row-failed\"><td>Art. 9(3)(b): the service is down longer \
+                 than 2 hours, for an ICT service that supports critical or important \
+                 functions.</td><td>2 h</td><td>yes</td><td>none</td><td>yes</td></tr>\n",
+            ]
+        );
+    }
+}
