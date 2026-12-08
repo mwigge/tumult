@@ -397,11 +397,14 @@ async fn a_scoped_caller_reads_and_changes_only_the_slos_of_its_environments() {
     for body in [
         orders("staging", 0.95),
         orders("prod", 0.95),
-        no_environment,
+        no_environment.clone(),
     ] {
         let (status, answer) = post_auth(&srv.base, "/api/slos", &stager, body.clone()).await;
         assert_eq!(status, 403, "{body}: {answer}");
     }
+    // An SLO that names no environment reads every one.
+    let (status, answer) = post_auth(&srv.base, "/api/slos", &admin, no_environment).await;
+    assert_eq!(status, 201, "{answer}");
 
     let ids: Vec<Value> = listed(&srv, &stager)
         .await
@@ -409,8 +412,10 @@ async fn a_scoped_caller_reads_and_changes_only_the_slos_of_its_environments() {
         .map(|s| s["id"].clone())
         .collect();
     assert_eq!(ids, [json!("staged-orders")]);
-    let (status, body) = get_auth(&srv.base, "/api/slos/orders-availability", &stager).await;
-    assert_eq!(status, 404, "{body}");
+    for id in ["orders-availability", "orders-anywhere"] {
+        let (status, body) = get_auth(&srv.base, &format!("/api/slos/{id}"), &stager).await;
+        assert_eq!(status, 404, "{id}: {body}");
+    }
     let (status, body) = post_auth(
         &srv.base,
         "/api/slos/orders-availability/retire",
@@ -419,7 +424,7 @@ async fn a_scoped_caller_reads_and_changes_only_the_slos_of_its_environments() {
     )
     .await;
     assert_eq!(status, 404, "{body}");
-    assert_eq!(listed(&srv, &admin).await.len(), 2);
+    assert_eq!(listed(&srv, &admin).await.len(), 3);
 }
 
 #[tokio::test]
