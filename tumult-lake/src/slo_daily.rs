@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use duckdb::types::Value;
 use duckdb::{params, params_from_iter, Connection};
-use tumult_core::slo::{EventCounts, EventSource, HistogramPoint, SloDefinition};
+use tumult_core::slo::{EventCounts, EventSource, HistogramPoint, SloDefinition, WINDOW_DAYS_MAX};
 
 use crate::error::StoreError;
 use crate::sql;
@@ -160,16 +160,27 @@ impl Reader {
 
     /// Count the events of `slo` on each day from `from_day` to `to_day`,
     /// both in, from the telemetry of its service: one entry for each day,
-    /// a day without events as none of none.
+    /// a day without events as none of none. At most the days of the
+    /// longest window ([`WINDOW_DAYS_MAX`]) are counted in one call.
     ///
     /// # Errors
-    /// Returns an error if the telemetry cannot be read.
+    /// Returns an error if the days are more than the longest window, or
+    /// the telemetry cannot be read.
     pub fn count_slo_days(
         &self,
         slo: &SloDefinition,
         from_day: i64,
         to_day: i64,
     ) -> Result<Vec<SloDay>, StoreError> {
+        let asked = to_day.saturating_sub(from_day).saturating_add(1);
+        if asked > i64::from(WINDOW_DAYS_MAX) {
+            return Err(refused(
+                &format!("SLO {}", slo.id()),
+                &format!(
+                    "{asked} days are more than the {WINDOW_DAYS_MAX} days of the longest window"
+                ),
+            ));
+        }
         let mut days: BTreeMap<i64, EventCounts> = (from_day..=to_day)
             .map(|day| (day, EventCounts::default()))
             .collect();

@@ -556,3 +556,21 @@ fn a_day_is_complete_once_it_ended_and_settled() {
     );
     assert_eq!(last_complete_day((DAY + 1) * DAY_NS), DAY - 1);
 }
+
+#[test]
+fn the_lake_counts_at_most_the_days_of_the_longest_window() {
+    let (_dir, store) = fixture();
+    let reader = store.read_only().unwrap();
+    let slo = demo_slo(AVAILABLE_SPANS, "");
+
+    let longest = reader.count_slo_days(&slo, DAY - 89, DAY).unwrap();
+    let longer = reader.count_slo_days(&slo, DAY - 90, DAY).unwrap_err();
+
+    assert_eq!(longest.len(), 90);
+    assert!(
+        longer
+            .to_string()
+            .contains("91 days are more than the 90 days of the longest window"),
+        "{longer}"
+    );
+}
