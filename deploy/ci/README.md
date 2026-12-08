@@ -10,6 +10,8 @@ Prerequisites:
 - A reachable `tumultd` (`TUMULT_DAEMON_URL`) and an API token with the
   `viewer` role (`TUMULT_DAEMON_TOKEN`); a token scoped to an environment
   can only gate that environment.
+- A second API token, with the `operator` role (`TUMULT_CHANGE_TOKEN`), for
+  the job `record-change`, which records each deploy as a change.
 - The `tumult` binary on the runner (release archive or the published
   container image).
 
