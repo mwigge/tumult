@@ -221,7 +221,10 @@ done
 # The daemon stores spans in batches. A saved SLO counts its window at once,
 # so wait until the lake proposes SLIs for the service: then the spans are in.
 tries=0
-until call GET "/slo/suggest?service=$SERVICE&range=28d" "$AUTH" | grep -q '"/jobs"'; do
+while :; do
+  # Not in a pipe: a failed call must end the script, not a subshell.
+  call GET "/slo/suggest?service=$SERVICE&range=30d" "$AUTH" >"$WORK/suggest"
+  if grep -q '"/jobs"' "$WORK/suggest"; then break; fi
   tries=$((tries + 1))
   [ "$tries" -lt 30 ] || fail "the spans of $SERVICE did not reach the lake within 30 s"
   sleep 1
