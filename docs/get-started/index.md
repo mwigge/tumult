@@ -34,7 +34,8 @@ cd tumult
 ```
 
 The script clones the repository into `tumult`, builds the CLI, starts the
-test targets of step 2 and runs a short check. It copies `tumult` to a
+test targets of step 2, runs a short check and starts the web UI of step 5.
+It copies `tumult` to a
 folder that is on your `PATH` and that you may write: `/usr/local/bin`, or
 else `~/.local/bin`, `~/.cargo/bin`, `~/bin` or `/opt/homebrew/bin`. So
 `tumult` works when the script ends. If no such folder is on your `PATH`, it
@@ -121,7 +122,16 @@ tumult discover                               # what can I break?
 ## 5. Open the web UI
 
 The web UI turns the evidence into scores, risks and verdicts. It runs in a
-stack of its own, with demo data: start
+stack of its own, with demo data. The install script starts it as its last
+step, unless you set `TUMULT_SKIP_UI=1`. To start it again, or later:
+
+```bash
+make ui
+```
+
+It prints the address, <http://localhost:14318/>, the password of `admin`
+and what to try first: start a run from **Runs > New run**, approve it as
+`bob`, launch the GameDay again. More in
 [the whole platform](other-ways-to-run.md#the-whole-platform-in-the-web-ui).
 
 ![The Star Map on the demo data](../images/3.0/screenshots/starmap.png)

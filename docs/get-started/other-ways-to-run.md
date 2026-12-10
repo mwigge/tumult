@@ -33,9 +33,18 @@ cd chaos-lab && docker compose up -d --build --wait
 
 ## The whole platform in the web UI
 
-The daemon, the web UI and a demo suite, so every page has data. Set the
-three `KRONIKA_*` values in `.env` first; the file says how. Then open
-<http://localhost:14318/> and sign in as `admin` with the password in
+The daemon, the web UI and a demo suite, so every page has data.
+
+```bash
+make ui          # make ui-down stops it and keeps its data
+```
+
+It writes the three `KRONIKA_*` values to `.env` when they are missing,
+starts the stack and prints the address, <http://localhost:14318/>, the
+password of `admin` and what to try first.
+
+Or do it by hand: set the three `KRONIKA_*` values in `.env`; the file says
+how. Then sign in as `admin` with the password in
 `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`.
 
 ```bash
