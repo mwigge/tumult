@@ -53,7 +53,7 @@ how. Then sign in as `admin` with the password in
 
 ```bash
 cp .env.example .env
-docker compose -f docker/docker-compose.kronika.yml up -d --build
+docker compose --env-file .env -f docker/docker-compose.kronika.yml up -d --build
 ```
 
 The daemon does not start when a value breaks a rule:
