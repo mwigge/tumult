@@ -105,7 +105,7 @@ of 12 characters or more: keep it, it is not stored anywhere else.
 Lost it, or "invalid credentials"? 'make ui-reset' deletes the demo data and
 starts again with the password above.
 
-The demo runs eight experiments and one GameDay now. The pages fill within
+The demo runs eight experiments and one GameDay now, and defines three SLOs. The pages fill within
 about a minute: docker logs -f tumult-kronika-seed
 
 Try in the UI:
@@ -113,6 +113,8 @@ Try in the UI:
   Runs > New run                     pick 'worker-process kill', env dev: dry run, then start
   Approvals                          sign in as bob (demo-bob-permanent-pw) to approve that run
   GameDays                           launch 'Q4 Platform Resilience Programme' again
+  SLOs                               three SLOs of api-worker: one met, one with its budget nearly
+                                     spent, one draft that bob can activate
   Author                             pick a fault; a wizard writes the experiment file
 
 The runs of the UI happen inside its own container. They do not touch the

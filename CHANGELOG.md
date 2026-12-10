@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - `make ui` starts the web UI with demo data. It writes the three `KRONIKA_*` values to `.env` when they are missing, keeps the ones that are set, and prints the address, the password of `admin` and what to try in the UI. `make ui-down` stops it. `make ui-reset` deletes the demo data and starts again: the way back in when the new password of `admin` is lost. When another container holds port 14318, such as the collector of `make up` or `make demo`, which answers `404 page not found` there, the UI takes ports 24318 and 24317 and says so.
 - `install.sh` builds and starts the web UI as its last step, and ends with its address, the password of `admin` and what to try. `TUMULT_SKIP_UI=1` skips it. If the UI does not start, the install of the CLI stays and the script names `make ui`.
+- The demo of the web UI has SLOs. Its seed sends 14 days of made-up requests of the service `api-worker`, with one bad day, and defines three SLOs on them: one met, one with its error budget nearly spent, and one draft that misses its target, for the approver `bob` to review. The **SLOs** page was empty in the demo.
 
 ### Fixed
 
