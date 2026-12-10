@@ -373,13 +373,19 @@ class DistributionTests(unittest.TestCase):
         default = re.search(r'^SIGNOZ_URL="\$\{1:-([^}]+)\}"$', script, re.M)[1]
         self.assertEqual(default, f"http://localhost:{ui}")
 
-    def run_installer(self, failure, on_path=(), path_first=(), env=None):
+    def run_installer(
+        self, failure, on_path=(), path_first=(), env=None, from_parent=False
+    ):
         """Run install.sh in a mock checkout with a home of its own. `on_path`
         names folders under that home to create and put on the PATH, after the
-        folders of `path_first`. The result also carries the home, kept until the test ends."""
+        folders of `path_first`. The result also carries the home, kept until the test ends.
+        """
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        root = Path(directory.name)
+        # The checkout is a folder named `tumult`. `from_parent` runs the
+        # installer from the folder above it, as a second `curl | sh` does.
+        root = Path(directory.name) / "tumult"
+        (root / ".git").mkdir(parents=True)
         (root / "Cargo.toml").write_text("[workspace]\n# tumult\n")
         release = root / "target/release"
         release.mkdir(parents=True)
@@ -422,7 +428,7 @@ class DistributionTests(unittest.TestCase):
         # outside the mock home.
         result = subprocess.run(
             ["sh", str(ROOT / "install.sh")],
-            cwd=root,
+            cwd=root.parent if from_parent else root,
             env={
                 "HOME": str(home),
                 "SHELL": "/bin/zsh",
@@ -438,7 +444,45 @@ class DistributionTests(unittest.TestCase):
             timeout=10,
         )
         result.home = home
+        result.root = root
         return result, log.read_text()
+
+    def test_second_run_updates_the_clone_of_the_first(self):
+        result, calls = self.run_installer("", on_path=[".cargo/bin"], from_parent=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"git -C {result.root} pull --ff-only", calls)
+        self.assertNotIn("git clone", calls)
+        self.assertIn(f"  cd {result.root} ", result.stdout)
+
+    def test_a_clone_that_cannot_update_is_installed_as_it_is(self):
+        result, calls = self.run_installer(
+            "git", on_path=[".cargo/bin"], from_parent=True
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Could not update", result.stdout)
+        self.assertNotIn("git clone", calls)
+
+    def test_a_folder_named_tumult_that_is_no_clone_is_left_alone(self):
+        with tempfile.TemporaryDirectory() as directory:
+            other = Path(directory) / "tumult"
+            other.mkdir()
+            (other / "notes.txt").write_text("mine\n")
+            stub = Path(directory) / "bin"
+            stub.mkdir()
+            for command in ("git", "cargo", "docker", "make"):
+                (stub / command).write_text("#!/bin/sh\nexit 0\n")
+                (stub / command).chmod(0o755)
+            result = subprocess.run(
+                ["sh", str(ROOT / "install.sh")],
+                cwd=directory,
+                env={"HOME": directory, "PATH": f"{stub}:/usr/bin:/bin"},
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("is not a Tumult clone", result.stdout)
+            self.assertEqual((other / "notes.txt").read_text(), "mine\n")
 
     def test_installer_puts_tumult_in_a_user_folder_that_is_on_the_path(self):
         # No write access to /usr/local/bin is the normal case on a managed

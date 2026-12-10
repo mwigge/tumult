@@ -33,7 +33,8 @@ curl -sSL https://raw.githubusercontent.com/mwigge/tumult/main/install.sh | sh
 cd tumult
 ```
 
-The script clones the repository into `tumult`, builds the CLI, starts the
+The script clones the repository into `tumult`, or updates the clone of an
+earlier run, builds the CLI, starts the
 test targets of step 2, runs a short check and starts the web UI of step 5.
 It copies `tumult` to a
 folder that is on your `PATH` and that you may write: `/usr/local/bin`, or

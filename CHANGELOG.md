@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- `install.sh` runs a second time from the same folder. It stopped with `fatal: destination path 'tumult' already exists`. It now updates the clone with `git pull --ff-only` and installs it; a clone that cannot update is installed as it is, with a warning. A folder named `tumult` that is no clone is left alone, and the script says so.
 - `install.sh` leaves a `tumult` command that works. Without write access to `/usr/local/bin` it only printed a warning above the build output, and `tumult` was not found. It now copies `tumult` and `tumult-net-proxyd` to the first folder that is on the `PATH` and writable: `/usr/local/bin`, `~/.local/bin`, `~/.cargo/bin`, `~/bin` or `/opt/homebrew/bin`. If there is none it copies to `~/.local/bin` and ends with the `export PATH` lines to run. It also says when another `tumult` comes first on the `PATH`. `TUMULT_INSTALL_DIR` chooses the folder.
 
 ## [3.0.10] - 2026-12-08
