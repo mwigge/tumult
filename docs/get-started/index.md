@@ -33,9 +33,18 @@ curl -sSL https://raw.githubusercontent.com/mwigge/tumult/main/install.sh | sh
 cd tumult
 ```
 
-The script clones the repository into `tumult`, builds the CLI, starts the
-test targets of step 2 and runs a short check. It copies `tumult` to
-`/usr/local/bin` when it may. If it may not, it tells you what to do.
+The script clones the repository into `tumult`, or updates the clone of an
+earlier run, builds the CLI, starts the
+test targets of step 2, runs a short check and starts the web UI of step 5.
+It copies `tumult` to a
+folder that is on your `PATH` and that you may write: `/usr/local/bin`, or
+else `~/.local/bin`, `~/.cargo/bin`, `~/bin` or `/opt/homebrew/bin`. So
+`tumult` works when the script ends. If no such folder is on your `PATH`, it
+copies to `~/.local/bin` and its last lines give the `export PATH` line to
+run. To choose the folder, set `TUMULT_INSTALL_DIR` to a full path.
+
+`zsh: command not found: tumult`? Run `export PATH="$HOME/.local/bin:$PATH"`,
+or run the script again and read its last lines.
 
 Or build it yourself:
 
@@ -114,7 +123,26 @@ tumult discover                               # what can I break?
 ## 5. Open the web UI
 
 The web UI turns the evidence into scores, risks and verdicts. It runs in a
-stack of its own, with demo data: start
+stack of its own, with demo data. The install script starts it as its last
+step, unless you set `TUMULT_SKIP_UI=1`. To start it again, or later:
+
+```bash
+make ui
+```
+
+It prints the address, <http://localhost:14318/>, the password of `admin`
+and what to try first: start a run from **Runs > New run**, approve it as
+`bob`, launch the GameDay again.
+
+The printed password is for the first sign-in. The UI then asks for a new
+password of 12 characters or more. Tumult does not store it anywhere else,
+so keep it. If you lose it, or the sign-in says **invalid credentials**:
+
+```bash
+make ui-reset    # deletes the demo data, starts again with the printed password
+```
+
+More in
 [the whole platform](other-ways-to-run.md#the-whole-platform-in-the-web-ui).
 
 ![The Star Map on the demo data](../images/3.0/screenshots/starmap.png)

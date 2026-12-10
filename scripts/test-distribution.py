@@ -373,40 +373,195 @@ class DistributionTests(unittest.TestCase):
         default = re.search(r'^SIGNOZ_URL="\$\{1:-([^}]+)\}"$', script, re.M)[1]
         self.assertEqual(default, f"http://localhost:{ui}")
 
-    def run_installer(self, failure):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "Cargo.toml").write_text("[workspace]\n# tumult\n")
-            binary = root / "target/release/tumult"
-            binary.parent.mkdir(parents=True)
+    def run_installer(
+        self, failure, on_path=(), path_first=(), env=None, from_parent=False
+    ):
+        """Run install.sh in a mock checkout with a home of its own. `on_path`
+        names folders under that home to create and put on the PATH, after the
+        folders of `path_first`. The result also carries the home, kept until the test ends.
+        """
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        # The checkout is a folder named `tumult`. `from_parent` runs the
+        # installer from the folder above it, as a second `curl | sh` does.
+        root = Path(directory.name) / "tumult"
+        (root / ".git").mkdir(parents=True)
+        (root / "Cargo.toml").write_text("[workspace]\n# tumult\n")
+        release = root / "target/release"
+        release.mkdir(parents=True)
+        for name in ("tumult", "tumult-net-proxyd"):
+            binary = release / name
             binary.write_text('#!/bin/sh\necho stale-binary-executed >> "$MOCK_LOG"\n')
             binary.chmod(0o755)
-            mock_bin = root / "bin"
-            mock_bin.mkdir()
-            for command in ("git", "cargo", "docker", "make", "cp", "sleep"):
-                mock = mock_bin / command
-                mock.write_text(
-                    "#!/bin/sh\n"
-                    f'echo "{command} $*" >> "$MOCK_LOG"\n'
-                    f'[ "$MOCK_FAILURE" != "{command}" ] || exit 23\n'
-                    "exit 0\n"
+        mock_bin = root / "bin"
+        mock_bin.mkdir()
+        for command in ("git", "cargo", "docker", "make", "cp", "sleep"):
+            mock = mock_bin / command
+            # cp logs the call and then copies, so the installer can check
+            # what it installed.
+            real = 'exec /bin/cp "$@"' if command == "cp" else "exit 0"
+            if command == "docker":
+                # MOCK_DOCKER_FAILS names a compose file whose calls fail.
+                real = (
+                    'case "$*" in *"${MOCK_DOCKER_FAILS:-no such call}"*) exit 23 ;; esac\n'
+                    "exit 0"
                 )
-                mock.chmod(0o755)
-            log = root / "calls.log"
+            mock.write_text(
+                "#!/bin/sh\n"
+                f'echo "{command} $*" >> "$MOCK_LOG"\n'
+                f'[ "$MOCK_FAILURE" != "{command}" ] || exit 23\n'
+                f"{real}\n"
+            )
+            mock.chmod(0o755)
+        (root / "scripts").mkdir()
+        shutil.copy(ROOT / "scripts/ui-up.sh", root / "scripts/ui-up.sh")
+        shutil.copy(ROOT / ".env.example", root / ".env.example")
+        home = root / "home"
+        home.mkdir()
+        extra = []
+        for folder in on_path:
+            (home / folder).mkdir(parents=True)
+            extra.append(str(home / folder))
+        log = root / "calls.log"
+        log.write_text("")
+        # /usr/local/bin is not on this PATH, so the installer never writes
+        # outside the mock home.
+        result = subprocess.run(
+            ["sh", str(ROOT / "install.sh")],
+            cwd=root.parent if from_parent else root,
+            env={
+                "HOME": str(home),
+                "SHELL": "/bin/zsh",
+                "PATH": ":".join(
+                    [str(mock_bin), *path_first, *extra, "/usr/bin", "/bin"]
+                ),
+                "MOCK_FAILURE": failure,
+                "MOCK_LOG": str(log),
+                **(env or {}),
+            },
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        result.home = home
+        result.root = root
+        return result, log.read_text()
+
+    def test_second_run_updates_the_clone_of_the_first(self):
+        result, calls = self.run_installer("", on_path=[".cargo/bin"], from_parent=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"git -C {result.root} pull --ff-only", calls)
+        self.assertNotIn("git clone", calls)
+        self.assertIn(f"  cd {result.root} ", result.stdout)
+
+    def test_a_clone_that_cannot_update_is_installed_as_it_is(self):
+        result, calls = self.run_installer(
+            "git", on_path=[".cargo/bin"], from_parent=True
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Could not update", result.stdout)
+        self.assertNotIn("git clone", calls)
+
+    def test_a_folder_named_tumult_that_is_no_clone_is_left_alone(self):
+        with tempfile.TemporaryDirectory() as directory:
+            other = Path(directory) / "tumult"
+            other.mkdir()
+            (other / "notes.txt").write_text("mine\n")
+            stub = Path(directory) / "bin"
+            stub.mkdir()
+            for command in ("git", "cargo", "docker", "make"):
+                (stub / command).write_text("#!/bin/sh\nexit 0\n")
+                (stub / command).chmod(0o755)
             result = subprocess.run(
                 ["sh", str(ROOT / "install.sh")],
-                cwd=root,
-                env={
-                    **os.environ,
-                    "PATH": f"{mock_bin}:{os.environ['PATH']}",
-                    "MOCK_FAILURE": failure,
-                    "MOCK_LOG": str(log),
-                },
+                cwd=directory,
+                env={"HOME": directory, "PATH": f"{stub}:/usr/bin:/bin"},
                 capture_output=True,
                 text=True,
                 timeout=10,
             )
-            return result, log.read_text()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("is not a Tumult clone", result.stdout)
+            self.assertEqual((other / "notes.txt").read_text(), "mine\n")
+
+    def test_installer_puts_tumult_in_a_user_folder_that_is_on_the_path(self):
+        # No write access to /usr/local/bin is the normal case on a managed
+        # Mac: the command must still work when the installer ends.
+        result, _ = self.run_installer("", on_path=[".cargo/bin"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name in ("tumult", "tumult-net-proxyd"):
+            self.assertTrue((result.home / ".cargo/bin" / name).is_file(), name)
+        self.assertIn(f"Installed to {result.home}/.cargo/bin", result.stdout)
+        self.assertNotIn("not on your PATH", result.stdout)
+
+    def test_installer_ends_with_the_path_line_when_no_folder_is_on_the_path(self):
+        result, _ = self.run_installer("")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        target = result.home / ".local/bin"
+        self.assertTrue((target / "tumult").is_file())
+        # The last lines, not a warning that scrolls away above the build.
+        hints = result.stdout.split("Tumult is ready!", 1)[1]
+        self.assertIn("not on your PATH", hints)
+        self.assertIn(f'export PATH="{target}:$PATH"', hints)
+        self.assertIn("~/.zshrc", hints)
+        self.assertLess(hints.index("export PATH"), hints.index("tumult discover"))
+
+    def test_installer_takes_the_folder_of_tumult_install_dir(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        chosen = Path(directory.name) / "tools"
+        result, _ = self.run_installer(
+            "", on_path=[".cargo/bin"], env={"TUMULT_INSTALL_DIR": str(chosen)}
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((chosen / "tumult").is_file())
+        self.assertFalse((result.home / ".cargo/bin/tumult").exists())
+        self.assertIn(f'export PATH="{chosen}:$PATH"', result.stdout)
+
+    def test_installer_says_when_another_tumult_comes_first_on_the_path(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        other = Path(directory.name) / "tumult"
+        other.write_text("#!/bin/sh\n")
+        other.chmod(0o755)
+        result, _ = self.run_installer(
+            "", on_path=[".cargo/bin"], path_first=[directory.name]
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        hints = result.stdout.split("Tumult is ready!", 1)[1]
+        self.assertIn(f"{other} comes first on your PATH", hints)
+
+    UI_UP = "docker compose --env-file .env -f docker/docker-compose.kronika.yml up -d --pull never"
+
+    def test_installer_starts_the_web_ui_and_ends_with_its_address(self):
+        result, calls = self.run_installer("", on_path=[".cargo/bin"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(self.UI_UP, calls)
+        hints = result.stdout.split("Tumult is ready!", 1)[1]
+        self.assertIn("http://localhost:14318/", hints)
+        self.assertRegex(hints, r"Password:  [0-9a-f]{32}\n")
+        self.assertIn("Runs > New run", hints)
+
+    def test_installer_skips_the_web_ui_when_asked(self):
+        result, calls = self.run_installer(
+            "", on_path=[".cargo/bin"], env={"TUMULT_SKIP_UI": "1"}
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("kronika", calls)
+        hints = result.stdout.split("Tumult is ready!", 1)[1]
+        self.assertIn("make ui", hints)
+        self.assertNotIn("Password:", hints)
+
+    def test_a_web_ui_that_does_not_start_keeps_the_install(self):
+        result, _ = self.run_installer(
+            "", on_path=[".cargo/bin"], env={"MOCK_DOCKER_FAILS": "kronika.yml"}
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("The web UI did not start", result.stdout)
+        hints = result.stdout.split("Tumult is ready!", 1)[1]
+        self.assertIn("make ui", hints)
+        self.assertNotIn("Password:", hints)
+        self.assertTrue((result.home / ".cargo/bin/tumult").is_file())
 
     def test_failed_build_never_installs_or_verifies_stale_binary(self):
         result, calls = self.run_installer("cargo")
@@ -428,6 +583,112 @@ class DistributionTests(unittest.TestCase):
         self.assertNotIn("postgres-failover", hints)
         self.assertIn("https://tumult.rs", hints)
         self.assertNotIn("github.io", hints)
+
+
+def run_ui_up(env_text=None, port_holder="", args=()):
+    """Run scripts/ui-up.sh in a copy of the repository with a docker that
+    only logs its calls. Returns the result, the .env text and the calls."""
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        repo = root / "repo"
+        (repo / "scripts").mkdir(parents=True)
+        shutil.copy(ROOT / "scripts/ui-up.sh", repo / "scripts/ui-up.sh")
+        shutil.copy(ROOT / ".env.example", repo / ".env.example")
+        if env_text is not None:
+            (repo / ".env").write_text(env_text)
+        stub = root / "bin"
+        stub.mkdir()
+        docker = stub / "docker"
+        # `docker ps` names the container that holds the port, if any.
+        docker.write_text(
+            '#!/bin/sh\necho "docker $*" >> "$STUB_LOG"\n'
+            'case "$1" in ps) [ -z "$STUB_PS" ] || echo "$STUB_PS" ;; esac\n'
+        )
+        docker.chmod(0o755)
+        log = root / "calls.log"
+        log.write_text("")
+        result = subprocess.run(
+            ["sh", str(repo / "scripts/ui-up.sh"), *args],
+            cwd=root,
+            env={
+                **os.environ,
+                "PATH": f"{stub}:{os.environ['PATH']}",
+                "STUB_LOG": str(log),
+                "STUB_PS": port_holder,
+            },
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        return result, (repo / ".env").read_text(), log.read_text()
+
+
+def env_value(text, key):
+    return re.findall(rf"^{key}=(.*)$", text, re.M)[-1]
+
+
+class WebUiLauncherTests(unittest.TestCase):
+    def test_it_writes_values_that_keep_the_rules_of_the_daemon(self):
+        result, env, calls = run_ui_up()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        password = env_value(env, "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD")
+        self.assertGreaterEqual(len(password), 12)
+        self.assertRegex(env_value(env, "KRONIKA_BOOTSTRAP_TOKEN"), r"^kro_.{20,}$")
+        self.assertTrue(env_value(env, "KRONIKA_INGEST_TOKEN"))
+        # One line per key: the empty lines of .env.example are filled.
+        self.assertEqual(len(re.findall(r"^KRONIKA_INGEST_TOKEN=", env, re.M)), 1)
+        # The image is built before the start, and the start pulls nothing:
+        # the seed service runs the image that the tumultd service builds.
+        compose = "docker compose --env-file .env -f docker/docker-compose.kronika.yml"
+        build = calls.index(f"{compose} build tumultd\n")
+        self.assertLess(build, calls.index(f"{compose} up -d --pull never\n"))
+        self.assertIn("http://localhost:14318/", result.stdout)
+        self.assertIn(f"Password:  {password}", result.stdout)
+        self.assertIn("Runs > New run", result.stdout)
+
+    def test_it_moves_to_other_ports_when_a_collector_holds_14318(self):
+        # The collector answers "404 page not found" where the UI should be.
+        result, env, _ = run_ui_up(port_holder="tumult-collector")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(env_value(env, "KRONIKA_HOST_HTTP_PORT"), "24318")
+        self.assertEqual(env_value(env, "KRONIKA_HOST_GRPC_PORT"), "24317")
+        self.assertIn("http://localhost:24318/", result.stdout)
+        self.assertNotIn("http://localhost:14318/", result.stdout)
+
+    def test_it_keeps_14318_when_the_ui_itself_holds_it(self):
+        result, env, _ = run_ui_up(port_holder="tumult-kronika-tumultd")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("KRONIKA_HOST_HTTP_PORT=", env)
+        self.assertIn("http://localhost:14318/", result.stdout)
+
+    def test_reset_deletes_the_demo_data_and_keeps_the_password_of_env(self):
+        mine = "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD=my-own-password\n"
+        result, env, calls = run_ui_up(mine, args=["--reset"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        compose = "docker compose --env-file .env -f docker/docker-compose.kronika.yml"
+        down = calls.index(f"{compose} down\n")
+        gone = calls.index("docker volume rm -f tumult-kronika_tumult-kronika-data\n")
+        self.assertLess(down, gone)
+        self.assertLess(gone, calls.index(f"{compose} up -d --pull never\n"))
+        self.assertIn("Password:  my-own-password", result.stdout)
+
+    def test_a_plain_start_deletes_nothing_and_names_the_reset(self):
+        result, _, calls = run_ui_up()
+        self.assertNotIn("volume rm", calls)
+        self.assertNotIn(" down", calls)
+        self.assertIn("make ui-reset", result.stdout)
+
+    def test_it_keeps_the_values_of_an_existing_env_file(self):
+        mine = "OTHER=1\nKRONIKA_BOOTSTRAP_ADMIN_PASSWORD=my-own-password\n"
+        result, env, _ = run_ui_up(mine)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(env.startswith(mine))
+        self.assertIn("Password:  my-own-password", result.stdout)
+        self.assertRegex(env_value(env, "KRONIKA_BOOTSTRAP_TOKEN"), r"^kro_.{20,}$")
+
+    def test_make_ui_runs_the_launcher(self):
+        makefile = (ROOT / "Makefile").read_text()
+        self.assertRegex(makefile, r"(?m)^ui:\n\t@sh scripts/ui-up\.sh$")
 
 
 def service(compose, name):
