@@ -4,6 +4,8 @@
 # Usage:
 #   make ui          (or: sh scripts/ui-up.sh)
 #   make ui-down     stop it and keep its data
+#   make ui-reset    delete the demo data and start again (sh scripts/ui-up.sh --reset):
+#                    the way back in when the password of admin is lost
 #
 # install.sh runs it in two parts, so the address is in its last lines:
 #   sh scripts/ui-up.sh --start-only   write .env and start the stack
@@ -22,8 +24,8 @@ COMPOSE="docker compose --env-file .env -f docker/docker-compose.kronika.yml"
 
 MODE="${1:-all}"
 case "$MODE" in
-    all|--start-only|--hints) ;;
-    *) echo "Usage: $0 [--start-only|--hints]" >&2; exit 2 ;;
+    all|--start-only|--hints|--reset) ;;
+    *) echo "Usage: $0 [--start-only|--hints|--reset]" >&2; exit 2 ;;
 esac
 
 value() { sed -n "s/^$1=//p" "$ENV_FILE" | tail -1; }
@@ -70,6 +72,14 @@ if [ -z "${KRONIKA_HOST_HTTP_PORT:-}" ] && [ -z "$(value KRONIKA_HOST_HTTP_PORT)
     esac
 fi
 
+if [ "$MODE" = "--reset" ]; then
+    # The store of the demo holds the users. Without it the daemon makes
+    # `admin` again at its next start, with the password of .env.
+    echo "Deleting the demo data of the web UI..."
+    $COMPOSE down
+    docker volume rm -f tumult-kronika_tumult-kronika-data
+fi
+
 echo "Building and starting the web UI. The first build takes some minutes."
 # Build first, then start. The seed and report services run the image that
 # the tumultd service builds. With `up --build` in one step, some versions of
@@ -89,6 +99,11 @@ cat <<HINTS
 Krönika, the web UI of Tumult:  http://localhost:$PORT/
   User:      admin
   Password:  $(value KRONIKA_BOOTSTRAP_ADMIN_PASSWORD)
+
+This password is for the first sign-in only. The UI then asks for a new one
+of 12 characters or more: keep it, it is not stored anywhere else.
+Lost it, or "invalid credentials"? 'make ui-reset' deletes the demo data and
+starts again with the password above.
 
 The demo runs eight experiments and one GameDay now. The pages fill within
 about a minute: docker logs -f tumult-kronika-seed

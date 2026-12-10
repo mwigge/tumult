@@ -585,7 +585,7 @@ class DistributionTests(unittest.TestCase):
         self.assertNotIn("github.io", hints)
 
 
-def run_ui_up(env_text=None, port_holder=""):
+def run_ui_up(env_text=None, port_holder="", args=()):
     """Run scripts/ui-up.sh in a copy of the repository with a docker that
     only logs its calls. Returns the result, the .env text and the calls."""
     with tempfile.TemporaryDirectory() as directory:
@@ -608,7 +608,7 @@ def run_ui_up(env_text=None, port_holder=""):
         log = root / "calls.log"
         log.write_text("")
         result = subprocess.run(
-            ["sh", str(repo / "scripts/ui-up.sh")],
+            ["sh", str(repo / "scripts/ui-up.sh"), *args],
             cwd=root,
             env={
                 **os.environ,
@@ -660,6 +660,23 @@ class WebUiLauncherTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("KRONIKA_HOST_HTTP_PORT=", env)
         self.assertIn("http://localhost:14318/", result.stdout)
+
+    def test_reset_deletes_the_demo_data_and_keeps_the_password_of_env(self):
+        mine = "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD=my-own-password\n"
+        result, env, calls = run_ui_up(mine, args=["--reset"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        compose = "docker compose --env-file .env -f docker/docker-compose.kronika.yml"
+        down = calls.index(f"{compose} down\n")
+        gone = calls.index("docker volume rm -f tumult-kronika_tumult-kronika-data\n")
+        self.assertLess(down, gone)
+        self.assertLess(gone, calls.index(f"{compose} up -d --pull never\n"))
+        self.assertIn("Password:  my-own-password", result.stdout)
+
+    def test_a_plain_start_deletes_nothing_and_names_the_reset(self):
+        result, _, calls = run_ui_up()
+        self.assertNotIn("volume rm", calls)
+        self.assertNotIn(" down", calls)
+        self.assertIn("make ui-reset", result.stdout)
 
     def test_it_keeps_the_values_of_an_existing_env_file(self):
         mine = "OTHER=1\nKRONIKA_BOOTSTRAP_ADMIN_PASSWORD=my-own-password\n"

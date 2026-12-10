@@ -132,7 +132,17 @@ make ui
 
 It prints the address, <http://localhost:14318/>, the password of `admin`
 and what to try first: start a run from **Runs > New run**, approve it as
-`bob`, launch the GameDay again. More in
+`bob`, launch the GameDay again.
+
+The printed password is for the first sign-in. The UI then asks for a new
+password of 12 characters or more. Tumult does not store it anywhere else,
+so keep it. If you lose it, or the sign-in says **invalid credentials**:
+
+```bash
+make ui-reset    # deletes the demo data, starts again with the printed password
+```
+
+More in
 [the whole platform](other-ways-to-run.md#the-whole-platform-in-the-web-ui).
 
 ![The Star Map on the demo data](../images/3.0/screenshots/starmap.png)
