@@ -71,7 +71,12 @@ if [ -z "${KRONIKA_HOST_HTTP_PORT:-}" ] && [ -z "$(value KRONIKA_HOST_HTTP_PORT)
 fi
 
 echo "Building and starting the web UI. The first build takes some minutes."
-$COMPOSE up -d --build
+# Build first, then start. The seed and report services run the image that
+# the tumultd service builds. With `up --build` in one step, some versions of
+# Compose try to pull that image for them before it is built, and stop with
+# "pull access denied for tumult-kronika".
+$COMPOSE build tumultd
+$COMPOSE up -d --pull never
 
 fi
 
