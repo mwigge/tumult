@@ -276,6 +276,7 @@ pub use error::ApiError;
 pub mod events;
 pub mod forecast;
 pub mod gamedays;
+mod gameday_score;
 pub mod handlers;
 pub mod import;
 pub mod lake;
@@ -798,7 +799,9 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/events", get(events::list))
         .route("/api/gamedays", get(gamedays::list))
         .route("/api/gamedays/validate", post(gamedays::validate))
+        .route("/api/gamedays/board", get(gamedays::board))
         .route("/api/gamedays/{id}", get(gamedays::detail))
+        .route("/api/gamedays/{id}/scoreboard", get(gamedays::scoreboard))
         .route("/api/gamedays/{id}/runs", post(gamedays::start_campaign))
         .route("/api/webhooks", get(webhooks::list).post(webhooks::create))
         .route("/api/webhooks/{id}/enable", post(webhooks::set_enabled))
