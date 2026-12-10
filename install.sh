@@ -8,7 +8,8 @@
 #   ./install.sh
 #
 # What this does:
-#   1. Clones the repo (if not already in it)
+#   1. Clones the repo (if not already in it), or updates the clone of an
+#      earlier run
 #   2. Builds the tumult binary (requires Rust toolchain) and copies it to a
 #      folder on your PATH (TUMULT_INSTALL_DIR chooses the folder)
 #   3. Starts the Docker infrastructure (requires Docker)
@@ -58,6 +59,17 @@ ok "Prerequisites: git, cargo, docker and make are present"
 if [ -f "Cargo.toml" ] && grep -q "tumult" Cargo.toml 2>/dev/null; then
     info "Already in Tumult repo"
     TUMULT_DIR="$(pwd)"
+elif [ -e tumult ]; then
+    # A second run from the same folder: update the clone, do not fail on it.
+    TUMULT_DIR="$(pwd)/tumult"
+    if [ -d tumult/.git ] && grep -q "tumult" tumult/Cargo.toml 2>/dev/null; then
+        info "Found a Tumult clone in $TUMULT_DIR; updating it..."
+        git -C "$TUMULT_DIR" pull --ff-only \
+            || warn "Could not update $TUMULT_DIR (local changes, or no network); installing what is there"
+    else
+        fail "$TUMULT_DIR exists and is not a Tumult clone. Move it away, or run this from another folder."
+    fi
+    cd "$TUMULT_DIR"
 else
     info "Cloning Tumult..."
     git clone "$REPO_URL" tumult
