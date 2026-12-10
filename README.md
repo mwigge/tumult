@@ -17,7 +17,8 @@ systems. Tumult keeps the evidence and tells you what it means.
 curl -sSL https://raw.githubusercontent.com/mwigge/tumult/main/install.sh | sh
 ```
 
-It builds the `tumult` CLI, starts test targets in Docker and runs a check.
+It builds the `tumult` CLI, starts test targets and the web UI in Docker and
+runs a check. Its last lines give the address and password of the web UI.
 It needs Git, Make, Docker and Rust 1.92.0 or newer.
 
 ## Try it
@@ -31,8 +32,7 @@ tumult run examples/redis-chaos.toon
 **See the whole platform** with demo data at <http://localhost:14318/>:
 
 ```bash
-cp .env.example .env   # set the three KRONIKA_* values
-docker compose -f docker/docker-compose.kronika.yml up -d --build
+make ui   # prints the password of admin and what to try
 ```
 
 **Learn chaos testing in your browser** at <http://localhost:8089>:

@@ -33,14 +33,32 @@ cd chaos-lab && docker compose up -d --build --wait
 
 ## The whole platform in the web UI
 
-The daemon, the web UI and a demo suite, so every page has data. Set the
-three `KRONIKA_*` values in `.env` first; the file says how. Then open
-<http://localhost:14318/> and sign in as `admin` with the password in
+The daemon, the web UI and a demo suite, so every page has data.
+
+```bash
+make ui          # make ui-down stops it and keeps its data
+```
+
+It writes the three `KRONIKA_*` values to `.env` when they are missing,
+starts the stack and prints the address, <http://localhost:14318/>, the
+password of `admin` and what to try first.
+
+At the first sign-in the UI asks `admin` for a new password of 12 characters
+or more. Lost it? `make ui-reset` deletes the demo data and starts again
+with the password in `.env`. In a real install, another admin sets a
+one-time password on the **Users** page.
+
+`404 page not found` at <http://localhost:14318/>? That is the collector of
+`make up` or `make demo`, which holds the same port. `make ui` then takes
+port 24318 and prints that address.
+
+Or do it by hand: set the three `KRONIKA_*` values in `.env`; the file says
+how. Then sign in as `admin` with the password in
 `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`.
 
 ```bash
 cp .env.example .env
-docker compose -f docker/docker-compose.kronika.yml up -d --build
+docker compose --env-file .env -f docker/docker-compose.kronika.yml up -d --build
 ```
 
 The daemon does not start when a value breaks a rule:
