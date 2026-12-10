@@ -74,3 +74,33 @@ pub fn live_style(live: bool) -> Style {
         muted()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn muted_dims_the_text_colour_of_the_terminal_and_sets_none_of_its_own() {
+        let style = muted();
+
+        assert!(style.add_modifier.contains(Modifier::DIM));
+        assert_eq!(style.fg, None);
+        assert_eq!(style.bg, None);
+    }
+
+    #[test]
+    fn a_new_row_is_bold_and_has_no_colour_of_its_own() {
+        let style = new_row_style();
+
+        assert!(style.add_modifier.contains(Modifier::BOLD));
+        assert_eq!(style.fg, None);
+        assert_eq!(style.bg, None);
+    }
+
+    #[test]
+    fn the_live_indicator_is_bold_green_when_live_and_muted_when_paused() {
+        assert_eq!(live_style(true).fg, Some(Color::Green));
+        assert!(live_style(true).add_modifier.contains(Modifier::BOLD));
+        assert_eq!(live_style(false), muted());
+    }
+}
