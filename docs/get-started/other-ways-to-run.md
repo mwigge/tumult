@@ -43,6 +43,11 @@ It writes the three `KRONIKA_*` values to `.env` when they are missing,
 starts the stack and prints the address, <http://localhost:14318/>, the
 password of `admin` and what to try first.
 
+At the first sign-in the UI asks `admin` for a new password of 12 characters
+or more. Lost it? `make ui-reset` deletes the demo data and starts again
+with the password in `.env`. In a real install, another admin sets a
+one-time password on the **Users** page.
+
 `404 page not found` at <http://localhost:14318/>? That is the collector of
 `make up` or `make demo`, which holds the same port. `make ui` then takes
 port 24318 and prints that address.
