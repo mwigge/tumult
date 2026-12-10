@@ -373,40 +373,110 @@ class DistributionTests(unittest.TestCase):
         default = re.search(r'^SIGNOZ_URL="\$\{1:-([^}]+)\}"$', script, re.M)[1]
         self.assertEqual(default, f"http://localhost:{ui}")
 
-    def run_installer(self, failure):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "Cargo.toml").write_text("[workspace]\n# tumult\n")
-            binary = root / "target/release/tumult"
-            binary.parent.mkdir(parents=True)
+    def run_installer(self, failure, on_path=(), path_first=(), env=None):
+        """Run install.sh in a mock checkout with a home of its own. `on_path`
+        names folders under that home to create and put on the PATH, after the
+        folders of `path_first`. The result also carries the home, kept until the test ends."""
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        (root / "Cargo.toml").write_text("[workspace]\n# tumult\n")
+        release = root / "target/release"
+        release.mkdir(parents=True)
+        for name in ("tumult", "tumult-net-proxyd"):
+            binary = release / name
             binary.write_text('#!/bin/sh\necho stale-binary-executed >> "$MOCK_LOG"\n')
             binary.chmod(0o755)
-            mock_bin = root / "bin"
-            mock_bin.mkdir()
-            for command in ("git", "cargo", "docker", "make", "cp", "sleep"):
-                mock = mock_bin / command
-                mock.write_text(
-                    "#!/bin/sh\n"
-                    f'echo "{command} $*" >> "$MOCK_LOG"\n'
-                    f'[ "$MOCK_FAILURE" != "{command}" ] || exit 23\n'
-                    "exit 0\n"
-                )
-                mock.chmod(0o755)
-            log = root / "calls.log"
-            result = subprocess.run(
-                ["sh", str(ROOT / "install.sh")],
-                cwd=root,
-                env={
-                    **os.environ,
-                    "PATH": f"{mock_bin}:{os.environ['PATH']}",
-                    "MOCK_FAILURE": failure,
-                    "MOCK_LOG": str(log),
-                },
-                capture_output=True,
-                text=True,
-                timeout=10,
+        mock_bin = root / "bin"
+        mock_bin.mkdir()
+        for command in ("git", "cargo", "docker", "make", "cp", "sleep"):
+            mock = mock_bin / command
+            # cp logs the call and then copies, so the installer can check
+            # what it installed.
+            real = 'exec /bin/cp "$@"' if command == "cp" else "exit 0"
+            mock.write_text(
+                "#!/bin/sh\n"
+                f'echo "{command} $*" >> "$MOCK_LOG"\n'
+                f'[ "$MOCK_FAILURE" != "{command}" ] || exit 23\n'
+                f"{real}\n"
             )
-            return result, log.read_text()
+            mock.chmod(0o755)
+        home = root / "home"
+        home.mkdir()
+        extra = []
+        for folder in on_path:
+            (home / folder).mkdir(parents=True)
+            extra.append(str(home / folder))
+        log = root / "calls.log"
+        log.write_text("")
+        # /usr/local/bin is not on this PATH, so the installer never writes
+        # outside the mock home.
+        result = subprocess.run(
+            ["sh", str(ROOT / "install.sh")],
+            cwd=root,
+            env={
+                "HOME": str(home),
+                "SHELL": "/bin/zsh",
+                "PATH": ":".join(
+                    [str(mock_bin), *path_first, *extra, "/usr/bin", "/bin"]
+                ),
+                "MOCK_FAILURE": failure,
+                "MOCK_LOG": str(log),
+                **(env or {}),
+            },
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        result.home = home
+        return result, log.read_text()
+
+    def test_installer_puts_tumult_in_a_user_folder_that_is_on_the_path(self):
+        # No write access to /usr/local/bin is the normal case on a managed
+        # Mac: the command must still work when the installer ends.
+        result, _ = self.run_installer("", on_path=[".cargo/bin"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name in ("tumult", "tumult-net-proxyd"):
+            self.assertTrue((result.home / ".cargo/bin" / name).is_file(), name)
+        self.assertIn(f"Installed to {result.home}/.cargo/bin", result.stdout)
+        self.assertNotIn("not on your PATH", result.stdout)
+
+    def test_installer_ends_with_the_path_line_when_no_folder_is_on_the_path(self):
+        result, _ = self.run_installer("")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        target = result.home / ".local/bin"
+        self.assertTrue((target / "tumult").is_file())
+        # The last lines, not a warning that scrolls away above the build.
+        hints = result.stdout.split("Tumult is ready!", 1)[1]
+        self.assertIn("not on your PATH", hints)
+        self.assertIn(f'export PATH="{target}:$PATH"', hints)
+        self.assertIn("~/.zshrc", hints)
+        self.assertLess(hints.index("export PATH"), hints.index("tumult discover"))
+
+    def test_installer_takes_the_folder_of_tumult_install_dir(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        chosen = Path(directory.name) / "tools"
+        result, _ = self.run_installer(
+            "", on_path=[".cargo/bin"], env={"TUMULT_INSTALL_DIR": str(chosen)}
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((chosen / "tumult").is_file())
+        self.assertFalse((result.home / ".cargo/bin/tumult").exists())
+        self.assertIn(f'export PATH="{chosen}:$PATH"', result.stdout)
+
+    def test_installer_says_when_another_tumult_comes_first_on_the_path(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        other = Path(directory.name) / "tumult"
+        other.write_text("#!/bin/sh\n")
+        other.chmod(0o755)
+        result, _ = self.run_installer(
+            "", on_path=[".cargo/bin"], path_first=[directory.name]
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        hints = result.stdout.split("Tumult is ready!", 1)[1]
+        self.assertIn(f"{other} comes first on your PATH", hints)
 
     def test_failed_build_never_installs_or_verifies_stale_binary(self):
         result, calls = self.run_installer("cargo")

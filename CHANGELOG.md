@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `install.sh` leaves a `tumult` command that works. Without write access to `/usr/local/bin` it only printed a warning above the build output, and `tumult` was not found. It now copies `tumult` and `tumult-net-proxyd` to the first folder that is on the `PATH` and writable: `/usr/local/bin`, `~/.local/bin`, `~/.cargo/bin`, `~/bin` or `/opt/homebrew/bin`. If there is none it copies to `~/.local/bin` and ends with the `export PATH` lines to run. It also says when another `tumult` comes first on the `PATH`. `TUMULT_INSTALL_DIR` chooses the folder.
+
 ## [3.0.10] - 2026-12-08
 
 This release brings DORA data exchange: Tumult reads and writes the files

@@ -9,7 +9,8 @@
 #
 # What this does:
 #   1. Clones the repo (if not already in it)
-#   2. Builds the tumult binary (requires Rust toolchain)
+#   2. Builds the tumult binary (requires Rust toolchain) and copies it to a
+#      folder on your PATH (TUMULT_INSTALL_DIR chooses the folder)
 #   3. Starts the Docker infrastructure (requires Docker)
 #   4. Extracts the SSH test key
 #   5. Runs a sample experiment to verify everything works
@@ -74,17 +75,45 @@ fi
 ok "Built: $TUMULT_BIN"
 
 # ── Install binary ─────────────────────────────────────────────
+#
+# Put `tumult` in a folder that is already on the PATH and that this user may
+# write, so the command works when this script ends. /usr/local/bin is often
+# closed to the user (a managed Mac, or no such folder on Apple silicon), so
+# the folders of the user follow. Set TUMULT_INSTALL_DIR to choose the folder.
 
-INSTALL_DIR="/usr/local/bin"
-if [ -w "$INSTALL_DIR" ]; then
-    cp "$TUMULT_BIN" "$INSTALL_DIR/$BINARY_NAME"
-    cp "$TUMULT_DIR/target/release/tumult-net-proxyd" "$INSTALL_DIR/tumult-net-proxyd"
-    ok "Installed to $INSTALL_DIR/$BINARY_NAME"
+on_path() {
+    case ":$PATH:" in
+        *":$1:"*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+INSTALL_DIR=""
+if [ -n "${TUMULT_INSTALL_DIR:-}" ]; then
+    case "$TUMULT_INSTALL_DIR" in
+        /*) INSTALL_DIR="$TUMULT_INSTALL_DIR" ;;
+        *) fail "TUMULT_INSTALL_DIR must be a full path, not '$TUMULT_INSTALL_DIR'" ;;
+    esac
 else
-    warn "Cannot write to $INSTALL_DIR — run: sudo cp $TUMULT_BIN $INSTALL_DIR/$BINARY_NAME"
-    warn "Also install target/release/tumult-net-proxyd beside tumult for TCP faults."
-    warn "Or add $TUMULT_DIR/target/release to PATH in your shell configuration, then open a new shell."
+    for dir in /usr/local/bin "$HOME/.local/bin" "${CARGO_HOME:-$HOME/.cargo}/bin" "$HOME/bin" /opt/homebrew/bin; do
+        if on_path "$dir" && [ -d "$dir" ] && [ -w "$dir" ]; then
+            INSTALL_DIR="$dir"
+            break
+        fi
+    done
+    # Nothing on the PATH is writable: install for this user, and say at the
+    # end how to put the folder on the PATH.
+    [ -n "$INSTALL_DIR" ] || INSTALL_DIR="$HOME/.local/bin"
 fi
+
+mkdir -p "$INSTALL_DIR" || fail "Cannot create $INSTALL_DIR"
+cp "$TUMULT_BIN" "$INSTALL_DIR/$BINARY_NAME" || fail "Cannot write to $INSTALL_DIR"
+cp "$TUMULT_DIR/target/release/tumult-net-proxyd" "$INSTALL_DIR/tumult-net-proxyd" \
+    || fail "Cannot write to $INSTALL_DIR"
+ok "Installed to $INSTALL_DIR/$BINARY_NAME"
+
+# What the user's shell will find when they type `tumult`.
+FOUND_BIN="$(command -v "$BINARY_NAME" 2>/dev/null || true)"
 
 # ── Start Docker infrastructure ────────────────────────────────
 
@@ -124,6 +153,22 @@ ok "========================================="
 ok "  Tumult is ready!"
 ok "========================================="
 echo ""
+if ! on_path "$INSTALL_DIR"; then
+    case "${SHELL:-}" in
+        */zsh) RC_FILE="~/.zshrc" ;;
+        */bash) RC_FILE="~/.bashrc" ;;
+        *) RC_FILE="~/.profile" ;;
+    esac
+    warn "$INSTALL_DIR is not on your PATH. Run these two lines first:"
+    echo "  echo 'export PATH=\"$INSTALL_DIR:\$PATH\"' >> $RC_FILE   # for new shells"
+    echo "  export PATH=\"$INSTALL_DIR:\$PATH\"                      # for this shell"
+    echo ""
+elif [ "$FOUND_BIN" != "$INSTALL_DIR/$BINARY_NAME" ]; then
+    warn "$FOUND_BIN comes first on your PATH, before the tumult just installed."
+    warn "Remove it, or run $INSTALL_DIR/$BINARY_NAME"
+    echo ""
+fi
+
 info "Quick start:"
 echo "  cd $TUMULT_DIR    # the examples and plugins are in the clone"
 echo "  tumult discover                              # list plugins and actions"

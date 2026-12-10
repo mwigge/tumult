@@ -34,8 +34,15 @@ cd tumult
 ```
 
 The script clones the repository into `tumult`, builds the CLI, starts the
-test targets of step 2 and runs a short check. It copies `tumult` to
-`/usr/local/bin` when it may. If it may not, it tells you what to do.
+test targets of step 2 and runs a short check. It copies `tumult` to a
+folder that is on your `PATH` and that you may write: `/usr/local/bin`, or
+else `~/.local/bin`, `~/.cargo/bin`, `~/bin` or `/opt/homebrew/bin`. So
+`tumult` works when the script ends. If no such folder is on your `PATH`, it
+copies to `~/.local/bin` and its last lines give the `export PATH` line to
+run. To choose the folder, set `TUMULT_INSTALL_DIR` to a full path.
+
+`zsh: command not found: tumult`? Run `export PATH="$HOME/.local/bin:$PATH"`,
+or run the script again and read its last lines.
 
 Or build it yourself:
 
