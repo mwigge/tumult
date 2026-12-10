@@ -255,6 +255,15 @@ an approver activates it, and everyone follows it.
 
 ![The SLOs page: each SLO with its attainment, error budget left and burn rate](../images/3.0/screenshots/slos.png)
 
+The demo of `make ui` has three SLOs of the service `api-worker` to look
+at, on 14 days of made-up requests with one bad day:
+
+| SLO | Status | What it shows |
+|---|---|---|
+| Jobs are accepted | active | Met, with about a quarter of the error budget left |
+| Jobs are accepted within 300 ms | active | Met, but the bad day spent nearly all of the budget |
+| The status of a job answers | draft | Its target is stricter than the service meets. Sign in as `bob` to activate or retire it |
+
 ### Define an SLO
 
 Open **SLOs** in the sidebar and choose **New SLO**. The page walks the
