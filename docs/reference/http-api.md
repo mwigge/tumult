@@ -95,6 +95,8 @@ The web pages that use a route are in the
 | `POST /api/schedules/{id}/delete` | operator | Delete a schedule. |
 | `GET /api/gamedays` | viewer | The GameDays, newest first. |
 | `GET /api/gamedays/{id}` | viewer | One GameDay and its plan. |
+| `GET /api/gamedays/{id}/scoreboard` | viewer | The campaigns of one GameDay, newest first. A finished campaign has its score against the bar of 0.90, its medal (`gold` from 0.90, `silver` from 0.75, `bronze` from 0.50), its change since the campaign before, whether it is the best one, the achievements it earned and its steps with their team. The answer also lists every achievement, earned or not. |
+| `GET /api/gamedays/board` | viewer | Every GameDay with its latest and its best score, and the teams of the org file ranked by points: 1 for a step that came to a verdict, 2 more when it passed, 1 more when it recovered within its target. |
 | `POST /api/gamedays/validate` | operator | Check a GameDay and its experiments, and register them. |
 | `POST /api/gamedays/{id}/runs` | operator | Start a GameDay campaign. A second campaign of the same GameDay while one runs is a 409. |
 

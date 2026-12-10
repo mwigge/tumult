@@ -391,3 +391,306 @@ async fn concurrent_campaign_launches_yield_exactly_one_winner() {
     }
     assert_eq!((accepted, conflicts), (1, 1));
 }
+
+// ---------------------------------------------------------------------------
+// /api/gamedays/{id}/scoreboard and /api/gamedays/board
+
+/// The org of the scoreboard tests: step A is of `a-team`, step B of
+/// `b-team`.
+const SCORE_ORG: &str = "
+nodes:
+  - {name: platform, kind: domain}
+  - {name: a-team, parent: platform}
+  - {name: b-team, parent: platform}
+assignments:
+  - team: a-team
+    targets: [\"campaign step A*\"]
+  - team: b-team
+    targets: [\"campaign step B*\"]
+";
+
+/// How a step of a finished campaign ended.
+#[derive(Clone, Copy)]
+enum Ended {
+    /// It passed and its target was back after 4 s.
+    Recovered,
+    /// It failed: it watched to the end and its target stayed down.
+    NotBack,
+}
+
+/// End the campaign `parent` in `state` at `ended_at_ns`, with one run and
+/// one journal per step: `steps` holds the registry id of each experiment
+/// and how it ended.
+async fn finish_campaign(
+    srv: &TestServer,
+    parent: &str,
+    state: &str,
+    ended_at_ns: i64,
+    steps: &[(String, Ended)],
+) {
+    let mut statements = vec![format!(
+        "UPDATE runs SET state = '{state}', started_at_ns = {start}, ended_at_ns = {ended_at_ns} \
+         WHERE id = '{parent}'",
+        start = ended_at_ns - 100,
+    )];
+    for (index, (registry_id, ended)) in steps.iter().enumerate() {
+        let run = format!("{parent}-step-{index}");
+        let experiment = format!("{parent}-exp-{index}");
+        let at = ended_at_ns - 90 + i64::try_from(index).unwrap();
+        let (run_state, status, mttr, recovered_at) = match ended {
+            Ended::Recovered => ("passed", "completed", "4.0", at.to_string()),
+            Ended::NotBack => ("failed", "failed", "NULL", "NULL".to_string()),
+        };
+        statements.push(format!(
+            "INSERT INTO runs (id, registry_id, state, experiment_id, queued_at_ns, \
+             started_at_ns, ended_at_ns, gameday_id) VALUES ('{run}', '{registry_id}', \
+             '{run_state}', '{experiment}', {at}, {at}, {at}, '{parent}')"
+        ));
+        statements.push(format!(
+            "INSERT INTO experiments (experiment_id, title, status, started_at_ns, ended_at_ns, \
+             duration_ms, method_step_count, rollback_count, impact_observed, mttr_s, \
+             recovered_at_ns) VALUES ('{experiment}', 'step', '{status}', {at}, {at}, 1, 1, 1, \
+             true, {mttr}, {recovered_at})"
+        ));
+        statements.push(format!(
+            "INSERT INTO activity_results (experiment_id, name, activity_type, status, \
+             started_at_ns, duration_ms, phase) VALUES ('{experiment}', 'action-1', 'action', \
+             'succeeded', {at}, 1, 'method')"
+        ));
+    }
+    exec_write(srv, move |w| {
+        for sql in &statements {
+            w.execute(sql, []).map_err(|e| format!("{sql}: {e}"))?;
+        }
+        Ok(())
+    })
+    .await;
+}
+
+/// Register the GameDay; returns its id and the registry ids of its two
+/// experiments.
+async fn registered(srv: &TestServer) -> (String, String, String) {
+    let (status, body) = validate_gameday(&srv.base, GAMEDAY, experiment_map()).await;
+    assert_eq!(status, 200, "{body}");
+    let id = |value: &Value| value.as_str().unwrap().to_string();
+    (
+        id(&body["gameday_registry_id"]),
+        id(&body["experiments"][0]["registry_id"]),
+        id(&body["experiments"][1]["registry_id"]),
+    )
+}
+
+fn close(value: &Value, want: f64) -> bool {
+    value.as_f64().is_some_and(|got| (got - want).abs() < 1e-9)
+}
+
+/// A GameDay with no campaign has an empty scoreboard with every
+/// achievement still to earn, and is on the board with no score. An
+/// unknown GameDay is a 404.
+#[tokio::test]
+async fn a_gameday_with_no_campaign_has_an_empty_scoreboard() {
+    let srv = spawn_server().await;
+    let (gameday_id, _, _) = registered(&srv).await;
+
+    let (status, body) = get(&srv.base, "/api/gamedays/reg-nope/scoreboard").await;
+    assert_eq!(status, 404, "{body}");
+
+    let (status, body) = get(&srv.base, &format!("/api/gamedays/{gameday_id}/scoreboard")).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["bar"], 0.9, "{body}");
+    assert_eq!(body["tiers"][0], json!({"tier": "gold", "from": 0.9}));
+    assert_eq!(body["campaigns"], json!([]), "{body}");
+    assert_eq!(body["best_run_id"], Value::Null, "{body}");
+    let achievements = body["achievements"].as_array().unwrap();
+    assert_eq!(achievements.len(), 8, "{body}");
+    assert!(achievements.iter().all(|a| a["earned"] == false), "{body}");
+
+    let (status, body) = get(&srv.base, "/api/gamedays/board").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["gamedays"][0]["id"], json!(gameday_id), "{body}");
+    assert_eq!(body["gamedays"][0]["name"], "smoke campaign", "{body}");
+    assert_eq!(body["gamedays"][0]["campaigns"], 0, "{body}");
+    assert_eq!(body["gamedays"][0]["latest"], Value::Null, "{body}");
+    assert_eq!(body["teams"], json!([]), "{body}");
+}
+
+/// A campaign that is not over is on the scoreboard with no score, and
+/// the board says the GameDay is active.
+#[tokio::test]
+async fn a_running_campaign_has_no_score_yet() {
+    let srv = spawn_server().await;
+    let (gameday_id, _, _) = registered(&srv).await;
+    let parent = launch(&srv.base, &gameday_id, "dev").await;
+
+    let (status, body) = get(&srv.base, &format!("/api/gamedays/{gameday_id}/scoreboard")).await;
+    assert_eq!(status, 200, "{body}");
+    let campaign = &body["campaigns"][0];
+    assert_eq!(campaign["run_id"], json!(parent), "{body}");
+    assert_eq!(campaign["state"], "queued", "{body}");
+    assert_eq!(campaign["score"], Value::Null, "{body}");
+    assert_eq!(campaign["tier"], Value::Null, "{body}");
+    assert_eq!(campaign["steps"], json!([]), "{body}");
+
+    let (_, board) = get(&srv.base, "/api/gamedays/board").await;
+    assert_eq!(board["gamedays"][0]["active"], true, "{board}");
+    assert_eq!(board["gamedays"][0]["campaigns"], 0, "{board}");
+}
+
+/// Two finished campaigns: the first has a step that fails and scores
+/// bronze, the second passes every step and scores gold. The scoreboard
+/// gives each its score, medal, change and achievements, newest first, and
+/// the board ranks the teams of the org file by their points.
+#[tokio::test]
+async fn finished_campaigns_have_score_medal_change_and_team_points() {
+    let srv = spawn_server_with_org(SCORE_ORG).await;
+    let (gameday_id, reg_a, reg_b) = registered(&srv).await;
+    let now = now_ns();
+
+    let first = launch(&srv.base, &gameday_id, "dev").await;
+    finish_campaign(
+        &srv,
+        &first,
+        "failed",
+        now - 2_000,
+        &[
+            (reg_a.clone(), Ended::Recovered),
+            (reg_b.clone(), Ended::NotBack),
+        ],
+    )
+    .await;
+    let second = launch(&srv.base, &gameday_id, "dev").await;
+    finish_campaign(
+        &srv,
+        &second,
+        "passed",
+        now - 1_000,
+        &[(reg_a, Ended::Recovered), (reg_b, Ended::Recovered)],
+    )
+    .await;
+
+    let (status, body) = get(&srv.base, &format!("/api/gamedays/{gameday_id}/scoreboard")).await;
+    assert_eq!(status, 200, "{body}");
+    let campaigns = body["campaigns"].as_array().unwrap();
+    assert_eq!(campaigns.len(), 2, "{body}");
+
+    // Newest first: every step passed and recovered in time.
+    let gold = &campaigns[0];
+    assert_eq!(gold["run_id"], json!(second), "{body}");
+    assert!(close(&gold["score"]["overall"], 1.0), "{body}");
+    assert_eq!(gold["tier"], "gold", "{body}");
+    assert!(close(&gold["to_bar"], 0.0), "{body}");
+    assert!(close(&gold["delta"], 0.275), "{body}");
+    assert_eq!(gold["best"], true, "{body}");
+    assert_eq!(
+        gold["earned"],
+        json!([
+            "clean-sweep",
+            "back-in-time",
+            "over-the-bar",
+            "comeback",
+            "personal-best"
+        ]),
+        "{body}"
+    );
+
+    // Half passed, half recovered, no load declared, the one mapped
+    // article covered: 0.30 x 0.5 + 0.25 x 0.5 + 0.25 + 0.20.
+    let bronze = &campaigns[1];
+    assert_eq!(bronze["run_id"], json!(first), "{body}");
+    assert_eq!(bronze["score"]["pass_rate"], 0.5, "{body}");
+    assert_eq!(bronze["score"]["recovery_compliance"], 0.5, "{body}");
+    assert!(close(&bronze["score"]["overall"], 0.725), "{body}");
+    assert_eq!(bronze["tier"], "bronze", "{body}");
+    assert!(close(&bronze["to_bar"], 0.175), "{body}");
+    assert_eq!(bronze["delta"], Value::Null, "{body}");
+    assert_eq!(bronze["best"], false, "{body}");
+    assert_eq!(
+        bronze["earned"],
+        json!(["first-gameday", "weakness-found"]),
+        "{body}"
+    );
+    let steps = bronze["steps"].as_array().unwrap();
+    assert_eq!(steps.len(), 2, "{body}");
+    assert_eq!(steps[0]["experiment"], "campaign step A", "{body}");
+    assert_eq!(steps[0]["verdict"], "pass", "{body}");
+    assert_eq!(steps[0]["recovery"], "within", "{body}");
+    assert_eq!(steps[0]["recovery_s"], 4.0, "{body}");
+    assert_eq!(steps[0]["target_s"], 30.0, "{body}");
+    assert_eq!(steps[0]["team"], "a-team", "{body}");
+    assert_eq!(steps[1]["verdict"], "fail", "{body}");
+    assert_eq!(steps[1]["recovery"], "not_back", "{body}");
+    assert_eq!(steps[1]["team"], "b-team", "{body}");
+
+    assert_eq!(body["best_run_id"], json!(second), "{body}");
+    let first_gameday = &body["achievements"][0];
+    assert_eq!(first_gameday["id"], "first-gameday", "{body}");
+    assert_eq!(first_gameday["earned"], true, "{body}");
+    assert_eq!(first_gameday["first_run_id"], json!(first), "{body}");
+    assert_eq!(first_gameday["first_at_ns"], json!(now - 2_000), "{body}");
+    let regular = &body["achievements"][7];
+    assert_eq!(regular["id"], "regular", "{body}");
+    assert_eq!(regular["earned"], false, "{body}");
+
+    let (status, board) = get(&srv.base, "/api/gamedays/board").await;
+    assert_eq!(status, 200, "{board}");
+    let day = &board["gamedays"][0];
+    assert_eq!(day["campaigns"], 2, "{board}");
+    assert_eq!(day["active"], false, "{board}");
+    assert_eq!(day["latest"]["run_id"], json!(second), "{board}");
+    assert_eq!(day["latest"]["tier"], "gold", "{board}");
+    assert_eq!(day["best"]["run_id"], json!(second), "{board}");
+    assert!(close(&day["delta"], 0.275), "{board}");
+    assert_eq!(day["achievements"], 7, "{board}");
+    assert_eq!(day["achievements_total"], 8, "{board}");
+    assert_eq!(
+        board["points"],
+        json!({"played": 1, "passed": 2, "recovered_in_time": 1}),
+        "{board}"
+    );
+    // a-team: two steps passed and recovered in time, 2 x (1 + 2 + 1).
+    // b-team: one failed step (1) and one that passed and recovered (4).
+    assert_eq!(
+        board["teams"],
+        json!([
+            {"rank": 1, "team": "a-team", "gamedays": 1, "steps": 2, "passed": 2,
+             "failed": 0, "recovered_in_time": 2, "points": 8},
+            {"rank": 2, "team": "b-team", "gamedays": 1, "steps": 2, "passed": 1,
+             "failed": 1, "recovered_in_time": 1, "points": 5},
+        ]),
+        "{board}"
+    );
+}
+
+/// A principal scoped to another environment sees no campaign of `dev`:
+/// not on the scoreboard, and not as points on the board.
+#[tokio::test]
+async fn the_scores_follow_the_environment_scope() {
+    let srv = spawn_server_with_org(SCORE_ORG).await;
+    let (gameday_id, reg_a, reg_b) = registered(&srv).await;
+    let parent = launch(&srv.base, &gameday_id, "dev").await;
+    finish_campaign(
+        &srv,
+        &parent,
+        "passed",
+        now_ns() - 1_000,
+        &[(reg_a, Ended::Recovered), (reg_b, Ended::Recovered)],
+    )
+    .await;
+    let dev = add_scoped_token(&srv, "dev-viewer", "viewer", &["dev"]).await;
+    let prod = add_scoped_token(&srv, "prod-viewer", "viewer", &["prod"]).await;
+    let scoreboard = format!("/api/gamedays/{gameday_id}/scoreboard");
+
+    let (status, body) = get_auth(&srv.base, &scoreboard, &dev).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["campaigns"][0]["tier"], "gold", "{body}");
+    let (_, board) = get_auth(&srv.base, "/api/gamedays/board", &dev).await;
+    assert_eq!(board["teams"][0]["points"], 4, "{board}");
+
+    let (status, body) = get_auth(&srv.base, &scoreboard, &prod).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["campaigns"], json!([]), "{body}");
+    let (status, board) = get_auth(&srv.base, "/api/gamedays/board", &prod).await;
+    assert_eq!(status, 200, "{board}");
+    assert_eq!(board["gamedays"][0]["latest"], Value::Null, "{board}");
+    assert_eq!(board["teams"], json!([]), "{board}");
+}

@@ -296,11 +296,97 @@ pub async fn start_campaign(
     ))
 }
 
+/// The registered GameDay `row` as its plan.
+fn plan_of(row: &Value) -> Result<tumult_core::types::GameDay, String> {
+    let envelope: Value = serde_json::from_str(row["definition_toon"].as_str().unwrap_or("{}"))
+        .map_err(|e| e.to_string())?;
+    toon_format::decode_default(envelope["toon"].as_str().unwrap_or_default())
+        .map_err(|e| format!("stored gameday failed to re-parse: {e}"))
+}
+
+/// The campaigns of `rows` that `principal` may see: every one for a
+/// principal with no environment scope, else those of its environments.
+fn visible(principal: &Principal, rows: &[Value]) -> Vec<crate::gameday_score::Campaign> {
+    crate::gameday_score::campaigns(rows)
+        .into_iter()
+        .filter(|campaign| principal.env_allowed(campaign.env.as_deref().unwrap_or("dev")))
+        .collect()
+}
+
+/// `GET /api/gamedays/{id}/scoreboard`: the campaigns of one GameDay,
+/// newest first, each finished one with its score against the bar of
+/// 0.90, its medal, its change since the campaign before and the
+/// achievements it earned; and every achievement of the GameDay. The score
+/// is computed from the runs of the campaign by the rules of
+/// `tumult gameday run` (see [`crate::gameday_score`]).
+pub async fn scoreboard(
+    State(state): State<ApiState>,
+    Extension(principal): Extension<Principal>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let row = gameday_or_404(&state, &id).await?;
+    let gameday = plan_of(&row).map_err(internal)?;
+    let rows = with_reader(&state.db_path, move |reader| {
+        reader
+            .query_json_rows_bound(crate::gameday_score::CAMPAIGN_STEPS, &[id.as_str()])
+            .map_err(|e| e.to_string())
+    })
+    .await?;
+    let campaigns = visible(&principal, &rows);
+    Ok(Json(crate::gameday_score::scoreboard(
+        &gameday,
+        &campaigns,
+        &state.org(),
+    )))
+}
+
+/// `GET /api/gamedays/board`: every GameDay with its latest and its best
+/// score, and the teams of the org file ranked by the points their
+/// experiments earned in finished campaigns: 1 for a step that came to a
+/// verdict, 2 more when it passed, 1 more when it recovered within its
+/// target.
+pub async fn board(
+    State(state): State<ApiState>,
+    Extension(principal): Extension<Principal>,
+) -> Result<Json<Value>, ApiError> {
+    let (days, rows) = with_reader(&state.db_path, |reader| {
+        let days = reader
+            .query_json_rows(GAMEDAY_PLANS)
+            .map_err(|e| e.to_string())?;
+        let rows = reader
+            .query_json_rows(crate::gameday_score::ALL_CAMPAIGN_STEPS)
+            .map_err(|e| e.to_string())?;
+        Ok((days, rows))
+    })
+    .await?;
+    let gamedays: Vec<(String, String, tumult_core::types::GameDay)> = days
+        .iter()
+        .filter_map(|row| {
+            let plan = plan_of(row).ok()?;
+            Some((
+                row["id"].as_str()?.to_string(),
+                row["name"].as_str().unwrap_or_default().to_string(),
+                plan,
+            ))
+        })
+        .collect();
+    let campaigns = visible(&principal, &rows);
+    Ok(Json(crate::gameday_score::board(
+        &gamedays,
+        &campaigns,
+        &state.org(),
+    )))
+}
+
+/// Every GameDay with its definition, newest first.
+const GAMEDAY_PLANS: &str = "SELECT id, name, definition_toon FROM run_registry \
+    WHERE kind = 'gameday' ORDER BY registered_at_ns DESC LIMIT 500";
+
 /// The gameday definition with the id `?`.
 const GAMEDAY: &str = "SELECT * FROM run_registry WHERE id = ? AND kind = 'gameday'";
 
 /// The statements of the gamedays, for the SQL corpus.
 #[cfg(test)]
 pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
-    tumult_test_utils::sql_statements![GAMEDAY]
+    tumult_test_utils::sql_statements![GAMEDAY, GAMEDAY_PLANS]
 }

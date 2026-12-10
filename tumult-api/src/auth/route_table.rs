@@ -96,7 +96,9 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("GET", "/api/schedules", Role::Viewer),
     ("GET", "/api/events", Role::Viewer),
     ("GET", "/api/gamedays", Role::Viewer),
+    ("GET", "/api/gamedays/board", Role::Viewer),
     ("GET", "/api/gamedays/{id}", Role::Viewer),
+    ("GET", "/api/gamedays/{id}/scoreboard", Role::Viewer),
     ("GET", "/api/lake/status", Role::Viewer),
     ("GET", "/api/reports", Role::Viewer),
     ("GET", "/api/reports/v2", Role::Viewer),
@@ -243,6 +245,11 @@ mod tests {
             Role::Operator
         );
         assert_eq!(required_role("GET", "/api/gamedays/x"), Role::Viewer);
+        assert_eq!(required_role("GET", "/api/gamedays/board"), Role::Viewer);
+        assert_eq!(
+            required_role("GET", "/api/gamedays/x/scoreboard"),
+            Role::Viewer
+        );
         assert_eq!(required_role("GET", "/api/risks"), Role::Viewer);
         assert_eq!(required_role("GET", "/api/posture"), Role::Viewer);
         assert_eq!(required_role("GET", "/api/otel/conformance"), Role::Viewer);
