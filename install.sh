@@ -212,7 +212,7 @@ echo ""
 if [ "$UI_UP" -eq 1 ]; then
     sh "$TUMULT_DIR/scripts/ui-up.sh" --hints | sed '1{/^$/d;}'
 else
-    info "Web UI (Krönika), with demo data, at http://localhost:14318/ once started:"
+    info "Web UI (Krönika), with demo data:"
     echo "  make ui                                      # build and start it; it prints the password and what to try"
 fi
 echo ""

@@ -18,7 +18,7 @@ set -eu
 cd "$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
 
 ENV_FILE=.env
-COMPOSE="docker compose -f docker/docker-compose.kronika.yml"
+COMPOSE="docker compose --env-file .env -f docker/docker-compose.kronika.yml"
 
 MODE="${1:-all}"
 case "$MODE" in
@@ -54,6 +54,22 @@ set_if_empty KRONIKA_BOOTSTRAP_ADMIN_PASSWORD "$(secret)"
 set_if_empty KRONIKA_BOOTSTRAP_TOKEN "kro_demo_seed_$(secret)"
 set_if_empty KRONIKA_INGEST_TOKEN "kro_demo_ingest_$(secret)"
 
+# The collector of the observability bundle and of the demo publishes 14317
+# and 14318 too, and answers "404 page not found" where the UI should be.
+# When another container holds the port, the UI takes 24317 and 24318, and
+# .env keeps that choice for the next start.
+if [ -z "${KRONIKA_HOST_HTTP_PORT:-}" ] && [ -z "$(value KRONIKA_HOST_HTTP_PORT)" ]; then
+    holder="$(docker ps --filter publish=14318 --format '{{.Names}}' 2>/dev/null | head -1)"
+    case "$holder" in
+        ""|"${KRONIKA_NAME_PREFIX:-tumult-kronika}-tumultd") ;;
+        *)
+            echo "Port 14318 is taken by the container '$holder'. The web UI takes port 24318."
+            set_if_empty KRONIKA_HOST_HTTP_PORT 24318
+            set_if_empty KRONIKA_HOST_GRPC_PORT 24317
+            ;;
+    esac
+fi
+
 echo "Building and starting the web UI. The first build takes some minutes."
 $COMPOSE up -d --build
 
@@ -61,7 +77,8 @@ fi
 
 [ "$MODE" != "--start-only" ] || exit 0
 
-PORT="${KRONIKA_HOST_HTTP_PORT:-14318}"
+PORT="${KRONIKA_HOST_HTTP_PORT:-$(value KRONIKA_HOST_HTTP_PORT)}"
+PORT="${PORT:-14318}"
 cat <<HINTS
 
 Krönika, the web UI of Tumult:  http://localhost:$PORT/

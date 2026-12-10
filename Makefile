@@ -116,7 +116,7 @@ ui:
 	@sh scripts/ui-up.sh
 
 ui-down:
-	docker compose -f docker/docker-compose.kronika.yml down
+	docker compose --env-file .env -f docker/docker-compose.kronika.yml down
 
 # UI table-stakes smoke: needs a running tumultd (see the header of
 # scripts/ui-table-stakes-check.sh for the dev-daemon one-liner).

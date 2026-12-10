@@ -531,7 +531,7 @@ class DistributionTests(unittest.TestCase):
         hints = result.stdout.split("Tumult is ready!", 1)[1]
         self.assertIn(f"{other} comes first on your PATH", hints)
 
-    UI_UP = "docker compose -f docker/docker-compose.kronika.yml up -d --build"
+    UI_UP = "docker compose --env-file .env -f docker/docker-compose.kronika.yml up -d --build"
 
     def test_installer_starts_the_web_ui_and_ends_with_its_address(self):
         result, calls = self.run_installer("", on_path=[".cargo/bin"])
@@ -585,7 +585,7 @@ class DistributionTests(unittest.TestCase):
         self.assertNotIn("github.io", hints)
 
 
-def run_ui_up(env_text=None):
+def run_ui_up(env_text=None, port_holder=""):
     """Run scripts/ui-up.sh in a copy of the repository with a docker that
     only logs its calls. Returns the result, the .env text and the calls."""
     with tempfile.TemporaryDirectory() as directory:
@@ -599,7 +599,11 @@ def run_ui_up(env_text=None):
         stub = root / "bin"
         stub.mkdir()
         docker = stub / "docker"
-        docker.write_text('#!/bin/sh\necho "docker $*" >> "$STUB_LOG"\n')
+        # `docker ps` names the container that holds the port, if any.
+        docker.write_text(
+            '#!/bin/sh\necho "docker $*" >> "$STUB_LOG"\n'
+            'case "$1" in ps) [ -z "$STUB_PS" ] || echo "$STUB_PS" ;; esac\n'
+        )
         docker.chmod(0o755)
         log = root / "calls.log"
         log.write_text("")
@@ -610,6 +614,7 @@ def run_ui_up(env_text=None):
                 **os.environ,
                 "PATH": f"{stub}:{os.environ['PATH']}",
                 "STUB_LOG": str(log),
+                "STUB_PS": port_holder,
             },
             capture_output=True,
             text=True,
@@ -633,11 +638,27 @@ class WebUiLauncherTests(unittest.TestCase):
         # One line per key: the empty lines of .env.example are filled.
         self.assertEqual(len(re.findall(r"^KRONIKA_INGEST_TOKEN=", env, re.M)), 1)
         self.assertIn(
-            "docker compose -f docker/docker-compose.kronika.yml up -d --build", calls
+            "docker compose --env-file .env -f docker/docker-compose.kronika.yml up -d --build",
+            calls,
         )
         self.assertIn("http://localhost:14318/", result.stdout)
         self.assertIn(f"Password:  {password}", result.stdout)
         self.assertIn("Runs > New run", result.stdout)
+
+    def test_it_moves_to_other_ports_when_a_collector_holds_14318(self):
+        # The collector answers "404 page not found" where the UI should be.
+        result, env, _ = run_ui_up(port_holder="tumult-collector")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(env_value(env, "KRONIKA_HOST_HTTP_PORT"), "24318")
+        self.assertEqual(env_value(env, "KRONIKA_HOST_GRPC_PORT"), "24317")
+        self.assertIn("http://localhost:24318/", result.stdout)
+        self.assertNotIn("http://localhost:14318/", result.stdout)
+
+    def test_it_keeps_14318_when_the_ui_itself_holds_it(self):
+        result, env, _ = run_ui_up(port_holder="tumult-kronika-tumultd")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("KRONIKA_HOST_HTTP_PORT=", env)
+        self.assertIn("http://localhost:14318/", result.stdout)
 
     def test_it_keeps_the_values_of_an_existing_env_file(self):
         mine = "OTHER=1\nKRONIKA_BOOTSTRAP_ADMIN_PASSWORD=my-own-password\n"
