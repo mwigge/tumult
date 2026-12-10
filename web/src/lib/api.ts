@@ -16,8 +16,10 @@ import type {
     Dimensions,
     DryRunResponse,
     ExperimentDetail,
+    GameDayBoard,
     GameDayDetail,
     GameDayEntry,
+    GameDayScoreboard,
     ExperimentRow,
     ExperimentWindow,
     LogEntry,
@@ -693,6 +695,11 @@ export const api = {
     gamedays: () => get<{ count: number; gamedays: GameDayEntry[] }>('/api/gamedays'),
 
     gameday: (id: string) => get<GameDayDetail>(`/api/gamedays/${encodeURIComponent(id)}`),
+
+    gamedayBoard: () => get<GameDayBoard>('/api/gamedays/board'),
+
+    gamedayScoreboard: (id: string) =>
+        get<GameDayScoreboard>(`/api/gamedays/${encodeURIComponent(id)}/scoreboard`),
 
     validateGameday: (toon: string, experiments: Record<string, string>) =>
         send<ValidateGameDayResponse>('POST', '/api/gamedays/validate', { toon, experiments }),

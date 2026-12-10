@@ -1206,6 +1206,114 @@ export interface GameDayDetail {
     registered_by: string | null;
 }
 
+/** A medal of a GameDay campaign; gold is the bar. */
+export type Medal = 'gold' | 'silver' | 'bronze';
+
+/** The lowest overall score of each medal, best first. */
+export interface MedalTier {
+    tier: Medal;
+    from: number;
+}
+
+/** The parts of the score of a GameDay campaign, as `tumult gameday run` weighs them. */
+export interface GameDayScore {
+    overall: number;
+    pass_rate: number | null;
+    recovery_compliance: number | null;
+    load_impact_tolerance: number;
+    compliance_coverage: number;
+}
+
+/** One step of a campaign on the scoreboard. */
+export interface ScoreboardStep {
+    run_id: string;
+    experiment: string | null;
+    state: string;
+    verdict: 'pass' | 'fail' | 'no_evidence' | 'not_run';
+    recovery: 'within' | 'late' | 'not_back' | 'not_measured' | 'not_watched';
+    recovery_s: number | null;
+    target_s: number | null;
+    team: string;
+}
+
+/** One campaign on the scoreboard: a finished one has a score. */
+export interface ScoreboardCampaign {
+    run_id: string;
+    state: string;
+    queued_at_ns: number;
+    ended_at_ns: number | null;
+    env: string | null;
+    score: GameDayScore | null;
+    tier: Medal | null;
+    to_bar: number | null;
+    delta: number | null;
+    best: boolean;
+    earned: string[];
+    steps: ScoreboardStep[];
+}
+
+/** An achievement of a GameDay, and whether and when it was first earned. */
+export interface Achievement {
+    id: string;
+    title: string;
+    how: string;
+    earned: boolean;
+    times: number;
+    first_run_id: string | null;
+    first_at_ns: number | null;
+}
+
+/** `GET /api/gamedays/{id}/scoreboard`. */
+export interface GameDayScoreboard {
+    bar: number;
+    tiers: MedalTier[];
+    campaigns: ScoreboardCampaign[];
+    best_run_id: string | null;
+    achievements: Achievement[];
+}
+
+/** The score of one campaign on the board. */
+export interface BoardScore {
+    run_id: string;
+    overall: number;
+    tier: Medal | null;
+    ended_at_ns: number | null;
+}
+
+/** One GameDay on the board. */
+export interface BoardGameDay {
+    id: string;
+    name: string;
+    campaigns: number;
+    active: boolean;
+    latest: BoardScore | null;
+    best: BoardScore | null;
+    delta: number | null;
+    achievements: number;
+    achievements_total: number;
+}
+
+/** One team on the leaderboard. */
+export interface BoardTeam {
+    rank: number;
+    team: string;
+    gamedays: number;
+    steps: number;
+    passed: number;
+    failed: number;
+    recovered_in_time: number;
+    points: number;
+}
+
+/** `GET /api/gamedays/board`. */
+export interface GameDayBoard {
+    bar: number;
+    tiers: MedalTier[];
+    points: { played: number; passed: number; recovered_in_time: number };
+    gamedays: BoardGameDay[];
+    teams: BoardTeam[];
+}
+
 /** `POST /api/gamedays/validate` response. */
 export interface ValidateGameDayResponse {
     valid: boolean;

@@ -570,7 +570,23 @@ plan, so a step that waits for its turn counts too.
 
 ![One GameDay with its regulatory mapping](../images/3.0/screenshots/gameday-detail.png)
 
+GameDays are also a game for the teams that run them. The list shows the
+latest and the best score of each GameDay, the change since the campaign
+before and how many achievements it has, and a **Team leaderboard**: each
+step of a finished campaign scores for the team that owns its experiment in
+the org file, 1 point for a verdict, 2 more when it passes and 1 more when
+its target is back in time. The page of one GameDay opens on its
+**Scoreboard**: the score of the latest finished campaign against the bar of
+0.90 with its medal (gold from 0.90, silver from 0.75, bronze from 0.50),
+how far the next medal is, the change since the campaign before, whether it
+is the best yet, the four parts of the score and the team of each step.
+Below are its **Achievements**, earned or still to earn, and the
+**Campaign history** with the score, medal, change and achievements of each
+campaign. The score is the one of `tumult gameday run`, computed by the
+daemon from the runs of the campaign.
+
 - **API:** `GET /api/gamedays`, `GET /api/gamedays/{id}`,
+  `GET /api/gamedays/{id}/scoreboard`, `GET /api/gamedays/board`,
   `POST /api/gamedays/validate`, `POST /api/gamedays/{id}/runs`,
   `GET /api/runs` (with `registry_id` or `gameday_id`), `GET /api/runs/{id}`.
 

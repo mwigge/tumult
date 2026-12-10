@@ -358,7 +358,37 @@
       "border-bottom": "1px solid rgb(51, 64, 76)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"ID\"": {
+    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"LATEST SCORE\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"BEST\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"CHANGE\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"ACHIEVEMENTS\"": {
       "color": "rgb(139, 152, 165)",
       "font-size": "11px",
       "font-weight": "600",
@@ -394,15 +424,59 @@
     "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable": {
       "display": "table-row"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"smoke campaign\"": {
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"smoke campaign gd-1\"": {
       "display": "table-cell",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"smoke campaign\" > a[link].row-link \"smoke campaign\"": {
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"smoke campaign gd-1\" > a[link].row-link \"smoke campaign\"": {
       "display": "inline"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].mono \"gd-1\"": {
-      "color": "rgb(139, 152, 165)",
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"smoke campaign gd-1\" > div.mono.id": {
+      "color": "rgb(127, 140, 151)",
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"0.86 silver\"": {
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"0.86 silver\" > span.mono": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"0.86 silver\" > span.badge.warn": {
+      "color": "rgb(245, 158, 11)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "display": "inline-block",
+      "background-color": "color(srgb 0.205333 0.177804 0.117333)",
+      "border-radius": "999px",
+      "padding": "2px 8px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"0.95\"": {
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"0.95\" > span.mono": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"0.95\" > span": {
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"−0.09\"": {
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"−0.09\" > span.delta.down": {
+      "color": "rgb(251, 80, 78)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].mono \"5/8\"": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.96px",
       "display": "table-cell",
@@ -424,9 +498,10 @@
       "border-bottom": "1px solid rgb(36, 45, 54)",
       "border-left": "1px solid rgb(36, 45, 54)",
       "border-radius": "6px",
-      "padding": "16px"
+      "padding": "16px",
+      "margin": "0px 0px 16px"
     },
-    "div.shell > main[main].main > div.panel #2 > h2[heading] \"REGISTER A GAMEDAY\"": {
+    "div.shell > main[main].main > div.panel #2 > h2[heading] \"TEAM LEADERBOARD\"": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "font-weight": "600",
@@ -435,17 +510,194 @@
       "display": "block",
       "margin": "0px 0px 12px"
     },
-    "div.shell > main[main].main > div.panel #2 > form[form]": {
+    "div.shell > main[main].main > div.panel #2 > table[table].data": {
+      "display": "table"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > thead[rowgroup]": {
+      "display": "table-header-group"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > thead[rowgroup] > tr[row]": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"RANK\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"TEAM\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"POINTS\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"PASSED\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"RECOVERED IN TIME\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"GAMEDAYS\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tbody": {
+      "display": "table-row-group"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row]": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row] > td[cell].rank \"🥇\"": {
+      "font-size": "14px",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row] > td[cell] \"runtime-team\"": {
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row] > td[cell].mono.points \"15\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "font-weight": "600",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row] > td[cell].mono \"4/4\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row] > td[cell].mono \"3\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row] > td[cell].mono \"1\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row] #2": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row] #2 > td[cell].rank \"🥈\"": {
+      "font-size": "14px",
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row] #2 > td[cell] \"data-team\"": {
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row] #2 > td[cell].mono.points \"6\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "font-weight": "600",
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row] #2 > td[cell].mono \"1/2\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row] #2 > td[cell].mono \"1\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row] #2 > td[cell].mono \"1\" #2": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > p[paragraph].hint": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "12px 0px 0px"
+    },
+    "div.shell > main[main].main > div.panel #3": {
+      "display": "block",
+      "background-color": "rgb(21, 27, 33)",
+      "border-top": "1px solid rgb(36, 45, 54)",
+      "border-right": "1px solid rgb(36, 45, 54)",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "border-left": "1px solid rgb(36, 45, 54)",
+      "border-radius": "6px",
+      "padding": "16px"
+    },
+    "div.shell > main[main].main > div.panel #3 > h2[heading] \"REGISTER A GAMEDAY\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form]": {
       "display": "flex",
       "gap": "12px"
     },
-    "div.shell > main[main].main > div.panel #2 > form[form] > label[LabelText]": {
+    "div.shell > main[main].main > div.panel #3 > form[form] > label[LabelText]": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "display": "flex",
       "gap": "4px"
     },
-    "div.shell > main[main].main > div.panel #2 > form[form] > label[LabelText] > textarea[textbox] \"Campaign TOON\"": {
+    "div.shell > main[main].main > div.panel #3 > form[form] > label[LabelText] > textarea[textbox] \"Campaign TOON\"": {
       "color": "rgb(216, 222, 228)",
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "line-height": "normal",
@@ -458,13 +710,13 @@
       "border-radius": "6px",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.panel #2 > form[form] > label[LabelText] #2": {
+    "div.shell > main[main].main > div.panel #3 > form[form] > label[LabelText] #2": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "display": "flex",
       "gap": "4px"
     },
-    "div.shell > main[main].main > div.panel #2 > form[form] > label[LabelText] #2 > textarea[textbox] \"Experiment TOONs (JSON map of path → TOO…\"": {
+    "div.shell > main[main].main > div.panel #3 > form[form] > label[LabelText] #2 > textarea[textbox] \"Experiment TOONs (JSON map of path → TOO…\"": {
       "color": "rgb(216, 222, 228)",
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "line-height": "normal",
@@ -477,11 +729,11 @@
       "border-radius": "6px",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.panel #2 > form[form] > div": {
+    "div.shell > main[main].main > div.panel #3 > form[form] > div": {
       "display": "block",
       "margin": "4px 0px 0px"
     },
-    "div.shell > main[main].main > div.panel #2 > form[form] > button[button].primary \"Validate and register\"": {
+    "div.shell > main[main].main > div.panel #3 > form[form] > button[button].primary \"Validate and register\"": {
       "color": "rgb(255, 255, 255)",
       "font-family": "Arial",
       "line-height": "normal",

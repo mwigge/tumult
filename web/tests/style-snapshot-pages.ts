@@ -203,6 +203,57 @@ const gameday: GameDayDetail = {
     registered_by: null,
 };
 
+// The scores of the GameDays and the team leaderboard.
+const gamedayBoard = {
+    bar: 0.9,
+    tiers: [
+        { tier: 'gold', from: 0.9 },
+        { tier: 'silver', from: 0.75 },
+        { tier: 'bronze', from: 0.5 },
+    ],
+    points: { played: 1, passed: 2, recovered_in_time: 1 },
+    gamedays: [
+        {
+            id: 'gd-1',
+            name: 'smoke campaign',
+            campaigns: 2,
+            active: false,
+            latest: {
+                run_id: 'camp-1',
+                overall: 0.8625,
+                tier: 'silver',
+                ended_at_ns: NOW_NS - HOUR_NS,
+            },
+            best: { run_id: 'camp-0', overall: 0.95, tier: 'gold', ended_at_ns: NOW_NS - DAY_NS },
+            delta: -0.0875,
+            achievements: 5,
+            achievements_total: 8,
+        },
+    ],
+    teams: [
+        {
+            rank: 1,
+            team: 'runtime-team',
+            gamedays: 1,
+            steps: 4,
+            passed: 4,
+            failed: 0,
+            recovered_in_time: 3,
+            points: 15,
+        },
+        {
+            rank: 2,
+            team: 'data-team',
+            gamedays: 1,
+            steps: 2,
+            passed: 1,
+            failed: 1,
+            recovered_in_time: 1,
+            points: 6,
+        },
+    ],
+};
+
 const gamedays: GameDayEntry[] = [
     {
         id: 'gd-1',
@@ -561,7 +612,10 @@ export const PAGES: SnapshotPage[] = [
         name: 'gamedays',
         path: '/gamedays',
         heading: 'GameDays',
-        api: { '/api/gamedays': { count: gamedays.length, gamedays } },
+        api: {
+            '/api/gamedays': { count: gamedays.length, gamedays },
+            '/api/gamedays/board': gamedayBoard,
+        },
     },
     {
         name: 'gameday',
