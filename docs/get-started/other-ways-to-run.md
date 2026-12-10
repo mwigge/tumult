@@ -43,6 +43,10 @@ It writes the three `KRONIKA_*` values to `.env` when they are missing,
 starts the stack and prints the address, <http://localhost:14318/>, the
 password of `admin` and what to try first.
 
+`404 page not found` at <http://localhost:14318/>? That is the collector of
+`make up` or `make demo`, which holds the same port. `make ui` then takes
+port 24318 and prints that address.
+
 Or do it by hand: set the three `KRONIKA_*` values in `.env`; the file says
 how. Then sign in as `admin` with the password in
 `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`.
