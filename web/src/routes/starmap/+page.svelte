@@ -588,8 +588,11 @@
         /* The font of a button, not the mono font of the global .chip. */
         font-family: revert;
     }
+    /* A hidden kind or relation: struck through, with a dashed edge and quieter
+       text that is still 4.5:1. A lower opacity would take it under AA. */
     .chip[aria-pressed='false'] {
-        opacity: 0.45;
+        border-style: dashed;
+        color: var(--text-faint);
         text-decoration: line-through;
     }
     .chip .dot {
@@ -639,7 +642,6 @@
     }
     .ring.suppressed {
         border: var(--border-width-md) dotted var(--text-dim);
-        opacity: 0.45;
     }
     .chip .rel {
         flex: none;

@@ -29,16 +29,26 @@ REPO_URL="https://github.com/mwigge/tumult.git"
 BINARY_NAME="tumult"
 
 # ── Colors ─────────────────────────────────────────────────────
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[0;33m'
-BLUE='\033[0;34m'
-NC='\033[0m'
+# Colour is an extra: each kind of line also says what it is in words or
+# with a mark, for readers who cannot tell red from green and for output
+# with no colour. No colour is written when NO_COLOR is set
+# (https://no-color.org) or when the output is not a terminal.
+if [ -z "${NO_COLOR:-}" ] && [ -t 1 ]; then
+    RED='\033[1;31m'
+    GREEN='\033[0;32m'
+    YELLOW='\033[0;33m'
+    NC='\033[0m'
+else
+    RED=''
+    GREEN=''
+    YELLOW=''
+    NC=''
+fi
 
-info()  { printf "${BLUE}[tumult]${NC} %s\n" "$1"; }
-ok()    { printf "${GREEN}[tumult]${NC} %s\n" "$1"; }
-warn()  { printf "${YELLOW}[tumult]${NC} %s\n" "$1"; }
-fail()  { printf "${RED}[tumult]${NC} %s\n" "$1"; exit 1; }
+info()  { printf "[tumult] %s\n" "$1"; }
+ok()    { printf "${GREEN}[tumult] ✓${NC} %s\n" "$1"; }
+warn()  { printf "${YELLOW}[tumult] warning:${NC} %s\n" "$1"; }
+fail()  { printf "${RED}[tumult] error:${NC} %s\n" "$1"; exit 1; }
 
 # ── Prerequisites ──────────────────────────────────────────────
 

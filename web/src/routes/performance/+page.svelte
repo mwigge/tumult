@@ -793,8 +793,9 @@
         background: color-mix(in srgb, var(--fail) 10%, transparent);
         color: var(--text);
     }
+    /* The frame and the tint carry the red: --fail is not 4.5:1 on its own tint. */
     .alert strong {
-        color: var(--fail);
+        color: var(--text);
     }
     .empty,
     .none,

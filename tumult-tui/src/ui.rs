@@ -49,7 +49,7 @@ fn render_tabs(app: &App, f: &mut Frame, area: Rect) {
     let selected = Tab::ALL.iter().position(|t| *t == app.tab).unwrap_or(0);
     let tabs = Tabs::new(titles)
         .select(selected)
-        .style(Style::default().fg(theme::MUTED))
+        .style(theme::muted())
         .highlight_style(
             Style::default()
                 .fg(theme::ACCENT)
@@ -62,9 +62,9 @@ fn render_tabs(app: &App, f: &mut Frame, area: Rect) {
 fn render_header(app: &App, f: &mut Frame, area: Rect) {
     let live_label = if app.live { "● LIVE" } else { "‖ PAUSED" };
     let line1 = Line::from(vec![
-        Span::styled("Store ", Style::default().fg(theme::MUTED)),
+        Span::styled("Store ", theme::muted()),
         Span::raw(app.store_path.display().to_string()),
-        Span::styled("  schema v", Style::default().fg(theme::MUTED)),
+        Span::styled("  schema v", theme::muted()),
         Span::raw(app.schema_version.to_string()),
     ]);
     let line2 = Line::from(vec![
@@ -103,9 +103,9 @@ fn render_header(app: &App, f: &mut Frame, area: Rect) {
                 app.sort_key.label(),
                 if app.sort_asc { "▲" } else { "▼" }
             ),
-            Style::default().fg(theme::MUTED),
+            theme::muted(),
         ),
-        Span::styled(filter_desc, Style::default().fg(theme::MUTED)),
+        Span::styled(filter_desc, theme::muted()),
     ]);
     let mut content = vec![line1, line2, line3];
     if let Some(err) = &app.error {
@@ -153,11 +153,16 @@ fn render_experiments(app: &mut App, f: &mut Frame, area: Rect) {
         .map(|i| {
             let e = &app.experiments[*i];
             let kind = StatusKind::of_run(&e.status);
-            let mark = if app.marks.contains(&e.id) {
-                "◉"
-            } else {
-                " "
-            };
+            let is_new = app.new_ids.contains(&e.id);
+            let mark = format!(
+                "{}{}",
+                if app.marks.contains(&e.id) {
+                    "◉"
+                } else {
+                    " "
+                },
+                if is_new { theme::NEW_MARK } else { " " },
+            );
             let mut row = Row::new(vec![
                 Cell::from(logic::format_time(e.started_at_ns)),
                 Cell::from(e.title.clone()),
@@ -168,8 +173,8 @@ fn render_experiments(app: &mut App, f: &mut Frame, area: Rect) {
                 Cell::from(e.deviations.to_string()),
                 Cell::from(Span::styled(mark, Style::default().fg(theme::ACCENT))),
             ]);
-            if app.new_ids.contains(&e.id) {
-                row = row.style(Style::default().bg(theme::NEW_ROW_BG));
+            if is_new {
+                row = row.style(theme::new_row_style());
             }
             row
         })
@@ -203,7 +208,7 @@ fn render_experiments(app: &mut App, f: &mut Frame, area: Rect) {
         };
         let para = Paragraph::new(msg)
             .block(Block::default().borders(Borders::ALL).title(title))
-            .style(Style::default().fg(theme::MUTED))
+            .style(theme::muted())
             .wrap(Wrap { trim: true });
         f.render_widget(para, area);
     } else {
@@ -228,14 +233,14 @@ fn render_detail(app: &App, f: &mut Frame, area: Rect) {
     let kind = StatusKind::of_run(&exp.status);
     let meta = Paragraph::new(vec![
         Line::from(vec![
-            Span::styled("Title  ", Style::default().fg(theme::MUTED)),
+            Span::styled("Title  ", theme::muted()),
             Span::styled(
                 exp.title.clone(),
                 Style::default().add_modifier(Modifier::BOLD),
             ),
         ]),
         Line::from(vec![
-            Span::styled("Status ", Style::default().fg(theme::MUTED)),
+            Span::styled("Status ", theme::muted()),
             Span::styled(kind.label(), theme::status_style(kind)),
             Span::raw(format!(
                 "   duration {}   hypothesis met {}   steps {}   deviations {}",
@@ -246,9 +251,9 @@ fn render_detail(app: &App, f: &mut Frame, area: Rect) {
             )),
         ]),
         Line::from(vec![
-            Span::styled("Started ", Style::default().fg(theme::MUTED)),
+            Span::styled("Started ", theme::muted()),
             Span::raw(logic::format_time(exp.started_at_ns)),
-            Span::styled("   id ", Style::default().fg(theme::MUTED)),
+            Span::styled("   id ", theme::muted()),
             Span::raw(exp.id.clone()),
         ]),
     ])
@@ -267,7 +272,7 @@ fn render_detail(app: &App, f: &mut Frame, area: Rect) {
     let items: Vec<ListItem> = if app.detail_activities.is_empty() {
         vec![ListItem::new(Span::styled(
             "No activity timeline recorded for this experiment.",
-            Style::default().fg(theme::MUTED),
+            theme::muted(),
         ))]
     } else {
         app.detail_activities
@@ -290,10 +295,7 @@ fn render_detail(app: &App, f: &mut Frame, area: Rect) {
                         format!("{} ", a.name),
                         Style::default().add_modifier(Modifier::BOLD),
                     ),
-                    Span::styled(
-                        format!("({}){}", a.activity_type, phase),
-                        Style::default().fg(theme::MUTED),
-                    ),
+                    Span::styled(format!("({}){}", a.activity_type, phase), theme::muted()),
                 ]))
             })
             .collect()
@@ -425,10 +427,7 @@ fn render_analytics(app: &App, f: &mut Frame, area: Rect) {
     let succ = logic::sparkline(&logic::success_series(&chrono), 40);
     let met = logic::sparkline(&logic::hypothesis_met_series(&chrono), 40);
     let trend = Paragraph::new(vec![
-        Line::from(Span::styled(
-            "Success (oldest → newest)",
-            Style::default().fg(theme::MUTED),
-        )),
+        Line::from(Span::styled("Success (oldest → newest)", theme::muted())),
         Line::from(Span::styled(
             succ,
             Style::default().fg(theme::tone_color(Tone::Pass)),
@@ -436,7 +435,7 @@ fn render_analytics(app: &App, f: &mut Frame, area: Rect) {
         Line::from(""),
         Line::from(Span::styled(
             "Hypothesis met (oldest → newest)",
-            Style::default().fg(theme::MUTED),
+            theme::muted(),
         )),
         Line::from(Span::styled(met, Style::default().fg(theme::ACCENT))),
     ])
@@ -498,7 +497,7 @@ fn render_graph(app: &mut App, f: &mut Frame, area: Rect) {
     let neigh_items: Vec<ListItem> = if app.graph_neighbors.is_empty() {
         vec![ListItem::new(Span::styled(
             "No edges for this node (or empty for this kind).",
-            Style::default().fg(theme::MUTED),
+            theme::muted(),
         ))]
     } else {
         app.graph_neighbors
@@ -522,7 +521,7 @@ fn render_footer(f: &mut Frame, area: Rect) {
         ),
         Span::styled(
             " quit  ↑↓/jk move  ⏎ detail  s sort  / filter  f status  space mark  c compare  l live  r refresh  Tab/1-4 tabs  ? help",
-            Style::default().fg(theme::MUTED),
+            theme::muted(),
         ),
     ]));
     f.render_widget(footer, area);
@@ -557,7 +556,7 @@ fn render_help(f: &mut Frame, area: Rect) {
         Line::from(""),
         Line::from(Span::styled(
             "Reads the store read-only — safe alongside a running MCP server.",
-            Style::default().fg(theme::MUTED),
+            theme::muted(),
         )),
     ];
     let para = Paragraph::new(lines)
@@ -677,6 +676,7 @@ mod tests {
         assert!(text.contains("PASS"), "status pill: {text}");
         assert!(text.contains("FAIL"), "status pill: {text}");
         assert!(text.contains("◉"), "compare mark: {text}");
+        assert!(text.contains(" +"), "mark of a new row: {text}");
         assert!(text.contains("1 marked (c to compare)"), "title: {text}");
         assert!(text.contains("quit"), "footer: {text}");
     }
