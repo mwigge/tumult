@@ -138,6 +138,9 @@ services:
       # tumultd service) for the CLI's journal import and the manual-evidence
       # curls below.
       TUMULT_DAEMON_TOKEN: ${KRONIKA_BOOTSTRAP_TOKEN:?required}
+      # The SLO seed below sends the request history of its service to the
+      # OTLP/HTTP endpoint with curl, so it needs the token by itself.
+      KRONIKA_INGEST_TOKEN: ${KRONIKA_INGEST_TOKEN:?required}
     volumes:
       - ../demo/kronika/experiments:/experiments:ro
       # The GameDay seed below writes the demo's reviewed execution bindings
@@ -145,6 +148,8 @@ services:
       - ../demo/kronika/gamedays:/gamedays:ro
       # The demo incident the seed imports through /api/incidents/import.
       - ../demo/kronika/incidents:/incidents:ro
+      # The demo SLOs and the script that sends the requests they count.
+      - ../demo/kronika/slos:/slos:ro
       - tumult-kronika-data:/data
     command:
       - sh
@@ -223,6 +228,10 @@ services:
         # approval queue cannot release), then run one campaign that admin
         # launches and bob approves step by step. See the script header.
         sh /gamedays/seed-gameday.sh "$$API" "$$AUTH" "$$BOB_AUTH"
+        # SLOs: 14 days of made-up requests of api-worker and three SLOs on
+        # them. admin saves them and bob activates two; the third stays a
+        # draft. See the header of the script.
+        sh /slos/seed-slos.sh "$$API" "$$AUTH" "$$BOB_AUTH"
     depends_on:
       tumultd:
         condition: service_healthy
