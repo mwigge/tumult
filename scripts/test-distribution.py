@@ -531,7 +531,7 @@ class DistributionTests(unittest.TestCase):
         hints = result.stdout.split("Tumult is ready!", 1)[1]
         self.assertIn(f"{other} comes first on your PATH", hints)
 
-    UI_UP = "docker compose --env-file .env -f docker/docker-compose.kronika.yml up -d --build"
+    UI_UP = "docker compose --env-file .env -f docker/docker-compose.kronika.yml up -d --pull never"
 
     def test_installer_starts_the_web_ui_and_ends_with_its_address(self):
         result, calls = self.run_installer("", on_path=[".cargo/bin"])
@@ -637,10 +637,11 @@ class WebUiLauncherTests(unittest.TestCase):
         self.assertTrue(env_value(env, "KRONIKA_INGEST_TOKEN"))
         # One line per key: the empty lines of .env.example are filled.
         self.assertEqual(len(re.findall(r"^KRONIKA_INGEST_TOKEN=", env, re.M)), 1)
-        self.assertIn(
-            "docker compose --env-file .env -f docker/docker-compose.kronika.yml up -d --build",
-            calls,
-        )
+        # The image is built before the start, and the start pulls nothing:
+        # the seed service runs the image that the tumultd service builds.
+        compose = "docker compose --env-file .env -f docker/docker-compose.kronika.yml"
+        build = calls.index(f"{compose} build tumultd\n")
+        self.assertLess(build, calls.index(f"{compose} up -d --pull never\n"))
         self.assertIn("http://localhost:14318/", result.stdout)
         self.assertIn(f"Password:  {password}", result.stdout)
         self.assertIn("Runs > New run", result.stdout)
