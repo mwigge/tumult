@@ -1196,6 +1196,8 @@ export interface GameDayDetail {
         requirements: { id: string; description: string; evidence: string }[];
     } | null;
     scoring: { pass_threshold: number; mttr_target_s: number; recovery_required: boolean };
+    /** How the day is held; absent or `null` when the GameDay has no plan. */
+    plan?: DayPlan | null;
     experiments: {
         path: string;
         compliance_maps: string[];
@@ -1204,6 +1206,18 @@ export interface GameDayDetail {
     }[];
     registered_at_ns: number;
     registered_by: string | null;
+}
+
+/** How the day of a GameDay is held, as the GameDay keeps it. */
+export interface DayPlan {
+    /** RFC 3339 with an offset. */
+    starts_at?: string;
+    duration_min?: number;
+    location?: string;
+    aim?: Medal;
+    teams: string[];
+    roles: { role: string; who: string }[];
+    agenda: { at_min: number; title: string }[];
 }
 
 /** A medal of a GameDay campaign; gold is the bar. */
@@ -1284,6 +1298,10 @@ export interface BoardScore {
 export interface BoardGameDay {
     id: string;
     name: string;
+    /** When the planned day starts, RFC 3339, if the GameDay has a plan. */
+    starts_at?: string | null;
+    /** The medal the teams aim for. */
+    aim?: Medal | null;
     campaigns: number;
     active: boolean;
     latest: BoardScore | null;
@@ -1312,6 +1330,8 @@ export interface GameDayBoard {
     points: { played: number; passed: number; recovered_in_time: number };
     gamedays: BoardGameDay[];
     teams: BoardTeam[];
+    /** Every achievement a campaign can earn, and how. */
+    achievements?: { id: string; title: string; how: string }[];
 }
 
 /** `POST /api/gamedays/validate` response. */

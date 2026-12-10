@@ -1,0 +1,31 @@
+title: "Q1 drill: \"payments\", queue & cache"
+description: "Can checkout survive a queue outage?\nSecond line."
+tags[2]: "gameday", "payments"
+
+experiments[3]:
+  - path: "1-queue-loss-30-s.toon"
+    compliance_maps[2]: "Art. 25", "Art. 11"
+  - path: "2-cache-stampede.toon"
+    compliance_maps[0]:
+  - path: "3-queue-loss-30-s.toon"
+    compliance_maps[1]: "Art. 25"
+
+scoring:
+  pass_threshold: 0.8
+  mttr_target_s: 45.0
+  recovery_required: true
+
+plan:
+  starts_at: "2026-12-17T09:00:00+01:00"
+  duration_min: 120
+  location: "Room 4, and the drill call"
+  aim: "gold"
+  teams[2]: "runtime-team", "data-team"
+  roles[1]:
+    - role: "facilitator"
+      who: "Morgan"
+  agenda[2]:
+    - at_min: 0
+      title: "Briefing"
+    - at_min: 90
+      title: "Debrief: \"what\" failed"

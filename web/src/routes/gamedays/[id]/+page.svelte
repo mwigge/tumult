@@ -9,6 +9,7 @@
         RunRow,
     } from '#lib/types.js';
     import Badge from '#lib/components/Badge.svelte';
+    import GameDayDay from '#lib/components/GameDayDay.svelte';
     import GameDayScoreboard from '#lib/components/GameDayScoreboard.svelte';
     import StatusBadge from '#lib/components/StatusBadge.svelte';
     import PageHeader from '#lib/components/PageHeader.svelte';
@@ -152,6 +153,9 @@
         </p>
     {/if}
 
+    {#if day.plan}
+        <GameDayDay plan={day.plan} />
+    {/if}
     {#if scoreboard}
         <GameDayScoreboard board={scoreboard} />
     {/if}

@@ -694,3 +694,57 @@ async fn the_scores_follow_the_environment_scope() {
     assert_eq!(board["gamedays"][0]["latest"], Value::Null, "{board}");
     assert_eq!(board["teams"], json!([]), "{board}");
 }
+
+/// A GameDay with the plan of its day: the page and the board get it back,
+/// and a plan that does not hold is refused with what is wrong.
+#[tokio::test]
+async fn a_gameday_keeps_the_plan_of_its_day() {
+    let srv = spawn_server().await;
+    let planned = format!(
+        "{GAMEDAY}plan:\n  starts_at: \"2026-12-17T09:00:00+01:00\"\n  duration_min: 120\n  \
+         location: Room 4\n  aim: gold\n  teams[1]: db-team\n  roles[1]:\n    - role: facilitator\n      \
+         who: Morgan\n  agenda[2]:\n    - at_min: 0\n      title: Briefing\n    - at_min: 90\n      \
+         title: Debrief\n"
+    );
+    let (status, body) = validate_gameday(&srv.base, &planned, experiment_map()).await;
+    assert_eq!(status, 200, "{body}");
+    let id = body["gameday_registry_id"].as_str().unwrap().to_string();
+
+    let (status, detail) = get(&srv.base, &format!("/api/gamedays/{id}")).await;
+    assert_eq!(status, 200, "{detail}");
+    assert_eq!(
+        detail["plan"],
+        json!({
+            "starts_at": "2026-12-17T09:00:00+01:00",
+            "duration_min": 120,
+            "location": "Room 4",
+            "aim": "gold",
+            "teams": ["db-team"],
+            "roles": [{"role": "facilitator", "who": "Morgan"}],
+            "agenda": [{"at_min": 0, "title": "Briefing"}, {"at_min": 90, "title": "Debrief"}],
+        }),
+        "{detail}"
+    );
+
+    let (_, board) = get(&srv.base, "/api/gamedays/board").await;
+    assert_eq!(
+        board["gamedays"][0]["starts_at"], "2026-12-17T09:00:00+01:00",
+        "{board}"
+    );
+    assert_eq!(board["gamedays"][0]["aim"], "gold", "{board}");
+
+    // A GameDay with no plan has none.
+    let (status, body) = validate_gameday(&srv.base, GAMEDAY, experiment_map()).await;
+    assert_eq!(status, 200, "{body}");
+    let plain = body["gameday_registry_id"].as_str().unwrap();
+    let (_, detail) = get(&srv.base, &format!("/api/gamedays/{plain}")).await;
+    assert_eq!(detail["plan"], Value::Null, "{detail}");
+
+    let wrong = planned.replace("aim: gold", "aim: platinum");
+    let (status, body) = validate_gameday(&srv.base, &wrong, experiment_map()).await;
+    assert_eq!(status, 400, "{body}");
+    assert_eq!(
+        body["error"], "plan.aim: 'platinum' is not a medal; use gold, silver or bronze",
+        "{body}"
+    );
+}

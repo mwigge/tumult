@@ -11,6 +11,13 @@ export const MEDAL_ICON: Readonly<Record<Medal, string>> = {
     bronze: '🥉',
 };
 
+/** The medals of the daemon, best first, for a page that has no answer of it yet. */
+export const DEFAULT_TIERS: readonly MedalTier[] = [
+    { tier: 'gold', from: 0.9 },
+    { tier: 'silver', from: 0.75 },
+    { tier: 'bronze', from: 0.5 },
+];
+
 /** The word of a medal, or `no medal` for a score below bronze. */
 export function medalWord(tier: Medal | null): string {
     return tier ?? 'no medal';
@@ -88,4 +95,53 @@ export function rankMark(rank: number): string {
           : rank === 3
             ? MEDAL_ICON.bronze
             : `${rank}`;
+}
+
+/**
+ * When a planned day is, for a heading: the date and the time span, and how
+ * far it is, such as `Thu 17 Dec, 09:00–11:00 · in 7 days`. `now` is for
+ * tests.
+ */
+export function whenText(startsAt: string, durationMin?: number, now = Date.now()): string {
+    const start = new Date(startsAt);
+    if (Number.isNaN(start.getTime())) return startsAt;
+    const day = start.toLocaleDateString(undefined, {
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
+        year: start.getFullYear() === new Date(now).getFullYear() ? undefined : 'numeric',
+    });
+    const time = (d: Date) =>
+        d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    const span = durationMin
+        ? `${time(start)}–${time(new Date(start.getTime() + durationMin * 60_000))}`
+        : time(start);
+    return `${day}, ${span} · ${untilText(start.getTime(), durationMin, now)}`;
+}
+
+/** How far a day is: `in 3 days`, `in 2 h`, `today, on now`, or `was 5 days ago`. */
+export function untilText(startMs: number, durationMin = 0, now = Date.now()): string {
+    const ahead = startMs - now;
+    const endMs = startMs + durationMin * 60_000;
+    if (ahead <= 0 && now < endMs) return 'on now';
+    const abs = Math.abs(ahead);
+    const hours = Math.round(abs / 3_600_000);
+    const days = Math.round(abs / 86_400_000);
+    const amount =
+        abs < 3_600_000
+            ? `${Math.max(1, Math.round(abs / 60_000))} min`
+            : abs < 36 * 3_600_000
+              ? `${hours} h`
+              : `${days} days`;
+    return ahead > 0 ? `in ${amount}` : `was ${amount} ago`;
+}
+
+/** The clock time of an agenda item, `at_min` minutes after the start. */
+export function agendaTime(startsAt: string | undefined, atMin: number): string {
+    const start = startsAt ? new Date(startsAt) : null;
+    if (!start || Number.isNaN(start.getTime())) return `+${atMin} min`;
+    return new Date(start.getTime() + atMin * 60_000).toLocaleTimeString(undefined, {
+        hour: '2-digit',
+        minute: '2-digit',
+    });
 }

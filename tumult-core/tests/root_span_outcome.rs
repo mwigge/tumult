@@ -637,6 +637,7 @@ fn a_game_day_whose_load_did_not_start_says_why_on_its_span_and_runs_nothing() {
             compliance_maps: vec![],
         }],
         scoring: ScoringConfig::default(),
+        plan: None,
     };
     let executor: Arc<dyn ActivityExecutor> = Arc::new(Target::answers("ok", "ok"));
 

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+    agendaTime,
     fmtScore,
+    untilText,
     goalText,
     medalWord,
     nextMedal,
@@ -60,5 +62,20 @@ describe('the GameDay scoreboard words', () => {
             ['Held under load', '25%', '100%'],
             ['Compliance covered', '20%', '50%'],
         ]);
+    });
+});
+
+describe('when a planned day is', () => {
+    const start = Date.parse('2026-12-17T09:00:00+01:00');
+    it('says how far it is', () => {
+        expect(untilText(start, 120, start - 7 * 86_400_000)).toBe('in 7 days');
+        expect(untilText(start, 120, start - 2 * 3_600_000)).toBe('in 2 h');
+        expect(untilText(start, 120, start - 20 * 60_000)).toBe('in 20 min');
+        expect(untilText(start, 120, start + 30 * 60_000)).toBe('on now');
+        expect(untilText(start, 120, start + 5 * 86_400_000)).toBe('was 5 days ago');
+    });
+
+    it('gives an agenda item without a start as minutes from the start', () => {
+        expect(agendaTime(undefined, 90)).toBe('+90 min');
     });
 });

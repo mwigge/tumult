@@ -58,6 +58,9 @@ pub async fn validate(
     }
     tumult_core::engine::validate_gameday_requirements(&gameday)
         .map_err(|e| bad_request(e.to_string()))?;
+    if let Some(plan) = &gameday.plan {
+        plan.check().map_err(bad_request)?;
+    }
     // Every referenced path must come with its TOON; validate each through
     // the normal run pipeline, with the SLOs its objectives name, before
     // anything is registered.
@@ -199,6 +202,7 @@ pub async fn detail(
         "tags": gameday.tags,
         "regulatory": gameday.regulatory,
         "scoring": gameday.scoring,
+        "plan": gameday.plan,
         "experiments": experiments,
         "registered_at_ns": row["registered_at_ns"],
         "registered_by": row["registered_by"],

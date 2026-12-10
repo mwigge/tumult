@@ -615,6 +615,25 @@ export const PAGES: SnapshotPage[] = [
         api: {
             '/api/gamedays': { count: gamedays.length, gamedays },
             '/api/gamedays/board': gamedayBoard,
+            '/api/registry': {
+                count: 2,
+                definitions: [
+                    {
+                        id: 'reg-a',
+                        name: 'api-worker freeze',
+                        content_hash: 'a',
+                        registered_at_ns: NOW_NS - DAY_NS,
+                        registered_by: 'operator',
+                    },
+                    {
+                        id: 'reg-b',
+                        name: 'message-queue loss',
+                        content_hash: 'b',
+                        registered_at_ns: NOW_NS - DAY_NS,
+                        registered_by: 'operator',
+                    },
+                ],
+            },
         },
     },
     {

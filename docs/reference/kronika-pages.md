@@ -570,6 +570,19 @@ plan, so a step that waits for its turn counts too.
 
 ![One GameDay with its regulatory mapping](../images/3.0/screenshots/gameday-detail.png)
 
+Operators plan a GameDay with **Plan a GameDay** on the list, in five
+steps: the day and its goal; the registered experiments to play, in order,
+with the requirements each covers; the targets (pass threshold, recovery
+target, whether every step must show a recovery); the medals and
+achievements there are to win; and the frame of the day: when it starts,
+how long it lasts, where, the medal to aim for, the teams, the roles and the
+agenda. The form writes the GameDay, with the frame as its `plan`, and shows
+it as TOON; **Paste TOON instead** takes a GameDay as text. A **Run sheet
+for the day** below says what to do before, on and after the day. The page
+of a GameDay with a plan opens on **The day**: when, how far off, where,
+the aim, the teams, the roles and the agenda in clock time. The list says
+when the next day of each GameDay is.
+
 GameDays are also a game for the teams that run them. The list shows the
 latest and the best score of each GameDay, the change since the campaign
 before and how many achievements it has, and a **Team leaderboard**: each

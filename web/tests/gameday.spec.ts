@@ -373,3 +373,127 @@ test('the GameDays list shows each score and the team leaderboard', async ({ pag
     await expect(board.locator('tbody tr').nth(1)).toContainText('🥈');
     await expect(page.getByText('A step that comes to a verdict scores 1')).toBeVisible();
 });
+
+// Planning a GameDay: the form writes the GameDay with its targets and the
+// plan of its day, and registers it with the TOON of each experiment.
+
+test('the planner registers the GameDay with its targets and the plan of its day', async ({
+    page,
+}) => {
+    let registered: { toon: string; experiments: Record<string, string> } | null = null;
+    await page.route('**/api/**', async (route) => {
+        const path = new URL(route.request().url()).pathname;
+        let body: unknown = {};
+        if (path === '/api/me') body = me;
+        else if (path === '/api/gamedays') body = { count: 0, gamedays: [] };
+        else if (path === '/api/registry')
+            body = {
+                count: 2,
+                definitions: [
+                    {
+                        id: 'reg-a',
+                        name: 'queue loss',
+                        content_hash: 'a',
+                        registered_at_ns: 1,
+                        registered_by: null,
+                    },
+                    {
+                        id: 'reg-b',
+                        name: 'cache stampede',
+                        content_hash: 'b',
+                        registered_at_ns: 1,
+                        registered_by: null,
+                    },
+                ],
+            };
+        else if (path.startsWith('/api/registry/'))
+            body = { definition: { id: path.split('/').pop(), definition_toon: `title: ${path}` } };
+        else if (path === '/api/gamedays/validate') {
+            registered = route.request().postDataJSON();
+            body = { valid: true, gameday_registry_id: 'gd-new', experiments: [] };
+        } else if (path === '/api/gamedays/gd-new') body = { ...day, id: 'gd-new' };
+        await route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
+    });
+    await page.goto('/gamedays');
+
+    const submit = page.getByRole('button', { name: 'Register the GameDay' });
+    await expect(submit).toBeDisabled();
+    await expect(page.getByText('Pick at least one experiment.')).toBeVisible();
+    await expect(page.getByTestId('plan-medals')).toContainText('gold from 0.90');
+    await expect(page.getByTestId('run-sheet')).toContainText('Before the day');
+
+    await page.getByLabel('Title').fill('Q1 drill');
+    await page.getByLabel('Goal of the day').fill('Can checkout take orders?');
+    await page.getByRole('combobox', { name: 'Experiment', exact: true }).selectOption('reg-b');
+    await page.getByRole('button', { name: 'Add step' }).click();
+    await page.getByRole('combobox', { name: 'Experiment', exact: true }).selectOption('reg-a');
+    await page.getByRole('button', { name: 'Add step' }).click();
+    await page.getByRole('button', { name: 'Move queue loss up' }).click();
+    await page.getByLabel('Pass threshold (share of steps that must pass)').fill('0.8');
+    await page.getByLabel('Starts').fill('2026-12-17T09:00');
+    await page.getByLabel('Where').fill('Room 4');
+    await page.getByRole('combobox', { name: 'Medal to aim for' }).selectOption('silver');
+    await page.getByLabel('Teams that play, comma separated').fill('runtime-team, data-team');
+    await page.getByLabel('Who is facilitator').fill('Morgan');
+
+    await expect(page.getByTestId('plan-toon')).toContainText('aim: "silver"', {
+        useInnerText: false,
+    });
+    await submit.click();
+    await expect(page).toHaveURL(/\/gamedays\/gd-new$/);
+
+    expect(registered).not.toBeNull();
+    const sent = registered as unknown as { toon: string; experiments: Record<string, string> };
+    expect(Object.keys(sent.experiments)).toEqual(['1-queue-loss.toon', '2-cache-stampede.toon']);
+    expect(sent.experiments['1-queue-loss.toon']).toBe('title: /api/registry/reg-a');
+    expect(sent.toon).toContain('title: "Q1 drill"');
+    expect(sent.toon).toContain('  - path: "1-queue-loss.toon"');
+    expect(sent.toon).toContain('  pass_threshold: 0.8');
+    expect(sent.toon).toMatch(/starts_at: "2026-12-17T09:00:00[+-]\d\d:\d\d"/);
+    expect(sent.toon).toContain('  duration_min: 120');
+    expect(sent.toon).toContain('  location: "Room 4"');
+    expect(sent.toon).toContain('  teams[2]: "runtime-team", "data-team"');
+    // Only the role with someone in it.
+    expect(sent.toon).toContain('  roles[1]:\n    - role: "facilitator"\n      who: "Morgan"');
+    expect(sent.toon).toContain('  agenda[4]:');
+});
+
+test('the GameDay page shows the plan of its day', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-10T12:00:00+01:00'));
+    await page.route('**/api/**', async (route) => {
+        const path = new URL(route.request().url()).pathname;
+        const body =
+            path === '/api/me'
+                ? me
+                : path === '/api/gamedays/gd-1'
+                  ? {
+                        ...day,
+                        plan: {
+                            starts_at: '2026-12-17T09:00:00+01:00',
+                            duration_min: 120,
+                            location: 'Room 4',
+                            aim: 'gold',
+                            teams: ['runtime-team', 'data-team'],
+                            roles: [{ role: 'facilitator', who: 'Morgan' }],
+                            agenda: [
+                                { at_min: 0, title: 'Briefing' },
+                                { at_min: 100, title: 'Debrief' },
+                            ],
+                        },
+                    }
+                  : path === '/api/runs'
+                    ? { count: 0, runs: [] }
+                    : {};
+        await route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
+    });
+    await page.goto('/gamedays/gd-1');
+
+    const plan = page.getByTestId('gameday-day');
+    await expect(plan).toContainText('in 7 days');
+    await expect(plan).toContainText('Room 4');
+    await expect(plan).toContainText('gold');
+    await expect(plan).toContainText('runtime-team vs data-team');
+    await expect(plan).toContainText('facilitator Morgan');
+    await expect(plan.getByRole('list', { name: 'Agenda' }).getByRole('listitem')).toHaveCount(2);
+    await expect(plan).toContainText('Debrief');
+});

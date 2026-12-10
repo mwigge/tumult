@@ -565,9 +565,12 @@ pub(crate) fn board(
             .iter()
             .flat_map(|s| s.earned.iter().copied())
             .collect();
+        let plan = gameday.plan.as_ref();
         days.push(json!({
             "id": id,
             "name": name,
+            "starts_at": plan.and_then(|p| p.starts_at.as_deref()),
+            "aim": plan.and_then(|p| p.aim.as_deref()),
             "campaigns": scored.len(),
             "active": own.iter().any(|c| !c.finished()),
             "latest": scored.last().map(summary),
@@ -611,6 +614,10 @@ pub(crate) fn board(
         },
         "gamedays": days,
         "teams": teams,
+        "achievements": ACHIEVEMENTS
+            .iter()
+            .map(|(id, title, how)| json!({"id": id, "title": title, "how": how}))
+            .collect::<Vec<Value>>(),
     })
 }
 
@@ -708,6 +715,41 @@ scoring:
 
     fn close(a: f64, b: f64) -> bool {
         (a - b).abs() < 1e-9
+    }
+
+    /// The GameDay that the planning form of Krönika writes
+    /// (`web/src/lib/gameday-plan.ts`, whose test writes the same text):
+    /// the daemon reads it as it was meant.
+    #[test]
+    fn the_gameday_of_the_planning_form_decodes() {
+        let text = include_str!("../../web/src/lib/gameday-plan.fixture.toon");
+        let plan: GameDay = toon_format::decode_default(text).expect("the form's GameDay");
+        assert_eq!(plan.title, "Q1 drill: \"payments\", queue & cache");
+        assert_eq!(
+            plan.description.as_deref(),
+            Some("Can checkout survive a queue outage?\nSecond line.")
+        );
+        assert_eq!(plan.tags, ["gameday", "payments"]);
+        assert_eq!(plan.experiments.len(), 3);
+        assert_eq!(
+            plan.experiments[0].path,
+            std::path::PathBuf::from("1-queue-loss-30-s.toon")
+        );
+        assert_eq!(plan.experiments[0].compliance_maps, ["Art. 25", "Art. 11"]);
+        assert!(plan.experiments[1].compliance_maps.is_empty());
+        assert!(close(plan.scoring.pass_threshold, 0.8));
+        assert!(close(plan.scoring.mttr_target_s, 45.0));
+        assert!(plan.scoring.recovery_required);
+        let day = plan.plan.expect("the plan of the day");
+        assert_eq!(day.check(), Ok(()));
+        assert_eq!(day.starts_at.as_deref(), Some("2026-12-17T09:00:00+01:00"));
+        assert_eq!(day.duration_min, Some(120));
+        assert_eq!(day.location.as_deref(), Some("Room 4, and the drill call"));
+        assert_eq!(day.aim.as_deref(), Some("gold"));
+        assert_eq!(day.teams, ["runtime-team", "data-team"]);
+        assert_eq!(day.roles.len(), 1);
+        assert_eq!(day.roles[0].who, "Morgan");
+        assert_eq!(day.agenda[1].title, "Debrief: \"what\" failed");
     }
 
     #[test]
@@ -861,6 +903,11 @@ scoring:
         assert_eq!(day["campaigns"], 1);
         assert_eq!(day["latest"]["tier"], "silver");
         assert_eq!(day["achievements"], 2);
+        assert_eq!(
+            board["achievements"].as_array().map(Vec::len),
+            Some(ACHIEVEMENTS.len())
+        );
+        assert_eq!(board["achievements"][2]["title"], "Clean sweep");
 
         let teams = board["teams"].as_array().unwrap();
         // runtime-team: two steps passed and recovered in time: 2 x (1+2+1).

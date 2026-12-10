@@ -676,9 +676,10 @@
       "border-bottom": "1px solid rgb(36, 45, 54)",
       "border-left": "1px solid rgb(36, 45, 54)",
       "border-radius": "6px",
-      "padding": "16px"
+      "padding": "16px",
+      "margin": "0px 0px 16px"
     },
-    "div.shell > main[main].main > div.panel #3 > h2[heading] \"REGISTER A GAMEDAY\"": {
+    "div.shell > main[main].main > div.panel #3 > h2[heading] \"PLAN A GAMEDAY\"": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "font-weight": "600",
@@ -687,19 +688,132 @@
       "display": "block",
       "margin": "0px 0px 12px"
     },
+    "div.shell > main[main].main > div.panel #3 > p[paragraph].intro": {
+      "color": "rgb(139, 152, 165)",
+      "display": "block",
+      "margin": "0px 0px 16px"
+    },
     "div.shell > main[main].main > div.panel #3 > form[form]": {
+      "display": "flex",
+      "gap": "16px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"1 The day and its goal\"": {
+      "display": "flex",
+      "border-top": "1px solid rgb(36, 45, 54)",
+      "border-right": "1px solid rgb(36, 45, 54)",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "border-left": "1px solid rgb(36, 45, 54)",
+      "border-radius": "6px",
+      "padding": "12px 16px",
+      "gap": "12px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"1 The day and its goal\" > legend[Legend]": {
+      "font-weight": "600",
+      "display": "block",
+      "padding": "0px 8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"1 The day and its goal\" > legend[Legend] > span.num": {
+      "color": "rgb(255, 255, 255)",
+      "display": "inline-block",
+      "background-color": "rgb(94, 177, 239)",
+      "border-radius": "999px",
+      "margin": "0px 4px 0px 0px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"1 The day and its goal\" > label[LabelText]": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"1 The day and its goal\" > label[LabelText] > input[textbox] \"Title\"": {
+      "color": "rgb(216, 222, 228)",
+      "font-family": "Arial",
+      "font-size": "13px",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"1 The day and its goal\" > label[LabelText] #2": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"1 The day and its goal\" > label[LabelText] #2 > textarea[textbox] \"Goal of the day\"": {
+      "color": "rgb(216, 222, 228)",
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"1 The day and its goal\" > label[LabelText] #3": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"1 The day and its goal\" > label[LabelText] #3 > input[textbox] \"Tags, comma separated\"": {
+      "color": "rgb(216, 222, 228)",
+      "font-family": "Arial",
+      "font-size": "13px",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"2 The experiments to play, in order\"": {
+      "display": "flex",
+      "border-top": "1px solid rgb(36, 45, 54)",
+      "border-right": "1px solid rgb(36, 45, 54)",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "border-left": "1px solid rgb(36, 45, 54)",
+      "border-radius": "6px",
+      "padding": "12px 16px",
+      "gap": "12px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"2 The experiments to play, in order\" > legend[Legend]": {
+      "font-weight": "600",
+      "display": "block",
+      "padding": "0px 8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"2 The experiments to play, in order\" > legend[Legend] > span.num": {
+      "color": "rgb(255, 255, 255)",
+      "display": "inline-block",
+      "background-color": "rgb(94, 177, 239)",
+      "border-radius": "999px",
+      "margin": "0px 4px 0px 0px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"2 The experiments to play, in order\" > div.pick": {
       "display": "flex",
       "gap": "12px"
     },
-    "div.shell > main[main].main > div.panel #3 > form[form] > label[LabelText]": {
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"2 The experiments to play, in order\" > div.pick > label[LabelText]": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "display": "flex",
       "gap": "4px"
     },
-    "div.shell > main[main].main > div.panel #3 > form[form] > label[LabelText] > textarea[textbox] \"Campaign TOON\"": {
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"2 The experiments to play, in order\" > div.pick > label[LabelText] > select[combobox] \"Experiment\"": {
       "color": "rgb(216, 222, 228)",
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-family": "Arial",
+      "font-size": "13px",
       "line-height": "normal",
       "display": "block",
       "background-color": "rgb(17, 22, 27)",
@@ -708,17 +822,64 @@
       "border-bottom": "1px solid rgb(97, 109, 121)",
       "border-left": "1px solid rgb(97, 109, 121)",
       "border-radius": "6px",
-      "padding": "8px 12px"
+      "padding": "8px"
     },
-    "div.shell > main[main].main > div.panel #3 > form[form] > label[LabelText] #2": {
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"2 The experiments to play, in order\" > div.pick > button[button] \"Add step\"": {
+      "color": "rgba(255, 255, 255, 0.3)",
+      "font-family": "Arial",
+      "font-size": "13.3333px",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgba(19, 1, 1, 0.3)",
+      "border-top": "2px outset rgba(195, 195, 195, 0.3)",
+      "border-right": "2px outset rgba(195, 195, 195, 0.3)",
+      "border-bottom": "2px outset rgba(195, 195, 195, 0.3)",
+      "border-left": "2px outset rgba(195, 195, 195, 0.3)",
+      "padding": "1px 6px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"2 The experiments to play, in order\" > p[paragraph].hint": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "8px 0px 12px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"3 The targets\"": {
+      "display": "flex",
+      "border-top": "1px solid rgb(36, 45, 54)",
+      "border-right": "1px solid rgb(36, 45, 54)",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "border-left": "1px solid rgb(36, 45, 54)",
+      "border-radius": "6px",
+      "padding": "12px 16px",
+      "gap": "12px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"3 The targets\" > legend[Legend]": {
+      "font-weight": "600",
+      "display": "block",
+      "padding": "0px 8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"3 The targets\" > legend[Legend] > span.num": {
+      "color": "rgb(255, 255, 255)",
+      "display": "inline-block",
+      "background-color": "rgb(94, 177, 239)",
+      "border-radius": "999px",
+      "margin": "0px 4px 0px 0px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"3 The targets\" > div.targets": {
+      "display": "grid",
+      "grid-template-columns": "repeat(auto-fill, minmax(220px, 1fr))",
+      "gap": "12px 20px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"3 The targets\" > div.targets > label[LabelText]": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "display": "flex",
       "gap": "4px"
     },
-    "div.shell > main[main].main > div.panel #3 > form[form] > label[LabelText] #2 > textarea[textbox] \"Experiment TOONs (JSON map of path → TOO…\"": {
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"3 The targets\" > div.targets > label[LabelText] > input[spinbutton] \"Pass threshold (share of steps that must…\"": {
       "color": "rgb(216, 222, 228)",
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-family": "Arial",
+      "font-size": "13px",
       "line-height": "normal",
       "display": "block",
       "background-color": "rgb(17, 22, 27)",
@@ -727,17 +888,652 @@
       "border-bottom": "1px solid rgb(97, 109, 121)",
       "border-left": "1px solid rgb(97, 109, 121)",
       "border-radius": "6px",
-      "padding": "8px 12px"
+      "padding": "8px"
     },
-    "div.shell > main[main].main > div.panel #3 > form[form] > div": {
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"3 The targets\" > div.targets > label[LabelText] #2": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"3 The targets\" > div.targets > label[LabelText] #2 > input[spinbutton] \"Recovery target in seconds\"": {
+      "color": "rgb(216, 222, 228)",
+      "font-family": "Arial",
+      "font-size": "13px",
+      "line-height": "normal",
       "display": "block",
-      "margin": "4px 0px 0px"
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
     },
-    "div.shell > main[main].main > div.panel #3 > form[form] > button[button].primary \"Validate and register\"": {
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"3 The targets\" > div.targets > label.check": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "flex",
+      "gap": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"3 The targets\" > div.targets > label.check > input[checkbox] \"Every step must show a recovery\"": {
+      "color": "rgb(255, 255, 255)",
+      "font-family": "Arial",
+      "font-size": "13.3333px",
+      "line-height": "normal",
+      "display": "block",
+      "margin": "3px 3px 3px 4px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"3 The targets\" > p[paragraph].hint": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "8px 0px 12px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"4 What there is to win\"": {
+      "display": "flex",
+      "border-top": "1px solid rgb(36, 45, 54)",
+      "border-right": "1px solid rgb(36, 45, 54)",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "border-left": "1px solid rgb(36, 45, 54)",
+      "border-radius": "6px",
+      "padding": "12px 16px",
+      "gap": "12px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"4 What there is to win\" > legend[Legend]": {
+      "font-weight": "600",
+      "display": "block",
+      "padding": "0px 8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"4 What there is to win\" > legend[Legend] > span.num": {
+      "color": "rgb(255, 255, 255)",
+      "display": "inline-block",
+      "background-color": "rgb(94, 177, 239)",
+      "border-radius": "999px",
+      "margin": "0px 4px 0px 0px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"4 What there is to win\" > ul[list].medals": {
+      "display": "flex",
+      "gap": "20px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"4 What there is to win\" > ul[list].medals > li[listitem]": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"4 What there is to win\" > ul[list].medals > li[listitem] > span.medal": {
+      "font-size": "18px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"4 What there is to win\" > ul[list].medals > li[listitem] > strong[strong]": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"4 What there is to win\" > ul[list].medals > li[listitem] #2": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"4 What there is to win\" > ul[list].medals > li[listitem] #2 > span.medal": {
+      "font-size": "18px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"4 What there is to win\" > ul[list].medals > li[listitem] #2 > strong[strong]": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"4 What there is to win\" > ul[list].medals > li[listitem] #3": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"4 What there is to win\" > ul[list].medals > li[listitem] #3 > span.medal": {
+      "font-size": "18px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"4 What there is to win\" > ul[list].medals > li[listitem] #3 > strong[strong]": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"4 What there is to win\" > p[paragraph].hint": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "8px 0px 12px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\"": {
+      "display": "flex",
+      "border-top": "1px solid rgb(36, 45, 54)",
+      "border-right": "1px solid rgb(36, 45, 54)",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "border-left": "1px solid rgb(36, 45, 54)",
+      "border-radius": "6px",
+      "padding": "12px 16px",
+      "gap": "12px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > legend[Legend]": {
+      "font-weight": "600",
+      "display": "block",
+      "padding": "0px 8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > legend[Legend] > span.num": {
+      "color": "rgb(255, 255, 255)",
+      "display": "inline-block",
+      "background-color": "rgb(94, 177, 239)",
+      "border-radius": "999px",
+      "margin": "0px 4px 0px 0px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.targets": {
+      "display": "grid",
+      "grid-template-columns": "repeat(auto-fill, minmax(220px, 1fr))",
+      "gap": "12px 20px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.targets > label[LabelText]": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.targets > label[LabelText] > input[DateTime] \"Starts\"": {
+      "color": "rgb(216, 222, 228)",
+      "font-size": "13px",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "4px 8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.targets > label[LabelText] #2": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.targets > label[LabelText] #2 > input[spinbutton] \"Length in minutes\"": {
+      "color": "rgb(216, 222, 228)",
+      "font-family": "Arial",
+      "font-size": "13px",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.targets > label[LabelText] #3": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.targets > label[LabelText] #3 > input[textbox] \"Where\"": {
+      "color": "rgb(216, 222, 228)",
+      "font-family": "Arial",
+      "font-size": "13px",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.targets > label[LabelText] #4": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.targets > label[LabelText] #4 > select[combobox] \"Medal to aim for\"": {
+      "color": "rgb(216, 222, 228)",
+      "font-family": "Arial",
+      "font-size": "13px",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > label[LabelText]": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > label[LabelText] > input[textbox] \"Teams that play, comma separated\"": {
+      "color": "rgb(216, 222, 228)",
+      "font-family": "Arial",
+      "font-size": "13px",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs": {
+      "display": "flex",
+      "gap": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs > span.pairs-head": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs > div.pair": {
+      "display": "grid",
+      "grid-template-columns": "minmax(120px, 1fr) minmax(160px, 2fr) auto",
+      "gap": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs > div.pair > input[textbox] \"Role 1\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs > div.pair > input[textbox] \"Who is facilitator\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs > div.pair > button[button] \"Remove the role facilitator\"": {
+      "color": "rgb(255, 255, 255)",
+      "font-family": "Arial",
+      "font-size": "13.3333px",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(107, 107, 107)",
+      "border-top": "2px outset rgb(255, 255, 255)",
+      "border-right": "2px outset rgb(255, 255, 255)",
+      "border-bottom": "2px outset rgb(255, 255, 255)",
+      "border-left": "2px outset rgb(255, 255, 255)",
+      "padding": "1px 6px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs > div.pair #2": {
+      "display": "grid",
+      "grid-template-columns": "minmax(120px, 1fr) minmax(160px, 2fr) auto",
+      "gap": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs > div.pair #2 > input[textbox] \"Role 2\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs > div.pair #2 > input[textbox] \"Who is responders\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs > div.pair #2 > button[button] \"Remove the role responders\"": {
+      "color": "rgb(255, 255, 255)",
+      "font-family": "Arial",
+      "font-size": "13.3333px",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(107, 107, 107)",
+      "border-top": "2px outset rgb(255, 255, 255)",
+      "border-right": "2px outset rgb(255, 255, 255)",
+      "border-bottom": "2px outset rgb(255, 255, 255)",
+      "border-left": "2px outset rgb(255, 255, 255)",
+      "padding": "1px 6px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs > div.pair #3": {
+      "display": "grid",
+      "grid-template-columns": "minmax(120px, 1fr) minmax(160px, 2fr) auto",
+      "gap": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs > div.pair #3 > input[textbox] \"Role 3\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs > div.pair #3 > input[textbox] \"Who is observers\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs > div.pair #3 > button[button] \"Remove the role observers\"": {
+      "color": "rgb(255, 255, 255)",
+      "font-family": "Arial",
+      "font-size": "13.3333px",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(107, 107, 107)",
+      "border-top": "2px outset rgb(255, 255, 255)",
+      "border-right": "2px outset rgb(255, 255, 255)",
+      "border-bottom": "2px outset rgb(255, 255, 255)",
+      "border-left": "2px outset rgb(255, 255, 255)",
+      "padding": "1px 6px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs > div.pair #4": {
+      "display": "grid",
+      "grid-template-columns": "minmax(120px, 1fr) minmax(160px, 2fr) auto",
+      "gap": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs > div.pair #4 > input[textbox] \"Role 4\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs > div.pair #4 > input[textbox] \"Who is scribe\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs > div.pair #4 > button[button] \"Remove the role scribe\"": {
+      "color": "rgb(255, 255, 255)",
+      "font-family": "Arial",
+      "font-size": "13.3333px",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(107, 107, 107)",
+      "border-top": "2px outset rgb(255, 255, 255)",
+      "border-right": "2px outset rgb(255, 255, 255)",
+      "border-bottom": "2px outset rgb(255, 255, 255)",
+      "border-left": "2px outset rgb(255, 255, 255)",
+      "padding": "1px 6px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs > button[button] \"Add role\"": {
+      "color": "rgb(255, 255, 255)",
+      "font-family": "Arial",
+      "font-size": "13.3333px",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(107, 107, 107)",
+      "border-top": "2px outset rgb(255, 255, 255)",
+      "border-right": "2px outset rgb(255, 255, 255)",
+      "border-bottom": "2px outset rgb(255, 255, 255)",
+      "border-left": "2px outset rgb(255, 255, 255)",
+      "padding": "1px 6px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs #2": {
+      "display": "flex",
+      "gap": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs #2 > span.pairs-head": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs #2 > div.pair.agenda": {
+      "display": "grid",
+      "grid-template-columns": "minmax(70px, 100px) minmax(200px, 1fr) auto",
+      "gap": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs #2 > div.pair.agenda > input[spinbutton] \"Minutes from the start of item 1\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs #2 > div.pair.agenda > input[textbox] \"Agenda item 1\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs #2 > div.pair.agenda > button[button] \"Remove the agenda item Briefing: goal, s…\"": {
+      "color": "rgb(255, 255, 255)",
+      "font-family": "Arial",
+      "font-size": "13.3333px",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(107, 107, 107)",
+      "border-top": "2px outset rgb(255, 255, 255)",
+      "border-right": "2px outset rgb(255, 255, 255)",
+      "border-bottom": "2px outset rgb(255, 255, 255)",
+      "border-left": "2px outset rgb(255, 255, 255)",
+      "padding": "1px 6px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs #2 > div.pair.agenda #2": {
+      "display": "grid",
+      "grid-template-columns": "minmax(70px, 100px) minmax(200px, 1fr) auto",
+      "gap": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs #2 > div.pair.agenda #2 > input[spinbutton] \"Minutes from the start of item 2\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs #2 > div.pair.agenda #2 > input[textbox] \"Agenda item 2\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs #2 > div.pair.agenda #2 > button[button] \"Remove the agenda item Play: run the cam…\"": {
+      "color": "rgb(255, 255, 255)",
+      "font-family": "Arial",
+      "font-size": "13.3333px",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(107, 107, 107)",
+      "border-top": "2px outset rgb(255, 255, 255)",
+      "border-right": "2px outset rgb(255, 255, 255)",
+      "border-bottom": "2px outset rgb(255, 255, 255)",
+      "border-left": "2px outset rgb(255, 255, 255)",
+      "padding": "1px 6px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs #2 > div.pair.agenda #3": {
+      "display": "grid",
+      "grid-template-columns": "minmax(70px, 100px) minmax(200px, 1fr) auto",
+      "gap": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs #2 > div.pair.agenda #3 > input[spinbutton] \"Minutes from the start of item 3\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs #2 > div.pair.agenda #3 > input[textbox] \"Agenda item 3\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs #2 > div.pair.agenda #3 > button[button] \"Remove the agenda item Score: open the s…\"": {
+      "color": "rgb(255, 255, 255)",
+      "font-family": "Arial",
+      "font-size": "13.3333px",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(107, 107, 107)",
+      "border-top": "2px outset rgb(255, 255, 255)",
+      "border-right": "2px outset rgb(255, 255, 255)",
+      "border-bottom": "2px outset rgb(255, 255, 255)",
+      "border-left": "2px outset rgb(255, 255, 255)",
+      "padding": "1px 6px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs #2 > div.pair.agenda #4": {
+      "display": "grid",
+      "grid-template-columns": "minmax(70px, 100px) minmax(200px, 1fr) auto",
+      "gap": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs #2 > div.pair.agenda #4 > input[spinbutton] \"Minutes from the start of item 4\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs #2 > div.pair.agenda #4 > input[textbox] \"Agenda item 4\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs #2 > div.pair.agenda #4 > button[button] \"Remove the agenda item Debrief: what fai…\"": {
+      "color": "rgb(255, 255, 255)",
+      "font-family": "Arial",
+      "font-size": "13.3333px",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(107, 107, 107)",
+      "border-top": "2px outset rgb(255, 255, 255)",
+      "border-right": "2px outset rgb(255, 255, 255)",
+      "border-bottom": "2px outset rgb(255, 255, 255)",
+      "border-left": "2px outset rgb(255, 255, 255)",
+      "padding": "1px 6px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > div.pairs #2 > button[button] \"Add item\"": {
+      "color": "rgb(255, 255, 255)",
+      "font-family": "Arial",
+      "font-size": "13.3333px",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(107, 107, 107)",
+      "border-top": "2px outset rgb(255, 255, 255)",
+      "border-right": "2px outset rgb(255, 255, 255)",
+      "border-bottom": "2px outset rgb(255, 255, 255)",
+      "border-left": "2px outset rgb(255, 255, 255)",
+      "padding": "1px 6px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > fieldset[group] \"5 The frame of the day\" > p[paragraph].hint": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "8px 0px 12px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > details[group].preview": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > details[group].preview > summary[DisclosureTriangle] \"The GameDay as TOON\"": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > ul[list].problems": {
+      "color": "rgb(245, 158, 11)",
+      "font-size": "12px",
+      "display": "block",
+      "padding": "0px 0px 0px 40px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > ul[list].problems > li[listitem]": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > ul[list].problems > li[listitem] #2": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > div.actions": {
+      "display": "flex",
+      "gap": "16px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > div.actions > button[button].primary \"Register the GameDay\"": {
       "color": "rgb(255, 255, 255)",
       "font-family": "Arial",
       "line-height": "normal",
-      "display": "inline-block",
+      "display": "block",
       "opacity": "0.5",
       "background-color": "rgb(58, 106, 145)",
       "border-top": "1px solid rgb(94, 177, 239)",
@@ -746,6 +1542,138 @@
       "border-left": "1px solid rgb(94, 177, 239)",
       "border-radius": "6px",
       "padding": "8px 16px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form] > div.actions > button[button] \"Paste TOON instead\"": {
+      "color": "rgb(255, 255, 255)",
+      "font-family": "Arial",
+      "font-size": "13.3333px",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(107, 107, 107)",
+      "border-top": "2px outset rgb(255, 255, 255)",
+      "border-right": "2px outset rgb(255, 255, 255)",
+      "border-bottom": "2px outset rgb(255, 255, 255)",
+      "border-left": "2px outset rgb(255, 255, 255)",
+      "padding": "1px 6px"
+    },
+    "div.shell > main[main].main > div.panel #4": {
+      "display": "block",
+      "background-color": "rgb(21, 27, 33)",
+      "border-top": "1px solid rgb(36, 45, 54)",
+      "border-right": "1px solid rgb(36, 45, 54)",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "border-left": "1px solid rgb(36, 45, 54)",
+      "border-radius": "6px",
+      "padding": "16px",
+      "margin": "0px 0px 16px"
+    },
+    "div.shell > main[main].main > div.panel #4 > h2[heading] \"RUN SHEET FOR THE DAY\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.sheet": {
+      "display": "grid",
+      "grid-template-columns": "repeat(auto-fit, minmax(240px, 1fr))",
+      "gap": "20px"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.sheet > section": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.sheet > h3[heading] \"Before the day\"": {
+      "font-weight": "600",
+      "display": "block",
+      "margin": "0px 0px 8px"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.sheet > ul[list]": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "flex",
+      "padding": "0px 0px 0px 20px",
+      "gap": "8px"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.sheet > ul[list] > li[listitem]": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.sheet > ul[list] > li[listitem] #2": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.sheet > ul[list] > li[listitem] #3": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.sheet > ul[list] > li[listitem] #4": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.sheet > ul[list] > li[listitem] #5": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.sheet > section #2": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.sheet > h3[heading] \"On the day\"": {
+      "font-weight": "600",
+      "display": "block",
+      "margin": "0px 0px 8px"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.sheet > ul[list] #2": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "flex",
+      "padding": "0px 0px 0px 20px",
+      "gap": "8px"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.sheet > ul[list] #2 > li[listitem]": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.sheet > ul[list] #2 > li[listitem] > strong[strong]": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.sheet > ul[list] #2 > li[listitem] #2": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.sheet > ul[list] #2 > li[listitem] #2 > strong[strong]": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.sheet > ul[list] #2 > li[listitem] #3": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.sheet > ul[list] #2 > li[listitem] #3 > strong[strong]": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.sheet > section #3": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.sheet > h3[heading] \"After the day\"": {
+      "font-weight": "600",
+      "display": "block",
+      "margin": "0px 0px 8px"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.sheet > ul[list] #3": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "flex",
+      "padding": "0px 0px 0px 20px",
+      "gap": "8px"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.sheet > ul[list] #3 > li[listitem]": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.sheet > ul[list] #3 > li[listitem] > strong[strong]": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.sheet > ul[list] #3 > li[listitem] #2": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.sheet > ul[list] #3 > li[listitem] #3": {
+      "display": "list-item"
     },
     "div": {
       "display": "block"
