@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `make ui` starts the web UI with demo data. It writes the three `KRONIKA_*` values to `.env` when they are missing, keeps the ones that are set, and prints the address, the password of `admin` and what to try in the UI. `make ui-down` stops it.
+- `install.sh` builds and starts the web UI as its last step, and ends with its address, the password of `admin` and what to try. `TUMULT_SKIP_UI=1` skips it. If the UI does not start, the install of the CLI stays and the script names `make ui`.
+
 ### Fixed
 
 - `install.sh` leaves a `tumult` command that works. Without write access to `/usr/local/bin` it only printed a warning above the build output, and `tumult` was not found. It now copies `tumult` and `tumult-net-proxyd` to the first folder that is on the `PATH` and writable: `/usr/local/bin`, `~/.local/bin`, `~/.cargo/bin`, `~/bin` or `/opt/homebrew/bin`. If there is none it copies to `~/.local/bin` and ends with the `export PATH` lines to run. It also says when another `tumult` comes first on the `PATH`. `TUMULT_INSTALL_DIR` chooses the folder.

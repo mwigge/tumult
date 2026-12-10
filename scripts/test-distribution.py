@@ -394,6 +394,12 @@ class DistributionTests(unittest.TestCase):
             # cp logs the call and then copies, so the installer can check
             # what it installed.
             real = 'exec /bin/cp "$@"' if command == "cp" else "exit 0"
+            if command == "docker":
+                # MOCK_DOCKER_FAILS names a compose file whose calls fail.
+                real = (
+                    'case "$*" in *"${MOCK_DOCKER_FAILS:-no such call}"*) exit 23 ;; esac\n'
+                    "exit 0"
+                )
             mock.write_text(
                 "#!/bin/sh\n"
                 f'echo "{command} $*" >> "$MOCK_LOG"\n'
@@ -401,6 +407,9 @@ class DistributionTests(unittest.TestCase):
                 f"{real}\n"
             )
             mock.chmod(0o755)
+        (root / "scripts").mkdir()
+        shutil.copy(ROOT / "scripts/ui-up.sh", root / "scripts/ui-up.sh")
+        shutil.copy(ROOT / ".env.example", root / ".env.example")
         home = root / "home"
         home.mkdir()
         extra = []
@@ -478,6 +487,38 @@ class DistributionTests(unittest.TestCase):
         hints = result.stdout.split("Tumult is ready!", 1)[1]
         self.assertIn(f"{other} comes first on your PATH", hints)
 
+    UI_UP = "docker compose -f docker/docker-compose.kronika.yml up -d --build"
+
+    def test_installer_starts_the_web_ui_and_ends_with_its_address(self):
+        result, calls = self.run_installer("", on_path=[".cargo/bin"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(self.UI_UP, calls)
+        hints = result.stdout.split("Tumult is ready!", 1)[1]
+        self.assertIn("http://localhost:14318/", hints)
+        self.assertRegex(hints, r"Password:  [0-9a-f]{32}\n")
+        self.assertIn("Runs > New run", hints)
+
+    def test_installer_skips_the_web_ui_when_asked(self):
+        result, calls = self.run_installer(
+            "", on_path=[".cargo/bin"], env={"TUMULT_SKIP_UI": "1"}
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("kronika", calls)
+        hints = result.stdout.split("Tumult is ready!", 1)[1]
+        self.assertIn("make ui", hints)
+        self.assertNotIn("Password:", hints)
+
+    def test_a_web_ui_that_does_not_start_keeps_the_install(self):
+        result, _ = self.run_installer(
+            "", on_path=[".cargo/bin"], env={"MOCK_DOCKER_FAILS": "kronika.yml"}
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("The web UI did not start", result.stdout)
+        hints = result.stdout.split("Tumult is ready!", 1)[1]
+        self.assertIn("make ui", hints)
+        self.assertNotIn("Password:", hints)
+        self.assertTrue((result.home / ".cargo/bin/tumult").is_file())
+
     def test_failed_build_never_installs_or_verifies_stale_binary(self):
         result, calls = self.run_installer("cargo")
         self.assertNotEqual(result.returncode, 0)
@@ -498,6 +539,73 @@ class DistributionTests(unittest.TestCase):
         self.assertNotIn("postgres-failover", hints)
         self.assertIn("https://tumult.rs", hints)
         self.assertNotIn("github.io", hints)
+
+
+def run_ui_up(env_text=None):
+    """Run scripts/ui-up.sh in a copy of the repository with a docker that
+    only logs its calls. Returns the result, the .env text and the calls."""
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        repo = root / "repo"
+        (repo / "scripts").mkdir(parents=True)
+        shutil.copy(ROOT / "scripts/ui-up.sh", repo / "scripts/ui-up.sh")
+        shutil.copy(ROOT / ".env.example", repo / ".env.example")
+        if env_text is not None:
+            (repo / ".env").write_text(env_text)
+        stub = root / "bin"
+        stub.mkdir()
+        docker = stub / "docker"
+        docker.write_text('#!/bin/sh\necho "docker $*" >> "$STUB_LOG"\n')
+        docker.chmod(0o755)
+        log = root / "calls.log"
+        log.write_text("")
+        result = subprocess.run(
+            ["sh", str(repo / "scripts/ui-up.sh")],
+            cwd=root,
+            env={
+                **os.environ,
+                "PATH": f"{stub}:{os.environ['PATH']}",
+                "STUB_LOG": str(log),
+            },
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        return result, (repo / ".env").read_text(), log.read_text()
+
+
+def env_value(text, key):
+    return re.findall(rf"^{key}=(.*)$", text, re.M)[-1]
+
+
+class WebUiLauncherTests(unittest.TestCase):
+    def test_it_writes_values_that_keep_the_rules_of_the_daemon(self):
+        result, env, calls = run_ui_up()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        password = env_value(env, "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD")
+        self.assertGreaterEqual(len(password), 12)
+        self.assertRegex(env_value(env, "KRONIKA_BOOTSTRAP_TOKEN"), r"^kro_.{20,}$")
+        self.assertTrue(env_value(env, "KRONIKA_INGEST_TOKEN"))
+        # One line per key: the empty lines of .env.example are filled.
+        self.assertEqual(len(re.findall(r"^KRONIKA_INGEST_TOKEN=", env, re.M)), 1)
+        self.assertIn(
+            "docker compose -f docker/docker-compose.kronika.yml up -d --build", calls
+        )
+        self.assertIn("http://localhost:14318/", result.stdout)
+        self.assertIn(f"Password:  {password}", result.stdout)
+        self.assertIn("Runs > New run", result.stdout)
+
+    def test_it_keeps_the_values_of_an_existing_env_file(self):
+        mine = "OTHER=1\nKRONIKA_BOOTSTRAP_ADMIN_PASSWORD=my-own-password\n"
+        result, env, _ = run_ui_up(mine)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(env.startswith(mine))
+        self.assertIn("Password:  my-own-password", result.stdout)
+        self.assertRegex(env_value(env, "KRONIKA_BOOTSTRAP_TOKEN"), r"^kro_.{20,}$")
+
+    def test_make_ui_runs_the_launcher(self):
+        makefile = (ROOT / "Makefile").read_text()
+        self.assertRegex(makefile, r"(?m)^ui:\n\t@sh scripts/ui-up\.sh$")
 
 
 def service(compose, name):
