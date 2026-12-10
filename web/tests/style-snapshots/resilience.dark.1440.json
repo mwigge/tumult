@@ -673,81 +673,91 @@
       "font-size": "12px",
       "display": "block"
     },
-    "div.shell > main[main].main > section.panel.below > table[table]": {
+    "div.shell > main[main].main > section.panel.below > div.table-frame": {
+      "display": "block",
+      "border-top": "1px solid rgb(51, 64, 76)",
+      "border-right": "1px solid rgb(51, 64, 76)",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "border-left": "1px solid rgb(51, 64, 76)",
+      "border-radius": "6px"
+    },
+    "div.shell > main[main].main > section.panel.below > div.table-frame > table[table].data \"Telemetry contract by service\"": {
       "display": "table"
     },
-    "div.shell > main[main].main > section.panel.below > table[table] > thead[rowgroup]": {
+    "div.shell > main[main].main > section.panel.below > div.table-frame > table[table].data \"Telemetry contract by service\" > thead[rowgroup]": {
       "display": "table-header-group"
     },
-    "div.shell > main[main].main > section.panel.below > table[table] > thead[rowgroup] > tr[row]": {
+    "div.shell > main[main].main > section.panel.below > div.table-frame > table[table].data \"Telemetry contract by service\" > thead[rowgroup] > tr[row]": {
       "display": "table-row"
     },
-    "div.shell > main[main].main > section.panel.below > table[table] > thead[rowgroup] > tr[row] > th[columnheader] \"SERVICE\"": {
-      "color": "rgb(139, 152, 165)",
+    "div.shell > main[main].main > section.panel.below > div.table-frame > table[table].data \"Telemetry contract by service\" > thead[rowgroup] > tr[row] > th[columnheader] \"SERVICE\"": {
       "font-size": "11px",
       "font-weight": "600",
       "letter-spacing": "0.5px",
       "text-transform": "uppercase",
       "display": "table-cell",
-      "border-bottom": "1px solid rgb(36, 45, 54)",
-      "padding": "8px"
+      "background-color": "rgb(28, 36, 44)",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
     },
-    "div.shell > main[main].main > section.panel.below > table[table] > thead[rowgroup] > tr[row] > th[columnheader] \"SPANS\"": {
-      "color": "rgb(139, 152, 165)",
+    "div.shell > main[main].main > section.panel.below > div.table-frame > table[table].data \"Telemetry contract by service\" > thead[rowgroup] > tr[row] > th[columnheader].num \"SPANS\"": {
       "font-size": "11px",
       "font-weight": "600",
       "letter-spacing": "0.5px",
       "text-transform": "uppercase",
       "display": "table-cell",
-      "border-bottom": "1px solid rgb(36, 45, 54)",
-      "padding": "8px"
+      "background-color": "rgb(28, 36, 44)",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "border-left": "1px solid rgb(36, 45, 54)",
+      "padding": "8px 12px"
     },
-    "div.shell > main[main].main > section.panel.below > table[table] > thead[rowgroup] > tr[row] > th[columnheader] \"LEVEL\"": {
-      "color": "rgb(139, 152, 165)",
+    "div.shell > main[main].main > section.panel.below > div.table-frame > table[table].data \"Telemetry contract by service\" > thead[rowgroup] > tr[row] > th[columnheader] \"LEVEL\"": {
       "font-size": "11px",
       "font-weight": "600",
       "letter-spacing": "0.5px",
       "text-transform": "uppercase",
       "display": "table-cell",
-      "border-bottom": "1px solid rgb(36, 45, 54)",
-      "padding": "8px"
+      "background-color": "rgb(28, 36, 44)",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "border-left": "1px solid rgb(36, 45, 54)",
+      "padding": "8px 12px"
     },
-    "div.shell > main[main].main > section.panel.below > table[table] > thead[rowgroup] > tr[row] > th[columnheader] \"MISSING\"": {
-      "color": "rgb(139, 152, 165)",
+    "div.shell > main[main].main > section.panel.below > div.table-frame > table[table].data \"Telemetry contract by service\" > thead[rowgroup] > tr[row] > th[columnheader] \"MISSING\"": {
       "font-size": "11px",
       "font-weight": "600",
       "letter-spacing": "0.5px",
       "text-transform": "uppercase",
       "display": "table-cell",
-      "border-bottom": "1px solid rgb(36, 45, 54)",
-      "padding": "8px"
+      "background-color": "rgb(28, 36, 44)",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "border-left": "1px solid rgb(36, 45, 54)",
+      "padding": "8px 12px"
     },
-    "div.shell > main[main].main > section.panel.below > table[table] > tbody": {
+    "div.shell > main[main].main > section.panel.below > div.table-frame > table[table].data \"Telemetry contract by service\" > tbody": {
       "display": "table-row-group"
     },
-    "div.shell > main[main].main > section.panel.below > table[table] > tr[row]": {
+    "div.shell > main[main].main > section.panel.below > div.table-frame > table[table].data \"Telemetry contract by service\" > tr[row]": {
       "display": "table-row"
     },
-    "div.shell > main[main].main > section.panel.below > table[table] > tr[row] > td[cell].mono \"checkout\"": {
+    "div.shell > main[main].main > section.panel.below > div.table-frame > table[table].data \"Telemetry contract by service\" > tr[row] > th[rowheader].mono \"checkout\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-weight": "600",
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel.below > div.table-frame > table[table].data \"Telemetry contract by service\" > tr[row] > td[cell].mono.num \"120\"": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.96px",
       "display": "table-cell",
-      "border-bottom": "1px solid rgb(36, 45, 54)",
-      "padding": "8px"
+      "border-left": "1px solid rgb(36, 45, 54)",
+      "padding": "8px 12px"
     },
-    "div.shell > main[main].main > section.panel.below > table[table] > tr[row] > td[cell].mono \"120\"": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "11.96px",
+    "div.shell > main[main].main > section.panel.below > div.table-frame > table[table].data \"Telemetry contract by service\" > tr[row] > td[cell] \"spine\"": {
       "display": "table-cell",
-      "border-bottom": "1px solid rgb(36, 45, 54)",
-      "padding": "8px"
+      "border-left": "1px solid rgb(36, 45, 54)",
+      "padding": "8px 12px"
     },
-    "div.shell > main[main].main > section.panel.below > table[table] > tr[row] > td[cell] \"spine\"": {
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(36, 45, 54)",
-      "padding": "8px"
-    },
-    "div.shell > main[main].main > section.panel.below > table[table] > tr[row] > td[cell] \"spine\" > span.badge.ok": {
+    "div.shell > main[main].main > section.panel.below > div.table-frame > table[table].data \"Telemetry contract by service\" > tr[row] > td[cell] \"spine\" > span.badge.ok": {
       "color": "rgb(52, 211, 153)",
       "font-size": "12px",
       "font-weight": "600",
@@ -757,13 +767,13 @@
       "border-radius": "999px",
       "padding": "2px 8px"
     },
-    "div.shell > main[main].main > section.panel.below > table[table] > tr[row] > td[cell].mono.missing \"–\"": {
+    "div.shell > main[main].main > section.panel.below > div.table-frame > table[table].data \"Telemetry contract by service\" > tr[row] > td[cell].mono.missing \"–\"": {
       "color": "rgb(139, 152, 165)",
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "12px",
       "display": "table-cell",
-      "border-bottom": "1px solid rgb(36, 45, 54)",
-      "padding": "8px"
+      "border-left": "1px solid rgb(36, 45, 54)",
+      "padding": "8px 12px"
     },
     "div.shell > main[main].main > section.panel.below > div.malformed": {
       "font-size": "12px",
