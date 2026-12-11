@@ -150,8 +150,9 @@
 </MetaRow>
 
 <style>
+    /* No tint under the red text: --fail is 4.5:1 on a surface, not on its own tint. */
     button.estop {
-        background: color-mix(in srgb, var(--fail) 16%, transparent);
+        background: transparent;
         border: var(--border-width-sm) solid var(--fail);
         color: var(--fail);
         border-radius: var(--radius-xl);
@@ -161,7 +162,7 @@
         cursor: pointer;
     }
     button.estop:hover {
-        background: color-mix(in srgb, var(--fail) 26%, transparent);
+        background: var(--bg-hover);
     }
     button.estop:disabled {
         opacity: 0.5;

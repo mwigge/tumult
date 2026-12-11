@@ -494,10 +494,10 @@
         padding: var(--space-2) 0;
         border-top: var(--border-width-sm) solid var(--border);
     }
-    /* A faded row, not the colour and size of the global .dim. */
+    /* A quieter row, not the size of the global .dim. Its text says that it is
+       suppressed; --text-dim keeps it 4.5:1, which a lower opacity does not. */
     .rows li.dim {
-        opacity: 0.55;
-        color: inherit;
+        color: var(--text-dim);
         font-size: inherit;
     }
     .meta {

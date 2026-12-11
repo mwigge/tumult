@@ -70,7 +70,10 @@
         align-items: center;
         min-width: 0;
     }
+    /* 24 px each way: the least size of a pointer target (WCAG 2.5.8). */
     .remove {
+        min-width: var(--space-6);
+        min-height: var(--space-6);
         padding: 0 var(--space-1);
         border: none;
         background: none;

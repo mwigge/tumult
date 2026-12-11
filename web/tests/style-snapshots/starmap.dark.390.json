@@ -689,7 +689,6 @@
     },
     "div.shell > main[main].main > div.layout > div.panel.map > ul[list].key \"how to read the map\" > li[listitem] #5 > span.ring.suppressed": {
       "display": "block",
-      "opacity": "0.45",
       "background-color": "rgb(51, 64, 76)",
       "border-top": "2px dotted rgb(139, 152, 165)",
       "border-right": "2px dotted rgb(139, 152, 165)",
