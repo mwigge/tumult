@@ -449,7 +449,18 @@ fn a_host_identified_by_the_resource_is_described_by_it() {
     detected
         .attributes
         .push(kv("host.nested", map(vec![text("a", "b")])));
-    let rows = entities_of(Some(detected), vec![record]);
+    let tally = EntityDrops::new();
+    let split = split_with(
+        &request(Some(detected), marked_scope(), vec![record]),
+        RECEIVED,
+        &options(),
+        &tally,
+    );
+    assert_eq!(tally.total(), 0, "{:?}", split.dropped);
+    // The label and the nested value of the resource are removed, and
+    // counted as removed keys.
+    assert_eq!(split.filtered, 2);
+    let rows = split.entities;
     assert_eq!(rows[0].entity_id, vec![("host.id".into(), "9f2c".into())]);
     assert_eq!(
         rows[0].description,
