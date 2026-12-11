@@ -273,6 +273,34 @@ table.data tr.clickable {
 table.data tr.clickable:hover {
     background: var(--bg-hover);
 }
+/* A table in a frame, for a table read as a grid of figures: a border
+   around it, a band behind the column headers, and a line between the
+   columns as well as the rows. The frame is a wrapper, as a collapsed
+   table has no round corners, and a table wider than it scrolls sideways
+   inside it. */
+.table-frame {
+    border: var(--border-width-sm) solid var(--border-strong);
+    border-radius: var(--radius-xl);
+    overflow-x: auto;
+}
+.table-frame table.data th,
+.table-frame table.data td {
+    border-left: var(--border-width-sm) solid var(--border);
+}
+.table-frame table.data th:first-child,
+.table-frame table.data td:first-child {
+    border-left: none;
+}
+.table-frame table.data thead th {
+    background: var(--bg-hover);
+    color: var(--text);
+}
+/* A column of figures in a framed table: the figures and their header
+   end on one edge, so the digits of a column line up. */
+.table-frame table.data th.num,
+.table-frame table.data td.num {
+    text-align: right;
+}
 /* The link or the button in the cell that names a row that opens, so that
    the keyboard opens the row too (see rows.ts). It looks as the text of
    the cell: the row already shows that it opens. */

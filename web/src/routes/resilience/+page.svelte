@@ -487,26 +487,28 @@
                     services whose every span carried the target, the ICT spine, or neither
                 </span>
             </div>
-            <table>
-                <thead>
-                    <tr>
-                        <th>Service</th>
-                        <th>Spans</th>
-                        <th>Level</th>
-                        <th>Missing</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {#each conformance.services as svc (svc.service)}
+            <div class="table-frame">
+                <table class="data" aria-label="Telemetry contract by service">
+                    <thead>
                         <tr>
-                            <td class="mono">{svc.service}</td>
-                            <td class="mono">{svc.spans}</td>
-                            <td><Badge kind="level" value={svc.level} /></td>
-                            <td class="mono missing">{svc.missing.join(', ') || '–'}</td>
+                            <th scope="col">Service</th>
+                            <th scope="col" class="num">Spans</th>
+                            <th scope="col">Level</th>
+                            <th scope="col">Missing</th>
                         </tr>
-                    {/each}
-                </tbody>
-            </table>
+                    </thead>
+                    <tbody>
+                        {#each conformance.services as svc (svc.service)}
+                            <tr>
+                                <th scope="row" class="mono">{svc.service}</th>
+                                <td class="mono num">{svc.spans.toLocaleString('en-US')}</td>
+                                <td><Badge kind="level" value={svc.level} /></td>
+                                <td class="mono missing">{svc.missing.join(', ') || '–'}</td>
+                            </tr>
+                        {/each}
+                    </tbody>
+                </table>
+            </div>
             <div class="malformed" data-testid="malformed-ids">
                 {#if (conformance.malformed_entity_ids ?? []).length === 0}
                     <Badge tone="ok" label="0 malformed ict.entity.id" />
@@ -551,34 +553,40 @@
             <Badge kind="band" value={posture.posture.band} />
         </div>
         {#if posture.posture.targets.length > 0}
-            <table>
-                <thead>
-                    <tr>
-                        <th>Target</th>
-                        <th>Env</th>
-                        <th>Score</th>
-                        <th>NFR</th>
-                        <th>Coverage</th>
-                        <th>Freshness</th>
-                        <th>Recovery</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {#each posture.posture.targets as tp (tp.target + (tp.environment ?? ''))}
+            <div class="table-frame">
+                <table class="data" aria-label="{RESILIENCE_SCORE} by target">
+                    <thead>
                         <tr>
-                            <td class="mono">{tp.target}</td>
-                            <td class="mono">{tp.environment ?? '–'}</td>
-                            <td>
-                                <Badge kind="band" value={tp.band} label={tp.score.toFixed(1)} />
-                            </td>
-                            <td class="mono">{pct(tp.components.nfr)}</td>
-                            <td class="mono">{pct(tp.components.coverage)}</td>
-                            <td class="mono">{pct(tp.components.freshness)}</td>
-                            <td class="mono">{pct(tp.components.recovery)}</td>
+                            <th scope="col">Target</th>
+                            <th scope="col">Env</th>
+                            <th scope="col" class="num">Score</th>
+                            <th scope="col" class="num">NFR</th>
+                            <th scope="col" class="num">Coverage</th>
+                            <th scope="col" class="num">Freshness</th>
+                            <th scope="col" class="num">Recovery</th>
                         </tr>
-                    {/each}
-                </tbody>
-            </table>
+                    </thead>
+                    <tbody>
+                        {#each posture.posture.targets as tp (tp.target + (tp.environment ?? ''))}
+                            <tr>
+                                <th scope="row" class="mono">{tp.target}</th>
+                                <td class="mono">{tp.environment ?? '–'}</td>
+                                <td class="num">
+                                    <Badge
+                                        kind="band"
+                                        value={tp.band}
+                                        label={tp.score.toFixed(1)}
+                                    />
+                                </td>
+                                <td class="mono num">{pct(tp.components.nfr)}</td>
+                                <td class="mono num">{pct(tp.components.coverage)}</td>
+                                <td class="mono num">{pct(tp.components.freshness)}</td>
+                                <td class="mono num">{pct(tp.components.recovery)}</td>
+                            </tr>
+                        {/each}
+                    </tbody>
+                </table>
+            </div>
         {/if}
     </section>
 {/if}
@@ -711,25 +719,6 @@
     .headline .value {
         font-size: var(--font-size-4xl);
         font-weight: var(--font-weight-strong);
-    }
-    table {
-        width: 100%;
-        border-collapse: collapse;
-        font-size: var(--font-size-md);
-    }
-    th {
-        text-align: left;
-        color: var(--text-dim);
-        font-weight: var(--font-weight-strong);
-        font-size: var(--font-size-3xs);
-        text-transform: uppercase;
-        letter-spacing: var(--letter-spacing-sm);
-        padding: var(--space-2);
-        border-bottom: var(--border-width-sm) solid var(--border);
-    }
-    td {
-        padding: var(--space-2);
-        border-bottom: var(--border-width-sm) solid var(--border);
     }
     .malformed {
         margin-top: var(--space-3);
