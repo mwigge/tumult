@@ -535,6 +535,18 @@ impl Caps {
             host_links: limit,
         }
     }
+
+    /// The limits of one map. The peers, the hosts and the other
+    /// entities are nodes, and no map shows more nodes than the largest
+    /// budget; the tables of the graph hold the whole history.
+    const fn of_a_map() -> Self {
+        Self {
+            peers: PEER_ROW_LIMIT,
+            hosts: HOST_ROW_LIMIT,
+            objects: HOST_ROW_LIMIT,
+            ..Self::all(GRAPH_ROW_LIMIT)
+        }
+    }
 }
 
 /// At most `limit` rows of `sql`, in a stable order so that a capped
@@ -1646,12 +1658,7 @@ async fn build(state: &ApiState, query: StarQuery, window: Window) -> Result<Cac
     let entity_events = state.entity_events;
     let parent = tracing::Span::current();
     with_reader(&state.db_path, move |reader| {
-        let caps = Caps {
-            peers: PEER_ROW_LIMIT,
-            hosts: HOST_ROW_LIMIT,
-            objects: HOST_ROW_LIMIT,
-            ..Caps::all(GRAPH_ROW_LIMIT)
-        };
+        let caps = Caps::of_a_map();
         let inputs = load(
             reader,
             &window,
@@ -1761,6 +1768,31 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
 #[cfg(test)]
 mod tests {
     use tumult_otel::logging::testing::{capture_closed_spans, capture_json};
+
+    #[test]
+    fn a_map_reads_no_more_nodes_than_the_largest_budget_shows() {
+        let caps = Caps::of_a_map();
+        assert_eq!(
+            (caps.peers, caps.hosts, caps.objects),
+            (MAX_BUDGET, MAX_BUDGET, MAX_BUDGET)
+        );
+        assert_eq!(
+            (
+                caps.covers,
+                caps.articles,
+                caps.depends,
+                caps.gaps,
+                caps.host_links
+            ),
+            (
+                GRAPH_ROW_LIMIT,
+                GRAPH_ROW_LIMIT,
+                GRAPH_ROW_LIMIT,
+                GRAPH_ROW_LIMIT,
+                GRAPH_ROW_LIMIT
+            )
+        );
+    }
 
     use super::*;
 
