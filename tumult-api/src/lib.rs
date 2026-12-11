@@ -117,6 +117,10 @@
 //!   campaign; `registry_id`: the runs of one definition, for a GameDay its
 //!   campaigns) and one run with its audit trail and approval chain
 //!   (request + decisions).
+//! * `GET /api/gamedays/{id}/scoreboard` / `GET /api/gamedays/board` — the
+//!   score, medal, change and achievements of the campaigns of one GameDay,
+//!   and every GameDay with the team board (see `gameday_score`). Computed
+//!   from the runs of each campaign; nothing is stored.
 //! * `GET /api/approvals` — the pending approval queue;
 //!   `POST /api/runs/{id}/approve` / `POST /api/runs/{id}/reject` record an
 //!   approver's decision (Approver role, approver ≠ requester, T3 re-runs
@@ -275,6 +279,7 @@ pub mod error;
 pub use error::ApiError;
 pub mod events;
 pub mod forecast;
+mod gameday_score;
 pub mod gamedays;
 pub mod handlers;
 pub mod import;
@@ -798,7 +803,9 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/events", get(events::list))
         .route("/api/gamedays", get(gamedays::list))
         .route("/api/gamedays/validate", post(gamedays::validate))
+        .route("/api/gamedays/board", get(gamedays::board))
         .route("/api/gamedays/{id}", get(gamedays::detail))
+        .route("/api/gamedays/{id}/scoreboard", get(gamedays::scoreboard))
         .route("/api/gamedays/{id}/runs", post(gamedays::start_campaign))
         .route("/api/webhooks", get(webhooks::list).post(webhooks::create))
         .route("/api/webhooks/{id}/enable", post(webhooks::set_enabled))

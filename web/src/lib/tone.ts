@@ -203,6 +203,8 @@ export const TONES = {
     loop: { closed: 'ok', open: 'warn', 'not scored': 'neutral' },
     /** Where an SLO stands: an active one counts, a draft waits for an approver. */
     slo: { active: 'ok', draft: 'warn', retired: 'neutral' } satisfies Record<SloStatus, Tone>,
+    /** The medal of a GameDay campaign: gold is the bar of 0.90. */
+    medal: { gold: 'ok', silver: 'warn', bronze: 'warn', 'no medal': 'fail' },
 } as const satisfies Record<string, Readonly<Record<string, Tone>>>;
 
 /** A kind of word that has a table of tones. */

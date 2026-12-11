@@ -536,6 +536,43 @@ where and why, for example `Status:  failed, stopped at experiment 3
 (failover.toon): ...`, and lists each experiment that did not run as
 `[SKIP]`. The journal keeps the same in `stopped`.
 
+A GameDay may hold the plan of its day in an optional `plan` section. It is
+for the people who play: it changes nothing of a run or the score. Krönika
+shows it on the page of the GameDay, and its **Plan a GameDay** form writes
+it. `gameday run` and `POST /api/gamedays/validate` refuse a plan that does
+not hold, and say why.
+
+```toon
+plan:
+  starts_at: "2026-12-17T09:00:00+01:00"
+  duration_min: 120
+  location: "Room 4, and the drill call"
+  aim: gold
+  teams[2]: runtime-team, data-team
+  roles[2]:
+    - role: facilitator
+      who: Morgan
+    - role: scribe
+      who: Kim
+  agenda[3]:
+    - at_min: 0
+      title: Briefing
+    - at_min: 15
+      title: Play
+    - at_min: 90
+      title: Debrief
+```
+
+| Field | What it is |
+|---|---|
+| `starts_at` | When the day starts, RFC 3339 with an offset |
+| `duration_min` | How long the day lasts, in minutes, 1 or more |
+| `location` | Where the teams meet: a room or a call |
+| `aim` | The medal the teams aim for: `gold` (0.90), `silver` (0.75) or `bronze` (0.50) |
+| `teams` | The teams that play, as the org file names them |
+| `roles` | Who does what: a `role` and a `who` each |
+| `agenda` | What happens when: `at_min` minutes from the start, in order and before the end of the day, and a `title` |
+
 `tumult gameday create` also writes `scoring.pass_threshold: 0.75`.
 `gameday run` does not read it. Only a GameDay campaign of the daemon
 does: there it is the share of runs that must pass.

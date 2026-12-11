@@ -2,8 +2,15 @@
     import { page } from '$app/state';
     import { onMount } from 'svelte';
     import { ACTIVE_RUN_STATES, ApiError, api } from '#lib/api.js';
-    import type { GameDayDetail, MeResponse, RunRow } from '#lib/types.js';
+    import type {
+        GameDayDetail,
+        GameDayScoreboard as Scores,
+        MeResponse,
+        RunRow,
+    } from '#lib/types.js';
     import Badge from '#lib/components/Badge.svelte';
+    import GameDayDay from '#lib/components/GameDayDay.svelte';
+    import GameDayScoreboard from '#lib/components/GameDayScoreboard.svelte';
     import StatusBadge from '#lib/components/StatusBadge.svelte';
     import PageHeader from '#lib/components/PageHeader.svelte';
     import Panel from '#lib/components/Panel.svelte';
@@ -14,6 +21,8 @@
     let me = $state<MeResponse | null>(null);
     let day = $state<GameDayDetail | null>(null);
     let error = $state<string | null>(null);
+    // The scores of the campaigns; `null` until it loads or when it cannot.
+    let scoreboard = $state<Scores | null>(null);
 
     // The newest campaign of this gameday and its child runs.
     let campaign = $state<RunRow | null>(null);
@@ -46,6 +55,17 @@
         day = null;
         campaign = null;
         children = [];
+        scoreboard = null;
+
+        async function score() {
+            try {
+                const board = await api.gamedayScoreboard(gamedayId);
+                // A daemon before the scores answers without them.
+                if (!cancelled) scoreboard = Array.isArray(board.campaigns) ? board : null;
+            } catch {
+                // The score is best-effort; the plan and the campaign stay.
+            }
+        }
 
         async function load() {
             try {
@@ -72,6 +92,8 @@
             } catch {
                 // Campaign progress is best-effort; the plan above stays.
             }
+            // A campaign that just ended has a new score.
+            if (!cancelled && (!campaign || !ACTIVE_RUN_STATES.has(campaign.state))) void score();
             if (!cancelled && campaign && ACTIVE_RUN_STATES.has(campaign.state)) {
                 // One pending tick at most, also when a launch started a poll of its own.
                 if (timer) clearTimeout(timer);
@@ -129,6 +151,13 @@
         <p class="tags">
             {#each day.tags as tag (tag)}<Badge tone="neutral" label={tag} />{/each}
         </p>
+    {/if}
+
+    {#if day.plan}
+        <GameDayDay plan={day.plan} />
+    {/if}
+    {#if scoreboard}
+        <GameDayScoreboard board={scoreboard} />
     {/if}
 
     <Panel title="Campaign steps" style="margin-bottom: var(--space-4)" scroll>

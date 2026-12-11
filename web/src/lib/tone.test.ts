@@ -237,6 +237,12 @@ const EXPECTED: Record<ToneKind, [string, Tone][]> = {
         ['draft', 'warn'],
         ['retired', 'neutral'],
     ],
+    medal: [
+        ['gold', 'ok'],
+        ['silver', 'warn'],
+        ['bronze', 'warn'],
+        ['no medal', 'fail'],
+    ],
 };
 
 const KINDS = Object.keys(EXPECTED) as ToneKind[];

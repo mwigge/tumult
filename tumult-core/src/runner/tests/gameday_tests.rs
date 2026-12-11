@@ -26,6 +26,7 @@ fn gameday_runs_all_experiments() {
             },
         ],
         scoring: ScoringConfig::default(),
+        plan: None,
     };
 
     let exp1 = minimal_experiment();
@@ -72,6 +73,7 @@ fn an_aborted_run_of_a_gameday_is_left_out_of_its_pass_rate() {
             },
         ],
         scoring: ScoringConfig::default(),
+        plan: None,
     };
 
     let exp_pass = minimal_experiment();
@@ -135,6 +137,7 @@ fn a_gameday_where_every_run_was_aborted_has_no_pass_rate_and_scores_0() {
             compliance_maps: vec![],
         }],
         scoring: ScoringConfig::default(),
+        plan: None,
     };
     let mut aborts = experiment_with_hypothesis();
     if let Some(ref mut hyp) = aborts.steady_state_hypothesis {
@@ -182,6 +185,7 @@ fn gameday_experiment_count_mismatch_returns_error() {
             },
         ],
         scoring: ScoringConfig::default(),
+        plan: None,
     };
 
     let executor: Arc<dyn ActivityExecutor> = Arc::new(MockExecutor::always_succeed());
@@ -229,6 +233,7 @@ fn gameday_whose_third_experiment_cannot_run() -> (crate::types::GameDay, Vec<Ex
             mapped("slo-run.toon", &["dora.art11"]),
         ],
         scoring: ScoringConfig::default(),
+        plan: None,
     };
     let mut third = minimal_experiment();
     third.nfr = vec![NfrObjective {
@@ -411,6 +416,7 @@ fn a_run_whose_method_failed_measures_no_recovery_and_fails_one_that_is_required
                 recovery_required,
                 ..ScoringConfig::default()
             },
+            plan: None,
         };
         let executor: Arc<dyn ActivityExecutor> = Arc::new(FailingMethodExecutor::default());
 
@@ -450,6 +456,7 @@ fn gameday_under(load: Option<LoadConfig>) -> crate::types::GameDay {
             compliance_maps: vec![],
         }],
         scoring: ScoringConfig::default(),
+        plan: None,
     }
 }
 

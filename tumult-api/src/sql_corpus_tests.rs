@@ -15,6 +15,7 @@ fn corpus() -> Vec<Statement> {
         crate::events::sql_corpus(),
         crate::forecast::sql_corpus(),
         crate::gamedays::sql_corpus(),
+        crate::gameday_score::sql_corpus(),
         crate::handlers::sql_corpus(),
         crate::runs::sql_corpus(),
         crate::sql_util::sql_corpus(),

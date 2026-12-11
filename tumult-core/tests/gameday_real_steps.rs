@@ -162,6 +162,7 @@ fn run_in(
             .collect(),
         scoring,
         load: load.clone(),
+        plan: None,
     };
     let executor: Arc<dyn ActivityExecutor> = Arc::new(InLab(lab.to_path_buf()));
     let config = RunConfig {

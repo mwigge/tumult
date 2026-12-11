@@ -138,6 +138,8 @@ test('a GameDay that runs one experiment twice shows both steps, with no error',
         `"experiments": [${step}, ${step}], "registered_at_ns": 1, "registered_by": null}`;
     const missing = await serveRaw(page, {
         '/api/gamedays/gd-1': day,
+        '/api/gamedays/gd-1/scoreboard':
+            '{"bar": 0.9, "tiers": [], "campaigns": [], "best_run_id": null, "achievements": []}',
         '/api/runs': '{"count": 0, "runs": []}',
     });
 

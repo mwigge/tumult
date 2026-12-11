@@ -1421,6 +1421,7 @@ fn gameday(frameworks: &[&str], maps: &[&str]) -> GameDay {
             compliance_maps: maps.iter().map(|id| (*id).to_owned()).collect(),
         }],
         scoring: ScoringConfig::default(),
+        plan: None,
     }
 }
 
