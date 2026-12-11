@@ -293,7 +293,6 @@ pub(crate) fn score(gameday: &GameDay, campaign: &Campaign) -> ResilienceScore {
         let Some(verdict) = step.verdict() else {
             continue;
         };
-        signals.total_journals += 1;
         signals.runs.add(verdict);
         match step.measure {
             Some(measure) => signals.recoveries.push(measure),
@@ -787,6 +786,39 @@ scoring:
         let step = Step::from_row(&rows[2]).unwrap();
         assert_eq!(step.measure, None);
         assert_eq!(step.recovery(30.0), Recovery::NotMeasured);
+    }
+
+    #[test]
+    fn a_step_whose_method_ran_no_step_measured_no_recovery() {
+        let mut rows = demo_rows("c1", 10);
+        rows[2]["method_steps"] = json!(0);
+        let step = Step::from_row(&rows[2]).unwrap();
+        assert_eq!(step.measure, None);
+        rows[2]["method_steps"] = json!(1);
+        let step = Step::from_row(&rows[2]).unwrap();
+        assert_eq!(step.recovery(30.0), Recovery::NotBack);
+    }
+
+    #[test]
+    fn a_step_that_did_not_watch_counts_for_no_recovery() {
+        let mut rows = demo_rows("c1", 10);
+        rows[0]["impact_observed"] = Value::Null;
+        rows[0]["recovery_s"] = Value::Null;
+        let step = Step::from_row(&rows[0]).unwrap();
+        assert_eq!(step.recovery(30.0), Recovery::NotWatched);
+        let campaigns = campaigns(&rows);
+        let score = score(&plan(), &campaigns[0]);
+        assert_eq!(score.recovery_compliance, Some(2.0 / 3.0));
+    }
+
+    #[test]
+    fn the_same_score_again_is_no_comeback_and_no_personal_best() {
+        let mut rows = demo_rows("c1", 10);
+        rows.extend(demo_rows("c2", 20));
+        let board = scoreboard(&plan(), &campaigns(&rows), &OrgTree::empty());
+        let again = &board["campaigns"][0];
+        assert!(close(again["delta"].as_f64().unwrap(), 0.0));
+        assert_eq!(again["earned"], json!(["weakness-found"]));
     }
 
     #[test]
