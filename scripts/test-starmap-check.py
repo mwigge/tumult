@@ -573,7 +573,9 @@ class TopologyCheckTests(unittest.TestCase):
 
     def test_a_calls_edge_is_not_a_declared_dependency(self):
         star = without(demo_map(0), edge=("svc:shop", "svc:orders-db"))
-        star["edges"].append({"from": "svc:shop", "rel": "calls", "to": "svc:orders-db"})
+        star["edges"].append(
+            {"from": "svc:shop", "rel": "calls", "to": "svc:orders-db"}
+        )
         with FakeDaemon(star=star) as daemon:
             result = check(daemon, "--topology", str(self.file))
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)

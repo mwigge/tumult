@@ -13,7 +13,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DECLARED = ROOT / "demo" / "kronika" / "topology.toml"
 STACK = ROOT / "demo" / "topology" / "topology.toml"
-EXPERIMENT_DIRS = (ROOT / "demo" / "kronika" / "experiments", ROOT / "demo" / "experiments")
+EXPERIMENT_DIRS = (
+    ROOT / "demo" / "kronika" / "experiments",
+    ROOT / "demo" / "experiments",
+)
 COMPOSE = ROOT / "docker" / "docker-compose.kronika.yml"
 # The target of an experiment: the `system` line of its `target` block.
 TARGET_SYSTEM = re.compile(r"^target:\n(?:  .*\n)*?  system: *(\S+)", re.MULTILINE)
@@ -36,7 +39,9 @@ class DemoStarMapTopologyTests(unittest.TestCase):
 
     def test_every_demo_experiment_targets_a_declared_service(self):
         experiments = [
-            path for directory in EXPERIMENT_DIRS for path in sorted(directory.glob("*.toon"))
+            path
+            for directory in EXPERIMENT_DIRS
+            for path in sorted(directory.glob("*.toon"))
         ]
         self.assertGreaterEqual(len(experiments), 21, "the experiments of both demos")
         for experiment in experiments:
@@ -69,7 +74,9 @@ class DemoStarMapTopologyTests(unittest.TestCase):
     def test_the_seed_sends_the_file_to_the_daemon(self):
         compose = COMPOSE.read_text()
         self.assertIn("../demo/kronika/topology.toml:/topology.toml:ro", compose)
-        self.assertRegex(compose, r'curl -sf -X POST "\$\$API/topology".*@/topology\.toml')
+        self.assertRegex(
+            compose, r'curl -sf -X POST "\$\$API/topology".*@/topology\.toml'
+        )
 
 
 if __name__ == "__main__":
