@@ -368,12 +368,14 @@ Every other entity they report is a node too, whatever its type:
 | Entity type | On the map |
 |---|---|
 | `k8s.node` | a host, named by its `k8s.node.name` |
+| `host` with no `host.id` | a host, named by what identifies it |
 | `k8s.statefulset`, `k8s.daemonset`, `k8s.replicaset`, `k8s.replicationcontroller`, `k8s.job`, `k8s.cronjob` | the workload `wl:<namespace>/<kind>/<name>`, joined to the manifest workload of that name or made new |
 | `k8s.pod`, `container`, `k8s.namespace` and any other type | a node of its own on the ring of workloads, named by `<type>.name`, else by what identifies it |
 
 A pod hangs from the workload that owns it: the one that
 `k8s.workload.kind` and `k8s.workload.name` name, else its deployment,
-stateful set, daemon set, cron job, job or replica set. It runs on the
+stateful set, daemon set, cron job, job or replica set, the first of
+them that is on the map. It runs on the
 node its `k8s.node.name` names, when entity events report that node. A
 container hangs from the pod with its `k8s.pod.uid`. An entity with no
 owner on the map hangs from the unassigned unit. The drawer lists the

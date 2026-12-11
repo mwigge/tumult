@@ -493,6 +493,7 @@ async fn every_entity_entity_events_report_is_on_the_map() {
                 serde_json::json!({
                     "k8s.namespace.name": "shop",
                     "k8s.pod.name": "orders-db-0",
+                    "k8s.cronjob.name": "no-such-cron-job",
                     "k8s.statefulset.name": "orders-db",
                     "k8s.node.name": "node-a",
                     "k8s.pod.phase": "Running",
@@ -515,6 +516,12 @@ async fn every_entity_entity_events_report_is_on_the_map() {
                     "container.image.name": "postgres",
                     "container.image.tag": "16",
                 }),
+            ),
+            described(
+                "host",
+                ("host.name", "bare-metal-7"),
+                "demo",
+                serde_json::json!({"os.type": "linux"}),
             ),
             described(
                 "k8s.pod",
@@ -541,6 +548,11 @@ async fn every_entity_entity_events_report_is_on_the_map() {
     let machine = node(&body, "host:k8s.node%7Ck8s.node.uid=n-1").expect("node");
     assert_eq!(machine["kind"], "host");
     assert_eq!(machine["label"], "node-a");
+    // A host that is not known by a `host.id` is on the map as well.
+    let bare = node(&body, "host:host%7Chost.name=bare-metal-7").expect("bare host");
+    assert_eq!(bare["kind"], "host");
+    assert_eq!(bare["label"], "host.name=bare-metal-7");
+    assert_eq!(detail(bare, "os"), vec!["linux"]);
     let container = node(&body, "obj:container%7Ccontainer.id=c-1").expect("container");
     assert_eq!(container["label"], "postgres");
     assert_eq!(container["parent"], "obj:k8s.pod%7Ck8s.pod.uid=p-1");

@@ -178,6 +178,9 @@ fn host_id(id: &str) -> String {
 
 /// The entity type of a Kubernetes node: a machine, drawn as a host.
 const NODE_TYPE: &str = "k8s.node";
+/// The entity type of a host. One that is known by its `host.id` is a
+/// [`HostRow`]; one known by other attributes comes as an object.
+const HOST_TYPE: &str = "host";
 /// The entity type of a Kubernetes pod.
 const POD_TYPE: &str = "k8s.pod";
 /// The entity types that are a Kubernetes workload with a namespace and
@@ -197,7 +200,7 @@ const WORKLOAD_TYPES: &[(&str, &str)] = &[
 /// has the id of that workload. Anything else is on the ring of
 /// workloads under an id of its own, made from what identifies it.
 fn object_node(row: &ObjectRow) -> (String, StarKind) {
-    if row.entity_type == NODE_TYPE {
+    if row.entity_type == NODE_TYPE || row.entity_type == HOST_TYPE {
         return (host_id(&row.key), StarKind::Host);
     }
     let kind = WORKLOAD_TYPES
@@ -209,6 +212,12 @@ fn object_node(row: &ObjectRow) -> (String, StarKind) {
         _ => format!("obj:{}", ids::seg(&row.key)),
     };
     (id, StarKind::Workload)
+}
+
+/// What identifies an entity, without its type: the key of the entity
+/// list is `<type>|<identity>`.
+fn identity_of(key: &str) -> &str {
+    key.split_once('|').map_or(key, |(_, identity)| identity)
 }
 
 /// The order object rows are taken in: by type and identity, the rows
@@ -912,7 +921,7 @@ impl<'a> Builder<'a> {
             if !self.graph.has(&id) {
                 fresh.insert(id.clone());
             }
-            let label = row.name.as_deref().unwrap_or(&row.key);
+            let label = row.name.as_deref().unwrap_or_else(|| identity_of(&row.key));
             let node = self.graph.ensure(&id, kind, label, false);
             keep_min(&mut node.env, row.environment.as_deref());
             let held = node.liveness.unwrap_or(row.liveness);
@@ -937,12 +946,12 @@ impl<'a> Builder<'a> {
                 Some(uid) if row.entity_type != POD_TYPE => pods.get(uid.as_str()),
                 _ => None,
             };
-            let owner = match (&row.owner, &row.namespace) {
-                (Some((kind, name)), Some(namespace)) => {
-                    Some(workload_id(namespace, kind, name)).filter(|owner| self.graph.has(owner))
-                }
-                _ => None,
-            };
+            let owner = row.namespace.as_deref().and_then(|namespace| {
+                row.owners
+                    .iter()
+                    .map(|(kind, name)| workload_id(namespace, kind, name))
+                    .find(|owner| *owner != id && self.graph.has(owner))
+            });
             let holder = pod.cloned().or(owner).filter(|holder| *holder != id);
             if let Some(holder) = &holder {
                 self.graph

@@ -369,15 +369,12 @@ fn details_of(row: &Value, columns: &[(DetailKey, &str)]) -> Details {
         .collect()
 }
 
-/// The entity types the map reads on their own: a host by its `host.id`
-/// and a deployment by its namespace and name.
-const OWN_READ_TYPES: [&str; 2] = [HOST_TYPE, DEPLOYMENT_TYPE];
 /// The entity type of a Kubernetes namespace: it is in no namespace.
 const NAMESPACE_TYPE: &str = "k8s.namespace";
 /// The description keys that name the workload an entity belongs to,
-/// each with the kind of that workload. The first that has a value and
-/// is not the entity itself is its owner: a pod of a deployment names
-/// its replica set too, and a job its cron job.
+/// each with the kind of that workload, the nearest to a person first: a
+/// pod of a deployment names its replica set too, and a job its cron
+/// job.
 const OWNER_KEYS: &[(&str, &str, &str)] = &[
     ("k8s.deployment", "k8s.deployment.name", "deployment"),
     ("k8s.statefulset", "k8s.statefulset.name", "statefulset"),
@@ -395,27 +392,32 @@ fn described(description: &Value, key: &str) -> Option<String> {
         .and_then(|values| values.into_iter().next())
 }
 
+/// The entity type of a container.
+const CONTAINER_TYPE: &str = "container";
+
 /// The name of an entity of `entity_type`: `<type>.name` of its
-/// description, and for a container the name its runtime or Kubernetes
+/// description, and for a container the name Kubernetes or its runtime
 /// gave it.
 fn object_name(entity_type: &str, description: &Value) -> Option<String> {
-    described(description, &format!("{entity_type}.name"))
-        .or_else(|| described(description, "k8s.container.name"))
-        .or_else(|| described(description, "container.name"))
+    let own = described(description, &format!("{entity_type}.name"));
+    if entity_type != CONTAINER_TYPE {
+        return own;
+    }
+    own.or_else(|| described(description, "k8s.container.name"))
 }
 
-/// Kind and name of the workload that owns an entity: what
-/// `k8s.workload.kind` and `k8s.workload.name` say, else the first of
-/// [`OWNER_KEYS`].
-fn object_owner(entity_type: &str, description: &Value) -> Option<(String, String)> {
+/// Kind and name of the workloads that may own an entity, the one to
+/// hang it from first: what `k8s.workload.kind` and `k8s.workload.name`
+/// say, then each of [`OWNER_KEYS`] that has a value and is not the
+/// entity itself.
+fn object_owners(entity_type: &str, description: &Value) -> Vec<(String, String)> {
     let named = described(description, "k8s.workload.kind")
         .zip(described(description, "k8s.workload.name"));
-    named.or_else(|| {
-        OWNER_KEYS
-            .iter()
-            .filter(|(own, _, _)| *own != entity_type)
-            .find_map(|(_, key, kind)| Some(((*kind).to_string(), described(description, key)?)))
-    })
+    let by_key = OWNER_KEYS
+        .iter()
+        .filter(|(own, _, _)| *own != entity_type)
+        .filter_map(|(_, key, kind)| Some(((*kind).to_string(), described(description, key)?)));
+    named.into_iter().chain(by_key).collect()
 }
 
 /// What the description of an entity that is neither a host nor a
@@ -766,7 +768,7 @@ fn hosts_sql(window: &Window) -> Bound {
 
 /// The hosts of [`hosts_sql`], at most `limit`; none while entity events
 /// are off, whatever the store holds from a time they were on. A host
-/// entity known by other attributes than `host.id` is left out.
+/// entity known by other attributes than `host.id` is read by [`objects_sql`].
 fn hosts(
     reader: &Reader,
     window: &Window,
@@ -793,17 +795,21 @@ fn hosts(
     Ok((hosts, cut))
 }
 
-/// Every entity that entity events reported and that is neither a host
-/// nor a deployment, each as its current state with its liveness, last
-/// received since the window opened. An entity that names no
-/// environment is in no scope, as for the entity list.
+/// Every entity that entity events reported and that neither
+/// [`hosts_sql`] nor [`deployments_sql`] gives a node: each as its
+/// current state with its liveness, last received since the window
+/// opened. A host known by other attributes than `host.id`, and a
+/// deployment whose description lacks its namespace or its name, are
+/// among them. An entity that names no environment is in no scope, as
+/// for the entity list.
 fn objects_sql(window: &Window) -> Bound {
     let mut binds = Binds::new();
     let pod = binds.text(POD_UID_KEY);
-    let own: Vec<String> = OWN_READ_TYPES
-        .iter()
-        .map(|entity_type| format!("CAST({} AS VARCHAR)", binds.text(entity_type)))
-        .collect();
+    let host = binds.text(HOST_TYPE);
+    let host_id = binds.text(HOST_ID_KEY);
+    let deployment = binds.text(DEPLOYMENT_TYPE);
+    let namespace = binds.text(NAMESPACE_PATH);
+    let name = binds.text(DEPLOYMENT_PATH);
     let from = binds.text(&window.from_ns.to_string());
     let scope = scope::and(scope::in_list("environment", &window.envs, &mut binds));
     let sql = format!(
@@ -811,9 +817,12 @@ fn objects_sql(window: &Window) -> Bound {
          entity_id[CAST({pod} AS VARCHAR)] AS pod_uid, \
          CAST(description AS VARCHAR) AS description \
          FROM entities_current \
-         WHERE entity_type NOT IN ({}) \
-         AND last_received_ns >= CAST({from} AS BIGINT){scope}",
-        own.join(", ")
+         WHERE NOT (entity_type = CAST({host} AS VARCHAR) \
+         AND COALESCE(entity_id[CAST({host_id} AS VARCHAR)], '') <> '') \
+         AND NOT (entity_type = CAST({deployment} AS VARCHAR) \
+         AND COALESCE(json_extract_string(description, CAST({namespace} AS VARCHAR)), '') <> '' \
+         AND COALESCE(json_extract_string(description, CAST({name} AS VARCHAR)), '') <> '') \
+         AND last_received_ns >= CAST({from} AS BIGINT){scope}"
     );
     Bound { sql, binds }
 }
@@ -848,7 +857,7 @@ fn objects(
                 namespace,
                 environment: text(row, "environment"),
                 liveness: Liveness::parse(row.get("liveness")?.as_str()?)?,
-                owner: object_owner(&entity_type, &description),
+                owners: object_owners(&entity_type, &description),
                 pod_uid: text(row, "pod_uid").or_else(|| described(&description, POD_UID_KEY)),
                 node: described(&description, "k8s.node.name"),
                 details: object_details(&entity_type, &description),

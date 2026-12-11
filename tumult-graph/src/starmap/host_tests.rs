@@ -401,7 +401,7 @@ fn object(entity_type: &str, key: &str, name: &str) -> ObjectRow {
         namespace: Some("shop".to_string()),
         environment: Some("prod".to_string()),
         liveness: Liveness::Live,
-        owner: None,
+        owners: Vec::new(),
         pod_uid: None,
         node: None,
         details: Details::default(),
@@ -416,7 +416,7 @@ fn cluster_objects() -> Vec<ObjectRow> {
         "orders-db",
     );
     let mut pod = object("k8s.pod", "k8s.pod|k8s.pod.uid=p-1", "orders-db-0");
-    pod.owner = Some(("StatefulSet".to_string(), "orders-db".to_string()));
+    pod.owners = vec![("StatefulSet".to_string(), "orders-db".to_string())];
     pod.pod_uid = Some("p-1".to_string());
     pod.node = Some("node-a".to_string());
     let mut node = object("k8s.node", "k8s.node|k8s.node.uid=n-1", "node-a");
@@ -491,7 +491,11 @@ fn a_pod_hangs_from_its_workload_runs_on_its_node_and_holds_its_containers() {
 #[test]
 fn a_pod_of_a_deployment_hangs_from_the_deployment() {
     let mut pod = object("k8s.pod", "k8s.pod|k8s.pod.uid=p-2", "checkout-7d9");
-    pod.owner = Some(("Deployment".to_string(), "checkout".to_string()));
+    // No entity event reported the cron job: the pod hangs from the next.
+    pod.owners = vec![
+        ("cronjob".to_string(), "nightly".to_string()),
+        ("Deployment".to_string(), "checkout".to_string()),
+    ];
     let inputs = StarInputs {
         deployments: vec![DeploymentRow {
             namespace: "shop".to_string(),
@@ -519,7 +523,7 @@ fn an_entity_of_a_type_nobody_knows_is_a_node_named_by_what_identifies_it() {
     };
     let map = map_of(&inputs, None);
     let node = find(&map, "obj:vendor.gateway%7Cgateway.id=g-1").expect("node");
-    assert_eq!(node.label, "vendor.gateway|gateway.id=g-1");
+    assert_eq!(node.label, "gateway.id=g-1");
     assert_eq!(node.kind, StarKind::Workload);
     assert_eq!(node.liveness, Some(Liveness::Gone));
     assert_eq!(values(node, DetailKey::EntityType), vec!["vendor.gateway"]);
@@ -539,4 +543,19 @@ fn a_scoped_caller_sees_only_the_entities_of_its_environments() {
     assert!(find(&map, POD_ID).is_some());
     assert!(find(&map, "obj:k8s.pod%7Ck8s.pod.uid=p-9").is_none());
     assert!(find(&map, "obj:k8s.pod%7Ck8s.pod.uid=p-8").is_none());
+}
+
+#[test]
+fn a_host_known_by_other_attributes_than_its_host_id_is_a_host_too() {
+    let mut odd = object("host", "host|host.name=bare-metal-7", "x");
+    odd.name = None;
+    odd.namespace = None;
+    let inputs = StarInputs {
+        objects: vec![odd],
+        ..StarInputs::default()
+    };
+    let map = map_of(&inputs, None);
+    let node = find(&map, "host:host%7Chost.name=bare-metal-7").expect("host");
+    assert_eq!(node.kind, StarKind::Host);
+    assert_eq!(node.label, "host.name=bare-metal-7");
 }

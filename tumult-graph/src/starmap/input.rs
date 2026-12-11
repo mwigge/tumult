@@ -141,9 +141,9 @@ pub struct HostRow {
     pub details: Details,
 }
 
-/// One entity that entity events reported and that is neither a host
-/// nor a deployment: a pod, a node, a container, a stateful set, or any
-/// other type a sender names.
+/// One entity that entity events reported and that is no [`HostRow`]
+/// and no [`DeploymentRow`]: a pod, a node, a container, a stateful set,
+/// or any other type a sender names.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ObjectRow {
     /// The type of the entity, such as `k8s.pod`.
@@ -157,9 +157,10 @@ pub struct ObjectRow {
     /// `None` when the sender named no environment.
     pub environment: Option<String>,
     pub liveness: Liveness,
-    /// Kind and name of the workload that owns the entity, such as
-    /// `("Deployment", "checkout")` for a pod.
-    pub owner: Option<(String, String)>,
+    /// Kind and name of the workloads that may own the entity, such as
+    /// `("Deployment", "checkout")` for a pod, the one to hang it from
+    /// first. The entity hangs from the first that is on the map.
+    pub owners: Vec<(String, String)>,
     /// `k8s.pod.uid`: of a pod, or of the pod a container is in.
     pub pod_uid: Option<String>,
     /// `k8s.node.name`: of a node, or of the node a pod runs on.
