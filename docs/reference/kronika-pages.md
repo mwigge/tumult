@@ -601,6 +601,7 @@ daemon from the runs of the campaign.
 - **API:** `GET /api/gamedays`, `GET /api/gamedays/{id}`,
   `GET /api/gamedays/{id}/scoreboard`, `GET /api/gamedays/board`,
   `POST /api/gamedays/validate`, `POST /api/gamedays/{id}/runs`,
+  `GET /api/registry`, `GET /api/registry/{id}` (the planner's step picker),
   `GET /api/runs` (with `registry_id` or `gameday_id`), `GET /api/runs/{id}`.
 
 ### Approvals
