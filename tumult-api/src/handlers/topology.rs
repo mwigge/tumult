@@ -17,8 +17,19 @@
 //! the window that it does not declare, as a topology TOML for a person to
 //! review. A suggestion is never evidence: nothing is stored, and an edge
 //! is declared only once a person imports the file.
+//!
+//! `POST /api/topology` is `tumult topology import` for a daemon that
+//! runs: the body is a topology TOML, checked with the parser of the
+//! command, and a valid one replaces the whole declared topology through
+//! the daemon's one writer. The next Star Map shows its services and
+//! their `depends_on` edges. Nothing changes when the body is refused. It
+//! needs the Admin role and no environment scopes, since a declared
+//! service belongs to every environment.
 
-use crate::error::{bad_request, ApiError};
+use std::sync::{Arc, Mutex};
+
+use crate::error::{bad_request, forbidden, unavailable, ApiError};
+use axum::body::Bytes;
 use axum::extract::{Query, State};
 use axum::http::header::CONTENT_TYPE;
 use axum::http::StatusCode;
@@ -31,8 +42,8 @@ use tumult_lake::scope;
 
 use crate::auth::Principal;
 use crate::sql_util::{
-    env_segment_sql, env_trace_exists, id_segment_sql, invalid_range, w, windows, with_reader,
-    PARENT_LOOKBACK_NS,
+    env_segment_sql, env_trace_exists, id_segment_sql, internal, invalid_range, w, windows,
+    with_reader, PARENT_LOOKBACK_NS,
 };
 use crate::ApiState;
 
@@ -269,4 +280,70 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         service_edges_sql(&copen),
         target_nodes_sql(&open),
     ]
+}
+
+// ---------------------------------------------------------------------------
+// POST /api/topology
+
+const NOT_UTF8: &str = "the topology file is not UTF-8";
+const SCOPED: &str = "a declared topology belongs to every environment: \
+     it needs a principal with no environment scopes";
+const NOT_WIRED: &str = "topology import is not wired (no ingest handle)";
+
+/// Check the topology TOML in the body and put it in place of the
+/// declared topology: see the module docs. Answers the counts of services
+/// and dependencies, and the ids of the services.
+pub(crate) async fn import(
+    State(state): State<ApiState>,
+    Extension(principal): Extension<Principal>,
+    body: Bytes,
+) -> Result<Json<Value>, ApiError> {
+    if !principal.env_scopes.is_empty() {
+        return Err(forbidden(SCOPED));
+    }
+    let text = std::str::from_utf8(&body).map_err(|_| bad_request(NOT_UTF8))?;
+    let doc = tumult_graph::parse_topology(text).map_err(|e| bad_request(e.to_string()))?;
+    let delta = tumult_graph::topology_delta(&doc);
+    let mut service_ids: Vec<String> = delta.nodes.iter().map(|n| n.id.clone()).collect();
+    service_ids.sort();
+    let (services, dependencies) = (delta.nodes.len(), delta.edges.len());
+
+    let Some(ingest) = state.ingest_handle() else {
+        return Err(unavailable(NOT_WIRED));
+    };
+    // The closure always succeeds so the channel ack stays clean; the
+    // outcome of the write travels in `slot`.
+    let slot = Arc::new(Mutex::new(None));
+    let written = Arc::clone(&slot);
+    ingest
+        .write(tumult_ingest::Batch::Exec(Box::new(
+            move |writer: &tumult_lake::Writer| {
+                *written.lock().unwrap_or_else(|e| e.into_inner()) =
+                    Some(writer.refresh_topology(&delta));
+                Ok(())
+            },
+        )))
+        .await
+        .map_err(|e| internal(e.to_string()))?;
+    match slot.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        Some(Ok(())) => {}
+        Some(Err(e)) => return Err(internal(e.to_string())),
+        None => return Err(internal("topology import did not run".into())),
+    }
+    // The declared services and edges are new on the Star Map.
+    state.starmap_cache.clear();
+    tracing::info!(
+        name: "topology.imported",
+        {
+            user.name = %principal.username,
+            resilience.topology.services = services,
+            resilience.topology.dependencies = dependencies,
+        },
+        "declared topology replaced"
+    );
+    Ok(Json(json!({
+        "services": services,
+        "dependencies": dependencies,
+        "service_ids": service_ids,
+    })))
 }

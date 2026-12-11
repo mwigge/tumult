@@ -71,6 +71,13 @@ const DROP_WARN_INTERVAL_S: u64 = 60;
 /// on the resource.
 const RESOURCE_IDENTITY: &[(&str, &[&str])] = &[("host", &["host.id"])];
 
+/// The resource namespaces that describe an entity whose identity was read
+/// from the resource (see [`RESOURCE_IDENTITY`]): `host_metrics` sends the
+/// `host` with no description, and `resourcedetection` writes the name, the
+/// addresses, the architecture, the operating system and the cloud of that
+/// host on the resource. Each is kept by [`KEPT_DESCRIPTION_KEYS`] too.
+const RESOURCE_DESCRIPTION: &[&str] = &["host.", "os.", "cloud."];
+
 /// How a description key that is stored by default is recognised.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeptKey {
@@ -483,9 +490,10 @@ fn normalise(
     check_source(source)?;
     let attrs = record.attributes.as_slice();
     let entity_type = entity_type(attrs, keys)?;
-    let entity_id = identity(attrs, keys, entity_type, source.resource)?;
+    let (entity_id, from_resource) = identity(attrs, keys, entity_type, source.resource)?;
+    let described_by = source.resource.filter(|_| from_resource);
     let state = match kind {
-        EntityEventKind::State => state_of(attrs, keys, options)?,
+        EntityEventKind::State => state_of(attrs, keys, options, described_by, &entity_id)?,
         EntityEventKind::Delete => State::none(),
     };
     let row = EntityEventRow {
@@ -529,10 +537,29 @@ impl State {
     }
 }
 
-fn state_of(attrs: &[KeyValue], keys: &Keys, options: &EntityOptions) -> Result<State, EntityDrop> {
+/// The state an event gives. `described_by` is the resource the identity
+/// `entity_id` was read from, when it was: it then also describes the
+/// entity (see [`describe_from_resource`]).
+fn state_of(
+    attrs: &[KeyValue],
+    keys: &Keys,
+    options: &EntityOptions,
+    described_by: Option<&Resource>,
+    entity_id: &[(String, String)],
+) -> Result<State, EntityDrop> {
     let mut filtered = 0;
     let mut budget = Budget::whole();
-    let description = description(attrs, keys, options, &mut filtered, &mut budget)?;
+    let mut description = description(attrs, keys, options, &mut filtered, &mut budget)?;
+    if let (Some(resource), Json::Object(object)) = (described_by, &mut description) {
+        describe_from_resource(
+            resource,
+            entity_id,
+            options,
+            object,
+            &mut filtered,
+            &mut budget,
+        )?;
+    }
     let relationships = relationships(attrs, keys, &mut filtered, &mut budget)?;
     check_state_size(&description, &relationships)?;
     Ok(State {
@@ -641,24 +668,25 @@ fn entity_type<'a>(attrs: &'a [KeyValue], keys: &Keys) -> Result<&'a str, Entity
 
 /// The identifying attributes, sorted by key: those of the event, or for
 /// an event without any those of the resource (see
-/// [`RESOURCE_IDENTITY`]).
+/// [`RESOURCE_IDENTITY`]), and whether they are those of the resource.
 fn identity(
     attrs: &[KeyValue],
     keys: &Keys,
     entity_type: &str,
     resource: Option<&Resource>,
-) -> Result<Vec<(String, String)>, EntityDrop> {
+) -> Result<(Vec<(String, String)>, bool), EntityDrop> {
     let own = match value_of(attrs, keys.id) {
         None => &[][..],
         Some(any_value::Value::KvlistValue(map)) => map.values.as_slice(),
         Some(_) => return Err(EntityDrop::Malformed),
     };
-    let pairs = if own.is_empty() {
+    let from_resource = own.is_empty();
+    let pairs = if from_resource {
         resource_identity(entity_type, resource).ok_or(EntityDrop::NoIdentity)?
     } else {
         own_identity(own)?
     };
-    checked_identity(pairs)
+    Ok((checked_identity(pairs)?, from_resource))
 }
 
 /// Identifying attributes within the size limits and free of control
@@ -833,6 +861,36 @@ fn description(
         }
     }
     Ok(Json::Object(object))
+}
+
+/// Add what the resource says about an entity it identifies: its
+/// attributes in the namespaces of [`RESOURCE_DESCRIPTION`], under the
+/// rules of any description entry. A key the event describes itself keeps
+/// the value of the event, and an identifying attribute is not repeated.
+fn describe_from_resource(
+    resource: &Resource,
+    entity_id: &[(String, String)],
+    options: &EntityOptions,
+    object: &mut Map<String, Json>,
+    filtered: &mut u64,
+    budget: &mut Budget,
+) -> Result<(), EntityDrop> {
+    for entry in &resource.attributes {
+        let describes = RESOURCE_DESCRIPTION
+            .iter()
+            .any(|namespace| entry.key.starts_with(namespace));
+        let identifies = entity_id.iter().any(|(key, _)| *key == entry.key);
+        if !describes || identifies || object.contains_key(&entry.key) {
+            continue;
+        }
+        match kept_value(entry, options, budget)? {
+            Some(value) => {
+                object.insert(entry.key.clone(), value);
+            }
+            None => *filtered += 1,
+        }
+    }
+    Ok(())
 }
 
 /// The key the stored relationship type has; the specification also calls

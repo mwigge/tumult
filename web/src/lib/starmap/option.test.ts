@@ -64,6 +64,7 @@ function node(id: string, kind: StarKind, parent: string | null = null): StarNod
         rollup: null,
         declared: false,
         liveness: null,
+        details: [],
         children: 0,
         members: null,
     };

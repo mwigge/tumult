@@ -2,7 +2,7 @@
 //! derivations live in `tumult-graph`, and the edge/node readbacks that feed
 //! lineage and recommendation computation live in `tumult-query`.
 
-use duckdb::params;
+use duckdb::{params, Connection};
 use tumult_graph::{sql, GraphDelta, Node, NodeKind, TOPOLOGY_RUN_ID};
 
 use crate::error::AnalyticsError;
@@ -11,113 +11,143 @@ use super::AnalyticsStore;
 
 impl AnalyticsStore {
     /// Replace the declared-topology sub-graph with a freshly parsed delta,
-    /// in one transaction.
-    ///
-    /// `depends_on` edges live under the sentinel [`TOPOLOGY_RUN_ID`] and are
-    /// cleared before insert, so re-import is idempotent. Service nodes are
-    /// upserted with full attr replacement — the topology document is the
-    /// authority on `owner`/`tier`/`declared`, so import wins over whatever
-    /// attrs accumulated. A service an earlier import declared and the
-    /// document leaves out is no longer declared: its node is deleted when
-    /// no edge links it, and else keeps its links without those attrs (a run
-    /// may target it). Run-derived service nodes that no import declared are
-    /// left untouched (they may carry run history).
+    /// in one transaction: see [`refresh_topology`].
     ///
     /// # Errors
     ///
     /// Returns an error if a read, delete or insert fails, or the attrs of a
     /// stored service node are not JSON. Nothing is changed then.
     pub fn refresh_topology(&self, delta: &GraphDelta) -> Result<(), AnalyticsError> {
-        self.in_transaction(|| {
-            self.conn
-                .execute(sql::DELETE_EDGES_FOR_RUN, params![TOPOLOGY_RUN_ID])?;
-            self.take_back_left_out_services(delta)?;
-            for node in &delta.nodes {
-                self.conn.execute(
-                    sql::UPSERT_NODE,
-                    params![
-                        node.id,
-                        node.kind.as_str(),
-                        node.label,
-                        node.attrs.to_string()
-                    ],
-                )?;
-            }
-            for edge in &delta.edges {
-                self.conn.execute(
-                    sql::INSERT_EDGE,
-                    params![
-                        edge.src,
-                        edge.rel.as_str(),
-                        edge.dst,
-                        TOPOLOGY_RUN_ID,
-                        0_i64,
-                        edge.attrs.to_string()
-                    ],
-                )?;
-            }
+        refresh_topology(&self.conn, delta)
+    }
+}
+
+/// Replace the declared-topology sub-graph with a freshly parsed delta,
+/// in one transaction on `conn`: the connection of a store the CLI opened,
+/// or the one of the daemon's writer.
+///
+/// `depends_on` edges live under the sentinel [`TOPOLOGY_RUN_ID`] and are
+/// cleared before insert, so re-import is idempotent. Service nodes are
+/// upserted with full attr replacement — the topology document is the
+/// authority on `owner`/`tier`/`declared`, so import wins over whatever
+/// attrs accumulated. A service an earlier import declared and the
+/// document leaves out is no longer declared: its node is deleted when
+/// no edge links it, and else keeps its links without those attrs (a run
+/// may target it). Run-derived service nodes that no import declared are
+/// left untouched (they may carry run history).
+///
+/// # Errors
+///
+/// Returns an error if a read, delete or insert fails, or the attrs of a
+/// stored service node are not JSON. Nothing is changed then.
+pub(crate) fn refresh_topology(
+    conn: &Connection,
+    delta: &GraphDelta,
+) -> Result<(), AnalyticsError> {
+    conn.execute_batch(crate::sql::tx::BEGIN)?;
+    match replace_topology(conn, delta) {
+        Ok(()) => {
+            conn.execute_batch(crate::sql::tx::COMMIT)?;
             Ok(())
-        })
-    }
-
-    /// Take back the services an earlier import declared and `delta`
-    /// leaves out. The declared edges are deleted by now, so an edge left
-    /// on such a node comes from a run or another source: the node stays
-    /// with it, and goes when there is none.
-    fn take_back_left_out_services(&self, delta: &GraphDelta) -> Result<(), AnalyticsError> {
-        let stored = self.stored_service_nodes()?;
-        for node in tumult_graph::topology::left_out_services(stored, delta) {
-            if self.node_has_edges(&node.id)? {
-                self.conn.execute(
-                    sql::UPSERT_NODE,
-                    params![
-                        node.id,
-                        node.kind.as_str(),
-                        node.label,
-                        node.attrs.to_string()
-                    ],
-                )?;
-                continue;
+        }
+        Err(e) => {
+            if let Err(rollback) = conn.execute_batch(crate::sql::tx::ROLLBACK) {
+                tracing::warn!(error.message = %rollback, "lake.topology.rollback_failed");
             }
-            self.conn.execute(sql::DELETE_NODE, params![node.id])?;
+            Err(e)
         }
-        Ok(())
     }
+}
 
-    /// Every `service` node of the graph, with its attrs.
-    fn stored_service_nodes(&self) -> Result<Vec<Node>, AnalyticsError> {
-        let kind = NodeKind::Service;
-        let mut stmt = self.conn.prepare(sql::NODE_ATTRS_BY_KIND)?;
-        let rows = stmt.query_map(params![kind.as_str()], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-            ))
+/// The statements of [`refresh_topology`], inside its transaction.
+fn replace_topology(conn: &Connection, delta: &GraphDelta) -> Result<(), AnalyticsError> {
+    conn.execute(sql::DELETE_EDGES_FOR_RUN, params![TOPOLOGY_RUN_ID])?;
+    take_back_left_out_services(conn, delta)?;
+    for node in &delta.nodes {
+        conn.execute(
+            sql::UPSERT_NODE,
+            params![
+                node.id,
+                node.kind.as_str(),
+                node.label,
+                node.attrs.to_string()
+            ],
+        )?;
+    }
+    for edge in &delta.edges {
+        conn.execute(
+            sql::INSERT_EDGE,
+            params![
+                edge.src,
+                edge.rel.as_str(),
+                edge.dst,
+                TOPOLOGY_RUN_ID,
+                0_i64,
+                edge.attrs.to_string()
+            ],
+        )?;
+    }
+    Ok(())
+}
+
+/// Take back the services an earlier import declared and `delta`
+/// leaves out. The declared edges are deleted by now, so an edge left
+/// on such a node comes from a run or another source: the node stays
+/// with it, and goes when there is none.
+fn take_back_left_out_services(
+    conn: &Connection,
+    delta: &GraphDelta,
+) -> Result<(), AnalyticsError> {
+    let stored = stored_service_nodes(conn)?;
+    for node in tumult_graph::topology::left_out_services(stored, delta) {
+        if node_has_edges(conn, &node.id)? {
+            conn.execute(
+                sql::UPSERT_NODE,
+                params![
+                    node.id,
+                    node.kind.as_str(),
+                    node.label,
+                    node.attrs.to_string()
+                ],
+            )?;
+            continue;
+        }
+        conn.execute(sql::DELETE_NODE, params![node.id])?;
+    }
+    Ok(())
+}
+
+/// Every `service` node of the graph, with its attrs.
+fn stored_service_nodes(conn: &Connection) -> Result<Vec<Node>, AnalyticsError> {
+    let kind = NodeKind::Service;
+    let mut stmt = conn.prepare(sql::NODE_ATTRS_BY_KIND)?;
+    let rows = stmt.query_map(params![kind.as_str()], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+        ))
+    })?;
+    let mut nodes = Vec::new();
+    for row in rows {
+        let (id, label, attrs) = row?;
+        let attrs = serde_json::from_str(&attrs).map_err(|e| {
+            AnalyticsError::Internal(format!("the attrs of graph node {id} are not JSON: {e}"))
         })?;
-        let mut nodes = Vec::new();
-        for row in rows {
-            let (id, label, attrs) = row?;
-            let attrs = serde_json::from_str(&attrs).map_err(|e| {
-                AnalyticsError::Internal(format!("the attrs of graph node {id} are not JSON: {e}"))
-            })?;
-            nodes.push(Node {
-                id,
-                kind,
-                label,
-                attrs,
-            });
-        }
-        Ok(nodes)
+        nodes.push(Node {
+            id,
+            kind,
+            label,
+            attrs,
+        });
     }
+    Ok(nodes)
+}
 
-    /// Whether an edge links the node `id`, from it or to it.
-    fn node_has_edges(&self, id: &str) -> Result<bool, AnalyticsError> {
-        let edges: i64 = self
-            .conn
-            .query_row(sql::NODE_EDGE_COUNT, params![id, id], |row| row.get(0))?;
-        Ok(edges > 0)
-    }
+/// Whether an edge links the node `id`, from it or to it.
+fn node_has_edges(conn: &Connection, id: &str) -> Result<bool, AnalyticsError> {
+    let edges: i64 = conn.query_row(sql::NODE_EDGE_COUNT, params![id, id], |row| row.get(0))?;
+    Ok(edges > 0)
 }
 
 #[cfg(test)]

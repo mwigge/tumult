@@ -3049,3 +3049,28 @@ fn a_pair_changes_no_node_edge_or_count_of_the_map() {
     };
     assert_eq!(rest(&paired), rest(&alone));
 }
+
+#[test]
+fn a_declared_service_with_no_dependency_is_on_the_map() {
+    let inputs = StarInputs {
+        declared_services: vec!["bastion".to_string(), "checkout".to_string()],
+        depends: vec![DependsRow {
+            from: "checkout".to_string(),
+            to: "ledger".to_string(),
+        }],
+        ..StarInputs::default()
+    };
+    assert!(inputs.service_names().contains("bastion"));
+    let map = assemble(&inputs, &StarQuery::default());
+    let alone = map
+        .nodes
+        .iter()
+        .find(|n| n.id == "svc:bastion")
+        .expect("declared service");
+    assert_eq!(alone.kind, StarKind::Service);
+    assert!(alone.declared);
+    assert!(!map
+        .edges
+        .iter()
+        .any(|e| e.from == "svc:bastion" || e.to == "svc:bastion"));
+}

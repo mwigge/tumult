@@ -70,6 +70,9 @@
 //!   compatibility view of the Star Map: nodes from `service_name` and the
 //!   target system of the naming contract (ids as on the Star Map),
 //!   edges from parent→child span joins and service→target calls.
+//! * `POST /api/topology` (Admin, unscoped): a topology TOML in the body
+//!   replaces the declared topology, as `tumult topology import` does
+//!   while the daemon is stopped. `400` names what the parser refused.
 //! * `GET /api/topology/suggest?range=` (Operator, unscoped): the
 //!   declared topology with the calls between services it does not
 //!   declare, as a topology TOML to review before `tumult topology
@@ -671,7 +674,10 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/traces/{id}", get(trace_detail))
         .route("/api/metrics/catalog", get(metrics_catalog))
         .route("/api/metrics/query", get(metrics_query))
-        .route("/api/topology", get(topology))
+        .route(
+            "/api/topology",
+            get(topology).post(handlers::topology::import),
+        )
         .route("/api/topology/suggest", get(handlers::topology::suggest))
         .route("/api/slo/suggest", get(handlers::slo::suggest))
         .route(

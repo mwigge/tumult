@@ -99,6 +99,7 @@ const node: StarNode = {
     rollup: null,
     declared: false,
     liveness: null,
+    details: [],
     children: 0,
     members: null,
 };
@@ -219,6 +220,54 @@ describe('the drawer of a node', () => {
         const body = html(render(StarDrawer, { props }).body);
         expect(body).toMatch(/<dt>kind<\/dt> <dd[^>]*>host<\/dd>/);
         expect(body).toContain('gone: entity events reported it deleted');
+    });
+
+    it('lists what telemetry says a host is, and nothing when it says nothing', () => {
+        const host: StarNode = {
+            ...node,
+            id: 'host:9f2c',
+            kind: 'host',
+            label: 'node-a',
+            details: [
+                { key: 'host_id', values: ['9f2c'], more: false },
+                { key: 'ip', values: ['10.0.0.4', 'fd00::4'], more: true },
+                { key: 'os', values: ['Ubuntu 24.04'], more: false },
+            ],
+        };
+        const props = { node: host, range: '7d', onclose: close, onfocus: close };
+        const body = html(render(StarDrawer, { props }).body);
+        expect(body).toMatch(/<dt>host id<\/dt> <dd[^>]*>9f2c<\/dd>/);
+        expect(body).toMatch(/<dt>IP address<\/dt> <dd[^>]*>10\.0\.0\.4, fd00::4, and more<\/dd>/);
+        expect(body).toMatch(/<dt>operating system<\/dt> <dd[^>]*>Ubuntu 24\.04<\/dd>/);
+        const plain = html(render(StarDrawer, { props: { ...props, node } }).body);
+        expect(plain).not.toContain('IP address');
+    });
+
+    it('says where a database was reached and what names it', () => {
+        const peer: StarNode = {
+            ...node,
+            id: 'ext:orders',
+            kind: 'ext',
+            label: 'orders',
+            technology: 'postgresql',
+            details: [
+                { key: 'endpoint', values: ['db.internal:6543'], more: false },
+                { key: 'database', values: ['orders'], more: false },
+                { key: 'db_instance', values: ['<b>pg-1</b>'], more: false },
+            ],
+        };
+        const props = { node: peer, range: '7d', onclose: close, onfocus: close };
+        const body = html(render(StarDrawer, { props }).body);
+        expect(body).toMatch(/<dt>address<\/dt> <dd[^>]*>db\.internal:6543<\/dd>/);
+        expect(body).toMatch(/<dt>database<\/dt> <dd[^>]*>orders<\/dd>/);
+        expect(body).toContain('&lt;b>pg-1&lt;/b>');
+    });
+
+    it('still opens for a node of a daemon that sends no details', () => {
+        const old = { ...node } as Partial<StarNode>;
+        delete old.details;
+        const props = { node: old as StarNode, range: '7d', onclose: close, onfocus: close };
+        expect(html(render(StarDrawer, { props }).body)).toContain('<dt>kind</dt>');
     });
 });
 

@@ -143,6 +143,10 @@ services:
       KRONIKA_INGEST_TOKEN: ${KRONIKA_INGEST_TOKEN:?required}
     volumes:
       - ../demo/kronika/experiments:/experiments:ro
+      # The declared topology of the demos, which the seed sends to the
+      # daemon so the Star Map shows each tested system with its
+      # dependencies.
+      - ../demo/kronika/topology.toml:/topology.toml:ro
       # The GameDay seed below writes the demo's reviewed execution bindings
       # next to the store (/data/lake.execution-bindings.json).
       - ../demo/kronika/gamedays:/gamedays:ro
@@ -192,6 +196,15 @@ services:
         API=http://tumultd:4318/api
         AUTH="Authorization: Bearer $$TUMULT_DAEMON_TOKEN"
         CT='content-type: application/json'
+        # The declared topology: every system the demo experiments test, as
+        # a service with its dependencies (demo/kronika/topology.toml). The
+        # daemon replaces the whole declared topology, so a second seed
+        # changes nothing.
+        if curl -sf -X POST "$$API/topology" -H "$$AUTH" -H 'content-type: application/toml' --data-binary @/topology.toml > /dev/null; then
+          echo "=== seed: declared topology loaded"
+        else
+          echo "=== seed: declared topology NOT loaded: the Star Map shows no dependencies"
+        fi
         BOB_PW="demo-bob-one-time-pw"
         BOB_PW2="demo-bob-permanent-pw"
         curl -sf -X POST "$$API/users" -H "$$AUTH" -H "$$CT" -d "{\"username\":\"bob\",\"password\":\"$$BOB_PW\",\"role\":\"approver\"}" > /dev/null || true

@@ -43,10 +43,10 @@ use tumult_compliance::org::glob_match;
 use tumult_compliance::OrgTree;
 use tumult_graph::starmap::{
     assemble, ArticleRow, CallRow, CoverFrom, CoverRow, DefinitionRow, DependsRow, DeploymentRow,
-    ExperimentRow, FunctionRow, GapRow, HostRow, Liveness, OrgUnitRow, PeerRow, PostureRow,
-    RiskRow, RiskSubject, RunRow, ServiceHostRow, ServiceRow, SloRow, StarInputs, StarKind,
-    StarMap, StarQuery, SuppressionRow, SystemRow, WorkloadRow, DEFAULT_BUDGET, MAX_BUDGET,
-    MAX_DEPTH,
+    DetailKey, Details, ExperimentRow, FunctionRow, GapRow, HostRow, Liveness, ObjectRow,
+    OrgUnitRow, PeerRow, PostureRow, RiskRow, RiskSubject, RunRow, ServiceHostRow, ServiceRow,
+    SloRow, StarInputs, StarKind, StarMap, StarQuery, SuppressionRow, SystemRow, WorkloadRow,
+    DEFAULT_BUDGET, DETAIL_VALUES, MAX_BUDGET, MAX_DEPTH,
 };
 use tumult_lake::bind::{Binds, Bound};
 use tumult_lake::{scope, IctRegister, Reader, RunVerdict, SloStatus};
@@ -79,6 +79,9 @@ const HOST_TYPE: &str = "host";
 /// The attribute that identifies a host: in the id of a host entity, and
 /// on the resource of the spans of a service that runs on it.
 const HOST_ID_KEY: &str = "host.id";
+/// The attribute that identifies a pod: in the id of a pod entity, and
+/// in the description of a container in it.
+const POD_UID_KEY: &str = "k8s.pod.uid";
 /// Where a host entity's description holds its name.
 const HOST_NAME_PATH: &str = "$.\"host.name\"";
 /// The name of the root span of a run.
@@ -294,6 +297,211 @@ fn count(row: &Value, key: &str) -> u64 {
     row.get(key).and_then(Value::as_u64).unwrap_or(0)
 }
 
+/// Most values of one detail read for one row: one more than a node
+/// lists, so the node says that there are more.
+const DETAIL_READ: usize = DETAIL_VALUES + 1;
+/// Most characters of one value of a detail.
+const DETAIL_CHARS: usize = 200;
+
+/// The distinct values of `expr` in a group, each cut to
+/// [`DETAIL_CHARS`]: the smallest [`DETAIL_READ`], sorted, and NULL when
+/// the group has none. `expr` is fixed text of this module, never a
+/// request.
+fn detail_list_sql(expr: &str) -> String {
+    format!(
+        "list_slice(list_sort(list(DISTINCT left({expr}, {DETAIL_CHARS})) \
+         FILTER (WHERE {expr} IS NOT NULL)), 1, {DETAIL_READ})"
+    )
+}
+
+/// The attribute `key` of the map `attrs`, trimmed, NULL when blank. The
+/// key is fixed text of this module, never a request.
+fn attr_sql(attrs: &str, key: &str) -> String {
+    format!("NULLIF(trim({attrs}['{key}']), '')")
+}
+
+/// An address attribute with its port attribute as one text: `db-1:5432`,
+/// `[fd00::1]:5432`, or the address alone when the port is absent or not
+/// a number. The address is written as [`PEER_NAME_SQL`] writes one: in
+/// lower case, without a port of its own. NULL without an address.
+fn endpoint_sql(attrs: &str, address_key: &str, port_key: &str) -> String {
+    let address = format!(
+        "NULLIF(lower(regexp_replace(regexp_replace(trim({attrs}['{address_key}']), \
+         '^\\[([^\\]]*)\\](:[0-9]+)?$', '\\1'), '^([^:]*):[0-9]+$', '\\1')), '')"
+    );
+    let port = format!("trim({attrs}['{port_key}'])");
+    format!(
+        "CASE WHEN {address} IS NULL THEN NULL \
+         WHEN NOT regexp_full_match(COALESCE({port}, ''), '[0-9]{{1,5}}') THEN {address} \
+         WHEN contains({address}, ':') THEN '[' || {address} || ']:' || {port} \
+         ELSE {address} || ':' || {port} END"
+    )
+}
+
+/// The first of the attributes `keys` of the map `attrs` that is not
+/// blank.
+fn first_attr_sql(attrs: &str, keys: &[&str]) -> String {
+    let each: Vec<String> = keys.iter().map(|key| attr_sql(attrs, key)).collect();
+    format!("COALESCE({})", each.join(", "))
+}
+
+/// The values of the list column `column` of a row, as a detail reads
+/// them: texts that are not blank.
+fn detail_values(row: &Value, column: &str) -> BTreeSet<String> {
+    row.get(column)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// The details of a row: each key with the values of its list column,
+/// the keys with no value left out.
+fn details_of(row: &Value, columns: &[(DetailKey, &str)]) -> Details {
+    columns
+        .iter()
+        .map(|(key, column)| (*key, detail_values(row, column)))
+        .filter(|(_, values)| !values.is_empty())
+        .collect()
+}
+
+/// The entity types the map reads on their own: a host by its `host.id`
+/// and a deployment by its namespace and name.
+const OWN_READ_TYPES: [&str; 2] = [HOST_TYPE, DEPLOYMENT_TYPE];
+/// The entity type of a Kubernetes namespace: it is in no namespace.
+const NAMESPACE_TYPE: &str = "k8s.namespace";
+/// The description keys that name the workload an entity belongs to,
+/// each with the kind of that workload. The first that has a value and
+/// is not the entity itself is its owner: a pod of a deployment names
+/// its replica set too, and a job its cron job.
+const OWNER_KEYS: &[(&str, &str, &str)] = &[
+    ("k8s.deployment", "k8s.deployment.name", "deployment"),
+    ("k8s.statefulset", "k8s.statefulset.name", "statefulset"),
+    ("k8s.daemonset", "k8s.daemonset.name", "daemonset"),
+    ("k8s.cronjob", "k8s.cronjob.name", "cronjob"),
+    ("k8s.job", "k8s.job.name", "job"),
+    ("k8s.replicaset", "k8s.replicaset.name", "replicaset"),
+];
+
+/// The first text of a description entry.
+fn described(description: &Value, key: &str) -> Option<String> {
+    description
+        .get(key)
+        .map(description_values)
+        .and_then(|values| values.into_iter().next())
+}
+
+/// The name of an entity of `entity_type`: `<type>.name` of its
+/// description, and for a container the name its runtime or Kubernetes
+/// gave it.
+fn object_name(entity_type: &str, description: &Value) -> Option<String> {
+    described(description, &format!("{entity_type}.name"))
+        .or_else(|| described(description, "k8s.container.name"))
+        .or_else(|| described(description, "container.name"))
+}
+
+/// Kind and name of the workload that owns an entity: what
+/// `k8s.workload.kind` and `k8s.workload.name` say, else the first of
+/// [`OWNER_KEYS`].
+fn object_owner(entity_type: &str, description: &Value) -> Option<(String, String)> {
+    let named = described(description, "k8s.workload.kind")
+        .zip(described(description, "k8s.workload.name"));
+    named.or_else(|| {
+        OWNER_KEYS
+            .iter()
+            .filter(|(own, _, _)| *own != entity_type)
+            .find_map(|(_, key, kind)| Some(((*kind).to_string(), described(description, key)?)))
+    })
+}
+
+/// What the description of an entity that is neither a host nor a
+/// deployment says about it: its phase, the image of a container, and
+/// for a node what a host says.
+fn object_details(entity_type: &str, description: &Value) -> Details {
+    let mut details = described_host(description);
+    let phase = described(description, &format!("{entity_type}.phase"));
+    let image = described(description, "container.image.name").map(|name| {
+        match described(description, "container.image.tag") {
+            Some(tag) => format!("{name}:{tag}"),
+            None => name,
+        }
+    });
+    for (key, value) in [(DetailKey::Phase, phase), (DetailKey::Image, image)] {
+        if let Some(value) = value {
+            details.entry(key).or_default().insert(value);
+        }
+    }
+    details
+}
+
+/// The description keys a host detail is read from, the first that has a
+/// value. The keys are those of the semantic conventions for `host`,
+/// `os` and `cloud`.
+const HOST_DETAIL_KEYS: &[(DetailKey, &[&str])] = &[
+    (DetailKey::Ip, &["host.ip"]),
+    (DetailKey::Mac, &["host.mac"]),
+    (DetailKey::Arch, &["host.arch"]),
+    (DetailKey::HostType, &["host.type"]),
+    (DetailKey::Os, &["os.description", "os.name", "os.type"]),
+    (DetailKey::OsVersion, &["os.version"]),
+    (DetailKey::Cloud, &["cloud.provider"]),
+    (DetailKey::Region, &["cloud.region"]),
+    (DetailKey::Zone, &["cloud.availability_zone"]),
+];
+
+/// The values of one description entry: a text, a number, or a list of
+/// them, each cut to [`DETAIL_CHARS`], the smallest [`DETAIL_READ`].
+fn description_values(value: &Value) -> BTreeSet<String> {
+    let one = |value: &Value| -> Option<String> {
+        let text = match value {
+            Value::String(text) => text.trim().to_string(),
+            Value::Number(number) => number.to_string(),
+            _ => return None,
+        };
+        (!text.is_empty()).then(|| text.chars().take(DETAIL_CHARS).collect())
+    };
+    let all: BTreeSet<String> = match value {
+        Value::Array(items) => items.iter().filter_map(one).collect(),
+        other => one(other).into_iter().collect(),
+    };
+    all.into_iter().take(DETAIL_READ).collect()
+}
+
+/// What the description of a host entity says about the host. The
+/// column holds JSON, which a row gives as an object or as its text.
+fn host_details(description: Option<&Value>) -> Details {
+    described_host(&description_of(description))
+}
+
+/// The description of an entity as an object. The column holds JSON,
+/// which a row gives as an object or as its text.
+fn description_of(description: Option<&Value>) -> Value {
+    match description {
+        Some(Value::String(text)) => serde_json::from_str(text).unwrap_or(Value::Null),
+        Some(other) => other.clone(),
+        None => Value::Null,
+    }
+}
+
+/// The host details of a description that is an object.
+fn described_host(description: &Value) -> Details {
+    HOST_DETAIL_KEYS
+        .iter()
+        .filter_map(|(key, names)| {
+            let values = names
+                .iter()
+                .filter_map(|name| description.get(name))
+                .map(description_values)
+                .find(|values| !values.is_empty())?;
+            Some((*key, values))
+        })
+        .collect()
+}
+
 /// Rows with whether more were left unread.
 type Capped<T> = (Vec<T>, bool);
 
@@ -306,6 +514,8 @@ struct Caps {
     gaps: usize,
     peers: usize,
     hosts: usize,
+    /// Entities that are neither a host nor a deployment.
+    objects: usize,
     /// Pairs of a service and a host its spans name.
     host_links: usize,
 }
@@ -319,6 +529,7 @@ impl Caps {
             gaps: limit,
             peers: limit,
             hosts: limit,
+            objects: limit,
             host_links: limit,
         }
     }
@@ -408,6 +619,14 @@ fn services_sql(window: &Window) -> Bound {
     // A key is written into the statement: it is taken only from the fixed
     // attribute names below, never from a request.
     let attr = |key: &str| format!("NULLIF(resource_attrs['{key}'], '')");
+    let versions = detail_list_sql("NULLIF(trim(service_version), '')");
+    let host_names = detail_list_sql(&attr_sql("resource_attrs", "host.name"));
+    let ips = detail_list_sql(&attr_sql("resource_attrs", "k8s.pod.ip"));
+    // Where a server span says the service was reached.
+    let endpoints = detail_list_sql(&format!(
+        "CASE WHEN upper(span_kind) = 'SERVER' THEN {} END",
+        endpoint_sql("span_attrs", "server.address", "server.port")
+    ));
     let mut binds = Binds::new();
     let scope = scope::and(scope::in_list(
         "target_environment",
@@ -419,7 +638,8 @@ fn services_sql(window: &Window) -> Bound {
          {} AS entity_owner, NULLIF(target_system, '') AS system, {} AS component, \
          NULLIF(target_environment, '') AS environment, {} AS k8s_namespace, \
          {} AS k8s_deployment, MAX(service_version) AS version, COUNT(*) AS spans, \
-         MAX(ts_ns) AS last_seen_ns \
+         MAX(ts_ns) AS last_seen_ns, {versions} AS versions, {host_names} AS host_names, \
+         {ips} AS ips, {endpoints} AS endpoints \
          FROM spans WHERE ts_ns >= {} AND ts_ns < {} AND service_name <> '' \
          AND span_name <> 'resilience.experiment'{scope} \
          GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9",
@@ -459,6 +679,15 @@ fn services(
                 version: text(row, "version"),
                 spans: count(row, "spans"),
                 last_seen_ns: row.get("last_seen_ns").and_then(Value::as_i64).unwrap_or(0),
+                details: details_of(
+                    row,
+                    &[
+                        (DetailKey::Version, "versions"),
+                        (DetailKey::HostName, "host_names"),
+                        (DetailKey::Ip, "ips"),
+                        (DetailKey::Endpoint, "endpoints"),
+                    ],
+                ),
             })
         })
         .collect())
@@ -513,8 +742,9 @@ fn deployments(
 
 /// The hosts entity events reported, each as its current state with its
 /// liveness, last received since the window opened. The id is the
-/// entity's `host.id`, and the name is read from the description, where
-/// `host_metrics` writes it. An entity that names no environment is in no
+/// entity's `host.id`. The name and the details ([`HOST_DETAIL_KEYS`])
+/// are read from the description, which holds what the event said and
+/// what `resourcedetection` wrote on its resource. An entity that names no environment is in no
 /// scope, as for the entity list.
 fn hosts_sql(window: &Window) -> Bound {
     let mut binds = Binds::new();
@@ -526,7 +756,7 @@ fn hosts_sql(window: &Window) -> Bound {
     let sql = format!(
         "SELECT entity_id[CAST({id} AS VARCHAR)] AS id, \
          json_extract_string(description, CAST({name} AS VARCHAR)) AS name, \
-         environment, liveness \
+         environment, liveness, CAST(description AS VARCHAR) AS description \
          FROM entities_current \
          WHERE entity_type = CAST({entity_type} AS VARCHAR) \
          AND last_received_ns >= CAST({from} AS BIGINT){scope}"
@@ -556,10 +786,77 @@ fn hosts(
                 name: text(row, "name"),
                 environment: text(row, "environment"),
                 liveness: Liveness::parse(row.get("liveness")?.as_str()?)?,
+                details: host_details(row.get("description")),
             })
         })
         .collect();
     Ok((hosts, cut))
+}
+
+/// Every entity that entity events reported and that is neither a host
+/// nor a deployment, each as its current state with its liveness, last
+/// received since the window opened. An entity that names no
+/// environment is in no scope, as for the entity list.
+fn objects_sql(window: &Window) -> Bound {
+    let mut binds = Binds::new();
+    let pod = binds.text(POD_UID_KEY);
+    let own: Vec<String> = OWN_READ_TYPES
+        .iter()
+        .map(|entity_type| format!("CAST({} AS VARCHAR)", binds.text(entity_type)))
+        .collect();
+    let from = binds.text(&window.from_ns.to_string());
+    let scope = scope::and(scope::in_list("environment", &window.envs, &mut binds));
+    let sql = format!(
+        "SELECT entity_type, entity_key, environment, liveness, \
+         entity_id[CAST({pod} AS VARCHAR)] AS pod_uid, \
+         CAST(description AS VARCHAR) AS description \
+         FROM entities_current \
+         WHERE entity_type NOT IN ({}) \
+         AND last_received_ns >= CAST({from} AS BIGINT){scope}",
+        own.join(", ")
+    );
+    Bound { sql, binds }
+}
+
+/// The entities of [`objects_sql`], at most `limit`; none while entity
+/// events are off, whatever the store holds from a time they were on.
+fn objects(
+    reader: &Reader,
+    window: &Window,
+    limit: usize,
+    entity_events: bool,
+) -> Result<Capped<ObjectRow>, String> {
+    if !entity_events {
+        return Ok((Vec::new(), false));
+    }
+    let (found, cut) = capped_bound_rows(
+        reader,
+        "entities_current.other",
+        &objects_sql(window),
+        limit,
+    )?;
+    let objects = found
+        .iter()
+        .filter_map(|row| {
+            let entity_type = text(row, "entity_type")?;
+            let description = description_of(row.get("description"));
+            let namespace = described(&description, "k8s.namespace.name")
+                .filter(|_| entity_type != NAMESPACE_TYPE);
+            Some(ObjectRow {
+                key: text(row, "entity_key")?,
+                name: object_name(&entity_type, &description),
+                namespace,
+                environment: text(row, "environment"),
+                liveness: Liveness::parse(row.get("liveness")?.as_str()?)?,
+                owner: object_owner(&entity_type, &description),
+                pod_uid: text(row, "pod_uid").or_else(|| described(&description, POD_UID_KEY)),
+                node: described(&description, "k8s.node.name"),
+                details: object_details(&entity_type, &description),
+                entity_type,
+            })
+        })
+        .collect();
+    Ok((objects, cut))
 }
 
 /// The hosts the spans of each service name in the window: the `host.id`
@@ -657,6 +954,25 @@ const PEER_NAME_SQL: &str = concat!(
     r"'^\[([^\]]*)\](:[0-9]+)?$', '\1'), '^([^:]*):[0-9]+$', '\1')), ''))",
 );
 
+/// The span attributes that name the database of a call, the first that
+/// is not blank: `db.namespace` and its older name.
+const DATABASE_KEYS: &[&str] = &["db.namespace", "db.name"];
+
+/// The span attributes that name the instance, the node or the cluster a
+/// database call reached, the first that is not blank. The semantic
+/// conventions have no single attribute for it: `db.instance.id` is the
+/// general one, deprecated without a successor, and the others belong to
+/// one database each, under their present and their older names.
+const DB_INSTANCE_KEYS: &[&str] = &[
+    "db.instance.id",
+    "oracle.db.instance.name",
+    "db.mssql.instance_name",
+    "elasticsearch.node.name",
+    "db.elasticsearch.node.name",
+    "cassandra.coordinator.id",
+    "db.cassandra.coordinator.id",
+];
+
 /// Q3, calls to external peers: client spans in the window that no span
 /// answers, so the peer sent none of its own, grouped by caller and peer
 /// ([`PEER_NAME_SQL`]). A client span with a child span is a call between
@@ -681,14 +997,36 @@ pub(super) fn peers_sql(window: &Window) -> Bound {
         &window.envs,
         &mut binds,
     ));
+    let attrs = "s.span_attrs";
+    let endpoint = endpoint_sql(attrs, "server.address", "server.port");
+    let network_peer = endpoint_sql(attrs, "network.peer.address", "network.peer.port");
+    let transport = format!("lower({})", attr_sql(attrs, "network.transport"));
+    let protocol = format!(
+        "concat_ws('/', lower({}), {})",
+        attr_sql(attrs, "network.protocol.name"),
+        attr_sql(attrs, "network.protocol.version")
+    );
+    let protocol = format!("NULLIF({protocol}, '')");
+    let database = first_attr_sql(attrs, DATABASE_KEYS);
+    let db_instance = first_attr_sql(attrs, DB_INSTANCE_KEYS);
+    let endpoints = detail_list_sql("k.endpoint");
+    let network_peers = detail_list_sql("k.network_peer");
+    let transports = detail_list_sql("k.transport");
+    let protocols = detail_list_sql("k.protocol");
+    let db_names = detail_list_sql("k.db_name");
+    let db_instances = detail_list_sql("k.db_instance");
     let sql = format!(
         "SELECT k.client AS client, k.peer AS peer, MIN(k.technology) AS technology, \
          MIN(k.environment) AS environment, COUNT(*) AS calls, \
          COUNT(*) FILTER (WHERE k.status_code = 'Error') AS errors, \
-         AVG(k.duration_ns) AS avg_duration_ns \
+         AVG(k.duration_ns) AS avg_duration_ns, {endpoints} AS endpoints, \
+         {network_peers} AS network_peers, {transports} AS transports, \
+         {protocols} AS protocols, {db_names} AS db_names, {db_instances} AS db_instances \
          FROM (SELECT s.service_name AS client, {PEER_NAME_SQL} AS peer, \
          NULLIF(trim(s.span_attrs['db.system.name']), '') AS technology, \
-         NULLIF(s.target_environment, '') AS environment, s.status_code, s.duration_ns \
+         NULLIF(s.target_environment, '') AS environment, s.status_code, s.duration_ns, \
+         {endpoint} AS endpoint, {network_peer} AS network_peer, {transport} AS transport, \
+         {protocol} AS protocol, {database} AS db_name, {db_instance} AS db_instance \
          FROM spans s \
          WHERE upper(s.span_kind) = 'CLIENT' AND s.service_name <> '' \
          AND s.service_name NOT IN ({runners}) \
@@ -717,6 +1055,17 @@ fn peers(reader: &Reader, window: &Window, limit: usize) -> Result<Capped<PeerRo
                     .get("avg_duration_ns")
                     .and_then(Value::as_f64)
                     .unwrap_or(0.0),
+                details: details_of(
+                    row,
+                    &[
+                        (DetailKey::Endpoint, "endpoints"),
+                        (DetailKey::NetworkPeer, "network_peers"),
+                        (DetailKey::Transport, "transports"),
+                        (DetailKey::Protocol, "protocols"),
+                        (DetailKey::Database, "db_names"),
+                        (DetailKey::DbInstance, "db_instances"),
+                    ],
+                ),
             })
         })
         .collect();
@@ -1073,6 +1422,22 @@ fn depends(reader: &Reader, limit: usize) -> Result<Capped<DependsRow>, String> 
     Ok((edges, cut))
 }
 
+/// The names of the services a loaded topology file declares, also those
+/// with no dependency.
+fn declared_services(reader: &Reader, limit: usize) -> Result<Capped<String>, String> {
+    let (found, cut) = capped_rows(
+        reader,
+        "graph_nodes.declared_service",
+        crate::sql::DECLARED_SERVICES,
+        limit,
+    )?;
+    let names = found
+        .iter()
+        .filter_map(|row| Some(text(row, "id")?.strip_prefix("svc:")?.to_string()))
+        .collect();
+    Ok((names, cut))
+}
+
 /// The SLOs in use, a draft or active: the newest version of each SLO that
 /// is not retired.
 fn slos(reader: &Reader) -> Result<Vec<SloRow>, String> {
@@ -1114,9 +1479,11 @@ fn load(
     let (covers, cut_covers) = covers(reader, window, caps.covers)?;
     let (articles, cut_articles) = articles(reader, caps.articles)?;
     let (depends, cut_depends) = depends(reader, caps.depends)?;
+    let (declared_services, cut_declared) = declared_services(reader, caps.depends)?;
     let (gaps, cut_gaps) = gaps(reader, caps.gaps)?;
     let (peers, cut_peers) = peers(reader, window, caps.peers)?;
     let (hosts, cut_hosts) = hosts(reader, window, caps.hosts, entity_events)?;
+    let (objects, cut_objects) = objects(reader, window, caps.objects, entity_events)?;
     let (service_hosts, cut_host_links) =
         service_hosts(reader, window, caps.host_links, entity_events)?;
     let mut inputs = StarInputs {
@@ -1129,6 +1496,7 @@ fn load(
         workloads: workloads(&risk_inputs),
         deployments: deployments(reader, window, entity_events)?,
         hosts,
+        objects,
         service_hosts,
         risks: risk_rows(&risk_inputs, &report),
         definitions: definitions(&risk_inputs),
@@ -1136,14 +1504,17 @@ fn load(
         covers,
         articles,
         depends,
+        declared_services,
         gaps,
         slos: slos(reader)?,
         truncated: cut_covers
             || cut_articles
             || cut_depends
+            || cut_declared
             || cut_gaps
             || cut_peers
             || cut_hosts
+            || cut_objects
             || cut_host_links,
         ..StarInputs::default()
     };
@@ -1269,6 +1640,7 @@ async fn build(state: &ApiState, query: StarQuery, window: Window) -> Result<Cac
         let caps = Caps {
             peers: PEER_ROW_LIMIT,
             hosts: HOST_ROW_LIMIT,
+            objects: HOST_ROW_LIMIT,
             ..Caps::all(GRAPH_ROW_LIMIT)
         };
         let inputs = load(
@@ -1370,6 +1742,8 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         deployments_sql(&prod),
         capped_sql(&hosts_sql(&open).sql, 5_000),
         capped_sql(&hosts_sql(&prod).sql, 5_000),
+        capped_sql(&objects_sql(&open).sql, 5_000),
+        capped_sql(&objects_sql(&prod).sql, 5_000),
         capped_sql(&service_hosts_sql(&open).sql, 5_000),
         capped_sql(&service_hosts_sql(&prod).sql, 5_000),
     ]

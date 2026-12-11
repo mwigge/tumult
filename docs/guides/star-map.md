@@ -29,8 +29,8 @@ org file and your Kubernetes manifests.
 | System, component | `resilience.target.system` and `resilience.target.component` on telemetry, runs and manual records |
 | Service | `service.name` on spans in the time range, and each name with no `*` in the `services` of a register function |
 | External peer | a database, a broker or a vendor API that a service calls in a client span, and that sends no spans of its own |
-| Workload | the manifests in `KRONIKA_MANIFESTS_DIR`, and the Kubernetes deployments that [entity events](entity-events.md) report, when they are on |
-| Host | the hosts that [entity events](entity-events.md) report, when they are on. A service runs on a host when its spans carry that `host.id` |
+| Workload | the manifests in `KRONIKA_MANIFESTS_DIR`, and the Kubernetes deployments, stateful sets, pods, containers and every other entity that [entity events](entity-events.md) report, when they are on |
+| Host | the hosts and the Kubernetes nodes that [entity events](entity-events.md) report, when they are on. A service runs on a host when its spans carry that `host.id` |
 | Experiment | registered definitions and the experiments that ran |
 
 A workload joins the map without telemetry when its manifest has the
@@ -125,6 +125,9 @@ risks. Some rows show only on some nodes:
 |---|---|---|
 | technology | an external peer | what it is, such as `postgresql` |
 | critical functions | an external peer | how many critical or important functions reach it, and which |
+| host id, host name, IP address, MAC address, architecture, machine type, operating system, OS version, cloud, region, zone | a host | what the description of its entity says. See [what a host says about itself](star-map-data.md#what-a-host-a-service-and-a-peer-say-about-themselves) |
+| version, runs on, IP address, reached at | a service | its `service.version`, the `host.name` and `k8s.pod.ip` on the resource of its spans, and the address and port of its server spans |
+| address, network peer, transport, protocol, database, database instance | an external peer | where its callers reached it, and the database and instance they name |
 | liveness | a workload or a host that entity events report | `live`, `expired` (no report in three report intervals) or `gone` (deleted). The map draws an expired or a gone node dimmed, with a dashed ring |
 | Possibly the same | a service or an external peer in a pair | the other node, and why |
 | Known from a declaration only | a node that only a file names | it was not seen in telemetry |
@@ -206,7 +209,11 @@ The answer has `nodes`, `edges`, `clusters`, `counts` and
 `ext:payments-db`, `wl:default/deployment/api` and `host:4c4c4544004d`:
 `sys:` and `cmp:` start with the environment. A node has `technology` and `dora` when it is an
 external peer, and `liveness` when entity events report it; else they are
-`null`.
+`null`. A host, a service and an external peer have `details`: a list of
+`{key, values, more}` with what telemetry says they are, such as
+`{"key": "ip", "values": ["10.0.0.4"], "more": false}`. Each lists at
+most ten values, sorted, and `more` says that there were more. On every
+other node the list is empty.
 
 The daemon keeps each map for 30 seconds and sends an `ETag`. A write
 that changes the map (a suppressed risk, a manual record, an imported

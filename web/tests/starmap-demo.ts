@@ -48,6 +48,7 @@ function node(id: string, kind: string, label: string, parent: string | null, ov
         rollup: null,
         declared: false,
         liveness: null,
+        details: [],
         children: 0,
         members: null,
         ...over,

@@ -162,6 +162,7 @@ The web pages that use a route are in the
 | `GET /api/dora/export/results` | viewer | The DORA view of one legal entity as OSCAL 1.2.1 assessment results, a file to save. Query: `lei`, `profile`, `env`, `year`, as for `GET /api/dora`. |
 | `GET /api/dora/export/roi` | viewer | The same file as `GET /api/roi/b_06.01.csv`. Not for a user with environment scopes. |
 | `POST /api/org` | admin | Check an org file and put it in force at once. The body is the YAML file. The answer has the counts and the `warnings` of the check. |
+| `POST /api/topology` | admin | Check a topology file and put it in place of the declared topology at once. The body is the TOML file of `tumult topology import`. The answer has the counts of `services` and `dependencies`. A caller with environment scopes gets `403`. |
 
 ### Incidents
 
