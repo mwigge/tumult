@@ -25,7 +25,7 @@ the file, so keep it on an encrypted disk.
 
 ## The schema version
 
-The tables of the lake have a version. Tumult 3.0.10 writes schema v33.
+The tables of the lake have a version. Tumult 3.1.0 writes schema v33.
 
 | Tumult | Schema |
 |---|---|
@@ -36,7 +36,7 @@ The tables of the lake have a version. Tumult 3.0.10 writes schema v33.
 | 3.0.0 to 3.0.3 | v21 |
 | 3.0.4 to 3.0.6 | v26 |
 | 3.0.7 to 3.0.9 | v28 |
-| 3.0.10 | v33 |
+| 3.0.10 to 3.1.0 | v33 |
 
 `GET /readyz` shows the version as `schema`. Each open logs it in the event
 `lake.store.opened`. Two tables keep it:
