@@ -8,10 +8,10 @@ use super::concentration::critical_or_important;
 use super::graph::Graph;
 use super::ids;
 use super::input::{
-    CallRow, DeploymentRow, FunctionRow, HostRow, PeerRow, RunRow, ServiceRow, SloRow, StarInputs,
-    SystemRow, WorkloadRow, ENTITY_LABEL,
+    CallRow, DeploymentRow, Details, FunctionRow, HostRow, ObjectRow, PeerRow, RunRow, ServiceRow,
+    SloRow, StarInputs, SystemRow, WorkloadRow, ENTITY_LABEL,
 };
-use super::model::{EdgeSource, Flag, Gap, Posture, StarKind, StarNode, StarRel};
+use super::model::{DetailKey, EdgeSource, Flag, Gap, Posture, StarKind, StarNode, StarRel};
 
 /// Id of the organisation root.
 pub(super) const ROOT: &str = "org:";
@@ -176,6 +176,62 @@ fn host_id(id: &str) -> String {
     format!("host:{}", ids::seg(id))
 }
 
+/// The entity type of a Kubernetes node: a machine, drawn as a host.
+const NODE_TYPE: &str = "k8s.node";
+/// The entity type of a host. One that is known by its `host.id` is a
+/// [`HostRow`]; one known by other attributes comes as an object.
+const HOST_TYPE: &str = "host";
+/// The entity type of a Kubernetes pod.
+const POD_TYPE: &str = "k8s.pod";
+/// The entity types that are a Kubernetes workload with a namespace and
+/// a name, each with its kind as a manifest spells it in lower case. An
+/// entity of one of them joins the workload a manifest gave.
+const WORKLOAD_TYPES: &[(&str, &str)] = &[
+    ("k8s.statefulset", "statefulset"),
+    ("k8s.daemonset", "daemonset"),
+    ("k8s.replicaset", "replicaset"),
+    ("k8s.replicationcontroller", "replicationcontroller"),
+    ("k8s.job", "job"),
+    ("k8s.cronjob", "cronjob"),
+];
+
+/// Id and kind of the node of an entity that is neither a host nor a
+/// deployment. A node is a host. A workload with a namespace and a name
+/// has the id of that workload. Anything else is on the ring of
+/// workloads under an id of its own, made from what identifies it.
+fn object_node(row: &ObjectRow) -> (String, StarKind) {
+    if row.entity_type == NODE_TYPE || row.entity_type == HOST_TYPE {
+        return (host_id(&row.key), StarKind::Host);
+    }
+    let kind = WORKLOAD_TYPES
+        .iter()
+        .find(|(entity_type, _)| *entity_type == row.entity_type)
+        .map(|(_, kind)| *kind);
+    let id = match (kind, &row.namespace, &row.name) {
+        (Some(kind), Some(namespace), Some(name)) => workload_id(namespace, kind, name),
+        _ => format!("obj:{}", ids::seg(&row.key)),
+    };
+    (id, StarKind::Workload)
+}
+
+/// What identifies an entity, without its type: the key of the entity
+/// list is `<type>|<identity>`.
+fn identity_of(key: &str) -> &str {
+    key.split_once('|').map_or(key, |(_, identity)| identity)
+}
+
+/// The order object rows are taken in: by type and identity, the rows
+/// that name the entity before those that do not.
+fn object_order(row: &ObjectRow) -> (&str, &str, bool, Option<&str>, Option<&str>) {
+    (
+        &row.entity_type,
+        &row.key,
+        row.name.is_none(),
+        row.name.as_deref(),
+        row.environment.as_deref(),
+    )
+}
+
 /// The order host rows are taken in: by id, the rows that name the host
 /// before those that do not, then by name and environment.
 fn host_order(row: &HostRow) -> (&str, bool, Option<&str>, Option<&str>) {
@@ -185,6 +241,13 @@ fn host_order(row: &HostRow) -> (&str, bool, Option<&str>, Option<&str>) {
         row.name.as_deref(),
         row.environment.as_deref(),
     )
+}
+
+/// Put the details of a row on its node.
+fn add_details(node: &mut StarNode, details: &Details) {
+    for (key, values) in details {
+        node.add_detail(*key, values);
+    }
 }
 
 /// Add a flag, keeping the list sorted and free of repeats.
@@ -251,6 +314,7 @@ impl<'a> Builder<'a> {
             self.add_deployment(row);
         }
         self.add_hosts();
+        self.add_objects();
         self.add_calls();
         self.add_peers();
         self.add_depends();
@@ -402,6 +466,8 @@ impl<'a> Builder<'a> {
         keep_min(&mut node.conformance, row.conformance.as_deref());
         keep_max(&mut node.last_seen_ns, row.last_seen_ns);
         raise_tier(node, row.entity_tier.as_deref());
+        node.add_detail(DetailKey::Version, &row.version);
+        add_details(node, &row.details);
 
         let entity = row.entity_id.as_deref().map(|raw| {
             self.ensure_entity(
@@ -818,6 +884,9 @@ impl<'a> Builder<'a> {
         keep_min(&mut node.env, env);
         let held = node.liveness.unwrap_or(row.liveness);
         node.liveness = Some(held.min(row.liveness));
+        node.add_detail(DetailKey::HostId, [&row.id]);
+        node.add_detail(DetailKey::HostName, &row.name);
+        add_details(node, &row.details);
         if known {
             return;
         }
@@ -827,6 +896,78 @@ impl<'a> Builder<'a> {
         for service in services {
             self.graph
                 .link(service, StarRel::RunsOn, &id, EdgeSource::Telemetry);
+        }
+    }
+
+    /// Every other entity that entity events reported is a node: a node
+    /// of the cluster a host, anything else on the ring of workloads. It
+    /// takes the rules of a host: the smallest environment reported, and
+    /// of two rows the more alive state. The nodes are made first, so
+    /// that a pod finds its owner, its node and its containers whatever
+    /// the order of the rows.
+    fn add_objects(&mut self) {
+        let mut rows: Vec<&ObjectRow> = self
+            .inputs
+            .objects
+            .iter()
+            .filter(|row| in_scope(self.scope, row.environment.as_deref()))
+            .collect();
+        rows.sort_by(|a, b| object_order(a).cmp(&object_order(b)));
+        let mut pods: BTreeMap<&str, String> = BTreeMap::new();
+        let mut nodes: BTreeMap<&str, String> = BTreeMap::new();
+        let mut fresh: BTreeSet<String> = BTreeSet::new();
+        for row in &rows {
+            let (id, kind) = object_node(row);
+            if !self.graph.has(&id) {
+                fresh.insert(id.clone());
+            }
+            let label = row.name.as_deref().unwrap_or_else(|| identity_of(&row.key));
+            let node = self.graph.ensure(&id, kind, label, false);
+            keep_min(&mut node.env, row.environment.as_deref());
+            let held = node.liveness.unwrap_or(row.liveness);
+            node.liveness = Some(held.min(row.liveness));
+            node.add_detail(DetailKey::EntityType, [&row.entity_type]);
+            node.add_detail(DetailKey::Namespace, &row.namespace);
+            add_details(node, &row.details);
+            if row.entity_type == POD_TYPE {
+                if let Some(uid) = &row.pod_uid {
+                    pods.entry(uid).or_insert_with(|| id.clone());
+                }
+                node.add_detail(DetailKey::Node, &row.node);
+            } else if row.entity_type == NODE_TYPE {
+                if let Some(name) = &row.node {
+                    nodes.entry(name).or_insert_with(|| id.clone());
+                }
+            }
+        }
+        for row in &rows {
+            let (id, _) = object_node(row);
+            let pod = match &row.pod_uid {
+                Some(uid) if row.entity_type != POD_TYPE => pods.get(uid.as_str()),
+                _ => None,
+            };
+            let owner = row.namespace.as_deref().and_then(|namespace| {
+                row.owners
+                    .iter()
+                    .map(|(kind, name)| workload_id(namespace, kind, name))
+                    .find(|owner| *owner != id && self.graph.has(owner))
+            });
+            let holder = pod.cloned().or(owner).filter(|holder| *holder != id);
+            if let Some(holder) = &holder {
+                self.graph
+                    .link(holder, StarRel::RunsOn, &id, EdgeSource::Telemetry);
+            }
+            if row.entity_type == POD_TYPE {
+                if let Some(node) = row.node.as_deref().and_then(|name| nodes.get(name)) {
+                    self.graph
+                        .link(&id, StarRel::RunsOn, node, EdgeSource::Telemetry);
+                }
+            }
+            if fresh.remove(&id) {
+                if let Some(node) = self.graph.nodes.get_mut(&id) {
+                    node.parent = Some(holder.unwrap_or_else(|| UNASSIGNED.to_string()));
+                }
+            }
         }
     }
 
@@ -904,6 +1045,7 @@ impl<'a> Builder<'a> {
             let node = self.graph.ensure(&id, StarKind::Ext, &row.peer, false);
             keep_min(&mut node.env, row.environment.as_deref());
             keep_min(&mut node.technology, row.technology.as_deref());
+            add_details(node, &row.details);
             let edge = self
                 .graph
                 .link(&from, StarRel::Calls, &id, EdgeSource::Observed);
@@ -924,6 +1066,12 @@ impl<'a> Builder<'a> {
     }
 
     fn add_depends(&mut self) {
+        let mut declared: Vec<&String> = self.inputs.declared_services.iter().collect();
+        declared.sort();
+        for name in declared {
+            self.graph
+                .ensure(&svc_id(name), StarKind::Service, name, true);
+        }
         let mut rows: Vec<_> = self.inputs.depends.iter().collect();
         rows.sort_by(|a, b| (&a.from, &a.to).cmp(&(&b.from, &b.to)));
         for row in rows {

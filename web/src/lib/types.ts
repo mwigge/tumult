@@ -407,6 +407,41 @@ export interface StarRisks {
 /** How recently entity events reported a node, as the store says. */
 export type StarLiveness = 'live' | 'expired' | 'gone';
 
+/** What a detail of a Star Map node says about it. */
+export type StarDetailKey =
+    | 'host_id'
+    | 'host_name'
+    | 'ip'
+    | 'mac'
+    | 'arch'
+    | 'host_type'
+    | 'os'
+    | 'os_version'
+    | 'cloud'
+    | 'region'
+    | 'zone'
+    | 'version'
+    | 'endpoint'
+    | 'network_peer'
+    | 'transport'
+    | 'protocol'
+    | 'database'
+    | 'db_instance'
+    | 'entity_type'
+    | 'namespace'
+    | 'node'
+    | 'phase'
+    | 'image';
+
+/** One fact telemetry reported about a node, as the senders said it. */
+export interface StarDetail {
+    key: StarDetailKey;
+    /** Sorted, at most ten. */
+    values: string[];
+    /** More values were reported than `values` lists. */
+    more: boolean;
+}
+
 export interface StarNode {
     id: string;
     kind: StarKind;
@@ -439,6 +474,8 @@ export interface StarNode {
     declared: boolean;
     /** How recently entity events reported a workload or a host; null when none did. */
     liveness: StarLiveness | null;
+    /** Addresses, versions and identifiers of a host, a service or an external peer. */
+    details: StarDetail[];
     children: number;
     members: number | null;
 }

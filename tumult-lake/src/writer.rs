@@ -282,6 +282,18 @@ impl Writer {
             .map_err(|e| StoreError::Internal(e.to_string()))
     }
 
+    /// Replace the declared topology with `delta`, in one transaction: the
+    /// services and `depends_on` edges of a topology file, as
+    /// `tumult topology import` stores them. A second import of the same
+    /// file changes nothing.
+    ///
+    /// # Errors
+    /// Returns an error if a statement fails. Nothing is changed then.
+    pub fn refresh_topology(&self, delta: &tumult_graph::GraphDelta) -> Result<(), StoreError> {
+        crate::duckdb_store::refresh_topology(&self.conn, delta)
+            .map_err(|e| StoreError::Internal(e.to_string()))
+    }
+
     /// Raw parameterized statement returning affected-row count — internal
     /// escape hatch (lake retention deletes, lake tests). Not stable public
     /// API.

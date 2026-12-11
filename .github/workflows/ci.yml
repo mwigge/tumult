@@ -366,6 +366,7 @@ jobs:
       - run: python3 scripts/test-incident-check.py
       - run: bash -n scripts/demo-topology.sh
       - run: python3 scripts/test-demo-topology.py
+      - run: python3 scripts/test-demo-star-map-topology.py
       - run: bash -n scripts/signoz-bulk-import.sh
       - run: python3 scripts/test-signoz-bulk-import.py
       - run: python3 scripts/test-check-test-hygiene.py

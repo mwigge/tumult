@@ -405,11 +405,93 @@ fn an_id_less_host_event_takes_its_identity_from_the_resource() {
         assert_eq!(row.entity_type, "host");
         assert_eq!(row.entity_id, vec![("host.id".into(), "9f2c".into())]);
         assert_eq!(row.interval_s, Some(10));
-        assert_eq!(row.description, json!({}));
+        assert_eq!(row.description, json!({"host.name": "node-a"}));
         assert_eq!(row.environment, "");
     }
     assert_eq!(rows[0].wire_form, WireForm::Spec);
     assert_eq!(rows[1].wire_form, WireForm::Legacy);
+}
+
+/// `resourcedetection` writes what it finds about the host on the resource:
+/// those attributes describe the host the resource identifies. What the
+/// event says itself comes first, and the rest of the resource describes
+/// the Collector.
+#[test]
+fn a_host_identified_by_the_resource_is_described_by_it() {
+    let record = spec_record(
+        "entity.state",
+        vec![
+            text("entity.type", "host"),
+            kv(
+                "entity.description",
+                map(vec![text("host.name", "from-the-event")]),
+            ),
+        ],
+    );
+    let mut detected = resource(&[
+        ("host.id", "9f2c"),
+        ("host.name", "node-a"),
+        ("host.arch", "amd64"),
+        ("os.type", "linux"),
+        ("os.version", "24.04"),
+        ("cloud.region", "eu-north-1"),
+        ("service.name", "otelcol"),
+        ("host.label.owner", "a-person"),
+    ])
+    .unwrap();
+    detected.attributes.push(kv(
+        "host.ip",
+        list(vec![
+            Value::StringValue("10.0.0.4".into()),
+            Value::StringValue("fd00::4".into()),
+        ]),
+    ));
+    detected
+        .attributes
+        .push(kv("host.nested", map(vec![text("a", "b")])));
+    let tally = EntityDrops::new();
+    let split = split_with(
+        &request(Some(detected), marked_scope(), vec![record]),
+        RECEIVED,
+        &options(),
+        &tally,
+    );
+    assert_eq!(tally.total(), 0, "{:?}", split.dropped);
+    // The label and the nested value of the resource are removed, and
+    // counted as removed keys.
+    assert_eq!(split.filtered, 2);
+    let rows = split.entities;
+    assert_eq!(rows[0].entity_id, vec![("host.id".into(), "9f2c".into())]);
+    assert_eq!(
+        rows[0].description,
+        json!({
+            "host.name": "from-the-event",
+            "host.arch": "amd64",
+            "host.ip": ["10.0.0.4", "fd00::4"],
+            "os.type": "linux",
+            "os.version": "24.04",
+            "cloud.region": "eu-north-1",
+        })
+    );
+}
+
+/// A host that names itself is whatever host the sender says: the resource
+/// may be that of a Collector elsewhere, so it adds nothing.
+#[test]
+fn a_host_with_its_own_id_is_not_described_by_the_resource() {
+    let record = spec_record(
+        "entity.state",
+        vec![
+            text("entity.type", "host"),
+            kv("entity.id", map(vec![text("host.id", "other")])),
+        ],
+    );
+    let rows = entities_of(
+        resource(&[("host.id", "9f2c"), ("host.name", "node-a")]),
+        vec![record],
+    );
+    assert_eq!(rows[0].entity_id, vec![("host.id".into(), "other".into())]);
+    assert_eq!(rows[0].description, json!({}));
 }
 
 #[test]

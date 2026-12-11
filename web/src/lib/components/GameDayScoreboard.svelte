@@ -291,10 +291,10 @@
         padding: var(--space-2) var(--space-3);
         border: var(--border-width-sm) solid var(--border);
         border-radius: var(--radius-xl);
-        opacity: 0.55;
+        color: var(--text-dim);
     }
     .achievements li.earned {
-        opacity: 1;
+        color: var(--text);
         border-color: var(--ok);
     }
     .icon {

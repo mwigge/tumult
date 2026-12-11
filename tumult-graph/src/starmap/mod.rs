@@ -26,15 +26,15 @@ mod spine;
 mod tests;
 
 pub use input::{
-    ArticleRow, CallRow, CoverFrom, CoverRow, DefinitionRow, DependsRow, DeploymentRow,
-    ExperimentRow, FunctionRow, GapRow, HostRow, OrgUnitRow, PeerRow, PostureRow, RiskRow,
-    RiskSubject, RunRow, ServiceHostRow, ServiceRow, SloRow, StarInputs, StarQuery, SuppressionRow,
-    SystemRow, WorkloadRow, DEFAULT_BUDGET, DEFAULT_DEPTH, MAX_BUDGET, MAX_DEPTH,
+    ArticleRow, CallRow, CoverFrom, CoverRow, DefinitionRow, DependsRow, DeploymentRow, Details,
+    ExperimentRow, FunctionRow, GapRow, HostRow, ObjectRow, OrgUnitRow, PeerRow, PostureRow,
+    RiskRow, RiskSubject, RunRow, ServiceHostRow, ServiceRow, SloRow, StarInputs, StarQuery,
+    SuppressionRow, SystemRow, WorkloadRow, DEFAULT_BUDGET, DEFAULT_DEPTH, MAX_BUDGET, MAX_DEPTH,
 };
 pub use model::{
-    ClusterWorst, Counts, DoraSummary, EdgeSource, Evidence, Flag, Gap, Liveness, PossiblySame,
-    Posture, RiskSummary, Rollup, SamePair, SameReason, SameSignal, StarCluster, StarEdge,
-    StarKind, StarMap, StarNode, StarRel,
+    ClusterWorst, Counts, Detail, DetailKey, DoraSummary, EdgeSource, Evidence, Flag, Gap,
+    Liveness, PossiblySame, Posture, RiskSummary, Rollup, SamePair, SameReason, SameSignal,
+    StarCluster, StarEdge, StarKind, StarMap, StarNode, StarRel, DETAIL_VALUES,
 };
 
 /// The node id a `focus` names. Entity ids carry the lower-case form

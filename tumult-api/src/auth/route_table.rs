@@ -179,6 +179,8 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("DELETE", "/api/entities", Role::Admin),
     // Admin: replacing the org file.
     ("POST", "/api/org", Role::Admin),
+    // Admin: replacing the declared topology.
+    ("POST", "/api/topology", Role::Admin),
     // Admin: user and token management.
     ("POST", "/api/users", Role::Admin),
     ("POST", "/api/users/{id}/role", Role::Admin),

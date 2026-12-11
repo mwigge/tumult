@@ -19,7 +19,14 @@
     import { experimentDurationNs } from '#lib/duration.js';
     import { verdictNumbers } from '#lib/evidence.js';
     import { COMPLIANCE_SCORE, COMPLIANCE_SCORE_LINE } from '#lib/score-names.js';
-    import { concentrationNote, flagText, livenessText, rollupLines } from '#lib/starmap/style.js';
+    import {
+        concentrationNote,
+        detailLabel,
+        detailText,
+        flagText,
+        livenessText,
+        rollupLines,
+    } from '#lib/starmap/style.js';
     import type { SameLine } from '#lib/starmap/same.js';
     import { targetQuery } from '#lib/manual.js';
     import { sloHref } from '#lib/slos.js';
@@ -210,6 +217,10 @@
                 <dt>liveness</dt>
                 <dd>{livenessText(node.liveness)}</dd>
             {/if}
+            {#each node.details ?? [] as detail (detail.key)}
+                <dt>{detailLabel(detail.key, node.kind)}</dt>
+                <dd class="mono">{detailText(detail)}</dd>
+            {/each}
             {#if node.members !== null}
                 <dt>collapsed</dt>
                 <dd>{node.members} nodes</dd>

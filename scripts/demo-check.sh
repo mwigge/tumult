@@ -707,7 +707,8 @@ assert_starmap() {
   local -a flags=()
   [[ $EXT_PEERS -eq 1 ]] && flags+=(--ext-peers --hosts)
   if [[ $OWN_DAEMON -eq 1 ]]; then
-    flags+=(--write)
+    # Its seed sent the daemon the declared topology of the demos.
+    flags+=(--write --topology "${REPO_ROOT}/demo/kronika/topology.toml")
     # A stack that did not come up is not tried again.
     if [[ "$KRONIKA_STATE" == failed ]]; then
       fail "star map: not checked: the Krönika daemon did not come up"

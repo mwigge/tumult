@@ -310,6 +310,78 @@ pub struct DoraSummary {
     pub functions: Vec<String>,
 }
 
+/// Most values one [`Detail`] lists.
+pub const DETAIL_VALUES: usize = 10;
+
+/// What a [`Detail`] says about its node. The order here is the order of
+/// the details of a node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DetailKey {
+    /// `host.id` of a host.
+    HostId,
+    /// `host.name`: of a host, or of the hosts the spans of a service name.
+    HostName,
+    /// `host.ip` of a host; `k8s.pod.ip` of the pods of a service.
+    Ip,
+    /// `host.mac` of a host.
+    Mac,
+    /// `host.arch` of a host.
+    Arch,
+    /// `host.type` of a host, such as the machine type of a cloud.
+    HostType,
+    /// `os.description`, else `os.name`, else `os.type` of a host.
+    Os,
+    /// `os.version` of a host.
+    OsVersion,
+    /// `cloud.provider` of a host.
+    Cloud,
+    /// `cloud.region` of a host.
+    Region,
+    /// `cloud.availability_zone` of a host.
+    Zone,
+    /// `service.version` of a service.
+    Version,
+    /// `server.address` with `server.port`: where a service was reached,
+    /// or where the callers of an external peer reached it.
+    Endpoint,
+    /// `network.peer.address` with `network.peer.port` of the calls to an
+    /// external peer.
+    NetworkPeer,
+    /// `network.transport` of the calls to an external peer.
+    Transport,
+    /// `network.protocol.name` with `network.protocol.version` of the
+    /// calls to an external peer.
+    Protocol,
+    /// `db.namespace` of the calls to an external peer: the database.
+    Database,
+    /// What names the instance, the node or the cluster of the database
+    /// an external peer is, as its callers say.
+    DbInstance,
+    /// The type of an entity that entity events reported, such as
+    /// `k8s.pod`.
+    EntityType,
+    /// `k8s.namespace.name` of a Kubernetes object.
+    Namespace,
+    /// `k8s.node.name`: the node a pod runs on.
+    Node,
+    /// The phase of a pod or a namespace.
+    Phase,
+    /// `container.image.name` with `container.image.tag` of a container.
+    Image,
+}
+
+/// One fact telemetry reported about a node, such as its addresses. It
+/// is what the senders said, shown as it came: nothing checks it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Detail {
+    pub key: DetailKey,
+    /// The smallest [`DETAIL_VALUES`] values, sorted, none twice.
+    pub values: Vec<String>,
+    /// More values were reported than `values` lists.
+    pub more: bool,
+}
+
 /// One node. Every field is always present so the shape is stable; the
 /// `slo` and `maturity` blocks are reserved for the score document's
 /// sources and stay `null` until those exist.
@@ -352,6 +424,10 @@ pub struct StarNode {
     /// How recently entity events reported this workload or host; `None`
     /// when none did, and always while entity events are off.
     pub liveness: Option<Liveness>,
+    /// What telemetry says the node is: the addresses, versions and
+    /// identifiers of a host, a service or an external peer, sorted by
+    /// key. Empty on every other kind, and when the senders said nothing.
+    pub details: Vec<Detail>,
     /// Number of nodes whose spine parent is this node.
     pub children: usize,
     /// Collapsed node count, for clusters.
@@ -359,6 +435,36 @@ pub struct StarNode {
 }
 
 impl StarNode {
+    /// Add `values` to the detail `key`, keeping the details sorted by
+    /// key and each list at its [`DETAIL_VALUES`] smallest values. The
+    /// result does not depend on the order values are added in.
+    pub fn add_detail<'v>(&mut self, key: DetailKey, values: impl IntoIterator<Item = &'v String>) {
+        for value in values {
+            let at = match self.details.binary_search_by_key(&key, |d| d.key) {
+                Ok(at) => at,
+                Err(at) => {
+                    self.details.insert(
+                        at,
+                        Detail {
+                            key,
+                            values: Vec::new(),
+                            more: false,
+                        },
+                    );
+                    at
+                }
+            };
+            let detail = &mut self.details[at];
+            if let Err(slot) = detail.values.binary_search(value) {
+                detail.values.insert(slot, value.clone());
+                if detail.values.len() > DETAIL_VALUES {
+                    detail.values.pop();
+                    detail.more = true;
+                }
+            }
+        }
+    }
+
     /// A node with empty overlays.
     #[must_use]
     pub fn new(id: impl Into<String>, kind: StarKind, label: impl Into<String>) -> Self {
@@ -387,6 +493,7 @@ impl StarNode {
             rollup: None,
             declared: false,
             liveness: None,
+            details: Vec::new(),
             children: 0,
             members: None,
         }
