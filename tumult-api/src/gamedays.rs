@@ -322,7 +322,7 @@ fn visible(principal: &Principal, rows: &[Value]) -> Vec<crate::gameday_score::C
 /// 0.90, its medal, its change since the campaign before and the
 /// achievements it earned; and every achievement of the GameDay. The score
 /// is computed from the runs of the campaign by the rules of
-/// `tumult gameday run` (see [`crate::gameday_score`]).
+/// `tumult gameday run` (see `gameday_score`).
 pub async fn scoreboard(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
