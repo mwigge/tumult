@@ -11,7 +11,8 @@ use super::AnalyticsStore;
 
 impl AnalyticsStore {
     /// Replace the declared-topology sub-graph with a freshly parsed delta,
-    /// in one transaction: see [`refresh_topology`].
+    /// in one transaction, as the free function `refresh_topology` of this
+    /// module does on any connection.
     ///
     /// # Errors
     ///
