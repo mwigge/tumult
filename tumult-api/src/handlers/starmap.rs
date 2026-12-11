@@ -1770,6 +1770,24 @@ mod tests {
     use tumult_otel::logging::testing::{capture_closed_spans, capture_json};
 
     #[test]
+    fn a_description_entry_gives_its_texts_and_numbers_and_nothing_else() {
+        let values =
+            |value: Value| -> Vec<String> { description_values(&value).into_iter().collect() };
+        assert_eq!(values(serde_json::json!(" node-a ")), vec!["node-a"]);
+        assert_eq!(values(serde_json::json!(5432)), vec!["5432"]);
+        assert_eq!(
+            values(serde_json::json!(["fd00::4", 7, "", true, {"a": 1}, "10.0.0.4"])),
+            vec!["10.0.0.4", "7", "fd00::4"]
+        );
+        assert!(values(serde_json::json!({"a": "b"})).is_empty());
+        assert!(values(Value::Null).is_empty());
+        let long = "x".repeat(DETAIL_CHARS + 5);
+        assert_eq!(values(serde_json::json!(long))[0].len(), DETAIL_CHARS);
+        let many: Vec<String> = (0..40).map(|n| format!("v{n:02}")).collect();
+        assert_eq!(values(serde_json::json!(many)).len(), DETAIL_READ);
+    }
+
+    #[test]
     fn a_map_reads_no_more_nodes_than_the_largest_budget_shows() {
         let caps = Caps::of_a_map();
         assert_eq!(
