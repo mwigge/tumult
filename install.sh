@@ -15,13 +15,14 @@
 #   3. Starts the Docker infrastructure (requires Docker)
 #   4. Extracts the SSH test key
 #   5. Runs a sample experiment to verify everything works
-#   6. Builds and starts the web UI with demo data (TUMULT_SKIP_UI=1 skips it)
+#   6. Builds and starts the demo stack: the demo, the web UI Krönika and
+#      SigNoz (TUMULT_SKIP_DEMO=1 skips it; so does TUMULT_SKIP_UI=1)
 #
 # After install, run:
 #   tumult init              — scaffold a new experiment.toon from a template
 #   tumult run experiment.toon — run an experiment
 #   tumult discover          — list available plugins and actions
-#   make ui                  — start the web UI again (in the clone)
+#   make demo                - start the demo stack again (in the clone)
 
 set -eu
 
@@ -172,21 +173,25 @@ tail -4 "$VERIFY_DIR/verify.log" 2>/dev/null || true
 rm -rf "$VERIFY_DIR"
 [ "$VERIFY_OK" -eq 1 ] || fail "Verification experiment failed"
 
-# ── Web UI ─────────────────────────────────────────────────────
+# ── Demo stack ─────────────────────────────────────────────────
 #
-# Krönika, the web UI, with demo data: a stack of its own, built from this
-# clone. A failure here does not undo the install of the CLI.
+# The demo, Krönika (the web UI) with demo data and SigNoz: one stack,
+# built from this clone, as `make demo` starts it. A failure here does not
+# undo the install of the CLI. TUMULT_SKIP_UI is the name of 3.1.0.
 
-UI_UP=0
-if [ "${TUMULT_SKIP_UI:-0}" = 1 ]; then
-    info "Skipping the web UI (TUMULT_SKIP_UI=1)"
+DEMO_UP=0
+SKIP_FLAG=""
+[ "${TUMULT_SKIP_UI:-0}" != 1 ] || SKIP_FLAG=TUMULT_SKIP_UI
+[ "${TUMULT_SKIP_DEMO:-0}" != 1 ] || SKIP_FLAG=TUMULT_SKIP_DEMO
+if [ -n "$SKIP_FLAG" ]; then
+    info "Skipping the demo stack ($SKIP_FLAG=1)"
 else
-    info "Building and starting the web UI with demo data (some minutes the first time)..."
-    if sh "$TUMULT_DIR/scripts/ui-up.sh" --start-only; then
-        UI_UP=1
-        ok "Web UI started"
+    info "Building and starting the demo stack: the demo, the web UI and SigNoz (a long build the first time)..."
+    if sh "$TUMULT_DIR/scripts/demo-up.sh" --start-only; then
+        DEMO_UP=1
+        ok "Demo stack started"
     else
-        warn "The web UI did not start. The CLI is installed; try again with: make ui"
+        warn "The demo stack did not start. The CLI is installed; try again with: make demo"
     fi
 fi
 
@@ -219,11 +224,11 @@ echo "  tumult run gamedays/pg-connection-kill.toon  # kill PostgreSQL connectio
 echo "  tumult analyze --query 'SELECT * FROM experiments'  # SQL analytics"
 echo "  tumult init                                  # create your own experiment"
 echo ""
-if [ "$UI_UP" -eq 1 ]; then
-    sh "$TUMULT_DIR/scripts/ui-up.sh" --hints | sed '1{/^$/d;}'
+if [ "$DEMO_UP" -eq 1 ]; then
+    sh "$TUMULT_DIR/scripts/demo-up.sh" --hints | sed '1{/^$/d;}'
 else
-    info "Web UI (Krönika), with demo data:"
-    echo "  make ui                                      # build and start it; it prints the password and what to try"
+    info "The demo stack, with the web UI Krönika and demo data:"
+    echo "  make demo                                    # build and start it; it prints the addresses and the password"
 fi
 echo ""
 info "Docker targets:"

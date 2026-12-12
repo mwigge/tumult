@@ -1,0 +1,13 @@
+# SIGNOZ=1, the default of the demo: SigNoz runs, and the pipelines send to
+# it as config.yaml has them, as in the observe bundle. The collector of the
+# demo merges this file into config.yaml; the lists are the ones of
+# config.yaml.
+
+service:
+  pipelines:
+    traces:
+      exporters: [clickhouse, otlp/signoz, debug, spanmetrics]
+    metrics:
+      exporters: [otlp/signoz, prometheus]
+    logs:
+      exporters: [otlp/signoz, debug]

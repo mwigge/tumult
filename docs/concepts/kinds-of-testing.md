@@ -142,7 +142,8 @@ load runs through the failover and the recovery check, so the RTO is
 measured while users still call. Make the method as long as the load, as
 [When the load runs](../guides/load-testing-guide.md#when-the-load-runs)
 says. This example needs the demo stack, with `demo-app` and the
-PostgreSQL standby: `make demo-check` runs it there. See
+PostgreSQL standby: `make demo-check` runs it there, after it deletes the
+data of the demo stack. See
 [the demo](https://github.com/mwigge/tumult/blob/main/demo/README.md#the-dr-examples-and-the-demo-gameday).
 
 ```bash
