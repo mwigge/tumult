@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import Field, StrictBool
 
 from labkit.access import Payload
+from labkit.runs import LabBusy
 from labkit.tutor import public_provider
 
 RUN_PATH_ID = re.compile(r"[A-Za-z0-9-]{1,80}")
@@ -76,6 +77,8 @@ def add_run_routes(app: FastAPI, *, export_format: str, export_name: str) -> Non
             raise HTTPException(
                 400, "Choose a scenario from the lesson catalog."
             ) from None
+        except LabBusy as busy:
+            raise HTTPException(409, str(busy)) from None
         except RuntimeError:
             raise HTTPException(
                 409,

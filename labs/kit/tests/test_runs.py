@@ -9,7 +9,7 @@ import pytest
 from conftest import DemoLab
 
 from labkit import runs
-from labkit.runs import MAX_RUNS, atomic_json, control_token
+from labkit.runs import MAX_RUNS, LabBusy, RunSlot, atomic_json, control_token
 
 
 async def wait_for_file(path, seconds=10.0):
@@ -135,6 +135,58 @@ async def test_the_history_limit_refuses_a_new_run_and_writes_nothing(
     with pytest.raises(RuntimeError, match="History limit"):
         await lab.start("steady")
     assert not list((tmp_path / "data").iterdir())
+    # The refused run leaves the slot free for the next one.
+    assert lab.slot.holder is None
+
+
+async def test_labs_that_share_a_slot_run_one_experiment_at_a_time(
+    tmp_path, fake_tumult
+):
+    slot = RunSlot()
+    chaos = DemoLab(tmp_path / "chaos", fake_tumult, slot=slot, name="chaos lab")
+    dr = DemoLab(tmp_path / "dr", fake_tumult, slot=slot, name="DR lab")
+    run = await chaos.start("hang")
+    await wait_for_file(tmp_path / "chaos" / run["id"] / "pid")
+    with pytest.raises(LabBusy) as busy:
+        await dr.start("steady")
+    assert str(busy.value) == (
+        "The chaos lab is running an experiment. Wait until it ends, or stop it there."
+    )
+    assert dr.active_run_id is None
+    assert not list((tmp_path / "dr").iterdir())
+    await chaos.stop(run["id"])
+    assert slot.holder is None
+    second = await dr.start("steady")
+    assert slot.holder == "DR lab"
+    await dr._task
+    assert (await dr.get(second["id"]))["status"] == "completed"
+    assert slot.holder is None
+
+
+async def test_a_run_that_cannot_start_on_disk_frees_the_shared_slot(
+    tmp_path, fake_tumult
+):
+    slot = RunSlot()
+    lab = DemoLab(tmp_path / "data", fake_tumult, slot=slot, name="chaos lab")
+    (tmp_path / "data").chmod(0o500)
+    try:
+        with pytest.raises(PermissionError):
+            await lab.start("steady")
+    finally:
+        (tmp_path / "data").chmod(0o700)
+    assert slot.holder is None
+    assert lab.active_run_id is None
+
+
+async def test_a_lab_alone_has_a_slot_of_its_own(tmp_path, fake_tumult):
+    first = DemoLab(tmp_path / "first", fake_tumult)
+    second = DemoLab(tmp_path / "second", fake_tumult)
+    assert first.slot is not second.slot
+    run = await first.start("hang")
+    other = await second.start("steady")
+    await second._task
+    assert (await second.get(other["id"]))["status"] == "completed"
+    await first.stop(run["id"])
 
 
 async def test_unfinished_runs_become_interrupted_after_a_restart(

@@ -4,6 +4,10 @@ A lab subclasses `RunLifecycle` and keeps its own lessons, experiment and
 verdict. The kit keeps the parts every lab needs the same way: the run
 records, the history limit, a restart that marks unfinished runs, the time
 cap, the stop signal to the whole process group, and the downloads.
+
+A `RunSlot` holds the one run that may be active. A lab alone has a slot of
+its own. The shell gives every lab it hosts the same slot, so a learner runs
+one experiment at a time across all the labs.
 """
 
 import asyncio
@@ -68,10 +72,46 @@ def control_token() -> str:
     return token
 
 
-class RunLifecycle:
-    """Keep one active run at a time and every run record as private evidence."""
+class LabBusy(RuntimeError):
+    """Another lab that shares the run slot is running an experiment."""
 
-    def __init__(self, data_dir: Path, tumult_bin: str) -> None:
+
+class RunSlot:
+    """The one active run of every lab that shares this slot."""
+
+    def __init__(self) -> None:
+        self.holder: str | None = None
+
+    def take(self, lab: str) -> None:
+        """Hold the slot for `lab`, or raise `LabBusy` naming the lab that has it."""
+        if self.holder is not None:
+            raise LabBusy(
+                f"The {self.holder} is running an experiment. "
+                "Wait until it ends, or stop it there."
+            )
+        self.holder = lab
+
+    def release(self) -> None:
+        self.holder = None
+
+
+class RunLifecycle:
+    """Keep one active run at a time and every run record as private evidence.
+
+    `name` names the lab in the answer another lab of the shell gives while
+    this lab holds the shared `slot`.
+    """
+
+    def __init__(
+        self,
+        data_dir: Path,
+        tumult_bin: str,
+        *,
+        slot: RunSlot | None = None,
+        name: str = "lab",
+    ) -> None:
+        self.slot = slot or RunSlot()
+        self.name = name
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         resolved_binary = shutil.which(tumult_bin)
@@ -179,24 +219,30 @@ class RunLifecycle:
                 raise RuntimeError(
                     "History limit reached (200 runs). Export evidence before resetting lab storage."
                 )
-            run_id = uuid.uuid4().hex
-            (self.data_dir / run_id).mkdir(mode=0o700)
-            record = {
-                "id": run_id,
-                "scenario_id": scenario_id,
-                "title": title,
-                "status": "running",
-                "phase": "preparing",
-                "started_at": now(),
-                "finished_at": None,
-                **fields,
-                "events": [],
-                "verdict": "pending",
-                "explanation": "Collecting real observations.",
-                "journal_available": False,
-                "native_status": None,
-            }
-            self._event(record, message)
+            self.slot.take(self.name)
+            try:
+                run_id = uuid.uuid4().hex
+                (self.data_dir / run_id).mkdir(mode=0o700)
+                record = {
+                    "id": run_id,
+                    "scenario_id": scenario_id,
+                    "title": title,
+                    "status": "running",
+                    "phase": "preparing",
+                    "started_at": now(),
+                    "finished_at": None,
+                    **fields,
+                    "events": [],
+                    "verdict": "pending",
+                    "explanation": "Collecting real observations.",
+                    "journal_available": False,
+                    "native_status": None,
+                }
+                self._event(record, message)
+            except OSError:
+                # A run that cannot start on disk leaves the slot to the others.
+                self.slot.release()
+                raise
             self._records[run_id] = record
             self.active_run_id = run_id
             self._task = asyncio.create_task(execute(record))
@@ -292,6 +338,7 @@ class RunLifecycle:
         finally:
             self.active_run_id = None
             self._process = None
+            self.slot.release()
 
     async def stop(self, run_id: str) -> dict | None:
         if run_id not in self._records:

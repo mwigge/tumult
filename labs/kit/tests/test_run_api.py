@@ -6,6 +6,8 @@ import pytest
 from conftest import DemoLab, make_app
 from fastapi.testclient import TestClient
 
+from labkit.runs import RunSlot
+
 
 @pytest.fixture
 def lab(tmp_path, fake_tumult):
@@ -66,6 +68,28 @@ def test_unknown_lessons_and_a_busy_lab_answer_clearly(lab):
     busy = client.post("/api/runs", json={"scenario_id": "steady", "armed": True})
     assert busy.status_code == 409
     assert "another experiment is active" in busy.json()["detail"]
+
+
+def test_a_run_of_another_lab_names_that_lab(tmp_path, fake_tumult):
+    slot = RunSlot()
+    chaos = DemoLab(tmp_path / "chaos", fake_tumult, slot=slot, name="chaos lab")
+    dr = DemoLab(tmp_path / "dr", fake_tumult, slot=slot, name="DR lab")
+    with (
+        TestClient(
+            make_app(chaos, tmp_path / "web"), base_url="http://localhost"
+        ) as first,
+        TestClient(
+            make_app(dr, tmp_path / "web"), base_url="http://localhost"
+        ) as second,
+    ):
+        first.get("/api/status")
+        second.get("/api/status")
+        first.post("/api/runs", json={"scenario_id": "hang", "armed": True})
+        busy = second.post("/api/runs", json={"scenario_id": "steady", "armed": True})
+    assert busy.status_code == 409
+    assert busy.json() == {
+        "detail": "The chaos lab is running an experiment. Wait until it ends, or stop it there."
+    }
 
 
 def test_a_finished_run_can_be_followed_and_downloaded(lab):
