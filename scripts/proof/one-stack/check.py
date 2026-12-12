@@ -147,8 +147,14 @@ def settled(rows, without=()):
     return {
         name: state_of(rows[name]) if name in rows else "missing"
         for name, want in wanted.items()
-        if name not in without and (name not in rows or state_of(rows[name]) != want)
+        if name not in without
+        and (name not in rows or not fits(state_of(rows[name]), want))
     }
+
+
+def fits(state, want):
+    """A service that must run may also report healthy through its check."""
+    return state == want or (want == "running" and state == "healthy")
 
 
 def check_services(stack, wait, without=(), label=""):
