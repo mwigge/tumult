@@ -7,10 +7,10 @@ value here without updating every component that references it.
 ## One command
 - `make demo`: write the three `KRONIKA_*` values to `.env` when they are
   missing, bring the whole stack up on a single docker network, the demo
-  system and Krönika, run a per-domain fault-injection sweep once so Krönika
-  has runs, and print URLs, the address of Krönika and the password of
-  `admin`. `SIGNOZ=1 make demo` also starts SigNoz and imports its
-  dashboards.
+  system, SigNoz and Krönika, run a per-domain fault-injection sweep once so
+  the dashboards and Krönika have data, import the SigNoz dashboards, and
+  print URLs, the address of Krönika and the password of `admin`.
+  `SIGNOZ=0 make demo` leaves SigNoz out, for a small machine.
 - `make demo-down`: tear down, remove volumes, the data of Krönika too.
 - `make ui`: start the Krönika part of the stack only; `make ui-down` stops
   the whole stack and keeps its data.
@@ -36,8 +36,9 @@ value here without updating every component that references it.
   `make demo-check` connects the daemon of its Krönika demo,
   `tumult-demo-check-kronika-tumultd`, to it while the check runs
 - Every host port binds `127.0.0.1`
-- Profiles: `signoz` (SigNoz, off by default; `SIGNOZ=1`), `forecast`
-  (forecastd of Krönika)
+- SigNoz is in the default set. `SIGNOZ=0` leaves it out: `up --scale
+  signoz=0`, and the collector reads `signoz-0.yaml`
+- Profile: `forecast` (forecastd of Krönika)
 - The examples proof starts `demo-postgres` and `demo-app` from
   `docker/docker-compose.demo.yml` alone, so that file needs no value of
   `.env` and names no service of Krönika
@@ -47,8 +48,8 @@ value here without updating every component that references it.
 - `demo-postgres-standby`: a streaming standby of demo-postgres, the target of `examples/postgres-failover.toon`, with no host port
 - `demo-app` — purpose-built axum order service, OTel-instrumented → 8080:8080
 - `demo-sshd` — sshd container as the ssh fault target (reuse docker/Dockerfile.sshd) → 2222:22
-- `signoz`: observability UI (traces+metrics+dashboards), profile `signoz` only → 3301:8080
-- `tumult-collector`: OTel collector, `docker/tumult-collector/config.yaml`, then `tumultd.yaml` (traces and the host entity to tumultd), then `signoz-0.yaml` (no SigNoz, the default) or `signoz-1.yaml` (`SIGNOZ=1`) → no OTLP host port; 18888:8888, its self-telemetry
+- `signoz`: observability UI (traces+metrics+dashboards), on by default, not with `SIGNOZ=0` → 3301:8080
+- `tumult-collector`: OTel collector, `docker/tumult-collector/config.yaml`, then `tumultd.yaml` (traces and the host entity to tumultd), then `signoz-1.yaml` (SigNoz kept in the pipelines, the default) or `signoz-0.yaml` (`SIGNOZ=0`). By default the traces go to both SigNoz and tumultd → no OTLP host port; 18888:8888, its self-telemetry
 - `tumult-mcp`: Tumult MCP server, HTTP transport → 3100:3100. `tumult run` in it sends each journal to tumultd
 - `demo-control-panel` — web control panel (MCP client) → 8088:8088
 - `demo-traffic` — lightweight traffic generator hitting demo-app (so there is baseline load to disrupt) — no host port
@@ -68,11 +69,12 @@ value here without updating every component that references it.
 | tumultd | 1536M | 2 |
 | seed | 512M | 1 |
 | report | 64M | 0.25 |
-| signoz (profile) | 4G | 4 |
+| signoz | 4G | 4 |
 | forecastd (profile) | 2G | 4 |
 
-Without a profile, the limits add up to about 5.4 GB of memory. They are
-limits, not what the stack uses; round 3.1.1 measures that.
+By default the limits add up to about 10 GB of memory (9.4 GiB), SigNoz 4
+of them; `SIGNOZ=0` leaves about 5.4 GB. They are limits, not what the stack
+uses; round 3.1.1 measures that.
 
 ## Auth / env
 - `TUMULT_MCP_TOKEN=tumult-demo` (dev-only token, same everywhere)
@@ -84,7 +86,8 @@ limits, not what the stack uses; round 3.1.1 measures that.
 - tumult-mcp → tumultd: `TUMULT_DAEMON_URL=http://tumultd:4318`, with
   `TUMULT_MCP_DAEMON_TOKEN` of `.env` (an operator token, no scope) or, when
   it is empty, `KRONIKA_BOOTSTRAP_TOKEN`
-- `SIGNOZ=1`: the profile `signoz` and `signoz-1.yaml` of the collector
+- `SIGNOZ=0`: no SigNoz container (`--scale signoz=0`) and `signoz-0.yaml`
+  of the collector; the default, `SIGNOZ=1`, keeps both
 - App → collector OTLP: `OTEL_EXPORTER_OTLP_ENDPOINT=http://tumult-collector:4318`
 - App environment: `OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=demo`
 - App service name: `demo-app`; control panel service name: `demo-control-panel`
@@ -147,13 +150,13 @@ Each experiment must `validate` clean and run against the live demo stack.
 - No build-time secrets; token from env.
 
 ## SigNoz
-- Only with `SIGNOZ=1` (profile `signoz`). The "Open traces" link of the
+- On by default; `SIGNOZ=0` leaves it out. The "Open traces" link of the
   control panel needs it.
 - Reuse `docker/signoz/dashboards/*.json` + `import-dashboards.sh` (import against
   http://localhost:3301). The demo-app dashboard focus: the experiment-phases,
   experiments-overview, postgres, and resilience-score dashboards are the headline ones.
 
 ## Ports summary (host, all on 127.0.0.1)
-5433 postgres · 8080 app · 2222 sshd · 3100 mcp · 8088 control-panel ·
-14317/14318 Krönika (tumultd) · 18888 collector self-telemetry ·
-3301 signoz (`SIGNOZ=1` only)
+5433 postgres · 8080 app · 2222 sshd · 3301 signoz · 3100 mcp ·
+8088 control-panel · 14317/14318 Krönika (tumultd) ·
+18888 collector self-telemetry

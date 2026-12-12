@@ -2,9 +2,9 @@
 
 One command starts a small real system and Tumult next to it: an order
 service on Postgres under steady load, the Tumult MCP server, an OTel
-Collector, Krönika (the web UI of Tumult) and a web control panel. SigNoz
-comes too with `SIGNOZ=1`. It then runs one fault per domain, so Krönika
-has runs when you open it.
+Collector, SigNoz, Krönika (the web UI of Tumult) and a web control panel.
+It then runs one fault per domain, so the dashboards and Krönika have data
+when you open them.
 
 Other ways to try Tumult, such as the Krönika web UI or the Chaos Lab, are
 on [Get started](../docs/get-started/other-ways-to-run.md).
@@ -13,7 +13,7 @@ on [Get started](../docs/get-started/other-ways-to-run.md).
 
 ```bash
 make demo          # build, start, run the fault sweep once, print the URLs
-SIGNOZ=1 make demo # the same, with SigNoz and its dashboards
+SIGNOZ=0 make demo # the same without SigNoz, on a small machine
 # explore, then:
 make demo-down     # stop and remove the volumes, the data of Krönika too
 ```
@@ -23,9 +23,12 @@ the address of Krönika, <http://localhost:14318/>, and the password of
 `admin`. It writes the three `KRONIKA_*` values to `.env` when they are
 missing, as `make ui` does.
 
+The limits of memory of the stack add up to about 10 GB, 4 of them for
+SigNoz. `SIGNOZ=0` leaves SigNoz out, and with it about 4 GB.
+
 ## What runs
 
-The demo and Krönika are one compose project, `tumult-demo`, of
+The demo, SigNoz and Krönika are one compose project, `tumult-demo`, of
 `docker/docker-compose.demo.yml` and `docker/docker-compose.kronika.yml`,
 on one Docker network, `tumult-demo`. Every host port is on 127.0.0.1, and
 every service has a limit of memory and CPU. Names, ports, limits and
@@ -34,7 +37,7 @@ environment are fixed in [`CONTRACT.md`](./CONTRACT.md).
 ```mermaid
 flowchart TD
     accTitle: The demo stack
-    accDescr: demo-traffic sends load to demo-app, which uses demo-postgres. demo-postgres streams to its standby, demo-postgres-standby. The control panel calls tumult-mcp over MCP. tumult-mcp runs the experiments and reaches the targets through the Docker socket, the tumult-net proxy and SSH to demo-sshd, and sends the journal of each run of the sweep to tumultd of Krönika. demo-app and the runs send telemetry to the collector, which forwards the traces and the host to tumultd, and everything to SigNoz when SIGNOZ=1.
+    accDescr: demo-traffic sends load to demo-app, which uses demo-postgres. demo-postgres streams to its standby, demo-postgres-standby. The control panel calls tumult-mcp over MCP. tumult-mcp runs the experiments and reaches the targets through the Docker socket, the tumult-net proxy and SSH to demo-sshd, and sends the journal of each run of the sweep to tumultd of Krönika. demo-app and the runs send telemetry to the collector, which forwards everything to SigNoz, and the traces and the host to tumultd. SIGNOZ=0 leaves SigNoz out.
     traffic[demo-traffic] -->|HTTP| app[demo-app :8080]
     app -->|SQL| pg[(demo-postgres :5433)]
     pg -->|streams to| standby[(demo-postgres-standby)]
@@ -45,7 +48,7 @@ flowchart TD
     app -->|OTLP| col[tumult-collector]
     mcp -->|OTLP| col
     col -->|traces, host| kronika
-    col -.->|SIGNOZ=1| signoz[SigNoz :3301]
+    col --> signoz[SigNoz :3301]
 ```
 
 - **demo-app** sends a span per request; **demo-traffic** keeps a steady
@@ -56,9 +59,9 @@ flowchart TD
   as the fault sweep runs, sends the journal of each run to Krönika. A run
   of a fault card goes into the store of tumult-mcp itself.
 - **tumult-collector** takes spans from the app and from the runs and
-  sends the traces, and the host the demo runs on, to **tumultd**, the
-  daemon of Krönika. With `SIGNOZ=1` it also sends everything to
-  **SigNoz**. It publishes no OTLP port: tumultd has 14317 and 14318.
+  sends them to **SigNoz**, and the traces and the host the demo runs on
+  to **tumultd**, the daemon of Krönika, as well. It publishes no OTLP
+  port: tumultd has 14317 and 14318.
 - **Krönika** is `tumultd` with its seed and report, as `make ui` starts
   it. `make ui-down` stops the whole stack and keeps its data.
 
@@ -67,7 +70,7 @@ flowchart TD
 Each step in the control panel is one MCP tool call:
 
 1. **Inject a fault**: click **Run** on a fault card (`tumult_run_experiment`).
-2. **Observe**: open the traces in Krönika, or, with `SIGNOZ=1`, follow the trace link into SigNoz and filter on `service = demo-app`.
+2. **Observe**: follow the trace link into SigNoz and filter on `service = demo-app`, or open the traces in Krönika.
 3. **Analyze**: the **Analytics** card lists recent runs (`tumult_analyze_store`).
 4. **Check compliance**: the **Compliance** card shows the DORA evidence (`tumult_compliance`).
 5. **Explore the ChaosGraph**: faults, the graph around one experiment and the coverage gaps (`tumult_chaosgraph_query`, `_neighbors`, `_coverage_gaps`).
@@ -184,8 +187,8 @@ things. It exits with a code other than 0 on any failure.
    (`docker/tumult-collector/demo-machine-id`), so the check runs the same
    on any Docker host.
 
-`make demo` uses the same script to fill Krönika with runs, without
-failing.
+`make demo` uses the same script to warm the dashboards and fill Krönika
+with runs, without failing.
 
 ## Ports
 
@@ -198,9 +201,9 @@ Every port is on 127.0.0.1 only.
 | 5433 | demo-postgres |
 | 2222 | demo-sshd |
 | 3100 | tumult-mcp (HTTP) |
+| 3301 | SigNoz UI, not with `SIGNOZ=0` |
 | 14317, 14318 | Krönika (tumultd): OTLP gRPC, and OTLP HTTP with the web UI and API |
 | 18888 | Collector self-telemetry |
-| 3301 | SigNoz UI, with `SIGNOZ=1` only |
 
 A Krönika that `make ui` of Tumult 3.1.0 or earlier started runs as the
 compose project `tumult-kronika`, and holds 14317, 14318 and the same

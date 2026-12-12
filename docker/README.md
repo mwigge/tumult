@@ -105,7 +105,8 @@ container. To pull the image instead of building it:
 Targets and the collector use ports from 10000 up. Two clashes:
 
 - The observe bundle and the Krönika demo both publish `14317` and
-  `14318`, so do not run both with the default ports.
+  `14318`, and the observe bundle and the demo both publish SigNoz on
+  `3301`, so do not run both with the default ports.
 - The observe bundle publishes SigNoz on `4317` and `4318`. A `tumultd`
   started on the host with its defaults listens on the same ports. Stop
   one, or start `tumultd` with `KRONIKA_OTLP_GRPC_ADDR` and
@@ -141,7 +142,7 @@ Targets and the collector use ports from 10000 up. Two clashes:
 | `Dockerfile.demo-*` | The images of the demo stack |
 | `tumult-collector/config.yaml` | The collector pipeline |
 | `tumult-collector/tumultd.yaml` | The traces and host entity pipelines to tumultd that the demo collector adds |
-| `tumult-collector/signoz-0.yaml`, `signoz-1.yaml` | The demo collector without SigNoz (the default) and with it (`SIGNOZ=1`) |
+| `tumult-collector/signoz-1.yaml`, `signoz-0.yaml` | The demo collector with SigNoz (the default) and without it (`SIGNOZ=0`) |
 | `signoz/` | SigNoz dashboards |
 
 ## When something goes wrong

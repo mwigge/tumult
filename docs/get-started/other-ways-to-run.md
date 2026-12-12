@@ -84,10 +84,11 @@ every page.
 
 ## The one-command demo
 
-An order service under load, the web UI at <http://localhost:14318/> and a
-control panel at <http://localhost:8088>. One fault per domain has already
-run when it opens. `SIGNOZ=1 make demo` adds SigNoz at
-<http://localhost:3301>. More in the
+An order service under load, SigNoz at <http://localhost:3301>, the web UI
+at <http://localhost:14318/> and a control panel at
+<http://localhost:8088>. One fault per domain has already run when it
+opens. Its limits add up to about 10 GB of memory; `SIGNOZ=0 make demo`
+leaves SigNoz out and needs about 4 GB less. More in the
 [demo README](https://github.com/mwigge/tumult/blob/main/demo/README.md).
 
 ```bash
