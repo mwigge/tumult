@@ -972,8 +972,12 @@ class DemoLauncherTests(unittest.TestCase):
                 self.assertIn(address, result.stdout)
         # The labs shell has the address of the design; the control panel of
         # the demo moved to 8087 until the Tour lab takes its place.
-        self.assertRegex(result.stdout, r"\n  Learn labs, the chaos lab \.+ http://localhost:8088/\n")
-        self.assertRegex(result.stdout, r"\n  Control panel of the demo \.+ http://localhost:8087/\n")
+        self.assertRegex(
+            result.stdout, r"\n  Learn labs, the chaos lab \.+ http://localhost:8088/\n"
+        )
+        self.assertRegex(
+            result.stdout, r"\n  Control panel of the demo \.+ http://localhost:8087/\n"
+        )
         self.assertIn("Password:  my-own-password\n", result.stdout)
         self.assertIn(
             f"The password is in {result.repo}/.env, as KRONIKA_BOOTSTRAP_ADMIN_PASSWORD.",
