@@ -29,7 +29,7 @@ You need the demo stack of [Open the learn labs](open-the-learn-labs.md).
 Open the chaos lab at <http://localhost:8088/chaos/> and run **Slow
 responses**, as in [Open the learn labs](open-the-learn-labs.md#4-run-the-first-lesson).
 
-## 2. Read "Saved in Krönika"
+## 2. Read what the lesson page says
 
 When the run ends, the lesson page asks Krönika for it. Under the journal
 checks it says **Saved in Krönika**, with the link **Open the run in
