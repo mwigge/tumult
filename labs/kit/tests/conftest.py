@@ -21,18 +21,22 @@ from labkit.shell import mount_shell
 from labkit.tutor import add_tutor_routes
 
 FAKE_TUMULT = """#!{python}
-import os, pathlib, signal, sys, time
+import json, os, pathlib, signal, sys, time
 if sys.argv[1:] == ["--version"]:
     print("tumult 9.9.9")
     raise SystemExit(0)
 lesson = pathlib.Path(sys.argv[2]).read_text().strip()
 folder = pathlib.Path.cwd()
+(folder / "args").write_text(json.dumps(sys.argv[1:]))
+daemon = [os.environ.get("TUMULT_DAEMON_URL"), os.environ.get("TUMULT_DAEMON_TOKEN")]
+(folder / "daemon").write_text(json.dumps(daemon))
 if lesson == "ignore-stop":
     signal.signal(signal.SIGINT, signal.SIG_IGN)
 (folder / "pid").write_text(str(os.getpid()))
 if lesson in {{"hang", "ignore-stop"}}:
     time.sleep(60)
-pathlib.Path(sys.argv[4]).write_text("status: completed\\n")
+journal = "status: completed\\nexperiment_id: run-of-" + lesson + "\\n"
+pathlib.Path(sys.argv[4]).write_text(journal)
 """
 LESSONS = {"steady": "Steady service", "hang": "Hanging run", "ignore-stop": "Stubborn"}
 PROMPT = "You are the demo lab tutor. Explain measured results only."
@@ -81,6 +85,8 @@ class DemoLab(RunLifecycle):
     async def _execute(self, record: dict, scenario_id: str) -> None:
         folder = self.data_dir / record["id"]
         outcome = "failed"
+        # In the demo stack the run goes to Krönika; alone, --no-ingest.
+        sent = self._sending()
         try:
             experiment = folder / "experiment.toon"
             experiment.write_text(scenario_id)
@@ -90,9 +96,10 @@ class DemoLab(RunLifecycle):
                     str(experiment),
                     "--journal-path",
                     str(folder / "journal.toon"),
+                    *sent.arguments,
                 ],
                 cwd=folder,
-                env={"PATH": os.defpath},
+                env={"PATH": os.defpath, **sent.environment},
                 timeout_s=self.timeout_s,
             )
             outcome = "completed" if process.returncode == 0 else "failed"
@@ -102,6 +109,7 @@ class DemoLab(RunLifecycle):
         except TimeoutError:
             await self._terminate()
         finally:
+            await self._record_arrival(record, sent)
             self._finish(record, outcome)
 
 

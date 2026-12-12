@@ -1,0 +1,325 @@
+"""In the demo stack a lab run goes to Krönika, and the lab checks it arrived.
+
+The daemon here is a small HTTP server on 127.0.0.1 that answers as the
+daemon does: `GET /api/experiments/<id>` is 200 for a run it holds.
+"""
+
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+from conftest import DemoLab
+
+from labkit.kronika import Kronika, arrival, sending
+
+TOKEN = "kro_lab_runner_token_for_the_tests_0001"
+RUN_ID = "0f6c1d2e-lab-run"
+JOURNAL = (
+    f"experiment_title: lab chaos latency\nexperiment_id: {RUN_ID}\nstatus: completed\n"
+)
+NOT_STORED = (
+    "the run was not stored: daemon rejected journal import: HTTP 403 "
+    "Forbidden: insufficient role. Its journal is at journal.toon"
+)
+
+
+class Daemon:
+    """A stand-in for tumultd: the answer of each path, and each request seen."""
+
+    def __init__(self) -> None:
+        self.answers: dict[str, tuple[int, dict, dict]] = {}
+        self.seen: list[tuple[str, str | None]] = []
+        daemon = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                daemon.seen.append((self.path, self.headers.get("Authorization")))
+                status, body, headers = daemon.answers.get(
+                    self.path, (404, {"error": "experiment not found"}, {})
+                )
+                data = json.dumps(body).encode()
+                self.send_response(status)
+                for name, value in headers.items():
+                    self.send_header(name, value)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *args) -> None:
+                return
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def close(self) -> None:
+        if not self.thread.is_alive():
+            return
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+
+
+@pytest.fixture
+def daemon():
+    stand_in = Daemon()
+    yield stand_in
+    stand_in.close()
+
+
+def token_file(folder: Path, text: str = TOKEN + "\n") -> Path:
+    path = folder / "lab-runner.token"
+    path.write_text(text)
+    return path
+
+
+def kronika_at(url: str, folder: Path) -> Kronika:
+    return Kronika(
+        url=url,
+        token_file=token_file(folder),
+        public_url="http://localhost:14318",
+        otlp_endpoint="http://tumult-collector:4317",
+    )
+
+
+def run_folder(folder: Path, journal: str | None = JOURNAL, log: str = "") -> Path:
+    run = folder / "run"
+    run.mkdir()
+    if journal is not None:
+        (run / "journal.toon").write_text(journal)
+    (run / "tumult.log").write_text(log)
+    return run
+
+
+def check(kronika: Kronika, run: Path, refusal: str | None = None) -> dict:
+    journal = run / "journal.toon"
+    return arrival(
+        kronika,
+        journal if journal.is_file() else None,
+        run / "tumult.log",
+        refusal,
+    )
+
+
+def test_a_lab_with_no_daemon_keeps_its_runs_with_no_ingest():
+    assert Kronika.from_env({}) is None
+    assert Kronika.from_env({"TUMULT_DAEMON_URL": "  "}) is None
+    assert sending(None) == (["--no-ingest"], {}, None)
+
+
+def test_the_stack_gives_the_lab_its_daemon_token_file_and_public_address(tmp_path):
+    path = token_file(tmp_path)
+    kronika = Kronika.from_env(
+        {
+            "TUMULT_DAEMON_URL": "http://tumultd:4318/",
+            "LAB_DAEMON_TOKEN_FILE": str(path),
+            "LAB_KRONIKA_URL": "http://localhost:24318/",
+            "OTEL_EXPORTER_OTLP_ENDPOINT": "http://tumult-collector:4317",
+        }
+    )
+    assert kronika == Kronika(
+        url="http://tumultd:4318",
+        token_file=path,
+        public_url="http://localhost:24318",
+        otlp_endpoint="http://tumult-collector:4317",
+    )
+    bare = Kronika.from_env(
+        {"TUMULT_DAEMON_URL": "http://tumultd:4318", "LAB_DAEMON_TOKEN_FILE": "/t"}
+    )
+    assert bare is not None
+    assert (bare.public_url, bare.otlp_endpoint) == ("http://tumultd:4318", None)
+
+
+@pytest.mark.parametrize(
+    "settings,reason",
+    [
+        ({"TUMULT_DAEMON_URL": "http://tumultd:4318"}, "LAB_DAEMON_TOKEN_FILE"),
+        (
+            {"TUMULT_DAEMON_URL": "file:///etc", "LAB_DAEMON_TOKEN_FILE": "/t"},
+            "an http address",
+        ),
+        (
+            {"TUMULT_DAEMON_URL": "tumultd:4318", "LAB_DAEMON_TOKEN_FILE": "/t"},
+            "an http address",
+        ),
+    ],
+)
+def test_a_daemon_setting_the_lab_cannot_use_stops_the_lab(settings, reason):
+    with pytest.raises(ValueError, match=reason):
+        Kronika.from_env(settings)
+
+
+def test_a_run_in_the_stack_sends_its_journal_and_traces_with_the_lab_token(
+    tmp_path,
+):
+    sent = sending(kronika_at("http://tumultd:4318", tmp_path))
+    assert sent.arguments == []
+    assert sent.environment == {
+        "TUMULT_DAEMON_URL": "http://tumultd:4318",
+        "TUMULT_DAEMON_TOKEN": TOKEN,
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "http://tumult-collector:4317",
+        "TUMULT_OTEL_ENABLED": "true",
+    }
+    assert sent.refusal is None
+    no_traces = Kronika("http://tumultd:4318", token_file(tmp_path), "http://x")
+    assert sending(no_traces).environment == {
+        "TUMULT_DAEMON_URL": "http://tumultd:4318",
+        "TUMULT_DAEMON_TOKEN": TOKEN,
+    }
+
+
+@pytest.mark.parametrize(
+    "text,reason",
+    [
+        (None, "there is no token file"),
+        ("", "holds no token"),
+        ("not-a-token\n", "holds no token"),
+    ],
+)
+def test_a_run_with_no_usable_token_is_kept_and_says_why(tmp_path, text, reason):
+    kronika = kronika_at("http://tumultd:4318", tmp_path)
+    if text is None:
+        kronika.token_file.unlink()
+    else:
+        kronika.token_file.write_text(text)
+    sent = sending(kronika)
+    assert sent.arguments == ["--no-ingest"]
+    assert sent.environment == {}
+    assert reason in sent.refusal
+    assert str(kronika.token_file) in sent.refusal
+    result = check(kronika, run_folder(tmp_path), sent.refusal)
+    assert result["saved"] is False
+    assert "was not sent to Krönika" in result["reason"]
+    assert "make demo" in result["reason"]
+
+
+def test_a_token_file_that_cannot_be_read_is_named_with_the_reason(tmp_path):
+    kronika = kronika_at("http://tumultd:4318", tmp_path)
+    kronika.token_file.unlink()
+    kronika.token_file.mkdir()
+    refusal = sending(kronika).refusal
+    assert refusal.startswith(f"the token file {kronika.token_file} cannot be read")
+
+
+def test_a_token_that_is_gone_when_the_lab_asks_is_named(tmp_path, daemon):
+    kronika = kronika_at(daemon.url, tmp_path)
+    run = run_folder(tmp_path)
+    kronika.token_file.unlink()
+    result = check(kronika, run)
+    assert result["saved"] is False
+    assert result["reason"].startswith(
+        f"The run was not sent to Krönika: there is no token file {kronika.token_file}"
+    )
+    assert daemon.seen == []
+
+
+def test_a_run_krönika_holds_is_saved_with_a_link_to_it(tmp_path, daemon):
+    daemon.answers[f"/api/experiments/{RUN_ID}"] = (200, {"experiment": {}}, {})
+    result = check(kronika_at(daemon.url, tmp_path), run_folder(tmp_path))
+    assert result == {
+        "saved": True,
+        "url": f"http://localhost:14318/experiments/{RUN_ID}",
+        "message": "Saved in Krönika.",
+    }
+    assert daemon.seen == [(f"/api/experiments/{RUN_ID}", f"Bearer {TOKEN}")]
+
+
+@pytest.mark.parametrize(
+    "log,reason",
+    [
+        (
+            "warming up\n" + NOT_STORED + "\n",
+            "Krönika did not store the run: daemon rejected journal import: "
+            "HTTP 403 Forbidden: insufficient role.",
+        ),
+        (
+            "",
+            "Krönika has no record of this run. The log of the run "
+            "(tumult.log) says why.",
+        ),
+    ],
+)
+def test_a_run_krönika_does_not_hold_says_why(tmp_path, daemon, log, reason):
+    result = check(kronika_at(daemon.url, tmp_path), run_folder(tmp_path, log=log))
+    assert result == {"saved": False, "reason": reason}
+
+
+@pytest.mark.parametrize(
+    "status,headers,reason",
+    [
+        (401, {}, "Krönika refused the token of the labs (HTTP 401)."),
+        (403, {}, "Krönika refused the token of the labs (HTTP 403)."),
+        (500, {}, "Krönika answered HTTP 500 when the lab asked for the run."),
+        (
+            302,
+            {"Location": "http://127.0.0.1:9/elsewhere"},
+            "Krönika answered HTTP 302 when the lab asked for the run.",
+        ),
+    ],
+)
+def test_an_answer_that_is_not_the_run_says_what_krönika_answered(
+    tmp_path, daemon, status, headers, reason
+):
+    daemon.answers[f"/api/experiments/{RUN_ID}"] = (status, {}, headers)
+    result = check(kronika_at(daemon.url, tmp_path), run_folder(tmp_path))
+    assert result["saved"] is False
+    assert result["reason"].startswith(reason)
+    # A redirect is not followed: the token goes to the daemon only.
+    assert len(daemon.seen) == 1
+
+
+def test_a_daemon_that_does_not_answer_is_named(tmp_path, daemon):
+    url = daemon.url
+    daemon.close()
+    result = check(kronika_at(url, tmp_path), run_folder(tmp_path))
+    assert result["saved"] is False
+    assert result["reason"].startswith(f"Krönika did not answer at {url}")
+    assert result["reason"].endswith("Start the demo stack with make demo.")
+
+
+@pytest.mark.parametrize(
+    "journal", [None, "status: completed\n", "experiment_id: \n", "broken\n"]
+)
+def test_a_run_with_no_journal_id_had_nothing_to_send(tmp_path, daemon, journal):
+    result = check(kronika_at(daemon.url, tmp_path), run_folder(tmp_path, journal))
+    assert result == {
+        "saved": False,
+        "reason": "The run left no journal with a run id, so there was nothing "
+        "to send to Krönika.",
+    }
+    assert daemon.seen == []
+
+
+async def test_a_lab_run_in_the_stack_is_sent_and_its_arrival_recorded(
+    tmp_path, fake_tumult, daemon
+):
+    lab = DemoLab(
+        tmp_path / "data", fake_tumult, kronika=kronika_at(daemon.url, tmp_path)
+    )
+    daemon.answers["/api/experiments/run-of-steady"] = (200, {}, {})
+    run = await lab.start("steady")
+    await lab._task
+    result = await lab.get(run["id"])
+    folder = tmp_path / "data" / run["id"]
+    assert json.loads((folder / "args").read_text())[4:] == []
+    assert json.loads((folder / "daemon").read_text()) == [daemon.url, TOKEN]
+    assert result["kronika"] == {
+        "saved": True,
+        "url": "http://localhost:14318/experiments/run-of-steady",
+        "message": "Saved in Krönika.",
+    }
+    assert result["events"][-1]["message"] == "Saved in Krönika."
+
+
+async def test_a_lab_alone_keeps_its_runs_and_records_no_arrival(tmp_path, fake_tumult):
+    lab = DemoLab(tmp_path / "data", fake_tumult)
+    run = await lab.start("steady")
+    await lab._task
+    result = await lab.get(run["id"])
+    folder = tmp_path / "data" / run["id"]
+    assert json.loads((folder / "args").read_text())[4:] == ["--no-ingest"]
+    assert json.loads((folder / "daemon").read_text()) == [None, None]
+    assert "kronika" not in result

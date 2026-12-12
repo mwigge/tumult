@@ -8,6 +8,11 @@ cap, the stop signal to the whole process group, and the downloads.
 A `RunSlot` holds the one run that may be active. A lab alone has a slot of
 its own. The shell gives every lab it hosts the same slot, so a learner runs
 one experiment at a time across all the labs.
+
+A lab in the demo stack has a `Kronika` (labkit.kronika). A run then takes
+the arguments and environment of `_sending()`, so `tumult run` sends its
+journal to Krönika, and `_record_arrival` keeps on the run record whether
+Krönika holds it. A lab alone runs with `--no-ingest` and records nothing.
 """
 
 import asyncio
@@ -24,6 +29,8 @@ from collections.abc import Callable, Coroutine
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+from labkit.kronika import Kronika, Sending, arrival, sending
 
 LOGGER = logging.getLogger(__name__)
 MAX_RUNS = 200
@@ -99,7 +106,8 @@ class RunLifecycle:
     """Keep one active run at a time and every run record as private evidence.
 
     `name` names the lab in the answer another lab of the shell gives while
-    this lab holds the shared `slot`.
+    this lab holds the shared `slot`. `kronika` is where the runs go in the
+    demo stack; None for a lab alone.
     """
 
     def __init__(
@@ -109,9 +117,11 @@ class RunLifecycle:
         *,
         slot: RunSlot | None = None,
         name: str = "lab",
+        kronika: Kronika | None = None,
     ) -> None:
         self.slot = slot or RunSlot()
         self.name = name
+        self.kronika = kronika
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         resolved_binary = shutil.which(tumult_bin)
@@ -269,6 +279,33 @@ class RunLifecycle:
     def _refresh(self, record: dict) -> None:
         """Read the run's latest evidence into its record. Labs extend this."""
         record["journal_available"] = self.journal_path(record["id"]) is not None
+
+    def _sending(self) -> Sending:
+        """How the next run reaches Krönika: arguments and environment of `tumult run`."""
+        return sending(self.kronika)
+
+    async def _record_arrival(self, record: dict, sent: Sending) -> None:
+        """Ask Krönika for the run once Tumult ended, and keep the answer.
+
+        The record gets `kronika`: `saved` with the `url` of the run, or the
+        `reason` it is not there. A lab alone records nothing.
+        """
+        if self.kronika is None:
+            return
+        result = await asyncio.to_thread(
+            arrival,
+            self.kronika,
+            self.journal_path(record["id"]),
+            self.data_dir / record["id"] / LOG_NAME,
+            sent.refusal,
+        )
+        record["kronika"] = result
+        message = (
+            result["message"]
+            if result["saved"]
+            else "Not saved in Krönika: " + result["reason"]
+        )
+        self._event(record, message)
 
     async def _run_tumult(
         self,

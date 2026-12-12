@@ -104,7 +104,7 @@ def test_a_finished_run_can_be_followed_and_downloaded(lab):
         f'attachment; filename="demo-lab-{run["id"]}.json"'
     )
     journal = client.get(f"/api/runs/{run['id']}/journal")
-    assert journal.text == "status: completed\n"
+    assert journal.text == "status: completed\nexperiment_id: run-of-steady\n"
     assert journal.headers["content-disposition"] == (
         f'attachment; filename="tumult-{run["id"]}.toon"'
     )
