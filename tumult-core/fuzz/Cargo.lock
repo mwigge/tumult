@@ -2721,7 +2721,7 @@ dependencies = [
 
 [[package]]
 name = "tumult-core"
-version = "3.0.10"
+version = "3.1.0"
 dependencies = [
  "chrono",
  "indexmap",
@@ -2753,7 +2753,7 @@ dependencies = [
 
 [[package]]
 name = "tumult-otel"
-version = "3.0.10"
+version = "3.1.0"
 dependencies = [
  "chrono",
  "opentelemetry",
@@ -2775,7 +2775,7 @@ dependencies = [
 
 [[package]]
 name = "tumult-spawn"
-version = "3.0.10"
+version = "3.1.0"
 
 [[package]]
 name = "unicode-ident"

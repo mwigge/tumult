@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-12
+
 ### Added
 
 - `POST /api/topology` loads a topology file while the daemon runs. `tumult topology import` writes the lake file itself, so it needs the daemon stopped. An admin with no environment scopes now sends the same TOML to the daemon, which checks it as the command does and replaces the whole declared topology. The next Star Map shows the services and their `depends_on` edges. A file with an error is `400` with the reason, and nothing changes.

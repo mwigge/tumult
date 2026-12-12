@@ -96,6 +96,7 @@ releases/3.0.7.html
 releases/3.0.8.html
 releases/3.0.9.html
 releases/3.0.10.html
+releases/3.1.0.html
 releases/index.html
 resilience-metadata-standard.html
 security-assessment.html
