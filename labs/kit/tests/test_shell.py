@@ -194,11 +194,14 @@ def test_one_experiment_runs_at_a_time_across_the_shell(labs):
 def test_the_shell_starts_and_stops_every_lab(tmp_path, fake_tumult):
     write_run(tmp_path / "dr", "a" * 32, "running")
     app, engines = make_shell(tmp_path, fake_tumult)
-    with TestClient(app, base_url="http://localhost:8088") as client:
-        client.get("/chaos/api/status")
+    with TestClient(
+        app, base_url="http://localhost:8088", raise_server_exceptions=False
+    ) as client:
+        assert client.get("/chaos/api/status").status_code == 200
         # The DR lab started: it marked the run a restart cut short.
-        run = client.get("/dr/api/runs/" + "a" * 32).json()
-        assert run["status"] == "interrupted"
+        run = client.get("/dr/api/runs/" + "a" * 32)
+        assert run.status_code == 200
+        assert run.json()["status"] == "interrupted"
         hang = client.post(
             "/chaos/api/runs", json={"scenario_id": "hang", "armed": True}
         ).json()
