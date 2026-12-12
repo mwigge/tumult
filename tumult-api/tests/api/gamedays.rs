@@ -695,6 +695,83 @@ async fn the_scores_follow_the_environment_scope() {
     assert_eq!(board["teams"], json!([]), "{board}");
 }
 
+/// A GameDay that declares a shared load, which the daemon does not run:
+/// the load is not measured and a campaign that passes every step in time
+/// scores gold. A campaign that was aborted after one step gets no medal,
+/// says where it stopped and earns no pass points for its teams.
+#[tokio::test]
+async fn a_load_the_daemon_did_not_run_is_not_measured_and_a_stopped_campaign_gets_no_medal() {
+    let srv = spawn_server_with_org(SCORE_ORG).await;
+    let under_load = format!("{GAMEDAY}load:\n  tool: k6\n  script: load.js\n");
+    let (status, body) = validate_gameday(&srv.base, &under_load, experiment_map()).await;
+    assert_eq!(status, 200, "{body}");
+    let id = |value: &Value| value.as_str().unwrap().to_string();
+    let gameday_id = id(&body["gameday_registry_id"]);
+    let reg_a = id(&body["experiments"][0]["registry_id"]);
+    let reg_b = id(&body["experiments"][1]["registry_id"]);
+    let now = now_ns();
+
+    let whole = launch(&srv.base, &gameday_id, "dev").await;
+    finish_campaign(
+        &srv,
+        &whole,
+        "passed",
+        now - 2_000,
+        &[(reg_a.clone(), Ended::Recovered), (reg_b, Ended::Recovered)],
+    )
+    .await;
+    let stopped = launch(&srv.base, &gameday_id, "dev").await;
+    finish_campaign(
+        &srv,
+        &stopped,
+        "aborted",
+        now - 1_000,
+        &[(reg_a, Ended::Recovered)],
+    )
+    .await;
+
+    let (status, body) = get(&srv.base, &format!("/api/gamedays/{gameday_id}/scoreboard")).await;
+    assert_eq!(status, 200, "{body}");
+    let newest = &body["campaigns"][0];
+    assert_eq!(newest["run_id"], json!(stopped), "{body}");
+    assert_eq!(newest["tier"], Value::Null, "{body}");
+    assert_eq!(newest["stopped"], "stopped after 1 of 2 steps", "{body}");
+    assert_eq!(newest["earned"], json!([]), "{body}");
+    assert_eq!(newest["delta"], Value::Null, "{body}");
+    let gold = &body["campaigns"][1];
+    assert_eq!(
+        gold["score"]["load_impact_tolerance"],
+        Value::Null,
+        "{body}"
+    );
+    assert!(close(&gold["score"]["overall"], 1.0), "{body}");
+    assert_eq!(gold["tier"], "gold", "{body}");
+    assert_eq!(gold["stopped"], Value::Null, "{body}");
+    assert_eq!(body["best_run_id"], json!(whole), "{body}");
+
+    let (status, board) = get(&srv.base, "/api/gamedays/board").await;
+    assert_eq!(status, 200, "{board}");
+    let day = &board["gamedays"][0];
+    assert_eq!(day["latest"]["tier"], Value::Null, "{board}");
+    assert_eq!(
+        day["latest"]["stopped"], "stopped after 1 of 2 steps",
+        "{board}"
+    );
+    assert_eq!(day["best"]["tier"], "gold", "{board}");
+    // a-team: step A passed in time in both campaigns, 4 + (1 + 1) with no
+    // pass points in the stopped one. b-team: step B of the whole one, 4.
+    assert_eq!(
+        board["teams"],
+        json!([
+            {"rank": 1, "team": "a-team", "gamedays": 1, "steps": 2, "passed": 2,
+             "failed": 0, "recovered_in_time": 2, "points": 6},
+            {"rank": 2, "team": "b-team", "gamedays": 1, "steps": 1, "passed": 1,
+             "failed": 0, "recovered_in_time": 1, "points": 4},
+        ]),
+        "{board}"
+    );
+}
+
 /// A GameDay with the plan of its day: the page and the board get it back,
 /// and a plan that does not hold is refused with what is wrong.
 #[tokio::test]

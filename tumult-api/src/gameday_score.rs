@@ -20,17 +20,24 @@
 //!   succeeded and no stop cut it short;
 //! - else it watched and measured none.
 //!
-//! The daemon does not run the shared load of a GameDay. As with the
-//! command, a declared load that left no result is no evidence that the
-//! target held under it: its part of the score is 0.
+//! The daemon does not run the shared load of a GameDay. A declared load
+//! is not measured: it leaves the mean, and the parts that were measured
+//! share its weight, as they share the weight of a recovery that was not
+//! measured.
 //!
 //! A campaign that `tumult gameday run` ran comes in with its runs
 //! (`tumult_lake::GameDayImport`) and is read as one of the daemon. Its
-//! `source` is `cli`, it names no environment, and the load impact that
-//! its shared load measured is the load part of its score.
+//! `source` is `cli`, it names no environment, and the load part of its
+//! score is the one the command gave it: what its shared load measured, or
+//! 0 for a declared load that left no result.
 //!
 //! The medals, the achievements and the points of the team board are
-//! shown next to the score and change nothing of it.
+//! shown next to the score and change nothing of it. A campaign that was
+//! aborted, or that ran fewer steps than its plan, stopped: as
+//! `tumult gameday run` fails a GameDay that stopped, such a campaign gets
+//! no medal, whatever its score. It says where it stopped, earns no
+//! achievement but "Weakness found", is never the best campaign or the one
+//! the next campaign is held against, and its steps earn no pass points.
 
 use std::collections::BTreeMap;
 
@@ -258,8 +265,8 @@ pub(crate) struct Campaign {
     pub(crate) env: Option<String>,
     /// Where it ran: `cli` for `tumult gameday run`, else `daemon`.
     source: &'static str,
-    /// The load impact tolerance that the shared load measured, which
-    /// only a campaign of `tumult gameday run` keeps.
+    /// The load part of the score of `tumult gameday run`, which only a
+    /// campaign of the command keeps.
     load_impact: Option<f64>,
     steps: Vec<Step>,
 }
@@ -268,6 +275,36 @@ impl Campaign {
     /// Whether the campaign is over: only then it has a score.
     fn finished(&self) -> bool {
         tumult_lake::run_state::TERMINAL.contains(&self.state.as_str())
+    }
+
+    /// Where the campaign stopped, or `None` when it was not aborted and
+    /// every experiment of `gameday` ran. A step ran when its run left a
+    /// journal, as `tumult gameday run` counts the experiments that ran.
+    fn stop(&self, gameday: &GameDay) -> Option<Stop> {
+        let ran = self
+            .steps
+            .iter()
+            .filter(|step| step.status.is_some())
+            .count();
+        let planned = gameday.experiments.len();
+        let aborted = self.state == tumult_lake::run_state::ABORTED;
+        (aborted || ran < planned).then_some(Stop { ran, planned })
+    }
+}
+
+/// Where a finished campaign stopped: the steps that ran and the steps of
+/// its plan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Stop {
+    ran: usize,
+    planned: usize,
+}
+
+impl Stop {
+    /// Why the campaign has no medal, such as `stopped after 1 of 3 steps`.
+    fn reason(self) -> String {
+        let steps = if self.planned == 1 { "step" } else { "steps" };
+        format!("stopped after {} of {} {steps}", self.ran, self.planned)
     }
 }
 
@@ -328,10 +365,12 @@ pub(crate) fn score(gameday: &GameDay, campaign: &Campaign) -> ResilienceScore {
     } else {
         signals.recovery_compliance(scoring.mttr_target_s)
     };
-    let load_impact =
-        campaign
-            .load_impact
-            .unwrap_or(if gameday.load.is_some() { 0.0 } else { 1.0 });
+    // A campaign of `tumult gameday run` keeps the load part of its own
+    // score. Else a declared load did not run: it is not measured. With no
+    // load the target had none to hold.
+    let load_impact = campaign
+        .load_impact
+        .or_else(|| gameday.load.is_none().then_some(1.0));
     ResilienceScore::compute(
         signals.pass_rate(),
         recovery,
@@ -363,30 +402,67 @@ fn compliance_coverage(gameday: &GameDay, campaign: &Campaign) -> f64 {
     }
 }
 
+/// What a campaign that stopped can still earn: a step that failed found
+/// a weakness all the same.
+const STOPPED_CAN_EARN: [&str; 1] = ["weakness-found"];
+
 /// A finished campaign with its score, as the scoreboard ranks it.
 struct Scored<'a> {
     campaign: &'a Campaign,
     score: ResilienceScore,
-    /// The overall score minus the one of the finished campaign before.
+    /// The overall score minus the one of the last campaign before that
+    /// ran whole. `None` for a campaign that stopped.
     delta: Option<f64>,
     /// The ids of the achievements this campaign earned.
     earned: Vec<&'static str>,
+    /// Where the campaign stopped, `None` when it ran whole.
+    stop: Option<Stop>,
+}
+
+impl Scored<'_> {
+    /// The medal of the campaign: none for one that stopped, whatever its
+    /// score.
+    fn medal(&self) -> Option<&'static str> {
+        if self.stop.is_some() {
+            return None;
+        }
+        tier(self.score.overall)
+    }
+
+    /// Why the campaign has no medal, when it stopped.
+    fn stopped(&self) -> Option<String> {
+        self.stop.map(Stop::reason)
+    }
+}
+
+/// The campaign of `scored` with the best score among those that ran
+/// whole.
+fn best_of<'s, 'a>(scored: &'s [Scored<'a>]) -> Option<&'s Scored<'a>> {
+    scored
+        .iter()
+        .filter(|s| s.stop.is_none())
+        .max_by(|a, b| a.score.overall.total_cmp(&b.score.overall))
 }
 
 /// The finished campaigns of one GameDay, oldest first, each with its
-/// score, its change and the achievements it earned.
+/// score, its change and the achievements it earned. Only a campaign that
+/// ran whole counts as one that finished, sets the score to beat and is
+/// held against the one before.
 fn scored<'a>(gameday: &GameDay, campaigns: &'a [Campaign]) -> Vec<Scored<'a>> {
     let mut out: Vec<Scored<'a>> = Vec::new();
+    // The campaigns that ran whole: how many, the last score and the best.
+    let mut whole = 0usize;
+    let mut before: Option<f64> = None;
     let mut best: Option<f64> = None;
     for campaign in campaigns.iter().filter(|c| c.finished()) {
         let score = score(gameday, campaign);
-        let before = out.last().map(|s| s.score.overall);
+        let stop = campaign.stop(gameday);
         let verdicts: Vec<RunVerdict> = campaign.steps.iter().filter_map(Step::verdict).collect();
         let all_passed = verdicts.len() == gameday.experiments.len()
             && !verdicts.is_empty()
             && verdicts.iter().all(|v| *v == RunVerdict::Pass);
         let conditions = [
-            ("first-gameday", out.is_empty()),
+            ("first-gameday", whole == 0),
             ("weakness-found", verdicts.contains(&RunVerdict::Fail)),
             ("clean-sweep", all_passed),
             (
@@ -396,19 +472,25 @@ fn scored<'a>(gameday: &GameDay, campaigns: &'a [Campaign]) -> Vec<Scored<'a>> {
             ("over-the-bar", score.reaches_bar()),
             ("comeback", before.is_some_and(|b| score.overall > b)),
             ("personal-best", best.is_some_and(|b| score.overall > b)),
-            ("regular", out.len() == 2),
+            ("regular", whole == 2),
         ];
         let earned = conditions
             .iter()
-            .filter(|(_, met)| *met)
+            .filter(|(id, met)| *met && (stop.is_none() || STOPPED_CAN_EARN.contains(id)))
             .map(|(id, _)| *id)
             .collect();
-        best = Some(best.map_or(score.overall, |b| b.max(score.overall)));
+        let delta = before.filter(|_| stop.is_none()).map(|b| score.overall - b);
+        if stop.is_none() {
+            whole += 1;
+            before = Some(score.overall);
+            best = Some(best.map_or(score.overall, |b| b.max(score.overall)));
+        }
         out.push(Scored {
             campaign,
-            delta: before.map(|b| score.overall - b),
+            delta,
             score,
             earned,
+            stop,
         });
     }
     out
@@ -463,15 +545,12 @@ fn steps_json(gameday: &GameDay, campaign: &Campaign, org: &OrgTree) -> Vec<Valu
 }
 
 /// The scoreboard of one GameDay: its campaigns newest first, each
-/// finished one with its score, its medal, its change and the achievements
-/// it earned; the best campaign; and every achievement with whether and
-/// when it was first earned.
+/// finished one with its score, its medal or where it stopped, its change
+/// and the achievements it earned; the best campaign; and every
+/// achievement with whether and when it was first earned.
 pub(crate) fn scoreboard(gameday: &GameDay, campaigns: &[Campaign], org: &OrgTree) -> Value {
     let scored = scored(gameday, campaigns);
-    let best = scored
-        .iter()
-        .max_by(|a, b| a.score.overall.total_cmp(&b.score.overall))
-        .map(|s| s.campaign.run_id.clone());
+    let best = best_of(&scored).map(|s| s.campaign.run_id.clone());
     let mut rows: Vec<Value> = campaigns
         .iter()
         .map(|campaign| {
@@ -484,7 +563,8 @@ pub(crate) fn scoreboard(gameday: &GameDay, campaigns: &[Campaign], org: &OrgTre
                 "env": campaign.env,
                 "source": campaign.source,
                 "score": found.map(|s| score_json(&s.score)),
-                "tier": found.and_then(|s| tier(s.score.overall)),
+                "tier": found.and_then(Scored::medal),
+                "stopped": found.and_then(Scored::stopped),
                 "to_bar": found
                     .map(|s| (ResilienceScore::SCORE_BAR - s.score.overall).max(0.0)),
                 "delta": found.and_then(|s| s.delta),
@@ -565,7 +645,10 @@ pub(crate) fn board(
                 row.points += POINTS_PLAYED;
                 if verdict == RunVerdict::Pass {
                     row.passed += 1;
-                    row.points += POINTS_PASSED;
+                    // A campaign that stopped earns no pass points.
+                    if entry.stop.is_none() {
+                        row.points += POINTS_PASSED;
+                    }
                 } else {
                     row.failed += 1;
                 }
@@ -579,13 +662,12 @@ pub(crate) fn board(
             json!({
                 "run_id": entry.campaign.run_id,
                 "overall": entry.score.overall,
-                "tier": tier(entry.score.overall),
+                "tier": entry.medal(),
+                "stopped": entry.stopped(),
                 "ended_at_ns": entry.campaign.ended_at_ns,
             })
         };
-        let best = scored
-            .iter()
-            .max_by(|a, b| a.score.overall.total_cmp(&b.score.overall));
+        let best = best_of(&scored);
         let earned: std::collections::BTreeSet<&str> = scored
             .iter()
             .flat_map(|s| s.earned.iter().copied())
@@ -786,7 +868,7 @@ scoring:
         let score = score(&plan(), &campaigns[0]);
         assert_eq!(score.pass_rate, Some(0.75));
         assert_eq!(score.recovery_compliance, Some(0.75));
-        assert!(close(score.load_impact_tolerance, 1.0));
+        assert_eq!(score.load_impact_tolerance, Some(1.0));
         assert!(close(score.compliance_coverage, 1.0));
         assert!(close(score.overall, 0.8625), "{}", score.overall);
         assert_eq!(tier(score.overall), Some("silver"));
@@ -950,6 +1032,346 @@ scoring:
         assert_eq!(board["achievements"][0]["first_run_id"], "c1");
     }
 
+    /// A plan of three steps that maps no article and declares no load.
+    const THREE: &str = "
+title: three
+experiments[3]:
+  - path: a.toon
+  - path: b.toon
+  - path: c.toon
+scoring:
+  mttr_target_s: 30.0
+  recovery_required: true
+";
+
+    fn three() -> GameDay {
+        toon_format::decode_default(THREE).expect("plan")
+    }
+
+    /// The plan of three steps with a shared load, which the daemon does
+    /// not run.
+    fn three_under_load() -> GameDay {
+        let text = format!("{THREE}load:\n  tool: k6\n  script: load.js\n");
+        toon_format::decode_default(&text).expect("plan")
+    }
+
+    /// A step whose run left no journal, such as one that was rejected.
+    fn no_journal(run: &str, name: &str) -> Value {
+        json!({"run_id": run, "run_state": "rejected", "experiment": name, "status": null})
+    }
+
+    /// One case of the score rules: the plan, the state the campaign ended
+    /// in, its steps, and what the scoreboard says of it.
+    struct Case {
+        name: &'static str,
+        plan: GameDay,
+        state: &'static str,
+        steps: Vec<Value>,
+        overall: f64,
+        load: Option<f64>,
+        tier: Option<&'static str>,
+        stopped: Option<&'static str>,
+    }
+
+    #[test]
+    fn the_score_rules_give_a_medal_only_to_a_campaign_that_ran_whole() {
+        let q2: GameDay = toon_format::decode_default(include_str!(
+            "../../gamedays/q2-postgres-resilience.gameday.toon"
+        ))
+        .expect("the GameDay of the repo");
+        let cases = [
+            Case {
+                name: "every step passed in time",
+                plan: three(),
+                state: "passed",
+                steps: vec![
+                    recovered("r1", "a", 4.0),
+                    recovered("r2", "b", 6.0),
+                    recovered("r3", "c", 2.0),
+                ],
+                overall: 1.0,
+                load: Some(1.0),
+                tier: Some("gold"),
+                stopped: None,
+            },
+            Case {
+                name: "two steps left no journal",
+                plan: three(),
+                state: "deviated",
+                steps: vec![
+                    recovered("r1", "a", 4.0),
+                    no_journal("r2", "b"),
+                    no_journal("r3", "c"),
+                ],
+                overall: 1.0,
+                load: Some(1.0),
+                tier: None,
+                stopped: Some("stopped after 1 of 3 steps"),
+            },
+            Case {
+                name: "aborted after two steps",
+                plan: three(),
+                state: "aborted",
+                steps: vec![recovered("r1", "a", 4.0), recovered("r2", "b", 6.0)],
+                overall: 1.0,
+                load: Some(1.0),
+                tier: None,
+                stopped: Some("stopped after 2 of 3 steps"),
+            },
+            Case {
+                name: "aborted while its last step ran",
+                plan: three(),
+                state: "aborted",
+                steps: vec![
+                    recovered("r1", "a", 4.0),
+                    recovered("r2", "b", 6.0),
+                    recovered("r3", "c", 2.0),
+                ],
+                overall: 1.0,
+                load: Some(1.0),
+                tier: None,
+                stopped: Some("stopped after 3 of 3 steps"),
+            },
+            Case {
+                name: "a declared load the daemon did not run",
+                plan: three_under_load(),
+                state: "passed",
+                steps: vec![
+                    recovered("r1", "a", 4.0),
+                    recovered("r2", "b", 6.0),
+                    recovered("r3", "c", 2.0),
+                ],
+                overall: 1.0,
+                load: None,
+                tier: Some("gold"),
+                stopped: None,
+            },
+            Case {
+                // (0.30 x 2/3 + 0.25 x 2/3 + 0.20) / 0.75
+                name: "a declared load and a step that failed",
+                plan: three_under_load(),
+                state: "failed",
+                steps: vec![
+                    recovered("r1", "a", 4.0),
+                    not_back("r2", "b"),
+                    recovered("r3", "c", 2.0),
+                ],
+                overall: (0.55 * 2.0 / 3.0 + 0.20) / 0.75,
+                load: None,
+                tier: Some("silver"),
+                stopped: None,
+            },
+            Case {
+                // No load: the four weights, 0.30 x 2/3 + 0.25 x 2/3 + 0.25 + 0.20.
+                name: "no load and a step that failed",
+                plan: three(),
+                state: "failed",
+                steps: vec![
+                    recovered("r1", "a", 4.0),
+                    not_back("r2", "b"),
+                    recovered("r3", "c", 2.0),
+                ],
+                overall: 0.55 * 2.0 / 3.0 + 0.45,
+                load: Some(1.0),
+                tier: Some("silver"),
+                stopped: None,
+            },
+            Case {
+                name: "the Q2 GameDay of the repo, every step in time",
+                plan: q2.clone(),
+                state: "passed",
+                steps: vec![
+                    recovered("r1", "pg-connection-kill", 4.0),
+                    recovered("r2", "pg-container-pause", 6.0),
+                    recovered("r3", "pg-cpu-stress", 2.0),
+                    recovered("r4", "pg-mem-stress", 3.0),
+                ],
+                overall: 1.0,
+                load: None,
+                tier: Some("gold"),
+                stopped: None,
+            },
+            Case {
+                name: "the Q2 GameDay of the repo, stopped after its first step",
+                plan: q2,
+                state: "aborted",
+                steps: vec![recovered("r1", "pg-connection-kill", 4.0)],
+                // Art. 25 is met and Art. 11 is not: (0.30 + 0.25 + 0.20 x 0.5) / 0.75.
+                overall: 0.65 / 0.75,
+                load: None,
+                tier: None,
+                stopped: Some("stopped after 1 of 4 steps"),
+            },
+        ];
+        for case in cases {
+            let rows: Vec<Value> = case
+                .steps
+                .into_iter()
+                .map(|step| row("c1", case.state, 10, step))
+                .collect();
+            let board = scoreboard(&case.plan, &campaigns(&rows), &OrgTree::empty());
+            let campaign = &board["campaigns"][0];
+            let name = case.name;
+            assert!(
+                close(campaign["score"]["overall"].as_f64().unwrap(), case.overall),
+                "{name}: {campaign}"
+            );
+            assert_eq!(
+                campaign["score"]["load_impact_tolerance"].as_f64(),
+                case.load,
+                "{name}: {campaign}"
+            );
+            assert_eq!(campaign["tier"].as_str(), case.tier, "{name}: {campaign}");
+            assert_eq!(
+                campaign["stopped"].as_str(),
+                case.stopped,
+                "{name}: {campaign}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_plan_of_one_step_says_step() {
+        let mut plan = three();
+        plan.experiments.truncate(1);
+        let rows = vec![row("c1", "aborted", 10, json!({"run_id": null}))];
+        let board = scoreboard(&plan, &campaigns(&rows), &OrgTree::empty());
+        assert_eq!(
+            board["campaigns"][0]["stopped"],
+            "stopped after 0 of 1 step"
+        );
+    }
+
+    #[test]
+    fn a_stopped_campaign_earns_only_a_weakness_and_is_never_the_one_to_beat() {
+        let mut rows = Vec::new();
+        // c1 stopped after its first step, which failed.
+        rows.push(row(
+            "c1",
+            "aborted",
+            10,
+            not_back("a1", "api-worker freeze"),
+        ));
+        // c2 ran whole: the first campaign that counts.
+        rows.extend(demo_rows("c2", 20));
+        // c3 was aborted after every step passed in time.
+        rows.extend([
+            row(
+                "c3",
+                "aborted",
+                30,
+                recovered("b1", "api-worker freeze", 4.0),
+            ),
+            row(
+                "c3",
+                "aborted",
+                30,
+                recovered("b2", "worker-process kill", 6.0),
+            ),
+            row(
+                "c3",
+                "aborted",
+                30,
+                recovered("b3", "message-queue loss", 9.0),
+            ),
+            row(
+                "c3",
+                "aborted",
+                30,
+                recovered("b4", "service partition", 2.0),
+            ),
+        ]);
+        // c4 ran whole again, with the score of c2.
+        rows.extend(demo_rows("c4", 40));
+        let board = scoreboard(&plan(), &campaigns(&rows), &OrgTree::empty());
+        let campaign = |id: &str| {
+            board["campaigns"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|c| c["run_id"] == id)
+                .unwrap()
+                .clone()
+        };
+
+        let c1 = campaign("c1");
+        assert_eq!(c1["tier"], Value::Null);
+        assert_eq!(c1["stopped"], "stopped after 1 of 4 steps");
+        assert_eq!(c1["earned"], json!(["weakness-found"]));
+
+        let c2 = campaign("c2");
+        assert_eq!(c2["tier"], "silver");
+        assert_eq!(c2["stopped"], Value::Null);
+        assert_eq!(c2["delta"], Value::Null);
+        assert_eq!(c2["earned"], json!(["first-gameday", "weakness-found"]));
+
+        let c3 = campaign("c3");
+        assert!(close(c3["score"]["overall"].as_f64().unwrap(), 1.0));
+        assert_eq!(c3["tier"], Value::Null);
+        assert_eq!(c3["stopped"], "stopped after 4 of 4 steps");
+        assert_eq!(c3["delta"], Value::Null);
+        assert_eq!(c3["best"], false);
+        assert_eq!(c3["earned"], json!([]));
+
+        // c4 is held against c2, not against the stopped c3.
+        let c4 = campaign("c4");
+        assert!(close(c4["delta"].as_f64().unwrap(), 0.0), "{c4}");
+        assert_eq!(c4["earned"], json!(["weakness-found"]));
+        assert_eq!(c4["best"], true);
+        assert_eq!(board["best_run_id"], "c4");
+
+        let achievement = |id: &str| {
+            board["achievements"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|a| a["id"] == id)
+                .unwrap()
+                .clone()
+        };
+        assert_eq!(achievement("first-gameday")["first_run_id"], "c2");
+        assert_eq!(achievement("over-the-bar")["earned"], false);
+        assert_eq!(achievement("regular")["earned"], false);
+    }
+
+    #[test]
+    fn a_third_campaign_that_ran_whole_is_regular_after_a_stopped_one() {
+        let mut rows = demo_rows("c1", 10);
+        rows.push(row("c2", "aborted", 20, json!({"run_id": null})));
+        rows.extend(demo_rows("c3", 30));
+        rows.extend(demo_rows("c4", 40));
+        let board = scoreboard(&plan(), &campaigns(&rows), &OrgTree::empty());
+        let regular = &board["achievements"][7];
+        assert_eq!(regular["id"], "regular");
+        assert_eq!(regular["first_run_id"], "c4");
+    }
+
+    #[test]
+    fn a_step_of_a_stopped_campaign_scores_no_pass_points() {
+        let rows = vec![
+            row("c1", "aborted", 10, recovered("r1", "a", 4.0)),
+            row("c1", "aborted", 10, not_back("r2", "b")),
+        ];
+        let board = board(
+            &[("gd".into(), "drill".into(), plan())],
+            &campaigns(&rows),
+            &OrgTree::empty(),
+        );
+
+        let day = &board["gamedays"][0];
+        assert_eq!(day["latest"]["tier"], Value::Null);
+        assert_eq!(day["latest"]["stopped"], "stopped after 2 of 4 steps");
+        assert_eq!(day["best"], Value::Null);
+        assert_eq!(day["delta"], Value::Null);
+        // A verdict each (1 + 1) and a recovery in time (1); no pass points.
+        let team = &board["teams"][0];
+        assert_eq!(team["steps"], 2);
+        assert_eq!(team["passed"], 1);
+        assert_eq!(team["failed"], 1);
+        assert_eq!(team["recovered_in_time"], 1);
+        assert_eq!(team["points"], 3);
+    }
+
     #[test]
     fn the_board_ranks_teams_by_the_points_of_their_steps() {
         let org = OrgTree::from_yaml(
@@ -1000,15 +1422,15 @@ scoring:
             toon_format::decode_default(&format!("{PLAN}load:\n  tool: k6\n  script: load.js\n"))
                 .expect("a plan with a load");
         let cli = campaigns(&cli_rows("c1", 10, json!(0.8)));
-        assert!(close(score(&loaded, &cli[0]).load_impact_tolerance, 0.8));
-        // The daemon runs no load: a declared load left no result.
+        assert_eq!(score(&loaded, &cli[0]).load_impact_tolerance, Some(0.8));
+        // The command scores a declared load that left no result 0.
+        let failed = campaigns(&cli_rows("c1", 10, json!(0.0)));
+        assert_eq!(score(&loaded, &failed[0]).load_impact_tolerance, Some(0.0));
+        // The daemon runs no load: a declared load is not measured.
         let daemon = campaigns(&demo_rows("c1", 10));
-        assert!(close(score(&loaded, &daemon[0]).load_impact_tolerance, 0.0));
+        assert_eq!(score(&loaded, &daemon[0]).load_impact_tolerance, None);
         let unmeasured = campaigns(&cli_rows("c1", 10, Value::Null));
-        assert!(close(
-            score(&loaded, &unmeasured[0]).load_impact_tolerance,
-            0.0
-        ));
+        assert_eq!(score(&loaded, &unmeasured[0]).load_impact_tolerance, None);
     }
 
     #[test]

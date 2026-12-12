@@ -316,25 +316,22 @@ fn the_campaign_of_a_gameday_journal_is_what_ran() {
                "started_at_ns": start, "ended_at_ns": start + 5, "duration_ms": 5,
                "method_results": [], "rollback_results": []})
     };
-    let score = json!({"pass_rate": 0.5, "load_impact_tolerance": 0.7,
-                       "compliance_coverage": 1.0, "overall": 0.6});
+    // The load part of the score of the command, and where it stopped.
     let journal = |load: Value, stopped: Value| -> GameDayJournal {
         serde_json::from_value(json!({
             "gameday_id": "gd-1", "title": "drill", "started_at_ns": 10, "ended_at_ns": 90,
             "duration_s": 0.08,
             "experiment_journals": [run("e-1", "completed", 20), run("e-2", "failed", 40)],
-            "load_result": load, "resilience_score": score, "regulatory": null,
-            "stopped": stopped,
+            "load_result": null, "regulatory": null, "stopped": stopped,
+            "resilience_score": {"pass_rate": 0.5, "load_impact_tolerance": load,
+                                 "compliance_coverage": 1.0, "overall": 0.6},
         }))
         .unwrap()
     };
-    let load = json!({"tool": "oha", "started_at_ns": 10, "ended_at_ns": 90, "duration_s": 0.08,
-                      "vus": 1, "throughput_rps": 1.0, "latency_p50_ms": 1.0,
-                      "latency_p95_ms": 1.0, "latency_p99_ms": 1.0, "error_rate": 0.3,
-                      "total_requests": 10, "thresholds_met": false});
     let stop = json!({"experiment": "c.toon", "position": 3, "reason": "cancelled"});
 
-    let measured = CampaignRecord::of(&journal(load, stop));
+    let measured = CampaignRecord::of(&journal(json!(0.7), stop));
+    let failed_load = CampaignRecord::of(&journal(json!(0.0), Value::Null));
     let unmeasured = CampaignRecord::of(&journal(Value::Null, Value::Null));
 
     assert_eq!(
@@ -361,7 +358,8 @@ fn the_campaign_of_a_gameday_journal_is_what_ran() {
             ],
         }
     );
-    assert!(!unmeasured.stopped);
+    assert!(!failed_load.stopped);
+    assert_eq!(failed_load.load_impact_tolerance, Some(0.0));
     assert_eq!(unmeasured.load_impact_tolerance, None);
 }
 

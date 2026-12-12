@@ -8,8 +8,7 @@
 //! is the envelope that `POST /api/gamedays/validate` stores, found by its
 //! content hash. The campaign keeps the id of the GameDay journal, so one
 //! journal is stored once. Its parent run says where it came from in
-//! `params_json.source`, with the load impact that its shared load
-//! measured.
+//! `params_json.source`, with the load part of the score of the command.
 
 use duckdb::params;
 use serde::{Deserialize, Serialize};
@@ -72,8 +71,9 @@ pub struct CampaignRecord {
     /// Whether the GameDay stopped before its last experiment.
     #[serde(default)]
     pub stopped: bool,
-    /// The load impact tolerance that the shared load measured. `None`
-    /// when the GameDay has no load result.
+    /// The load part of the score of the command: the share of the
+    /// requests of the shared load without an error, 0 for a declared load
+    /// that left no result, 1 with no load. `None` when not measured.
     #[serde(default)]
     pub load_impact_tolerance: Option<f64>,
     /// The run of each experiment that ran, in the order of the GameDay.
@@ -99,10 +99,7 @@ impl CampaignRecord {
             started_at_ns: journal.started_at_ns,
             ended_at_ns: journal.ended_at_ns,
             stopped: journal.stopped.is_some(),
-            load_impact_tolerance: journal
-                .load_result
-                .as_ref()
-                .map(|_| journal.resilience_score.load_impact_tolerance),
+            load_impact_tolerance: journal.resilience_score.load_impact_tolerance,
             runs: journal
                 .experiment_journals
                 .iter()

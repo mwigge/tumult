@@ -307,6 +307,36 @@ test('a GameDay with no finished campaign asks for the first score', async ({ pa
     await expect(page.getByTestId('gameday-score')).toHaveCount(0);
 });
 
+test('a campaign that stopped shows its score with why it has no medal', async ({ page }) => {
+    const [gold, bronze] = scoreboard.campaigns;
+    const stopped = {
+        ...bronze,
+        run_id: 'camp-2',
+        state: 'aborted',
+        ended_at_ns: 30_000_000,
+        score: { ...gold.score, load_impact_tolerance: null },
+        tier: null,
+        stopped: 'stopped after 1 of 2 steps',
+        delta: null,
+        earned: [],
+    };
+    await mockApi(page, {
+        campaigns: [],
+        scoreboard: { ...scoreboard, campaigns: [stopped, gold, bronze] },
+    });
+    await page.goto('/gamedays/gd-1');
+
+    const score = page.getByTestId('gameday-score');
+    await expect(score).toContainText('1.00');
+    await expect(score).toContainText('no medal');
+    await expect(score).toContainText('stopped after 1 of 2 steps');
+    await expect(score).not.toContainText('Over the bar');
+    const rows = page.getByTestId('campaign-row');
+    await expect(rows.nth(0)).toContainText('no medal');
+    await expect(rows.nth(0)).toContainText('stopped after 1 of 2 steps');
+    await expect(rows.nth(1)).not.toContainText('stopped');
+});
+
 test('the GameDays list shows each score and the team leaderboard', async ({ page }) => {
     await page.route('**/api/**', async (route) => {
         const path = new URL(route.request().url()).pathname;

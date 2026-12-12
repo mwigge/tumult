@@ -60,7 +60,7 @@
                     {/if}
                 </div>
                 <div class="goal">
-                    {goalText(latest.score.overall, board.tiers)}
+                    {latest.stopped ?? goalText(latest.score.overall, board.tiers)}
                     {#if best && !latest.best}
                         · best {fmtScore(best.score?.overall)}
                     {/if}
@@ -186,6 +186,7 @@
                         </td>
                         <td>
                             {#if c.score}<Badge kind="medal" value={medalWord(c.tier)} />{/if}
+                            {#if c.stopped}<span class="dim">{c.stopped}</span>{/if}
                         </td>
                         <td>
                             {#if change.text}<span class="delta {change.cls}">{change.text}</span

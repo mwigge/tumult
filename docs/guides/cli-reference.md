@@ -602,7 +602,7 @@ The GameDay score is a weighted mean of four parts.
 |---|---|---|
 | Pass rate | 0.30 | The share of the runs that passed among the runs that passed or failed. An aborted or interrupted run is in neither part |
 | Recovery | 0.25 | The recovery share, see below |
-| Load impact | 0.25 | The share of requests of the shared load without an error; 1 with no load |
+| Load impact | 0.25 | The share of requests of the shared load without an error; 1 with no load. A campaign of the daemon runs no shared load, so a declared load is `not measured` there |
 | Compliance | 0.20 | The share of the `compliance_maps` articles with a completed run; 1 with none. An experiment that did not run meets none of its articles |
 
 The recovery share judges each run against its own `rto_target_s`, and a
@@ -613,6 +613,23 @@ late. `tumult gameday create` writes `recovery_required: true`. When no
 run is left, the recovery is `not measured` and the other three parts share
 its weight: the score is their weighted mean over `0.75`. How each run
 counts is in [Objectives](objectives.md#recovery-over-many-runs).
+
+A GameDay campaign of the daemon runs no shared load. Its score reads a
+declared load as `not measured`, and the parts that were measured share
+its weight, as they do for a recovery. So a campaign that passes every
+step in time can reach `1.00` and gold. With no load declared, the load
+part is `1` and the four weights stay. When neither the load nor the
+recovery was measured, the score is the weighted mean of the pass rate and
+the compliance over `0.50`.
+
+A campaign of the daemon that stopped gets no medal, whatever its score.
+It stopped when it was aborted, or when fewer of its steps ran than its
+plan holds. A step ran when its run left a journal. This is the rule of
+`gameday run`, which fails a GameDay that stopped. The scoreboard shows
+the score with the reason, such as `stopped after 1 of 3 steps`. Such a
+campaign earns no achievement but **Weakness found**. It is never the best
+campaign, and the next campaign is held against the last one that ran
+whole. On the team board its steps earn no points for a pass.
 
 When no run passed or failed, the pass rate is `none`. The GameDay then
 proves nothing: its score is `0`. A GameDay
