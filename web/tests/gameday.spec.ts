@@ -435,14 +435,17 @@ test('the GameDays list shows each score and the team leaderboard', async ({ pag
     await expect(page.getByText('A step that comes to a verdict scores 1')).toBeVisible();
 });
 
-test('the GameDays list says why the latest campaign has no medal', async ({ page }) => {
+test('the GameDays list shows the scaled score of a campaign that stopped and where', async ({
+    page,
+}) => {
     await page.route('**/api/**', async (route) => {
         const path = new URL(route.request().url()).pathname;
+        // 0.90 for its steps, times the 2 of 3 steps that ran.
         const latest = {
             run_id: 'day-1',
-            overall: 0.95,
-            tier: null,
-            stopped: 'stopped after 1 of 2 steps',
+            overall: 0.6,
+            tier: 'bronze',
+            stopped: 'stopped after 2 of 3 steps',
             ended_at_ns: 2,
         };
         const body =
@@ -480,9 +483,9 @@ test('the GameDays list says why the latest campaign has no medal', async ({ pag
     await page.goto('/gamedays');
 
     const row = page.locator('tr', { hasText: 'smoke campaign' });
-    await expect(row).toContainText('0.95');
-    await expect(row).toContainText('no medal');
-    await expect(row).toContainText('stopped after 1 of 2 steps');
+    await expect(row).toContainText('0.60');
+    await expect(row).toContainText('bronze');
+    await expect(row).toContainText('stopped after 2 of 3 steps');
     await expect(row).toContainText('CLI');
 });
 
