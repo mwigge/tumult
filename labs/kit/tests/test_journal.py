@@ -2,6 +2,9 @@
 
 import ast
 import json
+import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -11,7 +14,20 @@ from labkit import journal_reader
 from labkit.journal import JournalError, check_results, journal_facts
 from labkit.manifest import Lesson, load_manifest
 
+KIT = Path(__file__).resolve().parents[1] / "labkit"
 JOURNALS = Path(__file__).with_name("journals")
+# Run in a copy of the kit, as a lab image holds it in /app/labkit: import
+# every module, then read a journal there.
+IN_A_COPY = """
+import importlib, json, pkgutil, sys
+from pathlib import Path
+import labkit
+names = sorted(module.name for module in pkgutil.iter_modules(labkit.__path__))
+files = [importlib.import_module("labkit." + name).__file__ for name in names]
+from labkit.journal import journal_facts
+facts = journal_facts(Path("journal.toon"))
+print(json.dumps({"names": names, "files": files, "facts": facts}))
+"""
 # Real journals the repository keeps, copied here as they are. Each names the
 # file it is a copy of, relative to the root of the repository.
 SOURCES = {
@@ -255,3 +271,23 @@ def test_the_reader_needs_only_the_standard_library():
     }
     assert imported
     assert imported <= sys.stdlib_module_names
+
+
+def test_the_kit_reads_journals_from_a_copy_outside_the_repository(tmp_path):
+    """A lab image has no scripts folder: the kit finds no file through the repo."""
+    app = tmp_path / "app"
+    shutil.copytree(KIT, app / "labkit", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copy(JOURNALS / SLOW_LEDGER, app / "journal.toon")
+    done = subprocess.run(
+        [sys.executable, "-c", IN_A_COPY],
+        cwd=app,
+        env={"PATH": os.defpath, "HOME": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    result = json.loads(done.stdout)
+    assert {"journal", "journal_reader", "manifest", "runs"} <= set(result["names"])
+    assert all(Path(file).parent == app / "labkit" for file in result["files"])
+    assert result["facts"] == FACTS[SLOW_LEDGER]

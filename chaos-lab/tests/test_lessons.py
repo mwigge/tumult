@@ -3,7 +3,9 @@
 import asyncio
 import importlib.util
 import json
+import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -375,3 +377,55 @@ def test_an_unreadable_journal_fails_the_run_and_no_check_passes(
     assert reason in run["explanation"]
     assert run["native_status"] is None
     assert "checks" not in run
+
+
+# Start the lab in a copy laid out as its image is, then read a journal there.
+IN_THE_IMAGE_LAYOUT = """
+import json
+from pathlib import Path
+from fastapi.testclient import TestClient
+import labkit.journal
+from agent.app import create_app
+with TestClient(create_app(), base_url="http://localhost:8089") as client:
+    lessons = [item["id"] for item in client.get("/api/scenarios").json()]
+facts = labkit.journal.journal_facts(Path("journal.toon"))
+print(json.dumps({"kit": labkit.journal.__file__, "lessons": lessons, "facts": facts}))
+"""
+
+
+def test_the_lab_starts_and_reads_a_journal_in_the_layout_of_its_image(tmp_path):
+    """The image holds /app/agent, /app/labkit and /app/web, and no repository."""
+    image = (ROOT / "agent" / "Dockerfile").read_text().splitlines()
+    for line in (
+        "WORKDIR /app",
+        "COPY agent/ /app/agent/",
+        "COPY --from=kit labkit/ /app/labkit/",
+        "COPY web/ /app/web/",
+    ):
+        assert line in image
+    app = tmp_path / "app"
+    skip = shutil.ignore_patterns("__pycache__")
+    shutil.copytree(ROOT / "agent", app / "agent", ignore=skip)
+    shutil.copytree(ROOT.parent / "labs/kit/labkit", app / "labkit", ignore=skip)
+    shutil.copytree(ROOT / "web", app / "web", ignore=skip)
+    shutil.copy(JOURNAL_FILE, app / "journal.toon")
+    environment = {
+        "PATH": os.defpath,
+        "HOME": str(tmp_path),
+        "LAB_CONTROL_TOKEN": "c" * 40,
+        "LAB_DATA_DIR": str(tmp_path / "data"),
+        "LAB_TARGET_URL": "http://127.0.0.1:1",
+    }
+    done = subprocess.run(
+        [sys.executable, "-c", IN_THE_IMAGE_LAYOUT],
+        cwd=app,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    result = json.loads(done.stdout.splitlines()[-1])
+    assert Path(result["kit"]).parent == app / "labkit"
+    assert result["lessons"] == [lesson[0] for lesson in LESSONS]
+    assert result["facts"]["status"] == "completed"
