@@ -319,9 +319,10 @@ fn visible(principal: &Principal, rows: &[Value]) -> Vec<crate::gameday_score::C
 
 /// `GET /api/gamedays/{id}/scoreboard`: the campaigns of one GameDay,
 /// newest first, each finished one with its score against the bar of
-/// 0.90, its medal (none for a campaign that stopped, which says where),
-/// its change since the campaign before and the achievements it earned;
-/// and every achievement of the GameDay. The score
+/// 0.90 (for a campaign that stopped, times the share of its plan that
+/// ran, and where it stopped), its medal, its change since the campaign
+/// before and the achievements it earned; and every achievement of the
+/// GameDay. The score
 /// is computed from the runs of the campaign by the rules of
 /// `tumult gameday run` (see `gameday_score`).
 pub async fn scoreboard(
@@ -348,8 +349,9 @@ pub async fn scoreboard(
 /// `GET /api/gamedays/board`: every GameDay with its latest and its best
 /// score, and the teams of the org file ranked by the points their
 /// experiments earned in finished campaigns: 1 for a step that came to a
-/// verdict, 2 more when it passed in a campaign that did not stop, 1 more
-/// when it recovered within its target.
+/// verdict, 2 more when it passed (in a campaign that stopped, times the
+/// share of its plan that ran, rounded down), 1 more when it recovered
+/// within its target.
 pub async fn board(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
