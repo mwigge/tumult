@@ -58,7 +58,8 @@
                     {/if}
                 </div>
                 <div class="goal">
-                    {latest.stopped ?? goalText(latest.score.overall, board.tiers)}
+                    {#if latest.stopped}{latest.stopped} ·{/if}
+                    {goalText(latest.score.overall, board.tiers)}
                     {#if best && !latest.best}
                         · best {fmtScore(best.score?.overall)}
                     {/if}
