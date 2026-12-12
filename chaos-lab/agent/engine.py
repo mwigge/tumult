@@ -20,6 +20,7 @@ from agent.lab_activity import (
     sample,
 )
 from labkit.journal import check_results, journal_facts
+from labkit.kronika import Kronika, Sending
 from labkit.manifest import Lesson, Manifest, Phase, load_manifest
 from labkit.runs import RunLifecycle, RunSlot, atomic_json
 
@@ -51,7 +52,11 @@ class ChaosLesson(Lesson):
 
 
 class LabEngine(RunLifecycle):
-    """Execute a fixed catalogue with Tumult and retain measured, private evidence."""
+    """Execute a fixed catalogue with Tumult and retain measured, private evidence.
+
+    In the demo stack `kronika` is set and each run goes to Krönika. The
+    standalone lab has none, and its runs keep `--no-ingest`.
+    """
 
     def __init__(
         self,
@@ -60,6 +65,7 @@ class LabEngine(RunLifecycle):
         control_token: str,
         tumult_bin: str,
         slot: RunSlot | None = None,
+        kronika: Kronika | None = None,
     ) -> None:
         parsed = urlsplit(target_url)
         if (
@@ -75,7 +81,9 @@ class LabEngine(RunLifecycle):
                 "Target must be the isolated lab API or a loopback test server"
             )
         self.manifest = load_manifest(LESSONS, Manifest[ChaosLesson])
-        super().__init__(data_dir, tumult_bin, slot=slot, name="chaos lab")
+        super().__init__(
+            data_dir, tumult_bin, slot=slot, name="chaos lab", kronika=kronika
+        )
         self.target_url = target_url.rstrip("/")
         self.control_token = control_token
 
@@ -202,11 +210,14 @@ class LabEngine(RunLifecycle):
     async def _execute(self, record: dict, lesson: ChaosLesson) -> None:
         folder = self.data_dir / record["id"]
         outcome = "failed"
+        # Set once Tumult starts: how the run reaches Krönika.
+        sent: Sending | None = None
         try:
             await self._reset()
             experiment = folder / "experiment.toon"
             experiment.write_text(self._experiment(lesson))
             experiment.chmod(0o600)
+            sent = self._sending()
             environment = {
                 "PATH": os.defpath,
                 "HOME": str(folder),
@@ -215,6 +226,7 @@ class LabEngine(RunLifecycle):
                 "LAB_RUN_DIR": str(folder.resolve()),
                 "LAB_FAULT": lesson.fault,
                 "NO_COLOR": "1",
+                **sent.environment,
             }
             process = await self._run_tumult(
                 [
@@ -224,7 +236,7 @@ class LabEngine(RunLifecycle):
                     str((folder / "journal.toon").resolve()),
                     "--rollback-strategy",
                     "always",
-                    "--no-ingest",
+                    *sent.arguments,
                 ],
                 cwd=folder,
                 env=environment,
@@ -309,4 +321,6 @@ class LabEngine(RunLifecycle):
                     explanation="Cleanup could not contact the target. The target fault expires automatically within 15 seconds.",
                 )
                 self._event(record, "Reset failed: " + type(exc).__name__)
+            if sent is not None:
+                await self._record_arrival(record, sent)
             self._finish(record, outcome)

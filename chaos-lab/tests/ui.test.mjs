@@ -161,6 +161,12 @@ async function learnerRunsALab(base) {
             passed: false,
           },
         ];
+        // In the demo stack the run is in Krönika, the web UI of Tumult.
+        run.kronika = {
+          saved: true,
+          url: "http://localhost:14318/experiments/exp-1",
+          message: "Saved in Krönika.",
+        };
         value = run;
       } else if (url === "/api/settings")
         value = {
@@ -236,6 +242,7 @@ async function learnerRunsALab(base) {
       { scenario_id: "latency", armed: true },
     );
     assert.equal(await page.locator("#checks-panel").isHidden(), true);
+    assert.equal(await page.locator("#kronika-panel").isHidden(), true);
     await page
       .getByRole("button", { name: "Stop experiment", exact: true })
       .click();
@@ -255,6 +262,16 @@ async function learnerRunsALab(base) {
       "Fail rollback_failures is 0 Journal: 1",
       "Fail objectives.rto is met Journal: none",
     ]);
+    // The run is saved in Krönika: one link opens it there.
+    await page
+      .getByRole("heading", { name: "Saved in Krönika", exact: true })
+      .waitFor();
+    assert.equal(
+      await page
+        .getByRole("link", { name: "Open the run in Krönika" })
+        .getAttribute("href"),
+      "http://localhost:14318/experiments/exp-1",
+    );
     await page.getByRole("button", { name: "AI settings" }).click();
     await page.getByLabel("Model", { exact: true }).fill("test-model");
     await page
@@ -291,6 +308,9 @@ async function learnerRunsALab(base) {
       );
     }
     run.status = "interrupted";
+    const why =
+      "Krönika did not answer at http://tumultd:4318 (Connection refused). Start the demo stack with make demo.";
+    run.kronika = { saved: false, reason: why };
     history = [run];
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
     await page.locator(".history-item").click();
@@ -298,6 +318,15 @@ async function learnerRunsALab(base) {
       .locator("#run-status")
       .filter({ hasText: "interrupted" })
       .waitFor();
+    // A run that is not in Krönika says why, and has no link.
+    await page
+      .getByRole("heading", { name: "Not saved in Krönika", exact: true })
+      .waitFor();
+    assert.equal(await page.locator("#kronika-status").textContent(), why);
+    assert.equal(
+      await page.getByRole("link", { name: "Open the run in Krönika" }).count(),
+      0,
+    );
     assert.equal(
       await page
         .getByRole("button", { name: "Stop experiment", exact: true })

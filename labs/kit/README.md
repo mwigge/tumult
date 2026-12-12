@@ -8,6 +8,7 @@ performance and resilience labs build on it.
 | `labkit.access` | The local access guard and the open health check |
 | `labkit.sessions` | One memory-only session per browser and lab |
 | `labkit.runs` | The run lifecycle on disk, Tumult in its own process group, and the run slot |
+| `labkit.kronika` | In the demo stack: each run goes to Krönika, and the lab checks that it arrived |
 | `labkit.run_api` | The status, lesson and run routes |
 | `labkit.manifest` | The lesson manifest, read and checked at start |
 | `labkit.journal` | Lesson checks judged on the facts of the run journal |
@@ -93,7 +94,7 @@ An example with one lesson:
 | `title` | The name the learner sees |
 | `description` | What the lesson does, in one line |
 | `teaches` | What the learner takes away |
-| `experiment` | The experiment file, relative to the manifest. It must be inside the folder of the manifest. |
+| `experiment` | The experiment file, relative to the manifest. It must be inside the folder of the manifest, set `target.environment: lab`, and have a title that starts with `lab `. |
 | `parameters` | Optional. The values a learner may set, each with a `min`, a `max` and a `default`. The default lies in the range. |
 | `phases` | The steps of a run, in order, each with an `id` and a `title`. No two steps share an id. |
 | `checks` | Tests of the run journal, each with a `fact`, an `op` and a `value` |
@@ -151,6 +152,49 @@ change, write it again from `labs/kit` with
 The loader also checks what the schema cannot: ids, orders and phase ids are
 unique, each experiment file is a file inside the folder of the manifest,
 each default lies in its range, and each check fits the fact it names.
+
+It also reads each experiment file. A lab experiment runs in the
+environment `lab` and its title starts with `lab `, so in Krönika its runs
+are in the environment `lab` and the score tree puts them under the team
+`learners`. A file that does not is refused:
+
+```text
+- lessons[0].experiment: the experiment experiments/step.toon must set target.environment to lab, not none, so its runs are in the lab environment of Krönika
+```
+
+## Runs in Krönika
+
+In the demo stack each lab run goes to Krönika, the web UI of Tumult. The
+compose file gives the lab these settings, and `Kronika.from_env()` reads
+them:
+
+| Setting | What it is |
+|---|---|
+| `TUMULT_DAEMON_URL` | The daemon, as the lab reaches it: `http://tumultd:4318` |
+| `LAB_DAEMON_TOKEN_FILE` | The file with the token of the user `lab-runner`, which the service `lab-setup` writes |
+| `LAB_KRONIKA_URL` | Krönika, as the browser reaches it, for the link to the run |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | The collector, for the traces of the run |
+
+`tumult run` then sends the journal of the run itself. Pass the lab
+`kronika=Kronika.from_env()`, and in the run:
+
+```python
+sent = self._sending()  # the arguments and the environment of `tumult run`
+process = await self._run_tumult(
+    ["run", experiment, "--journal-path", journal, *sent.arguments],
+    cwd=folder,
+    env={"PATH": os.defpath, **sent.environment},
+    timeout_s=45,
+)
+# Once Tumult ended: ask Krönika for the run.
+await self._record_arrival(record, sent)
+```
+
+The run record then has `kronika`: `{"saved": true, "url": ...}` with the
+link to the run in Krönika, or `{"saved": false, "reason": ...}` with why
+it is not there, such as what `tumult run` said when the daemon refused the
+journal. A lab with no `TUMULT_DAEMON_URL`, such as the standalone chaos
+lab, runs with `--no-ingest` and records nothing.
 
 ## Journal checks
 

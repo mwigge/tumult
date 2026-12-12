@@ -9,6 +9,7 @@ from fastapi import FastAPI
 
 from agent.tutor import TUTOR_PROMPT
 from labkit.access import install_local_boundary
+from labkit.kronika import Kronika
 from labkit.run_api import add_run_routes, find_run
 from labkit.runs import RunSlot, control_token
 from labkit.sessions import SessionStore
@@ -24,7 +25,8 @@ def create_app(
     """Create an isolated app instance for the desktop lab or contract tests.
 
     The labs shell passes its `slot`, so the lab runs one experiment at a
-    time with the other labs of the shell.
+    time with the other labs of the shell. In the demo stack the environment
+    names Krönika (`TUMULT_DAEMON_URL`), and each run goes there.
     """
     sessions = SessionStore(COOKIE)
 
@@ -39,6 +41,7 @@ def create_app(
                 control_token=control_token(),
                 tumult_bin=os.environ.get("TUMULT_BIN", "tumult"),
                 slot=slot,
+                kronika=Kronika.from_env(),
             )
         else:
             app.state.engine = engine

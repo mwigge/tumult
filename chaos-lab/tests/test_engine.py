@@ -28,6 +28,116 @@ def test_catalogue_is_bounded_and_has_no_arbitrary_commands(tmp_path):
     assert engine.journal_path("../../etc/passwd") is None
 
 
+class StandInDaemon:
+    """tumultd as the arrival check sees it: 200 for the one run it holds."""
+
+    def __init__(self, run_id: str) -> None:
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        self.seen: list[tuple[str, str | None]] = []
+        seen = self.seen
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                seen.append((self.path, self.headers.get("Authorization")))
+                held = self.path == f"/api/experiments/{run_id}"
+                self.send_response(200 if held else 404)
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+            def log_message(self, *args) -> None:
+                return
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+
+
+@pytest.mark.parametrize("in_the_stack", [False, True], ids=["alone", "in-the-stack"])
+def test_a_run_goes_to_krönika_in_the_stack_and_alone_keeps_no_ingest(
+    tmp_path, monkeypatch, in_the_stack
+):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from agent import engine as module
+    from labkit.kronika import Kronika
+
+    run_id = "546259bf-d7c8-4f4f-9e57-5d6c396d14d4"
+    token = "kro_lab_runner_token_for_the_tests_0001"
+    metrics = {
+        "healthy": True,
+        "requests": 8,
+        "errors": 0,
+        "error_rate": 0,
+        "p95_ms": 1,
+        "mean_ms": 1,
+    }
+    launches = []
+
+    async def launch(*args, **kwargs):
+        launches.append((args, kwargs["env"]))
+        folder = kwargs["cwd"]
+        for stage in ("baseline", "during", "recovery"):
+            (folder / (stage + ".json")).write_text(json.dumps(metrics))
+        (folder / "journal.toon").write_text(JOURNAL)
+        return SimpleNamespace(returncode=0, wait=AsyncMock(return_value=0))
+
+    monkeypatch.setattr(module.asyncio, "create_subprocess_exec", launch)
+    monkeypatch.setattr(module, "request", lambda *args: (200, {}))
+    daemon = StandInDaemon(run_id)
+    (tmp_path / "lab-runner.token").write_text(token + "\n")
+    kronika = Kronika(
+        url=daemon.url,
+        token_file=tmp_path / "lab-runner.token",
+        public_url="http://localhost:14318",
+        otlp_endpoint="http://tumult-collector:4317",
+    )
+    engine = LabEngine(
+        tmp_path / "data",
+        "http://127.0.0.1:1",
+        "private-token",
+        "/missing/tumult",
+        kronika=kronika if in_the_stack else None,
+    )
+
+    async def finished():
+        run = await engine.start("latency")
+        await engine._task
+        return await engine.get(run["id"])
+
+    try:
+        result = asyncio.run(finished())
+    finally:
+        daemon.close()
+    (arguments, environment), *_ = launches
+    assert result["verdict"] == "held"
+    if not in_the_stack:
+        assert arguments[-1] == "--no-ingest"
+        assert "TUMULT_DAEMON_URL" not in environment
+        assert "kronika" not in result
+        assert daemon.seen == []
+        return
+    assert "--no-ingest" not in arguments
+    assert environment["TUMULT_DAEMON_URL"] == daemon.url
+    assert environment["TUMULT_DAEMON_TOKEN"] == token
+    assert environment["OTEL_EXPORTER_OTLP_ENDPOINT"] == "http://tumult-collector:4317"
+    assert result["kronika"] == {
+        "saved": True,
+        "url": f"http://localhost:14318/experiments/{run_id}",
+        "message": "Saved in Krönika.",
+    }
+    assert daemon.seen == [(f"/api/experiments/{run_id}", f"Bearer {token}")]
+
+
 def test_each_lesson_runs_in_the_lab_environment_under_a_title_with_its_fault(
     tmp_path,
 ):

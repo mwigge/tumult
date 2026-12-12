@@ -155,6 +155,26 @@ function renderChecks(run) {
   );
 }
 
+// In the demo stack the lab asks Krönika for each run once it ends: saved,
+// with a link to the run there, or the reason it is not there. A lab alone
+// sends nothing and shows nothing.
+function renderKronika(run) {
+  const kronika = run.kronika;
+  $("kronika-panel").hidden = !kronika;
+  if (!kronika) return;
+  const link = /^https?:\/\//.test(kronika.url || "") ? kronika.url : "";
+  const saved = kronika.saved === true && Boolean(link);
+  $("kronika-title").textContent = saved
+    ? "Saved in Krönika"
+    : "Not saved in Krönika";
+  $("kronika-status").textContent = saved
+    ? "Krönika keeps this run in the environment lab, under Tumult Learning Lab. Sign in there to read its journal, its traces and the DORA rows it counts for."
+    : kronika.reason || "The lab could not ask Krönika for this run.";
+  $("kronika-link").hidden = !saved;
+  if (saved) $("kronika-link").href = link;
+  else $("kronika-link").removeAttribute("href");
+}
+
 function renderMetrics(run) {
   const maximum = Math.max(
     1,
@@ -232,6 +252,7 @@ function renderRun(run) {
   $("verdict-title").textContent = readable(run.verdict) || "What happened";
   $("verdict-explanation").textContent = run.explanation || "";
   renderChecks(run);
+  renderKronika(run);
   $("run-stop").hidden = !active;
   $("run-stop").disabled = false;
   $("run-stop").textContent = "Stop experiment";
