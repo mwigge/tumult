@@ -199,12 +199,14 @@ def declared(path):
     return services, edges
 
 
-def topology(path):
+def topology(path, base, token):
     """The declared topology lines of the file at `path`, as a check of a
-    map: (holds, text) per line."""
+    map: (holds, text) per line. A declared service has no environment, so
+    the lines read the map of every environment, not the demo's alone."""
     services, edges = declared(path)
 
-    def lines(star):
+    def lines(_star):
+        star = call(base, "/api/starmap", token)
         on_map = {n["id"] for n in star["nodes"] if n["kind"] == "service"}
         drawn = {
             (e["from"], e["to"]) for e in star["edges"] if e["rel"] == "depends_on"
@@ -334,7 +336,7 @@ def main():
     extras = [lines_of for lines_of, wanted in asked if wanted]
     try:
         if args.topology:
-            extras.append(topology(args.topology))
+            extras.append(topology(args.topology, base, token))
         lines = checked(base, token, args.wait, args.write, extras)
     except UNEXPECTED as error:
         print(f"FAIL star map: {base} did not answer as expected: {error!r}")
