@@ -27,7 +27,12 @@ def mib(value: str) -> int:
 
 def test_the_labs_are_part_of_the_one_demo_project(compose):
     assert compose["name"] == "tumult-demo"
-    assert set(compose["services"]) == {"labs", "chaos-target", "chaos-setup"}
+    assert set(compose["services"]) == {
+        "labs",
+        "chaos-target",
+        "chaos-setup",
+        "lab-setup",
+    }
 
 
 def test_every_lab_service_has_a_name_no_other_file_of_the_stack_has(compose):
@@ -49,7 +54,9 @@ def test_no_lab_service_mounts_the_docker_socket(compose):
 
 
 def test_every_lab_service_keeps_the_chaos_lab_hardening(compose):
-    assert hardening_problems(compose, setup="chaos-setup") == []
+    # The two one-shot setups run as root to give their files to user 10001.
+    assert hardening_problems(compose, setup=("chaos-setup", "lab-setup")) == []
+    assert compose["services"]["lab-setup"]["read_only"] is True
 
 
 def test_every_lab_service_has_limits_of_memory_cpu_and_processes(compose):
@@ -61,7 +68,12 @@ def test_every_lab_service_has_limits_of_memory_cpu_and_processes(compose):
         assert "pids_limit" not in service, name
         assert int(resources["pids"]) > 0, name
         limits[name] = mib(resources["memory"])
-    assert limits == {"labs": 768, "chaos-target": 128, "chaos-setup": 64}
+    assert limits == {
+        "labs": 768,
+        "chaos-target": 128,
+        "chaos-setup": 64,
+        "lab-setup": 64,
+    }
 
 
 def test_the_stack_stays_on_its_one_network(compose):
@@ -69,6 +81,45 @@ def test_the_stack_stays_on_its_one_network(compose):
     for name, service in compose["services"].items():
         assert "networks" not in service, name
     assert compose["services"]["chaos-setup"]["network_mode"] == "none"
+    # lab-setup asks tumultd, on the network of the stack.
+    assert "network_mode" not in compose["services"]["lab-setup"]
+
+
+def test_lab_setup_makes_the_lab_users_once_krönika_is_healthy(compose):
+    setup = compose["services"]["lab-setup"]
+    assert setup["command"] == ["python", "/lab_setup.py"]
+    assert "../labs/engine/lab_setup.py:/lab_setup.py:ro" in setup["volumes"]
+    assert "lab-daemon:/lab-daemon" in setup["volumes"]
+    assert setup["environment"] == {
+        "KRONIKA_URL": "http://tumultd:4318",
+        "KRONIKA_ADMIN_TOKEN": "${KRONIKA_BOOTSTRAP_TOKEN:?required - run make demo, which writes .env}",
+        "LAB_TOKEN_DIR": "/lab-daemon",
+        "LAB_LEARNER_PASSWORD": "${LAB_LEARNER_PASSWORD:-}",
+        "LAB_REVIEWER_PASSWORD": "${LAB_REVIEWER_PASSWORD:-}",
+    }
+    assert setup["depends_on"] == {"tumultd": {"condition": "service_healthy"}}
+    assert setup["restart"] == "no"
+
+
+def test_the_shell_sends_lab_runs_to_krönika_with_the_token_of_lab_runner(compose):
+    labs = compose["services"]["labs"]
+    environment = labs["environment"]
+    assert environment["TUMULT_DAEMON_URL"] == "http://tumultd:4318"
+    assert environment["LAB_DAEMON_TOKEN_FILE"] == "/lab-daemon/lab-runner.token"
+    assert environment["LAB_KRONIKA_URL"] == (
+        "http://localhost:${KRONIKA_HOST_HTTP_PORT:-14318}"
+    )
+    assert environment["OTEL_EXPORTER_OTLP_ENDPOINT"] == "http://tumult-collector:4317"
+    assert "lab-daemon:/lab-daemon:ro" in labs["volumes"]
+    assert labs["depends_on"]["lab-setup"] == {
+        "condition": "service_completed_successfully"
+    }
+    # The shell never holds the bootstrap token of admin, and the token of
+    # the labs is on a volume no other lab service mounts.
+    assert "KRONIKA_BOOTSTRAP_TOKEN" not in str(labs)
+    for name in ("chaos-target", "chaos-setup"):
+        assert "lab-daemon" not in str(compose["services"][name]), name
+    assert "lab-daemon" in compose["volumes"]
 
 
 def test_the_shell_is_the_labs_image_built_from_the_workspace(compose):
@@ -97,6 +148,7 @@ def test_the_shell_reaches_the_chaos_target_with_the_token_of_the_setup(compose)
     assert labs["depends_on"] == {
         "chaos-setup": {"condition": "service_completed_successfully"},
         "chaos-target": {"condition": "service_healthy"},
+        "lab-setup": {"condition": "service_completed_successfully"},
     }
 
 

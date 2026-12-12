@@ -17,9 +17,9 @@ cd "$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
 # labs shell, the image and docker/docker-compose.labs.yml.
 .venv/bin/ruff check ../labs/engine
 .venv/bin/black --check --workers 1 ../labs/engine
-.venv/bin/mypy --config-file ../labs/engine/pyproject.toml ../labs/engine/install_tools.py ../labs/engine/labs_app.py
+.venv/bin/mypy --config-file ../labs/engine/pyproject.toml ../labs/engine/install_tools.py ../labs/engine/labs_app.py ../labs/engine/lab_setup.py
 .venv/bin/bandit -r ../labs/engine -x ../labs/engine/tests -ll
-.venv/bin/python -m pytest ../labs/engine/tests --cov=install_tools --cov=labs_app --cov-report=term-missing --cov-fail-under=95
+.venv/bin/python -m pytest ../labs/engine/tests --cov=install_tools --cov=labs_app --cov=lab_setup --cov-report=term-missing --cov-fail-under=95
 .venv/bin/pip-audit -r agent/requirements.txt
 npm run lint
 npm run format:check

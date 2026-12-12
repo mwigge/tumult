@@ -35,6 +35,16 @@ def test_a_hardened_lab_has_no_problems_and_setup_may_run_as_root():
     assert hardening_problems(COMPOSE) == []
 
 
+def test_a_lab_may_name_more_than_one_one_shot_setup():
+    two = copy.deepcopy(COMPOSE)
+    two["services"]["users"] = dict(two["services"]["setup"])
+    assert hardening_problems(two) == [
+        "users: does not run as user 10001",
+        "users: has a writable root",
+    ]
+    assert hardening_problems(two, setup=("setup", "users")) == []
+
+
 @pytest.mark.parametrize(
     "change,problem",
     [

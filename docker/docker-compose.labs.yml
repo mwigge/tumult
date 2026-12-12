@@ -10,6 +10,14 @@
 #   labs          the labs shell: the home page at /, the chaos lab at /chaos/
 #   chaos-target  the teaching API the chaos lab breaks, with no host port
 #   chaos-setup   writes the control token that labs and chaos-target share
+#   lab-setup     makes the lab users of Krönika (lab-runner, learner,
+#                 reviewer) and writes the token of lab-runner for labs
+#
+# Each lab run goes to Krönika: `tumult run` sends its journal to tumultd
+# with the token of lab-runner, and its traces to the collector. The run
+# names the environment lab, and the org file of Krönika
+# (demo/kronika/org.yaml) puts it under the legal entity Tumult Learning
+# Lab. labs never holds the bootstrap token of admin; only lab-setup does.
 #
 # Each service has a name no other file of the stack has, since compose
 # merges services of the same name. No service mounts the Docker socket.
@@ -41,6 +49,40 @@ services:
           memory: 64M
     restart: "no"
 
+  # ── The users of the labs in Krönika, and the token of the labs ──────
+  # Runs once tumultd is healthy, and again at each start: a user that is
+  # there keeps its password, and a token tumultd knows is kept. The
+  # passwords of learner and reviewer come from .env, where make demo
+  # writes them. lab-runner is an operator of every environment, since
+  # tumultd takes a journal only from a token with no environment scope.
+  lab-setup:
+    image: python:3.12-slim@sha256:05cda9777409a9c3ffddd94a4c476b79f0769a0b4857f0c7ed9226b6800b0d6f
+    user: "0:0"
+    command: ["python", "/lab_setup.py"]
+    environment:
+      KRONIKA_URL: http://tumultd:4318
+      KRONIKA_ADMIN_TOKEN: ${KRONIKA_BOOTSTRAP_TOKEN:?required - run make demo, which writes .env}
+      LAB_TOKEN_DIR: /lab-daemon
+      LAB_LEARNER_PASSWORD: ${LAB_LEARNER_PASSWORD:-}
+      LAB_REVIEWER_PASSWORD: ${LAB_REVIEWER_PASSWORD:-}
+    volumes:
+      - lab-daemon:/lab-daemon
+      - ../labs/engine/lab_setup.py:/lab_setup.py:ro
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, FOWNER]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      tumultd:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          pids: 16
+          cpus: "0.25"
+          memory: 64M
+    restart: "no"
+
   # ── The labs shell: one app for every lab, one run at a time ──────
   labs:
     build:
@@ -60,9 +102,16 @@ services:
       LAB_TARGET_URL: http://chaos-target:5000
       LAB_DATA_DIR: /data/chaos
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      # Each run goes to Krönika: tumultd as the labs reach it, the token of
+      # lab-runner, Krönika as the browser reaches it, and the collector.
+      TUMULT_DAEMON_URL: http://tumultd:4318
+      LAB_DAEMON_TOKEN_FILE: /lab-daemon/lab-runner.token
+      LAB_KRONIKA_URL: http://localhost:${KRONIKA_HOST_HTTP_PORT:-14318}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tumult-collector:4317
     extra_hosts: ["host.docker.internal:host-gateway"]
     volumes:
       - lab-control:/control:ro
+      - lab-daemon:/lab-daemon:ro
       - lab-data:/data
     tmpfs: ["/tmp:rw,noexec,nosuid,size=64m"]
     read_only: true
@@ -73,6 +122,8 @@ services:
         condition: service_completed_successfully
       chaos-target:
         condition: service_healthy
+      lab-setup:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
       interval: 15s
@@ -123,4 +174,5 @@ services:
 
 volumes:
   lab-control:
+  lab-daemon:
   lab-data:
