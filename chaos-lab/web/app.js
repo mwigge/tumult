@@ -119,6 +119,42 @@ function metricValue(value) {
   return Number.isFinite(value) ? `${Math.round(value)} ms` : "—";
 }
 
+// How a lesson check compares a fact of the journal with its value.
+const checkWords = {
+  equals: "is",
+  in: "is one of",
+  at_least: "is at least",
+  at_most: "is at most",
+};
+
+function factValue(value) {
+  if (value === null || value === undefined) return "none";
+  return Array.isArray(value) ? value.join(", ") : String(value);
+}
+
+function renderChecks(run) {
+  const checks = Array.isArray(run.checks) ? run.checks : [];
+  $("checks-panel").hidden = !checks.length;
+  $("run-checks").replaceChildren(
+    ...checks.map((check) => {
+      const item = node("li", undefined, check.passed ? "pass" : "fail");
+      const rule = node("span");
+      rule.append(
+        node("code", check.fact),
+        ` ${checkWords[check.op] || check.op} ${factValue(check.value)}`,
+      );
+      item.append(
+        node("span", check.passed ? "Pass" : "Fail", "tag"),
+        " ",
+        rule,
+        " ",
+        node("span", `Journal: ${factValue(check.seen)}`, "small muted"),
+      );
+      return item;
+    }),
+  );
+}
+
 function renderMetrics(run) {
   const maximum = Math.max(
     1,
@@ -195,6 +231,7 @@ function renderRun(run) {
   $("verdict-panel").hidden = !run.verdict && !run.explanation;
   $("verdict-title").textContent = readable(run.verdict) || "What happened";
   $("verdict-explanation").textContent = run.explanation || "";
+  renderChecks(run);
   $("run-stop").hidden = !active;
   $("run-stop").disabled = false;
   $("run-stop").textContent = "Stop experiment";

@@ -17,22 +17,17 @@ the RPO the run measured must lie in that range, both ends in it.
 
 The journal of `x.toon` is `JOURNAL_DIR/x.journal.toon`. A GameDay file sits
 next to its expectations file; its journal holds one record per experiment.
-The reader below reads the layout the CLI writes, not every TOON document.
+The journals are read by the reader the learning labs share,
+labs/kit/labkit/journal_reader.py. It reads the layout the CLI writes, not
+every TOON document.
 """
 
 import argparse
+import importlib.util
 import json
-import re
 import sys
 from pathlib import Path
 
-INDENT = 2
-KEY_LINE = re.compile(
-    r"""(?:"((?:[^"\\]|\\.)*)"|([^\s:\[{"]+))(?:\[(\d+)\])?(?:\{([^}]*)\})?:(?: (.*))?"""
-)
-CELL = re.compile(r"""(?:"(?:[^"\\]|\\.)*"|[^,])+""")
-NUMBER = re.compile(r"-?(?:0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?")
-WORDS = {"true": True, "false": False, "null": None}
 FACTS = ("status", "hypothesis_before", "hypothesis_after", "rollbacks", "objectives")
 MEASURED = ("total_requests", "latency_p99_ms")
 COMPARED = (
@@ -45,141 +40,21 @@ COMPARED = (
 SCORE = ("overall", "recovery_compliance")
 
 
-class Lines:
-    """The lines of a document that are not blank, read one at a time."""
-
-    def __init__(self, text):
-        numbered = enumerate(text.splitlines(), start=1)
-        self.rows = [
-            (len(raw) - len(raw.lstrip(" ")), raw.strip(), number)
-            for number, raw in numbered
-            if raw.strip()
-        ]
-        self.at = 0
-
-    def indent(self):
-        """The indent of the next line, or -1 at the end."""
-        return self.rows[self.at][0] if self.at < len(self.rows) else -1
-
-    def content(self):
-        return self.rows[self.at][1]
-
-    def take(self):
-        row = self.rows[self.at]
-        self.at += 1
-        return row
+# The journal reader the learning labs share. It uses the standard library
+# only, so this script needs nothing the repository does not hold.
+READER = Path(__file__).resolve().parents[1] / "labs/kit/labkit/journal_reader.py"
 
 
-def scalar(text):
-    """One value: a quoted string, a number, true, false, null or plain text."""
-    text = text.strip()
-    if text.startswith('"'):
-        return json.loads(text)
-    if text in WORDS:
-        return WORDS[text]
-    number = NUMBER.fullmatch(text)
-    if not number:
-        return text
-    return float(text) if number[1] or number[2] else int(text)
+def load_reader():
+    spec = importlib.util.spec_from_file_location("journal_reader", READER)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
-def cells(text):
-    """The comma-separated values of a row. A comma inside quotes is text."""
-    return [scalar(cell) for cell in CELL.findall(text)]
-
-
-def read_toon(text):
-    """The document as dicts and lists. Raises ValueError with a line number."""
-    lines = Lines(text)
-    document = read_object(lines, 0, {})
-    if lines.indent() != -1:
-        raise ValueError(f"line {lines.take()[2]}: unexpected indent")
-    return document
-
-
-def read_object(lines, indent, into):
-    """Read the `key:` lines at `indent` into `into`."""
-    while lines.indent() == indent:
-        _, content, number = lines.take()
-        read_field(lines, indent, content, number, into)
-    return into
-
-
-def read_field(lines, indent, content, number, into):
-    """Read one `key:` line, and the lines below that belong to it."""
-    match = KEY_LINE.fullmatch(content)
-    if not match:
-        raise ValueError(f"line {number}: not a key line: {content}")
-    quoted, plain, length, fields, rest = match.groups()
-    key = plain if quoted is None else json.loads(f'"{quoted}"')
-    if length is None:
-        into[key] = read_plain(lines, indent, rest)
-        return
-    values = read_list(lines, indent + INDENT, fields, rest)
-    if len(values) != int(length):
-        raise ValueError(
-            f"line {number}: {key} names {length} values and has {len(values)}"
-        )
-    into[key] = values
-
-
-def read_plain(lines, indent, rest):
-    """The value of a key without a length: a scalar or an object below it."""
-    if rest is not None:
-        return scalar(rest)
-    if lines.indent() <= indent:
-        return {}
-    return read_object(lines, indent + INDENT, {})
-
-
-def read_list(lines, indent, fields, rest):
-    """A list: inline values, the rows of a table, or `- ` items."""
-    if rest is not None:
-        return cells(rest)
-    if fields is not None:
-        names = cells(fields)
-        return [dict(zip(names, cells(row))) for row in rows_at(lines, indent)]
-    items = []
-    while lines.indent() == indent and lines.content().startswith("-"):
-        _, content, number = lines.take()
-        items.append(read_item(lines, indent + INDENT, content[1:].strip(), number))
-    return items
-
-
-def rows_at(lines, indent):
-    rows = []
-    while lines.indent() == indent:
-        rows.append(lines.take()[1])
-    return rows
-
-
-def read_item(lines, indent, content, number):
-    """One list item: an object when its first line is a `key:` line."""
-    if not KEY_LINE.fullmatch(content):
-        return scalar(content)
-    item = {}
-    read_field(lines, indent, content, number, item)
-    return read_object(lines, indent, item)
-
-
-def facts(journal):
-    """What an expectation is compared with."""
-
-    def met(block):
-        return block.get("met") if isinstance(block, dict) else None
-
-    objectives = journal.get("objectives") or {}
-    verdicts = objectives.get("verdicts") or []
-    return {
-        "status": journal.get("status"),
-        "hypothesis_before": met(journal.get("steady_state_before")),
-        "hypothesis_after": met(journal.get("steady_state_after")),
-        "rollbacks": len(journal.get("rollback_results") or []),
-        "rollback_failures": journal.get("rollback_failures"),
-        "load_result": journal.get("load_result") is not None,
-        "objectives": {row["nfr_id"]: row["state"] for row in verdicts},
-        "rpo_measured_s": objectives.get("rpo_measured_s"),
-    }
+reader = load_reader()
+read_toon = reader.read_toon
+facts = reader.facts
 
 
 def shown(value):

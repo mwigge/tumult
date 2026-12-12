@@ -5,7 +5,6 @@ import json
 import logging
 import math
 import os
-import re
 import sys
 from pathlib import Path
 from string import Template
@@ -20,6 +19,7 @@ from agent.lab_activity import (
     request,
     sample,
 )
+from labkit.journal import check_results, journal_facts
 from labkit.manifest import Lesson, Manifest, Phase, load_manifest
 from labkit.runs import RunLifecycle, atomic_json
 
@@ -224,15 +224,11 @@ class LabEngine(RunLifecycle):
                 raise RuntimeError(
                     "Tumult did not produce a complete experiment; inspect the saved journal when available"
                 )
-            journal = self.journal_path(record["id"])
-            native_match = (
-                re.search(r"^status: ([a-z_]+)$", journal.read_text(), re.MULTILINE)
-                if journal
-                else None
-            )
-            record["native_status"] = native_match.group(1) if native_match else None
-            failed = lesson.failed_checks({"status": record["native_status"]})
-            if failed or process.returncode not in {0, 1}:
+            facts = journal_facts(self.journal_path(record["id"]))
+            record["native_status"] = facts["status"]
+            record["checks"] = check_results(lesson, facts)
+            passed = all(check["passed"] for check in record["checks"])
+            if not passed or process.returncode not in {0, 1}:
                 raise RuntimeError(
                     "Tumult reported an unsuccessful native experiment outcome"
                 )

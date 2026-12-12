@@ -26,6 +26,7 @@ on:
       - "gamedays/**"
       - "scripts/proof/**"
       - "scripts/check-proof-journals.py"
+      - "labs/kit/labkit/journal_reader.py"
       - "docker/docker-compose.yml"
       - "docker/Dockerfile.sshd"
       - ".github/workflows/examples-proof.yml"

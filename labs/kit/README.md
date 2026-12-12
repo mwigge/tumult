@@ -10,6 +10,8 @@ performance and resilience labs build on it.
 | `labkit.runs` | The run lifecycle on disk, and Tumult in its own process group |
 | `labkit.run_api` | The status, lesson and run routes |
 | `labkit.manifest` | The lesson manifest, read and checked at start |
+| `labkit.journal` | Lesson checks judged on the facts of the run journal |
+| `labkit.journal_reader` | The journal reader that `scripts/check-proof-journals.py` also uses |
 | `labkit.tutor` | The tutor hook; each lab brings its prompt and context |
 | `labkit.shell` | The web shell assets at `/kit` |
 | `labkit.testing` | Test helpers for a lab's compose file |
@@ -73,8 +75,9 @@ Any other field is refused, unless the lab adds it (see below).
 
 ### Checks
 
-A check compares one fact of the run journal with a value. The facts have
-the names that `scripts/check-proof-journals.py` gives them.
+A check compares one fact of the run journal with a value. The lab reads
+the facts with the reader of `scripts/check-proof-journals.py`, so they have
+the same names and values there (see [Journal checks](#journal-checks)).
 
 | Fact | Value | Ops |
 |---|---|---|
@@ -91,6 +94,7 @@ check.
 ### Use it in a lab
 
 ```python
+from labkit.journal import check_results, journal_facts
 from labkit.manifest import Lesson, Manifest, load_manifest
 
 
@@ -101,7 +105,9 @@ class ChaosLesson(Lesson):
 manifest = load_manifest(Path("lessons.json"), Manifest[ChaosLesson])
 lesson = manifest.lesson("latency")  # a ValueError for an unknown id
 values = lesson.parameter_values({"rate_rps": 20})  # a ValueError outside a range
-failed = lesson.failed_checks({"status": "completed", "rollbacks": 1})
+# After a run: a JournalError when the run has no journal the lab can read.
+facts = journal_facts(engine.journal_path(run_id))
+checks = check_results(lesson, facts)  # each check, the journal value, pass or fail
 ```
 
 A lab adds fields of its own by subclassing `Lesson`. The chaos lab adds
@@ -118,3 +124,46 @@ change, write it again from `labs/kit` with
 The loader also checks what the schema cannot: ids, orders and phase ids are
 unique, each experiment file is a file inside the folder of the manifest,
 each default lies in its range, and each check fits the fact it names.
+
+## Journal checks
+
+A lesson is judged on the journal of its run, not on files the lab writes
+itself. A lab runs `tumult run <experiment> --journal-path <run folder>/journal.toon`,
+so `RunLifecycle.journal_path(run_id)` finds the journal. Tumult writes every
+journal as TOON.
+
+`journal_facts` reads the journal with `labkit.journal_reader`, the reader of
+`scripts/check-proof-journals.py`. It gives these facts:
+
+| Fact | Where the journal holds it |
+|---|---|
+| `status` | `status` |
+| `hypothesis_before` | `steady_state_before.met` |
+| `hypothesis_after` | `steady_state_after.met` |
+| `rollbacks` | The number of `rollback_results` |
+| `rollback_failures` | `rollback_failures` |
+| `load_result` | True when the journal has a `load_result` |
+| `rpo_measured_s` | `objectives.rpo_measured_s` |
+| `objectives.<id>` | The `state` of objective `<id>` in `objectives.verdicts` |
+
+A fact the journal does not hold is `null`, and its check fails.
+
+`check_results` gives each check of the lesson, in manifest order, with the
+value of the journal and whether the check passed. This is what a learner
+sees for each check:
+
+```json
+{ "fact": "rollback_failures", "op": "equals", "value": 0, "seen": 1, "passed": false }
+```
+
+The chaos lab keeps this list in the `checks` field of the run record. Its
+run panel lists each check with pass or fail, the rule and the value of the
+journal. A failed check fails the run.
+
+A run with no journal, or with a journal that cannot be read or has no
+`status`, raises `JournalError`. Then no check passes: the lab fails the run
+and shows the reason.
+
+`labkit.journal_reader` uses the standard library only, so the script loads
+it without the packages of the kit. A change to it also runs the Examples
+proof workflow.
