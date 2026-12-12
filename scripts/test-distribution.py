@@ -695,6 +695,8 @@ class WebUiLauncherTests(unittest.TestCase):
         result, env, calls = run_ui_up(mine, args=["--reset"])
         self.assertEqual(result.returncode, 0, result.stderr)
         down = calls.index(f"{ONE_STACK} down\n")
+        # The volume of Krönika in the one project.
+        self.assertIn("docker volume rm -f tumult-demo_tumult-kronika-data\n", calls)
         gone = calls.index("docker volume rm -f tumult-demo_tumult-kronika-data\n")
         self.assertLess(down, gone)
         up = calls.index(f"{ONE_STACK} up -d --pull never tumultd seed report\n")
