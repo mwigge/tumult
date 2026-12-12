@@ -25,3 +25,10 @@ def test_the_chaos_lab_check_also_checks_the_kit():
     check = (REPO / "chaos-lab/scripts/check.sh").read_text()
     assert "pytest ../labs/kit/tests" in check
     assert "--cov=labkit" in check
+
+
+def test_the_examples_proof_runs_when_the_journal_reader_changes():
+    """scripts/check-proof-journals.py reads every proof journal with it."""
+    paths = workflow_paths("examples-proof.yml", "pull_request")
+    assert "scripts/check-proof-journals.py" in paths
+    assert "labs/kit/labkit/journal_reader.py" in paths

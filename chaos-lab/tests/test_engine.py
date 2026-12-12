@@ -6,6 +6,14 @@ import pytest
 
 from agent.engine import LabEngine
 
+# A journal the chaos lab wrote with Tumult 2.22.0 for the latency lesson.
+JOURNAL = (Path(__file__).with_name("journals") / "latency.journal.toon").read_text()
+
+
+def journal(status: str) -> str:
+    """The real journal of the lab, with another native status."""
+    return JOURNAL.replace("\nstatus: completed\n", f"\nstatus: {status}\n", 1)
+
 
 def test_catalogue_is_bounded_and_has_no_arbitrary_commands(tmp_path):
     engine = LabEngine(
@@ -86,6 +94,12 @@ def test_real_tumult_execution_and_early_cancellation(tmp_path, scenario_id):
         assert result["journal_available"]
         assert "status: completed" in engine.journal_path(run["id"]).read_text()
         assert result["native_status"] == "completed"
+        assert [(c["fact"], c["seen"], c["passed"]) for c in result["checks"]] == [
+            ("status", "completed", True),
+            ("hypothesis_before", True, True),
+            ("rollbacks", 2, True),
+            ("rollback_failures", 0, True),
+        ]
         assert token not in engine.journal_path(run["id"]).read_text()
         assert token not in engine.experiment_path(run["id"]).read_text()
         stopped = await engine.start("db-timeout")
@@ -367,7 +381,7 @@ def test_native_outcome_and_required_evidence_gate_verdict(
                 metrics, healthy=recovery_healthy if stage == "recovery" else True
             )
             (folder / (stage + ".json")).write_text(json.dumps(value))
-        (folder / "journal.toon").write_text("status: " + native_status)
+        (folder / "journal.toon").write_text(journal(native_status))
         return process
 
     monkeypatch.setattr(module.asyncio, "create_subprocess_exec", launch)
@@ -547,7 +561,7 @@ def test_terminal_status_waits_for_cleanup_and_final_evidence(
             if outcome == "completed":
                 for stage in ("baseline", "during", "recovery"):
                     (kwargs["cwd"] / (stage + ".json")).write_text(json.dumps(metrics))
-                (kwargs["cwd"] / "journal.toon").write_text("status: completed")
+                (kwargs["cwd"] / "journal.toon").write_text(journal("completed"))
             return process
 
         engine = LabEngine(

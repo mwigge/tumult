@@ -2,12 +2,46 @@
 
 import json
 import os
+import sys
 from pathlib import Path
 
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import Page, expect, sync_playwright
 
 ROOT = Path(__file__).parents[1]
 OUTPUT = ROOT / "test-results"
+KIT = ROOT.parent / "labs" / "kit"
+
+
+def journal_facts(path: Path) -> dict[str, object]:
+    """The facts of a downloaded journal, read as the lab kit reads them."""
+    sys.path.insert(0, str(KIT))
+    from labkit.journal import journal_facts as read
+
+    return read(path)
+
+
+def shown(value: object) -> str:
+    """A fact value as the page shows it."""
+    if value is None:
+        return "none"
+    if isinstance(value, list):
+        return ", ".join(shown(item) for item in value)
+    return json.dumps(value) if isinstance(value, bool) else str(value)
+
+
+def check_rows_show_the_journal(page: Page, checks: list[dict], journal: Path) -> None:
+    """Each lesson check is on the page with its result and the journal value."""
+    facts = journal_facts(journal)
+    assert [check["seen"] for check in checks] == [
+        facts.get(check["fact"]) for check in checks
+    ], (checks, facts)
+    assert all(check["passed"] for check in checks), checks
+    rows = page.get_by_role("list", name="Journal checks").get_by_role("listitem")
+    expect(rows).to_have_count(len(checks))
+    for row, check in zip(rows.all(), checks, strict=True):
+        expect(row).to_contain_text("Pass")
+        expect(row).to_contain_text(check["fact"])
+        expect(row).to_contain_text(f"Journal: {shown(check['seen'])}")
 
 
 def main() -> None:
@@ -79,6 +113,15 @@ def main() -> None:
                 in exports["Experiment definition"].read_text()
             )
             assert "status: completed" in exports["Tumult journal"].read_text()
+            assert [check["fact"] for check in record["checks"]] == [
+                "status",
+                "hypothesis_before",
+                "rollbacks",
+                "rollback_failures",
+            ]
+            check_rows_show_the_journal(
+                page, record["checks"], exports["Tumult journal"]
+            )
             page.screenshot(path=str(OUTPUT / "lab-desktop.png"), full_page=True)
             for width in (320, 768, 1024):
                 page.set_viewport_size({"width": width, "height": 900})
@@ -104,6 +147,8 @@ def main() -> None:
             stopped = json.loads(stopped_file.read_text())["run"]
             assert stopped["recovery"]["healthy"]
             assert stopped["verdict"] == "inconclusive"
+            assert "checks" not in stopped
+            expect(page.locator("#checks-panel")).to_be_hidden()
             page.reload()
             page.wait_for_load_state("networkidle")
             expect(page.locator("#provider-status")).to_contain_text("Optional")
@@ -122,6 +167,7 @@ def main() -> None:
                         "baseline_p95_ms": record["baseline"]["p95_ms"],
                         "during_p95_ms": record["during"]["p95_ms"],
                         "recovery_p95_ms": record["recovery"]["p95_ms"],
+                        "checks": record["checks"],
                         "browser_errors": errors,
                     },
                     indent=2,

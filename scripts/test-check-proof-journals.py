@@ -10,6 +10,8 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).with_name("check-proof-journals.py")
+# The journal reader the script shares with the learning labs.
+READER = SCRIPT.parents[1] / "labs" / "kit" / "labkit" / "journal_reader.py"
 
 
 def load_checker():
@@ -263,6 +265,15 @@ class FactsTests(unittest.TestCase):
         self.assertEqual(
             checker.facts(checker.read_toon(JOURNAL))["status"], "completed"
         )
+
+
+class SharedReaderTests(unittest.TestCase):
+    def test_the_script_reads_journals_with_the_reader_the_labs_share(self):
+        for function in (checker.read_toon, checker.facts):
+            self.assertEqual(
+                Path(function.__code__.co_filename).resolve(), READER.resolve()
+            )
+        self.assertNotIn("def read_toon", SCRIPT.read_text())
 
 
 class DifferencesTests(unittest.TestCase):

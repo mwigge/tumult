@@ -1,0 +1,79 @@
+"""Lesson checks judged on the run's own Tumult journal.
+
+A lab runs `tumult run ... --journal-path <run folder>/journal.toon`, so the
+journal of a run is `RunLifecycle.journal_path(run_id)`. Tumult writes every
+journal as TOON. `journal_facts` reads it with the reader that
+scripts/check-proof-journals.py uses (`labkit.journal_reader`), so every lab
+judges the same facts as the proof checks of the repository:
+
+    {
+        "status": "completed",
+        "hypothesis_before": True,
+        "hypothesis_after": True,
+        "rollbacks": 2,
+        "rollback_failures": 0,
+        "load_result": False,
+        "rpo_measured_s": None,
+        "objectives.rto": "met",
+    }
+
+There is one `objectives.<id>` key for each objective the journal judged.
+A fact the journal does not hold is None. `check_results` gives each check
+of a lesson with the value the journal holds and whether it passed, as the
+learner sees it. A run without a journal, or with one that cannot be read,
+raises `JournalError`: its checks never pass.
+"""
+
+from collections.abc import Mapping
+from pathlib import Path
+
+from labkit import journal_reader
+from labkit.manifest import Lesson
+
+
+class JournalError(ValueError):
+    """The run has no journal a lesson can be judged on."""
+
+
+def journal_facts(path: Path | None) -> dict[str, object]:
+    """The facts of the journal at `path`; a JournalError when there is none."""
+    if path is None or not path.is_file():
+        raise JournalError(
+            "The run left no Tumult journal, so no check of the lesson can pass."
+        )
+    try:
+        text = path.read_text(encoding="utf-8")
+        found = journal_reader.facts(journal_reader.read_toon(text))
+    except (OSError, UnicodeError, ValueError) as error:
+        raise JournalError(
+            f"The Tumult journal of the run cannot be read: {error}"
+        ) from error
+    except (AttributeError, KeyError, TypeError) as error:
+        raise JournalError(
+            "The Tumult journal of the run cannot be read: "
+            f"a part has the wrong shape ({type(error).__name__}: {error})"
+        ) from error
+    if not isinstance(found["status"], str):
+        raise JournalError(
+            "The Tumult journal of the run is not a journal: it has no status."
+        )
+    objectives = found.pop("objectives")
+    return found | {f"objectives.{name}": state for name, state in objectives.items()}
+
+
+def check_results(lesson: Lesson, facts: Mapping[str, object]) -> list[dict]:
+    """Each check of the lesson, the value the journal holds and whether it passed.
+
+    The checks keep their manifest order. `Lesson.failed_checks` judges them.
+    """
+    failed = lesson.failed_checks(facts)
+    return [
+        {
+            "fact": check.fact,
+            "op": check.op,
+            "value": check.value,
+            "seen": facts.get(check.fact),
+            "passed": check not in failed,
+        }
+        for check in lesson.checks
+    ]

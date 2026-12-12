@@ -39,6 +39,8 @@ The `lab` image also takes the shared lab kit from `labs/kit`, next to `chaos-la
 
 The four lessons are data in `agent/lessons.json`, in the [lesson manifest](../../labs/kit/README.md#lesson-manifest) format of the kit. The lab reads the file at start. A broken file stops the lab, and the message names each broken field.
 
+After a run, the lab reads the native Tumult journal of the run and judges the [journal checks](../../labs/kit/README.md#journal-checks) of the lesson on it. Each lesson checks the status, that the baseline held before the fault, and that both rollback steps ran without a failure. The run panel lists each check with pass or fail and the value of the journal. A failed check, or a journal the lab cannot read, fails the run.
+
 All checkouts use the Compose project name `tumult-chaos-lab`. Starting the repo copy reuses an existing lab’s evidence volumes on the same Docker host. Run one copy at a time; use the repo copy for subsequent start/stop commands.
 
 ## Erase lab data
