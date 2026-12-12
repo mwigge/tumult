@@ -33,6 +33,7 @@ mod gate;
 mod incidents;
 mod journal_only;
 mod kept_lake;
+mod lab_evidence;
 mod logs_list;
 mod manual;
 mod manual_dora;
