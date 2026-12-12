@@ -37,11 +37,15 @@ docker info >/dev/null 2>&1 || { echo "The Docker daemon is not running. Start D
 
 secret() { head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
 # Set KEY to VALUE in .env unless it has a value already. The values are
-# hex and letters only, so they are safe in the sed expression.
+# hex and letters only, so they are safe in the sed expression. .env holds
+# the password of admin and the tokens, so only its owner may read it, and
+# the rewrite keeps it so.
 set_if_empty() {
     [ -z "$(value "$1")" ] || return 0
     if grep -q "^$1=" "$ENV_FILE"; then
-        sed "s|^$1=.*|$1=$2|" "$ENV_FILE" > "$ENV_FILE.tmp" && mv "$ENV_FILE.tmp" "$ENV_FILE"
+        (umask 077 && sed "s|^$1=.*|$1=$2|" "$ENV_FILE" > "$ENV_FILE.tmp")
+        mv "$ENV_FILE.tmp" "$ENV_FILE"
+        chmod 600 "$ENV_FILE"
     else
         printf '%s=%s\n' "$1" "$2" >> "$ENV_FILE"
     fi
