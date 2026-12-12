@@ -1571,7 +1571,14 @@ class OneStackTests(unittest.TestCase):
             (root / "scripts/demo-up.sh").write_text(
                 'echo "launcher SIGNOZ=${SIGNOZ:-unset} $*"\n'
             )
+            # make runs for real here: a docker of the target would fail
+            # the test, and never reach the Docker of the machine.
+            stub = root / "bin"
+            stub.mkdir()
+            (stub / "docker").write_text('#!/bin/sh\necho "docker $*" >&2\nexit 1\n')
+            (stub / "docker").chmod(0o755)
             env = {k: v for k, v in os.environ.items() if k not in CALLER_SETTINGS}
+            env["PATH"] = f"{stub}:{os.environ['PATH']}"
             for args, seen in (((), "unset"), (("SIGNOZ=0",), "0")):
                 with self.subTest(args=args):
                     result = subprocess.run(
