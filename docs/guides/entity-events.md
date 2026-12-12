@@ -18,8 +18,8 @@ its liveness (see [Star Map data](star-map-data.md#deployments-and-hosts-from-en
 The scores do not read entities yet.
 
 The Krönika demo has entity events on
-(`docker/docker-compose.kronika.yml`), and `make demo-check` sends it the
-host the demo runs on. A real install keeps the default: off.
+(`docker/docker-compose.kronika.yml`), and the collector of `make demo`
+sends it the host the demo runs on. A real install keeps the default: off.
 
 ![How entity events travel from the Collector into the lake: the daemon keeps the allowed types, fills a host from its resource, stores the current state, and the Star Map and the entity list read the same view](../images/3.0/diagrams/flow-entity-events.svg)
 
@@ -121,7 +121,7 @@ The Star Map puts a service on a host only when the spans of the service
 carry the same `host.id`. A Collector on the same host can add it: put
 `resourcedetection` in the traces pipeline too, with `override: false`,
 so a span that names its own `host.id` keeps it. The demo does this in
-`docker/tumult-collector/check.yaml`.
+`docker/tumult-collector/tumultd.yaml`.
 
 ## What is stored
 
