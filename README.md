@@ -43,9 +43,10 @@ reach it.
 | `demo-postgres` | The database of the order service | `127.0.0.1:5433` | 384 MB |
 | `demo-postgres-standby` | A standby of that database, for failover tests | none | 384 MB |
 | `demo-sshd` | An SSH server to test | `127.0.0.1:2222` | 128 MB |
-| `labs` | The learn labs: the labs shell, with the chaos lab at `/chaos/` | `127.0.0.1:8088` | 768 MB |
+| `labs` | The learn labs: the labs shell, with the chaos lab at `/chaos/`. Each lab run is saved in Krönika | `127.0.0.1:8088` | 768 MB |
 | `chaos-target` | The small API the chaos lab breaks | none | 128 MB |
 | `chaos-setup` | Makes the key the chaos lab and its API share, then stops | none | 64 MB |
+| `lab-setup` | Makes the lab users of Krönika (`learner`, `reviewer`) and the token the labs save their runs with, then stops | none | 64 MB |
 
 The memory limits add up to 10.4 GB, 4 GB of it for SigNoz. With `SIGNOZ=0`
 they add up to 6.4 GB. These are limits, not what the stack uses. What it
@@ -82,7 +83,9 @@ make down         # stop the test targets, keep their data
 ```
 
 `make demo` prints the password of `admin`. It is in `.env` too, as
-`KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`.
+`KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`. The user `learner` sees the runs of
+the learn labs only; its password is `LAB_LEARNER_PASSWORD` in `.env`. See
+[See your lab runs in Krönika](docs/get-started/see-lab-runs-in-kronika.md).
 
 ## Try it
 

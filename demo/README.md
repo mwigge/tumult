@@ -48,7 +48,7 @@ environment are fixed in [`CONTRACT.md`](./CONTRACT.md).
 ```mermaid
 flowchart TD
     accTitle: The demo stack
-    accDescr: demo-traffic sends load to demo-app, which uses demo-postgres. demo-postgres streams to its standby, demo-postgres-standby. The control panel calls tumult-mcp over MCP. tumult-mcp runs the experiments and reaches the targets through the Docker socket, the tumult-net proxy and SSH to demo-sshd, and sends the journal of each run of the sweep to tumultd of Krönika. demo-app and the runs send telemetry to the collector, which forwards everything to SigNoz, and the traces and the host to tumultd. SIGNOZ=0 leaves SigNoz out. The labs shell runs the chaos lab against chaos-target, with no Docker socket.
+    accDescr: demo-traffic sends load to demo-app, which uses demo-postgres. demo-postgres streams to its standby, demo-postgres-standby. The control panel calls tumult-mcp over MCP. tumult-mcp runs the experiments and reaches the targets through the Docker socket, the tumult-net proxy and SSH to demo-sshd, and sends the journal of each run of the sweep to tumultd of Krönika. demo-app and the runs send telemetry to the collector, which forwards everything to SigNoz, and the traces and the host to tumultd. SIGNOZ=0 leaves SigNoz out. The labs shell runs the chaos lab against chaos-target, with no Docker socket, and sends the journal of each lab run to tumultd and its traces to the collector.
     traffic[demo-traffic] -->|HTTP| app[demo-app :8080]
     app -->|SQL| pg[(demo-postgres :5433)]
     pg -->|streams to| standby[(demo-postgres-standby)]
@@ -57,8 +57,10 @@ flowchart TD
     mcp -->|Docker socket, net proxy| app
     mcp -->|SSH| sshd[demo-sshd :2222]
     mcp -->|journals| kronika[tumultd of Krönika :14318]
+    labs -->|journals, env lab| kronika
     app -->|OTLP| col[tumult-collector]
     mcp -->|OTLP| col
+    labs -->|OTLP| col
     col -->|traces, host| kronika
     col --> signoz[SigNoz :3301]
 ```
@@ -76,6 +78,12 @@ flowchart TD
   port: tumultd has 14317 and 14318.
 - **Krönika** is `tumultd` with its seed and report. `make demo-stop`
   stops the whole stack and keeps its data.
+- **labs** is the labs shell. Each lab run goes to Krönika in the
+  environment `lab`, under its own legal entity, Tumult Learning Lab, so
+  the DORA view of Demo Firm stays as it is. **lab-setup** makes the user
+  `lab-runner` whose token the labs send runs with, and the users
+  `learner` and `reviewer`, who see the environment `lab` only. See
+  [See your lab runs in Krönika](../docs/get-started/see-lab-runs-in-kronika.md).
 
 ## The golden path
 

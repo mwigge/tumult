@@ -21,8 +21,10 @@
 # The stack is docker/docker-compose.demo.yml,
 # docker/docker-compose.kronika.yml and docker/docker-compose.labs.yml, the
 # compose project tumult-demo. .env
-# holds its secrets. The three KRONIKA_* values are generated here when they
-# are missing or empty, and kept when they are set. TUMULT_MCP_DAEMON_TOKEN
+# holds its secrets. The three KRONIKA_* values, and the passwords of the
+# lab users learner and reviewer (LAB_LEARNER_PASSWORD and
+# LAB_REVIEWER_PASSWORD, which lab-setup gives them), are generated here
+# when they are missing or empty, and kept when they are set. TUMULT_MCP_DAEMON_TOKEN
 # is the token tumult-mcp sends the journals of its runs to Krönika with:
 # once tumultd is up, this script asks it for an operator token, and asks
 # again when tumultd no longer knows the token of .env. .env also keeps
@@ -39,7 +41,7 @@ COMPOSE="docker compose --env-file .env -p tumult-demo -f docker/docker-compose.
 # The memory limits of the stack in MiB, as the compose files set them:
 # every service that starts by default, SigNoz of them, and forecastd of
 # the profile forecast. A test keeps them equal to the compose files.
-LIMITS_MIB=10624
+LIMITS_MIB=10688
 SIGNOZ_MIB=4096
 FORECAST_MIB=2048
 # How long the start waits for tumultd to answer: tries, 2 seconds apart.
@@ -217,6 +219,8 @@ chmod 600 "$ENV_FILE"
 set_if_empty KRONIKA_BOOTSTRAP_ADMIN_PASSWORD "$(secret)"
 set_if_empty KRONIKA_BOOTSTRAP_TOKEN "kro_demo_seed_$(secret)"
 set_if_empty KRONIKA_INGEST_TOKEN "kro_demo_ingest_$(secret)"
+set_if_empty LAB_LEARNER_PASSWORD "$(secret)"
+set_if_empty LAB_REVIEWER_PASSWORD "$(secret)"
 read_settings
 set_value SIGNOZ "$SIGNOZ"
 set_value COMPOSE_PROFILES "$COMPOSE_PROFILES"
@@ -316,7 +320,14 @@ Docker targets that 'tumult run examples/...' uses.
 
 In the control panel: run a fault card, then follow its trace into SigNoz.
 In the learn labs: open the chaos lab, run its first lesson, then read the
-journal checks of the run.
+journal checks of the run. The run is saved in Krönika, in the environment
+lab: the lesson page links to it.
+
+Sign in as learner to see the runs of the learn labs only:
+  User:      learner
+  Password:  $(value LAB_LEARNER_PASSWORD)
+  The password is in $(pwd)/.env, as LAB_LEARNER_PASSWORD.
+  The first sign-in asks for a new one, as for admin.
 
 Tour of every page: https://tumult.rs/guides/platform-walkthrough.html
 Stop:    make demo-stop    (keeps the data)

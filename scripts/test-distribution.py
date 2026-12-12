@@ -1237,6 +1237,23 @@ class DemoLauncherTests(unittest.TestCase):
         self.assertIn("Password:  my-own-password", result.stdout)
         self.assertRegex(env_value(env, "KRONIKA_BOOTSTRAP_TOKEN"), r"^kro_.{20,}$")
 
+    def test_it_writes_the_passwords_of_the_lab_users_once_and_keeps_them(self):
+        # lab-setup makes learner and reviewer in Krönika with these.
+        result, env, _ = run_demo_up(SET_ENV)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for key in ("LAB_LEARNER_PASSWORD", "LAB_REVIEWER_PASSWORD"):
+            with self.subTest(key=key):
+                self.assertRegex(env_value(env, key), r"^[0-9a-f]{32}$")
+        mine = SET_ENV + "LAB_LEARNER_PASSWORD=my-learner-password\n"
+        result, env, _ = run_demo_up(mine)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(env_value(env, "LAB_LEARNER_PASSWORD"), "my-learner-password")
+        # The hints say how to see the runs of the labs alone.
+        hints = result.stdout.split("Sign in as learner", 1)[1]
+        self.assertIn("  User:      learner\n", hints)
+        self.assertIn("  Password:  my-learner-password\n", hints)
+        self.assertIn("as LAB_LEARNER_PASSWORD.", hints)
+
     def test_a_new_env_file_is_for_its_owner_only(self):
         # It holds the password of admin and the tokens. Each rewrite moves
         # a file that only the owner can read, so they are never open.

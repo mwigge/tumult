@@ -62,6 +62,7 @@ value here without updating every component that references it.
 - `labs`: the labs shell, one app for every learn lab, the chaos lab at `/chaos/`; one run at a time across the labs → 8088:8000
 - `chaos-target`: the teaching API the chaos lab breaks, the one of the standalone chaos lab, with no host port
 - `chaos-setup`: one-shot, writes the control token that `labs` and `chaos-target` share, no network
+- `lab-setup`: one-shot once tumultd is healthy, makes the lab users of Krönika and writes the token of `lab-runner` to the volume `lab-daemon`, which only `labs` reads, no host port
 - `demo-traffic` — lightweight traffic generator hitting demo-app (so there is baseline load to disrupt) — no host port
 - `tumultd`: the daemon and web UI of Krönika → 14317:4317 (OTLP gRPC), 14318:4318 (OTLP HTTP, web UI and API)
 - `seed`, `report`: one-shot services of Krönika: the demo suite and the reports, no host port
@@ -83,7 +84,7 @@ value here without updating every component that references it.
 | forecastd (profile) | 2G | 4 |
 | labs | 768M | 2 |
 | chaos-target | 128M | 1 |
-| chaos-setup | 64M | 0.25 |
+| chaos-setup, lab-setup | 64M each | 0.25 each |
 
 By default the limits add up to about 11 GB of memory (10.4 GiB), SigNoz 4
 of them; `SIGNOZ=0` leaves about 6.4 GB. They are limits, not what the stack
@@ -92,10 +93,18 @@ uses; round 3.1.1 measures that.
 ## Auth / env
 - `TUMULT_MCP_TOKEN=tumult-demo` (dev-only token, same everywhere)
 - `.env` (mode 0600) holds `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`,
-  `KRONIKA_BOOTSTRAP_TOKEN`, `KRONIKA_INGEST_TOKEN` and
-  `TUMULT_MCP_DAEMON_TOKEN`, with `SIGNOZ` and `COMPOSE_PROFILES`;
+  `KRONIKA_BOOTSTRAP_TOKEN`, `KRONIKA_INGEST_TOKEN`,
+  `TUMULT_MCP_DAEMON_TOKEN`, `LAB_LEARNER_PASSWORD` and
+  `LAB_REVIEWER_PASSWORD`, with `SIGNOZ` and `COMPOSE_PROFILES`;
   `scripts/demo-up.sh` writes the ones that are missing, and keeps a
   `SIGNOZ` or `COMPOSE_PROFILES` of the command line
+- labs → tumultd: `TUMULT_DAEMON_URL=http://tumultd:4318`, with the token of
+  the user `lab-runner` (operator, no scope) from
+  `/lab-daemon/lab-runner.token`. `lab-setup` makes it with
+  `KRONIKA_BOOTSTRAP_TOKEN`, which `labs` never gets. It also makes
+  `learner` (operator) and `reviewer` (approver), both scoped to the
+  environment `lab`, with the passwords of `.env`. Each lab run names the
+  environment `lab`; its traces go to `http://tumult-collector:4317`
 - Collector → tumultd: `TUMULTD_OTLP_ENDPOINT=http://tumultd:4318`, with
   `KRONIKA_INGEST_TOKEN` as its bearer token
 - tumult-mcp → tumultd: `TUMULT_DAEMON_URL=http://tumultd:4318`, with
