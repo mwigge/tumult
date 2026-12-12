@@ -251,10 +251,11 @@ def test_health_shows_the_downstream_and_counts_how_each_call_ended(clock, fake)
     }
 
 
+@pytest.mark.parametrize("build", ["1.0.0", "1.4.0"])
 def test_a_workers_fault_still_holds_and_ends_on_its_own_in_downstream_mode(
-    clock, fake
+    clock, fake, build
 ):
-    shop = make_shop(clock, fake)
+    shop = make_shop(clock, fake, build)
     shop.apply_fault("workers", 4, 10)
     tickets = [shop.admit() for _ in range(8)]
     started = [ticket.started_at is not None for ticket in tickets if ticket]
@@ -280,3 +281,109 @@ def test_a_latency_fault_adds_to_the_service_time_and_not_to_the_downstream(
     clock.sleep(1)
     assert shop.checkout()[1]["service_ms"] == 20
     assert shop.health()["faults"] == []
+
+
+def test_the_fallback_build_answers_ok_when_the_downstream_answers_fine(clock, fake):
+    shop = make_shop(clock, fake, "1.4.0")
+    status, body = shop.checkout()
+    assert status == 200
+    assert (body["status"], body["build"], body["service_ms"]) == ("ok", "1.4.0", 20)
+    assert body["downstream"] == {"outcome": "ok", "status": 200, "ms": 5}
+    assert fake.timeouts == [0.3]
+
+
+def test_the_fallback_build_gives_up_at_its_timeout_and_answers_the_fallback(
+    clock, fake
+):
+    shop = make_shop(clock, fake, "1.4.0")
+    busy: list[int] = []
+    fake.during = lambda: busy.append(shop.health()["busy"])
+    fake.delay_ms = 2000
+    status, body = shop.checkout()
+    assert status == 200
+    assert body["status"] == "fallback"
+    assert body["downstream"] == {"outcome": "timeout", "status": None, "ms": 300}
+    assert body["latency_ms"] == pytest.approx(320)
+    assert "error" not in body
+    assert busy == [1]
+    assert shop.health()["busy"] == 0
+
+
+@pytest.mark.parametrize(
+    "answer,error",
+    [
+        (503, None),
+        (500, None),
+        (200, ConnectionRefusedError(111, "Connection refused")),
+        (200, BadStatusLine("not http")),
+    ],
+)
+def test_the_fallback_build_answers_the_fallback_when_the_downstream_fails(
+    clock, fake, answer, error
+):
+    shop = make_shop(clock, fake, "1.4.0")
+    fake.status, fake.error = answer, error
+    status, body = shop.checkout()
+    assert status == 200
+    assert body["status"] == "fallback"
+    assert body["downstream"] == {
+        "outcome": "failed",
+        "status": None if error else answer,
+        "ms": 5,
+    }
+    assert "error" not in body
+
+
+def test_the_fallback_build_waits_as_long_as_its_timeout_setting_says(clock, fake):
+    shop = make_shop(clock, fake, "1.4.0", timeout_ms=150)
+    fake.delay_ms = 150
+    assert shop.checkout()[1]["status"] == "ok"
+    fake.delay_ms = 151
+    status, body = shop.checkout()
+    assert (status, body["status"]) == (200, "fallback")
+    assert body["downstream"]["ms"] == 150
+    assert fake.timeouts == [0.15, 0.15]
+
+
+def test_health_shows_the_timeout_of_the_fallback_build_and_counts_its_fallbacks(
+    clock, fake
+):
+    shop = make_shop(clock, fake, "1.4.0")
+    shop.checkout()
+    fake.status = 503
+    shop.checkout()
+    fake.delay_ms = 2000
+    shop.checkout()
+    assert shop.health()["downstream"] == {
+        "url": URL,
+        "timeout_ms": 300,
+        "calls": 3,
+        "failed": 1,
+        "timed_out": 1,
+        "fallbacks": 2,
+    }
+
+
+def test_a_latency_fault_does_not_shorten_the_timeout_of_the_fallback_build(
+    clock, fake
+):
+    shop = make_shop(clock, fake, "1.4.0")
+    shop.apply_fault("latency", 100, 1)
+    fake.delay_ms = 2000
+    status, body = shop.checkout()
+    assert (status, body["status"]) == (200, "fallback")
+    assert (body["service_ms"], body["downstream"]["ms"]) == (120, 300)
+    assert body["latency_ms"] == pytest.approx(420)
+    clock.sleep(1)
+    status, body = shop.checkout()
+    assert (body["service_ms"], body["downstream"]["ms"]) == (20, 300)
+    assert shop.health()["faults"] == []
+
+
+def test_the_fallback_build_without_a_downstream_answers_as_build_1_0_0(clock, fake):
+    shop = Shop(Settings(BUILDS["1.4.0"]), clock=clock, sleep=clock.sleep, call=fake)
+    status, body = shop.checkout()
+    assert (status, body["status"], body["service_ms"]) == (200, "ok", 20)
+    assert "downstream" not in body
+    assert "downstream" not in shop.health()
+    assert fake.asked == []

@@ -132,3 +132,14 @@ def test_by_default_the_shop_calls_its_downstream_over_http(stub):
     assert status == 503
     assert body["downstream"]["status"] == 503
     assert stub.paths == ["/pay?from=shop"]
+
+
+def test_the_fallback_build_answers_near_its_timeout_when_a_real_downstream_is_slow(
+    stub,
+):
+    stub.slow = True
+    shop = shop_with(at(port_of(stub), timeout_ms=50), "1.4.0")
+    status, body = shop.checkout()
+    assert (status, body["status"]) == (200, "fallback")
+    assert body["downstream"]["outcome"] == "timeout"
+    assert 40 <= body["downstream"]["ms"] < 1000

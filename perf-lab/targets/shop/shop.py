@@ -25,6 +25,12 @@ of each kind can run at a time, and a new one replaces the old:
 
     workers  `lose` workers, 1 to workers - 1, until the lease ends
     latency  `add_ms` to the service time of each request, up to 1000 ms
+
+In downstream mode each checkout calls the downstream once with GET, after
+its service time and while it holds its worker. An answer from 200 to 299 is
+a success. Builds 1.0.0 to 1.3.0 wait up to 10 seconds and answer 503 when
+the call fails. Build 1.4.0 waits only for its timeout and then answers 200
+with the status "fallback". With the mode off, 1.4.0 is 1.0.0.
 """
 
 from __future__ import annotations
@@ -63,6 +69,8 @@ class Build:
 
     `slow_every`: every n-th request takes `slow_ms` instead (0: never).
     `leak_every`: one millisecond more for every n requests (0: no leak).
+    `fallback`: the build waits for the downstream only for the timeout of
+    the setting, and answers the fallback when the call fails.
     """
 
     id: str
@@ -70,6 +78,7 @@ class Build:
     slow_every: int = 0
     slow_ms: float = 0
     leak_every: int = 0
+    fallback: bool = False
 
     def service_ms(self, number: int) -> float:
         """The service time of the request with this number (the first is 1)."""
@@ -88,6 +97,7 @@ BUILDS = {
         Build("1.1.1", base_ms=20, slow_every=50, slow_ms=400),
         Build("1.2.0", base_ms=15),
         Build("1.3.0", base_ms=20, leak_every=2000),
+        Build("1.4.0", base_ms=20, fallback=True),
     )
 }
 
@@ -402,15 +412,22 @@ class Shop:
 
     def _timeout_ms(self, downstream: Downstream) -> int:
         """How long the running build waits for the downstream."""
+        if self.settings.build.fallback:
+            return downstream.timeout_ms
         return PATIENT_TIMEOUT_MS
 
     def _answer(self, answer: dict[str, Any], call: Call) -> tuple[int, dict[str, Any]]:
-        """The answer of a checkout that called the downstream."""
+        """The answer of a checkout that called the downstream: as it was when
+        the call went well, else the fallback of the build, else a 503."""
+        fallback = call.outcome != "ok" and self.settings.build.fallback
         with self._lock:
             self._outcomes[call.outcome] += 1
+            self._fallbacks += fallback
         answer["downstream"] = asdict(call)
         if call.outcome == "ok":
             return 200, answer
+        if fallback:
+            return 200, {**answer, "status": "fallback"}
         return 503, {
             **answer,
             "status": "downstream_failed",

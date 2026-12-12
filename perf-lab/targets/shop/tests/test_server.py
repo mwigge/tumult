@@ -14,7 +14,7 @@ import pytest
 
 import server as server_module
 from server import Handler, ShopServer, read_token, restart_command
-from shop import Settings, Shop
+from shop import BUILDS, Downstream, Settings, Shop
 
 TOKEN = "a-secure-test-token"
 AUTH = {"Authorization": "Bearer " + TOKEN}
@@ -177,6 +177,32 @@ def test_checkout_answers_503_at_once_when_the_queue_is_full(shop_server):
 def test_a_query_string_does_not_change_the_route(shop_server):
     (answer,) = exchange(shop_server, request("GET", "/checkout?user=7"))
     assert answer.status == 200
+
+
+@pytest.mark.parametrize(
+    "build,status,word",
+    [("1.0.0", 503, "downstream_failed"), ("1.4.0", 200, "fallback")],
+)
+def test_a_slow_downstream_shows_in_the_checkout_and_in_health(
+    clock, build, status, word
+):
+    def slow(_downstream: Downstream, timeout_s: float) -> int:
+        clock.sleep(timeout_s)
+        raise TimeoutError("timed out")
+
+    downstream = Downstream("http://payments:5000/pay", "payments", 5000, "/pay", 300)
+    settings = Settings(BUILDS[build], downstream=downstream)
+    shop = Shop(settings, clock=clock, sleep=clock.sleep, call=slow)
+    server = ShopServer(("127.0.0.1", 0), shop, TOKEN, bind=False)
+    with server:
+        checkout, health = exchange(
+            server, request("GET", "/checkout"), request("GET", "/health")
+        )
+    assert (checkout.status, checkout.body["status"]) == (status, word)
+    assert "connection" not in checkout.headers
+    assert checkout.body["downstream"]["outcome"] == "timeout"
+    assert health.body["downstream"]["timed_out"] == 1
+    assert health.body["downstream"]["url"] == "http://payments:5000/pay"
 
 
 @pytest.mark.parametrize(
