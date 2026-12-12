@@ -1,7 +1,9 @@
 """The labs shell of the demo stack: its home page, and the chaos lab at /chaos/."""
 
+import importlib.util
 import json
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -11,6 +13,15 @@ from labkit.shell import WEB_DIR
 
 CHAOS = Path(__file__).resolve().parents[3] / "chaos-lab"
 FAKE_TUMULT = '#!{python}\nimport sys\nprint("tumult 3.1.1")\n'
+# A Tumult whose run lasts until the lab stops it.
+SLOW_TUMULT = (
+    "#!{python}\nimport sys, time\n"
+    "if sys.argv[1:] == ['--version']:\n"
+    "    print('tumult 3.1.1')\n"
+    "    raise SystemExit(0)\n"
+    "time.sleep(60)\n"
+)
+TOKEN = "private-integration-control-token"
 
 
 @pytest.fixture
@@ -63,3 +74,44 @@ def test_the_chaos_lab_runs_tumult_of_the_image_and_keeps_its_runs_apart(
 
 def test_the_image_answers_its_health_check(shell):
     assert shell.get("/api/health").json() == {"status": "ok"}
+
+
+@pytest.fixture
+def target():
+    """The teaching API of the chaos lab, the one chaos-target runs."""
+    spec = importlib.util.spec_from_file_location(
+        "chaos_target", CHAOS / "targets" / "api" / "app.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    server = module.make_server("127.0.0.1", 0, TOKEN)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{server.server_port}"
+    server.shutdown()
+    server.server_close()
+
+
+def test_a_run_of_the_chaos_lab_holds_the_one_run_of_the_shell(
+    tmp_path, monkeypatch, target
+):
+    binary = tmp_path / "tumult"
+    binary.write_text(SLOW_TUMULT.format(python=sys.executable))
+    binary.chmod(0o700)
+    monkeypatch.setenv("LAB_CONTROL_TOKEN", TOKEN)
+    monkeypatch.delenv("LAB_CONTROL_TOKEN_FILE", raising=False)
+    monkeypatch.setenv("LAB_TARGET_URL", target)
+    monkeypatch.setenv("LAB_DATA_DIR", str(tmp_path / "data" / "chaos"))
+    monkeypatch.setenv("TUMULT_BIN", str(binary))
+    from labs_app import app
+
+    with TestClient(app, base_url="http://localhost:8088") as client:
+        assert client.get("/chaos/api/status").json()["target"] == {"healthy": True}
+        run = client.post(
+            "/chaos/api/runs", json={"scenario_id": "latency", "armed": True}
+        )
+        assert run.status_code == 202
+        assert client.get("/api/labs").json()["running"] == "chaos lab"
+        stopped = client.post(f"/chaos/api/runs/{run.json()['id']}/stop", json={})
+        assert stopped.json()["status"] == "stopped"
+        assert client.get("/api/labs").json()["running"] is None
