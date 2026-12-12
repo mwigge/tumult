@@ -26,8 +26,11 @@ RUN apk add --no-cache python3 \
     && sed -i -e 's/^postgres:x:70:70:/postgres:x:10001:10001:/' /etc/passwd \
     && sed -i -e 's/^postgres:x:70:/postgres:x:10001:/' /etc/group \
     && test "$(id -u postgres):$(id -g postgres)" = "10001:10001" \
-    && chown 10001:10001 /var/lib/postgresql /var/run/postgresql
+    && chown 10001:10001 /var/lib/postgresql /var/run/postgresql \
+    && install -d -m 0755 /etc/postgresql /opt/lab
 
+# BuildKit gives a folder that COPY makes the mode of --chmod, so a 0444 file
+# would land in a folder nobody may enter. The folders exist before the COPY.
 COPY --chmod=0444 lab-hba.conf /etc/postgresql/lab-hba.conf
 COPY --chmod=0555 initdb/ /docker-entrypoint-initdb.d/
 COPY --chmod=0444 pgctl.py /opt/lab/pgctl.py
