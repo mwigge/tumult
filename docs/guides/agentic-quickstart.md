@@ -16,14 +16,24 @@ agent against contracts, and gives a score. Everything on this page runs on
 your machine, with no model, network or secret.
 
 ```mermaid
-flowchart LR
-    accTitle: How an agentic scenario runs
-    accDescr: A scenario pack injects a fault into a fake agent or a replay, checks the contracts, and writes a score and a journal.
-    pack[Scenario pack] --> fault[Inject the fault]
-    fault --> agent[Fake agent or replay]
-    agent --> contract[Check the contracts]
-    contract --> score[Score, journal, lake rows]
+flowchart TD
+    accTitle: How an agentic run flows
+    accDescr: A person runs tumult agentic smoke, run, replay or trajectory, or an AI agent calls tumult_agentic_smoke or tumult_agentic_run_experiment over MCP with the viewer role. The agentic engine injects the faults of a scenario pack into a built-in fake or a replay, then checks the contracts. Smoke, run and replay write a journal file and the agentic rows of the lake. Trajectory writes a journal file only. The MCP tools return a report only. tumult agentic proxy sits between an agent and its model and puts faults into that traffic, with an optional journal of one line per request. tumult agentic run-live starts Claude Code with the proxy as its base URL and prints the contracts, with no journal and no lake rows.
+    person["A person"] --> cli["tumult agentic smoke,<br/>run, replay, trajectory"]
+    agent["AI agent over MCP,<br/>viewer role"] --> mcp["tumult_agentic_smoke<br/>tumult_agentic_run_experiment"]
+    cli --> engine["Agentic engine: faults into<br/>a built-in fake or a replay,<br/>then the contracts"]
+    mcp --> engine
+    engine -->|"smoke, run, replay"| both["Journal file, and lake rows:<br/>agentic_runs and three more"]
+    engine -->|"trajectory"| jonly["Journal file only"]
+    engine -->|"MCP tools"| report["A report only"]
+    person --> proxy["tumult agentic proxy:<br/>faults between an agent<br/>and its model"]
+    person --> live["tumult agentic run-live:<br/>Claude Code with the proxy<br/>as its base URL"]
+    live -->|"model traffic"| proxy
+    live --> contracts["Prints the contracts.<br/>No journal, no lake rows"]
+    proxy --> jsonl["Optional journal,<br/>one line per request.<br/>No lake rows"]
 ```
+
+Every way to start a run is in [How a run starts](how-a-run-starts.md).
 
 ## Run the smoke test
 
@@ -98,7 +108,7 @@ small replay to copy.
 - Rows in the lake tables `agentic_runs`, `agentic_contract_outcomes`,
   `agentic_fault_applications` and `agentic_replay_outcomes`. A second run
   with the same id prints `analytics_ingested: false`: that is duplicate
-  protection, not a failure.
+  protection, not a failure. `trajectory` writes the journal only.
 
 The MCP server runs the same checks as `tumult_agentic_smoke` and
 `tumult_agentic_run_experiment`. `tumult_agentic_list_scenarios` gives the

@@ -8,7 +8,7 @@
     "locale": "en",
     "repository": {
       "url": "https://github.com/mwigge/tumult",
-      "revision": "4095343957d6793dd094d892ba36a0f96f0590fb"
+      "revision": "b0a1fe8fc957f7b023506bb4d5bdd9f795c8f9f4"
     },
     "legend": {
       "entries": {
@@ -92,13 +92,13 @@
       "sources": [
         {
           "path": "tumult-api/src/lib.rs",
-          "line": 493,
-          "end_line": 511
+          "line": 575,
+          "end_line": 593
         },
         {
           "path": "tumult-api/src/handlers/risks.rs",
-          "line": 467,
-          "end_line": 477
+          "line": 480,
+          "end_line": 490
         }
       ]
     },
@@ -124,8 +124,8 @@
         },
         {
           "path": "tumult-ingest/src/http.rs",
-          "line": 96,
-          "end_line": 107
+          "line": 110,
+          "end_line": 121
         }
       ]
     },
@@ -150,8 +150,8 @@
         },
         {
           "path": "tumult-api/src/score.rs",
-          "line": 428,
-          "end_line": 480
+          "line": 469,
+          "end_line": 521
         }
       ]
     },
@@ -192,13 +192,13 @@
       "sources": [
         {
           "path": "tumult-cli/src/commands/run.rs",
-          "line": 340,
-          "end_line": 380
+          "line": 482,
+          "end_line": 540
         },
         {
           "path": "tumult-cli/src/commands/topology.rs",
-          "line": 68,
-          "end_line": 84
+          "line": 79,
+          "end_line": 95
         }
       ]
     },
@@ -206,7 +206,7 @@
       "id": "api",
       "type": "backend",
       "label": "Write API",
-      "sublabel": "journals, records, risks, org",
+      "sublabel": "journals, records, org, topology",
       "tag": "batch",
       "pos": [
         290,
@@ -219,18 +219,18 @@
       "sources": [
         {
           "path": "tumult-api/src/import.rs",
-          "line": 33,
-          "end_line": 81
+          "line": 36,
+          "end_line": 84
         },
         {
           "path": "tumult-api/src/handlers/org.rs",
           "line": 41,
-          "end_line": 89
+          "end_line": 91
         },
         {
-          "path": "tumult-api/src/handlers/risks.rs",
-          "line": 616,
-          "end_line": 672
+          "path": "tumult-api/src/handlers/topology.rs",
+          "line": 296,
+          "end_line": 349
         }
       ]
     },
@@ -251,8 +251,8 @@
       "sources": [
         {
           "path": "tumult-api/src/handlers/starmap.rs",
-          "line": 930,
-          "end_line": 980
+          "line": 1479,
+          "end_line": 1549
         },
         {
           "path": "tumult-api/src/handlers/starmap_cache.rs",
@@ -265,7 +265,7 @@
       "id": "lake",
       "type": "database",
       "label": "DuckDB lake",
-      "sublabel": "spans, runs, records, register, graph",
+      "sublabel": "spans, entities, runs, register, graph",
       "pos": [
         530,
         560
@@ -277,8 +277,8 @@
       "sources": [
         {
           "path": "tumult-lake/src/duckdb_store/mod.rs",
-          "line": 147,
-          "end_line": 177
+          "line": 149,
+          "end_line": 179
         }
       ]
     },
@@ -298,8 +298,8 @@
       "sources": [
         {
           "path": "web/src/routes/starmap/+page.svelte",
-          "line": 89,
-          "end_line": 111
+          "line": 160,
+          "end_line": 179
         }
       ]
     }

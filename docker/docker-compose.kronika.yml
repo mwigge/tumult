@@ -138,11 +138,22 @@ services:
       # tumultd service) for the CLI's journal import and the manual-evidence
       # curls below.
       TUMULT_DAEMON_TOKEN: ${KRONIKA_BOOTSTRAP_TOKEN:?required}
+      # The SLO seed below sends the request history of its service to the
+      # OTLP/HTTP endpoint with curl, so it needs the token by itself.
+      KRONIKA_INGEST_TOKEN: ${KRONIKA_INGEST_TOKEN:?required}
     volumes:
       - ../demo/kronika/experiments:/experiments:ro
+      # The declared topology of the demos, which the seed sends to the
+      # daemon so the Star Map shows each tested system with its
+      # dependencies.
+      - ../demo/kronika/topology.toml:/topology.toml:ro
       # The GameDay seed below writes the demo's reviewed execution bindings
       # next to the store (/data/lake.execution-bindings.json).
       - ../demo/kronika/gamedays:/gamedays:ro
+      # The demo incident the seed imports through /api/incidents/import.
+      - ../demo/kronika/incidents:/incidents:ro
+      # The demo SLOs and the script that sends the requests they count.
+      - ../demo/kronika/slos:/slos:ro
       - tumult-kronika-data:/data
     command:
       - sh
@@ -185,6 +196,15 @@ services:
         API=http://tumultd:4318/api
         AUTH="Authorization: Bearer $$TUMULT_DAEMON_TOKEN"
         CT='content-type: application/json'
+        # The declared topology: every system the demo experiments test, as
+        # a service with its dependencies (demo/kronika/topology.toml). The
+        # daemon replaces the whole declared topology, so a second seed
+        # changes nothing.
+        if curl -sf -X POST "$$API/topology" -H "$$AUTH" -H 'content-type: application/toml' --data-binary @/topology.toml > /dev/null; then
+          echo "=== seed: declared topology loaded"
+        else
+          echo "=== seed: declared topology NOT loaded: the Star Map shows no dependencies"
+        fi
         BOB_PW="demo-bob-one-time-pw"
         BOB_PW2="demo-bob-permanent-pw"
         curl -sf -X POST "$$API/users" -H "$$AUTH" -H "$$CT" -d "{\"username\":\"bob\",\"password\":\"$$BOB_PW\",\"role\":\"approver\"}" > /dev/null || true
@@ -212,11 +232,19 @@ services:
         echo "=== seed: submitted manual tabletop $$SID (awaiting verification)"
         curl -sf -X POST "$$API/manual/experiments" -H "$$AUTH" -H "$$CT" -d "{\"experiment_name\":\"dns failover drill\",\"exercise_type\":\"drill\",\"executed_at_ns\":$$EXEC_NS,\"hypothesis\":\"Secondary DNS takes over transparently\",\"method\":\"Draft record — drill planned, not yet executed\",\"outcome_status\":\"inconclusive\",\"attestation\":\"I attest this record reflects the exercise as executed.\"}" > /dev/null
         echo "=== seed: draft manual drill (stays draft)"
+        # Incidents: one made-up major incident of the demo entity, linked
+        # to the api-worker freeze test that ran above, so it shows as
+        # closed. See the header of the script.
+        sh /incidents/seed-incidents.sh "$$API" "$$AUTH" || exit 1
         # GameDay: register the platform campaign, bind its four reviewed
         # experiments to env dev (unbound executions are T3, which the
         # approval queue cannot release), then run one campaign that admin
         # launches and bob approves step by step. See the script header.
         sh /gamedays/seed-gameday.sh "$$API" "$$AUTH" "$$BOB_AUTH"
+        # SLOs: 14 days of made-up requests of api-worker and three SLOs on
+        # them. admin saves them and bob activates two; the third stays a
+        # draft. See the header of the script.
+        sh /slos/seed-slos.sh "$$API" "$$AUTH" "$$BOB_AUTH"
     depends_on:
       tumultd:
         condition: service_healthy

@@ -2,12 +2,12 @@
 //! the full framework and a small investment firm under the simplified
 //! one. Test fixtures only.
 
-use tumult_core::compliance::EntityProfile;
+use tumult_core::compliance::{EntityProfile, IncidentFact};
 
 use super::coverage::Matrix;
 use super::model::{
     day_of, end_of_day, parse_day, Evidence, Facts, Function, Incident, IncidentFeed, Inputs,
-    Outcome, PlannedTest, Service, Slo, SloCriticality, SloFeed, Tier, DAY_NS,
+    Obligation, Outcome, PlannedTest, Service, Slo, SloCriticality, SloFeed, Tier, DAY_NS,
 };
 use super::params::HouseParams;
 use super::status;
@@ -224,40 +224,51 @@ fn bank_slos() -> Vec<Slo> {
             function: Some((*function).to_string()),
             service: None,
             criticality: SloCriticality::Blocking,
-            met: true,
-            remaining: if matches!(*function, "cif-0001" | "cif-0011") {
+            alerting: true,
+            met: Some(true),
+            remaining: Some(if matches!(*function, "cif-0001" | "cif-0011") {
                 0.2
             } else {
                 0.6
-            },
+            }),
         })
         .collect()
 }
 
-const INCIDENT_ROWS: [&str; 6] = [
-    "dora.art11.8",
-    "dora.art13.3",
-    "dora.art18.1",
-    "dora.art19.4.a",
-    "dora.art19.4.b",
-    "dora.art19.4.c",
-];
-
+/// Four entity-wide incidents whose reports show every fact an hour after
+/// the incident, each report before its deadline of a day. Each links the
+/// test of its failure mode:
+///
+/// - 110 and 100 days ago, a finding of the bank: it failed 120 days ago,
+///   before the incident, and passed 90 days ago. Closed, tested before.
+/// - 70 days ago, the DR run of 30 days ago. Closed, not tested before.
+/// - 20 days ago, a drill that never ran. Open, not tested before.
 fn bank_incidents() -> Vec<Incident> {
     [
-        (150, true, true),
-        (100, true, true),
-        (70, true, false),
-        (20, false, false),
+        (110, "cif-0001-finding"),
+        (100, "cif-0002-finding"),
+        (70, "cif-0012-dr-latest"),
+        (20, "payments-failover-drill"),
     ]
     .into_iter()
-    .map(|(days_ago, closed, previously_tested)| Incident {
-        id: format!("inc-{days_ago}"),
-        functions: Vec::new(),
-        at_ns: ago(days_ago),
-        satisfied: INCIDENT_ROWS.iter().map(|id| (*id).to_string()).collect(),
-        closed,
-        previously_tested,
+    .map(|(days_ago, test)| {
+        let at_ns = ago(days_ago);
+        Incident {
+            id: format!("inc-{days_ago}"),
+            functions: Vec::new(),
+            at_ns,
+            ended_ns: at_ns,
+            tests: vec![test.to_string()],
+            obligations: IncidentFact::ALL
+                .into_iter()
+                .map(|fact| Obligation {
+                    fact,
+                    due_ns: Some(at_ns + DAY_NS),
+                    met_ns: Some(at_ns + DAY_NS / 24),
+                    times_given: true,
+                })
+                .collect(),
+        }
     })
     .collect()
 }

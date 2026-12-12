@@ -426,6 +426,8 @@ async fn each_target_has_its_state_its_last_test_and_when_the_next_one_is_due() 
             "rpo_measured_s": null,
             "recovered": true,
             "rto_at_least_s": null,
+            "cause": "interval",
+            "retest": null,
         })
     );
     assert_eq!(
@@ -450,6 +452,8 @@ async fn each_target_has_its_state_its_last_test_and_when_the_next_one_is_due() 
             "rpo_measured_s": 10.0,
             "recovered": true,
             "rto_at_least_s": null,
+            "cause": "interval",
+            "retest": null,
         })
     );
     let billing = target_of(&view, "billing");
@@ -489,6 +493,8 @@ async fn each_target_has_its_state_its_last_test_and_when_the_next_one_is_due() 
             "rpo_measured_s": null,
             "recovered": false,
             "rto_at_least_s": 30.1,
+            "cause": "interval",
+            "retest": null,
         }),
         "a run that did not recover keeps no measured RTO, and says the least it was"
     );
@@ -509,6 +515,8 @@ async fn each_target_has_its_state_its_last_test_and_when_the_next_one_is_due() 
             "rpo_measured_s": null,
             "recovered": null,
             "rto_at_least_s": null,
+            "cause": "interval",
+            "retest": null,
         }),
         "with no last test the targets are those of the plan"
     );

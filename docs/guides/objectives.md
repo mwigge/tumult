@@ -40,6 +40,7 @@ nfr[2]:
 | `operator` | `lte`, `gte` or `eq`, against `threshold` |
 | `threshold` | A number |
 | `criticality` | `blocking`, `major` (default) or `minor` |
+| `slo` | Optional. The id of an [SLO](slis-and-slos.md#use-an-slo-in-a-run). The journal then says what the run cost it |
 | `window_s`, `description` | Notes. The run checks the whole phase that made the metric |
 
 ## Verdicts

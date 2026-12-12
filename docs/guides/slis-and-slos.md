@@ -73,6 +73,69 @@ In OpenTelemetry, one request is one entry span of the service (span kind
 For storage, test durability with a DR run that measures the data lost, see
 [Measure the RPO](objectives.md#measure-the-rpo).
 
+## Let Tumult propose SLIs
+
+Do you not know where to start? Let Tumult read the telemetry it already
+holds. For the busiest operations of each service, it proposes an
+availability SLI and a latency SLI, each as an SLO with a target the service
+meets today. A proposal is a draft: review it before you save it. Tumult
+stores nothing.
+
+```mermaid
+flowchart LR
+    accTitle: How Tumult proposes SLIs
+    accDescr: Tumult reads the entry spans or the request histogram of each service. It leaves out health checks and keeps the busiest operations. For each one it proposes an availability SLI and a latency SLI with a target the service meets today. A person reviews each proposal before saving it as an SLO.
+    telemetry[Entry spans or request histogram] --> operations[Busiest operations, no health checks]
+    operations --> slis[Availability and latency SLIs]
+    slis --> target[A target met today]
+    target --> review[A person reviews and saves]
+```
+
+Ask from the command line, or call `GET /api/slo/suggest` (a viewer may):
+
+```sh
+tumult slo suggest --service demo-app --range 7d
+```
+
+```text
+Proposed SLIs from the telemetry of the last 7d. Each is an SLO to review before you save it.
+
+demo-app in demo
+  /orders availability: target 99.5 %, from 9962 good of 10000 events in 7 days
+    SLO id: demo-app-demo-orders-availability
+    Good: entry spans of service "demo-app" in environment "demo" with operation "/orders" whose status is not Error and whose HTTP status, when set, is below 500
+    Valid: entry spans of service "demo-app" in environment "demo" with operation "/orders"
+  /orders latency at most 250 ms: target 94 %, from 9530 good of 10000 events in 7 days
+    SLO id: demo-app-demo-orders-latency
+    Good: entry spans of service "demo-app" in environment "demo" with operation "/orders" that took at most 250 ms
+    Valid: entry spans of service "demo-app" in environment "demo" with operation "/orders"
+```
+
+With `--json`, each proposal also has its SLO in the `slo` field, in the
+shape of the SLO file. The rules:
+
+| Step | Rule |
+|---|---|
+| Events | The entry spans of each service: spans of kind `server` or `consumer`. On a day when a service sent neither, its root spans count instead, but not the root of a Tumult run. A service that sends the histogram `http.server.request.duration` with an `http.route` is read from the histogram instead |
+| Operations | The `http.route` of a span or point, else the span name. Each service and environment is proposed apart |
+| Health checks | Left out: an operation with the word `health`, `healthz`, `healthcheck`, `livez`, `readyz`, `liveness`, `readiness` or `ping` in it, in any case |
+| Busiest | The operations with the most events, until they carry 90 % of the events of the service |
+| Availability | Good: the span status is not an error, and the HTTP status, when set, is below 500. A 404 is the fault of the client, so it is good |
+| Latency | Good: the request took at most a threshold. The threshold is the 95th percentile rounded up to 100, 200, 250, 300 or 500 ms, 1, 2, 2.5, 3 or 5 s, and so on up to 50 s. For a histogram it is the bound of a bucket. Above 50 s, or above the last bucket, there is no latency SLI |
+| Target | The SLI of each UTC day. Take the day at the 10th percentile and round it down to 99.9 %, 99.5 % or 99 %, else to a whole percent. Below 1 % there is no SLI |
+| Window | 28 days, with no alert yet. Add the alerts when you review it |
+| Notes | `few_days` when the events cover fewer than 7 days, `few_events` when there are fewer than 1,000. Check the target again later |
+
+The events of a proposal are counted the way the daemon counts the days of
+a saved SLO, so the numbers do not change when you save it. Spans and
+histogram points that name an environment are proposed in that
+environment. A caller with environment scopes gets the proposals of its own
+environments only.
+
+Tumult keeps the `service.name` of a metric point from version 3.0.10 on.
+Points stored before name no service, so the proposer reads the spans of
+that time.
+
 ## Pick a target and a window
 
 - Use a rolling window of 28 days. Four whole weeks hold each weekday four
@@ -120,8 +183,219 @@ pages in about 1 minute. When 2 % of the requests fail, it burns at 20 and
 pages after about 43 minutes.
 
 Burn-rate alerts are the alert thresholds of DORA Art. 10(2) and the early
-warning indicators of Art. 17(3)(a). The [DORA score](dora-score.md) has a
-row for each.
+warning indicators of Art. 17(3)(a). The [DORA score](dora-score.md#slo-rows-and-pillar-s)
+has a row for each, and its pillar S reads how each active SLO met its
+target.
+
+## How Tumult counts the events of a day
+
+The daemon counts the events of each SLO one UTC day at a time and keeps
+each day in the lake. A window adds up its days, so it does not depend on
+how long the lake keeps the spans.
+
+```mermaid
+flowchart LR
+    accTitle: How a day of an SLO is counted
+    accDescr: The daemon reads the spans or the histogram of the service for each UTC day of the window on a read-only connection. It counts the valid events and the good ones, and the writer stores a day the lake does not hold, or a day that now has more valid events. The window of the SLO adds up its days, and the evaluation gives the attainment, the budget left and the burn rates.
+    telemetry[Spans or histogram of the service] --> count[Count one UTC day]
+    count --> day[(One row a day in slo_daily)]
+    day --> window[The window adds up its days]
+    window --> result[Attainment, budget left, burn rates]
+```
+
+| What | How |
+|---|---|
+| Valid events from spans | The entry spans of the service: spans of kind `server` or `consumer`. On a day when the service sent neither, its root spans count instead |
+| Valid events from a histogram | The requests each point of the histogram counts, for the `service.name` of the SLO. A point is read on its own, not as a running total |
+| Operation | The `http.route` of the span or point, else the span name. With `operations` in the file, only those count |
+| Environment | With `environment` in the file, only the events of that environment count |
+| Good, availability | The span status is not an error, and the HTTP status code, when there is one, is below `http_status_below` |
+| Good, latency | The span took at most `threshold_ms`. For a histogram, the requests of each bucket whose upper bound is at most the threshold. The bounds are in seconds, as OpenTelemetry measures durations |
+| When | At start, 10 minutes after each UTC midnight, so late spans are in, and once an hour. Each pass counts every day of the window. A save or a decision in Krönika that adds a version counts its window at once |
+| Which SLOs | The newest version of each SLO, a draft or active. A retired SLO is no longer counted |
+
+The lake keeps one row a day for each version of an SLO. A day without
+events is kept as 0 of 0. A new version counts its window again from the
+spans still in the lake.
+
+Telemetry can come late: a collector sends a backlog, you import old
+spans, or you save an SLO before its service sends telemetry. Each pass
+counts the days of the window again. A day that now has more valid events
+than the lake holds takes the new count, within the hour. A count with the
+same or fewer valid events changes nothing, so a day keeps its events when
+its spans are gone. You never need to recount by hand.
+
+## How attainment and burn are computed
+
+Over the valid events of a window:
+
+| Number | Sum | Example: 995 good of 1,000, target 99 % |
+|---|---|---|
+| Attainment | good / valid | 99.5 % |
+| Error budget | (1 - target) x valid: the bad events the target allows | 10 bad events |
+| Budget left | 1 - bad / error budget, from 100 % down to 0 % | 5 bad of 10: 50 % |
+| Burn rate | (bad / valid) / (1 - target) | 0.5 |
+
+- The SLO window is the last `window_days` days. When the data is shorter
+  than the window, the sums use the days there are.
+- A budget that is spent more than once shows 0 % left, never less.
+- A window with no valid event has no attainment and no budget. It is never
+  a met SLO.
+- An alert fires when the burn rate of its long window and that of its
+  short window are both at or above its `burn_rate`. A window with no event
+  burns nothing.
+- Days cannot tell a window shorter than a day. On the daily counts of the
+  lake, an alert with a short window of 6 h cannot be read. On the samples
+  of a run, every window can.
+
+## Define and follow SLOs in Krönika
+
+Krönika has a page for the SLOs of the lake. An operator defines an SLO,
+an approver activates it, and everyone follows it.
+
+![The SLOs page: each SLO with its attainment, error budget left and burn rate](../images/3.0/screenshots/slos.png)
+
+The demo of `make ui` has three SLOs of the service `api-worker` to look
+at, on 14 days of made-up requests with one bad day:
+
+| SLO | Status | What it shows |
+|---|---|---|
+| Jobs are accepted | active | Met, with about a quarter of the error budget left |
+| Jobs are accepted within 300 ms | active | Met, but the bad day spent nearly all of the budget |
+| The status of a job answers | draft | Its target is stricter than the service meets. Sign in as `bob` to activate or retire it |
+
+### Define an SLO
+
+Open **SLOs** in the sidebar and choose **New SLO**. The page walks the
+method of this guide in five steps:
+
+1. **Start from.** Pick a proposal of the telemetry, as in
+   [Let Tumult propose SLIs](#let-tumult-propose-slis), or a blank SLO.
+2. **SLI.** The service, the environment, the kind (availability or
+   latency), where the events come from, the operations and what makes an
+   event good.
+3. **Target and window.** The page shows the error budget as a time, so
+   you see what a target costs.
+4. **Alerts and DORA.** The criticality, the function the service supports,
+   the user journey, and the two alerts this guide teaches: a page and a
+   ticket.
+5. **Name and review.** Give the SLO an id and a name, then **Check the
+   SLO**. The page shows the file, or the rule the SLO breaks. When the
+   lake keeps an SLO of the same id, the check says so: a save adds a new
+   draft version of it. **Save as draft** saves the file as it stands at
+   the check.
+
+![The new SLO page, with a proposal picked and the file checked](../images/3.0/screenshots/slos-new.png)
+
+To change a saved SLO, choose **Edit** on its page. The flow opens with
+the fields of the SLO, and a save adds a new draft version. To use a
+retired SLO again, choose **Bring back as draft** on its page.
+
+### The SLO file
+
+The flow writes this file, and `POST /api/slos` takes the same keys as
+JSON:
+
+```yaml
+id: orders-availability     # lower-case groups joined by '-', at most 63 characters
+name: Orders answer
+service: demo-app           # the service.name of the telemetry
+environment: demo           # optional: else every environment
+function: cif-0042          # optional: the ict.entity.id of the function it serves
+journey: place an order     # optional
+sli:
+  kind: availability        # availability or latency
+  source: spans             # spans or metric
+  metric: http.server.request.duration  # with source: metric only
+  operations: [/orders]     # the http.route, else the span name; none means every entry operation
+  good:
+    http_status_below: 500  # availability; latency takes threshold_ms
+objective:
+  target: 0.995             # above 0 and below 1
+  window_days: 28           # 1 to 90
+criticality: major          # blocking, major or minor
+alerting:
+  - name: page
+    long: 1h
+    short: 5m
+    burn_rate: 14.4         # at most 1 / (1 - target)
+```
+
+An operation is the `http.route` of a span, such as `/orders`, and not
+the method with it. A span without a route counts by its name, such as
+`GET /orders`. So `GET` and `POST` of one route share one operation, and an
+SLO of that route counts both. The proposals of the New SLO page show the
+operations of the telemetry as Tumult reads them. When the operations of
+an SLO match no event of its window, its page says so.
+
+### Export and import OpenSLO
+
+[OpenSLO](https://github.com/OpenSLO/OpenSLO) is a file format for SLOs.
+`tumult slo export` writes an SLO file as one OpenSLO v1 document, and
+`tumult slo import` reads one back as an SLO file:
+
+```bash
+tumult slo export orders.slo.yaml --openslo --out orders.openslo.yaml
+tumult slo import orders.openslo.yaml --openslo --out orders.slo.yaml
+```
+
+The document has a `ratioMetric` indicator of type `Tumult`. The parts
+OpenSLO has no field for (environment, function, journey, criticality and
+alerts) are annotations under `tumult.rs/`. An import reads that subset
+and nothing more: it refuses any other part, and names it. Neither command
+opens the lake or asks the daemon.
+
+### Activate an SLO
+
+A saved SLO is a draft. An approver activates it, so it counts for DORA.
+Every step that changes the SLO or its status is a new version, and the
+lake keeps them all.
+
+| Request | From a draft | From an active SLO | From a retired SLO |
+|---|---|---|---|
+| Save the same SLO | no change | no change | a new draft |
+| Save a changed SLO | a new draft | a new draft | a new draft |
+| Activate | active | no change | refused: save it again first |
+| Retire | retired | retired | no change |
+
+- The person who saved a draft may not activate it. Another approver does.
+  While the daemon has no user, one open identity saves and activates.
+- A change to an active SLO is a draft until an approver activates it
+  again. Until then the SLO does not count for DORA.
+- A step that changes nothing adds no version, so a retry is safe.
+
+The newest version is the SLO. What each part of Tumult reads:
+
+| Part | Draft | Active | Retired |
+|---|---|---|---|
+| The day job counts its days | yes | yes | no |
+| A run the daemon starts may name it | yes | yes | no |
+| The [DORA score](dora-score.md) counts it | no | yes | no |
+| The Star Map shows it | yes | yes | no |
+
+### Follow an SLO
+
+The window of an SLO is its `window_days` days up to the last complete UTC
+day. The list shows, for each SLO, its status, its target, the attainment
+over the window, the error budget left and the burn rate of the last day.
+The page of one SLO adds:
+
+- the error budget as a time, and the burn rate of the whole window;
+- the good and valid events of each day of the window;
+- its alerts. On daily counts an alert whose short window is under a day
+  cannot be read, and the page says so;
+- the file, and every version with who saved it and when;
+- a warning when the SLO names operations and no event of its window has
+  one of them, with the entry spans the service sent with other
+  operations.
+
+An approver activates or retires the SLO on its page. An operator edits
+it, or brings a retired SLO back as a draft.
+
+![The page of one SLO: its numbers, its days, its alerts and its versions](../images/3.0/screenshots/slo-detail.png)
+
+On the [Star Map](star-map.md), each SLO in use is a node that measures
+its service, and the service counts its SLOs.
 
 ## Use an SLO in a run
 
@@ -134,6 +408,113 @@ of the run:
 | Availability of 99.5 % | `during.error_rate`, `lte`, `0.005` |
 | Latency of 300 ms | `probe.<name>.p95_ms`, `lte`, `300`. Under load: `load.latency_p95_ms` |
 | Durability | `probe.<name>.lost_s`, `lte`, the RPO |
+
+### Name the SLO in an objective
+
+Give the objective the id of the SLO in `slo`, and give the run the SLO
+file with `--slo`:
+
+```toon
+nfr[1]:
+  - id: orders-up
+    kind: error_rate
+    metric: probe.orders.error_rate
+    operator: lte
+    threshold: 0.005
+    slo: orders-availability
+```
+
+```sh
+tumult run orders-down.toon --slo orders.slo.yaml
+```
+
+A run that names an SLO that no `--slo` file holds stops before its first
+step. It says which objective names which SLO. An SLO file that is not
+valid stops the run too. An SLO file that no objective names gets a
+notice, and the journal says nothing about it.
+
+### Which runs take an SLO
+
+Each way to run gets its SLOs in one place. Each checks every SLO its
+objectives name before the first step, or before the first experiment of a
+GameDay.
+
+| Run | Where its SLOs come from | An SLO it does not have |
+|---|---|---|
+| `tumult run` | `--slo <file>`, once for each SLO | Refused before the first step |
+| `tumult gameday run` | `--slo <file>`, for every experiment of the GameDay | Refused before the first experiment |
+| MCP `tumult_run_experiment` and `tumult_gameday_run` | `slo_paths`, a list of SLO files in the workspace | Refused before the first step or experiment |
+| A daemon run from Krönika, the API or a schedule, and a daemon GameDay | The SLOs the lake keeps, a draft or active | Refused by validate, by the dry run and by `POST /api/runs`, and when the run or the GameDay starts |
+| An MCP autopilot playbook | None | Refused before the first step |
+
+The daemon has its own words for a retired SLO: save it again as a draft to
+use it in a run. For an id the lake does not keep, save the SLO first.
+
+A run on your machine reads SLO files, not the lake: the daemon holds the
+lake while it runs. To use an SLO saved in Krönika, copy its file from the
+page of the SLO.
+
+### What the run cost the SLO
+
+The run reads its probe samples as the events of the SLO, the way
+`tumult slo check` does. It reads the samples of the probe the metric
+names (`probe.<name>.p95_ms` reads `<name>`). Without one, it reads the
+probes the SLO names, and without those every sample. The journal keeps a
+block `slo_impacts` with one entry for each SLO:
+
+| Field | What it says |
+|---|---|
+| `bad_events`, `valid_events` | The samples read, and how many of them were bad |
+| `burn_rate` | How fast the run spent the budget, compared with the speed the target allows |
+| `budget_burned` | The share of the budget of one window the run spent: the burn rate, times the time the samples cover, divided by the window. Above 100 % when the run alone spent more than a window allows |
+| `downtime_seen_s` | From the first bad sample to the first good one after the last bad one. It counts only when the share of bad samples in that time is above what the target allows, so a lone error is no outage |
+| `rts` | The outage read against RTS 2024/1772, see below |
+
+For example, a 10-minute run with 5 minutes of full outage burns a 99.9 %
+SLO at 500. Over a 28-day window that spends 12 % of the budget.
+
+The summary that `tumult run` prints has one line for each SLO, such as
+`SLO orders-availability: 6 of 7 events bad, budget burned 0.02 %`. The
+[report](cli-reference.md#tumult-report) of the run has a section
+"SLO budget", and the page of the run in Krönika has a panel of the same
+name. The lake keeps one row of `run_slo_impacts` for each SLO, and
+`nfr_verdicts.slo_id` names the SLO of each objective. A purge of the run
+removes them with it.
+
+## Check an SLO against a run
+
+`tumult slo check` judges the target of an SLO file on the probe samples of
+one run. It needs no daemon and opens no lake, so it works in a CI job or a
+lab.
+
+```sh
+tumult slo check orders.slo.yaml --journal run.journal.toon
+```
+
+```text
+SLO orders-availability: availability, target 90 % over 28 days
+Read 10 samples of the probes orders
+Attainment: 90 % (9 good of 10)
+Error budget left: 0 %
+Burn rate: 1
+Alert page: burn rate 1 over the last 1h and 0 over the last 5m, fires at 5: not firing
+Target met by this run: 90 % is at or above 90 %
+```
+
+- Each probe sample of the run is one event. An availability event is good
+  when the sample passed. A latency event is good when the sample took at
+  most `threshold_ms`.
+- A run has no routes, so the probe stands in for the operation. With
+  `operations` in the file, the samples of the probes with those names
+  count. Name other probes with `--probe`, once for each.
+- The windows end at the end of the run. A run is shorter than the SLO
+  window, so the result is what this run did, not the SLO over its window.
+
+| Exit code | When |
+|---|---|
+| `0` | The events of the run meet the target |
+| `1` | They miss the target, or a file cannot be read or is not valid |
+| `4` | The run has no sample of the probes the SLO reads |
 
 ## Read an outage against RTS 2024/1772
 
@@ -175,9 +556,9 @@ A run gives the times to add up:
 
 | Time | Where it comes from |
 |---|---|
-| Time to detect | When the page alert would fire at the error share of the run |
-| Time to act | The time your team needs to start the fix. Agree a number and write it down |
-| Time to recover | The recovery the run measured (`recovery.mttr_s`) |
+| Time to detect | When the first burn-rate alert of the SLO would fire at the error share of the outage: the burn rate of the alert, times its long window, divided by the burn rate of the outage |
+| Time to act | The time your team needs to start the fix. The reading takes 15 minutes and always shows it |
+| Time to recover | The downtime the run saw on the samples the SLO reads, from the outage seen to the recovery seen |
 
 When the sum passes 2 hours, say it like this: handled as fast as in this
 run, the fault would meet the duration and downtime criterion, which is 1
@@ -185,6 +566,37 @@ of the 2 criteria Art. 8(1)(b) needs. Never call a run a major incident.
 Whether a real incident is major also depends on the clients, data, costs
 and spread, and a run measures none of them. Client numbers come from the
 business: mark a guess as an estimate.
+
+### The RTS 2024/1772 preset
+
+A run that [names an SLO](#name-the-slo-in-an-objective) reads each outage
+it saw against the preset. The preset is data in Tumult: each limb of Art.
+9(3) with its paragraph, its limit and the services it holds for.
+
+| Limb | Met when the time is longer than | Holds for |
+|---|---|---|
+| Art. 9(3)(a), duration | 24 hours | Every service |
+| Art. 9(3)(b), service downtime | 2 hours | A service that supports critical or important functions: the target of the run has `criticality: critical` or `criticality: important` |
+
+For each limb the reading gives the time left to act: the limit, less the
+time to detect and the time to recover. The limb is met when the team
+needs longer than that. The criterion is met when one limb is met.
+
+For example, a run takes the orders database of a critical service down
+for 1 h 50 min. The page alert of a 99.9 % SLO would fire after 52 s. With
+15 minutes to act the outage lasts 2 h 6 min, so the downtime limb is met:
+the team had 9 min 8 s to act, not 15 minutes.
+
+The reading cannot always tell:
+
+- When no alert of the SLO would fire at the error share of the outage,
+  nothing detects it, so the run cannot tell how long it would last.
+- When the target of the run names no criticality, the downtime limb may
+  not hold. An outage shorter than both limits still meets neither.
+
+The report and the page of the run show the reading below the SLO budget,
+with the sentence above. The block `rts` of `slo_impacts` in the journal,
+and `rts_json` in the lake, keep it.
 
 ## Sources
 

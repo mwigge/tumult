@@ -1,0 +1,124 @@
+# Declared service topology of the demos, for the Star Map of the web UI.
+# The seed of docker/docker-compose.kronika.yml sends it to the daemon with
+# `POST /api/topology`, so every system a demo experiment tests is a service
+# on the map with its dependencies.
+#
+# Two demos report to this daemon, so the file holds both:
+#   - the systems of demo/kronika/experiments, which the seed runs;
+#   - the services of demo/topology/topology.toml, the stack of `make demo`,
+#     whose traces `make demo-check` sends here, with the two systems its
+#     experiments test next to them (demo-agent and demo-runner).
+# An import replaces the whole declared topology, so one file has to name
+# them all. scripts/test-demo-star-map-topology.py keeps it whole: every target
+# system of a demo experiment is a service here, and every service and
+# dependency of demo/topology/topology.toml is here unchanged.
+#
+# The dependencies of the first group are made up, like its systems: they
+# say what such a platform would look like. Those of the second group are
+# what the demo stack does.
+
+# ── The systems of the web UI demo (demo/kronika/experiments) ────────
+
+[[service]]
+name = "cdn-edge"
+depends_on = ["checkout"]
+tier = "edge"
+owner = "edge-team"
+
+[[service]]
+name = "checkout"
+depends_on = ["api-worker", "session-cache"]
+tier = "service"
+owner = "runtime-team"
+
+[[service]]
+name = "api-worker"
+depends_on = ["message-queue", "config-service", "session-cache", "order-archive", "service"]
+tier = "service"
+owner = "runtime-team"
+
+[[service]]
+name = "service"
+depends_on = ["config-service"]
+tier = "service"
+
+[[service]]
+name = "worker"
+depends_on = ["message-queue", "host"]
+tier = "service"
+owner = "runtime-team"
+
+[[service]]
+name = "batch-worker"
+depends_on = ["message-queue", "storage", "order-archive"]
+tier = "service"
+owner = "runtime-team"
+
+[[service]]
+name = "message-queue"
+depends_on = ["storage"]
+tier = "data"
+owner = "data-team"
+
+[[service]]
+name = "config-service"
+depends_on = ["storage"]
+tier = "data"
+owner = "data-team"
+
+[[service]]
+name = "session-cache"
+tier = "data"
+
+[[service]]
+name = "order-archive"
+depends_on = ["demo-postgres"]
+tier = "data"
+
+[[service]]
+name = "storage"
+depends_on = ["host"]
+tier = "infra"
+owner = "runtime-team"
+
+[[service]]
+name = "host"
+tier = "infra"
+owner = "runtime-team"
+
+# ── The stack of `make demo` (demo/topology/topology.toml) ───────────
+
+[[service]]
+name = "demo-traffic"
+depends_on = ["demo-app"]
+tier = "edge"
+owner = "demo"
+
+[[service]]
+name = "demo-app"
+depends_on = ["demo-postgres"]
+tier = "service"
+owner = "demo"
+
+[[service]]
+name = "demo-postgres"
+tier = "data"
+owner = "demo"
+
+[[service]]
+name = "demo-sshd"
+tier = "infra"
+owner = "demo"
+
+# ── What the other experiments of demo/experiments test ──────────────
+
+[[service]]
+name = "demo-agent"
+depends_on = ["demo-app"]
+tier = "service"
+owner = "demo"
+
+[[service]]
+name = "demo-runner"
+tier = "infra"
+owner = "demo"

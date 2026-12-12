@@ -49,7 +49,7 @@ pub(crate) async fn register(srv: &TestServer) {
 }
 
 /// An application span of `service` carrying the whole ICT spine.
-fn spine_span(service: &str, entity: &str, ts: i64) -> SpanRow {
+pub(crate) fn spine_span(service: &str, entity: &str, ts: i64) -> SpanRow {
     let pair = |k: &str, v: &str| (k.to_string(), v.to_string());
     SpanRow {
         ts_ns: ts,
@@ -72,7 +72,7 @@ fn spine_span(service: &str, entity: &str, ts: i64) -> SpanRow {
     }
 }
 
-async fn insert_spans(srv: &TestServer, spans: Vec<SpanRow>) {
+pub(crate) async fn insert_spans(srv: &TestServer, spans: Vec<SpanRow>) {
     exec_write(srv, move |w| {
         w.insert_spans(&spans).map_err(|e| e.to_string())
     })

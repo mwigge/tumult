@@ -44,7 +44,7 @@ image: /images/tumult-banner.png
     <a href="/blog/" class="btn-secondary-custom">Blog</a>
   </div>
   <p style="margin-top: 1rem; font-size: 0.95rem; color: var(--text-dim);">
-    Latest release: <a href="/releases/3.0.9.html" style="color: var(--copper);">3.0.9</a>
+    Latest release: <a href="/releases/3.1.0.html" style="color: var(--copper);">3.1.0</a>
   </p>
 </section>
 
@@ -74,6 +74,67 @@ image: /images/tumult-banner.png
 
 <section class="arch-section">
   <img src="/images/3.0/diagrams/flow-evidence-loop.svg" alt="The evidence loop: plan, run, observe, store, score, find risks, pick the next test">
+</section>
+
+<!-- ════════════════════════════════════════════════════ -->
+<!-- DORA data exchange (3.0.10)                          -->
+<!-- ════════════════════════════════════════════════════ -->
+<section class="arch-section" style="padding-bottom: 1rem;">
+  <h2>DORA data exchange</h2>
+  <p style="color: var(--text-dim); max-width: 720px; margin: 0 auto 1.5rem;">
+    The register of information out and in, the incidents you reported, OSCAL files for an auditor, and a re-test after each change. Read
+    <a href="/guides/dora-exports.html" style="color: var(--copper);">exports for auditors and authorities</a>.
+  </p>
+  <pre class="landing-diagram"><code class="language-mermaid">flowchart LR
+  accTitle: DORA data exchange in 3.0.10
+  accDescr: Three kinds of file come in, the register of information, incident reports and recorded changes, and go into the lake. The DORA score reads them. Four kinds of file go out, the B_06.01 table, the catalogue as JSON, the OSCAL catalog and profiles, and the DORA view as OSCAL results.
+  roi["Register of information&lt;br/&gt;EBA package"] --&gt; lake
+  inc["Incident reports&lt;br/&gt;FI, CSSF or Tumult JSON"] --&gt; lake
+  chg["Recorded changes&lt;br/&gt;from CI or a person"] --&gt; lake
+  lake[("Lake")] --&gt; score["DORA score"]
+  score --&gt; b0601["B_06.01 CSV"]
+  score --&gt; results["OSCAL results"]
+  registry["Requirement registry"] --&gt; catalog["Catalogue JSON,&lt;br/&gt;OSCAL catalog and profiles"]
+</code></pre>
+</section>
+<section class="shots shots-even">
+  <div class="shot-card">
+    <img src="/images/3.0/screenshots/dora-exports.png" alt="Reporting readiness on the DORA view: the RoI code of each function, the Download B_06.01 button and the links to the files for auditors">
+    <div class="caption"><b>Register of information</b>B_06.01 out, your EBA package in, and every file for an auditor.</div>
+  </div>
+  <div class="shot-card">
+    <img src="/images/3.0/screenshots/incidents.png" alt="The Incidents page: the incident feed and one row per incident, with its stage, dates, loop, late reports and links">
+    <div class="caption"><b>Incidents</b>Import the reports you sent to your authority.</div>
+  </div>
+  <div class="shot-card">
+    <img src="/images/3.0/screenshots/incident-detail.png" alt="One incident: why its loop is closed, its links, each report as it was sent and its dates">
+    <div class="caption"><b>One incident</b>Its reports, a late one in words, and the tests that close it.</div>
+  </div>
+  <div class="shot-card">
+    <img src="/images/3.0/screenshots/dr-retest.png" alt="The due register of the DR page: ledger is due on the day of its re-test after ledger-api 2.4.0">
+    <div class="caption"><b>Re-test after a change</b>A new version asks for a test. The gate can hold the release.</div>
+  </div>
+</section>
+
+<!-- ════════════════════════════════════════════════════ -->
+<!-- SLOs (3.0.10)                                        -->
+<!-- ════════════════════════════════════════════════════ -->
+<section class="arch-section" style="padding-bottom: 1rem;">
+  <h2>SLOs with an error budget</h2>
+  <p style="color: var(--text-dim); max-width: 720px; margin: 0 auto 1.5rem;">
+    Define an SLO in five steps, follow its budget each day, and see what a run cost it. Read
+    <a href="/guides/slis-and-slos.html" style="color: var(--copper);">SLIs and SLOs</a>.
+  </p>
+</section>
+<section class="shots shots-even">
+  <div class="shot-card">
+    <img src="/images/3.0/screenshots/slos.png" alt="The SLOs page: each SLO with its attainment, error budget left and burn rate">
+    <div class="caption"><b>SLOs</b>Attainment, error budget left and burn rate.</div>
+  </div>
+  <div class="shot-card">
+    <img src="/images/3.0/screenshots/slo-detail.png" alt="The page of one SLO: its numbers, its days, its alerts and its versions">
+    <div class="caption"><b>One SLO</b>Its days, alerts and versions.</div>
+  </div>
 </section>
 
 <!-- ════════════════════════════════════════════════════ -->

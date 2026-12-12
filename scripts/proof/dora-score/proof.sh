@@ -375,7 +375,8 @@ sed 's/FEEDS/[incident, slo, register, alert_rules, forecast]/' "$S/org.yaml" >"
 start_daemon
 until_true /api/dora "$WORK/dora3.json" 'all(f["declared"] for f in d["feeds"]) and d["register_state"]=="ok"'
 py 'assert [f["name"] for f in d["feeds"]]==["incident","slo","register","alert_rules","forecast"], d["feeds"]
-assert all(f["declared"] and not f["connected"] and "no ingest path" in f["reason"] for f in d["feeds"]), d["feeds"]
+assert all(f["declared"] and not f["connected"] for f in d["feeds"]), d["feeds"]
+assert all(("no active SLO" if f["name"]=="slo" else "no ingest path") in f["reason"] for f in d["feeds"]), d["feeds"]
 cells=[c for c in d["cells"] if c["article"]=="19"]
 assert len(cells)==3 and all(c["state"]=="unknown" and c["coverage"] is None and c["unknown"]==1.0 for c in cells), cells
 assert not [c for c in d["cells"] if c["state"]=="no_events"], "a declared feed must not read as connected"

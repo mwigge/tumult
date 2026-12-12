@@ -19,6 +19,11 @@
 //!   refused file keeps the tree of the last valid one. With no valid
 //!   file to keep, as at start, the units of the refused file stand in
 //!   when they are valid on their own, else the empty tree does;
+//! * the binding of the register of information to the peers Tumult sees
+//!   (`providers` and `own_peers`), the legal entities and the `roi_code`
+//!   of each function, of the last valid org file
+//!   ([`ScoreRuntime::binding`], [`ScoreRuntime::declares_legal_entity`],
+//!   [`ScoreView::roi_codes`]);
 //! * the workloads of the manifests directory, read when the runtime is
 //!   built and on each reload, never per request;
 //! * a short response cache. An entry is served for at most the TTL,
@@ -30,7 +35,7 @@
 //! writes the register it returns to the lake and reports back with
 //! [`ScoreRuntime::synced`] or [`ScoreRuntime::sync_failed`].
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
@@ -40,6 +45,7 @@ use serde_json::{json, Value};
 use tumult_compliance::dora::model::Workload;
 use tumult_compliance::dora::params::{HouseParams, Override};
 use tumult_compliance::dora::register;
+use tumult_compliance::dora::roi::reconcile::Binding;
 use tumult_compliance::OrgTree;
 use tumult_core::compliance::truncated;
 use tumult_lake::IctRegister;
@@ -108,6 +114,12 @@ struct Org {
     tree: Arc<OrgTree>,
     /// Moves each time `tree` is replaced.
     tree_version: u64,
+    /// How the register of information binds to the peers Tumult sees.
+    binding: Arc<Binding>,
+    /// The LEI of each legal entity the org file declares.
+    legal_entities: BTreeSet<String>,
+    /// The declared `roi_code` of each function, by function id.
+    roi_codes: Arc<BTreeMap<String, String>>,
 }
 
 impl Org {
@@ -127,6 +139,9 @@ impl Org {
             pending: None,
             tree: Arc::new(OrgTree::empty()),
             tree_version: 0,
+            binding: Arc::default(),
+            legal_entities: BTreeSet::new(),
+            roi_codes: Arc::default(),
         }
     }
 
@@ -158,6 +173,9 @@ impl Org {
         self.seen = None;
         self.pending = None;
         self.replace_tree(OrgTree::empty());
+        self.binding = Arc::default();
+        self.legal_entities = BTreeSet::new();
+        self.roi_codes = Arc::default();
     }
 
     /// The file is refused. Parameters and units that came from a valid
@@ -182,6 +200,14 @@ impl Org {
         self.replace_tree(tree);
         self.overridden = declared.params.overrides();
         self.params = Arc::new(declared.params);
+        self.binding = Arc::new(declared.binding);
+        self.legal_entities = declared
+            .ict
+            .legal_entities
+            .iter()
+            .map(|entity| entity.lei.clone())
+            .collect();
+        self.roi_codes = Arc::new(declared.roi_codes);
         self.source = SOURCE_ORG_FILE;
         self.fallback = false;
         self.reason = None;
@@ -404,6 +430,21 @@ impl ScoreRuntime {
         Arc::clone(&self.org().params)
     }
 
+    /// How the register of information binds to the peers Tumult sees,
+    /// as the last valid org file declares it. None without one.
+    #[must_use]
+    pub fn binding(&self) -> Arc<Binding> {
+        Arc::clone(&self.org().binding)
+    }
+
+    /// Whether the last valid org file declares the legal entity `lei`. It
+    /// does from the reload that reads the file, before the register is
+    /// written to the lake.
+    #[must_use]
+    pub fn declares_legal_entity(&self, lei: &str) -> bool {
+        self.org().legal_entities.contains(lei)
+    }
+
     /// The org tree in force: the units and assignments of the last
     /// valid org file. `None` when no org file is configured.
     #[must_use]
@@ -533,6 +574,7 @@ impl ScoreRuntime {
         let org = self.org();
         ScoreView {
             params: Arc::clone(&org.params),
+            roi_codes: Arc::clone(&org.roi_codes),
             stamp: Stamp {
                 params: json!({
                     "source": org.source,
@@ -686,6 +728,9 @@ impl ScoreRuntime {
 pub struct ScoreView {
     /// The parameters a document is computed with.
     pub params: Arc<HouseParams>,
+    /// The `roi_code` of each function of the last valid org file, by
+    /// function id: the code `B_06.01` writes in `c0010`.
+    pub roi_codes: Arc<BTreeMap<String, String>>,
     /// What that document says about them and about the register.
     pub stamp: Stamp,
 }
@@ -949,6 +994,34 @@ spec:
         assert!(runtime.check(6).is_some(), "the new register to write");
         assert_eq!(owner(&runtime).as_deref(), Some("b"));
         assert!(runtime.org_version() > version);
+    }
+
+    /// The binding of the register of information follows the file as its
+    /// units do: a refused file keeps the binding of the last valid one,
+    /// and with no file there is none.
+    #[test]
+    fn the_binding_of_the_register_of_information_follows_the_last_valid_file() {
+        let files = Files::new();
+        files.write_org(&format!("{}own_peers: [payments-db]\n", teams("a")));
+        let runtime = files.runtime();
+        assert_eq!(runtime.binding().own_peers, ["payments-db"]);
+
+        files.write_org(&format!("{}own_peers: ['']\n", teams("a")));
+        assert_eq!(runtime.check(2), None);
+        assert_eq!(runtime.register_state(), RegisterState::Invalid);
+        assert_eq!(
+            runtime.binding().own_peers,
+            ["payments-db"],
+            "the binding of the last valid file"
+        );
+
+        files.write_org(&format!("{}own_peers: [ledger-db]\n", teams("a")));
+        runtime.check(3);
+        assert_eq!(runtime.binding().own_peers, ["ledger-db"]);
+
+        std::fs::remove_file(files.org()).unwrap();
+        runtime.check(4);
+        assert_eq!(*runtime.binding(), Binding::default());
     }
 
     /// With no valid file to keep, as at start, a refused file gives its

@@ -116,6 +116,7 @@ fn dr(fault: &str, rpo_s: f64) -> Experiment {
             window_s: None,
             criticality: NfrCriticality::Blocking,
             description: None,
+            slo: None,
         }],
         ..Experiment::default()
     }

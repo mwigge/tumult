@@ -1,6 +1,6 @@
 //! The HTTP client of every command that asks the daemon: the journal of
-//! `run`, the target version of a run, `gate`, `perf`, `manual` and
-//! `topology suggest`.
+//! `run`, the target version of a run, `gate`, `perf`, `manual`, `change`
+//! and `topology suggest`.
 //!
 //! It trusts the system store and the web roots built into the binary.
 //! When `TUMULT_DAEMON_CA_FILE` names a PEM file, it trusts the CA

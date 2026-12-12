@@ -64,6 +64,7 @@ link, is refused before the server reads or writes anything.
 | `tumult_analyze`, `tumult_compliance`, `tumult_trend` | `journals_path` | reads it |
 | `tumult_list_journals`, `tumult_list_experiments`, `tumult_gameday_list` | `path` | reads the folder |
 | `tumult_gameday_run`, `tumult_gameday_analyze` | `gameday_path` | reads it |
+| `tumult_run_experiment`, `tumult_gameday_run` | `slo_paths` | reads each |
 | `tumult_topology_import` | `path` | reads it |
 | `tumult_autopilot_run`, `tumult_autopilot_respond` | `policy_path` | reads it |
 | `tumult_run_experiment` | `journal_path` | writes it |
@@ -106,7 +107,58 @@ larger margin as `improving`.
 `tumult_run_experiment` stores its journal in the lake by default and says if
 that worked. `no_ingest` turns it off, and `store_path` picks another store.
 It and `tumult_gameday_run` refuse to overwrite an earlier journal unless
-`force` is set.
+`force` is set. An objective that names an SLO needs the SLO file in
+`slo_paths`, as `--slo` of the CLI
+([which runs take an SLO](slis-and-slos.md#which-runs-take-an-slo)).
+
+### How a run flows
+
+```mermaid
+flowchart TD
+    accTitle: Runs through MCP and autopilot
+    accDescr: An AI agent, an MCP client or the demo panel calls the MCP server. The server checks the token and the operator role, and runs one fault at a time: while another runs, a run is refused and autopilot stores a veto. tumult_run_experiment makes the check of tumult validate, then decides where the journal goes. A lake that another process holds, with no TUMULT_DAEMON_URL, refuses the run before any step. The engine runs and the journal file is written. The run rows go into a free lake, written by the server, or to tumultd when another process holds the lake. With no_ingest no rows are written. tumult_gameday_run checks every experiment, runs them in turn and writes the GameDay journal file, with no lake rows. Autopilot, from tumult_autopilot_run or from tumult autopilot once with execute, opens the lake, stores each decision, and runs each enact decision with the same run tool. Its journals go to autopilot-journals.
+    agent["AI agent, MCP client<br/>or the demo panel"] --> auth["Token and role:<br/>operator"]
+    auth --> slot{"One fault at a time<br/>on this server"}
+    slot -->|"another fault<br/>is running"| busy["Refused. Autopilot stores<br/>a veto instead"]
+    slot -->|"tumult_run_experiment"| check
+    slot -->|"tumult_gameday_run"| gday["Check every experiment,<br/>then run them in turn"]
+    slot -->|"tumult_autopilot_run,<br/>execute"| auto
+    person["A person: tumult autopilot<br/>once --execute"] --> auto["Autopilot opens the lake,<br/>gates each candidate,<br/>stores each decision"]
+    auto -->|"enact"| check["The check of tumult validate,<br/>then where the journal goes"]
+    check -->|"lake held by another process,<br/>no TUMULT_DAEMON_URL"| refused["Refused before any step"]
+    check -->|"else"| engine["Engine"]
+    engine --> file["Journal file in the workspace,<br/>or in autopilot-journals"]
+    file -->|"lake free, or held<br/>by this process"| lake[("Lake")]
+    file -->|"lake held by another process,<br/>TUMULT_DAEMON_URL"| daemon["tumultd:<br/>POST /api/import/journal"]
+    daemon -->|"run rows"| lake
+    file -->|"no_ingest"| none["No lake rows"]
+    auto -->|"decisions and events"| lake
+    gday --> gfile["GameDay journal file.<br/>No lake rows"]
+```
+
+- The run of `tumult_run_experiment` is a child of the `mcp.tool.call`
+  span. Spans leave the server only when `OTEL_EXPORTER_OTLP_ENDPOINT` is
+  set.
+- Autopilot opens the lake for writing, so it does not run beside a
+  `tumultd` on the same lake. See [Autopilot](autopilot.md).
+- Every way to start a run is in [How a run starts](how-a-run-starts.md).
+
+### When the lake is busy
+
+A lake has one writer. Before the first step, `tumult_run_experiment` checks
+that no other process, such as a running `tumultd`, holds the lake it stores
+into:
+
+| The lake | What the run does |
+|---|---|
+| Free, or held by this server | Runs. The server writes the journal into the lake. |
+| Held by another process, with `TUMULT_DAEMON_URL` set for the server | Runs. The server sends the journal to that daemon (`POST /api/import/journal`), with `TUMULT_DAEMON_TOKEN` as its token. |
+| Held by another process, with no `TUMULT_DAEMON_URL` | Refused before any step. The error names the lake and what to do. |
+
+With `no_ingest` the run does not check the lake. When the daemon does not
+take the journal, for example without a token, `ingestion` says
+`failed: ...` and the journal file is still written. `tumult_gameday_run`
+does not store its runs in the lake.
 
 `tumult_list_experiments` lists experiments only, and `tumult_list_journals`
 journals only. Workspace files are also resources: `tumult://journal/{file}`,

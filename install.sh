@@ -8,16 +8,20 @@
 #   ./install.sh
 #
 # What this does:
-#   1. Clones the repo (if not already in it)
-#   2. Builds the tumult binary (requires Rust toolchain)
+#   1. Clones the repo (if not already in it), or updates the clone of an
+#      earlier run
+#   2. Builds the tumult binary (requires Rust toolchain) and copies it to a
+#      folder on your PATH (TUMULT_INSTALL_DIR chooses the folder)
 #   3. Starts the Docker infrastructure (requires Docker)
 #   4. Extracts the SSH test key
 #   5. Runs a sample experiment to verify everything works
+#   6. Builds and starts the web UI with demo data (TUMULT_SKIP_UI=1 skips it)
 #
 # After install, run:
 #   tumult init              — scaffold a new experiment.toon from a template
 #   tumult run experiment.toon — run an experiment
 #   tumult discover          — list available plugins and actions
+#   make ui                  — start the web UI again (in the clone)
 
 set -eu
 
@@ -25,16 +29,26 @@ REPO_URL="https://github.com/mwigge/tumult.git"
 BINARY_NAME="tumult"
 
 # ── Colors ─────────────────────────────────────────────────────
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[0;33m'
-BLUE='\033[0;34m'
-NC='\033[0m'
+# Colour is an extra: each kind of line also says what it is in words or
+# with a mark, for readers who cannot tell red from green and for output
+# with no colour. No colour is written when NO_COLOR is set
+# (https://no-color.org) or when the output is not a terminal.
+if [ -z "${NO_COLOR:-}" ] && [ -t 1 ]; then
+    RED='\033[1;31m'
+    GREEN='\033[0;32m'
+    YELLOW='\033[0;33m'
+    NC='\033[0m'
+else
+    RED=''
+    GREEN=''
+    YELLOW=''
+    NC=''
+fi
 
-info()  { printf "${BLUE}[tumult]${NC} %s\n" "$1"; }
-ok()    { printf "${GREEN}[tumult]${NC} %s\n" "$1"; }
-warn()  { printf "${YELLOW}[tumult]${NC} %s\n" "$1"; }
-fail()  { printf "${RED}[tumult]${NC} %s\n" "$1"; exit 1; }
+info()  { printf "[tumult] %s\n" "$1"; }
+ok()    { printf "${GREEN}[tumult] ✓${NC} %s\n" "$1"; }
+warn()  { printf "${YELLOW}[tumult] warning:${NC} %s\n" "$1"; }
+fail()  { printf "${RED}[tumult] error:${NC} %s\n" "$1"; exit 1; }
 
 # ── Prerequisites ──────────────────────────────────────────────
 
@@ -55,6 +69,17 @@ ok "Prerequisites: git, cargo, docker and make are present"
 if [ -f "Cargo.toml" ] && grep -q "tumult" Cargo.toml 2>/dev/null; then
     info "Already in Tumult repo"
     TUMULT_DIR="$(pwd)"
+elif [ -e tumult ]; then
+    # A second run from the same folder: update the clone, do not fail on it.
+    TUMULT_DIR="$(pwd)/tumult"
+    if [ -d tumult/.git ] && grep -q "tumult" tumult/Cargo.toml 2>/dev/null; then
+        info "Found a Tumult clone in $TUMULT_DIR; updating it..."
+        git -C "$TUMULT_DIR" pull --ff-only \
+            || warn "Could not update $TUMULT_DIR (local changes, or no network); installing what is there"
+    else
+        fail "$TUMULT_DIR exists and is not a Tumult clone. Move it away, or run this from another folder."
+    fi
+    cd "$TUMULT_DIR"
 else
     info "Cloning Tumult..."
     git clone "$REPO_URL" tumult
@@ -74,17 +99,45 @@ fi
 ok "Built: $TUMULT_BIN"
 
 # ── Install binary ─────────────────────────────────────────────
+#
+# Put `tumult` in a folder that is already on the PATH and that this user may
+# write, so the command works when this script ends. /usr/local/bin is often
+# closed to the user (a managed Mac, or no such folder on Apple silicon), so
+# the folders of the user follow. Set TUMULT_INSTALL_DIR to choose the folder.
 
-INSTALL_DIR="/usr/local/bin"
-if [ -w "$INSTALL_DIR" ]; then
-    cp "$TUMULT_BIN" "$INSTALL_DIR/$BINARY_NAME"
-    cp "$TUMULT_DIR/target/release/tumult-net-proxyd" "$INSTALL_DIR/tumult-net-proxyd"
-    ok "Installed to $INSTALL_DIR/$BINARY_NAME"
+on_path() {
+    case ":$PATH:" in
+        *":$1:"*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+INSTALL_DIR=""
+if [ -n "${TUMULT_INSTALL_DIR:-}" ]; then
+    case "$TUMULT_INSTALL_DIR" in
+        /*) INSTALL_DIR="$TUMULT_INSTALL_DIR" ;;
+        *) fail "TUMULT_INSTALL_DIR must be a full path, not '$TUMULT_INSTALL_DIR'" ;;
+    esac
 else
-    warn "Cannot write to $INSTALL_DIR — run: sudo cp $TUMULT_BIN $INSTALL_DIR/$BINARY_NAME"
-    warn "Also install target/release/tumult-net-proxyd beside tumult for TCP faults."
-    warn "Or add $TUMULT_DIR/target/release to PATH in your shell configuration, then open a new shell."
+    for dir in /usr/local/bin "$HOME/.local/bin" "${CARGO_HOME:-$HOME/.cargo}/bin" "$HOME/bin" /opt/homebrew/bin; do
+        if on_path "$dir" && [ -d "$dir" ] && [ -w "$dir" ]; then
+            INSTALL_DIR="$dir"
+            break
+        fi
+    done
+    # Nothing on the PATH is writable: install for this user, and say at the
+    # end how to put the folder on the PATH.
+    [ -n "$INSTALL_DIR" ] || INSTALL_DIR="$HOME/.local/bin"
 fi
+
+mkdir -p "$INSTALL_DIR" || fail "Cannot create $INSTALL_DIR"
+cp "$TUMULT_BIN" "$INSTALL_DIR/$BINARY_NAME" || fail "Cannot write to $INSTALL_DIR"
+cp "$TUMULT_DIR/target/release/tumult-net-proxyd" "$INSTALL_DIR/tumult-net-proxyd" \
+    || fail "Cannot write to $INSTALL_DIR"
+ok "Installed to $INSTALL_DIR/$BINARY_NAME"
+
+# What the user's shell will find when they type `tumult`.
+FOUND_BIN="$(command -v "$BINARY_NAME" 2>/dev/null || true)"
 
 # ── Start Docker infrastructure ────────────────────────────────
 
@@ -119,11 +172,45 @@ tail -4 "$VERIFY_DIR/verify.log" 2>/dev/null || true
 rm -rf "$VERIFY_DIR"
 [ "$VERIFY_OK" -eq 1 ] || fail "Verification experiment failed"
 
+# ── Web UI ─────────────────────────────────────────────────────
+#
+# Krönika, the web UI, with demo data: a stack of its own, built from this
+# clone. A failure here does not undo the install of the CLI.
+
+UI_UP=0
+if [ "${TUMULT_SKIP_UI:-0}" = 1 ]; then
+    info "Skipping the web UI (TUMULT_SKIP_UI=1)"
+else
+    info "Building and starting the web UI with demo data (some minutes the first time)..."
+    if sh "$TUMULT_DIR/scripts/ui-up.sh" --start-only; then
+        UI_UP=1
+        ok "Web UI started"
+    else
+        warn "The web UI did not start. The CLI is installed; try again with: make ui"
+    fi
+fi
+
 echo ""
 ok "========================================="
 ok "  Tumult is ready!"
 ok "========================================="
 echo ""
+if ! on_path "$INSTALL_DIR"; then
+    case "${SHELL:-}" in
+        */zsh) RC_FILE="~/.zshrc" ;;
+        */bash) RC_FILE="~/.bashrc" ;;
+        *) RC_FILE="~/.profile" ;;
+    esac
+    warn "$INSTALL_DIR is not on your PATH. Run these two lines first:"
+    echo "  echo 'export PATH=\"$INSTALL_DIR:\$PATH\"' >> $RC_FILE   # for new shells"
+    echo "  export PATH=\"$INSTALL_DIR:\$PATH\"                      # for this shell"
+    echo ""
+elif [ "$FOUND_BIN" != "$INSTALL_DIR/$BINARY_NAME" ]; then
+    warn "$FOUND_BIN comes first on your PATH, before the tumult just installed."
+    warn "Remove it, or run $INSTALL_DIR/$BINARY_NAME"
+    echo ""
+fi
+
 info "Quick start:"
 echo "  cd $TUMULT_DIR    # the examples and plugins are in the clone"
 echo "  tumult discover                              # list plugins and actions"
@@ -131,6 +218,13 @@ echo "  tumult run examples/redis-chaos.toon         # pause Redis, read the key
 echo "  tumult run gamedays/pg-connection-kill.toon  # kill PostgreSQL connections"
 echo "  tumult analyze --query 'SELECT * FROM experiments'  # SQL analytics"
 echo "  tumult init                                  # create your own experiment"
+echo ""
+if [ "$UI_UP" -eq 1 ]; then
+    sh "$TUMULT_DIR/scripts/ui-up.sh" --hints | sed '1{/^$/d;}'
+else
+    info "Web UI (Krönika), with demo data:"
+    echo "  make ui                                      # build and start it; it prints the password and what to try"
+fi
 echo ""
 info "Docker targets:"
 echo "  PostgreSQL:  localhost:15432  (tumult/tumult_test)"

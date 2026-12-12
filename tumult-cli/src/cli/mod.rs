@@ -2,8 +2,8 @@
 //!
 //! Holds the `clap`-derived argument parser types (`Cli`, `Commands`, and the
 //! shared value enums). The per-command-group action enums live in the
-//! sibling modules (`agentic`, `autopilot`, `chaosgraph`, `gameday`, `mcp`,
-//! `org`, `store`, `topology`) and are re-exported here so
+//! sibling modules (`agentic`, `autopilot`, `chaosgraph`, `dora`, `gameday`,
+//! `mcp`, `org`, `roi`, `slo`, `store`, `topology`) and are re-exported here so
 //! `use crate::cli::*` keeps working. The dispatch logic lives in the crate
 //! root (`main.rs`);
 //! parser-behavior tests live in the `cli/tests/*` submodules.
@@ -13,11 +13,16 @@ mod tests;
 
 mod agentic;
 mod autopilot;
+mod change;
 mod chaosgraph;
+mod dora;
 mod gameday;
+mod incident;
 mod manual;
 mod mcp;
 mod org;
+mod roi;
+mod slo;
 mod store;
 mod topology;
 
@@ -31,11 +36,16 @@ pub(crate) use tumult_cli::commands::{
 
 pub(crate) use agentic::AgenticAction;
 pub(crate) use autopilot::AutopilotAction;
+pub(crate) use change::ChangeAction;
 pub(crate) use chaosgraph::ChaosGraphAction;
+pub(crate) use dora::{DoraAction, DoraExport, OscalProfileArg};
 pub(crate) use gameday::GameDayAction;
+pub(crate) use incident::IncidentAction;
 pub(crate) use manual::{ManualAction, ManualPlansAction};
 pub(crate) use mcp::{McpAction, McpTransport};
 pub(crate) use org::OrgAction;
+pub(crate) use roi::{RoiAction, RoiExportArgs};
+pub(crate) use slo::SloAction;
 pub(crate) use store::StoreAction;
 // Used by the parser tests via `crate::cli::*`; `main.rs` only calls methods
 // on the value, so the bare re-export would warn as unused there.
@@ -72,6 +82,26 @@ pub(crate) enum GateFailOn {
     Warn,
     /// Always exit zero; print the verdict only
     Never,
+}
+
+#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum GateRetestArg {
+    /// An open re-test leaves the verdict alone
+    Off,
+    /// An open re-test makes the verdict at least `warn`
+    Warn,
+    /// An open re-test makes the verdict `fail`
+    Fail,
+}
+
+#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum GateFormatArg {
+    /// A short summary
+    Text,
+    /// The daemon's JSON answer
+    Json,
+    /// Markdown for the summary of a CI job
+    Markdown,
 }
 
 #[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
@@ -187,6 +217,10 @@ pub(crate) enum Commands {
         /// 3600; sets `recovery.window_s` of the file for this run
         #[arg(long, value_name = "SECONDS")]
         recovery_window: Option<f64>,
+        /// An SLO file whose SLO an objective names by its id; the journal
+        /// says what the run cost it (may be repeated)
+        #[arg(long = "slo", value_name = "FILE", action = clap::ArgAction::Append)]
+        slos: Vec<PathBuf>,
         /// Run a load test concurrently with the experiment method
         #[arg(long, value_enum)]
         load: Option<LoadToolArg>,
@@ -392,6 +426,31 @@ pub(crate) enum Commands {
         #[command(subcommand)]
         action: OrgAction,
     },
+    // `B_06.01` is the name of an EBA template rendered verbatim in
+    // `--help`; backticks would leak into the help text.
+    #[allow(clippy::doc_markdown)]
+    /// The DORA register of information: write the functions of an org
+    /// file as template B_06.01, import the register an entity files, or
+    /// reconcile it with the peers the functions reach
+    Roi {
+        #[command(subcommand)]
+        action: RoiAction,
+    },
+    // `OpenSLO` is the name of a file format rendered verbatim in `--help`;
+    // backticks would leak into the help text.
+    #[allow(clippy::doc_markdown)]
+    /// Check an SLO against the events of a run, propose SLIs from the
+    /// telemetry of the daemon, or export and import OpenSLO
+    Slo {
+        #[command(subcommand)]
+        action: SloAction,
+    },
+    /// Write the DORA exports: the catalogue, OSCAL, the results of a
+    /// legal entity and the register of information
+    Dora {
+        #[command(subcommand)]
+        action: DoraAction,
+    },
     /// Policy-gated autopilot: decide, record, and (only when told to)
     /// enact the next compliance-driven fault injections
     #[command(name = "autopilot")]
@@ -419,7 +478,19 @@ pub(crate) enum Commands {
         /// Which verdicts make the command exit non-zero
         #[arg(long, value_enum, default_value_t = GateFailOn::Fail)]
         fail_on: GateFailOn,
-        /// Print the daemon's JSON answer instead of the summary
+        /// What an open re-test after a change does to the verdict (daemon
+        /// default `warn`)
+        #[arg(long, value_enum)]
+        retest: Option<GateRetestArg>,
+        /// A new service.version of the target: say whether it would ask
+        /// for a re-test
+        #[arg(long)]
+        service_version: Option<String>,
+        /// How to print the answer
+        #[arg(long, value_enum, default_value_t = GateFormatArg::Text, conflicts_with = "json")]
+        format: GateFormatArg,
+        /// Print the daemon's JSON answer instead of the summary (as
+        /// `--format json`)
         #[arg(long)]
         json: bool,
     },
@@ -494,6 +565,25 @@ pub(crate) enum Commands {
         daemon_url: Option<String>,
         #[command(subcommand)]
         action: ManualAction,
+    },
+    /// The changes of a service in the daemon, such as a new version
+    /// deployed: record and list (`/api/changes`)
+    Change {
+        /// Daemon base URL (default: `TUMULT_DAEMON_URL`)
+        #[arg(long, global = true)]
+        daemon_url: Option<String>,
+        #[command(subcommand)]
+        action: ChangeAction,
+    },
+    /// Major ICT-related incidents in the daemon: import the reports an
+    /// entity sent to its authority, list and show them, and change their
+    /// links (`/api/incidents*`)
+    Incident {
+        /// Daemon base URL (default: `TUMULT_DAEMON_URL`)
+        #[arg(long, global = true)]
+        daemon_url: Option<String>,
+        #[command(subcommand)]
+        action: IncidentAction,
     },
     /// Open the interactive analytics TUI over the store (read-only dashboard)
     #[command(alias = "dashboard")]

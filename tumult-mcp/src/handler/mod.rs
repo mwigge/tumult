@@ -111,6 +111,17 @@ impl TumultHandler {
             })
     }
 
+    /// Each of `user_paths` resolved as [`Self::resolve_path`] resolves one.
+    fn resolve_paths(
+        &self,
+        user_paths: &[String],
+    ) -> std::result::Result<Vec<String>, CallToolError> {
+        user_paths
+            .iter()
+            .map(|path| self.resolve_path(path))
+            .collect()
+    }
+
     /// Return the workspace root as a UTF-8 string.
     ///
     /// # Errors

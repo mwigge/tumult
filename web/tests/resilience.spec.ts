@@ -267,6 +267,20 @@ test('resilience opens with ranked risks, coverage gaps and the score', async ({
     await expect(page.getByTestId('posture')).toContainText('62.5');
     await expect(page.getByTestId('posture')).toContainText('fair');
 
+    // The table of scores is in a frame: a border around it, a line between
+    // its columns, a row header that names the target, and figures that
+    // end on one edge.
+    const frame = page.getByTestId('posture').locator('.table-frame');
+    await expect(frame).toHaveCSS('border-top-style', 'solid');
+    const scores = frame.getByRole('table', { name: `${RESILIENCE_SCORE} by target` });
+    await expect(scores.getByRole('rowheader', { name: 'database' })).toBeVisible();
+    const coverageCell = scores.getByRole('cell', { name: '14', exact: true });
+    await expect(coverageCell).toHaveCSS('text-align', 'right');
+    await expect(coverageCell).toHaveCSS('border-left-style', 'solid');
+    await expect(
+        page.getByTestId('conformance').locator('.table-frame').getByRole('table'),
+    ).toHaveAccessibleName('Telemetry contract by service');
+
     // Every chart is an image with a name a screen reader can say.
     const named = page.locator('[data-chart]');
     expect(await named.count()).toBeGreaterThanOrEqual(3);

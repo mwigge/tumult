@@ -7,6 +7,7 @@ demo/kronika/experiments. `scripts/demo-check.sh` brings that up and calls
 this; `scripts/proof/starmap-step1/proof.sh` calls it against its own daemon.
 
     scripts/starmap-check.py http://127.0.0.1:14318 [--wait 60] [--write] [--ext-peers] [--hosts]
+                             [--topology demo/kronika/topology.toml]
 
 The API token, when the daemon asks for one, is read from STARMAP_TOKEN.
 The map must show at least: the organisation, 3 teams, 4 workloads with a
@@ -18,7 +19,10 @@ technology postgresql that a service calls. No external peer may be
 called by the runner or be named after a system it tests. With `--hosts`,
 for a daemon with entity events on that gets the host entity events of the
 demo collector, it must show a host whose liveness is `live`, and a
-`runs_on` edge from the demo app to such a host. Telemetry lands a moment
+`runs_on` edge from the demo app to such a host. With `--topology FILE`,
+for a daemon whose seed sent it that topology file, every service of the
+file must be a service on the map and every dependency a `depends_on`
+edge. Telemetry lands a moment
 after a run ends, so the map is read again until it holds or `--wait`
 seconds have passed.
 
@@ -37,6 +41,7 @@ import json
 import os
 import sys
 import time
+import tomllib
 import urllib.error
 import urllib.request
 
@@ -175,6 +180,53 @@ def hosts(star):
     ]
 
 
+def declared(path):
+    """The services of a topology file and its dependencies, as the ids and
+    the edges the map shows them by. A name is taken as written: the demo
+    names hold nothing the daemon would rewrite (a scheme, a port, a path)."""
+    with open(path, "rb") as file:
+        listed = tomllib.load(file)["service"]
+
+    def service_id(name):
+        return f"svc:{name}"
+
+    services = sorted(service_id(s["name"]) for s in listed)
+    edges = sorted(
+        (service_id(s["name"]), service_id(d))
+        for s in listed
+        for d in s.get("depends_on", [])
+    )
+    return services, edges
+
+
+def topology(path):
+    """The declared topology lines of the file at `path`, as a check of a
+    map: (holds, text) per line."""
+    services, edges = declared(path)
+
+    def lines(star):
+        on_map = {n["id"] for n in star["nodes"] if n["kind"] == "service"}
+        drawn = {
+            (e["from"], e["to"]) for e in star["edges"] if e["rel"] == "depends_on"
+        }
+        no_node = [s for s in services if s not in on_map]
+        no_edge = [f"{a} -> {b}" for a, b in edges if (a, b) not in drawn]
+        return [
+            (
+                not no_node,
+                f"{len(services) - len(no_node)} of {len(services)} declared "
+                f"services on the map {no_node if no_node else ''}".rstrip(),
+            ),
+            (
+                not no_edge,
+                f"{len(edges) - len(no_edge)} of {len(edges)} declared "
+                f"dependencies on the map {no_edge if no_edge else ''}".rstrip(),
+            ),
+        ]
+
+    return lines
+
+
 def settled_map(base, token, wait_s, extras):
     """Read the map until its lines, and those of each of `extras`, hold or
     the wait is over."""
@@ -270,12 +322,19 @@ def main():
         action="store_true",
         help="the map must show a live host that the demo app runs on",
     )
+    parser.add_argument(
+        "--topology",
+        metavar="FILE",
+        help="the map must show every service and dependency of this topology file",
+    )
     args = parser.parse_args()
     base = args.url.rstrip("/")
     token = os.environ.get("STARMAP_TOKEN", "")
     asked = ((ext_peers, args.ext_peers), (hosts, args.hosts))
     extras = [lines_of for lines_of, wanted in asked if wanted]
     try:
+        if args.topology:
+            extras.append(topology(args.topology))
         lines = checked(base, token, args.wait, args.write, extras)
     except UNEXPECTED as error:
         print(f"FAIL star map: {base} did not answer as expected: {error!r}")

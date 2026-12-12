@@ -214,6 +214,15 @@
   border: 1px solid var(--border);
   box-shadow: var(--shadow);
 }
+/* A Mermaid diagram, drawn in the page by the theme, in the frame of the
+   pictures. */
+.arch-section pre.landing-diagram {
+  margin: 0; padding: 1.5rem 1rem; overflow-x: auto;
+  background: var(--bg-panel); border-radius: 10px;
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+}
+.arch-section pre.landing-diagram code { background: none; padding: 0; }
 
 /* ── Screenshot gallery ───────────────────────────── */
 .shots {

@@ -7,7 +7,15 @@
 
 import { STARMAP } from '../chart-theme.js';
 import type { chartTokens } from '../echarts.js';
-import type { StarEdge, StarKind, StarLiveness, StarNode, StarRel } from '../types.js';
+import type {
+    StarDetail,
+    StarDetailKey,
+    StarEdge,
+    StarKind,
+    StarLiveness,
+    StarNode,
+    StarRel,
+} from '../types.js';
 import type { Point } from './layout.js';
 import { strong, tip } from '../tooltip';
 import type { Tip, TipLine } from '../tooltip';
@@ -458,6 +466,48 @@ const LIVENESS_TEXT: Record<StarLiveness, string> = {
 /** How recently entity events reported a node, in words. */
 export function livenessText(liveness: StarLiveness): string {
     return LIVENESS_TEXT[liveness];
+}
+
+const DETAIL_LABEL: Record<StarDetailKey, string> = {
+    host_id: 'host id',
+    host_name: 'host name',
+    ip: 'IP address',
+    mac: 'MAC address',
+    arch: 'architecture',
+    host_type: 'machine type',
+    os: 'operating system',
+    os_version: 'OS version',
+    cloud: 'cloud',
+    region: 'region',
+    zone: 'zone',
+    version: 'version',
+    endpoint: 'address',
+    network_peer: 'network peer',
+    transport: 'transport',
+    protocol: 'protocol',
+    database: 'database',
+    db_instance: 'database instance',
+    entity_type: 'entity type',
+    namespace: 'namespace',
+    node: 'node',
+    phase: 'phase',
+    image: 'image',
+};
+
+/**
+ * The name of a detail in the drawer. A service has no host name and no
+ * address of its own: it runs on hosts and was reached at addresses.
+ */
+export function detailLabel(key: StarDetailKey, kind: StarNode['kind']): string {
+    if (kind === 'service' && key === 'host_name') return 'runs on';
+    if (kind === 'service' && key === 'endpoint') return 'reached at';
+    return DETAIL_LABEL[key] ?? key;
+}
+
+/** The values of a detail as one line, which says when there are more. */
+export function detailText(detail: StarDetail): string {
+    const listed = detail.values.join(', ');
+    return detail.more ? `${listed}, and more` : listed;
 }
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

@@ -2,7 +2,17 @@ import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
 
 import DrRegister from './DrRegister.svelte';
-import { DAY_MS, NOW_MS, badge, drTarget, ns, rowOf, textOf } from './dr-test-data';
+import {
+    DAY_MS,
+    NOW_MS,
+    badge,
+    changeSeen,
+    drTarget,
+    ns,
+    retestDue,
+    rowOf,
+    textOf,
+} from './dr-test-data';
 
 const day = (ms: number) => {
     const d = new Date(ms);
@@ -132,5 +142,32 @@ describe('the DR test register', () => {
         expect(payments).toMatch(/class="measured[^"]*\balarm"/);
         expect(rowOf(html, 'data-target="orders/prod"')).not.toMatch(/\balarm"/);
         expect(textOf(rowOf(html, 'data-target="archive/-"'))).toContain('not measured no target');
+    });
+
+    it('names the changes whose re-test a DR test of the target answers, under the day it is due', () => {
+        const html = render(DrRegister, {
+            props: {
+                targets: [
+                    drTarget({
+                        system: 'payments-api',
+                        state: 'due',
+                        cause: 'change',
+                        next_due_at_ns: ns(NOW_MS + 27 * DAY_MS),
+                        retest: retestDue({
+                            changes: [
+                                changeSeen('payments-api', '1.5.0'),
+                                changeSeen('ledger', '2.1.0'),
+                            ],
+                        }),
+                    }),
+                    drTarget({ system: 'orders', next_due_at_ns: ns(NOW_MS + 300 * DAY_MS) }),
+                ],
+            },
+        }).body;
+
+        expect(textOf(rowOf(html, 'data-target="payments-api/prod"'))).toContain(
+            `${day(NOW_MS + 27 * DAY_MS)} re-test after payments-api 1.5.0, ledger 2.1.0`,
+        );
+        expect(textOf(rowOf(html, 'data-target="orders/prod"'))).not.toContain('re-test');
     });
 });

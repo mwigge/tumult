@@ -509,6 +509,7 @@ fn the_report_of_a_plain_run_has_no_section_for_what_the_run_did_not_have() {
     }
     for id in [
         "halt",
+        "slos",
         "load",
         "blast-radius",
         "estimate",

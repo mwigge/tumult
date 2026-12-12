@@ -21,6 +21,7 @@ mod reading_tests;
 mod recovery_clock_tests;
 mod rollback_tests;
 mod sampling_tests;
+mod slo_tests;
 mod version_tests;
 
 // -- Mock executor

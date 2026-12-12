@@ -1,5 +1,5 @@
-//! The daemon API as `tumult manual` and `tumult topology suggest` talk to
-//! it: the URL of `--daemon-url` or `TUMULT_DAEMON_URL`, the token of
+//! The daemon API as `tumult manual`, `tumult change` and `tumult topology
+//! suggest` talk to it: the URL of `--daemon-url` or `TUMULT_DAEMON_URL`, the token of
 //! `TUMULT_DAEMON_TOKEN`, as for `tumult gate` and `tumult perf`.
 
 use std::time::Duration;
@@ -82,6 +82,15 @@ impl Daemon {
     /// As [`Daemon::get`].
     pub async fn post(&self, path: &str, body: &Value) -> Result<Value> {
         answer(self.request(Method::POST, path).json(body), path).await
+    }
+
+    /// `DELETE path?query`, the JSON answer.
+    ///
+    /// # Errors
+    ///
+    /// As [`Daemon::get`].
+    pub async fn delete(&self, path: &str, query: &[(&str, String)]) -> Result<Value> {
+        answer(self.request(Method::DELETE, path).query(query), path).await
     }
 
     /// `POST path?query` with `bytes` as an `application/octet-stream`

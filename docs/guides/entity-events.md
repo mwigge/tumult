@@ -12,7 +12,8 @@ An OpenTelemetry Collector can report the hosts, pods and deployments it
 sees as *entity events*. `tumultd` can store them as entities with a
 lifetime and tell you what exists, what went silent and what was deleted.
 This is off by default: the specification is still in Development. With
-it on, the Star Map shows each Kubernetes deployment and each host, with
+it on, the Star Map shows every entity they report (each host, node,
+deployment, pod and container, and any other type), with
 its liveness (see [Star Map data](star-map-data.md#deployments-and-hosts-from-entity-events)).
 The scores do not read entities yet.
 
@@ -20,7 +21,7 @@ The Krönika demo has entity events on
 (`docker/docker-compose.kronika.yml`), and `make demo-check` sends it the
 host the demo runs on. A real install keeps the default: off.
 
-![How entity events travel from the Collector into the lake](../images/3.0/diagrams/flow-entity-events.svg)
+![How entity events travel from the Collector into the lake: the daemon keeps the allowed types, fills a host from its resource, stores the current state, and the Star Map and the entity list read the same view](../images/3.0/diagrams/flow-entity-events.svg)
 
 ## Switch it on
 
@@ -76,6 +77,45 @@ service:
 is dropped. `metadata_collection_interval` is how often an entity
 reports. The daemon reads the default form of the Collector and the form
 of the specification (a Collector feature gate).
+
+### Describe a host
+
+`host_metrics` sends the host with a type and nothing else. So the daemon
+takes the `host.id` from the resource, and with it what the resource says
+about that host: its `host.*`, `os.*` and `cloud.*` attributes. They are
+stored in the description under the rules of [What is stored](#what-is-stored).
+What the event says itself comes first. A host event that carries its own
+id is described by the event alone.
+
+`resourcedetection` writes `host.name` and `os.type` by default. Turn on
+the rest you want on the [Star Map](star-map-data.md#what-a-host-a-service-and-a-peer-say-about-themselves):
+
+```yaml
+processors:
+  resourcedetection:
+    detectors: [system]
+    system:
+      hostname_sources: [os]
+      resource_attributes:
+        host.id:
+          enabled: true
+        host.ip:
+          enabled: true
+        host.mac:
+          enabled: true
+        host.arch:
+          enabled: true
+        os.description:
+          enabled: true
+        os.version:
+          enabled: true
+```
+
+A cloud detector (`ec2`, `gcp`, `azure`) adds `cloud.provider`,
+`cloud.region`, `cloud.availability_zone` and `host.type`. A Collector in
+a container reports the name and the addresses of the container, unless
+it runs on the network of the host: the demo leaves them off for that
+reason.
 
 The Star Map puts a service on a host only when the spans of the service
 carry the same `host.id`. A Collector on the same host can add it: put

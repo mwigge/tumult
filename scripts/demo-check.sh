@@ -18,7 +18,10 @@
 #                         and scripts/dr-check.py then asks that daemon for
 #                         the DR view, the DR page, the DR reports and the
 #                         plan scenarios they count for.
-#   populate            — run the ten domains once, best-effort, to warm the
+#                         scripts/incident-check.py asks it for the demo
+#                         incident its seed imported, and for the incident
+#                         feed of the DORA score.
+#   populate           — run the ten domains once, best-effort, to warm the
 #                         SigNoz dashboards. Never fails the caller
 #                         (`make demo`).
 #
@@ -105,6 +108,11 @@ GAMEDAY_NAME="platform-resilience"
 DR_CHECK="${REPO_ROOT}/scripts/dr-check.py"
 DR_FUNCTION="cif-0001"
 DR_WAIT="${DR_WAIT:-30}"
+# The incident the seed of the Krönika demo imports, and the check that
+# asks the daemon of the stack for it.
+INCIDENT_CHECK="${REPO_ROOT}/scripts/incident-check.py"
+INCIDENT_FILE="${REPO_ROOT}/demo/kronika/incidents/demo-incident.json"
+INCIDENT_WAIT="${INCIDENT_WAIT:-30}"
 # The network of the demo, which the daemon of the Krönika stack joins.
 DEMO_NETWORK="${DEMO_NETWORK:-tumult-demo}"
 
@@ -668,6 +676,30 @@ assert_dr() {
   return $rc
 }
 
+# Ask the daemon of the stack for the incident its seed imported. A daemon
+# named by STARMAP_URL was not seeded by this check, so nothing is asked.
+assert_incidents() {
+  local rc=0 out
+  if [[ $OWN_DAEMON -eq 0 ]]; then
+    warn "incidents: not checked: the seed of this check imports the demo incident, and STARMAP_URL names another daemon"
+    return 0
+  fi
+  if [[ "$KRONIKA_STATE" == failed ]]; then
+    fail "incidents: not checked: the Krönika daemon did not come up"
+    return 1
+  fi
+  own_daemon || return 1
+  out="$(TUMULT_DAEMON_TOKEN="$STARMAP_TOKEN" python3 "$INCIDENT_CHECK" "$STARMAP_URL" \
+    --file "$INCIDENT_FILE" --wait "$INCIDENT_WAIT" 2>&1)" || rc=1
+  if [[ -z "$out" ]]; then
+    fail "incidents: the check printed nothing"
+    rc=1
+  elif ! report_lines <<<"$out"; then
+    rc=1
+  fi
+  return $rc
+}
+
 # The check writes (it suppresses a risk) only to the stack this script
 # started and removes; a daemon named by STARMAP_URL is read, never written.
 assert_starmap() {
@@ -675,7 +707,8 @@ assert_starmap() {
   local -a flags=()
   [[ $EXT_PEERS -eq 1 ]] && flags+=(--ext-peers --hosts)
   if [[ $OWN_DAEMON -eq 1 ]]; then
-    flags+=(--write)
+    # Its seed sent the daemon the declared topology of the demos.
+    flags+=(--write --topology "${REPO_ROOT}/demo/kronika/topology.toml")
     # A stack that did not come up is not tried again.
     if [[ "$KRONIKA_STATE" == failed ]]; then
       fail "star map: not checked: the Krönika daemon did not come up"
@@ -786,6 +819,9 @@ fi
 echo ""
 echo "Asserting telemetry landed..."
 assert_telemetry || record_fail
+echo ""
+echo "Asking the Krönika daemon for the incident its seed imported..."
+assert_incidents || record_fail
 echo ""
 echo "Asserting the Star Map of the Krönika demo..."
 assert_starmap || record_fail

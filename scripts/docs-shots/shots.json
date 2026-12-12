@@ -246,6 +246,11 @@
   "height": 1100
  },
  {
+  "name": "incident-detail",
+  "route": "/incidents/529900T8BM49AURSDO55/DEMO-INC-1",
+  "height": 1100
+ },
+ {
   "name": "manual",
   "route": "/manual",
   "steps": [

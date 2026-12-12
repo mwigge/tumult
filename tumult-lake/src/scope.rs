@@ -67,6 +67,15 @@ pub fn named_in(table: &str, own: &str, envs: &[String], binds: &mut Binds) -> O
     if envs.is_empty() {
         return None;
     }
+    let environment = environment_of(table, own, binds);
+    in_list(&environment, envs, binds)
+}
+
+/// The environment of a row of `table` that [`named_in`] reads: the first
+/// of the keys it names, or NULL. `table` and `own` are names from the
+/// code; the keys are bound in `binds`.
+#[must_use]
+pub fn environment_of(table: &str, own: &str, binds: &mut Binds) -> String {
     let target = binds.text(TARGET_ENVIRONMENT_KEY);
     let mut keys = vec![
         format!("map_extract_value({table}.{own}, {target})"),
@@ -78,7 +87,7 @@ pub fn named_in(table: &str, own: &str, envs: &[String], binds: &mut Binds) -> O
             binds.text(key)
         )
     }));
-    in_list(&format!("COALESCE({})", keys.join(", ")), envs, binds)
+    format!("COALESCE({})", keys.join(", "))
 }
 
 /// The predicates of a scope in the statements that read them, for the SQL

@@ -65,6 +65,35 @@ pub(crate) const STEPS: &[Step] = &[
             "../../migrations/V28__score_input_history.sql"
         )),
     },
+    Step {
+        number: 29,
+        name: "service level objectives",
+        action: Action::Sql(include_str!(
+            "../../migrations/V29__service_level_objectives.sql"
+        )),
+    },
+    Step {
+        number: 30,
+        name: "incidents",
+        action: Action::Sql(include_str!("../../migrations/V30__incidents.sql")),
+    },
+    Step {
+        number: 31,
+        name: "service changes",
+        action: Action::Sql(include_str!("../../migrations/V31__service_changes.sql")),
+    },
+    Step {
+        number: 32,
+        name: "roi imports",
+        action: Action::Sql(include_str!("../../migrations/V32__roi_imports.sql")),
+    },
+    Step {
+        number: 33,
+        name: "incident submission time",
+        action: Action::Sql(include_str!(
+            "../../migrations/V33__incident_submission_time.sql"
+        )),
+    },
 ];
 
 /// One schema step.

@@ -266,6 +266,7 @@ pub(crate) fn evaluate(experiment: &Experiment, m: &Measurements<'_>) -> Option<
             window_s: None,
             criticality: NfrCriticality::Blocking,
             description: Some("recovery time objective".into()),
+            slo: None,
         };
         verdicts.push(rto_verdict(&implicit, m));
     }
@@ -566,6 +567,7 @@ mod tests {
             window_s: None,
             criticality: NfrCriticality::Major,
             description: None,
+            slo: None,
         }
     }
 

@@ -7,6 +7,7 @@
 use std::path::PathBuf;
 
 use serde_json::{json, Value};
+use tumult_core::slo::{read_rts, Outage, SloImpact, TIME_TO_ACT_S};
 use tumult_core::types::{
     ActivityResult, ExperimentStatus, Journal, LoadResult, LoadSample, NfrState, NfrVerdict,
     PostResult, ProbeSample, SamplePhase,
@@ -125,11 +126,16 @@ fn sample(sample: &ProbeSample) -> Value {
 
 /// The objectives of a run as the page lists them: a verdict without an
 /// observed value says so with a `null`, and so does one that has no word
-/// on whether the run recovered or no reason.
+/// on whether the run recovered, no reason or no SLO.
 fn objectives(journal: &Journal) -> Vec<Value> {
     let verdicts = journal.objectives.iter().flat_map(|o| &o.verdicts);
     verdicts
         .map(|verdict| {
+            let slo = journal
+                .slo_impacts
+                .iter()
+                .find(|impact| impact.objectives.contains(&verdict.nfr_id))
+                .map(|impact| impact.slo_id.clone());
             json!({
                 "nfr_id": verdict.nfr_id,
                 "kind": verdict.kind,
@@ -142,6 +148,26 @@ fn objectives(journal: &Journal) -> Vec<Value> {
                 "criticality": verdict.criticality,
                 "recovered": verdict.recovered,
                 "reason": verdict.reason,
+                "slo_id": slo,
+            })
+        })
+        .collect()
+}
+
+/// What the run cost each SLO, as the page lists it: the RTS 2024/1772
+/// reading is `null` for a run that saw no outage.
+fn slos(journal: &Journal) -> Vec<Value> {
+    journal
+        .slo_impacts
+        .iter()
+        .map(|impact| {
+            json!({
+                "slo_id": impact.slo_id,
+                "bad_events": impact.bad_events,
+                "budget_burned": impact.budget_burned,
+                "downtime_seen_s": impact.downtime_seen_s,
+                "projected_downtime_s": impact.rts.as_ref().and_then(|r| r.projected_downtime_s),
+                "rts": impact.rts,
             })
         })
         .collect()
@@ -174,6 +200,7 @@ fn evidence(journal: &Journal) -> Value {
         },
         "steps": steps(journal),
         "objectives": objectives(journal),
+        "slos": slos(journal),
         "load": journal.load_result.as_ref().map(load),
         "probe_samples": samples.into_iter().map(sample).collect::<Vec<Value>>(),
         "probe_samples_total": journal.probe_samples.len(),
@@ -227,8 +254,58 @@ async fn a_run_without_a_steady_state_a_load_or_an_objective_says_so() {
     );
     assert_eq!(evidence["load"], Value::Null);
     assert_eq!(evidence["objectives"], json!([]));
+    assert_eq!(evidence["slos"], json!([]));
     assert_eq!(evidence["probe_samples"], json!([]));
     assert_eq!(evidence["steps"].as_array().map(Vec::len), Some(1));
+}
+
+/// What a run did to an SLO that `objective` names: 3 bad events, and an
+/// outage of `downtime_s` that the page alert detects after a minute when
+/// `outage` is set.
+fn impact(slo: &str, objective: &str, downtime_s: f64, outage: bool) -> SloImpact {
+    SloImpact {
+        slo_id: slo.into(),
+        objectives: vec![objective.into()],
+        target: 0.99,
+        window_days: 28,
+        probes: vec!["health".into()],
+        valid_events: 120,
+        bad_events: 3,
+        burn_rate: Some(2.5),
+        budget_burned: Some(0.0006),
+        downtime_seen_s: Some(downtime_s),
+        recovered: outage.then_some(true),
+        rts: outage.then(|| {
+            read_rts(&Outage {
+                critical_service: Some(true),
+                detected: Some((60.0, "page".into())),
+                time_to_act_s: TIME_TO_ACT_S,
+                time_to_recover_s: downtime_s,
+            })
+        }),
+    }
+}
+
+#[tokio::test]
+async fn the_evidence_of_a_run_says_what_it_cost_each_slo_its_objectives_name() {
+    let mut journal = recorded_run();
+    journal.slo_impacts = vec![
+        impact("health-availability", "health-survives", 3.0, true),
+        impact("health-recovery", "recovers", 0.0, false),
+    ];
+    let srv = spawn_server().await;
+    store(&srv, &journal).await;
+
+    let page = page_of(&srv, &journal.experiment_id).await;
+
+    assert_evidence(&page, &journal);
+    let evidence = &page["evidence"];
+    assert_eq!(evidence["objectives"][0]["slo_id"], "health-availability");
+    assert_eq!(evidence["objectives"][1]["slo_id"], "health-recovery");
+    assert_eq!(evidence["slos"][0]["projected_downtime_s"], json!(963.0));
+    assert_eq!(evidence["slos"][0]["rts"]["detected_by"], "page");
+    assert_eq!(evidence["slos"][0]["rts"]["criterion_met"], false);
+    assert_eq!(evidence["slos"][1]["rts"], Value::Null);
 }
 
 #[tokio::test]

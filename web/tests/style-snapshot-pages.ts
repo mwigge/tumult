@@ -25,8 +25,15 @@ import type {
 import { bodies, HOUR_NS, NOW_MS, NOW_NS } from './chart-theme-data';
 import { answerOf, fullLake } from './dr-data';
 import { dora, maturity, tree } from './dora-data';
+import {
+    LEI as INCIDENT_LEI,
+    REFERENCE as INCIDENT,
+    detail as incidentDetail,
+    list as incidentList,
+} from './incidents-data';
 import { manualApi } from './manual-data';
 import { experiment as evidenceRun, FULL } from './run-evidence-data';
+import { ordersDetail, proposals, sloList } from './slo-data';
 import { demoStar } from './starmap-demo';
 
 export { NOW_MS };
@@ -194,6 +201,57 @@ const gameday: GameDayDetail = {
     ],
     registered_at_ns: NOW_NS - DAY_NS,
     registered_by: null,
+};
+
+// The scores of the GameDays and the team leaderboard.
+const gamedayBoard = {
+    bar: 0.9,
+    tiers: [
+        { tier: 'gold', from: 0.9 },
+        { tier: 'silver', from: 0.75 },
+        { tier: 'bronze', from: 0.5 },
+    ],
+    points: { played: 1, passed: 2, recovered_in_time: 1 },
+    gamedays: [
+        {
+            id: 'gd-1',
+            name: 'smoke campaign',
+            campaigns: 2,
+            active: false,
+            latest: {
+                run_id: 'camp-1',
+                overall: 0.8625,
+                tier: 'silver',
+                ended_at_ns: NOW_NS - HOUR_NS,
+            },
+            best: { run_id: 'camp-0', overall: 0.95, tier: 'gold', ended_at_ns: NOW_NS - DAY_NS },
+            delta: -0.0875,
+            achievements: 5,
+            achievements_total: 8,
+        },
+    ],
+    teams: [
+        {
+            rank: 1,
+            team: 'runtime-team',
+            gamedays: 1,
+            steps: 4,
+            passed: 4,
+            failed: 0,
+            recovered_in_time: 3,
+            points: 15,
+        },
+        {
+            rank: 2,
+            team: 'data-team',
+            gamedays: 1,
+            steps: 2,
+            passed: 1,
+            failed: 1,
+            recovered_in_time: 1,
+            points: 6,
+        },
+    ],
 };
 
 const gamedays: GameDayEntry[] = [
@@ -458,6 +516,37 @@ export const PAGES: SnapshotPage[] = [
         heading: 'Disaster recovery',
         api: { '/api/dr': (url: URL) => answerOf(lake, url, NOW_MS) },
     },
+    { name: 'slos', path: '/slos', heading: 'SLOs', api: { '/api/slos': sloList } },
+    {
+        name: 'slo',
+        path: '/slos/orders-availability',
+        heading: 'Orders answer',
+        api: { '/api/slos/orders-availability': ordersDetail },
+    },
+    {
+        name: 'slos-new',
+        path: '/slos/new',
+        heading: 'New SLO',
+        api: {
+            '/api/slo/suggest': proposals,
+            '/api/slo/check': { yaml: 'id: demo-app-demo-get-orders-availability\n' },
+            '/api/slos/demo-app-demo-get-orders-availability': new Refusal(404, {
+                error: 'no SLO demo-app-demo-get-orders-availability',
+            }),
+        },
+    },
+    {
+        name: 'incidents',
+        path: '/incidents',
+        heading: 'Incidents',
+        api: { '/api/incidents': incidentList('full') },
+    },
+    {
+        name: 'incident',
+        path: `/incidents/${INCIDENT_LEI}/${INCIDENT}`,
+        heading: INCIDENT,
+        api: { [`/api/incidents/${INCIDENT_LEI}/${INCIDENT}`]: incidentDetail('full') },
+    },
     {
         name: 'experiments',
         path: '/experiments',
@@ -523,7 +612,29 @@ export const PAGES: SnapshotPage[] = [
         name: 'gamedays',
         path: '/gamedays',
         heading: 'GameDays',
-        api: { '/api/gamedays': { count: gamedays.length, gamedays } },
+        api: {
+            '/api/gamedays': { count: gamedays.length, gamedays },
+            '/api/gamedays/board': gamedayBoard,
+            '/api/registry': {
+                count: 2,
+                definitions: [
+                    {
+                        id: 'reg-a',
+                        name: 'api-worker freeze',
+                        content_hash: 'a',
+                        registered_at_ns: NOW_NS - DAY_NS,
+                        registered_by: 'operator',
+                    },
+                    {
+                        id: 'reg-b',
+                        name: 'message-queue loss',
+                        content_hash: 'b',
+                        registered_at_ns: NOW_NS - DAY_NS,
+                        registered_by: 'operator',
+                    },
+                ],
+            },
+        },
     },
     {
         name: 'gameday',
@@ -880,6 +991,17 @@ export const STATES: SnapshotPage[] = [
             '/api/auth/change-password': { changed: true },
         },
         open: changePassword,
+    }),
+    stateOf('slos-new', {
+        name: 'slos-new-checked',
+        path: '/slos/new',
+        shows: 'a proposal in use and its file checked',
+        open: async (page) => {
+            await page.getByRole('button', { name: 'Propose SLIs' }).click();
+            await page.getByRole('button', { name: /^Use / }).first().click();
+            await page.getByRole('button', { name: 'Check the SLO' }).click();
+            await expect(page.getByTestId('slo-file')).toBeVisible();
+        },
     }),
 ];
 

@@ -10,6 +10,7 @@ use tumult_core::engine::{
 use tumult_core::execution::RollbackStrategy;
 use tumult_core::journal::{encode_journal, ExistingJournal, JournalError, JournalOutput};
 use tumult_core::runner::{run_experiment, RunConfig};
+use tumult_core::slo::{check_named, SloDefinition};
 use tumult_core::types::{Experiment, ExperimentStatus, Journal, RecoveryConfig};
 
 use tumult_exec::ProviderExecutor;
@@ -84,6 +85,7 @@ pub async fn cmd_run<S: ::std::hash::BuildHasher>(
         tumult_core::runner::BaselineMode::Full,
         None,
         None,
+        &[],
     )
     .await
 }
@@ -92,9 +94,12 @@ pub async fn cmd_run<S: ::std::hash::BuildHasher>(
 /// `target_version` declares the version of the target the run measures,
 /// over one the file declares. `recovery_window_s` is how many seconds the
 /// run watches for recovery, over the `recovery.window_s` of the file.
+/// `slo_files` hold the SLOs the objectives may name.
 ///
 /// # Errors
-/// Returns an error when validation, measurement, execution or journal writing fails.
+/// Returns an error when validation, measurement, execution or journal
+/// writing fails, and when an SLO file cannot be read or an objective names
+/// an SLO that none of `slo_files` holds.
 #[allow(clippy::too_many_arguments)]
 pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
     experiment_path: &Path,
@@ -108,6 +113,7 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
     baseline_mode: tumult_core::runner::BaselineMode,
     target_version: Option<&str>,
     recovery_window_s: Option<f64>,
+    slo_files: &[PathBuf],
 ) -> Result<()> {
     let mut experiment = read_experiment(experiment_path)?;
 
@@ -149,6 +155,10 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
     };
     // The values filled in must hold as well.
     validate_filled_in(&experiment)?;
+    // Each SLO an objective names must be in a file of --slo.
+    let slos = read_slo_files(slo_files)?;
+    check_slos_named(&experiment, &slos)?;
+    notice_unnamed_slos(&slos, std::slice::from_ref(&experiment));
 
     if dry_run {
         print_dry_run(&experiment);
@@ -158,12 +168,7 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
     // One writer per lake: a run whose journal would go into a lake that
     // has a writer stops here, before it reserves a journal or touches the
     // target.
-    if auto_ingest
-        && baseline_mode != tumult_core::runner::BaselineMode::Only
-        && ingests_into_the_lake()
-    {
-        refuse_a_lake_in_use()?;
-    }
+    refuse_a_held_lake(auto_ingest && baseline_mode != tumult_core::runner::BaselineMode::Only)?;
 
     // A journal holds the evidence of exactly one run: the rule of the core
     // refuses one that is already there unless --force was given. Reserved
@@ -237,6 +242,7 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
         parent_context: None,
         // The runner runs a declared load with the adapter of its tool.
         load_executor: None,
+        slos,
     };
 
     crate::outln!("Running experiment: {}", experiment.title);
@@ -297,6 +303,44 @@ pub(super) fn validate_filled_in(experiment: &Experiment) -> Result<()> {
     Ok(())
 }
 
+/// Reads the SLO files `paths` of `--slo`.
+pub(super) fn read_slo_files(paths: &[PathBuf]) -> Result<Vec<SloDefinition>> {
+    let mut slos = Vec::with_capacity(paths.len());
+    for path in paths {
+        let text = std::fs::read_to_string(path)
+            .with_context(|| format!("cannot read the SLO file {}", path.display()))?;
+        let slo = SloDefinition::from_yaml(&text)
+            .map_err(|e| anyhow::anyhow!("{} is not valid: {e}", path.display()))?;
+        slos.push(slo);
+    }
+    Ok(slos)
+}
+
+/// Checks that each SLO an objective of `experiment` names is one of
+/// `slos`, before any step runs.
+pub(super) fn check_slos_named(experiment: &Experiment, slos: &[SloDefinition]) -> Result<()> {
+    check_named(&experiment.nfr, slos)
+        .map_err(|unknown| anyhow::anyhow!("{unknown}: give its file with --slo"))
+}
+
+/// Says on stderr which SLO of `--slo` no objective of `experiments` names:
+/// the journal says nothing about such an SLO.
+pub(super) fn notice_unnamed_slos(slos: &[SloDefinition], experiments: &[Experiment]) {
+    for slo in slos {
+        let named = experiments
+            .iter()
+            .flat_map(|experiment| &experiment.nfr)
+            .any(|objective| objective.slo.as_deref() == Some(slo.id()));
+        if !named {
+            crate::errln!(
+                "notice: no objective names the SLO {} of --slo, so the journal says nothing \
+                 about it",
+                slo.id()
+            );
+        }
+    }
+}
+
 /// Makes the folder of the journal and every folder above it that is not
 /// there: `--journal-path runs/2026/a.journal.toon` names where the journal
 /// goes, as `mkdir -p` would.
@@ -343,7 +387,7 @@ impl ControlHandler for RecoveryWatch {
 
 /// Stores the journal of the run and says where it went. A run that was
 /// not stored is said in one line on stderr, and returned.
-async fn store_the_run(
+pub(super) async fn store_the_run(
     journal: &Journal,
     experiment: &Experiment,
     journal_path: &Path,
@@ -389,6 +433,16 @@ const DAEMON_TOKEN_ENV: &str = "TUMULT_DAEMON_TOKEN";
 const LAKE_IN_USE_WAYS_OUT: &str = "the run did not start: set TUMULT_DAEMON_URL to send its \
      journal to the daemon (POST /api/import/journal), or pass --no-ingest";
 
+/// Fail when a run that `stores` its journal would store it into a lake
+/// that another process writes. Every command that stores runs the way
+/// `tumult run` does checks this before its first step.
+pub(super) fn refuse_a_held_lake(stores: bool) -> Result<()> {
+    if !stores || !ingests_into_the_lake() {
+        return Ok(());
+    }
+    refuse_a_lake_in_use()
+}
+
 /// Whether the auto-ingest writes the lake file itself: no `ClickHouse`
 /// and no daemon to send the journal to.
 fn ingests_into_the_lake() -> bool {
@@ -396,20 +450,15 @@ fn ingests_into_the_lake() -> bool {
 }
 
 /// Fail when another process holds the writer lock of the lake the run
-/// would ingest into: tumultd, or another tumult. The lock is let go at
-/// once; the ingest takes it again when the run has ended.
+/// would ingest into: tumultd, or another tumult. An MCP run makes the
+/// same check.
 fn refuse_a_lake_in_use() -> Result<()> {
-    // Without a path, or with a lock file that cannot be opened, the
-    // ingest reports the error when it opens the same lake.
+    // Without a path, the ingest reports the error when it opens the lake.
     let Ok(db_path) = tumult_lake::AnalyticsStore::default_path() else {
         return Ok(());
     };
-    match tumult_lake::LakeLock::acquire(&db_path) {
-        Err(tumult_lake::LockError::InUse(in_use)) => {
-            Err(anyhow::Error::new(in_use).context(LAKE_IN_USE_WAYS_OUT))
-        }
-        Ok(_) | Err(tumult_lake::LockError::Io { .. }) => Ok(()),
-    }
+    tumult_lake::LakeLock::check(&db_path)
+        .map_err(|in_use| anyhow::Error::new(in_use).context(LAKE_IN_USE_WAYS_OUT))
 }
 
 /// Why a daemon import attempt did not succeed.
@@ -622,6 +671,7 @@ mod tests {
             load_result: None,
             analysis: None,
             regulatory: None,
+            slo_impacts: vec![],
         }
     }
 

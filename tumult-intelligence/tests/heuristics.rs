@@ -66,6 +66,7 @@ fn journal(
         regulatory: None,
         halt: None,
         blast_radius: None,
+        slo_impacts: vec![],
     }
 }
 

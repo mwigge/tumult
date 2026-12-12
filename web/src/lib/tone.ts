@@ -12,6 +12,7 @@ import type {
     RegisterState,
     RiskSeverity,
     ScenarioState,
+    SloStatus,
     Standing,
     TestTypeSource,
 } from './types';
@@ -193,6 +194,17 @@ export const TONES = {
     switch: { enabled: 'ok', connected: 'ok', disabled: 'neutral', 'not connected': 'neutral' },
     /** How a report file was made: by hand or by a schedule. */
     report: { manual: 'warn', scheduled: 'neutral' },
+    /**
+     * Whether an outage, handled as fast as in its run, meets a limb of RTS
+     * 2024/1772: a limb that is met is the news to act on.
+     */
+    limb: { yes: 'fail', no: 'ok' },
+    /** Whether a test closed the loop of an incident. */
+    loop: { closed: 'ok', open: 'warn', 'not scored': 'neutral' },
+    /** Where an SLO stands: an active one counts, a draft waits for an approver. */
+    slo: { active: 'ok', draft: 'warn', retired: 'neutral' } satisfies Record<SloStatus, Tone>,
+    /** The medal of a GameDay campaign: gold is the bar of 0.90. */
+    medal: { gold: 'ok', silver: 'warn', bronze: 'warn', 'no medal': 'fail' },
 } as const satisfies Record<string, Readonly<Record<string, Tone>>>;
 
 /** A kind of word that has a table of tones. */

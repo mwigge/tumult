@@ -267,8 +267,16 @@ what evidence exists; it does not say that an entity complies. Read the
   choice: `/scores?view=dora&by=org` opens the heatmap by org unit.
 - **Evidence:** runs and manual records matched to the DORA requirements,
   the daily snapshots, and the function register in `org.yaml`.
+- **Downloads:** under reporting readiness, **Download B_06.01** and a link
+  to each DORA export: the OSCAL results of the legal entity on show, the
+  catalogue as Tumult JSON, the OSCAL catalog and its profiles. The links
+  go to `/api/dora/export/`, and the daemon names each file. Read
+  [Exports for auditors and authorities](../guides/dora-exports.md).
+- **Feeds:** each feed of the score, connected or not, with the reason.
+  The incident feed links the [Incidents](#incidents) page.
 - **API:** `GET /api/dora` (with `by=entity` or `by=org`),
-  `GET /api/dora/{article}`, `GET /api/maturity`.
+  `GET /api/dora/{article}`, `GET /api/maturity`,
+  `GET /api/roi/b_06.01.csv`.
 
 ### Disaster recovery
 
@@ -285,7 +293,10 @@ DR test report and the due register leave it out of every list and count.
   days, `overdue` or `never tested`), its last DR test with its date,
   origin and verdict, when the next one is due, the interval and where it
   comes from, the plan that covers it, and the RTO and RPO it is held to
-  against what its last test measured. Read
+  against what its last test measured. Under the day the next test is
+  due, a row names the changes of an open
+  [re-test after a change](../guides/retest-after-change.md) that a DR
+  test of the target answers. Read
   [When a DR test is overdue](#when-a-dr-test-is-overdue) for how the
   register works.
 - **RTO and RPO over time.** Per target, a chart of the RTO and one of the
@@ -306,7 +317,10 @@ A lake with no DR test says so, and links to the
 the DR tests of the period, with the columns of `dr_tests`) and `summary`
 (the targets per state, and the tests per origin and verdict). A run that
 did not recover measured no RTO. Its test, and a target whose last test it
-is, have `rto_at_least_s`: the least its RTO was. `from` and `to` set the
+is, have `rto_at_least_s`: the least its RTO was. A target has `retest`,
+the open re-test after a change that a DR test of it answers, and `cause`,
+what asks for its next test first: `interval`, or `change` when the
+re-test is due sooner. `from` and `to` set the
 period in unix nanoseconds, both ends included. By default it is the 365
 days up to now. `target` keeps one target system, and `environment` one of
 your environments. `limit` (100 by default, 1000 at most) and `cursor` page
@@ -318,11 +332,112 @@ is refused with 400.
   exercises, and the DR test plans of the functions in `org.yaml`.
 - **API:** `GET /api/dr`.
 
+### Incidents
+
+Routes `/incidents` and `/incidents/{lei}/{ref}`. The major ICT-related
+incidents of a legal entity, from the reports it sent to its authority.
+`?lei=` picks the legal entity; with none, the page shows the first one of
+the register. Read
+[Read the incidents](../guides/dora-score.md#read-the-incidents).
+
+![Incidents: the incident feed and one row per incident, with its stage, dates, loop, late reports and links](../images/3.0/screenshots/incidents.png)
+
+![Incidents: one incident with its loop, links, reports and dates](../images/3.0/screenshots/incident-detail.png)
+
+- **List:** the incident feed of the DORA score, with the last import.
+  Then one row per incident: its reference, stage, when it occurred, when
+  its last report was sent, its loop (`closed`, `open` or `not scored`),
+  the number of late reports and its links.
+- **Incident:** the loop and why, its links, each report as it was sent
+  with a sentence for each late one, and its dates by name.
+- **Links:** a function opens the DORA page, a service and a test the
+  Experiments page. A workload is not a link.
+- **Roles:** a viewer reads the ids, stages, dates and links, and the page
+  says so. An operator also reads the text of the reports and the records
+  of activities, adds a link with the form under the links, and removes
+  one with its `×`.
+- An empty list says whether no file was imported yet, or whether the last
+  import said there was no incident in its period.
+- **Evidence:** the incident tables of the lake, and the runs of the
+  linked tests.
+- **API:** `GET /api/incidents`, `GET /api/incidents/{lei}/{ref}`,
+  `POST /api/incidents/{lei}/{ref}/links`,
+  `DELETE /api/incidents/{lei}/{ref}/links`.
+### SLOs
+
+Route `/slos`. Each SLO the lake keeps, with how it stands over its window:
+its `window_days` days up to the last complete UTC day. Read
+[Define and follow SLOs in Krönika](../guides/slis-and-slos.md#define-and-follow-slos-in-krönika).
+
+![SLOs: each SLO with its attainment, error budget left and burn rate](../images/3.0/screenshots/slos.png)
+
+- **Table.** One row per SLO: its name and id, the attainment with `met` or
+  `missed`, the error budget left, the burn rate of the last day, the
+  target with the window, the status (`draft`, `active` or `retired`), and
+  the service with its environment and the kind of SLI. The numbers come
+  first, so a phone shows them beside the name. A window with no event
+  shows a dash and `not checked`.
+- **New SLO.** The button opens the guided flow.
+- A lake with no SLO says so, and links to the guided flow.
+- **Evidence:** `slo_definitions` and `slo_daily`, in the environments of
+  your scopes.
+- **API:** `GET /api/slos`.
+
+### SLO detail
+
+Route `/slos/{id}`. One SLO: the attainment, the error budget left as a
+share and as a time, the burn rate of the window and of the last day, the
+good and valid events of each day of the window, its burn-rate alerts, its
+file and every version with who saved it and when.
+
+![The page of one SLO](../images/3.0/screenshots/slo-detail.png)
+
+- **Decide.** An approver sees **Activate** on a draft and **Retire** on a
+  draft or an active SLO. The person who saved a draft may not activate it.
+  A refused decision shows the reason of the API.
+- **Edit.** An operator sees **Edit**. It opens the guided flow with the
+  fields of the SLO, and a save adds a new draft version.
+- **Bring back as draft.** On a retired SLO, an operator saves its file
+  again as a new draft. An approver then activates it.
+- **Operations that match nothing.** When the SLO names operations and no
+  event of its window has one of them, the page says so. It says how many
+  entry spans the service sent with other operations, and that an
+  operation is the `http.route` of a span, else its name.
+- **Alerts.** An alert whose windows are shorter than a day says that daily
+  counts cannot tell them.
+- An SLO that is not there, or is outside your scopes, shows the error of
+  the API with the link back to the list.
+- **API:** `GET /api/slos/{id}`, `POST /api/slos`,
+  `POST /api/slos/{id}/activate` and `POST /api/slos/{id}/retire`.
+
+### New SLO
+
+Route `/slos/new`. The guided flow in five steps: start from a proposal of
+the telemetry or a blank SLO, the SLI, the target and window with the
+error budget as a time, the alerts and the DORA function, then the id, the
+name and a check of the file.
+
+![The new SLO page](../images/3.0/screenshots/slos-new.png)
+
+- **Proposals.** A service to narrow them (optional) and the window of
+  telemetry they read: 7, 14 or 30 days. **Use** fills the steps from a
+  proposal.
+- **Edit.** `/slos/new?from={id}`, the link **Edit** of an SLO page, starts
+  from the saved SLO. Its title is **Edit SLO**. Alerts other than the page
+  and the ticket of the flow are kept as written.
+- **Check.** The page saves only a file that the check passed as it
+  stands. A field changed after the check asks for a new check. When the
+  lake keeps an SLO of the same id, the check says its version and status:
+  a save adds a new draft version of that SLO.
+- **Save as draft** needs the operator role, and opens the page of the SLO.
+- **API:** `GET /api/slo/suggest`, `POST /api/slo/check`,
+  `GET /api/slos/{id}` and `POST /api/slos`.
+
 ### Star Map
 
 Route `/starmap`; old `/topology` links point to it. One graph of org units,
 ICT entities, systems, components, services, external peers, workloads,
-hosts and definitions, with three lenses (evidence, risk, conformance) and an evidence
+hosts, definitions and SLOs, with three lenses (evidence, risk, conformance) and an evidence
 drawer per node.
 Read the [Star Map guide](../guides/star-map.md).
 
@@ -333,6 +448,8 @@ Read the [Star Map guide](../guides/star-map.md).
   `KRONIKA_MANIFESTS_DIR`, and entity events when they are on.
 - **Drawer of a system:** links to its manual records and to its DR page,
   with the target and environment of the system in the URL.
+- **Drawer of an SLO:** a link to the page of the SLO. The drawer of a
+  service with SLOs links to the SLOs page.
 - **Node list:** two nodes of the same kind and name show their
   environment, such as `system cdn · demo` and `system cdn · production`.
 - **API:** `GET /api/starmap`, and in the drawer `GET /api/experiments`,
@@ -453,8 +570,38 @@ plan, so a step that waits for its turn counts too.
 
 ![One GameDay with its regulatory mapping](../images/3.0/screenshots/gameday-detail.png)
 
+Operators plan a GameDay with **Plan a GameDay** on the list, in five
+steps: the day and its goal; the registered experiments to play, in order,
+with the requirements each covers; the targets (pass threshold, recovery
+target, whether every step must show a recovery); the medals and
+achievements there are to win; and the frame of the day: when it starts,
+how long it lasts, where, the medal to aim for, the teams, the roles and the
+agenda. The form writes the GameDay, with the frame as its `plan`, and shows
+it as TOON; **Paste TOON instead** takes a GameDay as text. A **Run sheet
+for the day** below says what to do before, on and after the day. The page
+of a GameDay with a plan opens on **The day**: when, how far off, where,
+the aim, the teams, the roles and the agenda in clock time. The list says
+when the next day of each GameDay is.
+
+GameDays are also a game for the teams that run them. The list shows the
+latest and the best score of each GameDay, the change since the campaign
+before and how many achievements it has, and a **Team leaderboard**: each
+step of a finished campaign scores for the team that owns its experiment in
+the org file, 1 point for a verdict, 2 more when it passes and 1 more when
+its target is back in time. The page of one GameDay opens on its
+**Scoreboard**: the score of the latest finished campaign against the bar of
+0.90 with its medal (gold from 0.90, silver from 0.75, bronze from 0.50),
+how far the next medal is, the change since the campaign before, whether it
+is the best yet, the four parts of the score and the team of each step.
+Below are its **Achievements**, earned or still to earn, and the
+**Campaign history** with the score, medal, change and achievements of each
+campaign. The score is the one of `tumult gameday run`, computed by the
+daemon from the runs of the campaign.
+
 - **API:** `GET /api/gamedays`, `GET /api/gamedays/{id}`,
+  `GET /api/gamedays/{id}/scoreboard`, `GET /api/gamedays/board`,
   `POST /api/gamedays/validate`, `POST /api/gamedays/{id}/runs`,
+  `GET /api/registry`, `GET /api/registry/{id}` (the planner's step picker),
   `GET /api/runs` (with `registry_id` or `gameday_id`), `GET /api/runs/{id}`.
 
 ### Approvals
@@ -694,6 +841,16 @@ that. On a target of criticality `critical` or `high` it is one step more:
 high, then critical. A target that a planned DR exercise covers gets no
 such finding: its plan is the one that is overdue, with
 `manual_exercise_overdue`. So one late test is one finding.
+
+A change can make a DR test due sooner. A substantive change of a service
+of a critical or important function asks for a re-test, which a `dr` test
+of a target of that function answers, in the environment of the change.
+When that re-test is due before the interval asks for a test, the DR page
+shows the target `due` by the day of the re-test, or `overdue` once that
+day is past, with the cause `change`. A target never tested stays
+`never tested`. The finding of an open re-test is
+`retest_after_change`, not `dr_test_overdue`. Read
+[Re-test after a change](../guides/retest-after-change.md).
 
 #### Sign off a record
 

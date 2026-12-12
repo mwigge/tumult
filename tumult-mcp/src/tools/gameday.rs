@@ -123,16 +123,22 @@ fn load_option_error(error: tumult_core::types::LoadSpecError) -> ToolError {
 const GAMEDAY_WAYS_OUT: &str = "pass force: true to replace it";
 
 /// Runs a `GameDay` — all experiments under shared load. The journal of an
-/// earlier run is replaced only when `force` is set.
+/// earlier run is replaced only when `force` is set. `slo_paths` are the
+/// SLO files the objectives of its experiments may name.
 ///
 /// # Errors
 ///
 /// Returns a [`ToolError`] if the `GameDay` cannot be read, parsed,
-/// or any experiment fails to execute, and [`ToolError::AlreadyExists`]
-/// for the journal of an earlier run without `force`, before any
-/// experiment runs.
+/// or any experiment fails to execute, if an SLO file cannot be read or an
+/// objective names an SLO that none of `slo_paths` holds, and
+/// [`ToolError::AlreadyExists`] for the journal of an earlier run without
+/// `force`, before any experiment runs.
 #[allow(clippy::too_many_lines)] // GameDay orchestration spans load setup, multi-experiment execution, and result aggregation
-pub fn gameday_run(gameday_path: &str, force: bool) -> Result<String, ToolError> {
+pub fn gameday_run(
+    gameday_path: &str,
+    force: bool,
+    slo_paths: &[String],
+) -> Result<String, ToolError> {
     use tumult_core::controls::{ControlRegistry, ProviderControl};
     use tumult_core::engine::{
         apply_template_vars, build_config_env, build_secret_env, flatten_secrets, parse_experiment,
@@ -149,6 +155,7 @@ pub fn gameday_run(gameday_path: &str, force: bool) -> Result<String, ToolError>
         .map_err(|e| ToolError::Parse(format!("failed to parse gameday: {e}")))?;
 
     let gameday_dir = path.parent().unwrap_or(Path::new("."));
+    let slos = super::experiment::read_slos(slo_paths)?;
 
     // Each experiment gets the same configuration/secrets semantics as
     // `tumult run`: values resolve up front (fatal on a missing env var or
@@ -204,6 +211,10 @@ pub fn gameday_run(gameday_path: &str, force: bool) -> Result<String, ToolError>
         validate_experiment(&experiment).map_err(|e| {
             ToolError::Validation(format!("invalid experiment {}: {e}", exp_path.display()))
         })?;
+        // Each SLO an objective names must be in a file of slo_paths.
+        super::experiment::check_slos(&experiment, &slos).map_err(|e| {
+            ToolError::Validation(format!("invalid experiment {}: {e}", exp_path.display()))
+        })?;
 
         let (config_env, skipped_config) = build_config_env(&config);
         let (secret_env, skipped_secrets) = build_secret_env(&secrets_flat);
@@ -238,7 +249,10 @@ pub fn gameday_run(gameday_path: &str, force: bool) -> Result<String, ToolError>
 
     // The runner runs a declared load with the adapter of its tool, as for
     // `tumult gameday run`.
-    let config = RunConfig::default();
+    let config = RunConfig {
+        slos,
+        ..RunConfig::default()
+    };
 
     // The journal of an earlier run is kept unless `force` is set, and the
     // refusal comes before any experiment runs.
@@ -264,7 +278,7 @@ pub fn gameday_run(gameday_path: &str, force: bool) -> Result<String, ToolError>
 
     let mut output = String::new();
     writeln!(output, "GameDay: {}", journal.title).ok();
-    writeln!(output, "Status: {}", journal.resilience_score.bar_text()).ok();
+    writeln!(output, "Status: {}", journal.status_text()).ok();
     writeln!(output, "Duration: {:.1}s", journal.duration_s).ok();
     writeln!(
         output,
@@ -283,6 +297,10 @@ pub fn gameday_run(gameday_path: &str, force: bool) -> Result<String, ToolError>
         journal.experiment_journals.len()
     )
     .ok();
+    let ran = journal.experiment_journals.len();
+    for (i, skipped) in gameday.experiments.iter().enumerate().skip(ran) {
+        writeln!(output, "  #{} [SKIP] {}", i + 1, skipped.path.display()).ok();
+    }
     if let Some(ref lr) = journal.load_result {
         writeln!(
             output,
@@ -321,7 +339,7 @@ pub fn gameday_analyze(gameday_path: &str) -> Result<String, ToolError> {
 
     let mut output = String::new();
     writeln!(output, "GameDay: {}", journal.title).ok();
-    writeln!(output, "Status: {}", journal.resilience_score.bar_text()).ok();
+    writeln!(output, "Status: {}", journal.status_text()).ok();
     writeln!(output, "Duration: {:.1}s", journal.duration_s).ok();
     writeln!(output, "Score: {:.2}", journal.resilience_score.overall).ok();
     writeln!(
@@ -684,7 +702,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let out = write_runnable_gameday(dir.path());
 
-        let report = gameday_run(out.to_str().unwrap(), false).unwrap();
+        let report = gameday_run(out.to_str().unwrap(), false, &[]).unwrap();
         assert!(report.contains("GameDay: unit-gd"), "{report}");
         assert!(
             report.contains("\nStatus: score 1.00 is at or above 0.90\n"),
@@ -705,7 +723,7 @@ mod tests {
     fn gameday_analyze_reports_experiment_outcomes() {
         let dir = TempDir::new().unwrap();
         let out = write_runnable_gameday(dir.path());
-        gameday_run(out.to_str().unwrap(), false).unwrap();
+        gameday_run(out.to_str().unwrap(), false, &[]).unwrap();
 
         let analysis = gameday_analyze(out.to_str().unwrap()).unwrap();
         assert!(analysis.contains("GameDay: unit-gd"), "{analysis}");
@@ -730,7 +748,7 @@ mod tests {
 
     #[test]
     fn gameday_run_missing_file_is_an_io_error() {
-        let err = gameday_run("/nonexistent/unit-gd.gameday.toon", false)
+        let err = gameday_run("/nonexistent/unit-gd.gameday.toon", false, &[])
             .expect_err("a missing gameday file must fail");
         assert!(matches!(err, ToolError::Io(_)), "got: {err}");
     }
@@ -740,7 +758,8 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let out = dir.path().join("bad.gameday.toon");
         std::fs::write(&out, "title: [unterminated").unwrap();
-        let err = gameday_run(out.to_str().unwrap(), false).expect_err("garbage must not parse");
+        let err =
+            gameday_run(out.to_str().unwrap(), false, &[]).expect_err("garbage must not parse");
         assert!(
             err.to_string().contains("failed to parse gameday"),
             "got: {err}"
@@ -753,7 +772,7 @@ mod tests {
         let out = dir.path().join("unit-gd.gameday.toon");
         let experiments = vec!["no-such-experiment.toon".to_string()];
         gameday_create(&create_request(&out, &experiments, None, None)).unwrap();
-        let err = gameday_run(out.to_str().unwrap(), false)
+        let err = gameday_run(out.to_str().unwrap(), false, &[])
             .expect_err("a missing experiment file must fail");
         assert!(matches!(err, ToolError::Io(_)), "got: {err}");
     }
@@ -765,7 +784,7 @@ mod tests {
         let out = dir.path().join("unit-gd.gameday.toon");
         let experiments = vec!["broken.toon".to_string()];
         gameday_create(&create_request(&out, &experiments, None, None)).unwrap();
-        let err = gameday_run(out.to_str().unwrap(), false)
+        let err = gameday_run(out.to_str().unwrap(), false, &[])
             .expect_err("an unparseable experiment must fail");
         let msg = err.to_string();
         assert!(msg.contains("failed to parse"), "got: {msg}");
@@ -794,7 +813,7 @@ mod tests {
         let experiments = vec!["first.toon".to_string(), "second.toon".to_string()];
         gameday_create(&create_request(&out, &experiments, None, None)).unwrap();
 
-        let err = gameday_run(out.to_str().unwrap(), false)
+        let err = gameday_run(out.to_str().unwrap(), false, &[])
             .expect_err("a game day with an experiment that cannot run must fail");
 
         let msg = err.to_string();
@@ -807,6 +826,126 @@ mod tests {
         assert!(msg.starts_with(&expected), "got: {msg}");
         assert!(!marker.exists(), "the first experiment ran");
         assert!(!out.with_extension("journal.toon").exists());
+    }
+
+    /// A step that leaves the file `marker`.
+    fn touch(marker: &Path) -> String {
+        format!(
+            "      type: process\n      path: touch\n      arguments[1]: {}\n",
+            marker.display()
+        )
+    }
+
+    /// A game day in `dir` of two experiments: `first.toon` leaves the file
+    /// `first-step-ran`, and `second` is the second. Its path.
+    fn two_step_gameday(dir: &Path, second: &str) -> std::path::PathBuf {
+        let first = one_step("first", &touch(&dir.join("first-step-ran")));
+        std::fs::write(dir.join("first.toon"), first).unwrap();
+        std::fs::write(dir.join("second.toon"), second).unwrap();
+        let out = dir.join("unit-gd.gameday.toon");
+        let experiments = vec!["first.toon".to_string(), "second.toon".to_string()];
+        gameday_create(&create_request(&out, &experiments, None, None)).unwrap();
+        out
+    }
+
+    /// An experiment whose objective names the SLO `health-availability`.
+    fn naming_the_slo(dir: &Path) -> String {
+        format!(
+            "nfr[1]:\n  - id: health-up\n    kind: error_rate\n    metric: during.error_rate\n    \
+             operator: lte\n    threshold: 0.5\n    slo: health-availability\n{}",
+            one_step("second", &touch(&dir.join("second-step-ran")))
+        )
+    }
+
+    const SLO: &str = "id: health-availability
+name: The target answers
+service: mcp-test
+sli:
+  kind: availability
+  source: spans
+objective:
+  target: 0.99
+  window_days: 28
+";
+
+    #[test]
+    fn gameday_run_refuses_an_slo_that_no_slo_path_holds_before_the_first_starts() {
+        let dir = TempDir::new().unwrap();
+        let out = two_step_gameday(dir.path(), &naming_the_slo(dir.path()));
+
+        let err = gameday_run(out.to_str().unwrap(), false, &[])
+            .expect_err("a game day that names an SLO it was not given must fail");
+
+        assert_eq!(
+            err.to_string(),
+            format!(
+                "validation error: invalid experiment {}: objective health-up names the SLO \
+                 health-availability, and the run has no SLO of that id: give its file in \
+                 slo_paths",
+                dir.path().join("second.toon").display()
+            )
+        );
+        assert!(!dir.path().join("first-step-ran").exists(), "a step ran");
+        assert!(!out.with_extension("journal.toon").exists());
+    }
+
+    #[test]
+    fn gameday_run_given_the_slo_file_in_slo_paths_runs_the_experiment_that_names_it() {
+        let dir = TempDir::new().unwrap();
+        let out = two_step_gameday(dir.path(), &naming_the_slo(dir.path()));
+        let slo_path = dir.path().join("health.slo.yaml");
+        std::fs::write(&slo_path, SLO).unwrap();
+
+        let report = gameday_run(
+            out.to_str().unwrap(),
+            false,
+            &[slo_path.to_str().unwrap().to_string()],
+        )
+        .unwrap();
+
+        assert!(report.contains("Experiments: 2/2 passed"), "{report}");
+        let journal: tumult_core::types::GameDayJournal = toon_format::decode_default(
+            &std::fs::read_to_string(out.with_extension("journal.toon")).unwrap(),
+        )
+        .unwrap();
+        let slos: Vec<&str> = journal.experiment_journals[1]
+            .slo_impacts
+            .iter()
+            .map(|impact| impact.slo_id.as_str())
+            .collect();
+        assert_eq!(slos, ["health-availability"]);
+    }
+
+    #[test]
+    fn gameday_run_that_stops_early_says_it_failed_where_and_why() {
+        let dir = TempDir::new().unwrap();
+        // The second experiment declares a load whose tool is not there:
+        // its run ends before its first step, and the game day stops.
+        let no_load = format!(
+            "load:\n  tool: oha\n  script: \"http://127.0.0.1:9/health\"\n  vus: 1\n  \
+             duration_s: 1.0\n{}",
+            one_step("second", &touch(&dir.path().join("second-step-ran")))
+        );
+        let out = two_step_gameday(dir.path(), &no_load);
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.set("TUMULT_OHA_BINARY", dir.path().join("no-oha"));
+
+        let report = gameday_run(out.to_str().unwrap(), false, &[]).unwrap();
+
+        let journal: tumult_core::types::GameDayJournal = toon_format::decode_default(
+            &std::fs::read_to_string(out.with_extension("journal.toon")).unwrap(),
+        )
+        .unwrap();
+        let stop = journal.stopped.expect("the journal says it stopped");
+        assert!(
+            report.contains(&format!(
+                "\nStatus: failed, stopped at experiment 2 (second.toon): {}\n",
+                stop.reason
+            )),
+            "{report}"
+        );
+        assert!(report.contains("\n  #2 [SKIP] second.toon\n"), "{report}");
+        assert!(!dir.path().join("second-step-ran").exists());
     }
 
     #[test]

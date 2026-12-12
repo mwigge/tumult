@@ -672,6 +672,7 @@ rollbacks[1]:
         tumult_core::runner::BaselineMode::Only,
         None,
         None,
+        &[],
     )
     .await
     .unwrap();
@@ -718,6 +719,7 @@ async fn run_with_version(
         tumult_core::runner::BaselineMode::Full,
         version,
         None,
+        &[],
     )
     .await?;
     Ok(tumult_core::journal::read_journal(&journal).unwrap())
@@ -851,6 +853,7 @@ async fn run_outage(
         tumult_core::runner::BaselineMode::Full,
         None,
         recovery_window_s,
+        &[],
     )
     .await;
     let journal = journal

@@ -4,7 +4,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::model::Liveness;
+use super::model::{DetailKey, Liveness};
+
+/// What telemetry reported about one thing, by field: the caller reads
+/// the values, the assembly puts them on the node. A caller that read
+/// more than [`super::DETAIL_VALUES`] values of a field passes one more,
+/// so the node says that there are more.
+pub type Details = BTreeMap<DetailKey, BTreeSet<String>>;
 
 /// One unit of the organisation tree. The root has an empty `path`.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -34,6 +40,10 @@ pub struct ServiceRow {
     pub last_seen_ns: i64,
     /// Telemetry-contract conformance level of the service, when known.
     pub conformance: Option<String>,
+    /// The versions, host names and pod addresses the spans name, and
+    /// where its server spans say it was reached. `version` is one of the
+    /// versions, and is on the node also when this names none.
+    pub details: Details,
 }
 
 /// Observed calls between two services (parent and child span).
@@ -61,6 +71,9 @@ pub struct PeerRow {
     pub calls: u64,
     pub errors: u64,
     pub avg_duration_ns: f64,
+    /// Where the calls went and what they name: addresses, ports, the
+    /// database and its instance.
+    pub details: Details,
 }
 
 /// Posture of one system, copied from the posture computation.
@@ -123,6 +136,37 @@ pub struct HostRow {
     /// `None` when the sender named no environment.
     pub environment: Option<String>,
     pub liveness: Liveness,
+    /// What the description of the entity says about the host: its
+    /// addresses, architecture, operating system and cloud.
+    pub details: Details,
+}
+
+/// One entity that entity events reported and that is no [`HostRow`]
+/// and no [`DeploymentRow`]: a pod, a node, a container, a stateful set,
+/// or any other type a sender names.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ObjectRow {
+    /// The type of the entity, such as `k8s.pod`.
+    pub entity_type: String,
+    /// What identifies the entity, as the entity list gives it.
+    pub key: String,
+    /// The name of the entity, when its description gives one.
+    pub name: Option<String>,
+    /// `k8s.namespace.name`, for a Kubernetes object in a namespace.
+    pub namespace: Option<String>,
+    /// `None` when the sender named no environment.
+    pub environment: Option<String>,
+    pub liveness: Liveness,
+    /// Kind and name of the workloads that may own the entity, such as
+    /// `("Deployment", "checkout")` for a pod, the one to hang it from
+    /// first. The entity hangs from the first that is on the map.
+    pub owners: Vec<(String, String)>,
+    /// `k8s.pod.uid`: of a pod, or of the pod a container is in.
+    pub pod_uid: Option<String>,
+    /// `k8s.node.name`: of a node, or of the node a pod runs on.
+    pub node: Option<String>,
+    /// What the description of the entity says about it.
+    pub details: Details,
 }
 
 /// A service whose spans name a host: the resource of the spans carries
@@ -245,6 +289,18 @@ pub struct FunctionRow {
     pub services: BTreeSet<String>,
 }
 
+/// One SLO in use, a draft or active, as the caller read it from the lake.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SloRow {
+    /// The id of the SLO; its node is `slo:<id>`.
+    pub id: String,
+    pub name: String,
+    /// The `service.name` the SLO measures.
+    pub service: String,
+    /// `None` when the SLO reads every environment of the service.
+    pub environment: Option<String>,
+}
+
 /// Label a manifest uses to name the entity behind a workload.
 pub(super) const ENTITY_LABEL: &str = "ict.entity.id";
 
@@ -272,6 +328,9 @@ pub struct StarInputs {
     /// Hosts that entity events reported; empty while entity events are
     /// off.
     pub hosts: Vec<HostRow>,
+    /// Every other entity that entity events reported; empty while
+    /// entity events are off.
+    pub objects: Vec<ObjectRow>,
     /// The hosts the spans of each service name; empty while entity
     /// events are off.
     pub service_hosts: Vec<ServiceHostRow>,
@@ -281,8 +340,13 @@ pub struct StarInputs {
     pub covers: Vec<CoverRow>,
     pub articles: Vec<ArticleRow>,
     pub depends: Vec<DependsRow>,
+    /// The names of the services a topology file declares, with or
+    /// without a dependency: a service that depends on nothing, and that
+    /// nothing depends on, is on the map too.
+    pub declared_services: Vec<String>,
     pub gaps: Vec<GapRow>,
     pub functions: Vec<FunctionRow>,
+    pub slos: Vec<SloRow>,
     /// The caller stopped reading a table at its row limit, so rows
     /// are missing from the vectors above.
     pub truncated: bool,
@@ -314,7 +378,11 @@ impl StarInputs {
     pub fn service_names(&self) -> BTreeSet<String> {
         let observed = self.services.iter().map(|s| &s.service);
         let declared = self.depends.iter().flat_map(|d| [&d.from, &d.to]);
-        observed.chain(declared).cloned().collect()
+        observed
+            .chain(declared)
+            .chain(&self.declared_services)
+            .cloned()
+            .collect()
     }
 
     /// Every experiment name the rows mention: the keys the caller

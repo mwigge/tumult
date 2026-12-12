@@ -12,6 +12,8 @@ Short notes for each release: what is new and what to do before you upgrade.
 
 | Version | Date | In one line |
 |---|---|---|
+| [3.1.0](3.1.0.md) | 2026-12-12 | A Star Map of real things: what a host, a service and a database are, every entity of entity events, and a declared topology loaded while the daemon runs; GameDays with a plan and a score; and a web UI that starts with one command |
+| [3.0.10](3.0.10.md) | 2026-12-08 | DORA data exchange: the register of information out and in, incident import, OSCAL exports and a re-test after a change; and SLOs with their error budget |
 | [3.0.9](3.0.9.md) | 2026-12-07 | A review of the whole product and its fixes: one DORA catalogue, the Art. 25(1) test types, a testing year report, one check before every run, and numbers in place of verdict words |
 | [3.0.8](3.0.8.md) | 2026-12-03 | A fuller Star Map, built by rules with no model: databases and vendor APIs, every function of the register and deployments with their liveness, plus DORA Art. 8 |
 | [3.0.7](3.0.7.md) | 2026-12-01 | A safe lake: one writer, a copy before each upgrade, bound SQL values and one pass rate everywhere |

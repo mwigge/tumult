@@ -386,6 +386,7 @@ pub(crate) fn journal_with_failure() -> tumult_core::types::Journal {
         regulatory: None,
         halt: None,
         blast_radius: None,
+        slo_impacts: vec![],
     }
 }
 

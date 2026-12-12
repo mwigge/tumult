@@ -5,6 +5,9 @@
 #   make up-targets      Start chaos targets only (PostgreSQL, Redis, Kafka, SSH)
 #   make up-observe      Start observability only (SigNoz + OTel Collector)
 #   make up-classic      Start chaos targets + Jaeger/Prometheus/Grafana
+#   make ui              Start the web UI with demo data and print its address
+#   make ui-down         Stop the web UI and keep its data
+#   make ui-reset        Delete the demo data of the web UI and start again (lost password)
 #   make down            Stop the lab and keep its data
 #   make wipe            Stop the lab and delete its data (SigNoz account, dashboards, traces)
 #   make status          Show container health
@@ -23,7 +26,7 @@ COMPOSE_DEMO    = docker compose -f docker/docker-compose.demo.yml
 
 .PHONY: up up-targets up-observe up-classic down wipe status reset logs \
         ssh-key test e2e mutants lint demo-test precommit build clean \
-        demo demo-down demo-check demo-base ui-check
+        demo demo-down demo-check demo-base ui-check ui ui-down ui-reset
 
 # ── Docker Infrastructure ──────────────────────────────────────
 
@@ -107,6 +110,19 @@ demo-check: demo-base
 	$(COMPOSE_DEMO) build
 	$(COMPOSE_DEMO) up -d
 	@COMPOSE_DEMO="$(COMPOSE_DEMO)" bash scripts/demo-check.sh --mode full
+
+# The web UI (Krönika) with demo data. The script writes the three
+# KRONIKA_* values to .env when they are missing, and prints the address.
+ui:
+	@sh scripts/ui-up.sh
+
+# The way back in when the password of admin is lost: the demo data goes,
+# and admin signs in with the password of .env again.
+ui-reset:
+	@sh scripts/ui-up.sh --reset
+
+ui-down:
+	docker compose --env-file .env -f docker/docker-compose.kronika.yml down
 
 # UI table-stakes smoke: needs a running tumultd (see the header of
 # scripts/ui-table-stakes-check.sh for the dev-daemon one-liner).

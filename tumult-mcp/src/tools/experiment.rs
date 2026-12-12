@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use crate::error::ToolError;
+use crate::tools::run_store::RunStore;
 use crate::tools::StructuredReport;
 
 /// Validate an experiment file. Returns a summary string on success.
@@ -46,6 +47,32 @@ pub(super) fn check_before_run(
     tumult_exec::check::check_experiment(experiment, &no_vars, &discovery.plugins)
 }
 
+/// Reads the SLO files `paths` of `slo_paths`.
+pub(super) fn read_slos(
+    paths: &[String],
+) -> Result<Vec<tumult_core::slo::SloDefinition>, ToolError> {
+    paths
+        .iter()
+        .map(|path| {
+            let text = std::fs::read_to_string(path).map_err(|e| {
+                ToolError::Validation(format!("cannot read the SLO file {path}: {e}"))
+            })?;
+            tumult_core::slo::SloDefinition::from_yaml(&text)
+                .map_err(|e| ToolError::Validation(format!("{path} is not valid: {e}")))
+        })
+        .collect()
+}
+
+/// Checks that each SLO an objective of `experiment` names is one of
+/// `slos`, before any step runs.
+pub(super) fn check_slos(
+    experiment: &tumult_core::types::Experiment,
+    slos: &[tumult_core::slo::SloDefinition],
+) -> Result<(), String> {
+    tumult_core::slo::check_named(&experiment.nfr, slos)
+        .map_err(|unknown| format!("{unknown}: give its file in slo_paths"))
+}
+
 /// Parameters for [`run_experiment`].
 pub struct RunExperimentRequest<'a> {
     /// Path to the experiment `.toon` file (already resolved/contained).
@@ -66,6 +93,9 @@ pub struct RunExperimentRequest<'a> {
     /// Optional `OTel` context to link the root `resilience.experiment` span
     /// to an upstream caller (e.g. an MCP tool span).
     pub parent_context: Option<opentelemetry::Context>,
+    /// The SLO files the objectives may name, as `--slo` of `tumult run`
+    /// (already resolved/contained).
+    pub slo_paths: &'a [String],
 }
 
 /// Parse a rollback strategy string strictly.
@@ -85,25 +115,6 @@ fn parse_rollback_strategy(
         other => Err(ToolError::InvalidInput(format!(
             "unknown rollback_strategy '{other}'; valid values: on-deviation, always, never"
         ))),
-    }
-}
-
-/// Outcome of the post-run ingestion step, reported to the client.
-enum IngestionStatus {
-    Ingested,
-    Duplicate,
-    Skipped,
-    Failed(String),
-}
-
-impl std::fmt::Display for IngestionStatus {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Ingested => f.write_str("ingested"),
-            Self::Duplicate => f.write_str("duplicate"),
-            Self::Skipped => f.write_str("skipped"),
-            Self::Failed(e) => write!(f, "failed: {e}"),
-        }
     }
 }
 
@@ -135,15 +146,20 @@ pub(super) fn journal_error(
 /// journal encoded as TOON (`format: "toon"`); either is capped at 512 KiB.
 ///
 /// Ingestion failures are reported in `ingestion` rather than failing the
-/// call, matching the CLI's warning-only behavior.
+/// call, matching the CLI's warning-only behavior. When another process,
+/// such as a running tumultd, holds the lake at `store_path`, the journal
+/// goes to the daemon of `TUMULT_DAEMON_URL`, as for `tumult run`.
 ///
 /// # Errors
 ///
 /// Returns a [`ToolError`] if the file cannot be read, parsed, or validated,
 /// the rollback strategy or format is invalid, execution fails, or the
-/// journal cannot be encoded or written. A journal already at
+/// journal cannot be encoded or written. An SLO file that cannot be read or
+/// is not valid, and an objective that names an SLO none of `slo_paths`
+/// holds, are [`ToolError::Validation`] before anything runs. A journal already at
 /// `journal_path` is [`ToolError::AlreadyExists`] without `force`, before
-/// anything runs.
+/// anything runs. A lake that another process holds, with no daemon URL
+/// set, is [`ToolError::Store`] before anything runs.
 pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredReport, ToolError> {
     use std::sync::Arc;
     use tumult_core::controls::{ControlRegistry, ProviderControl};
@@ -187,6 +203,9 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
         .map_err(|e| ToolError::Validation(format!("failed to apply template variables: {e}")))?
     };
     validate_experiment(&experiment).map_err(|e| ToolError::Validation(e.to_string()))?;
+    // Each SLO an objective names must be in a file of slo_paths.
+    let slos = read_slos(request.slo_paths)?;
+    check_slos(&experiment, &slos).map_err(ToolError::Validation)?;
 
     // The warnings name keys only, never values: these maps carry resolved
     // secrets, and logs must never see a secret value.
@@ -234,8 +253,12 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
         parent_context: request.parent_context,
         // The runner runs a declared load with the adapter of its tool.
         load_executor: None,
+        slos,
     };
 
+    // One writer per lake, as for `tumult run`: where the journal goes is
+    // decided before the journal is reserved and before any step.
+    let store = RunStore::decide(request.no_ingest, Path::new(request.store_path))?;
     let output = JournalOutput::prepare(
         request.journal_path,
         ExistingJournal::replace_if(request.force),
@@ -251,15 +274,7 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
 
     // Auto-ingest into the persistent analytics store (CLI parity:
     // ingest failures are warnings, not run failures).
-    let ingestion = if request.no_ingest {
-        IngestionStatus::Skipped
-    } else {
-        match ingest_journal(&journal, &experiment, request.store_path) {
-            Ok(true) => IngestionStatus::Ingested,
-            Ok(false) => IngestionStatus::Duplicate,
-            Err(e) => IngestionStatus::Failed(e.to_string()),
-        }
-    };
+    let ingestion = store.store(&journal, &experiment);
 
     let mut structured = serde_json::Map::new();
     structured.insert(
@@ -286,23 +301,6 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
         text: crate::tools::cap_text(text, "full journal persisted at journal_path"),
         structured,
     })
-}
-
-/// Ingest a journal into the persistent `DuckDB` analytics store, as the
-/// CLI's auto-ingest does. Returns `Ok(false)` for duplicates.
-///
-/// The experiment definition is passed through so `ChaosGraph` records the full
-/// `Fault = plugin::function` + `Service` model for this run.
-fn ingest_journal(
-    journal: &tumult_core::types::Journal,
-    experiment: &tumult_core::types::Experiment,
-    store_path: &str,
-) -> Result<bool, ToolError> {
-    let store = tumult_lake::AnalyticsStore::open(Path::new(store_path))
-        .map_err(|e| ToolError::Store(e.to_string()))?;
-    store
-        .ingest_journal_with_experiment(journal, Some(experiment))
-        .map_err(|e| ToolError::Store(e.to_string()))
 }
 
 /// Create an experiment file from the starter template. With `plugin`,
@@ -438,7 +436,115 @@ mod tests {
             no_ingest,
             format,
             parent_context: None,
+            slo_paths: &[],
         }
+    }
+
+    /// An SLO of the probe `health-check`: it answers for 99 % of its
+    /// samples.
+    const SLO: &str = "id: health-availability
+name: The target answers
+service: mcp-test
+sli:
+  kind: availability
+  source: spans
+objective:
+  target: 0.99
+  window_days: 28
+";
+
+    /// An experiment in `dir` whose first step leaves the file
+    /// `first-step-ran`, with an objective that names the SLO
+    /// `health-availability`; its path.
+    fn naming_the_slo(dir: &std::path::Path) -> String {
+        let path = dir.join("slo-run.toon");
+        std::fs::write(
+            &path,
+            format!(
+                "title: SLO run\nnfr[1]:\n  - id: health-up\n    kind: error_rate\n    \
+                 metric: during.error_rate\n    operator: lte\n    threshold: 0.5\n    \
+                 slo: health-availability\nmethod[1]:\n  - name: mark\n    activity_type: action\n    \
+                 provider:\n      type: process\n      path: touch\n      arguments[1]: {}\n",
+                dir.join("first-step-ran").display()
+            ),
+        )
+        .unwrap();
+        path.to_str().unwrap().to_string()
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn run_refuses_an_slo_that_no_slo_path_holds_before_the_first_step() {
+        let dir = TempDir::new().unwrap();
+        let path = naming_the_slo(dir.path());
+        let journal_path = dir.path().join("journal.toon");
+
+        let err = run_experiment(run_request(
+            &path,
+            "on-deviation",
+            &journal_path,
+            "unused",
+            true,
+            "json",
+        ))
+        .unwrap_err();
+
+        assert_eq!(
+            err.to_string(),
+            "validation error: objective health-up names the SLO health-availability, and the \
+             run has no SLO of that id: give its file in slo_paths"
+        );
+        assert!(!dir.path().join("first-step-ran").exists(), "a step ran");
+        assert!(!journal_path.exists());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn run_given_the_slo_file_in_slo_paths_says_what_the_run_cost_it() {
+        let dir = TempDir::new().unwrap();
+        let path = naming_the_slo(dir.path());
+        let slo_path = dir.path().join("health.slo.yaml");
+        std::fs::write(&slo_path, SLO).unwrap();
+        let slo_paths = [slo_path.to_str().unwrap().to_string()];
+        let journal_path = dir.path().join("journal.toon");
+
+        run_experiment(RunExperimentRequest {
+            slo_paths: &slo_paths,
+            ..run_request(&path, "on-deviation", &journal_path, "unused", true, "json")
+        })
+        .unwrap();
+
+        let journal = tumult_core::journal::read_journal(&journal_path).unwrap();
+        let slos: Vec<&str> = journal
+            .slo_impacts
+            .iter()
+            .map(|impact| impact.slo_id.as_str())
+            .collect();
+        assert_eq!(slos, ["health-availability"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn run_refuses_an_slo_file_that_is_not_valid_and_names_it() {
+        let dir = TempDir::new().unwrap();
+        let path = naming_the_slo(dir.path());
+        let slo_path = dir.path().join("health.slo.yaml");
+        std::fs::write(&slo_path, SLO.replace("target: 0.99", "target: 1.5")).unwrap();
+        let slo_paths = [slo_path.to_str().unwrap().to_string()];
+        let journal_path = dir.path().join("journal.toon");
+
+        let err = run_experiment(RunExperimentRequest {
+            slo_paths: &slo_paths,
+            ..run_request(&path, "on-deviation", &journal_path, "unused", true, "json")
+        })
+        .unwrap_err();
+
+        let message = err.to_string();
+        assert!(
+            message.starts_with(&format!(
+                "validation error: {} is not valid: ",
+                slo_path.display()
+            )),
+            "{message}"
+        );
+        assert!(!dir.path().join("first-step-ran").exists(), "a step ran");
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

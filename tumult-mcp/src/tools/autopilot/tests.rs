@@ -99,6 +99,7 @@ fn seed_broken_store(dir: &std::path::Path) -> std::path::PathBuf {
             rollback_ms: 87,
         }),
         blast_radius: None,
+        slo_impacts: vec![],
     };
     store
         .ingest_journal_with_experiment(&journal, Some(&exp))
@@ -1782,13 +1783,10 @@ fn persist_decision_records_every_verdict_and_trigger_shape() {
     }
 }
 
-#[test]
-fn change_event_yields_a_revalidation_candidate_for_the_changed_service() {
-    let dir = tempfile::TempDir::new().unwrap();
-    let db = empty_store(dir.path());
-
-    // A playbook bound to service `db` whose experiment carries a DORA
-    // regulatory mapping — the article the change event revalidates.
+/// A policy with a playbook bound to service `db` whose experiment, in
+/// `dir`, carries a DORA regulatory mapping: the article a change of `db`
+/// revalidates.
+fn regulated_db_policy(dir: &std::path::Path) -> LoadedPolicy {
     let exp = Experiment {
         title: "regulated playbook".into(),
         regulatory: Some(RegulatoryMapping {
@@ -1803,7 +1801,7 @@ fn change_event_yields_a_revalidation_candidate_for_the_changed_service() {
         }),
         ..Default::default()
     };
-    let playbook = dir.path().join("regulated.toon");
+    let playbook = dir.join("regulated.toon");
     std::fs::write(&playbook, toon_format::encode_default(&exp).unwrap()).unwrap();
 
     let policy_text = format!(
@@ -1812,7 +1810,14 @@ fn change_event_yields_a_revalidation_candidate_for_the_changed_service() {
          service = \"db\"\nexperiment = \"{}\"\n",
         playbook.display()
     );
-    let policy = LoadedPolicy::parse(&policy_text).unwrap();
+    LoadedPolicy::parse(&policy_text).unwrap()
+}
+
+#[test]
+fn change_event_yields_a_revalidation_candidate_for_the_changed_service() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let db = empty_store(dir.path());
+    let policy = regulated_db_policy(dir.path());
 
     let store = tumult_lake::AnalyticsStore::open(&db).unwrap();
     let now = now_ns();
@@ -1849,6 +1854,54 @@ fn change_event_yields_a_revalidation_candidate_for_the_changed_service() {
         candidate.reasons.iter().any(|r| r.contains("deploy")),
         "the reason names the change source: {:?}",
         candidate.reasons
+    );
+}
+
+#[test]
+fn a_change_recorded_by_ci_yields_a_revalidation_candidate_for_the_changed_service() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let db = empty_store(dir.path());
+    let policy = regulated_db_policy(dir.path());
+    let now = now_ns();
+    let lake = tumult_lake::Store::open(&db).unwrap();
+    lake.writer()
+        .unwrap()
+        .record_service_change(&tumult_lake::ServiceChange {
+            id: "c-1".into(),
+            service: "db".into(),
+            environment: Some("prod".into()),
+            version: "2.0.0".into(),
+            previous_version: None,
+            changed_at_ns: now - 1_000,
+            source: tumult_lake::ChangeSource::Ci,
+            reference: Some("abc123".into()),
+            substantive: None,
+            recorded_by: "ci-bot".into(),
+            recorded_at_ns: now - 900,
+        })
+        .unwrap();
+    drop(lake);
+    let store = tumult_lake::AnalyticsStore::open(&db).unwrap();
+
+    let out = engine::assemble_candidates(&store, &policy, now, true, 3, 0).unwrap();
+
+    let matching: Vec<_> = out
+        .iter()
+        .filter(|a| a.candidate.service_id == "svc:db")
+        .collect();
+    assert_eq!(matching.len(), 1, "one candidate for the changed service");
+    let candidate = &matching[0].candidate;
+    assert_eq!(
+        candidate.trigger,
+        Trigger::ChangeEvent {
+            source: "ci".into(),
+            detail: Some("2.0.0 in prod (abc123)".into()),
+        }
+    );
+    assert!(
+        candidate.article_id.starts_with("compliance:DORA/"),
+        "{}",
+        candidate.article_id
     );
 }
 

@@ -2271,7 +2271,7 @@
       "border-bottom": "1px solid rgb(197, 206, 214)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > table[table].data.functions > thead[rowgroup] > tr[row] > th[columnheader] \"CODE\"": {
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > table[table].data.functions > thead[rowgroup] > tr[row] > th[columnheader] \"ROI CODE\"": {
       "color": "rgb(59, 71, 81)",
       "font-size": "11px",
       "font-weight": "600",
@@ -2347,7 +2347,7 @@
       "font-size": "11.96px",
       "display": "inline"
     },
-    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > table[table].data.functions > tr[row] > td[cell].mono \"F1\"": {
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > table[table].data.functions > tr[row] > td[cell].mono \"F7\"": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.96px",
       "display": "table-cell",
@@ -2408,19 +2408,13 @@
       "font-size": "11.96px",
       "display": "inline"
     },
-    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > table[table].data.functions > tr[row] #2 > td[cell].mono \"F2\"": {
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > table[table].data.functions > tr[row] #2 > td[cell].mono \"–\"": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.96px",
       "display": "table-cell",
       "padding": "8px 12px"
     },
     "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > table[table].data.functions > tr[row] #2 > td[cell] \"important\"": {
-      "display": "table-cell",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > table[table].data.functions > tr[row] #2 > td[cell].mono \"–\"": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "11.96px",
       "display": "table-cell",
       "padding": "8px 12px"
     },
@@ -2431,6 +2425,12 @@
       "padding": "8px 12px"
     },
     "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > table[table].data.functions > tr[row] #2 > td[cell].mono \"–\" #3": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > table[table].data.functions > tr[row] #2 > td[cell].mono \"–\" #4": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.96px",
       "display": "table-cell",
@@ -2480,6 +2480,77 @@
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.04px",
       "display": "block"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > div.roi-export": {
+      "display": "flex",
+      "margin": "12px 0px 0px",
+      "gap": "12px"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > div.roi-export > button[button].btn \"Download B_06.01\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(233, 238, 242)",
+      "border-top": "1px solid rgb(197, 206, 214)",
+      "border-right": "1px solid rgb(197, 206, 214)",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "border-left": "1px solid rgb(197, 206, 214)",
+      "border-radius": "6px",
+      "padding": "8px 16px"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > div.roi-export > span.dim": {
+      "color": "rgb(97, 109, 121)",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > div.dora-exports": {
+      "display": "flex",
+      "margin": "8px 0px 0px",
+      "gap": "12px"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > div.dora-exports > span.dim": {
+      "color": "rgb(97, 109, 121)",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > div.dora-exports > ul[list]": {
+      "display": "flex",
+      "gap": "12px"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > div.dora-exports > ul[list] > li[listitem]": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > div.dora-exports > ul[list] > li[listitem] > a[link] \"OSCAL results\"": {
+      "color": "rgb(31, 111, 178)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > div.dora-exports > ul[list] > li[listitem] #2": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > div.dora-exports > ul[list] > li[listitem] #2 > a[link] \"Catalogue (JSON)\"": {
+      "color": "rgb(31, 111, 178)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > div.dora-exports > ul[list] > li[listitem] #3": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > div.dora-exports > ul[list] > li[listitem] #3 > a[link] \"OSCAL catalog\"": {
+      "color": "rgb(31, 111, 178)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > div.dora-exports > ul[list] > li[listitem] #4": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > div.dora-exports > ul[list] > li[listitem] #4 > a[link] \"OSCAL profile core\"": {
+      "color": "rgb(31, 111, 178)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > div.dora-exports > ul[list] > li[listitem] #5": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > div.dora-exports > ul[list] > li[listitem] #5 > a[link] \"OSCAL profile full\"": {
+      "color": "rgb(31, 111, 178)",
+      "display": "inline"
     },
     "div.shell > main[main].main > div[tabpanel] \"DORA and maturity\" > section.panel #5 > div.foot": {
       "color": "rgb(97, 109, 121)",

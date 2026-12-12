@@ -94,7 +94,7 @@ fn body_of(file: &Path) -> Result<Map<String, Value>> {
 /// `answer`, with a hint to `--by` when the daemon refused it for want of
 /// who acts: it runs without auth, `--by` was not given, and the daemon
 /// says the field `field` of the actor is empty.
-fn who_acts<T>(answer: Result<T>, by: Option<&str>, field: &str) -> Result<T> {
+pub(super) fn who_acts<T>(answer: Result<T>, by: Option<&str>, field: &str) -> Result<T> {
     answer.map_err(|error| {
         let empty = format!("'{field}' must not be empty");
         if by.is_some() || !error.to_string().contains(&empty) {

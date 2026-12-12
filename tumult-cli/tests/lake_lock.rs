@@ -13,7 +13,7 @@ use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::process::{Child, ChildStdout, Command, Output, Stdio};
 
-use lab::{experiment, fatal_error, heal, inject, leave_marker, Lab};
+use lab::{experiment, fatal_error, heal, inject, leave_marker, step, Lab};
 use tumult_lake::{AnalyticsStore, Store};
 
 /// Env var that makes [`daemon_stand_in`] hold the lake at its path.
@@ -105,6 +105,18 @@ fn seeded_lab() -> Lab {
         experiment(&[inject(), heal()].concat(), &leave_marker()),
     )
     .expect("an experiment");
+    // A GameDay whose one step leaves the file `ran`.
+    std::fs::write(
+        lab.path("marks.toon"),
+        experiment(&step("mark", "action", "touch ran"), &leave_marker()),
+    )
+    .expect("an experiment that marks");
+    std::fs::write(
+        lab.path("lab.gameday.toon"),
+        "title: Marks\ndescription: One step that leaves a file\n\n\
+         experiments[1]:\n  - path: marks.toon\n",
+    )
+    .expect("a GameDay");
     lab
 }
 
@@ -115,6 +127,7 @@ fn stderr(output: &Output) -> String {
 /// The commands that write the lake.
 const WRITES: &[&[&str]] = &[
     &["run", "experiment.toon", "--journal-path", "journal.toon"],
+    &["gameday", "run", "lab.gameday.toon"],
     &["import", "export"],
     &["topology", "import", "topology.toml"],
     &["chaosgraph", "coverage-gaps", "--refresh"],
@@ -163,6 +176,11 @@ fn every_write_command_is_refused_while_the_daemon_holds_the_lake() {
         !lab.path("journal.toon").exists(),
         "a refused run writes no journal"
     );
+    assert!(!lab.path("ran").exists(), "a refused GameDay runs no step");
+    assert!(
+        !lab.path("lab.gameday.journal.toon").exists(),
+        "a refused GameDay writes no journal"
+    );
     assert!(
         lab.path("agentic.toon").exists(),
         "a refused agentic smoke has written its journal first"
@@ -190,13 +208,51 @@ fn a_refused_run_names_the_way_through_the_daemon() {
     let lab = seeded_lab();
     let daemon = Daemon::hold(&lab.path("lake.duckdb"));
 
-    let output = lab.tumult(&["run", "experiment.toon", "--journal-path", "journal.toon"]);
+    for args in [
+        &["run", "experiment.toon", "--journal-path", "journal.toon"][..],
+        &["gameday", "run", "lab.gameday.toon"],
+    ] {
+        let output = lab.tumult(args);
 
-    let error = fatal_error(&output.stderr);
-    assert!(error.contains("TUMULT_DAEMON_URL"), "{error}");
-    assert!(error.contains("POST /api/import/journal"), "{error}");
-    assert!(error.contains("--no-ingest"), "{error}");
+        let error = fatal_error(&output.stderr);
+        assert!(error.contains("TUMULT_DAEMON_URL"), "{args:?}: {error}");
+        assert!(
+            error.contains("POST /api/import/journal"),
+            "{args:?}: {error}"
+        );
+        assert!(error.contains("--no-ingest"), "{args:?}: {error}");
+    }
     drop(daemon);
+}
+
+/// A change is recorded through the daemon, and autopilot reads it only
+/// in a pass that opens the lake itself. So the guides that promise
+/// autopilot reads recorded changes say to stop the daemon for the pass.
+#[test]
+fn the_guides_say_an_autopilot_pass_reads_recorded_changes_only_with_the_daemon_stopped() {
+    let lab = seeded_lab();
+    let daemon = Daemon::hold(&lab.path("lake.duckdb"));
+    let output = lab.tumult(&["autopilot", "once", "--policy", "policy.toml"]);
+    drop(daemon);
+    assert!(
+        fatal_error(&output.stderr).contains(IN_USE),
+        "{}",
+        stderr(&output)
+    );
+
+    for page in ["autopilot.md", "retest-after-change.md"] {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../docs/guides")
+            .join(page);
+        let text = std::fs::read_to_string(&path).expect("the guide");
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(
+            text.contains("stop tumultd")
+                && text.contains("start tumultd again")
+                && text.contains("(cli-reference.md#one-writer-per-lake)"),
+            "{page} says to stop tumultd for the pass"
+        );
+    }
 }
 
 #[test]
@@ -215,6 +271,9 @@ fn a_run_that_does_not_write_the_lake_itself_starts_beside_the_daemon() {
         .output()
         .unwrap();
     assert!(baseline.status.success(), "{}", stderr(&baseline));
+    let gameday = lab.tumult(&["gameday", "run", "lab.gameday.toon", "--no-ingest"]);
+    assert!(gameday.status.success(), "{}", stderr(&gameday));
+    assert!(lab.path("ran").exists(), "the GameDay ran its step");
     drop(daemon);
 }
 

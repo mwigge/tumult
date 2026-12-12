@@ -7,12 +7,15 @@ use tumult_cli::commands::{build_load_override, parse_var_args};
 
 use anyhow::Context;
 use clap::Parser;
+use tumult_compliance::dora::oscal_catalog::ProfileKind;
 use tumult_otel::logging::{self, LogOptions};
 
 use cli::{
-    AgenticAction, AutopilotAction, ChaosGraphAction, Cli, Commands, GameDayAction, GateFailOn,
-    GraphFormat, ManualAction, ManualPlansAction, McpAction, McpTransport, OrgAction, OutputFormat,
-    PerfFailOnArg, RollbackStrategy, StoreAction, TopologyAction, TrendFormat,
+    AgenticAction, AutopilotAction, ChangeAction, ChaosGraphAction, Cli, Commands, DoraAction,
+    DoraExport, GameDayAction, GateFailOn, GateFormatArg, GateRetestArg, GraphFormat,
+    IncidentAction, ManualAction, ManualPlansAction, McpAction, McpTransport, OrgAction,
+    OscalProfileArg, OutputFormat, PerfFailOnArg, RoiAction, RoiExportArgs, RollbackStrategy,
+    SloAction, StoreAction, TopologyAction, TrendFormat,
 };
 
 mod cli;
@@ -79,11 +82,13 @@ fn report_failure(error: &anyhow::Error, on_a_terminal: bool) {
 }
 
 /// Whether the output of the command already shows `error`: a run that
-/// did not complete or was not stored, or a game day below its bar.
+/// did not complete or was not stored, a game day that did not pass, or an
+/// SLO check that did not pass.
 fn already_shown(error: &anyhow::Error) -> bool {
     error.is::<commands::NotCompleted>()
         || error.is::<commands::NotStored>()
-        || error.is::<commands::BelowTheBar>()
+        || error.is::<commands::NotPassed>()
+        || error.is::<commands::SloCheckFailed>()
 }
 
 /// `message` with each control character but the line break escaped, so a
@@ -140,6 +145,7 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
             vars,
             target_version,
             recovery_window,
+            slos,
             load,
             load_script,
             load_vus,
@@ -177,6 +183,7 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                 },
                 target_version.as_deref(),
                 recovery_window,
+                &slos,
             )
             .await;
             // A run that did not complete, or was not stored, wrote a
@@ -382,8 +389,13 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                     framework,
                 )?;
             }
-            GameDayAction::Run { gameday, force } => {
-                commands::cmd_gameday_run(&gameday, force)?;
+            GameDayAction::Run {
+                gameday,
+                force,
+                no_ingest,
+                slos,
+            } => {
+                commands::cmd_gameday_run(&gameday, force, !no_ingest, &slos).await?;
             }
             GameDayAction::Analyze { gameday } => {
                 commands::cmd_gameday_analyze(&gameday)?;
@@ -521,6 +533,58 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
         Commands::Org { action } => match action {
             OrgAction::Check { file } => commands::cmd_org_check(&file)?,
         },
+        Commands::Roi { action } => match action {
+            RoiAction::Export(args) => roi_export(&args)?,
+            RoiAction::Import {
+                path,
+                lei,
+                json,
+                daemon_url,
+            } => {
+                let daemon = commands::Daemon::connect(daemon_url.as_deref())?;
+                commands::cmd_roi_import(&daemon, &path, lei.as_deref(), json).await?;
+            }
+            RoiAction::Remove {
+                import_id,
+                json,
+                daemon_url,
+            } => {
+                let daemon = commands::Daemon::connect(daemon_url.as_deref())?;
+                commands::cmd_roi_remove(&daemon, &import_id, json).await?;
+            }
+            RoiAction::Reconcile {
+                lei,
+                json,
+                daemon_url,
+            } => {
+                let daemon = commands::Daemon::connect(daemon_url.as_deref())?;
+                commands::cmd_roi_reconcile(&daemon, lei.as_deref(), json).await?;
+            }
+        },
+        Commands::Dora { action } => match action {
+            DoraAction::Export { export } => dispatch_dora_export(export).await?,
+        },
+        Commands::Slo { action } => match action {
+            SloAction::Check {
+                slo,
+                journal,
+                probes,
+            } => commands::cmd_slo_check(&slo, &journal, &probes)?,
+            SloAction::Suggest {
+                service,
+                range,
+                json,
+                daemon_url,
+            } => {
+                commands::cmd_slo_suggest(service.as_deref(), range, json, daemon_url.as_deref())
+                    .await?;
+            }
+            // `--openslo` is required: OpenSLO is the one format yet.
+            SloAction::Export { slo, out, .. } => commands::cmd_slo_export(&slo, out.as_deref())?,
+            SloAction::Import { file, out, .. } => {
+                commands::cmd_slo_import(&file, out.as_deref())?;
+            }
+        },
         Commands::Autopilot { action } => match action {
             AutopilotAction::Once {
                 policy,
@@ -579,12 +643,25 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
             env,
             daemon_url,
             fail_on,
+            retest,
+            service_version,
+            format,
             json,
         } => {
             let fail_on = match fail_on {
                 GateFailOn::Fail => commands::FailOn::Fail,
                 GateFailOn::Warn => commands::FailOn::Warn,
                 GateFailOn::Never => commands::FailOn::Never,
+            };
+            let retest = retest.map(|setting| match setting {
+                GateRetestArg::Off => commands::Retest::Off,
+                GateRetestArg::Warn => commands::Retest::Warn,
+                GateRetestArg::Fail => commands::Retest::Fail,
+            });
+            let format = match (json, format) {
+                (true, _) | (false, GateFormatArg::Json) => commands::GateFormat::Json,
+                (false, GateFormatArg::Text) => commands::GateFormat::Text,
+                (false, GateFormatArg::Markdown) => commands::GateFormat::Markdown,
             };
             let ok = commands::cmd_gate(&commands::GateArgs {
                 target: target.clone(),
@@ -593,7 +670,9 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                 env,
                 daemon_url,
                 fail_on,
-                json,
+                retest,
+                service_version,
+                format,
             })
             .await?;
             if !ok {
@@ -654,6 +733,12 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
         Commands::Manual { daemon_url, action } => {
             dispatch_manual(daemon_url.as_deref(), action).await?;
         }
+        Commands::Change { daemon_url, action } => {
+            dispatch_change(daemon_url.as_deref(), action).await?;
+        }
+        Commands::Incident { daemon_url, action } => {
+            dispatch_incident(daemon_url.as_deref(), action).await?;
+        }
         Commands::Tui {
             store,
             refresh_secs,
@@ -672,6 +757,88 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
     }
 
     Ok(())
+}
+
+/// Dispatch `tumult incident`: each subcommand is one request to the daemon.
+async fn dispatch_incident(daemon_url: Option<&str>, action: IncidentAction) -> anyhow::Result<()> {
+    let daemon = commands::Daemon::connect(daemon_url)?;
+    match action {
+        IncidentAction::Import {
+            file,
+            format,
+            lei,
+            submitted_at,
+            reference,
+            link,
+            json,
+        } => {
+            let import = commands::IncidentImport {
+                format: format.name(),
+                leis: &lei,
+                submitted_at: submitted_at.as_deref(),
+                reference: reference.as_deref(),
+                links: &link,
+            };
+            commands::cmd_incident_import(&daemon, &file, &import, json).await
+        }
+        IncidentAction::List { lei, json } => {
+            commands::cmd_incident_list(&daemon, lei.as_deref(), json).await
+        }
+        IncidentAction::Show {
+            lei,
+            reference,
+            json,
+        } => commands::cmd_incident_show(&daemon, &lei, &reference, json).await,
+        IncidentAction::Link {
+            lei,
+            reference,
+            link,
+            json,
+        } => commands::cmd_incident_link(&daemon, &lei, &reference, &link, json).await,
+        IncidentAction::Unlink {
+            lei,
+            reference,
+            link,
+            json,
+        } => commands::cmd_incident_unlink(&daemon, &lei, &reference, &link, json).await,
+    }
+}
+
+/// `tumult roi export`, and `tumult dora export roi`, which is the same
+/// command.
+fn roi_export(args: &RoiExportArgs) -> anyhow::Result<()> {
+    commands::cmd_roi_export(&args.file, args.lei.as_deref(), args.out.as_deref())
+}
+
+/// Dispatch `tumult dora export`: one file each.
+async fn dispatch_dora_export(export: DoraExport) -> anyhow::Result<()> {
+    match export {
+        DoraExport::Catalog { out } => commands::cmd_dora_export_catalog(out.as_deref()),
+        DoraExport::Oscal { profile, out } => {
+            let profile = profile.map(|arg| match arg {
+                OscalProfileArg::Core => ProfileKind::Core,
+                OscalProfileArg::Full => ProfileKind::Full,
+            });
+            commands::cmd_dora_export_oscal(profile, out.as_deref())
+        }
+        DoraExport::Results {
+            lei,
+            profile,
+            env,
+            year,
+            daemon_url,
+            out,
+        } => {
+            let query = commands::ResultsQuery {
+                lei,
+                profile,
+                env,
+                year,
+            };
+            commands::cmd_dora_export_results(&query, daemon_url.as_deref(), out.as_deref()).await
+        }
+        DoraExport::Roi(args) => roi_export(&args),
+    }
 }
 
 /// Dispatch `tumult manual`: each subcommand is one request to the daemon.
@@ -742,6 +909,55 @@ async fn dispatch_manual(daemon_url: Option<&str>, action: ManualAction) -> anyh
             commands::cmd_manual_verify(&daemon, &id, format.json()).await
         }
         ManualAction::Plans { action } => dispatch_manual_plans(&daemon, action).await,
+    }
+}
+
+/// Dispatch `tumult change`: each subcommand is one request to the daemon.
+async fn dispatch_change(daemon_url: Option<&str>, action: ChangeAction) -> anyhow::Result<()> {
+    let daemon = commands::Daemon::connect(daemon_url)?;
+    match action {
+        ChangeAction::Record {
+            service,
+            service_version,
+            previous_version,
+            env,
+            at,
+            source,
+            reference,
+            substantive,
+            by,
+            json,
+        } => {
+            let change = commands::NewChange {
+                service,
+                service_version,
+                previous_version,
+                env,
+                at,
+                source,
+                reference,
+                substantive,
+                by,
+            };
+            commands::cmd_change_record(&daemon, &change, json).await
+        }
+        ChangeAction::List {
+            service,
+            env,
+            from,
+            to,
+            limit,
+            json,
+        } => {
+            let query = commands::ChangeQuery {
+                service,
+                env,
+                from,
+                to,
+                limit,
+            };
+            commands::cmd_change_list(&daemon, &query, json).await
+        }
     }
 }
 

@@ -394,6 +394,11 @@ pub struct NfrObjective {
     pub criticality: NfrCriticality,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// The id of the SLO this objective checks. A run then needs the SLO,
+    /// and its journal says how much of the error budget it burned
+    /// ([`crate::slo::run_impacts`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slo: Option<String>,
 }
 
 // ── Target ────────────────────────────────────────────────────

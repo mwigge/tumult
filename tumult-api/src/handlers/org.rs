@@ -39,7 +39,8 @@ const ABSENT: &str = "there is no org file at the path the daemon reads \
 static COPY_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// Check the org file in the body and put it in force: see the module
-/// docs. Answers the counts of units, assignments and functions.
+/// docs. Answers the counts of units, assignments and functions, and the
+/// warnings of the check.
 pub(crate) async fn load(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
@@ -85,6 +86,7 @@ pub(crate) async fn load(
         "units": counts.units,
         "assignments": counts.assignments,
         "functions": counts.functions,
+        "warnings": counts.warnings,
     })))
 }
 

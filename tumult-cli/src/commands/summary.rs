@@ -1,14 +1,16 @@
 //! What a run says about itself on stdout when it has ended: whether its
 //! steady state held, whether it came back while the run watched, how its
-//! objectives came out, and what its load measured.
+//! objectives came out, what it cost the SLOs they name, and what its load
+//! measured.
 
+use tumult_core::slo::SloImpact;
 use tumult_core::types::{HypothesisResult, Journal, LoadResult, NfrState, NfrVerdict, PostResult};
 
 use super::report::html::fmt::{latency, number, percent, rate};
 use super::report::html::measures::{must_be, observed, unmeasured};
 
 /// The lines about the run of `journal`. A run without a steady state,
-/// objectives or a load has no line about it.
+/// objectives, SLOs or a load has no line about it.
 pub(super) fn of_run(journal: &Journal) -> String {
     let objectives = journal.objectives.as_ref();
     [
@@ -21,9 +23,25 @@ pub(super) fn of_run(journal: &Journal) -> String {
             .as_ref()
             .map_or_else(String::new, recovery),
         objectives.map_or_else(String::new, |outcome| verdicts(&outcome.verdicts)),
+        journal.slo_impacts.iter().map(slo_budget).collect(),
         journal.load_result.as_ref().map_or_else(String::new, load),
     ]
     .concat()
+}
+
+/// The line of an SLO the run named: how many of its events were bad, and
+/// the share of the budget of its window the run burned.
+fn slo_budget(impact: &SloImpact) -> String {
+    if impact.valid_events == 0 {
+        return format!("SLO {}: no events in the run\n", impact.slo_id);
+    }
+    let burned = impact.budget_burned.map_or_else(String::new, |share| {
+        format!(", budget burned {}", percent(share))
+    });
+    format!(
+        "SLO {}: {} of {} events bad{burned}\n",
+        impact.slo_id, impact.bad_events, impact.valid_events
+    )
 }
 
 /// The line of a watch for recovery that ended without it, with how long

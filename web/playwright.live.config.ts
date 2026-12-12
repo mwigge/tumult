@@ -10,6 +10,9 @@ export default defineConfig({
     retries: process.env.CI ? 1 : 0,
     workers: 1,
     reporter: 'list',
+    // A page asks the daemon for its view several times at once, and a debug
+    // build takes seconds for each answer: more than the default wait of 5 s.
+    expect: { timeout: 30_000 },
     use: { trace: 'retain-on-failure' },
     projects: [
         {

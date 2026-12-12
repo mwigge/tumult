@@ -1,0 +1,40 @@
+{
+  "format": "tumult.incidents/v1",
+  "lei": "529900T8BM49AURSDO55",
+  "period": {
+    "from": "2026-03-02",
+    "to": "2026-03-02"
+  },
+  "incidents": [
+    {
+      "reports": [
+        {
+          "submitted_by": "2026-03-02T23:59:59Z",
+          "its": {
+            "1.1": "initial_notification",
+            "1.2": "Exempelbanken AB",
+            "1.3a": "529900T8BM49AURSDO55",
+            "1.4": [
+              "credit_institution"
+            ],
+            "1.5": "Exempelbanken AB",
+            "1.6": "529900T8BM49AURSDO55",
+            "1.13": "Exempel Holding AB",
+            "1.14": "7245000TESTPARENT034",
+            "1.15": "SEK",
+            "2.1": "INC-2026-042",
+            "2.2": "2026-03-02T08:10:00Z",
+            "2.3": "2026-03-02T09:00:00Z",
+            "2.4": "Card payments failed after a failover of the primary database.",
+            "2.5": [
+              "critical_services_affected",
+              "duration_and_service_downtime"
+            ],
+            "2.7": "monitoring_systems",
+            "2.9": true
+          }
+        }
+      ]
+    }
+  ]
+}

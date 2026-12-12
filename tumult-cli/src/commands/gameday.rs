@@ -7,11 +7,11 @@ use super::{ComplianceFramework, LoadToolArg};
 
 // ── GameDay commands ────────────────────────────────────────
 
-/// The error of a `GameDay` whose score is below the bar. Its summary
-/// already says so.
+/// The error of a `GameDay` that did not pass: it stopped before its last
+/// experiment, or its score is below the bar. Its summary already says so.
 #[derive(Debug, thiserror::Error)]
 #[error("game day {0}")]
-pub struct BelowTheBar(String);
+pub struct NotPassed(pub String);
 
 /// Creates a `.gameday.toon` file from experiment paths.
 ///
@@ -93,17 +93,29 @@ fn load_option_error(error: tumult_core::types::LoadSpecError) -> anyhow::Error 
 const GAMEDAY_WAYS_OUT: &str = "pass --force to overwrite";
 
 /// Runs a `GameDay` — executes all experiments under shared load. The
-/// journal of an earlier run is replaced only when `force` is set.
+/// journal of an earlier run is replaced only when `force` is set. With
+/// `auto_ingest`, each run of the day is stored as `tumult run` stores its
+/// run. `slo_files` hold the SLOs the objectives of its experiments may
+/// name, as `--slo` of `tumult run`.
 ///
 /// # Errors
 ///
 /// Returns an error if the `GameDay` file cannot be read, parsed, or experiments fail,
+/// if an SLO file cannot be read or an objective names an SLO that none of
+/// `slo_files` holds, before any experiment runs,
 /// if the journal of an earlier run is there without `force`,
-/// and when the game day score is below
-/// [`ResilienceScore::SCORE_BAR`](tumult_core::types::ResilienceScore::SCORE_BAR).
+/// if the lake its runs would go into has another writer,
+/// when the game day stopped before its last experiment or its score is below
+/// [`ResilienceScore::SCORE_BAR`](tumult_core::types::ResilienceScore::SCORE_BAR),
+/// and when a run that was meant to be stored was not.
 #[allow(clippy::too_many_lines)] // GameDay orchestration spans load setup, multi-experiment execution, and scoring summary
 #[must_use = "callers must handle gameday run errors"]
-pub fn cmd_gameday_run(gameday_path: &std::path::Path, force: bool) -> Result<()> {
+pub async fn cmd_gameday_run(
+    gameday_path: &std::path::Path,
+    force: bool,
+    auto_ingest: bool,
+    slo_files: &[std::path::PathBuf],
+) -> Result<()> {
     use tumult_core::controls::{ControlRegistry, ProviderControl};
     use tumult_core::engine::{
         apply_template_vars, build_config_env, build_secret_env, flatten_secrets, parse_experiment,
@@ -120,6 +132,11 @@ pub fn cmd_gameday_run(gameday_path: &std::path::Path, force: bool) -> Result<()
         toon_format::decode_default(&content).with_context(|| "failed to parse gameday file")?;
     tumult_core::engine::validate_gameday_requirements(&gameday)
         .with_context(|| format!("invalid gameday: {}", gameday_path.display()))?;
+    if let Some(plan) = &gameday.plan {
+        plan.check()
+            .map_err(anyhow::Error::msg)
+            .with_context(|| format!("invalid gameday: {}", gameday_path.display()))?;
+    }
 
     crate::outln!("GameDay: {}", gameday.title);
     crate::outln!("Experiments: {}", gameday.experiments.len());
@@ -133,6 +150,7 @@ pub fn cmd_gameday_run(gameday_path: &std::path::Path, force: bool) -> Result<()
         .parent()
         .unwrap_or_else(|| std::path::Path::new("."));
     let no_vars: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let slos = super::run::read_slo_files(slo_files)?;
     let mut experiments = Vec::with_capacity(gameday.experiments.len());
     let mut wirings = Vec::with_capacity(gameday.experiments.len());
     for gd_exp in &gameday.experiments {
@@ -163,6 +181,9 @@ pub fn cmd_gameday_run(gameday_path: &std::path::Path, force: bool) -> Result<()
         };
         super::run::validate_filled_in(&experiment)
             .with_context(|| format!("invalid experiment: {}", exp_path.display()))?;
+        // Each SLO an objective names must be in a file of --slo.
+        super::run::check_slos_named(&experiment, &slos)
+            .with_context(|| format!("invalid experiment: {}", exp_path.display()))?;
 
         // Per-experiment wiring: an executor carrying this experiment's
         // injected env, and a registry of its declared controls. The warning
@@ -189,6 +210,7 @@ pub fn cmd_gameday_run(gameday_path: &std::path::Path, force: bool) -> Result<()
         });
         experiments.push(experiment);
     }
+    super::run::notice_unnamed_slos(&slos, &experiments);
 
     // Spawn a task that cancels the gameday if SIGINT (Ctrl-C) is received.
     let cancel_token = tokio_util::sync::CancellationToken::new();
@@ -212,7 +234,12 @@ pub fn cmd_gameday_run(gameday_path: &std::path::Path, force: bool) -> Result<()
         parent_context: None,
         // The runner runs a declared load with the adapter of its tool.
         load_executor: None,
+        slos,
     };
+
+    // One writer per lake, as for `tumult run`: a day whose runs would go
+    // into a lake that has a writer stops here, before its first fault.
+    super::run::refuse_a_held_lake(auto_ingest)?;
 
     // The journal is reserved before the first experiment runs, at the
     // path `gameday analyze` reads: the rule of the core refuses one that
@@ -232,16 +259,7 @@ pub fn cmd_gameday_run(gameday_path: &std::path::Path, force: bool) -> Result<()
 
     // Print summary
     crate::outln!("GameDay: {}", journal.title);
-    crate::outln!(
-        "Status:  {}/{} PASS ({})",
-        journal
-            .experiment_journals
-            .iter()
-            .filter(|j| j.status == tumult_core::types::ExperimentStatus::Completed)
-            .count(),
-        journal.experiment_journals.len(),
-        journal.resilience_score.bar_text()
-    );
+    crate::outln!("Status:  {}", status_line(&journal));
     crate::outln!("Duration: {:.1}s\n", journal.duration_s);
 
     for (i, ej) in journal.experiment_journals.iter().enumerate() {
@@ -257,6 +275,10 @@ pub fn cmd_gameday_run(gameday_path: &std::path::Path, force: bool) -> Result<()
             ej.experiment_title,
             ej.duration_ms
         );
+    }
+    let ran = journal.experiment_journals.len();
+    for (i, skipped) in gameday.experiments.iter().enumerate().skip(ran) {
+        crate::outln!("  #{} [SKIP] {}", i + 1, skipped.path.display());
     }
 
     crate::outln!("\nGameDay score: {:.2}", journal.resilience_score.overall);
@@ -289,12 +311,59 @@ pub fn cmd_gameday_run(gameday_path: &std::path::Path, force: bool) -> Result<()
         .map_err(|error| super::run::existing_journal_error(error, GAMEDAY_WAYS_OUT))?;
     crate::outln!("\nJournal: {}", journal_path.display());
 
-    // Exit with non-zero if the game day did not reach its score
-    if !journal.resilience_score.reaches_bar() {
-        return Err(BelowTheBar(journal.resilience_score.bar_text()).into());
+    // Each run of the day is stored as `tumult run` stores its run. A run
+    // that was meant to be stored and was not fails the day once its score
+    // is checked.
+    let not_stored = if auto_ingest {
+        store_the_runs(&journal, &experiments, &journal_path).await
+    } else {
+        None
+    };
+
+    // Exit with non-zero if the game day stopped early or did not reach
+    // its score
+    if !journal.passed() {
+        return Err(NotPassed(journal.status_text()).into());
+    }
+    if let Some(not_stored) = not_stored {
+        return Err(not_stored.into());
     }
 
     Ok(())
+}
+
+/// The status of a game day that has just run: where and why it stopped,
+/// or how many of its runs completed, with its score against the bar.
+fn status_line(journal: &tumult_core::types::GameDayJournal) -> String {
+    if journal.stopped.is_some() {
+        return journal.status_text();
+    }
+    let completed = journal
+        .experiment_journals
+        .iter()
+        .filter(|j| j.status == tumult_core::types::ExperimentStatus::Completed)
+        .count();
+    format!(
+        "{completed}/{} PASS ({})",
+        journal.experiment_journals.len(),
+        journal.status_text()
+    )
+}
+
+/// Stores each run of `journal` with its definition, the experiment at the
+/// same place in `experiments`, as `tumult run` stores its run. Each run
+/// that was not stored is said on stderr; the first one is returned.
+async fn store_the_runs(
+    journal: &tumult_core::types::GameDayJournal,
+    experiments: &[tumult_core::types::Experiment],
+    journal_path: &std::path::Path,
+) -> Option<super::NotStored> {
+    let mut first = None;
+    for (run, experiment) in journal.experiment_journals.iter().zip(experiments) {
+        let not_stored = super::run::store_the_run(run, experiment, journal_path).await;
+        first = first.or(not_stored);
+    }
+    first
 }
 
 /// The journal of a `GameDay`: `path` itself when it names a journal
@@ -332,7 +401,7 @@ pub fn cmd_gameday_analyze(gameday_path: &std::path::Path) -> Result<()> {
     // says the same, so the word is not shown.
     crate::outln!(
         "Status:  {} ({:.1}s)\n",
-        journal.resilience_score.bar_text(),
+        journal.status_text(),
         journal.duration_s
     );
 
@@ -359,7 +428,7 @@ pub fn cmd_gameday_analyze(gameday_path: &std::path::Path) -> Result<()> {
         journal.resilience_score.load_impact_tolerance,
         journal.resilience_score.compliance_coverage
     );
-    crate::outln!("  Status: {}", journal.resilience_score.bar_text());
+    crate::outln!("  Status: {}", journal.status_text());
 
     Ok(())
 }
@@ -385,8 +454,8 @@ mod tests {
 
     /// A game day that maps an experiment to a DORA id the registry does
     /// not know is refused before any experiment is read or run.
-    #[test]
-    fn gameday_run_refuses_an_unknown_dora_id_before_anything_runs() {
+    #[tokio::test]
+    async fn gameday_run_refuses_an_unknown_dora_id_before_anything_runs() {
         let dir = tempfile::TempDir::new().unwrap();
         let gameday_path = dir.path().join("ids.gameday.toon");
         std::fs::write(
@@ -395,7 +464,9 @@ mod tests {
              experiments[1]:\n  - path: missing.toon\n    compliance_maps[1]: Art. 99\n",
         )
         .unwrap();
-        let err = cmd_gameday_run(&gameday_path, false).unwrap_err();
+        let err = cmd_gameday_run(&gameday_path, false, false, &[])
+            .await
+            .unwrap_err();
         let message = format!("{err:#}");
         assert!(
             message.contains(
@@ -459,7 +530,9 @@ method[1]:
         )
         .unwrap();
 
-        cmd_gameday_run(&gameday_path, false).unwrap();
+        cmd_gameday_run(&gameday_path, false, false, &[])
+            .await
+            .unwrap();
 
         // The resolved config reached the method subprocess as TUMULT_CONFIG_*.
         let journal = std::fs::read_to_string(gameday_path.with_extension("journal.toon")).unwrap();

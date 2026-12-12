@@ -70,10 +70,20 @@
 //!   compatibility view of the Star Map: nodes from `service_name` and the
 //!   target system of the naming contract (ids as on the Star Map),
 //!   edges from parent→child span joins and service→target calls.
+//! * `POST /api/topology` (Admin, unscoped): a topology TOML in the body
+//!   replaces the declared topology, as `tumult topology import` does
+//!   while the daemon is stopped. `400` names what the parser refused.
 //! * `GET /api/topology/suggest?range=` (Operator, unscoped): the
 //!   declared topology with the calls between services it does not
 //!   declare, as a topology TOML to review before `tumult topology
 //!   import`. Nothing is stored.
+//! * `GET /api/slo/suggest?service=&range=`: the SLIs the entry spans or
+//!   the request histogram of each service propose, each as an SLO to
+//!   review, in the environments of the principal. Nothing is stored.
+//! * `GET /api/slos`, `GET /api/slos/{id}`: the SLOs of the lake with how
+//!   each stands over its window. `POST /api/slo/check` (Viewer) checks an
+//!   SLO, `POST /api/slos` (Operator) saves it as a draft, and
+//!   `POST /api/slos/{id}/activate` and `/retire` (Approver) decide on it.
 //! * `GET /api/starmap?range=&env=&focus=&depth=&kinds=&budget=&include=` —
 //!   the Star Map: organisation, ICT entities, systems, components,
 //!   services, workloads and the evidence against them as one graph,
@@ -110,6 +120,10 @@
 //!   campaign; `registry_id`: the runs of one definition, for a GameDay its
 //!   campaigns) and one run with its audit trail and approval chain
 //!   (request + decisions).
+//! * `GET /api/gamedays/{id}/scoreboard` / `GET /api/gamedays/board` — the
+//!   score, medal, change and achievements of the campaigns of one GameDay,
+//!   and every GameDay with the team board (see `gameday_score`). Computed
+//!   from the runs of each campaign; nothing is stored.
 //! * `GET /api/approvals` — the pending approval queue;
 //!   `POST /api/runs/{id}/approve` / `POST /api/runs/{id}/reject` record an
 //!   approver's decision (Approver role, approver ≠ requester, T3 re-runs
@@ -139,6 +153,10 @@
 //!   is, and the counts per state, origin and verdict. A run that did not
 //!   recover says the least its RTO was. A query field it does not know is
 //!   refused.
+//! * `POST /api/changes` (Operator): record a change of a service, such as
+//!   a new version deployed, from a person or a CI job; `GET
+//!   /api/changes?service=&environment=&from=&to=&limit=` lists them,
+//!   newest first. See `handlers::changes`.
 //! * `GET /api/dora?lei=&profile=&by=entity|org&env=` — DORA coverage per
 //!   article and function of one legal entity, each number with its
 //!   unknown share, the expectation table (expected against actual
@@ -149,12 +167,43 @@
 //!   parsers the daemon reads the file with (400 with the parser's
 //!   message), put in place of the daemon's org file in one step and read
 //!   again at once, so the next request sees the new units and owners;
-//!   answers `units`, `assignments` and `functions`. A read-only org file,
-//!   or none at the path the daemon reads, is 409 with the reason, and
-//!   nothing changes. Admin, with no environment scopes.
+//!   answers `units`, `assignments`, `functions` and the `warnings` of
+//!   the check. A read-only org file, or none at the path the daemon
+//!   reads, is 409 with the reason, and nothing changes. Admin, with no
+//!   environment scopes.
+//! * `POST /api/incidents/import?format=&lei=&reference=&submitted_at=&link=`:
+//!   the body is a file of incident reports (`tumult.incidents/v1`, FI
+//!   Sweden v2 or CSSF DICTIR v1), at most 4 MiB, kept on the single
+//!   writer; answers per incident `created`, `updated` or `duplicate`
+//!   (Operator). `GET /api/incidents?lei=` and
+//!   `GET /api/incidents/{lei}/{ref}` read them back: the text for
+//!   Operator and up, the ids, stages, dates and links for a Viewer.
+//!   `POST` and `DELETE /api/incidents/{lei}/{ref}/links` add and remove a
+//!   link (Operator). No environment scopes
+//!   ([`handlers::incidents`]).
 //! * `GET /api/maturity?lei=&profile=&by=node|entity|org&env=` — the
 //!   internal maturity level (1–5, a house scale) with its pillars, gates
 //!   and history, and the per-node roll-up naming the nodes that cap it.
+//! * `GET /api/roi/b_06.01.csv?lei=`: the functions of the org file as
+//!   template `B_06.01` of the register of information, a CSV file in the
+//!   EBA format. A register the authority would reject is 409 with the
+//!   list of `faults` to fix. Viewer, with no environment scopes.
+//! * `POST /api/roi/imports?name=&lei=`: the register of information an
+//!   entity files, as an EBA report package (zip) or one table file, at
+//!   most 64 MiB, read with guards and kept on the single writer; the same
+//!   file again is a `duplicate`, and the answer names the register in
+//!   force (Operator). `GET /api/roi/imports?lei=` lists the imports with
+//!   their ids, dates and counts (Viewer). `DELETE /api/roi/imports/{id}`
+//!   removes an import (Operator). `GET /api/roi/reconciliation?lei=` sets
+//!   the register in force of each legal entity against the external
+//!   peers its functions reach, with the cover of each peer (Viewer). No
+//!   environment scopes (the `handlers::roi` module).
+//! * `GET /api/dora/export/catalog`, `/oscal?profile=core|full`,
+//!   `/results?lei=&profile=&env=&year=` and `/roi?lei=`: every DORA
+//!   export as a file to save. The Tumult JSON catalogue, the OSCAL
+//!   catalog or one of its profiles, the DORA view of one legal entity as
+//!   OSCAL assessment results (scoped as `/api/dora`), and the `B_06.01`
+//!   file of `/api/roi/b_06.01.csv` (with no environment scopes). Viewer.
 //! * `GET /api/otel/conformance?range=&env=` — per service, which naming
 //!   contract attributes every span in the window carried (target columns,
 //!   ICT spine), the resulting level (`none|target|spine`) and what is
@@ -233,6 +282,7 @@ pub mod error;
 pub use error::ApiError;
 pub mod events;
 pub mod forecast;
+mod gameday_score;
 pub mod gamedays;
 pub mod handlers;
 pub mod import;
@@ -254,7 +304,8 @@ pub mod webhooks;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use axum::routing::{get, post};
+use axum::extract::DefaultBodyLimit;
+use axum::routing::{delete, get, post};
 use axum::Router;
 
 use handlers::entities::{entities, entity_history, purge_entities};
@@ -623,8 +674,20 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/traces/{id}", get(trace_detail))
         .route("/api/metrics/catalog", get(metrics_catalog))
         .route("/api/metrics/query", get(metrics_query))
-        .route("/api/topology", get(topology))
+        .route(
+            "/api/topology",
+            get(topology).post(handlers::topology::import),
+        )
         .route("/api/topology/suggest", get(handlers::topology::suggest))
+        .route("/api/slo/suggest", get(handlers::slo::suggest))
+        .route(
+            "/api/slos",
+            get(handlers::slos::list).post(handlers::slos::save),
+        )
+        .route("/api/slo/check", post(handlers::slos::check))
+        .route("/api/slos/{id}", get(handlers::slos::detail))
+        .route("/api/slos/{id}/activate", post(handlers::slos::activate))
+        .route("/api/slos/{id}/retire", post(handlers::slos::retire))
         .route("/api/starmap", get(handlers::starmap::starmap))
         .route("/api/ask", post(ask::ask))
         .route("/api/scores/tree", get(scores_tree))
@@ -638,6 +701,10 @@ pub fn router(state: ApiState) -> Router {
         )
         .route("/api/posture", get(handlers::risks::posture))
         .route("/api/dr", get(handlers::dr::view))
+        .route(
+            "/api/changes",
+            get(handlers::changes::list).post(handlers::changes::record),
+        )
         .route("/api/forecast", get(forecast::forecast))
         .route("/api/runs/{id}/impact", get(forecast::run_impact))
         .route(
@@ -648,6 +715,42 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/dora", get(handlers::dora::dora))
         .route("/api/dora/{article}", get(handlers::dora::article))
         .route("/api/maturity", get(handlers::dora::maturity))
+        .route("/api/roi/b_06.01.csv", get(handlers::roi::b_06_01))
+        .route(
+            "/api/roi/imports",
+            get(handlers::roi::imports)
+                .post(handlers::roi::import)
+                .layer(DefaultBodyLimit::max(handlers::roi::IMPORT_MAX_BYTES)),
+        )
+        .route("/api/roi/imports/{id}", delete(handlers::roi::remove))
+        .route(
+            "/api/roi/reconciliation",
+            get(handlers::roi::reconciliation),
+        )
+        .route(
+            "/api/dora/export/catalog",
+            get(handlers::dora::export_catalog),
+        )
+        .route("/api/dora/export/oscal", get(handlers::dora::export_oscal))
+        .route(
+            "/api/dora/export/results",
+            get(handlers::dora::export_results),
+        )
+        .route("/api/dora/export/roi", get(handlers::roi::b_06_01))
+        .route(
+            "/api/incidents/import",
+            post(handlers::incidents::import)
+                .layer(DefaultBodyLimit::max(handlers::incidents::IMPORT_MAX_BYTES)),
+        )
+        .route("/api/incidents", get(handlers::incidents::list))
+        .route(
+            "/api/incidents/{lei}/{reference}",
+            get(handlers::incidents::detail),
+        )
+        .route(
+            "/api/incidents/{lei}/{reference}/links",
+            post(handlers::incidents::add_link).delete(handlers::incidents::remove_link),
+        )
         .route("/api/perf/{target}", get(handlers::perf::perf))
         .route("/api/perf/{target}/version", get(handlers::perf::version))
         .route("/api/perf/{target}/verdicts", post(handlers::perf::store))
@@ -706,7 +809,9 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/events", get(events::list))
         .route("/api/gamedays", get(gamedays::list))
         .route("/api/gamedays/validate", post(gamedays::validate))
+        .route("/api/gamedays/board", get(gamedays::board))
         .route("/api/gamedays/{id}", get(gamedays::detail))
+        .route("/api/gamedays/{id}/scoreboard", get(gamedays::scoreboard))
         .route("/api/gamedays/{id}/runs", post(gamedays::start_campaign))
         .route("/api/webhooks", get(webhooks::list).post(webhooks::create))
         .route("/api/webhooks/{id}/enable", post(webhooks::set_enabled))

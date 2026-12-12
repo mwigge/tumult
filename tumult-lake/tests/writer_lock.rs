@@ -11,7 +11,7 @@ use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::process::{Child, ChildStdout, Command, Stdio};
 
-use tumult_lake::{AnalyticsError, AnalyticsStore, LockError, Store, StoreError};
+use tumult_lake::{AnalyticsError, AnalyticsStore, LakeLock, LockError, Store, StoreError};
 
 /// Env var carrying the child's mode: `hold`, `write`, `write-analytics`
 /// or `read`.
@@ -235,4 +235,39 @@ fn a_lake_with_two_writers_in_one_process_stays_held_until_the_last_is_dropped()
 
     drop(first);
     assert_eq!(run_child("write", &lake), "WRITE_OK");
+}
+
+#[test]
+fn a_check_refuses_a_lake_that_another_process_holds_and_names_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let lake = dir.path().join("lake.duckdb");
+    let holder = Holder::start(&lake);
+
+    let in_use = LakeLock::check(&lake).expect_err("another process holds the lake");
+
+    assert_eq!(in_use.lake, lake);
+    holder.release();
+    assert!(LakeLock::check(&lake).is_ok(), "the lake is free again");
+}
+
+#[test]
+fn a_check_lets_go_of_the_lock_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let lake = dir.path().join("lake.duckdb");
+
+    assert!(LakeLock::check(&lake).is_ok(), "the lake is free");
+
+    assert_eq!(run_child("write", &lake), "WRITE_OK");
+}
+
+#[test]
+fn a_check_passes_a_lake_this_process_holds() {
+    let dir = tempfile::tempdir().unwrap();
+    let lake = dir.path().join("lake.duckdb");
+    let held = hold_like_the_daemon(&lake);
+
+    let checked = LakeLock::check(&lake);
+
+    assert!(checked.is_ok(), "{checked:?}");
+    drop(held);
 }

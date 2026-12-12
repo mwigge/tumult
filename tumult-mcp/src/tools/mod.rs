@@ -20,6 +20,7 @@ mod listing;
 mod manual;
 mod recommend;
 mod reporting;
+mod run_store;
 /// Topology tools: declared-topology import, service map, compliance
 /// lineage, and injection recommendations over the analytics store.
 pub(crate) mod topology;
@@ -356,6 +357,7 @@ pub(crate) mod test_support {
             no_ingest: true,
             format: "toon",
             parent_context: None,
+            slo_paths: &[],
         })
         .unwrap();
     }

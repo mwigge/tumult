@@ -45,7 +45,8 @@ pub async fn registry_detail(
 
 /// `POST /api/runs/validate` — run the full parse/resolve/validate pipeline
 /// and register the definition (content-hash dedup) so it can be dry-run or
-/// enqueued by `registry_id`.
+/// enqueued by `registry_id`. A definition whose objective names a retired
+/// SLO, or one the lake does not keep, is not valid and is not registered.
 pub async fn validate(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
@@ -54,12 +55,15 @@ pub async fn validate(
     if req.toon.chars().count() > 256_000 {
         return Err(bad_request("definition too large (max 256k chars)"));
     }
-    let (_experiment, _injected) = match crate::runs::prepare_for_api(&req.toon, &req.vars) {
+    let (experiment, _injected) = match crate::runs::prepare_for_api(&req.toon, &req.vars) {
         Ok(prepared) => prepared,
         Err(e) => {
             return Ok(Json(json!({"valid": false, "error": e})));
         }
     };
+    if let Some(refusal) = super::slo_refusal(&state, &experiment).await? {
+        return Ok(Json(json!({"valid": false, "error": refusal})));
+    }
 
     let preview = match super::preview_experiment(&req.toon, &req.vars) {
         Ok(preview) => preview,

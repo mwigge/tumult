@@ -32,6 +32,12 @@ pub(crate) const EVIDENCE_EDGES: &str = "SELECT DISTINCT src, rel, dst FROM grap
 pub(crate) const DEPENDS_ON_EDGES: &str =
     "SELECT DISTINCT src, dst FROM graph_edges WHERE rel = 'depends_on'";
 
+/// The services a topology file declares, by the id of their node. An
+/// import marks each with `declared`, and takes the mark back from a
+/// service that a later file leaves out.
+pub(crate) const DECLARED_SERVICES: &str = "SELECT id FROM graph_nodes \
+    WHERE kind = 'service' AND json_extract_string(attrs, '$.declared') = 'true'";
+
 /// The statements of this module, for the SQL corpus.
 #[cfg(test)]
 pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
@@ -41,5 +47,6 @@ pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         DEFINITIONS,
         EVIDENCE_EDGES,
         DEPENDS_ON_EDGES,
+        DECLARED_SERVICES,
     ]
 }
