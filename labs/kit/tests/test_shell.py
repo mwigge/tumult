@@ -135,12 +135,41 @@ def test_the_home_page_lists_every_lab_of_the_shell(labs):
                 "path": "chaos/",
                 "title": "Chaos lab",
                 "summary": "Learn with the chaos lab.",
+                "start": False,
             },
-            {"path": "dr/", "title": "DR lab", "summary": "Learn with the DR lab."},
+            {
+                "path": "dr/",
+                "title": "DR lab",
+                "summary": "Learn with the DR lab.",
+                "start": False,
+            },
         ],
         "running": None,
+        "kronika": None,
     }
     assert client.get("/kit/home.js").status_code == 200
+
+
+def test_the_home_page_names_the_lab_to_start_with_and_where_krönika_is():
+    tour = Lab("tour", "Tour", "Start here.", lambda _slot: FastAPI(), start=True)
+    chaos = Lab("chaos", "Chaos lab", "Break a small API.", lambda _slot: FastAPI())
+    app = create_shell([tour, chaos], kronika_url="http://localhost:14318")
+    with TestClient(app, base_url="http://localhost:8088") as client:
+        shell = client.get("/api/labs").json()
+    assert [(lab["path"], lab["start"]) for lab in shell["labs"]] == [
+        ("tour/", True),
+        ("chaos/", False),
+    ]
+    assert shell["kronika"] == "http://localhost:14318"
+
+
+def test_the_shell_has_one_lab_to_start_with_at_most():
+    labs = [
+        Lab(path, "Lab", "A lab.", lambda _slot: FastAPI(), start=True)
+        for path in ("tour", "chaos")
+    ]
+    with pytest.raises(ValueError, match="one lab to start with"):
+        create_shell(labs)
 
 
 def test_each_lab_answers_under_its_own_path(labs):

@@ -47,13 +47,15 @@ class Lab:
 
     `path` is where the lab answers: `chaos` serves it at `/chaos/`.
     `title` and `summary` are what the home page shows. `make_app` builds the
-    app of the lab with the run slot of the shell.
+    app of the lab with the run slot of the shell. `start` marks the lab the
+    home page offers first, as the one next step of a new learner.
     """
 
     path: str
     title: str
     summary: str
     make_app: Callable[[RunSlot], FastAPI]
+    start: bool = False
 
 
 def _check_paths(labs: Sequence[Lab]) -> None:
@@ -65,10 +67,16 @@ def _check_paths(labs: Sequence[Lab]) -> None:
                 "other lab, `api` or `kit` has."
             )
         seen.add(lab.path)
+    if sum(lab.start for lab in labs) > 1:
+        raise ValueError("The shell has one lab to start with at most.")
 
 
-def create_shell(labs: Sequence[Lab]) -> FastAPI:
-    """Host every lab in one app, with one run at a time across them."""
+def create_shell(labs: Sequence[Lab], *, kronika_url: str | None = None) -> FastAPI:
+    """Host every lab in one app, with one run at a time across them.
+
+    `kronika_url` is Krönika as the browser reaches it; the home page links
+    to it. None when the stack has no Krönika.
+    """
     _check_paths(labs)
     slot = RunSlot()
     hosted = [(lab, lab.make_app(slot)) for lab in labs]
@@ -102,10 +110,16 @@ def create_shell(labs: Sequence[Lab]) -> FastAPI:
     async def list_labs():
         return {
             "labs": [
-                {"path": f"{lab.path}/", "title": lab.title, "summary": lab.summary}
+                {
+                    "path": f"{lab.path}/",
+                    "title": lab.title,
+                    "summary": lab.summary,
+                    "start": lab.start,
+                }
                 for lab in labs
             ],
             "running": slot.holder,
+            "kronika": kronika_url,
         }
 
     @shell.get("/")
