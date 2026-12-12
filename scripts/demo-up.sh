@@ -13,8 +13,9 @@
 # install.sh runs it in two parts, so the addresses are in its last lines:
 #   sh scripts/demo-up.sh --start-only   write .env and start the stack
 #   sh scripts/demo-up.sh --hints        print the addresses and what to try
-# make demo-check runs `sh scripts/demo-up.sh --env-only`: write .env, start
-# nothing.
+# make demo-check runs `sh scripts/demo-up.sh --check`: delete all the data,
+# as --reset does, start the stack and make the token of tumult-mcp. No
+# warm-up, no dashboards and no hints: the check runs the sweep itself.
 #
 # The stack is docker/docker-compose.demo.yml and
 # docker/docker-compose.kronika.yml, the compose project tumult-demo. .env
@@ -44,8 +45,8 @@ DAEMON_TRIES=60
 
 MODE="${1:-all}"
 case "$MODE" in
-    all|--start-only|--hints|--reset|--env-only) ;;
-    *) echo "Usage: $0 [--start-only|--hints|--reset|--env-only]" >&2; exit 2 ;;
+    all|--start-only|--hints|--reset|--check) ;;
+    *) echo "Usage: $0 [--start-only|--hints|--reset|--check]" >&2; exit 2 ;;
 esac
 
 # tumult-mcp gets the token of .env. Compose would take one of the caller's
@@ -235,11 +236,9 @@ if [ -z "${KRONIKA_HOST_HTTP_PORT:-}" ] && [ -z "$(value KRONIKA_HOST_HTTP_PORT)
     esac
 fi
 
-[ "$MODE" != "--env-only" ] || exit 0
-
 warn_memory
 
-if [ "$MODE" = "--reset" ]; then
+if [ "$MODE" = "--reset" ] || [ "$MODE" = "--check" ]; then
     echo "Deleting all the data of the demo stack: Krönika, SigNoz and the demo..."
     $COMPOSE --profile forecast down -v --remove-orphans
 fi
@@ -257,6 +256,7 @@ fi
 
 wait_for_daemon
 mcp_token
+[ "$MODE" != "--check" ] || exit 0
 
 echo "Running one fault per domain once, so the dashboards and Krönika have data..."
 COMPOSE_DEMO="$COMPOSE" bash scripts/demo-check.sh --mode populate

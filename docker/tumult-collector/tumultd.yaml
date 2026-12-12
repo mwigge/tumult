@@ -2,8 +2,7 @@
 # file into config.yaml: the traces also go to tumultd of Krönika over
 # OTLP/HTTP, with its ingest token, and so do the entity events of the host
 # the demo runs on. It names no pipeline of config.yaml, so those stay as
-# they are. While `make demo-check` runs, docker-compose.demo-check.yml
-# points the two pipelines at the daemon of the check instead.
+# they are. `make demo-check` checks what they bring to tumultd.
 
 receivers:
   # The host, reported as an entity every 30 seconds on a logs pipeline of

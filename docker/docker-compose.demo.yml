@@ -11,7 +11,7 @@
 # tumult-demo, on one network. The repo Makefile starts them together:
 #   make demo        Build + up, import dashboards, run the fault sweep, print URLs
 #   make demo-down   Tear down + remove volumes, Krönika data too
-#   make demo-check  Headless smoke test (up, sweep, assert telemetry landed)
+#   make demo-check  Headless smoke test (delete all data, start, sweep, check Krönika)
 #   SIGNOZ=0 make demo   The same without SigNoz, for a small machine
 #
 # Every host port binds 127.0.0.1. Every service has limits of memory and

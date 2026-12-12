@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Hermetic checks of scripts/starmap-check.py against a fake daemon, and of
-scripts/demo-check.sh (the sweep, the examples, the DR check, the demo
-GameDay, the seed and the Star Map part) against a fake `docker`."""
+scripts/demo-check.sh (the clean start, the seed, the sweep, the examples,
+the DR check, the demo GameDay and the Star Map part) against a fake
+`docker` and a stand-in for scripts/demo-up.sh."""
 
-import fcntl
 import importlib.util
 import json
 import os
@@ -27,19 +27,27 @@ JOURNAL_CHECK = Path(__file__).with_name("check-proof-journals.py")
 DR_CHECK = Path(__file__).with_name("dr-check.py")
 INCIDENT_CHECK = Path(__file__).with_name("incident-check.py")
 COMPOSE_FILE = Path(__file__).parent.parent / "docker" / "docker-compose.kronika.yml"
-PROJECT = "tumult-demo-check-kronika"
-# Records each call (arguments and the Kronika variables) and plays the
-# compose subcommands demo-check.sh uses. The seed leaves the journals of
-# FAKE_JOURNALS/seed in the directory mounted at /tmp/journals. `exec cat`
-# of a journal prints the one of that name in the directory of FAKE_JOURNALS
-# that stands for its directory in the container: sweep for /journals, where
-# the sweep and the examples write, and gameday for the directory the demo
-# GameDay runs in. From its second time on it prints the one with `.again`
-# after its name, if there is one. A run in the demo takes FAKE_RUN_SECONDS
-# and exits FAKE_RUN_EXIT. The Krönika stack comes up with the exit status
-# FAKE_KRONIKA_UP_EXIT, the collector with the pipeline to its daemon with
-# FAKE_COLLECTOR_UP_EXIT, and a network connect exits FAKE_CONNECT_EXIT.
-# Every container it is asked about is healthy.
+# The compose file that made the collector of the demo send to a second
+# Krönika while the check ran. The one stack has no use for it.
+CHECK_OVERLAY = (
+    Path(__file__).parent.parent / "docker" / "docker-compose.demo-check.yml"
+)
+# The token of admin in the .env of a checkout, as scripts/demo-up.sh
+# writes it.
+ENV_TOKEN = "kro_env_of_the_stack_0123456789abcdef"
+# The container of the seed of the stack, as `compose ps -aq seed` names it.
+SEED_ID = "c0ffee5eed"
+# Records each call (arguments and the Krönika and daemon variables) and
+# plays what demo-check.sh asks of Docker. `compose ps -aq seed` names the
+# container of the seed (FAKE_SEED_ID), `wait` of it prints FAKE_SEED_EXIT,
+# and `cp` of its journals copies the journals of FAKE_JOURNALS/seed to the
+# directory it names. `exec cat` of a journal prints the one of that name
+# in the directory of FAKE_JOURNALS that stands for its directory in the
+# container: sweep for /journals, where the sweep and the examples write,
+# and gameday for the directory the demo GameDay runs in. From its second
+# time on it prints the one with `.again` after its name, if there is one.
+# A run in the demo takes FAKE_RUN_SECONDS and exits FAKE_RUN_EXIT. Every
+# container it is asked about is healthy.
 FAKE_DOCKER = r"""
 import json, os, shutil, sys, time
 from pathlib import Path
@@ -50,21 +58,20 @@ env = {k: v for k, v in os.environ.items() if k.startswith(kept)}
 with open(os.environ["FAKE_DOCKER_RECORD"], "a") as out:
     out.write(json.dumps({"args": args, "env": env}) + "\n")
 journals = Path(os.environ["FAKE_JOURNALS"])
+seed = os.environ["FAKE_SEED_ID"]
 if args[:1] == ["inspect"]:
     print("healthy")
     sys.exit(0)
-if args[:2] == ["network", "connect"]:
-    sys.exit(int(os.environ.get("FAKE_CONNECT_EXIT", "0")))
-if "up" in args:
-    time.sleep(float(os.environ.get("FAKE_UP_SECONDS", "0")))
-    if "tumult-demo-check-kronika" in args:
-        sys.exit(int(os.environ.get("FAKE_KRONIKA_UP_EXIT", "0")))
-    if any(a.endswith("/docker-compose.demo-check.yml") for a in args):
-        sys.exit(int(os.environ.get("FAKE_COLLECTOR_UP_EXIT", "0")))
-if "run" in args and "exec" not in args:
-    mount = next(a for a in args if a.endswith(":/tmp/journals"))
+if args[-3:] == ["ps", "-aq", "seed"]:
+    print(seed)
+    sys.exit(0)
+if args == ["wait", seed]:
+    print(os.environ.get("FAKE_SEED_EXIT", "0"))
+    sys.exit(0)
+if args[:2] == ["cp", f"{seed}:/tmp/journals/."]:
     for journal in (journals / "seed").iterdir():
-        shutil.copy(journal, mount.rsplit(":", 1)[0])
+        shutil.copy(journal, args[2])
+    sys.exit(0)
 if "exec" in args and "cat" in args:
     path = Path(args[-1])
     if str(path.parent) not in in_container:
@@ -111,6 +118,20 @@ with open(os.environ["FAKE_INCIDENT_RECORD"], "a") as out:
 line = os.environ.get("FAKE_INCIDENT_LINE", "ok   incidents: the stand-in holds")
 print(line)
 sys.exit(0 if line.startswith("ok") else 1)
+"""
+
+# Stands in for scripts/demo-up.sh, which demo-check.sh runs with `sh`. It
+# adds its arguments and the settings it was given to the record of the
+# fake docker, so its place among the calls shows. With FAKE_LAUNCHER_PORT
+# it moves Krönika to that port in .env, as the start does when another
+# container holds 14318. It exits FAKE_LAUNCHER_EXIT.
+FAKE_LAUNCHER = r"""#!/bin/sh
+printf '{"args": ["demo-up.sh", "%s"], "env": {"SIGNOZ": "%s", "KRONIKA_ENTITY_EVENTS": "%s"}}\n' \
+    "$*" "${SIGNOZ:-}" "${KRONIKA_ENTITY_EVENTS:-}" >> "$FAKE_DOCKER_RECORD"
+if [ -n "${FAKE_LAUNCHER_PORT:-}" ]; then
+    printf 'KRONIKA_HOST_HTTP_PORT=%s\n' "$FAKE_LAUNCHER_PORT" >> "$(dirname "$0")/../.env"
+fi
+exit "${FAKE_LAUNCHER_EXIT:-0}"
 """
 
 COMPLETED = {
@@ -302,7 +323,8 @@ def host_map(suppressed=0, liveness="live", service="svc:demo-app"):
 class FakeDaemon:
     """Serves a star map and a risk list; a suppress request moves the risk.
     A star that is a function is called with the suppressed count; `later`
-    is the star from the second read on."""
+    is the star from the second read on. `tokens` holds the authorization
+    header of each request to the API."""
 
     def __init__(self, suppressed=0, star=None, later=None):
         self.suppressed = suppressed
@@ -310,6 +332,7 @@ class FakeDaemon:
         self.later = later
         self.reads = 0
         self.writes = []
+        self.tokens = []
         daemon = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -317,6 +340,8 @@ class FakeDaemon:
                 pass
 
             def answer(self, body):
+                if self.path.startswith("/api/"):
+                    daemon.tokens.append(self.headers.get("Authorization"))
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
@@ -685,9 +710,10 @@ def compose_services(text):
 
 
 class KronikaComposeTests(unittest.TestCase):
-    """demo-check.sh keeps its stack apart from a user's Krönika demo by
-    setting KRONIKA_NAME_PREFIX and KRONIKA_IMAGE. That holds only while
-    every name that is global to the Docker host is built from them."""
+    """scripts/docs-shots/shoot.sh keeps its copy of Krönika apart from the
+    stack of a user by setting KRONIKA_NAME_PREFIX and KRONIKA_IMAGE. That
+    holds only while every name that is global to the Docker host is built
+    from them."""
 
     def test_every_container_name_and_image_follows_the_variables(self):
         services = compose_services(COMPOSE_FILE.read_text())
@@ -734,21 +760,26 @@ class KronikaComposeTests(unittest.TestCase):
 
 
 class Checkout:
-    """A copy of the scripts under a path with a space, and a fake `docker`.
-    `name` names the folder of the copy."""
+    """A copy of the scripts under a path with a space, the .env that
+    scripts/demo-up.sh writes, a fake `docker` and a stand-in for
+    scripts/demo-up.sh. `name` names the folder of the copy."""
 
     def __init__(self, directory, name="a checkout"):
         self.root = Path(directory) / name
         (self.root / "scripts").mkdir(parents=True)
-        (self.root / "docker").mkdir()
-        (self.root / "docker" / "docker-compose.kronika.yml").write_text(
-            "services: {}\n"
-        )
         # What the seed of the stack sends its daemon; the fake daemon shows it.
         (self.root / "demo" / "kronika").mkdir(parents=True)
         (self.root / "demo" / "kronika" / "topology.toml").write_text(TOPOLOGY)
         for script in (DEMO_CHECK, SCRIPT, JOURNAL_CHECK):
             shutil.copy(script, self.root / "scripts" / script.name)
+        (self.root / "scripts" / "demo-up.sh").write_text(FAKE_LAUNCHER)
+        # The .env of the start. Krönika is on port 1, where nothing
+        # listens: a check that asks a Krönika the test did not give it
+        # fails at once, and never reaches a stack of this machine.
+        self.env_file = self.root / ".env"
+        self.env_file.write_text(
+            f"KRONIKA_BOOTSTRAP_TOKEN={ENV_TOKEN}\nKRONIKA_HOST_HTTP_PORT=1\n"
+        )
         # scripts/test-dr-check.py checks the DR check itself.
         (self.root / "scripts" / DR_CHECK.name).write_text(FAKE_DR_CHECK)
         self.dr_record = Path(directory) / "dr-calls"
@@ -771,10 +802,9 @@ class Checkout:
         docker.chmod(0o755)
         self.record = Path(directory) / "docker-calls"
         self.record.write_text("")
-        # Where demo-check.sh keeps its lock: never the host's own /tmp.
+        # The TMPDIR of demo-check.sh: never the host's own /tmp.
         self.tmp = Path(directory) / "tmp"
         self.tmp.mkdir()
-        self.lock = self.tmp / f"{PROJECT}.lock"
 
     def expect(self, directory, kind, experiments):
         """Write an expectations file, and a journal for each `expect` in it."""
@@ -814,21 +844,21 @@ class Checkout:
         env = {
             k: v
             for k, v in os.environ.items()
-            if not k.startswith(("KRONIKA_", "STARMAP_"))
+            if not k.startswith(("KRONIKA_", "STARMAP_", "FAKE_"))
         }
-        for name in ("COMPOSE_KRONIKA", "COMPOSE_DEMO", "SIGNOZ"):
+        for name in ("COMPOSE_DEMO", "SIGNOZ"):
             env.pop(name, None)
         env["PATH"] = f"{self.bin}{os.pathsep}{env['PATH']}"
         env["FAKE_DOCKER_RECORD"] = str(self.record)
         env["FAKE_DR_RECORD"] = str(self.dr_record)
         env["FAKE_INCIDENT_RECORD"] = str(self.incident_record)
         env["FAKE_JOURNALS"] = str(self.journals)
+        env["FAKE_SEED_ID"] = SEED_ID
         env["STARMAP_WAIT"] = "0"
         env["TMPDIR"] = str(self.tmp)
         return {**env, **over}
 
     def start(self, *arguments, **over):
-        arguments = arguments or ("--starmap-only",)
         return subprocess.Popen(
             ["bash", str(self.root / "scripts" / "demo-check.sh"), *arguments],
             env=self.env(**over),
@@ -837,8 +867,31 @@ class Checkout:
             text=True,
         )
 
+    def ended(self, *arguments, **over):
+        """Run demo-check.sh to its end: its exit status and its output."""
+        process = self.start(*arguments, **over)
+        output, _ = process.communicate(timeout=120)
+        return process.returncode, output
+
+    def full(self, daemon, *arguments, **over):
+        """Run the full check on the stack, whose Krönika is the fake daemon.
+        It waits for no container unless `arguments` leave out --no-wait."""
+        port = daemon.url.rsplit(":", 1)[1]
+        settings = {
+            "COMPOSE_DEMO": "docker compose -f demo.yml",
+            "COLLECTOR_METRICS_URL": f"{daemon.url}/metrics",
+            "KRONIKA_HOST_HTTP_PORT": port,
+            **over,
+        }
+        return self.ended("--mode", "full", *(arguments or ("--no-wait",)), **settings)
+
     def calls(self):
+        """Each call of docker and of the stand-in of demo-up.sh, in order."""
         return [json.loads(line) for line in self.record.read_text().splitlines()]
+
+    def docker_calls(self):
+        """The calls of docker alone."""
+        return [c for c in self.calls() if c["args"][:1] != ["demo-up.sh"]]
 
     def dr_calls(self):
         """Each call of the DR check: its arguments and its token."""
@@ -851,38 +904,8 @@ class Checkout:
         return [json.loads(line) for line in lines]
 
     def left_behind(self):
-        """The directories demo-check.sh made for itself and did not remove."""
-        return [path for path in self.tmp.iterdir() if path.is_dir()]
-
-    def sweep(self, daemon, mode="full", **over):
-        """Run the sweep against the fake docker; the Star Map is only read."""
-        process = self.start(
-            "--mode",
-            mode,
-            "--no-wait",
-            COMPOSE_DEMO="docker compose -f demo.yml",
-            COLLECTOR_METRICS_URL=f"{daemon.url}/metrics",
-            STARMAP_URL=daemon.url,
-            **over,
-        )
-        output, _ = process.communicate(timeout=120)
-        return process.returncode, output
-
-    def full(self, daemon, **over):
-        """Run the full check on its own Krönika stack, whose daemon is the
-        fake one."""
-        port = daemon.url.rsplit(":", 1)[1]
-        process = self.start(
-            "--mode",
-            "full",
-            "--no-wait",
-            COMPOSE_DEMO="docker compose -f demo.yml",
-            COLLECTOR_METRICS_URL=f"{daemon.url}/metrics",
-            KRONIKA_HOST_HTTP_PORT=port,
-            **over,
-        )
-        output, _ = process.communicate(timeout=120)
-        return process.returncode, output
+        """What demo-check.sh made in its TMPDIR and did not remove."""
+        return list(self.tmp.iterdir())
 
     def runs(self, directory="/demo/experiments"):
         """The experiment of each `tumult run` of `directory` in the demo, in
@@ -892,249 +915,313 @@ class Checkout:
         return [path for path in paths if path.startswith(f"{directory}/")]
 
 
-def verb(call):
-    """The compose subcommand of one recorded call."""
-    return next(a for a in call["args"] if a in ("up", "down", "run"))
+# How demo-check.sh starts the stack: scripts/demo-up.sh deletes all its
+# data and starts it again.
+LAUNCH = ["demo-up.sh", "--check"]
+# The compose command the tests give demo-check.sh for the stack.
+DEMO_COMPOSE = ["compose", "-f", "demo.yml"]
+PEER_LINE = (
+    "star map: 1 external peers of technology postgresql called by a service "
+    "(at least 1) ['ext:orders']"
+)
+HOST_LINE = f"star map: 1 live hosts that svc:demo-app runs on (at least 1) ['{HOST}']"
 
 
-class DemoCheckStarMapTests(unittest.TestCase):
-    def test_its_own_stack_is_isolated_written_to_and_removed(self):
-        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
+def stack_daemon():
+    """A daemon with the map of the Krönika of the stack: the seed, the
+    traces of the demo app and the host it runs on."""
+    return FakeDaemon(star=host_map)
+
+
+def port_of(daemon):
+    return daemon.url.rsplit(":", 1)[1]
+
+
+class DemoCheckStartTests(unittest.TestCase):
+    def test_the_first_line_says_the_check_deletes_the_data_of_the_demo(self):
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
             checkout = Checkout(directory)
-            port = daemon.url.rsplit(":", 1)[1]
-            process = checkout.start(KRONIKA_HOST_HTTP_PORT=port)
-            output, _ = process.communicate(timeout=120)
-            calls = checkout.calls()
-            writes = list(daemon.writes)
-        self.assertEqual(process.returncode, 0, output)
-        self.assertEqual(
-            [verb(c) for c in calls], ["down", "up", "run", "down"], output
-        )
-        compose_file = str(checkout.root / "docker" / "docker-compose.kronika.yml")
-        for call in calls:
-            self.assertEqual(call["args"][:3], ["compose", "-f", compose_file])
-            self.assertEqual(call["args"][3:5], ["-p", PROJECT])
-            # Neither the containers nor the image of a user's own stack.
-            self.assertEqual(call["env"]["KRONIKA_NAME_PREFIX"], PROJECT)
-            self.assertEqual(call["env"]["KRONIKA_IMAGE"], f"{PROJECT}:latest")
-            self.assertEqual(call["env"]["KRONIKA_HOST_GRPC_PORT"], "24317")
-            # The daemon refuses to start on a bootstrap token of another shape.
-            self.assertRegex(call["env"]["KRONIKA_BOOTSTRAP_TOKEN"], r"^kro_.{20,}$")
-            self.assertGreaterEqual(
-                len(call["env"]["KRONIKA_BOOTSTRAP_ADMIN_PASSWORD"]), 12
-            )
-        self.assertEqual([path for path, _ in writes], ["/api/risks/r_1/suppress"])
-        self.assertIn("1 suppressed risks on 1 nodes", output)
-        # Its seed sent the declared topology, so the map is asked for it.
-        self.assertIn("2 of 2 declared services on the map", output)
-        self.assertIn("1 of 1 declared dependencies on the map", output)
-        self.assertNotIn("FAIL", output)
-        # The seed is judged by its journals, one line for each.
-        self.assertRegex(output, r"PASS.*seed — one\.toon")
-        self.assertRegex(output, r"PASS.*seed — two\.toon")
+            status, output = checkout.full(daemon)
+        self.assertEqual(status, 0, output)
+        first = output.splitlines()[0]
+        self.assertIn("deletes all the data of the demo stack", first)
 
-    def test_the_daemon_of_its_stack_has_entity_events_on_whatever_the_caller_says(
+    def test_the_stack_starts_from_nothing_before_the_check_asks_anything(self):
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
+            checkout = Checkout(directory)
+            status, output = checkout.full(daemon, "--mode", "full")
+            calls = [c["args"] for c in checkout.calls()]
+        self.assertEqual(status, 0, output)
+        self.assertEqual(calls[0], LAUNCH, output)
+        self.assertEqual(calls.count(LAUNCH), 1, output)
+        # The health wait comes once the stack is up.
+        self.assertEqual(calls[1][0], "inspect", calls[:3])
+        self.assertIn("the stack started from nothing", output)
+
+    def test_the_daemon_of_the_stack_stores_entity_events_whatever_the_caller_says(
         self,
     ):
         for given in ({}, {"KRONIKA_ENTITY_EVENTS": "off"}):
             with (
                 self.subTest(given=given),
                 tempfile.TemporaryDirectory() as directory,
-                FakeDaemon() as daemon,
+                stack_daemon() as daemon,
             ):
                 checkout = Checkout(directory)
-                port = daemon.url.rsplit(":", 1)[1]
-                process = checkout.start(KRONIKA_HOST_HTTP_PORT=port, **given)
-                output, _ = process.communicate(timeout=120)
-                calls = checkout.calls()
-            self.assertEqual(process.returncode, 0, output)
-            up = next(c for c in calls if verb(c) == "up")
-            self.assertEqual(up["env"].get("KRONIKA_ENTITY_EVENTS"), "on", output)
+                status, output = checkout.full(daemon, **given)
+                launch = checkout.calls()[0]
+            self.assertEqual(status, 0, output)
+            self.assertEqual(launch["env"]["KRONIKA_ENTITY_EVENTS"], "on", output)
 
-    def test_the_journals_of_the_seed_are_in_a_directory_that_is_removed(self):
-        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
+    def test_a_stack_that_does_not_start_is_one_failure_and_nothing_else_runs(self):
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
             checkout = Checkout(directory)
-            port = daemon.url.rsplit(":", 1)[1]
-            process = checkout.start(KRONIKA_HOST_HTTP_PORT=port)
-            output, _ = process.communicate(timeout=120)
-            seed = next(c["args"] for c in checkout.calls() if verb(c) == "run")
+            status, output = checkout.full(daemon, FAKE_LAUNCHER_EXIT="1")
+            calls = [c["args"] for c in checkout.calls()]
+            reads = daemon.reads
+            asked = checkout.dr_calls() + checkout.incident_calls()
             left = checkout.left_behind()
-        self.assertEqual(process.returncode, 0, output)
-        mount = seed[seed.index("-v") + 1]
-        self.assertTrue(mount.startswith(f"{checkout.tmp}/"), mount)
-        self.assertTrue(mount.endswith(":/tmp/journals"), mount)
-        self.assertLess(seed.index("-v"), seed.index("seed"))
+        self.assertEqual(status, 1, output)
+        self.assertEqual(calls, [LAUNCH], output)
+        self.assertIn("the stack did not start", output)
+        self.assertIn("1 check(s) failed", output)
+        self.assertEqual((reads, asked), (0, []))
+        self.assertEqual(left, [])
+
+    def test_there_is_no_second_kronika_no_network_trick_and_no_lock(self):
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
+            checkout = Checkout(directory)
+            status, output = checkout.full(daemon)
+            calls = [c["args"] for c in checkout.docker_calls()]
+            left = checkout.left_behind()
+        self.assertEqual(status, 0, output)
+        # Docker is asked about the containers of the stack, the seed and
+        # its journals, and every compose call is one of the stack.
+        self.assertLessEqual(
+            {args[0] for args in calls}, {"compose", "inspect", "wait", "cp"}, calls
+        )
+        for args in (a for a in calls if a[0] == "compose"):
+            with self.subTest(call=args):
+                self.assertEqual(args[:3], DEMO_COMPOSE)
+                self.assertNotIn("-p", args)
+                self.assertNotIn("down", args)
+                # The collector of the demo is never made again.
+                self.assertFalse("up" in args and "tumult-collector" in args)
+        # No lock file: one stack, and the check starts it from nothing.
+        self.assertEqual(left, [])
+
+    def test_the_pieces_of_the_second_kronika_stay_deleted(self):
+        self.assertFalse(CHECK_OVERLAY.exists())
+        script = DEMO_CHECK.read_text()
+        for gone in (
+            "tumult-demo-check-kronika",
+            "network connect",
+            "docker-compose.demo-check.yml",
+            ".lock",
+            "fcntl",
+            "COMPOSE_KRONIKA",
+        ):
+            with self.subTest(gone=gone):
+                self.assertNotIn(gone, script)
+
+    def test_an_interrupted_check_leaves_nothing_behind(self):
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
+            checkout = Checkout(directory)
+            process = checkout.start(
+                "--mode",
+                "full",
+                "--no-wait",
+                COMPOSE_DEMO="docker compose -f demo.yml",
+                COLLECTOR_METRICS_URL=f"{daemon.url}/metrics",
+                KRONIKA_HOST_HTTP_PORT=port_of(daemon),
+                FAKE_RUN_SECONDS="3",
+            )
+            deadline = time.monotonic() + 60
+            while not checkout.runs():
+                self.assertIsNone(process.poll(), "it ended and never ran")
+                self.assertLess(time.monotonic(), deadline, "it never ran")
+                time.sleep(0.05)
+            process.send_signal(signal.SIGTERM)
+            output, _ = process.communicate(timeout=60)
+            left = checkout.left_behind()
+        self.assertEqual(process.returncode, 143, output)
+        self.assertEqual(left, [])
+
+
+class DemoCheckSeedTests(unittest.TestCase):
+    def test_the_seed_of_the_stack_is_judged_by_the_journals_in_its_container(self):
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
+            checkout = Checkout(directory)
+            status, output = checkout.full(daemon)
+            calls = [c["args"] for c in checkout.calls()]
+            left = checkout.left_behind()
+        self.assertEqual(status, 0, output)
+        listed = calls.index([*DEMO_COMPOSE, "ps", "-aq", "seed"])
+        waited = calls.index(["wait", SEED_ID])
+        copied = next(i for i, a in enumerate(calls) if a[0] == "cp")
+        self.assertLess(calls.index(LAUNCH), listed)
+        self.assertLess(listed, waited)
+        self.assertLess(waited, copied)
+        source, into = calls[copied][1:]
+        self.assertEqual(source, f"{SEED_ID}:/tmp/journals/.")
+        self.assertTrue(into.startswith(f"{checkout.tmp}/"), into)
+        # The seed is judged by its journals, one line for each.
+        self.assertRegex(output, r"PASS.*seed: one\.toon")
+        self.assertRegex(output, r"PASS.*seed: two\.toon")
         self.assertEqual(left, [])
 
     def test_a_seed_journal_that_is_not_as_expected_fails_the_check(self):
-        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
             checkout = Checkout(directory)
             checkout.journal("seed", "two.toon").write_text(journal(COMPLETED))
-            port = daemon.url.rsplit(":", 1)[1]
-            process = checkout.start(KRONIKA_HOST_HTTP_PORT=port)
-            output, _ = process.communicate(timeout=120)
-            calls = checkout.calls()
-        self.assertEqual(process.returncode, 1, output)
-        self.assertRegex(output, r"PASS.*seed — one\.toon")
-        self.assertRegex(output, r"FAIL.*seed — two\.toon")
+            status, output = checkout.full(daemon)
+            left = checkout.left_behind()
+        self.assertEqual(status, 1, output)
+        self.assertRegex(output, r"PASS.*seed: one\.toon")
+        self.assertRegex(output, r"FAIL.*seed: two\.toon")
         self.assertIn("status: expected deviated, journal has completed", output)
-        self.assertNotIn("suppressed risks", output, "the map was not checked")
-        self.assertEqual([verb(c) for c in calls], ["down", "up", "run", "down"])
+        self.assertIn("1 check(s) failed", output)
+        self.assertEqual(len(left), 1, output)
+        self.assertIn(f"kept in {left[0]}", output)
 
     def test_a_seed_that_leaves_no_journal_fails_the_check(self):
-        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
             checkout = Checkout(directory)
             checkout.journal("seed", "one.toon").unlink()
-            port = daemon.url.rsplit(":", 1)[1]
-            process = checkout.start(KRONIKA_HOST_HTTP_PORT=port)
-            output, _ = process.communicate(timeout=120)
-        self.assertEqual(process.returncode, 1, output)
+            status, output = checkout.full(daemon)
+        self.assertEqual(status, 1, output)
         self.assertIn("no journal one.journal.toon", output)
+
+    def test_a_seed_that_ended_with_an_error_fails_the_check(self):
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
+            checkout = Checkout(directory)
+            status, output = checkout.full(daemon, FAKE_SEED_EXIT="3")
+            calls = [c["args"] for c in checkout.calls()]
+        self.assertEqual(status, 1, output)
+        self.assertIn("seed: it ended with exit 3", output)
+        self.assertIn("1 check(s) failed", output)
+        self.assertFalse([a for a in calls if a[0] == "cp"], "no journal to judge")
+
+
+class DemoCheckStarMapTests(unittest.TestCase):
+    def test_the_full_check_asks_the_kronika_of_the_stack_with_the_token_of_env(self):
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
+            checkout = Checkout(directory)
+            status, output = checkout.full(daemon)
+            writes = list(daemon.writes)
+            tokens = set(daemon.tokens)
+        self.assertEqual(status, 0, output)
+        self.assertEqual(tokens, {f"Bearer {ENV_TOKEN}"})
+        # It deleted the data of the stack, so it may write: one risk is
+        # suppressed to show a suppressed one.
+        self.assertEqual([path for path, _ in writes], ["/api/risks/r_1/suppress"])
+        self.assertIn("1 suppressed risks on 1 nodes", output)
+        # The seed sent the declared topology, the collector the traces of
+        # the demo app and the host it runs on.
+        self.assertIn("2 of 2 declared services on the map", output)
+        self.assertIn("1 of 1 declared dependencies on the map", output)
+        self.assertIn(PEER_LINE, output)
+        self.assertIn(HOST_LINE, output)
+        self.assertNotIn("FAIL", output)
+
+    def test_the_port_the_start_moved_kronika_to_is_the_one_asked(self):
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
+            checkout = Checkout(directory)
+            status, output = checkout.ended(
+                "--mode",
+                "full",
+                "--no-wait",
+                COMPOSE_DEMO="docker compose -f demo.yml",
+                COLLECTOR_METRICS_URL=f"{daemon.url}/metrics",
+                FAKE_LAUNCHER_PORT=port_of(daemon),
+            )
+            reads = daemon.reads
+            asked = checkout.dr_calls()
+        self.assertEqual(status, 0, output)
+        self.assertGreater(reads, 0)
+        self.assertEqual(asked[0]["args"][0], f"http://127.0.0.1:{port_of(daemon)}")
+
+    def test_a_full_check_fails_on_a_map_without_the_host_of_the_demo_app(self):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            FakeDaemon(star=ext_map) as daemon,
+        ):
+            checkout = Checkout(directory)
+            status, output = checkout.full(daemon)
+        self.assertEqual(status, 1, output)
+        self.assertIn(PEER_LINE, output)
+        self.assertRegex(output, r"FAIL.*star map: 0 hosts with liveness live")
+        self.assertRegex(output, r"FAIL.*star map: 0 live hosts that svc:demo-app")
+
+    def test_starmap_only_reads_the_kronika_of_the_running_stack_and_starts_nothing(
+        self,
+    ):
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
+            checkout = Checkout(directory)
+            status, output = checkout.ended(
+                "--starmap-only", KRONIKA_HOST_HTTP_PORT=port_of(daemon)
+            )
+            calls = checkout.calls()
+            writes = list(daemon.writes)
+            tokens = set(daemon.tokens)
+        self.assertEqual(status, 0, output)
+        self.assertEqual(calls, [], "nothing started, nothing deleted")
+        self.assertEqual(writes, [])
+        self.assertEqual(tokens, {f"Bearer {ENV_TOKEN}"})
+        self.assertNotIn("deletes", output)
+        self.assertIn("suppressed risk not checked", output)
+        self.assertIn("2 of 2 declared services on the map", output)
+        self.assertIn(PEER_LINE, output)
+        self.assertIn(HOST_LINE, output)
 
     def test_a_daemon_that_is_not_its_own_is_only_read(self):
         with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
             checkout = Checkout(directory)
-            process = checkout.start(STARMAP_URL=daemon.url)
-            output, _ = process.communicate(timeout=120)
+            status, output = checkout.ended("--starmap-only", STARMAP_URL=daemon.url)
             calls = checkout.calls()
             writes = list(daemon.writes)
-        self.assertEqual(process.returncode, 0, output)
+        self.assertEqual(status, 0, output)
         self.assertEqual(calls, [])
         self.assertEqual(writes, [])
         self.assertIn("suppressed risk not checked", output)
+        # No seed of the stack sent that daemon a topology.
+        self.assertNotIn("declared", output)
         self.assertNotIn("FAIL", output)
 
-    def test_an_interrupted_check_still_removes_its_stack(self):
-        with tempfile.TemporaryDirectory() as directory:
-            checkout = Checkout(directory)
-            process = checkout.start(FAKE_UP_SECONDS="3")
-            deadline = time.monotonic() + 30
-            while "up" not in [verb(c) for c in checkout.calls()]:
-                self.assertLess(
-                    time.monotonic(), deadline, "the stack was never started"
-                )
-                time.sleep(0.05)
-            process.send_signal(signal.SIGTERM)
-            output, _ = process.communicate(timeout=60)
-            calls = checkout.calls()
-            left = checkout.left_behind()
-        self.assertEqual(process.returncode, 143, output)
-        self.assertEqual([verb(c) for c in calls], ["down", "up", "down"], output)
-        self.assertEqual(left, [])
-
-    def test_two_checks_at_once_take_turns(self):
-        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
-            checkout = Checkout(directory)
-            port = daemon.url.rsplit(":", 1)[1]
-            both = [
-                checkout.start(KRONIKA_HOST_HTTP_PORT=port, FAKE_UP_SECONDS="1")
-                for _ in range(2)
-            ]
-            outputs = [process.communicate(timeout=120)[0] for process in both]
-            calls = checkout.calls()
-        for process, output in zip(both, outputs):
-            self.assertEqual(process.returncode, 0, output)
-            self.assertNotIn("FAIL", output)
-        # Neither removed the stack the other was using.
-        self.assertEqual(
-            [verb(c) for c in calls],
-            ["down", "up", "run", "down"] * 2,
-            "\n".join(outputs),
-        )
-        self.assertEqual(
-            sum("waiting for another demo check" in o for o in outputs), 1, outputs
-        )
-
-    def test_a_check_that_cannot_have_its_turn_touches_nothing(self):
-        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
-            checkout = Checkout(directory)
-            port = daemon.url.rsplit(":", 1)[1]
-            with open(checkout.lock, "w") as held:
-                fcntl.flock(held, fcntl.LOCK_EX)
-                process = checkout.start(
-                    KRONIKA_HOST_HTTP_PORT=port, STARMAP_LOCK_WAIT="0"
-                )
-                output, _ = process.communicate(timeout=120)
-            calls = checkout.calls()
-        self.assertEqual(process.returncode, 1, output)
-        self.assertEqual(calls, [], "the other check's stack is left alone")
-        self.assertIn("another demo check still holds", output)
-        self.assertIn(str(checkout.lock), output)
-
-    def test_a_check_interrupted_while_it_waits_ends_at_once(self):
-        with tempfile.TemporaryDirectory() as directory:
-            checkout = Checkout(directory)
-            with open(checkout.lock, "w") as held:
-                fcntl.flock(held, fcntl.LOCK_EX)
-                process = checkout.start(STARMAP_LOCK_WAIT="60")
-                waiting = process.stdout.readline()
-                while waiting and "waiting for another demo check" not in waiting:
-                    waiting = process.stdout.readline()
-                self.assertTrue(waiting, "the check never said it was waiting")
-                asked = time.monotonic()
-                process.send_signal(signal.SIGTERM)
-                output, _ = process.communicate(timeout=30)
-                took = time.monotonic() - asked
-            calls = checkout.calls()
-        self.assertEqual(process.returncode, 143, output)
-        self.assertLess(took, 10, "it did not wait out the lock")
-        self.assertEqual(calls, [], "the other check's stack is left alone")
-
-    def test_a_lock_file_that_cannot_be_opened_is_one_clear_failure(self):
-        with tempfile.TemporaryDirectory() as directory:
-            checkout = Checkout(directory)
-            nowhere = str(checkout.tmp / "not there")
-            process = checkout.start(TMPDIR=nowhere)
-            output, _ = process.communicate(timeout=120)
-            calls = checkout.calls()
-        self.assertEqual(process.returncode, 1, output)
-        self.assertEqual(calls, [])
-        self.assertIn("cannot open the lock file", output)
-        self.assertIn("1 check(s) failed", output)
-
-    def test_a_lock_file_nobody_holds_is_no_obstacle(self):
-        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
-            checkout = Checkout(directory)
-            checkout.lock.write_text("")
-            port = daemon.url.rsplit(":", 1)[1]
-            process = checkout.start(KRONIKA_HOST_HTTP_PORT=port, STARMAP_LOCK_WAIT="0")
-            output, _ = process.communicate(timeout=120)
-        self.assertEqual(process.returncode, 0, output)
-        self.assertNotIn("waiting", output)
-
     def test_without_docker_there_is_one_clear_message(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
             checkout = Checkout(directory)
-            process = checkout.start(COMPOSE_KRONIKA="no-such-docker compose -f x")
-            output, _ = process.communicate(timeout=120)
+            status, output = checkout.full(
+                daemon, COMPOSE_DEMO="no-such-docker compose -f x"
+            )
             calls = checkout.calls()
-        self.assertEqual(process.returncode, 1, output)
-        self.assertEqual(calls, [])
+        self.assertEqual(status, 1, output)
+        self.assertEqual(calls, [], "the stack is not touched")
         told = [line for line in output.splitlines() if "no-such-docker" in line]
         self.assertEqual(len(told), 1, output)
         self.assertIn("is not installed or not on PATH", told[0])
+        self.assertIn("--starmap-only", told[0])
         self.assertIn("STARMAP_URL", told[0])
         self.assertNotIn("WARN", output)
-        self.assertNotIn("did not come up", output)
 
     def test_a_running_daemon_is_checked_without_docker(self):
         with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
             checkout = Checkout(directory)
-            process = checkout.start(
-                COMPOSE_KRONIKA="no-such-docker compose -f x", STARMAP_URL=daemon.url
+            status, output = checkout.ended(
+                "--starmap-only",
+                COMPOSE_DEMO="no-such-docker compose -f x",
+                STARMAP_URL=daemon.url,
             )
-            output, _ = process.communicate(timeout=120)
-        self.assertEqual(process.returncode, 0, output)
-        # No seed of this check sent that daemon a topology.
-        self.assertNotIn("declared", output)
+        self.assertEqual(status, 0, output)
 
     def test_a_check_that_prints_nothing_is_a_failure(self):
         with tempfile.TemporaryDirectory() as directory:
             checkout = Checkout(directory)
             checkout.replace_checker("")
-            process = checkout.start(STARMAP_URL="http://127.0.0.1:1")
-            output, _ = process.communicate(timeout=120)
-        self.assertEqual(process.returncode, 1, output)
+            status, output = checkout.ended(
+                "--starmap-only", STARMAP_URL="http://127.0.0.1:1"
+            )
+        self.assertEqual(status, 1, output)
         self.assertIn("the check printed nothing", output)
         self.assertIn("1 check(s) failed", output)
 
@@ -1144,18 +1231,19 @@ class DemoCheckStarMapTests(unittest.TestCase):
             checkout.replace_checker(
                 'print("ok   star map: one")\nprint("FAIL star map: two")\n'
             )
-            process = checkout.start(STARMAP_URL="http://127.0.0.1:1")
-            output, _ = process.communicate(timeout=120)
-        self.assertEqual(process.returncode, 1, output)
+            status, output = checkout.ended(
+                "--starmap-only", STARMAP_URL="http://127.0.0.1:1"
+            )
+        self.assertEqual(status, 1, output)
         self.assertIn("star map: two", output)
         self.assertIn("1 check(s) failed", output)
 
 
 class DemoCheckSweepTests(unittest.TestCase):
     def test_the_sweep_runs_what_the_expectations_give_this_proof(self):
-        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
             checkout = Checkout(directory)
-            status, output = checkout.sweep(daemon)
+            status, output = checkout.full(daemon)
             runs = checkout.runs()
             left = checkout.left_behind()
         self.assertEqual(status, 0, output)
@@ -1173,29 +1261,29 @@ class DemoCheckSweepTests(unittest.TestCase):
         self.assertEqual(left, [])
 
     def test_the_first_runs_again_in_the_same_stack_and_that_run_is_judged(self):
-        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
             checkout = Checkout(directory)
             first = checkout.journal("sweep", "demo-net.toon")
             failed = journal({**COMPLETED, "status": "failed"})
             first.with_name(first.name + ".again").write_text(failed)
-            status, output = checkout.sweep(daemon)
+            status, output = checkout.full(daemon)
         self.assertEqual(status, 1, output)
         self.assertRegex(output, r"FAIL.*demo-net\.toon")
         self.assertIn("status: expected completed, journal has failed", output)
 
     def test_a_run_is_judged_by_its_journal_not_by_its_exit_status(self):
-        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
             checkout = Checkout(directory)
-            status, output = checkout.sweep(daemon, FAKE_RUN_EXIT="1")
+            status, output = checkout.full(daemon, FAKE_RUN_EXIT="1")
         self.assertEqual(status, 0, output)
         self.assertNotIn("FAIL", output)
 
     def test_a_journal_that_is_not_as_expected_fails_and_is_kept(self):
-        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
             checkout = Checkout(directory)
             failed = journal({**COMPLETED, "status": "failed"})
             checkout.journal("sweep", "demo-net.toon").write_text(failed)
-            status, output = checkout.sweep(daemon)
+            status, output = checkout.full(daemon)
             left = checkout.left_behind()
             kept = [path.name for path in left[0].glob("sweep/*")] if left else []
         self.assertEqual(status, 1, output)
@@ -1209,9 +1297,9 @@ class DemoCheckSweepTests(unittest.TestCase):
         self.assertIn("demo-net.log", kept)
 
     def test_a_journal_of_an_earlier_run_is_not_judged(self):
-        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
             checkout = Checkout(directory)
-            status, output = checkout.sweep(daemon)
+            status, output = checkout.full(daemon)
             calls = [c["args"] for c in checkout.calls() if "exec" in c["args"]]
         self.assertEqual(status, 0, output)
         journal_path = "/journals/demo-net.journal.toon"
@@ -1224,35 +1312,23 @@ class DemoCheckSweepTests(unittest.TestCase):
         self.assertLess(removed, ran)
 
     def test_a_run_that_leaves_no_journal_fails_the_check(self):
-        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
             checkout = Checkout(directory)
             checkout.journal("sweep", "demo-net.toon").unlink()
-            status, output = checkout.sweep(daemon)
+            status, output = checkout.full(daemon)
         self.assertEqual(status, 1, output)
         self.assertIn("no journal demo-net.journal.toon", output)
         self.assertIn("1 check(s) failed", output)
 
     def test_no_expectations_file_is_one_clear_failure(self):
-        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
             checkout = Checkout(directory)
             (checkout.root / "demo/experiments/expectations.json").unlink()
-            status, output = checkout.sweep(daemon)
+            status, output = checkout.full(daemon)
             runs = checkout.runs()
         self.assertEqual(status, 1, output)
         self.assertEqual(runs, [])
         self.assertIn("sweep — nothing to run", output)
-
-    def test_the_warm_up_leaves_out_the_halting_run_and_never_fails(self):
-        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
-            checkout = Checkout(directory)
-            checkout.journal("sweep", "demo-net.toon").unlink()
-            status, output = checkout.sweep(daemon, mode="populate", FAKE_RUN_EXIT="1")
-            runs = checkout.runs()
-            left = checkout.left_behind()
-        self.assertEqual(status, 0, output)
-        self.assertEqual(runs, ["/demo/experiments/demo-net.toon"])
-        self.assertNotIn("FAIL", output)
-        self.assertEqual(left, [])
 
 
 STANDBY_OUT = ["rm", "-sfv", "demo-postgres-standby"]
@@ -1279,9 +1355,9 @@ def kept_files(left, part):
 
 class DemoCheckExamplesTests(unittest.TestCase):
     def test_the_examples_of_this_proof_run_each_on_a_fresh_pair(self):
-        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
             checkout = Checkout(directory)
-            status, output = checkout.sweep(daemon)
+            status, output = checkout.full(daemon)
             steps = example_steps(checkout.calls())
             left = checkout.left_behind()
         self.assertEqual(status, 0, output)
@@ -1302,28 +1378,31 @@ class DemoCheckExamplesTests(unittest.TestCase):
         }
         for targets, line in recovery.items():
             with self.subTest(targets=targets):
-                with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
+                with (
+                    tempfile.TemporaryDirectory() as directory,
+                    stack_daemon() as daemon,
+                ):
                     checkout = Checkout(directory)
                     path = checkout.journal("sweep", "pg-failover.toon")
                     measured = "  rto_measured_s: 3.5\n  rpo_measured_s: 4.2\n"
                     objectives = f"objectives:\n  {targets}{measured}"
                     path.write_text(path.read_text() + objectives)
-                    status, output = checkout.sweep(daemon)
+                    status, output = checkout.full(daemon)
                 self.assertEqual(status, 0, output)
                 self.assertRegex(output, rf"(?m)----  pg-failover: {line}$")
 
     def test_a_run_without_a_recovery_target_prints_no_recovery(self):
-        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
             checkout = Checkout(directory)
-            status, output = checkout.sweep(daemon)
+            status, output = checkout.full(daemon)
         self.assertEqual(status, 0, output)
         self.assertNotIn("pg-failover: R", output)
 
     def test_an_example_journal_that_is_not_as_expected_fails_and_is_kept(self):
-        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
             checkout = Checkout(directory)
             checkout.journal("sweep", "pg-failover.toon").write_text(journal(DEVIATED))
-            status, output = checkout.sweep(daemon)
+            status, output = checkout.full(daemon)
             left = checkout.left_behind()
             kept = kept_files(left, "examples")
         self.assertEqual(status, 1, output)
@@ -1336,18 +1415,14 @@ class DemoCheckExamplesTests(unittest.TestCase):
         self.assertIn("pg-failover.log", kept)
 
     def test_an_example_that_leaves_no_journal_fails_the_check(self):
-        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
             checkout = Checkout(directory)
             checkout.journal("sweep", "pg-failover.toon").unlink()
-            status, output = checkout.sweep(daemon)
+            status, output = checkout.full(daemon)
         self.assertEqual(status, 1, output)
         self.assertRegex(output, r"FAIL.*example: pg-failover\.toon")
         self.assertIn("no journal pg-failover.journal.toon", output)
         self.assertIn("1 check(s) failed", output)
-
-
-DAEMON = f"{PROJECT}-tumultd"
-REPORT_TO_IT = ["-e", "TUMULT_DAEMON_URL", "-e", "TUMULT_DAEMON_TOKEN"]
 
 
 def example_runs(calls):
@@ -1367,36 +1442,22 @@ def flags(arguments):
 
 
 class DemoCheckDrTests(unittest.TestCase):
-    def test_the_examples_report_to_the_daemon_of_its_stack_and_the_dr_check_asks_it(
+    def test_the_examples_report_as_every_run_of_the_demo_and_the_stack_is_asked(
         self,
     ):
-        with (
-            tempfile.TemporaryDirectory() as directory,
-            FakeDaemon(star=host_map) as daemon,
-        ):
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
             checkout = Checkout(directory)
             status, output = checkout.full(daemon)
             calls = checkout.calls()
             asked = checkout.dr_calls()
         self.assertEqual(status, 0, output)
-        args = [c["args"] for c in calls]
-        up = next(i for i, a in enumerate(args) if PROJECT in a and "up" in a)
-        joined = args.index(["network", "connect", "tumult-demo", DAEMON])
         runs = example_runs(calls)
         self.assertEqual(len(runs), 1, output)
-        self.assertLess(up, joined)
-        self.assertLess(joined, calls.index(runs[0]))
-        token = calls[up]["env"]["KRONIKA_BOOTSTRAP_TOKEN"]
-        self.assertEqual(exec_options(runs[0]), REPORT_TO_IT)
-        self.assertEqual(runs[0]["env"]["TUMULT_DAEMON_URL"], f"http://{DAEMON}:4318")
-        self.assertEqual(runs[0]["env"]["TUMULT_DAEMON_TOKEN"], token)
-        # The demo experiments of the sweep report to no daemon.
-        swept = [c for c in calls if "/demo/experiments/demo-net.toon" in c["args"]]
-        self.assertTrue(swept, output)
-        self.assertEqual({tuple(exec_options(c)) for c in swept}, {()})
+        # tumult-mcp sends each run to Krönika by itself: the check gives
+        # an example no daemon of its own.
+        self.assertEqual(exec_options(runs[0]), [])
         self.assertEqual(len(asked), 1, output)
-        port = daemon.url.rsplit(":", 1)[1]
-        self.assertEqual(asked[0]["args"][0], f"http://127.0.0.1:{port}")
+        self.assertEqual(asked[0]["args"][0], f"http://127.0.0.1:{port_of(daemon)}")
         given = flags(asked[0]["args"])
         self.assertEqual(
             given["--expectations"],
@@ -1405,20 +1466,12 @@ class DemoCheckDrTests(unittest.TestCase):
         self.assertTrue(given["--journals"].startswith(f"{checkout.tmp}/"), given)
         self.assertTrue(given["--journals"].endswith("/examples"), given)
         self.assertEqual(given["--function"], "cif-0001")
-        self.assertEqual(asked[0]["token"], token)
+        self.assertEqual(asked[0]["token"], ENV_TOKEN)
         self.assertRegex(output, r"PASS.*dr: the stand-in holds")
-        self.assertIn("its daemon joined the network tumult-demo", output)
-        # One stack serves the examples, the DR check and the Star Map.
-        stack = [verb(c) for c in calls if PROJECT in c["args"]]
-        self.assertEqual(stack, ["down", "up", "run", "down"], output)
-        self.assertIn("1 suppressed risks on 1 nodes", output)
         self.assertNotIn("FAIL", output)
 
     def test_a_failed_dr_line_fails_the_check_and_keeps_the_journals(self):
-        with (
-            tempfile.TemporaryDirectory() as directory,
-            FakeDaemon(star=host_map) as daemon,
-        ):
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
             checkout = Checkout(directory)
             line = "FAIL dr: the stand-in does not hold"
             status, output = checkout.full(daemon, FAKE_DR_LINE=line)
@@ -1430,70 +1483,16 @@ class DemoCheckDrTests(unittest.TestCase):
         self.assertEqual(len(left), 1, output)
         self.assertIn("pg-failover.journal.toon", kept)
 
-    def test_a_daemon_that_is_not_its_own_gets_no_run_and_is_not_asked(self):
-        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
-            checkout = Checkout(directory)
-            status, output = checkout.sweep(daemon)
-            calls = checkout.calls()
-            asked = checkout.dr_calls()
-        self.assertEqual(status, 0, output)
-        self.assertFalse([c for c in calls if c["args"][0] == "network"])
-        self.assertEqual(exec_options(example_runs(calls)[0]), [])
-        self.assertEqual(asked, [])
-        self.assertRegex(output, r"WARN.*dr: not checked: .*STARMAP_URL")
-
-    def test_a_daemon_that_cannot_join_the_demo_network_gets_no_run(self):
-        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
-            checkout = Checkout(directory)
-            status, output = checkout.full(daemon, FAKE_CONNECT_EXIT="1")
-            calls = checkout.calls()
-            asked = checkout.dr_calls()
-        self.assertEqual(status, 1, output)
-        self.assertIn("its daemon did not join the network tumult-demo", output)
-        self.assertEqual(exec_options(example_runs(calls)[0]), [])
-        self.assertEqual(asked, [])
-        self.assertRegex(
-            output, r"FAIL.*dr: not checked: the DR examples reported to no daemon"
-        )
-        self.assertIn("2 check(s) failed", output)
-        # The Star Map is still checked on the stack.
-        self.assertIn("1 suppressed risks on 1 nodes", output)
-
-    def test_a_stack_that_does_not_come_up_is_tried_once(self):
-        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
-            checkout = Checkout(directory)
-            status, output = checkout.full(daemon, FAKE_KRONIKA_UP_EXIT="1")
-            calls = checkout.calls()
-            asked = checkout.dr_calls()
-            left = checkout.left_behind()
-        self.assertEqual(status, 1, output)
-        stack = [verb(c) for c in calls if PROJECT in c["args"]]
-        self.assertEqual(stack, ["down", "up", "down"], output)
-        self.assertEqual(exec_options(example_runs(calls)[0]), [])
-        self.assertEqual(asked, [])
-        self.assertIn("the Krönika daemon did not come up", output)
-        self.assertRegex(output, r"FAIL.*dr: not checked")
-        self.assertRegex(output, r"FAIL.*incidents: not checked")
-        self.assertRegex(output, r"FAIL.*star map: not checked")
-        self.assertIn("4 check(s) failed", output)
-        self.assertEqual(left, [], "nothing is left behind")
-
 
 class DemoCheckIncidentTests(unittest.TestCase):
-    def test_the_full_check_asks_the_daemon_of_its_stack_for_the_seeded_incident(self):
-        with (
-            tempfile.TemporaryDirectory() as directory,
-            FakeDaemon(star=host_map) as daemon,
-        ):
+    def test_the_full_check_asks_the_stack_for_the_seeded_incident(self):
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
             checkout = Checkout(directory)
             status, output = checkout.full(daemon, INCIDENT_WAIT="7")
-            calls = checkout.calls()
             asked = checkout.incident_calls()
         self.assertEqual(status, 0, output)
-        up = next(c for c in calls if PROJECT in c["args"] and "up" in c["args"])
         self.assertEqual(len(asked), 1, output)
-        port = daemon.url.rsplit(":", 1)[1]
-        self.assertEqual(asked[0]["args"][0], f"http://127.0.0.1:{port}")
+        self.assertEqual(asked[0]["args"][0], f"http://127.0.0.1:{port_of(daemon)}")
         given = flags(asked[0]["args"])
         self.assertEqual(
             given["--file"],
@@ -1502,17 +1501,11 @@ class DemoCheckIncidentTests(unittest.TestCase):
             ),
         )
         self.assertEqual(given["--wait"], "7")
-        self.assertEqual(asked[0]["token"], up["env"]["KRONIKA_BOOTSTRAP_TOKEN"])
+        self.assertEqual(asked[0]["token"], ENV_TOKEN)
         self.assertRegex(output, r"PASS.*incidents: the stand-in holds")
-        # The same stack serves the incident check and the Star Map.
-        stack = [verb(c) for c in calls if PROJECT in c["args"]]
-        self.assertEqual(stack, ["down", "up", "run", "down"], output)
 
     def test_a_failed_incident_line_fails_the_check(self):
-        with (
-            tempfile.TemporaryDirectory() as directory,
-            FakeDaemon(star=host_map) as daemon,
-        ):
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
             checkout = Checkout(directory)
             line = "FAIL incidents: the stand-in does not hold"
             status, output = checkout.full(daemon, FAKE_INCIDENT_LINE=line)
@@ -1520,165 +1513,30 @@ class DemoCheckIncidentTests(unittest.TestCase):
         self.assertRegex(output, r"FAIL.*incidents: the stand-in does not hold")
         self.assertIn("1 check(s) failed", output)
 
-    def test_a_daemon_that_is_not_its_own_is_not_asked_for_the_incident(self):
-        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
-            checkout = Checkout(directory)
-            status, output = checkout.sweep(daemon)
-            asked = checkout.incident_calls()
-        self.assertEqual(status, 0, output)
-        self.assertEqual(asked, [])
-        self.assertRegex(output, r"WARN.*incidents: not checked: .*STARMAP_URL")
-
-
-COLLECTOR_UP = ["up", "-d", "--no-deps", "tumult-collector"]
-PEER_LINE = (
-    "star map: 1 external peers of technology postgresql called by a service "
-    "(at least 1) ['ext:orders']"
-)
-HOST_LINE = f"star map: 1 live hosts that svc:demo-app runs on (at least 1) ['{HOST}']"
-
-
-def collector_steps(checkout):
-    """Where in the calls the collector of the demo was made again: with
-    the pipeline to the daemon of the stack, and without it."""
-    args = [c["args"] for c in checkout.calls()]
-    overlay = str(checkout.root / "docker" / "docker-compose.demo-check.yml")
-    routed = ["compose", "-f", "demo.yml", "-f", overlay, *COLLECTOR_UP]
-    restored = ["compose", "-f", "demo.yml", *COLLECTOR_UP]
-    return (
-        [i for i, a in enumerate(args) if a == routed],
-        [i for i, a in enumerate(args) if a == restored],
-    )
-
-
-class DemoCheckTracesTests(unittest.TestCase):
-    def test_the_traces_of_the_demo_reach_the_daemon_of_its_stack_while_it_runs(self):
-        with (
-            tempfile.TemporaryDirectory() as directory,
-            FakeDaemon(star=host_map) as daemon,
-        ):
-            checkout = Checkout(directory)
-            status, output = checkout.full(daemon)
-            calls = checkout.calls()
-            routed, restored = collector_steps(checkout)
-        self.assertEqual(status, 0, output)
-        self.assertEqual((len(routed), len(restored)), (1, 1), output)
-        args = [c["args"] for c in calls]
-        joined = args.index(["network", "connect", "tumult-demo", DAEMON])
-        removed = max(i for i, a in enumerate(args) if PROJECT in a and "down" in a)
-        self.assertLess(joined, routed[0])
-        self.assertLess(routed[0], calls.index(example_runs(calls)[0]))
-        # The collector lets go of the daemon before the daemon goes.
-        self.assertLess(routed[0], restored[0])
-        self.assertLess(restored[0], removed)
-        up = next(c for c in calls if PROJECT in c["args"] and "up" in c["args"])
-        env = calls[routed[0]]["env"]
-        self.assertEqual(env["KRONIKA_NAME_PREFIX"], PROJECT)
-        self.assertEqual(env["KRONIKA_INGEST_TOKEN"], up["env"]["KRONIKA_INGEST_TOKEN"])
-        self.assertRegex(output, r"PASS.*collector: the traces of the demo go to")
-        self.assertIn(PEER_LINE, output)
-        self.assertIn(HOST_LINE, output)
-        self.assertNotIn("FAIL", output)
-
-    def test_the_collector_set_back_takes_the_ingest_token_of_the_stack(self):
-        # The collector of the demo sends to the daemon of the stack again.
-        # Compose reads the token of that daemon from .env only when the
-        # token of the check is not in the environment of the call.
-        with (
-            tempfile.TemporaryDirectory() as directory,
-            FakeDaemon(star=host_map) as daemon,
-        ):
-            checkout = Checkout(directory)
-            status, output = checkout.full(daemon)
-            calls = checkout.calls()
-            routed, restored = collector_steps(checkout)
-        self.assertEqual(status, 0, output)
-        self.assertIn("KRONIKA_INGEST_TOKEN", calls[routed[0]]["env"])
-        self.assertNotIn("KRONIKA_INGEST_TOKEN", calls[restored[0]]["env"])
-
-    def test_a_full_check_fails_on_a_map_without_the_host_of_the_demo_app(self):
-        with (
-            tempfile.TemporaryDirectory() as directory,
-            FakeDaemon(star=ext_map) as daemon,
-        ):
-            checkout = Checkout(directory)
-            status, output = checkout.full(daemon)
-        self.assertEqual(status, 1, output)
-        self.assertIn(PEER_LINE, output)
-        self.assertRegex(output, r"FAIL.*star map: 0 hosts with liveness live")
-        self.assertRegex(output, r"FAIL.*star map: 0 live hosts that svc:demo-app")
-
-    def test_a_check_of_another_daemon_leaves_the_collector_alone(self):
-        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
-            checkout = Checkout(directory)
-            status, output = checkout.sweep(daemon)
-            calls = checkout.calls()
-        self.assertEqual(status, 0, output)
-        self.assertFalse([c for c in calls if c["args"][-4:] == COLLECTOR_UP])
-        self.assertNotIn("external peer", output)
-        self.assertNotIn("hosts", output)
-
-    def test_a_collector_that_takes_no_pipeline_fails_the_check_and_is_set_back(self):
-        with (
-            tempfile.TemporaryDirectory() as directory,
-            FakeDaemon(star=ext_map) as daemon,
-        ):
-            checkout = Checkout(directory)
-            status, output = checkout.full(daemon, FAKE_COLLECTOR_UP_EXIT="1")
-            routed, restored = collector_steps(checkout)
-        self.assertEqual(status, 1, output)
-        self.assertEqual((len(routed), len(restored)), (1, 1), output)
-        self.assertLess(routed[0], restored[0])
-        self.assertRegex(output, r"FAIL.*collector: .*pipeline to the daemon")
-        self.assertNotIn("external peer", output, "the map is not asked for peers")
-        self.assertNotIn("hosts", output, "the map is not asked for hosts")
-        self.assertIn("1 check(s) failed", output)
-
-    def test_an_interrupted_check_sets_the_collector_back(self):
-        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
-            checkout = Checkout(directory)
-            port = daemon.url.rsplit(":", 1)[1]
-            process = checkout.start(
-                "--mode",
-                "full",
-                "--no-wait",
-                COMPOSE_DEMO="docker compose -f demo.yml",
-                COLLECTOR_METRICS_URL=f"{daemon.url}/metrics",
-                KRONIKA_HOST_HTTP_PORT=port,
-                FAKE_RUN_SECONDS="2",
-            )
-            deadline = time.monotonic() + 60
-            while not collector_steps(checkout)[0]:
-                self.assertIsNone(process.poll(), "it ended and never routed")
-                self.assertLess(time.monotonic(), deadline, "never routed")
-                time.sleep(0.05)
-            process.send_signal(signal.SIGTERM)
-            output, _ = process.communicate(timeout=60)
-            routed, restored = collector_steps(checkout)
-        self.assertEqual(process.returncode, 143, output)
-        self.assertEqual(len(restored), 1, output)
-        self.assertLess(routed[0], restored[0])
-
 
 class DemoCheckStackTests(unittest.TestCase):
     def warm_up(self, checkout, daemon, *arguments, **over):
         """Run the warm-up of make demo; the containers asked about, in order."""
-        process = checkout.start(
+        status, output = checkout.ended(
             "--mode",
             "populate",
             *arguments,
             COLLECTOR_METRICS_URL=f"{daemon.url}/metrics",
-            STARMAP_URL=daemon.url,
             **over,
         )
-        output, _ = process.communicate(timeout=120)
-        self.assertEqual(process.returncode, 0, output)
+        self.assertEqual(status, 0, output)
         return output, [
             c["args"][-1] for c in checkout.calls() if "inspect" in c["args"]
         ]
 
+    def health_of_full(self, checkout, daemon, **over):
+        """Run the full check with its health wait; the containers asked about."""
+        status, output = checkout.full(daemon, "--mode", "full", **over)
+        self.assertEqual(status, 0, output)
+        return [c["args"][-1] for c in checkout.calls() if "inspect" in c["args"]]
+
     def test_the_check_waits_for_the_demo_and_for_signoz(self):
-        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
             checkout = Checkout(directory)
             output, asked = self.warm_up(
                 checkout, daemon, COMPOSE_DEMO="docker compose -f demo.yml"
@@ -1689,7 +1547,7 @@ class DemoCheckStackTests(unittest.TestCase):
 
     def test_with_signoz_0_the_check_does_not_wait_for_signoz(self):
         # SIGNOZ=0 leaves SigNoz out of the stack.
-        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
             checkout = Checkout(directory)
             output, asked = self.warm_up(
                 checkout, daemon, COMPOSE_DEMO="docker compose -f demo.yml", SIGNOZ="0"
@@ -1698,10 +1556,54 @@ class DemoCheckStackTests(unittest.TestCase):
         self.assertIn("demo-mcp", asked)
         self.assertNotIn("demo-signoz", asked)
 
+    def test_signoz_0_of_the_env_file_leaves_signoz_out_of_the_full_check(self):
+        # scripts/demo-up.sh keeps SIGNOZ in .env, and starts the stack
+        # without SigNoz when it is 0 there.
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
+            checkout = Checkout(directory)
+            checkout.env_file.write_text(checkout.env_file.read_text() + "SIGNOZ=0\n")
+            asked = self.health_of_full(checkout, daemon)
+        self.assertIn("demo-mcp", asked)
+        self.assertNotIn("demo-signoz", asked)
+
+    def test_signoz_of_the_caller_wins_over_the_env_file(self):
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
+            checkout = Checkout(directory)
+            checkout.env_file.write_text(checkout.env_file.read_text() + "SIGNOZ=0\n")
+            asked = self.health_of_full(checkout, daemon, SIGNOZ="1")
+            launch = checkout.calls()[0]
+        self.assertIn("demo-signoz", asked)
+        # The start gets the setting of the caller too.
+        self.assertEqual(launch["env"]["SIGNOZ"], "1")
+
+    def test_the_warm_up_never_starts_or_deletes_the_stack(self):
+        # scripts/demo-up.sh runs the warm-up: a start from here would run
+        # the start again.
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
+            checkout = Checkout(directory)
+            checkout.journal("sweep", "demo-net.toon").unlink()
+            output, _ = self.warm_up(
+                checkout,
+                daemon,
+                "--no-wait",
+                COMPOSE_DEMO="docker compose -f demo.yml",
+                FAKE_RUN_EXIT="1",
+            )
+            calls = [c["args"] for c in checkout.calls()]
+            runs = checkout.runs()
+            left = checkout.left_behind()
+        self.assertNotIn(LAUNCH, calls)
+        self.assertFalse([a for a in calls if "down" in a], calls)
+        self.assertNotIn("deletes", output)
+        # It leaves out the halting run and never fails.
+        self.assertEqual(runs, ["/demo/experiments/demo-net.toon"])
+        self.assertNotIn("FAIL", output)
+        self.assertEqual(left, [])
+
     def test_without_compose_demo_it_drives_the_one_project_with_the_values_of_env(
         self,
     ):
-        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
             checkout = Checkout(directory, name="checkout")
             self.warm_up(checkout, daemon, "--no-wait")
             runs = [c["args"] for c in checkout.calls() if "exec" in c["args"]]
@@ -1725,9 +1627,9 @@ class DemoCheckStackTests(unittest.TestCase):
 
 class DemoCheckGameDayTests(unittest.TestCase):
     def test_the_demo_gameday_runs_in_the_demo_and_its_journal_is_judged(self):
-        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
             checkout = Checkout(directory)
-            status, output = checkout.sweep(daemon)
+            status, output = checkout.full(daemon)
             shells = [c["args"][-1] for c in checkout.calls() if "sh" in c["args"]]
             left = checkout.left_behind()
         self.assertEqual(status, 0, output)
@@ -1744,13 +1646,13 @@ class DemoCheckGameDayTests(unittest.TestCase):
         self.assertEqual(left, [])
 
     def test_a_gameday_journal_that_is_not_as_expected_fails_and_is_kept(self):
-        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
             checkout = Checkout(directory)
             higher = {**GAMEDAY_SCORE, "overall": 0.95}
             checkout.journal("gameday", GAMEDAY).write_text(
                 gameday_journal(GAMEDAY_STEPS, higher)
             )
-            status, output = checkout.sweep(daemon)
+            status, output = checkout.full(daemon)
             left = checkout.left_behind()
             kept = kept_files(left, "gameday")
         self.assertEqual(status, 1, output)
@@ -1763,10 +1665,10 @@ class DemoCheckGameDayTests(unittest.TestCase):
         self.assertIn("platform-resilience.log", kept)
 
     def test_a_gameday_that_leaves_no_journal_fails_the_check(self):
-        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
             checkout = Checkout(directory)
             checkout.journal("gameday", GAMEDAY).unlink()
-            status, output = checkout.sweep(daemon)
+            status, output = checkout.full(daemon)
         self.assertEqual(status, 1, output)
         self.assertRegex(output, rf"(?m)FAIL.*gameday: {re.escape(GAMEDAY)}$")
         self.assertIn("no journal platform-resilience.gameday.journal.toon", output)

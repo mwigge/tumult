@@ -9,6 +9,7 @@
 #   make demo-stop       Stop the demo stack and keep its data
 #   make demo-reset      Delete all the data of the demo stack and start it again (lost password)
 #   make demo-down       Stop the demo stack and delete all its data
+#   make demo-check      Delete all the data of the demo stack, start it again and check it
 #   make ui, ui-down, ui-reset   The same as demo, demo-stop and demo-reset
 #   make down            Stop the lab and keep its data
 #   make wipe            Stop the lab and delete its data (SigNoz account, dashboards, traces)
@@ -27,18 +28,10 @@ COMPOSE_CLASSIC = $(COMPOSE_FULL) --profile classic
 # The demo and Krönika, the web UI, are one compose project on one network,
 # with the values of .env.
 COMPOSE_DEMO    = docker compose --env-file .env -p tumult-demo -f docker/docker-compose.demo.yml -f docker/docker-compose.kronika.yml
-# SigNoz is on by default. SIGNOZ=0 leaves it out on a small machine: no
-# SigNoz container, and the collector reads signoz-0.yaml. SIGNOZ of the
-# command line wins over the one scripts/demo-up.sh keeps in .env.
-SIGNOZ         ?= $(shell sed -n 's/^SIGNOZ=//p' .env 2>/dev/null | tail -1)
-DEMO_UP         = up -d
-ifeq ($(SIGNOZ),0)
-DEMO_UP        += --scale signoz=0
-endif
 
 .PHONY: up up-targets up-observe up-classic down wipe status reset logs \
         ssh-key test e2e mutants lint demo-test precommit build clean \
-        demo demo-stop demo-reset demo-down demo-check demo-base demo-env \
+        demo demo-stop demo-reset demo-down demo-check \
         ui-check ui ui-down ui-reset
 
 # ── Docker Infrastructure ──────────────────────────────────────
@@ -86,27 +79,19 @@ dashboards:
 # See demo/CONTRACT.md and demo/README.md. One compose project, tumult-demo,
 # on one network `tumult-demo`: the demo system and Krönika.
 
-# The tumult-mcp image builds FROM the full `tumult` image, so build that
-# base first, for `demo-check`. scripts/demo-up.sh builds it for `demo`.
-demo-base:
-	@echo "Building tumult base image (base for tumult-mcp)..."
-	docker build -f docker/Dockerfile.tumult -t tumult .
-
-# The secrets the stack needs, in .env: the script writes the ones that are
-# missing, and starts nothing.
-demo-env:
-	@sh scripts/demo-up.sh --env-only
-
 # The one command. The script writes .env, builds and starts the whole
 # stack, makes the token of tumult-mcp, runs the fault sweep once, imports
 # the SigNoz dashboards and prints the addresses and the password of admin.
+# SigNoz is on by default; SIGNOZ=0 leaves it out on a small machine, and
+# .env keeps that choice.
 demo:
 	@sh scripts/demo-up.sh
 
-demo-check: demo-base demo-env
-	$(COMPOSE_DEMO) build
-	$(COMPOSE_DEMO) $(DEMO_UP)
-	@COMPOSE_DEMO="$(COMPOSE_DEMO)" bash scripts/demo-check.sh --mode full
+# The smoke test of the stack. It deletes all the data of the stack and
+# starts it from nothing (scripts/demo-up.sh --check), runs the sweep, the
+# DR examples and the demo GameDay, and checks the Krönika of the stack.
+demo-check:
+	@bash scripts/demo-check.sh --mode full
 
 # Stop every service of the stack and keep the data in its volumes.
 demo-stop:

@@ -19,15 +19,19 @@ value here without updating every component that references it.
 - `make demo-down`: tear down, remove volumes, the data of Krönika too.
 - `make ui`, `make ui-down` and `make ui-reset` are the same as `make demo`,
   `make demo-stop` and `make demo-reset`.
-- `make demo-check` — headless smoke test: bring up, wait for health, run the
-  sweep, assert spans reached the collector, check the Star Map of a Krönika
-  demo, exit non-zero on any failure. The DR examples report to the daemon
-  of that Krönika demo, and the check asks it for the DR view, the DR page,
-  the DR reports and the plan scenario of the restore. While that daemon is
-  up, the collector sends it the traces of the demo instead of to tumultd of
-  the stack (`docker/docker-compose.demo-check.yml`), and its Star Map must
-  show the database of the app as an external peer. Used as a functional
-  smoke test in development.
+- `make demo-check`: the headless smoke test, used in development. It
+  deletes all the data of the stack first and says so in its first line:
+  `scripts/demo-up.sh --check` takes down every service of every profile
+  with its volumes, then starts the stack as `make demo` does, without the
+  warm-up. The check then waits for health, judges the journals the
+  Krönika seed left in its container, runs the sweep, the DR examples and
+  the demo GameDay, and asserts spans reached the collector. Every run goes
+  to tumultd of the stack, and the check asks it, on the port of `.env`
+  with the token of `admin` of `.env`, for the DR view, the DR page, the DR
+  reports, the plan scenario of the restore, the DORA exports, the demo
+  incident and the Star Map. The map must show the database of the app as
+  an external peer and the host of the demo, live. It exits non-zero on any
+  failure and leaves the stack up. `SIGNOZ=0` works as for `make demo`.
 
 ## Docker
 - Compose files: `docker/docker-compose.demo.yml` and
@@ -38,8 +42,6 @@ value here without updating every component that references it.
 - Network name: `tumult-demo`, the default network of the project (external:
   false, single network for all services). No service names a network, so
   the services of Krönika join it unchanged.
-  `make demo-check` connects the daemon of its Krönika demo,
-  `tumult-demo-check-kronika-tumultd`, to it while the check runs
 - Every host port binds `127.0.0.1`
 - SigNoz is in the default set. `SIGNOZ=0` leaves it out: `up --scale
   signoz=0`, and the collector reads `signoz-0.yaml`

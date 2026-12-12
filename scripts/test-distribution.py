@@ -257,24 +257,21 @@ class DistributionTests(unittest.TestCase):
         self.assertIsNotNone(attrs, "demo-app sets OTEL_RESOURCE_ATTRIBUTES")
         self.assertIn("deployment.environment.name=demo", attrs[1].split(","))
 
-    def test_the_check_collector_only_sends_to_the_daemon_of_the_check(self):
-        # demo-check makes the collector of the demo again with this file.
-        # The pipelines to the daemon are in config.yaml now: the file only
-        # names another daemon and its token.
-        overlay = (ROOT / "docker/docker-compose.demo-check.yml").read_text()
-        collector = service(overlay, "tumult-collector")
-        self.assertEqual(re.findall(r"^    (\S+):", collector, re.M), ["environment"])
-        self.assertIn(
-            "      TUMULTD_OTLP_ENDPOINT: http://${KRONIKA_NAME_PREFIX:?set by "
-            "scripts/demo-check.sh}-tumultd:4318\n",
-            collector,
-        )
-        self.assertIn(
-            "      TUMULTD_INGEST_TOKEN: ${KRONIKA_INGEST_TOKEN:?set by "
-            "scripts/demo-check.sh}\n",
-            collector,
-        )
+    def test_demo_check_has_no_collector_and_no_compose_file_of_its_own(self):
+        # The collector of the stack sends to tumultd of the stack, and
+        # demo-check checks that Krönika: there is no second one to send to.
+        self.assertFalse((ROOT / "docker/docker-compose.demo-check.yml").exists())
         self.assertFalse((ROOT / "docker/tumult-collector/check.yaml").exists())
+        # The release notes and the changelog record the past.
+        found = subprocess.run(
+            ["git", "-C", str(ROOT), "grep", "--untracked", "-l", "-F"]
+            + ["docker-compose.demo-check.yml", "--", "."]
+            + [":!CHANGELOG.md", ":!docs/releases", ":!scripts/test-*.py"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(found.stdout, "")
 
     def test_mcp_image_runs_the_server_under_the_init_of_its_base(self):
         # The MCP image is built on the CLI image, which installs tini.
@@ -908,16 +905,38 @@ class DemoLauncherTests(unittest.TestCase):
         )
         self.assertIn("Password:  my-own-password", result.stdout)
 
-    def test_env_only_writes_the_values_and_starts_nothing(self):
-        # make demo-check writes .env this way before it starts the stack.
-        result, env, calls = run_demo_up(args=["--env-only"])
+    def test_check_deletes_all_the_data_and_starts_the_stack_without_the_warm_up(self):
+        # make demo-check starts the stack this way and runs the sweep
+        # itself: a warm-up from here would run demo-check.sh inside itself.
+        result, env, calls = run_demo_up(SET_ENV, args=["--check"])
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertRegex(env_value(env, "KRONIKA_BOOTSTRAP_TOKEN"), r"^kro_.{20,}$")
-        self.assertTrue(env_value(env, "KRONIKA_INGEST_TOKEN"))
-        self.assertEqual(oct(result.env_mode), "0o600")
-        self.assertNotIn("docker compose", calls)
-        self.assertNotIn("docker build", calls)
+        down = self.at(
+            calls, f"{ONE_STACK} --profile forecast down -v --remove-orphans\n"
+        )
+        self.assertLess(down, self.at(calls, BUILD_BASE))
+        self.assertLess(self.at(calls, BUILD_BASE), self.at(calls, UP))
+        # tumult-mcp gets its operator token, so the runs of the check land
+        # in Krönika.
+        self.assertEqual(env_value(env, "TUMULT_MCP_DAEMON_TOKEN"), MADE_TOKEN)
+        self.assertLess(self.at(calls, UP), self.at(calls, UP_MCP))
+        self.assertNotIn("demo-check", calls)
+        self.assertNotIn("import-dashboards", calls)
         self.assertNotIn("Password:", result.stdout)
+
+    def test_a_clean_start_names_every_profile_of_the_stack(self):
+        # A service of a profile that the down does not name keeps its
+        # container and its data.
+        profiles = stack_profiles()
+        self.assertTrue(profiles)
+        for mode in ("--reset", "--check"):
+            with self.subTest(mode=mode):
+                result, _, calls = run_demo_up(SET_ENV, args=[mode])
+                self.assertEqual(result.returncode, 0, result.stderr)
+                down = [line for line in calls.splitlines() if " down " in line]
+                self.assertEqual(len(down), 1, down)
+                named = sorted(re.findall(r"--profile (\S+)", down[0]))
+                self.assertEqual(named, profiles)
+                self.assertTrue(down[0].endswith(" down -v --remove-orphans"), down)
 
     def test_start_only_starts_the_stack_and_prints_no_hints(self):
         # install.sh prints the hints itself, in its last lines.
@@ -1131,19 +1150,18 @@ class DemoLauncherTests(unittest.TestCase):
                 self.assertNotIn("docker build", calls)
 
     def test_it_stops_an_old_kronika_project_and_keeps_its_data(self):
-        # make demo-check writes .env with --env-only and then starts the
-        # stack, so that mode stops it too.
+        # make demo-check starts the stack with --check, so that mode stops
+        # it too. Its data is not the data of this stack.
         volumes = "tumult-kronika_tumult-kronika-data"
         old = {"STUB_OLD": "c0ffee", "STUB_OLD_VOLUMES": volumes}
-        for args in ((), ("--env-only",)):
+        for args in ((), ("--check",)):
             with self.subTest(args=args):
                 result, _, calls = run_demo_up(SET_ENV, args=args, env=old)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 stop = self.at(calls, OLD_KRONIKA + "\n")
                 self.assertNotIn("volume rm", calls)
                 self.assertIn(f"docker volume rm {volumes}", result.stdout)
-                if not args:
-                    self.assertLess(stop, self.at(calls, UP))
+                self.assertLess(stop, self.at(calls, UP))
 
     def test_without_an_old_kronika_project_it_stops_nothing(self):
         result, _, calls = run_demo_up(SET_ENV)
@@ -1319,6 +1337,16 @@ def memory_mib(block):
     if not found:
         return None
     return int(found[1]) * (1024 if found[2] == "G" else 1)
+
+
+def stack_profiles():
+    """The profiles that the services of the one stack name, sorted."""
+    found = set()
+    for block in stack_services().values():
+        listed = re.search(r"^    profiles: \[([^\]]*)\]$", block, re.M)
+        if listed:
+            found.update(name.strip(' "') for name in listed[1].split(","))
+    return sorted(found)
 
 
 def stack_limits():
@@ -1543,9 +1571,10 @@ class OneStackTests(unittest.TestCase):
     def test_make_demo_is_the_one_command_and_runs_the_launcher(self):
         self.assertEqual(make_dry_run("demo"), ["sh scripts/demo-up.sh"])
         self.assertEqual(make_dry_run("demo-reset"), ["sh scripts/demo-up.sh --reset"])
-        check = make_dry_run("demo-check")
-        self.assertIn("sh scripts/demo-up.sh --env-only", check)
-        self.assertIn(f"{ONE_STACK} up -d", check)
+        # The check starts the stack itself, from nothing, with the launcher.
+        self.assertEqual(
+            make_dry_run("demo-check"), ["bash scripts/demo-check.sh --mode full"]
+        )
 
     def test_demo_stop_stops_every_service_and_keeps_the_data(self):
         self.assertEqual(
@@ -1563,14 +1592,17 @@ class OneStackTests(unittest.TestCase):
                 self.assertRegex(makefile, rf"(?m)^{alias}: {target}\n(?!\t)")
                 self.assertEqual(make_dry_run(alias), make_dry_run(target))
 
-    def test_signoz_0_of_the_command_line_reaches_the_launcher(self):
+    def test_signoz_0_of_the_command_line_reaches_the_launcher_and_the_check(self):
+        # Both read the SIGNOZ of .env themselves when the command line
+        # names none.
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             shutil.copy(ROOT / "Makefile", root / "Makefile")
             (root / "scripts").mkdir()
-            (root / "scripts/demo-up.sh").write_text(
-                'echo "launcher SIGNOZ=${SIGNOZ:-unset} $*"\n'
-            )
+            for script in ("demo-up.sh", "demo-check.sh"):
+                (root / "scripts" / script).write_text(
+                    f'echo "{script} SIGNOZ=${{SIGNOZ:-unset}} $*"\n'
+                )
             # make runs for real here: a docker of the target would fail
             # the test, and never reach the Docker of the machine.
             stub = root / "bin"
@@ -1579,29 +1611,24 @@ class OneStackTests(unittest.TestCase):
             (stub / "docker").chmod(0o755)
             env = {k: v for k, v in os.environ.items() if k not in CALLER_SETTINGS}
             env["PATH"] = f"{stub}:{os.environ['PATH']}"
-            for args, seen in (((), "unset"), (("SIGNOZ=0",), "0")):
-                with self.subTest(args=args):
-                    result = subprocess.run(
-                        ["make", "-s", "--no-print-directory", "-C", directory]
-                        + ["demo", *args],
-                        env=env,
-                        capture_output=True,
-                        text=True,
-                        timeout=30,
-                    )
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertEqual(result.stdout, f"launcher SIGNOZ={seen} \n")
-
-    def test_signoz_0_leaves_signoz_out_of_demo_check_from_the_command_line_or_env(
-        self,
-    ):
-        scaled = f"{ONE_STACK} up -d --scale signoz=0"
-        self.assertIn(scaled, make_dry_run("demo-check", "SIGNOZ=0"))
-        self.assertIn(scaled, make_dry_run("demo-check", env_file="SIGNOZ=0\n"))
-        # The command line wins over .env.
-        lines = make_dry_run("demo-check", "SIGNOZ=1", env_file="SIGNOZ=0\n")
-        self.assertIn(f"{ONE_STACK} up -d", lines)
-        self.assertNotIn("--scale", " ".join(lines))
+            ran = {"demo": "demo-up.sh", "demo-check": "demo-check.sh"}
+            given = {"demo": "", "demo-check": "--mode full"}
+            for target, script in ran.items():
+                for args, seen in (((), "unset"), (("SIGNOZ=0",), "0")):
+                    with self.subTest(target=target, args=args):
+                        result = subprocess.run(
+                            ["make", "-s", "--no-print-directory", "-C", directory]
+                            + [target, *args],
+                            env=env,
+                            capture_output=True,
+                            text=True,
+                            timeout=30,
+                        )
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(
+                            result.stdout,
+                            f"{script} SIGNOZ={seen} {given[target]}\n",
+                        )
 
     def test_demo_down_removes_the_containers_of_every_profile_and_the_data(self):
         down = [line for line in make_dry_run("demo-down") if " down " in line]
