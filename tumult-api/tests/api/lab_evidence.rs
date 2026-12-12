@@ -85,10 +85,18 @@ async fn dora_view(srv: &TestServer, lei: &str) -> String {
 /// the teaching API of the chaos lab.
 async fn import_lab_runs(srv: &TestServer) {
     for (id, title, system) in [
-        ("lab-run-chaos", "lab chaos latency on the teaching API", "chaos-target"),
+        (
+            "lab-run-chaos",
+            "lab chaos latency on the teaching API",
+            "chaos-target",
+        ),
         ("lab-run-shop", "lab load step on the shop", "shop"),
         ("lab-run-orders", "lab restore after data loss", "dr-orders"),
-        ("lab-run-pair", "lab failover of the lab pair", "lab-pg-primary"),
+        (
+            "lab-run-pair",
+            "lab failover of the lab pair",
+            "lab-pg-primary",
+        ),
     ] {
         import(srv, journal(id, title, system, "lab", 2)).await;
     }
@@ -101,7 +109,11 @@ async fn demo_stack_with_a_demo_run() -> TestServer {
     let empty = dora_view(&srv, DEMO_LEI).await;
     let worker = "api-worker freeze — heartbeat recovers after SIGSTOP injection";
     import(&srv, journal("demo-run", worker, "api-worker", "demo", 1)).await;
-    assert_ne!(dora_view(&srv, DEMO_LEI).await, empty, "the demo run counts");
+    assert_ne!(
+        dora_view(&srv, DEMO_LEI).await,
+        empty,
+        "the demo run counts"
+    );
     srv
 }
 
@@ -137,7 +149,12 @@ async fn the_lab_entity_is_scored_under_the_full_framework_with_its_three_functi
         .as_array()
         .unwrap()
         .iter()
-        .map(|f| (f["entity_id"].as_str().unwrap(), f["tier"].as_str().unwrap()))
+        .map(|f| {
+            (
+                f["entity_id"].as_str().unwrap(),
+                f["tier"].as_str().unwrap(),
+            )
+        })
         .collect();
     assert_eq!(
         functions,
@@ -154,7 +171,11 @@ async fn the_lab_entity_is_scored_under_the_full_framework_with_its_three_functi
 #[tokio::test]
 async fn a_user_scoped_to_the_lab_reads_a_lab_run_and_not_a_demo_run() {
     let srv = demo_stack_server().await;
-    import(&srv, journal("demo-run", "api-worker freeze", "api-worker", "demo", 1)).await;
+    import(
+        &srv,
+        journal("demo-run", "api-worker freeze", "api-worker", "demo", 1),
+    )
+    .await;
     import_lab_runs(&srv).await;
     let learner = add_scoped_token(&srv, "learner", "operator", &["lab"]).await;
 
