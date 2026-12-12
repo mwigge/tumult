@@ -290,6 +290,9 @@ main {
 .scenario-card:hover {
   border-color: var(--teal);
 }
+a.scenario-card {
+  text-decoration: none;
+}
 .scenario-card[aria-pressed="true"] {
   background: #e9f0df;
   border-color: var(--teal);

@@ -203,6 +203,16 @@ async function learnerRunsALab(base) {
       await page
         .getByRole("heading", { name: "Pick a lab to start." })
         .waitFor();
+      for (const width of [320, 390, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        assert.equal(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= window.innerWidth,
+          ),
+          true,
+          `home overflow at ${width}px`,
+        );
+      }
       await page.getByRole("link", { name: /Chaos lab/ }).click();
       await page.waitForURL(`${origin}${base}`);
     }
