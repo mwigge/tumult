@@ -43,15 +43,35 @@ resolves with the given variables, so a broken schedule fails at once with a
 
 ## How a schedule fires
 
+A schedule is one of two ways the daemon starts runs by itself. The other
+is the GameDay supervisor: an operator starts a campaign, and the
+supervisor starts each of its experiments. The approval sweep and the
+recovery at start start no run. The sweep ends the requests whose time is
+up, and the recovery ends the runs that a previous process left active.
+
 ```mermaid
 flowchart TD
-    accTitle: How a schedule fires
-    accDescr: The daemon ticks, finds due schedules, and sends each through the normal run path with tiers and approvals.
-    tick[Daemon tick, every 30 s] --> due{Schedule due and enabled?}
-    due -->|no| tick
-    due -->|yes| run[Normal run path: tier check and approval]
-    run --> next[Next fire: now plus the interval]
+    accTitle: Runs the daemon starts by itself
+    accDescr: When tumultd starts, it marks the runs a previous process left active as orphaned and runs their rollbacks. Then three timers run. Every 30 seconds the schedule tick fires each schedule that is due and on, as the person who made it, and stores its next fire. Every 15 seconds the GameDay supervisor starts the next experiment of each campaign whose child has ended, or ends the parent run when every child has ended. Every 60 seconds the approval sweep marks the requests whose time is up as expired. A fired schedule and a GameDay child get a risk tier as any run does. A T0 run goes to the queue, and any other run waits for approval. The worker then runs it as any daemon run and writes the run rows.
+    start["tumultd starts"] --> orphans["Runs left active: orphaned,<br/>their rollbacks run"]
+    orphans --> tick["Schedule tick, every 30 s"]
+    orphans --> sup["GameDay supervisor, every 15 s"]
+    orphans --> sweep["Approval sweep, every 60 s"]
+    tick -->|"a schedule is due and on,<br/>as its author"| tier{"Risk tier,<br/>as for POST /api/runs"}
+    sup -->|"the next experiment<br/>of a campaign"| tier
+    sup -->|"every child ended"| parent["Parent run: passed,<br/>deviated or failed"]
+    sweep --> expired["Requests whose time is up:<br/>expired"]
+    tier -->|T0| queue["Run queue"]
+    tier -->|"T1 to T3"| wait["pending_approval"]
+    wait -->|"approved"| queue
+    queue --> worker["Worker: a run in the daemon"]
+    worker -->|"run rows"| lake[("Lake")]
+    tick -->|"run_schedules:<br/>last run, next fire"| lake
+    parent --> lake
 ```
+
+The worker and the states of a run are in
+[runs, approvals and roles](../architecture/runs-and-approvals.md).
 
 - The first fire is one interval after creation.
 - A scheduled run goes through the same tier check and approval as any run,

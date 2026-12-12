@@ -1,0 +1,47 @@
+experiment_title: The orders database stops for almost two hours
+experiment_id: "6f1c2a7e-3b4d-4c5e-8f90-a1b2c3d4e5f6"
+status: deviated
+started_at_ns: 1800000000000000000
+ended_at_ns: 1800007260000000000
+duration_ms: 7260000
+steady_state_before:
+  title: Orders answer
+  met: true
+  probe_results[1]{name,activity_type,status,started_at_ns,duration_ms,output,trace_id,span_id}:
+    orders,probe,succeeded,1800000000000000000,12,"200","",""
+steady_state_after:
+  title: Orders answer
+  met: true
+  probe_results[1]{name,activity_type,status,started_at_ns,duration_ms,output,trace_id,span_id}:
+    orders,probe,succeeded,1800007200000000000,12,"200","",""
+method_results[1]{name,activity_type,status,started_at_ns,duration_ms,output,trace_id,span_id}:
+  "stop-the-orders-database",action,succeeded,1800000240000000000,500,stopped,"",""
+rollback_results[0]:
+rollback_failures: 0
+estimate: null
+baseline_result: null
+during_result: null
+post_result: null
+load_result: null
+analysis: null
+regulatory: null
+kind: dr
+probe_samples[14]{probe,phase,ts_ns,duration_ms,ok}:
+  orders,during,1800000000000000000,12,true
+  orders,during,1800000300000000000,3000,false
+  orders,during,1800000900000000000,3000,false
+  orders,during,1800001500000000000,3000,false
+  orders,during,1800002100000000000,3000,false
+  orders,during,1800002700000000000,3000,false
+  orders,during,1800003300000000000,3000,false
+  orders,during,1800003900000000000,3000,false
+  orders,during,1800004500000000000,3000,false
+  orders,during,1800005100000000000,3000,false
+  orders,during,1800005700000000000,3000,false
+  orders,during,1800006300000000000,3000,false
+  orders,post,1800006900000000000,14,true
+  orders,post,1800007200000000000,12,true
+target:
+  system: orders
+  environment: demo
+  criticality: critical

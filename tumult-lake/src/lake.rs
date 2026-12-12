@@ -84,8 +84,26 @@ const TABLES: &[&str] = &[
     // and each set of house parameters.
     "ict_register_history",
     "house_params_history",
+    // The service level objectives: every version of each, the events of
+    // each day, and what each run did to them.
+    "slo_definitions",
+    "slo_daily",
+    "run_slo_impacts",
+    // The imported incidents: each import, each report and each link.
+    "incident_imports",
+    "incident_versions",
+    "incident_links",
+    // The imported registers of information: each import and the rows of
+    // its templates.
+    "roi_imports",
+    "roi_functions",
+    "roi_providers",
+    "roi_service_links",
+    "roi_assessments",
     "entity_versions",
     "service_version_sightings",
+    // The changes of a service that a person or a CI job recorded.
+    "service_changes",
 ];
 const EXCLUDED: &[&str] = &[
     "users",

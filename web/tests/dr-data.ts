@@ -162,6 +162,8 @@ function target(over: Partial<DrTarget> & Pick<DrTarget, 'system' | 'state'>): D
         rpo_measured_s: null,
         recovered: null,
         rto_at_least_s: null,
+        cause: 'interval',
+        retest: null,
         ...over,
     };
 }

@@ -2,7 +2,8 @@
     // DORA coverage and the internal maturity level of one legal entity:
     // header, articles × functions heatmap, expectation table, maturity
     // with its gates and the per-node roll-up, the plan scenarios of each
-    // critical or important function, reporting readiness.
+    // critical or important function, reporting readiness with the download
+    // of the register as B_06.01 and the links of the other DORA exports.
     // Every number is shown with its unknown share.
     import { onMount } from 'svelte';
     import { api } from '#lib/api.js';
@@ -35,12 +36,14 @@
     import Badge from './Badge.svelte';
     import ChartLegend from './ChartLegend.svelte';
     import DoraEvidence from './DoraEvidence.svelte';
+    import DoraExports from './DoraExports.svelte';
     import DoraNotices from './DoraNotices.svelte';
     import DoraScenarios from './DoraScenarios.svelte';
     import DoraTestTypes from './DoraTestTypes.svelte';
     import EChart from './EChart.svelte';
     import ScoreNumber from './ScoreNumber.svelte';
     import Panel from './Panel.svelte';
+    import RoiExport from './RoiExport.svelte';
     import Segmented from './Segmented.svelte';
     import State from './State.svelte';
 
@@ -554,7 +557,7 @@
             <table class="data functions">
                 <thead>
                     <tr>
-                        <th>Function</th><th>Code</th><th>Tier</th><th>RTO</th><th>RPO</th>
+                        <th>Function</th><th>RoI code</th><th>Tier</th><th>RTO</th><th>RPO</th>
                         <th>Assessed</th><th>Coverage</th>
                     </tr>
                 </thead>
@@ -568,7 +571,7 @@
                                     <Badge tone="warn" label="not in register" />
                                 {/if}
                             </td>
-                            <td class="mono">{f.register_codes.join(', ') || '–'}</td>
+                            <td class="mono">{f.roi_code ?? '–'}</td>
                             <td>{f.tier}</td>
                             <td class="mono">{durationText(f.rto_s)}</td>
                             <td class="mono">{durationText(f.rpo_s)}</td>
@@ -606,6 +609,8 @@
                     {report.readiness.unmapped_services.join(', ') || 'none'}
                 </dd>
             </dl>
+            <RoiExport lei={report.lei ?? ''} scoped={report.scoped} />
+            <DoraExports lei={report.lei ?? ''} />
             <div class="foot">
                 {pct(1 - unregistered(report))} of the functions seen are in the register.
             </div>

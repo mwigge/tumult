@@ -6,12 +6,15 @@
 mod agentic;
 mod analyze;
 mod autopilot;
+mod change;
 mod chaosgraph;
 mod compliance;
 mod daemon_client;
+mod dora;
 mod events;
 mod gameday;
 mod gate;
+mod incident;
 mod init;
 mod load;
 mod manual;
@@ -22,7 +25,9 @@ mod perf;
 mod query_guard;
 mod recommend;
 mod report;
+mod roi;
 mod run;
+mod slo;
 mod store;
 mod summary;
 mod target_version;
@@ -34,8 +39,13 @@ mod validate;
 
 pub use usage::{usage_error, UsageError, EXIT_USAGE};
 
-pub use gameday::{cmd_gameday_analyze, cmd_gameday_create, cmd_gameday_run, BelowTheBar};
-pub use gate::{cmd_gate, FailOn, GateArgs};
+pub use change::{cmd_change_list, cmd_change_record, ChangeQuery, NewChange};
+pub use gameday::{cmd_gameday_analyze, cmd_gameday_create, cmd_gameday_run, NotPassed};
+pub use gate::{cmd_gate, FailOn, Format as GateFormat, GateArgs, Retest};
+pub use incident::{
+    cmd_incident_import, cmd_incident_link, cmd_incident_list, cmd_incident_show,
+    cmd_incident_unlink, IncidentImport,
+};
 pub use manual::{
     cmd_manual_attach_file, cmd_manual_attach_link, cmd_manual_create, cmd_manual_list,
     cmd_manual_plans_cancel, cmd_manual_plans_create, cmd_manual_plans_list, cmd_manual_plans_show,
@@ -46,6 +56,7 @@ pub use perf::{cmd_perf, exit_code_of, PerfArgs, PerfFailOn};
 pub use recommend::{cmd_agents, cmd_recommend, AgentArgs};
 pub use report::cmd_report;
 pub use run::{cmd_run, cmd_run_with_baseline_mode, NotCompleted, NotStored};
+pub use slo::{cmd_slo_check, cmd_slo_export, cmd_slo_import, cmd_slo_suggest, SloCheckFailed};
 pub use store::{
     cmd_import, cmd_store_backup, cmd_store_export, cmd_store_import_legacy, cmd_store_migrate,
     cmd_store_path, cmd_store_purge, cmd_store_restore, cmd_store_stats,
@@ -68,10 +79,14 @@ pub use chaosgraph::{
     cmd_chaosgraph_coverage_gaps, cmd_chaosgraph_neighbors, cmd_chaosgraph_query,
 };
 pub use compliance::cmd_compliance;
+pub use dora::{
+    cmd_dora_export_catalog, cmd_dora_export_oscal, cmd_dora_export_results, ResultsQuery,
+};
 pub use init::cmd_init;
 pub use mcp::{cmd_mcp_serve, Transport as McpTransportKind};
 pub use new::{cmd_new, cmd_templates};
 pub use org::cmd_org_check;
+pub use roi::{cmd_roi_export, cmd_roi_import, cmd_roi_reconcile, cmd_roi_remove};
 pub use topology::{
     cmd_topology_discover_k8s, cmd_topology_import, cmd_topology_lineage, cmd_topology_map,
     cmd_topology_recommend, cmd_topology_suggest, SuggestRange,

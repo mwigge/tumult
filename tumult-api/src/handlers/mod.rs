@@ -1,5 +1,6 @@
 //! HTTP handlers for the read-only query API, one module per domain.
 
+pub(crate) mod changes;
 pub mod conformance;
 pub mod dora;
 pub mod dr;
@@ -7,14 +8,20 @@ pub mod entities;
 pub(crate) mod evidence;
 pub mod experiments;
 pub mod gate;
+pub mod incidents;
 pub mod logs;
 pub mod metrics;
 pub(crate) mod org;
 pub mod overview;
 pub mod perf;
 pub mod recommend;
+pub(crate) mod reconcile;
 pub mod reports;
+pub(crate) mod retest;
 pub mod risks;
+pub(crate) mod roi;
+pub(crate) mod slo;
+pub(crate) mod slos;
 pub mod starmap;
 pub(crate) mod starmap_cache;
 pub mod topology;

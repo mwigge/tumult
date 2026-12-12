@@ -1,0 +1,626 @@
+{
+  "page": "slos",
+  "path": "/slos",
+  "theme": "light",
+  "width": 1440,
+  "height": 900,
+  "elements": {
+    "html": {
+      "color": "rgb(27, 35, 41)",
+      "font-family": "-apple-system, \"Segoe UI\", Inter, Roboto, sans-serif",
+      "font-size": "13px",
+      "font-weight": "400",
+      "line-height": "1.5",
+      "letter-spacing": "normal",
+      "text-transform": "none",
+      "visibility": "visible",
+      "display": "block",
+      "background-color": "rgb(244, 246, 248)"
+    },
+    "body": {
+      "display": "block",
+      "background-color": "rgb(244, 246, 248)"
+    },
+    "a[link].sr-only.skip-link \"Skip to main content\"": {
+      "color": "rgb(31, 111, 178)",
+      "display": "block"
+    },
+    "div.shell": {
+      "display": "grid",
+      "grid-template-columns": "208px 1fr"
+    },
+    "div.shell > aside[complementary].side": {
+      "display": "flex",
+      "background-color": "rgb(255, 255, 255)",
+      "border-right": "1px solid rgb(227, 232, 237)",
+      "padding": "16px 0px"
+    },
+    "div.shell > aside[complementary].side > div.brand": {
+      "display": "block",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "padding": "0px 20px 16px",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > aside[complementary].side > div.brand > div.name": {
+      "font-size": "18px",
+      "font-weight": "700",
+      "letter-spacing": "0.5px",
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > div.brand > div.tag": {
+      "color": "rgb(97, 109, 121)",
+      "font-size": "11px",
+      "display": "block",
+      "margin": "4px 0px 0px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\"": {
+      "display": "block",
+      "padding": "0px 0px 1px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◧ Overview\"": {
+      "color": "rgb(59, 71, 81)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◧ Overview\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◎ Resilience\"": {
+      "color": "rgb(59, 71, 81)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◎ Resilience\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◭ Performance\"": {
+      "color": "rgb(59, 71, 81)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◭ Performance\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"▦ Scores\"": {
+      "color": "rgb(59, 71, 81)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"▦ Scores\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚖ DORA\"": {
+      "color": "rgb(59, 71, 81)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚖ DORA\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⟲ Disaster recovery\"": {
+      "color": "rgb(59, 71, 81)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⟲ Disaster recovery\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚑ Incidents\"": {
+      "color": "rgb(59, 71, 81)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚑ Incidents\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link].active \"◴ SLOs\"": {
+      "display": "flex",
+      "background-color": "rgb(233, 238, 242)",
+      "border-left": "2px solid rgb(31, 111, 178)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link].active \"◴ SLOs\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚗ Experiments\"": {
+      "color": "rgb(59, 71, 81)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚗ Experiments\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"▶ Runs\"": {
+      "color": "rgb(59, 71, 81)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"▶ Runs\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✚ Author\"": {
+      "color": "rgb(59, 71, 81)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✚ Author\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"☷ GameDays\"": {
+      "color": "rgb(59, 71, 81)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"☷ GameDays\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✓ Approvals\"": {
+      "color": "rgb(59, 71, 81)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✓ Approvals\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✎ Manual\"": {
+      "color": "rgb(59, 71, 81)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✎ Manual\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"≣ Logs\"": {
+      "color": "rgb(59, 71, 81)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"≣ Logs\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⌁ Traces\"": {
+      "color": "rgb(59, 71, 81)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⌁ Traces\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"∿ Metrics\"": {
+      "color": "rgb(59, 71, 81)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"∿ Metrics\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✳ Star Map\"": {
+      "color": "rgb(59, 71, 81)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✳ Star Map\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✦ Ask\"": {
+      "color": "rgb(59, 71, 81)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✦ Ask\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"▤ Reports\"": {
+      "color": "rgb(59, 71, 81)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"▤ Reports\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◔ Events\"": {
+      "color": "rgb(59, 71, 81)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◔ Events\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚿ Users\"": {
+      "color": "rgb(59, 71, 81)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚿ Users\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"➤ Webhooks\"": {
+      "color": "rgb(59, 71, 81)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"➤ Webhooks\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"↻ Schedules\"": {
+      "color": "rgb(59, 71, 81)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"↻ Schedules\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > button[button].theme \"○ light\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "block",
+      "border-top": "1px solid rgb(227, 232, 237)",
+      "border-right": "1px solid rgb(227, 232, 237)",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "border-left": "1px solid rgb(227, 232, 237)",
+      "border-radius": "4px",
+      "padding": "4px 8px",
+      "margin": "8px 20px 0px"
+    },
+    "div.shell > main[main].main": {
+      "display": "block",
+      "padding": "24px 28px 60px"
+    },
+    "div.shell > main[main].main > div.page-head": {
+      "display": "flex",
+      "margin": "0px 0px 20px",
+      "gap": "16px"
+    },
+    "div.shell > main[main].main > div.page-head > h1[heading] \"SLOs\"": {
+      "font-size": "18px",
+      "font-weight": "600",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.page-head > span.sub": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.page-head > a[link].btn.primary.new \"New SLO\"": {
+      "color": "rgb(255, 255, 255)",
+      "display": "block",
+      "background-color": "rgb(74, 123, 164)",
+      "border-top": "1px solid rgb(74, 123, 164)",
+      "border-right": "1px solid rgb(74, 123, 164)",
+      "border-bottom": "1px solid rgb(74, 123, 164)",
+      "border-left": "1px solid rgb(74, 123, 164)",
+      "border-radius": "6px",
+      "padding": "8px 16px",
+      "margin": "0px 0px 0px auto"
+    },
+    "div.shell > main[main].main > div.panel": {
+      "display": "block",
+      "background-color": "rgb(255, 255, 255)",
+      "border-top": "1px solid rgb(227, 232, 237)",
+      "border-right": "1px solid rgb(227, 232, 237)",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "border-left": "1px solid rgb(227, 232, 237)",
+      "border-radius": "6px",
+      "padding": "16px"
+    },
+    "div.shell > main[main].main > div.panel > h2[heading] \"OBJECTIVES\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\"": {
+      "display": "table"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > caption[caption].sr-only": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > thead[rowgroup]": {
+      "display": "table-header-group"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > thead[rowgroup] > tr[row]": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > thead[rowgroup] > tr[row] > th[columnheader] \"SLO\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > thead[rowgroup] > tr[row] > th[columnheader] \"ATTAINMENT\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > thead[rowgroup] > tr[row] > th[columnheader] \"BUDGET LEFT\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > thead[rowgroup] > tr[row] > th[columnheader] \"BURN, LAST DAY\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > thead[rowgroup] > tr[row] > th[columnheader] \"TARGET\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > thead[rowgroup] > tr[row] > th[columnheader] \"STATUS\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > thead[rowgroup] > tr[row] > th[columnheader] \"SERVICE\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tbody": {
+      "display": "table-row-group"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row]": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] > th[rowheader] \"Orders answer orders-availability\"": {
+      "font-weight": "600",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] > th[rowheader] \"Orders answer orders-availability\" > a[link].row-link \"Orders answer\"": {
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] > th[rowheader] \"Orders answer orders-availability\" > span.line.mono.dim": {
+      "color": "rgb(97, 109, 121)",
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] > td[cell].mono \"99.82 % met\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] > td[cell].mono \"99.82 % met\" > span.badge.ok": {
+      "color": "rgb(9, 120, 82)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "display": "inline-block",
+      "background-color": "color(srgb 0.864941 0.925882 0.90502)",
+      "border-radius": "999px",
+      "padding": "2px 8px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] > td[cell].mono \"64 % left\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] > td[cell].mono \"1.20×\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] > td[cell].mono \"99.50 % 28 days\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] > td[cell].mono \"99.50 % 28 days\" > span.line.dim": {
+      "color": "rgb(97, 109, 121)",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] > td[cell] \"active\"": {
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] > td[cell] \"active\" > span.badge.ok": {
+      "color": "rgb(9, 120, 82)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "display": "inline-block",
+      "background-color": "color(srgb 0.864941 0.925882 0.90502)",
+      "border-radius": "999px",
+      "padding": "2px 8px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] > td[cell] \"demo-app · demo availability\"": {
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] > td[cell] \"demo-app · demo availability\" > span.dim": {
+      "color": "rgb(97, 109, 121)",
+      "font-size": "12px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] > td[cell] \"demo-app · demo availability\" > span.line.dim": {
+      "color": "rgb(97, 109, 121)",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] #2": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] #2 > th[rowheader] \"Orders are fast orders-latency\"": {
+      "font-weight": "600",
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] #2 > th[rowheader] \"Orders are fast orders-latency\" > a[link].row-link \"Orders are fast\"": {
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] #2 > th[rowheader] \"Orders are fast orders-latency\" > span.line.mono.dim": {
+      "color": "rgb(97, 109, 121)",
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] #2 > td[cell].mono \"— not checked\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] #2 > td[cell].mono \"— not checked\" > span.badge.neutral": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "display": "inline-block",
+      "background-color": "rgb(233, 238, 242)",
+      "border-radius": "999px",
+      "padding": "2px 8px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] #2 > td[cell].mono \"no events\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] #2 > td[cell].mono \"—\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] #2 > td[cell].mono \"99.00 % 28 days\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] #2 > td[cell].mono \"99.00 % 28 days\" > span.line.dim": {
+      "color": "rgb(97, 109, 121)",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] #2 > td[cell] \"draft\"": {
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] #2 > td[cell] \"draft\" > span.badge.warn": {
+      "color": "rgb(171, 77, 4)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "display": "inline-block",
+      "background-color": "color(srgb 0.953882 0.902274 0.862196)",
+      "border-radius": "999px",
+      "padding": "2px 8px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] #2 > td[cell] \"demo-app · demo latency\"": {
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] #2 > td[cell] \"demo-app · demo latency\" > span.dim": {
+      "color": "rgb(97, 109, 121)",
+      "font-size": "12px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] #2 > td[cell] \"demo-app · demo latency\" > span.line.dim": {
+      "color": "rgb(97, 109, 121)",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div": {
+      "display": "block"
+    }
+  }
+}

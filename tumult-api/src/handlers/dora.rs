@@ -2,12 +2,23 @@
 //!
 //! * `GET /api/dora?lei=&profile=&by=entity|org&env=&year=` — coverage per
 //!   article and per function (or org unit) of one legal entity, the
-//!   expectation table and the reporting-readiness facts.
-//! * `GET /api/dora/{article}?entity=&lei=&profile=&env=` — one article
-//!   with every evidence row behind each cell.
+//!   expectation table and the reporting-readiness facts. Each function
+//!   carries the `roi_code` the last valid org file declares for it, the
+//!   code the export of `B_06.01` writes.
+//! * `GET /api/dora/{article}?entity=&lei=&profile=&env=&year=` — one
+//!   article with every evidence row behind each cell, and each incident,
+//!   SLO or import of the register a row reads.
 //! * `GET /api/maturity?lei=&profile=&by=node|entity|org&env=&year=` — the
 //!   level of the legal entity with its pillars and gates, its history by
 //!   quarter, and the per-node roll-up with the cap chain.
+//! * `GET /api/dora/export/catalog`, `GET /api/dora/export/oscal?profile=`
+//!   and `GET /api/dora/export/results?lei=&profile=&env=&year=`: the
+//!   DORA exports, each a JSON file to save
+//!   ([`tumult_compliance::dora::export`]). The catalogue and the OSCAL
+//!   catalog or profile come from the registry alone. The results are the
+//!   view of `/api/dora` as OSCAL assessment results, under the same
+//!   scope rules, built on each request. The fourth export, the register
+//!   of information, is the handler of `handlers::roi`.
 //!
 //! Every number is served with its unknown share. `profile` scores the
 //! same lake under another entity profile without changing the register.
@@ -20,17 +31,22 @@
 //! [`crate::score::ScoreRuntime`], and is reused from its cache for a few
 //! seconds: a score is at most the cache TTL behind the lake.
 
+use std::collections::BTreeMap;
 use std::path::Path as FsPath;
 use std::sync::Arc;
 
 use crate::score::Stamp;
 use axum::extract::{Path, Query, State};
+use axum::http::{header, HeaderValue};
+use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tumult_compliance::dora::coverage::Matrix;
+use tumult_compliance::dora::export::{self, ExportFile};
 use tumult_compliance::dora::loader::{self, LoadError, Loaded, Request};
 use tumult_compliance::dora::model::Workload;
+use tumult_compliance::dora::oscal_catalog::{ExportError, ProfileKind};
 use tumult_compliance::dora::params::HouseParams;
 use tumult_compliance::dora::report::{self, DoraBy, MaturityBy, ReportError};
 use tumult_compliance::dora::year::{keep_year, Year};
@@ -83,6 +99,8 @@ struct Scope {
     /// The daemon was started with the proof opt-in.
     proof_days: bool,
     params: Arc<HouseParams>,
+    /// The declared `roi_code` of each function, by function id.
+    roi_codes: Arc<BTreeMap<String, String>>,
     /// What the document says about those parameters and the register.
     stamp: Stamp,
     /// The generation of the score runtime the request started under.
@@ -192,8 +210,23 @@ fn scope(
         workloads,
         proof_days: runtime.proof_days(),
         params: view.params,
+        roi_codes: view.roi_codes,
         stamp: view.stamp,
     })
+}
+
+/// Give each function of the document `doc` the `roi_code` the org file
+/// declares for it, the code `B_06.01` writes in `c0010`, or `null`.
+fn name_roi_codes(doc: &mut Value, roi_codes: &BTreeMap<String, String>) {
+    let Some(functions) = doc.get_mut("functions").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for function in functions {
+        let code = function["entity_id"]
+            .as_str()
+            .and_then(|id| roi_codes.get(id));
+        function["roi_code"] = json!(code);
+    }
 }
 
 /// A load failure is the caller's when it names an unknown LEI or
@@ -268,8 +301,10 @@ pub(crate) async fn dora(
 ) -> Result<Json<Value>, ApiError> {
     let by = DoraBy::parse(q.by.as_deref()).map_err(bad_request)?;
     let scope = scope(&state, &principal, &q, "dora", None)?;
-    document(&state, scope, move |_, _, loaded, matrix| {
-        Ok(Ok(report::dora(loaded, matrix, by)))
+    document(&state, scope, move |_, scope, loaded, matrix| {
+        let mut doc = report::dora(loaded, matrix, by);
+        name_roi_codes(&mut doc, &scope.roi_codes);
+        Ok(Ok(doc))
     })
     .await
 }
@@ -307,6 +342,83 @@ pub(crate) async fn maturity(
         Ok(Ok(report::maturity(loaded, &assessment, by, history)))
     })
     .await
+}
+
+/// `file` as an answer the browser saves under its name.
+fn attachment(file: ExportFile) -> Result<Response, ApiError> {
+    let disposition = HeaderValue::from_str(&format!("attachment; filename=\"{}\"", file.name))
+        .map_err(|e| internal(e.to_string()))?;
+    Ok((
+        [
+            (
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/json"),
+            ),
+            (header::CONTENT_DISPOSITION, disposition),
+            (
+                header::X_CONTENT_TYPE_OPTIONS,
+                HeaderValue::from_static("nosniff"),
+            ),
+        ],
+        file.text,
+    )
+        .into_response())
+}
+
+/// A file of the registry that cannot be built is a fault of the daemon.
+fn registry_file(file: Result<ExportFile, ExportError>) -> Result<Response, ApiError> {
+    attachment(file.map_err(|e| internal(e.to_string()))?)
+}
+
+pub(crate) async fn export_catalog() -> Result<Response, ApiError> {
+    registry_file(export::catalogue())
+}
+
+#[derive(Deserialize)]
+pub(crate) struct OscalQuery {
+    /// A profile of the catalog by its name; the catalog when it is left
+    /// out.
+    profile: Option<String>,
+}
+
+pub(crate) async fn export_oscal(Query(q): Query<OscalQuery>) -> Result<Response, ApiError> {
+    let profile = q.profile.as_deref().map(oscal_profile).transpose()?;
+    registry_file(export::oscal(profile))
+}
+
+fn oscal_profile(name: &str) -> Result<ProfileKind, ApiError> {
+    ProfileKind::ALL
+        .into_iter()
+        .find(|kind| kind.name() == name)
+        .ok_or_else(|| {
+            let known = ProfileKind::ALL.map(ProfileKind::name).join(" and ");
+            bad_request(format!(
+                "unknown OSCAL profile '{name}': the profiles are {known}"
+            ))
+        })
+}
+
+pub(crate) async fn export_results(
+    State(state): State<ApiState>,
+    Extension(principal): Extension<Principal>,
+    Query(q): Query<ScoreQuery>,
+) -> Result<Response, ApiError> {
+    let scope = scope(&state, &principal, &q, "results", None)?;
+    // The links to the article view repeat the environment the request
+    // named, so each opens the view the file holds.
+    let env = q.env;
+    let file = with_reader(&state.db_path, move |reader| {
+        let loaded = match load(reader, &scope)? {
+            Ok(loaded) => loaded,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        let matrix = Matrix::build(&loaded.inputs, &scope.params);
+        let file = export::results(&loaded, &matrix, scope.year, env.as_deref())
+            .map_err(|e| e.to_string())?;
+        Ok(Ok(file))
+    })
+    .await?;
+    attachment(file?)
 }
 
 #[cfg(test)]

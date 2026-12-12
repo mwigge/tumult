@@ -650,8 +650,10 @@ async fn viewer_rejected_on_autopilot_run() {
     // Viewer store reads ignore `store_path` and resolve through the
     // configured default store — point it at the tmp store so the test does
     // not depend on a real `~/.tumult/analytics.duckdb` existing.
+    // TUMULT_LAKE_PATH wins over the old name, so set both.
     let mut env = tumult_test_utils::EnvGuard::lock();
     env.set("TUMULT_ANALYTICS_PATH", &store);
+    env.set("TUMULT_LAKE_PATH", &store);
     let policy = tmp.path().join("autopilot.toml");
     std::fs::write(&policy, "[autopilot]\nenabled = true\n").unwrap();
     let handler = TumultHandler::with_auth(
@@ -1080,8 +1082,10 @@ async fn viewer_store_path_override_is_ignored() {
     // The viewer's target deliberately does not exist: if the override were
     // honored the call would error on the missing store.
     let evil = tmp.path().join("evil.duckdb");
+    // TUMULT_LAKE_PATH wins over the old name, so set both.
     let mut env = tumult_test_utils::EnvGuard::lock();
     env.set("TUMULT_ANALYTICS_PATH", &default_store);
+    env.set("TUMULT_LAKE_PATH", &default_store);
     let handler = TumultHandler::with_auth(
         tmp.path().to_path_buf(),
         McpAuth::from_tokens(vec![

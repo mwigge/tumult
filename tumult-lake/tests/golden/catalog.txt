@@ -223,6 +223,37 @@ column import_batches 2 source VARCHAR NOT NULL
 column import_batches 3 imported_at_ns BIGINT NOT NULL
 column import_batches 4 rows INTEGER NOT NULL
 column import_batches 5 label VARCHAR NULL
+table incident_imports
+column incident_imports 1 import_id VARCHAR NOT NULL
+column incident_imports 2 lei VARCHAR NOT NULL
+column incident_imports 3 source_format VARCHAR NOT NULL
+column incident_imports 4 file_sha256 VARCHAR NOT NULL
+column incident_imports 5 period_from DATE NOT NULL
+column incident_imports 6 period_to DATE NOT NULL
+column incident_imports 7 imported_by VARCHAR NOT NULL
+column incident_imports 8 imported_at_ns BIGINT NOT NULL
+column incident_imports 9 incident_count BIGINT NOT NULL
+table incident_links
+column incident_links 1 lei VARCHAR NOT NULL
+column incident_links 2 incident_ref VARCHAR NOT NULL
+column incident_links 3 kind VARCHAR NOT NULL
+column incident_links 4 target VARCHAR NOT NULL
+column incident_links 5 added_by VARCHAR NOT NULL
+column incident_links 6 added_at_ns BIGINT NOT NULL
+column incident_links 7 import_id VARCHAR NULL
+table incident_versions
+column incident_versions 1 lei VARCHAR NOT NULL
+column incident_versions 2 incident_ref VARCHAR NOT NULL
+column incident_versions 3 authority_ref VARCHAR NULL
+column incident_versions 4 stage VARCHAR NOT NULL
+column incident_versions 5 submitted_at_ns BIGINT NOT NULL
+column incident_versions 6 content_sha256 VARCHAR NOT NULL
+column incident_versions 7 fields_json VARCHAR NOT NULL
+column incident_versions 8 records_json VARCHAR NOT NULL
+column incident_versions 9 source VARCHAR NOT NULL
+column incident_versions 10 import_id VARCHAR NOT NULL
+column incident_versions 11 recorded_at_ns BIGINT NOT NULL
+column incident_versions 12 submitted_at_given BOOLEAN NULL DEFAULT true
 table load_results
 column load_results 1 experiment_id VARCHAR NOT NULL
 column load_results 2 tool VARCHAR NOT NULL
@@ -444,6 +475,7 @@ column nfr_verdicts 9 margin DOUBLE NULL
 column nfr_verdicts 10 criticality VARCHAR NOT NULL
 column nfr_verdicts 11 recovered BOOLEAN NULL
 column nfr_verdicts 12 reason VARCHAR NULL
+column nfr_verdicts 13 slo_id VARCHAR NULL
 table perf_verdicts
 column perf_verdicts 1 target VARCHAR NOT NULL
 column perf_verdicts 2 probe VARCHAR NOT NULL
@@ -496,6 +528,84 @@ column risk_suppressions 5 at_ns BIGINT NOT NULL
 column risk_suppressions 6 expires_at_ns BIGINT NULL
 column risk_suppressions 7 prev_hash VARCHAR NULL
 column risk_suppressions 8 new_hash VARCHAR NOT NULL
+table roi_assessments
+column roi_assessments 1 import_id VARCHAR NOT NULL
+column roi_assessments 2 line BIGINT NOT NULL
+column roi_assessments 3 contract_ref VARCHAR NULL
+column roi_assessments 4 provider_code VARCHAR NULL
+column roi_assessments 5 provider_code_type VARCHAR NULL
+column roi_assessments 6 service_type VARCHAR NULL
+column roi_assessments 7 substitutability VARCHAR NULL
+column roi_assessments 8 substitutability_reason VARCHAR NULL
+column roi_assessments 9 last_audit_on DATE NULL
+column roi_assessments 10 exit_plan VARCHAR NULL
+column roi_assessments 11 reintegration VARCHAR NULL
+column roi_assessments 12 discontinuing_impact VARCHAR NULL
+column roi_assessments 13 alternatives VARCHAR NULL
+column roi_assessments 14 alternatives_text VARCHAR NULL
+column roi_assessments 15 redacted BOOLEAN NOT NULL
+table roi_functions
+column roi_functions 1 import_id VARCHAR NOT NULL
+column roi_functions 2 line BIGINT NOT NULL
+column roi_functions 3 function_code VARCHAR NULL
+column roi_functions 4 activity VARCHAR NULL
+column roi_functions 5 function_name VARCHAR NULL
+column roi_functions 6 lei VARCHAR NULL
+column roi_functions 7 criticality VARCHAR NULL
+column roi_functions 8 reasons VARCHAR NULL
+column roi_functions 9 assessed_on DATE NULL
+column roi_functions 10 rto_hours BIGINT NULL
+column roi_functions 11 rpo_hours BIGINT NULL
+column roi_functions 12 impact VARCHAR NULL
+column roi_functions 13 redacted BOOLEAN NOT NULL
+table roi_imports
+column roi_imports 1 import_id VARCHAR NOT NULL
+column roi_imports 2 lei VARCHAR NOT NULL
+column roi_imports 3 scope VARCHAR NULL
+column roi_imports 4 ref_date DATE NULL
+column roi_imports 5 module VARCHAR NULL
+column roi_imports 6 file_name VARCHAR NOT NULL
+column roi_imports 7 file_sha256 VARCHAR NOT NULL
+column roi_imports 8 imported_by VARCHAR NOT NULL
+column roi_imports 9 imported_at_ns BIGINT NOT NULL
+column roi_imports 10 function_rows BIGINT NOT NULL
+column roi_imports 11 provider_rows BIGINT NOT NULL
+column roi_imports 12 service_link_rows BIGINT NOT NULL
+column roi_imports 13 assessment_rows BIGINT NOT NULL
+column roi_imports 14 warnings_json VARCHAR NOT NULL
+table roi_providers
+column roi_providers 1 import_id VARCHAR NOT NULL
+column roi_providers 2 line BIGINT NOT NULL
+column roi_providers 3 provider_code VARCHAR NULL
+column roi_providers 4 code_type VARCHAR NULL
+column roi_providers 5 other_code VARCHAR NULL
+column roi_providers 6 other_code_type VARCHAR NULL
+column roi_providers 7 legal_name VARCHAR NULL
+column roi_providers 8 latin_name VARCHAR NULL
+column roi_providers 9 person_type VARCHAR NULL
+column roi_providers 10 hq_country VARCHAR NULL
+column roi_providers 11 parent_code VARCHAR NULL
+column roi_providers 12 parent_code_type VARCHAR NULL
+column roi_providers 13 redacted BOOLEAN NOT NULL
+table roi_service_links
+column roi_service_links 1 import_id VARCHAR NOT NULL
+column roi_service_links 2 line BIGINT NOT NULL
+column roi_service_links 3 contract_ref VARCHAR NULL
+column roi_service_links 4 entity_lei VARCHAR NULL
+column roi_service_links 5 provider_code VARCHAR NULL
+column roi_service_links 6 provider_code_type VARCHAR NULL
+column roi_service_links 7 function_code VARCHAR NULL
+column roi_service_links 8 service_type VARCHAR NULL
+column roi_service_links 9 starts_on DATE NULL
+column roi_service_links 10 ends_on DATE NULL
+column roi_service_links 11 termination_reason VARCHAR NULL
+column roi_service_links 12 provision_country VARCHAR NULL
+column roi_service_links 13 stores_data VARCHAR NULL
+column roi_service_links 14 storage_country VARCHAR NULL
+column roi_service_links 15 processing_country VARCHAR NULL
+column roi_service_links 16 sensitiveness VARCHAR NULL
+column roi_service_links 17 reliance VARCHAR NULL
+column roi_service_links 18 redacted BOOLEAN NOT NULL
 table run_audit
 column run_audit 1 run_id VARCHAR NOT NULL
 column run_audit 2 at_ns BIGINT NOT NULL
@@ -532,6 +642,14 @@ column run_schedules 10 last_run_at_ns BIGINT NULL
 column run_schedules 11 last_run_id VARCHAR NULL
 column run_schedules 12 created_by VARCHAR NULL
 column run_schedules 13 created_at_ns BIGINT NOT NULL
+table run_slo_impacts
+column run_slo_impacts 1 experiment_id VARCHAR NOT NULL
+column run_slo_impacts 2 slo_id VARCHAR NOT NULL
+column run_slo_impacts 3 bad_events BIGINT NULL
+column run_slo_impacts 4 budget_burned DOUBLE NULL
+column run_slo_impacts 5 downtime_seen_s DOUBLE NULL
+column run_slo_impacts 6 projected_downtime_s DOUBLE NULL
+column run_slo_impacts 7 rts_json VARCHAR NULL
 table runs
 column runs 1 id VARCHAR NOT NULL
 column runs 2 registry_id VARCHAR NOT NULL
@@ -554,6 +672,18 @@ table schema_meta
 column schema_meta 1 key VARCHAR NOT NULL
 column schema_meta 2 value BIGINT NOT NULL
 constraint schema_meta PRIMARY KEY("key")
+table service_changes
+column service_changes 1 id VARCHAR NOT NULL
+column service_changes 2 service_name VARCHAR NOT NULL
+column service_changes 3 environment VARCHAR NULL
+column service_changes 4 service_version VARCHAR NOT NULL
+column service_changes 5 previous_version VARCHAR NULL
+column service_changes 6 changed_at_ns BIGINT NOT NULL
+column service_changes 7 source VARCHAR NOT NULL
+column service_changes 8 reference VARCHAR NULL
+column service_changes 9 substantive BOOLEAN NULL
+column service_changes 10 recorded_by VARCHAR NOT NULL
+column service_changes 11 recorded_at_ns BIGINT NOT NULL
 table service_version_sightings
 column service_version_sightings 1 service_name VARCHAR NOT NULL
 column service_version_sightings 2 environment VARCHAR NULL
@@ -572,6 +702,22 @@ column sessions 4 expires_at_ns BIGINT NOT NULL
 table sightings_backfill
 column sightings_backfill 1 done BOOLEAN NOT NULL
 column sightings_backfill 2 cursor_ns BIGINT NULL
+table slo_daily
+column slo_daily 1 slo_id VARCHAR NOT NULL
+column slo_daily 2 slo_version BIGINT NOT NULL
+column slo_daily 3 as_of DATE NOT NULL
+column slo_daily 4 environment VARCHAR NULL
+column slo_daily 5 good BIGINT NOT NULL
+column slo_daily 6 valid BIGINT NOT NULL
+column slo_daily 7 computed_at_ns BIGINT NOT NULL
+table slo_definitions
+column slo_definitions 1 slo_id VARCHAR NOT NULL
+column slo_definitions 2 version BIGINT NOT NULL
+column slo_definitions 3 status VARCHAR NOT NULL
+column slo_definitions 4 spec_json VARCHAR NOT NULL
+column slo_definitions 5 content_hash VARCHAR NOT NULL
+column slo_definitions 6 created_by VARCHAR NOT NULL
+column slo_definitions 7 created_at_ns BIGINT NOT NULL
 table spans
 column spans 1 ts_ns BIGINT NOT NULL
 column spans 2 trace_id VARCHAR NOT NULL
@@ -670,6 +816,7 @@ index idx_spans_ts_ns on spans | CREATE INDEX idx_spans_ts_ns ON spans(ts_ns);
 view dr_tests | WITH rto AS (SELECT experiment_id, bool_and(recovered) AS recovered FROM nfr_verdicts WHERE ((kind = 'rto') AND (nfr_id = 'rto')) GROUP BY experiment_id), roots AS (SELECT experiment_id, any_value(target_system) AS target_system, any_value(target_environment) AS target_environment FROM run_roots GROUP BY experiment_id), automated AS (SELECT 'automated' AS origin, e.experiment_id AS evidence_id, e.title AS experiment_name, NULL AS exercise_type, r.target_system, r.target_environment, e.started_at_ns AS executed_at_ns, lower(e.status) AS outcome, e.rto_target_s, "nullif"(COALESCE(e.rto_measured_s, e.mttr_s), 0) AS rto_measured_s, COALESCE(v.recovered, CASE WHEN (("nullif"(e.mttr_s, 0) IS NOT NULL)) THEN (true) ELSE NULL END) AS recovered, (NOT e.impact_observed) AS no_outage, e.rpo_target_s, e.rpo_measured_s, NULL AS data_verified, NULL AS reviewer, NULL AS plan_id FROM ((experiments AS e LEFT JOIN roots AS r ON ((e.experiment_id = r.experiment_id))) LEFT JOIN rto AS v ON ((e.experiment_id = v.experiment_id))) WHERE ((e.test_kind = 'dr') AND (CASE WHEN ((lower(e.status) = 'completed')) THEN ('pass') WHEN ((lower(e.status) = 'deviated')) THEN ('fail') WHEN ((lower(e.status) = 'failed')) THEN ('fail') WHEN ((lower(e.status) = 'halted')) THEN ('fail') WHEN ((lower(e.status) = 'aborted')) THEN ('no_evidence') WHEN ((lower(e.status) = 'interrupted')) THEN ('no_evidence') ELSE NULL END IS DISTINCT FROM 'no_evidence'))), manual AS (SELECT 'manual' AS origin, m.id AS evidence_id, m.experiment_name, m.exercise_type, m.target_system, m.target_environment, m.executed_at_ns, m.outcome_status AS outcome, m.rto_target_s, m.recovery_time_s AS rto_measured_s, CASE WHEN ((m.recovery_time_s IS NOT NULL)) THEN (true) ELSE NULL END AS recovered, NULL AS no_outage, m.rpo_target_s, m.rpo_measured_s, m.data_verified, m.reviewed_by AS reviewer, m.plan_id FROM manual_experiments AS m WHERE ((m.status IN ('submitted', 'verified')) AND list_contains(list_value('backup', 'drill', 'failover', 'restore'), m.exercise_type))), tests AS ((SELECT * FROM automated) UNION ALL (SELECT * FROM manual)), judged AS (SELECT *, ((origin || ':') || evidence_id) AS test_id, CASE WHEN ((NOT recovered)) THEN ('not_recovered') WHEN (((rto_measured_s > rto_target_s) OR (rpo_measured_s > rpo_target_s))) THEN ('breached') WHEN (((COALESCE(rto_target_s, rpo_target_s) IS NOT NULL) AND ((rto_target_s IS NULL) OR (rto_measured_s IS NOT NULL)) AND ((rpo_target_s IS NULL) OR (rpo_measured_s IS NOT NULL)))) THEN ('met') ELSE 'not_measured' END AS verdict FROM tests) SELECT test_id, origin, experiment_name, exercise_type, target_system, target_environment, executed_at_ns, outcome, rto_target_s, rto_measured_s, recovered, no_outage, rpo_target_s, rpo_measured_s, data_verified, verdict, evidence_id, reviewer, plan_id FROM judged
 view entities_current | SELECT entity_key, environment, entity_type, entity_id, state_hash, description, relationships, valid_from_ns, last_seen_ns, last_received_ns, interval_s, deleted_at_ns, delete_reason, wire_form, observer, schema_url, CASE WHEN ((deleted_at_ns IS NOT NULL)) THEN ('gone') WHEN (((interval_s > 0) AND ((epoch_ns(now()) - last_received_ns) > ((3 * interval_s) * 1000000000)))) THEN ('expired') ELSE 'live' END AS liveness FROM entity_versions QUALIFY (row_number() OVER (PARTITION BY entity_key, environment ORDER BY valid_from_ns DESC) = 1)
 view experiment_runs | SELECT s.experiment_id, any_value(s.experiment_name) AS experiment_name, min(s.ts_ns) AS started_at_ns, max((s.ts_ns + s.duration_ns)) AS ended_at_ns, max(s.duration_ns) AS duration_ns, any_value(lower(COALESCE(s.outcome_status, l.log_attrs['status']))) AS outcome_status, any_value(s.hypothesis_met) AS hypothesis_met FROM (run_roots AS s LEFT JOIN run_completions AS l ON ((s.experiment_id = l.experiment_id))) GROUP BY s.experiment_id
+view incident_latest | WITH ranked AS (SELECT lei, incident_ref, stage, submitted_at_ns, fields_json, records_json, row_number() OVER (PARTITION BY lei, incident_ref ORDER BY CASE WHEN ((stage = 'initial')) THEN (1) WHEN ((stage = 'intermediate')) THEN (2) WHEN ((stage = 'final')) THEN (3) WHEN ((stage = 'reclassified')) THEN (4) ELSE 0 END DESC, submitted_at_ns DESC, recorded_at_ns DESC, rowid DESC) AS newness FROM incident_versions), newest_fields AS (SELECT r.lei, r.incident_ref, f."key", f."value" FROM ranked AS r , json_each(r.fields_json) AS f QUALIFY (row_number() OVER (PARTITION BY r.lei, r.incident_ref, f."key" ORDER BY r.newness) = 1)), merged AS (SELECT lei, incident_ref, json_group_object("key", "value") AS fields_json FROM newest_fields GROUP BY lei, incident_ref) SELECT r.lei, r.incident_ref, arg_min(r.stage, r.newness) AS stage, (arg_min(r.stage, r.newness) != 'reclassified') AS major, arg_min(r.submitted_at_ns, r.newness) AS submitted_at_ns, count_star() AS versions, COALESCE(any_value(m.fields_json), '{}') AS fields_json, COALESCE(arg_min(r.records_json, r.newness) FILTER (WHERE (r.records_json != '[]')), '[]') AS records_json FROM (ranked AS r LEFT JOIN merged AS m ON (((r.lei = m.lei) AND (r.incident_ref = m.incident_ref)))) GROUP BY r.lei, r.incident_ref
 view run_completions | SELECT ts_ns, log_attrs, log_attrs['experiment_id'] AS experiment_id FROM logs WHERE (body = 'experiment.completed') QUALIFY (row_number() OVER (PARTITION BY log_attrs['experiment_id'] ORDER BY ts_ns DESC) = 1)
 view run_roots | (SELECT s.ts_ns, s.trace_id, s.span_id, s.parent_span_id, s.span_name, s.span_kind, s.duration_ns, s.status_code, s.status_message, s.service_name, s.service_version, s.experiment_id, s.experiment_name, s.outcome_status, s.fault_type, s.fault_subtype, s.fault_severity, s.blast_radius, s.target_system, s.target_technology, s.target_environment, s.plugin_name, s.hypothesis_met, "nullif"(s.recovery_time_s, 0) AS recovery_time_s, s.span_attrs, s.resource_attrs, s.events, false AS journal_only FROM spans AS s WHERE (s.span_name = 'resilience.experiment')) UNION ALL (SELECT e.started_at_ns AS ts_ns, NULL AS trace_id, NULL AS span_id, NULL AS parent_span_id, 'resilience.experiment' AS span_name, 'Internal' AS span_kind, (e.ended_at_ns - e.started_at_ns) AS duration_ns, CASE WHEN ((lower(e.status) = 'completed')) THEN ('Ok') ELSE 'Error' END AS status_code, '' AS status_message, 'tumult' AS service_name, NULL AS service_version, e.experiment_id, e.title AS experiment_name, lower(e.status) AS outcome_status, NULL AS fault_type, NULL AS fault_subtype, NULL AS fault_severity, NULL AS blast_radius, json_extract_string(g.attrs, '$.target_system') AS target_system, json_extract_string(g.attrs, '$.target_technology') AS target_technology, json_extract_string(g.attrs, '$.target_environment') AS target_environment, NULL AS plugin_name, COALESCE(e.hypothesis_after_met, CASE WHEN ((NOT e.hypothesis_before_met)) THEN (false) ELSE NULL END) AS hypothesis_met, "nullif"(COALESCE(e.mttr_s, e.rto_measured_s), 0) AS recovery_time_s, NULL AS span_attrs, NULL AS resource_attrs, NULL AS events, true AS journal_only FROM (experiments AS e LEFT JOIN graph_nodes AS g ON ((g.id = ('run:' || e.experiment_id)))) WHERE (NOT EXISTS(SELECT 1 FROM spans AS r WHERE ((r.span_name = 'resilience.experiment') AND (r.experiment_id = e.experiment_id)))))
-schema_meta version 28
+schema_meta version 33

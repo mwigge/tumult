@@ -19,17 +19,25 @@
 use std::collections::BTreeMap;
 
 use tumult_core::compliance::{
-    applicable, required_by, requirement_id, EvidenceStrength, Feed, Requirement, Scenario,
-    Selector, ARTICLES, REQUIREMENTS,
+    applicable, required_by, requirement_id, EvidenceStrength, Feed, IncidentFact, Requirement,
+    Scenario, Selector, ARTICLES, REQUIREMENTS,
 };
-use tumult_core::types::discipline;
+use tumult_core::types::{canonical_kind, discipline};
 
-use super::model::{day_of, Evidence, Function, IncidentFeed, Inputs, Outcome, SloFeed, Source};
+use super::change::{self, Retest, RetestState};
+use super::incident;
+use super::model::{
+    day_of, format_day, Evidence, FeedRecord, FeedSource, Function, Incident, IncidentFeed, Inputs,
+    LoadFacts, Obligation, Outcome, Slo, SloFeed, Source,
+};
 use super::params::HouseParams;
 use super::status;
 
 /// The plan scenario a run counts for only when it ran a restore step.
 const BACKUP_RESTORE: &str = "backup_restore";
+/// The kind of a planned load test, by its canonical name: a plan that
+/// names it `load` means the same test.
+const PERFORMANCE: &str = "performance";
 
 /// Freshness `φ`: 1 inside the window `F`, then `2^(−(age − F) / (F · d))`
 /// with `d` the decay fraction.
@@ -355,6 +363,132 @@ impl<'a> Ctx<'a> {
             .collect()
     }
 
+    /// Runs whose load measured capacity and performance for a function,
+    /// scored against the row's window: a run of any kind whose load ran
+    /// its whole plan and judged an objective on latency, throughput or
+    /// capacity. A run counts with its own outcome, so one that breached
+    /// a blocking objective is a failed test. A manual record carries no
+    /// load.
+    fn load_rows(&self, req: &Requirement, function: &str, as_of_ns: i64) -> Vec<Scored<'a>> {
+        self.evidence_for(function, as_of_ns)
+            .filter(|e| e.load.is_some_and(LoadFacts::counts))
+            .map(|e| {
+                let o = e.outcome.factor(self.params);
+                self.score(e, as_of_ns, req.window_days, o, self.test_strength(req, e))
+            })
+            .collect()
+    }
+
+    /// The re-tests that the changes of a function's services ask for as
+    /// of `as_of_ns`, answered by tests of `kinds` inside the row's window
+    /// (see [`change`]).
+    #[must_use]
+    pub fn retests(
+        &self,
+        req: &Requirement,
+        function: &str,
+        kinds: &[&str],
+        as_of_ns: i64,
+    ) -> Vec<Retest<'a>> {
+        let inputs: &'a Inputs = self.inputs;
+        let changes = inputs.changes.of(function);
+        let tests: Vec<&'a Evidence> = self.evidence_for(function, as_of_ns).collect();
+        let rule = change::Rule {
+            kinds,
+            window_days: req.window_days,
+            params: &self.params.retest,
+        };
+        change::retests(&changes, &tests, &rule, as_of_ns)
+    }
+
+    /// The tests that answered a re-test, scored against the row's window.
+    fn answer_rows(
+        &self,
+        req: &Requirement,
+        retest: &Retest<'a>,
+        as_of_ns: i64,
+    ) -> Vec<Scored<'a>> {
+        retest
+            .answers
+            .iter()
+            .map(|e| {
+                let o = e.outcome.factor(self.params);
+                self.score(e, as_of_ns, req.window_days, o, self.test_strength(req, e))
+            })
+            .collect()
+    }
+
+    /// The tests that answered the re-tests a row after a change counts,
+    /// each once.
+    fn after_change_rows(
+        &self,
+        req: &Requirement,
+        function: &str,
+        kinds: &[&str],
+        as_of_ns: i64,
+    ) -> Vec<Scored<'a>> {
+        let retests = self.retests(req, function, kinds, as_of_ns);
+        let mut rows: Vec<Scored<'a>> = Vec::new();
+        for retest in change::standing(&retests) {
+            for row in self.answer_rows(req, retest, as_of_ns) {
+                if rows.iter().all(|held| held.evidence.id != row.evidence.id) {
+                    rows.push(row);
+                }
+            }
+        }
+        rows
+    }
+
+    /// A row read after a change: in each environment, the latest re-test
+    /// that is answered or overdue ([`change::standing`]), and the weakest
+    /// environment sets the value. An overdue re-test is 0, an answered one
+    /// takes the value of its best test. With nothing counted the cell has
+    /// no events, and its reason names a re-test that is asked. Unknown
+    /// when nothing tells the versions of the function's services.
+    fn after_change(
+        &self,
+        req: &Requirement,
+        function: &str,
+        kinds: &[&str],
+        as_of_ns: i64,
+    ) -> Cell<'a> {
+        if let Some(reason) = self.inputs.changes.unknown(function, as_of_ns) {
+            return Cell::unknown(reason);
+        }
+        let retests = self.retests(req, function, kinds, as_of_ns);
+        let weakest = change::standing(&retests)
+            .into_iter()
+            .map(|retest| self.retest_cell(req, retest, as_of_ns))
+            .min_by(|a, b| a.v.total_cmp(&b.v));
+        if let Some(cell) = weakest {
+            return cell;
+        }
+        let asked = change::open(&retests).map(|retest| {
+            format!(
+                "re-test asked for {}, due by {}",
+                retest.described(),
+                format_day(day_of(retest.due_at_ns))
+            )
+        });
+        Cell {
+            reason: asked,
+            ..Cell::no_events()
+        }
+    }
+
+    /// The cell of one re-test a row counts: 0 when overdue, else the best
+    /// test that answered it.
+    fn retest_cell(&self, req: &Requirement, retest: &Retest<'a>, as_of_ns: i64) -> Cell<'a> {
+        if retest.state == RetestState::Overdue {
+            return Cell::zero(format!(
+                "re-test overdue since {}: no test after {}",
+                format_day(day_of(retest.due_at_ns)),
+                retest.described()
+            ));
+        }
+        Cell::best_of(self.answer_rows(req, retest, as_of_ns))
+    }
+
     fn recovery_rows(
         &self,
         req: &Requirement,
@@ -598,7 +732,12 @@ impl<'a> Ctx<'a> {
             }
             Selector::Programme => self.programme_rows(req, function, as_of_ns),
             Selector::Scenarios => self.scenario_rows(req, id, as_of_ns),
-            Selector::Telemetry | Selector::Topology | Selector::Feed(_) => Vec::new(),
+            Selector::Load => self.load_rows(req, id, as_of_ns),
+            Selector::AfterChange { kinds } => self.after_change_rows(req, id, kinds, as_of_ns),
+            Selector::Telemetry
+            | Selector::Topology
+            | Selector::Feed(_)
+            | Selector::Incident(_) => Vec::new(),
         };
         rows.sort_by(|a, b| {
             if better(a, b) {
@@ -638,10 +777,12 @@ impl<'a> Ctx<'a> {
             Selector::PlanExecuted => self.plan_executed(req, function, as_of_ns),
             Selector::Telemetry => self.telemetry(req, id, as_of_ns),
             Selector::Topology => self.topology(id, as_of_ns),
-            Selector::Feed(Feed::Incident) => self.incident_feed(req, id, as_of_ns),
+            Selector::Incident(fact) => self.incident_feed(req, fact, id, as_of_ns),
             Selector::Feed(Feed::Slo) => self.slo_feed(id),
             Selector::Feed(Feed::Register) => self.register_feed(req, as_of_ns),
             Selector::Scenarios => self.scenarios(req, id, as_of_ns),
+            Selector::Load => Cell::best_of(self.load_rows(req, id, as_of_ns)),
+            Selector::AfterChange { kinds } => self.after_change(req, id, kinds, as_of_ns),
         }
     }
 
@@ -875,37 +1016,191 @@ impl<'a> Ctx<'a> {
         Cell::value(seen as f64 / services.len() as f64)
     }
 
-    fn incident_feed(&self, req: &Requirement, function: &str, as_of_ns: i64) -> Cell<'a> {
-        let IncidentFeed::Connected(incidents) = &self.inputs.incidents else {
-            return Cell::unknown("incident feed not connected");
+    /// Every record a feed row reads for a function: the incidents an
+    /// incident row asks its fact of, the active SLOs that serve the
+    /// function, or the import of the register of information in force.
+    /// The value of the cell comes from these records alone. Other rows
+    /// read none.
+    #[must_use]
+    pub fn feed_records(
+        &self,
+        req: &Requirement,
+        function: &Function,
+        as_of_ns: i64,
+    ) -> Vec<FeedRecord<'a>> {
+        let id = function.id.as_str();
+        match req.selector {
+            Selector::Incident(fact) => self.incident_records(req, fact, id, as_of_ns),
+            Selector::Feed(Feed::Slo) => self.slo_records(id, as_of_ns),
+            Selector::Feed(Feed::Register) => self.register_records(req, as_of_ns),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The incidents of the function in the window of the row that the
+    /// row asks `fact` of at `as_of_ns`, each with what it asks; `None`
+    /// while the incident feed is not connected.
+    fn asked(
+        &self,
+        req: &Requirement,
+        fact: IncidentFact,
+        function: &str,
+        as_of_ns: i64,
+    ) -> Option<Vec<(&'a Incident, &'a Obligation)>> {
+        let inputs: &'a Inputs = self.inputs;
+        let IncidentFeed::Connected(incidents) = &inputs.incidents else {
+            return None;
         };
-        let relevant: Vec<_> = incidents
+        let asked = incidents
             .iter()
             .filter(|i| i.functions.is_empty() || i.functions.iter().any(|f| f == function))
             .filter(|i| i.at_ns <= as_of_ns)
             .filter(|i| day_of(as_of_ns) - day_of(i.at_ns) <= i64::from(req.window_days))
+            .filter_map(|i| Some((i, i.obligation(fact)?)))
+            .filter(|(_, obligation)| obligation.asked(as_of_ns))
             .collect();
-        if relevant.is_empty() {
-            return Cell::no_events();
-        }
-        let satisfied = relevant
-            .iter()
-            .filter(|i| i.satisfied.iter().any(|id| id == req.id))
-            .count();
-        Cell::value(satisfied as f64 / relevant.len() as f64)
+        Some(asked)
     }
 
+    /// Each incident the row asks `fact` of: 1 when its reports show the
+    /// fact, else 0.
+    fn incident_records(
+        &self,
+        req: &Requirement,
+        fact: IncidentFact,
+        function: &str,
+        as_of_ns: i64,
+    ) -> Vec<FeedRecord<'a>> {
+        let asked = self
+            .asked(req, fact, function, as_of_ns)
+            .unwrap_or_default();
+        asked
+            .into_iter()
+            .map(|(incident, obligation)| {
+                let (outcome, v) = if obligation.met(as_of_ns) {
+                    ("met", 1.0)
+                } else {
+                    ("not met", 0.0)
+                };
+                FeedRecord {
+                    source: FeedSource::Incident,
+                    id: &incident.id,
+                    at_ns: incident.at_ns,
+                    age_days: day_of(as_of_ns) - day_of(incident.at_ns),
+                    outcome,
+                    v,
+                }
+            })
+            .collect()
+    }
+
+    /// The share of the incidents of the function in the window that show
+    /// `fact`, among those the row asks it of. How late a report was, or
+    /// that its time is not given, is said in the reason, never scored.
+    fn incident_feed(
+        &self,
+        req: &Requirement,
+        fact: IncidentFact,
+        function: &str,
+        as_of_ns: i64,
+    ) -> Cell<'a> {
+        let Some(asked) = self.asked(req, fact, function, as_of_ns) else {
+            return Cell::unknown("incident feed not connected");
+        };
+        if asked.is_empty() {
+            return Cell::no_events();
+        }
+        let met = asked.iter().filter(|(_, o)| o.met(as_of_ns)).count();
+        let late: Vec<String> = asked
+            .iter()
+            .filter_map(|(i, o)| {
+                incident::late(i, o, as_of_ns).or_else(|| incident::time_not_given(i, o, as_of_ns))
+            })
+            .collect();
+        Cell {
+            reason: (!late.is_empty()).then(|| late.join("; ")),
+            ..Cell::value(met as f64 / asked.len() as f64)
+        }
+    }
+
+    /// The house reading of the alert thresholds of Art. 10(2) and the
+    /// early warning of Art. 17(3)(a): an active SLO serves the function,
+    /// has a burn-rate alert, and counted events in its window. Whether
+    /// it met its target is pillar S, not this row.
     fn slo_feed(&self, function: &str) -> Cell<'a> {
-        let SloFeed::Connected { slos, .. } = &self.inputs.slos else {
+        let Some(serving) = self.serving(function) else {
             return Cell::unknown("SLO registry not connected");
         };
-        if slos
-            .iter()
-            .any(|slo| slo.function.as_deref() == Some(function))
-        {
-            return Cell::value(1.0);
+        if serving.is_empty() {
+            return Cell::zero("no active SLO serves the function");
         }
-        Cell::zero("no SLO declared for the function")
+        let alerting: Vec<&Slo> = serving.into_iter().filter(|slo| slo.alerting).collect();
+        if alerting.is_empty() {
+            return Cell::zero("no SLO of the function has a burn-rate alert");
+        }
+        if alerting.iter().all(|slo| slo.met.is_none()) {
+            return Cell::no_events();
+        }
+        Cell::value(1.0)
+    }
+
+    /// The active SLOs that serve the function; `None` while the SLO feed
+    /// is not connected.
+    fn serving(&self, function: &str) -> Option<Vec<&'a Slo>> {
+        let inputs: &'a Inputs = self.inputs;
+        let SloFeed::Connected { slos, .. } = &inputs.slos else {
+            return None;
+        };
+        let serving = slos
+            .iter()
+            .filter(|slo| self.slo_serves(slo, function))
+            .collect();
+        Some(serving)
+    }
+
+    /// Each SLO that serves the function: 1 when it has a burn-rate alert
+    /// and counted events in its window, else 0. An SLO is dated by the
+    /// as-of time, the end of the window it is judged over.
+    fn slo_records(&self, function: &str, as_of_ns: i64) -> Vec<FeedRecord<'a>> {
+        let serving = self.serving(function).unwrap_or_default();
+        serving
+            .into_iter()
+            .map(|slo| {
+                let (outcome, v) = match (slo.alerting, slo.met) {
+                    (false, _) => ("no alert", 0.0),
+                    (true, None) => ("no events", 0.0),
+                    (true, Some(_)) => ("alerting", 1.0),
+                };
+                FeedRecord {
+                    source: FeedSource::Slo,
+                    id: &slo.id,
+                    at_ns: as_of_ns,
+                    age_days: 0,
+                    outcome,
+                    v,
+                }
+            })
+            .collect()
+    }
+
+    /// The import of the register of information in force, when it was
+    /// made by `as_of_ns`, with the freshness the row gives it.
+    fn register_records(&self, req: &Requirement, as_of_ns: i64) -> Vec<FeedRecord<'a>> {
+        let inputs: &'a Inputs = self.inputs;
+        let facts = &inputs.facts;
+        let in_force = facts.register_reconciled_ns.filter(|at| *at <= as_of_ns);
+        let (Some(id), Some(at)) = (facts.register_import.as_deref(), in_force) else {
+            return Vec::new();
+        };
+        let age_days = day_of(as_of_ns) - day_of(at);
+        vec![FeedRecord {
+            source: FeedSource::Register,
+            id,
+            at_ns: at,
+            age_days,
+            outcome: "in force",
+            v: freshness(age_days, req.window_days, self.params),
+        }]
     }
 
     fn register_feed(&self, req: &Requirement, as_of_ns: i64) -> Cell<'a> {
@@ -931,6 +1226,20 @@ impl<'a> Ctx<'a> {
             .filter(move |s| s.functions.iter().any(|f| f == function))
     }
 
+    /// Whether `slo` serves `function`: it names the function, or it names
+    /// none and its service supports the function.
+    #[must_use]
+    pub fn slo_serves(&self, slo: &Slo, function: &str) -> bool {
+        if slo.function.as_deref() == Some(function) {
+            return true;
+        }
+        slo.function.is_none()
+            && slo
+                .service
+                .as_deref()
+                .is_some_and(|name| self.services_of(function).any(|s| s.name == name))
+    }
+
     /// Whether the owner has declared a target, plan, schedule or policy
     /// for the row: what separates "Designed" from "None".
     #[must_use]
@@ -954,6 +1263,10 @@ impl<'a> Ctx<'a> {
                         .iter()
                         .any(|p| kinds.is_empty() || kinds.contains(&p.kind.as_str()))
             }
+            Selector::Load => function
+                .test_plan
+                .iter()
+                .any(|p| canonical_kind(&p.kind) == PERFORMANCE),
             Selector::Disciplines { .. }
             | Selector::Remediation
             | Selector::PlanExecuted
@@ -964,7 +1277,9 @@ impl<'a> Ctx<'a> {
             | Selector::Telemetry
             | Selector::Topology
             | Selector::Feed(_)
-            | Selector::Scenarios => false,
+            | Selector::Incident(_)
+            | Selector::Scenarios
+            | Selector::AfterChange { .. } => false,
         }
     }
 }
@@ -1306,6 +1621,7 @@ pub fn ratio(rows: &[RatioRow]) -> Ratio {
 mod tests {
     use tumult_core::compliance::{requirement, EntityProfile};
 
+    use super::super::change::Change;
     use super::super::model::{parse_day, Outcome, PlannedTest, Tier, DAY_NS};
     use super::*;
 
@@ -1672,6 +1988,29 @@ mod tests {
             ns("2026-11-04"),
         ));
         assert_eq!(cell(&inputs), (1.0, None), "chaos is a second discipline");
+    }
+
+    /// A planned performance test declares the capacity row of RTS
+    /// 2024/1774 Art. 9, also when the plan names it `load`, the other
+    /// name of performance. A planned chaos test, or no plan, does not.
+    #[test]
+    fn a_planned_load_test_declares_the_capacity_row_and_a_planned_chaos_test_does_not() {
+        let inputs = Inputs::empty(ns("2026-11-13"), EntityProfile::full());
+        let params = HouseParams::default();
+        let ctx = Ctx::new(&inputs, &params);
+        let req = requirement("rts1774.art9").unwrap();
+        let planning = |kind: &str| Function {
+            test_plan: vec![PlannedTest {
+                kind: kind.into(),
+                interval_days: 90,
+            }],
+            ..Function::new("cif-0042", Tier::Critical)
+        };
+
+        assert!(ctx.declared(req, &planning("load")));
+        assert!(ctx.declared(req, &planning("performance")));
+        assert!(!ctx.declared(req, &planning("chaos")));
+        assert!(!ctx.declared(req, &Function::new("cif-0042", Tier::Critical)));
     }
 
     #[test]
@@ -2165,5 +2504,323 @@ mod tests {
         let cells = matrix.ctx.scenario_cells(req, "cif-0042", inputs.as_of_ns);
         assert_eq!(cells[0].state, ScenarioState::Overdue);
         assert!(matrix.row("rts1774.art39").unwrap().cells[0].cell.v < 1.0);
+    }
+
+    const CHANGE_ROW: &str = "dora.art11.6.a.change";
+    const STRESS_ROW: &str = "rts1774.art17.2";
+
+    /// A critical, an important and an other function, each with a
+    /// service that reports its version, and nothing changed yet.
+    fn change_inputs(entity: EntityProfile, as_of: &str) -> Inputs {
+        let mut inputs = Inputs::empty(ns(as_of), entity);
+        inputs.functions = vec![
+            Function::new("cif-0042", Tier::Critical),
+            Function::new("cif-0017", Tier::Important),
+            Function::new("cif-0090", Tier::Other),
+        ];
+        inputs.changes.versioned = ["cif-0042", "cif-0017", "cif-0090"]
+            .map(String::from)
+            .into();
+        inputs
+    }
+
+    /// payments-api of `function` went from `previous` to `version` in
+    /// `env`, as a CI job recorded it.
+    fn change_in(env: &str, function: &str, version: &str, previous: &str, day: &str) -> Change {
+        Change {
+            previous: Some(previous.into()),
+            ..Change::declared(
+                &format!("c-{env}-{version}"),
+                "payments-api",
+                Some(env),
+                version,
+                ns(day),
+                function,
+            )
+        }
+    }
+
+    /// A run of `kind` against `function` in `env`.
+    fn run_in(id: &str, env: &str, function: &str, kind: &str, day: &str) -> Evidence {
+        Evidence {
+            env: Some(env.into()),
+            ..Evidence::run(id, function, kind, ns(day))
+        }
+    }
+
+    fn change_cell<'m, 'a>(matrix: &'m Matrix<'a>, id: &str, function: usize) -> &'m Cell<'a> {
+        let row = matrix.row(id).unwrap();
+        &row.cells
+            .iter()
+            .find(|c| c.function == function)
+            .unwrap()
+            .cell
+    }
+
+    #[test]
+    fn the_change_row_binds_the_critical_and_important_functions_of_the_full_framework() {
+        let params = HouseParams::default();
+        let inputs = change_inputs(EntityProfile::full(), "2026-11-13");
+        let matrix = Matrix::build(&inputs, &params);
+        let bound: Vec<usize> = matrix
+            .row(CHANGE_ROW)
+            .unwrap()
+            .cells
+            .iter()
+            .map(|c| c.function)
+            .collect();
+        assert_eq!(
+            bound,
+            [0, 1],
+            "an important function is bound, an other one is not"
+        );
+        assert!(matrix.row(STRESS_ROW).is_none(), "no ccp or csd flag");
+
+        let simplified = change_inputs(
+            EntityProfile::parse("simplified", &[]).unwrap(),
+            "2026-11-13",
+        );
+        let matrix = Matrix::build(&simplified, &params);
+        assert!(matrix.row(CHANGE_ROW).is_none());
+        assert!(matrix.na.iter().any(|r| r.id == CHANGE_ROW));
+
+        let ccp = EntityProfile::parse("full", &["ccp".to_string()]).unwrap();
+        let inputs = change_inputs(ccp, "2026-11-13");
+        let matrix = Matrix::build(&inputs, &params);
+        let bound: Vec<usize> = matrix
+            .row(STRESS_ROW)
+            .unwrap()
+            .cells
+            .iter()
+            .map(|c| c.function)
+            .collect();
+        assert_eq!(bound, [0, 1]);
+    }
+
+    #[test]
+    fn a_retest_counts_nothing_inside_its_grace_days_and_holds_the_row_at_0_once_overdue() {
+        let params = HouseParams::default();
+        let mut inputs = change_inputs(EntityProfile::full(), "2026-11-13");
+        let quiet = Matrix::build(&inputs, &params);
+        let cell = change_cell(&quiet, CHANGE_ROW, 0);
+        assert_eq!(
+            (cell.state, cell.reason.as_deref()),
+            (CellState::NoEvents, None)
+        );
+
+        inputs.changes.list = vec![change_in(
+            "prod",
+            "cif-0042",
+            "1.5.0",
+            "1.4.2",
+            "2026-11-01",
+        )];
+        let asked = Matrix::build(&inputs, &params);
+        let cell = change_cell(&asked, CHANGE_ROW, 0);
+        assert_eq!(cell.state, CellState::NoEvents);
+        assert_eq!(
+            cell.reason.as_deref(),
+            Some("re-test asked for payments-api 1.5.0 in prod on 2026-11-01, due by 2026-12-01")
+        );
+        assert_eq!(
+            change_cell(&asked, CHANGE_ROW, 1).state,
+            CellState::NoEvents,
+            "not its change"
+        );
+
+        inputs.as_of_ns = ns("2026-12-02");
+        let overdue = Matrix::build(&inputs, &params);
+        let cell = change_cell(&overdue, CHANGE_ROW, 0);
+        assert_eq!((cell.state, cell.v), (CellState::Scored, 0.0));
+        assert_eq!(
+            cell.reason.as_deref(),
+            Some(
+                "re-test overdue since 2026-12-01: no test after payments-api 1.5.0 in prod on \
+                 2026-11-01"
+            )
+        );
+        let row = overdue.row(CHANGE_ROW).unwrap();
+        assert_eq!(
+            status::cell_status(&row.cells[0], &params),
+            status::Status::None
+        );
+
+        inputs.evidence = vec![run_in("run-dr", "prod", "cif-0042", "dr", "2026-11-05")];
+        let done = Matrix::build(&inputs, &params);
+        let cell = change_cell(&done, CHANGE_ROW, 0);
+        assert_eq!((cell.state, cell.v), (CellState::Scored, 1.0));
+        assert_eq!(cell.best.unwrap().evidence.id, "run-dr");
+        let row = done.row(CHANGE_ROW).unwrap();
+        assert_eq!(
+            status::cell_status(&row.cells[0], &params),
+            status::Status::Existing
+        );
+
+        inputs.evidence[0].outcome = Outcome::Failed;
+        let failed = Matrix::build(&inputs, &params);
+        assert_eq!(change_cell(&failed, CHANGE_ROW, 0).v, 0.5);
+
+        inputs.evidence = vec![run_in(
+            "run-pen",
+            "prod",
+            "cif-0042",
+            "security",
+            "2026-11-05",
+        )];
+        let other_kind = Matrix::build(&inputs, &params);
+        assert_eq!(change_cell(&other_kind, CHANGE_ROW, 0).v, 0.0);
+    }
+
+    #[test]
+    fn an_answered_retest_holds_its_value_while_a_later_one_is_inside_its_grace_days() {
+        let params = HouseParams::default();
+        let mut inputs = change_inputs(EntityProfile::full(), "2026-11-13");
+        inputs.changes.list = vec![
+            change_in("prod", "cif-0042", "1.5.0", "1.4.2", "2026-09-01"),
+            change_in("prod", "cif-0042", "1.6.0", "1.5.0", "2026-11-10"),
+        ];
+        inputs.evidence = vec![run_in(
+            "run-chaos",
+            "prod",
+            "cif-0042",
+            "chaos",
+            "2026-09-02",
+        )];
+        let matrix = Matrix::build(&inputs, &params);
+        let cell = change_cell(&matrix, CHANGE_ROW, 0);
+        assert_eq!((cell.state, cell.v), (CellState::Scored, 1.0));
+        assert_eq!(cell.best.unwrap().evidence.id, "run-chaos");
+    }
+
+    #[test]
+    fn the_weakest_environment_holds_the_change_row() {
+        let params = HouseParams::default();
+        let mut inputs = change_inputs(EntityProfile::full(), "2026-12-15");
+        inputs.changes.list = vec![
+            change_in("prod", "cif-0042", "1.5.0", "1.4.2", "2026-11-01"),
+            change_in("staging", "cif-0042", "1.5.0", "1.4.2", "2026-10-30"),
+        ];
+        inputs.evidence = vec![run_in("run-dr", "prod", "cif-0042", "dr", "2026-11-05")];
+        let matrix = Matrix::build(&inputs, &params);
+        let cell = change_cell(&matrix, CHANGE_ROW, 0);
+        assert_eq!(cell.v, 0.0);
+        assert!(
+            cell.reason
+                .as_deref()
+                .is_some_and(|r| r.contains("in staging")),
+            "{cell:?}"
+        );
+
+        inputs.evidence.push(run_in(
+            "run-staging",
+            "staging",
+            "cif-0042",
+            "dr",
+            "2026-11-06",
+        ));
+        let matrix = Matrix::build(&inputs, &params);
+        assert_eq!(change_cell(&matrix, CHANGE_ROW, 0).v, 1.0);
+        let req = requirement(CHANGE_ROW).unwrap();
+        let rows = matrix
+            .ctx
+            .evidence_rows(req, &inputs.functions[0], inputs.as_of_ns);
+        let ids: Vec<&str> = rows.iter().map(|r| r.evidence.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            ["run-staging", "run-dr"],
+            "each answer once, the best first"
+        );
+    }
+
+    #[test]
+    fn without_version_telemetry_or_a_recorded_change_the_change_row_is_unknown() {
+        let params = HouseParams::default();
+        let mut inputs = change_inputs(EntityProfile::full(), "2026-11-13");
+        inputs.changes.versioned.clear();
+        let matrix = Matrix::build(&inputs, &params);
+        let row = matrix.row(CHANGE_ROW).unwrap();
+        assert_eq!(row.state(None), RowState::Unknown);
+        assert_eq!(row.reason(None), Some(change::NO_VERSION));
+
+        inputs.changes.list = vec![change_in(
+            "prod",
+            "cif-0042",
+            "1.5.0",
+            "1.4.2",
+            "2026-11-01",
+        )];
+        let matrix = Matrix::build(&inputs, &params);
+        assert_eq!(
+            change_cell(&matrix, CHANGE_ROW, 0).state,
+            CellState::NoEvents
+        );
+        assert_eq!(
+            change_cell(&matrix, CHANGE_ROW, 1).state,
+            CellState::Unknown
+        );
+
+        inputs.changes.backfill_running = true;
+        let matrix = Matrix::build(&inputs, &params);
+        let cell = change_cell(&matrix, CHANGE_ROW, 0);
+        assert_eq!(
+            (cell.state, cell.reason.as_deref()),
+            (CellState::Unknown, Some(change::BACKFILL_RUNNING))
+        );
+    }
+
+    #[test]
+    fn the_stress_row_counts_a_performance_or_chaos_test_after_the_change() {
+        let params = HouseParams::default();
+        let ccp = EntityProfile::parse("full", &["ccp".to_string()]).unwrap();
+        let mut inputs = change_inputs(ccp, "2026-12-15");
+        inputs.changes.list = vec![change_in(
+            "prod",
+            "cif-0042",
+            "2.0.0",
+            "1.9.0",
+            "2026-11-01",
+        )];
+        let stress = |inputs: &Inputs| {
+            let matrix = Matrix::build(inputs, &params);
+            change_cell(&matrix, STRESS_ROW, 0).v
+        };
+        inputs.evidence = vec![run_in("run-dr", "prod", "cif-0042", "dr", "2026-11-05")];
+        assert_eq!(stress(&inputs), 0.0, "a dr run is no test under stress");
+        inputs.evidence = vec![run_in(
+            "run-load",
+            "prod",
+            "cif-0042",
+            "performance",
+            "2026-11-05",
+        )];
+        assert_eq!(stress(&inputs), 1.0);
+        inputs.evidence = vec![run_in(
+            "run-chaos",
+            "prod",
+            "cif-0042",
+            "chaos",
+            "2026-11-05",
+        )];
+        assert_eq!(stress(&inputs), 1.0);
+    }
+
+    /// A plan or a schedule runs on its own interval, not on a change: it
+    /// declares nothing of a re-test. The org file can declare the row.
+    #[test]
+    fn only_a_declaration_of_the_row_makes_a_change_row_designed() {
+        let params = HouseParams::default();
+        let inputs = change_inputs(EntityProfile::full(), "2026-11-13");
+        let ctx = Ctx::new(&inputs, &params);
+        let req = requirement(CHANGE_ROW).unwrap();
+        let mut function = Function::new("cif-0042", Tier::Critical);
+        function.scheduled = true;
+        planned(&mut function);
+        function.test_plan.push(PlannedTest {
+            kind: "dr".into(),
+            interval_days: 30,
+        });
+        assert!(!ctx.declared(req, &function));
+        function.declared = vec![CHANGE_ROW.to_string()];
+        assert!(ctx.declared(req, &function));
     }
 }

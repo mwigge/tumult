@@ -28,6 +28,7 @@ use tumult_core::compliance::{requirement_id, Requirement, CORE_WEIGHT_MIN, GATI
 use tumult_core::types::discipline;
 
 use super::coverage::{recovery_met, CellState, Ctx, Matrix};
+use super::incident;
 use super::model::{
     day_of, format_day, Evidence, Function, IncidentFeed, Service, Slo, SloCriticality, SloFeed,
 };
@@ -372,28 +373,29 @@ fn slo_weight(slo: &Slo, params: &HouseParams) -> f64 {
 }
 
 fn slo_credit(slo: &Slo, params: &HouseParams) -> f64 {
-    if !slo.met {
+    if slo.met != Some(true) {
         return 0.0;
     }
-    if slo.remaining < params.slo.low_budget {
+    if slo
+        .remaining
+        .is_some_and(|left| left < params.slo.low_budget)
+    {
         return params.slo.low_budget_credit;
     }
     1.0
 }
 
 /// `S` over a set of SLOs, each with the criticality weight of what it
-/// protects. `None` when the set is empty.
+/// protects. An SLO whose window holds no valid event is left out.
+/// `None` when no SLO is left.
 #[must_use]
 pub fn slo_attainment(slos: &[(&Slo, f64)], params: &HouseParams) -> Option<f64> {
-    let total: f64 = slos
-        .iter()
-        .map(|(slo, c)| c * slo_weight(slo, params))
-        .sum();
+    let judged = || slos.iter().filter(|(slo, _)| slo.met.is_some());
+    let total: f64 = judged().map(|(slo, c)| c * slo_weight(slo, params)).sum();
     if total <= 0.0 {
         return None;
     }
-    let met: f64 = slos
-        .iter()
+    let met: f64 = judged()
         .map(|(slo, c)| c * slo_weight(slo, params) * slo_credit(slo, params))
         .sum();
     Some(100.0 * met / total)
@@ -422,14 +424,7 @@ fn slo_in_scope(matrix: &Matrix<'_>, slo: &Slo, scope: Scope) -> bool {
         return true;
     };
     let function = &matrix.ctx.inputs.functions[index];
-    if slo.function.as_deref() == Some(function.id.as_str()) {
-        return true;
-    }
-    slo.function.is_none()
-        && slo
-            .service
-            .as_deref()
-            .is_some_and(|name| matrix.ctx.services_of(&function.id).any(|s| s.name == name))
+    matrix.ctx.slo_serves(slo, &function.id)
 }
 
 /// The pillar an absent SLO registry yields: unknown under the full
@@ -450,6 +445,9 @@ fn slo(matrix: &Matrix<'_>, scope: Scope) -> Pillar {
         .filter(|slo| slo_in_scope(matrix, slo, scope))
         .map(|slo| (slo, slo_subject_weight(matrix, slo)))
         .collect();
+    if !scoped.is_empty() && scoped.iter().all(|(slo, _)| slo.met.is_none()) {
+        return Pillar::Excluded(Excluded::NoEvents);
+    }
     match slo_attainment(&scoped, matrix.ctx.params) {
         Some(value) => Pillar::Value(value),
         None => slo_absent(matrix, "no SLO declared"),
@@ -527,10 +525,17 @@ fn loop_pillar(matrix: &Matrix<'_>, scope: Scope) -> Pillar {
             findings.insert(finding.id.as_str(), closed);
         }
     }
+    let evidence = &ctx.inputs.evidence;
     let value = loop_closure(
         scoped.len(),
-        scoped.iter().filter(|i| i.closed).count(),
-        scoped.iter().filter(|i| i.previously_tested).count(),
+        scoped
+            .iter()
+            .filter(|i| incident::closed(i, evidence, as_of_ns))
+            .count(),
+        scoped
+            .iter()
+            .filter(|i| incident::previously_tested(i, evidence))
+            .count(),
         findings.len(),
         findings.values().filter(|closed| **closed).count(),
         ctx.params,
@@ -1013,6 +1018,32 @@ mod tests {
         assert_eq!(format!("{:.0}", shares[3]), "0");
     }
 
+    /// A met SLO earns full credit down to a quarter of its budget left
+    /// and three quarters below it. An SLO with no valid event in its
+    /// window weighs nothing.
+    #[test]
+    fn a_met_slo_earns_full_credit_down_to_a_quarter_of_its_budget_left() {
+        let params = HouseParams::default();
+        let slo = |remaining: Option<f64>| Slo {
+            id: "payments-availability".into(),
+            function: None,
+            service: None,
+            criticality: SloCriticality::Major,
+            alerting: true,
+            met: remaining.map(|_| true),
+            remaining,
+        };
+        let s = |remaining| slo_attainment(&[(&slo(remaining), 1.0)], &params);
+        assert_eq!(s(Some(0.25)), Some(100.0));
+        assert_eq!(s(Some(0.249)), Some(75.0));
+        assert_eq!(s(None), None);
+        let (quiet, met) = (slo(None), slo(Some(1.0)));
+        assert_eq!(
+            slo_attainment(&[(&quiet, 3.0), (&met, 1.0)], &params),
+            Some(100.0)
+        );
+    }
+
     #[test]
     fn worked_example_a_is_level_4_with_index_4_44() {
         let inputs = bank_a();
@@ -1076,12 +1107,16 @@ mod tests {
         // 0.05 and 0.94 before the Art. 8 rows of registry 2026.12: the
         // bank holds no record that cites them, so 8(1) is a gap on every
         // function and the five attestation rows are unknown. With four
-        // attestation rows, before Art. 8(5), it was 0.13 and 0.88.
-        assert_eq!(round2(portfolio.unknown), 0.15);
+        // attestation rows, before Art. 8(5), it was 0.13 and 0.88. 0.15
+        // before RTS 2024/1774 Art. 9, a known row more. 0.14 before the
+        // row of Art. 11(6)(a) on substantive changes: no service of the
+        // bank reports a version, so that row is unknown.
+        assert_eq!(round2(portfolio.unknown), 0.16);
         // 0.96 before RTS 2024/1774 Art. 26: the bank tags no test with a
         // plan scenario, so the row is a gap on each critical or important
-        // function.
-        assert_eq!(round2(portfolio.coverage.unwrap()), 0.87);
+        // function. 0.87 before Art. 9: no run of the bank carries a load,
+        // so that row is a gap on the same functions.
+        assert_eq!(round2(portfolio.coverage.unwrap()), 0.86);
     }
 
     #[test]
@@ -1091,8 +1126,9 @@ mod tests {
         let matrix = Matrix::build(&inputs, &params);
         let report = status::report(&matrix, None);
 
-        // 41 before Art. 8(5).
-        assert_eq!(report.rows.len(), 42, "applicable rows");
+        // 41 before Art. 8(5), 42 before RTS 2024/1774 Art. 9, 43 before
+        // the row of Art. 11(6)(a) on substantive changes.
+        assert_eq!(report.rows.len(), 44, "applicable rows");
         let gaps: Vec<&str> = report
             .rows
             .iter()
@@ -1100,12 +1136,14 @@ mod tests {
             .map(|r| r.req.id)
             .collect();
         // The bank declares an assessment date for each function in the
-        // org file and holds no record that cites Art. 8(1).
+        // org file and holds no record that cites Art. 8(1). No run of the
+        // bank carries a load, so RTS 2024/1774 Art. 9 is a gap too.
         assert_eq!(
             gaps,
             [
                 "dora.art8.1",
                 "dora.art11.6.b",
+                "rts1774.art9",
                 "rts1774.art26",
                 "dora.art28.8"
             ]
@@ -1125,6 +1163,7 @@ mod tests {
                 "dora.art8.5",
                 "dora.art8.6",
                 "dora.art8.7",
+                "dora.art11.6.a.change",
                 "dora.art24.4"
             ]
         );
@@ -1153,8 +1192,8 @@ mod tests {
         assert!((operating / total - 13.0 / 15.0).abs() < 1e-9);
 
         let portfolio = matrix.portfolio(None);
-        assert_eq!(round2(portfolio.unknown), 0.15);
-        assert_eq!(round2(portfolio.coverage.unwrap()), 0.87);
+        assert_eq!(round2(portfolio.unknown), 0.16);
+        assert_eq!(round2(portfolio.coverage.unwrap()), 0.86);
     }
 
     /// A plan in the org file makes a row Designed. Lowering what the

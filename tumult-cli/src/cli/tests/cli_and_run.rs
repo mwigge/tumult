@@ -298,6 +298,51 @@ fn the_help_of_the_gate_says_it_gates_on_the_compliance_score() {
     assert!(!words.contains("resilience verdict"), "{help}");
 }
 
+#[test]
+fn the_gate_takes_a_retest_setting_a_service_version_and_a_format() {
+    let cli = Cli::try_parse_from([
+        "tumult",
+        "gate",
+        "payments-api",
+        "--retest",
+        "fail",
+        "--service-version",
+        "1.6.0",
+        "--format",
+        "markdown",
+    ])
+    .unwrap();
+    let Commands::Gate {
+        retest,
+        service_version,
+        format,
+        json,
+        ..
+    } = cli.command
+    else {
+        panic!("expected Gate command");
+    };
+    assert_eq!(retest, Some(GateRetestArg::Fail));
+    assert_eq!(service_version.as_deref(), Some("1.6.0"));
+    assert_eq!((format, json), (GateFormatArg::Markdown, false));
+
+    let Commands::Gate { retest, format, .. } = Cli::try_parse_from(["tumult", "gate", "db"])
+        .unwrap()
+        .command
+    else {
+        panic!("expected Gate command");
+    };
+    assert_eq!((retest, format), (None, GateFormatArg::Text));
+
+    for refused in [
+        &["tumult", "gate", "db", "--retest", "ignore"][..],
+        &["tumult", "gate", "db", "--json", "--format", "markdown"][..],
+        &["tumult", "gate", "db", "--version", "1.6.0"][..],
+    ] {
+        assert!(Cli::try_parse_from(refused).is_err(), "{refused:?}");
+    }
+}
+
 // ── Perf gate ─────────────────────────────────────────────
 
 #[test]

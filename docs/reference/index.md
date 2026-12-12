@@ -21,3 +21,7 @@ writes the lake, and how to add a schema step.
 
 The [Star Map mapping](star-map-mapping.md) puts each Star Map kind and
 relation next to OpenTelemetry, Backstage, Dynatrace and the DORA register.
+
+[Incident files](../schemas/incidents.md) describes the file format of
+imported incidents, and how Tumult reads the reports an entity sent to
+Finansinspektionen (Sweden) or the CSSF (Luxembourg).

@@ -1,0 +1,18 @@
+{
+  "header": {
+    "reportUid": "9b1d0c7e-3f2a-4e8b-a6d5-71c4e2f0b833",
+    "reportType": "DICTIR",
+    "version": "v1.0.0",
+    "creationTimestamp": "2026-05-12T09:30:00+02:00"
+  },
+  "payload": {
+    "initialNotification": {
+      "financialEntityLei": "529900T8BM49AURSDO55",
+      "incidentFinancialEntityRefCode": "INC-2026-077",
+      "incidentReclassifiedAsMinor": true,
+      "reclassificationDate": "2026-05-12T09:00:00+02:00",
+      "reclassificationReasons": "Fewer than one per cent of clients were affected, below every threshold.",
+      "summaryOfChanges": "Reclassified as non-major."
+    }
+  }
+}

@@ -83,7 +83,7 @@ test('a field shows a ring in the accent colour when the keyboard gives it the f
 
 test('a text area shows the same ring when the keyboard gives it the focus', async ({ page }) => {
     await show(page, targetOf('gamedays'));
-    const field = page.getByRole('textbox', { name: /Campaign TOON/ });
+    const field = page.getByRole('textbox', { name: 'Goal of the day' });
     await tabTo(page, field);
     const ring = await ringOf(field);
     expect([ring.style, ring.width, ring.color]).toEqual(['solid', '2px', ring.accent]);

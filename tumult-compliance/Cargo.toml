@@ -16,9 +16,18 @@ serde_json.workspace = true
 serde_yaml.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+# v5: the ids of the OSCAL exports are the same on every build.
+uuid = { workspace = true, features = ["v5"] }
+# Read a register of information: its table files, its dates and its
+# report package. The deadline of a final incident report is a calendar
+# month away.
+csv.workspace = true
+chrono.workspace = true
+zip.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+jsonschema.workspace = true
 tumult-test-utils = { path = "../tumult-test-utils", features = ["otel", "recorded"] }
 # The executor of `tumult run`, for the report of a run of real steps.
 tumult-exec = { path = "../tumult-exec" }

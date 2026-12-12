@@ -1,0 +1,29 @@
+{
+  "schemaRef": "https://schemas.fi.se/esma/dora/v2/dora_initial_schema.json",
+  "reportingDate": "2026-05-12",
+  "financialEntityId": "99999",
+  "resubmission": false,
+  "consolidationScope": "Unspecified",
+  "data": {
+    "incidentSubmission": "major_incident_reclassified_as_non-major",
+    "submittingEntity-name": "Exempelbanken AB",
+    "submittingEntity-LEI": "529900T8BM49AURSDO55",
+    "primaryContact-name": "Kim Exempel",
+    "primaryContact-email": "kim@example.com",
+    "primaryContact-phone": "+46 8 000 000",
+    "reportCurrency": "SEK",
+    "financialEntityCode": "INC-2026-077",
+    "detectionDateTime": "2026-05-11T22:40:00Z",
+    "classificationDateTime": "2026-05-11T23:30:00Z",
+    "incidentDescription": "Logins to the mobile bank were slow.",
+    "classificationCriterion": ["clients_financial_counterparts_and_transactions_affected"],
+    "incidentDiscovery": "clients",
+    "isBusinessContinuityActivated": false,
+    "otherInformation": "Fewer than one per cent of clients were affected, below every threshold."
+  },
+  "DYN-ROWS-Initial_report_affectedEntities": [
+    {
+      "affectedEntityType": ["credit_institution"]
+    }
+  ]
+}

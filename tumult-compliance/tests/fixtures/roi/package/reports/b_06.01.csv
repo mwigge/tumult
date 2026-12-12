@@ -1,0 +1,3 @@
+c0010,c0020,c0030,c0040,c0050,c0060,c0070,c0080,c0090,c0100
+F1,eba_TA:x28,Card payments,529900T8BM49AURSDO55,eba_BT:x28,"Customers pay by card, day and night",2026-09-01,2,1,eba_ZZ:x793
+F2,eba_TA:x276,Payroll,529900T8BM49AURSDO55,eba_BT:x21,,9999-12-31,0,0,eba_ZZ:x799

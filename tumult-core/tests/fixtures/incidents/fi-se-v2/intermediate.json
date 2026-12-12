@@ -1,0 +1,53 @@
+{
+  "schemaRef": "https://schemas.fi.se/esma/dora/v2/dora_intermediate_schema.json",
+  "reportingDate": "2026-03-04",
+  "financialEntityId": "99999",
+  "resubmission": false,
+  "consolidationScope": "Unspecified",
+  "data": {
+    "incidentSubmission": "intermediate_report",
+    "submittingEntity-name": "Exempelbanken AB",
+    "submittingEntity-LEI": "529900T8BM49AURSDO55",
+    "primaryContact-name": "Kim Exempel",
+    "primaryContact-email": "kim@example.com",
+    "primaryContact-phone": "+46 8 000 000",
+    "reportCurrency": "SEK",
+    "financialEntityCode": "INC-2026-042",
+    "detectionDateTime": "2026-03-02T08:10:00Z",
+    "classificationDateTime": "2026-03-02T09:00:00Z",
+    "incidentDescription": "Card payments failed after a failover of the primary database.",
+    "classificationCriterion": ["critical_services_affected", "duration_and_service_downtime"],
+    "incidentDiscovery": "monitoring_systems",
+    "isBusinessContinuityActivated": true,
+    "competentAuthorityCode": "CAFIXA1B2C3D4E5F6",
+    "incidentOccurrenceDateTime": "2026-03-02T07:55:00Z",
+    "serviceRestorationDateTime": "2026-03-02T11:40:00Z",
+    "numberOfAffectedClients": 12000,
+    "percentageOfAffectedClients": 4.5,
+    "numberOfAffectedFinancialCounterparts": 0,
+    "percentageOfAffectedFinancialCounterparts": 0,
+    "numberOfAffectedTransactions": 48000,
+    "valueOfAffectedTransactions": 3100000.5,
+    "numbersActualEstimate": ["actual_figures_for_clients_affected", "estimates_for_transactions_affected"],
+    "incidentDuration": "00:05:30",
+    "serviceDowntime": "00:03:45",
+    "informationDurationServiceDowntimeActualOrEstimate": "actual_figures",
+    "criticalServicesAffected": "Card payments",
+    "incidentClassification": ["system_failure"],
+    "affectedFunctionalAreas": "Payments",
+    "isAffectedInfrastructureComponents": "yes",
+    "affectedInfrastructureComponents": "Primary database cluster",
+    "isImpactOnFinancialInterest": "no",
+    "reportingToOtherAuthorities": ["none"],
+    "isTemporaryActionsMeasuresForRecovery": true,
+    "descriptionOfTemporaryActionsMeasuresForRecovery": "Failed over to site B.",
+    "indicatorsOfCompromise": "198.51.100.7"
+  },
+  "DYN-ROWS-Initial_report_affectedEntities": [
+    {
+      "affectedEntityType": ["credit_institution"],
+      "affectedEntity-name": "Exempelbanken AB",
+      "affectedEntity-LEI": "529900T8BM49AURSDO55"
+    }
+  ]
+}

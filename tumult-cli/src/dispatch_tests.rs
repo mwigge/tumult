@@ -84,6 +84,7 @@ fn test_journal(id: &str) -> tumult_core::types::Journal {
         regulatory: None,
         halt: None,
         blast_radius: None,
+        slo_impacts: vec![],
     }
 }
 
@@ -649,8 +650,10 @@ async fn dispatch_agentic_live_paths_validate_scenario_names() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn dispatch_gameday_create_run_analyze() {
-    let _env = EnvGuard::lock();
+    let mut env = EnvGuard::lock();
     let dir = TempDir::new().unwrap();
+    // A GameDay run stores its runs, so it must write a temp lake.
+    let db = use_temp_store(&mut env, dir.path());
     write_experiment(dir.path());
     let _cwd = CwdGuard::enter(dir.path());
 
@@ -674,6 +677,7 @@ async fn dispatch_gameday_create_run_analyze() {
         .unwrap();
     let journal = gameday.with_extension("journal.toon");
     assert!(journal.exists());
+    assert!(db.exists(), "the run went to the temp lake");
 
     // Analyze renders the completed journal.
     run_argv(&["tumult", "gameday", "analyze", gameday.to_str().unwrap()])
@@ -762,4 +766,36 @@ fn printing_an_undecodable_journal_as_json_is_an_error_not_silence() {
 
     let err = crate::print_journal_json(&corrupt).unwrap_err();
     assert!(format!("{err:#}").contains("journal.toon"), "{err:#}");
+}
+
+/// The output of an SLO check that did not pass says so already: a
+/// terminal gets no second line for it, and the exit code is its own.
+#[test]
+fn an_slo_check_that_did_not_pass_is_shown_by_its_output_and_exits_with_its_code() {
+    let missed: anyhow::Error = tumult_cli::commands::SloCheckFailed {
+        slo_id: "orders-availability".into(),
+        reason: "the run missed the target",
+        code: 4,
+    }
+    .into();
+    let unreadable = anyhow::anyhow!("cannot read the SLO file slo.yaml");
+
+    assert!(crate::already_shown(&missed));
+    assert!(!crate::already_shown(&unreadable));
+    assert_eq!(tumult_cli::commands::exit_code_of(&missed), Some(4));
+}
+
+/// The summary of a run that did not complete, and of a game day that did
+/// not pass, says so already: a terminal gets no second line for either.
+#[test]
+fn a_run_that_did_not_complete_and_a_game_day_that_did_not_pass_are_shown_by_their_summary() {
+    let deviated: anyhow::Error =
+        tumult_cli::commands::NotCompleted(tumult_core::types::ExperimentStatus::Deviated).into();
+    let stopped: anyhow::Error = tumult_cli::commands::NotPassed(
+        "failed, stopped at experiment 2 (b.toon): the load did not start".into(),
+    )
+    .into();
+
+    assert!(crate::already_shown(&deviated));
+    assert!(crate::already_shown(&stopped));
 }

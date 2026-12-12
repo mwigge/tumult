@@ -324,6 +324,7 @@ fn a_game_day_watches_each_run_for_the_window_of_its_experiment() {
         }],
         scoring: ScoringConfig::default(),
         load: None,
+        plan: None,
     };
     let executor: Arc<dyn ActivityExecutor> = Arc::new(InLab(lab.path().to_path_buf()));
 

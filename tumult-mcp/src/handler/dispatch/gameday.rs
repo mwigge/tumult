@@ -47,6 +47,7 @@ pub(super) fn gameday_create(
 pub(super) fn gameday_run(handler: &TumultHandler, params: &CallToolRequestParams) -> Dispatched {
     let args: GameDayRunTool = parse_args(params)?;
     let path = handler.resolve_path(&args.gameday_path)?;
+    let slo_paths = handler.resolve_paths(args.slo_paths.as_deref().unwrap_or_default())?;
     // A campaign runs its experiments sequentially under one enactment slot
     // (see run_experiment); refuse while another enactment is in flight.
     let Some(guard) = handler.enact_lock.try_acquire() else {
@@ -56,7 +57,7 @@ pub(super) fn gameday_run(handler: &TumultHandler, params: &CallToolRequestParam
                 .into(),
         )));
     };
-    let result = tokio::task::block_in_place(|| tools::gameday_run(&path, args.force));
+    let result = tokio::task::block_in_place(|| tools::gameday_run(&path, args.force, &slo_paths));
     drop(guard);
     Ok(result.map(ToolOutput::from))
 }

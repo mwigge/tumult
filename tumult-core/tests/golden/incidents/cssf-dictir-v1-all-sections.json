@@ -1,0 +1,120 @@
+{
+  "format": "tumult.incidents/v1",
+  "lei": "529900T8BM49AURSDO55",
+  "period": {
+    "from": "2026-03-30",
+    "to": "2026-03-30"
+  },
+  "incidents": [
+    {
+      "reports": [
+        {
+          "submitted_by": "2026-03-30T14:12:05Z",
+          "its": {
+            "1.1": "initial_notification",
+            "1.2": "Exempelbanken AB",
+            "1.3a": "529900T8BM49AURSDO55",
+            "1.4": [
+              "credit_institution"
+            ],
+            "1.5": "Exempelbanken AB",
+            "1.6": "529900T8BM49AURSDO55",
+            "1.13": "Exempel Holding AB",
+            "1.14": "7245000TESTPARENT034",
+            "1.15": "SEK",
+            "2.1": "INC-2026-042",
+            "2.2": "2026-03-02T08:10:00Z",
+            "2.3": "2026-03-02T09:00:00Z",
+            "2.4": "Card payments failed after a failover of the primary database.",
+            "2.5": [
+              "critical_services_affected",
+              "duration_and_service_downtime"
+            ],
+            "2.6": [
+              "SE",
+              "FI"
+            ],
+            "2.7": "monitoring_systems",
+            "2.9": true,
+            "2.10": "The failover runbook was followed."
+          }
+        },
+        {
+          "submitted_by": "2026-03-30T14:12:05Z",
+          "its": {
+            "1.1": "intermediate_report",
+            "2.1": "INC-2026-042",
+            "3.1": "DIR-2026-0042",
+            "3.2": "2026-03-02T07:55:00Z",
+            "3.3": "2026-03-02T11:40:00Z",
+            "3.4": 12000,
+            "3.5": 4.5,
+            "3.6": 0,
+            "3.7": 0,
+            "3.8": true,
+            "3.9": 48000,
+            "3.10": 6.2,
+            "3.11": 3100000.5,
+            "3.12": [
+              "actual_figures_for_clients_affected",
+              "estimates_for_transactions_affected"
+            ],
+            "3.13": [
+              "the_major_ict-related_incident_has_been_reflected_in_the_media"
+            ],
+            "3.14": "Two newspapers wrote about the outage.",
+            "3.15": "00:05:30",
+            "3.16": "00:03:45",
+            "3.17": "actual_figures",
+            "3.18": [
+              "clients",
+              "third-party_providers_that_may_be_common_to_other_financial_entities"
+            ],
+            "3.19": "Card holders in Finland could not pay.",
+            "3.20": [
+              "availability"
+            ],
+            "3.21": "No data was lost; the service was not available.",
+            "3.22": "Card payments",
+            "3.23": [
+              "system_failure"
+            ],
+            "3.27": "Payments",
+            "3.28": "yes",
+            "3.29": "Primary database cluster",
+            "3.30": "no",
+            "3.31": [
+              "none"
+            ],
+            "3.33": true,
+            "3.34": "Failed over to site B."
+          }
+        },
+        {
+          "submitted_at": "2026-03-30T14:12:05Z",
+          "its": {
+            "1.1": "final_report",
+            "2.1": "INC-2026-042",
+            "4.1": [
+              "system_failure_malfunction"
+            ],
+            "4.2": [
+              "system_failure_software_compatibility_configuration"
+            ],
+            "4.3": [
+              "change_management",
+              "insufficient_or_failure_of_software_testing"
+            ],
+            "4.5": "A configuration change set a wrong connection limit on the replica.",
+            "4.6": "The limit was corrected and a failover test was added to the release checks.",
+            "4.7": "2026-03-20T10:00:00Z",
+            "4.8": "2026-03-21T10:00:00Z",
+            "4.12": "Below the threshold.",
+            "4.13": 250000.0,
+            "4.14": 0
+          }
+        }
+      ]
+    }
+  ]
+}

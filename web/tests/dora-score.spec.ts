@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
@@ -25,6 +27,8 @@ interface Overrides {
     article?: Record<string, unknown>;
     /** Paths the API fails on, with the status it answers. */
     failing?: Record<string, number>;
+    /** The answer to the B_06.01 export. */
+    roi?: { status: number; contentType: string; body: string };
 }
 
 async function mockApi(page: Page, requested: string[] = [], over: Overrides = {}) {
@@ -35,6 +39,10 @@ async function mockApi(page: Page, requested: string[] = [], over: Overrides = {
         const failed = over.failing?.[url.pathname];
         if (failed) {
             await route.fulfill({ status: failed, json: { error: 'the lake is not readable' } });
+            return;
+        }
+        if (url.pathname === '/api/roi/b_06.01.csv' && over.roi) {
+            await route.fulfill(over.roi);
             return;
         }
         let body: unknown = {};
@@ -765,18 +773,121 @@ test('listed nodes are never headed as no nodes on record', async ({ page }) => 
     await expect(section.getByRole('heading')).toHaveText('Maturity per node');
 });
 
-test('readiness lists the functions with their register codes', async ({ page }) => {
+test('readiness lists the functions with the RoI code the export writes', async ({ page }) => {
     await mockApi(page);
     await page.goto('/scores?view=dora');
     const panel = page.getByTestId('dora-readiness');
     const rows = panel.locator('table.functions tbody tr');
     await expect(rows).toHaveCount(2);
+    await expect(panel.locator('table.functions thead th').nth(1)).toHaveText('RoI code');
     await expect(rows.nth(0)).toContainText('cif-0001');
-    await expect(rows.nth(0)).toContainText('F1');
+    await expect(rows.nth(0).locator('td').nth(1)).toHaveText('F7');
+    await expect(rows.nth(1).locator('td').nth(1)).toHaveText('–');
     await expect(rows.nth(0)).toContainText('1 h');
     await expect(rows.nth(1)).toContainText('unknown 100 %');
     await expect(panel).toContainText('legacy-batch');
     await expect(panel).toContainText('cro@demo.example');
+});
+
+const B0601 = 'c0010,c0020,c0030\nF1,eba_TA:x28,"Order, processing"\n';
+
+test('the register downloads as the B_06.01 file of the legal entity', async ({ page }) => {
+    const requested: string[] = [];
+    await mockApi(page, requested, {
+        roi: { status: 200, contentType: 'text/csv; charset=utf-8', body: B0601 },
+    });
+    await page.goto('/scores?view=dora');
+    const panel = page.getByTestId('dora-readiness');
+    const [download] = await Promise.all([
+        page.waitForEvent('download'),
+        panel.getByRole('button', { name: 'Download B_06.01' }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe('b_06.01.csv');
+    expect(await readFile(await download.path(), 'utf8')).toBe(B0601);
+    expect(requested).toContain('/api/roi/b_06.01.csv?lei=529900T8BM49AURSDO55');
+    await expect(panel.getByTestId('roi-faults')).toHaveCount(0);
+});
+
+test('a refused B_06.01 export lists what to fix and downloads nothing', async ({ page }) => {
+    const faults = [
+        "function 'cif-0002': no roi_code; B_06.01 needs the code of the function",
+        "function 'cif-0003': no licensed activity",
+    ];
+    await mockApi(page, [], {
+        roi: {
+            status: 409,
+            contentType: 'application/json',
+            body: JSON.stringify({
+                error: 'the function register is not exported as B_06.01: 2 faults to fix',
+                faults,
+            }),
+        },
+    });
+    let downloads = 0;
+    page.on('download', () => (downloads += 1));
+    await page.goto('/scores?view=dora');
+    const panel = page.getByTestId('dora-readiness');
+    await panel.getByRole('button', { name: 'Download B_06.01' }).click();
+    await expect(panel.getByRole('alert')).toHaveText(
+        'the function register is not exported as B_06.01: 2 faults to fix',
+    );
+    await expect(panel.getByTestId('roi-faults').locator('li')).toHaveText(faults);
+    expect(downloads).toBe(0);
+});
+
+// The register belongs to every environment, so the daemon refuses
+// B_06.01 to a user with environment scopes. The page says who can
+// download it and offers no button that always fails.
+test('a user with environment scopes is told who downloads B_06.01 and gets no button', async ({
+    page,
+}) => {
+    const requested: string[] = [];
+    await mockApi(page, requested, { dora: { scoped: true, scope_note: 'Partial view.' } });
+    await page.goto('/scores?view=dora');
+    const panel = page.getByTestId('dora-readiness');
+    await expect(panel.getByTestId('roi-scoped')).toHaveText(
+        'B_06.01 holds the register of every environment, so only a user with no environment scopes downloads it.',
+    );
+    await expect(panel.getByRole('button', { name: 'Download B_06.01' })).toHaveCount(0);
+    await expect(panel.getByTestId('dora-exports').getByRole('link').first()).toHaveText(
+        'OSCAL results',
+    );
+    expect(requested.filter((path) => path.startsWith('/api/roi/'))).toEqual([]);
+});
+
+// The daemon names each file, and the API tests check the names and the
+// bytes. The browser sends the request of a download link past the routes
+// a test mocks, so this test checks the links and the download a click
+// starts, not the file.
+test('the DORA exports are download links next to B_06.01, for the legal entity on show', async ({
+    page,
+}) => {
+    await mockApi(page);
+    await page.goto('/scores?view=dora');
+    const exports = page.getByTestId('dora-readiness').getByTestId('dora-exports');
+    const links = exports.getByRole('link');
+    await expect(links).toHaveText([
+        'OSCAL results',
+        'Catalogue (JSON)',
+        'OSCAL catalog',
+        'OSCAL profile core',
+        'OSCAL profile full',
+    ]);
+    const hrefs = await links.evaluateAll((all) =>
+        all.map((a) => [a.getAttribute('href'), a.hasAttribute('download')]),
+    );
+    expect(hrefs).toEqual([
+        ['/api/dora/export/results?lei=529900T8BM49AURSDO55', true],
+        ['/api/dora/export/catalog', true],
+        ['/api/dora/export/oscal', true],
+        ['/api/dora/export/oscal?profile=core', true],
+        ['/api/dora/export/oscal?profile=full', true],
+    ]);
+    const [download] = await Promise.all([page.waitForEvent('download'), links.first().click()]);
+    const url = new URL(download.url());
+    expect(url.pathname + url.search).toBe('/api/dora/export/results?lei=529900T8BM49AURSDO55');
+    // A download leaves the DORA view where it was.
+    await expect(page).toHaveURL(/\/scores\?view=dora$/);
 });
 
 const scenarioBlock = {

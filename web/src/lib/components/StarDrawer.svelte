@@ -19,9 +19,17 @@
     import { experimentDurationNs } from '#lib/duration.js';
     import { verdictNumbers } from '#lib/evidence.js';
     import { COMPLIANCE_SCORE, COMPLIANCE_SCORE_LINE } from '#lib/score-names.js';
-    import { concentrationNote, flagText, livenessText, rollupLines } from '#lib/starmap/style.js';
+    import {
+        concentrationNote,
+        detailLabel,
+        detailText,
+        flagText,
+        livenessText,
+        rollupLines,
+    } from '#lib/starmap/style.js';
     import type { SameLine } from '#lib/starmap/same.js';
     import { targetQuery } from '#lib/manual.js';
+    import { sloHref } from '#lib/slos.js';
     import Badge from './Badge.svelte';
     import Drawer from './Drawer.svelte';
     import State from './State.svelte';
@@ -209,6 +217,10 @@
                 <dt>liveness</dt>
                 <dd>{livenessText(node.liveness)}</dd>
             {/if}
+            {#each node.details ?? [] as detail (detail.key)}
+                <dt>{detailLabel(detail.key, node.kind)}</dt>
+                <dd class="mono">{detailText(detail)}</dd>
+            {/each}
             {#if node.members !== null}
                 <dt>collapsed</dt>
                 <dd>{node.members} nodes</dd>
@@ -244,6 +256,12 @@
                 <a href="/traces?service={encodeURIComponent(node.label)}&range={range}">
                     Traces
                 </a>
+                {#if node.slo_count > 0}
+                    <a href="/slos">SLOs ({node.slo_count})</a>
+                {/if}
+            {/if}
+            {#if node.kind === 'slo'}
+                <a href={sloHref(node.id)}>SLO page</a>
             {/if}
             {#if isSystem}
                 <a href="/resilience{node.env ? `?env=${encodeURIComponent(node.env)}` : ''}">
@@ -487,10 +505,10 @@
         padding: var(--space-2) 0;
         border-top: var(--border-width-sm) solid var(--border);
     }
-    /* A faded row, not the colour and size of the global .dim. */
+    /* A quieter row, not the size of the global .dim. Its text says that it is
+       suppressed; --text-dim keeps it 4.5:1, which a lower opacity does not. */
     .rows li.dim {
-        opacity: 0.55;
-        color: inherit;
+        color: var(--text-dim);
         font-size: inherit;
     }
     .meta {

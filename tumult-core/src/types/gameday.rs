@@ -55,6 +55,123 @@ impl Default for ScoringConfig {
     }
 }
 
+/// A role on the day of a `GameDay` and who holds it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DayRole {
+    /// The role, such as `facilitator`, `responder`, `observer` or `scribe`.
+    pub role: String,
+    /// Who holds it: a name, a team or an on-call rota.
+    pub who: String,
+}
+
+/// One item of the agenda of the day: what happens, minutes from the start.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgendaItem {
+    /// Minutes from the start of the day.
+    pub at_min: u32,
+    /// What happens then, such as `Briefing` or `Debrief`.
+    pub title: String,
+}
+
+/// How the day of a `GameDay` is held: when, where, who plays and in what
+/// order, and the medal the teams aim for. It is for the people who play:
+/// it changes nothing of a run or of the score.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DayPlan {
+    /// When the day starts, RFC 3339 with an offset, such as
+    /// `2026-12-17T09:00:00+01:00`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starts_at: Option<String>,
+    /// How long the day lasts, in minutes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_min: Option<u32>,
+    /// Where the teams meet: a room or a call.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<String>,
+    /// The medal the teams aim for: `gold`, `silver` or `bronze`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aim: Option<String>,
+    /// The teams that play, as the org file names them.
+    #[serde(default)]
+    pub teams: Vec<String>,
+    /// Who does what on the day.
+    #[serde(default)]
+    pub roles: Vec<DayRole>,
+    /// What happens when, in order.
+    #[serde(default)]
+    pub agenda: Vec<AgendaItem>,
+}
+
+impl DayPlan {
+    /// The medals a plan can aim for.
+    pub const MEDALS: [&'static str; 3] = ["gold", "silver", "bronze"];
+
+    /// Check the plan as it is written: a start that is a time with an
+    /// offset, a medal that exists, roles and agenda items with words, and
+    /// an agenda in order that fits in the day.
+    ///
+    /// # Errors
+    ///
+    /// The first fault, in words, such as
+    /// `plan.starts_at: '17 Dec' is not an RFC 3339 time, such as 2026-12-17T09:00:00+01:00`.
+    pub fn check(&self) -> Result<(), String> {
+        if let Some(start) = &self.starts_at {
+            chrono::DateTime::parse_from_rfc3339(start).map_err(|_| {
+                format!(
+                    "plan.starts_at: '{start}' is not an RFC 3339 time, such as \
+                     2026-12-17T09:00:00+01:00"
+                )
+            })?;
+        }
+        if self.duration_min == Some(0) {
+            return Err("plan.duration_min: a day lasts at least one minute".into());
+        }
+        if let Some(aim) = &self.aim {
+            if !Self::MEDALS.contains(&aim.as_str()) {
+                return Err(format!(
+                    "plan.aim: '{aim}' is not a medal; use gold, silver or bronze"
+                ));
+            }
+        }
+        if self.teams.iter().any(|team| team.trim().is_empty()) {
+            return Err("plan.teams: a team has no name".into());
+        }
+        for role in &self.roles {
+            if role.role.trim().is_empty() || role.who.trim().is_empty() {
+                return Err("plan.roles: each role needs a role and a who".into());
+            }
+        }
+        let mut last = 0;
+        for item in &self.agenda {
+            if item.title.trim().is_empty() {
+                return Err(format!(
+                    "plan.agenda: the item at {} min has no title",
+                    item.at_min
+                ));
+            }
+            if item.at_min < last {
+                return Err(format!(
+                    "plan.agenda: '{}' at {} min comes before the item above it",
+                    item.title, item.at_min
+                ));
+            }
+            if let Some(duration) = self.duration_min {
+                if item.at_min >= duration {
+                    return Err(format!(
+                        "plan.agenda: '{}' at {} min is after the end of the day ({duration} min)",
+                        item.title, item.at_min
+                    ));
+                }
+            }
+            last = item.at_min;
+        }
+        Ok(())
+    }
+}
+
 /// A `GameDay` — a coordinated campaign of experiments under shared load.
 ///
 /// Runs multiple experiments in sequence while a load generator
@@ -75,6 +192,9 @@ pub struct GameDay {
     pub experiments: Vec<GameDayExperiment>,
     #[serde(default)]
     pub scoring: ScoringConfig,
+    /// How the day is held. Optional, and no part of a run or the score.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<DayPlan>,
 }
 
 /// The `GameDay` score and its components.
@@ -207,6 +327,47 @@ pub struct GameDayJournal {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compliance_status: Option<String>,
     pub regulatory: Option<RegulatoryMapping>,
+    /// Where and why the game day stopped before its last experiment. A
+    /// game day that stopped fails, whatever its score. `None` when every
+    /// experiment ran, and in a journal written before 3.0.10.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stopped: Option<GameDayStop>,
+}
+
+/// The first experiment of a game day that has no run, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GameDayStop {
+    /// The path of the experiment, as the game day file names it.
+    pub experiment: PathBuf,
+    /// Its place in the game day, from 1.
+    pub position: usize,
+    /// Why it has no run: the error that stopped the game day, or the
+    /// cancel.
+    pub reason: String,
+}
+
+impl GameDayJournal {
+    /// Whether the game day passed: it ran every experiment, and its score
+    /// reaches the bar.
+    #[must_use]
+    pub fn passed(&self) -> bool {
+        self.stopped.is_none() && self.resilience_score.reaches_bar()
+    }
+
+    /// The status of the game day as a report shows it: where and why it
+    /// stopped, or its score against the bar.
+    #[must_use]
+    pub fn status_text(&self) -> String {
+        let Some(stop) = &self.stopped else {
+            return self.resilience_score.bar_text();
+        };
+        format!(
+            "failed, stopped at experiment {} ({}): {}",
+            stop.position,
+            stop.experiment.display(),
+            stop.reason
+        )
+    }
 }
 
 // ── GameDay scaffolding template ──────────────────────────────
@@ -336,6 +497,87 @@ mod tests {
     use std::collections::HashMap;
     use std::path::PathBuf;
 
+    fn day_plan() -> DayPlan {
+        DayPlan {
+            starts_at: Some("2026-12-17T09:00:00+01:00".into()),
+            duration_min: Some(120),
+            location: Some("Room 4 and the drill call".into()),
+            aim: Some("gold".into()),
+            teams: vec!["runtime-team".into(), "data-team".into()],
+            roles: vec![DayRole {
+                role: "facilitator".into(),
+                who: "Morgan".into(),
+            }],
+            agenda: vec![
+                AgendaItem {
+                    at_min: 0,
+                    title: "Briefing".into(),
+                },
+                AgendaItem {
+                    at_min: 90,
+                    title: "Debrief".into(),
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn a_gameday_with_its_plan_round_trips() {
+        let text = "title: drill\nexperiments[1]:\n  - path: a.toon\n    compliance_maps[0]:\nplan:\n  starts_at: \"2026-12-17T09:00:00+01:00\"\n  duration_min: 120\n  aim: gold\n  teams[2]: runtime-team, data-team\n  roles[1]:\n    - role: facilitator\n      who: Morgan\n  agenda[2]:\n    - at_min: 0\n      title: Briefing\n    - at_min: 90\n      title: Debrief\n";
+        let gameday: GameDay = toon_format::decode_default(text).expect("plan");
+        let plan = gameday.plan.clone().expect("a plan");
+        assert_eq!(plan.starts_at.as_deref(), Some("2026-12-17T09:00:00+01:00"));
+        assert_eq!(plan.teams, ["runtime-team", "data-team"]);
+        assert_eq!(plan.roles[0].who, "Morgan");
+        assert_eq!(plan.agenda[1].at_min, 90);
+        assert_eq!(plan.check(), Ok(()));
+        let decoded: GameDay = toon_round_trip(&gameday);
+        assert_eq!(decoded, gameday);
+        let none: GameDay =
+            toon_format::decode_default("title: d\nexperiments[1]:\n  - path: a.toon\n")
+                .expect("no plan");
+        assert_eq!(none.plan, None);
+    }
+
+    #[test]
+    fn a_day_plan_is_checked_as_it_is_written() {
+        assert_eq!(day_plan().check(), Ok(()));
+        let fault = |change: fn(&mut DayPlan)| {
+            let mut plan = day_plan();
+            change(&mut plan);
+            plan.check().unwrap_err()
+        };
+        assert_eq!(
+            fault(|p| p.starts_at = Some("17 Dec 9:00".into())),
+            "plan.starts_at: '17 Dec 9:00' is not an RFC 3339 time, such as \
+             2026-12-17T09:00:00+01:00"
+        );
+        assert_eq!(
+            fault(|p| p.aim = Some("platinum".into())),
+            "plan.aim: 'platinum' is not a medal; use gold, silver or bronze"
+        );
+        assert_eq!(
+            fault(|p| p.duration_min = Some(0)),
+            "plan.duration_min: a day lasts at least one minute"
+        );
+        assert_eq!(
+            fault(|p| p.roles[0].who = " ".into()),
+            "plan.roles: each role needs a role and a who"
+        );
+        assert_eq!(
+            fault(|p| p.agenda.swap(0, 1)),
+            "plan.agenda: 'Briefing' at 0 min comes before the item above it"
+        );
+        assert_eq!(
+            fault(|p| p.agenda[1].at_min = 120),
+            "plan.agenda: 'Debrief' at 120 min is after the end of the day (120 min)"
+        );
+        assert_eq!(
+            fault(|p| p.teams.push(String::new())),
+            "plan.teams: a team has no name"
+        );
+    }
+
     #[test]
     fn gameday_type_round_trips() {
         let gameday = GameDay {
@@ -366,6 +608,7 @@ mod tests {
                 mttr_target_s: 30.0,
                 recovery_required: true,
             },
+            plan: None,
         };
         let decoded: GameDay = toon_round_trip(&gameday);
         assert_eq!(decoded, gameday);
@@ -444,6 +687,11 @@ mod tests {
             resilience_score: ResilienceScore::compute(Some(1.0), Some(1.0), 0.9, 1.0),
             compliance_status: None,
             regulatory: None,
+            stopped: Some(GameDayStop {
+                experiment: "exp-2.toon".into(),
+                position: 2,
+                reason: "the game day was cancelled".into(),
+            }),
         };
         let decoded: GameDayJournal = toon_round_trip(&journal);
         assert_eq!(decoded, journal);
@@ -462,6 +710,7 @@ mod tests {
             resilience_score: ResilienceScore::compute(Some(0.5), Some(1.0), 1.0, 1.0),
             compliance_status: compliance_status.map(String::from),
             regulatory: None,
+            stopped: None,
         }
     }
 

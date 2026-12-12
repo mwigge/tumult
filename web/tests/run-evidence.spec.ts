@@ -28,6 +28,7 @@ const NOTHING = {
     },
     steps: [step('method', 'act', 0, { activity_type: 'action' })],
     objectives: [],
+    slos: [],
     load: null,
     probe_samples: [],
     probe_samples_total: 0,
@@ -203,6 +204,72 @@ test('the page lists the objectives of the run with their verdicts', async ({ pa
     await expect(badges.nth(0)).toHaveClass(/\bok\b/);
     await expect(badges.nth(1)).toHaveClass(/\bfail\b/);
     await expect(badges.nth(2)).toHaveClass(/\bwarn\b/);
+});
+
+test('the page says what the run cost each SLO and reads its outage against RTS 2024/1772', async ({
+    page,
+}) => {
+    await open(page, FULL);
+
+    const panel = page.getByTestId('evidence-slos');
+    await expect(panel.getByRole('heading', { level: 2 })).toHaveText('SLO budget (1)');
+    expect(await cells(panel.getByRole('table', { name: 'SLO budget' }), 1)).toEqual([
+        ['checkout-latency', 'fast-enough', '11', '235.79 %', '1 h 50 min'],
+    ]);
+    const reading = panel.getByTestId('rts-reading');
+    await expect(reading.getByRole('heading', { level: 3 })).toHaveText(
+        'RTS 2024/1772: checkout-latency',
+    );
+    await expect(reading.getByTestId('rts-verdict')).toHaveText(
+        'Handled as fast as in this run, this outage would meet the duration and downtime ' +
+            'criterion of Art. 9(3) of RTS 2024/1772: 1 of the 2 criteria Art. 8(1)(b) needs ' +
+            'for a major incident. This is a reading aid, not a classification.',
+    );
+    const facts = await reading
+        .locator('dl > div')
+        .evaluateAll((all) =>
+            all.map((fact) => [
+                fact.querySelector('dt')?.textContent?.trim(),
+                fact.querySelector('dd')?.textContent?.trim(),
+            ]),
+        );
+    expect(facts).toEqual([
+        ['Supports critical or important functions', 'yes'],
+        ['Time to detect', '51.8 s, by the alert page'],
+        ['Time to act', '15 min 0 s, as the reading takes it'],
+        ['Time to recover', '1 h 50 min'],
+        ['Projected downtime', '2 h 6 min'],
+    ]);
+    const limbs = reading.getByRole('table', {
+        name: 'Limbs of RTS 2024/1772 for checkout-latency',
+    });
+    expect(await cells(limbs, 2)).toEqual([
+        [
+            'Art. 9(3)(a): the incident lasts longer than 24 hours.',
+            '24 h',
+            'yes',
+            '22 h 9 min',
+            'no',
+        ],
+        [
+            'Art. 9(3)(b): the service is down longer than 2 hours, for an ICT service that ' +
+                'supports critical or important functions.',
+            '2 h',
+            'yes',
+            '9 min 8 s',
+            'yes',
+        ],
+    ]);
+    const met = limbs.locator('tbody .badge');
+    await expect(met.nth(0)).toHaveClass(/\bok\b/);
+    await expect(met.nth(1)).toHaveClass(/\bfail\b/);
+});
+
+test('the page of a run that named no SLO has no SLO budget', async ({ page }) => {
+    await open(page, NOTHING);
+
+    await expect(page.getByTestId('evidence-steps')).toBeVisible();
+    await expect(page.getByTestId('evidence-slos')).toHaveCount(0);
 });
 
 test('the page shows the totals of the load and draws its windows', async ({ page }) => {

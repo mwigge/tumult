@@ -13,11 +13,11 @@ command and every flag; `tumult <command> --help` prints the same list.
 ```mermaid
 flowchart TD
   accTitle: The commands of tumult, grouped by task
-  accDescr: You write an experiment, run it, then keep and read the results. From the store you ask the daemon to gate a pipeline or to keep manual records, and you plan the next run.
+  accDescr: You write an experiment, run it, then keep and read the results. From the store you ask the daemon to gate a pipeline, to keep manual records or to propose SLIs, and you plan the next run.
   W["Write an experiment<br/>init, new, templates, validate, discover"] --> R["Run it<br/>run, gameday, agentic"]
   R --> S["Keep the results<br/>store, import, export"]
-  R --> A["Read the results<br/>analyze, report, trend, compliance, tui"]
-  S --> G["Ask the daemon<br/>gate, perf, manual"]
+  R --> A["Read the results<br/>analyze, report, trend, compliance, slo, tui"]
+  S --> G["Ask the daemon<br/>gate, perf, manual, change, incident, slo"]
   S --> P["Plan the next run<br/>recommend, agents, chaosgraph, topology, autopilot, mcp"]
 ```
 
@@ -44,10 +44,15 @@ flowchart TD
 | [`chaosgraph`](#tumult-chaosgraph) | Query the graph of runs, faults and services |
 | [`topology`](#tumult-topology) | Service map and compliance lineage |
 | [`org`](#tumult-org) | Check an org file before the daemon reads it |
+| [`roi`](#tumult-roi) | Write the functions as template B_06.01 of the DORA register of information, import the register you file, or reconcile it with the peers the functions reach |
+| [`slo`](#tumult-slo) | Check an SLO against the samples of a run, propose SLIs from the telemetry of the daemon, or export and import OpenSLO |
+| [`dora`](#tumult-dora-export) | Write the DORA exports: catalogue, OSCAL, results and register |
 | [`autopilot`](#tumult-autopilot) | Decide and record the next faults, by policy |
 | [`gate`](#tumult-gate) | Pass or fail a target in CI |
 | [`perf`](#tumult-perf) | Performance regression verdict in CI |
 | [`manual`](#tumult-manual) | Manual records and planned exercises in the daemon |
+| [`change`](#tumult-change) | Record and list the changes of a service in the daemon |
+| [`incident`](#tumult-incident) | Import and read incident reports in the daemon, and link them |
 | [`tui`](#tumult-tui) | Dashboard of the store in the terminal |
 
 Every command also takes `-h, --help` and `-V, --version`. A flag or a
@@ -79,6 +84,7 @@ and stores the run.
 | `--var <KEY=VALUE>` | none | Fill `${KEY}` in every string of the file. Repeat for more |
 | `--target-version <VERSION>` | none | The version of the target this run measures, kept as `declared` |
 | `--recovery-window <SECONDS>` | none | How many seconds the run watches for recovery after the method. It sets `recovery.window_s` of the file, at most `3600` |
+| `--slo <FILE>` | none | An SLO file. An objective names its SLO with `slo: <id>`, and the journal says what the run cost it. Repeat for more. See [SLIs and SLOs](slis-and-slos.md#use-an-slo-in-a-run) |
 | `--load <LOAD>` | none | `k6` or `oha` runs this load with the method; `none` drops the load of the file |
 | `--load-script <LOAD_SCRIPT>` | `load.js` | The k6 script, or the URL that oha calls |
 | `--load-vus <LOAD_VUS>` | `10` | Virtual users of the load |
@@ -95,7 +101,9 @@ with the same error as `validate` and exit code `1`, and no step runs.
 The flags `--load`, `--target-version` and `--recovery-window` change the
 file before the checks, so the file that is checked is the one that runs.
 Then the run reads the values of `configuration` and `secrets`. A value
-that is not there stops the run too. `--dry-run` makes all these checks,
+that is not there stops the run too. So does an objective that names an
+SLO that no `--slo` file holds, and an SLO file that is not valid.
+`--dry-run` makes all these checks,
 then prints the plan: the hypothesis, guards, controls, method and
 rollbacks. It runs nothing and writes no journal.
 
@@ -406,7 +414,7 @@ has is skipped, and each pair of files is committed only when both load.
 restores nothing:
 
 ```text
-the backup holds a lake at schema v29, newer than this build supports (v28); restore it with the build that made it, or a later one
+the backup holds a lake at schema v34, newer than this build supports (v33); restore it with the build that made it, or a later one
 ```
 
 An older backup restores. The first open of the restored lake copies it and
@@ -512,24 +520,70 @@ experiments only. To run a GameDay on a timer, use cron or a systemd timer
 | Subcommand | Flags | What it does |
 |---|---|---|
 | `create <NAME>` | `--experiments <EXPERIMENTS>` (comma-separated), `--load` (`k6`, `oha` or `none`), `--load-script <LOAD_SCRIPT>`, `--load-vus <LOAD_VUS>`, `--framework` (`dora`, `nis2`, `pci-dss`, `iso-22301`, `iso-27001`, `soc2` or `basel-iii`) | Write a `.gameday.toon` file from experiment files |
-| `run <GAMEDAY>` | `--force` | Run every experiment of the GameDay. `--force` overwrites the journal of an earlier run |
+| `run <GAMEDAY>` | `--force`, `--no-ingest`, `--slo <FILE>` | Run every experiment of the GameDay and store each run. `--force` overwrites the journal of an earlier run. `--no-ingest` stores no run. `--slo` gives an SLO file that an objective names, as for `tumult run`; repeat it for more. See [SLIs and SLOs](slis-and-slos.md#which-runs-take-an-slo) |
 | `analyze <GAMEDAY>` | | Sum up a finished GameDay from its journal. Takes the `.gameday.toon` file or its `.gameday.journal.toon` |
 
 `tumult gameday run` writes its journal, then exits `0` when the GameDay
-score is `0.90` or more. It exits `1` when the score is below `0.90`, and
-when the GameDay could not run. The summary says which, for example
+score is `0.90` or more. It exits `1` when the score is below `0.90`, when
+the GameDay stopped before its last experiment, when a run was not stored,
+and when the GameDay could not run. The summary says which, for example
 `Status:  3/4 PASS (score 0.86 is below 0.90)`. That bar is the one
 threshold of `gameday run`, and it is no compliance verdict.
+
+An experiment that fails to run, such as one whose load does not start,
+stops the GameDay. The GameDay fails, whatever its score. The summary says
+where and why, for example `Status:  failed, stopped at experiment 3
+(failover.toon): ...`, and lists each experiment that did not run as
+`[SKIP]`. The journal keeps the same in `stopped`.
+
+A GameDay may hold the plan of its day in an optional `plan` section. It is
+for the people who play: it changes nothing of a run or the score. Krönika
+shows it on the page of the GameDay, and its **Plan a GameDay** form writes
+it. `gameday run` and `POST /api/gamedays/validate` refuse a plan that does
+not hold, and say why.
+
+```toon
+plan:
+  starts_at: "2026-12-17T09:00:00+01:00"
+  duration_min: 120
+  location: "Room 4, and the drill call"
+  aim: gold
+  teams[2]: runtime-team, data-team
+  roles[2]:
+    - role: facilitator
+      who: Morgan
+    - role: scribe
+      who: Kim
+  agenda[3]:
+    - at_min: 0
+      title: Briefing
+    - at_min: 15
+      title: Play
+    - at_min: 90
+      title: Debrief
+```
+
+| Field | What it is |
+|---|---|
+| `starts_at` | When the day starts, RFC 3339 with an offset |
+| `duration_min` | How long the day lasts, in minutes, 1 or more |
+| `location` | Where the teams meet: a room or a call |
+| `aim` | The medal the teams aim for: `gold` (0.90), `silver` (0.75) or `bronze` (0.50) |
+| `teams` | The teams that play, as the org file names them |
+| `roles` | Who does what: a `role` and a `who` each |
+| `agenda` | What happens when: `at_min` minutes from the start, in order and before the end of the day, and a `title` |
 
 `tumult gameday create` also writes `scoring.pass_threshold: 0.75`.
 `gameday run` does not read it. Only a GameDay campaign of the daemon
 does: there it is the share of runs that must pass.
 
 `gameday run` keeps its runs in the GameDay journal, next to the GameDay
-file, and does not store them in the lake. So a read of the store, the
-Star Map and the daemon do not count them. To store each run, run its
-experiment with [`tumult run`](#tumult-run), or register the GameDay in
-the daemon and run it there.
+file. Then it stores each run as [`tumult run`](#tumult-run) stores a run:
+in the lake, or through the daemon when `TUMULT_DAEMON_URL` is set. So
+Krönika, the DR counts and the DORA rows see each run. Beside a daemon
+that holds the lake, the GameDay stops before its first step, as `run`
+does. A run that was not stored gets its own line on stderr. The GameDay
+journal and its score stay in the file.
 
 The GameDay score is a weighted mean of four parts.
 
@@ -538,7 +592,7 @@ The GameDay score is a weighted mean of four parts.
 | Pass rate | 0.30 | The share of the runs that passed among the runs that passed or failed. An aborted or interrupted run is in neither part |
 | Recovery | 0.25 | The recovery share, see below |
 | Load impact | 0.25 | The share of requests of the shared load without an error; 1 with no load |
-| Compliance | 0.20 | The share of the `compliance_maps` articles with a completed run; 1 with none |
+| Compliance | 0.20 | The share of the `compliance_maps` articles with a completed run; 1 with none. An experiment that did not run meets none of its articles |
 
 The recovery share judges each run against its own `rto_target_s`, and a
 run that declares none against `scoring.mttr_target_s` (default `30`). A
@@ -640,13 +694,121 @@ tumult topology suggest --range 7d --output suggested.toml
 `tumult org check <FILE>` reads an org file with the two parsers of the
 daemon, the org tree and the function register, and prints how many units,
 assignments and functions it declares. It opens no lake, so it works next
-to a running daemon. A file with an error exits `1` with the reason. An
+to a running daemon. A file with an error exits `1` with the reason. A
+warning, such as a licensed activity that Annex II does not list for the
+type of the legal entity, goes to stderr, and the file is still valid. An
 admin loads a checked file at once with `POST /api/org`. See
 [Star Map data](star-map-data.md#check-a-file-and-load-it-at-once).
 
 | Subcommand | Flags (default) | What it does |
 |---|---|---|
 | `check <FILE>` | | Check an org file and print what it declares |
+
+## tumult roi
+
+`tumult roi export <FILE>` reads an org file with the parser of the daemon
+and writes its functions as template B_06.01 of the register of
+information: the CSV file `b_06.01.csv` of an EBA report package. It
+opens no lake. When the authority would reject the file, such as for a
+function with no `roi_code`, the command lists every fault, writes
+nothing and exits `1`. A rounded RTO or RPO and a function never assessed
+are warnings on stderr. See
+[DORA score](dora-score.md#export-template-b_0601).
+`tumult dora export roi` is the same command.
+
+`tumult roi import <PATH>` sends the register of information you file to
+the daemon, which keeps it in the lake. `<PATH>` is the report package as
+a zip, the folder it unpacks to, or one table file such as `b_06.01.csv`.
+The command packs a folder into a zip first, with the limits and rules of
+the daemon. It prints the rows of each template, the warnings, whether the
+file was imported before, and which import is the register in force. A
+refused file exits `1` with the reason. It needs the daemon URL and a token
+of the Operator role. See
+[DORA score](dora-score.md#import-the-register-of-information).
+
+`tumult roi remove <IMPORT ID>` removes a wrong import from the lake of
+the daemon, with each of its rows, and prints which import is the register
+in force after it. An unknown id exits `1`. It needs the daemon URL and a
+token of the Operator role. See
+[DORA score](dora-score.md#the-register-in-force).
+
+`tumult roi reconcile` prints how the daemon sets the register in force of
+each legal entity against the external peers its functions reach: each
+peer with its provider, as your own, or not in the register with the id
+of its risk. It needs the daemon URL and a token of the Viewer role. See
+[DORA score](dora-score.md#reconcile-the-register-with-what-tumult-sees).
+
+| Subcommand | Flags (default) | What it does |
+|---|---|---|
+| `export <FILE>` | `--lei <LEI>`, `--out <OUT>` (stdout) | Write B_06.01 of the org file, for one legal entity or for all |
+| `import <PATH>` | `--lei <LEI>`, `--json`, `--daemon-url <URL>` (`TUMULT_DAEMON_URL`) | Import the register of information into the lake of the daemon |
+| `remove <IMPORT ID>` | `--json`, `--daemon-url <URL>` (`TUMULT_DAEMON_URL`) | Remove an import and print the register in force after it |
+| `reconcile` | `--lei <LEI>`, `--json`, `--daemon-url <URL>` (`TUMULT_DAEMON_URL`) | Print the peers the functions reach and whether the register covers each |
+
+```bash
+tumult roi export org.yaml --out b_06.01.csv
+tumult roi import 529900T8BM49AURSDO55.IND_SE_DORA010100_DORA_2026-12-31.zip
+tumult roi import b_06.01.csv --lei 529900T8BM49AURSDO55
+tumult roi reconcile --lei 529900T8BM49AURSDO55
+```
+
+## tumult slo
+
+`tumult slo check <SLO> --journal <JOURNAL>` judges the target of an SLO
+file on the probe samples of one run. Each sample is one event. It prints
+the attainment, the error budget left, the burn rate and each alert of the
+SLO. It opens no lake and needs no daemon. A run that misses the target
+exits `1`, and a run with no sample of the probes the SLO reads exits `4`.
+A file that is not valid exits `1` with the reason. See
+[SLIs and SLOs](slis-and-slos.md#check-an-slo-against-a-run).
+
+`tumult slo suggest` asks the daemon (`GET /api/slo/suggest`) which SLIs
+the telemetry of a window proposes. For the busiest operations of each
+service it proposes an availability SLI and a latency SLI, each as an SLO
+with a target the service meets today. Health checks are left out. It
+stores nothing: review each one before you save it. See
+[SLIs and SLOs](slis-and-slos.md#let-tumult-propose-slis).
+
+`tumult slo export <SLO> --openslo` writes an SLO file as an OpenSLO v1
+document, and `tumult slo import <FILE> --openslo` reads one back as an SLO
+file. Each prints the file, or writes it to `--out` and says where. A file
+that is not valid, or an OpenSLO part Tumult does not read, exits `1` with
+the reason. Neither opens a lake or asks a daemon. See
+[SLIs and SLOs](slis-and-slos.md#export-and-import-openslo).
+
+| Subcommand | Flags (default) | What it does |
+|---|---|---|
+| `check <SLO>` | `--journal <JOURNAL>`, `--probe <PROBE>` (may be repeated; default: the probes the operations of the SLO name, or every probe) | Judge an SLO on the samples of one run |
+| `suggest` | `--service <SERVICE>`, `--range` (`7d`, or `15m`, `1h`, `6h`, `24h`, `14d`, `30d`), `--json`, `--daemon-url <DAEMON_URL>` | Propose SLIs for each service, as text, or with `--json` as the answer of the daemon |
+| `export <SLO>` | `--openslo` (needed), `--out <OUT>` (stdout) | Write an SLO file as an OpenSLO v1 document |
+| `import <FILE>` | `--openslo` (needed), `--out <OUT>` (stdout) | Read an OpenSLO v1 document as an SLO file |
+
+```bash
+export TUMULT_DAEMON_URL=http://localhost:4318
+export TUMULT_DAEMON_TOKEN=kro_...   # a viewer token is enough
+tumult slo suggest --service demo-app --range 7d
+```
+
+## tumult dora export
+
+`tumult dora export <EXPORT>` writes one DORA export: the file the daemon
+serves at `GET /api/dora/export/<EXPORT>`. It prints the file, or writes it
+to `--out` and says where. See
+[Exports for auditors and authorities](dora-exports.md).
+
+| Subcommand | Flags (default) | What it does |
+|---|---|---|
+| `catalog` | `--out <OUT>` (stdout) | Write the DORA catalogue of Tumult as Tumult JSON. Opens no lake and asks no daemon |
+| `oscal` | `--profile <PROFILE>` (none: the catalog), `--out <OUT>` | Write the catalogue as an OSCAL 1.2.1 catalog, or its profile `core` (rows of weight 3 or more) or `full` (the rows of an entity under the full framework with no flags set: a row that needs a flag, TLPT, CSD or CCP, or that binds a microenterprise only, is left out). Opens no lake and asks no daemon |
+| `results` | `--lei <LEI>`, `--profile <PROFILE>`, `--env <ENV>`, `--year <YEAR>`, `--daemon-url <DAEMON_URL>`, `--out <OUT>` | Ask the daemon for the DORA view of a legal entity as OSCAL assessment results. The flags are the query of `GET /api/dora`. The daemon is `--daemon-url`, else `TUMULT_DAEMON_URL`, with the token of `TUMULT_DAEMON_TOKEN` |
+| `roi <FILE>` | `--lei <LEI>`, `--out <OUT>` | The same command as `tumult roi export` |
+
+```bash
+tumult dora export catalog --out tumult-dora-catalogue.json
+tumult dora export oscal --profile full
+export TUMULT_DAEMON_URL=http://localhost:4318
+tumult dora export results --lei 529900T8BM49AURSDO55 --year 2025 --out results.json
+```
 
 ## tumult autopilot
 
@@ -684,7 +846,10 @@ tumult gate payments-api --min-score 70 --max-age-days 30 --env prod
 | `--env <ENV>` | none | One environment only |
 | `--daemon-url <DAEMON_URL>` | `TUMULT_DAEMON_URL` | The daemon |
 | `--fail-on <FAIL_ON>` | `fail` | `fail`, `warn` or `never`: which verdicts exit non-zero |
-| `--json` | off | Print the daemon's JSON answer |
+| `--retest <RETEST>` | `warn` (daemon) | `off`, `warn` or `fail`: what an open re-test after a change does to the verdict |
+| `--service-version <SERVICE_VERSION>` | none | A new `service.version` of the target: say whether it would ask for a re-test |
+| `--format <FORMAT>` | `text` | `text`, `json` or `markdown` |
+| `--json` | off | Print the daemon's JSON answer, as `--format json` |
 
 The score is the [compliance score](../reference/kronika-pages.md#the-scores)
 of the target, the number the drawer of the Star Map and the digest R1
@@ -693,6 +858,23 @@ The verdict is `fail` below the score or with no run, `warn` on stale
 evidence or a failed experiment, and `pass` otherwise. The command exits
 `0` when the verdict passes `--fail-on`, and `1` when it does not or when
 the daemon answers with an error, such as for an unknown target.
+
+The answer also names the functions behind the target, the evidence
+status of their DORA rows and each
+[re-test after a change](dora-score.md#re-test-after-a-change) that no
+test answered yet. An open re-test makes the verdict `warn`. With
+`--retest fail` it makes the verdict `fail`, and with `--retest off` it
+leaves the verdict alone. A re-test whose finding is accepted on the
+Resilience page holds nothing. The DORA rows never change the verdict.
+
+`--format markdown` prints the answer for the summary of a CI job: the
+verdict and its reasons, the functions, a table of the open re-tests and
+the DORA rows below their expected status.
+
+```bash
+tumult gate payments-api --env prod --service-version 1.6.0 \
+  --fail-on never --format markdown >> "$GITHUB_STEP_SUMMARY"
+```
 
 ## tumult perf
 
@@ -822,6 +1004,103 @@ due_at_ns: 1800000000000000000
 rto_target_s: 300
 ```
 
+## tumult change
+
+`tumult change <SUBCOMMAND>` records and lists the changes of a service in
+the daemon (`/api/changes`), such as a new version deployed. A CI job
+records each deploy, so that Tumult knows when a critical or important
+function may need a test after a change. Each subcommand is a request to
+the daemon. It takes `--daemon-url <DAEMON_URL>` (default
+`TUMULT_DAEMON_URL`) and sends `TUMULT_DAEMON_TOKEN`. A token with the
+operator role can record a change; a viewer can list them.
+
+```bash
+tumult change record --service payments-api --service-version 1.5.0 \
+  --previous-version 1.4.2 --env prod --source ci --reference "$GITHUB_SHA"
+tumult change list --service payments-api --from 2026-12-01
+```
+
+| Subcommand | Flags (default) | What it does |
+|---|---|---|
+| `record` | `--service <SERVICE>`, `--service-version <SERVICE_VERSION>`, `--previous-version`, `--env`, `--at` (now), `--source` (`manual`), `--reference`, `--substantive`, `--by`, `--json` | Record a change. `--source` is `ci`, `deploy`, `manual` or `webhook`. `--at` takes a date (`YYYY-MM-DD`, UTC) or an RFC 3339 time. `--substantive` is `true` or `false`; without it, the house rule decides |
+| `list` | `--service`, `--env`, `--from`, `--to`, `--limit` (`100`, at most `1000`), `--json` | List the recorded changes, newest first. `--from` and `--to` take a date or an RFC 3339 time; a date as `--to` counts its whole day |
+
+A service, an environment, a reference and `--by` are at most 256 bytes.
+A version is at most 128 bytes. A change goes live after 2000-01-01 and at
+most 5 minutes ahead of the clock of the daemon. A user with environment
+scopes must name one of them with `--env`. While the daemon runs without
+auth, `--by` names who records the change. With auth on, the user of the
+token does. The command exits `1` when the daemon refuses a request, and
+shows what it said.
+
+## tumult incident
+
+`tumult incident <SUBCOMMAND>` imports the reports of major ICT-related
+incidents into the lake of the daemon, and reads them back. Every
+subcommand is a request to the daemon API (`/api/incidents*`). The CLI
+never opens the lake. Each subcommand takes `--daemon-url <DAEMON_URL>`
+(default `TUMULT_DAEMON_URL`) and sends `TUMULT_DAEMON_TOKEN`. With
+`--json` it prints the JSON the daemon answered.
+
+```bash
+tumult incident import initial.json --format fi-se-v2 \
+  --link function=cif-0001 --link test=db-failover
+tumult incident list
+tumult incident show 529900T8BM49AURSDO55 INC-2026-042
+tumult incident link 529900T8BM49AURSDO55 INC-2026-042 test=db-failover
+tumult incident unlink 529900T8BM49AURSDO55 INC-2026-042 test=db-failover
+```
+
+| Subcommand | Flags (default) | What it does |
+|---|---|---|
+| `import <FILE>` | `--format <FORMAT>`, `--lei <LEI>`, `--submitted-at`, `--reference`, `--link <KIND=TARGET>`, `--json` | Import a file of incident reports. Prints per incident `created`, `updated` or `duplicate` |
+| `list` | `--lei <LEI>`, `--json` | List the incidents of a legal entity. By default, of the first legal entity of the register |
+| `show <LEI> <REFERENCE>` | `--json` | Show one incident with each report of it |
+| `link <LEI> <REFERENCE> <KIND=TARGET>` | `--json` | Link a kept incident to a function, service, workload or test. Prints `linked` or `linked already` |
+| `unlink <LEI> <REFERENCE> <KIND=TARGET>` | `--json` | Remove a link of a kept incident. Prints `unlinked` or `was not linked` |
+
+`--format` is one of these. The formats are in
+[Incident files](../schemas/incidents.md).
+
+| Format | The file |
+|---|---|
+| `tumult` | A file of `tumult.incidents/v1` |
+| `fi-se-v2` | A report to Finansinspektionen (Sweden), DORA schema version 2 |
+| `cssf-dictir-v1` | A DICTIR report to the CSSF (Luxembourg), version 1.0.0 |
+
+A report to an authority may need more:
+
+- `--lei` names the affected entity. A report that names several needs it
+  once for each. The report is then imported for each entity.
+- `--submitted-at` is when the report was sent, in RFC 3339. A report to FI
+  gives only the day. Without the flag it counts as sent by the last second
+  of that day, and is never called late, as its time is not given.
+- `--reference` names the incident (field 2.1), for a CSSF report of only
+  later sections.
+
+A file of `tumult.incidents/v1` states all three itself, so they are
+refused with it. `--link` links each incident of the file to a function,
+service, workload or test, such as `function=cif-0001` or
+`test=db-failover`. Give it once per link. `link` and `unlink` add or
+remove one link of a kept incident.
+
+A link is checked as the [file format](../schemas/incidents.md#links)
+checks it. A function must be a function of the legal entity in the
+register, else the daemon refuses it and names the functions it has. A test
+names an experiment by its title, exactly as the `title` of the experiment
+file. Quote a title with spaces, as `"test=db failover keeps the orders"`.
+A test that no run or manual record names yet is kept, with a `warning:`
+line: the incident closes once a run of that title passes.
+
+The import and the links need the operator role. The legal entity must be
+in `legal_entities` of the org file. The same file imported again changes
+nothing and prints `duplicate`. A new report of a kept incident prints
+`updated`. The contact persons and the indicators of compromise are not
+kept, and the import says so. The text of an incident is for the operator
+role and up. To a viewer, `show` prints the ids, stages, dates and links
+only. The command exits `1` when the daemon refuses a request, and shows
+what it said.
+
 ## tumult tui
 
 `tumult tui [OPTIONS]` opens a read-only dashboard of the store in the
@@ -849,12 +1128,13 @@ have written their journal file by then:
 
 | Command | Through the daemon |
 |---|---|
-| `run`, without `--no-ingest` and `TUMULT_DAEMON_URL`. The run stops before its first step | Set `TUMULT_DAEMON_URL`: the journal goes to `POST /api/import/journal` |
+| `run` and `gameday run`, without `--no-ingest` and `TUMULT_DAEMON_URL`. They stop before the first step | Set `TUMULT_DAEMON_URL`: each journal goes to `POST /api/import/journal` |
 | `import`, `topology import`, `chaosgraph coverage-gaps --refresh` | None: stop the daemon first |
 | `store backup`, `store purge`, `store import-legacy`, `store migrate`, and `store restore` for the lake it writes | None: stop the daemon first |
 | `autopilot once`, `approve`, `deny` and `notify-change` | None: stop the daemon first |
 | `agentic smoke`, `run` and `replay` | None: stop the daemon first |
-| The tools of `tumult mcp serve` that write | None: stop the daemon first |
+| The `tumult_run_experiment` tool of `tumult mcp serve`, without `no_ingest` and `TUMULT_DAEMON_URL`. It stops before the first step | Set `TUMULT_DAEMON_URL` for the server: the journal goes to `POST /api/import/journal` |
+| The other tools of `tumult mcp serve` that write | None: stop the daemon first |
 | `tumultd import` and `tumultd create-admin` | An admin creates a user with `POST /api/users` |
 
 The error names the lake:
@@ -878,7 +1158,7 @@ command asks the daemon (`GET /api/topology/suggest`) instead.
 |---|---|
 | `TUMULT_LAKE_PATH` | Path of the store. Default `~/.tumult/lake.duckdb` |
 | `TUMULT_PLUGIN_PATH` | More script plugin folders, split by `:` |
-| `TUMULT_DAEMON_URL` | Daemon for `run`, `gate`, `perf`, `manual` and `topology suggest`, such as `http://localhost:4318` |
+| `TUMULT_DAEMON_URL` | Daemon for `run`, `gameday run`, `gate`, `perf`, `manual`, `topology suggest` and `slo suggest`, such as `http://localhost:4318` |
 | `TUMULT_DAEMON_TOKEN` | `kro_` API token sent to that daemon |
 | `TUMULT_DAEMON_CA_FILE` | PEM file of the CA of a daemon on `https://` with a private CA. Trusted as well as the system store; see [Clients of a TLS daemon](production-deployment.md#clients-of-a-tls-daemon) |
 | `TUMULT_TRACE_UI_BASE` | Default of `report --trace-ui-base` |

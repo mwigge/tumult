@@ -78,11 +78,11 @@ The size limits of the gRPC port are in
   through `TUMULT_DAEMON_URL`, and a report comes from `GET /report`.
 - Tumult makes the folder of the lake readable by its owner only. DuckDB
   does not encrypt the file, so keep it on an encrypted disk.
-- The schema has a version, v28 since 3.0.7, which `/readyz` shows. An open
+- The schema has a version, v33 since 3.0.10, which `/readyz` shows. An open
   that writes runs the schema steps that the ledger, `schema_ledger`, does
   not list, each in one transaction. A build does not write a lake that a
   newer build made. Before a build upgrades the schema of a lake, it copies
-  the lake file next to it, such as `lake.duckdb.v26-to-v28.bak`. Take
+  the lake file next to it, such as `lake.duckdb.v28-to-v33.bak`. Take
   `tumult store backup` before an upgrade too: the copy is on the same
   disk. See [the lake and its upgrades](../operate/lake.md).
 - Every 24 hours (`KRONIKA_LAKE_INTERVAL`) the daemon exports the lake to
@@ -96,6 +96,10 @@ The size limits of the gRPC port are in
 | Daemon runs | `run_registry`, `runs`, `run_audit`, `approval_requests`, `approval_decisions`, `run_schedules` |
 | Manual evidence | `manual_experiments`, `manual_experiment_audit`, `evidence_attachments`, `manual_exercise_steps`, `manual_action_items`, `manual_experiment_links`, `manual_exercise_plans`, `manual_plan_audit`, `manual_signoffs` |
 | Scores and findings | `requirement_status_daily`, `maturity_daily`, `ict_register_history`, `house_params_history`, `risk_suppressions`, `perf_verdicts`, `forecasts` |
+| Service level objectives | `slo_definitions`, `slo_daily`, `run_slo_impacts` |
+| Incidents | `incident_imports`, `incident_versions`, `incident_links` |
+| Service changes | `service_changes`, recorded by a person or a CI job through `POST /api/changes` |
+| Register of information | `roi_imports`, `roi_functions`, `roi_providers`, `roi_service_links`, `roi_assessments` |
 | Entities | `entity_versions`, written only with `KRONIKA_ENTITY_EVENTS` set |
 | Access | `users`, `sessions`, `tokens`, `user_env_scopes` |
 | Schema | `schema_meta`, `schema_ledger` |

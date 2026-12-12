@@ -59,6 +59,11 @@ const NO_TEXT = [
     { file: join('routes', 'traces', '+page.svelte'), selector: '.bar' },
 ];
 
+/** Rules that fade a line that holds no text and that no reader needs: a grid line. */
+const NO_TEXT_FADED = [
+    { file: join('lib', 'components', 'Waterfall.svelte'), selector: '.grid i' },
+];
+
 /** The relative luminance of a colour `#rrggbb`, as WCAG 2.2 counts it. */
 function luminance(hex: string): number {
     const channel = (at: number) => {
@@ -355,6 +360,44 @@ describe('the styles that draw on a colour role', () => {
 
         expect(score).toBeDefined();
         expect(Number(size?.[1])).toBeGreaterThanOrEqual(24);
+    });
+
+    it('write no text in a status colour or the accent on a tint, beside a badge', () => {
+        // A status colour and the accent are 4.5:1 on a surface. On a tint
+        // of their own hue they are less. The badges are the one exception,
+        // and their tints are checked above.
+        const tinted = RULES.filter(
+            (rule) =>
+                !rule.selectors.every((selector) => selector.startsWith('.badge')) &&
+                ['ok', 'warn', 'fail', 'accent'].includes(roleIn(valueOf(rule, 'color')) ?? '') &&
+                ['background', 'background-color'].some((property) =>
+                    (valueOf(rule, property) ?? '').startsWith('color-mix('),
+                ),
+        ).map((rule) => `${rule.file}: ${rule.selectors.join(', ')}`);
+
+        expect(tinted).toEqual([]);
+    });
+
+    it('fade with opacity only what is off or holds no text', () => {
+        // Opacity takes text under its bar without a token to check. WCAG
+        // 1.4.3 leaves out a control that is not in use; anything else that
+        // is quieter takes --text-dim or --text-faint.
+        const off = /:disabled|\[aria-disabled='true'\]/;
+        const faded = RULES.filter((rule) => {
+            const opacity = valueOf(rule, 'opacity');
+            return opacity !== undefined && Number(opacity) < 1;
+        })
+            .filter((rule) => !rule.selectors.every((selector) => off.test(selector)))
+            .filter(
+                (rule) =>
+                    !NO_TEXT_FADED.some(
+                        ({ file, selector }) =>
+                            rule.file === file && rule.selectors.includes(selector),
+                    ),
+            )
+            .map((rule) => `${rule.file}: ${rule.selectors.join(', ')}`);
+
+        expect(faded).toEqual([]);
     });
 
     it('write the text on the accent fill in --on-accent', () => {

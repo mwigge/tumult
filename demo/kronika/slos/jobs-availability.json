@@ -1,0 +1,20 @@
+{
+  "id": "api-worker-jobs-availability",
+  "name": "Jobs are accepted",
+  "service": "api-worker",
+  "environment": "demo",
+  "function": "cif-0001",
+  "journey": "place an order",
+  "sli": {
+    "kind": "availability",
+    "source": "spans",
+    "operations": ["/jobs"],
+    "good": {"http_status_below": 500}
+  },
+  "objective": {"target": 0.995, "window_days": 28},
+  "criticality": "major",
+  "alerting": [
+    {"name": "page", "long": "1h", "short": "5m", "burn_rate": 14.4},
+    {"name": "ticket", "long": "3d", "short": "6h", "burn_rate": 1}
+  ]
+}

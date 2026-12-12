@@ -28,6 +28,17 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("GET", "/api/topology", Role::Viewer),
     // A proposal to import: for those who can change what is declared.
     ("GET", "/api/topology/suggest", Role::Operator),
+    // A read of the telemetry: it stores nothing and declares nothing.
+    ("GET", "/api/slo/suggest", Role::Viewer),
+    // The SLOs of the lake: a read and a check for all, a draft for those
+    // who can change what is declared, and a decision for an approver,
+    // since an active SLO counts for DORA.
+    ("GET", "/api/slos", Role::Viewer),
+    ("GET", "/api/slos/{id}", Role::Viewer),
+    ("POST", "/api/slo/check", Role::Viewer),
+    ("POST", "/api/slos", Role::Operator),
+    ("POST", "/api/slos/{id}/activate", Role::Approver),
+    ("POST", "/api/slos/{id}/retire", Role::Approver),
     ("GET", "/api/starmap", Role::Viewer),
     ("GET", "/api/scores", Role::Viewer),
     ("GET", "/api/scores/tree", Role::Viewer),
@@ -37,11 +48,25 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("POST", "/api/risks/{id}/recommend", Role::Operator),
     ("GET", "/api/posture", Role::Viewer),
     ("GET", "/api/dr", Role::Viewer),
+    // The recorded changes of services: a read for all, a record for
+    // those who deploy.
+    ("GET", "/api/changes", Role::Viewer),
+    ("POST", "/api/changes", Role::Operator),
     ("GET", "/api/otel/conformance", Role::Viewer),
     ("GET", "/api/perf", Role::Viewer),
     ("GET", "/api/dora", Role::Viewer),
     ("GET", "/api/dora/{article}", Role::Viewer),
     ("GET", "/api/maturity", Role::Viewer),
+    ("GET", "/api/roi/b_06.01.csv", Role::Viewer),
+    ("GET", "/api/roi/imports", Role::Viewer),
+    ("GET", "/api/roi/reconciliation", Role::Viewer),
+    ("GET", "/api/dora/export/catalog", Role::Viewer),
+    ("GET", "/api/dora/export/oscal", Role::Viewer),
+    ("GET", "/api/dora/export/results", Role::Viewer),
+    ("GET", "/api/dora/export/roi", Role::Viewer),
+    // The handler gives the text of an incident to Operator and up only.
+    ("GET", "/api/incidents", Role::Viewer),
+    ("GET", "/api/incidents/{lei}/{ref}", Role::Viewer),
     ("GET", "/api/perf/{target}", Role::Viewer),
     ("GET", "/api/perf/{target}/version", Role::Viewer),
     ("POST", "/api/perf/{target}/verdicts", Role::Operator),
@@ -71,7 +96,9 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("GET", "/api/schedules", Role::Viewer),
     ("GET", "/api/events", Role::Viewer),
     ("GET", "/api/gamedays", Role::Viewer),
+    ("GET", "/api/gamedays/board", Role::Viewer),
     ("GET", "/api/gamedays/{id}", Role::Viewer),
+    ("GET", "/api/gamedays/{id}/scoreboard", Role::Viewer),
     ("GET", "/api/lake/status", Role::Viewer),
     ("GET", "/api/reports", Role::Viewer),
     ("GET", "/api/reports/v2", Role::Viewer),
@@ -102,6 +129,11 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("POST", "/api/runs/{id}/stop", Role::Operator),
     ("POST", "/api/runs/validate", Role::Operator),
     ("POST", "/api/import/journal", Role::Operator),
+    ("POST", "/api/incidents/import", Role::Operator),
+    ("POST", "/api/incidents/{lei}/{ref}/links", Role::Operator),
+    ("DELETE", "/api/incidents/{lei}/{ref}/links", Role::Operator),
+    ("POST", "/api/roi/imports", Role::Operator),
+    ("DELETE", "/api/roi/imports/{id}", Role::Operator),
     ("POST", "/api/manual/experiments", Role::Operator),
     ("PUT", "/api/manual/experiments/{id}", Role::Operator),
     (
@@ -147,6 +179,8 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("DELETE", "/api/entities", Role::Admin),
     // Admin: replacing the org file.
     ("POST", "/api/org", Role::Admin),
+    // Admin: replacing the declared topology.
+    ("POST", "/api/topology", Role::Admin),
     // Admin: user and token management.
     ("POST", "/api/users", Role::Admin),
     ("POST", "/api/users/{id}/role", Role::Admin),
@@ -213,6 +247,11 @@ mod tests {
             Role::Operator
         );
         assert_eq!(required_role("GET", "/api/gamedays/x"), Role::Viewer);
+        assert_eq!(required_role("GET", "/api/gamedays/board"), Role::Viewer);
+        assert_eq!(
+            required_role("GET", "/api/gamedays/x/scoreboard"),
+            Role::Viewer
+        );
         assert_eq!(required_role("GET", "/api/risks"), Role::Viewer);
         assert_eq!(required_role("GET", "/api/posture"), Role::Viewer);
         assert_eq!(required_role("GET", "/api/otel/conformance"), Role::Viewer);
@@ -268,6 +307,9 @@ mod tests {
         assert_eq!(required_role("GET", "/api/experiments"), Role::Viewer);
         // The DR view is a read, as the risk view is.
         assert_eq!(required_role("GET", "/api/dr"), Role::Viewer);
+        // A change of a service is recorded by those who deploy.
+        assert_eq!(required_role("GET", "/api/changes"), Role::Viewer);
+        assert_eq!(required_role("POST", "/api/changes"), Role::Operator);
         assert_eq!(required_role("GET", "/api/gate/payments-api"), Role::Viewer);
         assert_eq!(required_role("GET", "/api/perf"), Role::Viewer);
         assert_eq!(required_role("GET", "/api/perf/payments-api"), Role::Viewer);
@@ -324,6 +366,70 @@ mod tests {
         assert_eq!(required_role("POST", "/api/tokens/x/revoke"), Role::Admin);
         // Removing stored evidence is not an operator's to do.
         assert_eq!(required_role("DELETE", "/api/entities"), Role::Admin);
+        // The register of information is read as the DORA score is.
+        assert_eq!(required_role("GET", "/api/roi/b_06.01.csv"), Role::Viewer);
+        // So are its imports; an operator imports one, as a journal.
+        assert_eq!(required_role("GET", "/api/roi/imports"), Role::Viewer);
+        assert_eq!(required_role("POST", "/api/roi/imports"), Role::Operator);
+        // The one who imports removes a wrong import.
+        assert_eq!(
+            required_role("DELETE", "/api/roi/imports/x"),
+            Role::Operator
+        );
+        // And its reconciliation with the peers seen.
+        assert_eq!(
+            required_role("GET", "/api/roi/reconciliation"),
+            Role::Viewer
+        );
+        // So is every DORA export.
+        for export in ["catalog", "oscal", "results", "roi"] {
+            let path = format!("/api/dora/export/{export}");
+            assert_eq!(required_role("GET", &path), Role::Viewer, "{path}");
+        }
+        // Proposed SLIs are a read of the telemetry; saving one is not.
+        assert_eq!(required_role("GET", "/api/slo/suggest"), Role::Viewer);
+    }
+
+    #[test]
+    fn slos_are_read_and_checked_by_a_viewer_saved_by_an_operator_and_decided_by_an_approver() {
+        assert_eq!(required_role("GET", "/api/slos"), Role::Viewer);
+        assert_eq!(required_role("GET", "/api/slos/orders"), Role::Viewer);
+        assert_eq!(required_role("POST", "/api/slo/check"), Role::Viewer);
+        assert_eq!(required_role("POST", "/api/slos"), Role::Operator);
+        assert_eq!(
+            required_role("POST", "/api/slos/orders/activate"),
+            Role::Approver
+        );
+        assert_eq!(
+            required_role("POST", "/api/slos/orders/retire"),
+            Role::Approver
+        );
+        assert_eq!(required_role("DELETE", "/api/slos/orders"), Role::Admin);
+    }
+
+    #[test]
+    fn incidents_are_read_by_a_viewer_and_imported_and_linked_by_an_operator() {
+        assert_eq!(required_role("GET", "/api/incidents"), Role::Viewer);
+        assert_eq!(
+            required_role("GET", "/api/incidents/529900T8BM49AURSDO55/INC-1"),
+            Role::Viewer
+        );
+        assert_eq!(
+            required_role("POST", "/api/incidents/import"),
+            Role::Operator
+        );
+        assert_eq!(
+            required_role("POST", "/api/incidents/x/INC-1/links"),
+            Role::Operator
+        );
+        assert_eq!(
+            required_role("DELETE", "/api/incidents/x/INC-1/links"),
+            Role::Operator
+        );
+        assert_eq!(
+            required_role("DELETE", "/api/incidents/x/INC-1"),
+            Role::Admin
+        );
     }
 
     #[test]

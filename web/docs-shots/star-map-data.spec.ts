@@ -65,7 +65,8 @@ function node(id: string, kind: string, label: string, parent: string | null, ov
         flags: [],
         rollup: null,
         declared: false,
-        liveness: null,
+        liveness: null as string | null,
+        details: [] as { key: string; values: string[]; more: boolean }[],
         children: 0,
         members: null,
         ...over,
@@ -549,4 +550,140 @@ test('a deployment that entity events report deleted says gone', async ({ page }
     const drawer = page.getByTestId('starmap-drawer');
     await expect(drawer.getByText('gone: entity events reported it deleted')).toBeVisible();
     await page.screenshot({ path: join(OUT, 'starmap-deployments.png'), animations: 'disabled' });
+});
+
+// What a host, a service and a database say about themselves: the details
+// that telemetry reported, on the map of the peers.
+const HOST = 'host:9f2c4a1e';
+const detail = (key: string, values: string[], more = false) => ({ key, values, more });
+const hostDetails = [
+    detail('host_id', ['9f2c4a1e']),
+    detail('host_name', ['node-a']),
+    detail('ip', ['10.0.0.4', 'fd00::4']),
+    detail('mac', ['02-42-AC-11-00-04']),
+    detail('arch', ['amd64']),
+    detail('host_type', ['m6i.large']),
+    detail('os', ['Ubuntu 24.04.1 LTS']),
+    detail('os_version', ['24.04']),
+    detail('cloud', ['aws']),
+    detail('region', ['eu-north-1']),
+    detail('zone', ['eu-north-1a']),
+];
+const serviceDetails = [
+    detail('host_name', ['node-a', 'node-b']),
+    detail('ip', ['10.1.2.3', '10.1.2.7']),
+    detail('version', ['2.4.0', '2.4.1']),
+    detail('endpoint', ['checkout.shop.svc:8080']),
+];
+const databaseDetails = [
+    detail('endpoint', ['payments-db.internal:5432']),
+    detail('network_peer', ['10.0.3.17:5432']),
+    detail('transport', ['tcp']),
+    detail('protocol', ['postgresql/3.0']),
+    detail('database', ['payments']),
+    detail('db_instance', ['pg-payments-eu-1']),
+];
+const withDetails = (n: ReturnType<typeof node>) => {
+    if (n.id === CHECKOUT_SVC) return { ...n, details: serviceDetails };
+    if (n.id === PAYMENTS_DB) return { ...n, details: databaseDetails };
+    return n;
+};
+
+const THINGS: Fixture = {
+    nodes: [
+        ...PEERS.nodes.map(withDetails),
+        node(HOST, 'host', 'node-a', CHECKOUT_SVC, { liveness: 'live', details: hostDetails }),
+    ],
+    edges: [...PEERS.edges, edge(CHECKOUT_SVC, 'runs_on', HOST, 'telemetry')],
+    pairs: [],
+};
+
+// Every entity that entity events report: the stateful set of the queue,
+// its pod on a node of the cluster, and the container of the pod.
+const QUEUE_SET = 'wl:shop/statefulset/message-queue';
+const QUEUE_POD = 'obj:k8s.pod%7Ck8s.pod.uid=7c1d';
+const QUEUE_CONTAINER = 'obj:container%7Ccontainer.id=a41f';
+const CLUSTER_NODE = 'host:k8s.node%7Ck8s.node.uid=n-1';
+
+const ENTITIES: Fixture = {
+    nodes: [
+        ...nodes.map((n) => (n.id === QUEUE_SET ? { ...n, liveness: 'live' } : n)),
+        node(QUEUE_POD, 'workload', 'message-queue-0', QUEUE_SET, {
+            liveness: 'live',
+            details: [
+                detail('entity_type', ['k8s.pod']),
+                detail('namespace', ['shop']),
+                detail('node', ['worker-1']),
+                detail('phase', ['Running']),
+            ],
+        }),
+        node(QUEUE_CONTAINER, 'workload', 'broker', QUEUE_POD, {
+            liveness: 'live',
+            details: [
+                detail('entity_type', ['container']),
+                detail('namespace', ['shop']),
+                detail('image', ['rabbitmq:4.0']),
+            ],
+        }),
+        node(CLUSTER_NODE, 'host', 'worker-1', 'org:(unassigned)', {
+            liveness: 'live',
+            details: [detail('os', ['linux']), detail('entity_type', ['k8s.node'])],
+        }),
+        node('org:(unassigned)', 'org', '(unassigned)', 'org:', { org_kind: 'unassigned' }),
+    ],
+    edges: [
+        ...edges,
+        edge(QUEUE_SET, 'runs_on', QUEUE_POD, 'telemetry'),
+        edge(QUEUE_POD, 'runs_on', QUEUE_CONTAINER, 'telemetry'),
+        edge(QUEUE_POD, 'runs_on', CLUSTER_NODE, 'telemetry'),
+    ],
+    pairs: [],
+};
+
+/** A picture of the drawer alone, from its top to the end of its facts. */
+async function drawerShot(page: Page, name: string) {
+    const drawer = page.getByTestId('starmap-drawer');
+    const box = await drawer.boundingBox();
+    const facts = await drawer.locator('dl').first().boundingBox();
+    if (!box || !facts) throw new Error('the drawer has no box');
+    const clip = {
+        x: box.x - 12,
+        y: box.y - 12,
+        width: box.width + 24,
+        height: facts.y + facts.height - box.y + 24,
+    };
+    await page.screenshot({ path: join(OUT, name), clip, animations: 'disabled' });
+}
+
+test('a host says what it is', async ({ page }) => {
+    await open(page, `?sel=${encodeURIComponent(HOST)}`, THINGS);
+    const drawer = page.getByTestId('starmap-drawer');
+    await expect(drawer.getByText('10.0.0.4, fd00::4')).toBeVisible();
+    await expect(drawer.getByText('operating system')).toBeVisible();
+    await page.screenshot({ path: join(OUT, 'starmap-host.png'), animations: 'disabled' });
+    await drawerShot(page, 'starmap-details-host.png');
+});
+
+test('a service says its versions and where it runs', async ({ page }) => {
+    await open(page, `?sel=${encodeURIComponent(CHECKOUT_SVC)}`, THINGS);
+    const drawer = page.getByTestId('starmap-drawer');
+    await expect(drawer.getByText('2.4.0, 2.4.1')).toBeVisible();
+    await expect(drawer.getByText('reached at')).toBeVisible();
+    await drawerShot(page, 'starmap-details-service.png');
+});
+
+test('a database says where its callers reached it', async ({ page }) => {
+    await open(page, `?sel=${encodeURIComponent(PAYMENTS_DB)}`, THINGS);
+    const drawer = page.getByTestId('starmap-drawer');
+    await expect(drawer.getByText('payments-db.internal:5432')).toBeVisible();
+    await expect(drawer.getByText('pg-payments-eu-1')).toBeVisible();
+    await drawerShot(page, 'starmap-details-database.png');
+});
+
+test('every entity that entity events report is on the map', async ({ page }) => {
+    await open(page, `?sel=${encodeURIComponent(QUEUE_POD)}`, ENTITIES);
+    const drawer = page.getByTestId('starmap-drawer');
+    await expect(drawer.getByText('k8s.pod', { exact: true })).toBeVisible();
+    await expect(drawer.getByText('worker-1', { exact: true })).toBeVisible();
+    await page.screenshot({ path: join(OUT, 'starmap-entities.png'), animations: 'disabled' });
 });

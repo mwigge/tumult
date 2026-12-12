@@ -15,7 +15,7 @@ use tumult_core::runner::ActivityExecutor;
 use tumult_core::types::Experiment;
 use tumult_lake::{approval_pin, ApprovalRequest, CanonicalPin, NewRun};
 
-use super::worker::{check_stored, process, sweep_expired_approvals};
+use super::worker::{check_stored, check_stored_slos, process, sweep_expired_approvals};
 use super::{exec_write, now_ns, Shared, WorkItem};
 use crate::approvals::Tier;
 use crate::IngestWriter;
@@ -331,14 +331,16 @@ impl RunQueue {
     }
 
     /// The check a run of `definition_toon` with the template values `vars`
-    /// gets when it is dispatched. A campaign checks each of its
-    /// experiments with it before the first one starts.
+    /// gets when it is dispatched: the file, and the SLOs its objectives
+    /// name. A campaign checks each of its experiments with it before the
+    /// first one starts.
     pub(crate) fn check_definition(
         &self,
         definition_toon: &str,
         vars: &HashMap<String, String>,
     ) -> Result<(), String> {
-        check_stored(&self.shared, definition_toon, vars)
+        check_stored(&self.shared, definition_toon, vars)?;
+        check_stored_slos(&self.shared, definition_toon)
     }
 
     /// Persist and queue a run. Rejects with [`EnqueueError::Full`] when the

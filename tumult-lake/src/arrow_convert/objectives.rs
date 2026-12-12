@@ -41,6 +41,9 @@ pub fn nfr_verdicts_schema() -> Schema {
         // v24: whether the run recovered, and why the verdict is what it is.
         Field::new("recovered", DataType::Boolean, true),
         Field::new("reason", DataType::Utf8, true),
+        // v29: the SLO the objective names, as the `slo_impacts` of the
+        // journal say.
+        Field::new("slo_id", DataType::Utf8, true),
     ])
 }
 
@@ -85,6 +88,16 @@ pub fn journal_to_probe_samples_batch(journal: &Journal) -> Result<RecordBatch, 
     )?)
 }
 
+/// The SLO the objective `nfr_id` of `journal` names: the one whose block
+/// in `slo_impacts` lists the objective.
+fn slo_of<'a>(journal: &'a Journal, nfr_id: &str) -> Option<&'a str> {
+    journal
+        .slo_impacts
+        .iter()
+        .find(|impact| impact.objectives.iter().any(|named| named == nfr_id))
+        .map(|impact| impact.slo_id.as_str())
+}
+
 /// The journal's objective verdicts as an `nfr_verdicts` batch (empty when
 /// the run declared no objectives).
 ///
@@ -109,7 +122,9 @@ pub fn journal_to_nfr_verdicts_batch(journal: &Journal) -> Result<RecordBatch, A
     let mut crits = Vec::with_capacity(n);
     let mut recovered = Vec::with_capacity(n);
     let mut reasons = Vec::with_capacity(n);
+    let mut slos = Vec::with_capacity(n);
     for v in verdicts {
+        slos.push(slo_of(journal, &v.nfr_id));
         ids.push(journal.experiment_id.as_str());
         nfr_ids.push(v.nfr_id.as_str());
         kinds.push(v.kind.to_string());
@@ -138,6 +153,7 @@ pub fn journal_to_nfr_verdicts_batch(journal: &Journal) -> Result<RecordBatch, A
             Arc::new(StringArray::from(crits)),
             Arc::new(BooleanArray::from(recovered)),
             Arc::new(StringArray::from(reasons)),
+            Arc::new(StringArray::from(slos)),
         ],
     )?)
 }

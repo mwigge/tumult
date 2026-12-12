@@ -62,7 +62,7 @@ members = [
 ]
 
 [workspace.package]
-version = "3.0.9"
+version = "3.1.0"
 edition = "2021"
 rust-version = "1.92.0"
 license = "Apache-2.0"
@@ -216,9 +216,17 @@ typst-pdf = "0.15"
 sha2 = "0.11"
 rust-embed = "8"
 mime_guess = "2"
+# Reads an EBA report package of the register of information (a zip). Only
+# stored and deflated entries: no encryption and no other methods.
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 # Reads back the JUnit XML of a report, in tests (the version usvg uses).
 roxmltree = "0.21"
+
+# Checks the DORA catalogue exports against their JSON Schemas, in tests.
+# No default features: no HTTP or file resolver, so a check never reaches
+# the network.
+jsonschema = { version = "=0.61.2", default-features = false }
 
 # Speed up dev builds for heavy C/C++ dependencies (DuckDB, Arrow, Parquet).
 # Only affects dependencies, not workspace crates (those stay at -O0 for fast

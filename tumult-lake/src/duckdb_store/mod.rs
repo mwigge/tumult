@@ -106,6 +106,7 @@ pub use types::{
 };
 
 pub(crate) use ingest::ingest_journal_with_experiment;
+pub(crate) use topology::refresh_topology;
 
 /// Embedded `DuckDB` analytics store for experiment journals.
 ///
@@ -380,6 +381,7 @@ pub fn sample_journal(
             resilience_score: Some(0.95),
         }),
         regulatory: None,
+        slo_impacts: vec![],
     }
 }
 

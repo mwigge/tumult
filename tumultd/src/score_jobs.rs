@@ -282,7 +282,7 @@ fn utc_day(now_ns: i64) -> i64 {
 /// `job` to its end, or `None` as soon as `shutdown` is cancelled. A job
 /// given up here is dropped where it stands; the snapshot is one upsert
 /// per day, so the next start stores the day again.
-async fn until_cancelled<T>(
+pub(crate) async fn until_cancelled<T>(
     job: impl Future<Output = T>,
     shutdown: &CancellationToken,
 ) -> Option<T> {

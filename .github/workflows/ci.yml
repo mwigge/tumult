@@ -355,6 +355,7 @@ jobs:
       - run: python3 scripts/test-check-sql-quoting.py
       - run: python3 scripts/check-sql-quoting.py
       - run: python3 scripts/test-distribution.py
+      - run: python3 scripts/test-demo-slos.py
       - run: bash -n scripts/smoke-daemon-image.sh
       - run: python3 scripts/test-smoke-daemon-image.py
       - run: python3 scripts/test-smoke-daemon-binary.py
@@ -362,8 +363,10 @@ jobs:
       - run: python3 scripts/test-starmap-check.py
       - run: python3 scripts/test-check-proof-journals.py
       - run: python3 scripts/test-dr-check.py
+      - run: python3 scripts/test-incident-check.py
       - run: bash -n scripts/demo-topology.sh
       - run: python3 scripts/test-demo-topology.py
+      - run: python3 scripts/test-demo-star-map-topology.py
       - run: bash -n scripts/signoz-bulk-import.sh
       - run: python3 scripts/test-signoz-bulk-import.py
       - run: python3 scripts/test-check-test-hygiene.py

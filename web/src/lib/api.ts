@@ -16,8 +16,10 @@ import type {
     Dimensions,
     DryRunResponse,
     ExperimentDetail,
+    GameDayBoard,
     GameDayDetail,
     GameDayEntry,
+    GameDayScoreboard,
     ExperimentRow,
     ExperimentWindow,
     LogEntry,
@@ -43,8 +45,13 @@ import type {
     DoraReport,
     DrQuery,
     DrView,
+    IncidentDetail,
+    IncidentLinkAdded,
+    IncidentLinkKind,
+    IncidentList,
     MaturityReport,
     PostureResponse,
+    ProposedSli,
     RiskReport,
     SuppressionRow,
     RegistryDefinition,
@@ -59,6 +66,10 @@ import type {
     ScaffoldRequest,
     ScaffoldResponse,
     Schedule,
+    SloDetail,
+    SloSaved,
+    SloSpec,
+    SloSummary,
     StarMap,
     GateVerdict,
     PerfParams,
@@ -117,6 +128,24 @@ export class ApiError extends Error {
     override toString(): string {
         return this.message;
     }
+}
+
+/** A file the API would not make, with each fault to fix before it does. */
+export class ExportRefused extends ApiError {
+    readonly faults: string[];
+
+    constructor(message: string, status: number, faults: string[]) {
+        super(message, status);
+        this.name = 'ExportRefused';
+        this.faults = faults;
+    }
+}
+
+/** The `faults` of a JSON body: the texts of its list, else none. */
+function faultsOf(body: unknown): string[] {
+    const faults = (body as { faults?: unknown } | null)?.faults;
+    if (!Array.isArray(faults)) return [];
+    return faults.filter((fault): fault is string => typeof fault === 'string');
 }
 
 /** The error of an answer that is not ok: the `error` of a JSON body, else
@@ -224,6 +253,57 @@ export const api = {
             `/api/maturity?by=${by}${lei ? `&lei=${encodeURIComponent(lei)}` : ''}`,
         ),
 
+    /** Template B_06.01 of the register of information as its CSV file, for
+        one legal entity or, with none, for all. A refusal is an
+        `ExportRefused` with each fault to fix. */
+    roiB0601: async (lei = '') => {
+        const query = lei ? `?lei=${encodeURIComponent(lei)}` : '';
+        const resp = await fetch(`/api/roi/b_06.01.csv${query}`);
+        const path = `/api/roi/b_06.01.csv${query}`;
+        if (resp.ok) return resp.blob();
+        const body = await resp
+            .clone()
+            .json()
+            .catch(() => null);
+        const error = await failure(resp, path);
+        throw new ExportRefused(error.message, error.status, faultsOf(body));
+    },
+
+    // --- Incidents: imported reports of major ICT-related incidents --------
+
+    /** The incidents of one legal entity; with none, of the first one registered. */
+    incidents: (lei = '') =>
+        get<IncidentList>(`/api/incidents${lei ? `?lei=${encodeURIComponent(lei)}` : ''}`),
+
+    /** One incident with each report as it was sent. */
+    incident: (lei: string, reference: string) =>
+        get<IncidentDetail>(
+            `/api/incidents/${encodeURIComponent(lei)}/${encodeURIComponent(reference)}`,
+        ),
+
+    /** Link a kept incident to a function, service, workload or test (Operator). */
+    addIncidentLink: (lei: string, reference: string, kind: IncidentLinkKind, target: string) =>
+        send<IncidentLinkAdded>(
+            'POST',
+            `/api/incidents/${encodeURIComponent(lei)}/${encodeURIComponent(reference)}/links`,
+            { kind, target },
+        ),
+
+    /** Remove a link of a kept incident (Operator). */
+    removeIncidentLink: async (
+        lei: string,
+        reference: string,
+        kind: IncidentLinkKind,
+        target: string,
+    ) => {
+        const query = new URLSearchParams({ kind, target });
+        const resp = await raw(
+            'DELETE',
+            `/api/incidents/${encodeURIComponent(lei)}/${encodeURIComponent(reference)}/links?${query}`,
+        );
+        return (await resp.json()) as { removed: boolean };
+    },
+
     // --- The DR view: due register and DR tests -----------------------------
 
     /** The DR view of a period; times are unix nanoseconds. An empty filter is left out. */
@@ -243,6 +323,30 @@ export const api = {
         const qs = q.toString();
         return get<DrView>(`/api/dr${qs ? `?${qs}` : ''}`);
     },
+
+    // --- SLOs: the list, one SLO, the guided flow and the decisions --------
+
+    slos: () => get<{ slos: SloSummary[] }>('/api/slos'),
+
+    slo: (id: string) => get<SloDetail>(`/api/slos/${encodeURIComponent(id)}`),
+
+    /** The SLIs the telemetry of the last `range` proposes, of one service or of all. */
+    suggestSlis: (service = '', range = '7d') =>
+        get<{ range: string; slis: ProposedSli[] }>(
+            `/api/slo/suggest?range=${range}${service ? `&service=${encodeURIComponent(service)}` : ''}`,
+        ),
+
+    /** The file of an SLO, or the first rule it breaks. Nothing is stored. */
+    checkSlo: (spec: SloSpec) => send<{ yaml: string }>('POST', '/api/slo/check', spec),
+
+    /** Save an SLO as a draft. */
+    saveSlo: (spec: SloSpec) => send<SloSaved>('POST', '/api/slos', spec),
+
+    activateSlo: (id: string) =>
+        send<SloSaved>('POST', `/api/slos/${encodeURIComponent(id)}/activate`, {}),
+
+    retireSlo: (id: string) =>
+        send<SloSaved>('POST', `/api/slos/${encodeURIComponent(id)}/retire`, {}),
 
     suppressRisk: (id: string, reason: string, expiresInDays?: number, actor?: string) =>
         send<SuppressionRow>('POST', `/api/risks/${encodeURIComponent(id)}/suppress`, {
@@ -591,6 +695,11 @@ export const api = {
     gamedays: () => get<{ count: number; gamedays: GameDayEntry[] }>('/api/gamedays'),
 
     gameday: (id: string) => get<GameDayDetail>(`/api/gamedays/${encodeURIComponent(id)}`),
+
+    gamedayBoard: () => get<GameDayBoard>('/api/gamedays/board'),
+
+    gamedayScoreboard: (id: string) =>
+        get<GameDayScoreboard>(`/api/gamedays/${encodeURIComponent(id)}/scoreboard`),
 
     validateGameday: (toon: string, experiments: Record<string, string>) =>
         send<ValidateGameDayResponse>('POST', '/api/gamedays/validate', { toon, experiments }),

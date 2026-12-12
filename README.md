@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/mwigge/tumult/actions/workflows/ci.yml/badge.svg)](https://github.com/mwigge/tumult/actions/workflows/ci.yml)
 [![Coverage](https://github.com/mwigge/tumult/actions/workflows/coverage.yml/badge.svg)](https://github.com/mwigge/tumult/actions/workflows/coverage.yml)
-![Version](https://img.shields.io/badge/version-3.0.9-brightgreen)
+![Version](https://img.shields.io/badge/version-3.1.0-brightgreen)
 ![Rust](https://img.shields.io/badge/rust-1.92.0%2B-orange)
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue)
 
@@ -17,7 +17,8 @@ systems. Tumult keeps the evidence and tells you what it means.
 curl -sSL https://raw.githubusercontent.com/mwigge/tumult/main/install.sh | sh
 ```
 
-It builds the `tumult` CLI, starts test targets in Docker and runs a check.
+It builds the `tumult` CLI, starts test targets and the web UI in Docker and
+runs a check. Its last lines give the address and password of the web UI.
 It needs Git, Make, Docker and Rust 1.92.0 or newer.
 
 ## Try it
@@ -31,8 +32,7 @@ tumult run examples/redis-chaos.toon
 **See the whole platform** with demo data at <http://localhost:14318/>:
 
 ```bash
-cp .env.example .env   # set the three KRONIKA_* values
-docker compose -f docker/docker-compose.kronika.yml up -d --build
+make ui   # prints the password of admin and what to try
 ```
 
 **Learn chaos testing in your browser** at <http://localhost:8089>:
@@ -61,6 +61,49 @@ web UI Krönika, a CI gate and PDF reports show what it means.
 | **DORA history** per quarter. | **Pass rate.** An aborted run proves nothing. |
 
 [More pictures](https://tumult.rs/guides/platform-walkthrough.html).
+
+## DORA data exchange
+
+| ![Reporting readiness on the DORA view: the RoI code of each function, Download B_06.01 and the files for auditors](docs/images/3.0/screenshots/dora-exports.png) | ![The Incidents page: one row per incident, with its stage, dates, loop, late reports and links](docs/images/3.0/screenshots/incidents.png) |
+|---|---|
+| **Register of information.** B_06.01 out, your EBA package in. | **Incidents.** The reports you sent, and the tests that close them. |
+
+- **Register of information.** Export template B_06.01, import the package
+  you file, and check it against what the Star Map sees.
+- **Incidents.** Import the reports you sent to Finansinspektionen or the
+  CSSF. They score the incident rows of DORA.
+- **OSCAL.** The DORA catalogue and your DORA view as OSCAL 1.2.1 files for
+  an auditor.
+- **Re-test after a change.** A new version of a critical service asks for
+  a test. `tumult gate --retest fail` holds the release until one passes.
+
+```mermaid
+flowchart LR
+  accTitle: DORA data exchange in 3.0.10
+  accDescr: Three kinds of file come in, the register of information, incident reports and recorded changes, and go into the lake. The DORA score reads them. Four kinds of file go out, the B_06.01 table, the catalogue as JSON, the OSCAL catalog and profiles, and the DORA view as OSCAL results.
+  roi["Register of information<br/>EBA package"] --> lake
+  inc["Incident reports<br/>FI, CSSF or Tumult JSON"] --> lake
+  chg["Recorded changes<br/>from CI or a person"] --> lake
+  lake[("Lake")] --> score["DORA score"]
+  score --> b0601["B_06.01 CSV"]
+  score --> results["OSCAL results"]
+  registry["Requirement registry"] --> catalog["Catalogue JSON,<br/>OSCAL catalog and profiles"]
+```
+
+## SLOs
+
+| ![The SLOs page: each SLO with its attainment, error budget left and burn rate](docs/images/3.0/screenshots/slos.png) | ![The New SLO page, with a proposed SLI picked and the file checked](docs/images/3.0/screenshots/slos-new.png) |
+|---|---|
+| **SLOs.** Attainment, error budget left and burn rate. | **New SLO.** Five steps, from an SLI Tumult proposes. |
+
+- **Follow** each SLO day by day. An approver activates it.
+- **Run against it.** A run says what it cost the SLO, and reads an outage
+  against RTS 2024/1772.
+- **Share it** as OpenSLO v1. Active SLOs feed the DORA rows of Art. 10(2)
+  and 17(3)(a).
+
+Read the [3.0.10 notes](https://tumult.rs/releases/3.0.10.html) and the
+[SLO guide](https://tumult.rs/guides/slis-and-slos.html).
 
 ## DORA evidence, type by type and year by year
 
@@ -98,19 +141,28 @@ Read the [3.0.9 notes](https://tumult.rs/releases/3.0.9.html).
 |---|---|
 | **External peers.** Databases and APIs your services call, and the critical functions that reach them. | **Possibly the same.** Two names, maybe one thing. A person decides. |
 
+| ![A host selected on the Star Map, with its addresses and operating system in the drawer](docs/images/3.0/screenshots/starmap-host.png) | ![A stateful set, its pod, the container of the pod and the node the pod runs on](docs/images/3.0/screenshots/starmap-entities.png) |
+|---|---|
+| **Real things.** A host, a service and a database say what they are: addresses, ports, versions and identifiers. | **Every entity.** Hosts, nodes, workloads, pods and containers from entity events, each with its liveness. |
+
 ```mermaid
 flowchart LR
   accTitle: What the Star Map finds, and what a person decides
-  accDescr: Spans give external peers. org.yaml gives every function. Entity events give deployments. A suggested topology goes to a person, who may import it.
+  accDescr: Spans give external peers and the details of each service and database. org.yaml gives every function. Entity events give hosts, workloads, pods and containers. A topology file gives the declared services. A suggested topology goes to a person, who may import it.
   spans["Spans"] --> peers["External peers, a risk until tested"] --> map["Star Map"]
+  spans --> details["Addresses, ports, versions, database names"] --> map
   org["org.yaml, reloads with no restart"] --> fns["Every function, also a silent one"] --> map
-  events["Entity events"] --> deps["Deployments: live, expired, gone"] --> map
+  events["Entity events"] --> deps["Hosts, workloads, pods, containers: live, expired, gone"] --> map
+  topo["Topology file, loads while the daemon runs"] --> declared["Declared services and what they depend on"] --> map
   spans --> suggest["tumult topology suggest"] --> person{"A person reviews"}
   person -->|"tumult topology import"| map
 ```
 
 A suggestion is never evidence. No model runs inside: read
 [ideas from auto-ontology](https://tumult.rs/concepts/auto-ontology.html).
+The details are what telemetry said, and nothing checks them. Read
+[Star Map data](https://tumult.rs/guides/star-map-data.html) and the
+[3.1.0 notes](https://tumult.rs/releases/3.1.0.html).
 
 ## Safe by design
 
@@ -160,12 +212,13 @@ More in the [MCP guide](https://tumult.rs/guides/mcp-guide.html).
 
 ## Upgrading
 
-Read the [3.0.9 notes](https://tumult.rs/releases/3.0.9.html) first. 3.0.9
-has no schema change: the lake stays at v28, so 3.0.7, 3.0.8 and 3.0.9
-open the same lake. Replace the binaries and restart. Wrong flags now exit
-`2`, the old MCP SSE transport is gone, and `make down` keeps the lab data
-(`make wipe` deletes it). Coming from 3.0.6 or older, read
-[the lake and its upgrades](https://tumult.rs/operate/lake.html) first.
+Read the [3.0.10 notes](https://tumult.rs/releases/3.0.10.html) first.
+3.0.10 moves the lake from v28 to v33. Back up the lake, replace the
+binaries and restart: the first open copies the lake to
+`lake.duckdb.v28-to-v33.bak`, then upgrades it. A 3.0.9 build refuses a
+v33 lake. An open re-test after a change makes `tumult gate` warn, and a
+GameDay or an MCP run beside `tumultd` needs `TUMULT_DAEMON_URL`. Read
+[the lake and its upgrades](https://tumult.rs/operate/lake.html).
 
 ## Documentation
 

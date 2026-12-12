@@ -187,6 +187,7 @@ fn judged_experiment() -> Experiment {
             window_s: None,
             criticality: NfrCriticality::Major,
             description: None,
+            slo: None,
         }],
         load: Some(LoadConfig {
             tool: LoadTool::K6,

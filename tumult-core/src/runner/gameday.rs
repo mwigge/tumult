@@ -2,8 +2,8 @@
 
 use crate::controls::ControlRegistry;
 use crate::types::{
-    Experiment, ExperimentStatus, GameDay, GameDayExperiment, GameDayJournal, Journal, LoadConfig,
-    LoadResult, ResilienceScore, RunTally, ScoringConfig,
+    Experiment, ExperimentStatus, GameDay, GameDayExperiment, GameDayJournal, GameDayStop, Journal,
+    LoadConfig, LoadResult, ResilienceScore, RunTally, ScoringConfig,
 };
 
 use opentelemetry::trace::{Status, TraceContextExt, Tracer};
@@ -148,7 +148,9 @@ impl Clone for ExperimentWiring {
 /// is a valid outcome captured in its journal) stops the campaign: the
 /// journals of the experiments that already completed are retained in the
 /// returned `GameDayJournal` rather than discarded, and the shared load
-/// process is stopped on every exit path.
+/// process is stopped on every exit path. A cancel stops it too. The
+/// journal of a stopped campaign names the first experiment that did not
+/// run and why (`stopped`), and the campaign does not pass.
 ///
 /// # Errors
 ///
@@ -256,6 +258,7 @@ pub fn run_gameday_with_wiring(
 
     // Run each experiment with the GameDay span as parent context
     let mut journals = Vec::with_capacity(experiments.len());
+    let mut stopped = None;
     for (index, experiment) in experiments.iter().enumerate() {
         // A cancelled token (SIGINT) ends the campaign: remaining experiments
         // are skipped rather than started-and-immediately-interrupted.
@@ -265,6 +268,7 @@ pub fn run_gameday_with_wiring(
             .is_some_and(tokio_util::sync::CancellationToken::is_cancelled)
         {
             tracing::warn!("gameday cancelled; skipping remaining experiments");
+            stopped = Some(stop_at(gameday, index, "the game day was cancelled".into()));
             break;
         }
         let exp_config = RunConfig {
@@ -276,6 +280,7 @@ pub fn run_gameday_with_wiring(
             // declares itself runs with the tool it names.
             load_executor: None,
             version_resolver: config.version_resolver.clone(),
+            slos: config.slos.clone(),
         };
         let wiring = wiring(index, experiment);
         match run_experiment(experiment, &wiring.executor, &wiring.controls, &exp_config) {
@@ -284,13 +289,14 @@ pub fn run_gameday_with_wiring(
                 // Stop the campaign but keep the journals already collected —
                 // they are valid results that belong in the gameday output.
                 tracing::error!(error = %e, title = %experiment.title, "gameday experiment failed; stopping campaign");
+                stopped = Some(stop_at(gameday, index, e.to_string()));
                 break;
             }
         }
     }
 
     // A campaign that ran every experiment lets its load run to the end.
-    let ran_all = journals.len() == experiments.len();
+    let ran_all = stopped.is_none();
     if let (Some(load), Some(started), true) = (&gameday.load, load_started, ran_all) {
         await_load_plan(load, started, config);
     }
@@ -314,9 +320,14 @@ pub fn run_gameday_with_wiring(
 
     // Compliance coverage: pair each declared experiment with its journal by
     // construction (same index, lengths validated above) and count mapped
-    // articles that have passing experiments.
-    let compliance_pairs: Vec<(&GameDayExperiment, &Journal)> =
-        gameday.experiments.iter().zip(&journals).collect();
+    // articles that have passing experiments. An experiment that did not
+    // run has no journal, and its articles stay in the count.
+    let compliance_pairs: Vec<(&GameDayExperiment, Option<&Journal>)> = gameday
+        .experiments
+        .iter()
+        .enumerate()
+        .map(|(index, declared)| (declared, journals.get(index)))
+        .collect();
     let compliance = compute_compliance_coverage(&compliance_pairs);
 
     let score = ResilienceScore::compute(pass_rate, recovery, load_impact, compliance);
@@ -337,7 +348,18 @@ pub fn run_gameday_with_wiring(
         // A new journal gives the score and no verdict word.
         compliance_status: None,
         regulatory: gameday.regulatory.clone(),
+        stopped,
     })
+}
+
+/// The stop of `gameday` at the experiment at `index`, which has no run
+/// for `reason`.
+fn stop_at(gameday: &GameDay, index: usize, reason: String) -> GameDayStop {
+    GameDayStop {
+        experiment: gameday.experiments[index].path.clone(),
+        position: index + 1,
+        reason,
+    }
 }
 
 /// Load impact tolerance from the error rate of the shared load: 1.0 when
@@ -375,7 +397,9 @@ fn compute_recovery_compliance(journals: &[Journal], scoring: &ScoringConfig) ->
 /// Each pair holds a declared `GameDay` experiment and the journal produced
 /// by running it, so coverage is attributed to the right articles by
 /// construction rather than by positional trust across two parallel lists.
-fn compute_compliance_coverage(pairs: &[(&GameDayExperiment, &Journal)]) -> f64 {
+/// An experiment that did not run has no journal: its articles count, and
+/// it meets none of them.
+fn compute_compliance_coverage(pairs: &[(&GameDayExperiment, Option<&Journal>)]) -> f64 {
     // Collect all unique mapped articles
     let all_articles: std::collections::HashSet<&str> = pairs
         .iter()
@@ -391,7 +415,7 @@ fn compute_compliance_coverage(pairs: &[(&GameDayExperiment, &Journal)]) -> f64 
     for article in &all_articles {
         let has_passing = pairs.iter().any(|(exp, journal)| {
             exp.compliance_maps.iter().any(|a| a == article)
-                && journal.status == ExperimentStatus::Completed
+                && journal.is_some_and(|journal| journal.status == ExperimentStatus::Completed)
         });
         if has_passing {
             met += 1;

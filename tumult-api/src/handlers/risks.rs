@@ -3,8 +3,9 @@
 //! * `GET /api/risks?env=` — the ranked findings of [`tumult_risk::scan`]
 //!   over the lake (latest evidence per target and discipline, objective
 //!   verdicts, the span call graph, registered definitions, planned manual
-//!   exercises, the DR test register), the optional Kubernetes manifests
-//!   directory and the suppression table.
+//!   exercises, the DR test register, the open re-tests after a change,
+//!   the reconciliation of the register of information), the optional
+//!   Kubernetes manifests directory and the suppression table.
 //! * `GET /api/posture?env=` — the continuous posture score next to the
 //!   risk summary, the coverage matrix and the top findings: the opening
 //!   view of the `/posture` page.
@@ -22,6 +23,7 @@ use axum::http::StatusCode;
 use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use tumult_compliance::dora::roi::reconcile::Binding;
 use tumult_compliance::dora::HouseParams;
 use tumult_compliance::scoring::{ExperimentScore, RunState};
 use tumult_core::types::discipline;
@@ -44,8 +46,9 @@ const MAX_EXPIRY_DAYS: u32 = 3650;
 const TOP_RISKS: usize = 5;
 /// How far back the risk list reads calls to external peers: the default
 /// range of the Star Map, so the list and the default map name the same
-/// peers. A map reads them in its own window.
-const PEER_WINDOW_NS: i64 = 7 * DAY_NS;
+/// peers. A map reads them in its own window. The reconciliation of the
+/// register of information reads them as the risk list does.
+pub(crate) const PEER_WINDOW_NS: i64 = 7 * DAY_NS;
 
 #[derive(Deserialize)]
 pub(crate) struct ScopeQuery {
@@ -378,7 +381,8 @@ fn definitions(reader: &Reader) -> Result<Vec<Definition>, String> {
         .collect())
 }
 
-fn suppressions(reader: &Reader) -> Result<Vec<Suppression>, String> {
+/// Every risk suppression of the lake.
+pub(crate) fn suppressions(reader: &Reader) -> Result<Vec<Suppression>, String> {
     Ok(reader
         .list_risk_suppressions()
         .map_err(|e| e.to_string())?
@@ -457,6 +461,7 @@ fn dr_register(
 /// `params` are the house parameters in force: they give the discipline
 /// of a manual record. Calls to external peers are read from
 /// `peers_from_ns` to `as_of_ns`: a Star Map passes its own window.
+/// `binding` binds the register of information to those peers.
 pub(crate) fn gather(
     reader: &Reader,
     as_of_ns: i64,
@@ -464,6 +469,7 @@ pub(crate) fn gather(
     envs: &[String],
     manifests_dir: Option<&FsPath>,
     params: &HouseParams,
+    binding: &Binding,
 ) -> Result<Inputs, String> {
     // The scan reads the experiments of the card, not its rollups, so no
     // org file weighs them.
@@ -489,6 +495,7 @@ pub(crate) fn gather(
     };
     let mut called = dependencies(reader, envs)?;
     called.extend(peer_dependencies(reader, &peers)?);
+    let reconciled = super::reconcile::reconciliations(reader, &peers, binding, None)?;
     Ok(Inputs {
         as_of_ns,
         targets: targets_from(&card.experiments, &kinds, &verdicts),
@@ -499,6 +506,8 @@ pub(crate) fn gather(
         suppressions: suppressions(reader)?,
         plans: planned_exercises(reader, envs)?,
         dr_register: dr_register(reader, as_of_ns, envs, params)?,
+        retests: super::retest::open(reader, as_of_ns, envs, params)?,
+        unregistered_peers: super::reconcile::unregistered(&reconciled),
     })
 }
 
@@ -559,6 +568,7 @@ pub(crate) async fn scan_for(
     let as_of_ns = now_ns();
     let manifests_dir: Option<PathBuf> = state.manifests_dir().cloned();
     let params = state.score_runtime().params();
+    let binding = state.score_runtime().binding();
     with_reader(&state.db_path, move |reader| {
         let inputs = gather(
             reader,
@@ -567,6 +577,7 @@ pub(crate) async fn scan_for(
             &envs,
             manifests_dir.as_deref(),
             &params,
+            &binding,
         )?;
         let report = tumult_risk::scan(&inputs);
         Ok((inputs, report))
@@ -942,7 +953,9 @@ functions:
         let now = now_ns();
 
         let params = HouseParams::default();
-        let inputs = gather(&reader, now, now - DAY_NS, &[], None, &params).expect("risk inputs");
+        let binding = Binding::default();
+        let inputs =
+            gather(&reader, now, now - DAY_NS, &[], None, &params, &binding).expect("risk inputs");
         let request = tumult_compliance::dora::loader::Request {
             envs: &[],
             lei: None,

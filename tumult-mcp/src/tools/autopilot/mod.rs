@@ -132,6 +132,9 @@ fn run_playbook(
         no_ingest: false,
         format: "toon",
         parent_context: None,
+        // A playbook is given no SLO: one whose objective names an SLO is
+        // refused before its first step.
+        slo_paths: &[],
     });
 
     match result {

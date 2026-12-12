@@ -31,7 +31,9 @@ flowchart LR
   `operator`, `approver`, `admin`. A higher role may do all a lower one
   may. See [Roles and sign-in](../architecture/runs-and-approvals.md#roles-and-sign-in).
 - **Environment scopes.** A user with scopes sees and starts only runs and
-  telemetry of those environments.
+  telemetry of those environments. Some routes are for every environment at
+  once, such as the users, the org file and the incidents. A user with
+  scopes gets a 403 there.
 - **Bodies** are JSON, except where this page says other. A body field the
   route does not know is refused where the route says so.
 - **Errors** have one shape, `{"error": "<reason>"}`. The status codes are
@@ -93,6 +95,8 @@ The web pages that use a route are in the
 | `POST /api/schedules/{id}/delete` | operator | Delete a schedule. |
 | `GET /api/gamedays` | viewer | The GameDays, newest first. |
 | `GET /api/gamedays/{id}` | viewer | One GameDay and its plan. |
+| `GET /api/gamedays/{id}/scoreboard` | viewer | The campaigns of one GameDay, newest first. A finished campaign has its score against the bar of 0.90, its medal (`gold` from 0.90, `silver` from 0.75, `bronze` from 0.50), its change since the campaign before, whether it is the best one, the achievements it earned and its steps with their team. The answer also lists every achievement, earned or not. |
+| `GET /api/gamedays/board` | viewer | Every GameDay with its latest and its best score, and the teams of the org file ranked by points: 1 for a step that came to a verdict, 2 more when it passed, 1 more when it recovered within its target. It also lists every achievement a campaign can earn, with how. |
 | `POST /api/gamedays/validate` | operator | Check a GameDay and its experiments, and register them. |
 | `POST /api/gamedays/{id}/runs` | operator | Start a GameDay campaign. A second campaign of the same GameDay while one runs is a 409. |
 
@@ -106,6 +110,8 @@ The web pages that use a route are in the
 | `GET /api/experiments/windows` | viewer | The start and end of the runs in a time window. Query: `from`, `to`. |
 | `GET /api/dimensions` | viewer | The values the filters offer. |
 | `POST /api/import/journal` | operator | Store a journal, as `tumult run` does with `TUMULT_DAEMON_URL`. |
+| `POST /api/roi/imports` | operator | Import the register of information in the body: a report package as a zip, or one table file. Query: `name` (the file name), `lei` (needed for a table file). At most 64 MiB. Answers `outcome` (`created` or `duplicate`), the rows of each template, the warnings and the register in force (`in_force`); a refused file is a 400. Not for a user with environment scopes. See [Import the register of information](../guides/dora-score.md#import-the-register-of-information). |
+| `DELETE /api/roi/imports/{id}` | operator | Remove an import of the register of information with each of its rows. Answers the register in force after it (`in_force`); an unknown id is a 404. Not for a user with environment scopes. See [The register in force](../guides/dora-score.md#the-register-in-force). |
 | `GET /api/traces` | viewer | The traces. Query: `range`, `service`, `min_duration_ms`, `outcome`. |
 | `GET /api/traces/durations` | viewer | Root span durations with p50, p95 and p99. |
 | `GET /api/traces/{id}` | viewer | Every span and log of one trace. |
@@ -117,6 +123,13 @@ The web pages that use a route are in the
 | `GET /api/metrics/query` | viewer | A series of one raw metric. Query: `name`, `group_by`, `range`, `interval`. |
 | `GET /api/forecast` | viewer | A forecast of a metric with a band. Query: `metric`, `target`, `env`, `range`, `horizon`. |
 | `GET /api/otel/conformance` | viewer | Which naming attributes the spans of each service carry. |
+| `GET /api/slo/suggest` | viewer | The SLIs the entry spans or the request histogram of each service propose, each as an SLO to review. Query: `service`, `range` (default `7d`). Scoped to the environments of the caller. Stores nothing. See [SLIs and SLOs](../guides/slis-and-slos.md#let-tumult-propose-slis). |
+| `GET /api/slos` | viewer | The newest version of each SLO, with the attainment, the error budget left and the burn rate of its window. Only the SLOs of the environments of the caller. See [Define and follow SLOs in Krönika](../guides/slis-and-slos.md#define-and-follow-slos-in-krönika). |
+| `GET /api/slos/{id}` | viewer | One SLO: how it stands, its file, the days of its window, its alerts and every version. `unmatched_operations` is `{"operations", "service_valid"}` when the SLO names operations and no event of its window has one, with the valid events of the service with any operation; else `null`. An SLO outside the environments of the caller is a 404. |
+| `POST /api/slo/check` | viewer | The file of the SLO in the body as YAML, or a 400 that names the first rule it breaks. Stores nothing. |
+| `POST /api/slos` | operator | Save the SLO in the body as a draft: a 201 when it adds a version, a 200 when the SLO did not change. An SLO that breaks a rule is a 400. |
+| `POST /api/slos/{id}/activate` | approver | Activate a draft, so it counts for DORA. The person who saved the draft may not (403). A retired SLO is a 409. |
+| `POST /api/slos/{id}/retire` | approver | Retire an SLO: it is no longer counted. Its versions stay. |
 | `GET /api/entities` | viewer | The entities that [entity events](../guides/entity-events.md) report. |
 | `GET /api/entities/{key}/history` | viewer | The stored rows of one entity. |
 | `DELETE /api/entities` | admin | Remove the entities of one environment, with their history. |
@@ -130,16 +143,69 @@ The web pages that use a route are in the
 | `GET /api/topology/suggest` | operator | The declared topology with the calls it does not declare, as a TOML file to review. Stores nothing. |
 | `GET /api/scores` | viewer | The [compliance score](kronika-pages.md#the-scores) of each experiment and target, and `portfolio`, the company score. Query: `range`. |
 | `GET /api/scores/tree` | viewer | The compliance score of each unit of `org.yaml`. Query: `node`, `range`. |
-| `GET /api/gate/{target}` | viewer | The gate of a target: `pass`, `warn` or `fail`, with reasons. Query: `min_score`, `max_age_days`, `env`. |
-| `GET /api/risks` | viewer | The risk scan: findings, ranked. Query: `env`. |
+| `GET /api/gate/{target}` | viewer | The gate of a target: `pass`, `warn` or `fail`, with reasons. Query: `min_score`, `max_age_days`, `env`, `retest` (`off`, `warn` or `fail`, default `warn`: what an open re-test after a change does to the verdict), `version` (a new version of the target: whether it would ask for a re-test). Blocks `functions`, `dora` (the evidence status of the DORA rows of those functions) and `retest` (`setting`, `state`, `open`, `unknown`, `preview`). See [`tumult gate`](../guides/cli-reference.md#tumult-gate). |
+| `GET /api/risks` | viewer | The risk scan: findings, ranked. A re-test after a change that no test answered yet is the finding `retest_after_change`. Query: `env`. |
 | `POST /api/risks/{id}/suppress` | operator | Accept a finding for a while. |
 | `POST /api/risks/{id}/recommend` | operator | Turn a finding into a registered experiment and an autopilot candidate. |
 | `GET /api/posture` | viewer | The resilience score, the risk summary and the top findings. Query: `env`. |
 | `GET /api/dr` | viewer | The DR register and the DR tests. See [Disaster recovery](kronika-pages.md#disaster-recovery). |
+| `GET /api/changes` | viewer | The recorded changes of services, newest first. Query: `service`, `environment`, `from`, `to` (unix nanoseconds, both included), `limit` (100, at most 1000). `truncated` says more match. |
+| `POST /api/changes` | operator | Record a change of a service, such as a new version deployed. See [`tumult change`](../guides/cli-reference.md#tumult-change). |
 | `GET /api/dora` | viewer | The DORA score. See [DORA score](../guides/dora-score.md#the-api). |
 | `GET /api/dora/{article}` | viewer | The evidence rows behind one article. |
 | `GET /api/maturity` | viewer | The maturity level, its pillars and gates. |
-| `POST /api/org` | admin | Check an org file and put it in force at once. The body is the YAML file. |
+| `GET /api/roi/b_06.01.csv` | viewer | The functions of the org file as template B_06.01 of the register of information, as CSV. Query: `lei`. A register the authority would reject is a 409 with the list of `faults`. Not for a user with environment scopes. See [Export template B_06.01](../guides/dora-score.md#export-template-b_0601). |
+| `GET /api/roi/imports` | viewer | Each time a register of information was sent, oldest first: import ids, the reference date, the module, the time it was sent and the rows of each template. A file sent again is listed again under the id of its first import. Query: `lei`. Not for a user with environment scopes. |
+| `GET /api/roi/reconciliation` | viewer | The register in force of each legal entity set against the external peers its functions reached in the last 7 days. Each peer has its `cover`: `provider`, `own` or `not_in_register`, with the `risk_id` of the finding. Query: `lei`. Not for a user with environment scopes. See [Reconcile the register](../guides/dora-score.md#reconcile-the-register-with-what-tumult-sees). |
+| `GET /api/dora/export/catalog` | viewer | The DORA catalogue as Tumult JSON, a file to save. See [Exports for auditors and authorities](../guides/dora-exports.md). |
+| `GET /api/dora/export/oscal` | viewer | The DORA catalogue as an OSCAL 1.2.1 catalog, a file to save. Query: `profile` (`core` or `full`) for that profile instead. |
+| `GET /api/dora/export/results` | viewer | The DORA view of one legal entity as OSCAL 1.2.1 assessment results, a file to save. Query: `lei`, `profile`, `env`, `year`, as for `GET /api/dora`. |
+| `GET /api/dora/export/roi` | viewer | The same file as `GET /api/roi/b_06.01.csv`. Not for a user with environment scopes. |
+| `POST /api/org` | admin | Check an org file and put it in force at once. The body is the YAML file. The answer has the counts and the `warnings` of the check. |
+| `POST /api/topology` | admin | Check a topology file and put it in place of the declared topology at once. The body is the TOML file of `tumult topology import`. The answer has the counts of `services` and `dependencies`. A caller with environment scopes gets `403`. |
+
+### Incidents
+
+The major ICT-related incidents of a legal entity, from the reports it sent
+to its authority. The file formats are in
+[Incident files](../schemas/incidents.md).
+
+| Route | Role | What it does |
+|---|---|---|
+| `POST /api/incidents/import` | operator | Import a file of incident reports. The answer says per incident `created`, `updated` or `duplicate`, and has `warnings`. |
+| `GET /api/incidents` | viewer | The incidents of a legal entity, each as its newest reports give it, with its links and its `state`, and the incident `feed`. Query: `lei`, by default the first legal entity of the register. |
+| `GET /api/incidents/{lei}/{ref}` | viewer | One incident with its `state` and its `history`: each report, in the order it was sent, with `time_given`. |
+| `POST /api/incidents/{lei}/{ref}/links` | operator | Link an incident to a function, service, workload or test. The answer is `{"added", "warnings"}`. |
+| `DELETE /api/incidents/{lei}/{ref}/links` | operator | Remove a link. Query: `kind`, `target`. The answer is `{"removed"}`. |
+
+The text of an incident is for the operator role and up: every field and
+record, with `"view": "full"`. A viewer gets the ids, stages, dates and
+links, with `"view": "outline"`. An incident the lake does not keep is a
+404. The legal entity of an import must be in `legal_entities` of the org
+file. Else the import is a 400 and nothing is stored. So is an import of a
+report sent after now, by a time its file or `submitted_at` gives.
+
+A link is checked as the file format checks it. A function must be a
+function of the legal entity in the register, else the import or the link
+is a 400 that names the functions it has. A test names an experiment by
+its title. A test that no run or manual record names yet is kept, and
+`warnings` says so: it closes the incident once a run of that title
+passes. A removal is not checked, so any kept link can go.
+
+The `state` of an incident is what the
+[DORA score](../guides/dora-score.md#loop-closure) reads of it now, for
+every role: `closed` (every linked test passed after the incident was
+over), `tested_before` (a linked test ran before it occurred), `late` (a
+sentence for each report sent, or due, after its deadline) and
+`time_not_given` (a sentence for each report that counts as sent after its
+deadline by a time its file does not give, so it is not called late). An
+incident the score does not read has a `state` of `null`, and
+`not_scored` says why. In the `history`, `time_given` is `false` for a
+report whose file gives only the latest time it was sent by. The `feed`
+of the list is the incident feed of the score: `connected`, the `reason`
+when it is not, and the `last_import` of the legal entity, with its time,
+user, format, period and number of incidents. Both are `null` for a legal
+entity that is not in the register.
 
 ### Performance and authoring
 
@@ -248,6 +314,12 @@ The bodies of the write routes. A field with `?` may be left out.
 | `POST /api/gamedays/{id}/runs` | `{"env"?}`, `dev` by default |
 | `POST /api/import/journal` | `{"journal", "experiment"?}`: the journal as JSON, and its definition |
 
+A definition whose objective names a retired SLO, or an SLO the lake does
+not keep, is refused before anything is registered or queued. Validate and
+the dry run answer `valid: false` with the reason. `POST /api/runs` and
+`POST /api/gamedays/validate` answer `400`. See
+[which runs take an SLO](../guides/slis-and-slos.md#which-runs-take-an-slo).
+
 A tier T3 approval also asks the autopilot policy. Read
 [Runs and approvals](../architecture/runs-and-approvals.md) for the tiers,
 the quorum and when no approval can release a run.
@@ -265,15 +337,20 @@ the quorum and when no approval can release a run.
 | `POST /api/manual/plans` | The plan, as in [the plan body](../guides/cli-reference.md#the-plan-body) |
 | `PATCH /api/manual/plans/{id}` | The fields of the plan to change |
 | `POST /api/manual/plans/{id}/cancel` | `{"by"?, "reason"?}` |
+| `POST /api/incidents/import` | The file as `application/octet-stream`, at most 4 MiB. A larger one is a 413. Query: `format` (`tumult`, `fi-se-v2` or `cssf-dictir-v1`) and `link=<kind>=<target>`, once per link. For a report to an authority also `lei` (once per affected entity, one import each), `reference` (field 2.1) and `submitted_at` (RFC 3339). |
+| `POST /api/incidents/{lei}/{ref}/links` | `{"kind", "target"}`. The kind is `function`, `service`, `workload` or `test`. Any other field is a 422. |
 | `POST /api/risks/{id}/suppress` | `{"reason", "expires_in_days"?}` |
 | `POST /api/risks/{id}/recommend` | none. The answer holds the experiment it registered and, when the daemon has an autopilot policy, the decision of the gate. A finding no experiment fits is a 422. |
+| `POST /api/changes` | `{"service", "version", "source", "environment"?, "previous_version"?, "changed_at_ns"?, "reference"?, "substantive"?, "by"?}`. `source` is `ci`, `deploy`, `manual` or `webhook`. `changed_at_ns` is when the change went live, the time of the request by default. `substantive` is `true` or `false`; left out, the house rule decides. Any other field is a 422. The answer is the stored change with its `id`, `recorded_by` and `recorded_at_ns`. |
+| `POST /api/slos`, `POST /api/slo/check` | The SLO file as JSON, with the keys of [the SLO file](../guides/slis-and-slos.md#the-slo-file). Any other key is a 400. |
+| `POST /api/slos/{id}/activate`, `POST /api/slos/{id}/retire` | none. The answer is `{"id", "version", "status", "added"}`. |
 | `POST /api/reports/v2/generate` | `{"type", ...}`. The fields of each type are in [Reports](kronika-pages.md#reports). |
 | `POST /api/webhooks` | `{"name", "url", "events"?}`. An empty `events` sends every event. |
 | `POST /api/webhooks/{id}/enable` | `{"enabled": true}` or `false` |
 
-While the daemon has no user, the writes of manual records and risks name
-who acts: `by`, `reviewer`, `added_by`, or `actor` on a suppress. With
-users, the user of the token acts.
+While the daemon has no user, the writes of manual records, risks and
+changes name who acts: `by`, `reviewer`, `added_by`, or `actor` on a
+suppress. With users, the user of the token acts.
 
 ## What a webhook sends
 

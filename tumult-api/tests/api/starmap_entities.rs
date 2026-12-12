@@ -1,5 +1,5 @@
 use crate::common::*;
-use crate::entities::{delete, deployment, host, store};
+use crate::entities::{delete, deployment, host, state, store};
 use crate::starmap::node;
 use serde_json::Value;
 use tumult_lake::SpanRow;
@@ -280,4 +280,294 @@ async fn a_scoped_viewer_sees_only_the_hosts_of_its_environments() {
     );
     let nowhere = node(&open, "host:c3").expect("no environment");
     assert_eq!(nowhere["env"], Value::Null);
+}
+
+/// The values of the detail `key` of a node.
+fn detail<'a>(node: &'a Value, key: &str) -> Vec<&'a str> {
+    node["details"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["key"] == key)
+        .map(|d| {
+            d["values"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(Value::as_str)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// A client span of `service` in `env` that calls a database and has no
+/// child: where it went is in `attrs`.
+fn database_call(service: &str, env: &str, n: u32, attrs: &[(&str, &str)]) -> SpanRow {
+    let mut span = service_span(service);
+    span.trace_id = format!("trace-db-{service}-{n}");
+    span.span_id = format!("span-db-{service}-{n}");
+    span.span_name = "SELECT orders".into();
+    span.span_kind = "Client".into();
+    span.target_environment = Some(env.into());
+    span.span_attrs = attrs
+        .iter()
+        .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+        .collect();
+    span
+}
+
+#[tokio::test]
+async fn a_host_a_service_and_a_database_say_what_they_are() {
+    let srv = spawn_server_with_entity_events().await;
+    let mut server = service_span("checkout");
+    server.resource_attrs = vec![
+        ("host.id".to_string(), "9f2c".to_string()),
+        ("host.name".to_string(), "node-a".to_string()),
+        ("k8s.pod.ip".to_string(), "10.1.2.3".to_string()),
+    ];
+    server.span_attrs = vec![
+        (
+            "server.address".to_string(),
+            "Checkout.Internal".to_string(),
+        ),
+        ("server.port".to_string(), "8080".to_string()),
+    ];
+    let mut older = service_span("checkout");
+    older.trace_id = "trace-checkout-old".into();
+    older.span_id = "span-checkout-old".into();
+    older.service_version = Some("0.9.0".into());
+    older.resource_attrs = server.resource_attrs.clone();
+    let calls = vec![
+        database_call(
+            "checkout",
+            "demo",
+            1,
+            &[
+                ("db.system.name", "postgresql"),
+                ("db.namespace", "orders"),
+                ("server.address", "DB.internal"),
+                ("server.port", "6543"),
+                ("network.peer.address", "fd00::9"),
+                ("network.peer.port", "6543"),
+                ("network.transport", "TCP"),
+                ("db.instance.id", "pg-prod-1"),
+            ],
+        ),
+        database_call(
+            "checkout",
+            "demo",
+            2,
+            &[
+                ("db.system.name", "postgresql"),
+                ("db.namespace", "orders"),
+                ("server.address", "db-replica.internal"),
+                ("server.port", "not-a-port"),
+            ],
+        ),
+    ];
+    exec_write(&srv, move |w| {
+        w.insert_spans(&[server, older])
+            .map_err(|e| e.to_string())?;
+        w.insert_spans(&calls).map_err(|e| e.to_string())
+    })
+    .await;
+    let mut described = host("9f2c", Some("node-a"), "demo", 5, 10);
+    described.description = serde_json::json!({
+        "host.name": "node-a",
+        "host.ip": ["10.0.0.4", "fd00::4"],
+        "host.mac": ["0a-1b-2c-3d-4e-5f"],
+        "host.arch": "amd64",
+        "os.type": "linux",
+        "os.description": "Ubuntu 24.04.1 LTS",
+        "os.version": "24.04",
+        "cloud.provider": "aws",
+        "cloud.region": "eu-north-1",
+    });
+    store(&srv, vec![described]).await;
+
+    let (status, body) = get(&srv.base, "/api/starmap?range=30d").await;
+    assert_eq!(status, 200, "{body}");
+
+    let on = node(&body, "host:9f2c").unwrap_or_else(|| panic!("no host:9f2c: {body}"));
+    assert_eq!(detail(on, "host_id"), ["9f2c"]);
+    assert_eq!(detail(on, "host_name"), ["node-a"]);
+    assert_eq!(detail(on, "ip"), ["10.0.0.4", "fd00::4"]);
+    assert_eq!(detail(on, "mac"), ["0a-1b-2c-3d-4e-5f"]);
+    assert_eq!(detail(on, "arch"), ["amd64"]);
+    assert_eq!(detail(on, "os"), ["Ubuntu 24.04.1 LTS"]);
+    assert_eq!(detail(on, "os_version"), ["24.04"]);
+    assert_eq!(detail(on, "cloud"), ["aws"]);
+    assert_eq!(detail(on, "region"), ["eu-north-1"]);
+    assert!(detail(on, "zone").is_empty(), "the host names no zone");
+
+    let service = node(&body, "svc:checkout").expect("service");
+    assert_eq!(detail(service, "version"), ["0.9.0", "1.0.0"]);
+    assert_eq!(detail(service, "host_name"), ["node-a"]);
+    assert_eq!(detail(service, "ip"), ["10.1.2.3"]);
+    assert_eq!(detail(service, "endpoint"), ["checkout.internal:8080"]);
+
+    let database = node(&body, "ext:orders").unwrap_or_else(|| panic!("no ext:orders: {body}"));
+    assert_eq!(database["technology"], "postgresql");
+    assert_eq!(
+        detail(database, "endpoint"),
+        ["db-replica.internal", "db.internal:6543"],
+        "an address without a port that is a number stands alone"
+    );
+    assert_eq!(detail(database, "network_peer"), ["[fd00::9]:6543"]);
+    assert_eq!(detail(database, "transport"), ["tcp"]);
+    assert_eq!(detail(database, "database"), ["orders"]);
+    assert_eq!(detail(database, "db_instance"), ["pg-prod-1"]);
+    assert!(detail(database, "protocol").is_empty());
+
+    let system = node(&body, "sys:demo/shop").expect("system");
+    assert_eq!(
+        system["details"],
+        serde_json::json!([]),
+        "only what telemetry describes"
+    );
+}
+
+/// A viewer of one environment sees where the calls of that environment
+/// went, and nothing of another's.
+#[tokio::test]
+async fn a_scoped_viewer_sees_only_the_details_of_its_environments() {
+    let srv = spawn_server_with_entity_events().await;
+    let call = |service: &str, env: &str, address: &str| {
+        database_call(
+            service,
+            env,
+            1,
+            &[("db.namespace", "orders"), ("server.address", address)],
+        )
+    };
+    let mut ledger = service_span("ledger");
+    ledger.target_environment = Some("prod".into());
+    let rows = vec![
+        service_span("checkout"),
+        ledger,
+        call("checkout", "demo", "db.demo.internal"),
+        call("ledger", "prod", "db.prod.internal"),
+    ];
+    exec_write(&srv, move |w| {
+        w.insert_spans(&rows).map_err(|e| e.to_string())
+    })
+    .await;
+    let viewer = add_scoped_token(&srv, "vicky", "viewer", &["demo"]).await;
+    let (status, body) = get_auth(&srv.base, "/api/starmap?range=30d", &viewer).await;
+    assert_eq!(status, 200, "{body}");
+    let database = node(&body, "ext:orders").unwrap_or_else(|| panic!("no ext:orders: {body}"));
+    assert_eq!(detail(database, "endpoint"), ["db.demo.internal"]);
+    assert!(!body.to_string().contains("db.prod.internal"), "{body}");
+}
+
+/// The state of an entity of `entity_type` in `env`, received now, with
+/// `description`.
+fn described(
+    entity_type: &str,
+    id: (&str, &str),
+    env: &str,
+    description: Value,
+) -> tumult_lake::EntityEventRow {
+    let mut row = state(entity_type, id, env, now_ns() - 5 * NS);
+    row.description = description;
+    row.interval_s = Some(0);
+    row
+}
+
+#[tokio::test]
+async fn every_entity_entity_events_report_is_on_the_map() {
+    let srv = spawn_server_with_entity_events().await;
+    store(
+        &srv,
+        vec![
+            described(
+                "k8s.statefulset",
+                ("k8s.statefulset.uid", "s-1"),
+                "demo",
+                serde_json::json!({"k8s.namespace.name": "shop", "k8s.statefulset.name": "orders-db"}),
+            ),
+            described(
+                "k8s.pod",
+                ("k8s.pod.uid", "p-1"),
+                "demo",
+                serde_json::json!({
+                    "k8s.namespace.name": "shop",
+                    "k8s.pod.name": "orders-db-0",
+                    "k8s.cronjob.name": "no-such-cron-job",
+                    "k8s.statefulset.name": "orders-db",
+                    "k8s.node.name": "node-a",
+                    "k8s.pod.phase": "Running",
+                }),
+            ),
+            described(
+                "k8s.node",
+                ("k8s.node.uid", "n-1"),
+                "demo",
+                serde_json::json!({"k8s.node.name": "node-a"}),
+            ),
+            described(
+                "container",
+                ("container.id", "c-1"),
+                "demo",
+                serde_json::json!({
+                    "k8s.namespace.name": "shop",
+                    "k8s.pod.uid": "p-1",
+                    "k8s.container.name": "postgres",
+                    "container.image.name": "postgres",
+                    "container.image.tag": "16",
+                }),
+            ),
+            described(
+                "host",
+                ("host.name", "bare-metal-7"),
+                "demo",
+                serde_json::json!({"os.type": "linux"}),
+            ),
+            described(
+                "k8s.pod",
+                ("k8s.pod.uid", "p-9"),
+                "prod",
+                serde_json::json!({"k8s.namespace.name": "pay", "k8s.pod.name": "ledger-eu-0"}),
+            ),
+        ],
+    )
+    .await;
+
+    let (status, body) = get(&srv.base, "/api/starmap?range=30d").await;
+    assert_eq!(status, 200, "{body}");
+    let set = node(&body, "wl:shop/statefulset/orders-db").expect("stateful set");
+    assert_eq!(set["kind"], "workload");
+    assert_eq!(set["liveness"], "live");
+    let pod = node(&body, "obj:k8s.pod%7Ck8s.pod.uid=p-1").expect("pod");
+    assert_eq!(pod["label"], "orders-db-0");
+    assert_eq!(pod["parent"], "wl:shop/statefulset/orders-db");
+    assert_eq!(detail(pod, "entity_type"), vec!["k8s.pod"]);
+    assert_eq!(detail(pod, "namespace"), vec!["shop"]);
+    assert_eq!(detail(pod, "node"), vec!["node-a"]);
+    assert_eq!(detail(pod, "phase"), vec!["Running"]);
+    let machine = node(&body, "host:k8s.node%7Ck8s.node.uid=n-1").expect("node");
+    assert_eq!(machine["kind"], "host");
+    assert_eq!(machine["label"], "node-a");
+    // A host that is not known by a `host.id` is on the map as well.
+    let bare = node(&body, "host:host%7Chost.name=bare-metal-7").expect("bare host");
+    assert_eq!(bare["kind"], "host");
+    assert_eq!(bare["label"], "host.name=bare-metal-7");
+    assert_eq!(detail(bare, "os"), vec!["linux"]);
+    let container = node(&body, "obj:container%7Ccontainer.id=c-1").expect("container");
+    assert_eq!(container["label"], "postgres");
+    assert_eq!(container["parent"], "obj:k8s.pod%7Ck8s.pod.uid=p-1");
+    assert_eq!(detail(container, "image"), vec!["postgres:16"]);
+    for id in [
+        "wl:shop/statefulset/orders-db|runs_on|obj:k8s.pod%7Ck8s.pod.uid=p-1",
+        "obj:k8s.pod%7Ck8s.pod.uid=p-1|runs_on|host:k8s.node%7Ck8s.node.uid=n-1",
+        "obj:k8s.pod%7Ck8s.pod.uid=p-1|runs_on|obj:container%7Ccontainer.id=c-1",
+    ] {
+        assert!(edge(&body, id).is_some(), "{id}: {body}");
+    }
+
+    let demo = add_scoped_token(&srv, "demo-only", "viewer", &["demo"]).await;
+    let (status, scoped) = get_auth(&srv.base, "/api/starmap?range=30d", &demo).await;
+    assert_eq!(status, 200, "{scoped}");
+    assert!(node(&scoped, "obj:k8s.pod%7Ck8s.pod.uid=p-1").is_some());
+    assert!(!scoped.to_string().contains("ledger-eu"), "{scoped}");
 }

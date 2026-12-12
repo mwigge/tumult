@@ -1080,6 +1080,66 @@ SELECT
     plan_id
 FROM judged;
 
+-- tumult-lake/src/schema/mod.rs:incidents::latest_view()
+CREATE OR REPLACE VIEW incident_latest AS
+WITH ranked AS (
+    SELECT
+        lei,
+        incident_ref,
+        stage,
+        submitted_at_ns,
+        fields_json,
+        records_json,
+        row_number() OVER (
+            PARTITION BY lei, incident_ref
+            ORDER BY
+                CASE stage WHEN 'initial' THEN 1 WHEN 'intermediate' THEN 2 WHEN 'final' THEN 3 WHEN 'reclassified' THEN 4 ELSE 0 END DESC,
+                submitted_at_ns DESC,
+                recorded_at_ns DESC,
+                rowid DESC
+        ) AS newness
+    FROM incident_versions
+),
+
+newest_fields AS (
+    SELECT
+        r.lei,
+        r.incident_ref,
+        f.key,
+        f.value
+    FROM ranked AS r, json_each(r.fields_json) AS f
+    QUALIFY
+        row_number() OVER (
+            PARTITION BY r.lei, r.incident_ref, f.key
+            ORDER BY r.newness
+        ) = 1
+),
+
+merged AS (
+    SELECT
+        lei,
+        incident_ref,
+        json_group_object(key, value) AS fields_json
+    FROM newest_fields
+    GROUP BY lei, incident_ref
+)
+
+SELECT
+    r.lei,
+    r.incident_ref,
+    arg_min(r.stage, r.newness) AS stage,
+    arg_min(r.stage, r.newness) != 'reclassified' AS major,
+    arg_min(r.submitted_at_ns, r.newness) AS submitted_at_ns,
+    count(*) AS versions,
+    coalesce(any_value(m.fields_json), '{}') AS fields_json,
+    coalesce(
+        arg_min(r.records_json, r.newness) FILTER (WHERE r.records_json != '[]'),
+        '[]'
+    ) AS records_json
+FROM ranked AS r
+LEFT JOIN merged AS m ON r.lei = m.lei AND r.incident_ref = m.incident_ref
+GROUP BY r.lei, r.incident_ref;
+
 -- tumult-lake/src/schema/mod.rs:run_completions_sql(Some(1_774_980_000_000_000_000))
 SELECT
     ts_ns,
@@ -1715,6 +1775,232 @@ ALTER TABLE maturity_daily ADD COLUMN IF NOT EXISTS register_version BIGINT;
 ALTER TABLE maturity_daily ADD COLUMN IF NOT EXISTS params_hash VARCHAR;
 ALTER TABLE maturity_daily ADD COLUMN IF NOT EXISTS registry_version VARCHAR;
 
+-- tumult-lake/migrations/V29__service_level_objectives.sql
+-- Step 29: the service level objectives a team defines. slo_definitions
+-- keeps every version of each SLO, named by slo_id and version: a save that
+-- changes the SLO or its status adds a version, so a stored day or run can
+-- name the version it was judged by. spec_json is the SLO as Tumult checks
+-- it, and content_hash the SHA-256 of that text. slo_daily keeps the good
+-- and the valid events of an SLO version on a day in an environment, so a
+-- window adds up days and does not depend on how long spans stay.
+-- run_slo_impacts keeps what a run did to each SLO it checked.
+-- nfr_verdicts.slo_id names the SLO an objective came from, NULL on the
+-- rows stored before this step. No key and no index, like the other tables
+-- that receive writes: the writer numbers the versions. Each statement is
+-- IF NOT EXISTS, like the DDL of step 26.
+CREATE TABLE IF NOT EXISTS slo_definitions (
+    slo_id VARCHAR NOT NULL,
+    version BIGINT NOT NULL,
+    status VARCHAR NOT NULL,
+    spec_json VARCHAR NOT NULL,
+    content_hash VARCHAR NOT NULL,
+    created_by VARCHAR NOT NULL,
+    created_at_ns BIGINT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS slo_daily (
+    slo_id VARCHAR NOT NULL,
+    slo_version BIGINT NOT NULL,
+    as_of DATE NOT NULL,
+    environment VARCHAR,
+    good BIGINT NOT NULL,
+    valid BIGINT NOT NULL,
+    computed_at_ns BIGINT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS run_slo_impacts (
+    experiment_id VARCHAR NOT NULL,
+    slo_id VARCHAR NOT NULL,
+    bad_events BIGINT,
+    budget_burned DOUBLE,
+    downtime_seen_s DOUBLE,
+    projected_downtime_s DOUBLE,
+    rts_json VARCHAR
+);
+
+ALTER TABLE nfr_verdicts ADD COLUMN IF NOT EXISTS slo_id VARCHAR;
+
+-- tumult-lake/migrations/V30__incidents.sql
+-- DORA gap G8: the incidents a financial entity imports, from files of
+-- tumult.incidents/v1. Each import is kept, each report of an incident is a
+-- version, and each link of an incident to a function, service, workload
+-- or test is a row. Nothing is changed or deleted: the view incident_latest
+-- reads the newest version of each incident. No key and no index, like the
+-- other tables that receive writes. Each statement is IF NOT EXISTS, like
+-- the DDL of step 26.
+CREATE TABLE IF NOT EXISTS incident_imports (
+    import_id VARCHAR NOT NULL,
+    lei VARCHAR NOT NULL,
+    source_format VARCHAR NOT NULL,
+    file_sha256 VARCHAR NOT NULL,
+    period_from DATE NOT NULL,
+    period_to DATE NOT NULL,
+    imported_by VARCHAR NOT NULL,
+    imported_at_ns BIGINT NOT NULL,
+    incident_count BIGINT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS incident_versions (
+    lei VARCHAR NOT NULL,
+    incident_ref VARCHAR NOT NULL,
+    authority_ref VARCHAR,
+    stage VARCHAR NOT NULL,
+    submitted_at_ns BIGINT NOT NULL,
+    content_sha256 VARCHAR NOT NULL,
+    fields_json VARCHAR NOT NULL,
+    records_json VARCHAR NOT NULL,
+    source VARCHAR NOT NULL,
+    import_id VARCHAR NOT NULL,
+    recorded_at_ns BIGINT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS incident_links (
+    lei VARCHAR NOT NULL,
+    incident_ref VARCHAR NOT NULL,
+    kind VARCHAR NOT NULL,
+    target VARCHAR NOT NULL,
+    added_by VARCHAR NOT NULL,
+    added_at_ns BIGINT NOT NULL,
+    import_id VARCHAR
+);
+
+-- tumult-lake/migrations/V31__service_changes.sql
+-- DORA gap G19: the changes of a service that a person or a CI job
+-- records, so that a later rule can say when a critical or important
+-- function needs a test after a change. One row per recorded change; a
+-- row is never changed or removed. A change seen in telemetry is not
+-- copied here: the sightings rollup keeps it. The environment is NULL when
+-- the change names none, as in the rollup. `substantive` is what the
+-- recorder declares, NULL when the house rule decides. No key and no
+-- index, like the other tables that receive writes: a service changes a
+-- few times a day, so a read by service and time scans a small table. The
+-- statement is IF NOT EXISTS, like the DDL of the steps before it.
+CREATE TABLE IF NOT EXISTS service_changes (
+    id VARCHAR NOT NULL,
+    service_name VARCHAR NOT NULL,
+    environment VARCHAR,
+    service_version VARCHAR NOT NULL,
+    previous_version VARCHAR,
+    changed_at_ns BIGINT NOT NULL,
+    source VARCHAR NOT NULL,
+    reference VARCHAR,
+    substantive BOOLEAN,
+    recorded_by VARCHAR NOT NULL,
+    recorded_at_ns BIGINT NOT NULL
+);
+
+-- tumult-lake/migrations/V32__roi_imports.sql
+-- DORA gap G9: the register of information a financial entity imports, from
+-- an EBA report package or its table files. Each import is kept with the
+-- rows of the four templates Tumult reads: B_06.01 functions, B_05.01
+-- providers, B_02.02 the services that support each function, and B_07.01
+-- the assessment of each service. Each row keeps the raw EBA codes and its
+-- line in the file. Cost columns and notice periods are not kept, and the
+-- personal data of a provider that is a person is dropped or kept as a
+-- hash (redacted is true). Nothing is changed or deleted. No key and no
+-- index, like the other tables that receive writes. Each statement is IF
+-- NOT EXISTS, like the DDL of step 26.
+CREATE TABLE IF NOT EXISTS roi_imports (
+    import_id VARCHAR NOT NULL,
+    lei VARCHAR NOT NULL,
+    scope VARCHAR,
+    ref_date DATE,
+    module VARCHAR,
+    file_name VARCHAR NOT NULL,
+    file_sha256 VARCHAR NOT NULL,
+    imported_by VARCHAR NOT NULL,
+    imported_at_ns BIGINT NOT NULL,
+    function_rows BIGINT NOT NULL,
+    provider_rows BIGINT NOT NULL,
+    service_link_rows BIGINT NOT NULL,
+    assessment_rows BIGINT NOT NULL,
+    warnings_json VARCHAR NOT NULL
+);
+
+-- B_06.01, columns c0010 to c0100.
+CREATE TABLE IF NOT EXISTS roi_functions (
+    import_id VARCHAR NOT NULL,
+    line BIGINT NOT NULL,
+    function_code VARCHAR,
+    activity VARCHAR,
+    function_name VARCHAR,
+    lei VARCHAR,
+    criticality VARCHAR,
+    reasons VARCHAR,
+    assessed_on DATE,
+    rto_hours BIGINT,
+    rpo_hours BIGINT,
+    impact VARCHAR,
+    redacted BOOLEAN NOT NULL
+);
+
+-- B_05.01, columns c0010 to c0080, c0110 and c0120.
+CREATE TABLE IF NOT EXISTS roi_providers (
+    import_id VARCHAR NOT NULL,
+    line BIGINT NOT NULL,
+    provider_code VARCHAR,
+    code_type VARCHAR,
+    other_code VARCHAR,
+    other_code_type VARCHAR,
+    legal_name VARCHAR,
+    latin_name VARCHAR,
+    person_type VARCHAR,
+    hq_country VARCHAR,
+    parent_code VARCHAR,
+    parent_code_type VARCHAR,
+    redacted BOOLEAN NOT NULL
+);
+
+-- B_02.02, columns c0010 to c0090 and c0130 to c0180.
+CREATE TABLE IF NOT EXISTS roi_service_links (
+    import_id VARCHAR NOT NULL,
+    line BIGINT NOT NULL,
+    contract_ref VARCHAR,
+    entity_lei VARCHAR,
+    provider_code VARCHAR,
+    provider_code_type VARCHAR,
+    function_code VARCHAR,
+    service_type VARCHAR,
+    starts_on DATE,
+    ends_on DATE,
+    termination_reason VARCHAR,
+    provision_country VARCHAR,
+    stores_data VARCHAR,
+    storage_country VARCHAR,
+    processing_country VARCHAR,
+    sensitiveness VARCHAR,
+    reliance VARCHAR,
+    redacted BOOLEAN NOT NULL
+);
+
+-- B_07.01, columns c0010 to c0120.
+CREATE TABLE IF NOT EXISTS roi_assessments (
+    import_id VARCHAR NOT NULL,
+    line BIGINT NOT NULL,
+    contract_ref VARCHAR,
+    provider_code VARCHAR,
+    provider_code_type VARCHAR,
+    service_type VARCHAR,
+    substitutability VARCHAR,
+    substitutability_reason VARCHAR,
+    last_audit_on DATE,
+    exit_plan VARCHAR,
+    reintegration VARCHAR,
+    discontinuing_impact VARCHAR,
+    alternatives VARCHAR,
+    alternatives_text VARCHAR,
+    redacted BOOLEAN NOT NULL
+);
+
+-- tumult-lake/migrations/V33__incident_submission_time.sql
+-- The reports of step 30 keep whether their file gives the time each was
+-- sent. A report to Finansinspektionen gives only its day, and a CSSF file
+-- gives one time for all its sections, so such a report keeps the latest
+-- time it was sent by, and false here. A report is never called late by a
+-- time its file does not give. A version stored before this step reads as
+-- given, as it did. Like the DDL of step 26, the statement is IF NOT EXISTS.
+ALTER TABLE incident_versions ADD COLUMN IF NOT EXISTS submitted_at_given BOOLEAN DEFAULT TRUE;
+
 -- tumult-lake/src/sql/analytics.rs:EXPERIMENT_EXISTS
 SELECT count(*) FROM experiments WHERE experiment_id = ?;
 
@@ -1907,6 +2193,34 @@ SELECT t.id, t.user_id, t.name, t.token_hash, t.created_at_ns, t.last_used_at_ns
 -- tumult-lake/src/sql/auth.rs:ENV_SCOPES
 SELECT environment FROM user_env_scopes WHERE user_id = ? ORDER BY environment;
 
+-- tumult-lake/src/sql/changes.rs:INSERT_CHANGE
+INSERT INTO service_changes (
+       id, service_name, environment, service_version, previous_version,
+       changed_at_ns, source, reference, substantive, recorded_by, recorded_at_ns
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- tumult-lake/src/sql/changes.rs:CHANGES
+SELECT
+       id,
+       service_name AS service,
+       environment,
+       service_version AS version,
+       previous_version,
+       changed_at_ns,
+       source,
+       reference,
+       substantive,
+       recorded_by,
+       recorded_at_ns
+    FROM service_changes
+    WHERE (CAST($1 AS VARCHAR) IS NULL OR service_name = CAST($1 AS VARCHAR))
+      AND ($2 IS NULL OR list_contains(
+           from_json(CAST($2 AS VARCHAR), '["VARCHAR"]'), environment))
+      AND (CAST($3 AS BIGINT) IS NULL OR changed_at_ns >= CAST($3 AS BIGINT))
+      AND (CAST($4 AS BIGINT) IS NULL OR changed_at_ns <= CAST($4 AS BIGINT))
+    ORDER BY changed_at_ns DESC, recorded_at_ns DESC, id ASC
+    LIMIT $5;
+
 -- tumult-lake/src/sql/entities.rs:COUNT_VERSIONS
 SELECT count(*) FROM entity_versions;
 
@@ -1993,6 +2307,99 @@ DELETE FROM requirement_status_daily WHERE as_of < DATE '1970-01-01' + CAST(2040
 
 -- tumult-lake/src/sql/ict.rs:prune_maturity(20_400)
 DELETE FROM maturity_daily WHERE as_of < DATE '1970-01-01' + CAST(20400 AS INTEGER);
+
+-- tumult-lake/src/sql/incidents.rs:INSERT_IMPORT
+INSERT INTO incident_imports (
+    import_id, lei, source_format, file_sha256, period_from, period_to,
+    imported_by, imported_at_ns, incident_count
+)
+VALUES (?, ?, ?, ?, CAST(? AS DATE), CAST(? AS DATE), ?, ?, ?);
+
+-- tumult-lake/src/sql/incidents.rs:INCIDENT_KEPT
+SELECT count(*) > 0 FROM incident_versions
+WHERE lei = ? AND incident_ref = ?;
+
+-- tumult-lake/src/sql/incidents.rs:VERSION_KEPT
+SELECT count(*) > 0 FROM incident_versions
+WHERE lei = ? AND incident_ref = ? AND stage = ? AND content_sha256 = ?;
+
+-- tumult-lake/src/sql/incidents.rs:INSERT_VERSION
+INSERT INTO incident_versions (
+    lei, incident_ref, authority_ref, stage, submitted_at_ns, content_sha256,
+    fields_json, records_json, source, import_id, recorded_at_ns,
+    submitted_at_given
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- tumult-lake/src/sql/incidents.rs:LINK_KEPT
+SELECT count(*) > 0 FROM incident_links
+WHERE lei = ? AND incident_ref = ? AND kind = ? AND target = ?;
+
+-- tumult-lake/src/sql/incidents.rs:INSERT_LINK
+INSERT INTO incident_links (
+    lei, incident_ref, kind, target, added_by, added_at_ns, import_id
+)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
+-- tumult-lake/src/sql/incidents.rs:DELETE_LINK
+DELETE FROM incident_links
+WHERE lei = ? AND incident_ref = ? AND kind = ? AND target = ?;
+
+-- tumult-lake/src/sql/incidents.rs:IMPORTS
+SELECT
+    import_id,
+    source_format,
+    file_sha256,
+    CAST(period_from AS VARCHAR) AS period_from,
+    CAST(period_to AS VARCHAR) AS period_to,
+    imported_by,
+    imported_at_ns,
+    incident_count
+FROM incident_imports
+WHERE lei = ?
+ORDER BY imported_at_ns, rowid;
+
+-- tumult-lake/src/sql/incidents.rs:VERSIONS
+SELECT
+    incident_ref,
+    authority_ref,
+    stage,
+    submitted_at_ns,
+    content_sha256,
+    fields_json,
+    records_json,
+    source,
+    import_id,
+    recorded_at_ns,
+    coalesce(submitted_at_given, TRUE) AS submitted_at_given
+FROM incident_versions
+WHERE lei = ?
+ORDER BY incident_ref, submitted_at_ns, recorded_at_ns, rowid;
+
+-- tumult-lake/src/sql/incidents.rs:LINKS
+SELECT
+    incident_ref,
+    kind,
+    target,
+    added_by,
+    added_at_ns,
+    import_id
+FROM incident_links
+WHERE lei = ?
+ORDER BY incident_ref, added_at_ns, rowid;
+
+-- tumult-lake/src/sql/incidents.rs:LATEST
+SELECT
+    incident_ref,
+    stage,
+    major,
+    submitted_at_ns,
+    versions,
+    fields_json,
+    records_json
+FROM incident_latest
+WHERE lei = ?
+ORDER BY incident_ref;
 
 -- tumult-lake/src/sql/manual.rs:INSERT_SIGNOFF
 INSERT INTO manual_signoffs (
@@ -2169,6 +2576,206 @@ INSERT INTO risk_suppressions (id, risk_id, reason, actor, at_ns, expires_at_ns,
 -- tumult-lake/src/sql/risk.rs:SUPPRESSIONS
 SELECT * FROM risk_suppressions ORDER BY at_ns ASC, rowid ASC;
 
+-- tumult-lake/src/sql/roi.rs:IMPORT_KEPT
+SELECT import_id FROM roi_imports
+WHERE lei = ? AND file_sha256 = ?
+ORDER BY imported_at_ns, rowid
+LIMIT 1;
+
+-- tumult-lake/src/sql/roi.rs:INSERT_IMPORT
+INSERT INTO roi_imports (
+    import_id, lei, scope, ref_date, module, file_name, file_sha256,
+    imported_by, imported_at_ns, function_rows, provider_rows,
+    service_link_rows, assessment_rows, warnings_json
+)
+VALUES (?, ?, ?, CAST(? AS DATE), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- tumult-lake/src/sql/roi.rs:INSERT_SENT_AGAIN
+INSERT INTO roi_imports (
+    import_id, lei, scope, ref_date, module, file_name, file_sha256,
+    imported_by, imported_at_ns, function_rows, provider_rows,
+    service_link_rows, assessment_rows, warnings_json
+)
+SELECT
+    import_id,
+    lei,
+    scope,
+    ref_date,
+    module,
+    ? AS file_name,
+    file_sha256,
+    ? AS imported_by,
+    ? AS imported_at_ns,
+    function_rows,
+    provider_rows,
+    service_link_rows,
+    assessment_rows,
+    warnings_json
+FROM roi_imports
+WHERE import_id = ?
+ORDER BY imported_at_ns, rowid
+LIMIT 1;
+
+-- tumult-lake/src/sql/roi.rs:IMPORT_LEI
+SELECT lei FROM roi_imports
+WHERE import_id = ?
+LIMIT 1;
+
+-- tumult-lake/src/sql/roi.rs:DELETE_IMPORT
+DELETE FROM roi_imports
+WHERE import_id = ?;
+
+-- tumult-lake/src/sql/roi.rs:DELETE_FUNCTIONS
+DELETE FROM roi_functions
+WHERE import_id = ?;
+
+-- tumult-lake/src/sql/roi.rs:DELETE_PROVIDERS
+DELETE FROM roi_providers
+WHERE import_id = ?;
+
+-- tumult-lake/src/sql/roi.rs:DELETE_SERVICE_LINKS
+DELETE FROM roi_service_links
+WHERE import_id = ?;
+
+-- tumult-lake/src/sql/roi.rs:DELETE_ASSESSMENTS
+DELETE FROM roi_assessments
+WHERE import_id = ?;
+
+-- tumult-lake/src/sql/roi.rs:INSERT_FUNCTION
+INSERT INTO roi_functions (
+    import_id, line, function_code, activity, function_name, lei,
+    criticality, reasons, assessed_on, rto_hours, rpo_hours, impact, redacted
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS DATE), ?, ?, ?, ?);
+
+-- tumult-lake/src/sql/roi.rs:INSERT_PROVIDER
+INSERT INTO roi_providers (
+    import_id, line, provider_code, code_type, other_code, other_code_type,
+    legal_name, latin_name, person_type, hq_country, parent_code,
+    parent_code_type, redacted
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- tumult-lake/src/sql/roi.rs:INSERT_SERVICE_LINK
+INSERT INTO roi_service_links (
+    import_id, line, contract_ref, entity_lei, provider_code,
+    provider_code_type, function_code, service_type, starts_on, ends_on,
+    termination_reason, provision_country, stores_data, storage_country,
+    processing_country, sensitiveness, reliance, redacted
+)
+VALUES (
+    ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS DATE), CAST(? AS DATE), ?, ?, ?, ?, ?,
+    ?, ?, ?
+);
+
+-- tumult-lake/src/sql/roi.rs:INSERT_ASSESSMENT
+INSERT INTO roi_assessments (
+    import_id, line, contract_ref, provider_code, provider_code_type,
+    service_type, substitutability, substitutability_reason, last_audit_on,
+    exit_plan, reintegration, discontinuing_impact, alternatives,
+    alternatives_text, redacted
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS DATE), ?, ?, ?, ?, ?, ?);
+
+-- tumult-lake/src/sql/roi.rs:IMPORTS
+SELECT
+    import_id,
+    lei,
+    scope,
+    CAST(ref_date AS VARCHAR) AS ref_date,
+    module,
+    file_name,
+    file_sha256,
+    imported_by,
+    imported_at_ns,
+    function_rows,
+    provider_rows,
+    service_link_rows,
+    assessment_rows,
+    warnings_json
+FROM roi_imports
+WHERE lei = coalesce(CAST(? AS VARCHAR), lei)
+ORDER BY imported_at_ns, rowid;
+
+-- tumult-lake/src/sql/roi.rs:FUNCTIONS
+SELECT
+    line,
+    function_code,
+    activity,
+    function_name,
+    lei,
+    criticality,
+    reasons,
+    CAST(assessed_on AS VARCHAR) AS assessed_on,
+    rto_hours,
+    rpo_hours,
+    impact,
+    redacted
+FROM roi_functions
+WHERE import_id = ?
+ORDER BY line, rowid;
+
+-- tumult-lake/src/sql/roi.rs:PROVIDERS
+SELECT
+    line,
+    provider_code,
+    code_type,
+    other_code,
+    other_code_type,
+    legal_name,
+    latin_name,
+    person_type,
+    hq_country,
+    parent_code,
+    parent_code_type,
+    redacted
+FROM roi_providers
+WHERE import_id = ?
+ORDER BY line, rowid;
+
+-- tumult-lake/src/sql/roi.rs:SERVICE_LINKS
+SELECT
+    line,
+    contract_ref,
+    entity_lei,
+    provider_code,
+    provider_code_type,
+    function_code,
+    service_type,
+    CAST(starts_on AS VARCHAR) AS starts_on,
+    CAST(ends_on AS VARCHAR) AS ends_on,
+    termination_reason,
+    provision_country,
+    stores_data,
+    storage_country,
+    processing_country,
+    sensitiveness,
+    reliance,
+    redacted
+FROM roi_service_links
+WHERE import_id = ?
+ORDER BY line, rowid;
+
+-- tumult-lake/src/sql/roi.rs:ASSESSMENTS
+SELECT
+    line,
+    contract_ref,
+    provider_code,
+    provider_code_type,
+    service_type,
+    substitutability,
+    substitutability_reason,
+    CAST(last_audit_on AS VARCHAR) AS last_audit_on,
+    exit_plan,
+    reintegration,
+    discontinuing_impact,
+    alternatives,
+    alternatives_text,
+    redacted
+FROM roi_assessments
+WHERE import_id = ?
+ORDER BY line, rowid;
+
 -- tumult-lake/src/sql/runs.rs:INSERT_RUN
 INSERT INTO runs (id, registry_id, state, params_json, queued_at_ns) VALUES (?,?,?,CAST(? AS JSON),?);
 
@@ -2327,6 +2934,57 @@ SELECT service_version, count(*) FROM spans
            OR parent_span_id IS NULL OR parent_span_id = '')
       AND (? IS NULL OR resource_attrs['service.namespace'] = ?)
     GROUP BY service_version;
+
+-- tumult-lake/src/sql/slo.rs:NEWEST_VERSION
+SELECT version, content_hash, status FROM slo_definitions WHERE slo_id = ? ORDER BY version DESC LIMIT 1;
+
+-- tumult-lake/src/sql/slo.rs:INSERT_VERSION
+INSERT INTO slo_definitions (slo_id, version, status, spec_json, content_hash, created_by, created_at_ns) VALUES (?, ?, ?, ?, ?, ?, ?);
+
+-- tumult-lake/src/sql/slo.rs:VERSIONS
+SELECT version, status, spec_json, created_by, created_at_ns FROM slo_definitions WHERE slo_id = ? ORDER BY version;
+
+-- tumult-lake/src/sql/slo.rs:CURRENT
+SELECT d.slo_id, d.version, d.status, d.spec_json, d.created_by, d.created_at_ns FROM slo_definitions AS d WHERE d.version = (SELECT max(n.version) FROM slo_definitions AS n WHERE n.slo_id = d.slo_id) ORDER BY d.slo_id;
+
+-- tumult-lake/src/sql/slo.rs:INSERT_RUN_IMPACT
+INSERT INTO run_slo_impacts (experiment_id, slo_id, bad_events, budget_burned, downtime_seen_s, projected_downtime_s, rts_json) VALUES (?, ?, ?, ?, ?, ?, ?);
+
+-- tumult-lake/src/sql/slo.rs:INSERT_DAY
+INSERT INTO slo_daily (slo_id, slo_version, as_of, environment, good, valid, computed_at_ns) SELECT CAST($1 AS VARCHAR), CAST($2 AS BIGINT), DATE '1970-01-01' + CAST($3 AS INTEGER), CAST($4 AS VARCHAR), CAST($5 AS BIGINT), CAST($6 AS BIGINT), CAST($7 AS BIGINT) WHERE NOT EXISTS (SELECT 1 FROM slo_daily WHERE slo_id = CAST($1 AS VARCHAR) AND slo_version = CAST($2 AS BIGINT) AND as_of = DATE '1970-01-01' + CAST($3 AS INTEGER) AND environment IS NOT DISTINCT FROM CAST($4 AS VARCHAR));
+
+-- tumult-lake/src/sql/slo.rs:RAISE_DAY
+UPDATE slo_daily SET good = CAST($5 AS BIGINT), valid = CAST($6 AS BIGINT), computed_at_ns = CAST($7 AS BIGINT) WHERE slo_id = CAST($1 AS VARCHAR) AND slo_version = CAST($2 AS BIGINT) AND as_of = DATE '1970-01-01' + CAST($3 AS INTEGER) AND environment IS NOT DISTINCT FROM CAST($4 AS VARCHAR) AND valid < CAST($6 AS BIGINT);
+
+-- tumult-lake/src/sql/slo.rs:DAYS
+SELECT CAST(datediff('day', DATE '1970-01-01', as_of) AS BIGINT) AS day_no, good, valid FROM slo_daily WHERE slo_id = CAST($1 AS VARCHAR) AND slo_version = CAST($2 AS BIGINT) AND environment IS NOT DISTINCT FROM CAST($3 AS VARCHAR) AND as_of BETWEEN DATE '1970-01-01' + CAST($4 AS INTEGER) AND DATE '1970-01-01' + CAST($5 AS INTEGER) ORDER BY as_of;
+
+-- tumult-lake/src/sql/slo.rs:span_days("demo-app", Some("demo"), &routes, DAY, &below_500)
+WITH service_spans AS (SELECT ts_ns // 86400000000000 AS day_no, span_kind IN ('Server', 'Consumer') AS entry_kind, coalesce(parent_span_id, '') = '' AS is_root, coalesce(map_extract_value(span_attrs, 'http.route'), span_name) AS operation_name, status_code, duration_ns, TRY_CAST(coalesce(map_extract_value(span_attrs, 'http.response.status_code'), map_extract_value(span_attrs, 'http.status_code')) AS INTEGER) AS http_status FROM spans WHERE service_name = $1 AND ts_ns >= CAST($2 AS BIGINT) AND ts_ns < CAST($3 AS BIGINT) AND target_environment IN ($4)), day_spans AS (SELECT *, bool_or(entry_kind) OVER (PARTITION BY day_no) AS day_has_entry FROM service_spans) SELECT day_no, count(*) FILTER (WHERE status_code <> 'Error' AND (http_status IS NULL OR http_status < CAST($5 AS INTEGER))) AS good_events, count(*) AS valid_events FROM day_spans WHERE (entry_kind OR (NOT day_has_entry AND is_root)) AND operation_name IN ($6) GROUP BY day_no ORDER BY day_no;
+
+-- tumult-lake/src/sql/slo.rs:span_days("demo-app", None, &[], DAY, &not_failed)
+WITH service_spans AS (SELECT ts_ns // 86400000000000 AS day_no, span_kind IN ('Server', 'Consumer') AS entry_kind, coalesce(parent_span_id, '') = '' AS is_root, coalesce(map_extract_value(span_attrs, 'http.route'), span_name) AS operation_name, status_code, duration_ns, TRY_CAST(coalesce(map_extract_value(span_attrs, 'http.response.status_code'), map_extract_value(span_attrs, 'http.status_code')) AS INTEGER) AS http_status FROM spans WHERE service_name = $1 AND ts_ns >= CAST($2 AS BIGINT) AND ts_ns < CAST($3 AS BIGINT)), day_spans AS (SELECT *, bool_or(entry_kind) OVER (PARTITION BY day_no) AS day_has_entry FROM service_spans) SELECT day_no, count(*) FILTER (WHERE status_code <> 'Error') AS good_events, count(*) AS valid_events FROM day_spans WHERE (entry_kind OR (NOT day_has_entry AND is_root)) GROUP BY day_no ORDER BY day_no;
+
+-- tumult-lake/src/sql/slo.rs:span_days("demo-app", None, &[], DAY, &fast)
+WITH service_spans AS (SELECT ts_ns // 86400000000000 AS day_no, span_kind IN ('Server', 'Consumer') AS entry_kind, coalesce(parent_span_id, '') = '' AS is_root, coalesce(map_extract_value(span_attrs, 'http.route'), span_name) AS operation_name, status_code, duration_ns, TRY_CAST(coalesce(map_extract_value(span_attrs, 'http.response.status_code'), map_extract_value(span_attrs, 'http.status_code')) AS INTEGER) AS http_status FROM spans WHERE service_name = $1 AND ts_ns >= CAST($2 AS BIGINT) AND ts_ns < CAST($3 AS BIGINT)), day_spans AS (SELECT *, bool_or(entry_kind) OVER (PARTITION BY day_no) AS day_has_entry FROM service_spans) SELECT day_no, count(*) FILTER (WHERE duration_ns <= CAST($4 AS BIGINT)) AS good_events, count(*) AS valid_events FROM day_spans WHERE (entry_kind OR (NOT day_has_entry AND is_root)) GROUP BY day_no ORDER BY day_no;
+
+-- tumult-lake/src/sql/slo.rs:histogram_points("http.server.request.duration", "demo-app", Some("demo"), &routes, DAY)
+SELECT ts_ns // 86400000000000 AS day_no, TRY_CAST(coalesce(map_extract_value(attrs, 'http.response.status_code'), map_extract_value(attrs, 'http.status_code')) AS INTEGER) AS http_status, count, bucket_counts, explicit_bounds FROM metric_histograms WHERE metric_name = $1 AND map_extract_value(resource_attrs, 'service.name') = $2 AND ts_ns >= CAST($3 AS BIGINT) AND ts_ns < CAST($4 AS BIGINT) AND COALESCE(map_extract_value(metric_histograms.attrs, $5), map_extract_value(metric_histograms.resource_attrs, $5), map_extract_value(metric_histograms.resource_attrs, $6), map_extract_value(metric_histograms.resource_attrs, $7)) IN ($8) AND map_extract_value(attrs, 'http.route') IN ($9) ORDER BY ts_ns;
+
+-- tumult-lake/src/sql/slo.rs:histogram_points("http.server.request.duration", "demo-app", None, &[], DAY)
+SELECT ts_ns // 86400000000000 AS day_no, TRY_CAST(coalesce(map_extract_value(attrs, 'http.response.status_code'), map_extract_value(attrs, 'http.status_code')) AS INTEGER) AS http_status, count, bucket_counts, explicit_bounds FROM metric_histograms WHERE metric_name = $1 AND map_extract_value(resource_attrs, 'service.name') = $2 AND ts_ns >= CAST($3 AS BIGINT) AND ts_ns < CAST($4 AS BIGINT) ORDER BY ts_ns;
+
+-- tumult-lake/src/sql/slo_suggest.rs:span_traffic(DAY, None, &[])
+WITH service_spans AS (SELECT service_name, target_environment AS environment, ts_ns // 86400000000000 AS day_no, span_kind IN ('Server', 'Consumer') AS entry_kind, coalesce(parent_span_id, '') = '' AS is_root, experiment_id IS NOT NULL AS is_run, coalesce(map_extract_value(span_attrs, 'http.route'), span_name) AS operation_name, status_code, duration_ns, TRY_CAST(coalesce(map_extract_value(span_attrs, 'http.response.status_code'), map_extract_value(span_attrs, 'http.status_code')) AS INTEGER) AS http_status FROM spans WHERE service_name <> '' AND ts_ns >= CAST($1 AS BIGINT) AND ts_ns < CAST($2 AS BIGINT)), day_spans AS (SELECT *, bool_or(entry_kind) OVER (PARTITION BY service_name, environment, day_no) AS day_has_entry FROM service_spans) SELECT service_name, environment, operation_name, day_no, count(*) AS valid_events, count(*) FILTER (WHERE status_code <> 'Error' AND (http_status IS NULL OR http_status < 500)) AS available_events, count(http_status) AS with_http_status, count(*) FILTER (WHERE duration_ns <= 100000000) AS within_100_ms, count(*) FILTER (WHERE duration_ns <= 200000000) AS within_200_ms, count(*) FILTER (WHERE duration_ns <= 250000000) AS within_250_ms, count(*) FILTER (WHERE duration_ns <= 300000000) AS within_300_ms, count(*) FILTER (WHERE duration_ns <= 500000000) AS within_500_ms, count(*) FILTER (WHERE duration_ns <= 1000000000) AS within_1000_ms, count(*) FILTER (WHERE duration_ns <= 2000000000) AS within_2000_ms, count(*) FILTER (WHERE duration_ns <= 2500000000) AS within_2500_ms, count(*) FILTER (WHERE duration_ns <= 3000000000) AS within_3000_ms, count(*) FILTER (WHERE duration_ns <= 5000000000) AS within_5000_ms, count(*) FILTER (WHERE duration_ns <= 10000000000) AS within_10000_ms, count(*) FILTER (WHERE duration_ns <= 20000000000) AS within_20000_ms, count(*) FILTER (WHERE duration_ns <= 25000000000) AS within_25000_ms, count(*) FILTER (WHERE duration_ns <= 30000000000) AS within_30000_ms, count(*) FILTER (WHERE duration_ns <= 50000000000) AS within_50000_ms FROM day_spans WHERE entry_kind OR (NOT day_has_entry AND is_root AND NOT is_run) GROUP BY service_name, environment, operation_name, day_no ORDER BY service_name, environment, operation_name, day_no;
+
+-- tumult-lake/src/sql/slo_suggest.rs:span_traffic(DAY, Some("demo-app"), &demo)
+WITH service_spans AS (SELECT service_name, target_environment AS environment, ts_ns // 86400000000000 AS day_no, span_kind IN ('Server', 'Consumer') AS entry_kind, coalesce(parent_span_id, '') = '' AS is_root, experiment_id IS NOT NULL AS is_run, coalesce(map_extract_value(span_attrs, 'http.route'), span_name) AS operation_name, status_code, duration_ns, TRY_CAST(coalesce(map_extract_value(span_attrs, 'http.response.status_code'), map_extract_value(span_attrs, 'http.status_code')) AS INTEGER) AS http_status FROM spans WHERE service_name <> '' AND ts_ns >= CAST($1 AS BIGINT) AND ts_ns < CAST($2 AS BIGINT) AND service_name IN ($3) AND target_environment IN ($4)), day_spans AS (SELECT *, bool_or(entry_kind) OVER (PARTITION BY service_name, environment, day_no) AS day_has_entry FROM service_spans) SELECT service_name, environment, operation_name, day_no, count(*) AS valid_events, count(*) FILTER (WHERE status_code <> 'Error' AND (http_status IS NULL OR http_status < 500)) AS available_events, count(http_status) AS with_http_status, count(*) FILTER (WHERE duration_ns <= 100000000) AS within_100_ms, count(*) FILTER (WHERE duration_ns <= 200000000) AS within_200_ms, count(*) FILTER (WHERE duration_ns <= 250000000) AS within_250_ms, count(*) FILTER (WHERE duration_ns <= 300000000) AS within_300_ms, count(*) FILTER (WHERE duration_ns <= 500000000) AS within_500_ms, count(*) FILTER (WHERE duration_ns <= 1000000000) AS within_1000_ms, count(*) FILTER (WHERE duration_ns <= 2000000000) AS within_2000_ms, count(*) FILTER (WHERE duration_ns <= 2500000000) AS within_2500_ms, count(*) FILTER (WHERE duration_ns <= 3000000000) AS within_3000_ms, count(*) FILTER (WHERE duration_ns <= 5000000000) AS within_5000_ms, count(*) FILTER (WHERE duration_ns <= 10000000000) AS within_10000_ms, count(*) FILTER (WHERE duration_ns <= 20000000000) AS within_20000_ms, count(*) FILTER (WHERE duration_ns <= 25000000000) AS within_25000_ms, count(*) FILTER (WHERE duration_ns <= 30000000000) AS within_30000_ms, count(*) FILTER (WHERE duration_ns <= 50000000000) AS within_50000_ms FROM day_spans WHERE entry_kind OR (NOT day_has_entry AND is_root AND NOT is_run) GROUP BY service_name, environment, operation_name, day_no ORDER BY service_name, environment, operation_name, day_no;
+
+-- tumult-lake/src/sql/slo_suggest.rs:histogram_points("http.server.request.duration", DAY, None, &[])
+SELECT map_extract_value(metric_histograms.resource_attrs, 'service.name') AS service_name, COALESCE(map_extract_value(metric_histograms.attrs, $4), map_extract_value(metric_histograms.resource_attrs, $4), map_extract_value(metric_histograms.resource_attrs, $5), map_extract_value(metric_histograms.resource_attrs, $6)) AS environment, map_extract_value(metric_histograms.attrs, 'http.route') AS operation_name, ts_ns // 86400000000000 AS day_no, TRY_CAST(coalesce(map_extract_value(metric_histograms.attrs, 'http.response.status_code'), map_extract_value(metric_histograms.attrs, 'http.status_code')) AS INTEGER) AS http_status, count, bucket_counts, explicit_bounds FROM metric_histograms WHERE metric_name = $1 AND ts_ns >= CAST($2 AS BIGINT) AND ts_ns < CAST($3 AS BIGINT) AND coalesce(map_extract_value(metric_histograms.resource_attrs, 'service.name'), '') <> '' AND map_extract_value(metric_histograms.attrs, 'http.route') IS NOT NULL ORDER BY ts_ns;
+
+-- tumult-lake/src/sql/slo_suggest.rs:histogram_points("http.server.request.duration", DAY, Some("demo-app"), &demo)
+SELECT map_extract_value(metric_histograms.resource_attrs, 'service.name') AS service_name, COALESCE(map_extract_value(metric_histograms.attrs, $4), map_extract_value(metric_histograms.resource_attrs, $4), map_extract_value(metric_histograms.resource_attrs, $5), map_extract_value(metric_histograms.resource_attrs, $6)) AS environment, map_extract_value(metric_histograms.attrs, 'http.route') AS operation_name, ts_ns // 86400000000000 AS day_no, TRY_CAST(coalesce(map_extract_value(metric_histograms.attrs, 'http.response.status_code'), map_extract_value(metric_histograms.attrs, 'http.status_code')) AS INTEGER) AS http_status, count, bucket_counts, explicit_bounds FROM metric_histograms WHERE metric_name = $1 AND ts_ns >= CAST($2 AS BIGINT) AND ts_ns < CAST($3 AS BIGINT) AND coalesce(map_extract_value(metric_histograms.resource_attrs, 'service.name'), '') <> '' AND map_extract_value(metric_histograms.attrs, 'http.route') IS NOT NULL AND map_extract_value(metric_histograms.resource_attrs, 'service.name') IN ($7) AND COALESCE(map_extract_value(metric_histograms.attrs, $8), map_extract_value(metric_histograms.resource_attrs, $8), map_extract_value(metric_histograms.resource_attrs, $9), map_extract_value(metric_histograms.resource_attrs, $10)) IN ($11) ORDER BY ts_ns;
 
 -- tumult-lake/src/sql/store.rs:SCHEMA_META_EXISTS
 SELECT count(*) > 0 FROM information_schema.tables WHERE table_name = 'schema_meta';
@@ -3821,6 +4479,9 @@ DELETE FROM probe_samples WHERE experiment_id = ?;
 -- tumult-lake/src/duckdb_store/ingest.rs:delete_run_sql(nfr_verdicts)
 DELETE FROM nfr_verdicts WHERE experiment_id = ?;
 
+-- tumult-lake/src/duckdb_store/ingest.rs:delete_run_sql(run_slo_impacts)
+DELETE FROM run_slo_impacts WHERE experiment_id = ?;
+
 -- tumult-lake/src/duckdb_store/ingest.rs:delete_run_sql(graph_edges)
 DELETE FROM graph_edges WHERE run_id = ?;
 
@@ -4241,11 +4902,47 @@ SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR
 -- tumult-lake/src/lake.rs:fingerprint_sql(house_params_history)
 SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'house_params_history') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM house_params_history t);
 
+-- tumult-lake/src/lake.rs:fingerprint_sql(slo_definitions)
+SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'slo_definitions') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM slo_definitions t);
+
+-- tumult-lake/src/lake.rs:fingerprint_sql(slo_daily)
+SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'slo_daily') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM slo_daily t);
+
+-- tumult-lake/src/lake.rs:fingerprint_sql(run_slo_impacts)
+SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'run_slo_impacts') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM run_slo_impacts t);
+
+-- tumult-lake/src/lake.rs:fingerprint_sql(incident_imports)
+SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'incident_imports') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM incident_imports t);
+
+-- tumult-lake/src/lake.rs:fingerprint_sql(incident_versions)
+SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'incident_versions') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM incident_versions t);
+
+-- tumult-lake/src/lake.rs:fingerprint_sql(incident_links)
+SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'incident_links') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM incident_links t);
+
+-- tumult-lake/src/lake.rs:fingerprint_sql(roi_imports)
+SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'roi_imports') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM roi_imports t);
+
+-- tumult-lake/src/lake.rs:fingerprint_sql(roi_functions)
+SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'roi_functions') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM roi_functions t);
+
+-- tumult-lake/src/lake.rs:fingerprint_sql(roi_providers)
+SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'roi_providers') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM roi_providers t);
+
+-- tumult-lake/src/lake.rs:fingerprint_sql(roi_service_links)
+SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'roi_service_links') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM roi_service_links t);
+
+-- tumult-lake/src/lake.rs:fingerprint_sql(roi_assessments)
+SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'roi_assessments') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM roi_assessments t);
+
 -- tumult-lake/src/lake.rs:fingerprint_sql(entity_versions)
 SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'entity_versions') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM entity_versions t);
 
 -- tumult-lake/src/lake.rs:fingerprint_sql(service_version_sightings)
 SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'service_version_sightings') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM service_version_sightings t);
+
+-- tumult-lake/src/lake.rs:fingerprint_sql(service_changes)
+SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'service_changes') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM service_changes t);
 
 -- tumult-lake/src/lake.rs:count_sql("runs")
 SELECT count(*) AS n FROM runs;

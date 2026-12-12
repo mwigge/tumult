@@ -21,7 +21,9 @@
     "test:live": "playwright test --config playwright.live.config.ts",
     "shots:ui-standard": "playwright test --config playwright.docs-shots.config.ts ui-standard",
     "shots:star-map": "playwright test --config playwright.docs-shots.config.ts star-map-data",
-    "shots:safe-lake": "playwright test --config playwright.docs-shots.config.ts safe-lake"
+    "shots:safe-lake": "playwright test --config playwright.docs-shots.config.ts safe-lake",
+    "shots:slos": "playwright test --config playwright.docs-shots.config.ts slos",
+    "shots:dora-exchange": "playwright test --config playwright.docs-shots.config.ts dora-exchange"
   },
   "dependencies": {
     "echarts": "6.1.0"

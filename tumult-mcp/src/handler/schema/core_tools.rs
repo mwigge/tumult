@@ -11,7 +11,7 @@ use super::{default_list_limit, default_store_path};
 /// unless `no_ingest` is set.
 #[macros::mcp_tool(
     name = "tumult_run_experiment",
-    description = "Execute a Tumult experiment. Persists the journal (journal_path, default journal.toon in the workspace root), auto-ingests it into the analytics store unless no_ingest is set, and returns the run as JSON (format=json, default) or the journal as TOON (format=toon). Refuses, before anything runs, a journal_path that already holds a journal: choose another journal_path, or set force to replace it.",
+    description = "Execute a Tumult experiment. Persists the journal (journal_path, default journal.toon in the workspace root), auto-ingests it into the analytics store unless no_ingest is set, and returns the run as JSON (format=json, default) or the journal as TOON (format=toon). Refuses, before anything runs, a journal_path that already holds a journal: choose another journal_path, or set force to replace it. An objective that names an SLO needs its SLO file in slo_paths.",
     destructive_hint = true,
     read_only_hint = false,
     idempotent_hint = false,
@@ -40,6 +40,10 @@ pub struct RunExperimentTool {
     /// Text content format: `json` (default) or `toon`.
     #[serde(default = "default_journal_format")]
     pub format: String,
+    /// SLO files in the workspace, as `--slo` of `tumult run`: an
+    /// objective that names an SLO by its id needs the file of that SLO,
+    /// and the journal says what the run cost it.
+    pub slo_paths: Option<Vec<String>>,
 }
 fn default_strategy() -> String {
     "on-deviation".into()

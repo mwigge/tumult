@@ -1,0 +1,19 @@
+{
+  "id": "api-worker-job-status-availability",
+  "name": "The status of a job answers",
+  "service": "api-worker",
+  "environment": "demo",
+  "function": "cif-0001",
+  "journey": "follow an order",
+  "sli": {
+    "kind": "availability",
+    "source": "spans",
+    "operations": ["/jobs/{id}"],
+    "good": {"http_status_below": 500}
+  },
+  "objective": {"target": 0.999, "window_days": 28},
+  "criticality": "minor",
+  "alerting": [
+    {"name": "ticket", "long": "3d", "short": "6h", "burn_rate": 1}
+  ]
+}

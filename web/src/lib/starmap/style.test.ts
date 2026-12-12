@@ -13,6 +13,8 @@ import {
     flagText,
     labelShown,
     labelText,
+    detailLabel,
+    detailText,
     livenessText,
     relCaption,
     relName,
@@ -65,6 +67,7 @@ function node(over: Partial<StarNode> = {}): StarNode {
         rollup: null,
         declared: false,
         liveness: null,
+        details: [],
         children: 0,
         members: null,
         ...over,
@@ -550,6 +553,27 @@ describe('tooltipHtml', () => {
         );
         expect(html).toContain('2 open');
         expect(html).toContain('1 suppressed');
+    });
+});
+
+describe('details', () => {
+    it('names a detail for its node: a service runs on hosts and is reached at addresses', () => {
+        expect(detailLabel('host_name', 'host')).toBe('host name');
+        expect(detailLabel('host_name', 'service')).toBe('runs on');
+        expect(detailLabel('endpoint', 'ext')).toBe('address');
+        expect(detailLabel('endpoint', 'service')).toBe('reached at');
+        expect(detailLabel('db_instance', 'ext')).toBe('database instance');
+        expect(detailLabel('entity_type', 'workload')).toBe('entity type');
+        expect(detailLabel('image', 'workload')).toBe('image');
+    });
+
+    it('writes the values on one line and says when there are more', () => {
+        expect(detailText({ key: 'ip', values: ['10.0.0.4', 'fd00::4'], more: false })).toBe(
+            '10.0.0.4, fd00::4',
+        );
+        expect(detailText({ key: 'ip', values: ['10.0.0.4'], more: true })).toBe(
+            '10.0.0.4, and more',
+        );
     });
 });
 

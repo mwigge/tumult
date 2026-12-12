@@ -66,6 +66,26 @@ fn the_checksum_of_each_step_is_pinned() {
                 28,
                 "3ce0fa29e14cc2b1908afb08520632ca8f48e146b27c48bb8e832ba55ee5cc39".to_string()
             ),
+            (
+                29,
+                "bf0214361ca94aa39a6ed67152c7cbc195700cb29df2f52ffb603fb2d5a20209".to_string()
+            ),
+            (
+                30,
+                "f035301dbe2f6f6c153683518c488cb28068b0fdcd46b9ef482e15ee72d344c4".to_string()
+            ),
+            (
+                31,
+                "96a5de0361958cde8b6b67aef2e08db64eb9828b132e911e2d908d62c524f90e".to_string()
+            ),
+            (
+                32,
+                "675c431826393bdfbda09488758c6a1aadf02d5730fe420eda5834e3148cf2a7".to_string()
+            ),
+            (
+                33,
+                "ddcff47091011067a1a5e1defb211e127a936a6479da245d8a0124c168d1f2c2".to_string()
+            ),
         ]
     );
 }
@@ -88,9 +108,9 @@ fn catalog(path: &Path) -> Vec<String> {
     lines.map(Result::unwrap).collect()
 }
 
-/// A lake that the build of step 27 made runs step 28 alone on its next
-/// open. The days it stored keep their values and read with no inputs,
-/// and its catalog is the catalog of a new lake.
+/// A lake that the build of step 27 made runs step 28 and the steps after
+/// it on its next open. The days it stored keep their values and read with
+/// no inputs, and its catalog is the catalog of a new lake.
 #[test]
 fn a_lake_at_v27_runs_step_28_and_its_stored_days_read_with_no_inputs() {
     // A day that the build of step 27 stored, in the columns it had.
@@ -106,8 +126,9 @@ fn a_lake_at_v27_runs_step_28_and_its_stored_days_read_with_no_inputs() {
     let old = dir.path().join("old.duckdb");
     {
         let conn = duckdb::Connection::open(&old).unwrap();
+        // The steps only: the views of this build read tables of later
+        // steps, and the open below makes every view again.
         super::run_steps(&conn, &STEPS[..2], None).unwrap();
-        super::refresh(&conn).unwrap();
         conn.execute_batch(v27_days).unwrap();
     }
     let fresh = dir.path().join("fresh.duckdb");
@@ -121,7 +142,7 @@ fn a_lake_at_v27_runs_step_28_and_its_stored_days_read_with_no_inputs() {
         .iter()
         .map(|row| row.step)
         .collect();
-    assert_eq!(applied, [26, 27, 28]);
+    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33]);
     let maturity = reader
         .maturity_daily_between("529900T8BM49AURSDO55", 0, 30_000)
         .unwrap();
@@ -132,6 +153,250 @@ fn a_lake_at_v27_runs_step_28_and_its_stored_days_read_with_no_inputs() {
     assert_eq!(status.len(), 1);
     assert_eq!(status[0].status, "existing");
     assert_eq!(status[0].inputs, crate::ScoreInputs::default());
+    drop(reader);
+    assert_eq!(catalog(&old), catalog(&fresh));
+}
+
+/// A lake that the build of step 28 made runs step 29 and the steps after
+/// it on its next open. The verdicts it stored keep their values and name
+/// no SLO, the SLO tables are there and empty, and its catalog is the
+/// catalog of a new lake.
+#[test]
+fn a_lake_at_v28_runs_step_29_and_its_stored_verdicts_name_no_slo() {
+    // A verdict that the build of step 28 stored, in the columns it had.
+    let v28_verdict = "
+        INSERT INTO nfr_verdicts (experiment_id, nfr_id, kind, metric, operator, threshold,
+            observed, state, margin, criticality, recovered, reason)
+        VALUES ('dr-1', 'rto', 'rto', 'recovery.mttr_s', 'lte', 900.0, 42.5, 'met', 857.5,
+            'blocking', TRUE, NULL);
+    ";
+    let dir = tempfile::TempDir::new().unwrap();
+    let old = dir.path().join("old.duckdb");
+    {
+        let conn = duckdb::Connection::open(&old).unwrap();
+        // The steps only: the views of this build read tables of later
+        // steps, and the open below makes every view again.
+        super::run_steps(&conn, &STEPS[..3], None).unwrap();
+        conn.execute_batch(v28_verdict).unwrap();
+    }
+    let fresh = dir.path().join("fresh.duckdb");
+    crate::Store::open(&fresh).unwrap();
+
+    let store = crate::Store::open(&old).unwrap();
+
+    let reader = store.read_only().unwrap();
+    let applied: Vec<i64> = super::applied(&reader.conn)
+        .unwrap()
+        .iter()
+        .map(|row| row.step)
+        .collect();
+    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33]);
+    let verdicts = reader
+        .query_json_rows("SELECT nfr_id, observed, state, slo_id FROM nfr_verdicts")
+        .unwrap();
+    assert_eq!(
+        verdicts,
+        [serde_json::json!({
+            "nfr_id": "rto",
+            "observed": 42.5,
+            "state": "met",
+            "slo_id": null
+        })]
+    );
+    for table in ["slo_definitions", "slo_daily", "run_slo_impacts"] {
+        let count = reader
+            .query_json_rows(&format!("SELECT count(*) AS n FROM {table}"))
+            .unwrap();
+        assert_eq!(count[0]["n"], 0, "{table}");
+    }
+    drop(reader);
+    assert_eq!(catalog(&old), catalog(&fresh));
+}
+
+/// A lake that the build of step 29 made runs step 30 and the steps after
+/// it on its next open. It keeps its rows, has no incident yet, and its
+/// catalog is the catalog of a new lake, the view `incident_latest`
+/// included.
+#[test]
+fn a_lake_at_v29_runs_step_30_and_keeps_its_rows_with_no_incident() {
+    let v29_rows = "
+        INSERT INTO ict_register_history (version, content_hash, register_json,
+            recorded_at_ns)
+        VALUES (1, 'abc', '{}', 1);
+    ";
+    let dir = tempfile::TempDir::new().unwrap();
+    let old = dir.path().join("old.duckdb");
+    {
+        let conn = duckdb::Connection::open(&old).unwrap();
+        super::run_steps(&conn, &STEPS[..4], None).unwrap();
+        conn.execute_batch(v29_rows).unwrap();
+    }
+    let fresh = dir.path().join("fresh.duckdb");
+    crate::Store::open(&fresh).unwrap();
+
+    let store = crate::Store::open(&old).unwrap();
+
+    let reader = store.read_only().unwrap();
+    let applied: Vec<i64> = super::applied(&reader.conn)
+        .unwrap()
+        .iter()
+        .map(|row| row.step)
+        .collect();
+    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33]);
+    assert_eq!(reader.ict_register_version().unwrap(), Some(1));
+    let lei = "529900T8BM49AURSDO55";
+    assert!(reader.incident_imports(lei).unwrap().is_empty());
+    assert!(reader.latest_incidents(lei).unwrap().is_empty());
+    drop(reader);
+    assert_eq!(catalog(&old), catalog(&fresh));
+    assert!(catalog(&fresh)
+        .iter()
+        .any(|line| line.starts_with("incident_latest ")));
+}
+
+/// A lake that the build of the step before made runs the step of the
+/// recorded service changes and the steps after it on its next open. Its
+/// catalog is then the catalog of a new lake, and it keeps a recorded
+/// change.
+#[test]
+fn a_lake_of_the_build_before_runs_the_service_changes_step_and_matches_a_new_lake() {
+    let at = STEPS
+        .iter()
+        .position(|step| step.name == "service changes")
+        .unwrap();
+    let before = &STEPS[..at];
+    let dir = tempfile::TempDir::new().unwrap();
+    let old = dir.path().join("old.duckdb");
+    {
+        let conn = duckdb::Connection::open(&old).unwrap();
+        super::run_steps(&conn, before, None).unwrap();
+        super::refresh(&conn).unwrap();
+    }
+    let fresh = dir.path().join("fresh.duckdb");
+    crate::Store::open(&fresh).unwrap();
+    let change = crate::ServiceChange {
+        id: "c-1".into(),
+        service: "payments-api".into(),
+        environment: Some("prod".into()),
+        version: "1.5.0".into(),
+        previous_version: Some("1.4.2".into()),
+        changed_at_ns: 1_795_000_000_000_000_000,
+        source: crate::ChangeSource::Ci,
+        reference: Some("abc123".into()),
+        substantive: None,
+        recorded_by: "ci-bot".into(),
+        recorded_at_ns: 1_795_000_005_000_000_000,
+    };
+
+    let store = crate::Store::open(&old).unwrap();
+    store
+        .writer()
+        .unwrap()
+        .record_service_change(&change)
+        .unwrap();
+
+    let reader = store.read_only().unwrap();
+    let applied: Vec<i64> = super::applied(&reader.conn)
+        .unwrap()
+        .iter()
+        .map(|row| row.step)
+        .collect();
+    let every_step: Vec<i64> = STEPS.iter().map(|step| step.number).collect();
+    assert_eq!(applied, every_step);
+    let stored = reader
+        .service_changes(&crate::ChangeFilter::default(), 10)
+        .unwrap();
+    assert_eq!(stored, [change]);
+    drop(reader);
+    assert_eq!(catalog(&old), catalog(&fresh));
+}
+
+/// A lake that the build of step 31 made runs step 32 alone on its next
+/// open. It keeps its incidents, has no import of a register of
+/// information yet, and its catalog is the catalog of a new lake.
+#[test]
+fn a_lake_at_v31_runs_step_32_and_keeps_its_incidents_with_no_roi_import() {
+    let v31_rows = "
+        INSERT INTO incident_imports (import_id, lei, source_format, file_sha256,
+            period_from, period_to, imported_by, imported_at_ns, incident_count)
+        VALUES ('imp-1', '529900T8BM49AURSDO55', 'tumult-v1', 'abc', DATE '2026-01-01',
+            DATE '2026-12-31', 'ops', 1, 0);
+    ";
+    let dir = tempfile::TempDir::new().unwrap();
+    let old = dir.path().join("old.duckdb");
+    {
+        let conn = duckdb::Connection::open(&old).unwrap();
+        super::run_steps(&conn, &STEPS[..6], None).unwrap();
+        conn.execute_batch(v31_rows).unwrap();
+    }
+    let fresh = dir.path().join("fresh.duckdb");
+    crate::Store::open(&fresh).unwrap();
+
+    let store = crate::Store::open(&old).unwrap();
+
+    let reader = store.read_only().unwrap();
+    let applied: Vec<i64> = super::applied(&reader.conn)
+        .unwrap()
+        .iter()
+        .map(|row| row.step)
+        .collect();
+    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33]);
+    let lei = "529900T8BM49AURSDO55";
+    assert_eq!(reader.incident_imports(lei).unwrap().len(), 1);
+    assert!(reader.roi_imports(None).unwrap().is_empty());
+    drop(reader);
+    assert_eq!(catalog(&old), catalog(&fresh));
+    for table in [
+        "roi_imports",
+        "roi_functions",
+        "roi_providers",
+        "roi_service_links",
+        "roi_assessments",
+    ] {
+        assert!(
+            catalog(&fresh)
+                .iter()
+                .any(|line| line.starts_with(&format!("{table} "))),
+            "{table}"
+        );
+    }
+}
+
+/// A lake that the build of step 32 made runs step 33 alone on its next
+/// open. The reports it kept read as given, as they did, and its catalog
+/// is the catalog of a new lake.
+#[test]
+fn a_lake_at_v32_runs_step_33_and_its_kept_reports_read_as_given() {
+    let v32_rows = "
+        INSERT INTO incident_versions (lei, incident_ref, authority_ref, stage,
+            submitted_at_ns, content_sha256, fields_json, records_json, source,
+            import_id, recorded_at_ns)
+        VALUES ('529900T8BM49AURSDO55', 'INC-1', NULL, 'initial', 1, 'abc',
+            '{\"1.1\": \"initial_notification\", \"2.1\": \"INC-1\"}', '[]', 'dora-its',
+            'imp-1', 1);
+    ";
+    let dir = tempfile::TempDir::new().unwrap();
+    let old = dir.path().join("old.duckdb");
+    {
+        let conn = duckdb::Connection::open(&old).unwrap();
+        super::run_steps(&conn, &STEPS[..7], None).unwrap();
+        conn.execute_batch(v32_rows).unwrap();
+    }
+    let fresh = dir.path().join("fresh.duckdb");
+    crate::Store::open(&fresh).unwrap();
+
+    let store = crate::Store::open(&old).unwrap();
+
+    let reader = store.read_only().unwrap();
+    let applied: Vec<i64> = super::applied(&reader.conn)
+        .unwrap()
+        .iter()
+        .map(|row| row.step)
+        .collect();
+    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33]);
+    let versions = reader.incident_versions("529900T8BM49AURSDO55").unwrap();
+    assert_eq!(versions.len(), 1);
+    assert!(versions[0].report.time_given);
     drop(reader);
     assert_eq!(catalog(&old), catalog(&fresh));
 }

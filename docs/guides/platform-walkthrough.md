@@ -13,7 +13,7 @@ run an experiment safely, and daily work. The pictures show the demo data.
 
 Start [the whole platform](../get-started/other-ways-to-run.md#the-whole-platform-in-the-web-ui)
 and sign in as `admin`. The demo runs eight experiments for real, adds three
-manual records and runs one GameDay. It also makes a second user, `bob`, who
+manual records, runs one GameDay and defines three SLOs. It also makes a second user, `bob`, who
 may approve runs. You cannot approve your own run, so sign in as `bob`
 (password `demo-bob-permanent-pw`, local demo only) to approve one that
 `admin` started.

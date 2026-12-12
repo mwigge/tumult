@@ -1,12 +1,15 @@
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use tokio_util::sync::CancellationToken;
 use tumult_core::runner::RunConfig;
+use tumult_core::slo::SloDefinition;
 use tumult_core::types::{Experiment, ExperimentStatus, Journal};
 use tumult_lake::{approval_pin, rollback_status, run_state, CanonicalPin, Store, StoreError};
 
 use super::queue::build_controls;
 use super::recovery_plan::{preparation_error, RecoveryPlan};
+use super::slos::slos_for_run;
 use super::{exec_write, now_ns, read_run_state, store_write, ExecutorFactory, Shared, WorkItem};
 use crate::{IngestError, IngestWriter};
 
@@ -137,6 +140,16 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
         return;
     }
 
+    // Before the durable start: a run that names an SLO the lake does not
+    // keep in use fails here, with nothing to roll back.
+    let slos = match slos_named(&shared.db_path, &experiment) {
+        Ok(slos) => slos,
+        Err(error) => {
+            record_failure(ingest, &run_id, &error).await;
+            return;
+        }
+    };
+
     let plan_json = match serde_json::to_string(&plan) {
         Ok(json) => json,
         Err(error) => {
@@ -171,6 +184,7 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
         version_resolver: Some(std::sync::Arc::new(tumult_lake::StoredVersions::at(
             &shared.db_path,
         ))),
+        slos,
         ..RunConfig::default()
     };
     let run_experiment = {
@@ -204,6 +218,23 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
     .await;
 }
 
+/// The SLOs a daemon run of `experiment` is given, from the lake at
+/// `db_path` ([`slos_for_run`]). The lake is opened only when an objective
+/// names an SLO.
+fn slos_named(db_path: &Path, experiment: &Experiment) -> Result<Vec<SloDefinition>, String> {
+    if experiment
+        .nfr
+        .iter()
+        .all(|objective| objective.slo.is_none())
+    {
+        return Ok(Vec::new());
+    }
+    let reader = Store::at(db_path)
+        .read_only()
+        .map_err(|e| format!("read the SLOs: {e}"))?;
+    slos_for_run(&reader, experiment).map_err(|e| e.to_string())
+}
+
 /// The check of a stored definition with the template values `vars`, as
 /// `tumult run` makes it before its first step. It reads the definition as
 /// stored, before any value is resolved, so its error quotes no credential.
@@ -215,6 +246,14 @@ pub(super) fn check_stored(
     let definition = tumult_core::engine::parse_experiment(definition_toon)
         .map_err(|_| preparation_error("parse"))?;
     (shared.check)(&definition, vars)
+}
+
+/// The check of the SLOs the objectives of a stored definition name, as a
+/// run of it makes it when it starts.
+pub(super) fn check_stored_slos(shared: &Shared, definition_toon: &str) -> Result<(), String> {
+    let definition = tumult_core::engine::parse_experiment(definition_toon)
+        .map_err(|_| preparation_error("parse"))?;
+    slos_named(&shared.db_path, &definition).map(|_| ())
 }
 
 /// Validate the approved immutable request before claiming its execution slot.

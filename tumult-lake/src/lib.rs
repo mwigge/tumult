@@ -60,6 +60,8 @@ pub mod bind;
 #[cfg(feature = "duckdb")]
 pub mod calls;
 #[cfg(feature = "duckdb")]
+mod changes;
+#[cfg(feature = "duckdb")]
 mod dr;
 #[cfg(feature = "duckdb")]
 pub mod duckdb_store;
@@ -74,6 +76,8 @@ mod file_integrity;
 mod forecast;
 #[cfg(feature = "duckdb")]
 mod ict;
+#[cfg(feature = "duckdb")]
+mod incidents;
 #[cfg(feature = "duckdb")]
 mod instance;
 #[cfg(feature = "duckdb")]
@@ -94,6 +98,8 @@ mod reader;
 #[cfg(feature = "duckdb")]
 mod risk;
 #[cfg(feature = "duckdb")]
+mod roi;
+#[cfg(feature = "duckdb")]
 mod rows;
 #[cfg(feature = "duckdb")]
 mod runs;
@@ -104,6 +110,12 @@ mod schema;
 pub mod scope;
 #[cfg(feature = "duckdb")]
 mod sightings;
+#[cfg(feature = "duckdb")]
+mod slo;
+#[cfg(feature = "duckdb")]
+mod slo_daily;
+#[cfg(feature = "duckdb")]
+mod slo_suggest;
 #[cfg(feature = "duckdb")]
 mod sql;
 #[cfg(feature = "duckdb")]
@@ -123,6 +135,8 @@ pub use approvals::{approval_pin, ApprovalDecision, ApprovalRequest, CanonicalPi
 #[cfg(feature = "duckdb")]
 pub use auth::{SessionRow, TokenRow, UserRow};
 pub use backend::{AnalyticsBackend, StoreStats};
+#[cfg(feature = "duckdb")]
+pub use changes::{ChangeFilter, ChangeSource, ServiceChange};
 #[cfg(feature = "duckdb")]
 pub use dr::{DrScope, DrTestFilter, DrTestPosition, DEFAULT_DR_EXERCISE_TYPES};
 #[cfg(feature = "duckdb")]
@@ -145,6 +159,11 @@ pub use ict::{
     IctRegister, MaturityDailyRow, PlannedTest, RequirementStatusRow, ScoreInputs,
 };
 #[cfg(feature = "duckdb")]
+pub use incidents::{
+    ImportedIncident, IncidentImport, IncidentLink, IncidentOutcome, IncidentVersion,
+    LatestIncident, LinkChange, StoredImport,
+};
+#[cfg(feature = "duckdb")]
 pub use lake_lock::{lock_path, LakeInUse, LakeLock, LockError};
 #[cfg(feature = "duckdb")]
 pub use manual::{
@@ -165,6 +184,11 @@ pub use reader::Reader;
 #[cfg(feature = "duckdb")]
 pub use risk::RiskSuppressionRow;
 #[cfg(feature = "duckdb")]
+pub use roi::{
+    RoiAssessment, RoiCounts, RoiFunction, RoiImport, RoiImportOutcome, RoiPackage, RoiProvider,
+    RoiServiceLink, StoredRoiImport,
+};
+#[cfg(feature = "duckdb")]
 pub use rows::{
     ExperimentRun, ImportBatch, LogRow, MetricGaugeRow, MetricHistogramRow, MetricSumRow, SpanRow,
 };
@@ -181,7 +205,11 @@ pub use schema::{
     RUN_COMPLETIONS, RUN_TELEMETRY_SQL,
 };
 #[cfg(feature = "duckdb")]
-pub use sightings::{StoredVersions, VersionSighting, REDEPLOY_GAP};
+pub use sightings::{StoredVersions, VersionSighting, CLOCK_SKEW, EARLIEST_SIGHT_NS, REDEPLOY_GAP};
+#[cfg(feature = "duckdb")]
+pub use slo::{Approval, SloSaved, SloStatus, StoredSlo};
+#[cfg(feature = "duckdb")]
+pub use slo_daily::{last_complete_day, SloDay, SloDayKey, DAY_SETTLE};
 #[cfg(feature = "duckdb")]
 pub(crate) use store::{query_json_rows_bound, with_tx};
 #[cfg(feature = "duckdb")]

@@ -233,7 +233,9 @@ pub async fn auth_middleware(
             // must not export all evidence, configure global event sinks, or
             // grant themselves broader scopes through user/token administration.
             // Nor may they replace the org file, whose units and functions
-            // belong to every environment.
+            // belong to every environment, or export its register of
+            // information, by either of its routes, or read the incidents of
+            // a legal entity, which belong to no one environment either.
             let global_resource = [
                 "/report",
                 "/api/users",
@@ -242,7 +244,10 @@ pub async fn auth_middleware(
                 "/api/lake",
                 "/api/import/journal",
                 "/api/org",
+                "/api/roi",
+                "/api/dora/export/roi",
                 "/api/topology/suggest",
+                "/api/incidents",
             ]
             .iter()
             .any(|prefix| path == *prefix || path.starts_with(&format!("{prefix}/")));

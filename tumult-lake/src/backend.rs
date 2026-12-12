@@ -189,6 +189,7 @@ mod tests {
             regulatory: None,
             halt: None,
             blast_radius: None,
+            slo_impacts: vec![],
         };
 
         assert!(backend.ingest_journal(&journal).unwrap());
@@ -238,6 +239,7 @@ mod tests {
             regulatory: None,
             halt: None,
             blast_radius: None,
+            slo_impacts: vec![],
         };
         // First pass: all three are new. Second pass: all duplicates.
         let batch = [journal("bj-1"), journal("bj-2"), journal("bj-3")];

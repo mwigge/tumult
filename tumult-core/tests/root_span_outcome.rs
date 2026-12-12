@@ -461,6 +461,7 @@ fn the_rto_facts_come_from_the_verdict_on_the_rto_target_and_not_from_another_rt
             window_s: None,
             criticality: NfrCriticality::Major,
             description: None,
+            slo: None,
         }],
         ..with_rto("never back", 30.0)
     };
@@ -514,6 +515,7 @@ fn with_rpo(title: &str, rpo_target_s: f64) -> Experiment {
             window_s: None,
             criticality: NfrCriticality::Blocking,
             description: None,
+            slo: None,
         }],
         ..one_action(title)
     }
@@ -635,6 +637,7 @@ fn a_game_day_whose_load_did_not_start_says_why_on_its_span_and_runs_nothing() {
             compliance_maps: vec![],
         }],
         scoring: ScoringConfig::default(),
+        plan: None,
     };
     let executor: Arc<dyn ActivityExecutor> = Arc::new(Target::answers("ok", "ok"));
 

@@ -1,0 +1,36 @@
+{
+  "format": "tumult.incidents/v1",
+  "lei": "529900T8BM49AURSDO55",
+  "period": {
+    "from": "2026-05-12",
+    "to": "2026-05-12"
+  },
+  "incidents": [
+    {
+      "reports": [
+        {
+          "submitted_by": "2026-05-12T23:59:59Z",
+          "its": {
+            "1.1": "major_incident_reclassified_as_non-major",
+            "1.2": "Exempelbanken AB",
+            "1.3a": "529900T8BM49AURSDO55",
+            "1.4": [
+              "credit_institution"
+            ],
+            "1.15": "SEK",
+            "2.1": "INC-2026-077",
+            "2.2": "2026-05-11T22:40:00Z",
+            "2.3": "2026-05-11T23:30:00Z",
+            "2.4": "Logins to the mobile bank were slow.",
+            "2.5": [
+              "clients_financial_counterparts_and_transactions_affected"
+            ],
+            "2.7": "clients",
+            "2.9": false,
+            "2.10": "Fewer than one per cent of clients were affected, below every threshold."
+          }
+        }
+      ]
+    }
+  ]
+}
