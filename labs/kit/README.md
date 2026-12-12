@@ -6,15 +6,42 @@ performance and resilience labs build on it.
 | Module | What it holds |
 |---|---|
 | `labkit.access` | The local access guard and the open health check |
-| `labkit.sessions` | One memory-only session per browser |
-| `labkit.runs` | The run lifecycle on disk, and Tumult in its own process group |
+| `labkit.sessions` | One memory-only session per browser and lab |
+| `labkit.runs` | The run lifecycle on disk, Tumult in its own process group, and the run slot |
 | `labkit.run_api` | The status, lesson and run routes |
 | `labkit.manifest` | The lesson manifest, read and checked at start |
 | `labkit.journal` | Lesson checks judged on the facts of the run journal |
 | `labkit.journal_reader` | The journal reader that `scripts/check-proof-journals.py` also uses |
 | `labkit.tutor` | The tutor hook; each lab brings its prompt and context |
-| `labkit.shell` | The web shell assets at `/kit` |
+| `labkit.shell` | The web shell assets at `/kit`, and the one app that hosts every lab |
 | `labkit.testing` | Test helpers for a lab's compose file |
+
+## The labs shell
+
+The demo stack runs every lab in one app on <http://localhost:8088/>.
+`create_shell` makes it: the home page at `/` lists the labs, and each lab
+answers under its own path, such as `/chaos/`.
+
+```python
+from labkit.shell import Lab, create_shell
+
+shell = create_shell(
+    [Lab("chaos", "Chaos lab", "Turn on one fault and watch what changes.", make_chaos_app)]
+)
+```
+
+`make_chaos_app(slot)` builds the app of the lab with the `RunSlot` of the
+shell. Every lab gets the same slot, so one experiment runs at a time
+across the shell. While the chaos lab runs, another lab answers a start
+with 409 and `The chaos lab is running an experiment. Wait until it ends,
+or stop it there.` A lab alone has a slot of its own.
+
+A lab page names its assets and its API relative to the page:
+`kit/shell.css`, `./kit/shell.js` and `api/...`, never `/kit` or `/api`.
+Then the same page works alone at `/` and in the shell at `/chaos/`. The
+session cookie of a lab has the path of the lab, so two labs never share
+a session. A path without its last slash, such as `/chaos`, moves to
+`/chaos/`.
 
 ## Lesson manifest
 

@@ -1,7 +1,8 @@
-// The lab checks run ESLint from chaos-lab; this config covers the kit shell.
+// The lab checks run ESLint from chaos-lab; this config covers the kit shell
+// and the home page of the labs shell.
 export default [
   {
-    files: ["labkit/web/shell.js"],
+    files: ["labkit/web/*.js"],
     languageOptions: {
       ecmaVersion: "latest",
       sourceType: "module",

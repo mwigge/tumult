@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#132c32" />
+    <title>Tumult learn labs</title>
+    <link rel="stylesheet" href="kit/shell.css" />
+    <script src="kit/home.js" type="module"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to the labs</a>
+    <header class="app-header">
+      <a class="brand" href="./" aria-label="Tumult learn labs home"
+        ><span class="brand-mark" aria-hidden="true">↯</span
+        ><span>TUMULT <span class="brand-light">LEARN LABS</span></span></a
+      >
+      <div class="header-actions">
+        <span class="local-badge">LOCAL SANDBOX</span>
+      </div>
+    </header>
+    <main id="main">
+      <section class="intro" aria-labelledby="page-title">
+        <div>
+          <p class="eyebrow">LEARN BY RUNNING REAL EXPERIMENTS</p>
+          <h1 id="page-title">Pick a lab to start.</h1>
+          <p class="intro-copy">
+            Each lab runs the real Tumult engine against a small target of this
+            stack. One experiment runs at a time, in any lab.
+          </p>
+        </div>
+      </section>
+      <div id="notice" class="notice" role="alert" hidden></div>
+      <p id="running" class="scope-note" aria-live="polite" hidden></p>
+      <section aria-labelledby="labs-title">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">01 / CHOOSE A LAB</p>
+            <h2 id="labs-title">The labs</h2>
+          </div>
+        </div>
+        <div id="labs" class="scenario-list">
+          <p class="muted">Loading the labs…</p>
+        </div>
+      </section>
+    </main>
+    <footer>
+      Tumult learn labs<span>·</span>Stop the stack with make demo-stop
+    </footer>
+  </body>
+</html>

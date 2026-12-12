@@ -1,6 +1,8 @@
 // Shared lab shell: request and render helpers and the tutor controls.
-// A lab page imports this module from /kit/shell.js. The tutor controls
-// expect the settings dialog and the tutor form of the lab page.
+// A lab page imports this module from kit/shell.js, relative to the page.
+// The tutor controls expect the settings dialog and the tutor form of the
+// lab page. `api` asks the API next to the page, at `api/` under its path,
+// so a lab works alone at `/` and under the path of the shell.
 
 export const $ = (id) => document.getElementById(id);
 
@@ -16,7 +18,7 @@ const terminalStates = new Set([
 ]);
 
 export async function api(path, options = {}) {
-  const response = await fetch(`/api${path}`, {
+  const response = await fetch(`api${path}`, {
     credentials: "same-origin",
     ...options,
     headers: { "Content-Type": "application/json", ...options.headers },

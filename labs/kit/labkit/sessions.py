@@ -74,11 +74,14 @@ class SessionStore:
         return current, new_sid
 
     def set_cookie(self, response: Response, sid: str, request: Request) -> None:
+        """Set the session cookie for the path of the lab: `/` alone, or the
+        path the shell gives the lab, so two labs never share a session."""
         response.set_cookie(
             self.cookie,
             sid,
             httponly=True,
             samesite="strict",
             max_age=self.ttl,
+            path=request.scope.get("root_path") or "/",
             secure=request.url.scheme == "https",
         )
