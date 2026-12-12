@@ -46,7 +46,9 @@ function renderLabs(shell) {
       ? start.map((lab) => labCard(lab, "Take the tour"))
       : [node("p", "This stack has no tour. Pick a lab below.", "muted")]),
   );
-  $("labs").replaceChildren(...others.map((lab) => labCard(lab, "Open the lab")));
+  $("labs").replaceChildren(
+    ...others.map((lab) => labCard(lab, "Open the lab")),
+  );
   $("kronika").replaceChildren(kronikaCard(shell.kronika));
 }
 

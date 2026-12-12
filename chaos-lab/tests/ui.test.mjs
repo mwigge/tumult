@@ -76,7 +76,8 @@ test("learner takes the tour from the labs shell and opens the run in Krönika",
       {
         id: "first-run",
         title: "Run your first experiment",
-        summary: "Ask Tumult what it can do, check one experiment, then run it.",
+        summary:
+          "Ask Tumult what it can do, check one experiment, then run it.",
         learn: ["Each run is saved in Krönika, the web UI of Tumult."],
         steps: ["tumult_discover", "tumult_validate", "tumult_run_experiment"],
         experiments: [
@@ -204,10 +205,10 @@ test("learner takes the tour from the labs shell and opens the run in Krönika",
     await page
       .getByRole("heading", { name: "Saved in Krönika", exact: true })
       .waitFor();
-    assert.deepEqual(
-      calls.find((c) => c.method === "POST").body,
-      { experiment: "postgres", armed: true },
-    );
+    assert.deepEqual(calls.find((c) => c.method === "POST").body, {
+      experiment: "postgres",
+      armed: true,
+    });
     assert.equal(
       await page
         .getByRole("link", { name: "Open the run in Krönika" })
@@ -416,7 +417,9 @@ async function learnerRunsALab(base) {
         "tour/",
       );
       assert.equal(
-        await page.getByRole("link", { name: /Open Krönika/ }).getAttribute("href"),
+        await page
+          .getByRole("link", { name: /Open Krönika/ })
+          .getAttribute("href"),
         "http://localhost:14318",
       );
       for (const width of [320, 390, 1440]) {
