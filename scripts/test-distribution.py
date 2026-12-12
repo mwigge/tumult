@@ -425,7 +425,8 @@ class DistributionTests(unittest.TestCase):
         log = root / "calls.log"
         log.write_text("")
         # /usr/local/bin is not on this PATH, so the installer never writes
-        # outside the mock home.
+        # outside the mock home. The umask is the usual one: a file that the
+        # installer makes without care is readable by everyone.
         result = subprocess.run(
             ["sh", str(ROOT / "install.sh")],
             cwd=root.parent if from_parent else root,
@@ -442,6 +443,7 @@ class DistributionTests(unittest.TestCase):
             capture_output=True,
             text=True,
             timeout=10,
+            umask=0o022,
         )
         result.home = home
         result.root = root
@@ -542,6 +544,13 @@ class DistributionTests(unittest.TestCase):
         self.assertRegex(hints, r"Password:  [0-9a-f]{32}\n")
         self.assertIn("Runs > New run", hints)
 
+    def test_installer_leaves_the_web_ui_credentials_for_their_owner_only(self):
+        result, _ = self.run_installer("", on_path=[".cargo/bin"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        env = result.root / ".env"
+        self.assertRegex(env.read_text(), r"KRONIKA_BOOTSTRAP_ADMIN_PASSWORD=\w{12}")
+        self.assertEqual(oct(env.stat().st_mode & 0o777), "0o600")
+
     def test_installer_skips_the_web_ui_when_asked(self):
         result, calls = self.run_installer(
             "", on_path=[".cargo/bin"], env={"TUMULT_SKIP_UI": "1"}
@@ -585,9 +594,14 @@ class DistributionTests(unittest.TestCase):
         self.assertNotIn("github.io", hints)
 
 
-def run_ui_up(env_text=None, port_holder="", args=()):
+def run_ui_up(env_text=None, port_holder="", args=(), env_mode=None, stale_tmp=False):
     """Run scripts/ui-up.sh in a copy of the repository with a docker that
-    only logs its calls. Returns the result, the .env text and the calls."""
+    only logs its calls. Returns the result, the .env text and the calls.
+
+    `env_mode` is the mode of the .env that `env_text` writes. `stale_tmp`
+    leaves an .env.tmp that everyone can read, as a run that stopped
+    halfway does. The result also carries the mode of .env at the end
+    (`env_mode`) and the mode of each file that mv moved (`moved`)."""
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         repo = root / "repo"
@@ -596,6 +610,11 @@ def run_ui_up(env_text=None, port_holder="", args=()):
         shutil.copy(ROOT / ".env.example", repo / ".env.example")
         if env_text is not None:
             (repo / ".env").write_text(env_text)
+        if env_mode is not None:
+            (repo / ".env").chmod(env_mode)
+        if stale_tmp:
+            (repo / ".env.tmp").write_text("KRONIKA_INGEST_TOKEN=\n")
+            (repo / ".env.tmp").chmod(0o644)
         stub = root / "bin"
         stub.mkdir()
         docker = stub / "docker"
@@ -605,8 +624,18 @@ def run_ui_up(env_text=None, port_holder="", args=()):
             'case "$1" in ps) [ -z "$STUB_PS" ] || echo "$STUB_PS" ;; esac\n'
         )
         docker.chmod(0o755)
+        # mv logs the mode of the file it moves, and then moves it.
+        mv = stub / "mv"
+        mv.write_text(
+            '#!/bin/sh\nls -l "$1" | cut -c1-10 >> "$STUB_MOVES"\nexec /bin/mv "$@"\n'
+        )
+        mv.chmod(0o755)
         log = root / "calls.log"
         log.write_text("")
+        moves = root / "moves.log"
+        moves.write_text("")
+        # The usual umask: a file that the script makes without care is
+        # readable by everyone.
         result = subprocess.run(
             ["sh", str(repo / "scripts/ui-up.sh"), *args],
             cwd=root,
@@ -614,12 +643,16 @@ def run_ui_up(env_text=None, port_holder="", args=()):
                 **os.environ,
                 "PATH": f"{stub}:{os.environ['PATH']}",
                 "STUB_LOG": str(log),
+                "STUB_MOVES": str(moves),
                 "STUB_PS": port_holder,
             },
             capture_output=True,
             text=True,
             timeout=10,
+            umask=0o022,
         )
+        result.env_mode = (repo / ".env").stat().st_mode & 0o777
+        result.moved = moves.read_text().split()
         return result, (repo / ".env").read_text(), log.read_text()
 
 
@@ -685,6 +718,45 @@ class WebUiLauncherTests(unittest.TestCase):
         self.assertTrue(env.startswith(mine))
         self.assertIn("Password:  my-own-password", result.stdout)
         self.assertRegex(env_value(env, "KRONIKA_BOOTSTRAP_TOKEN"), r"^kro_.{20,}$")
+
+    def test_a_new_env_file_is_for_its_owner_only(self):
+        # It holds the password of admin and the tokens. Each rewrite moves
+        # a file that only the owner can read, so they are never open.
+        result, _, _ = run_ui_up()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(oct(result.env_mode), "0o600")
+        self.assertEqual(result.moved, ["-rw-------"] * 3)
+
+    def test_a_rewritten_env_file_is_for_its_owner_only(self):
+        # A copy of .env.example made by hand has the usual mode.
+        example = (ROOT / ".env.example").read_text()
+        result, env, _ = run_ui_up(example, env_mode=0o644)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertRegex(env_value(env, "KRONIKA_INGEST_TOKEN"), r"^kro_.{20,}$")
+        self.assertEqual(oct(result.env_mode), "0o600")
+
+    def test_an_env_file_for_its_owner_only_stays_so_when_rewritten(self):
+        mine = (
+            "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD=my-own-password\n"
+            "KRONIKA_INGEST_TOKEN=\n"
+        )
+        result, env, _ = run_ui_up(mine, env_mode=0o600)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertRegex(env_value(env, "KRONIKA_INGEST_TOKEN"), r"^kro_.{20,}$")
+        self.assertEqual(oct(result.env_mode), "0o600")
+
+    def test_an_open_tmp_file_of_a_stopped_run_does_not_open_the_env_file(self):
+        # One empty value, so one rewrite: it reuses the open .env.tmp.
+        mine = (
+            "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD=my-own-password\n"
+            "KRONIKA_BOOTSTRAP_TOKEN=kro_my_own_token_0123456789\n"
+            "KRONIKA_INGEST_TOKEN=\n"
+        )
+        result, env, _ = run_ui_up(mine, env_mode=0o600, stale_tmp=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.moved, ["-rw-r--r--"])
+        self.assertRegex(env_value(env, "KRONIKA_INGEST_TOKEN"), r"^kro_.{20,}$")
+        self.assertEqual(oct(result.env_mode), "0o600")
 
     def test_make_ui_runs_the_launcher(self):
         makefile = (ROOT / "Makefile").read_text()
