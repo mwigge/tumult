@@ -1,24 +1,35 @@
-"""The data shape of the shop: its settings and its five builds."""
+"""The data shape of the shop: its settings and its six builds."""
 
 import pytest
 
 from shop import BUILDS, LEAK_CAP_MS, Settings
 
 
-def test_the_shop_has_exactly_the_five_builds_of_the_lab():
-    assert sorted(BUILDS) == ["1.0.0", "1.1.0", "1.1.1", "1.2.0", "1.3.0"]
+def test_the_shop_has_exactly_the_six_builds_of_the_lab():
+    assert sorted(BUILDS) == ["1.0.0", "1.1.0", "1.1.1", "1.2.0", "1.3.0", "1.4.0"]
+
+
+def test_only_build_1_4_0_has_a_fallback():
+    assert [build.id for build in BUILDS.values() if build.fallback] == ["1.4.0"]
 
 
 @pytest.mark.parametrize(
     "build,service_ms",
-    [("1.0.0", 20), ("1.1.0", 26), ("1.1.1", 20), ("1.2.0", 15), ("1.3.0", 20)],
+    [
+        ("1.0.0", 20),
+        ("1.1.0", 26),
+        ("1.1.1", 20),
+        ("1.2.0", 15),
+        ("1.3.0", 20),
+        ("1.4.0", 20),
+    ],
 )
 def test_each_build_starts_at_its_own_service_time(build, service_ms):
     assert BUILDS[build].service_ms(1) == service_ms
 
 
 def test_flat_builds_keep_their_service_time_for_every_request():
-    for build in ("1.0.0", "1.1.0", "1.2.0"):
+    for build in ("1.0.0", "1.1.0", "1.2.0", "1.4.0"):
         times = {BUILDS[build].service_ms(number) for number in range(1, 10_001)}
         assert times == {BUILDS[build].base_ms}
 
