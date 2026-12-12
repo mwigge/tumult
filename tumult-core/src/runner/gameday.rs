@@ -330,7 +330,7 @@ pub fn run_gameday_with_wiring(
         .collect();
     let compliance = compute_compliance_coverage(&compliance_pairs);
 
-    let score = ResilienceScore::compute(pass_rate, recovery, load_impact, compliance);
+    let score = ResilienceScore::compute(pass_rate, recovery, Some(load_impact), compliance);
 
     let ended_at_ns = epoch_nanos_now();
     #[allow(clippy::cast_precision_loss)]

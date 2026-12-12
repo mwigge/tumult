@@ -356,8 +356,8 @@ pub fn gameday_analyze(gameday_path: &str) -> Result<String, ToolError> {
     .ok();
     writeln!(
         output,
-        "  Load impact: {:.2}",
-        journal.resilience_score.load_impact_tolerance
+        "  Load impact: {}",
+        journal.resilience_score.load_text()
     )
     .ok();
     writeln!(
