@@ -54,12 +54,21 @@ VALID = {
 }
 
 
-def write(folder: Path, manifest: object) -> Path:
+LAB_EXPERIMENT = """\
+title: lab step in load
+target:
+  system: shop
+  environment: lab
+method[0]:
+"""
+
+
+def write(folder: Path, manifest: object, experiment: str = LAB_EXPERIMENT) -> Path:
     """Write a manifest and the experiment files it names into `folder`."""
     experiments = folder / "experiments"
     experiments.mkdir(exist_ok=True)
     for name in ("step.toon", "baseline.toon"):
-        (experiments / name).write_text("title: lesson\n")
+        (experiments / name).write_text(experiment)
     path = folder / "lessons.json"
     path.write_text(json.dumps(manifest))
     return path
@@ -183,6 +192,63 @@ def test_a_broken_manifest_is_refused_naming_the_field(tmp_path, field, change):
     assert field in refused.value.fields
     assert f"- {field}: " in str(refused.value)
     assert str(path) in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    "experiment,reason",
+    [
+        (
+            LAB_EXPERIMENT.replace("environment: lab", "environment: demo"),
+            "must set target.environment to lab, not demo",
+        ),
+        (
+            LAB_EXPERIMENT.replace("  environment: lab\n", ""),
+            "must set target.environment to lab, not none",
+        ),
+        (
+            "title: lab step in load\nmethod[0]:\n",
+            "must set target.environment to lab, not none",
+        ),
+        (
+            LAB_EXPERIMENT.replace("title: lab step", "title: step"),
+            "its title must start with 'lab ', not 'step in load'",
+        ),
+        (
+            LAB_EXPERIMENT.replace("title: lab step in load", "title: laboratory"),
+            "its title must start with 'lab ', not 'laboratory'",
+        ),
+        (
+            LAB_EXPERIMENT.replace("title: lab step in load\n", ""),
+            "its title must start with 'lab ', not none",
+        ),
+        (
+            "title: lab step in load\ntarget: shop\n",
+            "must set target.environment to lab, not none",
+        ),
+        (
+            "title: lab step in load\ntarget\n",
+            "cannot be read as an experiment: line 2: not a key line: target",
+        ),
+    ],
+    ids=[
+        "demo-environment",
+        "no-environment",
+        "no-target",
+        "title-without-prefix",
+        "title-laboratory",
+        "no-title",
+        "target-is-text",
+        "unreadable",
+    ],
+)
+def test_a_lab_experiment_must_run_in_the_lab_environment_with_a_lab_title(
+    tmp_path, experiment, reason
+):
+    path = write(tmp_path, VALID, experiment)
+    with pytest.raises(ManifestError) as refused:
+        load_manifest(path)
+    assert refused.value.fields == ("lessons[0].experiment", "lessons[1].experiment")
+    assert reason in str(refused.value)
 
 
 def test_a_symlink_out_of_the_lab_folder_is_not_an_experiment(tmp_path):

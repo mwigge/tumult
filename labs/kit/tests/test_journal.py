@@ -81,7 +81,9 @@ MALFORMED_INPUT = "api-malformed-input.journal.toon"
 
 def lesson_with(folder: Path, checks: list[dict]) -> Lesson:
     """A lesson with these checks, read through the loader as a lab reads it."""
-    (folder / "run.toon").write_text("title: lesson\n")
+    (folder / "run.toon").write_text(
+        "title: lab lesson\ntarget:\n  system: shop\n  environment: lab\n"
+    )
     manifest = {
         "format": "tumult-lab-lessons/v1",
         "lessons": [

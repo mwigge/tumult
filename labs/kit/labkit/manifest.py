@@ -7,6 +7,11 @@ JSON Schema of the format is `lesson-manifest.schema.json` in the kit folder;
 
 A lab adds fields of its own by subclassing `Lesson`, and loads its manifest
 with `Manifest[ItsLesson]`.
+
+Every experiment of a lab runs in the environment `lab` (`target.environment`)
+and has a title that starts with `lab `. So in Krönika its runs are in the
+environment `lab`, and the score tree puts them under the team `learners`.
+The loader refuses an experiment file that does not.
 """
 
 import json
@@ -31,6 +36,10 @@ from pydantic import (
 )
 from pydantic_core import ErrorDetails
 
+from labkit import journal_reader
+
+LAB_ENVIRONMENT = "lab"
+LAB_TITLE_PREFIX = "lab "
 STATUSES = ("completed", "deviated", "aborted", "failed", "interrupted", "halted")
 OBJECTIVE_STATES = ("met", "breached", "inconclusive")
 OBJECTIVE = re.compile(r"objectives\.[A-Za-z0-9_.:-]{1,120}")
@@ -137,6 +146,32 @@ def fact_named(name: str) -> Fact | None:
     if OBJECTIVE.fullmatch(name):
         return OBJECTIVE_FACT
     return FACTS.get(name)
+
+
+def _lab_experiment_problem(path: Path) -> str | None:
+    """Why the experiment file at `path` is not one a lab runs; None when it is."""
+    try:
+        document = journal_reader.read_toon(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError) as error:
+        return f"cannot be read as an experiment: {error}"
+    if not isinstance(document, dict):
+        return "cannot be read as an experiment: it has no keys"
+    target = document.get("target")
+    environment = target.get("environment") if isinstance(target, dict) else None
+    if environment != LAB_ENVIRONMENT:
+        return (
+            f"must set target.environment to {LAB_ENVIRONMENT}, not "
+            f"{environment or 'none'}, so its runs are in the lab environment "
+            "of Krönika"
+        )
+    title = document.get("title")
+    if not isinstance(title, str) or not title.startswith(LAB_TITLE_PREFIX):
+        shown = f"'{title}'" if isinstance(title, str) else "none"
+        return (
+            f"its title must start with '{LAB_TITLE_PREFIX}', not {shown}, so "
+            "Krönika puts its runs under the team learners"
+        )
+    return None
 
 
 def _unique(field: str, values: list[Any]) -> None:
@@ -284,6 +319,9 @@ class Lesson(BaseModel):
             raise ValueError("must be a path inside the lab folder; this one leads out")
         if not path.is_file():
             raise ValueError(f"there is no file {experiment} next to the manifest")
+        problem = _lab_experiment_problem(path)
+        if problem:
+            raise ValueError(f"the experiment {experiment} {problem}")
         return path
 
     @field_validator("phases")

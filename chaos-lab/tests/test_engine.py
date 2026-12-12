@@ -28,6 +28,18 @@ def test_catalogue_is_bounded_and_has_no_arbitrary_commands(tmp_path):
     assert engine.journal_path("../../etc/passwd") is None
 
 
+def test_each_lesson_runs_in_the_lab_environment_under_a_title_with_its_fault(
+    tmp_path,
+):
+    engine = LabEngine(
+        tmp_path, "http://127.0.0.1:5000", "test-token", "/missing/tumult"
+    )
+    for lesson in engine.manifest.lessons:
+        text = engine._experiment(lesson)
+        assert f"title: lab chaos {lesson.fault} on the teaching API\n" in text
+        assert "target:\n  system: chaos-target\n  environment: lab\n" in text
+
+
 def test_saved_interrupted_run_is_marked_without_inventing_metrics(tmp_path):
     run_id = "a" * 32
     folder = tmp_path / run_id

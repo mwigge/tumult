@@ -51,9 +51,12 @@ LESSONS = [
         "A slow dependency consumes time before failure; discuss timeout budgets and isolation.",
     ),
 ]
-EXPERIMENT = r"""title: Tumult Chaos Lab bounded experiment
+EXPERIMENT = r"""title: lab chaos {fault} on the teaching API
 description: Fixed process activities against an isolated educational HTTP target
 tags[2]: lab, simulation
+target:
+  system: chaos-target
+  environment: lab
 steady_state_hypothesis:
   title: All responses succeed and p95 is at most 200 ms
   probes[1]:
@@ -208,7 +211,9 @@ def test_each_lesson_runs_the_same_experiment_with_its_own_fault(
     experiment = engine.experiment_path(run["id"])
     assert experiment is not None
     assert experiment.read_text() == EXPERIMENT.format(
-        python=json.dumps(sys.executable), helper=json.dumps(str(HELPER.resolve()))
+        python=json.dumps(sys.executable),
+        helper=json.dumps(str(HELPER.resolve())),
+        fault=lesson_id,
     )
 
 

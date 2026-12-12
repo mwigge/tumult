@@ -187,10 +187,16 @@ class LabEngine(RunLifecycle):
         super()._refresh(record)
 
     def _experiment(self, lesson: ChaosLesson) -> str:
-        """The lesson's experiment file, with the paths of Python and the helper."""
+        """The lesson's experiment file, with the paths of Python and the helper.
+
+        Its title names the fault, so each lesson has runs of its own name in
+        Krönika.
+        """
         helper = str(Path(__file__).with_name("lab_activity.py").resolve())
         return Template(lesson.experiment.read_text()).substitute(
-            python=json.dumps(sys.executable), helper=json.dumps(helper)
+            python=json.dumps(sys.executable),
+            helper=json.dumps(helper),
+            fault=lesson.fault,
         )
 
     async def _execute(self, record: dict, lesson: ChaosLesson) -> None:
