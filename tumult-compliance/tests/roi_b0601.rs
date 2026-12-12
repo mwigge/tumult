@@ -19,6 +19,7 @@ fn the_demo_org_file_exports_the_b_06_01_file_kept_with_the_tests() {
         &root.join("tests/golden/roi-b_06.01-demo.csv"),
         &export.csv(),
     );
-    // No demo function has an assessment date.
-    assert_eq!(export.warnings.len(), 3, "{:?}", export.warnings);
+    // No function of Demo Firm or of the lab has an assessment date, and
+    // the RTO and RPO of Lab orders are seconds, not whole hours.
+    assert_eq!(export.warnings.len(), 8, "{:?}", export.warnings);
 }

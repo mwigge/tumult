@@ -839,8 +839,8 @@ score:
         assert!(parse(&wrong).is_ok(), "the daemon still reads it");
     }
 
-    /// The demo deployment's org file: three functions, and a critical
-    /// one that declares a service nothing in the demo reports as.
+    /// The demo deployment's org file: three functions of Demo Firm, and a
+    /// critical one that declares a service nothing in the demo reports as.
     #[test]
     fn the_demo_org_file_declares_three_functions_and_a_silent_critical_service() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../demo/kronika/org.yaml");
@@ -848,11 +848,12 @@ score:
         let ids: Vec<&str> = register
             .functions
             .iter()
+            .filter(|f| f.lei == LEI)
             .map(|f| f.function_id.as_str())
             .collect();
         assert_eq!(ids, ["cif-0001", "cif-0002", "cif-0003"]);
         assert_eq!(register.functions[0].tier, "critical");
-        assert_eq!(register.legal_entities.len(), 1);
+        assert_eq!(register.legal_entities[0].name, "Demo Firm");
         assert_eq!(register.legal_entities[0].profile, "simplified");
         let silent = register
             .services
@@ -862,6 +863,77 @@ score:
         assert_eq!(
             (silent.function_id.as_str(), silent.kind.as_str()),
             ("cif-0001", MAP_SERVICE)
+        );
+    }
+
+    /// The learn labs of the demo stack report under a legal entity of
+    /// their own, under the full framework. Its functions bind the targets
+    /// of the labs, so a lab run counts for the lab and never for Demo
+    /// Firm, and the score tree puts each lab run under the team learners
+    /// by the title prefix `lab `.
+    #[test]
+    fn the_lab_entity_of_the_demo_org_file_binds_its_functions_to_the_lab_targets() {
+        const LAB_LEI: &str = "TMLT00LEARNLAB000165";
+        let path = Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../demo/kronika/org.yaml"
+        ));
+        let register = load(path).unwrap().ict;
+        let entities: Vec<(&str, &str, &str)> = register
+            .legal_entities
+            .iter()
+            .map(|e| (e.lei.as_str(), e.name.as_str(), e.profile.as_str()))
+            .collect();
+        assert_eq!(
+            entities,
+            [
+                (LEI, "Demo Firm", "simplified"),
+                (LAB_LEI, "Tumult Learning Lab", "full")
+            ]
+        );
+        let functions: Vec<(&str, &str, &str)> = register
+            .functions
+            .iter()
+            .filter(|f| f.lei == LAB_LEI)
+            .map(|f| (f.function_id.as_str(), f.name.as_str(), f.tier.as_str()))
+            .collect();
+        assert_eq!(
+            functions,
+            [
+                ("lab-0001", "Checkout", "critical"),
+                ("lab-0002", "Lab orders", "critical"),
+                ("lab-0003", "Teaching API", "important"),
+            ]
+        );
+        let orders = &register.functions[4];
+        assert_eq!(orders.function_id, "lab-0002");
+        assert_eq!((orders.rto_s, orders.rpo_s), (Some(30.0), Some(10.0)));
+        let bound: Vec<(&str, &str, &str)> = register
+            .services
+            .iter()
+            .filter(|m| m.function_id.starts_with("lab-"))
+            .map(|m| (m.pattern.as_str(), m.kind.as_str(), m.function_id.as_str()))
+            .collect();
+        assert_eq!(
+            bound,
+            [
+                ("shop", MAP_SERVICE, "lab-0001"),
+                ("dr-orders", MAP_SERVICE, "lab-0002"),
+                ("lab-pg-primary", MAP_SERVICE, "lab-0002"),
+                ("lab-pg-standby", MAP_SERVICE, "lab-0002"),
+                ("chaos-target", MAP_SERVICE, "lab-0003"),
+            ]
+        );
+        let tree = OrgTree::load(path).unwrap();
+        let team = |title: &str| tree.owner_of_experiment(title).map(|n| tree.path_of(n));
+        assert_eq!(
+            team("lab chaos latency on the teaching API").as_deref(),
+            Some("lab/learners")
+        );
+        assert_ne!(team("laboratory drill").as_deref(), Some("lab/learners"));
+        assert_eq!(
+            team("api-worker freeze — heartbeat recovers after SIGSTOP injection").as_deref(),
+            Some("platform/compute/runtime-team")
         );
     }
 
