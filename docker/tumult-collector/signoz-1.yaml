@@ -1,7 +1,7 @@
-# SIGNOZ=1: the profile `signoz` of the demo starts SigNoz, and the
-# pipelines send to it as config.yaml has them, as in the observe bundle.
-# The collector of the demo merges this file into config.yaml; the lists are
-# the ones of config.yaml.
+# SIGNOZ=1, the default of the demo: SigNoz runs, and the pipelines send to
+# it as config.yaml has them, as in the observe bundle. The collector of the
+# demo merges this file into config.yaml; the lists are the ones of
+# config.yaml.
 
 service:
   pipelines:

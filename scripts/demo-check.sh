@@ -65,7 +65,7 @@
 # The stack is one compose project, tumult-demo, of
 # docker/docker-compose.demo.yml and docker/docker-compose.kronika.yml with
 # the values of .env; COMPOSE_DEMO names another compose command. It waits
-# for SigNoz only with SIGNOZ=1, as SigNoz runs only then.
+# for SigNoz too, unless SIGNOZ=0 left SigNoz out.
 # Runs each experiment inside the tumult-mcp container via `tumult run`, the
 # same path the control panel exercises through the MCP run_experiment tool.
 #
@@ -130,8 +130,8 @@ JOURNAL_FAILS=0
 # its image is distroless (no in-container probe possible), so its readiness is
 # instead proven by the span-throughput assertion at the end of the sweep.
 HEALTH_CONTAINERS=(demo-postgres demo-postgres-standby demo-app demo-sshd demo-mcp)
-# SigNoz runs only with its profile, which SIGNOZ=1 starts.
-[[ "${SIGNOZ:-0}" == 1 ]] && HEALTH_CONTAINERS+=(demo-signoz)
+# SigNoz runs unless SIGNOZ=0 left it out of the stack.
+[[ "${SIGNOZ:-1}" != 0 ]] && HEALTH_CONTAINERS+=(demo-signoz)
 
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-240}"
 COLLECTOR_METRICS_URL="${COLLECTOR_METRICS_URL:-http://localhost:18888/metrics}"

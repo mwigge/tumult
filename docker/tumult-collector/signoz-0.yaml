@@ -1,8 +1,9 @@
-# SIGNOZ=0, the default of the demo: SigNoz does not run, so no pipeline
-# sends to it. The collector of the demo merges this file into config.yaml.
-# A list replaces the list of config.yaml, so each one names every other
-# exporter of that pipeline again. The SigNoz exporters of config.yaml stay
-# defined, but no pipeline uses them, so the collector does not start them.
+# SIGNOZ=0: the demo leaves SigNoz out (`up --scale signoz=0`), so no
+# pipeline sends to it. The collector of the demo merges this file into
+# config.yaml. A list replaces the list of config.yaml, so each one names
+# every other exporter of that pipeline again. The SigNoz exporters of
+# config.yaml stay defined, but no pipeline uses them, so the collector does
+# not start them.
 
 service:
   pipelines:

@@ -1677,8 +1677,7 @@ class DemoCheckStackTests(unittest.TestCase):
             c["args"][-1] for c in checkout.calls() if "inspect" in c["args"]
         ]
 
-    def test_the_check_waits_for_the_demo_and_not_for_signoz(self):
-        # SigNoz starts only with its profile.
+    def test_the_check_waits_for_the_demo_and_for_signoz(self):
         with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
             checkout = Checkout(directory)
             output, asked = self.warm_up(
@@ -1686,16 +1685,18 @@ class DemoCheckStackTests(unittest.TestCase):
             )
         self.assertIn("all services healthy", output)
         self.assertIn("demo-mcp", asked)
-        self.assertNotIn("demo-signoz", asked)
+        self.assertIn("demo-signoz", asked)
 
-    def test_with_signoz_1_the_check_waits_for_signoz_too(self):
+    def test_with_signoz_0_the_check_does_not_wait_for_signoz(self):
+        # SIGNOZ=0 leaves SigNoz out of the stack.
         with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
             checkout = Checkout(directory)
             output, asked = self.warm_up(
-                checkout, daemon, COMPOSE_DEMO="docker compose -f demo.yml", SIGNOZ="1"
+                checkout, daemon, COMPOSE_DEMO="docker compose -f demo.yml", SIGNOZ="0"
             )
         self.assertIn("all services healthy", output)
-        self.assertIn("demo-signoz", asked)
+        self.assertIn("demo-mcp", asked)
+        self.assertNotIn("demo-signoz", asked)
 
     def test_without_compose_demo_it_drives_the_one_project_with_the_values_of_env(
         self,

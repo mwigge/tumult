@@ -891,22 +891,22 @@ class OneStackTests(unittest.TestCase):
             ],
         )
 
-    def test_signoz_runs_only_in_its_profile(self):
+    def test_signoz_runs_by_default_on_loopback_3301(self):
         services = stack_services()
-        self.assertIn('    profiles: ["signoz"]\n', services["signoz"])
+        # Only forecastd waits for a profile; SigNoz is in the default set.
         profiled = {
             name for name, block in services.items() if "    profiles:" in block
         }
-        self.assertEqual(profiled, {"signoz", "forecastd"})
-        # The collector waits for SigNoz only when the profile starts it.
+        self.assertEqual(profiled, {"forecastd"})
+        self.assertEqual(
+            list_items(services["signoz"], "ports"), ['"127.0.0.1:3301:8080"']
+        )
+        # The collector starts once SigNoz is healthy: its ClickHouse
+        # exporter needs SigNoz at start.
         collector = services["tumult-collector"]
         depends = collector.split("    depends_on:\n", 1)[1]
         self.assertTrue(
-            depends.startswith(
-                "      signoz:\n"
-                "        condition: service_healthy\n"
-                "        required: false\n"
-            ),
+            depends.startswith("      signoz:\n        condition: service_healthy\n"),
             depends,
         )
 
@@ -918,7 +918,7 @@ class OneStackTests(unittest.TestCase):
             [
                 "--config=/etc/otelcol-contrib/config.yaml",
                 "--config=/etc/otelcol-contrib/tumultd.yaml",
-                "--config=/etc/otelcol-contrib/signoz-${SIGNOZ:-0}.yaml",
+                "--config=/etc/otelcol-contrib/signoz-${SIGNOZ:-1}.yaml",
             ],
         )
         self.assertIn("      - ./tumult-collector:/etc/otelcol-contrib:ro\n", collector)
@@ -1042,20 +1042,24 @@ class OneStackTests(unittest.TestCase):
         self.assertIn(f"{ONE_STACK} up -d", check)
         self.assertIn(f"{ONE_STACK} down", make_dry_run("ui-down"))
 
-    def test_signoz_1_adds_the_profile_of_signoz(self):
-        self.assertIn(
-            f"{ONE_STACK} --profile signoz up -d", make_dry_run("demo", "SIGNOZ=1")
-        )
-        self.assertNotIn("--profile signoz", " ".join(make_dry_run("demo")))
+    def test_the_demo_starts_signoz_and_imports_its_dashboards_by_default(self):
+        demo = make_dry_run("demo")
+        self.assertIn(f"{ONE_STACK} up -d", demo)
+        self.assertNotIn("--scale", " ".join(demo))
+        self.assertIn("import-dashboards.sh", " ".join(demo))
+
+    def test_signoz_0_leaves_signoz_out_on_a_small_machine(self):
+        for target in ("demo", "demo-check"):
+            with self.subTest(target=target):
+                lines = make_dry_run(target, "SIGNOZ=0")
+                self.assertIn(f"{ONE_STACK} up -d --scale signoz=0", lines)
+                self.assertNotIn("import-dashboards.sh", " ".join(lines))
 
     def test_demo_down_removes_the_containers_of_every_profile_and_the_data(self):
         down = [line for line in make_dry_run("demo-down") if " down " in line]
         self.assertEqual(len(down), 1, down)
         self.assertTrue(
-            down[0].startswith(
-                f"{ONE_STACK} --profile signoz --profile forecast down -v"
-            ),
-            down,
+            down[0].startswith(f"{ONE_STACK} --profile forecast down -v"), down
         )
 
 

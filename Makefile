@@ -5,7 +5,7 @@
 #   make up-targets      Start chaos targets only (PostgreSQL, Redis, Kafka, SSH)
 #   make up-observe      Start observability only (SigNoz + OTel Collector)
 #   make up-classic      Start chaos targets + Jaeger/Prometheus/Grafana
-#   make demo            Start the demo and the web UI as one stack (SIGNOZ=1 adds SigNoz)
+#   make demo            Start the demo, the web UI and SigNoz as one stack (SIGNOZ=0 leaves SigNoz out)
 #   make demo-down       Stop the demo and the web UI and delete their data
 #   make ui              Start the web UI with demo data and print its address
 #   make ui-down         Stop the demo and the web UI and keep their data
@@ -27,9 +27,11 @@ COMPOSE_CLASSIC = $(COMPOSE_FULL) --profile classic
 # The demo and Krönika, the web UI, are one compose project on one network,
 # with the values of .env.
 COMPOSE_DEMO    = docker compose --env-file .env -p tumult-demo -f docker/docker-compose.demo.yml -f docker/docker-compose.kronika.yml
-# SIGNOZ=1 starts SigNoz too (profile signoz), and the collector sends to it.
-ifeq ($(SIGNOZ),1)
-COMPOSE_DEMO   += --profile signoz
+# SigNoz is on by default. SIGNOZ=0 leaves it out on a small machine: no
+# SigNoz container, and the collector reads signoz-0.yaml.
+DEMO_UP         = up -d
+ifeq ($(SIGNOZ),0)
+DEMO_UP        += --scale signoz=0
 endif
 
 .PHONY: up up-targets up-observe up-classic down wipe status reset logs \
@@ -94,11 +96,11 @@ demo-env:
 
 demo: demo-base demo-env
 	$(COMPOSE_DEMO) build
-	$(COMPOSE_DEMO) up -d
+	$(COMPOSE_DEMO) $(DEMO_UP)
 	@echo ""
-	@echo "Waiting for health + running the fault sweep once, so Krönika has runs..."
+	@echo "Waiting for health + running the fault sweep once to populate dashboards..."
 	@COMPOSE_DEMO="$(COMPOSE_DEMO)" bash scripts/demo-check.sh --mode populate
-ifeq ($(SIGNOZ),1)
+ifneq ($(SIGNOZ),0)
 	@echo ""
 	@echo "Importing SigNoz dashboards..."
 	@bash docker/signoz/dashboards/import-dashboards.sh http://localhost:3301 || echo "  (dashboards not imported: see docker/signoz/README.md, then run 'make dashboards')"
@@ -107,7 +109,7 @@ endif
 	@echo "=================================================================="
 	@echo "  The Tumult demo is up on the 'tumult-demo' network"
 	@echo "=================================================================="
-ifeq ($(SIGNOZ),1)
+ifneq ($(SIGNOZ),0)
 	@echo "  SigNoz (traces/metrics) ... http://localhost:3301"
 endif
 	@echo "  Control panel ............. http://localhost:8088"
@@ -116,7 +118,7 @@ endif
 	@echo "------------------------------------------------------------------"
 	@echo "  Golden path in the control panel (http://localhost:8088):"
 	@echo "    1. Run a fault card      → inject a real fault"
-	@echo "    2. Open the traces       → Krönika, below (SigNoz with SIGNOZ=1)"
+	@echo "    2. Open the traces       → SigNoz, or Krönika below"
 	@echo "    3. Query analytics       → recent runs (tumult_analyze_store)"
 	@echo "    4. Check compliance      → DORA evidence (tumult_compliance)"
 	@echo "    5. Query ChaosGraph      → faults, sub-graph, coverage gaps"
@@ -126,7 +128,7 @@ endif
 
 demo-check: demo-base demo-env
 	$(COMPOSE_DEMO) build
-	$(COMPOSE_DEMO) up -d
+	$(COMPOSE_DEMO) $(DEMO_UP)
 	@COMPOSE_DEMO="$(COMPOSE_DEMO)" bash scripts/demo-check.sh --mode full
 
 # The web UI (Krönika) with demo data. The script writes the three
@@ -152,10 +154,10 @@ demo-proof:
 	@echo "Validating Tumult's claims against the live demo (no mocks)..."
 	@python3 demo/proof/validate.py
 
-# Every profile, so SigNoz and forecastd go too, with all the data of the
-# stack: the demo and Krönika.
+# The profile forecast too, so forecastd goes as well, with all the data of
+# the stack: the demo, SigNoz and Krönika.
 demo-down:
-	$(COMPOSE_DEMO) --profile signoz --profile forecast down -v --remove-orphans 2>/dev/null || true
+	$(COMPOSE_DEMO) --profile forecast down -v --remove-orphans 2>/dev/null || true
 
 down:
 	$(COMPOSE_FULL) --profile classic down 2>/dev/null || true

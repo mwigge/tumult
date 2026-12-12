@@ -3,17 +3,16 @@
 # A single, self-contained docker network (`tumult-demo`) that stands up:
 #   demo-postgres  →  demo-app (axum, OTel)  ←  demo-traffic (load)
 #   demo-postgres-standby (streams from demo-postgres; the failover target)
-#   tumult-collector → tumultd of Krönika (traces and the host)
+#   tumult-collector → signoz, and tumultd of Krönika (traces and the host)
 #   tumult-mcp (the platform, MCP/HTTP)  ←  demo-control-panel (web UI)
 #   demo-sshd (ssh fault target)
-#   signoz, only with the profile `signoz` (SIGNOZ=1)
 #
 # This file and docker-compose.kronika.yml are one compose project,
 # tumult-demo, on one network. The repo Makefile starts them together:
-#   make demo        Build + up, run the fault sweep, print URLs
+#   make demo        Build + up, import dashboards, run the fault sweep, print URLs
 #   make demo-down   Tear down + remove volumes, Krönika data too
 #   make demo-check  Headless smoke test (up, sweep, assert telemetry landed)
-#   SIGNOZ=1 make demo   The same with SigNoz on 3301
+#   SIGNOZ=0 make demo   The same without SigNoz, for a small machine
 #
 # Every host port binds 127.0.0.1. Every service has limits of memory and
 # CPU. The examples proof starts demo-postgres and demo-app from this file
@@ -175,10 +174,10 @@ services:
     restart: unless-stopped
 
   # ── SigNoz — observability UI (traces + metrics + dashboards) ─────
-  # Only with the profile `signoz`: `SIGNOZ=1 make demo` starts it, and the
-  # collector then reads signoz-1.yaml, which keeps SigNoz in its pipelines.
+  # On by default. On a small machine, `SIGNOZ=0 make demo` leaves it out
+  # (`up --scale signoz=0`), and the collector then reads signoz-0.yaml,
+  # which takes SigNoz out of its pipelines.
   signoz:
-    profiles: ["signoz"]
     image: ghcr.io/aetherall/signoz-standalone:latest
     container_name: demo-signoz
     ports:
@@ -201,17 +200,18 @@ services:
     restart: unless-stopped
 
   # ── Tumult OTel collector ──────────────────────────────────────────
-  # config.yaml is the collector of the observe bundle too. tumultd.yaml
-  # adds a pipeline of the traces, and one of the host the demo runs on as
-  # an entity, to tumultd of Krönika (docker-compose.kronika.yml) with its
-  # ingest token. signoz-0.yaml, the default, takes SigNoz out of the other
-  # pipelines; with SIGNOZ=1, signoz-1.yaml keeps it in them. The apps and
-  # the runs send to the collector inside the network: it publishes no OTLP
+  # config.yaml is the collector of the observe bundle too, and sends to
+  # SigNoz. tumultd.yaml adds a pipeline of the traces, and one of the host
+  # the demo runs on as an entity, to tumultd of Krönika
+  # (docker-compose.kronika.yml) with its ingest token. So by default the
+  # traces go to both. signoz-1.yaml, the default, keeps SigNoz in the other
+  # pipelines; with SIGNOZ=0, signoz-0.yaml takes it out. The apps and the
+  # runs send to the collector inside the network: it publishes no OTLP
   # port, as tumultd has 14317 and 14318 on the host.
   tumult-collector:
     image: otel/opentelemetry-collector-contrib:0.114.0
     container_name: demo-collector
-    command: ["--config=/etc/otelcol-contrib/config.yaml", "--config=/etc/otelcol-contrib/tumultd.yaml", "--config=/etc/otelcol-contrib/signoz-${SIGNOZ:-0}.yaml"]
+    command: ["--config=/etc/otelcol-contrib/config.yaml", "--config=/etc/otelcol-contrib/tumultd.yaml", "--config=/etc/otelcol-contrib/signoz-${SIGNOZ:-1}.yaml"]
     volumes:
       - ./tumult-collector:/etc/otelcol-contrib:ro
       # A fixed machine id for the demo, read only. The collector gives it as
@@ -237,11 +237,11 @@ services:
         limits:
           cpus: "2"
           memory: 1G
-    # SigNoz first, only when the profile starts it.
+    # SigNoz first: the ClickHouse exporter needs it at start. With
+    # `--scale signoz=0` compose does not wait for it.
     depends_on:
       signoz:
         condition: service_healthy
-        required: false
     restart: unless-stopped
 
   # ── Tumult MCP server — the platform over MCP (HTTP transport) ────
