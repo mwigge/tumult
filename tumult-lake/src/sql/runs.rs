@@ -9,6 +9,12 @@ pub(crate) const INSERT_RUN: &str =
 
 pub(crate) const SET_GAMEDAY: &str = "UPDATE runs SET gameday_id = ? WHERE id = ?";
 
+/// A run that ended before it came to the lake: a campaign of
+/// `tumult gameday run` or one of its runs (`gameday_import.rs`).
+pub(crate) const INSERT_IMPORTED_RUN: &str = "INSERT INTO runs \
+    (id, registry_id, state, params_json, experiment_id, queued_at_ns, started_at_ns, \
+    ended_at_ns, gameday_id) VALUES (?, ?, ?, CAST(? AS JSON), ?, ?, ?, ?, ?)";
+
 pub(crate) const INSERT_DEFINITION: &str = "INSERT INTO run_registry \
     (id, name, definition_toon, content_hash, registered_at_ns, registered_by) \
     VALUES (?,?,?,?,?,?)";
@@ -154,6 +160,7 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
     tumult_test_utils::sql_statements![
         INSERT_RUN,
         SET_GAMEDAY,
+        INSERT_IMPORTED_RUN,
         INSERT_DEFINITION,
         INSERT_GAMEDAY_DEFINITION,
         INSERT_EXECUTION_PIN,
