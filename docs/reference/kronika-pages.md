@@ -68,7 +68,9 @@ Two more scores run from 0 to 1 and belong to one run:
 - **GameDay score** (`tumult gameday run` and `analyze`). Pass rate 30 %,
   recovery 25 %, load impact 25 % and compliance coverage 20 %. Each run is
   judged against its own RTO. When no run measured a recovery, the recovery
-  is `not measured` and the other three share its weight. An aborted or
+  is `not measured` and the other three share its weight. A campaign of
+  the daemon runs no shared load: a declared load is `not measured` and
+  shares its weight in the same way. An aborted or
   interrupted run is left out of the pass rate. When no run passed or
   failed, the pass rate is `none` and the score is 0. `tumult gameday run`
   exits 0 at a score of 0.90 or more. The score is no compliance verdict.
@@ -596,11 +598,24 @@ is the best yet, the four parts of the score and the team of each step.
 Below are its **Achievements**, earned or still to earn, and the
 **Campaign history** with the score, medal, change and achievements of each
 campaign. The score is the one of `tumult gameday run`, computed by the
-daemon from the runs of the campaign.
+daemon from the runs of the campaign. A campaign that was aborted, or that
+ran fewer steps than its plan, scores the share of its plan that ran: two
+of three steps at a full score give `0.67`, bronze. It shows where it
+stopped beside its score and medal, such as `stopped after 2 of 3 steps`,
+and its teams get the same share of their pass points. The rules are in
+[the GameDay score](../guides/cli-reference.md#tumult-gameday).
+
+A GameDay that `tumult gameday run` ran shows here too, as a campaign with
+its runs. The **Source** column of the list says where the campaigns of
+each GameDay ran, `CLI` or `daemon`, and so does the **Campaign history**.
+A campaign of the command line names no environment: only a user with no
+environment scope sees it. Its score holds the load impact that its shared
+load measured.
 
 - **API:** `GET /api/gamedays`, `GET /api/gamedays/{id}`,
   `GET /api/gamedays/{id}/scoreboard`, `GET /api/gamedays/board`,
   `POST /api/gamedays/validate`, `POST /api/gamedays/{id}/runs`,
+  `POST /api/import/gameday` (`tumult gameday run`),
   `GET /api/registry`, `GET /api/registry/{id}` (the planner's step picker),
   `GET /api/runs` (with `registry_id` or `gameday_id`), `GET /api/runs/{id}`.
 

@@ -525,8 +525,8 @@ experiments only. To run a GameDay on a timer, use cron or a systemd timer
 
 `tumult gameday run` writes its journal, then exits `0` when the GameDay
 score is `0.90` or more. It exits `1` when the score is below `0.90`, when
-the GameDay stopped before its last experiment, when a run was not stored,
-and when the GameDay could not run. The summary says which, for example
+the GameDay stopped before its last experiment, when a run or the GameDay
+was not stored, and when the GameDay could not run. The summary says which, for example
 `Status:  3/4 PASS (score 0.86 is below 0.90)`. That bar is the one
 threshold of `gameday run`, and it is no compliance verdict.
 
@@ -574,8 +574,9 @@ plan:
 | `agenda` | What happens when: `at_min` minutes from the start, in order and before the end of the day, and a `title` |
 
 `tumult gameday create` also writes `scoring.pass_threshold: 0.75`.
-`gameday run` does not read it. Only a GameDay campaign of the daemon
-does: there it is the share of runs that must pass.
+`gameday run` does not read it. Only a campaign on the GameDays page of
+Krönika does: there it is the share of runs that must pass for the
+campaign to read `passed`.
 
 `gameday run` keeps its runs in the GameDay journal, next to the GameDay
 file. Then it stores each run as [`tumult run`](#tumult-run) stores a run:
@@ -585,13 +586,23 @@ that holds the lake, the GameDay stops before its first step, as `run`
 does. A run that was not stored gets its own line on stderr. The GameDay
 journal and its score stay in the file.
 
+When every run is stored, the GameDay goes the same way, as a campaign:
+`GameDay stored in persistent analytics store`. The **GameDays** page of
+Krönika then shows it with its score, its medal and the source `CLI`, and
+its steps score for the teams on the board. When Krönika holds the same
+GameDay file and experiment files already, word for word, the campaign
+joins that GameDay. Else the GameDay is added to the list. The same
+journal is stored once. A GameDay stored in the lake
+shows when `tumultd` opens that lake. A campaign of the command line
+names no environment, so only a user with no environment scope sees it.
+
 The GameDay score is a weighted mean of four parts.
 
 | Part | Weight | What it is |
 |---|---|---|
 | Pass rate | 0.30 | The share of the runs that passed among the runs that passed or failed. An aborted or interrupted run is in neither part |
 | Recovery | 0.25 | The recovery share, see below |
-| Load impact | 0.25 | The share of requests of the shared load without an error; 1 with no load |
+| Load impact | 0.25 | The share of requests of the shared load without an error; 1 with no load. A campaign of the daemon runs no shared load, so a declared load is `not measured` there |
 | Compliance | 0.20 | The share of the `compliance_maps` articles with a completed run; 1 with none. An experiment that did not run meets none of its articles |
 
 The recovery share judges each run against its own `rto_target_s`, and a
@@ -602,6 +613,30 @@ late. `tumult gameday create` writes `recovery_required: true`. When no
 run is left, the recovery is `not measured` and the other three parts share
 its weight: the score is their weighted mean over `0.75`. How each run
 counts is in [Objectives](objectives.md#recovery-over-many-runs).
+
+A GameDay campaign of the daemon runs no shared load. Its score reads a
+declared load as `not measured`, and the parts that were measured share
+its weight, as they do for a recovery. So a campaign that passes every
+step in time can reach `1.00` and gold. With no load declared, the load
+part is `1` and the four weights stay. When neither the load nor the
+recovery was measured, the score is the weighted mean of the pass rate and
+the compliance over `0.50`.
+
+A campaign of the daemon that stopped gets the part of its score that it
+reached. It stopped when it was aborted, or when fewer of its steps ran
+than its plan holds. A step ran when its run left a journal. The share
+reached is the steps that ran over the steps of the plan, and the score of
+the campaign is the score of its steps times that share. The medal comes
+from that score with the usual bars. So two of three steps that each pass
+in time score `0.67`, bronze. The scoreboard shows the reason beside the
+score and the medal, such as `stopped after 2 of 3 steps`. The change, the
+best campaign, **Comeback**, **Personal best** and **Over the bar** use
+the same score. **First GameDay** and **Regular** count a campaign that
+ran at least half of its steps. On the team board a passed step of such a
+campaign keeps its point for a verdict and for a recovery in time. The
+pass points of each team in the campaign are times the share, rounded
+down to a whole number. `gameday run` is stricter: a GameDay that stopped
+fails, whatever its score.
 
 When no run passed or failed, the pass rate is `none`. The GameDay then
 proves nothing: its score is `0`. A GameDay

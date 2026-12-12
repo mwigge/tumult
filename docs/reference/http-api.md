@@ -95,8 +95,8 @@ The web pages that use a route are in the
 | `POST /api/schedules/{id}/delete` | operator | Delete a schedule. |
 | `GET /api/gamedays` | viewer | The GameDays, newest first. |
 | `GET /api/gamedays/{id}` | viewer | One GameDay and its plan. |
-| `GET /api/gamedays/{id}/scoreboard` | viewer | The campaigns of one GameDay, newest first. A finished campaign has its score against the bar of 0.90, its medal (`gold` from 0.90, `silver` from 0.75, `bronze` from 0.50), its change since the campaign before, whether it is the best one, the achievements it earned and its steps with their team. The answer also lists every achievement, earned or not. |
-| `GET /api/gamedays/board` | viewer | Every GameDay with its latest and its best score, and the teams of the org file ranked by points: 1 for a step that came to a verdict, 2 more when it passed, 1 more when it recovered within its target. It also lists every achievement a campaign can earn, with how. |
+| `GET /api/gamedays/{id}/scoreboard` | viewer | The campaigns of one GameDay, newest first, each with its `source`: `cli` for `tumult gameday run`, else `daemon`. A finished campaign has its score against the bar of 0.90, its medal (`gold` from 0.90, `silver` from 0.75, `bronze` from 0.50), its change since the campaign before, whether it is the best one, the achievements it earned and its steps with their team. `reached` is the share of the plan whose steps ran, 1 for a campaign that ran whole, and `score.overall` is the weighted mean of the parts times `reached`; the medal, the change and the best campaign use it. A campaign that was aborted or ran fewer steps than its plan has `stopped`, such as `stopped after 2 of 3 steps`; it is `null` for the others. A declared load is not run by the daemon: its `load_impact_tolerance` is `null`, unless `tumult gameday run` measured it. The answer also lists every achievement, earned or not. |
+| `GET /api/gamedays/board` | viewer | Every GameDay with its latest and its best score and the `sources` of its campaigns, and the teams of the org file ranked by points: 1 for a step that came to a verdict, 2 more when it passed, 1 more when it recovered within its target. In a campaign that stopped, the pass points of each team are times `reached`, rounded down. The latest score of a campaign that stopped has its `stopped` reason. It also lists every achievement a campaign can earn, with how. |
 | `POST /api/gamedays/validate` | operator | Check a GameDay and its experiments, and register them. |
 | `POST /api/gamedays/{id}/runs` | operator | Start a GameDay campaign. A second campaign of the same GameDay while one runs is a 409. |
 
@@ -110,6 +110,7 @@ The web pages that use a route are in the
 | `GET /api/experiments/windows` | viewer | The start and end of the runs in a time window. Query: `from`, `to`. |
 | `GET /api/dimensions` | viewer | The values the filters offer. |
 | `POST /api/import/journal` | operator | Store a journal, as `tumult run` does with `TUMULT_DAEMON_URL`. |
+| `POST /api/import/gameday` | operator | Store a GameDay that `tumult gameday run` ran, after the journals of its runs, as a campaign of the GameDays page. It joins a GameDay of the same text, or registers it. Answers `imported` (`false` for a campaign the lake has), `gameday_registry_id` and `campaign_id`. Not for a user with environment scopes. |
 | `POST /api/roi/imports` | operator | Import the register of information in the body: a report package as a zip, or one table file. Query: `name` (the file name), `lei` (needed for a table file). At most 64 MiB. Answers `outcome` (`created` or `duplicate`), the rows of each template, the warnings and the register in force (`in_force`); a refused file is a 400. Not for a user with environment scopes. See [Import the register of information](../guides/dora-score.md#import-the-register-of-information). |
 | `DELETE /api/roi/imports/{id}` | operator | Remove an import of the register of information with each of its rows. Answers the register in force after it (`in_force`); an unknown id is a 404. Not for a user with environment scopes. See [The register in force](../guides/dora-score.md#the-register-in-force). |
 | `GET /api/traces` | viewer | The traces. Query: `range`, `service`, `min_duration_ms`, `outcome`. |
@@ -313,6 +314,7 @@ The bodies of the write routes. A field with `?` may be left out.
 | `POST /api/gamedays/validate` | `{"toon", "experiments"?}`: the GameDay as TOON text, and the TOON text of each experiment it names, by the path the GameDay uses |
 | `POST /api/gamedays/{id}/runs` | `{"env"?}`, `dev` by default |
 | `POST /api/import/journal` | `{"journal", "experiment"?}`: the journal as JSON, and its definition |
+| `POST /api/import/gameday` | `{"toon", "experiments", "campaign"}`: the GameDay and its experiments as for `POST /api/gamedays/validate`, and what ran: `{"id", "started_at_ns", "ended_at_ns", "stopped"?, "load_impact_tolerance"?, "runs"}`, with `id` the id of the GameDay journal and each run `{"experiment_id", "status", "started_at_ns", "ended_at_ns"}` in the order of the GameDay |
 
 A definition whose objective names a retired SLO, or an SLO the lake does
 not keep, is refused before anything is registered or queued. Validate and

@@ -1,7 +1,9 @@
 //! Where `tumult gameday run` stores the runs of a game day: each run goes
 //! where `tumult run` sends its run. That is the lake in a temp dir, or a
 //! daemon on loopback when `TUMULT_DAEMON_URL` names one. The daemon is the
-//! router of `tumultd` over a lake of its own, with its single writer.
+//! router of `tumultd` over a lake of its own, with its single writer. The
+//! game day itself goes the same way, so that Krönika lists it with its
+//! score.
 //!
 //! The game days are real: the binary runs `sh` steps on a state file, with
 //! a private home and lake. Nothing here goes beyond loopback.
@@ -16,7 +18,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use lab::{experiment, fatal_error, leave_marker, step, Lab};
-use serde_json::Value;
+use serde_json::{json, Value};
+use tumult_compliance::org::UNASSIGNED;
 use tumult_core::types::GameDayJournal;
 
 /// What the line of a run that was not stored starts with.
@@ -24,6 +27,12 @@ const NOT_STORED: &str = "the run was not stored";
 
 /// What the line of a run that was stored says.
 const STORED: &str = "Ingested into persistent analytics store";
+
+/// What the line of a game day that was stored says.
+const DAY_STORED: &str = "GameDay stored in persistent analytics store";
+
+/// The title of the game day of [`write_gameday`].
+const TITLE: &str = "Two runs";
 
 /// Write the game day `lab.gameday.toon` of two experiments whose one step
 /// changes nothing.
@@ -60,17 +69,24 @@ fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
-/// The ids of the runs that the journal of the game day holds.
-fn run_ids(lab: &Lab) -> BTreeSet<String> {
+/// The journal of the game day.
+fn journal(lab: &Lab) -> GameDayJournal {
     let toon =
         std::fs::read_to_string(lab.path("lab.gameday.journal.toon")).expect("the GameDay journal");
-    let journal: GameDayJournal =
-        toon_format::decode_default(&toon).expect("the GameDay journal is read");
-    journal
+    toon_format::decode_default(&toon).expect("the GameDay journal is read")
+}
+
+/// The ids of the runs that the journal of the game day holds.
+fn run_ids(lab: &Lab) -> BTreeSet<String> {
+    journal(lab)
         .experiment_journals
         .into_iter()
         .map(|run| run.experiment_id)
         .collect()
+}
+
+fn close(value: &Value, want: f64) -> bool {
+    value.as_f64().is_some_and(|got| (got - want).abs() < 1e-9)
 }
 
 /// The ids of the runs in the lake at `path`.
@@ -198,17 +214,50 @@ struct Daemon {
 impl Daemon {
     fn start() -> Self {
         let dir = tempfile::tempdir().expect("temp dir");
+        let lake = dir.path().join("lake.duckdb");
+        Self::serving(dir, &lake)
+    }
+
+    /// A daemon over the lake at `lake`, as tumultd opens the lake that a
+    /// command wrote before it started.
+    fn over(lake: &Path) -> Self {
+        Self::serving(tempfile::tempdir().expect("temp dir"), lake)
+    }
+
+    fn serving(dir: tempfile::TempDir, lake: &Path) -> Self {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
             .build()
             .expect("a runtime");
-        let base = runtime.block_on(serve(dir.path()));
+        let base = runtime.block_on(serve(dir.path(), lake));
         Self {
             base,
             _dir: dir,
             runtime,
         }
+    }
+
+    /// The JSON answer of `GET {path}`, which must be a 200.
+    fn get(&self, path: &str) -> Value {
+        let url = format!("{}{path}", self.base);
+        self.runtime.block_on(async move {
+            let answer = reqwest::get(&url).await.expect("an answer");
+            assert_eq!(answer.status().as_u16(), 200, "GET {url}");
+            answer.json().await.expect("a JSON answer")
+        })
+    }
+
+    /// The id of the one game day that `GET /api/gamedays` lists, which
+    /// must be the game day of [`write_gameday`].
+    fn the_one_gameday(&self) -> String {
+        let list = self.get("/api/gamedays");
+        let days = list["gamedays"]
+            .as_array()
+            .unwrap_or_else(|| panic!("no list of GameDays: {list}"));
+        assert_eq!(days.len(), 1, "{list}");
+        assert_eq!(days[0]["name"], TITLE, "{list}");
+        days[0]["id"].as_str().expect("an id").to_string()
     }
 
     /// The ids of the runs that `GET /api/experiments` lists.
@@ -244,11 +293,11 @@ impl Daemon {
     }
 }
 
-/// Serve the API of the daemon over a new lake in `dir`, with its single
-/// writer. Its base URL.
-async fn serve(dir: &Path) -> String {
-    let db_path = dir.join("lake.duckdb");
-    let store = tumult_lake::Store::open(&db_path).expect("a new lake");
+/// Serve the API of the daemon over the lake `db_path`, with its single
+/// writer, and its reports in `dir`. Its base URL.
+async fn serve(dir: &Path, db_path: &Path) -> String {
+    let db_path = db_path.to_path_buf();
+    let store = tumult_lake::Store::open(&db_path).expect("the lake");
     let ingest = tumult_ingest::IngestWriter::spawn(store.writer().expect("a writer"), 16).0;
     let reports = dir.join("reports");
     std::fs::create_dir_all(&reports).expect("reports dir");
@@ -312,4 +361,134 @@ fn a_game_day_beside_a_daemon_sends_each_of_its_runs_through_the_api() {
         !lab.path("lake.duckdb").exists(),
         "a run of the GameDay went to the local lake"
     );
+}
+
+// ── On the GameDays page ──────────────────────────────────────
+
+#[test]
+fn a_game_day_beside_a_daemon_shows_on_the_gamedays_page_and_its_boards() {
+    let daemon = Daemon::start();
+    let lab = Lab::with_state("ok");
+    write_gameday(&lab);
+    let run = |more: &[&str]| {
+        let output = run_gameday(&lab, more)
+            .env("TUMULT_DAEMON_URL", &daemon.base)
+            .env_remove("TUMULT_DAEMON_TOKEN")
+            .env_remove("TUMULT_DAEMON_CA_FILE")
+            .output()
+            .expect("run tumult");
+        let printed = stdout(&output);
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{printed}{}",
+            stderr(&output)
+        );
+        printed
+    };
+
+    let printed = run(&[]);
+    assert!(
+        printed.ends_with(&format!("{DAY_STORED} via daemon ({})\n", daemon.base)),
+        "{printed}"
+    );
+    let first = journal(&lab);
+    let id = daemon.the_one_gameday();
+
+    let scores = daemon.get(&format!("/api/gamedays/{id}/scoreboard"));
+    let campaigns = scores["campaigns"].as_array().expect("campaigns");
+    assert_eq!(campaigns.len(), 1, "{scores}");
+    let campaign = &campaigns[0];
+    assert_eq!(campaign["run_id"], first.gameday_id.as_str(), "{scores}");
+    assert_eq!(campaign["source"], "cli", "{scores}");
+    assert_eq!(campaign["state"], "passed", "{scores}");
+    // The score that the command printed, and its medal.
+    assert!(
+        close(
+            &campaign["score"]["overall"],
+            first.resilience_score.overall
+        ),
+        "{scores}"
+    );
+    assert_eq!(campaign["tier"], "gold", "{scores}");
+    let steps = campaign["steps"].as_array().expect("steps");
+    assert_eq!(steps.len(), 2, "{scores}");
+    assert!(steps.iter().all(|s| s["verdict"] == "pass"), "{scores}");
+
+    let board = daemon.get("/api/gamedays/board");
+    let day = &board["gamedays"][0];
+    assert_eq!(day["id"], id.as_str(), "{board}");
+    assert_eq!(day["campaigns"], 1, "{board}");
+    assert_eq!(day["sources"], json!(["cli"]), "{board}");
+    assert_eq!(
+        day["latest"]["run_id"],
+        first.gameday_id.as_str(),
+        "{board}"
+    );
+    let team = &board["teams"][0];
+    assert_eq!(team["team"], UNASSIGNED, "{board}");
+    assert_eq!(team["steps"], 2, "{board}");
+    let points = team["points"].as_u64().expect("points");
+
+    // The same game day again: still one GameDay, now with two campaigns,
+    // and each step counts once.
+    run(&["--force"]);
+    let second = journal(&lab);
+    assert_eq!(daemon.the_one_gameday(), id);
+    let scores = daemon.get(&format!("/api/gamedays/{id}/scoreboard"));
+    let newest_first: Vec<&Value> = scores["campaigns"]
+        .as_array()
+        .expect("campaigns")
+        .iter()
+        .map(|c| &c["run_id"])
+        .collect();
+    assert_eq!(
+        newest_first,
+        [&json!(second.gameday_id), &json!(first.gameday_id)],
+        "{scores}"
+    );
+    let board = daemon.get("/api/gamedays/board");
+    assert_eq!(board["gamedays"][0]["campaigns"], 2, "{board}");
+    assert_eq!(board["teams"][0]["steps"], 4, "{board}");
+    assert_eq!(board["teams"][0]["points"], points * 2, "{board}");
+}
+
+#[test]
+fn a_game_day_with_no_daemon_shows_when_the_daemon_opens_its_lake() {
+    let lab = Lab::with_state("ok");
+    write_gameday(&lab);
+
+    let output = run_gameday(&lab, &[]).output().expect("run tumult");
+
+    let printed = stdout(&output);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{printed}{}",
+        stderr(&output)
+    );
+    assert!(printed.ends_with(&format!("{DAY_STORED}\n")), "{printed}");
+    let journal = journal(&lab);
+
+    let daemon = Daemon::over(&lab.path("lake.duckdb"));
+    let id = daemon.the_one_gameday();
+    let scores = daemon.get(&format!("/api/gamedays/{id}/scoreboard"));
+    let campaign = &scores["campaigns"][0];
+    assert_eq!(campaign["run_id"], journal.gameday_id.as_str(), "{scores}");
+    assert_eq!(campaign["source"], "cli", "{scores}");
+    assert!(
+        close(
+            &campaign["score"]["overall"],
+            journal.resilience_score.overall
+        ),
+        "{scores}"
+    );
+    assert_eq!(
+        campaign["steps"].as_array().map(Vec::len),
+        Some(2),
+        "{scores}"
+    );
+    let board = daemon.get("/api/gamedays/board");
+    assert_eq!(board["gamedays"][0]["campaigns"], 1, "{board}");
+    assert_eq!(board["teams"][0]["steps"], 2, "{board}");
 }

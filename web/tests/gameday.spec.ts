@@ -271,6 +271,29 @@ test('the scoreboard shows the latest score, its medal, the change and the achie
     await expect(rows.nth(1)).toContainText('First GameDay');
 });
 
+test('the scoreboard says which campaign ran from the command line', async ({ page }) => {
+    const [newer, older] = scoreboard.campaigns;
+    await mockApi(page, {
+        campaigns: [],
+        scoreboard: {
+            ...scoreboard,
+            campaigns: [
+                { ...newer, env: null, source: 'cli' },
+                { ...older, source: 'daemon' },
+            ],
+        },
+    });
+    await page.goto('/gamedays/gd-1');
+
+    await expect(page.getByTestId('gameday-score')).toContainText('· CLI ·');
+    // The columns: campaign, ended, environment, source.
+    const rows = page.getByTestId('campaign-row');
+    await expect(rows.nth(0).locator('td').nth(2)).toHaveText('—');
+    await expect(rows.nth(0).locator('td').nth(3)).toHaveText('CLI');
+    await expect(rows.nth(1).locator('td').nth(2)).toHaveText('staging');
+    await expect(rows.nth(1).locator('td').nth(3)).toHaveText('daemon');
+});
+
 test('a GameDay with no finished campaign asks for the first score', async ({ page }) => {
     await mockApi(page, {
         campaigns: [],
@@ -282,6 +305,41 @@ test('a GameDay with no finished campaign asks for the first score', async ({ pa
         page.getByText('No score yet. Run the GameDay to set the first one'),
     ).toBeVisible();
     await expect(page.getByTestId('gameday-score')).toHaveCount(0);
+});
+
+test('a campaign that stopped shows its scaled score and medal with where it stopped', async ({
+    page,
+}) => {
+    const [gold, bronze] = scoreboard.campaigns;
+    // Two of three steps ran, each in full: 1.0 times 2/3.
+    const stopped = {
+        ...bronze,
+        run_id: 'camp-2',
+        state: 'aborted',
+        ended_at_ns: 30_000_000,
+        score: { ...gold.score, overall: 2 / 3, load_impact_tolerance: null },
+        reached: 2 / 3,
+        tier: 'bronze',
+        stopped: 'stopped after 2 of 3 steps',
+        to_bar: 0.9 - 2 / 3,
+        delta: 2 / 3 - 1,
+        earned: [],
+    };
+    await mockApi(page, {
+        campaigns: [],
+        scoreboard: { ...scoreboard, campaigns: [stopped, gold, bronze] },
+    });
+    await page.goto('/gamedays/gd-1');
+
+    const score = page.getByTestId('gameday-score');
+    await expect(score).toContainText('0.67');
+    await expect(score).toContainText('bronze');
+    await expect(score).toContainText('stopped after 2 of 3 steps');
+    await expect(score).toContainText('0.08 to silver');
+    const rows = page.getByTestId('campaign-row');
+    await expect(rows.nth(0)).toContainText('bronze');
+    await expect(rows.nth(0)).toContainText('stopped after 2 of 3 steps');
+    await expect(rows.nth(1)).not.toContainText('stopped');
 });
 
 test('the GameDays list shows each score and the team leaderboard', async ({ page }) => {
@@ -312,6 +370,7 @@ test('the GameDays list shows each score and the team leaderboard', async ({ pag
                                   id: 'gd-1',
                                   name: 'smoke campaign',
                                   campaigns: 2,
+                                  sources: ['cli', 'daemon'],
                                   active: false,
                                   latest: {
                                       run_id: 'camp-1',
@@ -364,6 +423,8 @@ test('the GameDays list shows each score and the team leaderboard', async ({ pag
     await expect(row).toContainText('0.95');
     await expect(row).toContainText('−0.09');
     await expect(row).toContainText('5/8');
+    // Its campaigns ran from the command line and in the daemon.
+    await expect(row).toContainText('CLI, daemon');
 
     const board = page.getByTestId('leaderboard');
     await expect(board.locator('tbody tr')).toHaveCount(2);
@@ -372,6 +433,60 @@ test('the GameDays list shows each score and the team leaderboard', async ({ pag
     await expect(board.locator('tbody tr').nth(0)).toContainText('8');
     await expect(board.locator('tbody tr').nth(1)).toContainText('🥈');
     await expect(page.getByText('A step that comes to a verdict scores 1')).toBeVisible();
+});
+
+test('the GameDays list shows the scaled score of a campaign that stopped and where', async ({
+    page,
+}) => {
+    await page.route('**/api/**', async (route) => {
+        const path = new URL(route.request().url()).pathname;
+        // 0.90 for its steps, times the 2 of 3 steps that ran.
+        const latest = {
+            run_id: 'day-1',
+            overall: 0.6,
+            tier: 'bronze',
+            stopped: 'stopped after 2 of 3 steps',
+            ended_at_ns: 2,
+        };
+        const body =
+            path === '/api/me'
+                ? me
+                : path === '/api/gamedays'
+                  ? {
+                        count: 1,
+                        gamedays: [{ id: 'gd-1', name: 'smoke campaign', registered_at_ns: 1 }],
+                    }
+                  : path === '/api/gamedays/board'
+                    ? {
+                          bar: 0.9,
+                          tiers: TIERS,
+                          points: { played: 1, passed: 2, recovered_in_time: 1 },
+                          gamedays: [
+                              {
+                                  id: 'gd-1',
+                                  name: 'smoke campaign',
+                                  campaigns: 1,
+                                  sources: ['cli'],
+                                  active: false,
+                                  latest,
+                                  best: null,
+                                  delta: null,
+                                  achievements: 0,
+                                  achievements_total: 8,
+                              },
+                          ],
+                          teams: [],
+                      }
+                    : {};
+        await route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
+    });
+    await page.goto('/gamedays');
+
+    const row = page.locator('tr', { hasText: 'smoke campaign' });
+    await expect(row).toContainText('0.60');
+    await expect(row).toContainText('bronze');
+    await expect(row).toContainText('stopped after 2 of 3 steps');
+    await expect(row).toContainText('CLI');
 });
 
 // Planning a GameDay: the form writes the GameDay with its targets and the

@@ -7,6 +7,7 @@
         medalWord,
         rankMark,
         scoreDelta,
+        sourcesText,
         untilText,
     } from '#lib/gameday.js';
     import type { BoardGameDay, GameDayBoard, GameDayEntry, MeResponse } from '#lib/types.js';
@@ -66,18 +67,21 @@
 
 <Panel style="margin-bottom: var(--space-4)" scroll>
     {#if error}
-        <State kind="error">Failed to load gamedays: {error}</State>
+        <State kind="error">Failed to load GameDays: {error}</State>
     {:else if !days}
         <State kind="loading" height={140} />
     {:else if days.length === 0}
-        <State kind="empty">No GameDays yet. Plan the first one below.</State>
+        <State kind="empty">
+            No GameDays yet. Plan the first one below, or run one with
+            <code>tumult gameday run</code>.
+        </State>
     {:else}
         <table class="data">
             <thead>
                 <tr
                     ><th>Title</th><th>Latest score</th><th>Best</th><th>Change</th><th
                         >Achievements</th
-                    ><th>Registered</th><th>By</th></tr
+                    ><th>Source</th><th>Registered</th><th>By</th></tr
                 >
             </thead>
             <tbody>
@@ -103,6 +107,8 @@
                             {#if s?.latest}
                                 <span class="mono">{fmtScore(s.latest.overall)}</span>
                                 <Badge kind="medal" value={medalWord(s.latest.tier)} />
+                                {#if s.latest.stopped}<span class="dim">{s.latest.stopped}</span
+                                    >{/if}
                             {:else if s?.active}
                                 <span class="dim">running…</span>
                             {:else}
@@ -124,6 +130,7 @@
                         <td class="mono">
                             {#if s}{s.achievements}/{s.achievements_total}{/if}
                         </td>
+                        <td>{sourcesText(s?.sources)}</td>
                         <td title={fmtTs(d.registered_at_ns)}>{fmtAgo(d.registered_at_ns)}</td>
                         <td>{d.registered_by ?? '—'}</td>
                     </tr>

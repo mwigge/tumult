@@ -13,18 +13,6 @@ use super::slos::slos_for_run;
 use super::{exec_write, now_ns, read_run_state, store_write, ExecutorFactory, Shared, WorkItem};
 use crate::{IngestError, IngestWriter};
 
-/// Map the journal's experiment status onto the run state machine.
-fn terminal_state(status: &ExperimentStatus) -> &'static str {
-    match status {
-        ExperimentStatus::Completed => run_state::PASSED,
-        ExperimentStatus::Deviated => run_state::DEVIATED,
-        ExperimentStatus::Failed => run_state::FAILED,
-        ExperimentStatus::Aborted | ExperimentStatus::Interrupted | ExperimentStatus::Halted => {
-            run_state::ABORTED
-        }
-    }
-}
-
 /// Terminal-flip every gated run whose approval TTL has lapsed.
 pub(super) async fn sweep_expired_approvals(shared: &Shared) {
     let ids = Store::at(&shared.db_path)
@@ -369,7 +357,7 @@ async fn record_completion(
     let state = if journal.rollback_failures > 0 {
         run_state::ROLLBACK_PENDING
     } else {
-        terminal_state(&journal.status)
+        run_state::of_status(&journal.status)
     }
     .to_string();
     let rb = if journal.rollback_results.is_empty() {

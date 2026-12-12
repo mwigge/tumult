@@ -75,6 +75,8 @@ mod file_integrity;
 #[cfg(feature = "duckdb")]
 mod forecast;
 #[cfg(feature = "duckdb")]
+mod gameday_import;
+#[cfg(feature = "duckdb")]
 mod ict;
 #[cfg(feature = "duckdb")]
 mod incidents;
@@ -152,6 +154,11 @@ pub use error::{Refusal, StoreError, StoreErrorKind};
 pub use forecast::{
     ForecastLookup, ForecastRow, ModelFilter, FORECAST_PRUNE_BATCH, FORECAST_RETENTION_NS,
     FORECAST_ROWS_PER_SERIES,
+};
+#[cfg(feature = "duckdb")]
+pub use gameday_import::{
+    definition_hash, definition_id, gameday_envelope, CampaignRecord, CampaignRun, GameDayImport,
+    ImportStep, ImportedGameDay, CLI_SOURCE,
 };
 #[cfg(feature = "duckdb")]
 pub use ict::{

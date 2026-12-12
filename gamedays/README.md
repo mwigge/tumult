@@ -17,6 +17,7 @@ Run it with `tumult gameday run gamedays/q2-postgres-resilience.gameday.toon --f
 `scripts/gameday-demo.sh` stands up the targets and runs the whole campaign.
 
 The CLI stores each run of the campaign as `tumult run` stores a run: in
-the local lake, or in the daemon that `TUMULT_DAEMON_URL` names. Add
-`--no-ingest` to store none. See
-[tumult gameday](../docs/guides/cli-reference.md#tumult-gameday).
+the local lake, or in the daemon that `TUMULT_DAEMON_URL` names. Then it
+stores the campaign the same way, so the **GameDays** page shows it with
+its score, its medal and the source CLI. Add `--no-ingest` to store none.
+See [tumult gameday](../docs/guides/cli-reference.md#tumult-gameday).
