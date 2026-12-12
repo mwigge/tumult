@@ -288,6 +288,9 @@ services:
     # mount is writable regardless of host uid, and files are chmod'ed
     # world-readable afterwards.
     user: root
+    environment:
+      # The daemon asks for a token on every route once it has one.
+      TUMULT_DAEMON_TOKEN: ${KRONIKA_BOOTSTRAP_TOKEN:?required}
     command:
       - sh
       - -c
@@ -296,7 +299,7 @@ services:
         sleep 5
         mkdir -p /out
         for m in experiment_count hypothesis_pass_rate deviation_rate experiment_duration_s experiment_coverage action_duration_s; do
-          curl -sf "http://tumultd:4318/report?metric=$$m" -o "/out/$$m.html"
+          curl -sf -H "Authorization: Bearer $$TUMULT_DAEMON_TOKEN" "http://tumultd:4318/report?metric=$$m" -o "/out/$$m.html"
         done
         chmod -R a+rwX /out
     volumes:
