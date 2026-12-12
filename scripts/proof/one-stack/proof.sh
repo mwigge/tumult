@@ -109,6 +109,9 @@ import socket
 import sys
 
 with socket.socket() as probe:
+    # Connections of the run before may sit in TIME_WAIT on the port; they
+    # do not stop Docker from publishing it, so they must not stop this probe.
+    probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
         probe.bind(("127.0.0.1", int(sys.argv[1])))
     except OSError:
