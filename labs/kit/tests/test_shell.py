@@ -6,6 +6,7 @@ import re
 
 import pytest
 from conftest import DemoLab, make_app
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from labkit.shell import WEB_DIR, Lab, create_shell
@@ -235,6 +236,6 @@ def test_the_shell_sends_the_security_headers_and_an_open_health_check(labs):
     [["api"], ["kit"], ["Chaos"], [""], ["chaos/dr"], ["-chaos"], ["chaos", "chaos"]],
 )
 def test_a_lab_path_is_a_free_lowercase_name(paths):
-    labs = [Lab(path, "Lab", "A lab.", make_app) for path in paths]
+    labs = [Lab(path, "Lab", "A lab.", lambda _slot: FastAPI()) for path in paths]
     with pytest.raises(ValueError, match="lab path"):
         create_shell(labs)
