@@ -17,6 +17,10 @@ flowchart LR
 Windows, or Docker Engine with the Compose and buildx plugins on Linux. The first build
 needs internet access. You do not need Python, Node, Rust or an AI key.
 
+Started Tumult with `make demo` already? The demo stack serves this lab
+too, in the labs shell at <http://localhost:8088/chaos/>. See
+[Open the learn labs](https://github.com/mwigge/tumult/blob/main/docs/get-started/open-the-learn-labs.md).
+
 ## 1. Start the lab
 
 Download and unpack the ZIP or tar.gz bundle from the

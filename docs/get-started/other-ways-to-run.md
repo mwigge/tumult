@@ -31,6 +31,9 @@ Four guided lessons with the real engine, and an optional AI tutor. Open
 cd chaos-lab && docker compose up -d --build --wait
 ```
 
+`make demo` also serves the chaos lab, in the labs shell at
+<http://localhost:8088/chaos/>. See [Open the learn labs](open-the-learn-labs.md).
+
 ## The whole platform in the web UI
 
 The daemon, the web UI and a demo suite, so every page has data. The web
@@ -60,10 +63,10 @@ Or start only the web UI by hand: set the three `KRONIKA_*` values in
 
 ```bash
 cp .env.example .env
-docker compose --env-file .env -p tumult-demo \
-  -f docker/docker-compose.demo.yml -f docker/docker-compose.kronika.yml build tumultd
-docker compose --env-file .env -p tumult-demo \
-  -f docker/docker-compose.demo.yml -f docker/docker-compose.kronika.yml up -d tumultd seed report
+docker compose --env-file .env -p tumult-demo -f docker/docker-compose.demo.yml \
+  -f docker/docker-compose.kronika.yml -f docker/docker-compose.labs.yml build tumultd
+docker compose --env-file .env -p tumult-demo -f docker/docker-compose.demo.yml \
+  -f docker/docker-compose.kronika.yml -f docker/docker-compose.labs.yml up -d tumultd seed report
 ```
 
 The daemon does not start when a value breaks a rule:
@@ -84,10 +87,10 @@ every page.
 ## The one-command demo
 
 An order service under load, SigNoz at <http://localhost:3301>, the web UI
-at <http://localhost:14318/> and a control panel at
-<http://localhost:8088>. One fault per domain has already run when it
-opens. Its limits add up to about 10 GB of memory; `SIGNOZ=0 make demo`
-leaves SigNoz out and needs about 4 GB less. More in the
+at <http://localhost:14318/>, the learn labs at <http://localhost:8088> and
+a control panel at <http://localhost:8087>. One fault per domain has
+already run when it opens. Its limits add up to about 11 GB of memory;
+`SIGNOZ=0 make demo` leaves SigNoz out and needs about 4 GB less. More in the
 [demo README](https://github.com/mwigge/tumult/blob/main/demo/README.md).
 
 ```bash

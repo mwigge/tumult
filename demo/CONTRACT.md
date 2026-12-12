@@ -34,14 +34,14 @@ value here without updating every component that references it.
   failure and leaves the stack up. `SIGNOZ=0` works as for `make demo`.
 
 ## Docker
-- Compose files: `docker/docker-compose.demo.yml` and
-  `docker/docker-compose.kronika.yml`, one project, started from the
-  repository root with the values of `.env`:
-  `docker compose --env-file .env -p tumult-demo -f docker/docker-compose.demo.yml -f docker/docker-compose.kronika.yml`
-- Project name: `tumult-demo`, in both files and in `-p`
+- Compose files: `docker/docker-compose.demo.yml`,
+  `docker/docker-compose.kronika.yml` and `docker/docker-compose.labs.yml`,
+  one project, started from the repository root with the values of `.env`:
+  `docker compose --env-file .env -p tumult-demo -f docker/docker-compose.demo.yml -f docker/docker-compose.kronika.yml -f docker/docker-compose.labs.yml`
+- Project name: `tumult-demo`, in the three files and in `-p`
 - Network name: `tumult-demo`, the default network of the project (external:
   false, single network for all services). No service names a network, so
-  the services of Krönika join it unchanged.
+  the services of Krönika and of the labs join it unchanged.
 - Every host port binds `127.0.0.1`
 - SigNoz is in the default set. `SIGNOZ=0` leaves it out: `up --scale
   signoz=0`, and the collector reads `signoz-0.yaml`
@@ -58,7 +58,10 @@ value here without updating every component that references it.
 - `signoz`: observability UI (traces+metrics+dashboards), on by default, not with `SIGNOZ=0` → 3301:8080
 - `tumult-collector`: OTel collector, `docker/tumult-collector/config.yaml`, then `tumultd.yaml` (traces and the host entity to tumultd), then `signoz-1.yaml` (SigNoz kept in the pipelines, the default) or `signoz-0.yaml` (`SIGNOZ=0`). By default the traces go to both SigNoz and tumultd → no OTLP host port; 18888:8888, its self-telemetry
 - `tumult-mcp`: Tumult MCP server, HTTP transport → 3100:3100. `tumult run` in it sends each journal to tumultd
-- `demo-control-panel` — web control panel (MCP client) → 8088:8088
+- `demo-control-panel`: web control panel (MCP client) → 8087:8088, until the Tour lab of the labs shell takes its place
+- `labs`: the labs shell, one app for every learn lab, the chaos lab at `/chaos/`; one run at a time across the labs → 8088:8000
+- `chaos-target`: the teaching API the chaos lab breaks, the one of the standalone chaos lab, with no host port
+- `chaos-setup`: one-shot, writes the control token that `labs` and `chaos-target` share, no network
 - `demo-traffic` — lightweight traffic generator hitting demo-app (so there is baseline load to disrupt) — no host port
 - `tumultd`: the daemon and web UI of Krönika → 14317:4317 (OTLP gRPC), 14318:4318 (OTLP HTTP, web UI and API)
 - `seed`, `report`: one-shot services of Krönika: the demo suite and the reports, no host port
@@ -78,9 +81,12 @@ value here without updating every component that references it.
 | report | 64M | 0.25 |
 | signoz | 4G | 4 |
 | forecastd (profile) | 2G | 4 |
+| labs | 768M | 2 |
+| chaos-target | 128M | 1 |
+| chaos-setup | 64M | 0.25 |
 
-By default the limits add up to about 10 GB of memory (9.4 GiB), SigNoz 4
-of them; `SIGNOZ=0` leaves about 5.4 GB. They are limits, not what the stack
+By default the limits add up to about 11 GB of memory (10.4 GiB), SigNoz 4
+of them; `SIGNOZ=0` leaves about 6.4 GB. They are limits, not what the stack
 uses; round 3.1.1 measures that.
 
 ## Auth / env
@@ -151,7 +157,8 @@ Three experiments run in `make demo-check` only, not in the warm-up:
 Each experiment must `validate` clean and run against the live demo stack.
 
 ## Control panel (demo-control-panel)
-- Small web app; serves a single dashboard page at `http://localhost:8088`.
+- Small web app; serves a single dashboard page at `http://localhost:8087`.
+  Port 8088 is the labs shell; the Tour lab of the shell replaces the panel.
 - It is an MCP client of `tumult-mcp` (http://tumult-mcp:3100, bearer TUMULT_MCP_TOKEN).
 - Per-domain cards: name, description, a Run button (calls MCP tumult_run_experiment
   with the domain's experiment), live status (running/passed/deviated/failed +
@@ -169,5 +176,5 @@ Each experiment must `validate` clean and run against the live demo stack.
 
 ## Ports summary (host, all on 127.0.0.1)
 5433 postgres · 8080 app · 2222 sshd · 3301 signoz · 3100 mcp ·
-8088 control-panel · 14317/14318 Krönika (tumultd) ·
+8087 control-panel · 8088 labs shell · 14317/14318 Krönika (tumultd) ·
 18888 collector self-telemetry

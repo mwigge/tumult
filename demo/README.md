@@ -22,14 +22,15 @@ make demo-down     # stop and remove the volumes, the data of Krönika too
 
 `make demo` runs [`scripts/demo-up.sh`](../scripts/demo-up.sh), the same
 start as `install.sh`. It ends with the addresses: Krönika at
-<http://localhost:14318/>, the control panel at **http://localhost:8088**
-and SigNoz at <http://localhost:3301/>, with the password of `admin`. It
+<http://localhost:14318/>, the learn labs at **http://localhost:8088**, the
+control panel at <http://localhost:8087/> and SigNoz at
+<http://localhost:3301/>, with the password of `admin`. It
 writes the secrets to `.env` when they are missing, the operator token of
 tumult-mcp too, and keeps `SIGNOZ` and `COMPOSE_PROFILES` there. `make ui`,
 `make ui-down` and `make ui-reset` are other names of `make demo`,
 `make demo-stop` and `make demo-reset`.
 
-The limits of memory of the stack add up to about 10 GB, 4 of them for
+The limits of memory of the stack add up to about 11 GB, 4 of them for
 SigNoz. `SIGNOZ=0` leaves SigNoz out, and with it about 4 GB. `make demo`
 warns when Docker has less memory than the limits. The
 [README](../README.md#what-the-install-starts) lists every service with its
@@ -37,8 +38,9 @@ limit.
 
 ## What runs
 
-The demo, SigNoz and Krönika are one compose project, `tumult-demo`, of
-`docker/docker-compose.demo.yml` and `docker/docker-compose.kronika.yml`,
+The demo, SigNoz, Krönika and the learn labs are one compose project,
+`tumult-demo`, of `docker/docker-compose.demo.yml`,
+`docker/docker-compose.kronika.yml` and `docker/docker-compose.labs.yml`,
 on one Docker network, `tumult-demo`. Every host port is on 127.0.0.1, and
 every service has a limit of memory and CPU. Names, ports, limits and
 environment are fixed in [`CONTRACT.md`](./CONTRACT.md).
@@ -46,11 +48,12 @@ environment are fixed in [`CONTRACT.md`](./CONTRACT.md).
 ```mermaid
 flowchart TD
     accTitle: The demo stack
-    accDescr: demo-traffic sends load to demo-app, which uses demo-postgres. demo-postgres streams to its standby, demo-postgres-standby. The control panel calls tumult-mcp over MCP. tumult-mcp runs the experiments and reaches the targets through the Docker socket, the tumult-net proxy and SSH to demo-sshd, and sends the journal of each run of the sweep to tumultd of Krönika. demo-app and the runs send telemetry to the collector, which forwards everything to SigNoz, and the traces and the host to tumultd. SIGNOZ=0 leaves SigNoz out.
+    accDescr: demo-traffic sends load to demo-app, which uses demo-postgres. demo-postgres streams to its standby, demo-postgres-standby. The control panel calls tumult-mcp over MCP. tumult-mcp runs the experiments and reaches the targets through the Docker socket, the tumult-net proxy and SSH to demo-sshd, and sends the journal of each run of the sweep to tumultd of Krönika. demo-app and the runs send telemetry to the collector, which forwards everything to SigNoz, and the traces and the host to tumultd. SIGNOZ=0 leaves SigNoz out. The labs shell runs the chaos lab against chaos-target, with no Docker socket.
     traffic[demo-traffic] -->|HTTP| app[demo-app :8080]
     app -->|SQL| pg[(demo-postgres :5433)]
     pg -->|streams to| standby[(demo-postgres-standby)]
-    panel[demo-control-panel :8088] -->|MCP over HTTP| mcp[tumult-mcp :3100]
+    panel[demo-control-panel :8087] -->|MCP over HTTP| mcp[tumult-mcp :3100]
+    labs[labs shell :8088] -->|chaos lab, HTTP| target[chaos-target]
     mcp -->|Docker socket, net proxy| app
     mcp -->|SSH| sshd[demo-sshd :2222]
     mcp -->|journals| kronika[tumultd of Krönika :14318]
@@ -229,7 +232,8 @@ Every port is on 127.0.0.1 only.
 | Port | Service |
 |---|---|
 | 8080 | demo-app |
-| 8088 | demo-control-panel |
+| 8087 | demo-control-panel |
+| 8088 | labs, the labs shell: the chaos lab at `/chaos/` |
 | 5433 | demo-postgres |
 | 2222 | demo-sshd |
 | 3100 | tumult-mcp (HTTP) |

@@ -163,6 +163,8 @@ and deletes the data too, the SigNoz account and dashboards included.
 ## Next
 
 - [Other ways to run](other-ways-to-run.md): Chaos Lab, the demo, Docker.
+- [Open the learn labs](open-the-learn-labs.md): the labs of the demo stack
+  on <http://localhost:8088/>, and your first chaos lesson.
 - [Your first experiment](first-experiment.md): test your own service.
 - [Platform walkthrough](../guides/platform-walkthrough.md): every page of
   the web UI.
