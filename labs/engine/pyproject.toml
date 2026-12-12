@@ -26,4 +26,4 @@ ignore = ["E501"]
 python_version = "3.12"
 check_untyped_defs = true
 ignore_missing_imports = true
-mypy_path = "../kit:../../chaos-lab"
+mypy_path = "$MYPY_CONFIG_FILE_DIR/../kit:$MYPY_CONFIG_FILE_DIR/../../chaos-lab"
