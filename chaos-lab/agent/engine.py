@@ -8,7 +8,11 @@ import os
 import re
 import sys
 from pathlib import Path
+from string import Template
+from typing import Literal
 from urllib.parse import urlsplit
+
+from pydantic import field_validator
 
 from agent.lab_activity import (
     FAULT_DURATION_S,
@@ -16,39 +20,29 @@ from agent.lab_activity import (
     request,
     sample,
 )
+from labkit.manifest import Lesson, Manifest, Phase, load_manifest
 from labkit.runs import RunLifecycle, atomic_json
 
 LOGGER = logging.getLogger(__name__)
-CATALOGUE = [
-    {
-        "id": "latency",
-        "title": "Slow responses",
-        "description": "Add 400 ms of real response delay to the isolated teaching API.",
-        "learning": "A service can return HTTP 200 while breaking a latency objective.",
-        "fault": "latency",
-    },
-    {
-        "id": "http-errors",
-        "title": "HTTP failures",
-        "description": "Make the teaching API return HTTP 503 during the fault window.",
-        "learning": "Compare availability with latency: fast failures are still failures.",
-        "fault": "http-errors",
-    },
-    {
-        "id": "cache-outage",
-        "title": "Unavailable cache",
-        "description": "Simulate an unavailable cache dependency inside the teaching API.",
-        "learning": "Explore dependency coupling and when graceful degradation could help.",
-        "fault": "cache-outage",
-    },
-    {
-        "id": "db-timeout",
-        "title": "Database timeout",
-        "description": "Simulate a database timeout: 600 ms delay followed by HTTP 503.",
-        "learning": "A slow dependency consumes time before failure; discuss timeout budgets and isolation.",
-        "fault": "db-timeout",
-    },
-]
+LESSONS = Path(__file__).with_name("lessons.json")
+STAGES = ("baseline", "during", "recovery")
+HYPOTHESIS = "All responses succeed and measured p95 stays at or below 200 ms."
+TARGET = "Isolated teaching API; dependencies are simulated"
+
+
+class ChaosLesson(Lesson):
+    """A chaos lesson turns on one fault of the teaching API."""
+
+    fault: Literal["latency", "http-errors", "cache-outage", "db-timeout"]
+
+    @field_validator("phases")
+    @classmethod
+    def _measured_phases(cls, phases: list[Phase]) -> list[Phase]:
+        if tuple(phase.id for phase in phases) != STAGES:
+            raise ValueError(
+                "the chaos lab measures baseline, during and recovery, in that order"
+            )
+        return phases
 
 
 class LabEngine(RunLifecycle):
@@ -70,6 +64,7 @@ class LabEngine(RunLifecycle):
             raise ValueError(
                 "Target must be the isolated lab API or a loopback test server"
             )
+        self.manifest = load_manifest(LESSONS, Manifest[ChaosLesson])
         super().__init__(data_dir, tumult_bin)
         self.target_url = target_url.rstrip("/")
         self.control_token = control_token
@@ -77,14 +72,18 @@ class LabEngine(RunLifecycle):
     def scenarios(self) -> list[dict]:
         """Return fixed educational choices without accepting provider commands."""
         return [
-            dict(
-                item,
-                hypothesis="All responses succeed and measured p95 stays at or below 200 ms.",
-                target="Isolated teaching API; dependencies are simulated",
-                duration_s=FAULT_DURATION_S,
-                threshold_ms=THRESHOLD_MS,
-            )
-            for item in CATALOGUE
+            {
+                "id": lesson.id,
+                "title": lesson.title,
+                "description": lesson.description,
+                "learning": lesson.teaches,
+                "fault": lesson.fault,
+                "hypothesis": HYPOTHESIS,
+                "target": TARGET,
+                "duration_s": FAULT_DURATION_S,
+                "threshold_ms": THRESHOLD_MS,
+            }
+            for lesson in self.manifest.lessons
         ]
 
     async def _reset(self) -> None:
@@ -122,22 +121,18 @@ class LabEngine(RunLifecycle):
         return result
 
     async def start(self, scenario_id: str) -> dict:
-        scenario = next(
-            (item for item in self.scenarios() if item["id"] == scenario_id), None
-        )
-        if scenario is None:
-            raise ValueError("Unknown scenario")
+        lesson = self.manifest.lesson(scenario_id)
         return await self._begin(
-            scenario_id,
-            scenario["title"],
-            {"baseline": None, "during": None, "recovery": None},
+            lesson.id,
+            lesson.title,
+            {phase.id: None for phase in lesson.phases},
             "Starting a fixed Tumult experiment against the isolated teaching API.",
-            lambda record: self._execute(record, scenario),
+            lambda record: self._execute(record, lesson),
         )
 
     def _refresh(self, record: dict) -> None:
         folder = self.data_dir / record["id"]
-        for stage in ("baseline", "during", "recovery"):
+        for stage in STAGES:
             path = folder / (stage + ".json")
             if path.exists():
                 try:
@@ -181,58 +176,20 @@ class LabEngine(RunLifecycle):
                 LOGGER.warning("Unreadable phase for run %s", record["id"])
         super()._refresh(record)
 
-    def _experiment(self) -> str:
+    def _experiment(self, lesson: ChaosLesson) -> str:
+        """The lesson's experiment file, with the paths of Python and the helper."""
         helper = str(Path(__file__).with_name("lab_activity.py").resolve())
-
-        def activity(name: str, kind: str = "action", tolerance: bool = False) -> str:
-            lines = [
-                f"  - name: {name}",
-                f"    activity_type: {kind}",
-                "    provider:",
-                "      type: process",
-                "      path: " + json.dumps(sys.executable),
-                "      arguments[2]: " + json.dumps(helper) + ", " + json.dumps(name),
-                "      timeout_s: 20.0",
-            ]
-            if tolerance:
-                lines.extend(
-                    [
-                        "    tolerance:",
-                        "      type: regex",
-                        "      pattern: " + json.dumps(r'"healthy":\s*true'),
-                    ]
-                )
-            return "\n".join(lines)
-
-        return "\n".join(
-            [
-                "title: Tumult Chaos Lab bounded experiment",
-                "description: Fixed process activities against an isolated educational HTTP target",
-                "tags[2]: lab, simulation",
-                "steady_state_hypothesis:",
-                "  title: All responses succeed and p95 is at most 200 ms",
-                "  probes[1]:",
-                "\n".join(
-                    "  " + line
-                    for line in activity("steady", "probe", True).splitlines()
-                ),
-                "method[2]:",
-                activity("inject"),
-                activity("during", "probe", True),
-                "rollbacks[2]:",
-                activity("reset"),
-                activity("recovery", "probe", True),
-                "",
-            ]
+        return Template(lesson.experiment.read_text()).substitute(
+            python=json.dumps(sys.executable), helper=json.dumps(helper)
         )
 
-    async def _execute(self, record: dict, scenario: dict) -> None:
+    async def _execute(self, record: dict, lesson: ChaosLesson) -> None:
         folder = self.data_dir / record["id"]
         outcome = "failed"
         try:
             await self._reset()
             experiment = folder / "experiment.toon"
-            experiment.write_text(self._experiment())
+            experiment.write_text(self._experiment(lesson))
             experiment.chmod(0o600)
             environment = {
                 "PATH": os.defpath,
@@ -240,7 +197,7 @@ class LabEngine(RunLifecycle):
                 "LAB_TARGET_URL": self.target_url,
                 "LAB_CONTROL_TOKEN": self.control_token,
                 "LAB_RUN_DIR": str(folder.resolve()),
-                "LAB_FAULT": scenario["fault"],
+                "LAB_FAULT": lesson.fault,
                 "NO_COLOR": "1",
             }
             process = await self._run_tumult(
@@ -274,10 +231,8 @@ class LabEngine(RunLifecycle):
                 else None
             )
             record["native_status"] = native_match.group(1) if native_match else None
-            if record["native_status"] not in {
-                "completed",
-                "deviated",
-            } or process.returncode not in {0, 1}:
+            failed = lesson.failed_checks({"status": record["native_status"]})
+            if failed or process.returncode not in {0, 1}:
                 raise RuntimeError(
                     "Tumult reported an unsuccessful native experiment outcome"
                 )

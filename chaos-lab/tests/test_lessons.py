@@ -1,16 +1,22 @@
 """The chaos lab lists and runs its lessons from data, and a learner sees the same lab."""
 
 import asyncio
+import importlib.util
 import json
+import shutil
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from typing import get_args
 from unittest.mock import AsyncMock
 
 import pytest
+from fastapi.testclient import TestClient
 
 from agent import engine as module
-from agent.engine import LabEngine
+from agent.app import create_app
+from agent.engine import ChaosLesson, LabEngine
+from labkit.manifest import Manifest, ManifestError, load_manifest
 
 ROOT = Path(__file__).parents[1]
 HELPER = ROOT / "agent" / "lab_activity.py"
@@ -178,3 +184,101 @@ def test_each_lesson_runs_the_same_experiment_with_its_own_fault(
     assert experiment.read_text() == EXPERIMENT.format(
         python=json.dumps(sys.executable), helper=json.dumps(str(HELPER.resolve()))
     )
+
+
+def lab_copy(folder: Path, monkeypatch, change) -> Path:
+    """Run the lab on a changed copy of its lesson manifest."""
+    shutil.copytree(ROOT / "agent" / "experiments", folder / "experiments")
+    manifest = json.loads((ROOT / "agent" / "lessons.json").read_text())
+    change(manifest)
+    path = folder / "lessons.json"
+    path.write_text(json.dumps(manifest))
+    monkeypatch.setattr(module, "LESSONS", path)
+    return path
+
+
+def test_the_lessons_come_from_the_lesson_manifest():
+    manifest = load_manifest(module.LESSONS, Manifest[ChaosLesson])
+    assert module.LESSONS == ROOT / "agent" / "lessons.json"
+    assert [lesson.id for lesson in manifest.lessons] == [item[0] for item in LESSONS]
+    for lesson in manifest.lessons:
+        assert lesson.experiment == ROOT / "agent" / "experiments" / "bounded.toon"
+        assert [phase.id for phase in lesson.phases] == [
+            "baseline",
+            "during",
+            "recovery",
+        ]
+        assert lesson.failed_checks({"status": "completed"}) == ()
+        assert lesson.failed_checks({"status": "deviated"}) == ()
+        assert lesson.failed_checks({"status": "aborted"})
+
+
+def test_lessons_are_listed_in_their_order_not_their_place_in_the_file(
+    tmp_path, monkeypatch
+):
+    def swap(manifest):
+        lessons = manifest["lessons"]
+        lessons[0]["order"], lessons[3]["order"] = 4, 1
+
+    lab_copy(tmp_path, monkeypatch, swap)
+    ids = [item["id"] for item in engine_at(tmp_path / "evidence").scenarios()]
+    assert ids == ["db-timeout", "http-errors", "cache-outage", "latency"]
+
+
+def test_a_broken_lesson_manifest_stops_the_lab_at_start(tmp_path, monkeypatch):
+    lab_copy(tmp_path, monkeypatch, lambda m: m["lessons"][0].update(order=0))
+    monkeypatch.setenv("LAB_DATA_DIR", str(tmp_path / "evidence"))
+    monkeypatch.setenv("LAB_CONTROL_TOKEN", "c" * 40)
+    with pytest.raises(ManifestError) as refused, TestClient(create_app()):
+        pytest.fail("The lab started with a broken lesson manifest")
+    assert refused.value.fields == ("lessons[0].order",)
+    assert "- lessons[0].order: " in str(refused.value)
+    assert not (tmp_path / "evidence").exists()
+
+
+def test_a_fault_the_target_does_not_have_is_refused_at_start(tmp_path, monkeypatch):
+    lab_copy(tmp_path, monkeypatch, lambda m: m["lessons"][1].update(fault="disk"))
+    with pytest.raises(ManifestError) as refused:
+        engine_at(tmp_path / "evidence")
+    assert refused.value.fields == ("lessons[1].fault",)
+
+
+def test_the_lesson_faults_are_the_faults_of_the_target():
+    spec = importlib.util.spec_from_file_location(
+        "lesson_target", ROOT / "targets" / "api" / "app.py"
+    )
+    target = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(target)
+    fault = ChaosLesson.model_fields["fault"].annotation
+    assert set(get_args(fault)) == target.FAULTS
+
+
+def test_a_lesson_must_list_the_phases_the_lab_measures(tmp_path, monkeypatch):
+    lab_copy(tmp_path, monkeypatch, lambda m: m["lessons"][2]["phases"].pop())
+    with pytest.raises(ManifestError) as refused:
+        engine_at(tmp_path / "evidence")
+    assert refused.value.fields == ("lessons[2].phases",)
+    assert "baseline, during and recovery" in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    "allowed,native_status,status",
+    [
+        (["completed", "deviated"], "deviated", "completed"),
+        (["completed"], "deviated", "failed"),
+        (["deviated"], "deviated", "completed"),
+        (["deviated"], "completed", "failed"),
+    ],
+)
+def test_a_run_passes_the_journal_checks_of_its_lesson(
+    tmp_path, monkeypatch, allowed, native_status, status
+):
+    check = {"fact": "status", "op": "in", "value": allowed}
+    lab_copy(tmp_path, monkeypatch, lambda m: m["lessons"][0].update(checks=[check]))
+    fake_tumult(monkeypatch, native_status)
+    run = asyncio.run(finished_run(engine_at(tmp_path / "evidence"), "latency"))
+    assert run["native_status"] == native_status
+    assert run["status"] == status
+    if status == "failed":
+        assert run["verdict"] == "inconclusive"
+        assert "unsuccessful native experiment outcome" in run["explanation"]
