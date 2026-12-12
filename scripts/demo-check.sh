@@ -41,10 +41,11 @@
 # joins the network of the demo, and each example sends its journal and its
 # definition there, as `tumult run` does with TUMULT_DAEMON_URL. With
 # STARMAP_URL the examples report to no daemon, and the DR check is skipped.
-# While the stack is up, the collector of the demo also sends its traces to
-# that daemon: it is made again with the second traces pipeline of
-# docker/docker-compose.demo-check.yml, and without it at the end. What it
-# sends to SigNoz stays the same. The Star Map check then asks for the
+# While the stack is up, the collector of the demo sends its traces to that
+# daemon instead of to tumultd of the demo: it is made again with
+# docker/docker-compose.demo-check.yml, and without it at the end, when it
+# takes the ingest token of the demo from .env again. What it sends to
+# SigNoz stays the same. The Star Map check then asks for the
 # database of the demo app as an external peer (--ext-peers). The daemon
 # has entity events on, whatever the caller's environment says, and the
 # collector sends it the host it runs on as an entity event too. The Star
@@ -61,6 +62,10 @@
 # STARMAP_URL it is the one use of this script that does not need Docker.
 #
 # Assumes the demo stack is already `up` (the Makefile brings it up first).
+# The stack is one compose project, tumult-demo, of
+# docker/docker-compose.demo.yml and docker/docker-compose.kronika.yml with
+# the values of .env; COMPOSE_DEMO names another compose command. It waits
+# for SigNoz too, unless SIGNOZ=0 left SigNoz out.
 # Runs each experiment inside the tumult-mcp container via `tumult run`, the
 # same path the control panel exercises through the MCP run_experiment tool.
 #
@@ -81,7 +86,7 @@ set -euo pipefail
 
 # ── Config ────────────────────────────────────────────────────────
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-COMPOSE="${COMPOSE_DEMO:-docker compose -f ${REPO_ROOT}/docker/docker-compose.demo.yml}"
+COMPOSE="${COMPOSE_DEMO:-docker compose --env-file ${REPO_ROOT}/.env -p tumult-demo -f ${REPO_ROOT}/docker/docker-compose.demo.yml -f ${REPO_ROOT}/docker/docker-compose.kronika.yml}"
 MODE="full"
 DO_WAIT=1
 
@@ -124,7 +129,9 @@ JOURNAL_FAILS=0
 # Containers that carry a healthcheck we wait on. demo-collector is excluded:
 # its image is distroless (no in-container probe possible), so its readiness is
 # instead proven by the span-throughput assertion at the end of the sweep.
-HEALTH_CONTAINERS=(demo-postgres demo-postgres-standby demo-app demo-sshd demo-signoz demo-mcp)
+HEALTH_CONTAINERS=(demo-postgres demo-postgres-standby demo-app demo-sshd demo-mcp)
+# SigNoz runs unless SIGNOZ=0 left it out of the stack.
+[[ "${SIGNOZ:-1}" != 0 ]] && HEALTH_CONTAINERS+=(demo-signoz)
 
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-240}"
 COLLECTOR_METRICS_URL="${COLLECTOR_METRICS_URL:-http://localhost:18888/metrics}"
@@ -641,12 +648,14 @@ route_traces() {
   pass "collector: the traces of the demo go to the daemon of the stack too"
 }
 
-# Make the collector of the demo again as the demo has it.
+# Make the collector of the demo again as the demo has it. The ingest token
+# of the check is in the environment of this script; without it, compose
+# reads the token of tumultd of the demo from .env.
 unroute_traces() {
   [[ $TRACES_ROUTED -eq 1 ]] || return 0
   TRACES_ROUTED=0
   EXT_PEERS=0
-  if ! $COMPOSE up -d --no-deps tumult-collector </dev/null >/dev/null 2>&1; then
+  if ! env -u KRONIKA_INGEST_TOKEN $COMPOSE up -d --no-deps tumult-collector </dev/null >/dev/null 2>&1; then
     warn "collector: it still has the pipeline to the daemon of the check; run: ${COMPOSE} up -d tumult-collector"
   fi
 }

@@ -49,8 +49,11 @@ with the password in `.env`. In a real install, another admin sets a
 one-time password on the **Users** page.
 
 `404 page not found` at <http://localhost:14318/>? That is the collector of
-`make up` or `make demo`, which holds the same port. `make ui` then takes
-port 24318 and prints that address.
+`make up`, which holds the same port. `make ui` then takes port 24318 and
+prints that address.
+
+The web UI is one compose project with [the one-command demo](#the-one-command-demo):
+`make ui` starts the web UI part, and `make demo` all of it.
 
 Or do it by hand: set the three `KRONIKA_*` values in `.env`; the file says
 how. Then sign in as `admin` with the password in
@@ -58,7 +61,10 @@ how. Then sign in as `admin` with the password in
 
 ```bash
 cp .env.example .env
-docker compose --env-file .env -f docker/docker-compose.kronika.yml up -d --build
+docker compose --env-file .env -p tumult-demo \
+  -f docker/docker-compose.demo.yml -f docker/docker-compose.kronika.yml build tumultd
+docker compose --env-file .env -p tumult-demo \
+  -f docker/docker-compose.demo.yml -f docker/docker-compose.kronika.yml up -d tumultd seed report
 ```
 
 The daemon does not start when a value breaks a rule:
@@ -78,13 +84,15 @@ every page.
 
 ## The one-command demo
 
-An order service under load, SigNoz at <http://localhost:3301> and a
-control panel at <http://localhost:8088>. One fault per domain has already
-run when it opens. More in the
+An order service under load, SigNoz at <http://localhost:3301>, the web UI
+at <http://localhost:14318/> and a control panel at
+<http://localhost:8088>. One fault per domain has already run when it
+opens. Its limits add up to about 10 GB of memory; `SIGNOZ=0 make demo`
+leaves SigNoz out and needs about 4 GB less. More in the
 [demo README](https://github.com/mwigge/tumult/blob/main/demo/README.md).
 
 ```bash
-make demo        # make demo-down stops it and deletes its data
+make demo        # make demo-down stops it and deletes its data, the web UI data too
 ```
 
 ## Docker bundles

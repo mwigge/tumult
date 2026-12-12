@@ -3,14 +3,20 @@
 # A single, self-contained docker network (`tumult-demo`) that stands up:
 #   demo-postgres  →  demo-app (axum, OTel)  ←  demo-traffic (load)
 #   demo-postgres-standby (streams from demo-postgres; the failover target)
-#   tumult-collector → signoz (traces + metrics + dashboards)
+#   tumult-collector → signoz, and tumultd of Krönika (traces and the host)
 #   tumult-mcp (the platform, MCP/HTTP)  ←  demo-control-panel (web UI)
 #   demo-sshd (ssh fault target)
 #
-# Driven by the repo Makefile:
+# This file and docker-compose.kronika.yml are one compose project,
+# tumult-demo, on one network. The repo Makefile starts them together:
 #   make demo        Build + up, import dashboards, run the fault sweep, print URLs
-#   make demo-down   Tear down + remove volumes
+#   make demo-down   Tear down + remove volumes, Krönika data too
 #   make demo-check  Headless smoke test (up, sweep, assert telemetry landed)
+#   SIGNOZ=0 make demo   The same without SigNoz, for a small machine
+#
+# Every host port binds 127.0.0.1. Every service has limits of memory and
+# CPU. The examples proof starts demo-postgres and demo-app from this file
+# alone, so it needs no value of .env and names no service of Krönika.
 #
 # All names/ports are pinned by demo/CONTRACT.md — do not change one in
 # isolation. Build contexts are relative to this file's directory (docker/),
@@ -24,7 +30,7 @@ services:
     image: postgres:16-alpine
     container_name: demo-postgres
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     environment:
       POSTGRES_DB: orders
       POSTGRES_USER: demo
@@ -44,9 +50,12 @@ services:
       timeout: 3s
       retries: 10
       start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 384M
     restart: unless-stopped
-    networks:
-      - tumult-demo
 
   # ── demo-postgres-standby — a streaming standby of demo-postgres ──
   # Copies the primary with pg_basebackup -R on its first start, then
@@ -78,9 +87,12 @@ services:
     depends_on:
       demo-postgres:
         condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 384M
     restart: unless-stopped
-    networks:
-      - tumult-demo
 
   # ── demo-app — purpose-built axum order service, OTel-instrumented ─
   demo-app:
@@ -89,7 +101,7 @@ services:
       dockerfile: docker/Dockerfile.demo-app
     container_name: demo-app
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     environment:
       # App → collector (contract pins OTLP HTTP on 4318)
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tumult-collector:4318
@@ -122,9 +134,14 @@ services:
       timeout: 5s
       retries: 6
       start_period: 20s
+    # demo-stress.toon loads the app with two CPU workers through Pumba,
+    # inside these limits. Four CPUs leave the app room to answer.
+    deploy:
+      resources:
+        limits:
+          cpus: "4"
+          memory: 256M
     restart: unless-stopped
-    networks:
-      - tumult-demo
 
   # ── demo-sshd — ssh fault target (reuse the e2e sshd image) ───────
   # Copies its build-time private key onto a shared volume so tumult-mcp
@@ -139,7 +156,7 @@ services:
       - -c
       - "cp /test_key /demo/ssh-key/id_ed25519 && chmod 600 /demo/ssh-key/id_ed25519 && exec /usr/sbin/sshd -D -e"
     ports:
-      - "2222:22"
+      - "127.0.0.1:2222:22"
     volumes:
       - demo-ssh-key:/demo/ssh-key
     healthcheck:
@@ -148,16 +165,24 @@ services:
       timeout: 3s
       retries: 5
       start_period: 5s
+    # demo-ssh.toon runs a burst of stress-ng with one CPU worker here.
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 128M
     restart: unless-stopped
-    networks:
-      - tumult-demo
 
   # ── SigNoz — observability UI (traces + metrics + dashboards) ─────
+  # On by default. On a small machine, `SIGNOZ=0 make demo` leaves it out
+  # (`up --scale signoz=0`), and the collector then reads signoz-0.yaml,
+  # which takes SigNoz out of its pipelines.
   signoz:
     image: ghcr.io/aetherall/signoz-standalone:latest
     container_name: demo-signoz
     ports:
-      - "3301:8080"    # SigNoz UI
+      # SigNoz UI
+      - "127.0.0.1:3301:8080"
     volumes:
       - signoz-clickhouse-data:/var/lib/clickhouse
       - signoz-data:/var/lib/signoz
@@ -173,25 +198,36 @@ services:
           cpus: "4"
           memory: 4G
     restart: unless-stopped
-    networks:
-      - tumult-demo
 
-  # ── Tumult OTel collector (reuse the production config) ───────────
+  # ── Tumult OTel collector ──────────────────────────────────────────
+  # config.yaml is the collector of the observe bundle too, and sends to
+  # SigNoz. tumultd.yaml adds a pipeline of the traces, and one of the host
+  # the demo runs on as an entity, to tumultd of Krönika
+  # (docker-compose.kronika.yml) with its ingest token. So by default the
+  # traces go to both. signoz-1.yaml, the default, keeps SigNoz in the other
+  # pipelines; with SIGNOZ=0, signoz-0.yaml takes it out. The apps and the
+  # runs send to the collector inside the network: it publishes no OTLP
+  # port, as tumultd has 14317 and 14318 on the host.
   tumult-collector:
     image: otel/opentelemetry-collector-contrib:0.114.0
     container_name: demo-collector
-    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    command: ["--config=/etc/otelcol-contrib/config.yaml", "--config=/etc/otelcol-contrib/tumultd.yaml", "--config=/etc/otelcol-contrib/signoz-${SIGNOZ:-1}.yaml"]
     volumes:
-      - ./tumult-collector/config.yaml:/etc/otelcol-contrib/config.yaml:ro
+      - ./tumult-collector:/etc/otelcol-contrib:ro
+      # A fixed machine id for the demo, read only. The collector gives it as
+      # host.id to the host entity and to the spans. It is not the id of the
+      # Docker host, so the demo runs the same on any host and stores no real
+      # machine id.
+      - ./tumult-collector/demo-machine-id:/etc/machine-id:ro
     environment:
+      TUMULTD_OTLP_ENDPOINT: http://tumultd:4318
+      # Empty when this file runs alone; the stack reads it from .env.
+      TUMULTD_INGEST_TOKEN: ${KRONIKA_INGEST_TOKEN:-}
       CLICKHOUSE_ENDPOINT: "tcp://signoz:9000"
       SIGNOZ_ENDPOINT: "signoz:4317"
     ports:
-      - "14317:4317"   # OTLP gRPC  (tumult-mcp / experiment runs send here)
-      - "14318:4318"   # OTLP HTTP  (demo-app sends here)
-      - "18889:8889"   # Prometheus (host + APM metrics)
-      - "18888:8888"   # Collector self-telemetry (span counters; demo-check asserts on these)
-      - "13133:13133"  # Health check
+      # Collector self-telemetry: demo-check counts the spans here.
+      - "127.0.0.1:18888:8888"
     # No healthcheck: the collector-contrib image is distroless (no shell,
     # wget or curl), so an in-container CMD probe can never succeed. Readiness
     # is instead gated by dependents on service_started, and demo-check.sh
@@ -201,12 +237,12 @@ services:
         limits:
           cpus: "2"
           memory: 1G
+    # SigNoz first: the ClickHouse exporter needs it at start. With
+    # `--scale signoz=0` compose does not wait for it.
     depends_on:
       signoz:
         condition: service_healthy
     restart: unless-stopped
-    networks:
-      - tumult-demo
 
   # ── Tumult MCP server — the platform over MCP (HTTP transport) ────
   # Built from the full tumult image (BASE=tumult) so it is self-contained:
@@ -230,7 +266,7 @@ services:
     # bind without a token). /health stays on 3101.
     command: ["--transport", "http", "--host", "0.0.0.0"]
     ports:
-      - "3100:3100"
+      - "127.0.0.1:3100:3100"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ../demo/experiments:/demo/experiments:ro
@@ -245,6 +281,14 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tumult-collector:4317
       OTEL_SERVICE_NAME: tumult-mcp
       TUMULT_OTEL_ENABLED: "true"
+      # `tumult run` in this container sends the journal of each run to
+      # tumultd of Krönika, so the runs of the demo land there. The token is
+      # TUMULT_MCP_DAEMON_TOKEN of .env, an operator token of the daemon.
+      # Without one, the bootstrap token of admin stands in. A daemon that
+      # is not there, as when this file runs alone, leaves the journal in
+      # the lake of this container.
+      TUMULT_DAEMON_URL: http://tumultd:4318
+      TUMULT_DAEMON_TOKEN: ${TUMULT_MCP_DAEMON_TOKEN:-${KRONIKA_BOOTSTRAP_TOKEN:-}}
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3101/health >/dev/null 2>&1 || exit 1"]
       interval: 10s
@@ -254,9 +298,12 @@ services:
     depends_on:
       tumult-collector:
         condition: service_started
+    deploy:
+      resources:
+        limits:
+          cpus: "4"
+          memory: 1G
     restart: unless-stopped
-    networks:
-      - tumult-demo
 
   # ── Control panel — the web UI, an MCP client of tumult-mcp ───────
   demo-control-panel:
@@ -265,7 +312,7 @@ services:
       dockerfile: docker/Dockerfile.demo-control-panel
     container_name: demo-control-panel
     ports:
-      - "8088:8088"
+      - "127.0.0.1:8088:8088"
     environment:
       MCP_URL: http://tumult-mcp:3100
       TUMULT_MCP_TOKEN: ${TUMULT_MCP_TOKEN:-tumult-demo}
@@ -281,9 +328,12 @@ services:
     depends_on:
       tumult-mcp:
         condition: service_started
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128M
     restart: unless-stopped
-    networks:
-      - tumult-demo
 
   # ── Traffic generator — baseline load on demo-app ────────────────
   demo-traffic:
@@ -296,9 +346,12 @@ services:
     depends_on:
       demo-app:
         condition: service_started
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128M
     restart: unless-stopped
-    networks:
-      - tumult-demo
 
 volumes:
   signoz-clickhouse-data:
@@ -306,6 +359,8 @@ volumes:
   demo-journals:
   demo-ssh-key:
 
+# The one network of the stack: the default network of the project. A
+# service that names no network joins it, the services of Krönika too.
 networks:
-  tumult-demo:
+  default:
     name: tumult-demo

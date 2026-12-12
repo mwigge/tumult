@@ -1,9 +1,9 @@
-# Added to config.yaml while `make demo-check` runs (see
-# docker/docker-compose.demo-check.yml): the traces also go to the daemon of
-# the check over OTLP/HTTP, with its ingest token, and so do the entity
-# events of the host the demo runs on. The collector merges this file into
-# config.yaml. It names no pipeline of config.yaml, so those stay as they
-# are.
+# The collector of the demo (docker/docker-compose.demo.yml) merges this
+# file into config.yaml: the traces also go to tumultd of Krönika over
+# OTLP/HTTP, with its ingest token, and so do the entity events of the host
+# the demo runs on. It names no pipeline of config.yaml, so those stay as
+# they are. While `make demo-check` runs, docker-compose.demo-check.yml
+# points the two pipelines at the daemon of the check instead.
 
 receivers:
   # The host, reported as an entity every 30 seconds on a logs pipeline of
@@ -15,7 +15,7 @@ receivers:
 
 processors:
   # host.id from /etc/machine-id, a fixed demo id that
-  # docker-compose.demo-check.yml mounts. The host entity and the spans get the same id, so
+  # docker-compose.demo.yml mounts. The host entity and the spans get the same id, so
   # the Star Map shows the demo app on its host. A span that names its own
   # host.id keeps it. The host name and the OS type are left out: in a
   # container they are those of the container.
@@ -39,18 +39,18 @@ processors:
         action: insert
 
 exporters:
-  otlphttp/check:
-    endpoint: ${env:CHECK_OTLP_ENDPOINT}
+  otlphttp/tumultd:
+    endpoint: ${env:TUMULTD_OTLP_ENDPOINT}
     headers:
-      authorization: "Bearer ${env:CHECK_INGEST_TOKEN}"
+      authorization: "Bearer ${env:TUMULTD_INGEST_TOKEN}"
 
 service:
   pipelines:
-    traces/check:
+    traces/tumultd:
       receivers: [otlp, otelarrow]
       processors: [memory_limiter, resourcedetection/host, batch]
-      exporters: [otlphttp/check]
+      exporters: [otlphttp/tumultd]
     logs/entity_events:
       receivers: [hostmetrics/entities]
       processors: [memory_limiter, resourcedetection/host, resource/demo, batch]
-      exporters: [otlphttp/check]
+      exporters: [otlphttp/tumultd]

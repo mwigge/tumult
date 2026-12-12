@@ -61,7 +61,7 @@
 # up in the run's lake under $PROOF_WORK. The span is sent as OTLP/HTTP JSON
 # to the Collector on a third loopback port, without a `host.id`; the
 # Collector adds the one of the same machine id, as the demo collector does
-# (docker/tumult-collector/check.yaml). Two free
+# (docker/tumult-collector/tumultd.yaml). Two free
 # loopback ports are chosen per phase, and before each phase goes on the
 # proof asks ss whether the daemon it started is the listener on both. Work
 # files, the lakes and the empty metrics directory of the daemon land under

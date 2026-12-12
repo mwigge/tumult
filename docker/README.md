@@ -55,10 +55,11 @@ four; with no clone in `../agentic-qe` it skips aqe and says so.
 infra, observe and tumult and keeps their data. Start infra first: the
 other bundles use its `tumult-e2e` network.
 
-The Krönika demo is separate. Copy `.env.example` to `.env`, fill in the
-`KRONIKA_*` values, then run
-`docker compose -f docker/docker-compose.kronika.yml up -d --build`.
-The [other ways to run](../docs/get-started/other-ways-to-run.md#the-whole-platform-in-the-web-ui)
+The Krönika demo is not a bundle: it is one compose project, `tumult-demo`,
+with the one-command demo. `make ui` starts its Krönika part, and
+`make demo` all of it; both write the `KRONIKA_*` values to `.env` when
+they are missing. The
+[other ways to run](../docs/get-started/other-ways-to-run.md#the-whole-platform-in-the-web-ui)
 page gives the rules for the values.
 
 ## Run an experiment against the lab
@@ -104,7 +105,8 @@ container. To pull the image instead of building it:
 Targets and the collector use ports from 10000 up. Two clashes:
 
 - The observe bundle and the Krönika demo both publish `14317` and
-  `14318`, so do not run both with the default ports.
+  `14318`, and the observe bundle and the demo both publish SigNoz on
+  `3301`, so do not run both with the default ports.
 - The observe bundle publishes SigNoz on `4317` and `4318`. A `tumultd`
   started on the host with its defaults listens on the same ports. Stop
   one, or start `tumultd` with `KRONIKA_OTLP_GRPC_ADDR` and
@@ -120,7 +122,7 @@ Targets and the collector use ports from 10000 up. Two clashes:
 | observe | Collector Prometheus, self-telemetry, health | 18889, 18888, 13133 |
 | observe, profile `classic` | Jaeger, Prometheus, Grafana | 16686, 19090, 13000 |
 | tumult | MCP server | 3100 |
-| Krönika demo | tumultd: OTLP, web UI and API | 14317, 14318 |
+| Krönika demo (project `tumult-demo`) | tumultd: OTLP, web UI and API | 14317, 14318 |
 
 ## Files
 
@@ -130,16 +132,17 @@ Targets and the collector use ports from 10000 up. Two clashes:
 | `docker-compose.observability.yml` | SigNoz, the OTel Collector, and the `classic` profile |
 | `docker-compose.tumult.yml` | The MCP server |
 | `docker-compose.aqe.yml` | Agentic QE Fleet |
-| `docker-compose.kronika.yml` | The Krönika demo: tumultd with entity events on, seed, report and forecast |
+| `docker-compose.kronika.yml` | The Krönika demo: tumultd with entity events on, seed, report and forecast; one project with `docker-compose.demo.yml` |
 | `docker-compose.kronika-collector.yml` | An optional collector that forwards to a tumultd on the host |
 | `docker-compose.grafana-full.yml` | Tempo, Mimir, Loki and Grafana; see the [Grafana guide](../docs/guides/grafana-stack.md) |
-| `docker-compose.demo.yml` | The one-command demo of `make demo`; see the [demo README](../demo/README.md) |
-| `docker-compose.demo-check.yml` | The demo collector while `make demo-check` runs: it also sends the traces and the host to the daemon of the check |
+| `docker-compose.demo.yml` | The one-command demo of `make demo`, with `docker-compose.kronika.yml`; see the [demo README](../demo/README.md) |
+| `docker-compose.demo-check.yml` | The demo collector while `make demo-check` runs: it sends the traces and the host to the daemon of the check |
 | `Dockerfile.tumult`, `Dockerfile.tumult-mcp`, `Dockerfile.tumultd` | The three published images |
 | `Dockerfile.sshd` | The SSH test target `tumult-sshd:lab`, also the stress-ng of the Pumba stress steps |
 | `Dockerfile.demo-*` | The images of the demo stack |
 | `tumult-collector/config.yaml` | The collector pipeline |
-| `tumult-collector/check.yaml` | The traces and host entity pipelines that `docker-compose.demo-check.yml` adds |
+| `tumult-collector/tumultd.yaml` | The traces and host entity pipelines to tumultd that the demo collector adds |
+| `tumult-collector/signoz-1.yaml`, `signoz-0.yaml` | The demo collector with SigNoz (the default) and without it (`SIGNOZ=0`) |
 | `signoz/` | SigNoz dashboards |
 
 ## When something goes wrong
