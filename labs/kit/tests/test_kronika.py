@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from conftest import DemoLab
 
-from labkit.kronika import Kronika, arrival, sending
+from labkit.kronika import Kronika, arrival, look_up, sending
 
 TOKEN = "kro_lab_runner_token_for_the_tests_0001"
 RUN_ID = "0f6c1d2e-lab-run"
@@ -227,6 +227,27 @@ def test_a_run_krönika_holds_is_saved_with_a_link_to_it(tmp_path, daemon):
         "message": "Saved in Krönika.",
     }
     assert daemon.seen == [(f"/api/experiments/{RUN_ID}", f"Bearer {TOKEN}")]
+
+
+def test_a_run_another_tool_sent_is_looked_up_by_its_id(tmp_path, daemon):
+    kronika = kronika_at(daemon.url, tmp_path)
+    daemon.answers[f"/api/experiments/{RUN_ID}"] = (200, {"experiment": {}}, {})
+    assert look_up(kronika, RUN_ID, "not used") == {
+        "saved": True,
+        "url": f"http://localhost:14318/experiments/{RUN_ID}",
+        "message": "Saved in Krönika.",
+    }
+    assert look_up(kronika, "run/of mcp", "tumult-mcp did not store it.") == {
+        "saved": False,
+        "reason": "tumult-mcp did not store it.",
+    }
+    # The id is one part of the path, whatever it holds.
+    assert daemon.seen[-1] == ("/api/experiments/run%2Fof%20mcp", f"Bearer {TOKEN}")
+    url = daemon.url
+    daemon.close()
+    gone = look_up(kronika, RUN_ID, "not used")
+    assert gone["saved"] is False
+    assert gone["reason"].startswith(f"Krönika did not answer at {url}")
 
 
 @pytest.mark.parametrize(

@@ -196,6 +196,23 @@ def arrival(
             "The run left no journal with a run id, so there was nothing to "
             "send to Krönika."
         )
+    why = _why_not_stored(log)
+    if why:
+        return look_up(kronika, run_id, f"Krönika did not store the run: {why}")
+    return look_up(
+        kronika,
+        run_id,
+        "Krönika has no record of this run. The log of the run (tumult.log) "
+        "says why.",
+    )
+
+
+def look_up(kronika: Kronika, run_id: str, missing: str) -> dict:
+    """Whether Krönika holds the run `run_id`: a link to it, or why not.
+
+    `missing` is the reason when Krönika answers that it has no such run.
+    The Tour lab asks this for a run that tumult-mcp sent.
+    """
     try:
         status = _ask(kronika, run_id)
     except Unavailable as error:
@@ -217,10 +234,4 @@ def arrival(
         return _not_saved(
             f"Krönika answered HTTP {status} when the lab asked for the run."
         )
-    why = _why_not_stored(log)
-    if why:
-        return _not_saved(f"Krönika did not store the run: {why}")
-    return _not_saved(
-        "Krönika has no record of this run. The log of the run (tumult.log) "
-        "says why."
-    )
+    return _not_saved(missing)
