@@ -5,11 +5,11 @@
 #   make up-targets      Start chaos targets only (PostgreSQL, Redis, Kafka, SSH)
 #   make up-observe      Start observability only (SigNoz + OTel Collector)
 #   make up-classic      Start chaos targets + Jaeger/Prometheus/Grafana
-#   make demo            Start the demo, the web UI and SigNoz as one stack (SIGNOZ=0 leaves SigNoz out)
-#   make demo-down       Stop the demo and the web UI and delete their data
-#   make ui              Start the web UI with demo data and print its address
-#   make ui-down         Stop the demo and the web UI and keep their data
-#   make ui-reset        Delete the demo data of the web UI and start again (lost password)
+#   make demo            Start the demo, the web UI and SigNoz as one stack and print the addresses (SIGNOZ=0 leaves SigNoz out)
+#   make demo-stop       Stop the demo stack and keep its data
+#   make demo-reset      Delete all the data of the demo stack and start it again (lost password)
+#   make demo-down       Stop the demo stack and delete all its data
+#   make ui, ui-down, ui-reset   The same as demo, demo-stop and demo-reset
 #   make down            Stop the lab and keep its data
 #   make wipe            Stop the lab and delete its data (SigNoz account, dashboards, traces)
 #   make status          Show container health
@@ -28,7 +28,9 @@ COMPOSE_CLASSIC = $(COMPOSE_FULL) --profile classic
 # with the values of .env.
 COMPOSE_DEMO    = docker compose --env-file .env -p tumult-demo -f docker/docker-compose.demo.yml -f docker/docker-compose.kronika.yml
 # SigNoz is on by default. SIGNOZ=0 leaves it out on a small machine: no
-# SigNoz container, and the collector reads signoz-0.yaml.
+# SigNoz container, and the collector reads signoz-0.yaml. SIGNOZ of the
+# command line wins over the one scripts/demo-up.sh keeps in .env.
+SIGNOZ         ?= $(shell sed -n 's/^SIGNOZ=//p' .env 2>/dev/null | tail -1)
 DEMO_UP         = up -d
 ifeq ($(SIGNOZ),0)
 DEMO_UP        += --scale signoz=0
@@ -36,7 +38,8 @@ endif
 
 .PHONY: up up-targets up-observe up-classic down wipe status reset logs \
         ssh-key test e2e mutants lint demo-test precommit build clean \
-        demo demo-down demo-check demo-base demo-env ui-check ui ui-down ui-reset
+        demo demo-stop demo-reset demo-down demo-check demo-base demo-env \
+        ui-check ui ui-down ui-reset
 
 # ── Docker Infrastructure ──────────────────────────────────────
 
@@ -84,66 +87,40 @@ dashboards:
 # on one network `tumult-demo`: the demo system and Krönika.
 
 # The tumult-mcp image builds FROM the full `tumult` image, so build that
-# base first. Reused by both `demo` and `demo-check`.
+# base first, for `demo-check`. scripts/demo-up.sh builds it for `demo`.
 demo-base:
 	@echo "Building tumult base image (base for tumult-mcp)..."
 	docker build -f docker/Dockerfile.tumult -t tumult .
 
-# The three KRONIKA_* values the stack needs, in .env: the script writes the
-# ones that are missing, and starts nothing.
+# The secrets the stack needs, in .env: the script writes the ones that are
+# missing, and starts nothing.
 demo-env:
-	@sh scripts/ui-up.sh --env-only
+	@sh scripts/demo-up.sh --env-only
 
-demo: demo-base demo-env
-	$(COMPOSE_DEMO) build
-	$(COMPOSE_DEMO) $(DEMO_UP)
-	@echo ""
-	@echo "Waiting for health + running the fault sweep once to populate dashboards..."
-	@COMPOSE_DEMO="$(COMPOSE_DEMO)" bash scripts/demo-check.sh --mode populate
-ifneq ($(SIGNOZ),0)
-	@echo ""
-	@echo "Importing SigNoz dashboards..."
-	@bash docker/signoz/dashboards/import-dashboards.sh http://localhost:3301 || echo "  (dashboards not imported: see docker/signoz/README.md, then run 'make dashboards')"
-endif
-	@echo ""
-	@echo "=================================================================="
-	@echo "  The Tumult demo is up on the 'tumult-demo' network"
-	@echo "=================================================================="
-ifneq ($(SIGNOZ),0)
-	@echo "  SigNoz (traces/metrics) ... http://localhost:3301"
-endif
-	@echo "  Control panel ............. http://localhost:8088"
-	@echo "  Demo app (order service) .. http://localhost:8080"
-	@echo "  Tumult MCP (HTTP) ......... http://localhost:3100/mcp"
-	@echo "------------------------------------------------------------------"
-	@echo "  Golden path in the control panel (http://localhost:8088):"
-	@echo "    1. Run a fault card      → inject a real fault"
-	@echo "    2. Open the traces       → SigNoz, or Krönika below"
-	@echo "    3. Query analytics       → recent runs (tumult_analyze_store)"
-	@echo "    4. Check compliance      → DORA evidence (tumult_compliance)"
-	@echo "    5. Query ChaosGraph      → faults, sub-graph, coverage gaps"
-	@echo "  Also try the 'Safety guardrail' card — an auto-halt run (Halted)."
-	@echo "=================================================================="
-	@sh scripts/ui-up.sh --hints
+# The one command. The script writes .env, builds and starts the whole
+# stack, makes the token of tumult-mcp, runs the fault sweep once, imports
+# the SigNoz dashboards and prints the addresses and the password of admin.
+demo:
+	@sh scripts/demo-up.sh
 
 demo-check: demo-base demo-env
 	$(COMPOSE_DEMO) build
 	$(COMPOSE_DEMO) $(DEMO_UP)
 	@COMPOSE_DEMO="$(COMPOSE_DEMO)" bash scripts/demo-check.sh --mode full
 
-# The web UI (Krönika) with demo data. The script writes the three
-# KRONIKA_* values to .env when they are missing, and prints the address.
-ui:
-	@sh scripts/ui-up.sh
+# Stop every service of the stack and keep the data in its volumes.
+demo-stop:
+	$(COMPOSE_DEMO) --profile forecast down
 
-# The way back in when the password of admin is lost: the demo data goes,
-# and admin signs in with the password of .env again.
-ui-reset:
-	@sh scripts/ui-up.sh --reset
+# Delete all the data of the stack and start it again. The way back in when
+# the password of admin is lost: admin signs in with the password of .env.
+demo-reset:
+	@sh scripts/demo-up.sh --reset
 
-# Krönika is one project with the demo, so this stops both.
-ui-down:
-	$(COMPOSE_DEMO) down
+# The names of 3.1.0.
+ui: demo
+ui-down: demo-stop
+ui-reset: demo-reset
 
 # UI table-stakes smoke: needs a running tumultd (see the header of
 # scripts/ui-table-stakes-check.sh for the dev-daemon one-liner).
