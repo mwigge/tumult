@@ -1,0 +1,4 @@
+# Locked runtime dependencies; refresh and run pip-audit before updating.
+psycopg==3.2.9
+psycopg-binary==3.2.9
+typing_extensions==4.16.0

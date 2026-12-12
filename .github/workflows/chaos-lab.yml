@@ -3,10 +3,10 @@ name: Chaos Lab
 on:
   push:
     branches: [main]
-    paths: ["chaos-lab/**", ".github/workflows/chaos-lab.yml"]
+    paths: ["chaos-lab/**", "labs/kit/**", ".github/workflows/chaos-lab.yml"]
   pull_request:
     branches: [main]
-    paths: ["chaos-lab/**", ".github/workflows/chaos-lab.yml"]
+    paths: ["chaos-lab/**", "labs/kit/**", ".github/workflows/chaos-lab.yml"]
   workflow_dispatch:
 
 permissions:

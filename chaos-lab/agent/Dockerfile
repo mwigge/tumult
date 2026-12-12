@@ -10,6 +10,8 @@ RUN pip install --no-cache-dir -r requirements.txt && mkdir /data && chown 10001
 COPY --from=binary /usr/local/bin/tumult /usr/local/bin/tumult
 COPY --from=binary /usr/local/bin/tumult-net-proxyd /usr/local/bin/tumult-net-proxyd
 COPY agent/ /app/agent/
+# "kit" is the named build context that docker-compose.yml points at labs/kit.
+COPY --from=kit labkit/ /app/labkit/
 COPY web/ /app/web/
 USER 10001:10001
 EXPOSE 8000

@@ -14,7 +14,7 @@ flowchart LR
 ```
 
 **You need Docker with Compose.** Install Docker Desktop on macOS or
-Windows, or Docker Engine with the Compose plugin on Linux. The first build
+Windows, or Docker Engine with the Compose and buildx plugins on Linux. The first build
 needs internet access. You do not need Python, Node, Rust or an AI key.
 
 ## 1. Start the lab
@@ -87,7 +87,7 @@ docker compose up -d --wait  # resume; enter your AI key again for the tutor
 
 | Problem | Next step |
 |---|---|
-| A Docker command fails | Start Docker Desktop, or check that Docker Engine runs. Check that `docker compose version` works. |
+| A Docker command fails | Start Docker Desktop, or check that Docker Engine runs. Check that `docker compose version` and `docker buildx version` work. |
 | The page does not open | Run `docker compose ps`, then `docker compose logs --tail=100 lab target`. Wait until both are healthy. |
 | Port 8089 is taken | Copy `.env.example` to `.env`, set `LAB_PORT=8090`, run `docker compose up -d --wait`, open `http://localhost:8090`. |
 | The tutor refuses the key or model | Check your provider account, billing and model access. The experiments work without AI. |

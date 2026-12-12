@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 
-from agent.boundary import BodyLimit
+from labkit.boundary import BodyLimit
 
 
 @pytest.mark.asyncio
@@ -76,7 +76,7 @@ async def test_empty_and_multi_chunk_requests_replayed_once():
 @pytest.mark.asyncio
 async def test_slow_request_body_deadline(monkeypatch):
     timeout = asyncio.timeout
-    monkeypatch.setattr("agent.boundary.asyncio.timeout", lambda _: timeout(0.001))
+    monkeypatch.setattr("labkit.boundary.asyncio.timeout", lambda _: timeout(0.001))
     sent = []
 
     async def receive():

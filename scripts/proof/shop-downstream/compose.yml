@@ -1,0 +1,63 @@
+# Live proof of the downstream mode of the perf lab shop: the shop and a stub
+# downstream (stub.py). Run it through proof.sh, which sets the ports and the
+# token. The shop calls the stub by its alias on the internal network; both
+# publish on 127.0.0.1 only, so the checks can drive them.
+name: r311-shop
+services:
+  shop:
+    build: ../../../perf-lab/targets/shop
+    user: "10001:10001"
+    init: true
+    ports: ["127.0.0.1:${SHOP_PORT:?set by proof.sh}:5000"]
+    environment:
+      LAB_CONTROL_TOKEN: ${SHOP_TOKEN:?set by proof.sh}
+      SHOP_DOWNSTREAM_URL: http://payments:5000/pay
+      SHOP_DOWNSTREAM_TIMEOUT_MS: "300"
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=16m"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [default, sandbox]
+    depends_on:
+      downstream:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=3)"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+    mem_limit: 128m
+    cpus: 1
+    pids_limit: 256
+    restart: "no"
+
+  downstream:
+    image: python:3.12-slim@sha256:05cda9777409a9c3ffddd94a4c476b79f0769a0b4857f0c7ed9226b6800b0d6f
+    user: "10001:10001"
+    init: true
+    command: ["python", "/stub/stub.py"]
+    ports: ["127.0.0.1:${STUB_PORT:?set by proof.sh}:5000"]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes: ["./stub.py:/stub/stub.py:ro"]
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=16m"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks:
+      default: {}
+      sandbox:
+        aliases: [payments]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=3)"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+    mem_limit: 64m
+    cpus: 0.5
+    pids_limit: 64
+    restart: "no"
+
+networks:
+  sandbox:
+    internal: true

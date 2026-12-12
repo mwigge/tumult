@@ -1,0 +1,141 @@
+"""Run routes: start with consent, follow, stop and download one run."""
+
+import time
+
+import pytest
+from conftest import DemoLab, make_app
+from fastapi.testclient import TestClient
+
+
+@pytest.fixture
+def lab(tmp_path, fake_tumult):
+    engine = DemoLab(tmp_path / "data", fake_tumult)
+    app = make_app(engine, tmp_path / "web")
+    with TestClient(app, base_url="http://localhost:8089") as client:
+        client.get("/api/status")
+        yield client, engine
+
+
+def wait_until_finished(client, run_id):
+    for _ in range(500):
+        run = client.get(f"/api/runs/{run_id}").json()
+        if run["finished_at"]:
+            return run
+        time.sleep(0.02)
+    pytest.fail("The run never finished")
+
+
+def test_status_reports_the_engine_the_target_and_the_tutor(lab):
+    client, _ = lab
+    status = client.get("/api/status").json()
+    assert status["engine"] == {"available": True, "version": "tumult 9.9.9"}
+    assert status["target"] == {"healthy": True}
+    assert status["active_run_id"] is None
+    assert status["provider"]["configured"] is False
+    assert status["mode"] == "local-lab"
+
+
+def test_lessons_come_from_the_engine(lab):
+    client, engine = lab
+    assert client.get("/api/scenarios").json() == engine.scenarios()
+
+
+def test_a_run_starts_only_with_explicit_consent(lab):
+    client, _ = lab
+    unarmed = client.post("/api/runs", json={"scenario_id": "steady"})
+    assert unarmed.status_code == 403
+    assert unarmed.json() == {"detail": "Arm the lab to run the selected experiment."}
+    loose = client.post("/api/runs", json={"scenario_id": "steady", "armed": "true"})
+    assert loose.status_code == 422
+    extra = client.post(
+        "/api/runs", json={"scenario_id": "steady", "armed": True, "cmd": "rm"}
+    )
+    assert extra.status_code == 422
+    assert client.get("/api/runs").json() == []
+    started = client.post("/api/runs", json={"scenario_id": "steady", "armed": True})
+    assert started.status_code == 202
+    assert started.json()["scenario_id"] == "steady"
+
+
+def test_unknown_lessons_and_a_busy_lab_answer_clearly(lab):
+    client, _ = lab
+    unknown = client.post("/api/runs", json={"scenario_id": "nope", "armed": True})
+    assert unknown.status_code == 400
+    assert unknown.json() == {"detail": "Choose a scenario from the lesson catalog."}
+    client.post("/api/runs", json={"scenario_id": "hang", "armed": True})
+    busy = client.post("/api/runs", json={"scenario_id": "steady", "armed": True})
+    assert busy.status_code == 409
+    assert "another experiment is active" in busy.json()["detail"]
+
+
+def test_a_finished_run_can_be_followed_and_downloaded(lab):
+    client, _ = lab
+    run = client.post("/api/runs", json={"scenario_id": "steady", "armed": True}).json()
+    finished = wait_until_finished(client, run["id"])
+    assert finished["status"] == "completed"
+    assert client.get("/api/runs").json()[0]["id"] == run["id"]
+    exported = client.get(f"/api/runs/{run['id']}/export")
+    assert exported.json() == {"format": "demo-lab/v1", "run": finished}
+    assert exported.headers["content-disposition"] == (
+        f'attachment; filename="demo-lab-{run["id"]}.json"'
+    )
+    journal = client.get(f"/api/runs/{run['id']}/journal")
+    assert journal.text == "status: completed\n"
+    assert journal.headers["content-disposition"] == (
+        f'attachment; filename="tumult-{run["id"]}.toon"'
+    )
+    experiment = client.get(f"/api/runs/{run['id']}/experiment")
+    assert experiment.text == "steady"
+    assert experiment.headers["content-disposition"] == (
+        f'attachment; filename="experiment-{run["id"]}.toon"'
+    )
+
+
+def test_missing_downloads_say_they_are_not_ready(lab, tmp_path):
+    client, _ = lab
+    run_id = "a" * 32
+    folder = tmp_path / "data" / run_id
+    folder.mkdir(parents=True)
+    (folder / "run.json").write_text(
+        '{"id": "' + run_id + '", "status": "completed", "events": []}'
+    )
+    client.app.state.engine._load()
+    assert client.get(f"/api/runs/{run_id}").status_code == 200
+    journal = client.get(f"/api/runs/{run_id}/journal")
+    assert journal.status_code == 404
+    assert journal.json() == {"detail": "The Tumult journal is not available yet."}
+    experiment = client.get(f"/api/runs/{run_id}/experiment")
+    assert experiment.status_code == 404
+    assert experiment.json() == {
+        "detail": "The experiment definition is not available yet."
+    }
+
+
+@pytest.mark.parametrize("suffix", ["", "/export", "/journal", "/experiment"])
+@pytest.mark.parametrize("run_id", ["unknown", "bad%20id", "x" * 81])
+def test_unknown_or_malformed_run_ids_answer_not_found(lab, suffix, run_id):
+    client, _ = lab
+    response = client.get(f"/api/runs/{run_id}{suffix}")
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Run not found."}
+
+
+@pytest.mark.parametrize("failure", [KeyError("gone"), ValueError("bad")])
+def test_an_engine_lookup_error_answers_not_found(lab, monkeypatch, failure):
+    client, engine = lab
+
+    async def broken(_run_id):
+        raise failure
+
+    monkeypatch.setattr(engine, "get", broken)
+    assert client.get("/api/runs/" + "a" * 32).status_code == 404
+
+
+def test_stop_ends_the_active_run_and_frees_the_lab(lab):
+    client, _ = lab
+    run = client.post("/api/runs", json={"scenario_id": "hang", "armed": True}).json()
+    assert client.get("/api/status").json()["active_run_id"] == run["id"]
+    stopped = client.post(f"/api/runs/{run['id']}/stop", json={})
+    assert stopped.json()["status"] == "stopped"
+    assert client.get("/api/status").json()["active_run_id"] is None
+    assert client.post("/api/runs/unknown/stop", json={}).status_code == 404

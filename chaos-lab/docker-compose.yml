@@ -20,6 +20,9 @@ services:
     build:
       context: .
       dockerfile: agent/Dockerfile
+      # The shared lab kit (labs/kit) is a second, named build context.
+      additional_contexts:
+        kit: ../labs/kit
     image: tumult-chaos-lab:1.0.0
     user: "10001:10001"
     init: true

@@ -1,0 +1,52 @@
+title: Tumult Chaos Lab bounded experiment
+description: Fixed process activities against an isolated educational HTTP target
+tags[2]: lab, simulation
+steady_state_hypothesis:
+  title: All responses succeed and p95 is at most 200 ms
+  probes[1]:
+    - name: steady
+      activity_type: probe
+      provider:
+        type: process
+        path: ${python}
+        arguments[2]: ${helper}, "steady"
+        timeout_s: 20.0
+      tolerance:
+        type: regex
+        pattern: "\"healthy\":\\s*true"
+method[2]:
+  - name: inject
+    activity_type: action
+    provider:
+      type: process
+      path: ${python}
+      arguments[2]: ${helper}, "inject"
+      timeout_s: 20.0
+  - name: during
+    activity_type: probe
+    provider:
+      type: process
+      path: ${python}
+      arguments[2]: ${helper}, "during"
+      timeout_s: 20.0
+    tolerance:
+      type: regex
+      pattern: "\"healthy\":\\s*true"
+rollbacks[2]:
+  - name: reset
+    activity_type: action
+    provider:
+      type: process
+      path: ${python}
+      arguments[2]: ${helper}, "reset"
+      timeout_s: 20.0
+  - name: recovery
+    activity_type: probe
+    provider:
+      type: process
+      path: ${python}
+      arguments[2]: ${helper}, "recovery"
+      timeout_s: 20.0
+    tolerance:
+      type: regex
+      pattern: "\"healthy\":\\s*true"

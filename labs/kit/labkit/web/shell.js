@@ -1,0 +1,193 @@
+// Shared lab shell: request and render helpers and the tutor controls.
+// A lab page imports this module from /kit/shell.js. The tutor controls
+// expect the settings dialog and the tutor form of the lab page.
+
+export const $ = (id) => document.getElementById(id);
+
+const terminalStates = new Set([
+  "completed",
+  "complete",
+  "failed",
+  "stopped",
+  "cancelled",
+  "aborted",
+  "error",
+  "interrupted",
+]);
+
+export async function api(path, options = {}) {
+  const response = await fetch(`/api${path}`, {
+    credentials: "same-origin",
+    ...options,
+    headers: { "Content-Type": "application/json", ...options.headers },
+    ...(options.body !== undefined
+      ? { body: JSON.stringify(options.body) }
+      : {}),
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    const detail = data?.detail ?? data?.error ?? data?.message;
+    throw new Error(
+      typeof detail === "string"
+        ? detail
+        : `The lab request failed (${response.status}). Please retry.`,
+    );
+  }
+  return data;
+}
+
+export function node(tag, text, className) {
+  const element = document.createElement(tag);
+  if (text !== undefined) element.textContent = String(text);
+  if (className) element.className = className;
+  return element;
+}
+
+export function notice(message = "") {
+  $("notice").textContent = message;
+  $("notice").hidden = !message;
+}
+
+export function formatTime(value, full = false) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? ""
+    : full
+      ? date.toLocaleString()
+      : date.toLocaleTimeString();
+}
+
+export function readable(value) {
+  if (value === undefined || value === null) return "";
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value).replaceAll("_", " ");
+}
+
+export function isActive(run) {
+  return !!run && !terminalStates.has(String(run.status).toLowerCase());
+}
+
+// Wire the AI settings dialog and the tutor form. `currentRun` returns the
+// run the learner looks at, so the tutor can explain it.
+export function createTutor({ currentRun }) {
+  const tutor = { provider: undefined, asking: false };
+
+  function renderProvider(provider = {}) {
+    tutor.provider = provider;
+    $("provider-status").textContent = provider.configured
+      ? `Configured · ${readable(provider.provider)} / ${provider.model}`
+      : "Optional · connect a model in AI settings";
+  }
+
+  function providerHelp() {
+    const local = $("provider").value === "ollama";
+    $("api-key").required = !local;
+    $("provider-help").textContent = local
+      ? "Local Ollama usually needs no key. Enter the name of an installed model. The lab uses the Ollama address configured by its operator."
+      : "Enter a model ID available to your account and an API key. Requests may incur provider charges.";
+    $("api-key").placeholder = local
+      ? "Optional for local Ollama"
+      : "Paste your provider API key";
+  }
+
+  function openSettings() {
+    $("settings-error").hidden = true;
+    $("api-key").value = "";
+    $("provider").value = tutor.provider?.provider || "openai";
+    $("model").value =
+      tutor.provider?.model ||
+      tutor.provider?.defaults?.[$("provider").value] ||
+      "";
+    providerHelp();
+    $("settings-dialog").showModal();
+  }
+
+  async function saveSettings(event) {
+    event.preventDefault();
+    $("settings-save").disabled = true;
+    $("settings-error").hidden = true;
+    const body = {
+      provider: $("provider").value,
+      model: $("model").value.trim(),
+      api_key: $("api-key").value.trim(),
+    };
+    $("api-key").value = "";
+    try {
+      renderProvider(await api("/settings", { method: "POST", body }));
+      $("settings-dialog").close();
+    } catch (error) {
+      $("settings-error").textContent = error.message;
+      $("settings-error").hidden = false;
+    } finally {
+      $("settings-save").disabled = false;
+    }
+  }
+
+  async function disconnect() {
+    $("settings-clear").disabled = true;
+    try {
+      renderProvider(await api("/settings", { method: "DELETE" }));
+      $("api-key").value = "";
+      $("settings-dialog").close();
+    } catch (error) {
+      $("settings-error").textContent = error.message;
+      $("settings-error").hidden = false;
+    } finally {
+      $("settings-clear").disabled = false;
+    }
+  }
+
+  async function askTutor(event) {
+    event.preventDefault();
+    const q = $("tutor-question").value.trim();
+    if (!q || tutor.asking) return;
+    if (!tutor.provider?.configured) {
+      openSettings();
+      return;
+    }
+    tutor.asking = true;
+    $("tutor-submit").disabled = true;
+    $("tutor-submit").textContent = "Thinking…";
+    $("tutor-answer").hidden = false;
+    $("tutor-answer").textContent = "Your tutor is reviewing the question…";
+    const run = currentRun();
+    try {
+      const answer = await api("/ask", {
+        method: "POST",
+        body: { q, ...(run ? { run_id: run.id } : {}) },
+      });
+      $("tutor-answer").textContent = answer.answer;
+    } catch (error) {
+      $("tutor-answer").textContent =
+        `Couldn’t reach your tutor: ${error.message}`;
+    } finally {
+      tutor.asking = false;
+      $("tutor-submit").disabled = false;
+      $("tutor-submit").textContent = "Ask tutor";
+    }
+  }
+
+  $("settings-open").addEventListener("click", openSettings);
+  $("settings-close").addEventListener("click", () =>
+    $("settings-dialog").close(),
+  );
+  $("settings-dialog").addEventListener("close", () => {
+    $("api-key").value = "";
+  });
+  $("provider").addEventListener("change", () => {
+    $("model").value = tutor.provider?.defaults?.[$("provider").value] || "";
+    $("api-key").value = "";
+    providerHelp();
+  });
+  $("settings-form").addEventListener("submit", saveSettings);
+  $("settings-clear").addEventListener("click", disconnect);
+  $("tutor-form").addEventListener("submit", askTutor);
+  document.querySelectorAll("[data-question]").forEach((button) =>
+    button.addEventListener("click", () => {
+      $("tutor-question").value = button.dataset.question;
+      $("tutor-question").focus();
+    }),
+  );
+
+  return { renderProvider };
+}

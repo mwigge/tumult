@@ -1,0 +1,222 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Check": {
+      "additionalProperties": false,
+      "description": "A test of one fact of the run's journal, such as its status.",
+      "properties": {
+        "fact": {
+          "description": "A journal fact: status, hypothesis_before, hypothesis_after, rollbacks, rollback_failures, load_result, rpo_measured_s or objectives.<objective id>.",
+          "title": "Fact",
+          "type": "string"
+        },
+        "op": {
+          "description": "How the fact is compared with the value.",
+          "enum": [
+            "equals",
+            "in",
+            "at_least",
+            "at_most"
+          ],
+          "title": "Op",
+          "type": "string"
+        },
+        "value": {
+          "description": "One value, or a list of values for `in`.",
+          "title": "Value"
+        }
+      },
+      "required": [
+        "fact",
+        "op",
+        "value"
+      ],
+      "title": "Check",
+      "type": "object"
+    },
+    "Lesson": {
+      "additionalProperties": false,
+      "description": "One lesson: what it teaches, the experiment it runs and how it is judged.",
+      "properties": {
+        "id": {
+          "description": "The lesson name in URLs and run records.",
+          "pattern": "^[a-z0-9-]{1,80}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "order": {
+          "description": "The place in the lesson list.",
+          "minimum": 1,
+          "title": "Order",
+          "type": "integer"
+        },
+        "title": {
+          "description": "The name the learner sees.",
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "description": {
+          "description": "What the lesson does, in one line.",
+          "maxLength": 400,
+          "minLength": 1,
+          "title": "Description",
+          "type": "string"
+        },
+        "teaches": {
+          "description": "What the learner takes away.",
+          "maxLength": 400,
+          "minLength": 1,
+          "title": "Teaches",
+          "type": "string"
+        },
+        "experiment": {
+          "description": "The experiment file, relative to the manifest folder.",
+          "format": "path",
+          "title": "Experiment",
+          "type": "string"
+        },
+        "parameters": {
+          "additionalProperties": false,
+          "description": "The values a learner may set, each with its range.",
+          "patternProperties": {
+            "^[a-z][a-z0-9_]{0,39}$": {
+              "$ref": "#/$defs/Parameter"
+            }
+          },
+          "title": "Parameters",
+          "type": "object"
+        },
+        "phases": {
+          "description": "The steps of a run, in order.",
+          "items": {
+            "$ref": "#/$defs/Phase"
+          },
+          "minItems": 1,
+          "title": "Phases",
+          "type": "array"
+        },
+        "checks": {
+          "description": "Tests of the journal that a good run passes.",
+          "items": {
+            "$ref": "#/$defs/Check"
+          },
+          "minItems": 1,
+          "title": "Checks",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "order",
+        "title",
+        "description",
+        "teaches",
+        "experiment",
+        "phases",
+        "checks"
+      ],
+      "title": "Lesson",
+      "type": "object"
+    },
+    "Parameter": {
+      "additionalProperties": false,
+      "description": "A value the learner may set for a lesson, inside a range.",
+      "properties": {
+        "min": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "description": "The lowest value allowed.",
+          "title": "Min"
+        },
+        "max": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "description": "The highest value allowed.",
+          "title": "Max"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "description": "The value when the learner sets none.",
+          "title": "Default"
+        }
+      },
+      "required": [
+        "min",
+        "max",
+        "default"
+      ],
+      "title": "Parameter",
+      "type": "object"
+    },
+    "Phase": {
+      "additionalProperties": false,
+      "description": "One step of a lesson run, in the order the learner sees it.",
+      "properties": {
+        "id": {
+          "description": "The name of the step in run records.",
+          "pattern": "^[a-z0-9-]{1,80}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "description": "The name the learner sees.",
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ],
+      "title": "Phase",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "const": "tumult-lab-lessons/v1",
+      "description": "The version of this format.",
+      "title": "Format",
+      "type": "string"
+    },
+    "lessons": {
+      "description": "The lessons.",
+      "items": {
+        "$ref": "#/$defs/Lesson"
+      },
+      "minItems": 1,
+      "title": "Lessons",
+      "type": "array"
+    }
+  },
+  "required": [
+    "format",
+    "lessons"
+  ],
+  "title": "Tumult lab lesson manifest",
+  "type": "object"
+}

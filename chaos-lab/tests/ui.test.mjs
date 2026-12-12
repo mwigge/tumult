@@ -7,6 +7,15 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { test } from "node:test";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+// The lab page and the shared lab shell it loads from /kit.
+const kit = resolve(root, "..", "labs", "kit", "labkit", "web");
+const assets = {
+  "index.html": { path: resolve(root, "web", "index.html"), type: "text/html" },
+  "guide.html": { path: resolve(root, "web", "guide.html"), type: "text/html" },
+  "app.js": { path: resolve(root, "web", "app.js"), type: "text/javascript" },
+  "kit/shell.js": { path: resolve(kit, "shell.js"), type: "text/javascript" },
+  "kit/shell.css": { path: resolve(kit, "shell.css"), type: "text/css" },
+};
 const playwright = process.env.PLAYWRIGHT_MODULE || "@playwright/test";
 const { chromium } = await import(
   playwright.startsWith("/") ? pathToFileURL(playwright) : playwright
@@ -102,24 +111,13 @@ test("learner can safely run a lab, review evidence, and configure a read-only t
         };
       else {
         const filename = req.url === "/" ? "index.html" : req.url.slice(1);
-        if (
-          !["index.html", "guide.html", "app.js", "styles.css"].includes(
-            filename,
-          )
-        ) {
+        const asset = assets[filename];
+        if (!asset) {
           res.writeHead(404).end();
           return;
         }
-        res.setHeader(
-          "Content-Type",
-          {
-            "index.html": "text/html",
-            "guide.html": "text/html",
-            "app.js": "text/javascript",
-            "styles.css": "text/css",
-          }[filename],
-        );
-        res.end(await readFile(resolve(root, "web", filename)));
+        res.setHeader("Content-Type", asset.type);
+        res.end(await readFile(asset.path));
         return;
       }
       res.setHeader("Content-Type", "application/json");

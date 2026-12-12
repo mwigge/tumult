@@ -1,68 +1,51 @@
 """Bounded, evidence-driven Tumult experiments for a local teaching sandbox."""
 
 import asyncio
-import copy
 import json
 import logging
 import math
 import os
 import re
-import shutil
-import signal
 import sys
-import uuid
-from datetime import UTC, datetime
 from pathlib import Path
+from string import Template
+from typing import Literal
 from urllib.parse import urlsplit
+
+from pydantic import field_validator
 
 from agent.lab_activity import (
     FAULT_DURATION_S,
     THRESHOLD_MS,
-    atomic_json,
     request,
     sample,
 )
+from labkit.manifest import Lesson, Manifest, Phase, load_manifest
+from labkit.runs import RunLifecycle, atomic_json
 
 LOGGER = logging.getLogger(__name__)
-MAX_RUNS = 200
-RUN_ID = re.compile(r"^[a-f0-9]{32}$")
-CATALOGUE = [
-    {
-        "id": "latency",
-        "title": "Slow responses",
-        "description": "Add 400 ms of real response delay to the isolated teaching API.",
-        "learning": "A service can return HTTP 200 while breaking a latency objective.",
-        "fault": "latency",
-    },
-    {
-        "id": "http-errors",
-        "title": "HTTP failures",
-        "description": "Make the teaching API return HTTP 503 during the fault window.",
-        "learning": "Compare availability with latency: fast failures are still failures.",
-        "fault": "http-errors",
-    },
-    {
-        "id": "cache-outage",
-        "title": "Unavailable cache",
-        "description": "Simulate an unavailable cache dependency inside the teaching API.",
-        "learning": "Explore dependency coupling and when graceful degradation could help.",
-        "fault": "cache-outage",
-    },
-    {
-        "id": "db-timeout",
-        "title": "Database timeout",
-        "description": "Simulate a database timeout: 600 ms delay followed by HTTP 503.",
-        "learning": "A slow dependency consumes time before failure; discuss timeout budgets and isolation.",
-        "fault": "db-timeout",
-    },
-]
+LESSONS = Path(__file__).with_name("lessons.json")
+STAGES = ("baseline", "during", "recovery")
+HYPOTHESIS = "All responses succeed and measured p95 stays at or below 200 ms."
+TARGET = "Isolated teaching API; dependencies are simulated"
 
 
-def now() -> str:
-    return datetime.now(UTC).isoformat()
+class ChaosLesson(Lesson):
+    """A chaos lesson turns on one fault of the teaching API."""
+
+    fault: Literal["latency", "http-errors", "cache-outage", "db-timeout"]
+
+    @field_validator("phases")
+    @classmethod
+    def _measured_phases(cls, phases: list[Phase]) -> list[Phase]:
+        if tuple(phase.id for phase in phases) != STAGES:
+            raise ValueError(
+                "the chaos lab measures baseline, during and recovery, in that order"
+            )
+        return phases
 
 
-class LabEngine:
+class LabEngine(RunLifecycle):
     """Execute a fixed catalogue with Tumult and retain measured, private evidence."""
 
     def __init__(
@@ -81,66 +64,27 @@ class LabEngine:
             raise ValueError(
                 "Target must be the isolated lab API or a loopback test server"
             )
-        self.data_dir = Path(data_dir)
-        self.data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.manifest = load_manifest(LESSONS, Manifest[ChaosLesson])
+        super().__init__(data_dir, tumult_bin)
         self.target_url = target_url.rstrip("/")
         self.control_token = control_token
-        resolved_binary = shutil.which(tumult_bin)
-        self.tumult_bin = (
-            str(Path(resolved_binary).resolve()) if resolved_binary else tumult_bin
-        )
-        self.active_run_id: str | None = None
-        self._task: asyncio.Task | None = None
-        self._process: asyncio.subprocess.Process | None = None
-        self._records: dict[str, dict] = {}
-        self._lock = asyncio.Lock()
-        for path in self.data_dir.glob("*/run.json"):
-            if not RUN_ID.fullmatch(path.parent.name):
-                continue
-            try:
-                value = json.loads(path.read_text())
-                if (
-                    isinstance(value, dict)
-                    and value.get("id") == path.parent.name
-                    and isinstance(value.get("events"), list)
-                    and isinstance(value.get("status"), str)
-                ):
-                    self._records[value["id"]] = value
-            except (OSError, ValueError):
-                LOGGER.warning("Unreadable run evidence: %s", path.parent.name)
 
     def scenarios(self) -> list[dict]:
         """Return fixed educational choices without accepting provider commands."""
         return [
-            dict(
-                item,
-                hypothesis="All responses succeed and measured p95 stays at or below 200 ms.",
-                target="Isolated teaching API; dependencies are simulated",
-                duration_s=FAULT_DURATION_S,
-                threshold_ms=THRESHOLD_MS,
-            )
-            for item in CATALOGUE
+            {
+                "id": lesson.id,
+                "title": lesson.title,
+                "description": lesson.description,
+                "learning": lesson.teaches,
+                "fault": lesson.fault,
+                "hypothesis": HYPOTHESIS,
+                "target": TARGET,
+                "duration_s": FAULT_DURATION_S,
+                "threshold_ms": THRESHOLD_MS,
+            }
+            for lesson in self.manifest.lessons
         ]
-
-    def _folder(self, run_id: str) -> Path | None:
-        return self.data_dir / run_id if RUN_ID.fullmatch(run_id) else None
-
-    def journal_path(self, run_id: str) -> Path | None:
-        folder = self._folder(run_id)
-        path = folder / "journal.toon" if folder else None
-        return path if path and path.is_file() else None
-
-    def experiment_path(self, run_id: str) -> Path | None:
-        folder = self._folder(run_id)
-        path = folder / "experiment.toon" if folder else None
-        return path if path and path.is_file() else None
-
-    def _save(self, record: dict) -> None:
-        atomic_json(self.data_dir / record["id"] / "run.json", record)
-
-    def _event(self, record: dict, message: str) -> None:
-        record["events"].append({"at": now(), "message": message})
-        self._save(record)
 
     async def _reset(self) -> None:
         status, _ = await asyncio.to_thread(
@@ -151,19 +95,10 @@ class LabEngine:
 
     async def initialize(self) -> None:
         """Record interrupted work and reset a previous bounded fault lease."""
-        for record in self._records.values():
-            if record.get("status") in {"running", "queued", "stopping", "finalizing"}:
-                record.update(
-                    status="interrupted",
-                    phase="interrupted",
-                    finished_at=now(),
-                    verdict="inconclusive",
-                    explanation="The lab restarted before this experiment finished. No recovery result is inferred.",
-                )
-                self._event(
-                    record,
-                    "Previous process interrupted; the fault also has a target-enforced 15-second maximum lifetime.",
-                )
+        self._interrupt_unfinished(
+            "The lab restarted before this experiment finished. No recovery result is inferred.",
+            "Previous process interrupted; the fault also has a target-enforced 15-second maximum lifetime.",
+        )
         try:
             await self._reset()
         except (OSError, ValueError, RuntimeError) as exc:
@@ -177,23 +112,7 @@ class LabEngine:
             "active_run_id": self.active_run_id,
             "version": None,
         }
-        try:
-            process = await asyncio.create_subprocess_exec(
-                self.tumult_bin,
-                "--version",
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL,
-            )
-            try:
-                stdout, _ = await asyncio.wait_for(process.communicate(), 5)
-            except TimeoutError:
-                process.kill()
-                await process.wait()
-                raise
-            result["tumult"] = process.returncode == 0
-            result["version"] = stdout.decode(errors="replace").strip()[:100]
-        except (OSError, TimeoutError):
-            LOGGER.warning("Tumult executable is not ready")
+        result["tumult"], result["version"] = await self._tumult_ready()
         try:
             status, _ = await asyncio.to_thread(request, self.target_url, "/health")
             result["target"] = status == 200
@@ -202,67 +121,18 @@ class LabEngine:
         return result
 
     async def start(self, scenario_id: str) -> dict:
-        scenario = next(
-            (item for item in self.scenarios() if item["id"] == scenario_id), None
+        lesson = self.manifest.lesson(scenario_id)
+        return await self._begin(
+            lesson.id,
+            lesson.title,
+            {phase.id: None for phase in lesson.phases},
+            "Starting a fixed Tumult experiment against the isolated teaching API.",
+            lambda record: self._execute(record, lesson),
         )
-        if scenario is None:
-            raise ValueError("Unknown scenario")
-        async with self._lock:
-            if self.active_run_id:
-                raise RuntimeError("An experiment is already running")
-            if len(self._records) >= MAX_RUNS:
-                raise RuntimeError(
-                    "History limit reached (200 runs). Export evidence before resetting lab storage."
-                )
-            run_id = uuid.uuid4().hex
-            (self.data_dir / run_id).mkdir(mode=0o700)
-            record = {
-                "id": run_id,
-                "scenario_id": scenario_id,
-                "title": scenario["title"],
-                "status": "running",
-                "phase": "preparing",
-                "started_at": now(),
-                "finished_at": None,
-                "baseline": None,
-                "during": None,
-                "recovery": None,
-                "events": [],
-                "verdict": "pending",
-                "explanation": "Collecting real observations.",
-                "journal_available": False,
-                "native_status": None,
-            }
-            self._event(
-                record,
-                "Starting a fixed Tumult experiment against the isolated teaching API.",
-            )
-            self._records[run_id] = record
-            self.active_run_id = run_id
-            self._task = asyncio.create_task(self._execute(record, scenario))
-            await asyncio.sleep(0)
-            return copy.deepcopy(record)
-
-    async def get(self, run_id: str) -> dict | None:
-        record = self._records.get(run_id)
-        if not record:
-            return None
-        self._refresh(record)
-        return copy.deepcopy(record)
-
-    async def list_runs(self) -> list[dict]:
-        return [
-            copy.deepcopy(self._records[run_id])
-            for run_id in sorted(
-                self._records,
-                key=lambda key: self._records[key].get("started_at", ""),
-                reverse=True,
-            )
-        ]
 
     def _refresh(self, record: dict) -> None:
         folder = self.data_dir / record["id"]
-        for stage in ("baseline", "during", "recovery"):
+        for stage in STAGES:
             path = folder / (stage + ".json")
             if path.exists():
                 try:
@@ -304,77 +174,22 @@ class LabEngine:
                 record["phase"] = phase
             except (OSError, ValueError, AttributeError):
                 LOGGER.warning("Unreadable phase for run %s", record["id"])
-        record["journal_available"] = self.journal_path(record["id"]) is not None
+        super()._refresh(record)
 
-    def _experiment(self) -> str:
+    def _experiment(self, lesson: ChaosLesson) -> str:
+        """The lesson's experiment file, with the paths of Python and the helper."""
         helper = str(Path(__file__).with_name("lab_activity.py").resolve())
-
-        def activity(name: str, kind: str = "action", tolerance: bool = False) -> str:
-            lines = [
-                f"  - name: {name}",
-                f"    activity_type: {kind}",
-                "    provider:",
-                "      type: process",
-                "      path: " + json.dumps(sys.executable),
-                "      arguments[2]: " + json.dumps(helper) + ", " + json.dumps(name),
-                "      timeout_s: 20.0",
-            ]
-            if tolerance:
-                lines.extend(
-                    [
-                        "    tolerance:",
-                        "      type: regex",
-                        "      pattern: " + json.dumps(r'"healthy":\s*true'),
-                    ]
-                )
-            return "\n".join(lines)
-
-        return "\n".join(
-            [
-                "title: Tumult Chaos Lab bounded experiment",
-                "description: Fixed process activities against an isolated educational HTTP target",
-                "tags[2]: lab, simulation",
-                "steady_state_hypothesis:",
-                "  title: All responses succeed and p95 is at most 200 ms",
-                "  probes[1]:",
-                "\n".join(
-                    "  " + line
-                    for line in activity("steady", "probe", True).splitlines()
-                ),
-                "method[2]:",
-                activity("inject"),
-                activity("during", "probe", True),
-                "rollbacks[2]:",
-                activity("reset"),
-                activity("recovery", "probe", True),
-                "",
-            ]
+        return Template(lesson.experiment.read_text()).substitute(
+            python=json.dumps(sys.executable), helper=json.dumps(helper)
         )
 
-    async def _terminate(self) -> None:
-        process = self._process
-        if process is None or process.returncode is not None:
-            return
-        try:
-            os.killpg(process.pid, signal.SIGINT)
-        except ProcessLookupError:
-            return
-        try:
-            await asyncio.wait_for(process.wait(), 3)
-        except TimeoutError:
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                LOGGER.debug("Experiment exited before escalation")
-            await process.wait()
-
-    async def _execute(self, record: dict, scenario: dict) -> None:
+    async def _execute(self, record: dict, lesson: ChaosLesson) -> None:
         folder = self.data_dir / record["id"]
         outcome = "failed"
         try:
             await self._reset()
             experiment = folder / "experiment.toon"
-            experiment.write_text(self._experiment())
+            experiment.write_text(self._experiment(lesson))
             experiment.chmod(0o600)
             environment = {
                 "PATH": os.defpath,
@@ -382,34 +197,23 @@ class LabEngine:
                 "LAB_TARGET_URL": self.target_url,
                 "LAB_CONTROL_TOKEN": self.control_token,
                 "LAB_RUN_DIR": str(folder.resolve()),
-                "LAB_FAULT": scenario["fault"],
+                "LAB_FAULT": lesson.fault,
                 "NO_COLOR": "1",
             }
-            with (folder / "tumult.log").open("wb") as log:
-                os.chmod(folder / "tumult.log", 0o600)
-                launch = asyncio.create_task(
-                    asyncio.create_subprocess_exec(
-                        self.tumult_bin,
-                        "run",
-                        str(experiment.resolve()),
-                        "--journal-path",
-                        str((folder / "journal.toon").resolve()),
-                        "--rollback-strategy",
-                        "always",
-                        "--no-ingest",
-                        stdout=log,
-                        stderr=log,
-                        cwd=folder,
-                        env=environment,
-                        start_new_session=True,
-                    )
-                )
-                try:
-                    self._process = await asyncio.shield(launch)
-                except asyncio.CancelledError:
-                    self._process = await launch
-                    raise
-                await asyncio.wait_for(self._process.wait(), 45)
+            process = await self._run_tumult(
+                [
+                    "run",
+                    str(experiment.resolve()),
+                    "--journal-path",
+                    str((folder / "journal.toon").resolve()),
+                    "--rollback-strategy",
+                    "always",
+                    "--no-ingest",
+                ],
+                cwd=folder,
+                env=environment,
+                timeout_s=45,
+            )
             self._refresh(record)
             if (
                 not record["baseline"]
@@ -427,10 +231,8 @@ class LabEngine:
                 else None
             )
             record["native_status"] = native_match.group(1) if native_match else None
-            if record["native_status"] not in {
-                "completed",
-                "deviated",
-            } or self._process.returncode not in {0, 1}:
+            failed = lesson.failed_checks({"status": record["native_status"]})
+            if failed or process.returncode not in {0, 1}:
                 raise RuntimeError(
                     "Tumult reported an unsuccessful native experiment outcome"
                 )
@@ -495,32 +297,4 @@ class LabEngine:
                     explanation="Cleanup could not contact the target. The target fault expires automatically within 15 seconds.",
                 )
                 self._event(record, "Reset failed: " + type(exc).__name__)
-            try:
-                self._refresh(record)
-                if record["status"] == "failed":
-                    outcome = "failed"
-                record.update(
-                    status=outcome,
-                    phase="complete" if outcome == "completed" else outcome,
-                )
-                record["finished_at"] = now()
-                self._save(record)
-            finally:
-                self.active_run_id = None
-                self._process = None
-
-    async def stop(self, run_id: str) -> dict | None:
-        if run_id not in self._records:
-            return None
-        if run_id == self.active_run_id and self._task:
-            if (
-                self._records[run_id]["status"] == "running"
-                and not self._task.cancelling()
-            ):
-                self._task.cancel()
-            await asyncio.shield(self._task)
-        return await self.get(run_id)
-
-    async def close(self) -> None:
-        if self.active_run_id:
-            await self.stop(self.active_run_id)
+            self._finish(record, outcome)
