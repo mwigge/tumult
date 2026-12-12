@@ -146,24 +146,34 @@ The new standby copies the primary when it starts.
 
 ## make demo-check
 
-The smoke test of the demo. It starts the stack, waits for health, runs
-the sweep, the DR examples and the demo GameDay, and checks five
-things. It exits with a code other than 0 on any failure.
+The smoke test of the demo. **It deletes all the data of the demo stack**,
+the runs in Krönika and the traces in SigNoz with it, and starts the stack
+again from nothing. Its first line says so. It then waits for health, runs
+the sweep, the DR examples and the demo GameDay, and checks five things.
+It exits with a code other than 0 on any failure, and leaves the stack up.
+
+```bash
+make demo-check            # deletes the data of the stack, starts it, checks it
+SIGNOZ=0 make demo-check   # the same without SigNoz
+```
+
+The start is `scripts/demo-up.sh --check`. It takes the stack down with its
+volumes, every profile with it, and starts it as `make demo` does, without
+the warm-up. `SIGNOZ` of the command line or of `.env` counts, as for
+`make demo`. Every run of the check goes to the Krönika of the stack, as
+each run in tumult-mcp does. The check then asks that Krönika, on port
+14318 with the token of `admin` in `.env`.
 
 1. **Each journal is as expected**: `scripts/check-proof-journals.py`
    compares each journal with `demo/experiments/expectations.json`
    (status, steady state before and after, rollbacks, objective verdicts),
-   the DR examples with `examples/expectations.json`, which also names
-   the RPO the restore must measure, and the GameDay with
-   `demo/kronika/gamedays/expectations.json`, which also names its score.
-   The check prints the RTO and the RPO each DR example measured.
-2. **The DR examples are DR evidence**: before the examples, the check
-   starts a second Krönika demo of its own, the compose project
-   `tumult-demo-check-kronika` of `docker/docker-compose.kronika.yml`, and
-   seeds it. Its daemon joins the `tumult-demo` network, and each DR example
-   sends its journal there. While it runs, the collector sends the traces of
-   the demo to that daemon instead of to the Krönika of the demo.
-   `scripts/dr-check.py` then asks that daemon:
+   the journals the Krönika seed left in its container with
+   `demo/kronika/experiments/expectations.json`, the DR examples with
+   `examples/expectations.json`, which also names the RPO the restore must
+   measure, and the GameDay with `demo/kronika/gamedays/expectations.json`,
+   which also names its score. The check prints the RTO and the RPO each
+   DR example measured.
+2. **The DR examples are DR evidence**: `scripts/dr-check.py` asks Krönika:
    - `GET /api/dr` holds each DR example as a DR test that is met and
      recovered, and the restore with its RPO in the range of
      `examples/expectations.json`;
@@ -175,29 +185,42 @@ things. It exits with a code other than 0 on any failure.
      2024/1774 Art. 26;
    - `GET /api/dora` shows the plan scenario `backup_restore` as passed by
      the restore, for `cif-0001`, the function `demo/kronika/org.yaml`
-     binds `demo-postgres` to.
+     binds `demo-postgres` to;
+   - each DORA export answers with its file: the catalogue, the OSCAL
+     catalog, the OSCAL results of Demo Firm and the register of
+     information (B_06.01).
 3. **Telemetry arrived**: the collector counts accepted spans on `:18888`.
 4. **The demo incident is read back**: the seed of the Krönika demo
    imports `kronika/incidents/demo-incident.json`, a made-up incident of
    the demo entity, through `POST /api/incidents/import`. Its days count
    back from the day of the seed. `scripts/incident-check.py` then asks
-   the daemon:
+   Krönika:
    - `GET /api/incidents` lists `DEMO-INC-1` with its three reports and
      its links to `cif-0001`, `api-worker` and the api-worker freeze test,
      and the incident feed is connected;
-   - the incident is closed, as the seed ran the linked test after it, and
-     its intermediate report reads as late;
+   - the incident is closed, as the linked test passed after it, and its
+     intermediate report reads as late;
    - `GET /api/dora` lists the incident feed as connected.
-5. **The Star Map holds**: on the same Krönika demo, it checks the Star
-   Map, and then removes the demo. The Krönika demo has entity events
-   on, and the collector sends it the host the demo runs on. So the map
-   must show that host as `live`, with `demo-app` on it. The collector
-   and the spans get the same `host.id` from a fixed demo machine id
+5. **The Star Map holds**: Krönika has entity events on, and the collector
+   sends it the traces of the demo and the host the demo runs on. So the
+   map must show the database of the demo app as an external peer, and
+   that host as `live`, with `demo-app` on it. The collector and the spans
+   get the same `host.id` from a fixed demo machine id
    (`docker/tumult-collector/demo-machine-id`), so the check runs the same
-   on any Docker host.
+   on any Docker host. The check suppresses one risk to show a suppressed
+   one: it may write, as it deleted the data first.
+
+After a check, Krönika holds more than after `make demo`: the seed, the
+sweep, the two DR examples and the four runs of the GameDay, all in the
+environment `demo`. No check reads a count as an exact number: each finds
+its runs by their id or asks for at least a number. So the counts of runs,
+tested systems, definitions and failed runs on the Star Map, and of
+observations in the OSCAL results, are higher, and the number of gap nodes
+is lower. The SLOs, the incident and the register of information stay as
+the seed made them.
 
 `make demo` uses the same script to warm the dashboards and fill Krönika
-with runs, without failing.
+with runs, without failing. That warm-up starts and deletes nothing.
 
 ## Ports
 

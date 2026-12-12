@@ -104,7 +104,7 @@ gives the same hash. Now try more:
 A PostgreSQL failover to a standby and a restore that measures its RPO
 need the demo stack: `make demo-check` runs
 `examples/postgres-failover.toon` and `examples/postgres-restore-rpo.toon`
-there. See
+there. It deletes the data of the demo stack first. See
 [the demo](https://github.com/mwigge/tumult/blob/main/demo/README.md#the-dr-examples-and-the-demo-gameday).
 
 ## 4. Look at the results
