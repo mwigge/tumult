@@ -1,6 +1,7 @@
 # The labs image of the demo stack: Tumult built from this workspace, its
 # plugins, oha and the PostgreSQL 16 client by checked pins, and the labs
-# shell (labs/engine/labs_app.py) with the lab kit and the chaos lab.
+# shell (labs/engine/labs_app.py) with the lab kit, the Tour
+# (labs/engine/tour) and the chaos lab.
 #
 # docker/docker-compose.labs.yml builds it from the repository root with two
 # named contexts: `kit` (labs/kit) and `chaos` (chaos-lab, which the root
@@ -46,6 +47,7 @@ COPY plugins/ /opt/tumult/plugins/
 COPY --from=kit labkit/ /app/labkit/
 COPY --from=chaos agent/ /app/chaos/agent/
 COPY --from=chaos web/ /app/chaos/web/
+COPY labs/engine/tour/ /app/tour/
 COPY labs/engine/labs_app.py /app/labs_app.py
 
 USER 10001:10001

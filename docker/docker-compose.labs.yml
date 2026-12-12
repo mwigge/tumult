@@ -7,7 +7,8 @@
 # no network, so they join it. scripts/demo-up.sh (make demo) starts the
 # three files together.
 #
-#   labs          the labs shell: the home page at /, the chaos lab at /chaos/
+#   labs          the labs shell: the home page at /, the Tour at /tour/,
+#                 the chaos lab at /chaos/
 #   chaos-target  the teaching API the chaos lab breaks, with no host port
 #   chaos-setup   writes the control token that labs and chaos-target share
 #   lab-setup     makes the lab users of Krönika (lab-runner, learner,
@@ -18,6 +19,10 @@
 # names the environment lab, and the org file of Krönika
 # (demo/kronika/org.yaml) puts it under the legal entity Tumult Learning
 # Lab. labs never holds the bootstrap token of admin; only lab-setup does.
+#
+# The Tour calls the tools of tumult-mcp with the operator token of
+# tumult-mcp (TUMULT_MCP_TOKEN of .env). tumult-mcp sends the journal of
+# each tour run to Krönika, in the environment demo.
 #
 # Each service has a name no other file of the stack has, since compose
 # merges services of the same name. No service mounts the Docker socket.
@@ -108,6 +113,9 @@ services:
       LAB_DAEMON_TOKEN_FILE: /lab-daemon/lab-runner.token
       LAB_KRONIKA_URL: http://localhost:${KRONIKA_HOST_HTTP_PORT:-14318}
       LAB_OTLP_ENDPOINT: http://tumult-collector:4317
+      # The Tour calls tumult-mcp, with the token tumult-mcp takes.
+      LAB_MCP_URL: http://tumult-mcp:3100
+      LAB_MCP_TOKEN: ${TUMULT_MCP_TOKEN:-tumult-demo}
     extra_hosts: ["host.docker.internal:host-gateway"]
     volumes:
       - lab-control:/control:ro

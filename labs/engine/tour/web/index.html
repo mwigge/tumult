@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#132c32" />
+    <title>Tumult Tour · Take the tour</title>
+    <link rel="stylesheet" href="kit/shell.css" />
+    <script src="tour.js" type="module"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to the lessons</a>
+    <header class="app-header">
+      <a class="brand" href="./" aria-label="Tumult Tour home"
+        ><span class="brand-mark" aria-hidden="true">↯</span
+        ><span>TUMULT <span class="brand-light">TOUR</span></span></a
+      >
+      <div class="header-actions">
+        <a class="button quiet" href="../">All labs</a>
+        <span class="local-badge">LOCAL SANDBOX</span>
+      </div>
+    </header>
+    <main id="main">
+      <section class="intro" aria-labelledby="page-title">
+        <div>
+          <p class="eyebrow">SEE TUMULT WORK, ONE STEP AT A TIME</p>
+          <h1 id="page-title">Take the tour.</h1>
+          <p class="intro-copy">
+            Each lesson calls the tools of tumult-mcp, the MCP server of Tumult,
+            as an AI agent does. The runs break the demo app of this stack, and
+            each run is saved in Krönika.
+          </p>
+        </div>
+        <aside class="system-status" aria-label="Tour readiness">
+          <span class="eyebrow">YOUR TOUR</span>
+          <p id="mcp-status">Connecting to tumult-mcp…</p>
+          <p id="kronika-status-line">Looking for Krönika…</p>
+          <span class="status-caption">One run at a time, in any lab.</span>
+        </aside>
+      </section>
+      <div id="notice" class="notice" role="alert" hidden></div>
+      <div class="workspace">
+        <section class="experiment-workspace" aria-labelledby="lessons-title">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">01 / CHOOSE A LESSON</p>
+              <h2 id="lessons-title">The lessons</h2>
+            </div>
+            <span class="small muted">Start with the first one</span>
+          </div>
+          <div id="lessons" class="scenario-list" aria-label="Lessons">
+            <p class="muted">Loading the lessons…</p>
+          </div>
+          <section
+            id="lesson-detail"
+            class="panel scenario-detail"
+            hidden
+            aria-labelledby="lesson-title"
+          >
+            <div class="section-heading">
+              <h3 id="lesson-title"></h3>
+            </div>
+            <p id="lesson-summary"></p>
+            <h4>What you’ll learn</h4>
+            <ul id="lesson-learn"></ul>
+            <div id="lesson-steps-panel" hidden>
+              <h4>The calls to tumult-mcp</h4>
+              <ol id="lesson-steps"></ol>
+              <fieldset id="experiment-choice">
+                <legend>The experiment</legend>
+                <div id="experiments"></div>
+              </fieldset>
+              <div class="run-controls">
+                <label class="arm-label"
+                  ><input id="armed" type="checkbox" />
+                  <span
+                    >I understand this breaks a part of the demo app of this
+                    stack for a moment, and I’m ready to run.</span
+                  ></label
+                ><button id="run-start" class="button primary" disabled>
+                  Run the lesson
+                </button>
+                <p id="run-help" class="small muted">
+                  A run takes up to a minute. One run at a time, in any lab.
+                </p>
+              </div>
+            </div>
+            <div id="lesson-links-panel" hidden>
+              <h4>Open in Krönika</h4>
+              <ul id="lesson-links" class="check-list"></ul>
+              <button id="lesson-next" class="button primary" hidden></button>
+            </div>
+          </section>
+          <section
+            id="result-panel"
+            class="panel"
+            hidden
+            aria-labelledby="result-title"
+          >
+            <div class="section-heading">
+              <div>
+                <p class="eyebrow">02 / FOLLOW THE CALLS</p>
+                <h3 id="result-title">What happened</h3>
+              </div>
+              <span id="run-status" class="tag"></span>
+            </div>
+            <ul
+              id="result-steps"
+              class="check-list"
+              aria-labelledby="result-title"
+            ></ul>
+            <p id="run-verdict" class="small" hidden></p>
+            <div id="kronika-panel" class="checks" hidden>
+              <h4 id="kronika-title">Krönika</h4>
+              <p id="kronika-status" class="small"></p>
+              <a
+                id="kronika-link"
+                class="button secondary"
+                target="_blank"
+                rel="noopener noreferrer"
+                hidden
+                >Open the run in Krönika</a
+              >
+            </div>
+            <div class="evidence-actions">
+              <button id="next-lesson" class="button primary" hidden></button>
+            </div>
+          </section>
+        </section>
+      </div>
+      <footer>
+        Tumult Tour <span aria-hidden="true">/</span> Every call is one tool of
+        tumult-mcp. Stop the stack with make demo-stop.
+      </footer>
+    </main>
+  </body>
+</html>

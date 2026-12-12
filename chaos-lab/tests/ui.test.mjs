@@ -26,12 +26,28 @@ const shellAssets = {
 const shellLabs = {
   labs: [
     {
+      path: "tour/",
+      title: "Tour",
+      summary: "Run your first experiment through tumult-mcp.",
+      start: true,
+    },
+    {
       path: "chaos/",
       title: "Chaos lab",
       summary: "Turn on one fault and watch what changes.",
+      start: false,
     },
   ],
   running: null,
+  kronika: "http://localhost:14318",
+};
+// The Tour lab of the labs image, at /tour/ in the shell.
+const tour = resolve(root, "..", "labs", "engine", "tour", "web");
+const tourAssets = {
+  "": { path: resolve(tour, "index.html"), type: "text/html" },
+  "tour.js": { path: resolve(tour, "tour.js"), type: "text/javascript" },
+  "kit/shell.js": assets["kit/shell.js"],
+  "kit/shell.css": assets["kit/shell.css"],
 };
 const playwright = process.env.PLAYWRIGHT_MODULE || "@playwright/test";
 const { chromium } = await import(
@@ -52,6 +68,188 @@ test("learner can safely run a lab, review evidence, and configure a read-only t
 
 test("learner opens the chaos lab from the labs shell and runs it under its path", () =>
   learnerRunsALab("/chaos/"));
+
+test("learner takes the tour from the labs shell and opens the run in Krönika", async () => {
+  const calls = [];
+  const lessons = {
+    lessons: [
+      {
+        id: "first-run",
+        title: "Run your first experiment",
+        summary: "Ask Tumult what it can do, check one experiment, then run it.",
+        learn: ["Each run is saved in Krönika, the web UI of Tumult."],
+        steps: ["tumult_discover", "tumult_validate", "tumult_run_experiment"],
+        experiments: [
+          {
+            id: "postgres",
+            title: "Kill database connections",
+            summary: "Ends every connection to demo-postgres.",
+            expect: "completed",
+          },
+        ],
+        links: [],
+      },
+      {
+        id: "analyze",
+        title: "Read your run in Krönika",
+        summary: "Krönika keeps every run.",
+        learn: ["Each run of the tour is in Experiments."],
+        steps: [],
+        experiments: [],
+        links: [
+          {
+            title: "Experiments",
+            summary: "Every run, newest first.",
+            url: "http://localhost:14318/experiments",
+          },
+        ],
+      },
+    ],
+    kronika: "http://localhost:14318",
+  };
+  const result = {
+    steps: [
+      {
+        tool: "tumult_discover",
+        title: "Discover",
+        ok: true,
+        said: "12 plugins, 34 actions",
+      },
+      {
+        tool: "tumult_validate",
+        title: "Validate",
+        ok: true,
+        said: "Valid: 'Demo — PostgreSQL connection kill'",
+      },
+      {
+        tool: "tumult_run_experiment",
+        title: "Run",
+        ok: true,
+        said: "completed in 3.2 seconds",
+      },
+    ],
+    run: {
+      id: "run-1",
+      title: "Demo — PostgreSQL connection kill",
+      status: "completed",
+      expected: "completed",
+      as_planned: true,
+    },
+    kronika: {
+      saved: true,
+      url: "http://localhost:14318/experiments/run-1",
+      message: "Saved in Krönika.",
+    },
+  };
+  const server = createServer(async (req, res) => {
+    try {
+      const chunks = [];
+      for await (const part of req) chunks.push(part);
+      const body = chunks.length
+        ? JSON.parse(Buffer.concat(chunks))
+        : undefined;
+      calls.push({ url: req.url, method: req.method, body });
+      let value;
+      if (req.url === "/api/labs") value = shellLabs;
+      else if (req.url === "/tour/api/status")
+        value = {
+          mcp: { ready: true, role: "operator", reason: null },
+          kronika: "http://localhost:14318",
+          running: null,
+        };
+      else if (req.url === "/tour/api/lessons") value = lessons;
+      else if (req.url === "/tour/api/lessons/first-run/runs") value = result;
+      else if (req.url.startsWith("/tour/")) {
+        await send(res, tourAssets[req.url.slice("/tour/".length)]);
+        return;
+      } else {
+        await send(res, shellAssets[req.url.slice(1)]);
+        return;
+      }
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify(value));
+    } catch (error) {
+      res.writeHead(500).end(String(error));
+    }
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  let browser;
+  try {
+    browser = await chromium.launch({
+      headless: true,
+      ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
+        ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE }
+        : {}),
+    });
+    const page = await browser.newPage();
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    await page.goto(origin);
+    await page.getByRole("link", { name: /Take the tour/ }).click();
+    await page.waitForURL(`${origin}/tour/`);
+    await page.getByRole("heading", { name: "Take the tour." }).waitFor();
+    // The first lesson is open, and runs only once it is armed.
+    await page
+      .getByRole("heading", { name: "Run your first experiment" })
+      .waitFor();
+    await page.getByText("✓ tumult-mcp ready").waitFor();
+    const run = page.getByRole("button", {
+      name: "Run the lesson",
+      exact: true,
+    });
+    assert.equal(await run.isDisabled(), true);
+    await page.getByLabel(/I understand this breaks a part/).check();
+    await run.click();
+    await page
+      .getByRole("heading", { name: "Saved in Krönika", exact: true })
+      .waitFor();
+    assert.deepEqual(
+      calls.find((c) => c.method === "POST").body,
+      { experiment: "postgres", armed: true },
+    );
+    assert.equal(
+      await page
+        .getByRole("link", { name: "Open the run in Krönika" })
+        .getAttribute("href"),
+      "http://localhost:14318/experiments/run-1",
+    );
+    const steps = page
+      .getByRole("list", { name: "What happened" })
+      .getByRole("listitem");
+    assert.deepEqual(await steps.allTextContents(), [
+      "Pass Discover · tumult_discover 12 plugins, 34 actions",
+      "Pass Validate · tumult_validate Valid: 'Demo — PostgreSQL connection kill'",
+      "Pass Run · tumult_run_experiment completed in 3.2 seconds",
+    ]);
+    for (const width of [320, 390, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.equal(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        ),
+        true,
+        `tour overflow at ${width}px`,
+      );
+    }
+    // One next step: the next lesson, which opens Krönika.
+    await page
+      .getByRole("button", { name: "Next lesson: Read your run in Krönika" })
+      .click();
+    assert.equal(
+      await page
+        .getByRole("link", { name: "Open Experiments in Krönika" })
+        .getAttribute("href"),
+      "http://localhost:14318/experiments",
+    );
+    await page.getByRole("button", { name: "Back to all labs" }).click();
+    await page.waitForURL(`${origin}/`);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
 
 // The lab answers under `base`: `/` alone, or `/chaos/` in the labs shell,
 // which then serves its home page at `/`.
@@ -207,8 +405,20 @@ async function learnerRunsALab(base) {
     await page.goto(origin);
     if (base !== "/") {
       await page
-        .getByRole("heading", { name: "Pick a lab to start." })
+        .getByRole("heading", { name: "Start with the tour." })
         .waitFor();
+      // One clear first step: the tour. Then the labs, then Krönika.
+      await page.getByRole("link", { name: /Take the tour/ }).waitFor();
+      assert.equal(
+        await page
+          .getByRole("link", { name: /Take the tour/ })
+          .getAttribute("href"),
+        "tour/",
+      );
+      assert.equal(
+        await page.getByRole("link", { name: /Open Krönika/ }).getAttribute("href"),
+        "http://localhost:14318",
+      );
       for (const width of [320, 390, 1440]) {
         await page.setViewportSize({ width, height: 900 });
         assert.equal(

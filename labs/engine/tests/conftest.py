@@ -1,0 +1,226 @@
+"""Stand-ins for tumult-mcp and tumultd, as small HTTP servers on 127.0.0.1.
+
+The Tour lab talks to them over real HTTP, as it talks to the stack.
+`StubMcp` answers the Streamable HTTP of tumult-mcp: `initialize` opens a
+session, the initialized notice is taken, and `tools/call` answers with the
+result a test sets for each tool. `StubDaemon` answers
+`GET /api/experiments/<id>` as tumultd does.
+"""
+
+import json
+import threading
+from collections.abc import Callable
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+
+import pytest
+
+MCP_TOKEN = "operator-token-of-tumult-mcp-for-the-tests"
+LAB_TOKEN = "kro_lab_runner_token_for_the_tour_tests"
+
+
+def tool_result(text: str = "", structured: dict | None = None, error=False) -> dict:
+    """A `tools/call` result as tumult-mcp gives it."""
+    result: dict[str, Any] = {"content": [{"type": "text", "text": text}]}
+    if structured is not None:
+        result["structuredContent"] = structured
+    if error:
+        result["isError"] = True
+    return result
+
+
+def run_result(
+    status: str = "completed",
+    run_id: str = "run-of-the-tour",
+    ingestion: str = "ingested",
+    title: str = "Demo — PostgreSQL connection kill",
+) -> dict:
+    """The result of `tumult_run_experiment`: the journal of the run, and
+    where its journal went."""
+    journal = {
+        "experiment_id": run_id,
+        "experiment_title": title,
+        "status": status,
+        "duration_ms": 3200,
+    }
+    return tool_result(
+        json.dumps(journal),
+        {
+            "journal": journal,
+            "journal_path": "/journals/journal.toon",
+            "ingestion": ingestion,
+        },
+    )
+
+
+def serve(server: ThreadingHTTPServer) -> threading.Thread:
+    """Serve on a thread that stops soon after a shutdown."""
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
+    )
+    thread.start()
+    return thread
+
+
+DISCOVER = tool_result("Plugins: 12\nActions: 34\n")
+VALIDATE = tool_result(
+    "Valid: 'Demo — PostgreSQL connection kill' — 1 method steps, 0 rollbacks"
+)
+WHOAMI = tool_result("operator", {"role": "operator", "authenticated": True})
+
+
+class StubMcp:
+    """tumult-mcp on a loopback port: each request it saw, and the result of
+    each tool. A result may be a function of the arguments of the call."""
+
+    def __init__(self) -> None:
+        self.results: dict[str, dict | Callable[[dict], dict]] = {
+            "tumult_discover": DISCOVER,
+            "tumult_validate": VALIDATE,
+            "tumult_run_experiment": run_result(),
+            "tumult_whoami": WHOAMI,
+        }
+        self.seen: list[dict] = []
+        self.status = 200
+        self.stream = True
+        self.session = True
+        self.rpc_error: str | None = None
+        self.body: str | None = None
+        self.sessions = 0
+        stub = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                size = int(self.headers.get("Content-Length", "0"))
+                message = json.loads(self.rfile.read(size))
+                stub.seen.append(
+                    {
+                        "path": self.path,
+                        "method": message.get("method"),
+                        "params": message.get("params"),
+                        "authorization": self.headers.get("Authorization"),
+                        "session": self.headers.get("mcp-session-id"),
+                        "accept": self.headers.get("Accept"),
+                    }
+                )
+                stub.answer(self, message)
+
+            def log_message(self, *args) -> None:
+                return
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+        self.thread = serve(self.server)
+
+    def calls(self) -> list[tuple[str, dict]]:
+        """The tool calls it saw: the name and the arguments of each."""
+        return [
+            (seen["params"]["name"], seen["params"]["arguments"])
+            for seen in self.seen
+            if seen["method"] == "tools/call"
+        ]
+
+    def answer(self, handler: BaseHTTPRequestHandler, message: dict) -> None:
+        if self.status != 200:
+            self.send(handler, self.status, {"error": "no"})
+            return
+        if message.get("method") == "notifications/initialized":
+            handler.send_response(202)
+            handler.send_header("Content-Length", "0")
+            handler.end_headers()
+            return
+        if self.rpc_error:
+            reply = {"code": -32602, "message": self.rpc_error}
+            self.send(
+                handler, 200, {"jsonrpc": "2.0", "id": message["id"], "error": reply}
+            )
+            return
+        result = self.result(message)
+        headers = {}
+        if message["method"] == "initialize" and self.session:
+            self.sessions += 1
+            headers["mcp-session-id"] = f"session-{self.sessions}"
+        reply = {"jsonrpc": "2.0", "id": message["id"], "result": result}
+        self.send(handler, 200, reply, headers)
+
+    def result(self, message: dict) -> dict:
+        if message["method"] == "initialize":
+            return {"protocolVersion": "2025-11-25", "capabilities": {}}
+        name = message["params"]["name"]
+        found = self.results[name]
+        return found(message["params"]["arguments"]) if callable(found) else found
+
+    def send(
+        self,
+        handler: BaseHTTPRequestHandler,
+        status: int,
+        reply: dict,
+        headers: dict | None = None,
+    ) -> None:
+        if self.body is not None:
+            data, kind = self.body.encode(), "text/plain"
+        elif self.stream:
+            text = f"event: message\ndata: {json.dumps(reply)}\n\n"
+            data, kind = text.encode(), "text/event-stream"
+        else:
+            data, kind = json.dumps(reply).encode(), "application/json"
+        handler.send_response(status)
+        handler.send_header("Content-Type", kind)
+        for name, value in (headers or {}).items():
+            handler.send_header(name, value)
+        handler.send_header("Content-Length", str(len(data)))
+        handler.end_headers()
+        handler.wfile.write(data)
+
+    def close(self) -> None:
+        if not self.thread.is_alive():
+            return
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+
+
+class StubDaemon:
+    """tumultd on a loopback port: the runs it holds, and each request seen."""
+
+    def __init__(self) -> None:
+        self.runs: set[str] = set()
+        self.seen: list[tuple[str, str | None]] = []
+        daemon = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                daemon.seen.append((self.path, self.headers.get("Authorization")))
+                run_id = self.path.removeprefix("/api/experiments/")
+                status = 200 if run_id in daemon.runs else 404
+                data = b"{}"
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *args) -> None:
+                return
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+        self.thread = serve(self.server)
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+
+
+@pytest.fixture
+def mcp():
+    stub = StubMcp()
+    yield stub
+    stub.close()
+
+
+@pytest.fixture
+def daemon():
+    stub = StubDaemon()
+    yield stub
+    stub.close()

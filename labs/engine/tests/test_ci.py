@@ -1,5 +1,6 @@
 """A change to the labs image or its compose file runs the lab checks."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -27,8 +28,15 @@ def test_the_lab_check_also_checks_the_labs_image():
     for line in (
         ".venv/bin/ruff check ../labs/engine",
         ".venv/bin/black --check --workers 1 ../labs/engine",
-        ".venv/bin/mypy --config-file ../labs/engine/pyproject.toml ../labs/engine/install_tools.py ../labs/engine/labs_app.py ../labs/engine/lab_setup.py",
+        ".venv/bin/mypy --config-file ../labs/engine/pyproject.toml ../labs/engine/install_tools.py ../labs/engine/labs_app.py ../labs/engine/lab_setup.py ../labs/engine/tour",
         ".venv/bin/bandit -r ../labs/engine -x ../labs/engine/tests -ll",
-        ".venv/bin/python -m pytest ../labs/engine/tests --cov=install_tools --cov=labs_app --cov=lab_setup --cov-report=term-missing --cov-fail-under=95",
+        ".venv/bin/python -m pytest ../labs/engine/tests --cov=install_tools --cov=labs_app --cov=lab_setup --cov=tour --cov-report=term-missing --cov-fail-under=95",
     ):
         assert line + "\n" in check, line
+
+
+def test_the_lab_check_lints_and_formats_the_page_of_the_tour():
+    scripts = json.loads((REPO / "chaos-lab/package.json").read_text())["scripts"]
+    assert "../labs/engine/tour/web/tour.js" in scripts["lint"].split()
+    assert "../labs/engine/tour/web" in scripts["format:check"].split()
+    assert "../labs/engine/tour/web" in scripts["format"].split()

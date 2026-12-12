@@ -42,13 +42,49 @@ def shell(tmp_path, monkeypatch):
         yield client
 
 
-def test_the_home_page_lists_the_chaos_lab(shell):
+def test_the_home_page_starts_with_the_tour_then_lists_the_labs(shell):
     assert shell.get("/").text == (WEB_DIR / "home.html").read_text()
     labs = shell.get("/api/labs").json()
     assert labs["running"] is None
-    assert [(lab["path"], lab["title"]) for lab in labs["labs"]] == [
-        ("chaos/", "Chaos lab")
+    assert [(lab["path"], lab["title"], lab["start"]) for lab in labs["labs"]] == [
+        ("tour/", "Tour", True),
+        ("chaos/", "Chaos lab", False),
     ]
+
+
+@pytest.fixture
+def fresh_import():
+    """Import labs_app again, so it reads the environment of the test."""
+    sys.modules.pop("labs_app", None)
+    yield
+    sys.modules.pop("labs_app", None)
+
+
+def test_the_home_page_links_to_the_krönika_of_the_stack(
+    tmp_path, monkeypatch, fresh_import
+):
+    token = tmp_path / "lab-runner.token"
+    token.write_text("kro_lab_runner_token_of_the_shell_test\n")
+    monkeypatch.setenv("LAB_DAEMON_URL", "http://127.0.0.1:1")
+    monkeypatch.setenv("LAB_DAEMON_TOKEN_FILE", str(token))
+    monkeypatch.setenv("LAB_KRONIKA_URL", "http://localhost:24318/")
+    monkeypatch.setenv("LAB_CONTROL_TOKEN", "private" * 8)
+    monkeypatch.setenv("LAB_DATA_DIR", str(tmp_path / "data" / "chaos"))
+    from labs_app import app
+
+    with TestClient(app, base_url="http://localhost:8088") as client:
+        assert client.get("/api/labs").json()["kronika"] == "http://localhost:24318"
+        status = client.get("/tour/api/status").json()
+    assert status["kronika"] == "http://localhost:24318"
+
+
+def test_the_tour_answers_at_tour_with_its_lessons(shell):
+    assert shell.get("/tour/").status_code == 200
+    lessons = shell.get("/tour/api/lessons").json()["lessons"]
+    assert lessons[0]["id"] == "first-run"
+    # The test gives the labs no tumult-mcp.
+    status = shell.get("/tour/api/status").json()
+    assert status["mcp"]["ready"] is False
 
 
 def test_the_chaos_lab_answers_at_chaos_with_its_own_page_and_lessons(shell):

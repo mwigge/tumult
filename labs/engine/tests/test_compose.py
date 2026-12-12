@@ -124,6 +124,18 @@ def test_the_shell_sends_lab_runs_to_krönika_with_the_token_of_lab_runner(compo
     assert "lab-daemon" in compose["volumes"]
 
 
+def test_the_tour_calls_tumult_mcp_of_the_stack_with_its_operator_token(compose):
+    environment = compose["services"]["labs"]["environment"]
+    demo = load_compose(STACK[0])["services"]["tumult-mcp"]
+    assert environment["LAB_MCP_URL"] == "http://tumult-mcp:3100"
+    # The token tumult-mcp itself takes, from .env: its operator token.
+    assert environment["LAB_MCP_TOKEN"] == demo["environment"]["TUMULT_MCP_TOKEN"]
+    # The setting of the lab, not of an MCP client in the container.
+    assert "TUMULT_MCP_TOKEN" not in environment
+    # The labs shell starts and serves the other labs while tumult-mcp starts.
+    assert "tumult-mcp" not in compose["services"]["labs"]["depends_on"]
+
+
 def test_the_shell_is_the_labs_image_built_from_the_workspace(compose):
     build = compose["services"]["labs"]["build"]
     assert build["context"] == ".."
