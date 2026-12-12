@@ -95,6 +95,29 @@ test("learner can safely run a lab, review evidence, and configure a read-only t
           p95_ms: 13,
           error_rate: 0,
         };
+        run.checks = [
+          {
+            fact: "status",
+            op: "in",
+            value: ["completed", "deviated"],
+            seen: "completed",
+            passed: true,
+          },
+          {
+            fact: "rollback_failures",
+            op: "equals",
+            value: 0,
+            seen: 1,
+            passed: false,
+          },
+          {
+            fact: "objectives.rto",
+            op: "equals",
+            value: "met",
+            seen: null,
+            passed: false,
+          },
+        ];
         value = run;
       } else if (req.url === "/api/settings")
         value = {
@@ -157,6 +180,7 @@ test("learner can safely run a lab, review evidence, and configure a read-only t
       calls.find((c) => c.method === "POST" && c.url === "/api/runs").body,
       { scenario_id: "latency", armed: true },
     );
+    assert.equal(await page.locator("#checks-panel").isHidden(), true);
     await page
       .getByRole("button", { name: "Stop experiment", exact: true })
       .click();
@@ -167,6 +191,14 @@ test("learner can safely run a lab, review evidence, and configure a read-only t
         .getAttribute("href"),
       "/api/runs/run-1/export",
     );
+    const checks = page
+      .getByRole("list", { name: "Journal checks" })
+      .getByRole("listitem");
+    assert.deepEqual(await checks.allTextContents(), [
+      "Pass status is one of completed, deviated Journal: completed",
+      "Fail rollback_failures is 0 Journal: 1",
+      "Fail objectives.rto is met Journal: none",
+    ]);
     await page.getByRole("button", { name: "AI settings" }).click();
     await page.getByLabel("Model", { exact: true }).fill("test-model");
     await page
