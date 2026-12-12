@@ -26,7 +26,7 @@ def create_app(
 
     The labs shell passes its `slot`, so the lab runs one experiment at a
     time with the other labs of the shell. In the demo stack the environment
-    names Krönika (`TUMULT_DAEMON_URL`), and each run goes there.
+    names Krönika (`LAB_DAEMON_URL`), and each run goes there.
     """
     sessions = SessionStore(COOKIE)
 

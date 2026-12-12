@@ -104,12 +104,14 @@ def test_lab_setup_makes_the_lab_users_once_krönika_is_healthy(compose):
 def test_the_shell_sends_lab_runs_to_krönika_with_the_token_of_lab_runner(compose):
     labs = compose["services"]["labs"]
     environment = labs["environment"]
-    assert environment["TUMULT_DAEMON_URL"] == "http://tumultd:4318"
+    assert environment["LAB_DAEMON_URL"] == "http://tumultd:4318"
     assert environment["LAB_DAEMON_TOKEN_FILE"] == "/lab-daemon/lab-runner.token"
     assert environment["LAB_KRONIKA_URL"] == (
         "http://localhost:${KRONIKA_HOST_HTTP_PORT:-14318}"
     )
-    assert environment["OTEL_EXPORTER_OTLP_ENDPOINT"] == "http://tumult-collector:4317"
+    assert environment["LAB_OTLP_ENDPOINT"] == "http://tumult-collector:4317"
+    # The settings of the lab, not of a Tumult CLI in the container.
+    assert "TUMULT_DAEMON_URL" not in environment
     assert "lab-daemon:/lab-daemon:ro" in labs["volumes"]
     assert labs["depends_on"]["lab-setup"] == {
         "condition": "service_completed_successfully"

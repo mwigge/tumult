@@ -170,13 +170,16 @@ them:
 
 | Setting | What it is |
 |---|---|
-| `TUMULT_DAEMON_URL` | The daemon, as the lab reaches it: `http://tumultd:4318` |
+| `LAB_DAEMON_URL` | The daemon, as the lab reaches it: `http://tumultd:4318` |
 | `LAB_DAEMON_TOKEN_FILE` | The file with the token of the user `lab-runner`, which the service `lab-setup` writes |
 | `LAB_KRONIKA_URL` | Krönika, as the browser reaches it, for the link to the run |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | The collector, for the traces of the run |
+| `LAB_OTLP_ENDPOINT` | The collector, for the traces of the run |
 
-`tumult run` then sends the journal of the run itself. Pass the lab
-`kronika=Kronika.from_env()`, and in the run:
+The settings are the lab's own: a `TUMULT_DAEMON_URL` in the shell of a
+developer sends no lab run. The run of `tumult run` gets
+`TUMULT_DAEMON_URL`, `TUMULT_DAEMON_TOKEN` and
+`OTEL_EXPORTER_OTLP_ENDPOINT` from them, and sends the journal of the run
+itself. Pass the lab `kronika=Kronika.from_env()`, and in the run:
 
 ```python
 sent = self._sending()  # the arguments and the environment of `tumult run`
@@ -193,8 +196,8 @@ await self._record_arrival(record, sent)
 The run record then has `kronika`: `{"saved": true, "url": ...}` with the
 link to the run in Krönika, or `{"saved": false, "reason": ...}` with why
 it is not there, such as what `tumult run` said when the daemon refused the
-journal. A lab with no `TUMULT_DAEMON_URL`, such as the standalone chaos
-lab, runs with `--no-ingest` and records nothing.
+journal. A lab with no `LAB_DAEMON_URL`, such as the standalone chaos lab,
+runs with `--no-ingest` and records nothing.
 
 ## Journal checks
 

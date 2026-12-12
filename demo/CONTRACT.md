@@ -98,13 +98,14 @@ uses; round 3.1.1 measures that.
   `LAB_REVIEWER_PASSWORD`, with `SIGNOZ` and `COMPOSE_PROFILES`;
   `scripts/demo-up.sh` writes the ones that are missing, and keeps a
   `SIGNOZ` or `COMPOSE_PROFILES` of the command line
-- labs → tumultd: `TUMULT_DAEMON_URL=http://tumultd:4318`, with the token of
+- labs → tumultd: `LAB_DAEMON_URL=http://tumultd:4318`, with the token of
   the user `lab-runner` (operator, no scope) from
-  `/lab-daemon/lab-runner.token`. `lab-setup` makes it with
-  `KRONIKA_BOOTSTRAP_TOKEN`, which `labs` never gets. It also makes
+  `/lab-daemon/lab-runner.token`. `tumult run` of a lab gets them as
+  `TUMULT_DAEMON_URL` and `TUMULT_DAEMON_TOKEN`. `lab-setup` makes the token
+  with `KRONIKA_BOOTSTRAP_TOKEN`, which `labs` never gets. It also makes
   `learner` (operator) and `reviewer` (approver), both scoped to the
   environment `lab`, with the passwords of `.env`. Each lab run names the
-  environment `lab`; its traces go to `http://tumult-collector:4317`
+  environment `lab`; its traces go to `LAB_OTLP_ENDPOINT=http://tumult-collector:4317`
 - Collector → tumultd: `TUMULTD_OTLP_ENDPOINT=http://tumultd:4318`, with
   `KRONIKA_INGEST_TOKEN` as its bearer token
 - tumult-mcp → tumultd: `TUMULT_DAEMON_URL=http://tumultd:4318`, with

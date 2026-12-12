@@ -106,7 +106,9 @@ def check(kronika: Kronika, run: Path, refusal: str | None = None) -> dict:
 
 def test_a_lab_with_no_daemon_keeps_its_runs_with_no_ingest():
     assert Kronika.from_env({}) is None
-    assert Kronika.from_env({"TUMULT_DAEMON_URL": "  "}) is None
+    assert Kronika.from_env({"LAB_DAEMON_URL": "  "}) is None
+    # The setting of the CLI in a shell of a developer is not the lab's.
+    assert Kronika.from_env({"TUMULT_DAEMON_URL": "http://localhost:4318"}) is None
     assert sending(None) == (["--no-ingest"], {}, None)
 
 
@@ -114,10 +116,10 @@ def test_the_stack_gives_the_lab_its_daemon_token_file_and_public_address(tmp_pa
     path = token_file(tmp_path)
     kronika = Kronika.from_env(
         {
-            "TUMULT_DAEMON_URL": "http://tumultd:4318/",
+            "LAB_DAEMON_URL": "http://tumultd:4318/",
             "LAB_DAEMON_TOKEN_FILE": str(path),
             "LAB_KRONIKA_URL": "http://localhost:24318/",
-            "OTEL_EXPORTER_OTLP_ENDPOINT": "http://tumult-collector:4317",
+            "LAB_OTLP_ENDPOINT": "http://tumult-collector:4317",
         }
     )
     assert kronika == Kronika(
@@ -127,7 +129,7 @@ def test_the_stack_gives_the_lab_its_daemon_token_file_and_public_address(tmp_pa
         otlp_endpoint="http://tumult-collector:4317",
     )
     bare = Kronika.from_env(
-        {"TUMULT_DAEMON_URL": "http://tumultd:4318", "LAB_DAEMON_TOKEN_FILE": "/t"}
+        {"LAB_DAEMON_URL": "http://tumultd:4318", "LAB_DAEMON_TOKEN_FILE": "/t"}
     )
     assert bare is not None
     assert (bare.public_url, bare.otlp_endpoint) == ("http://tumultd:4318", None)
@@ -136,13 +138,13 @@ def test_the_stack_gives_the_lab_its_daemon_token_file_and_public_address(tmp_pa
 @pytest.mark.parametrize(
     "settings,reason",
     [
-        ({"TUMULT_DAEMON_URL": "http://tumultd:4318"}, "LAB_DAEMON_TOKEN_FILE"),
+        ({"LAB_DAEMON_URL": "http://tumultd:4318"}, "LAB_DAEMON_TOKEN_FILE"),
         (
-            {"TUMULT_DAEMON_URL": "file:///etc", "LAB_DAEMON_TOKEN_FILE": "/t"},
+            {"LAB_DAEMON_URL": "file:///etc", "LAB_DAEMON_TOKEN_FILE": "/t"},
             "an http address",
         ),
         (
-            {"TUMULT_DAEMON_URL": "tumultd:4318", "LAB_DAEMON_TOKEN_FILE": "/t"},
+            {"LAB_DAEMON_URL": "tumultd:4318", "LAB_DAEMON_TOKEN_FILE": "/t"},
             "an http address",
         ),
     ],

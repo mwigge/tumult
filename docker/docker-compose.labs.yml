@@ -104,10 +104,10 @@ services:
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       # Each run goes to Krönika: tumultd as the labs reach it, the token of
       # lab-runner, Krönika as the browser reaches it, and the collector.
-      TUMULT_DAEMON_URL: http://tumultd:4318
+      LAB_DAEMON_URL: http://tumultd:4318
       LAB_DAEMON_TOKEN_FILE: /lab-daemon/lab-runner.token
       LAB_KRONIKA_URL: http://localhost:${KRONIKA_HOST_HTTP_PORT:-14318}
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://tumult-collector:4317
+      LAB_OTLP_ENDPOINT: http://tumult-collector:4317
     extra_hosts: ["host.docker.internal:host-gateway"]
     volumes:
       - lab-control:/control:ro

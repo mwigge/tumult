@@ -1,20 +1,22 @@
 """Krönika, the web UI of Tumult, as the place where the runs of a lab land.
 
 In the demo stack every lab run goes to Krönika. `tumult run` sends its
-journal to the daemon itself (`TUMULT_DAEMON_URL`, with the token of the
-user lab-runner that the service lab-setup wrote), and the traces of the run
-go to the collector. After the run the lab asks Krönika for the run, so the
-lesson page says "Saved in Krönika" with a link, or why not.
+journal to the daemon itself (`TUMULT_DAEMON_URL` in the environment of the
+run, with the token of the user lab-runner that the service lab-setup
+wrote), and the traces of the run go to the collector. After the run the
+lab asks Krönika for the run, so the lesson page says "Saved in Krönika"
+with a link, or why not.
 
-A lab with no `TUMULT_DAEMON_URL`, such as the standalone chaos lab, keeps
-its runs to itself: they run with `--no-ingest`.
+A lab with no `LAB_DAEMON_URL`, such as the standalone chaos lab, keeps its
+runs to itself: they run with `--no-ingest`.
 
-The settings come from the environment of the lab:
+The settings come from the environment of the lab. They are the lab's own,
+so a `TUMULT_DAEMON_URL` of the shell of a developer does not send runs:
 
-    TUMULT_DAEMON_URL            the daemon, as the lab reaches it
-    LAB_DAEMON_TOKEN_FILE        the file that holds the token of lab-runner
-    LAB_KRONIKA_URL              Krönika, as the browser of the learner reaches it
-    OTEL_EXPORTER_OTLP_ENDPOINT  the collector, for the traces of the runs
+    LAB_DAEMON_URL         the daemon, as the lab reaches it
+    LAB_DAEMON_TOKEN_FILE  the file that holds the token of lab-runner
+    LAB_KRONIKA_URL        Krönika, as the browser of the learner reaches it
+    LAB_OTLP_ENDPOINT      the collector, for the traces of the runs
 """
 
 import os
@@ -73,22 +75,22 @@ class Kronika:
         wrong setting does not start.
         """
         values = os.environ if environ is None else environ
-        url = values.get("TUMULT_DAEMON_URL", "").strip().rstrip("/")
+        url = values.get("LAB_DAEMON_URL", "").strip().rstrip("/")
         if not url:
             return None
         if urlsplit(url).scheme not in {"http", "https"}:
             raise ValueError(
-                f"TUMULT_DAEMON_URL must be an http address, such as "
+                f"LAB_DAEMON_URL must be an http address, such as "
                 f"http://tumultd:4318, not {url!r}"
             )
         token_file = values.get("LAB_DAEMON_TOKEN_FILE", "").strip()
         if not token_file:
             raise ValueError(
-                "TUMULT_DAEMON_URL is set, so LAB_DAEMON_TOKEN_FILE must name "
+                "LAB_DAEMON_URL is set, so LAB_DAEMON_TOKEN_FILE must name "
                 "the file with the token of lab-runner"
             )
         public_url = values.get("LAB_KRONIKA_URL", "").strip().rstrip("/") or url
-        otlp = values.get("OTEL_EXPORTER_OTLP_ENDPOINT", "").strip() or None
+        otlp = values.get("LAB_OTLP_ENDPOINT", "").strip() or None
         return cls(url, Path(token_file), public_url, otlp)
 
     def token(self) -> str:

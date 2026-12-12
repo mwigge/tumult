@@ -561,14 +561,16 @@ def test_the_lab_sends_its_runs_to_krönika_only_in_the_demo_stack(
     monkeypatch.setenv("LAB_TARGET_URL", "http://127.0.0.1:1")
     monkeypatch.setenv("LAB_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("TUMULT_BIN", "/missing/tumult")
-    monkeypatch.delenv("TUMULT_DAEMON_URL", raising=False)
+    monkeypatch.delenv("LAB_DAEMON_URL", raising=False)
+    # A daemon of the CLI in the shell of a developer is not the lab's.
+    monkeypatch.setenv("TUMULT_DAEMON_URL", "http://localhost:4318")
     alone = create_app(web_dir=tmp_path / "web")
     with TestClient(alone, base_url="http://localhost:8089"):
         assert alone.state.engine.kronika is None
-    monkeypatch.setenv("TUMULT_DAEMON_URL", "http://tumultd:4318")
+    monkeypatch.setenv("LAB_DAEMON_URL", "http://tumultd:4318")
     monkeypatch.setenv("LAB_DAEMON_TOKEN_FILE", str(tmp_path / "lab-runner.token"))
     monkeypatch.setenv("LAB_KRONIKA_URL", "http://localhost:14318")
-    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://tumult-collector:4317")
+    monkeypatch.setenv("LAB_OTLP_ENDPOINT", "http://tumult-collector:4317")
     stacked = create_app(web_dir=tmp_path / "web")
     with TestClient(stacked, base_url="http://localhost:8088"):
         assert stacked.state.engine.kronika == Kronika(
