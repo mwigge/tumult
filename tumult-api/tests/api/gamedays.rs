@@ -748,3 +748,311 @@ async fn a_gameday_keeps_the_plan_of_its_day() {
         "{body}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// POST /api/import/gameday: a GameDay that `tumult gameday run` ran
+
+/// Store one journal for each of `runs`, its experiment id and how it
+/// ended, as `tumult gameday run` stores the runs of a GameDay before it
+/// sends the GameDay.
+async fn store_journals(srv: &TestServer, runs: &[(&str, Ended)]) {
+    let mut statements = Vec::new();
+    for (index, (experiment, ended)) in runs.iter().enumerate() {
+        let at = now_ns() - 900 + i64::try_from(index).unwrap();
+        let (status, mttr, recovered_at) = match ended {
+            Ended::Recovered => ("completed", "4.0", at.to_string()),
+            Ended::NotBack => ("failed", "NULL", "NULL".to_string()),
+        };
+        statements.push(format!(
+            "INSERT INTO experiments (experiment_id, title, status, started_at_ns, ended_at_ns, \
+             duration_ms, method_step_count, rollback_count, impact_observed, mttr_s, \
+             recovered_at_ns) VALUES ('{experiment}', 'step', '{status}', {at}, {at}, 1, 1, 1, \
+             true, {mttr}, {recovered_at})"
+        ));
+        statements.push(format!(
+            "INSERT INTO activity_results (experiment_id, name, activity_type, status, \
+             started_at_ns, duration_ms, phase) VALUES ('{experiment}', 'action-1', 'action', \
+             'succeeded', {at}, 1, 'method')"
+        ));
+    }
+    exec_write(srv, move |w| {
+        for sql in &statements {
+            w.execute(sql, []).map_err(|e| format!("{sql}: {e}"))?;
+        }
+        Ok(())
+    })
+    .await;
+}
+
+/// The campaign `id` that `tumult gameday run` sends: each of `runs` is the
+/// experiment id and the status of the run of one step, in order.
+fn cli_campaign(id: &str, runs: &[(&str, &str)]) -> Value {
+    let start = now_ns() - 1_000;
+    let runs: Vec<Value> = runs
+        .iter()
+        .zip(0_i64..)
+        .map(|((experiment_id, status), index)| {
+            json!({
+                "experiment_id": experiment_id,
+                "status": status,
+                "started_at_ns": start + 10 * index,
+                "ended_at_ns": start + 10 * index + 5,
+            })
+        })
+        .collect();
+    json!({"id": id, "started_at_ns": start, "ended_at_ns": start + 100, "runs": runs})
+}
+
+/// The body of `POST /api/import/gameday` for the GameDay of these tests.
+fn cli_gameday(campaign: Value) -> Value {
+    json!({"toon": GAMEDAY, "experiments": experiment_map(), "campaign": campaign})
+}
+
+/// The campaign of the command line of these tests: step A passed and was
+/// back in time, step B failed.
+fn cli_day_one() -> Value {
+    cli_gameday(cli_campaign(
+        "day-1",
+        &[("cli-a", "completed"), ("cli-b", "failed")],
+    ))
+}
+
+async fn import_gameday(base: &str, body: Value) -> (u16, Value) {
+    let resp = reqwest::Client::new()
+        .post(format!("{base}/api/import/gameday"))
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
+    (resp.status().as_u16(), resp.json().await.unwrap())
+}
+
+/// A GameDay of the command line with the text of a registered GameDay
+/// joins it: its campaign is on the scoreboard with its source, its score
+/// and its medal, and its steps score for the teams on the board.
+#[tokio::test]
+async fn a_gameday_of_the_command_line_joins_the_registered_gameday_with_its_score() {
+    let srv = spawn_server_with_org(SCORE_ORG).await;
+    let (gameday_id, _, _) = registered(&srv).await;
+    store_journals(
+        &srv,
+        &[("cli-a", Ended::Recovered), ("cli-b", Ended::NotBack)],
+    )
+    .await;
+
+    let (status, body) = import_gameday(&srv.base, cli_day_one()).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        body,
+        json!({"imported": true, "gameday_registry_id": gameday_id, "campaign_id": "day-1"})
+    );
+
+    let (_, list) = get(&srv.base, "/api/gamedays").await;
+    assert_eq!(list["count"], 1, "{list}");
+    let (status, scores) = get(&srv.base, &format!("/api/gamedays/{gameday_id}/scoreboard")).await;
+    assert_eq!(status, 200, "{scores}");
+    let campaign = &scores["campaigns"][0];
+    assert_eq!(campaign["run_id"], "day-1", "{scores}");
+    assert_eq!(campaign["source"], "cli", "{scores}");
+    assert_eq!(campaign["state"], "failed", "{scores}");
+    assert_eq!(campaign["env"], Value::Null, "{scores}");
+    // Half passed, half recovered, no load, the one mapped article covered.
+    assert!(close(&campaign["score"]["overall"], 0.725), "{scores}");
+    assert_eq!(campaign["tier"], "bronze", "{scores}");
+    let steps = campaign["steps"].as_array().unwrap();
+    assert_eq!(steps.len(), 2, "{scores}");
+    assert_eq!(steps[0]["experiment"], "campaign step A", "{scores}");
+    assert_eq!(steps[0]["state"], "passed", "{scores}");
+    assert_eq!(steps[0]["recovery"], "within", "{scores}");
+    assert_eq!(steps[1]["verdict"], "fail", "{scores}");
+
+    let (_, board) = get(&srv.base, "/api/gamedays/board").await;
+    assert_eq!(board["gamedays"][0]["sources"], json!(["cli"]), "{board}");
+    assert_eq!(board["gamedays"][0]["latest"]["tier"], "bronze", "{board}");
+    assert_eq!(board["teams"][0]["team"], "a-team", "{board}");
+    assert_eq!(board["teams"][0]["points"], 4, "{board}");
+    assert_eq!(board["teams"][1]["team"], "b-team", "{board}");
+    assert_eq!(board["teams"][1]["points"], 1, "{board}");
+
+    // Its runs are runs of the campaign, as the steps of a daemon campaign.
+    let (_, children) = get(&srv.base, "/api/runs?gameday_id=day-1").await;
+    assert_eq!(children["count"], 2, "{children}");
+}
+
+/// The same GameDay sent again is the same campaign: nothing more is
+/// stored, and no step counts twice.
+#[tokio::test]
+async fn a_gameday_sent_twice_is_one_campaign() {
+    let srv = spawn_server_with_org(SCORE_ORG).await;
+    store_journals(
+        &srv,
+        &[("cli-a", Ended::Recovered), ("cli-b", Ended::NotBack)],
+    )
+    .await;
+
+    let (status, first) = import_gameday(&srv.base, cli_day_one()).await;
+    assert_eq!(status, 200, "{first}");
+    assert_eq!(first["imported"], true, "{first}");
+    let (status, again) = import_gameday(&srv.base, cli_day_one()).await;
+    assert_eq!(status, 200, "{again}");
+    assert_eq!(again["imported"], false, "{again}");
+    assert_eq!(
+        again["gameday_registry_id"], first["gameday_registry_id"],
+        "{again}"
+    );
+
+    let (_, list) = get(&srv.base, "/api/gamedays").await;
+    assert_eq!(list["count"], 1, "{list}");
+    let id = list["gamedays"][0]["id"].as_str().unwrap().to_string();
+    let (_, scores) = get(&srv.base, &format!("/api/gamedays/{id}/scoreboard")).await;
+    assert_eq!(scores["campaigns"].as_array().map(Vec::len), Some(1));
+    let (_, children) = get(&srv.base, "/api/runs?gameday_id=day-1").await;
+    assert_eq!(children["count"], 2, "{children}");
+    let (_, board) = get(&srv.base, "/api/gamedays/board").await;
+    assert_eq!(board["teams"][0]["points"], 4, "{board}");
+    assert_eq!(board["teams"][1]["points"], 1, "{board}");
+}
+
+/// A GameDay of the command line that declares a load scores the load
+/// impact its run measured.
+#[tokio::test]
+async fn a_gameday_of_the_command_line_scores_the_load_it_measured() {
+    let srv = spawn_server_with_org(SCORE_ORG).await;
+    store_journals(
+        &srv,
+        &[("cli-a", Ended::Recovered), ("cli-b", Ended::Recovered)],
+    )
+    .await;
+    let mut campaign = cli_campaign("day-1", &[("cli-a", "completed"), ("cli-b", "completed")]);
+    campaign["load_impact_tolerance"] = json!(0.8);
+    let loaded =
+        format!("{GAMEDAY}load:\n  tool: k6\n  script: load.js\n  vus: 1\n  duration_s: 1.0\n");
+    let body = json!({"toon": loaded, "experiments": experiment_map(), "campaign": campaign});
+
+    let (status, body) = import_gameday(&srv.base, body).await;
+    assert_eq!(status, 200, "{body}");
+    let id = body["gameday_registry_id"].as_str().unwrap();
+    let (_, scores) = get(&srv.base, &format!("/api/gamedays/{id}/scoreboard")).await;
+    let score = &scores["campaigns"][0]["score"];
+    assert!(close(&score["load_impact_tolerance"], 0.8), "{scores}");
+    // 0.30 + 0.25 + 0.25 x 0.8 + 0.20.
+    assert!(close(&score["overall"], 0.95), "{scores}");
+}
+
+/// A GameDay of the command line names no environment: only a principal
+/// with no environment scope sends one, and sees its campaign.
+#[tokio::test]
+async fn a_gameday_of_the_command_line_is_for_unscoped_principals_only() {
+    let srv = spawn_server_with_org(SCORE_ORG).await;
+    store_journals(
+        &srv,
+        &[("cli-a", Ended::Recovered), ("cli-b", Ended::NotBack)],
+    )
+    .await;
+    let (status, body) = import_gameday(&srv.base, cli_day_one()).await;
+    assert_eq!(status, 200, "{body}");
+    let scoreboard = format!(
+        "/api/gamedays/{}/scoreboard",
+        body["gameday_registry_id"].as_str().unwrap()
+    );
+    let operator = add_scoped_token(&srv, "dev-operator", "operator", &["dev"]).await;
+    let viewer = add_scoped_token(&srv, "viewer", "viewer", &[]).await;
+
+    let day_two = cli_gameday(cli_campaign("day-2", &[("cli-a", "completed")]));
+    let (status, body) = post_auth(&srv.base, "/api/import/gameday", &operator, day_two).await;
+    assert_eq!(status, 403, "{body}");
+
+    let (status, scores) = get_auth(&srv.base, &scoreboard, &viewer).await;
+    assert_eq!(status, 200, "{scores}");
+    assert_eq!(scores["campaigns"].as_array().map(Vec::len), Some(1));
+    assert_eq!(scores["campaigns"][0]["run_id"], "day-1", "{scores}");
+    let (status, scores) = get_auth(&srv.base, &scoreboard, &operator).await;
+    assert_eq!(status, 200, "{scores}");
+    assert_eq!(scores["campaigns"], json!([]), "{scores}");
+    let (_, board) = get_auth(&srv.base, "/api/gamedays/board", &operator).await;
+    assert_eq!(board["teams"], json!([]), "{board}");
+}
+
+/// A GameDay of 256,000 characters with a campaign id of 100 is taken; one
+/// character more of GameDay is too large.
+#[tokio::test]
+async fn an_import_of_a_gameday_takes_what_is_at_its_limits() {
+    let srv = spawn_server().await;
+    let short = GAMEDAY.replace("description: two-step drill", "description: x");
+    let sized = |chars: usize| {
+        let padding = "x".repeat(chars - short.chars().count());
+        short.replace("description: x", &format!("description: x{padding}"))
+    };
+    let body = |toon: String| {
+        json!({"toon": toon, "experiments": experiment_map(),
+               "campaign": cli_campaign(&"d".repeat(100), &[])})
+    };
+
+    let (status, answer) = import_gameday(&srv.base, body(sized(256_001))).await;
+    assert_eq!(status, 400, "{answer}");
+    assert_eq!(answer["error"], "gameday too large (max 256k chars)");
+
+    let (status, answer) = import_gameday(&srv.base, body(sized(256_000))).await;
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer["campaign_id"], "d".repeat(100), "{answer}");
+}
+
+/// What `POST /api/import/gameday` refuses, with why; nothing is stored.
+#[tokio::test]
+async fn an_import_of_a_gameday_refuses_bad_input_and_stores_nothing() {
+    let srv = spawn_server().await;
+    let one_run = cli_campaign("day-1", &[("cli-a", "completed")]);
+    let three_runs = cli_campaign(
+        "day-1",
+        &[("a", "completed"), ("b", "completed"), ("c", "completed")],
+    );
+    let mut no_id = one_run.clone();
+    no_id["id"] = json!("");
+    let mut long_id = one_run.clone();
+    long_id["id"] = json!("x".repeat(101));
+    let mut too_much_load = one_run.clone();
+    too_much_load["load_impact_tolerance"] = json!(1.5);
+    let cases = [
+        (
+            json!({"toon": "title: nope\nunknown_field: 1", "experiments": experiment_map(),
+                   "campaign": one_run}),
+            "gameday does not parse",
+        ),
+        (
+            json!({"toon": GAMEDAY, "experiments": {"a.toon": EXP_A}, "campaign": one_run}),
+            "experiment \"b.toon\" referenced by the gameday was not supplied",
+        ),
+        (
+            json!({"toon": GAMEDAY,
+                   "experiments": {"a.toon": EXP_A, "b.toon": "title: broken\nunknown_field: 1"},
+                   "campaign": one_run}),
+            "experiment \"b.toon\": ",
+        ),
+        (
+            cli_gameday(three_runs),
+            "the campaign holds 3 runs and the gameday 2 experiments",
+        ),
+        (
+            cli_gameday(no_id),
+            "campaign id must have 1 to 100 characters",
+        ),
+        (
+            cli_gameday(long_id),
+            "campaign id must have 1 to 100 characters",
+        ),
+        (
+            cli_gameday(too_much_load),
+            "load_impact_tolerance must be from 0 to 1",
+        ),
+    ];
+    for (body, why) in cases {
+        let (status, answer) = import_gameday(&srv.base, body).await;
+        assert_eq!(status, 400, "{answer}");
+        assert!(
+            answer["error"].as_str().unwrap_or_default().contains(why),
+            "{why}: {answer}"
+        );
+    }
+    let (_, list) = get(&srv.base, "/api/gamedays").await;
+    assert_eq!(list["gamedays"], json!([]), "{list}");
+}

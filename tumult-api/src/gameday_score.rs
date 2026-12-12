@@ -24,6 +24,11 @@
 //! command, a declared load that left no result is no evidence that the
 //! target held under it: its part of the score is 0.
 //!
+//! A campaign that `tumult gameday run` ran comes in with its runs
+//! (`tumult_lake::GameDayImport`) and is read as one of the daemon. Its
+//! `source` is `cli`, it names no environment, and the load impact that
+//! its shared load measured is the load part of its score.
+//!
 //! The medals, the achievements and the points of the team board are
 //! shown next to the score and change nothing of it.
 
@@ -39,6 +44,9 @@ macro_rules! campaign_steps_select {
         "SELECT p.id AS campaign_id, p.registry_id AS gameday_id, p.state AS campaign_state, \
             p.queued_at_ns AS campaign_queued_at_ns, p.ended_at_ns AS campaign_ended_at_ns, \
             json_extract_string(p.params_json, '$.env') AS env, \
+            json_extract_string(p.params_json, '$.source') AS campaign_source, \
+            TRY_CAST(json_extract_string(p.params_json, '$.load_impact_tolerance') AS DOUBLE) \
+                AS load_impact_tolerance, \
             c.id AS run_id, c.state AS run_state, d.name AS experiment, e.status AS status, \
             e.impact_observed AS impact_observed, nullif(e.mttr_s, 0) AS recovery_s, \
             e.rto_target_s AS rto_target_s, e.recovered_at_ns AS recovered_at_ns, \
@@ -236,6 +244,9 @@ impl Step {
     }
 }
 
+/// The source of a campaign of the daemon.
+const DAEMON_SOURCE: &str = "daemon";
+
 /// One campaign of a GameDay and its steps.
 #[derive(Debug, Clone)]
 pub(crate) struct Campaign {
@@ -245,6 +256,11 @@ pub(crate) struct Campaign {
     pub(crate) queued_at_ns: i64,
     pub(crate) ended_at_ns: Option<i64>,
     pub(crate) env: Option<String>,
+    /// Where it ran: `cli` for `tumult gameday run`, else `daemon`.
+    source: &'static str,
+    /// The load impact tolerance that the shared load measured, which
+    /// only a campaign of `tumult gameday run` keeps.
+    load_impact: Option<f64>,
     steps: Vec<Step>,
 }
 
@@ -273,6 +289,12 @@ pub(crate) fn campaigns(rows: &[Value]) -> Vec<Campaign> {
                 queued_at_ns: row["campaign_queued_at_ns"].as_i64().unwrap_or(0),
                 ended_at_ns: row["campaign_ended_at_ns"].as_i64(),
                 env: row["env"].as_str().map(str::to_string),
+                source: if row["campaign_source"] == tumult_lake::CLI_SOURCE {
+                    tumult_lake::CLI_SOURCE
+                } else {
+                    DAEMON_SOURCE
+                },
+                load_impact: row["load_impact_tolerance"].as_f64(),
                 steps: Vec::new(),
             });
         }
@@ -306,7 +328,10 @@ pub(crate) fn score(gameday: &GameDay, campaign: &Campaign) -> ResilienceScore {
     } else {
         signals.recovery_compliance(scoring.mttr_target_s)
     };
-    let load_impact = if gameday.load.is_some() { 0.0 } else { 1.0 };
+    let load_impact =
+        campaign
+            .load_impact
+            .unwrap_or(if gameday.load.is_some() { 0.0 } else { 1.0 });
     ResilienceScore::compute(
         signals.pass_rate(),
         recovery,
@@ -457,6 +482,7 @@ pub(crate) fn scoreboard(gameday: &GameDay, campaigns: &[Campaign], org: &OrgTre
                 "queued_at_ns": campaign.queued_at_ns,
                 "ended_at_ns": campaign.ended_at_ns,
                 "env": campaign.env,
+                "source": campaign.source,
                 "score": found.map(|s| score_json(&s.score)),
                 "tier": found.and_then(|s| tier(s.score.overall)),
                 "to_bar": found
@@ -565,12 +591,14 @@ pub(crate) fn board(
             .flat_map(|s| s.earned.iter().copied())
             .collect();
         let plan = gameday.plan.as_ref();
+        let sources: std::collections::BTreeSet<&str> = own.iter().map(|c| c.source).collect();
         days.push(json!({
             "id": id,
             "name": name,
             "starts_at": plan.and_then(|p| p.starts_at.as_deref()),
             "aim": plan.and_then(|p| p.aim.as_deref()),
             "campaigns": scored.len(),
+            "sources": sources,
             "active": own.iter().any(|c| !c.finished()),
             "latest": scored.last().map(summary),
             "best": best.map(summary),
@@ -953,5 +981,57 @@ scoring:
         assert_eq!(teams[2]["team"], "data-team");
         assert_eq!(teams[2]["points"], 1);
         assert_eq!(teams[2]["failed"], 1);
+    }
+
+    /// The demo campaign `campaign`, as `tumult gameday run` stores it:
+    /// from the command line, with the load impact `load` it measured.
+    fn cli_rows(campaign: &str, queued: i64, load: Value) -> Vec<Value> {
+        let mut rows = demo_rows(campaign, queued);
+        for row in &mut rows {
+            row["campaign_source"] = json!("cli");
+            row["load_impact_tolerance"] = load.clone();
+        }
+        rows
+    }
+
+    #[test]
+    fn a_campaign_of_the_command_line_scores_the_load_it_measured() {
+        let loaded: GameDay =
+            toon_format::decode_default(&format!("{PLAN}load:\n  tool: k6\n  script: load.js\n"))
+                .expect("a plan with a load");
+        let cli = campaigns(&cli_rows("c1", 10, json!(0.8)));
+        assert!(close(score(&loaded, &cli[0]).load_impact_tolerance, 0.8));
+        // The daemon runs no load: a declared load left no result.
+        let daemon = campaigns(&demo_rows("c1", 10));
+        assert!(close(score(&loaded, &daemon[0]).load_impact_tolerance, 0.0));
+        let unmeasured = campaigns(&cli_rows("c1", 10, Value::Null));
+        assert!(close(
+            score(&loaded, &unmeasured[0]).load_impact_tolerance,
+            0.0
+        ));
+    }
+
+    #[test]
+    fn each_campaign_says_where_it_ran() {
+        let mut rows = demo_rows("c1", 10);
+        rows.extend(cli_rows("c2", 20, Value::Null));
+        let all = campaigns(&rows);
+        let board = scoreboard(&plan(), &all, &OrgTree::empty());
+        assert_eq!(board["campaigns"][0]["source"], "cli");
+        assert_eq!(board["campaigns"][1]["source"], "daemon");
+
+        let days = super::board(
+            &[("gd".into(), "drill".into(), plan())],
+            &all,
+            &OrgTree::empty(),
+        );
+        assert_eq!(days["gamedays"][0]["sources"], json!(["cli", "daemon"]));
+        let only_cli = campaigns(&cli_rows("c2", 20, Value::Null));
+        let days = super::board(
+            &[("gd".into(), "drill".into(), plan())],
+            &only_cli,
+            &OrgTree::empty(),
+        );
+        assert_eq!(days["gamedays"][0]["sources"], json!(["cli"]));
     }
 }

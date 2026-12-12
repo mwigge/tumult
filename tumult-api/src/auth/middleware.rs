@@ -243,6 +243,7 @@ pub async fn auth_middleware(
                 "/api/webhooks",
                 "/api/lake",
                 "/api/import/journal",
+                "/api/import/gameday",
                 "/api/org",
                 "/api/roi",
                 "/api/dora/export/roi",
