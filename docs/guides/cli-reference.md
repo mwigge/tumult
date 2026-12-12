@@ -622,14 +622,21 @@ part is `1` and the four weights stay. When neither the load nor the
 recovery was measured, the score is the weighted mean of the pass rate and
 the compliance over `0.50`.
 
-A campaign of the daemon that stopped gets no medal, whatever its score.
-It stopped when it was aborted, or when fewer of its steps ran than its
-plan holds. A step ran when its run left a journal. This is the rule of
-`gameday run`, which fails a GameDay that stopped. The scoreboard shows
-the score with the reason, such as `stopped after 1 of 3 steps`. Such a
-campaign earns no achievement but **Weakness found**. It is never the best
-campaign, and the next campaign is held against the last one that ran
-whole. On the team board its steps earn no points for a pass.
+A campaign of the daemon that stopped gets the part of its score that it
+reached. It stopped when it was aborted, or when fewer of its steps ran
+than its plan holds. A step ran when its run left a journal. The share
+reached is the steps that ran over the steps of the plan, and the score of
+the campaign is the score of its steps times that share. The medal comes
+from that score with the usual bars. So two of three steps that each pass
+in time score `0.67`, bronze. The scoreboard shows the reason beside the
+score and the medal, such as `stopped after 2 of 3 steps`. The change, the
+best campaign, **Comeback**, **Personal best** and **Over the bar** use
+the same score. **First GameDay** and **Regular** count a campaign that
+ran at least half of its steps. On the team board a passed step of such a
+campaign keeps its point for a verdict and for a recovery in time. The
+pass points of each team in the campaign are times the share, rounded
+down to a whole number. `gameday run` is stricter: a GameDay that stopped
+fails, whatever its score.
 
 When no run passed or failed, the pass rate is `none`. The GameDay then
 proves nothing: its score is `0`. A GameDay

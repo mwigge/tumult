@@ -1303,7 +1303,9 @@ export interface ScoreboardCampaign {
     source?: CampaignSource;
     score: GameDayScore | null;
     tier: Medal | null;
-    /** Where a campaign that stopped did so, such as `stopped after 1 of 3 steps`: it has no medal. */
+    /** The share of the plan whose steps ran; `score.overall` is the score of the steps times it. */
+    reached?: number | null;
+    /** Where a campaign that stopped did so, such as `stopped after 2 of 3 steps`. */
     stopped?: string | null;
     to_bar: number | null;
     delta: number | null;
@@ -1337,7 +1339,7 @@ export interface BoardScore {
     run_id: string;
     overall: number;
     tier: Medal | null;
-    /** Where a campaign that stopped did so: it has no medal. */
+    /** Where a campaign that stopped did so. */
     stopped?: string | null;
     ended_at_ns: number | null;
 }

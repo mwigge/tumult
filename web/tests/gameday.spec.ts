@@ -307,17 +307,22 @@ test('a GameDay with no finished campaign asks for the first score', async ({ pa
     await expect(page.getByTestId('gameday-score')).toHaveCount(0);
 });
 
-test('a campaign that stopped shows its score with why it has no medal', async ({ page }) => {
+test('a campaign that stopped shows its scaled score and medal with where it stopped', async ({
+    page,
+}) => {
     const [gold, bronze] = scoreboard.campaigns;
+    // Two of three steps ran, each in full: 1.0 times 2/3.
     const stopped = {
         ...bronze,
         run_id: 'camp-2',
         state: 'aborted',
         ended_at_ns: 30_000_000,
-        score: { ...gold.score, load_impact_tolerance: null },
-        tier: null,
-        stopped: 'stopped after 1 of 2 steps',
-        delta: null,
+        score: { ...gold.score, overall: 2 / 3, load_impact_tolerance: null },
+        reached: 2 / 3,
+        tier: 'bronze',
+        stopped: 'stopped after 2 of 3 steps',
+        to_bar: 0.9 - 2 / 3,
+        delta: 2 / 3 - 1,
         earned: [],
     };
     await mockApi(page, {
@@ -327,13 +332,13 @@ test('a campaign that stopped shows its score with why it has no medal', async (
     await page.goto('/gamedays/gd-1');
 
     const score = page.getByTestId('gameday-score');
-    await expect(score).toContainText('1.00');
-    await expect(score).toContainText('no medal');
-    await expect(score).toContainText('stopped after 1 of 2 steps');
-    await expect(score).not.toContainText('Over the bar');
+    await expect(score).toContainText('0.67');
+    await expect(score).toContainText('bronze');
+    await expect(score).toContainText('stopped after 2 of 3 steps');
+    await expect(score).toContainText('0.08 to silver');
     const rows = page.getByTestId('campaign-row');
-    await expect(rows.nth(0)).toContainText('no medal');
-    await expect(rows.nth(0)).toContainText('stopped after 1 of 2 steps');
+    await expect(rows.nth(0)).toContainText('bronze');
+    await expect(rows.nth(0)).toContainText('stopped after 2 of 3 steps');
     await expect(rows.nth(1)).not.toContainText('stopped');
 });
 

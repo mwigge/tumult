@@ -697,10 +697,10 @@ async fn the_scores_follow_the_environment_scope() {
 
 /// A GameDay that declares a shared load, which the daemon does not run:
 /// the load is not measured and a campaign that passes every step in time
-/// scores gold. A campaign that was aborted after one step gets no medal,
-/// says where it stopped and earns no pass points for its teams.
+/// scores gold. A campaign that was aborted after one of two steps scores
+/// half, says where it stopped, and its teams get half the pass points.
 #[tokio::test]
-async fn a_load_the_daemon_did_not_run_is_not_measured_and_a_stopped_campaign_gets_no_medal() {
+async fn a_load_the_daemon_did_not_run_is_not_measured_and_a_stopped_campaign_scores_its_share() {
     let srv = spawn_server_with_org(SCORE_ORG).await;
     let under_load = format!("{GAMEDAY}load:\n  tool: k6\n  script: load.js\n");
     let (status, body) = validate_gameday(&srv.base, &under_load, experiment_map()).await;
@@ -734,10 +734,13 @@ async fn a_load_the_daemon_did_not_run_is_not_measured_and_a_stopped_campaign_ge
     assert_eq!(status, 200, "{body}");
     let newest = &body["campaigns"][0];
     assert_eq!(newest["run_id"], json!(stopped), "{body}");
-    assert_eq!(newest["tier"], Value::Null, "{body}");
+    // Every part of the step that ran is full: 1.0 times 1/2.
+    assert!(close(&newest["score"]["overall"], 0.5), "{body}");
+    assert!(close(&newest["reached"], 0.5), "{body}");
+    assert_eq!(newest["tier"], "bronze", "{body}");
     assert_eq!(newest["stopped"], "stopped after 1 of 2 steps", "{body}");
-    assert_eq!(newest["earned"], json!([]), "{body}");
-    assert_eq!(newest["delta"], Value::Null, "{body}");
+    assert_eq!(newest["earned"], json!(["back-in-time"]), "{body}");
+    assert!(close(&newest["delta"], -0.5), "{body}");
     let gold = &body["campaigns"][1];
     assert_eq!(
         gold["score"]["load_impact_tolerance"],
@@ -752,19 +755,20 @@ async fn a_load_the_daemon_did_not_run_is_not_measured_and_a_stopped_campaign_ge
     let (status, board) = get(&srv.base, "/api/gamedays/board").await;
     assert_eq!(status, 200, "{board}");
     let day = &board["gamedays"][0];
-    assert_eq!(day["latest"]["tier"], Value::Null, "{board}");
+    assert_eq!(day["latest"]["tier"], "bronze", "{board}");
     assert_eq!(
         day["latest"]["stopped"], "stopped after 1 of 2 steps",
         "{board}"
     );
     assert_eq!(day["best"]["tier"], "gold", "{board}");
-    // a-team: step A passed in time in both campaigns, 4 + (1 + 1) with no
-    // pass points in the stopped one. b-team: step B of the whole one, 4.
+    // a-team: step A passed in time in both campaigns, 4 + (1 + 1 + 1): in
+    // the stopped one its 2 pass points are halved. b-team: step B of the
+    // whole one, 4.
     assert_eq!(
         board["teams"],
         json!([
             {"rank": 1, "team": "a-team", "gamedays": 1, "steps": 2, "passed": 2,
-             "failed": 0, "recovered_in_time": 2, "points": 6},
+             "failed": 0, "recovered_in_time": 2, "points": 7},
             {"rank": 2, "team": "b-team", "gamedays": 1, "steps": 1, "passed": 1,
              "failed": 0, "recovered_in_time": 1, "points": 4},
         ]),
