@@ -12,6 +12,10 @@ Settings are read once at start, from the environment:
     SHOP_BUILD    the build to run, one of BUILDS (default 1.0.0)
     SHOP_WORKERS  workers in the pool, 1 to 64 (default 8)
     SHOP_QUEUE    places in the queue, 0 to 256 (default 32)
+    SHOP_DOWNSTREAM_URL         http://host[:port][/path] to call once for
+                                each checkout (default: none, mode off)
+    SHOP_DOWNSTREAM_TIMEOUT_MS  the timeout of the fallback build, 1 to
+                                10000 (default 300)
 
 A build is a set of service times. A new build is a restart of the shop with
 other settings, so every count and every fault starts again.
@@ -33,6 +37,7 @@ from collections import deque
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlsplit
 
 DEFAULT_BUILD = "1.0.0"
 DEFAULT_WORKERS = 8
@@ -45,6 +50,9 @@ MAX_LEASE_S = 30
 MAX_ADD_MS = 1000
 # Each fault kind and the name of its amount in the API.
 FAULT_FIELDS = {"workers": "lose", "latency": "add_ms"}
+DEFAULT_DOWNSTREAM_TIMEOUT_MS = 300
+# A build with no timeout of its own still gives up here, so no worker waits forever.
+PATIENT_TIMEOUT_MS = 10_000
 LOGGER = logging.getLogger(__name__)
 
 
@@ -84,12 +92,64 @@ BUILDS = {
 
 
 @dataclass(frozen=True)
+class Downstream:
+    """The service the shop calls once for each checkout, in downstream mode.
+
+    `url` is plain http to a host; `host`, `port` and `path` are read from it
+    once. `timeout_ms` is the timeout of the fallback build.
+    """
+
+    url: str
+    host: str
+    port: int
+    path: str
+    timeout_ms: int = DEFAULT_DOWNSTREAM_TIMEOUT_MS
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str]) -> Downstream | None:
+        """The downstream the environment names, or None: downstream mode off."""
+        url = env.get("SHOP_DOWNSTREAM_URL", "")
+        if not url:
+            return None
+        parts = urlsplit(url)
+        try:
+            port = 80 if parts.port is None else parts.port
+        except ValueError as exc:
+            raise _bad_url(url) from exc
+        if (
+            parts.scheme != "http"
+            or not parts.hostname
+            or port == 0
+            or parts.username is not None
+            or parts.fragment
+            or any(char.isspace() for char in url)
+        ):
+            raise _bad_url(url)
+        query = f"?{parts.query}" if parts.query else ""
+        timeout_ms = _bounded(
+            env,
+            "SHOP_DOWNSTREAM_TIMEOUT_MS",
+            DEFAULT_DOWNSTREAM_TIMEOUT_MS,
+            1,
+            PATIENT_TIMEOUT_MS,
+        )
+        return cls(url, parts.hostname, port, (parts.path or "/") + query, timeout_ms)
+
+
+def _bad_url(url: str) -> ValueError:
+    return ValueError(
+        f"SHOP_DOWNSTREAM_URL must be http://host[:port][/path], not {url!r}"
+    )
+
+
+@dataclass(frozen=True)
 class Settings:
     """What the shop runs with. It does not change while the shop runs."""
 
     build: Build
     workers: int = DEFAULT_WORKERS
     queue_size: int = DEFAULT_QUEUE
+    downstream: Downstream | None = None
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> Settings:
@@ -102,6 +162,7 @@ class Settings:
             build=BUILDS[name],
             workers=_bounded(env, "SHOP_WORKERS", DEFAULT_WORKERS, 1, MAX_WORKERS),
             queue_size=_bounded(env, "SHOP_QUEUE", DEFAULT_QUEUE, 0, MAX_QUEUE),
+            downstream=Downstream.from_env(env),
         )
 
 
