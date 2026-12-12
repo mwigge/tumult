@@ -1045,7 +1045,7 @@ fn a_journal_the_daemon_refuses_is_said_in_the_result_of_the_run() {
 }
 
 #[test]
-fn a_run_stores_into_a_free_lake_itself_when_a_daemon_url_is_set() {
+fn a_run_sends_its_journal_to_the_daemon_of_the_url_while_its_own_lake_is_free() {
     let setup = Setup::new();
     write_counting_experiment(&setup.workspace);
     let daemon = Daemon::hold(&setup.lake.with_file_name("daemon.duckdb"));
@@ -1061,7 +1061,107 @@ fn a_run_stores_into_a_free_lake_itself_when_a_daemon_url_is_set() {
 
     assert!(!is_error(&result), "{result}");
     assert_eq!(result["structuredContent"]["ingestion"], "ingested");
-    assert_eq!(daemon.listed_runs(), Vec::<String>::new());
+    assert_eq!(daemon.listed_runs(), vec![run_id(&result)]);
+    assert!(!setup.lake.exists(), "the run wrote the lake of the server");
+}
+
+#[test]
+fn a_run_with_no_daemon_url_stores_into_the_free_lake_of_the_server() {
+    let setup = Setup::new();
+    write_counting_experiment(&setup.workspace);
+    let mut server = setup.server();
+
+    let result = server.call(
+        "tumult_run_experiment",
+        json!({ "experiment_path": "counts.toon" }),
+    );
+
+    assert!(!is_error(&result), "{result}");
+    assert_eq!(result["structuredContent"]["ingestion"], "ingested");
     let lake = tumult_lake::AnalyticsStore::open_read_only(&setup.lake).expect("the lake");
     assert_eq!(lake.experiment_count().unwrap(), 1);
+}
+
+// ── The runs of a GameDay ─────────────────────────────────────
+
+/// Make `day.gameday.toon` in the workspace of `server`: one experiment,
+/// `counts.toon`, which [`write_counting_experiment`] writes.
+fn create_counting_gameday(setup: &Setup, server: &mut Server) {
+    write_counting_experiment(&setup.workspace);
+    let created = server.call(
+        "tumult_gameday_create",
+        json!({ "name": "day", "experiments": ["counts.toon"] }),
+    );
+    assert!(!is_error(&created), "{created}");
+}
+
+#[test]
+fn a_gameday_sends_each_of_its_runs_to_the_daemon_of_the_url() {
+    let setup = Setup::new();
+    let daemon = Daemon::hold(&setup.lake.with_file_name("daemon.duckdb"));
+    let mut server = setup.server_with(&[
+        ("TUMULT_DAEMON_URL", &daemon.base),
+        ("TUMULT_DAEMON_TOKEN", &daemon.token),
+    ]);
+    create_counting_gameday(&setup, &mut server);
+
+    let result = server.call(
+        "tumult_gameday_run",
+        json!({ "gameday_path": "day.gameday.toon" }),
+    );
+
+    let report = text(&result);
+    assert!(!is_error(&result), "{result}");
+    assert!(report.contains("\nIngestion #1: ingested\n"), "{report}");
+    assert_eq!(daemon.listed_runs().len(), 1, "{report}");
+    assert!(
+        !setup.lake.exists(),
+        "the GameDay wrote the lake of the server"
+    );
+}
+
+#[test]
+fn a_gameday_run_the_daemon_refuses_is_said_in_the_report() {
+    let setup = Setup::new();
+    let daemon = Daemon::hold(&setup.lake.with_file_name("daemon.duckdb"));
+    let mut server = setup.server_with(&[("TUMULT_DAEMON_URL", &daemon.base)]);
+    create_counting_gameday(&setup, &mut server);
+
+    let result = server.call(
+        "tumult_gameday_run",
+        json!({ "gameday_path": "day.gameday.toon" }),
+    );
+
+    let report = text(&result);
+    assert!(!is_error(&result), "{result}");
+    assert!(
+        report.contains(&format!(
+            "\nIngestion #1: failed: store error: the daemon at {} did not take the journal: \
+             HTTP 401",
+            daemon.base
+        )),
+        "{report}"
+    );
+    assert_eq!(daemon.listed_runs(), Vec::<String>::new());
+}
+
+#[test]
+fn a_gameday_with_no_daemon_url_stores_none_of_its_runs() {
+    let setup = Setup::new();
+    let mut server = setup.server();
+    create_counting_gameday(&setup, &mut server);
+
+    let result = server.call(
+        "tumult_gameday_run",
+        json!({ "gameday_path": "day.gameday.toon" }),
+    );
+
+    let report = text(&result);
+    assert!(!is_error(&result), "{result}");
+    assert!(report.contains("Experiments: 1/1 passed"), "{report}");
+    assert!(!report.contains("Ingestion"), "{report}");
+    assert!(
+        !setup.lake.exists(),
+        "the GameDay wrote the lake of the server"
+    );
 }

@@ -7,11 +7,12 @@ use super::{default_list_limit, default_store_path};
 
 /// Arguments for the `tumult_run_experiment` tool.
 ///
-/// The journal is persisted and auto-ingested into the analytics store
-/// unless `no_ingest` is set.
+/// The journal is persisted and stored unless `no_ingest` is set: in the
+/// daemon of `TUMULT_DAEMON_URL` when the server has one, else in the
+/// analytics store.
 #[macros::mcp_tool(
     name = "tumult_run_experiment",
-    description = "Execute a Tumult experiment. Persists the journal (journal_path, default journal.toon in the workspace root), auto-ingests it into the analytics store unless no_ingest is set, and returns the run as JSON (format=json, default) or the journal as TOON (format=toon). Refuses, before anything runs, a journal_path that already holds a journal: choose another journal_path, or set force to replace it. An objective that names an SLO needs its SLO file in slo_paths.",
+    description = "Execute a Tumult experiment. Persists the journal (journal_path, default journal.toon in the workspace root), stores it unless no_ingest is set (in the daemon of TUMULT_DAEMON_URL when the server has one, else in the analytics store), and returns the run as JSON (format=json, default) or the journal as TOON (format=toon). Refuses, before anything runs, a journal_path that already holds a journal: choose another journal_path, or set force to replace it. An objective that names an SLO needs its SLO file in slo_paths.",
     destructive_hint = true,
     read_only_hint = false,
     idempotent_hint = false,
@@ -34,7 +35,8 @@ pub struct RunExperimentTool {
     /// Skip analytics-store ingestion (parity with the CLI `--no-ingest`).
     #[serde(default)]
     pub no_ingest: bool,
-    /// Analytics store the journal is ingested into.
+    /// Analytics store the journal is ingested into, when the server has
+    /// no `TUMULT_DAEMON_URL`.
     #[serde(default = "default_store_path")]
     pub store_path: String,
     /// Text content format: `json` (default) or `toon`.

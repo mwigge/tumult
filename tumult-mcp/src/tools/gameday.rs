@@ -6,6 +6,7 @@ use std::path::Path;
 
 use crate::error::ToolError;
 use crate::tools::listing::extract_title;
+use crate::tools::run_store::RunStore;
 use crate::tools::StructuredReport;
 
 /// Parameters for [`gameday_create`].
@@ -124,7 +125,10 @@ const GAMEDAY_WAYS_OUT: &str = "pass force: true to replace it";
 
 /// Runs a `GameDay` — all experiments under shared load. The journal of an
 /// earlier run is replaced only when `force` is set. `slo_paths` are the
-/// SLO files the objectives of its experiments may name.
+/// SLO files the objectives of its experiments may name. With
+/// `TUMULT_DAEMON_URL` set, each run of the day goes to that daemon, as
+/// `tumult gameday run` stores each of its runs, and the report says how
+/// each went.
 ///
 /// # Errors
 ///
@@ -276,6 +280,17 @@ pub fn gameday_run(
         super::experiment::journal_error(&e, "failed to write journal", GAMEDAY_WAYS_OUT)
     })?;
 
+    // With TUMULT_DAEMON_URL, each run of the day goes to that daemon. A
+    // store that fails is said in the report: the day has run.
+    let stored: Vec<String> = RunStore::daemon().map_or_else(Vec::new, |daemon| {
+        journal
+            .experiment_journals
+            .iter()
+            .zip(&experiments)
+            .map(|(run, experiment)| daemon.store(run, experiment).to_string())
+            .collect()
+    });
+
     let mut output = String::new();
     writeln!(output, "GameDay: {}", journal.title).ok();
     writeln!(output, "Status: {}", journal.status_text()).ok();
@@ -316,6 +331,9 @@ pub fn gameday_run(
             "Load: declared but produced no result (the load started but left none; see server logs)"
         )
         .ok();
+    }
+    for (i, ingestion) in stored.iter().enumerate() {
+        writeln!(output, "Ingestion #{}: {ingestion}", i + 1).ok();
     }
     writeln!(output, "Journal: {}", journal_path.display()).ok();
 

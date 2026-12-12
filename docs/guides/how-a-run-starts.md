@@ -15,10 +15,10 @@ engine of their own.
 ```mermaid
 flowchart LR
     accTitle: Ways a run starts
-    accDescr: A person, cron, a CI job or the Krönika seed starts a run with the tumult CLI. Krönika, a script, a schedule or a GameDay campaign starts a run in tumultd. An AI agent, an MCP client or the demo panel starts a run through the MCP server. All three run the same engine. The CLI and the MCP server write a journal file. The run rows go into the lake, written by the process itself or by tumultd.
+    accDescr: A person, cron, a CI job or the Krönika seed starts a run with the tumult CLI. Krönika, a script, a schedule or a GameDay campaign starts a run in tumultd. An AI agent, an MCP client or the tour of the learn labs starts a run through the MCP server. All three run the same engine. The CLI and the MCP server write a journal file. The run rows go into the lake, written by the process itself or by tumultd.
     person["A person, cron, a CI job,<br/>the Krönika seed"] --> cli["tumult CLI"]
     kronika["Krönika, a script,<br/>a schedule, a GameDay"] --> daemon["tumultd"]
-    agent["An AI agent, an MCP client,<br/>the demo panel"] --> mcp["MCP server"]
+    agent["An AI agent, an MCP client,<br/>the tour of the labs"] --> mcp["MCP server"]
     cli --> engine["One engine"]
     daemon --> engine
     mcp --> engine
@@ -41,8 +41,8 @@ The run rows are the rows of one run: see
 | Krönika **New run**, `POST /api/runs` | An operator, a script | `runs`, `run_audit` and the run rows, written by `tumultd`. No journal file | [In the daemon](../architecture/runs-and-approvals.md) |
 | An approval or break-glass | An approver, an admin | The approval rows, then as a daemon run | [The states of a run](../architecture/runs-and-approvals.md#the-states-of-a-run) |
 | A schedule, a daemon GameDay | The daemon fires a schedule. An operator starts a GameDay campaign, and the daemon starts each of its experiments | `run_schedules`, or a parent run with its child runs, then as a daemon run | [Runs the daemon starts by itself](scheduling.md#how-a-schedule-fires) |
-| MCP `tumult_run_experiment` | An AI agent, an MCP client, the demo panel | The run rows, written by the MCP server, or by `tumultd` when another process holds the lake and `TUMULT_DAEMON_URL` is set | [Through MCP and autopilot](mcp-guide.md#how-a-run-flows) |
-| MCP `tumult_gameday_run` | An AI agent, an MCP client | None. A GameDay journal file only | [Through MCP and autopilot](mcp-guide.md#how-a-run-flows) |
+| MCP `tumult_run_experiment` | An AI agent, an MCP client, the tour of the learn labs | The run rows, written by `tumultd` when `TUMULT_DAEMON_URL` is set, else by the MCP server | [Through MCP and autopilot](mcp-guide.md#how-a-run-flows) |
+| MCP `tumult_gameday_run` | An AI agent, an MCP client | The run rows of each experiment, written by `tumultd` when `TUMULT_DAEMON_URL` is set, else none: a GameDay journal file only | [Through MCP and autopilot](mcp-guide.md#how-a-run-flows) |
 | Autopilot | A person with `tumult autopilot`, an AI agent | Its decisions and events, and the run rows, written by the autopilot process | [Through MCP and autopilot](mcp-guide.md#how-a-run-flows) |
 | Agentic runs | A person, an AI agent | `agentic_runs` and three more tables, from the CLI only | [Agentic runs](agentic-quickstart.md) |
 | A journal import, telemetry, a manual record | A script, any OTLP sender, an operator | See [runs that arrive without being run](#runs-that-arrive-without-being-run) | Below |
@@ -87,7 +87,7 @@ flowchart LR
 
 | Way in | Who | Lake rows |
 |---|---|---|
-| `POST /api/import/journal` | `tumult run` and `tumult gameday run` with `TUMULT_DAEMON_URL`, the MCP server with `TUMULT_DAEMON_URL` when another process holds the lake, a script with the operator role | The run rows, written by `tumultd`. A run the lake has already is not stored again. |
+| `POST /api/import/journal` | `tumult run`, `tumult gameday run` and the run tools of the MCP server with `TUMULT_DAEMON_URL`, a script with the operator role | The run rows, written by `tumultd`. A run the lake has already is not stored again. |
 | `tumultd import <file>` | On the daemon host, with the daemon stopped | A journal as JSON gives the run rows. It takes no `.toon` journal: turn one into JSON with `tumult export <journal> --format json`. A CSV file gives span rows. |
 | `tumult import <dir>` | A person, on a lake that no other process writes | What `tumult store export` wrote: `experiments`, `activity_results`, `load_results`, `probe_samples`, the root span of each run in `spans`, and `service_version_sightings` |
 | OTLP on 4317 or 4318 | Any sender with the ingest token | `spans`, `logs` and the metric tables. A `resilience.experiment` span is a run in `run_roots`, with no `experiments` row unless its journal arrives too. |

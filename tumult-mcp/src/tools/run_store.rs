@@ -9,8 +9,8 @@ use tumult_otel::logging::{err_sources, sanitize_url};
 
 use crate::error::ToolError;
 
-/// Env var naming the daemon that takes the journal of a run when another
-/// process holds the lake, as for `tumult run`.
+/// Env var naming the daemon that takes the journal of each run, as for
+/// `tumult run`.
 const DAEMON_URL_ENV: &str = "TUMULT_DAEMON_URL";
 
 /// Env var with the daemon API token (`kro_...`), sent with the journal.
@@ -31,36 +31,41 @@ pub(super) enum RunStore {
     /// Not stored: the call passed `no_ingest`.
     Skipped,
     /// This process writes the journal into the lake at the path. No other
-    /// process holds it.
+    /// process holds it, and no daemon URL is set.
     Lake(PathBuf),
-    /// Another process holds the lake, and the daemon at the URL takes the
-    /// journal.
+    /// The daemon at the URL of `TUMULT_DAEMON_URL` takes the journal. The
+    /// lake of this process is not touched.
     Daemon(String),
 }
 
 impl RunStore {
-    /// Where the journal of a run goes that stores into the lake at
-    /// `store_path`, unless `no_ingest`. When another process, such as a
-    /// running tumultd, holds that lake, the journal goes to the daemon of
-    /// `TUMULT_DAEMON_URL`.
+    /// Where the journal of a run goes, unless `no_ingest`. With
+    /// `TUMULT_DAEMON_URL` set it goes to that daemon first, as for
+    /// `tumult run`. Without it, it goes into the lake at `store_path`.
     ///
     /// # Errors
     ///
-    /// Returns [`ToolError::Store`] when another process holds the lake
-    /// and no daemon URL is set: the run must not start.
+    /// Returns [`ToolError::Store`] when no daemon URL is set and another
+    /// process, such as a running tumultd, holds the lake: the run must not
+    /// start.
     pub(super) fn decide(no_ingest: bool, store_path: &Path) -> Result<Self, ToolError> {
         if no_ingest {
             return Ok(Self::Skipped);
         }
+        if let Some(daemon) = Self::daemon() {
+            return Ok(daemon);
+        }
         let Err(in_use) = tumult_lake::LakeLock::check(store_path) else {
             return Ok(Self::Lake(store_path.to_path_buf()));
         };
-        let Ok(url) = std::env::var(DAEMON_URL_ENV) else {
-            return Err(ToolError::Store(format!(
-                "{in_use}. {LAKE_IN_USE_WAYS_OUT}"
-            )));
-        };
-        Ok(Self::Daemon(url))
+        Err(ToolError::Store(format!(
+            "{in_use}. {LAKE_IN_USE_WAYS_OUT}"
+        )))
+    }
+
+    /// The daemon of `TUMULT_DAEMON_URL`, or `None` when it is not set.
+    pub(super) fn daemon() -> Option<Self> {
+        std::env::var(DAEMON_URL_ENV).ok().map(Self::Daemon)
     }
 
     /// Store the `journal` of a run of `experiment` where it was decided to
