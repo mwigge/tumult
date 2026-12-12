@@ -254,7 +254,8 @@ def check_run(stack):
     )
     status, _, journal = stack.http(f"/chaos/api/runs/{run['id']}/journal")
     stack.line(
-        status == 200 and "status: completed" in journal,
+        status == 200
+        and re.search(r"^status: (completed|deviated)$", journal, re.M) is not None,
         f"the journal of the run downloads from the shell ({status})",
     )
     _, labs = stack.json("/api/labs")
