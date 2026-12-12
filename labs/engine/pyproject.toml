@@ -1,0 +1,29 @@
+[project]
+name = "tumult-labs-engine"
+version = "1.0.0"
+description = "The labs image of the demo stack: Tumult, its load and database tools, and the labs shell."
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+# The shell hosts the kit (labs/kit) and the chaos lab (chaos-lab).
+pythonpath = [".", "../kit", "../../chaos-lab"]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.black]
+target-version = ["py312"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+src = [".", "../kit", "../../chaos-lab"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.12"
+check_untyped_defs = true
+ignore_missing_imports = true
+mypy_path = "../kit:../../chaos-lab"

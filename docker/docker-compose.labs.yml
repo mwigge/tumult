@@ -1,0 +1,126 @@
+# The learn labs of the one demo stack: the labs shell on 127.0.0.1:8088 and
+# the target of the chaos lab.
+#
+# This file, docker-compose.demo.yml and docker-compose.kronika.yml are one
+# compose project, tumult-demo, on one network: the default network of the
+# project, which the demo file names `tumult-demo`. The services here name
+# no network, so they join it. scripts/demo-up.sh (make demo) starts the
+# three files together.
+#
+#   labs          the labs shell: the home page at /, the chaos lab at /chaos/
+#   chaos-target  the teaching API the chaos lab breaks, with no host port
+#   chaos-setup   writes the control token that labs and chaos-target share
+#
+# Each service has a name no other file of the stack has, since compose
+# merges services of the same name. No service mounts the Docker socket.
+# Each keeps the hardening of the standalone chaos lab: user 10001, a
+# read-only root, no capabilities, no new privileges, and limits. The
+# standalone chaos lab (chaos-lab/docker-compose.yml, port 8089) is
+# another project and stays as it is.
+
+name: tumult-demo
+
+services:
+  chaos-setup:
+    image: python:3.12-slim@sha256:05cda9777409a9c3ffddd94a4c476b79f0769a0b4857f0c7ed9226b6800b0d6f
+    user: "0:0"
+    command: ["python", "/setup.py"]
+    volumes:
+      - lab-control:/control
+      - ../chaos-lab/scripts/setup.py:/setup.py:ro
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, FOWNER]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 16
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 64M
+    restart: "no"
+
+  # ── The labs shell: one app for every lab, one run at a time ──────
+  labs:
+    build:
+      context: ..
+      dockerfile: labs/engine/Dockerfile
+      # The kit and the chaos lab are named contexts: the root
+      # .dockerignore leaves chaos-lab out of the main context.
+      additional_contexts:
+        kit: ../labs/kit
+        chaos: ../chaos-lab
+    user: "10001:10001"
+    init: true
+    ports:
+      - "127.0.0.1:8088:8000"
+    environment:
+      LAB_CONTROL_TOKEN_FILE: /control/token
+      LAB_TARGET_URL: http://chaos-target:5000
+      LAB_DATA_DIR: /data/chaos
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes:
+      - lab-control:/control:ro
+      - lab-data:/data
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=64m"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      chaos-setup:
+        condition: service_completed_successfully
+      chaos-target:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    pids_limit: 128
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: 768M
+    stop_grace_period: 30s
+    restart: unless-stopped
+    logging:
+      options: {max-size: "5m", max-file: "2"}
+
+  # ── The teaching API of the chaos lab, the same as the standalone lab ──
+  chaos-target:
+    build: ../chaos-lab/targets/api
+    user: "10001:10001"
+    init: true
+    environment:
+      LAB_CONTROL_TOKEN_FILE: /control/token
+    volumes:
+      - lab-control:/control:ro
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=16m"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      chaos-setup:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=3)"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    pids_limit: 64
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 128M
+    restart: unless-stopped
+    logging:
+      options: {max-size: "5m", max-file: "2"}
+
+volumes:
+  lab-control:
+  lab-data:

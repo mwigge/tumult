@@ -13,6 +13,13 @@ cd "$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
 .venv/bin/mypy --config-file ../labs/kit/pyproject.toml ../labs/kit/labkit
 .venv/bin/bandit -r ../labs/kit/labkit -ll
 .venv/bin/python -m pytest ../labs/kit/tests --cov=labkit --cov-report=term-missing --cov-fail-under=95
+# The labs image of the demo stack in ../labs/engine: the pinned tools, the
+# labs shell, the image and docker/docker-compose.labs.yml.
+.venv/bin/ruff check ../labs/engine
+.venv/bin/black --check --workers 1 ../labs/engine
+.venv/bin/mypy --config-file ../labs/engine/pyproject.toml ../labs/engine/install_tools.py ../labs/engine/labs_app.py
+.venv/bin/bandit -r ../labs/engine -x ../labs/engine/tests -ll
+.venv/bin/python -m pytest ../labs/engine/tests --cov=install_tools --cov=labs_app --cov-report=term-missing --cov-fail-under=95
 .venv/bin/pip-audit -r agent/requirements.txt
 npm run lint
 npm run format:check
