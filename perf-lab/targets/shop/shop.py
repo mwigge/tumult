@@ -35,8 +35,9 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
-from typing import Any
+from dataclasses import asdict, dataclass
+from http.client import HTTPConnection, HTTPException
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 DEFAULT_BUILD = "1.0.0"
@@ -140,6 +141,33 @@ def _bad_url(url: str) -> ValueError:
     return ValueError(
         f"SHOP_DOWNSTREAM_URL must be http://host[:port][/path], not {url!r}"
     )
+
+
+Outcome = Literal["ok", "failed", "timeout"]
+
+
+@dataclass(frozen=True)
+class Call:
+    """One call of the downstream: how it ended, the HTTP status of its answer
+    (None when there was none) and how long it took in ms."""
+
+    outcome: Outcome
+    status: int | None
+    ms: float
+
+
+def call_downstream(downstream: Downstream, timeout_s: float) -> int:
+    """GET the downstream once and return the HTTP status of its answer.
+
+    The timeout bounds the connection and each wait for the answer, and then
+    raises TimeoutError. No answer raises another OSError or HTTPException.
+    """
+    connection = HTTPConnection(downstream.host, downstream.port, timeout=timeout_s)
+    try:
+        connection.request("GET", downstream.path)
+        return connection.getresponse().status
+    finally:
+        connection.close()
 
 
 @dataclass(frozen=True)
@@ -248,10 +276,12 @@ class Shop:
         settings: Settings,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
+        call: Callable[[Downstream, float], int] = call_downstream,
     ) -> None:
         self.settings = settings
         self._clock = clock
         self._sleep = sleep
+        self._call = call
         self._lock = threading.Condition()
         self._busy = 0
         self._waiting: deque[Ticket] = deque()
@@ -259,6 +289,8 @@ class Shop:
         self._served = 0
         self._shed = 0
         self._leases: dict[str, Lease] = {}
+        self._outcomes: dict[Outcome, int] = {"ok": 0, "failed": 0, "timeout": 0}
+        self._fallbacks = 0
 
     def apply_fault(self, kind: str, amount: object, duration_s: object) -> Lease:
         """Start a lease of this kind. It replaces a running one of the same kind."""
@@ -334,17 +366,66 @@ class Shop:
             }
         started_at = self.wait(ticket)
         service_ms = self.service_ms(ticket)
+        downstream = self.settings.downstream
         try:
             self._sleep(service_ms / 1000)
+            call = self._call_downstream(downstream) if downstream else None
         finally:
             self.release(ticket)
-        return 200, {
+        answer = {
             "status": "ok",
             "build": self.settings.build.id,
             "service_ms": service_ms,
             "queued_ms": round((started_at - ticket.admitted_at) * 1000, 3),
             "latency_ms": round((self._clock() - ticket.admitted_at) * 1000, 3),
             "simulation": True,
+        }
+        if call is None:
+            return 200, answer
+        return self._answer(answer, call)
+
+    def _call_downstream(self, downstream: Downstream) -> Call:
+        """Call the downstream once, with the timeout of the running build. The
+        request holds its worker while it waits."""
+        started = self._clock()
+        status: int | None = None
+        outcome: Outcome
+        try:
+            status = self._call(downstream, self._timeout_ms(downstream) / 1000)
+            outcome = "ok" if 200 <= status < 300 else "failed"
+        except TimeoutError:
+            outcome = "timeout"
+        except (OSError, HTTPException) as exc:
+            LOGGER.debug("downstream_failed error=%r", exc)
+            outcome = "failed"
+        return Call(outcome, status, round((self._clock() - started) * 1000, 3))
+
+    def _timeout_ms(self, downstream: Downstream) -> int:
+        """How long the running build waits for the downstream."""
+        return PATIENT_TIMEOUT_MS
+
+    def _answer(self, answer: dict[str, Any], call: Call) -> tuple[int, dict[str, Any]]:
+        """The answer of a checkout that called the downstream."""
+        with self._lock:
+            self._outcomes[call.outcome] += 1
+        answer["downstream"] = asdict(call)
+        if call.outcome == "ok":
+            return 200, answer
+        return 503, {
+            **answer,
+            "status": "downstream_failed",
+            "error": "The downstream failed",
+        }
+
+    def _downstream_view(self, downstream: Downstream) -> dict[str, Any]:
+        """The downstream and how its calls ended. The caller holds the lock."""
+        return {
+            "url": downstream.url,
+            "timeout_ms": self._timeout_ms(downstream),
+            "calls": sum(self._outcomes.values()),
+            "failed": self._outcomes["failed"],
+            "timed_out": self._outcomes["timeout"],
+            "fallbacks": self._fallbacks,
         }
 
     def health(self) -> dict[str, Any]:
@@ -357,7 +438,7 @@ class Shop:
                 for lease in map(self._lease, list(self._leases))
                 if lease
             ]
-            return {
+            health: dict[str, Any] = {
                 "status": "degraded" if faults else "ok",
                 "simulation": True,
                 "build": self.settings.build.id,
@@ -371,6 +452,9 @@ class Shop:
                 "shed": self._shed,
                 "faults": faults,
             }
+            if self.settings.downstream:
+                health["downstream"] = self._downstream_view(self.settings.downstream)
+            return health
 
     def _lease(self, kind: str) -> Lease | None:
         """The running lease of this kind. An ended lease is dropped here."""

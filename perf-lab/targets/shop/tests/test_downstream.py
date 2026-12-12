@@ -4,9 +4,62 @@ The downstream here is a fake on the fake clock. It answers a status after a
 delay, or gives up at the timeout the shop asks for, as a socket does.
 """
 
-import pytest
+from collections.abc import Callable
+from http.client import BadStatusLine
 
-from shop import DEFAULT_DOWNSTREAM_TIMEOUT_MS, PATIENT_TIMEOUT_MS, Downstream, Settings
+import pytest
+from conftest import FakeClock
+
+from shop import (
+    BUILDS,
+    DEFAULT_DOWNSTREAM_TIMEOUT_MS,
+    PATIENT_TIMEOUT_MS,
+    Downstream,
+    Settings,
+    Shop,
+)
+
+URL = "http://payments:5000/pay"
+
+
+class FakeDownstream:
+    """A downstream on the fake clock. It answers `status` after `delay_ms`,
+    or raises TimeoutError at the timeout the shop asks for, as a socket does.
+    With `error` set it raises that instead of an answer: no connection."""
+
+    def __init__(self, clock: FakeClock, status: int = 200, delay_ms: float = 5):
+        self.clock = clock
+        self.status = status
+        self.delay_ms = delay_ms
+        self.error: Exception | None = None
+        self.during: Callable[[], None] = lambda: None
+        self.timeouts: list[float] = []
+        self.asked: list[Downstream] = []
+
+    def __call__(self, downstream: Downstream, timeout_s: float) -> int:
+        self.asked.append(downstream)
+        self.timeouts.append(timeout_s)
+        self.during()
+        if self.delay_ms / 1000 > timeout_s:
+            self.clock.sleep(timeout_s)
+            raise TimeoutError("timed out")
+        self.clock.sleep(self.delay_ms / 1000)
+        if self.error:
+            raise self.error
+        return self.status
+
+
+@pytest.fixture
+def fake(clock) -> FakeDownstream:
+    return FakeDownstream(clock)
+
+
+def make_shop(
+    clock: FakeClock, fake: FakeDownstream, build: str = "1.0.0", timeout_ms=300
+) -> Shop:
+    downstream = Downstream(URL, "payments", 5000, "/pay", timeout_ms)
+    settings = Settings(BUILDS[build], downstream=downstream)
+    return Shop(settings, clock=clock, sleep=clock.sleep, call=fake)
 
 
 def test_downstream_mode_is_off_when_no_url_is_set():
@@ -70,7 +123,10 @@ def test_a_downstream_url_that_is_not_plain_http_to_a_host_is_refused(url):
 
 @pytest.mark.parametrize("timeout", ["0", "10001", "fast", "1.5", "-1"])
 def test_a_downstream_timeout_out_of_range_is_refused(timeout):
-    env = {"SHOP_DOWNSTREAM_URL": "http://dr-app", "SHOP_DOWNSTREAM_TIMEOUT_MS": timeout}
+    env = {
+        "SHOP_DOWNSTREAM_URL": "http://dr-app",
+        "SHOP_DOWNSTREAM_TIMEOUT_MS": timeout,
+    }
     with pytest.raises(ValueError, match="SHOP_DOWNSTREAM_TIMEOUT_MS"):
         Settings.from_env(env)
 
@@ -79,3 +135,148 @@ def test_the_downstream_cannot_be_changed_after_start():
     downstream = Settings.from_env({"SHOP_DOWNSTREAM_URL": "http://dr-app"}).downstream
     with pytest.raises(AttributeError):
         downstream.timeout_ms = 1  # type: ignore[misc,union-attr]
+
+
+def test_with_downstream_mode_off_the_shop_calls_nothing_and_answers_as_before(
+    clock, fake
+):
+    shop = Shop(Settings(BUILDS["1.0.0"]), clock=clock, sleep=clock.sleep, call=fake)
+    status, body = shop.checkout()
+    assert status == 200
+    assert body == {
+        "status": "ok",
+        "build": "1.0.0",
+        "service_ms": 20,
+        "queued_ms": 0,
+        "latency_ms": pytest.approx(20),
+        "simulation": True,
+    }
+    assert fake.asked == []
+    assert "downstream" not in shop.health()
+
+
+def test_an_existing_build_answers_200_when_the_downstream_answers_fine(clock, fake):
+    shop = make_shop(clock, fake)
+    status, body = shop.checkout()
+    assert status == 200
+    assert body["status"] == "ok"
+    assert body["service_ms"] == 20
+    assert body["downstream"] == {"outcome": "ok", "status": 200, "ms": 5}
+    assert body["latency_ms"] == pytest.approx(25)
+    assert fake.asked == [shop.settings.downstream]
+
+
+def test_an_existing_build_waits_for_a_slow_downstream_and_holds_its_worker(
+    clock, fake
+):
+    shop = make_shop(clock, fake)
+    busy: list[int] = []
+    fake.during = lambda: busy.append(shop.health()["busy"])
+    fake.delay_ms = 2000
+    status, body = shop.checkout()
+    assert status == 200
+    assert body["status"] == "ok"
+    assert body["downstream"] == {"outcome": "ok", "status": 200, "ms": 2000}
+    assert body["latency_ms"] == pytest.approx(2020)
+    assert busy == [1]
+    assert shop.health()["busy"] == 0
+
+
+def test_an_existing_build_waits_ten_seconds_before_it_gives_up(clock, fake):
+    shop = make_shop(clock, fake)
+    fake.delay_ms = 12_000
+    status, body = shop.checkout()
+    assert fake.timeouts == [PATIENT_TIMEOUT_MS / 1000]
+    assert status == 503
+    assert body["status"] == "downstream_failed"
+    assert body["downstream"] == {"outcome": "timeout", "status": None, "ms": 10_000}
+    assert body["latency_ms"] == pytest.approx(10_020)
+
+
+@pytest.mark.parametrize("answer", [503, 500, 404, 302, 199])
+def test_an_existing_build_answers_503_when_the_downstream_answers_an_error(
+    clock, fake, answer
+):
+    shop = make_shop(clock, fake)
+    fake.status = answer
+    status, body = shop.checkout()
+    assert status == 503
+    assert body["status"] == "downstream_failed"
+    assert body["error"] == "The downstream failed"
+    assert body["build"] == "1.0.0"
+    assert body["downstream"] == {"outcome": "failed", "status": answer, "ms": 5}
+    assert shop.health()["busy"] == 0
+
+
+@pytest.mark.parametrize("answer", [200, 201, 204, 299])
+def test_any_answer_from_200_to_299_is_a_success(clock, fake, answer):
+    fake.status = answer
+    status, body = make_shop(clock, fake).checkout()
+    assert (status, body["downstream"]["outcome"]) == (200, "ok")
+
+
+def test_an_existing_build_answers_503_when_the_downstream_cannot_be_reached(
+    clock, fake
+):
+    shop = make_shop(clock, fake)
+    fake.error = ConnectionRefusedError(111, "Connection refused")
+    status, body = shop.checkout()
+    assert status == 503
+    assert body["status"] == "downstream_failed"
+    assert body["downstream"] == {"outcome": "failed", "status": None, "ms": 5}
+
+
+def test_an_answer_that_is_not_http_is_a_failure(clock, fake):
+    fake.error = BadStatusLine("not http")
+    status, body = make_shop(clock, fake).checkout()
+    assert (status, body["downstream"]["outcome"]) == (503, "failed")
+
+
+def test_health_shows_the_downstream_and_counts_how_each_call_ended(clock, fake):
+    shop = make_shop(clock, fake)
+    shop.checkout()
+    fake.status = 503
+    shop.checkout()
+    fake.error = ConnectionResetError(104, "reset by peer")
+    shop.checkout()
+    fake.delay_ms = 12_000
+    shop.checkout()
+    assert shop.health()["downstream"] == {
+        "url": URL,
+        "timeout_ms": PATIENT_TIMEOUT_MS,
+        "calls": 4,
+        "failed": 2,
+        "timed_out": 1,
+        "fallbacks": 0,
+    }
+
+
+def test_a_workers_fault_still_holds_and_ends_on_its_own_in_downstream_mode(
+    clock, fake
+):
+    shop = make_shop(clock, fake)
+    shop.apply_fault("workers", 4, 10)
+    tickets = [shop.admit() for _ in range(8)]
+    started = [ticket.started_at is not None for ticket in tickets if ticket]
+    assert started == [True] * 4 + [False] * 4
+    health = shop.health()
+    assert (health["status"], health["workers_available"]) == ("degraded", 4)
+    clock.sleep(10)
+    health = shop.health()
+    assert (health["status"], health["workers_available"]) == ("ok", 8)
+    assert health["faults"] == []
+
+
+def test_a_latency_fault_adds_to_the_service_time_and_not_to_the_downstream(
+    clock, fake
+):
+    shop = make_shop(clock, fake)
+    shop.apply_fault("latency", 100, 1)
+    status, body = shop.checkout()
+    assert status == 200
+    assert body["service_ms"] == 120
+    assert body["downstream"]["ms"] == 5
+    assert body["latency_ms"] == pytest.approx(125)
+    clock.sleep(1)
+    assert shop.checkout()[1]["service_ms"] == 20
+    assert shop.health()["faults"] == []
