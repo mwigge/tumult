@@ -1,0 +1,73 @@
+{
+  "format": "tumult-lab-lessons/v1",
+  "lessons": [
+    {
+      "id": "latency",
+      "order": 1,
+      "title": "Slow responses",
+      "description": "Add 400 ms of real response delay to the isolated teaching API.",
+      "teaches": "A service can return HTTP 200 while breaking a latency objective.",
+      "fault": "latency",
+      "experiment": "experiments/bounded.toon",
+      "phases": [
+        { "id": "baseline", "title": "Baseline" },
+        { "id": "during", "title": "Fault active" },
+        { "id": "recovery", "title": "Recovery" }
+      ],
+      "checks": [
+        { "fact": "status", "op": "in", "value": ["completed", "deviated"] }
+      ]
+    },
+    {
+      "id": "http-errors",
+      "order": 2,
+      "title": "HTTP failures",
+      "description": "Make the teaching API return HTTP 503 during the fault window.",
+      "teaches": "Compare availability with latency: fast failures are still failures.",
+      "fault": "http-errors",
+      "experiment": "experiments/bounded.toon",
+      "phases": [
+        { "id": "baseline", "title": "Baseline" },
+        { "id": "during", "title": "Fault active" },
+        { "id": "recovery", "title": "Recovery" }
+      ],
+      "checks": [
+        { "fact": "status", "op": "in", "value": ["completed", "deviated"] }
+      ]
+    },
+    {
+      "id": "cache-outage",
+      "order": 3,
+      "title": "Unavailable cache",
+      "description": "Simulate an unavailable cache dependency inside the teaching API.",
+      "teaches": "Explore dependency coupling and when graceful degradation could help.",
+      "fault": "cache-outage",
+      "experiment": "experiments/bounded.toon",
+      "phases": [
+        { "id": "baseline", "title": "Baseline" },
+        { "id": "during", "title": "Fault active" },
+        { "id": "recovery", "title": "Recovery" }
+      ],
+      "checks": [
+        { "fact": "status", "op": "in", "value": ["completed", "deviated"] }
+      ]
+    },
+    {
+      "id": "db-timeout",
+      "order": 4,
+      "title": "Database timeout",
+      "description": "Simulate a database timeout: 600 ms delay followed by HTTP 503.",
+      "teaches": "A slow dependency consumes time before failure; discuss timeout budgets and isolation.",
+      "fault": "db-timeout",
+      "experiment": "experiments/bounded.toon",
+      "phases": [
+        { "id": "baseline", "title": "Baseline" },
+        { "id": "during", "title": "Fault active" },
+        { "id": "recovery", "title": "Recovery" }
+      ],
+      "checks": [
+        { "fact": "status", "op": "in", "value": ["completed", "deviated"] }
+      ]
+    }
+  ]
+}
