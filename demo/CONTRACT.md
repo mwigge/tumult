@@ -162,7 +162,7 @@ warms the dashboards with one per domain, named `demo-<domain>.toon`:
 - `demo-timewarp-entropy.toon` — tumult-timewarp sustained RNG/crypto pressure
 
 Three experiments run in `make demo-check` only, not in the warm-up:
-- `demo-guard-halt.toon` — auto-halt guardrail; expected outcome is `Halted`, not `Completed` (the guardrail lesson of the Tour)
+- `demo-guard-halt.toon`: auto-halt guardrail; expected outcome is `Halted`, not `Completed` (the guardrail lesson of the Tour)
 - `demo-topo-blind.toon` — recovery validation with a blind guard, wired as the autopilot playbook in `demo/topology/autopilot-blind.toml`
 - `demo-topo-recommended.toon` — the recommender loop's closing run (`scripts/demo-topology.sh`)
 
