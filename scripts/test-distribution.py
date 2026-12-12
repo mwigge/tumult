@@ -653,12 +653,12 @@ class DistributionTests(unittest.TestCase):
         hints = result.stdout.split("Tumult is ready!", 1)[1]
         for address in (
             "http://localhost:8088/",
-            "http://localhost:8087/",
             "http://localhost:14318/",
             "http://localhost:3301/",
         ):
             with self.subTest(address=address):
                 self.assertIn(address, hints)
+        self.assertNotIn("http://localhost:8087/", hints)
         self.assertRegex(hints, r"Password:  [0-9a-f]{32}\n")
         self.assertIn(
             f"The password is in {result.root}/.env, as KRONIKA_BOOTSTRAP_ADMIN_PASSWORD.",
@@ -963,20 +963,24 @@ class DemoLauncherTests(unittest.TestCase):
         for address in (
             "http://localhost:14318/",
             "http://localhost:8088/",
-            "http://localhost:8087/",
             "http://localhost:3301/",
             "http://localhost:8080/orders",
             "http://localhost:3100/mcp",
         ):
             with self.subTest(address=address):
                 self.assertIn(address, result.stdout)
-        # The labs shell has the address of the design; the control panel of
-        # the demo moved to 8087 until the Tour lab takes its place.
+        # The labs shell starts a new learner on the tour, which took the
+        # place of the control panel of the demo.
         self.assertRegex(
-            result.stdout, r"\n  Learn labs, the chaos lab \.+ http://localhost:8088/\n"
+            result.stdout,
+            r"\n  Learn labs, the tour first \.+ http://localhost:8088/\n",
         )
-        self.assertRegex(
-            result.stdout, r"\n  Control panel of the demo \.+ http://localhost:8087/\n"
+        self.assertNotIn("8087", result.stdout)
+        self.assertNotIn("control panel", result.stdout.lower())
+        self.assertIn(
+            "In the learn labs: take the tour first. Its first lesson runs an "
+            "experiment\nthrough tumult-mcp and links to the run in Krönika.",
+            result.stdout,
         )
         self.assertIn("Password:  my-own-password\n", result.stdout)
         self.assertIn(
@@ -1437,6 +1441,31 @@ class OneStackTests(unittest.TestCase):
         makefile = (ROOT / "Makefile").read_text()
         self.assertRegex(makefile, rf"(?m)^COMPOSE_DEMO\s*=\s*{re.escape(ONE_STACK)}$")
         self.assertIn(f'COMPOSE="{ONE_STACK}"\n', LAUNCHER.read_text())
+
+    def test_the_tour_of_the_labs_shell_took_the_place_of_the_control_panel(self):
+        services = stack_services()
+        self.assertNotIn("demo-control-panel", sorted(services))
+        for name, block in services.items():
+            with self.subTest(service=name):
+                self.assertNotIn(8087, {port for _, port in host_ports(block)})
+        self.assertFalse((ROOT / "demo/control-panel").exists())
+        self.assertFalse((ROOT / "docker/Dockerfile.demo-control-panel").exists())
+        for path in (
+            "Makefile",
+            ".github/workflows/ci.yml",
+            ".github/dependabot.yml",
+            "CONTRIBUTING.md",
+            "README.md",
+            "demo/README.md",
+            "demo/CONTRACT.md",
+            "scripts/demo-up.sh",
+            "scripts/demo-check.sh",
+        ):
+            with self.subTest(path=path):
+                text = (ROOT / path).read_text()
+                self.assertNotIn("control-panel", text)
+                self.assertNotIn("control panel", text.lower())
+                self.assertNotIn("8087", text)
 
     def test_the_stack_has_one_network_and_it_is_the_default_of_the_project(self):
         # Krönika and the labs name no network: their services join the default one.

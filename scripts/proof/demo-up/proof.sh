@@ -6,7 +6,7 @@
 # folder, as a clean clone has it: no .env and no demo-out. In that copy:
 #   1. make demo. check.py first: .env is for its owner only and holds every
 #      secret, SIGNOZ and COMPOSE_PROFILES; each address make demo printed
-#      answers (Krönika, the control panel, SigNoz, the demo app, MCP); the
+#      answers (Krönika, the labs shell, SigNoz, the demo app, MCP); the
 #      hints say where the password of admin is; TUMULT_MCP_DAEMON_TOKEN is
 #      an operator token of demo-mcp, not the bootstrap token, and
 #      tumult-mcp runs with it; a run in tumult-mcp lands in Krönika, and

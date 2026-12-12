@@ -87,9 +87,9 @@ every page.
 ## The one-command demo
 
 An order service under load, SigNoz at <http://localhost:3301>, the web UI
-at <http://localhost:14318/>, the learn labs at <http://localhost:8088> and
-a control panel at <http://localhost:8087>. One fault per domain has
-already run when it opens. Its limits add up to about 11 GB of memory;
+at <http://localhost:14318/> and the learn labs at <http://localhost:8088>,
+which start with the tour: see [Take the tour](take-the-tour.md). One fault
+per domain has already run when it opens. Its limits add up to about 11 GB of memory;
 `SIGNOZ=0 make demo` leaves SigNoz out and needs about 4 GB less. More in the
 [demo README](https://github.com/mwigge/tumult/blob/main/demo/README.md).
 

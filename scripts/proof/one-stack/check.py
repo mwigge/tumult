@@ -39,7 +39,7 @@ HEALTHY = {
     "labs",
     "chaos-target",
 }
-RUNNING = {"tumult-collector", "demo-control-panel", "demo-traffic"}
+RUNNING = {"tumult-collector", "demo-traffic"}
 ONE_SHOT = {"seed", "report", "chaos-setup"}
 # The host ports of the stack, each on 127.0.0.1 only.
 PORTS = {
@@ -48,7 +48,6 @@ PORTS = {
     "demo-sshd": {2222},
     "signoz": {3301},
     "tumult-mcp": {3100},
-    "demo-control-panel": {8087},
     "labs": {8088},
     "tumult-collector": {18888},
     "tumultd": {14317, 14318},

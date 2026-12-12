@@ -91,8 +91,8 @@ code, and no lint asks for the safety comment.
 - The images of `tumultd`, forecastd, the Chaos Lab, the demo app and the
   demo traffic run as a user that is not root. The CLI image
   (`docker/Dockerfile.tumult`), the MCP image built on it
-  (`docker/Dockerfile.tumult-mcp`), the demo control panel, the SSH test
-  server and the OTel example app run as root. The CLI and MCP images carry
+  (`docker/Dockerfile.tumult-mcp`), the SSH test server and the OTel
+  example app run as root. The CLI and MCP images carry
   the Docker CLI.
 - `docker/docker-compose.demo.yml` and `docker/docker-compose.tumult.yml`
   mount the Docker socket, writable, into the MCP container. They publish

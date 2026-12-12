@@ -38,7 +38,6 @@ KRONIKA = "http://127.0.0.1:14318"
 # for its token, so any answer of HTTP shows it is up.
 ADDRESSES = {
     14318: "page",
-    8087: "page",
     8088: "page",
     3301: "page",
     8080: "ok",

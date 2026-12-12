@@ -63,7 +63,7 @@
 # suppressed already.
 #
 # Runs each experiment inside the tumult-mcp container via `tumult run`, the
-# same path the control panel exercises through the MCP run_experiment tool.
+# same container the Tour of the learn labs calls through the MCP run tool.
 #
 # Journals and run logs go to a directory of this run. It is removed at the
 # end, unless a journal was not as expected: then it is kept and its path is

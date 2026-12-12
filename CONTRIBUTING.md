@@ -39,7 +39,7 @@ These jobs run on every pull request to `main`.
 | Format | `cargo fmt --all -- --check` |
 | Test | Clippy with the workspace lints, the lake without default features, `cargo machete`, `cargo nextest run --all-features`, the HTML report and the run page in a browser, the OTel-Arrow code against its proto |
 | Test (macOS) | `cargo test --workspace --all-features` |
-| Demo crates | `make demo-test`: format, Clippy and tests of `demo/app`, `demo/control-panel` and `demo/traffic` |
+| Demo crates | `make demo-test`: format, Clippy and tests of `demo/app` and `demo/traffic` |
 | Cargo Deny | Advisories, licences and sources, with the exceptions in `deny.toml` |
 | Documentation | `cargo doc` with warnings as errors |
 | Documentation checks | `scripts/check-docs.py`, `scripts/check-citations.py`, `scripts/check-prose.py` |

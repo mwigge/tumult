@@ -2,9 +2,9 @@
 
 One command starts a small real system and Tumult next to it: an order
 service on Postgres under steady load, the Tumult MCP server, an OTel
-Collector, SigNoz, Krönika (the web UI of Tumult) and a web control panel.
-It then runs one fault per domain, so the dashboards and Krönika have data
-when you open them.
+Collector, SigNoz, Krönika (the web UI of Tumult) and the learn labs, with
+the tour that drives Tumult through the MCP server. It then runs one fault
+per domain, so the dashboards and Krönika have data when you open them.
 
 Other ways to try Tumult, such as the Krönika web UI or the Chaos Lab, are
 on [Get started](../docs/get-started/other-ways-to-run.md).
@@ -22,15 +22,15 @@ make demo-down     # stop and remove the volumes, the data of Krönika too
 
 `make demo` runs [`scripts/demo-up.sh`](../scripts/demo-up.sh), the same
 start as `install.sh`. It ends with the addresses: Krönika at
-<http://localhost:14318/>, the learn labs at **http://localhost:8088**, the
-control panel at <http://localhost:8087/> and SigNoz at
+<http://localhost:14318/>, the learn labs at **http://localhost:8088**, with
+the tour at <http://localhost:8088/tour/>, and SigNoz at
 <http://localhost:3301/>, with the password of `admin`. It
 writes the secrets to `.env` when they are missing, the operator token of
 tumult-mcp too, and keeps `SIGNOZ` and `COMPOSE_PROFILES` there. `make ui`,
 `make ui-down` and `make ui-reset` are other names of `make demo`,
 `make demo-stop` and `make demo-reset`.
 
-The limits of memory of the stack add up to about 11 GB, 4 of them for
+The limits of memory of the stack add up to about 10 GB, 4 of them for
 SigNoz. `SIGNOZ=0` leaves SigNoz out, and with it about 4 GB. `make demo`
 warns when Docker has less memory than the limits. The
 [README](../README.md#what-the-install-starts) lists every service with its
@@ -48,12 +48,12 @@ environment are fixed in [`CONTRACT.md`](./CONTRACT.md).
 ```mermaid
 flowchart TD
     accTitle: The demo stack
-    accDescr: demo-traffic sends load to demo-app, which uses demo-postgres. demo-postgres streams to its standby, demo-postgres-standby. The control panel calls tumult-mcp over MCP. tumult-mcp runs the experiments and reaches the targets through the Docker socket, the tumult-net proxy and SSH to demo-sshd, and sends the journal of each run of the sweep to tumultd of Krönika. demo-app and the runs send telemetry to the collector, which forwards everything to SigNoz, and the traces and the host to tumultd. SIGNOZ=0 leaves SigNoz out. The labs shell runs the chaos lab against chaos-target, with no Docker socket, and sends the journal of each lab run to tumultd and its traces to the collector.
+    accDescr: demo-traffic sends load to demo-app, which uses demo-postgres. demo-postgres streams to its standby, demo-postgres-standby. The tour of the labs shell calls tumult-mcp over MCP. tumult-mcp runs the experiments and reaches the targets through the Docker socket, the tumult-net proxy and SSH to demo-sshd, and sends the journal of each run, of the sweep and of the tour, to tumultd of Krönika. demo-app and the runs send telemetry to the collector, which forwards everything to SigNoz, and the traces and the host to tumultd. SIGNOZ=0 leaves SigNoz out. The labs shell runs the chaos lab against chaos-target, with no Docker socket, and sends the journal of each lab run to tumultd and its traces to the collector.
     traffic[demo-traffic] -->|HTTP| app[demo-app :8080]
     app -->|SQL| pg[(demo-postgres :5433)]
     pg -->|streams to| standby[(demo-postgres-standby)]
-    panel[demo-control-panel :8087] -->|MCP over HTTP| mcp[tumult-mcp :3100]
-    labs[labs shell :8088] -->|chaos lab, HTTP| target[chaos-target]
+    labs[labs shell :8088] -->|tour, MCP over HTTP| mcp[tumult-mcp :3100]
+    labs -->|chaos lab, HTTP| target[chaos-target]
     mcp -->|Docker socket, net proxy| app
     mcp -->|SSH| sshd[demo-sshd :2222]
     mcp -->|journals| kronika[tumultd of Krönika :14318]
@@ -69,9 +69,10 @@ flowchart TD
   load on it, so there is always live signal to disrupt.
 - **tumult-mcp** is the MCP server. It runs the experiments with the
   Tumult engine, and has the Docker socket so it can reach sibling
-  containers. The control panel is its MCP client. `tumult run` in it,
-  as the fault sweep runs, sends the journal of each run to Krönika. A run
-  of a fault card goes into the store of tumult-mcp itself.
+  containers. The tour of the labs shell is its MCP client. `tumult run`
+  in it, as the fault sweep runs, sends the journal of each run to
+  Krönika, and so does each run of its MCP tools, a run of the tour too:
+  it has `TUMULT_DAEMON_URL`.
 - **tumult-collector** takes spans from the app and from the runs and
   sends them to **SigNoz**, and the traces and the host the demo runs on
   to **tumultd**, the daemon of Krönika, as well. It publishes no OTLP
@@ -84,25 +85,31 @@ flowchart TD
   `lab-runner` whose token the labs send runs with, and the users
   `learner` and `reviewer`, who see the environment `lab` only. See
   [See your lab runs in Krönika](../docs/get-started/see-lab-runs-in-kronika.md).
+  The tour runs the experiments of this folder, in the environment `demo`.
 
-## The golden path
+## The tour
 
-Each step in the control panel is one MCP tool call:
+The tour of the labs shell, at <http://localhost:8088/tour/>, drives Tumult
+through tumult-mcp, as an AI agent does. Each step of a lesson is one MCP
+tool call:
 
-1. **Inject a fault**: click **Run** on a fault card (`tumult_run_experiment`).
-2. **Observe**: follow the trace link into SigNoz and filter on `service = demo-app`, or open the traces in Krönika.
-3. **Analyze**: the **Analytics** card lists recent runs (`tumult_analyze_store`).
-4. **Check compliance**: the **Compliance** card shows the DORA evidence (`tumult_compliance`).
-5. **Explore the ChaosGraph**: faults, the graph around one experiment and the coverage gaps (`tumult_chaosgraph_query`, `_neighbors`, `_coverage_gaps`).
+1. **Run your first experiment**: discover, validate and run
+   `demo-postgres.toon` (`tumult_discover`, `tumult_validate`,
+   `tumult_run_experiment`). The page says **Saved in Krönika** and links
+   to the run.
+2. **Read your run in Krönika**: the **Experiments** page lists the runs,
+   and the **DORA** view shows what they prove.
+3. **Find what to test next**: the **Star Map** shows what was tested and
+   the risks it found.
+4. **Break one part of the demo**: one experiment of each domain below.
+5. **Watch a guardrail halt a run**: `demo-guard-halt.toon`. Its guard
+   halts the run when demo-app turns unhealthy, so **halted** is the
+   expected result.
 
-The **Safety guardrail** card runs `demo-guard-halt.toon`: its guard halts
-the run when demo-app turns unhealthy, so **Halted** is the expected
-result. The **chaos loop** card runs discover, validate, run, analyze and
-recommend as five calls.
-
-The MCP token comes from `TUMULT_MCP_TOKEN` (default `tumult-demo`).
-`DEMO_JOURNALS_DIR` (default `/journals`) and `DEMO_COMPLIANCE_FRAMEWORK`
-(default `dora`) set what the Compliance card reads.
+The tour runs the files of this folder only, one run at a time with the
+other labs. The labs get the token of tumult-mcp, `TUMULT_MCP_TOKEN` of
+`.env` (default `tumult-demo`), as `LAB_MCP_TOKEN`. See
+[Take the tour](../docs/get-started/take-the-tour.md).
 
 ## Fault domains
 
@@ -122,7 +129,7 @@ the steady state, injects a real fault and checks recovery.
 | timewarp-clock | `demo-timewarp-clock.toon` | A skewed clock refuses a short-lived token |
 | timewarp-entropy | `demo-timewarp-entropy.toon` | Load on the random number generator; crypto still completes |
 
-Outside the sweep: `demo-guard-halt.toon` (the guardrail card), and
+Outside the sweep: `demo-guard-halt.toon` (the guardrail lesson of the tour), and
 `demo-topo-blind.toon` with `demo-topo-recommended.toon`, which belong to
 [`scripts/demo-topology.sh`](../scripts/demo-topology.sh).
 `make demo-check` runs all of them.
@@ -240,8 +247,7 @@ Every port is on 127.0.0.1 only.
 | Port | Service |
 |---|---|
 | 8080 | demo-app |
-| 8087 | demo-control-panel |
-| 8088 | labs, the labs shell: the chaos lab at `/chaos/` |
+| 8088 | labs, the labs shell: the tour at `/tour/`, the chaos lab at `/chaos/` |
 | 5433 | demo-postgres |
 | 2222 | demo-sshd |
 | 3100 | tumult-mcp (HTTP) |

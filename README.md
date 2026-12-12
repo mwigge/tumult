@@ -36,20 +36,19 @@ reach it.
 | `forecastd` | Forecasts for Krönika, only with `COMPOSE_PROFILES=forecast` | none | 2 GB |
 | `signoz` | SigNoz: traces, metrics and dashboards | `127.0.0.1:3301` | 4 GB |
 | `tumult-collector` | Sends the traces to SigNoz and to Krönika | `127.0.0.1:18888` its own metrics | 1 GB |
-| `tumult-mcp` | The MCP server of Tumult, which runs the demo experiments | `127.0.0.1:3100` | 1 GB |
-| `demo-control-panel` | The control panel of the demo | `127.0.0.1:8087` | 128 MB |
+| `tumult-mcp` | The MCP server of Tumult, which runs the demo experiments of the tour | `127.0.0.1:3100` | 1 GB |
 | `demo-app` | An order service to test | `127.0.0.1:8080` | 256 MB |
 | `demo-traffic` | Steady load on the order service | none | 128 MB |
 | `demo-postgres` | The database of the order service | `127.0.0.1:5433` | 384 MB |
 | `demo-postgres-standby` | A standby of that database, for failover tests | none | 384 MB |
 | `demo-sshd` | An SSH server to test | `127.0.0.1:2222` | 128 MB |
-| `labs` | The learn labs: the labs shell, with the chaos lab at `/chaos/`. Each lab run is saved in Krönika | `127.0.0.1:8088` | 768 MB |
+| `labs` | The learn labs: the labs shell, with the tour at `/tour/` and the chaos lab at `/chaos/`. Each run is saved in Krönika | `127.0.0.1:8088` | 768 MB |
 | `chaos-target` | The small API the chaos lab breaks | none | 128 MB |
 | `chaos-setup` | Makes the key the chaos lab and its API share, then stops | none | 64 MB |
 | `lab-setup` | Makes the lab users of Krönika (`learner`, `reviewer`) and the token the labs save their runs with, then stops | none | 64 MB |
 
-The memory limits add up to 10.4 GB, 4 GB of it for SigNoz. With `SIGNOZ=0`
-they add up to 6.4 GB. These are limits, not what the stack uses. What it
+The memory limits add up to 10.3 GB, 4 GB of it for SigNoz. With `SIGNOZ=0`
+they add up to 6.3 GB. These are limits, not what the stack uses. What it
 really uses is measured later. `make demo` warns when Docker has less
 memory than the limits.
 
@@ -100,6 +99,10 @@ tumult run examples/redis-chaos.toon
 ```bash
 make demo   # prints the addresses, the password of admin and what to try
 ```
+
+**Take the tour** at <http://localhost:8088/tour/>, in the same stack: run
+your first experiment through the MCP server, step by step, and open it in
+Krönika. See [Take the tour](docs/get-started/take-the-tour.md).
 
 **Learn chaos testing in your browser** at <http://localhost:8089>:
 

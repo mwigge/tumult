@@ -33,7 +33,7 @@ def main() -> None:
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.goto(SHELL)
             expect(
-                page.get_by_role("heading", name="Pick a lab to start.")
+                page.get_by_role("heading", name="Start with the tour.")
             ).to_be_visible()
             expect(page.locator("#running")).to_be_hidden()
             page.screenshot(path=str(out / "labs-home.png"))

@@ -178,11 +178,11 @@ lint:
 	cargo fmt --all -- --check
 	cargo clippy --all-targets --all-features -- -D warnings
 
-# demo/app, demo/control-panel and demo/traffic are cargo workspaces of
-# their own, so `lint` and `test` do not reach them. Their tests need no
-# docker and no demo stack (`make demo-check` is the stack). A target
-# directory set in CARGO_TARGET_DIR is used for all three.
-DEMO_CRATES = demo/app demo/control-panel demo/traffic
+# demo/app and demo/traffic are cargo workspaces of their own, so `lint`
+# and `test` do not reach them. Their tests need no docker and no demo
+# stack (`make demo-check` is the stack). A target directory set in
+# CARGO_TARGET_DIR is used for both.
+DEMO_CRATES = demo/app demo/traffic
 
 demo-test:
 	@set -e; for crate in $(DEMO_CRATES); do \

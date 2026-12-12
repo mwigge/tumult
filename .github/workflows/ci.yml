@@ -228,9 +228,9 @@ jobs:
         run: npm --prefix web ci && npm --prefix web run build
       - run: cargo test --workspace --all-features --no-fail-fast
 
-  # demo/app, demo/control-panel and demo/traffic are cargo workspaces of
-  # their own, so the Format and Test jobs do not reach them. Their tests
-  # need no web build, no docker and no demo stack.
+  # demo/app and demo/traffic are cargo workspaces of their own, so the
+  # Format and Test jobs do not reach them. Their tests need no web build,
+  # no docker and no demo stack.
   demo-crates:
     name: Demo crates
     runs-on: ubuntu-latest
@@ -245,7 +245,6 @@ jobs:
         with:
           workspaces: |
             demo/app
-            demo/control-panel
             demo/traffic
       - run: make demo-test
 

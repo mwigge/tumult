@@ -41,7 +41,7 @@ COMPOSE="docker compose --env-file .env -p tumult-demo -f docker/docker-compose.
 # The memory limits of the stack in MiB, as the compose files set them:
 # every service that starts by default, SigNoz of them, and forecastd of
 # the profile forecast. A test keeps them equal to the compose files.
-LIMITS_MIB=10688
+LIMITS_MIB=10560
 SIGNOZ_MIB=4096
 FORECAST_MIB=2048
 # How long the start waits for tumultd to answer: tries, 2 seconds apart.
@@ -287,8 +287,7 @@ cat <<HINTS
 The Tumult demo is up: the demo, Krönika, SigNoz and the learn labs, as one stack.
 
   Krönika, the web UI of Tumult ... http://localhost:$PORT/
-  Learn labs, the chaos lab ....... http://localhost:8088/
-  Control panel of the demo ....... http://localhost:8087/
+  Learn labs, the tour first ...... http://localhost:8088/
   SigNoz, traces and metrics ...... $SIGNOZ_AT
   Demo app, an order service ...... http://localhost:8080/orders
   Tumult MCP (HTTP) ............... http://localhost:3100/mcp
@@ -318,10 +317,10 @@ Try in Krönika:
 The runs of the UI happen inside its own container. They do not touch the
 Docker targets that 'tumult run examples/...' uses.
 
-In the control panel: run a fault card, then follow its trace into SigNoz.
-In the learn labs: open the chaos lab, run its first lesson, then read the
-journal checks of the run. The run is saved in Krönika, in the environment
-lab: the lesson page links to it.
+In the learn labs: take the tour first. Its first lesson runs an experiment
+through tumult-mcp and links to the run in Krönika. Then open the chaos lab,
+run its first lesson, and read the journal checks of the run. That run is
+saved in Krönika, in the environment lab: the lesson page links to it.
 
 Sign in as learner to see the runs of the learn labs only:
   User:      learner
@@ -329,7 +328,7 @@ Sign in as learner to see the runs of the learn labs only:
   The password is in $(pwd)/.env, as LAB_LEARNER_PASSWORD.
   The first sign-in asks for a new one, as for admin.
 
-Tour of every page: https://tumult.rs/guides/platform-walkthrough.html
+Walk through every page: https://tumult.rs/guides/platform-walkthrough.html
 Stop:    make demo-stop    (keeps the data)
 Reset:   make demo-reset   (deletes all the data, starts again)
 Delete:  make demo-down    (stops the stack and deletes all its data)
