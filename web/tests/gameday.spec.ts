@@ -271,6 +271,29 @@ test('the scoreboard shows the latest score, its medal, the change and the achie
     await expect(rows.nth(1)).toContainText('First GameDay');
 });
 
+test('the scoreboard says which campaign ran from the command line', async ({ page }) => {
+    const [newer, older] = scoreboard.campaigns;
+    await mockApi(page, {
+        campaigns: [],
+        scoreboard: {
+            ...scoreboard,
+            campaigns: [
+                { ...newer, env: null, source: 'cli' },
+                { ...older, source: 'daemon' },
+            ],
+        },
+    });
+    await page.goto('/gamedays/gd-1');
+
+    await expect(page.getByTestId('gameday-score')).toContainText('· CLI ·');
+    // The columns: campaign, ended, environment, source.
+    const rows = page.getByTestId('campaign-row');
+    await expect(rows.nth(0).locator('td').nth(2)).toHaveText('—');
+    await expect(rows.nth(0).locator('td').nth(3)).toHaveText('CLI');
+    await expect(rows.nth(1).locator('td').nth(2)).toHaveText('staging');
+    await expect(rows.nth(1).locator('td').nth(3)).toHaveText('daemon');
+});
+
 test('a GameDay with no finished campaign asks for the first score', async ({ page }) => {
     await mockApi(page, {
         campaigns: [],
@@ -312,6 +335,7 @@ test('the GameDays list shows each score and the team leaderboard', async ({ pag
                                   id: 'gd-1',
                                   name: 'smoke campaign',
                                   campaigns: 2,
+                                  sources: ['cli', 'daemon'],
                                   active: false,
                                   latest: {
                                       run_id: 'camp-1',
@@ -364,6 +388,8 @@ test('the GameDays list shows each score and the team leaderboard', async ({ pag
     await expect(row).toContainText('0.95');
     await expect(row).toContainText('−0.09');
     await expect(row).toContainText('5/8');
+    // Its campaigns ran from the command line and in the daemon.
+    await expect(row).toContainText('CLI, daemon');
 
     const board = page.getByTestId('leaderboard');
     await expect(board.locator('tbody tr')).toHaveCount(2);

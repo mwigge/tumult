@@ -142,6 +142,16 @@
       "border-bottom": "1px solid rgb(197, 206, 214)",
       "padding": "8px 12px"
     },
+    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"SOURCE\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "padding": "8px 12px"
+    },
     "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"REGISTERED\"": {
       "color": "rgb(59, 71, 81)",
       "font-size": "11px",
@@ -223,6 +233,10 @@
     "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].mono \"5/8\"": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.96px",
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"—\"": {
       "display": "table-cell",
       "padding": "8px 12px"
     },

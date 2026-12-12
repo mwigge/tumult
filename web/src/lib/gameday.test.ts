@@ -10,6 +10,8 @@ import {
     rankMark,
     scoreDelta,
     scoreParts,
+    sourcesText,
+    sourceWord,
 } from './gameday';
 
 const TIERS = [
@@ -62,6 +64,17 @@ describe('the GameDay scoreboard words', () => {
             ['Held under load', '25%', '100%'],
             ['Compliance covered', '20%', '50%'],
         ]);
+    });
+
+    it('says where a campaign ran', () => {
+        expect(sourceWord('cli')).toBe('CLI');
+        expect(sourceWord('daemon')).toBe('daemon');
+        // A daemon before 3.1.1 sends no source: each campaign is its own.
+        expect(sourceWord(undefined)).toBe('daemon');
+        expect(sourcesText(['cli', 'daemon'])).toBe('CLI, daemon');
+        expect(sourcesText(['cli'])).toBe('CLI');
+        expect(sourcesText([])).toBe('—');
+        expect(sourcesText(undefined)).toBe('—');
     });
 });
 

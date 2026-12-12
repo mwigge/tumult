@@ -1287,6 +1287,9 @@ export interface ScoreboardStep {
     team: string;
 }
 
+/** Where a GameDay campaign ran. */
+export type CampaignSource = 'cli' | 'daemon';
+
 /** One campaign on the scoreboard: a finished one has a score. */
 export interface ScoreboardCampaign {
     run_id: string;
@@ -1294,6 +1297,9 @@ export interface ScoreboardCampaign {
     queued_at_ns: number;
     ended_at_ns: number | null;
     env: string | null;
+    /** Where it ran: `cli` for `tumult gameday run`, else `daemon`. A
+     *  daemon before 3.1.1 leaves it out. */
+    source?: CampaignSource;
     score: GameDayScore | null;
     tier: Medal | null;
     to_bar: number | null;
@@ -1340,6 +1346,8 @@ export interface BoardGameDay {
     /** The medal the teams aim for. */
     aim?: Medal | null;
     campaigns: number;
+    /** Where its campaigns ran, sorted. A daemon before 3.1.1 leaves it out. */
+    sources?: CampaignSource[];
     active: boolean;
     latest: BoardScore | null;
     best: BoardScore | null;
