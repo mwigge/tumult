@@ -610,12 +610,12 @@ its runs. The **Source** column of the list says where the campaigns of
 each GameDay ran, `CLI` or `daemon`, and so does the **Campaign history**.
 A campaign of the command line names no environment: only a user with no
 environment scope sees it. Its score holds the load impact that its shared
-load measured.
+load measured. `tumult gameday run` sends such a campaign to the daemon
+through the import route of the [HTTP API](http-api.md); the page only reads it.
 
 - **API:** `GET /api/gamedays`, `GET /api/gamedays/{id}`,
   `GET /api/gamedays/{id}/scoreboard`, `GET /api/gamedays/board`,
   `POST /api/gamedays/validate`, `POST /api/gamedays/{id}/runs`,
-  `POST /api/import/gameday` (`tumult gameday run`),
   `GET /api/registry`, `GET /api/registry/{id}` (the planner's step picker),
   `GET /api/runs` (with `registry_id` or `gameday_id`), `GET /api/runs/{id}`.
 
