@@ -6,8 +6,8 @@
 # the demo file names `tumult-demo`. The services here name no network, so
 # they join it. Start them from the repository root with both files:
 #
-#   make ui        # writes the three KRONIKA_* values to .env, starts Krönika
-#   make demo      # the same, and the demo system next to it
+#   make demo      # writes the secrets to .env, starts Krönika and the demo
+#                  # system next to it (scripts/demo-up.sh)
 #
 # By hand, with the three KRONIKA_* values in .env (see ../.env.example):
 #   docker compose --env-file .env -p tumult-demo \

@@ -5,15 +5,20 @@ build to these names/ports so they compose without collision. Do not change a
 value here without updating every component that references it.
 
 ## One command
-- `make demo`: write the three `KRONIKA_*` values to `.env` when they are
-  missing, bring the whole stack up on a single docker network, the demo
-  system, SigNoz and Krönika, run a per-domain fault-injection sweep once so
-  the dashboards and Krönika have data, import the SigNoz dashboards, and
-  print URLs, the address of Krönika and the password of `admin`.
-  `SIGNOZ=0 make demo` leaves SigNoz out, for a small machine.
+- `make demo` runs `scripts/demo-up.sh`, which `install.sh` runs too: write
+  the secrets to `.env` when they are missing, stop an old `tumult-kronika`
+  project of 3.1.0 (its data stays), warn when Docker has less memory than
+  the limits, bring the whole stack up on a single docker network, the demo
+  system, SigNoz and Krönika, make the operator token of `tumult-mcp`, run a
+  per-domain fault-injection sweep once so the dashboards and Krönika have
+  data, import the SigNoz dashboards, and print the addresses and the
+  password of `admin`. `SIGNOZ=0 make demo` leaves SigNoz out, for a small
+  machine; `.env` keeps that choice.
+- `make demo-stop`: stop every service and keep the data.
+- `make demo-reset`: delete all the data, then start again as `make demo`.
 - `make demo-down`: tear down, remove volumes, the data of Krönika too.
-- `make ui`: start the Krönika part of the stack only; `make ui-down` stops
-  the whole stack and keeps its data.
+- `make ui`, `make ui-down` and `make ui-reset` are the same as `make demo`,
+  `make demo-stop` and `make demo-reset`.
 - `make demo-check` — headless smoke test: bring up, wait for health, run the
   sweep, assert spans reached the collector, check the Star Map of a Krönika
   demo, exit non-zero on any failure. The DR examples report to the daemon
@@ -78,14 +83,18 @@ uses; round 3.1.1 measures that.
 
 ## Auth / env
 - `TUMULT_MCP_TOKEN=tumult-demo` (dev-only token, same everywhere)
-- `.env` holds `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`, `KRONIKA_BOOTSTRAP_TOKEN`
-  and `KRONIKA_INGEST_TOKEN`; `make demo` and `make ui` write the ones that
-  are missing
+- `.env` (mode 0600) holds `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`,
+  `KRONIKA_BOOTSTRAP_TOKEN`, `KRONIKA_INGEST_TOKEN` and
+  `TUMULT_MCP_DAEMON_TOKEN`, with `SIGNOZ` and `COMPOSE_PROFILES`;
+  `scripts/demo-up.sh` writes the ones that are missing, and keeps a
+  `SIGNOZ` or `COMPOSE_PROFILES` of the command line
 - Collector → tumultd: `TUMULTD_OTLP_ENDPOINT=http://tumultd:4318`, with
   `KRONIKA_INGEST_TOKEN` as its bearer token
 - tumult-mcp → tumultd: `TUMULT_DAEMON_URL=http://tumultd:4318`, with
   `TUMULT_MCP_DAEMON_TOKEN` of `.env` (an operator token, no scope) or, when
-  it is empty, `KRONIKA_BOOTSTRAP_TOKEN`
+  it is empty, `KRONIKA_BOOTSTRAP_TOKEN`. `scripts/demo-up.sh` asks tumultd
+  for the token of the user `demo-mcp` once tumultd is up, and again when
+  tumultd no longer knows it
 - `SIGNOZ=0`: no SigNoz container (`--scale signoz=0`) and `signoz-0.yaml`
   of the collector; the default, `SIGNOZ=1`, keeps both
 - App → collector OTLP: `OTEL_EXPORTER_OTLP_ENDPOINT=http://tumult-collector:4318`

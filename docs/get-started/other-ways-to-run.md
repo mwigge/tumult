@@ -33,30 +33,29 @@ cd chaos-lab && docker compose up -d --build --wait
 
 ## The whole platform in the web UI
 
-The daemon, the web UI and a demo suite, so every page has data.
+The daemon, the web UI and a demo suite, so every page has data. The web
+UI is one compose project with [the one-command demo](#the-one-command-demo),
+and `make demo` starts all of it.
 
 ```bash
-make ui          # make ui-down stops it and keeps its data
+make demo        # make demo-stop stops it and keeps its data
 ```
 
-It writes the three `KRONIKA_*` values to `.env` when they are missing,
-starts the stack and prints the address, <http://localhost:14318/>, the
-password of `admin` and what to try first.
+It writes the secrets to `.env` when they are missing, starts the stack and
+prints the addresses, the web UI at <http://localhost:14318/>, the password
+of `admin` and what to try first. `make ui` is another name for it.
 
 At the first sign-in the UI asks `admin` for a new password of 12 characters
-or more. Lost it? `make ui-reset` deletes the demo data and starts again
+or more. Lost it? `make demo-reset` deletes the demo data and starts again
 with the password in `.env`. In a real install, another admin sets a
 one-time password on the **Users** page.
 
 `404 page not found` at <http://localhost:14318/>? That is the collector of
-`make up`, which holds the same port. `make ui` then takes port 24318 and
+`make up`, which holds the same port. `make demo` then takes port 24318 and
 prints that address.
 
-The web UI is one compose project with [the one-command demo](#the-one-command-demo):
-`make ui` starts the web UI part, and `make demo` all of it.
-
-Or do it by hand: set the three `KRONIKA_*` values in `.env`; the file says
-how. Then sign in as `admin` with the password in
+Or start only the web UI by hand: set the three `KRONIKA_*` values in
+`.env`; the file says how. Then sign in as `admin` with the password in
 `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`.
 
 ```bash
@@ -94,6 +93,9 @@ leaves SigNoz out and needs about 4 GB less. More in the
 ```bash
 make demo        # make demo-down stops it and deletes its data, the web UI data too
 ```
+
+The [README](https://github.com/mwigge/tumult#what-the-install-starts) lists
+each service of the stack, its address and its memory limit.
 
 ## Docker bundles
 

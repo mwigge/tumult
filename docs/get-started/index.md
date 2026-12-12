@@ -122,25 +122,30 @@ tumult discover                               # what can I break?
 
 ## 5. Open the web UI
 
-The web UI turns the evidence into scores, risks and verdicts. It runs in a
-stack of its own, with demo data. The install script starts it as its last
-step, unless you set `TUMULT_SKIP_UI=1`. To start it again, or later:
+The web UI turns the evidence into scores, risks and verdicts. It runs in
+the demo stack, with demo data, next to a small system to test and SigNoz.
+The install script starts the stack as its last step, unless you set
+`TUMULT_SKIP_DEMO=1`. To start it again, or later:
 
 ```bash
-make ui
+make demo
 ```
 
-It prints the address, <http://localhost:14318/>, the password of `admin`
-and what to try first: start a run from **Runs > New run**, approve it as
-`bob`, launch the GameDay again.
+It prints the addresses, the web UI at <http://localhost:14318/>, the
+password of `admin` and what to try first: start a run from
+**Runs > New run**, approve it as `bob`, launch the GameDay again. The
+[README](https://github.com/mwigge/tumult#what-the-install-starts) lists
+every service of the stack and its memory.
 
 The printed password is for the first sign-in. The UI then asks for a new
 password of 12 characters or more. Tumult does not store it anywhere else,
 so keep it. If you lose it, or the sign-in says **invalid credentials**:
 
 ```bash
-make ui-reset    # deletes the demo data, starts again with the printed password
+make demo-reset  # deletes all the demo data, starts again with the printed password
 ```
+
+`make demo-stop` stops the stack and keeps its data.
 
 More in
 [the whole platform](other-ways-to-run.md#the-whole-platform-in-the-web-ui).

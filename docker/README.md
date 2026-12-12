@@ -56,9 +56,8 @@ infra, observe and tumult and keeps their data. Start infra first: the
 other bundles use its `tumult-e2e` network.
 
 The Krönika demo is not a bundle: it is one compose project, `tumult-demo`,
-with the one-command demo. `make ui` starts its Krönika part, and
-`make demo` all of it; both write the `KRONIKA_*` values to `.env` when
-they are missing. The
+with the one-command demo. `make demo` starts all of it, and writes the
+`KRONIKA_*` values to `.env` when they are missing. The
 [other ways to run](../docs/get-started/other-ways-to-run.md#the-whole-platform-in-the-web-ui)
 page gives the rules for the values.
 

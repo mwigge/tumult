@@ -12,19 +12,28 @@ on [Get started](../docs/get-started/other-ways-to-run.md).
 ## Start it
 
 ```bash
-make demo          # build, start, run the fault sweep once, print the URLs
+make demo          # build, start, run the fault sweep once, print the addresses
 SIGNOZ=0 make demo # the same without SigNoz, on a small machine
 # explore, then:
+make demo-stop     # stop it and keep its data
+make demo-reset    # delete all its data and start again
 make demo-down     # stop and remove the volumes, the data of Krönika too
 ```
 
-Open the control panel at **http://localhost:8088**. `make demo` ends with
-the address of Krönika, <http://localhost:14318/>, and the password of
-`admin`. It writes the three `KRONIKA_*` values to `.env` when they are
-missing, as `make ui` does.
+`make demo` runs [`scripts/demo-up.sh`](../scripts/demo-up.sh), the same
+start as `install.sh`. It ends with the addresses: Krönika at
+<http://localhost:14318/>, the control panel at **http://localhost:8088**
+and SigNoz at <http://localhost:3301/>, with the password of `admin`. It
+writes the secrets to `.env` when they are missing, the operator token of
+tumult-mcp too, and keeps `SIGNOZ` and `COMPOSE_PROFILES` there. `make ui`,
+`make ui-down` and `make ui-reset` are other names of `make demo`,
+`make demo-stop` and `make demo-reset`.
 
 The limits of memory of the stack add up to about 10 GB, 4 of them for
-SigNoz. `SIGNOZ=0` leaves SigNoz out, and with it about 4 GB.
+SigNoz. `SIGNOZ=0` leaves SigNoz out, and with it about 4 GB. `make demo`
+warns when Docker has less memory than the limits. The
+[README](../README.md#what-the-install-starts) lists every service with its
+limit.
 
 ## What runs
 
@@ -62,8 +71,8 @@ flowchart TD
   sends them to **SigNoz**, and the traces and the host the demo runs on
   to **tumultd**, the daemon of Krönika, as well. It publishes no OTLP
   port: tumultd has 14317 and 14318.
-- **Krönika** is `tumultd` with its seed and report, as `make ui` starts
-  it. `make ui-down` stops the whole stack and keeps its data.
+- **Krönika** is `tumultd` with its seed and report. `make demo-stop`
+  stops the whole stack and keeps its data.
 
 ## The golden path
 
@@ -207,8 +216,8 @@ Every port is on 127.0.0.1 only.
 
 A Krönika that `make ui` of Tumult 3.1.0 or earlier started runs as the
 compose project `tumult-kronika`, and holds 14317, 14318 and the same
-container names. Stop it first: `docker compose -p tumult-kronika down`.
-Its data stays in its own volume.
+container names. `make demo` stops it first. Its data stays in its own
+volume, and `make demo` prints the `docker volume rm` line that deletes it.
 
 ## Limits
 
