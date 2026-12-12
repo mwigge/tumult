@@ -1169,15 +1169,15 @@ been cleared for every commercial, promotional, or redistributive use.</metadata
         <text x="130" y="606" class="t-muted" font-size="9" text-anchor="middle">run, manual, topology</text>
         </g>
 
-        <g id="node-api" data-node-id="api" data-node-label="Write API" tabindex="0" role="button" aria-label="Focus Write API, journals, records, risks, org, tumultd daemon" aria-pressed="false" data-node-kind="backend" data-node-sublabel="journals, records, risks, org" data-node-tag="batch" data-node-context="tumultd daemon">
-          <title>Write API · journals, records, risks, org · tumultd daemon · batch</title>
+        <g id="node-api" data-node-id="api" data-node-label="Write API" tabindex="0" role="button" aria-label="Focus Write API, journals, records, org, topology, tumultd daemon" aria-pressed="false" data-node-kind="backend" data-node-sublabel="journals, records, org, topology" data-node-tag="batch" data-node-context="tumultd daemon">
+          <title>Write API · journals, records, org, topology · tumultd daemon · batch</title>
           <rect x="290" y="380" width="180" height="64" rx="8" class="c-mask"/>
           <rect x="290" y="380" width="180" height="64" rx="8" class="c-backend" data-animate="node" style="--step: 3; --flow-node-name: archify-relay-node-3;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(296 386) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
           <text data-node-label="" x="380" y="410" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Write API</text>
-        <text x="380" y="426" class="t-muted" font-size="9" text-anchor="middle">journals, records, risks, org</text>
+        <text x="380" y="426" class="t-muted" font-size="8.9" text-anchor="middle">journals, records, org, topology</text>
         <text x="380" y="436" class="t-backend" font-size="7" text-anchor="middle">batch</text>
         </g>
 
@@ -1193,8 +1193,8 @@ been cleared for every commercial, promotional, or redistributive use.</metadata
         <text x="1100" y="436" class="t-backend" font-size="7" text-anchor="middle">30 s cache</text>
         </g>
 
-        <g id="node-lake" data-node-id="lake" data-node-label="DuckDB lake" tabindex="0" role="button" aria-label="Focus DuckDB lake, spans, runs, records, register, graph, Architecture component" aria-pressed="false" data-node-kind="database" data-node-sublabel="spans, runs, records, register, graph" data-node-context="Architecture component">
-          <title>DuckDB lake · spans, runs, records, register, graph · Architecture component</title>
+        <g id="node-lake" data-node-id="lake" data-node-label="DuckDB lake" tabindex="0" role="button" aria-label="Focus DuckDB lake, spans, entities, runs, register, graph, Architecture component" aria-pressed="false" data-node-kind="database" data-node-sublabel="spans, entities, runs, register, graph" data-node-context="Architecture component">
+          <title>DuckDB lake · spans, entities, runs, register, graph · Architecture component</title>
           <rect x="530" y="560" width="180" height="64" rx="8" class="c-mask"/>
           <rect x="530" y="560" width="180" height="64" rx="8" class="c-database" data-animate="node" style="--step: 4; --flow-node-name: archify-relay-node-4;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(536 566) scale(0.6875)">
@@ -1202,7 +1202,7 @@ been cleared for every commercial, promotional, or redistributive use.</metadata
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
           <text data-node-label="" x="620" y="590" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">DuckDB lake</text>
-        <text x="620" y="606" class="t-muted" font-size="7.7" text-anchor="middle">spans, runs, records, register, graph</text>
+        <text x="620" y="606" class="t-muted" font-size="7.5" text-anchor="middle">spans, entities, runs, register, graph</text>
         </g>
 
         <g id="node-page" data-node-id="page" data-node-label="Star Map page" tabindex="0" role="button" aria-label="Focus Star Map page, in Krönika, Architecture component" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="in Krönika" data-node-context="Architecture component">

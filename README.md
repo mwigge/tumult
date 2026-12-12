@@ -141,19 +141,28 @@ Read the [3.0.9 notes](https://tumult.rs/releases/3.0.9.html).
 |---|---|
 | **External peers.** Databases and APIs your services call, and the critical functions that reach them. | **Possibly the same.** Two names, maybe one thing. A person decides. |
 
+| ![A host selected on the Star Map, with its addresses and operating system in the drawer](docs/images/3.0/screenshots/starmap-host.png) | ![A stateful set, its pod, the container of the pod and the node the pod runs on](docs/images/3.0/screenshots/starmap-entities.png) |
+|---|---|
+| **Real things.** A host, a service and a database say what they are: addresses, ports, versions and identifiers. | **Every entity.** Hosts, nodes, workloads, pods and containers from entity events, each with its liveness. |
+
 ```mermaid
 flowchart LR
   accTitle: What the Star Map finds, and what a person decides
-  accDescr: Spans give external peers. org.yaml gives every function. Entity events give deployments. A suggested topology goes to a person, who may import it.
+  accDescr: Spans give external peers and the details of each service and database. org.yaml gives every function. Entity events give hosts, workloads, pods and containers. A topology file gives the declared services. A suggested topology goes to a person, who may import it.
   spans["Spans"] --> peers["External peers, a risk until tested"] --> map["Star Map"]
+  spans --> details["Addresses, ports, versions, database names"] --> map
   org["org.yaml, reloads with no restart"] --> fns["Every function, also a silent one"] --> map
-  events["Entity events"] --> deps["Deployments: live, expired, gone"] --> map
+  events["Entity events"] --> deps["Hosts, workloads, pods, containers: live, expired, gone"] --> map
+  topo["Topology file, loads while the daemon runs"] --> declared["Declared services and what they depend on"] --> map
   spans --> suggest["tumult topology suggest"] --> person{"A person reviews"}
   person -->|"tumult topology import"| map
 ```
 
 A suggestion is never evidence. No model runs inside: read
 [ideas from auto-ontology](https://tumult.rs/concepts/auto-ontology.html).
+The details are what telemetry said, and nothing checks them. Read
+[Star Map data](https://tumult.rs/guides/star-map-data.html) and the
+[3.1.0 notes](https://tumult.rs/releases/3.1.0.html).
 
 ## Safe by design
 

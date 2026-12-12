@@ -15,7 +15,7 @@ time.
 
 ## Where the map gets its data
 
-![C4 container view: your services and a Collector send spans and entity events to tumultd, the CLI and the write API send journals, records, risks and org files, and the org file reload reads org.yaml every 60 s; tumultd writes the lake; GET /api/starmap reads the lake, the org tree and the manifests and serves the Star Map page](../images/3.0/diagrams/c4-2-star-map-data.svg)
+![C4 container view: your services and a Collector send spans and entity events to tumultd, the CLI and the write API send journals, records, org files and topology files, the CLI also writes a topology into the lake while the daemon is stopped, and the org file reload reads org.yaml every 60 s; tumultd writes the lake; GET /api/starmap reads the lake, the org tree and the manifests and serves the Star Map page](../images/3.0/diagrams/c4-2-star-map-data.svg)
 
 | Source | Adds | Arrives | Shows |
 |---|---|---|---|
@@ -53,7 +53,7 @@ page within a minute.
 
 ### Inside the build
 
-![C4 component view: readers of spans and peers, runs, the risk scan, the graph tables, the register and entity events feed the build; the org tree, read again every 60 s, gives the owner rules; then owners, overlays, scope, reach and pairs, focus and budget, and the 30 second cache](../images/3.0/diagrams/c4-3c-star-map-build.svg)
+![C4 component view: readers of spans and peers with their details, runs, the risk scan, the graph tables with the declared topology, the register and every entity of entity events feed the build; the org tree, read again every 60 s, gives the owner rules; then owners, overlays, scope, reach and pairs, focus and budget, and the 30 second cache](../images/3.0/diagrams/c4-3c-star-map-build.svg)
 
 The readers of spans, client spans, runs and entity events take the range
 (7 days by default). The risk scan takes the latest evidence of each
@@ -384,6 +384,8 @@ a container. A map with more than 5,000 such entities says `truncated`.
 A cluster reports a pod for every replica: narrow the map with `env`, or
 leave pods out of the Collector pipeline, when they are too many.
 
+![The Star Map with a stateful set, its pod message-queue-0, the container broker of that pod and the node worker-1 the pod runs on](../images/3.0/screenshots/starmap-entities.png)
+
 With the flag off the map reads no entities, also none stored before.
 
 ### What a host, a service and a peer say about themselves
@@ -403,6 +405,8 @@ A host, from the description of its entity:
 | `os`, `os_version` | the first of `os.description`, `os.name` and `os.type`; `os.version` |
 | `cloud`, `region`, `zone` | `cloud.provider`, `cloud.region`, `cloud.availability_zone` |
 
+![The drawer of the host node-a: its host id, IP and MAC addresses, architecture, type, operating system, cloud, region and zone](../images/3.0/screenshots/starmap-details-host.png)
+
 The `host_metrics` receiver of the Collector sends a host with no
 description. The daemon fills it from the resource that gives the host
 its `host.id`, so turn on what you want to see in `resourcedetection`.
@@ -417,6 +421,8 @@ A service, from its spans:
 | `ip` | `k8s.pod.ip` on the resource |
 | `endpoint` | `server.address` and `server.port` of its server spans |
 
+![The drawer of the service checkout: it runs on node-a and node-b, has two IP addresses and two versions, and was reached at checkout.shop.svc:8080](../images/3.0/screenshots/starmap-details-service.png)
+
 An external peer, from the client spans that call it:
 
 | Detail | Read from |
@@ -426,6 +432,8 @@ An external peer, from the client spans that call it:
 | `transport`, `protocol` | `network.transport`; `network.protocol.name` and `network.protocol.version` |
 | `database` | the first of `db.namespace` and `db.name` |
 | `db_instance` | the first of `db.instance.id`, `oracle.db.instance.name`, `db.mssql.instance_name`, `elasticsearch.node.name`, `db.elasticsearch.node.name`, `cassandra.coordinator.id` and `db.cassandra.coordinator.id` |
+
+![The drawer of the external peer payments-db: address payments-db.internal:5432, network peer 10.0.3.17:5432, transport tcp, protocol postgresql/3.0, database payments and database instance pg-payments-eu-1](../images/3.0/screenshots/starmap-details-database.png)
 
 The semantic conventions have no single attribute for the instance of a
 database. To show an identifier of your own, such as the DBID of an Oracle

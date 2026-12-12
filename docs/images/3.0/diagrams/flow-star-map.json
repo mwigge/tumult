@@ -8,7 +8,7 @@
     "locale": "en",
     "repository": {
       "url": "https://github.com/mwigge/tumult",
-      "revision": "4095343957d6793dd094d892ba36a0f96f0590fb"
+      "revision": "b0a1fe8fc957f7b023506bb4d5bdd9f795c8f9f4"
     },
     "legend": {
       "entries": {
@@ -67,8 +67,8 @@
       "sources": [
         {
           "path": "web/src/routes/starmap/+page.svelte",
-          "line": 89,
-          "end_line": 110
+          "line": 160,
+          "end_line": 186
         }
       ]
     },
@@ -82,13 +82,13 @@
       "sources": [
         {
           "path": "tumult-api/src/handlers/starmap.rs",
-          "line": 1147,
-          "end_line": 1192
+          "line": 1715,
+          "end_line": 1766
         },
         {
           "path": "tumult-api/src/auth/route_table.rs",
-          "line": 31,
-          "end_line": 31
+          "line": 42,
+          "end_line": 42
         }
       ]
     },
@@ -102,8 +102,8 @@
       "sources": [
         {
           "path": "tumult-api/src/handlers/starmap.rs",
-          "line": 1056,
-          "end_line": 1081
+          "line": 1625,
+          "end_line": 1650
         },
         {
           "path": "tumult-api/src/handlers/starmap_cache.rs",
@@ -133,17 +133,17 @@
       "col": 3,
       "type": "backend",
       "label": "Assemble the map",
-      "sublabel": "nodes and links",
+      "sublabel": "nodes, links, details",
       "sources": [
         {
           "path": "tumult-graph/src/starmap/build.rs",
-          "line": 205,
-          "end_line": 237
+          "line": 290,
+          "end_line": 325
         },
         {
           "path": "tumult-graph/src/starmap/mod.rs",
-          "line": 58,
-          "end_line": 119
+          "line": 64,
+          "end_line": 125
         }
       ]
     },
@@ -165,20 +165,40 @@
     {
       "id": "org",
       "lane": "inputs",
-      "col": 1,
+      "col": 0,
       "type": "cloud",
       "label": "Org file",
       "sublabel": "org units, owners",
       "sources": [
         {
           "path": "tumult-api/src/handlers/starmap.rs",
-          "line": 207,
-          "end_line": 232
+          "line": 226,
+          "end_line": 251
         },
         {
           "path": "tumult-api/src/score.rs",
-          "line": 407,
-          "end_line": 413
+          "line": 448,
+          "end_line": 454
+        }
+      ]
+    },
+    {
+      "id": "topology",
+      "lane": "inputs",
+      "col": 1,
+      "type": "frontend",
+      "label": "POST /api/topology",
+      "sublabel": "declared services",
+      "sources": [
+        {
+          "path": "tumult-api/src/handlers/topology.rs",
+          "line": 296,
+          "end_line": 349
+        },
+        {
+          "path": "tumult-api/src/auth/route_table.rs",
+          "line": 183,
+          "end_line": 183
         }
       ]
     },
@@ -188,17 +208,17 @@
       "col": 2,
       "type": "database",
       "label": "DuckDB lake",
-      "sublabel": "spans, register, runs",
+      "sublabel": "spans, entities, topology",
       "sources": [
         {
           "path": "tumult-api/src/handlers/starmap.rs",
-          "line": 383,
-          "end_line": 674
+          "line": 629,
+          "end_line": 908
         },
         {
           "path": "tumult-api/src/handlers/starmap.rs",
-          "line": 973,
-          "end_line": 974
+          "line": 1542,
+          "end_line": 1543
         }
       ]
     },
@@ -212,8 +232,8 @@
       "sources": [
         {
           "path": "tumult-api/src/handlers/risks.rs",
-          "line": 456,
-          "end_line": 496
+          "line": 465,
+          "end_line": 512
         },
         {
           "path": "tumult-risk/src/manifests.rs",
@@ -237,8 +257,8 @@
         },
         {
           "path": "tumult-api/src/handlers/starmap.rs",
-          "line": 930,
-          "end_line": 980
+          "line": 1479,
+          "end_line": 1549
         }
       ]
     }
@@ -275,6 +295,12 @@
       "id": "o-b",
       "from": "org",
       "to": "build"
+    },
+    {
+      "id": "t-l",
+      "from": "topology",
+      "to": "lake",
+      "label": "writes"
     },
     {
       "id": "l-b",
