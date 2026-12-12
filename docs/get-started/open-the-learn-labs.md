@@ -88,8 +88,12 @@ fails the run. **Export evidence** and **Tumult journal** download the run.
 <!-- Screenshot to come: docs/images/3.0/screenshots/labs-chaos-checks.png,
 the journal checks of the run. -->
 
+Below the checks, **Saved in Krönika** links to the run in Krönika, the
+web UI of Tumult.
+
 ## Next
 
+- Open the run in Krönika: [See your lab runs in Krönika](see-lab-runs-in-kronika.md).
 - Run the other three lessons, and read the **Learning guide** of the lab.
 - Stop the stack and keep its data: `make demo-stop`.
 - Delete all the data of the stack and start again: `make demo-reset`.

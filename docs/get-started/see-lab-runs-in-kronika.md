@@ -1,0 +1,114 @@
+---
+title: See your lab runs in Krönika
+parent: Get started
+nav_order: 5
+summary: "Open a run of a learn lab in Krönika, as admin or as the user learner"
+---
+
+# See your lab runs in Krönika
+
+Each run of a learn lab in the demo stack is saved in Krönika, the web UI
+of Tumult. This page follows one run from the lesson page to Krönika, and
+signs in as `learner`, a user who sees the runs of the labs only.
+
+```mermaid
+flowchart LR
+  accTitle: Where a lab run lands
+  accDescr: The lab runs tumult run. Tumult sends the journal to tumultd with the token of lab-runner, in the environment lab. The lesson page asks Krönika for the run and links to it. In Krönika the run counts for the legal entity Tumult Learning Lab, and the user learner sees the environment lab only.
+  lesson["Lesson page<br/>localhost:8088"] -->|tumult run| daemon["tumultd<br/>environment lab"]
+  daemon --> run["The run in Krönika<br/>localhost:14318"]
+  lesson -->|Saved in Krönika| run
+  run --> entity["Tumult Learning Lab<br/>in Scores, DORA"]
+  learner["User learner"] -->|sees lab only| run
+```
+
+You need the demo stack of [Open the learn labs](open-the-learn-labs.md).
+
+## 1. Run a lesson
+
+Open the chaos lab at <http://localhost:8088/chaos/> and run **Slow
+responses**, as in [Open the learn labs](open-the-learn-labs.md#4-run-the-first-lesson).
+
+## 2. Read "Saved in Krönika"
+
+When the run ends, the lesson page asks Krönika for it. Under the journal
+checks it says **Saved in Krönika**, with the link **Open the run in
+Krönika**.
+
+<!-- Screenshot to come: docs/images/3.0/screenshots/labs-chaos-saved.png,
+the lesson page with "Saved in Krönika" and its link. -->
+
+When it says **Not saved in Krönika**, the line below says why:
+
+| The page says | What to do |
+|---|---|
+| Krönika did not answer at http://tumultd:4318 | Run `make demo`: it starts what is not running |
+| The run was not sent to Krönika: there is no token file | Run `make demo`: the service `lab-setup` writes the token |
+| Krönika refused the token of the labs | Run `make demo` again: `lab-setup` makes a new token |
+| Krönika did not store the run: ... | The rest of the line is what `tumult run` said |
+
+The run itself, its checks and its downloads, stays in the lab either way.
+
+## 3. Sign in as learner
+
+`make demo` printed a second sign-in, for the user `learner`. The password
+is in `.env`, as `LAB_LEARNER_PASSWORD`:
+
+```bash
+grep LAB_LEARNER_PASSWORD .env
+```
+
+Select **Open the run in Krönika**, and sign in with the user `learner`
+and that password. The first sign-in asks for a new password of 12
+characters or more, as it does for `admin`.
+
+<!-- Screenshot to come: docs/images/3.0/screenshots/kronika-learner-login.png,
+the sign-in page of Krönika. -->
+
+## 4. Read the run
+
+The page of the run shows its steps and its journal. Its name starts with
+`lab `, such as `lab chaos latency on the teaching API`, and its
+environment is `lab`.
+
+<!-- Screenshot to come: docs/images/3.0/screenshots/kronika-lab-run.png,
+the run of the lesson in Krönika, environment lab. -->
+
+As `learner` you see the environment `lab` only: **Experiments** lists the
+runs of the labs, and no run of the demo.
+
+## 5. Find the lab in the DORA view
+
+Open **Scores**, then **DORA**, and pick **Tumult Learning Lab** in the
+list **Legal entity**. The labs have this firm of their own, under the full
+framework, with three functions:
+
+| Function | Tier | What it is in the labs |
+|---|---|---|
+| Checkout | critical | The shop of the performance lab |
+| Lab orders | critical | The orders app and the database pair of the DR lab |
+| Teaching API | important | The small API of the chaos lab |
+
+<!-- Screenshot to come: docs/images/3.0/screenshots/kronika-lab-dora.png,
+the DORA view of Tumult Learning Lab. -->
+
+A lab run counts for Tumult Learning Lab only. The DORA view of Demo Firm,
+the firm of the demo, stays as it is.
+
+## Who sees what
+
+| User | Role | Sees |
+|---|---|---|
+| `admin` | admin | Every run, of the demo and of the labs |
+| `learner` | operator | The environment `lab` only |
+| `reviewer` | approver | The environment `lab` only; verifies a record that `learner` submits |
+
+The labs send their runs with the token of a fourth user, `lab-runner`,
+which nobody signs in as. The service `lab-setup` makes the three lab
+users each time the stack starts, and keeps a user that is there with its
+password. `make demo-reset` deletes them with all the data.
+
+## Next
+
+- Run the other lessons of the chaos lab, and open each run in Krönika.
+- Sign in as `admin` to see the runs of the labs next to those of the demo.
