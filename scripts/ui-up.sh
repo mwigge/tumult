@@ -10,22 +10,25 @@
 # install.sh runs it in two parts, so the address is in its last lines:
 #   sh scripts/ui-up.sh --start-only   write .env and start the stack
 #   sh scripts/ui-up.sh --hints        print the address and what to try
+# make demo runs `sh scripts/ui-up.sh --env-only`: write .env, start nothing.
 #
-# The stack is docker/docker-compose.kronika.yml. It needs three KRONIKA_*
-# values in .env. A value that is missing or empty is generated here; a value
-# that is set is kept. They are credentials for a local demo only.
+# Krönika is docker/docker-compose.kronika.yml, one compose project with the
+# demo (docker/docker-compose.demo.yml); this starts its services only. It
+# needs three KRONIKA_* values in .env. A value that is missing or empty is
+# generated here; a value that is set is kept. They are credentials for a
+# local demo only.
 
 set -eu
 
 cd "$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
 
 ENV_FILE=.env
-COMPOSE="docker compose --env-file .env -f docker/docker-compose.kronika.yml"
+COMPOSE="docker compose --env-file .env -p tumult-demo -f docker/docker-compose.demo.yml -f docker/docker-compose.kronika.yml"
 
 MODE="${1:-all}"
 case "$MODE" in
-    all|--start-only|--hints|--reset) ;;
-    *) echo "Usage: $0 [--start-only|--hints|--reset]" >&2; exit 2 ;;
+    all|--start-only|--hints|--reset|--env-only) ;;
+    *) echo "Usage: $0 [--start-only|--hints|--reset|--env-only]" >&2; exit 2 ;;
 esac
 
 value() { sed -n "s/^$1=//p" "$ENV_FILE" | tail -1; }
@@ -60,10 +63,10 @@ set_if_empty KRONIKA_BOOTSTRAP_ADMIN_PASSWORD "$(secret)"
 set_if_empty KRONIKA_BOOTSTRAP_TOKEN "kro_demo_seed_$(secret)"
 set_if_empty KRONIKA_INGEST_TOKEN "kro_demo_ingest_$(secret)"
 
-# The collector of the observability bundle and of the demo publishes 14317
-# and 14318 too, and answers "404 page not found" where the UI should be.
-# When another container holds the port, the UI takes 24317 and 24318, and
-# .env keeps that choice for the next start.
+# The collector of the observability bundle publishes 14317 and 14318 too,
+# and answers "404 page not found" where the UI should be. When another
+# container holds the port, the UI takes 24317 and 24318, and .env keeps
+# that choice for the next start.
 if [ -z "${KRONIKA_HOST_HTTP_PORT:-}" ] && [ -z "$(value KRONIKA_HOST_HTTP_PORT)" ]; then
     holder="$(docker ps --filter publish=14318 --format '{{.Names}}' 2>/dev/null | head -1)"
     case "$holder" in
@@ -76,12 +79,15 @@ if [ -z "${KRONIKA_HOST_HTTP_PORT:-}" ] && [ -z "$(value KRONIKA_HOST_HTTP_PORT)
     esac
 fi
 
+[ "$MODE" != "--env-only" ] || exit 0
+
 if [ "$MODE" = "--reset" ]; then
     # The store of the demo holds the users. Without it the daemon makes
-    # `admin` again at its next start, with the password of .env.
+    # `admin` again at its next start, with the password of .env. The demo
+    # stops too: it is the same compose project.
     echo "Deleting the demo data of the web UI..."
     $COMPOSE down
-    docker volume rm -f tumult-kronika_tumult-kronika-data
+    docker volume rm -f tumult-demo_tumult-kronika-data
 fi
 
 echo "Building and starting the web UI. The first build takes some minutes."
@@ -90,7 +96,7 @@ echo "Building and starting the web UI. The first build takes some minutes."
 # Compose try to pull that image for them before it is built, and stop with
 # "pull access denied for tumult-kronika".
 $COMPOSE build tumultd
-$COMPOSE up -d --pull never
+$COMPOSE up -d --pull never tumultd seed report
 
 fi
 

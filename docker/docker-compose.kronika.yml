@@ -1,8 +1,21 @@
 # One-command Tumult analytics demo: tumultd + REAL tumult chaos experiments + the
 # web UI.
 #
-#   cp .env.example .env   # fill in the three KRONIKA_* values (required)
-#   docker compose -f docker/docker-compose.kronika.yml up
+# This file and docker-compose.demo.yml are one compose project,
+# tumult-demo, on one network: the default network of the project, which
+# the demo file names `tumult-demo`. The services here name no network, so
+# they join it. Start them from the repository root with both files:
+#
+#   make ui        # writes the three KRONIKA_* values to .env, starts Krönika
+#   make demo      # the same, and the demo system next to it
+#
+# By hand, with the three KRONIKA_* values in .env (see ../.env.example):
+#   docker compose --env-file .env -p tumult-demo \
+#     -f docker/docker-compose.demo.yml -f docker/docker-compose.kronika.yml \
+#     up -d tumultd seed report
+#
+# The collector of the demo sends its traces and the host it runs on to
+# tumultd here, and tumult-mcp sends the journals of its runs.
 #
 # Then open http://localhost:14318/ — the Tumult analytics UI (embedded in
 # the tumultd binary): Overview KPIs, experiment drill-down with the span
@@ -20,25 +33,29 @@
 # Two suite experiments are designed NOT to pass (one Deviated, one Failed,
 # both rolled back) so the reports show real deviations and rollbacks.
 #
-# Re-run the suite later against the same store (data accumulates):
-#   docker compose -f docker/docker-compose.kronika.yml run --rm seed
+# Re-run the suite later against the same store (data accumulates), with
+# the same two files and project as above:
+#   docker compose ... run --rm seed
 #
 # Point real tumult at localhost:14317 / smedja at localhost:14318 while the
 # stack is up to mix in telemetry from outside the demo. (Host ports are
 # 14317/14318 so the demo runs side-by-side with an existing collector that
 # already owns the OTLP-standard 4317/4318; container-internal traffic uses
 # the standard ports. KRONIKA_HOST_GRPC_PORT / KRONIKA_HOST_HTTP_PORT move
-# them, which `make demo-check` does because the Tumult demo's collector
-# publishes 14317/14318 too.)
+# them, which `make demo-check` does for the Krönika stack of its own.)
+# The collector of the demo publishes no OTLP port, so these two are the
+# OTLP ports of the stack on the host.
 #
 # A second copy of this stack next to a running one needs more than another
 # project name (`-p`) and other ports: container names and the image tag are
 # global to the Docker host. KRONIKA_NAME_PREFIX (default `tumult-kronika`)
 # names the containers and KRONIKA_IMAGE (default `tumult-kronika:latest`)
 # the image `--build` tags. `make demo-check` sets both, so it neither
-# replaces the containers nor retags the image of a stack already up.
+# replaces the containers nor retags the image of a stack already up. With
+# its own project name (`-p`) and this file alone, the copy is on a network
+# of its own.
 
-name: tumult-kronika
+name: tumult-demo
 
 services:
   tumultd:
@@ -110,6 +127,12 @@ services:
       interval: 2s
       timeout: 3s
       retries: 15
+    # The daemon, its lake and the runs of the UI and of the GameDays.
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: 1536M
     restart: unless-stopped
 
   seed:
@@ -248,6 +271,11 @@ services:
     depends_on:
       tumultd:
         condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 512M
     restart: "no"
 
   report:
@@ -279,6 +307,11 @@ services:
         condition: service_healthy
       seed:
         condition: service_completed_successfully
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 64M
     restart: "no"
 
   forecastd:
@@ -324,8 +357,13 @@ services:
       interval: 5s
       timeout: 5s
       retries: 24
-    # The 5M model holds about 0.35 GB resident on CPU.
-    mem_limit: 2g
+    # The 5M model holds about 0.35 GB resident on CPU, with
+    # FORECASTD_THREADS threads.
+    deploy:
+      resources:
+        limits:
+          cpus: "4"
+          memory: 2G
     restart: unless-stopped
 
 volumes:

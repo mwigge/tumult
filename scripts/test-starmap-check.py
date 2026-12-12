@@ -39,6 +39,7 @@ PROJECT = "tumult-demo-check-kronika"
 # and exits FAKE_RUN_EXIT. The Krönika stack comes up with the exit status
 # FAKE_KRONIKA_UP_EXIT, the collector with the pipeline to its daemon with
 # FAKE_COLLECTOR_UP_EXIT, and a network connect exits FAKE_CONNECT_EXIT.
+# Every container it is asked about is healthy.
 FAKE_DOCKER = r"""
 import json, os, shutil, sys, time
 from pathlib import Path
@@ -49,6 +50,9 @@ env = {k: v for k, v in os.environ.items() if k.startswith(kept)}
 with open(os.environ["FAKE_DOCKER_RECORD"], "a") as out:
     out.write(json.dumps({"args": args, "env": env}) + "\n")
 journals = Path(os.environ["FAKE_JOURNALS"])
+if args[:1] == ["inspect"]:
+    print("healthy")
+    sys.exit(0)
 if args[:2] == ["network", "connect"]:
     sys.exit(int(os.environ.get("FAKE_CONNECT_EXIT", "0")))
 if "up" in args:
@@ -730,10 +734,11 @@ class KronikaComposeTests(unittest.TestCase):
 
 
 class Checkout:
-    """A copy of the scripts under a path with a space, and a fake `docker`."""
+    """A copy of the scripts under a path with a space, and a fake `docker`.
+    `name` names the folder of the copy."""
 
-    def __init__(self, directory):
-        self.root = Path(directory) / "a checkout"
+    def __init__(self, directory, name="a checkout"):
+        self.root = Path(directory) / name
         (self.root / "scripts").mkdir(parents=True)
         (self.root / "docker").mkdir()
         (self.root / "docker" / "docker-compose.kronika.yml").write_text(
@@ -811,7 +816,8 @@ class Checkout:
             for k, v in os.environ.items()
             if not k.startswith(("KRONIKA_", "STARMAP_"))
         }
-        env.pop("COMPOSE_KRONIKA", None)
+        for name in ("COMPOSE_KRONIKA", "COMPOSE_DEMO", "SIGNOZ"):
+            env.pop(name, None)
         env["PATH"] = f"{self.bin}{os.pathsep}{env['PATH']}"
         env["FAKE_DOCKER_RECORD"] = str(self.record)
         env["FAKE_DR_RECORD"] = str(self.dr_record)
@@ -1574,6 +1580,22 @@ class DemoCheckTracesTests(unittest.TestCase):
         self.assertIn(HOST_LINE, output)
         self.assertNotIn("FAIL", output)
 
+    def test_the_collector_set_back_takes_the_ingest_token_of_the_stack(self):
+        # The collector of the demo sends to the daemon of the stack again.
+        # Compose reads the token of that daemon from .env only when the
+        # token of the check is not in the environment of the call.
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            FakeDaemon(star=host_map) as daemon,
+        ):
+            checkout = Checkout(directory)
+            status, output = checkout.full(daemon)
+            calls = checkout.calls()
+            routed, restored = collector_steps(checkout)
+        self.assertEqual(status, 0, output)
+        self.assertIn("KRONIKA_INGEST_TOKEN", calls[routed[0]]["env"])
+        self.assertNotIn("KRONIKA_INGEST_TOKEN", calls[restored[0]]["env"])
+
     def test_a_full_check_fails_on_a_map_without_the_host_of_the_demo_app(self):
         with (
             tempfile.TemporaryDirectory() as directory,
@@ -1636,6 +1658,68 @@ class DemoCheckTracesTests(unittest.TestCase):
         self.assertEqual(process.returncode, 143, output)
         self.assertEqual(len(restored), 1, output)
         self.assertLess(routed[0], restored[0])
+
+
+class DemoCheckStackTests(unittest.TestCase):
+    def warm_up(self, checkout, daemon, *arguments, **over):
+        """Run the warm-up of make demo; the containers asked about, in order."""
+        process = checkout.start(
+            "--mode",
+            "populate",
+            *arguments,
+            COLLECTOR_METRICS_URL=f"{daemon.url}/metrics",
+            STARMAP_URL=daemon.url,
+            **over,
+        )
+        output, _ = process.communicate(timeout=120)
+        self.assertEqual(process.returncode, 0, output)
+        return output, [
+            c["args"][-1] for c in checkout.calls() if "inspect" in c["args"]
+        ]
+
+    def test_the_check_waits_for_the_demo_and_not_for_signoz(self):
+        # SigNoz starts only with its profile.
+        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
+            checkout = Checkout(directory)
+            output, asked = self.warm_up(
+                checkout, daemon, COMPOSE_DEMO="docker compose -f demo.yml"
+            )
+        self.assertIn("all services healthy", output)
+        self.assertIn("demo-mcp", asked)
+        self.assertNotIn("demo-signoz", asked)
+
+    def test_with_signoz_1_the_check_waits_for_signoz_too(self):
+        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
+            checkout = Checkout(directory)
+            output, asked = self.warm_up(
+                checkout, daemon, COMPOSE_DEMO="docker compose -f demo.yml", SIGNOZ="1"
+            )
+        self.assertIn("all services healthy", output)
+        self.assertIn("demo-signoz", asked)
+
+    def test_without_compose_demo_it_drives_the_one_project_with_the_values_of_env(
+        self,
+    ):
+        with tempfile.TemporaryDirectory() as directory, FakeDaemon() as daemon:
+            checkout = Checkout(directory, name="checkout")
+            self.warm_up(checkout, daemon, "--no-wait")
+            runs = [c["args"] for c in checkout.calls() if "exec" in c["args"]]
+        root = Path(directory) / "checkout"
+        self.assertTrue(runs)
+        self.assertEqual(
+            runs[0][: runs[0].index("exec")],
+            [
+                "compose",
+                "--env-file",
+                f"{root}/.env",
+                "-p",
+                "tumult-demo",
+                "-f",
+                f"{root}/docker/docker-compose.demo.yml",
+                "-f",
+                f"{root}/docker/docker-compose.kronika.yml",
+            ],
+        )
 
 
 class DemoCheckGameDayTests(unittest.TestCase):
