@@ -20,7 +20,7 @@ ring on each node tells you if it has evidence, risks or good telemetry.
 Nothing is stored for the map. Each request builds it from the lake, the
 org file and your Kubernetes manifests.
 
-![How the Star Map is built](../images/3.0/diagrams/flow-star-map.svg)
+![How the Star Map is built: the page asks GET /api/starmap, and a 30 second cache answers a hit; on a miss the build reads the org file, the manifests and the lake, which POST /api/topology also writes, makes the nodes, the links and the details, attaches the risks of the risk scan, and replies with an ETag](../images/3.0/diagrams/flow-star-map.svg)
 
 | Node | Comes from |
 |---|---|
@@ -32,6 +32,12 @@ org file and your Kubernetes manifests.
 | Workload | the manifests in `KRONIKA_MANIFESTS_DIR`, and the Kubernetes deployments, stateful sets, pods, containers and every other entity that [entity events](entity-events.md) report, when they are on |
 | Host | the hosts and the Kubernetes nodes that [entity events](entity-events.md) report, when they are on. A service runs on a host when its spans carry that `host.id` |
 | Experiment | registered definitions and the experiments that ran |
+
+![A host selected on the Star Map: the drawer lists its addresses, its operating system and its cloud](../images/3.0/screenshots/starmap-host.png)
+
+A host, a service and an external peer say what they are in the drawer:
+addresses, ports, versions and identifiers. Read
+[What a host, a service and a peer say about themselves](star-map-data.md#what-a-host-a-service-and-a-peer-say-about-themselves).
 
 A workload joins the map without telemetry when its manifest has the
 naming labels (`resilience.target.system`, `resilience.target.component`,

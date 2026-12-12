@@ -21,7 +21,7 @@ The Krönika demo has entity events on
 (`docker/docker-compose.kronika.yml`), and `make demo-check` sends it the
 host the demo runs on. A real install keeps the default: off.
 
-![How entity events travel from the Collector into the lake](../images/3.0/diagrams/flow-entity-events.svg)
+![How entity events travel from the Collector into the lake: the daemon keeps the allowed types, fills a host from its resource, stores the current state, and the Star Map and the entity list read the same view](../images/3.0/diagrams/flow-entity-events.svg)
 
 ## Switch it on
 
