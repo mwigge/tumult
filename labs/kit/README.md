@@ -31,6 +31,10 @@ shell = create_shell(
 )
 ```
 
+The home page has three parts: the lab with `start=True`, such as the
+Tour of the labs image, as the one first step of a new learner; the other
+labs; and Krönika, at the `kronika_url` that `create_shell` takes.
+
 `make_chaos_app(slot)` builds the app of the lab with the `RunSlot` of the
 shell. Every lab gets the same slot, so one experiment runs at a time
 across the shell. While the chaos lab runs, another lab answers a start
@@ -198,6 +202,10 @@ link to the run in Krönika, or `{"saved": false, "reason": ...}` with why
 it is not there, such as what `tumult run` said when the daemon refused the
 journal. A lab with no `LAB_DAEMON_URL`, such as the standalone chaos lab,
 runs with `--no-ingest` and records nothing.
+
+A run that another tool sent, such as a run of the Tour through tumult-mcp,
+is looked up by its id: `look_up(kronika, run_id, missing)` gives the same
+answer, with `missing` as the reason when Krönika has no such run.
 
 ## Journal checks
 
