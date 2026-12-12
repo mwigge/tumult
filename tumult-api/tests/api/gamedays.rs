@@ -1054,6 +1054,46 @@ async fn a_gameday_of_the_command_line_is_for_unscoped_principals_only() {
     assert_eq!(board["teams"], json!([]), "{board}");
 }
 
+/// A GameDay of the command line that stopped before its last experiment
+/// scores as a campaign of the daemon that stopped: the score of its steps
+/// times the share of the plan that they reached.
+#[tokio::test]
+async fn a_gameday_of_the_command_line_that_stopped_scores_the_share_it_ran() {
+    let srv = spawn_server_with_org(SCORE_ORG).await;
+    store_journals(&srv, &[("cli-a", Ended::Recovered)]).await;
+    let mut campaign = cli_campaign("day-1", &[("cli-a", "completed")]);
+    campaign["stopped"] = json!(true);
+
+    let (status, body) = import_gameday(&srv.base, cli_gameday(campaign)).await;
+    assert_eq!(status, 200, "{body}");
+    let id = body["gameday_registry_id"].as_str().unwrap();
+
+    let (_, scores) = get(&srv.base, &format!("/api/gamedays/{id}/scoreboard")).await;
+    let stopped = &scores["campaigns"][0];
+    assert_eq!(stopped["source"], "cli", "{scores}");
+    assert_eq!(stopped["state"], "aborted", "{scores}");
+    assert_eq!(stopped["stopped"], "stopped after 1 of 2 steps", "{scores}");
+    assert!(close(&stopped["reached"], 0.5), "{scores}");
+    // Its one step passed, was back in time and covered Art. 25: 1.0, for
+    // half of the plan.
+    assert!(close(&stopped["score"]["overall"], 0.5), "{scores}");
+    assert_eq!(stopped["tier"], "bronze", "{scores}");
+
+    let (_, board) = get(&srv.base, "/api/gamedays/board").await;
+    assert!(
+        close(&board["gamedays"][0]["latest"]["overall"], 0.5),
+        "{board}"
+    );
+    assert_eq!(
+        board["gamedays"][0]["latest"]["stopped"], "stopped after 1 of 2 steps",
+        "{board}"
+    );
+    // a-team: 1 for the verdict, 2 x 1 x 1/2 for the pass, 1 for the
+    // recovery in time.
+    assert_eq!(board["teams"][0]["team"], "a-team", "{board}");
+    assert_eq!(board["teams"][0]["points"], 3, "{board}");
+}
+
 /// A GameDay of 256,000 characters with a campaign id of 100 is taken; one
 /// character more of GameDay is too large.
 #[tokio::test]
