@@ -118,6 +118,12 @@ with socket.socket() as probe:
         sys.exit(1)
 PY
         holder="$(docker ps --filter "publish=$port" --format '{{.Names}}' | head -1)"
+        # A container of this project that PROOF_REPLACE=1 lets go of is
+        # removed before the start, so its port is free by then.
+        if [[ -n "$holder" && "${PROOF_REPLACE:-0}" == 1 \
+            && "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$holder")" == "$project" ]]; then
+            continue
+        fi
         echo "port 127.0.0.1:$port is taken${holder:+ by the container $holder}: this proof leaves it alone"
         return 1
     done
