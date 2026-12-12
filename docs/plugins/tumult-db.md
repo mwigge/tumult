@@ -81,7 +81,8 @@ undoes `restore`, and `markers-lost` reads the markers of `write-markers`.
 
 `examples/postgres-failover.toon` fails the demo database over for real.
 `make demo-check` runs it in the demo, where `demo-postgres` streams to
-the standby `demo-postgres-standby`.
+the standby `demo-postgres-standby`. The check deletes the data of the
+demo stack first.
 
 ```mermaid
 sequenceDiagram

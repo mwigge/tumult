@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -13,6 +14,138 @@ from pathlib import Path
 from threading import Thread
 
 ROOT = Path(__file__).resolve().parents[1]
+DEMO = ROOT / "docker/docker-compose.demo.yml"
+KRONIKA = ROOT / "docker/docker-compose.kronika.yml"
+COLLECTOR = ROOT / "docker/tumult-collector"
+# The demo and Krönika are one compose project, started from the repository
+# root with the values of .env.
+ONE_STACK = (
+    "docker compose --env-file .env -p tumult-demo"
+    " -f docker/docker-compose.demo.yml -f docker/docker-compose.kronika.yml"
+)
+# The start script of the stack, for make demo and install.sh.
+LAUNCHER = ROOT / "scripts/demo-up.sh"
+# The old Krönika of `make ui` in Tumult 3.1.0, a compose project of its own.
+OLD_KRONIKA = (
+    "docker compose --env-file .env -p tumult-kronika"
+    " -f docker/docker-compose.kronika.yml --profile forecast down"
+)
+# A token the stand-in daemon makes for the user of tumult-mcp.
+MADE_TOKEN = "kro_made_for_u-new_0123456789abcdef"
+
+# A stand-in for docker. It logs each call on one line to STUB_LOG, and the
+# environment each compose call sees to STUB_ENV_LOG. It answers the calls
+# whose output the scripts read: the memory of Docker (STUB_MEM), the holder
+# of 14318 (STUB_PS), an old Krönika project (STUB_OLD, STUB_OLD_VOLUMES)
+# and the API of tumultd, asked with curl inside its container. The token of
+# a request comes on stdin, as `curl -H @-` reads it, and goes to
+# STUB_AUTH_LOG with the method and the path.
+STUB_DOCKER = r"""
+import json
+import os
+import sys
+
+ENV = os.environ
+ARGS = sys.argv[1:]
+TEXT = " ".join(ARGS)
+ME = (
+    '{"auth_required":true,"authenticated":true,"env_scopes":[],'
+    '"must_change":true,"role":"operator","username":"demo-mcp"}'
+)
+USERS = (
+    '{"users":[{"created_at_ns":1,"disabled":false,"env_scopes":[],'
+    '"id":"u-admin","must_change":false,"role":"admin","username":"admin"},'
+    '{"created_at_ns":2,"disabled":false,"env_scopes":[],"id":"u-old",'
+    '"must_change":true,"role":"operator","username":"demo-mcp"},'
+    '{"created_at_ns":3,"disabled":false,"env_scopes":[],"id":"u-bob",'
+    '"must_change":false,"role":"approver","username":"bob"}]}'
+)
+
+
+def log(name, line):
+    with open(ENV.get(name, os.devnull), "a") as out:
+        out.write(line + "\n")
+
+
+def api(method, path, body, token):
+    if path == "/healthz":
+        return 7 if ENV.get("STUB_DAEMON_DOWN") else 0
+    if path == "/api/me":
+        known = token and token == ENV.get("STUB_VALID_TOKEN")
+        print(ENV.get("STUB_ME", ME) if known else '{"authenticated":false}')
+        return 0
+    if (method, path) == ("POST", "/api/users"):
+        if ENV.get("STUB_USER_EXISTS"):
+            return 22
+        print('{"id":"u-new","must_change":true,"one_time_password":"x",'
+              '"role":"operator","username":"demo-mcp"}')
+        return 0
+    if (method, path) == ("GET", "/api/users"):
+        print(USERS)
+        return 0
+    if (method, path) == ("POST", "/api/tokens"):
+        user = json.loads(body)["user_id"]
+        print(json.dumps({"id": "t-1", "token": f"kro_made_for_{user}_0123456789abcdef"},
+                         separators=(",", ":")))
+        return 0
+    return 0
+
+
+log("STUB_LOG", "docker " + TEXT)
+fails = ENV.get("MOCK_DOCKER_FAILS")
+if ENV.get("MOCK_FAILURE") == "docker" or (fails and fails in TEXT):
+    sys.exit(23)
+if ARGS[:1] == ["compose"]:
+    seen = " ".join(
+        f"{key}={ENV.get(key, '')}"
+        for key in ("SIGNOZ", "COMPOSE_PROFILES", "TUMULT_MCP_DAEMON_TOKEN")
+    )
+    log("STUB_ENV_LOG", f"{TEXT} | {seen}")
+if ARGS[:1] == ["info"]:
+    if "--format" in ARGS:
+        print(ENV.get("STUB_MEM", str(64 << 30)))
+    sys.exit(0)
+if ARGS[:1] == ["ps"]:
+    if "label=com.docker.compose.project=tumult-kronika" in TEXT:
+        print(ENV.get("STUB_OLD", ""))
+    elif "publish=14318" in TEXT:
+        print(ENV.get("STUB_PS", ""))
+    sys.exit(0)
+if ARGS[:2] == ["volume", "ls"]:
+    print(ENV.get("STUB_OLD_VOLUMES", ""))
+    sys.exit(0)
+if "exec" in ARGS and "curl" in ARGS:
+    header = sys.stdin.read()
+    token = header.split("Bearer ", 1)[1].strip() if "Bearer " in header else ""
+    path = [a for a in ARGS if a.startswith("http://")][-1].split(":4318", 1)[1]
+    method = ARGS[ARGS.index("-X") + 1] if "-X" in ARGS else "GET"
+    body = ARGS[ARGS.index("-d") + 1] if "-d" in ARGS else ""
+    log("STUB_AUTH_LOG", f"{method} {path} {token}")
+    sys.exit(api(method, path, body, token))
+"""
+
+
+def stub_checkout(repo, stub):
+    """Put the launcher and what it calls into the checkout `repo`, and the
+    stand-in docker and sleep into the folder `stub`. The fault sweep and
+    the import of the dashboards only log their call."""
+    (repo / "scripts").mkdir(parents=True, exist_ok=True)
+    shutil.copy(LAUNCHER, repo / "scripts/demo-up.sh")
+    shutil.copy(ROOT / ".env.example", repo / ".env.example")
+    logged = '#!/bin/sh\necho "{name} $* SIGNOZ=$SIGNOZ" >> "$STUB_LOG"\n'
+    (repo / "scripts/demo-check.sh").write_text(logged.format(name="demo-check"))
+    dashboards = repo / "docker/signoz/dashboards"
+    dashboards.mkdir(parents=True, exist_ok=True)
+    (dashboards / "import-dashboards.sh").write_text(
+        logged.format(name="import-dashboards")
+    )
+    stub.mkdir(parents=True, exist_ok=True)
+    docker = stub / "docker"
+    docker.write_text(f"#!{sys.executable}\n{STUB_DOCKER}")
+    docker.chmod(0o755)
+    sleep = stub / "sleep"
+    sleep.write_text("#!/bin/sh\nexit 0\n")
+    sleep.chmod(0o755)
 
 
 class DistributionTests(unittest.TestCase):
@@ -124,38 +257,21 @@ class DistributionTests(unittest.TestCase):
         self.assertIsNotNone(attrs, "demo-app sets OTEL_RESOURCE_ATTRIBUTES")
         self.assertIn("deployment.environment.name=demo", attrs[1].split(","))
 
-    def test_the_check_collector_adds_a_traces_pipeline_and_keeps_the_others(self):
-        # demo-check makes the collector of the demo again with a second
-        # config. The collector merges it into the first, and a pipeline it
-        # names again would replace the one to SigNoz.
-        overlay = (ROOT / "docker/docker-compose.demo-check.yml").read_text()
-        service = overlay.split("  tumult-collector:\n", 1)[1]
-        self.assertIn(
-            '["--config=/etc/otelcol-contrib/config.yaml", '
-            '"--config=/etc/otelcol-contrib/check.yaml"]',
-            service,
+    def test_demo_check_has_no_collector_and_no_compose_file_of_its_own(self):
+        # The collector of the stack sends to tumultd of the stack, and
+        # demo-check checks that Krönika: there is no second one to send to.
+        self.assertFalse((ROOT / "docker/docker-compose.demo-check.yml").exists())
+        self.assertFalse((ROOT / "docker/tumult-collector/check.yaml").exists())
+        # The release notes and the changelog record the past.
+        found = subprocess.run(
+            ["git", "-C", str(ROOT), "grep", "--untracked", "-l", "-F"]
+            + ["docker-compose.demo-check.yml", "--", "."]
+            + [":!CHANGELOG.md", ":!docs/releases", ":!scripts/test-*.py"],
+            capture_output=True,
+            text=True,
+            timeout=30,
         )
-        self.assertIn(
-            "- ./tumult-collector/check.yaml:/etc/otelcol-contrib/check.yaml:ro",
-            service,
-        )
-        check = (ROOT / "docker/tumult-collector/check.yaml").read_text()
-        pipelines = check.split("\n  pipelines:\n", 1)[1]
-        names = re.findall(r"^    (\S+):$", pipelines, re.M)
-        self.assertEqual(names, ["traces/check", "logs/entity_events"])
-        self.assertIn("      exporters: [otlphttp/check]\n", pipelines)
-        exporters = check.split("\nexporters:\n", 1)[1].split("\n\n", 1)[0]
-        self.assertEqual(re.findall(r"^  (\S+):$", exporters, re.M), ["otlphttp/check"])
-        config = (ROOT / "docker/tumult-collector/config.yaml").read_text()
-        base = config.split("\n  pipelines:\n", 1)[1]
-        for name in names:
-            self.assertNotIn(
-                f"\n    {name}:\n", base, f"{name} would replace a pipeline"
-            )
-        traces = config.split("\n    traces:\n", 1)[1].split("\n\n", 1)[0]
-        self.assertIn(
-            "exporters: [clickhouse, otlp/signoz, debug, spanmetrics]", traces
-        )
+        self.assertEqual(found.stdout, "")
 
     def test_mcp_image_runs_the_server_under_the_init_of_its_base(self):
         # The MCP image is built on the CLI image, which installs tini.
@@ -394,18 +510,14 @@ class DistributionTests(unittest.TestCase):
             binary.write_text('#!/bin/sh\necho stale-binary-executed >> "$MOCK_LOG"\n')
             binary.chmod(0o755)
         mock_bin = root / "bin"
-        mock_bin.mkdir()
-        for command in ("git", "cargo", "docker", "make", "cp", "sleep"):
+        # The stand-in docker of the launcher; MOCK_DOCKER_FAILS names a
+        # compose file whose calls fail.
+        stub_checkout(root, mock_bin)
+        for command in ("git", "cargo", "make", "cp"):
             mock = mock_bin / command
             # cp logs the call and then copies, so the installer can check
             # what it installed.
             real = 'exec /bin/cp "$@"' if command == "cp" else "exit 0"
-            if command == "docker":
-                # MOCK_DOCKER_FAILS names a compose file whose calls fail.
-                real = (
-                    'case "$*" in *"${MOCK_DOCKER_FAILS:-no such call}"*) exit 23 ;; esac\n'
-                    "exit 0"
-                )
             mock.write_text(
                 "#!/bin/sh\n"
                 f'echo "{command} $*" >> "$MOCK_LOG"\n'
@@ -413,9 +525,6 @@ class DistributionTests(unittest.TestCase):
                 f"{real}\n"
             )
             mock.chmod(0o755)
-        (root / "scripts").mkdir()
-        shutil.copy(ROOT / "scripts/ui-up.sh", root / "scripts/ui-up.sh")
-        shutil.copy(ROOT / ".env.example", root / ".env.example")
         home = root / "home"
         home.mkdir()
         extra = []
@@ -438,6 +547,7 @@ class DistributionTests(unittest.TestCase):
                 ),
                 "MOCK_FAILURE": failure,
                 "MOCK_LOG": str(log),
+                "STUB_LOG": str(log),
                 **(env or {}),
             },
             capture_output=True,
@@ -533,42 +643,65 @@ class DistributionTests(unittest.TestCase):
         hints = result.stdout.split("Tumult is ready!", 1)[1]
         self.assertIn(f"{other} comes first on your PATH", hints)
 
-    UI_UP = "docker compose --env-file .env -f docker/docker-compose.kronika.yml up -d --pull never"
-
-    def test_installer_starts_the_web_ui_and_ends_with_its_address(self):
+    def test_installer_starts_the_demo_stack_and_ends_with_its_addresses(self):
         result, calls = self.run_installer("", on_path=[".cargo/bin"])
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(self.UI_UP, calls)
+        # The whole stack, not only the services of Krönika.
+        self.assertIn(f"{ONE_STACK} up -d\n", calls)
         hints = result.stdout.split("Tumult is ready!", 1)[1]
-        self.assertIn("http://localhost:14318/", hints)
+        for address in (
+            "http://localhost:8088/",
+            "http://localhost:14318/",
+            "http://localhost:3301/",
+        ):
+            with self.subTest(address=address):
+                self.assertIn(address, hints)
         self.assertRegex(hints, r"Password:  [0-9a-f]{32}\n")
+        self.assertIn(
+            f"The password is in {result.root}/.env, as KRONIKA_BOOTSTRAP_ADMIN_PASSWORD.",
+            hints,
+        )
         self.assertIn("Runs > New run", hints)
+
+    def test_installer_prints_the_addresses_once_after_the_start(self):
+        # Step 6 starts the stack with --start-only and prints its hints in
+        # the last lines with --hints.
+        result, _ = self.run_installer("", on_path=[".cargo/bin"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.count("Sign in to Krönika"), 1)
+        before, after = result.stdout.split("Tumult is ready!", 1)
+        self.assertIn("Demo stack started", before)
+        self.assertIn("Sign in to Krönika", after)
 
     def test_installer_leaves_the_web_ui_credentials_for_their_owner_only(self):
         result, _ = self.run_installer("", on_path=[".cargo/bin"])
         self.assertEqual(result.returncode, 0, result.stderr)
         env = result.root / ".env"
         self.assertRegex(env.read_text(), r"KRONIKA_BOOTSTRAP_ADMIN_PASSWORD=\w{12}")
+        self.assertIn(f"TUMULT_MCP_DAEMON_TOKEN={MADE_TOKEN}\n", env.read_text())
         self.assertEqual(oct(env.stat().st_mode & 0o777), "0o600")
 
-    def test_installer_skips_the_web_ui_when_asked(self):
-        result, calls = self.run_installer(
-            "", on_path=[".cargo/bin"], env={"TUMULT_SKIP_UI": "1"}
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn("kronika", calls)
-        hints = result.stdout.split("Tumult is ready!", 1)[1]
-        self.assertIn("make ui", hints)
-        self.assertNotIn("Password:", hints)
+    def test_installer_skips_the_demo_when_asked(self):
+        for flag in ("TUMULT_SKIP_DEMO", "TUMULT_SKIP_UI"):
+            with self.subTest(flag=flag):
+                result, calls = self.run_installer(
+                    "", on_path=[".cargo/bin"], env={flag: "1"}
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn("docker compose", calls)
+                self.assertIn(f"Skipping the demo stack ({flag}=1)", result.stdout)
+                hints = result.stdout.split("Tumult is ready!", 1)[1]
+                self.assertIn("make demo", hints)
+                self.assertNotIn("Password:", hints)
 
-    def test_a_web_ui_that_does_not_start_keeps_the_install(self):
+    def test_a_demo_that_does_not_start_keeps_the_install(self):
         result, _ = self.run_installer(
             "", on_path=[".cargo/bin"], env={"MOCK_DOCKER_FAILS": "kronika.yml"}
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("The web UI did not start", result.stdout)
+        self.assertIn("The demo stack did not start", result.stdout)
         hints = result.stdout.split("Tumult is ready!", 1)[1]
-        self.assertIn("make ui", hints)
+        self.assertIn("make demo", hints)
         self.assertNotIn("Password:", hints)
         self.assertTrue((result.home / ".cargo/bin/tumult").is_file())
 
@@ -594,20 +727,34 @@ class DistributionTests(unittest.TestCase):
         self.assertNotIn("github.io", hints)
 
 
-def run_ui_up(env_text=None, port_holder="", args=(), env_mode=None, stale_tmp=False):
-    """Run scripts/ui-up.sh in a copy of the repository with a docker that
-    only logs its calls. Returns the result, the .env text and the calls.
+# What the caller's shell may hold that would change a run of the launcher.
+CALLER_SETTINGS = (
+    "SIGNOZ",
+    "COMPOSE_PROFILES",
+    "TUMULT_MCP_DAEMON_TOKEN",
+    "KRONIKA_HOST_HTTP_PORT",
+    "KRONIKA_HOST_GRPC_PORT",
+    "MAKEFLAGS",
+)
+
+
+def run_demo_up(env_text=None, args=(), env=None, env_mode=None, stale_tmp=False):
+    """Run scripts/demo-up.sh in a copy of the repository with the stand-in
+    docker. `env` adds to the environment of the run: a setting such as
+    SIGNOZ, or what the stand-in answers (see STUB_DOCKER). Returns the
+    result, the .env text and the calls.
 
     `env_mode` is the mode of the .env that `env_text` writes. `stale_tmp`
     leaves an .env.tmp that everyone can read, as a run that stopped
     halfway does. The result also carries the mode of .env at the end
-    (`env_mode`) and the mode of each file that mv moved (`moved`)."""
+    (`env_mode`), the mode of each file that mv moved (`moved`), the
+    environment of each compose call (`compose_env`), each request to
+    tumultd with its token (`asked`) and the folder of the copy (`repo`)."""
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         repo = root / "repo"
-        (repo / "scripts").mkdir(parents=True)
-        shutil.copy(ROOT / "scripts/ui-up.sh", repo / "scripts/ui-up.sh")
-        shutil.copy(ROOT / ".env.example", repo / ".env.example")
+        stub = root / "bin"
+        stub_checkout(repo, stub)
         if env_text is not None:
             (repo / ".env").write_text(env_text)
         if env_mode is not None:
@@ -615,54 +762,101 @@ def run_ui_up(env_text=None, port_holder="", args=(), env_mode=None, stale_tmp=F
         if stale_tmp:
             (repo / ".env.tmp").write_text("KRONIKA_INGEST_TOKEN=\n")
             (repo / ".env.tmp").chmod(0o644)
-        stub = root / "bin"
-        stub.mkdir()
-        docker = stub / "docker"
-        # `docker ps` names the container that holds the port, if any.
-        docker.write_text(
-            '#!/bin/sh\necho "docker $*" >> "$STUB_LOG"\n'
-            'case "$1" in ps) [ -z "$STUB_PS" ] || echo "$STUB_PS" ;; esac\n'
-        )
-        docker.chmod(0o755)
         # mv logs the mode of the file it moves, and then moves it.
         mv = stub / "mv"
         mv.write_text(
             '#!/bin/sh\nls -l "$1" | cut -c1-10 >> "$STUB_MOVES"\nexec /bin/mv "$@"\n'
         )
         mv.chmod(0o755)
-        log = root / "calls.log"
-        log.write_text("")
-        moves = root / "moves.log"
-        moves.write_text("")
+        logs = {
+            name: root / f"{name}.log" for name in ("calls", "moves", "env", "auth")
+        }
+        for path in logs.values():
+            path.write_text("")
+        base = {k: v for k, v in os.environ.items() if k not in CALLER_SETTINGS}
         # The usual umask: a file that the script makes without care is
         # readable by everyone.
         result = subprocess.run(
-            ["sh", str(repo / "scripts/ui-up.sh"), *args],
+            ["sh", str(repo / "scripts/demo-up.sh"), *args],
             cwd=root,
             env={
-                **os.environ,
+                **base,
                 "PATH": f"{stub}:{os.environ['PATH']}",
-                "STUB_LOG": str(log),
-                "STUB_MOVES": str(moves),
-                "STUB_PS": port_holder,
+                "STUB_LOG": str(logs["calls"]),
+                "STUB_MOVES": str(logs["moves"]),
+                "STUB_ENV_LOG": str(logs["env"]),
+                "STUB_AUTH_LOG": str(logs["auth"]),
+                **(env or {}),
             },
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=20,
             umask=0o022,
         )
-        result.env_mode = (repo / ".env").stat().st_mode & 0o777
-        result.moved = moves.read_text().split()
-        return result, (repo / ".env").read_text(), log.read_text()
+        dotenv = repo / ".env"
+        result.env_mode = dotenv.stat().st_mode & 0o777 if dotenv.exists() else None
+        result.moved = logs["moves"].read_text().split()
+        result.compose_env = logs["env"].read_text().splitlines()
+        result.asked = logs["auth"].read_text().splitlines()
+        result.repo = repo
+        text = dotenv.read_text() if dotenv.exists() else ""
+        return result, text, logs["calls"].read_text()
 
 
 def env_value(text, key):
-    return re.findall(rf"^{key}=(.*)$", text, re.M)[-1]
+    """The last value of `key` in the text of an .env, or None."""
+    found = re.findall(rf"^{key}=(.*)$", text, re.M)
+    return found[-1] if found else None
 
 
-class WebUiLauncherTests(unittest.TestCase):
+GIB = 1 << 30
+# An .env with the three values of Krönika set.
+BOOTSTRAP = "kro_my_own_token_0123456789"
+SET_ENV = (
+    "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD=my-own-password\n"
+    f"KRONIKA_BOOTSTRAP_TOKEN={BOOTSTRAP}\n"
+    "KRONIKA_INGEST_TOKEN=kro_my_ingest_token_0123456789\n"
+)
+# What GET /api/me says of a token of admin, and of an operator token that
+# is scoped to one environment.
+ME_ADMIN = (
+    '{"auth_required":true,"authenticated":true,"env_scopes":[],'
+    '"must_change":false,"role":"admin","username":"admin"}'
+)
+ME_SCOPED = (
+    '{"auth_required":true,"authenticated":true,"env_scopes":["lab"],'
+    '"must_change":true,"role":"operator","username":"demo-mcp"}'
+)
+BUILD_BASE = "docker build -f docker/Dockerfile.tumult -t tumult .\n"
+UP = f"{ONE_STACK} up -d\n"
+UP_MCP = f"{ONE_STACK} up -d --no-deps tumult-mcp\n"
+ASK = " exec -T tumultd curl "
+
+
+class DemoLauncherTests(unittest.TestCase):
+    """scripts/demo-up.sh: the one start script of the stack."""
+
+    def at(self, calls, line, last=False):
+        """Where `line` is in the calls; the test fails when it is not."""
+        self.assertIn(line, calls)
+        return calls.rindex(line) if last else calls.index(line)
+
+    def test_the_launcher_is_demo_up_and_no_file_names_the_old_one(self):
+        self.assertTrue(LAUNCHER.is_file())
+        self.assertFalse((ROOT / "scripts/ui-up.sh").exists())
+        # The release notes and the changelog record the past.
+        found = subprocess.run(
+            ["git", "-C", str(ROOT), "grep", "--untracked", "-l", "-F", "ui-up.sh"]
+            + ["--", ".", ":!CHANGELOG.md", ":!docs/releases"]
+            + [":!scripts/test-distribution.py"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(found.stdout, "")
+
     def test_it_writes_values_that_keep_the_rules_of_the_daemon(self):
-        result, env, calls = run_ui_up()
+        result, env, calls = run_demo_up()
         self.assertEqual(result.returncode, 0, result.stderr)
         password = env_value(env, "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD")
         self.assertGreaterEqual(len(password), 12)
@@ -670,50 +864,352 @@ class WebUiLauncherTests(unittest.TestCase):
         self.assertTrue(env_value(env, "KRONIKA_INGEST_TOKEN"))
         # One line per key: the empty lines of .env.example are filled.
         self.assertEqual(len(re.findall(r"^KRONIKA_INGEST_TOKEN=", env, re.M)), 1)
-        # The image is built before the start, and the start pulls nothing:
-        # the seed service runs the image that the tumultd service builds.
-        compose = "docker compose --env-file .env -f docker/docker-compose.kronika.yml"
-        build = calls.index(f"{compose} build tumultd\n")
-        self.assertLess(build, calls.index(f"{compose} up -d --pull never\n"))
+        # The base image of tumult-mcp first, then the images of the stack,
+        # then the start of all of it.
+        base = self.at(calls, BUILD_BASE)
+        build = self.at(calls, f"{ONE_STACK} build\n")
+        self.assertLess(base, build)
+        self.assertLess(build, self.at(calls, UP))
         self.assertIn("http://localhost:14318/", result.stdout)
         self.assertIn(f"Password:  {password}", result.stdout)
         self.assertIn("Runs > New run", result.stdout)
 
     def test_it_moves_to_other_ports_when_a_collector_holds_14318(self):
         # The collector answers "404 page not found" where the UI should be.
-        result, env, _ = run_ui_up(port_holder="tumult-collector")
+        result, env, _ = run_demo_up(env={"STUB_PS": "tumult-collector docker"})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(env_value(env, "KRONIKA_HOST_HTTP_PORT"), "24318")
         self.assertEqual(env_value(env, "KRONIKA_HOST_GRPC_PORT"), "24317")
         self.assertIn("http://localhost:24318/", result.stdout)
         self.assertNotIn("http://localhost:14318/", result.stdout)
 
-    def test_it_keeps_14318_when_the_ui_itself_holds_it(self):
-        result, env, _ = run_ui_up(port_holder="tumult-kronika-tumultd")
+    def test_it_keeps_14318_when_the_stack_itself_holds_it(self):
+        result, env, _ = run_demo_up(
+            env={"STUB_PS": "tumult-kronika-tumultd tumult-demo"}
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("KRONIKA_HOST_HTTP_PORT=", env)
         self.assertIn("http://localhost:14318/", result.stdout)
 
-    def test_reset_deletes_the_demo_data_and_keeps_the_password_of_env(self):
-        mine = "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD=my-own-password\n"
-        result, env, calls = run_ui_up(mine, args=["--reset"])
+    def test_reset_deletes_all_the_data_and_keeps_the_password_of_env(self):
+        result, env, calls = run_demo_up(SET_ENV, args=["--reset"])
         self.assertEqual(result.returncode, 0, result.stderr)
-        compose = "docker compose --env-file .env -f docker/docker-compose.kronika.yml"
-        down = calls.index(f"{compose} down\n")
-        gone = calls.index("docker volume rm -f tumult-kronika_tumult-kronika-data\n")
-        self.assertLess(down, gone)
-        self.assertLess(gone, calls.index(f"{compose} up -d --pull never\n"))
+        # Every volume of the project, the ones of the profiles too.
+        down = self.at(
+            calls, f"{ONE_STACK} --profile forecast down -v --remove-orphans\n"
+        )
+        self.assertLess(down, self.at(calls, BUILD_BASE))
+        self.assertLess(down, self.at(calls, UP))
+        self.assertEqual(
+            env_value(env, "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD"), "my-own-password"
+        )
         self.assertIn("Password:  my-own-password", result.stdout)
 
+    def test_check_deletes_all_the_data_and_starts_the_stack_without_the_warm_up(self):
+        # make demo-check starts the stack this way and runs the sweep
+        # itself: a warm-up from here would run demo-check.sh inside itself.
+        result, env, calls = run_demo_up(SET_ENV, args=["--check"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        down = self.at(
+            calls, f"{ONE_STACK} --profile forecast down -v --remove-orphans\n"
+        )
+        self.assertLess(down, self.at(calls, BUILD_BASE))
+        self.assertLess(self.at(calls, BUILD_BASE), self.at(calls, UP))
+        # tumult-mcp gets its operator token, so the runs of the check land
+        # in Krönika.
+        self.assertEqual(env_value(env, "TUMULT_MCP_DAEMON_TOKEN"), MADE_TOKEN)
+        self.assertLess(self.at(calls, UP), self.at(calls, UP_MCP))
+        self.assertNotIn("demo-check", calls)
+        self.assertNotIn("import-dashboards", calls)
+        self.assertNotIn("Password:", result.stdout)
+
+    def test_a_clean_start_names_every_profile_of_the_stack(self):
+        # A service of a profile that the down does not name keeps its
+        # container and its data.
+        profiles = stack_profiles()
+        self.assertTrue(profiles)
+        for mode in ("--reset", "--check"):
+            with self.subTest(mode=mode):
+                result, _, calls = run_demo_up(SET_ENV, args=[mode])
+                self.assertEqual(result.returncode, 0, result.stderr)
+                down = [line for line in calls.splitlines() if " down " in line]
+                self.assertEqual(len(down), 1, down)
+                named = sorted(re.findall(r"--profile (\S+)", down[0]))
+                self.assertEqual(named, profiles)
+                self.assertTrue(down[0].endswith(" down -v --remove-orphans"), down)
+
+    def test_start_only_starts_the_stack_and_prints_no_hints(self):
+        # install.sh prints the hints itself, in its last lines.
+        result, _, calls = run_demo_up(SET_ENV, args=["--start-only"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(UP, calls)
+        self.assertNotIn("Password:", result.stdout)
+
+    def test_hints_print_every_address_and_where_the_password_is(self):
+        result, _, calls = run_demo_up(SET_ENV + "SIGNOZ=1\n", args=["--hints"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls, "")
+        for address in (
+            "http://localhost:14318/",
+            "http://localhost:8088/",
+            "http://localhost:3301/",
+            "http://localhost:8080/orders",
+            "http://localhost:3100/mcp",
+        ):
+            with self.subTest(address=address):
+                self.assertIn(address, result.stdout)
+        self.assertIn("Password:  my-own-password\n", result.stdout)
+        self.assertIn(
+            f"The password is in {result.repo}/.env, as KRONIKA_BOOTSTRAP_ADMIN_PASSWORD.",
+            result.stdout,
+        )
+        for command in ("make demo-stop", "make demo-reset", "make demo-down"):
+            with self.subTest(command=command):
+                self.assertIn(command, result.stdout)
+
+    def test_an_unknown_mode_stops_with_the_usage(self):
+        result, _, calls = run_demo_up(args=["--nope"])
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("Usage:", result.stderr)
+        self.assertEqual(calls, "")
+
     def test_a_plain_start_deletes_nothing_and_names_the_reset(self):
-        result, _, calls = run_ui_up()
+        result, _, calls = run_demo_up()
+        self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("volume rm", calls)
         self.assertNotIn(" down", calls)
-        self.assertIn("make ui-reset", result.stdout)
+        self.assertIn("make demo-reset", result.stdout)
+
+    def test_it_makes_an_operator_token_for_mcp_once_the_daemon_answers(self):
+        result, env, calls = run_demo_up(SET_ENV)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(env_value(env, "TUMULT_MCP_DAEMON_TOKEN"), MADE_TOKEN)
+        # Admin asks, with the bootstrap token, once tumultd answers.
+        self.assertEqual(
+            result.asked,
+            [
+                f"GET /healthz {BOOTSTRAP}",
+                f"POST /api/users {BOOTSTRAP}",
+                f"POST /api/tokens {BOOTSTRAP}",
+            ],
+        )
+        self.assertLess(self.at(calls, UP), self.at(calls, ASK))
+        user = next(line for line in calls.splitlines() if "/api/users" in line)
+        self.assertIn('{"username":"demo-mcp","role":"operator"}', user)
+        token = next(line for line in calls.splitlines() if "/api/tokens" in line)
+        self.assertIn('{"name":"demo-mcp","user_id":"u-new"}', token)
+        # tumult-mcp starts again, so it reads the new token of .env.
+        self.assertLess(self.at(calls, ASK, last=True), self.at(calls, UP_MCP))
+        self.assertIn("Made an operator token for tumult-mcp", result.stdout)
+
+    def test_no_secret_is_in_the_arguments_of_a_command(self):
+        # The process list of the machine shows the arguments of a command.
+        result, env, calls = run_demo_up(SET_ENV)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for key in (
+            "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD",
+            "KRONIKA_BOOTSTRAP_TOKEN",
+            "KRONIKA_INGEST_TOKEN",
+            "TUMULT_MCP_DAEMON_TOKEN",
+        ):
+            with self.subTest(key=key):
+                self.assertNotIn(env_value(env, key), calls)
+
+    def test_a_valid_operator_token_of_env_is_kept(self):
+        mine = "kro_mine_operator_0123456789abcdef"
+        result, env, calls = run_demo_up(
+            SET_ENV + f"TUMULT_MCP_DAEMON_TOKEN={mine}\n",
+            env={"STUB_VALID_TOKEN": mine},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(env_value(env, "TUMULT_MCP_DAEMON_TOKEN"), mine)
+        self.assertEqual(
+            result.asked, [f"GET /healthz {BOOTSTRAP}", f"GET /api/me {mine}"]
+        )
+        self.assertNotIn(UP_MCP, calls)
+
+    def test_a_token_the_daemon_does_not_know_is_replaced(self):
+        # As after make demo-down: the store that knew it is gone.
+        stale = "kro_stale_token_0123456789abcdef"
+        result, env, calls = run_demo_up(SET_ENV + f"TUMULT_MCP_DAEMON_TOKEN={stale}\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"GET /api/me {stale}", result.asked)
+        self.assertEqual(env_value(env, "TUMULT_MCP_DAEMON_TOKEN"), MADE_TOKEN)
+        self.assertIn(UP_MCP, calls)
+
+    def test_a_token_of_another_role_or_with_an_environment_scope_is_replaced(self):
+        # The daemon refuses a journal sent with a scoped token, and admin's
+        # bootstrap token is not the token of tumult-mcp.
+        mine = "kro_mine_other_0123456789abcdef"
+        for me in (ME_ADMIN, ME_SCOPED):
+            with self.subTest(me=me):
+                result, env, _ = run_demo_up(
+                    SET_ENV + f"TUMULT_MCP_DAEMON_TOKEN={mine}\n",
+                    env={"STUB_VALID_TOKEN": mine, "STUB_ME": me},
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(env_value(env, "TUMULT_MCP_DAEMON_TOKEN"), MADE_TOKEN)
+
+    def test_the_user_of_mcp_of_an_earlier_start_gets_a_new_token(self):
+        result, env, _ = run_demo_up(SET_ENV, env={"STUB_USER_EXISTS": "1"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            env_value(env, "TUMULT_MCP_DAEMON_TOKEN"),
+            "kro_made_for_u-old_0123456789abcdef",
+        )
+        self.assertEqual(
+            result.asked,
+            [
+                f"GET /healthz {BOOTSTRAP}",
+                f"POST /api/users {BOOTSTRAP}",
+                f"GET /api/users {BOOTSTRAP}",
+                f"POST /api/tokens {BOOTSTRAP}",
+            ],
+        )
+
+    def test_a_daemon_that_never_answers_stops_the_start(self):
+        result, env, calls = run_demo_up(SET_ENV, env={"STUB_DAEMON_DOWN": "1"})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("tumultd did not answer", result.stderr)
+        self.assertIn("logs tumultd", result.stderr)
+        self.assertNotRegex(env, r"(?m)^TUMULT_MCP_DAEMON_TOKEN=.")
+        self.assertNotIn("demo-check", calls)
+        self.assertNotIn("Password:", result.stdout)
+
+    def test_a_token_of_the_shell_of_the_caller_never_reaches_the_stack(self):
+        shell = "kro_of_the_shell_0123456789abcdef"
+        result, env, _ = run_demo_up(SET_ENV, env={"TUMULT_MCP_DAEMON_TOKEN": shell})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(result.compose_env)
+        for line in result.compose_env:
+            with self.subTest(call=line):
+                self.assertNotIn(shell, line)
+        self.assertEqual(env_value(env, "TUMULT_MCP_DAEMON_TOKEN"), MADE_TOKEN)
+
+    def test_a_start_runs_the_fault_sweep_once_and_imports_the_dashboards(self):
+        result, _, calls = run_demo_up(SET_ENV)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # After tumult-mcp has its token, so the runs land in Krönika.
+        sweep = self.at(calls, "demo-check --mode populate SIGNOZ=1\n")
+        self.assertLess(self.at(calls, UP_MCP), sweep)
+        dashboards = self.at(
+            calls, "import-dashboards http://localhost:3301 SIGNOZ=1\n"
+        )
+        self.assertLess(sweep, dashboards)
+
+    def test_signoz_0_leaves_signoz_out_and_is_kept_in_env(self):
+        result, env, calls = run_demo_up(SET_ENV, env={"SIGNOZ": "0"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"{ONE_STACK} up -d --scale signoz=0\n", calls)
+        self.assertNotIn(UP, calls)
+        self.assertEqual(env_value(env, "SIGNOZ"), "0")
+        # The collector reads signoz-0.yaml.
+        up = next(line for line in result.compose_env if " up -d --scale" in line)
+        self.assertIn(" SIGNOZ=0 ", up)
+        self.assertIn("demo-check --mode populate SIGNOZ=0\n", calls)
+        self.assertNotIn("import-dashboards", calls)
+        self.assertNotIn("http://localhost:3301/", result.stdout)
+        self.assertIn("SIGNOZ=1 make demo", result.stdout)
+
+    def test_signoz_0_of_the_env_file_works_without_the_command_line(self):
+        result, env, calls = run_demo_up(SET_ENV + "SIGNOZ=0\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"{ONE_STACK} up -d --scale signoz=0\n", calls)
+        self.assertEqual(env_value(env, "SIGNOZ"), "0")
+
+    def test_signoz_of_the_command_line_wins_over_the_env_file(self):
+        result, env, calls = run_demo_up(SET_ENV + "SIGNOZ=0\n", env={"SIGNOZ": "1"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(UP, calls)
+        self.assertEqual(env_value(env, "SIGNOZ"), "1")
+
+    def test_a_start_keeps_signoz_and_the_profiles_in_env(self):
+        result, env, _ = run_demo_up(SET_ENV)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(env_value(env, "SIGNOZ"), "1")
+        self.assertEqual(env_value(env, "COMPOSE_PROFILES"), "")
+        result, env, _ = run_demo_up(SET_ENV, env={"COMPOSE_PROFILES": "forecast"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(env_value(env, "COMPOSE_PROFILES"), "forecast")
+
+    def test_the_profiles_of_the_env_file_reach_every_compose_call(self):
+        result, _, _ = run_demo_up(SET_ENV + "COMPOSE_PROFILES=forecast\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(result.compose_env)
+        for line in result.compose_env:
+            with self.subTest(call=line):
+                self.assertIn(" COMPOSE_PROFILES=forecast ", line)
+
+    def test_a_setting_that_is_not_valid_stops_it_before_docker_starts_anything(self):
+        for name, value in (("SIGNOZ", "no"), ("COMPOSE_PROFILES", "forecast;rm")):
+            with self.subTest(name=name):
+                result, _, calls = run_demo_up(SET_ENV, env={name: value})
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(name, result.stderr)
+                self.assertNotIn("docker compose", calls)
+                self.assertNotIn("docker build", calls)
+
+    def test_it_stops_an_old_kronika_project_and_keeps_its_data(self):
+        # make demo-check starts the stack with --check, so that mode stops
+        # it too. Its data is not the data of this stack.
+        volumes = "tumult-kronika_tumult-kronika-data"
+        old = {"STUB_OLD": "c0ffee", "STUB_OLD_VOLUMES": volumes}
+        for args in ((), ("--check",)):
+            with self.subTest(args=args):
+                result, _, calls = run_demo_up(SET_ENV, args=args, env=old)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                stop = self.at(calls, OLD_KRONIKA + "\n")
+                self.assertNotIn("volume rm", calls)
+                self.assertIn(f"docker volume rm {volumes}", result.stdout)
+                self.assertLess(stop, self.at(calls, UP))
+
+    def test_without_an_old_kronika_project_it_stops_nothing(self):
+        result, _, calls = run_demo_up(SET_ENV)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("-p tumult-kronika", calls)
+
+    def test_it_warns_when_docker_has_less_memory_than_the_limits(self):
+        result, _, calls = run_demo_up(SET_ENV, env={"STUB_MEM": str(8 * GIB)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Docker has 8.0 GB of memory", result.stderr)
+        self.assertIn("add up to 9.4 GB", result.stderr)
+        self.assertIn("SIGNOZ=0 make demo", result.stderr)
+        # A warning: the stack still starts.
+        self.assertIn(UP, calls)
+
+    def test_it_does_not_warn_when_docker_has_the_memory_of_the_limits(self):
+        result, _, _ = run_demo_up(SET_ENV, env={"STUB_MEM": str(16 * GIB)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("Warning", result.stderr)
+
+    def test_without_signoz_the_stack_needs_less_memory(self):
+        six = str(6 * GIB)
+        result, _, _ = run_demo_up(SET_ENV, env={"STUB_MEM": six, "SIGNOZ": "0"})
+        self.assertNotIn("Warning", result.stderr)
+        result, _, _ = run_demo_up(SET_ENV, env={"STUB_MEM": six})
+        self.assertIn("add up to 9.4 GB", result.stderr)
+
+    def test_the_forecast_profile_adds_its_memory(self):
+        result, _, _ = run_demo_up(
+            SET_ENV, env={"STUB_MEM": str(10 * GIB), "COMPOSE_PROFILES": "forecast"}
+        )
+        self.assertIn("add up to 11.4 GB", result.stderr)
+
+    def test_the_memory_limits_of_the_launcher_are_those_of_the_compose_files(self):
+        script = LAUNCHER.read_text()
+        limits = stack_limits()
+
+        def constant(name):
+            return int(re.search(rf"(?m)^{name}=(\d+)\b", script)[1])
+
+        default = sum(mib for mib, profiled in limits.values() if not profiled)
+        self.assertEqual(constant("LIMITS_MIB"), default)
+        self.assertEqual(constant("SIGNOZ_MIB"), limits["signoz"][0])
+        self.assertEqual(constant("FORECAST_MIB"), limits["forecastd"][0])
 
     def test_it_keeps_the_values_of_an_existing_env_file(self):
         mine = "OTHER=1\nKRONIKA_BOOTSTRAP_ADMIN_PASSWORD=my-own-password\n"
-        result, env, _ = run_ui_up(mine)
+        result, env, _ = run_demo_up(mine)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(env.startswith(mine))
         self.assertIn("Password:  my-own-password", result.stdout)
@@ -722,15 +1218,16 @@ class WebUiLauncherTests(unittest.TestCase):
     def test_a_new_env_file_is_for_its_owner_only(self):
         # It holds the password of admin and the tokens. Each rewrite moves
         # a file that only the owner can read, so they are never open.
-        result, _, _ = run_ui_up()
+        result, _, _ = run_demo_up()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(oct(result.env_mode), "0o600")
-        self.assertEqual(result.moved, ["-rw-------"] * 3)
+        self.assertTrue(result.moved)
+        self.assertEqual(set(result.moved), {"-rw-------"})
 
     def test_a_rewritten_env_file_is_for_its_owner_only(self):
         # A copy of .env.example made by hand has the usual mode.
         example = (ROOT / ".env.example").read_text()
-        result, env, _ = run_ui_up(example, env_mode=0o644)
+        result, env, _ = run_demo_up(example, env_mode=0o644)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertRegex(env_value(env, "KRONIKA_INGEST_TOKEN"), r"^kro_.{20,}$")
         self.assertEqual(oct(result.env_mode), "0o600")
@@ -740,27 +1237,31 @@ class WebUiLauncherTests(unittest.TestCase):
             "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD=my-own-password\n"
             "KRONIKA_INGEST_TOKEN=\n"
         )
-        result, env, _ = run_ui_up(mine, env_mode=0o600)
+        result, env, _ = run_demo_up(mine, env_mode=0o600)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertRegex(env_value(env, "KRONIKA_INGEST_TOKEN"), r"^kro_.{20,}$")
+        self.assertEqual(oct(result.env_mode), "0o600")
+
+    def test_an_env_file_with_every_value_set_is_for_its_owner_only_after_a_start(
+        self,
+    ):
+        # No value to fill, so no rewrite: the start itself closes the file.
+        result, _, _ = run_demo_up(SET_ENV, env_mode=0o644)
+        self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(oct(result.env_mode), "0o600")
 
     def test_an_open_tmp_file_of_a_stopped_run_does_not_open_the_env_file(self):
         # One empty value, so one rewrite: it reuses the open .env.tmp.
         mine = (
             "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD=my-own-password\n"
-            "KRONIKA_BOOTSTRAP_TOKEN=kro_my_own_token_0123456789\n"
+            f"KRONIKA_BOOTSTRAP_TOKEN={BOOTSTRAP}\n"
             "KRONIKA_INGEST_TOKEN=\n"
         )
-        result, env, _ = run_ui_up(mine, env_mode=0o600, stale_tmp=True)
+        result, env, _ = run_demo_up(mine, env_mode=0o600, stale_tmp=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.moved, ["-rw-r--r--"])
         self.assertRegex(env_value(env, "KRONIKA_INGEST_TOKEN"), r"^kro_.{20,}$")
         self.assertEqual(oct(result.env_mode), "0o600")
-
-    def test_make_ui_runs_the_launcher(self):
-        makefile = (ROOT / "Makefile").read_text()
-        self.assertRegex(makefile, r"(?m)^ui:\n\t@sh scripts/ui-up\.sh$")
 
 
 def service(compose, name):
@@ -770,6 +1271,375 @@ def service(compose, name):
     )
     assert match, f"no service {name}"
     return match[1]
+
+
+def top_level(text, key):
+    """The text of one top-level section of a YAML file, or None."""
+    match = re.search(rf"^{re.escape(key)}:\n(.*?)(?=^\S|\Z)", text, re.M | re.S)
+    return match[1] if match else None
+
+
+def service_names(compose):
+    """The names of the services of a compose file, in order."""
+    return re.findall(r"^  ([\w-]+):$", top_level(compose, "services"), re.M)
+
+
+def stack_services():
+    """The text of each service of the one stack, by name."""
+    found = {}
+    for path in (DEMO, KRONIKA):
+        text = path.read_text()
+        found.update({name: service(text, name) for name in service_names(text)})
+    return found
+
+
+def list_items(block, key):
+    """The items of the list `key` of a service, comments left out."""
+    match = re.search(rf"^    {key}:\n((?:      .*\n)+)", block, re.M)
+    if not match:
+        return []
+    items = re.findall(r"^      - (.+)$", match[1], re.M)
+    return [re.sub(r"\s+#.*$", "", item) for item in items]
+
+
+def pipelines(config):
+    """The exporters of each pipeline of a collector config, by name."""
+    found, name = {}, None
+    for line in config.split("\n  pipelines:\n", 1)[1].splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if not line.startswith("    "):
+            break
+        header = re.fullmatch(r"    (\S+):", line)
+        if header:
+            name = header[1]
+            found[name] = []
+            continue
+        listed = re.fullmatch(r"      exporters: \[(.*)\]", line)
+        if listed:
+            found[name] = [item.strip() for item in listed[1].split(",")]
+    return found
+
+
+def exporters(config):
+    """The exporters a collector config defines, by name, with their text."""
+    section = top_level(config, "exporters") or ""
+    return dict(re.findall(r"^  (\S+):\n((?:    .*\n|\s*\n)*)", section, re.M))
+
+
+def memory_mib(block):
+    """The memory limit of a service in MiB, or None when it has none."""
+    found = re.search(
+        r"^        limits:\n(?:          .*\n)*?          memory: (\d+)([MG])$",
+        block,
+        re.M,
+    )
+    if not found:
+        return None
+    return int(found[1]) * (1024 if found[2] == "G" else 1)
+
+
+def stack_profiles():
+    """The profiles that the services of the one stack name, sorted."""
+    found = set()
+    for block in stack_services().values():
+        listed = re.search(r"^    profiles: \[([^\]]*)\]$", block, re.M)
+        if listed:
+            found.update(name.strip(' "') for name in listed[1].split(","))
+    return sorted(found)
+
+
+def stack_limits():
+    """The memory limit in MiB of each service of the one stack, and whether
+    a profile holds it back, by name."""
+    return {
+        name: (memory_mib(block), "    profiles:" in block)
+        for name, block in stack_services().items()
+    }
+
+
+def host_ports(block):
+    """The host address and port of each port a service publishes, with the
+    defaults of the variables filled in. The address is None when the port
+    is published on every address."""
+    found = set()
+    for item in list_items(block, "ports"):
+        spec = re.sub(r"\$\{\w+:-([^}]*)\}", r"\1", item.strip('"')).split(":")
+        found.add((spec[0] if len(spec) == 3 else None, int(spec[-2])))
+    return found
+
+
+def make_dry_run(*args, env_file=None):
+    """The commands `make -n` prints for `args`, on a copy of the Makefile
+    with `env_file` as its .env (none by default)."""
+    env = {k: v for k, v in os.environ.items() if k not in CALLER_SETTINGS}
+    with tempfile.TemporaryDirectory() as directory:
+        shutil.copy(ROOT / "Makefile", Path(directory) / "Makefile")
+        if env_file is not None:
+            (Path(directory) / ".env").write_text(env_file)
+        result = subprocess.run(
+            ["make", "-n", "--no-print-directory", "-C", directory, *args],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=True,
+        )
+    return result.stdout.splitlines()
+
+
+class OneStackTests(unittest.TestCase):
+    """The demo and Krönika are one compose project, tumult-demo."""
+
+    def test_the_demo_and_kronika_are_one_compose_project(self):
+        for path in (DEMO, KRONIKA):
+            with self.subTest(file=path.name):
+                self.assertRegex(path.read_text(), r"(?m)^name: tumult-demo$")
+        makefile = (ROOT / "Makefile").read_text()
+        self.assertRegex(makefile, rf"(?m)^COMPOSE_DEMO\s*=\s*{re.escape(ONE_STACK)}$")
+        self.assertIn(f'COMPOSE="{ONE_STACK}"\n', LAUNCHER.read_text())
+
+    def test_the_stack_has_one_network_and_it_is_the_default_of_the_project(self):
+        # Krönika names no network: its services join the default one.
+        self.assertEqual(top_level(DEMO.read_text(), "networks"), DEFAULT_NETWORK)
+        self.assertIsNone(top_level(KRONIKA.read_text(), "networks"))
+        for name, block in stack_services().items():
+            with self.subTest(service=name):
+                self.assertNotRegex(block, r"(?m)^    networks:")
+
+    def test_every_port_of_the_stack_binds_loopback(self):
+        for name, block in stack_services().items():
+            ports = list_items(block, "ports")
+            with self.subTest(service=name):
+                for port in ports:
+                    self.assertRegex(port, r'^"127\.0\.0\.1:[^"]+"$')
+
+    def test_the_collector_publishes_no_otlp_port(self):
+        # tumultd of Krönika takes 14317 and 14318. The collector keeps only
+        # its self-telemetry, where demo-check counts the spans.
+        services = stack_services()
+        self.assertEqual(
+            list_items(services["tumult-collector"], "ports"),
+            ['"127.0.0.1:18888:8888"'],
+        )
+        self.assertEqual(
+            list_items(services["tumultd"], "ports"),
+            [
+                '"127.0.0.1:${KRONIKA_HOST_GRPC_PORT:-14317}:4317"',
+                '"127.0.0.1:${KRONIKA_HOST_HTTP_PORT:-14318}:4318"',
+            ],
+        )
+
+    def test_signoz_runs_by_default_on_loopback_3301(self):
+        services = stack_services()
+        # Only forecastd waits for a profile; SigNoz is in the default set.
+        profiled = {
+            name for name, block in services.items() if "    profiles:" in block
+        }
+        self.assertEqual(profiled, {"forecastd"})
+        self.assertEqual(
+            list_items(services["signoz"], "ports"), ['"127.0.0.1:3301:8080"']
+        )
+        # The collector starts once SigNoz is healthy: its ClickHouse
+        # exporter needs SigNoz at start.
+        collector = services["tumult-collector"]
+        depends = collector.split("    depends_on:\n", 1)[1]
+        self.assertTrue(
+            depends.startswith("      signoz:\n        condition: service_healthy\n"),
+            depends,
+        )
+
+    def test_the_collector_reads_the_pipelines_to_the_daemon_and_to_signoz(self):
+        collector = stack_services()["tumult-collector"]
+        command = re.search(r"^    command: (\[.*\])$", collector, re.M)[1]
+        self.assertEqual(
+            json.loads(command),
+            [
+                "--config=/etc/otelcol-contrib/config.yaml",
+                "--config=/etc/otelcol-contrib/tumultd.yaml",
+                "--config=/etc/otelcol-contrib/signoz-${SIGNOZ:-1}.yaml",
+            ],
+        )
+        self.assertIn("      - ./tumult-collector:/etc/otelcol-contrib:ro\n", collector)
+        for name in ("config.yaml", "tumultd.yaml", "signoz-0.yaml", "signoz-1.yaml"):
+            with self.subTest(file=name):
+                self.assertTrue((COLLECTOR / name).is_file())
+
+    def test_without_signoz_no_pipeline_sends_to_signoz(self):
+        # The collector merges signoz-0.yaml into config.yaml. A list is
+        # replaced, not added to, so each list names every other exporter.
+        base = pipelines((COLLECTOR / "config.yaml").read_text())
+        off = pipelines((COLLECTOR / "signoz-0.yaml").read_text())
+        self.assertEqual(sorted(off), ["logs", "metrics", "traces"])
+        signoz = ("clickhouse", "otlp/signoz")
+        for name, listed in off.items():
+            with self.subTest(pipeline=name):
+                self.assertEqual(listed, [e for e in base[name] if e not in signoz])
+        # Every other pipeline of config.yaml sends to SigNoz in no other way.
+        for name in set(base) - set(off):
+            with self.subTest(pipeline=name):
+                self.assertFalse(set(base[name]) & set(signoz))
+
+    def test_with_signoz_each_pipeline_sends_to_signoz_as_in_the_observe_bundle(self):
+        # config.yaml is also the collector of the observe bundle, which
+        # sends to SigNoz. signoz-1.yaml names the same lists again.
+        observe = (ROOT / "docker/docker-compose.observability.yml").read_text()
+        self.assertIn(
+            '["--config=/etc/otelcol-contrib/config.yaml"]',
+            service(observe, "tumult-collector"),
+        )
+        base = pipelines((COLLECTOR / "config.yaml").read_text())
+        on = pipelines((COLLECTOR / "signoz-1.yaml").read_text())
+        self.assertEqual(sorted(on), ["logs", "metrics", "traces"])
+        for name, listed in on.items():
+            with self.subTest(pipeline=name):
+                self.assertEqual(listed, base[name])
+                self.assertIn("otlp/signoz", listed)
+        self.assertIn("clickhouse", on["traces"])
+
+    def test_the_collector_sends_traces_and_the_host_to_the_daemon_of_the_stack(self):
+        collector = stack_services()["tumult-collector"]
+        environment = collector.split("    environment:\n", 1)[1]
+        self.assertIn("      TUMULTD_OTLP_ENDPOINT: http://tumultd:4318\n", environment)
+        self.assertIn(
+            "      TUMULTD_INGEST_TOKEN: ${KRONIKA_INGEST_TOKEN:-}\n", environment
+        )
+        # A fixed demo machine id: the host entity and the spans get it as
+        # host.id, the same on any Docker host.
+        self.assertIn(
+            "      - ./tumult-collector/demo-machine-id:/etc/machine-id:ro\n", collector
+        )
+        daemon = (COLLECTOR / "tumultd.yaml").read_text()
+        found = pipelines(daemon)
+        self.assertEqual(
+            found,
+            {
+                "traces/tumultd": ["otlphttp/tumultd"],
+                "logs/entity_events": ["otlphttp/tumultd"],
+            },
+        )
+        # A pipeline that config.yaml names too would replace that one.
+        self.assertFalse(
+            set(found) & set(pipelines(COLLECTOR.joinpath("config.yaml").read_text()))
+        )
+        exporter = exporters(daemon)["otlphttp/tumultd"]
+        self.assertIn("    endpoint: ${env:TUMULTD_OTLP_ENDPOINT}\n", exporter)
+        self.assertIn(
+            '      authorization: "Bearer ${env:TUMULTD_INGEST_TOKEN}"\n', exporter
+        )
+
+    def test_mcp_sends_the_runs_of_the_demo_to_the_daemon_of_the_stack(self):
+        services = stack_services()
+        self.assertIn("tumultd", services)
+        environment = services["tumult-mcp"].split("    environment:\n", 1)[1]
+        self.assertIn("      TUMULT_DAEMON_URL: http://tumultd:4318\n", environment)
+        self.assertIn(
+            "      TUMULT_DAEMON_TOKEN: "
+            "${TUMULT_MCP_DAEMON_TOKEN:-${KRONIKA_BOOTSTRAP_TOKEN:-}}\n",
+            environment,
+        )
+        example = (ROOT / ".env.example").read_text()
+        self.assertRegex(example, r"(?m)^# TUMULT_MCP_DAEMON_TOKEN=$")
+
+    def test_every_service_of_the_stack_has_memory_and_cpu_limits(self):
+        for name, block in stack_services().items():
+            with self.subTest(service=name):
+                limits = re.search(
+                    r"^    deploy:\n      resources:\n        limits:\n"
+                    r"((?:          .*\n)+)",
+                    block,
+                    re.M,
+                )
+                self.assertIsNotNone(limits, "no deploy.resources.limits")
+                self.assertRegex(limits[1], r'(?m)^          cpus: "\d+(\.\d+)?"$')
+                self.assertRegex(limits[1], r"(?m)^          memory: \d+[MG]$")
+                self.assertNotIn("mem_limit", block)
+
+    def test_the_demo_file_alone_still_starts_the_targets_of_the_examples(self):
+        # The examples proof starts demo-postgres and demo-app from this
+        # file alone, with no .env: a required value, or a dependency on a
+        # service of Krönika, would stop it.
+        demo = DEMO.read_text()
+        self.assertNotRegex(demo, r"\$\{\w+:?\?")
+        names = set(service_names(demo))
+        for name in names:
+            block = service(demo, name)
+            needs = re.findall(r"^      ([\w-]+):\n        condition:", block, re.M)
+            with self.subTest(service=name):
+                self.assertLessEqual(set(needs), names)
+
+    def test_make_demo_is_the_one_command_and_runs_the_launcher(self):
+        self.assertEqual(make_dry_run("demo"), ["sh scripts/demo-up.sh"])
+        self.assertEqual(make_dry_run("demo-reset"), ["sh scripts/demo-up.sh --reset"])
+        # The check starts the stack itself, from nothing, with the launcher.
+        self.assertEqual(
+            make_dry_run("demo-check"), ["bash scripts/demo-check.sh --mode full"]
+        )
+
+    def test_demo_stop_stops_every_service_and_keeps_the_data(self):
+        self.assertEqual(
+            make_dry_run("demo-stop"), [f"{ONE_STACK} --profile forecast down"]
+        )
+
+    def test_the_ui_targets_are_aliases_of_the_demo_targets(self):
+        makefile = (ROOT / "Makefile").read_text()
+        for alias, target in (
+            ("ui", "demo"),
+            ("ui-down", "demo-stop"),
+            ("ui-reset", "demo-reset"),
+        ):
+            with self.subTest(alias=alias):
+                self.assertRegex(makefile, rf"(?m)^{alias}: {target}\n(?!\t)")
+                self.assertEqual(make_dry_run(alias), make_dry_run(target))
+
+    def test_signoz_0_of_the_command_line_reaches_the_launcher_and_the_check(self):
+        # Both read the SIGNOZ of .env themselves when the command line
+        # names none.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            shutil.copy(ROOT / "Makefile", root / "Makefile")
+            (root / "scripts").mkdir()
+            for script in ("demo-up.sh", "demo-check.sh"):
+                (root / "scripts" / script).write_text(
+                    f'echo "{script} SIGNOZ=${{SIGNOZ:-unset}} $*"\n'
+                )
+            # make runs for real here: a docker of the target would fail
+            # the test, and never reach the Docker of the machine.
+            stub = root / "bin"
+            stub.mkdir()
+            (stub / "docker").write_text('#!/bin/sh\necho "docker $*" >&2\nexit 1\n')
+            (stub / "docker").chmod(0o755)
+            env = {k: v for k, v in os.environ.items() if k not in CALLER_SETTINGS}
+            env["PATH"] = f"{stub}:{os.environ['PATH']}"
+            ran = {"demo": "demo-up.sh", "demo-check": "demo-check.sh"}
+            given = {"demo": "", "demo-check": "--mode full"}
+            for target, script in ran.items():
+                for args, seen in (((), "unset"), (("SIGNOZ=0",), "0")):
+                    with self.subTest(target=target, args=args):
+                        result = subprocess.run(
+                            ["make", "-s", "--no-print-directory", "-C", directory]
+                            + [target, *args],
+                            env=env,
+                            capture_output=True,
+                            text=True,
+                            timeout=30,
+                        )
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(
+                            result.stdout,
+                            f"{script} SIGNOZ={seen} {given[target]}\n",
+                        )
+
+    def test_demo_down_removes_the_containers_of_every_profile_and_the_data(self):
+        down = [line for line in make_dry_run("demo-down") if " down " in line]
+        self.assertEqual(len(down), 1, down)
+        self.assertTrue(
+            down[0].startswith(f"{ONE_STACK} --profile forecast down -v"), down
+        )
+
+
+# The one network of the stack: the default network of the project.
+DEFAULT_NETWORK = "  default:\n    name: tumult-demo\n"
 
 
 def run_start(*args, with_aqe=False):
@@ -997,6 +1867,113 @@ class LabDocsTests(unittest.TestCase):
             with self.subTest(file=name):
                 self.assertIn("12 characters", text)
                 self.assertIn("20 characters", text)
+
+
+# The test targets that install.sh starts with `make up-targets`.
+TARGETS = ROOT / "docker/docker-compose.yml"
+STACK_TABLE = "| Service | What it is for | Address | Memory limit |"
+TARGETS_TABLE = "| Service | What it is for | Port | Memory limit |"
+
+
+def readme_section(title):
+    """The text of one `##` section of the README."""
+    text = (ROOT / "README.md").read_text()
+    match = re.search(rf"^## {re.escape(title)}\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+    assert match, f"no section {title} in the README"
+    return match[1]
+
+
+def table_rows(text, header):
+    """The cells of each row of the table that starts with `header`, by the
+    name of the service in its first cell."""
+    rows = {}
+    for line in text[text.index(header) :].splitlines()[2:]:
+        if not line.startswith("|"):
+            break
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        rows[re.fullmatch(r"`([\w-]+)`", cells[0])[1]] = cells
+    return rows
+
+
+def readme_mib(cell):
+    """A memory limit of the README in MiB, or None for `none`."""
+    if cell == "none":
+        return None
+    found = re.fullmatch(r"(\d+(?:\.\d+)?) (MB|GB)", cell)
+    assert found, f"not a memory limit: {cell}"
+    return round(float(found[1]) * (1024 if found[2] == "GB" else 1))
+
+
+def readme_ports(cell):
+    """The address and port of each port an address cell of the README
+    names; the address is None for a port alone."""
+    found = re.findall(r"`(?:(\d+\.\d+\.\d+\.\d+):)?(\d+)`", cell)
+    return {(host or None, int(port)) for host, port in found}
+
+
+def gb(mib):
+    """MiB as the README writes them in GB: one decimal, none when whole."""
+    return f"{mib / 1024:.1f}".removesuffix(".0")
+
+
+class ReadmeServicesTests(unittest.TestCase):
+    """The README says what the install starts: each service with what it is
+    for, its address and its memory limit, the memory budget, the opt-outs,
+    and how to stop and reset. The tables follow the compose files."""
+
+    def setUp(self):
+        self.section = readme_section("What the install starts")
+
+    def test_the_readme_lists_every_service_of_the_stack_with_its_address_and_limit(
+        self,
+    ):
+        rows = table_rows(self.section, STACK_TABLE)
+        services = stack_services()
+        self.assertEqual(sorted(rows), sorted(services))
+        for name, block in services.items():
+            cells = rows[name]
+            with self.subTest(service=name):
+                self.assertEqual(readme_ports(cells[2]), host_ports(block))
+                self.assertEqual(readme_mib(cells[3]), memory_mib(block))
+                # A service that a profile holds back says how to start it.
+                profiled = "    profiles:" in block
+                self.assertEqual("`COMPOSE_PROFILES=" in cells[1], profiled)
+
+    def test_the_readme_lists_the_test_targets_of_the_install(self):
+        rows = table_rows(self.section, TARGETS_TABLE)
+        text = TARGETS.read_text()
+        names = service_names(text)
+        self.assertEqual(sorted(rows), sorted(names))
+        for name in names:
+            block = service(text, name)
+            with self.subTest(service=name):
+                self.assertEqual(readme_ports(rows[name][2]), host_ports(block))
+                self.assertEqual(readme_mib(rows[name][3]), memory_mib(block))
+
+    def test_the_readme_states_the_memory_budget_of_the_limits(self):
+        limits = stack_limits()
+        total = sum(mib for mib, profiled in limits.values() if not profiled)
+        signoz = limits["signoz"][0]
+        text = " ".join(self.section.split())
+        self.assertIn(
+            f"The memory limits add up to {gb(total)} GB, "
+            f"{gb(signoz)} GB of it for SigNoz.",
+            text,
+        )
+        self.assertIn(f"With `SIGNOZ=0` they add up to {gb(total - signoz)} GB.", text)
+        self.assertIn("These are limits, not what the stack uses.", text)
+
+    def test_the_readme_names_the_opt_outs_and_how_to_stop_and_reset(self):
+        for words in (
+            "`SIGNOZ=0",
+            "`TUMULT_SKIP_DEMO=1",
+            "make demo-stop",
+            "make demo-reset",
+            "make demo-down",
+            "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD",
+        ):
+            with self.subTest(words=words):
+                self.assertIn(words, self.section)
 
 
 if __name__ == "__main__":

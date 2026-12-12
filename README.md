@@ -17,9 +17,68 @@ systems. Tumult keeps the evidence and tells you what it means.
 curl -sSL https://raw.githubusercontent.com/mwigge/tumult/main/install.sh | sh
 ```
 
-It builds the `tumult` CLI, starts test targets and the web UI in Docker and
-runs a check. Its last lines give the address and password of the web UI.
-It needs Git, Make, Docker and Rust 1.92.0 or newer.
+It builds the `tumult` CLI, starts test targets and the demo stack in
+Docker and runs a check. Its last lines give the addresses and the password
+of the web UI. It needs Git, Make, Docker and Rust 1.92.0 or newer.
+
+## What the install starts
+
+`install.sh` and `make demo` start one Docker stack, the compose project
+`tumult-demo`: a small system to test, the web UI Krönika and SigNoz. Each
+address is on 127.0.0.1 only, so other machines cannot reach it.
+
+| Service | What it is for | Address | Memory limit |
+|---|---|---|---|
+| `tumultd` | Krönika: the web UI, the API and the store of Tumult | `127.0.0.1:14318` web UI and API, `127.0.0.1:14317` OTLP | 1.5 GB |
+| `seed` | Fills Krönika with demo runs, a GameDay and SLOs, then stops | none | 512 MB |
+| `report` | Saves the reports of Krönika in `demo-out/`, then stops | none | 64 MB |
+| `forecastd` | Forecasts for Krönika, only with `COMPOSE_PROFILES=forecast` | none | 2 GB |
+| `signoz` | SigNoz: traces, metrics and dashboards | `127.0.0.1:3301` | 4 GB |
+| `tumult-collector` | Sends the traces to SigNoz and to Krönika | `127.0.0.1:18888` its own metrics | 1 GB |
+| `tumult-mcp` | The MCP server of Tumult, which runs the demo experiments | `127.0.0.1:3100` | 1 GB |
+| `demo-control-panel` | The control panel of the demo | `127.0.0.1:8088` | 128 MB |
+| `demo-app` | An order service to test | `127.0.0.1:8080` | 256 MB |
+| `demo-traffic` | Steady load on the order service | none | 128 MB |
+| `demo-postgres` | The database of the order service | `127.0.0.1:5433` | 384 MB |
+| `demo-postgres-standby` | A standby of that database, for failover tests | none | 384 MB |
+| `demo-sshd` | An SSH server to test | `127.0.0.1:2222` | 128 MB |
+
+The memory limits add up to 9.4 GB, 4 GB of it for SigNoz. With `SIGNOZ=0`
+they add up to 5.4 GB. These are limits, not what the stack uses. What it
+really uses is measured later. `make demo` warns when Docker has less
+memory than the limits.
+
+The install also starts the test targets of `docker/docker-compose.yml`
+(`make up-targets`), for `tumult run examples/...`. They have no memory
+limit, and their ports are open on every address of the machine.
+
+| Service | What it is for | Port | Memory limit |
+|---|---|---|---|
+| `postgres` | PostgreSQL 16, a target to test | `15432` | none |
+| `redis` | Redis 7, a target to test | `16379` | none |
+| `mysql` | MySQL 8, a target to test | `13306` | none |
+| `kafka` | Kafka 3.8, a target to test | `19092` | none |
+| `sshd` | An SSH server, a target to test | `12222` | none |
+
+Leave parts out:
+
+- `SIGNOZ=0 make demo`, or `SIGNOZ=0` in `.env`: no SigNoz, and 4 GB less.
+  `SIGNOZ=1 make demo` brings it back.
+- `TUMULT_SKIP_DEMO=1`: the install starts no demo stack
+  (`curl ... | TUMULT_SKIP_DEMO=1 sh`). `TUMULT_SKIP_UI=1`, the name of
+  3.1.0, works too.
+
+Stop and reset:
+
+```bash
+make demo-stop    # stop the stack, keep its data
+make demo-reset   # delete all its data and start again, also when the admin password is lost
+make demo-down    # stop the stack and delete all its data
+make down         # stop the test targets, keep their data
+```
+
+`make demo` prints the password of `admin`. It is in `.env` too, as
+`KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`.
 
 ## Try it
 
@@ -32,7 +91,7 @@ tumult run examples/redis-chaos.toon
 **See the whole platform** with demo data at <http://localhost:14318/>:
 
 ```bash
-make ui   # prints the password of admin and what to try
+make demo   # prints the addresses, the password of admin and what to try
 ```
 
 **Learn chaos testing in your browser** at <http://localhost:8089>:

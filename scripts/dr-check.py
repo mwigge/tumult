@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """DR assertions against the Krönika daemon the DR examples reported to.
 
-`scripts/demo-check.sh` runs the examples of `examples/` in the demo with
-the daemon of its own Krönika stack as their daemon, and then calls this:
+`scripts/demo-check.sh` runs the examples of `examples/` in the demo, which
+sends each run to the Krönika of the stack, and then calls this:
 
     scripts/dr-check.py URL --expectations examples/expectations.json \\
         --journals DIR --function cif-0001 [--wait 30]

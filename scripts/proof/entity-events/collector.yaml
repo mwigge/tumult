@@ -4,7 +4,7 @@
 # goes to tumultd over OTLP/gRPC, OTLP/HTTP or OTel-Arrow (PROOF_EXPORTER).
 # The spans of a service on the same host come in over OTLP/HTTP on
 # PROOF_SPAN_PORT and go to tumultd over OTLP/gRPC with the same `host.id`,
-# as the demo collector gives it (docker/tumult-collector/check.yaml).
+# as the demo collector gives it (docker/tumult-collector/tumultd.yaml).
 receivers:
   host_metrics:
     collection_interval: 30s
