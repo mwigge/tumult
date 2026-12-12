@@ -1,0 +1,310 @@
+"""Run lifecycle: one run at a time, Tumult in its own process group, evidence on disk.
+
+A lab subclasses `RunLifecycle` and keeps its own lessons, experiment and
+verdict. The kit keeps the parts every lab needs the same way: the run
+records, the history limit, a restart that marks unfinished runs, the time
+cap, the stop signal to the whole process group, and the downloads.
+"""
+
+import asyncio
+import copy
+import json
+import logging
+import os
+import re
+import shutil
+import signal
+import tempfile
+import uuid
+from collections.abc import Callable, Coroutine
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+LOGGER = logging.getLogger(__name__)
+MAX_RUNS = 200
+RUN_ID = re.compile(r"^[a-f0-9]{32}$")
+UNFINISHED = frozenset({"running", "queued", "stopping", "finalizing"})
+STOP_GRACE_S = 3
+VERSION_TIMEOUT_S = 5
+LOG_NAME = "tumult.log"
+JOURNAL_NAME = "journal.toon"
+EXPERIMENT_NAME = "experiment.toon"
+Execute = Callable[[dict], Coroutine[Any, Any, None]]
+
+
+def now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def atomic_json(path: Path, value: dict) -> None:
+    """Publish private evidence atomically."""
+    descriptor, name = tempfile.mkstemp(
+        prefix=path.name + ".", suffix=".tmp", dir=path.parent
+    )
+    temporary = Path(name)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump(value, handle, allow_nan=False)
+            handle.flush()
+            os.fsync(handle.fileno())
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def control_token() -> str:
+    """Load the lab control credential that the setup service wrote."""
+    token_file = os.environ.get("LAB_CONTROL_TOKEN_FILE")
+    token = (
+        Path(token_file).read_text().strip()
+        if token_file
+        else os.environ.get("LAB_CONTROL_TOKEN", "")
+    )
+    if len(token) < 32:
+        raise RuntimeError(
+            "Lab control credential is missing. Start with Docker Compose."
+        )
+    return token
+
+
+class RunLifecycle:
+    """Keep one active run at a time and every run record as private evidence."""
+
+    def __init__(self, data_dir: Path, tumult_bin: str) -> None:
+        self.data_dir = Path(data_dir)
+        self.data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        resolved_binary = shutil.which(tumult_bin)
+        self.tumult_bin = (
+            str(Path(resolved_binary).resolve()) if resolved_binary else tumult_bin
+        )
+        self.active_run_id: str | None = None
+        self._task: asyncio.Task | None = None
+        self._process: asyncio.subprocess.Process | None = None
+        self._records: dict[str, dict] = {}
+        self._lock = asyncio.Lock()
+        self._load()
+
+    def _load(self) -> None:
+        for path in self.data_dir.glob("*/run.json"):
+            if not RUN_ID.fullmatch(path.parent.name):
+                continue
+            try:
+                value = json.loads(path.read_text())
+                if (
+                    isinstance(value, dict)
+                    and value.get("id") == path.parent.name
+                    and isinstance(value.get("events"), list)
+                    and isinstance(value.get("status"), str)
+                ):
+                    self._records[value["id"]] = value
+            except (OSError, ValueError):
+                LOGGER.warning("Unreadable run evidence: %s", path.parent.name)
+
+    def _folder(self, run_id: str) -> Path | None:
+        return self.data_dir / run_id if RUN_ID.fullmatch(run_id) else None
+
+    def _evidence(self, run_id: str, name: str) -> Path | None:
+        folder = self._folder(run_id)
+        path = folder / name if folder else None
+        return path if path and path.is_file() else None
+
+    def journal_path(self, run_id: str) -> Path | None:
+        return self._evidence(run_id, JOURNAL_NAME)
+
+    def experiment_path(self, run_id: str) -> Path | None:
+        return self._evidence(run_id, EXPERIMENT_NAME)
+
+    def _save(self, record: dict) -> None:
+        atomic_json(self.data_dir / record["id"] / "run.json", record)
+
+    def _event(self, record: dict, message: str) -> None:
+        record["events"].append({"at": now(), "message": message})
+        self._save(record)
+
+    def _interrupt_unfinished(self, explanation: str, message: str) -> None:
+        """Mark runs that a restart cut short; infer no result for them."""
+        for record in self._records.values():
+            if record.get("status") in UNFINISHED:
+                record.update(
+                    status="interrupted",
+                    phase="interrupted",
+                    finished_at=now(),
+                    verdict="inconclusive",
+                    explanation=explanation,
+                )
+                self._event(record, message)
+
+    async def _tumult_ready(self) -> tuple[bool, str | None]:
+        """Run `tumult --version` with a time cap; report it, never raise."""
+        try:
+            process = await asyncio.create_subprocess_exec(
+                self.tumult_bin,
+                "--version",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            try:
+                stdout, _ = await asyncio.wait_for(
+                    process.communicate(), VERSION_TIMEOUT_S
+                )
+            except TimeoutError:
+                process.kill()
+                await process.wait()
+                raise
+            return (
+                process.returncode == 0,
+                stdout.decode(errors="replace").strip()[:100],
+            )
+        except (OSError, TimeoutError):
+            LOGGER.warning("Tumult executable is not ready")
+            return False, None
+
+    async def _begin(
+        self,
+        scenario_id: str,
+        title: str,
+        fields: dict[str, Any],
+        message: str,
+        execute: Execute,
+    ) -> dict:
+        """Create a run record and start `execute` on it, one run at a time.
+
+        `fields` holds the lab's own measurement fields, all empty at start.
+        """
+        async with self._lock:
+            if self.active_run_id:
+                raise RuntimeError("An experiment is already running")
+            if len(self._records) >= MAX_RUNS:
+                raise RuntimeError(
+                    "History limit reached (200 runs). Export evidence before resetting lab storage."
+                )
+            run_id = uuid.uuid4().hex
+            (self.data_dir / run_id).mkdir(mode=0o700)
+            record = {
+                "id": run_id,
+                "scenario_id": scenario_id,
+                "title": title,
+                "status": "running",
+                "phase": "preparing",
+                "started_at": now(),
+                "finished_at": None,
+                **fields,
+                "events": [],
+                "verdict": "pending",
+                "explanation": "Collecting real observations.",
+                "journal_available": False,
+                "native_status": None,
+            }
+            self._event(record, message)
+            self._records[run_id] = record
+            self.active_run_id = run_id
+            self._task = asyncio.create_task(execute(record))
+            await asyncio.sleep(0)
+            return copy.deepcopy(record)
+
+    async def get(self, run_id: str) -> dict | None:
+        record = self._records.get(run_id)
+        if not record:
+            return None
+        self._refresh(record)
+        return copy.deepcopy(record)
+
+    async def list_runs(self) -> list[dict]:
+        return [
+            copy.deepcopy(self._records[run_id])
+            for run_id in sorted(
+                self._records,
+                key=lambda key: self._records[key].get("started_at", ""),
+                reverse=True,
+            )
+        ]
+
+    def _refresh(self, record: dict) -> None:
+        """Read the run's latest evidence into its record. Labs extend this."""
+        record["journal_available"] = self.journal_path(record["id"]) is not None
+
+    async def _run_tumult(
+        self,
+        arguments: list[str],
+        *,
+        cwd: Path,
+        env: dict[str, str],
+        timeout_s: float,
+    ) -> asyncio.subprocess.Process:
+        """Run Tumult in its own process group, logged to a private file.
+
+        Raises TimeoutError after `timeout_s`; the caller then terminates it.
+        A stop that lands while the process starts still gets its handle, so
+        the process group can be signalled.
+        """
+        with (cwd / LOG_NAME).open("wb") as log:
+            os.chmod(cwd / LOG_NAME, 0o600)
+            launch = asyncio.create_task(
+                asyncio.create_subprocess_exec(
+                    self.tumult_bin,
+                    *arguments,
+                    stdout=log,
+                    stderr=log,
+                    cwd=cwd,
+                    env=env,
+                    start_new_session=True,
+                )
+            )
+            try:
+                self._process = await asyncio.shield(launch)
+            except asyncio.CancelledError:
+                self._process = await launch
+                raise
+            await asyncio.wait_for(self._process.wait(), timeout_s)
+        return self._process
+
+    async def _terminate(self) -> None:
+        """Send SIGINT to the process group, then SIGKILL after a grace period."""
+        process = self._process
+        if process is None or process.returncode is not None:
+            return
+        try:
+            os.killpg(process.pid, signal.SIGINT)
+        except ProcessLookupError:
+            return
+        try:
+            await asyncio.wait_for(process.wait(), STOP_GRACE_S)
+        except TimeoutError:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                LOGGER.debug("Experiment exited before escalation")
+            await process.wait()
+
+    def _finish(self, record: dict, outcome: str) -> None:
+        """Save the final status after cleanup and free the slot for a new run."""
+        try:
+            self._refresh(record)
+            if record["status"] == "failed":
+                outcome = "failed"
+            record.update(
+                status=outcome,
+                phase="complete" if outcome == "completed" else outcome,
+            )
+            record["finished_at"] = now()
+            self._save(record)
+        finally:
+            self.active_run_id = None
+            self._process = None
+
+    async def stop(self, run_id: str) -> dict | None:
+        if run_id not in self._records:
+            return None
+        if run_id == self.active_run_id and self._task:
+            if (
+                self._records[run_id]["status"] == "running"
+                and not self._task.cancelling()
+            ):
+                self._task.cancel()
+            await asyncio.shield(self._task)
+        return await self.get(run_id)
+
+    async def close(self) -> None:
+        if self.active_run_id:
+            await self.stop(self.active_run_id)

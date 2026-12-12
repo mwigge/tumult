@@ -147,7 +147,7 @@ def test_engine_rejects_arbitrary_targets(tmp_path, url):
 
 
 def test_engine_storage_limit_preserves_existing_evidence(tmp_path):
-    from agent.engine import MAX_RUNS
+    from labkit.runs import MAX_RUNS
 
     engine = LabEngine(
         tmp_path, "http://127.0.0.1:1", "private-token", "/missing/tumult"

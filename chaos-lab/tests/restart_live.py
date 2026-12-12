@@ -1,6 +1,7 @@
 """Crash the lab service mid-fault, prove independent expiry, then restart it."""
 
 import json
+import os
 import subprocess
 import time
 from pathlib import Path
@@ -8,6 +9,9 @@ from pathlib import Path
 import httpx
 
 ROOT = Path(__file__).parents[1]
+# Docker Compose reads COMPOSE_PROJECT_NAME and LAB_PORT from the environment,
+# so a second copy of the lab can be tested next to a running one.
+LAB_URL = os.environ.get("LAB_URL", "http://127.0.0.1:8089")
 
 
 def compose(*arguments: str, input: str | None = None) -> str:
@@ -24,9 +28,7 @@ def compose(*arguments: str, input: str | None = None) -> str:
 
 
 def main() -> None:
-    with httpx.Client(
-        base_url="http://127.0.0.1:8089", trust_env=False, timeout=10
-    ) as client:
+    with httpx.Client(base_url=LAB_URL, trust_env=False, timeout=10) as client:
         client.get("/api/status").raise_for_status()
         saved = client.get("/api/runs").json()
         completed = {run["id"] for run in saved if run["status"] == "completed"}

@@ -6,7 +6,8 @@ import json
 import httpx
 import pytest
 
-from agent.providers import DEFAULT_MODELS, ProviderConfig, ProviderError, ask_provider
+from agent.tutor import TUTOR_PROMPT
+from labkit.tutor import DEFAULT_MODELS, ProviderConfig, ProviderError, ask_provider
 
 
 def request(config, response, *, question="Explain the latency", context=None):
@@ -21,7 +22,11 @@ def request(config, response, *, question="Explain the latency", context=None):
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
             return await ask_provider(
-                config, question, context or {"latency_ms": 400}, client=client
+                config,
+                question,
+                context or {"latency_ms": 400},
+                prompt=TUTOR_PROMPT,
+                client=client,
             )
 
     return asyncio.run(run()), seen
@@ -248,7 +253,12 @@ def test_owned_client_is_closed_and_ignores_environment_proxy(monkeypatch):
 
     monkeypatch.setattr(httpx, "AsyncClient", factory)
     result = asyncio.run(
-        ask_provider(ProviderConfig("anthropic", "model", "key"), "why", {})
+        ask_provider(
+            ProviderConfig("anthropic", "model", "key"),
+            "why",
+            {},
+            prompt=TUTOR_PROMPT,
+        )
     )
     assert result == "Hi"
     assert clients[0].is_closed
@@ -289,7 +299,7 @@ def test_provider_echoed_credential_is_redacted():
 
 
 def test_total_provider_deadline_bounds_stalled_transport(monkeypatch):
-    monkeypatch.setattr("agent.providers.REQUEST_TIMEOUT_SECONDS", 0.02, raising=False)
+    monkeypatch.setattr("labkit.tutor.REQUEST_TIMEOUT_SECONDS", 0.02, raising=False)
 
     async def stalled(_request):
         await asyncio.sleep(60)
@@ -303,6 +313,7 @@ def test_total_provider_deadline_bounds_stalled_transport(monkeypatch):
                         ProviderConfig("openai", "model", "key"),
                         "why",
                         {},
+                        prompt=TUTOR_PROMPT,
                         client=client,
                     ),
                     timeout=1,

@@ -7,9 +7,9 @@
     "node": ">=22.17"
   },
   "scripts": {
-    "format": "prettier --write web tests/ui.test.mjs",
-    "format:check": "prettier --check web tests/ui.test.mjs",
-    "lint": "eslint web/app.js tests/ui.test.mjs",
+    "format": "prettier --write web tests/ui.test.mjs ../labs/kit/labkit/web",
+    "format:check": "prettier --check web tests/ui.test.mjs ../labs/kit/labkit/web",
+    "lint": "eslint web/app.js tests/ui.test.mjs ../labs/kit/labkit/web/shell.js",
     "test": "node --test tests/ui.test.mjs"
   },
   "devDependencies": {

@@ -7,6 +7,12 @@ cd "$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
 .venv/bin/mypy agent scripts
 .venv/bin/bandit -r agent scripts targets -ll
 .venv/bin/python -m pytest --cov=agent --cov-report=term-missing --cov-fail-under=95
+# The shared lab kit in ../labs/kit: its own config, tests and coverage floor.
+.venv/bin/ruff check ../labs/kit
+.venv/bin/black --check --workers 1 ../labs/kit
+.venv/bin/mypy --config-file ../labs/kit/pyproject.toml ../labs/kit/labkit
+.venv/bin/bandit -r ../labs/kit/labkit -ll
+.venv/bin/python -m pytest ../labs/kit/tests --cov=labkit --cov-report=term-missing --cov-fail-under=95
 .venv/bin/pip-audit -r agent/requirements.txt
 npm run lint
 npm run format:check
