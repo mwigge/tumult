@@ -1,30 +1,36 @@
 #!/usr/bin/env bash
-# Live proof of the one stack of the demo and Krönika (round 3.1.1, O1).
+# Live proof of the one stack of the demo, SigNoz and Krönika (round 3.1.1,
+# O1).
 #
 # It builds the images and starts the compose project tumult-demo from
 # docker/docker-compose.demo.yml and docker/docker-compose.kronika.yml on a
 # clean state, with throwaway values in an env file of its own: never the
 # .env of the checkout. check.py then checks that:
-#   - every service with a health check is healthy, every other one runs,
-#     and the seed and the report of Krönika end with 0;
+#   - every service with a health check is healthy, SigNoz too, every other
+#     one runs, and the seed and the report of Krönika end with 0;
 #   - every published port of the project is on 127.0.0.1, and the collector
-#     publishes 18888 only, tumultd 14317 and 14318;
+#     publishes 18888 only, tumultd 14317 and 14318, SigNoz 3301;
 #   - Krönika answers on 127.0.0.1:14318, and so does its web UI;
 #   - a demo run in tumult-mcp (`tumult run`, as demo-check runs it) lands in
 #     Krönika, with the bootstrap token standing in for an empty
 #     TUMULT_MCP_DAEMON_TOKEN;
-#   - a span sent to the collector inside the network reaches tumultd;
-#   - SigNoz is not there without its profile, and the collector runs with
-#     tumultd.yaml and signoz-0.yaml and never restarted;
+#   - a span sent to the collector inside the network reaches tumultd, and
+#     SigNoz: the SigNoz UI answers, the collector runs with tumultd.yaml and
+#     signoz-1.yaml and never restarted, its exporters to SigNoz sent spans
+#     with no failure, and the ClickHouse of SigNoz holds the trace;
 #   - with a wrong TUMULT_MCP_DAEMON_TOKEN, tumultd refuses the journal of a
-#     run; with the token of a new operator user, the run lands.
+#     run; with the token of a new operator user, the run lands;
+#   - SIGNOZ=0: the stack starts again from nothing with --scale signoz=0,
+#     as `SIGNOZ=0 make demo` starts it; no SigNoz container, the collector
+#     runs with signoz-0.yaml, a trace still reaches tumultd and a run lands.
 # Then it removes the project with its volumes (down -v, every profile) and
 # checks that nothing of the project is left.
 #
 #   bash scripts/proof/one-stack/proof.sh [run-number]
 #
-# Needs docker with compose v2, and python3. The ports 5433, 8080, 2222,
-# 3100, 8088, 18888, 14317 and 14318 of 127.0.0.1 must be free, and no
+# Needs docker with compose v2, python3, and about 10 GB of memory for the
+# limits of the stack. The ports 5433, 8080, 2222, 3100, 3301, 8088, 18888,
+# 14317 and 14318 of 127.0.0.1 must be free, and no
 # container of another project may have a name of the stack (an old
 # tumult-kronika project of `make ui` has the names of Krönika: stop it
 # first). A project tumult-demo that is there already, with containers or
@@ -97,7 +103,7 @@ ready() {
             return 1
         fi
     fi
-    for port in 5433 8080 2222 3100 8088 18888 14317 14318; do
+    for port in 5433 8080 2222 3100 3301 8088 18888 14317 14318; do
         python3 - "$port" <<'PY' && continue
 import socket
 import sys
@@ -115,7 +121,7 @@ PY
 }
 
 down() {
-    "${compose[@]}" --profile signoz --profile forecast down -v --remove-orphans >/dev/null 2>&1 || true
+    "${compose[@]}" --profile forecast down -v --remove-orphans >/dev/null 2>&1 || true
 }
 
 finish() {

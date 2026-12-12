@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 """The checks of scripts/proof/one-stack/proof.sh against the running compose
-project tumult-demo: the demo and Krönika as one stack.
+project tumult-demo: the demo, SigNoz and Krönika as one stack.
 
 Prints one line per check, `ok   ` or `FAIL `, and exits 1 when a check
 fails. It reads the throwaway values of the stack from --env-file, and
-writes TUMULT_MCP_DAEMON_TOKEN there when it starts tumult-mcp again.
+writes TUMULT_MCP_DAEMON_TOKEN there when it starts tumult-mcp again. Its
+last phase starts the stack again from nothing with SIGNOZ=0.
 
     python3 scripts/proof/one-stack/check.py --env-file PATH
 """
 
 import argparse
 import json
+import os
 import re
 import secrets
 import subprocess
@@ -23,12 +25,15 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 PROJECT = "tumult-demo"
 KRONIKA = "http://127.0.0.1:14318"
+SIGNOZ_UI = "http://127.0.0.1:3301/"
+COLLECTOR_METRICS = "http://127.0.0.1:18888/metrics"
 # The services of the stack without a profile, by what each must show.
 HEALTHY = {
     "demo-postgres",
     "demo-postgres-standby",
     "demo-app",
     "demo-sshd",
+    "signoz",
     "tumult-mcp",
     "tumultd",
 }
@@ -39,11 +44,14 @@ PORTS = {
     "demo-postgres": {5433},
     "demo-app": {8080},
     "demo-sshd": {2222},
+    "signoz": {3301},
     "tumult-mcp": {3100},
     "demo-control-panel": {8088},
     "tumult-collector": {18888},
     "tumultd": {14317, 14318},
 }
+# The exporters of the collector that reach SigNoz (docker/tumult-collector).
+SIGNOZ_EXPORTERS = ("otlp/signoz", "clickhouse")
 # A demo experiment that needs no outside service: a fake adapter.
 EXPERIMENT = "/demo/experiments/demo-agentic.toon"
 VIA_DAEMON = "via daemon (http://tumultd:4318)"
@@ -74,7 +82,7 @@ class Stack:
             self.failed += 1
         return ok
 
-    def run(self, *args, stdin=None, timeout=600):
+    def run(self, *args, stdin=None, timeout=600, env=None):
         return subprocess.run(
             self.compose + list(args),
             input=stdin,
@@ -82,11 +90,16 @@ class Stack:
             text=True,
             timeout=timeout,
             check=False,
+            env={**os.environ, **(env or {})},
         )
 
     def value(self, key):
         found = re.findall(rf"^{key}=(.*)$", self.env_file.read_text(), re.M)
         return found[-1] if found else ""
+
+    def set_value(self, key, value):
+        text = self.env_file.read_text()
+        self.env_file.write_text(re.sub(rf"(?m)^{key}=.*$", f"{key}={value}", text))
 
     def services(self):
         """Each container of the project by service: its row of `ps`."""
@@ -105,13 +118,18 @@ class Stack:
         request.add_header("Authorization", f"Bearer {token}")
         if data is not None:
             request.add_header("Content-Type", "application/json")
-        try:
-            with urllib.request.urlopen(request, timeout=10) as answer:
-                return answer.status, answer.read().decode()
-        except urllib.error.HTTPError as error:
-            return error.code, error.read().decode()
-        except OSError as error:
-            return 0, str(error)
+        return fetch(request)
+
+
+def fetch(request):
+    """The status and the body of a request, 0 when nothing answered."""
+    try:
+        with urllib.request.urlopen(request, timeout=10) as answer:
+            return answer.status, answer.read().decode(errors="replace")
+    except urllib.error.HTTPError as error:
+        return error.code, error.read().decode(errors="replace")
+    except OSError as error:
+        return 0, str(error)
 
 
 def state_of(row):
@@ -121,7 +139,7 @@ def state_of(row):
     return row.get("Health") or row["State"]
 
 
-def settled(rows):
+def settled(rows, without=()):
     """The services that are not yet as they must be, with their state."""
     wanted = {name: "healthy" for name in HEALTHY}
     wanted.update({name: "running" for name in RUNNING})
@@ -129,21 +147,21 @@ def settled(rows):
     return {
         name: state_of(rows[name]) if name in rows else "missing"
         for name, want in wanted.items()
-        if name not in rows or state_of(rows[name]) != want
+        if name not in without and (name not in rows or state_of(rows[name]) != want)
     }
 
 
-def check_services(stack, wait):
+def check_services(stack, wait, without=(), label=""):
     deadline = time.monotonic() + wait
-    pending = settled(stack.services())
+    pending = settled(stack.services(), without)
     while pending and time.monotonic() < deadline:
         if any(state.startswith("exited") for state in pending.values()):
             break
         time.sleep(5)
-        pending = settled(stack.services())
+        pending = settled(stack.services(), without)
     stack.line(
         not pending,
-        "every service is healthy, running or done with 0"
+        f"{label}every service is healthy, running or done with 0"
         + (f"; not yet: {pending}" if pending else ""),
     )
 
@@ -220,11 +238,7 @@ def check_run_lands(stack, name, how):
 
 def restart_mcp(stack, token, wait=180):
     """Write the token of tumult-mcp to the env file and start it again."""
-    text = stack.env_file.read_text()
-    text = re.sub(
-        r"(?m)^TUMULT_MCP_DAEMON_TOKEN=.*$", f"TUMULT_MCP_DAEMON_TOKEN={token}", text
-    )
-    stack.env_file.write_text(text)
+    stack.set_value("TUMULT_MCP_DAEMON_TOKEN", token)
     stack.run("up", "-d", "--no-deps", "tumult-mcp")
     deadline = time.monotonic() + wait
     while time.monotonic() < deadline:
@@ -306,34 +320,63 @@ def span(trace_id):
     }
 
 
-def check_the_collector_forwards_a_trace(stack, wait=90):
+def in_mcp(stack, *argv, stdin=None):
+    """Run a command in tumult-mcp, inside the network of the stack."""
+    return stack.run("exec", "-T", "tumult-mcp", *argv, stdin=stdin)
+
+
+def send_trace(stack, wait=60):
+    """Send one span to the collector over OTLP/HTTP from inside the network;
+    the id of its trace, or None when the collector never took it."""
     trace_id = secrets.token_hex(16)
-    sent = stack.run(
-        "exec",
-        "-T",
-        "tumult-mcp",
-        "curl",
-        "-sf",
-        "-m",
-        "10",
-        "-X",
-        "POST",
-        "http://tumult-collector:4318/v1/traces",
-        "-H",
-        "content-type: application/json",
-        "--data-binary",
-        "@-",
-        stdin=json.dumps(span(trace_id)),
-    )
-    stack.line(sent.returncode == 0, "the collector takes a span over OTLP/HTTP")
+    body = json.dumps(span(trace_id))
+    deadline = time.monotonic() + wait
+    while True:
+        sent = in_mcp(
+            stack,
+            "curl",
+            "-sf",
+            "-m",
+            "10",
+            "-X",
+            "POST",
+            "http://tumult-collector:4318/v1/traces",
+            "-H",
+            "content-type: application/json",
+            "--data-binary",
+            "@-",
+            stdin=body,
+        )
+        if sent.returncode == 0:
+            return trace_id
+        if time.monotonic() >= deadline:
+            return None
+        time.sleep(3)
+
+
+def trace_in_tumultd(stack, trace_id, wait=90):
     deadline = time.monotonic() + wait
     while True:
         status, body = stack.api(f"/api/traces/{trace_id}")
-        found = status == 200 and "one-stack-proof-span" in body
-        if found or time.monotonic() >= deadline:
-            break
+        if status == 200 and "one-stack-proof-span" in body:
+            return True
+        if time.monotonic() >= deadline:
+            return False
         time.sleep(3)
-    stack.line(found, f"tumultd holds the trace {trace_id} the collector forwarded")
+
+
+def check_the_collector_forwards_a_trace(stack, label=""):
+    trace_id = send_trace(stack)
+    stack.line(
+        trace_id is not None, f"{label}the collector takes a span over OTLP/HTTP"
+    )
+    if trace_id is None:
+        return None
+    found = trace_in_tumultd(stack, trace_id)
+    stack.line(
+        found, f"{label}tumultd holds the trace {trace_id} the collector forwarded"
+    )
+    return trace_id
 
 
 def inspect(field, container):
@@ -347,28 +390,115 @@ def inspect(field, container):
     return ran.stdout.strip() if ran.returncode == 0 else None
 
 
-def check_signoz_is_absent(stack):
-    rows = stack.services()
-    stack.line("signoz" not in rows, "no SigNoz container in the project")
-    stack.line(inspect("{{.Name}}", "demo-signoz") is None, "no container demo-signoz")
-    plain = stack.run("config", "--services").stdout.split()
-    profiled = stack.run("--profile", "signoz", "config", "--services").stdout.split()
+def check_the_collector(stack, signoz_file, label=""):
+    args = json.loads(inspect("{{json .Args}}", "demo-collector") or "[]")
+    files = [
+        f"--config=/etc/otelcol-contrib/{name}"
+        for name in ("tumultd.yaml", signoz_file)
+    ]
     stack.line(
-        "signoz" not in plain and "signoz" in profiled,
-        "compose names SigNoz only with the profile signoz",
-    )
-    args = inspect("{{json .Args}}", "demo-collector") or "[]"
-    stack.line(
-        "--config=/etc/otelcol-contrib/signoz-0.yaml" in json.loads(args)
-        and "--config=/etc/otelcol-contrib/tumultd.yaml" in json.loads(args),
-        "the collector runs with tumultd.yaml and signoz-0.yaml",
+        all(item in args for item in files),
+        f"{label}the collector runs with tumultd.yaml and {signoz_file}",
     )
     restarts = inspect("{{.RestartCount}}", "demo-collector")
     running = inspect("{{.State.Status}}", "demo-collector")
     stack.line(
         restarts == "0" and running == "running",
-        f"the collector runs and never restarted (restarts {restarts})",
+        f"{label}the collector runs and never restarted (restarts {restarts})",
     )
+
+
+def exporter_spans():
+    """The spans each exporter of the collector sent and failed to send, from
+    its self-telemetry: {(kind, exporter): count}."""
+    status, text = fetch(urllib.request.Request(COLLECTOR_METRICS))
+    counts = {}
+    if status != 200:
+        return counts
+    pattern = re.compile(
+        r"^otelcol_exporter_(sent|send_failed)_spans(?:_total)?\{([^}]*)\} (\S+)$"
+    )
+    for line in text.splitlines():
+        found = pattern.match(line)
+        exporter = found and re.search(r'exporter="([^"]+)"', found[2])
+        if not exporter:
+            continue
+        key = (found[1], exporter[1])
+        counts[key] = counts.get(key, 0) + float(found[3])
+    return counts
+
+
+def in_signoz_store(stack, trace_id, wait=120):
+    """Whether the ClickHouse of SigNoz holds the trace: the table the
+    clickhouse exporter of config.yaml writes."""
+    query = (
+        f"SELECT count() FROM signoz_traces.otel_traces WHERE TraceId = '{trace_id}'"
+    )
+    deadline = time.monotonic() + wait
+    while True:
+        asked = in_mcp(
+            stack,
+            "curl",
+            "-sf",
+            "-m",
+            "10",
+            "http://signoz:8123/",
+            "--data-binary",
+            "@-",
+            stdin=query,
+        )
+        if asked.returncode == 0 and asked.stdout.strip() not in ("", "0"):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(5)
+
+
+def check_signoz_takes_the_trace(stack, trace_id):
+    status, _ = fetch(urllib.request.Request(SIGNOZ_UI))
+    stack.line(status == 200, f"the SigNoz UI answers on {SIGNOZ_UI} (HTTP {status})")
+    check_the_collector(stack, "signoz-1.yaml")
+    counts = exporter_spans()
+    for exporter in SIGNOZ_EXPORTERS:
+        sent = counts.get(("sent", exporter), 0)
+        failed = counts.get(("send_failed", exporter), 0)
+        stack.line(
+            sent > 0 and failed == 0,
+            f"the collector sent {sent:.0f} spans to SigNoz through {exporter}, "
+            f"{failed:.0f} failed",
+        )
+    if trace_id is None:
+        stack.line(False, "SigNoz holds the trace: no trace was sent")
+        return
+    stack.line(
+        in_signoz_store(stack, trace_id),
+        f"the store of SigNoz holds the trace {trace_id}",
+    )
+
+
+def check_without_signoz(stack, wait):
+    """SIGNOZ=0: the stack again from nothing, as `SIGNOZ=0 make demo` starts
+    it, without SigNoz. The token of the last phase was in the store that
+    goes, so the bootstrap token stands in again."""
+    label = "SIGNOZ=0: "
+    stack.set_value("TUMULT_MCP_DAEMON_TOKEN", "")
+    stack.run("--profile", "forecast", "down", "-v", "--remove-orphans")
+    up = stack.run("up", "-d", "--scale", "signoz=0", env={"SIGNOZ": "0"}, timeout=1800)
+    tail = (up.stdout + up.stderr).strip().splitlines()[-3:]
+    stack.line(
+        up.returncode == 0,
+        f"{label}the stack starts from nothing with --scale signoz=0"
+        + ("" if up.returncode == 0 else f": {tail}"),
+    )
+    check_services(stack, wait, without={"signoz"}, label=label)
+    rows = stack.services()
+    stack.line(
+        "signoz" not in rows and inspect("{{.Name}}", "demo-signoz") is None,
+        f"{label}no SigNoz container",
+    )
+    check_the_collector(stack, "signoz-0.yaml", label)
+    check_the_collector_forwards_a_trace(stack, label)
+    check_run_lands(stack, "without-signoz", "SIGNOZ=0, the bootstrap token")
 
 
 def main():
@@ -381,10 +511,11 @@ def main():
     check_ports(stack)
     check_kronika(stack)
     check_run_lands(stack, "bootstrap", "the bootstrap token stands in")
-    check_the_collector_forwards_a_trace(stack)
-    check_signoz_is_absent(stack)
+    trace_id = check_the_collector_forwards_a_trace(stack)
+    check_signoz_takes_the_trace(stack, trace_id)
     check_a_wrong_token_is_refused(stack)
     check_the_operator_token(stack)
+    check_without_signoz(stack, args.wait)
     if stack.failed:
         print(f"FAIL {stack.failed} check(s) failed")
         return 1
