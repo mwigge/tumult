@@ -807,7 +807,9 @@ def run_demo_up(env_text=None, args=(), env=None, env_mode=None, stale_tmp=False
 
 
 def env_value(text, key):
-    return re.findall(rf"^{key}=(.*)$", text, re.M)[-1]
+    """The last value of `key` in the text of an .env, or None."""
+    found = re.findall(rf"^{key}=(.*)$", text, re.M)
+    return found[-1] if found else None
 
 
 GIB = 1 << 30
