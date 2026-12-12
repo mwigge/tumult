@@ -599,9 +599,10 @@ Below are its **Achievements**, earned or still to earn, and the
 **Campaign history** with the score, medal, change and achievements of each
 campaign. The score is the one of `tumult gameday run`, computed by the
 daemon from the runs of the campaign. A campaign that was aborted, or that
-ran fewer steps than its plan, shows **no medal** and why, such as
-`stopped after 1 of 3 steps`. Its passed steps earn no pass points. The
-rules are in
+ran fewer steps than its plan, scores the share of its plan that ran: two
+of three steps at a full score give `0.67`, bronze. It shows where it
+stopped beside its score and medal, such as `stopped after 2 of 3 steps`,
+and its teams get the same share of their pass points. The rules are in
 [the GameDay score](../guides/cli-reference.md#tumult-gameday).
 
 - **API:** `GET /api/gamedays`, `GET /api/gamedays/{id}`,
