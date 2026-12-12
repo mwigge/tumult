@@ -26,15 +26,34 @@ use super::{check_experiment, print_dry_run, read_experiment};
 #[error("experiment finished with status: {0:?}")]
 pub struct NotCompleted(pub ExperimentStatus);
 
-/// The error of a run that was meant to be stored and was not. Its journal
-/// was written all the same.
+/// The error of a run, or of a game day, that was meant to be stored and
+/// was not. Its journal was written all the same.
 #[derive(Debug, thiserror::Error)]
-#[error("the run was not stored: {reason}. Its journal is at {}", .journal.display())]
+#[error("the {what} was not stored: {reason}. Its journal is at {}", .journal.display())]
 pub struct NotStored {
-    /// Why no store took the run, with the causes.
+    /// What was not stored: `run` or `GameDay`.
+    what: &'static str,
+    /// Why no store took it, with the causes.
     reason: String,
-    /// Where the journal of the run is.
+    /// Where its journal is.
     journal: PathBuf,
+}
+
+/// Say on stderr that the `what` of the journal at `journal_path` was not
+/// stored, for `error`, and log it; the error to return.
+pub(super) fn not_stored(
+    what: &'static str,
+    error: &anyhow::Error,
+    journal_path: &Path,
+) -> NotStored {
+    events::auto_ingest_failed(error);
+    let not_stored = NotStored {
+        what,
+        reason: err(error).to_string(),
+        journal: journal_path.to_path_buf(),
+    };
+    crate::errln!("{not_stored}");
+    not_stored
 }
 
 /// What `tumult run` of `experiment_path` can do about a journal that is
@@ -409,20 +428,14 @@ pub(super) async fn store_the_run(
         }
         Err(error) => error,
     };
-    events::auto_ingest_failed(&error);
-    let not_stored = NotStored {
-        reason: err(&error).to_string(),
-        journal: journal_path.to_path_buf(),
-    };
-    crate::errln!("{not_stored}");
-    Some(not_stored)
+    Some(not_stored("run", &error, journal_path))
 }
 
 /// Env var pointing the CLI at a running tumultd: when set, auto-ingest
 /// POSTs the journal to the daemon's `/api/import/journal` so the write
 /// rides the daemon's single-writer channel instead of racing its
 /// `DuckDB` lock.
-const DAEMON_URL_ENV: &str = "TUMULT_DAEMON_URL";
+pub(super) const DAEMON_URL_ENV: &str = "TUMULT_DAEMON_URL";
 
 /// Env var with the daemon API token (`kro_...`): when set, the journal
 /// POST sends `Authorization: Bearer <token>`. Unset means no header
@@ -462,7 +475,7 @@ fn refuse_a_lake_in_use() -> Result<()> {
 }
 
 /// Why a daemon import attempt did not succeed.
-enum DaemonPostError {
+pub(super) enum DaemonPostError {
     /// No HTTP response at all (connect refused, timeout): the journal
     /// never reached the daemon, so a direct store write cannot double-write.
     Unreachable(String),
@@ -550,13 +563,27 @@ async fn post_journal_to_daemon(
     journal: &Journal,
     experiment: &Experiment,
 ) -> std::result::Result<bool, DaemonPostError> {
+    let payload = serde_json::json!({"journal": journal, "experiment": experiment});
+    let body = post_to_daemon(base, "/api/import/journal", &payload).await?;
+    Ok(body
+        .get("ingested")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false))
+}
+
+/// POST `payload` to `{base}{path}`, with the token of
+/// `TUMULT_DAEMON_TOKEN`; the JSON body of the answer of a daemon that took
+/// it.
+pub(super) async fn post_to_daemon(
+    base: &str,
+    path: &str,
+    payload: &serde_json::Value,
+) -> std::result::Result<serde_json::Value, DaemonPostError> {
     // A CA file that cannot be used stops the request before it is sent.
     let client = super::daemon_client::client(std::time::Duration::from_secs(3))
         .map_err(|e| DaemonPostError::NotSent(format!("{e:#}")))?;
-    let url = format!("{}/api/import/journal", base.trim_end_matches('/'));
-    let mut request = client
-        .post(&url)
-        .json(&serde_json::json!({"journal": journal, "experiment": experiment}));
+    let url = format!("{}{path}", base.trim_end_matches('/'));
+    let mut request = client.post(&url).json(payload);
     if let Ok(token) = std::env::var(DAEMON_TOKEN_ENV) {
         if !token.is_empty() {
             request = request.bearer_auth(token);
@@ -575,10 +602,7 @@ async fn post_journal_to_daemon(
             .unwrap_or("unknown error");
         return Err(DaemonPostError::Rejected(format!("HTTP {status}: {msg}")));
     }
-    Ok(body
-        .get("ingested")
-        .and_then(serde_json::Value::as_bool)
-        .unwrap_or(false))
+    Ok(body)
 }
 
 /// The transport failure behind a request that got no answer, with its

@@ -153,6 +153,8 @@ pub async fn cmd_gameday_run(
     let slos = super::run::read_slo_files(slo_files)?;
     let mut experiments = Vec::with_capacity(gameday.experiments.len());
     let mut wirings = Vec::with_capacity(gameday.experiments.len());
+    // The files of the day as they read, which the GameDays page keeps.
+    let mut steps = Vec::with_capacity(gameday.experiments.len());
     for gd_exp in &gameday.experiments {
         let exp_path = if gd_exp.path.is_absolute() {
             gd_exp.path.clone()
@@ -163,6 +165,11 @@ pub async fn cmd_gameday_run(
             .with_context(|| format!("failed to read experiment: {}", exp_path.display()))?;
         let experiment = parse_experiment(&exp_content)
             .with_context(|| format!("failed to parse: {}", exp_path.display()))?;
+        steps.push(tumult_lake::ImportStep {
+            path: gd_exp.path.to_string_lossy().into_owned(),
+            title: experiment.title.clone(),
+            toon: exp_content,
+        });
         // Every check of `tumult run`, before any experiment of the day runs.
         super::check_experiment(&experiment, &no_vars)
             .with_context(|| format!("invalid experiment: {}", exp_path.display()))?;
@@ -311,11 +318,22 @@ pub async fn cmd_gameday_run(
         .map_err(|error| super::run::existing_journal_error(error, GAMEDAY_WAYS_OUT))?;
     crate::outln!("\nJournal: {}", journal_path.display());
 
-    // Each run of the day is stored as `tumult run` stores its run. A run
-    // that was meant to be stored and was not fails the day once its score
-    // is checked.
+    // Each run of the day is stored as `tumult run` stores its run, then the
+    // day itself, so that the GameDays page shows it. A run or a day that
+    // was meant to be stored and was not fails the day once its score is
+    // checked.
     let not_stored = if auto_ingest {
-        store_the_runs(&journal, &experiments, &journal_path).await
+        let day = tumult_lake::GameDayImport {
+            gameday: &gameday,
+            toon: &content,
+            steps: &steps,
+            campaign: &tumult_lake::CampaignRecord::of(&journal),
+            actor: None,
+        };
+        match store_the_runs(&journal, &experiments, &journal_path).await {
+            Some(not_stored) => Some(not_stored),
+            None => store_the_day(&day, &journal_path).await,
+        }
     } else {
         None
     };
@@ -364,6 +382,91 @@ async fn store_the_runs(
         first = first.or(not_stored);
     }
     first
+}
+
+/// Where `tumult gameday run` sends a game day to a daemon.
+const IMPORT_GAMEDAY: &str = "/api/import/gameday";
+
+/// Stores the game day `day` after its runs, where they went, and says so:
+/// Krönika then lists it with its score, as a campaign. With `ClickHouse`
+/// its runs are not in the lake, and the day is not stored. A day that was
+/// not stored is said on stderr, and returned.
+async fn store_the_day(
+    day: &tumult_lake::GameDayImport<'_>,
+    journal_path: &std::path::Path,
+) -> Option<super::NotStored> {
+    if tumult_clickhouse::ClickHouseConfig::is_configured() {
+        return None;
+    }
+    match import_the_day(day).await {
+        Ok((true, via)) => {
+            crate::outln!(
+                "GameDay stored in persistent analytics store{}",
+                via.map_or_else(String::new, |url| format!(
+                    " via daemon ({})",
+                    tumult_otel::logging::sanitize_url(&url)
+                ))
+            );
+            None
+        }
+        Ok((false, _)) => {
+            crate::outln!("GameDay already in analytics store (duplicate)");
+            None
+        }
+        Err(error) => Some(super::run::not_stored("GameDay", &error, journal_path)),
+    }
+}
+
+/// Sends the game day `day` to the daemon that `TUMULT_DAEMON_URL` names,
+/// or writes it into the lake when none is named or none answers, as the
+/// runs of the day went. Whether it was new, and the URL of the daemon that
+/// took it.
+async fn import_the_day(day: &tumult_lake::GameDayImport<'_>) -> Result<(bool, Option<String>)> {
+    use super::run::DaemonPostError;
+    use tumult_otel::logging::sanitize_url;
+
+    let Ok(base) = std::env::var(super::run::DAEMON_URL_ENV) else {
+        return import_into_the_lake(day).map(|imported| (imported, None));
+    };
+    let experiments: serde_json::Map<String, serde_json::Value> = day
+        .steps
+        .iter()
+        .map(|step| (step.path.clone(), step.toon.clone().into()))
+        .collect();
+    let payload = serde_json::json!({
+        "toon": day.toon,
+        "experiments": experiments,
+        "campaign": day.campaign,
+    });
+    match super::run::post_to_daemon(&base, IMPORT_GAMEDAY, &payload).await {
+        Ok(answer) => Ok((answer["imported"].as_bool().unwrap_or(false), Some(base))),
+        Err(DaemonPostError::Unreachable(reason)) => {
+            super::events::daemon_unreachable(&base, &reason);
+            let imported = import_into_the_lake(day).with_context(|| {
+                format!(
+                    "no daemon answered at {}, and the store did not take the GameDay",
+                    sanitize_url(&base)
+                )
+            })?;
+            Ok((imported, None))
+        }
+        Err(DaemonPostError::Rejected(reason)) => bail!("daemon rejected GameDay import: {reason}"),
+        Err(DaemonPostError::NotSent(reason)) => bail!(
+            "the GameDay was not sent to the daemon at {}: {reason}",
+            sanitize_url(&base)
+        ),
+    }
+}
+
+/// Writes the game day `day` into the lake file itself; whether it was new
+/// there.
+fn import_into_the_lake(day: &tumult_lake::GameDayImport<'_>) -> Result<bool> {
+    let db_path = tumult_lake::AnalyticsStore::default_path()
+        .context("failed to resolve analytics store path")?;
+    let writer = tumult_lake::Store::open(&db_path)
+        .and_then(|store| store.writer())
+        .with_context(|| format!("failed to open analytics store: {}", db_path.display()))?;
+    Ok(writer.import_gameday(day)?.imported)
 }
 
 /// The journal of a `GameDay`: `path` itself when it names a journal
