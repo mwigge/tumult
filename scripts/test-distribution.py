@@ -1243,7 +1243,7 @@ class DemoLauncherTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         for key in ("LAB_LEARNER_PASSWORD", "LAB_REVIEWER_PASSWORD"):
             with self.subTest(key=key):
-                self.assertRegex(env_value(env, key), r"^[0-9a-f]{32}$")
+                self.assertRegex(env_value(env, key) or "none", r"^[0-9a-f]{32}$")
         mine = SET_ENV + "LAB_LEARNER_PASSWORD=my-learner-password\n"
         result, env, _ = run_demo_up(mine)
         self.assertEqual(result.returncode, 0, result.stderr)
