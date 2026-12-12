@@ -16,12 +16,46 @@ const assets = {
   "kit/shell.js": { path: resolve(kit, "shell.js"), type: "text/javascript" },
   "kit/shell.css": { path: resolve(kit, "shell.css"), type: "text/css" },
 };
+// The home page of the labs shell, which lists the labs and links to each.
+const shellAssets = {
+  "": { path: resolve(kit, "home.html"), type: "text/html" },
+  "kit/home.js": { path: resolve(kit, "home.js"), type: "text/javascript" },
+  "kit/shell.js": assets["kit/shell.js"],
+  "kit/shell.css": assets["kit/shell.css"],
+};
+const shellLabs = {
+  labs: [
+    {
+      path: "chaos/",
+      title: "Chaos lab",
+      summary: "Turn on one fault and watch what changes.",
+    },
+  ],
+  running: null,
+};
 const playwright = process.env.PLAYWRIGHT_MODULE || "@playwright/test";
 const { chromium } = await import(
   playwright.startsWith("/") ? pathToFileURL(playwright) : playwright
 );
 
-test("learner can safely run a lab, review evidence, and configure a read-only tutor", async () => {
+async function send(res, asset) {
+  if (!asset) {
+    res.writeHead(404).end();
+    return;
+  }
+  res.setHeader("Content-Type", asset.type);
+  res.end(await readFile(asset.path));
+}
+
+test("learner can safely run a lab, review evidence, and configure a read-only tutor", () =>
+  learnerRunsALab("/"));
+
+test("learner opens the chaos lab from the labs shell and runs it under its path", () =>
+  learnerRunsALab("/chaos/"));
+
+// The lab answers under `base`: `/` alone, or `/chaos/` in the labs shell,
+// which then serves its home page at `/`.
+async function learnerRunsALab(base) {
   const calls = [];
   let history = [];
   const run = {
@@ -65,9 +99,19 @@ test("learner can safely run a lab, review evidence, and configure a read-only t
         ? JSON.parse(Buffer.concat(chunks))
         : undefined;
       calls.push({ url: req.url, method: req.method, body });
+      if (!req.url.startsWith(base)) {
+        if (req.url === "/api/labs") {
+          res.setHeader("Content-Type", "application/json");
+          res.end(JSON.stringify(shellLabs));
+          return;
+        }
+        await send(res, shellAssets[req.url.slice(1)]);
+        return;
+      }
+      const url = "/" + req.url.slice(base.length);
       let value;
-      if (req.url === "/api/status") value = status;
-      else if (req.url === "/api/scenarios")
+      if (url === "/api/status") value = status;
+      else if (url === "/api/scenarios")
         value = [
           {
             id: "latency",
@@ -81,10 +125,9 @@ test("learner can safely run a lab, review evidence, and configure a read-only t
             threshold_ms: 200,
           },
         ];
-      else if (req.url === "/api/runs" && req.method === "GET") value = history;
-      else if (req.url === "/api/runs" || req.url === "/api/runs/run-1")
-        value = run;
-      else if (req.url === "/api/runs/run-1/stop") {
+      else if (url === "/api/runs" && req.method === "GET") value = history;
+      else if (url === "/api/runs" || url === "/api/runs/run-1") value = run;
+      else if (url === "/api/runs/run-1/stop") {
         run.status = "stopped";
         run.phase = "complete";
         run.journal_available = true;
@@ -119,13 +162,13 @@ test("learner can safely run a lab, review evidence, and configure a read-only t
           },
         ];
         value = run;
-      } else if (req.url === "/api/settings")
+      } else if (url === "/api/settings")
         value = {
           configured: req.method !== "DELETE",
           provider: body?.provider || "openai",
           model: body?.model || "test-model",
         };
-      else if (req.url === "/api/ask")
+      else if (url === "/api/ask")
         value = {
           answer:
             '<img src=x onerror="window.pwned=true">\nLatency increased; inspect recovery.',
@@ -133,14 +176,7 @@ test("learner can safely run a lab, review evidence, and configure a read-only t
           model: "test-model",
         };
       else {
-        const filename = req.url === "/" ? "index.html" : req.url.slice(1);
-        const asset = assets[filename];
-        if (!asset) {
-          res.writeHead(404).end();
-          return;
-        }
-        res.setHeader("Content-Type", asset.type);
-        res.end(await readFile(asset.path));
+        await send(res, assets[url === "/" ? "index.html" : url.slice(1)]);
         return;
       }
       res.setHeader("Content-Type", "application/json");
@@ -161,7 +197,15 @@ test("learner can safely run a lab, review evidence, and configure a read-only t
     const page = await browser.newPage();
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    await page.goto(`http://127.0.0.1:${server.address().port}`);
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    await page.goto(origin);
+    if (base !== "/") {
+      await page
+        .getByRole("heading", { name: "Pick a lab to start." })
+        .waitFor();
+      await page.getByRole("link", { name: /Chaos lab/ }).click();
+      await page.waitForURL(`${origin}${base}`);
+    }
     await page.getByRole("button", { name: /Slow dependency/ }).click();
     assert.equal(
       await page
@@ -177,7 +221,8 @@ test("learner can safely run a lab, review evidence, and configure a read-only t
       .getByRole("button", { name: "Stop experiment", exact: true })
       .waitFor();
     assert.deepEqual(
-      calls.find((c) => c.method === "POST" && c.url === "/api/runs").body,
+      calls.find((c) => c.method === "POST" && c.url === `${base}api/runs`)
+        .body,
       { scenario_id: "latency", armed: true },
     );
     assert.equal(await page.locator("#checks-panel").isHidden(), true);
@@ -185,11 +230,12 @@ test("learner can safely run a lab, review evidence, and configure a read-only t
       .getByRole("button", { name: "Stop experiment", exact: true })
       .click();
     await page.getByRole("link", { name: "Export evidence" }).waitFor();
+    // The download is the API of this lab, under the path of the lab.
     assert.equal(
       await page
         .getByRole("link", { name: "Export evidence" })
-        .getAttribute("href"),
-      "/api/runs/run-1/export",
+        .evaluate((link) => link.href),
+      `${origin}${base}api/runs/run-1/export`,
     );
     const checks = page
       .getByRole("list", { name: "Journal checks" })
@@ -279,9 +325,10 @@ test("learner can safely run a lab, review evidence, and configure a read-only t
       .getByRole("link", { name: "Back to the lab", exact: true })
       .click();
     await page.getByRole("heading", { name: "The experiment bench" }).waitFor();
+    assert.equal(page.url(), `${origin}${base}`);
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();
     await new Promise((resolve) => server.close(resolve));
   }
-});
+}

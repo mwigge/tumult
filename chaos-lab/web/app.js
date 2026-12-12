@@ -7,7 +7,7 @@ import {
   node,
   notice,
   readable,
-} from "/kit/shell.js";
+} from "./kit/shell.js";
 
 const state = {
   scenarios: [],
@@ -236,11 +236,11 @@ function renderRun(run) {
   $("run-stop").disabled = false;
   $("run-stop").textContent = "Stop experiment";
   $("export-run").hidden = active;
-  $("export-run").href = `/api/runs/${encodeURIComponent(run.id)}/export`;
+  $("export-run").href = `api/runs/${encodeURIComponent(run.id)}/export`;
   $("export-journal").hidden = !run.journal_available;
-  $("export-journal").href = `/api/runs/${encodeURIComponent(run.id)}/journal`;
+  $("export-journal").href = `api/runs/${encodeURIComponent(run.id)}/journal`;
   $("export-experiment").href =
-    `/api/runs/${encodeURIComponent(run.id)}/experiment`;
+    `api/runs/${encodeURIComponent(run.id)}/experiment`;
   $("export-experiment").hidden = !run.journal_available;
   $("run-events").replaceChildren(
     ...(run.events || []).map((event) => {

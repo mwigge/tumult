@@ -1,5 +1,6 @@
 """The chaos lab is built on the shared lab kit, not on a copy of it."""
 
+import re
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -50,13 +51,23 @@ def test_the_lab_serves_the_shared_shell(client, name):
 @pytest.mark.parametrize("page", ["index.html", "guide.html"])
 def test_both_pages_use_the_shared_stylesheet(client, page):
     html = client.get(f"/{page}").text
-    assert '<link rel="stylesheet" href="/kit/shell.css" />' in html
+    assert '<link rel="stylesheet" href="kit/shell.css" />' in html
     assert not (ROOT / "web" / "styles.css").exists()
+
+
+@pytest.mark.parametrize("page", ["index.html", "guide.html", "app.js"])
+def test_the_lab_names_no_absolute_address_so_it_works_under_a_path(page):
+    """The labs shell serves this lab at /chaos/, and the standalone lab at /."""
+    absolute = re.compile(
+        r"""["'`]/(?:api|kit)\b|(?:href|src)=["']/(?!/)|from\s+["']/"""
+    )
+    for number, line in enumerate((ROOT / "web" / page).read_text().splitlines(), 1):
+        assert not absolute.search(line), f"{page}:{number}: {line}"
 
 
 def test_the_page_script_imports_the_shell_instead_of_a_copy():
     script = (ROOT / "web" / "app.js").read_text()
-    assert 'from "/kit/shell.js";' in script
+    assert 'from "./kit/shell.js";' in script
     for copied in ("async function api(", "function openSettings(", "fetch("):
         assert copied not in script
 

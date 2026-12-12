@@ -21,11 +21,16 @@ from agent.lab_activity import (
 )
 from labkit.journal import check_results, journal_facts
 from labkit.manifest import Lesson, Manifest, Phase, load_manifest
-from labkit.runs import RunLifecycle, atomic_json
+from labkit.runs import RunLifecycle, RunSlot, atomic_json
 
 LOGGER = logging.getLogger(__name__)
 LESSONS = Path(__file__).with_name("lessons.json")
 STAGES = ("baseline", "during", "recovery")
+# The teaching API of the standalone lab (`target`), of the demo stack
+# (`chaos-target`), and a loopback test server.
+TARGET_HOSTS = frozenset(
+    {"target", "chaos-target", "api", "localhost", "127.0.0.1", "::1"}
+)
 HYPOTHESIS = "All responses succeed and measured p95 stays at or below 200 ms."
 TARGET = "Isolated teaching API; dependencies are simulated"
 
@@ -49,12 +54,17 @@ class LabEngine(RunLifecycle):
     """Execute a fixed catalogue with Tumult and retain measured, private evidence."""
 
     def __init__(
-        self, data_dir: Path, target_url: str, control_token: str, tumult_bin: str
+        self,
+        data_dir: Path,
+        target_url: str,
+        control_token: str,
+        tumult_bin: str,
+        slot: RunSlot | None = None,
     ) -> None:
         parsed = urlsplit(target_url)
         if (
             parsed.scheme != "http"
-            or parsed.hostname not in {"target", "api", "localhost", "127.0.0.1", "::1"}
+            or parsed.hostname not in TARGET_HOSTS
             or parsed.username
             or parsed.password
             or parsed.path not in {"", "/"}
@@ -65,7 +75,7 @@ class LabEngine(RunLifecycle):
                 "Target must be the isolated lab API or a loopback test server"
             )
         self.manifest = load_manifest(LESSONS, Manifest[ChaosLesson])
-        super().__init__(data_dir, tumult_bin)
+        super().__init__(data_dir, tumult_bin, slot=slot, name="chaos lab")
         self.target_url = target_url.rstrip("/")
         self.control_token = control_token
 

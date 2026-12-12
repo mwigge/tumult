@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from agent.tutor import TUTOR_PROMPT
 from labkit.access import install_local_boundary
 from labkit.run_api import add_run_routes, find_run
-from labkit.runs import control_token
+from labkit.runs import RunSlot, control_token
 from labkit.sessions import SessionStore
 from labkit.shell import mount_shell
 from labkit.tutor import add_tutor_routes
@@ -18,8 +18,14 @@ from labkit.tutor import add_tutor_routes
 COOKIE = "chaos_lab_session"
 
 
-def create_app(*, engine: Any = None, web_dir: Path | None = None) -> FastAPI:
-    """Create an isolated app instance for the desktop lab or contract tests."""
+def create_app(
+    *, engine: Any = None, web_dir: Path | None = None, slot: RunSlot | None = None
+) -> FastAPI:
+    """Create an isolated app instance for the desktop lab or contract tests.
+
+    The labs shell passes its `slot`, so the lab runs one experiment at a
+    time with the other labs of the shell.
+    """
     sessions = SessionStore(COOKIE)
 
     @asynccontextmanager
@@ -32,6 +38,7 @@ def create_app(*, engine: Any = None, web_dir: Path | None = None) -> FastAPI:
                 target_url=os.environ.get("LAB_TARGET_URL", "http://target:5000"),
                 control_token=control_token(),
                 tumult_bin=os.environ.get("TUMULT_BIN", "tumult"),
+                slot=slot,
             )
         else:
             app.state.engine = engine

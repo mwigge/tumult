@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from agent.engine import LabEngine
+from labkit.runs import LabBusy, RunSlot
 
 # A journal the chaos lab wrote with Tumult 2.22.0 for the latency lesson.
 JOURNAL = (Path(__file__).with_name("journals") / "latency.journal.toon").read_text()
@@ -158,6 +159,27 @@ def test_real_tumult_execution_and_early_cancellation(tmp_path, scenario_id):
 def test_engine_rejects_arbitrary_targets(tmp_path, url):
     with pytest.raises(ValueError):
         LabEngine(tmp_path, url, "private-token", "/missing/tumult")
+
+
+def test_engine_accepts_the_teaching_target_of_the_demo_stack(tmp_path):
+    # In the one stack the target has a name of its own on the stack network.
+    engine = LabEngine(
+        tmp_path, "http://chaos-target:5000/", "private-token", "/missing/tumult"
+    )
+    assert engine.target_url == "http://chaos-target:5000"
+
+
+def test_the_chaos_lab_runs_in_the_slot_it_is_given(tmp_path):
+    slot = RunSlot()
+    engine = LabEngine(
+        tmp_path, "http://127.0.0.1:1", "private-token", "/missing/tumult", slot=slot
+    )
+    slot.take("DR lab")
+    with pytest.raises(LabBusy, match="The DR lab is running an experiment"):
+        asyncio.run(engine.start("latency"))
+    assert not list(tmp_path.iterdir())
+    # Other labs of the shell name it so while it runs.
+    assert engine.name == "chaos lab"
 
 
 def test_engine_storage_limit_preserves_existing_evidence(tmp_path):

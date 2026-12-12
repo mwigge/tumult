@@ -9,7 +9,7 @@
   "scripts": {
     "format": "prettier --write web tests/ui.test.mjs ../labs/kit/labkit/web",
     "format:check": "prettier --check web tests/ui.test.mjs ../labs/kit/labkit/web",
-    "lint": "eslint web/app.js tests/ui.test.mjs ../labs/kit/labkit/web/shell.js",
+    "lint": "eslint web/app.js tests/ui.test.mjs ../labs/kit/labkit/web/shell.js ../labs/kit/labkit/web/home.js",
     "test": "node --test tests/ui.test.mjs"
   },
   "devDependencies": {
