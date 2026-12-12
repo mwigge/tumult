@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from agent import engine as module
 from agent.app import create_app
 from agent.engine import ChaosLesson, LabEngine
+from labkit.journal import journal_facts
 from labkit.manifest import Manifest, ManifestError, load_manifest
 
 ROOT = Path(__file__).parents[1]
@@ -111,11 +112,32 @@ METRICS = {
 }
 
 
+# A journal the chaos lab wrote with Tumult 2.22.0 for the latency lesson.
+JOURNAL_FILE = Path(__file__).with_name("journals") / "latency.journal.toon"
+CHECKS = [
+    {"fact": "status", "op": "in", "value": ["completed", "deviated"]},
+    {"fact": "hypothesis_before", "op": "equals", "value": True},
+    {"fact": "rollbacks", "op": "equals", "value": 2},
+    {"fact": "rollback_failures", "op": "equals", "value": 0},
+]
+
+
+def journal(status: str = "completed", rollback_failures: int = 0) -> str:
+    """The real journal of the lab, with another status or failed rollbacks."""
+    return (
+        JOURNAL_FILE.read_text()
+        .replace("\nstatus: completed\n", f"\nstatus: {status}\n", 1)
+        .replace(
+            "\nrollback_failures: 0\n", f"\nrollback_failures: {rollback_failures}\n", 1
+        )
+    )
+
+
 def engine_at(folder: Path) -> LabEngine:
     return LabEngine(folder, "http://127.0.0.1:1", "private-token", "/missing/tumult")
 
 
-def fake_tumult(monkeypatch, native_status: str = "completed") -> list[dict]:
+def fake_tumult(monkeypatch, journal_text: str | None = None) -> list[dict]:
     """Act out a Tumult run that writes all evidence; return each run's environment."""
     environments: list[dict] = []
 
@@ -124,7 +146,9 @@ def fake_tumult(monkeypatch, native_status: str = "completed") -> list[dict]:
         environments.append(kwargs["env"])
         for stage in ("baseline", "during", "recovery"):
             (folder / (stage + ".json")).write_text(json.dumps(METRICS))
-        (folder / "journal.toon").write_text("status: " + native_status)
+        (folder / "journal.toon").write_text(
+            journal() if journal_text is None else journal_text
+        )
         return SimpleNamespace(returncode=0, wait=AsyncMock(return_value=0))
 
     monkeypatch.setattr(module.asyncio, "create_subprocess_exec", launch)
@@ -197,7 +221,13 @@ def lab_copy(folder: Path, monkeypatch, change) -> Path:
     return path
 
 
-def test_the_lessons_come_from_the_lesson_manifest():
+def facts_of(folder: Path, text: str) -> dict[str, object]:
+    path = folder / "journal.toon"
+    path.write_text(text)
+    return journal_facts(path)
+
+
+def test_the_lessons_come_from_the_lesson_manifest(tmp_path):
     manifest = load_manifest(module.LESSONS, Manifest[ChaosLesson])
     assert module.LESSONS == ROOT / "agent" / "lessons.json"
     assert [lesson.id for lesson in manifest.lessons] == [item[0] for item in LESSONS]
@@ -208,9 +238,11 @@ def test_the_lessons_come_from_the_lesson_manifest():
             "during",
             "recovery",
         ]
-        assert lesson.failed_checks({"status": "completed"}) == ()
-        assert lesson.failed_checks({"status": "deviated"}) == ()
-        assert lesson.failed_checks({"status": "aborted"})
+        assert [check.model_dump() for check in lesson.checks] == CHECKS
+        for status in ("completed", "deviated"):
+            assert lesson.failed_checks(facts_of(tmp_path, journal(status))) == ()
+        for broken in (journal("aborted"), journal(rollback_failures=1)):
+            assert lesson.failed_checks(facts_of(tmp_path, broken))
 
 
 def test_lessons_are_listed_in_their_order_not_their_place_in_the_file(
@@ -275,10 +307,71 @@ def test_a_run_passes_the_journal_checks_of_its_lesson(
 ):
     check = {"fact": "status", "op": "in", "value": allowed}
     lab_copy(tmp_path, monkeypatch, lambda m: m["lessons"][0].update(checks=[check]))
-    fake_tumult(monkeypatch, native_status)
+    fake_tumult(monkeypatch, journal(native_status))
     run = asyncio.run(finished_run(engine_at(tmp_path / "evidence"), "latency"))
     assert run["native_status"] == native_status
     assert run["status"] == status
     if status == "failed":
         assert run["verdict"] == "inconclusive"
         assert "unsuccessful native experiment outcome" in run["explanation"]
+
+
+def test_the_journal_the_lab_writes_gives_every_fact():
+    assert journal_facts(JOURNAL_FILE) == {
+        "status": "completed",
+        "hypothesis_before": True,
+        "hypothesis_after": True,
+        "rollbacks": 2,
+        "rollback_failures": 0,
+        "load_result": False,
+        "rpo_measured_s": None,
+    }
+
+
+def test_a_run_is_judged_on_the_facts_of_its_journal(tmp_path, monkeypatch):
+    fake_tumult(monkeypatch)
+    run = asyncio.run(finished_run(engine_at(tmp_path), "latency"))
+    assert run["status"] == "completed"
+    assert run["verdict"] == "held"
+    assert run["native_status"] == "completed"
+    assert run["checks"] == [
+        dict(check, seen=seen, passed=True)
+        for check, seen in zip(CHECKS, ["completed", True, 2, 0], strict=True)
+    ]
+
+
+def test_a_failed_check_fails_the_run_and_shows_the_journal_value(
+    tmp_path, monkeypatch
+):
+    fake_tumult(monkeypatch, journal(rollback_failures=1))
+    run = asyncio.run(finished_run(engine_at(tmp_path), "latency"))
+    assert run["native_status"] == "completed"
+    assert run["status"] == "failed"
+    assert run["verdict"] == "inconclusive"
+    assert "unsuccessful native experiment outcome" in run["explanation"]
+    assert [(item["fact"], item["seen"], item["passed"]) for item in run["checks"]] == [
+        ("status", "completed", True),
+        ("hypothesis_before", True, True),
+        ("rollbacks", 2, True),
+        ("rollback_failures", 1, False),
+    ]
+
+
+@pytest.mark.parametrize(
+    "text,reason",
+    [
+        ("status: completed\n    rollbacks: 2\n", "cannot be read: line 2"),
+        ("experiment_title: lesson\n", "it has no status"),
+    ],
+)
+def test_an_unreadable_journal_fails_the_run_and_no_check_passes(
+    tmp_path, monkeypatch, text, reason
+):
+    fake_tumult(monkeypatch, text)
+    run = asyncio.run(finished_run(engine_at(tmp_path), "latency"))
+    assert run["status"] == "failed"
+    assert run["verdict"] == "inconclusive"
+    assert run["explanation"].startswith("The Tumult journal of the run ")
+    assert reason in run["explanation"]
+    assert run["native_status"] is None
+    assert "checks" not in run

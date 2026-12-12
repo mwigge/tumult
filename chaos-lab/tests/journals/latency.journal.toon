@@ -1,0 +1,45 @@
+experiment_title: Tumult Chaos Lab bounded experiment
+experiment_id: "546259bf-d7c8-4f4f-9e57-5d6c396d14d4"
+status: completed
+started_at_ns: 1797064852151696416
+ended_at_ns: 1797064867896902641
+duration_ms: 15745
+steady_state_before:
+  title: All responses succeed and p95 is at most 200 ms
+  met: true
+  probe_results[1]{name,activity_type,status,started_at_ns,duration_ms,output,trace_id,span_id}:
+    steady,probe,succeeded,1797064852151731926,635,"{\"requests\": 8, \"errors\": 0, \"error_rate\": 0.0, \"p95_ms\": 3.59, \"mean_ms\": 1.18, \"healthy\": true, \"samples\": [{\"status\": 200, \"latency_ms\": 3.59, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 1.02, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 0.79, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 0.5, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 0.91, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 1.02, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 0.87, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 0.75, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}]}","",""
+steady_state_after:
+  title: All responses succeed and p95 is at most 200 ms
+  met: true
+  probe_results[1]{name,activity_type,status,started_at_ns,duration_ms,output,trace_id,span_id}:
+    steady,probe,succeeded,1797064866556634960,627,"{\"requests\": 8, \"errors\": 0, \"error_rate\": 0.0, \"p95_ms\": 2.19, \"mean_ms\": 0.97, \"healthy\": true, \"samples\": [{\"status\": 200, \"latency_ms\": 2.19, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 0.87, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 0.81, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 0.73, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 0.7, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 0.93, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 0.72, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 0.79, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}]}","",""
+method_results[2]{name,activity_type,status,started_at_ns,duration_ms,output,trace_id,span_id}:
+  inject,action,succeeded,1797064852789365246,61,"{\"status\": \"injected\", \"fault\": \"latency\", \"max_duration_s\": 15}","",""
+  during,probe,succeeded,1797064852851269628,3832,"{\"requests\": 8, \"errors\": 0, \"error_rate\": 0.0, \"p95_ms\": 402.48, \"mean_ms\": 401.3, \"healthy\": false, \"samples\": [{\"status\": 200, \"latency_ms\": 402.48, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 401.26, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 401.26, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 401.48, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 401.16, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 400.93, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 401.01, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 400.82, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}]}","",""
+rollback_results[2]{name,activity_type,status,started_at_ns,duration_ms,output,trace_id,span_id}:
+  reset,action,succeeded,1797064867184388177,70,"{\"status\": \"reset\"}","",""
+  recovery,probe,succeeded,1797064867254424017,642,"{\"requests\": 8, \"errors\": 0, \"error_rate\": 0.0, \"p95_ms\": 2.32, \"mean_ms\": 1.1, \"healthy\": true, \"samples\": [{\"status\": 200, \"latency_ms\": 2.32, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 0.94, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 0.78, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 0.77, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 0.79, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 1.38, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 0.95, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 0.85, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}]}","",""
+rollback_failures: 0
+estimate: null
+baseline_result: null
+during_result:
+  started_at_ns: 1797064852789310176
+  ended_at_ns: 1797064856683612196
+  fault_active_s: 3.89430202
+  sample_interval_s: 1
+  probes[1]{name,samples,mean,max,min,error_rate,breached_at_ns,breach_count}:
+    steady,1,3429,3429,3429,1,1797064852789393587,1
+post_result:
+  started_at_ns: 1797064856683664466
+  ended_at_ns: 1797064866556617810
+  duration_s: 9.872953344
+  samples: 3
+  probes[1]{name,mean,p95,error_rate,returned_to_baseline,recovery_time_s}:
+    steady,2623.3333333333335,3830,0.6666666666666666,true,9.249191311
+  recovery_time_s: 9.249191311
+  full_recovery: true
+  mttr_s: 9.249191311
+load_result: null
+analysis: null
+regulatory: null
