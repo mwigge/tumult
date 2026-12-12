@@ -179,7 +179,7 @@ flowchart TD
 | Start | Journal file | Lake rows |
 |---|---|---|
 | `tumult run` | `journal.toon` | The run rows |
-| `tumult gameday run` | Next to the GameDay file, with `.journal.toon` in place of `.toon` | The run rows of each experiment. The GameDay journal itself is not stored. |
+| `tumult gameday run` | Next to the GameDay file, with `.journal.toon` in place of `.toon` | The run rows of each experiment. Then the GameDay as a campaign of the GameDays page: the GameDay and its experiments in `run_registry`, a parent run and a child run for each run. The GameDay journal file itself is not stored. |
 | `--no-ingest`, or `tumult run --baseline-mode only` | Yes | None |
 | `tumult run --dry-run` | None | None |
 

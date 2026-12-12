@@ -598,9 +598,17 @@ Below are its **Achievements**, earned or still to earn, and the
 campaign. The score is the one of `tumult gameday run`, computed by the
 daemon from the runs of the campaign.
 
+A GameDay that `tumult gameday run` ran shows here too, as a campaign with
+its runs. The **Source** column of the list says where the campaigns of
+each GameDay ran, `CLI` or `daemon`, and so does the **Campaign history**.
+A campaign of the command line names no environment: only a user with no
+environment scope sees it. Its score holds the load impact that its shared
+load measured.
+
 - **API:** `GET /api/gamedays`, `GET /api/gamedays/{id}`,
   `GET /api/gamedays/{id}/scoreboard`, `GET /api/gamedays/board`,
   `POST /api/gamedays/validate`, `POST /api/gamedays/{id}/runs`,
+  `POST /api/import/gameday` (`tumult gameday run`),
   `GET /api/registry`, `GET /api/registry/{id}` (the planner's step picker),
   `GET /api/runs` (with `registry_id` or `gameday_id`), `GET /api/runs/{id}`.
 

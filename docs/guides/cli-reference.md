@@ -525,8 +525,8 @@ experiments only. To run a GameDay on a timer, use cron or a systemd timer
 
 `tumult gameday run` writes its journal, then exits `0` when the GameDay
 score is `0.90` or more. It exits `1` when the score is below `0.90`, when
-the GameDay stopped before its last experiment, when a run was not stored,
-and when the GameDay could not run. The summary says which, for example
+the GameDay stopped before its last experiment, when a run or the GameDay
+was not stored, and when the GameDay could not run. The summary says which, for example
 `Status:  3/4 PASS (score 0.86 is below 0.90)`. That bar is the one
 threshold of `gameday run`, and it is no compliance verdict.
 
@@ -574,8 +574,9 @@ plan:
 | `agenda` | What happens when: `at_min` minutes from the start, in order and before the end of the day, and a `title` |
 
 `tumult gameday create` also writes `scoring.pass_threshold: 0.75`.
-`gameday run` does not read it. Only a GameDay campaign of the daemon
-does: there it is the share of runs that must pass.
+`gameday run` does not read it. Only a campaign on the GameDays page of
+Krönika does: there it is the share of runs that must pass for the
+campaign to read `passed`.
 
 `gameday run` keeps its runs in the GameDay journal, next to the GameDay
 file. Then it stores each run as [`tumult run`](#tumult-run) stores a run:
@@ -584,6 +585,16 @@ Krönika, the DR counts and the DORA rows see each run. Beside a daemon
 that holds the lake, the GameDay stops before its first step, as `run`
 does. A run that was not stored gets its own line on stderr. The GameDay
 journal and its score stay in the file.
+
+When every run is stored, the GameDay goes the same way, as a campaign:
+`GameDay stored in persistent analytics store`. The **GameDays** page of
+Krönika then shows it with its score, its medal and the source `CLI`, and
+its steps score for the teams on the board. When Krönika holds the same
+GameDay file and experiment files already, word for word, the campaign
+joins that GameDay. Else the GameDay is added to the list. The same
+journal is stored once. A GameDay stored in the lake
+shows when `tumultd` opens that lake. A campaign of the command line
+names no environment, so only a user with no environment scope sees it.
 
 The GameDay score is a weighted mean of four parts.
 
