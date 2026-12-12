@@ -63,6 +63,17 @@ describe('the GameDay scoreboard words', () => {
             ['Compliance covered', '20%', '50%'],
         ]);
     });
+
+    it('shows a load that was not measured as a recovery that was not', () => {
+        const parts = scoreParts({
+            overall: 1,
+            pass_rate: 1,
+            recovery_compliance: 1,
+            load_impact_tolerance: null,
+            compliance_coverage: 1,
+        });
+        expect(parts[2]).toEqual({ label: 'Held under load', weight: '25%', value: '—' });
+    });
 });
 
 describe('when a planned day is', () => {

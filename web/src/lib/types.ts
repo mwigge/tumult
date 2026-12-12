@@ -1271,7 +1271,8 @@ export interface GameDayScore {
     overall: number;
     pass_rate: number | null;
     recovery_compliance: number | null;
-    load_impact_tolerance: number;
+    /** `null` when a declared load did not run: not measured. */
+    load_impact_tolerance: number | null;
     compliance_coverage: number;
 }
 
@@ -1296,6 +1297,8 @@ export interface ScoreboardCampaign {
     env: string | null;
     score: GameDayScore | null;
     tier: Medal | null;
+    /** Where a campaign that stopped did so, such as `stopped after 1 of 3 steps`: it has no medal. */
+    stopped?: string | null;
     to_bar: number | null;
     delta: number | null;
     best: boolean;
@@ -1328,6 +1331,8 @@ export interface BoardScore {
     run_id: string;
     overall: number;
     tier: Medal | null;
+    /** Where a campaign that stopped did so: it has no medal. */
+    stopped?: string | null;
     ended_at_ns: number | null;
 }
 
