@@ -12,18 +12,21 @@
 #      chaos-target ready; through the shell, the chaos lab runs the latency
 #      lesson against chaos-target, one run at a time, and every journal
 #      check of the run passes.
-#   2. The browser test of the chaos lab, chaos-lab/tests/browser_live.py,
-#      against http://127.0.0.1:8088/chaos/: the page runs a lesson, shows
-#      each journal check with its result and value, downloads the evidence,
-#      and stops a second run.
+#   2. browser.py, as a learner: the home page of the shell, the chaos lab at
+#      /chaos/, the first lesson run to its end with each journal check
+#      shown as passed, the downloads, and a second run stopped. It takes the
+#      pictures the how-to names (labs-home.png and the others) into the
+#      evidence folder. chaos-lab/tests/browser_live.py is not used: it
+#      expects the native status of Tumult 2.22.0, `completed`, where the
+#      Tumult of this tree writes `deviated` (F4 moves the standalone lab).
 #   3. make demo-check in the same copy: it deletes the data of the stack,
 #      starts it again and checks it. check.py after: the shell answers.
 #   4. make demo-down, and nothing of the project is left.
 #
 #   LAB_BROWSER_PYTHON=/path/to/python bash scripts/proof/labs-shell/proof.sh [run-number]
 #
-# LAB_BROWSER_PYTHON is a Python with the packages of
-# chaos-lab/requirements-dev.txt and a Playwright Chromium; it runs step 2.
+# LAB_BROWSER_PYTHON is a Python with playwright and a Playwright Chromium,
+# such as the venv of chaos-lab/requirements-dev.txt; it runs step 2.
 # Needs docker with compose v2, git, make, python3, and the memory of the
 # limits of the stack (README, "What the install starts"). The ports 5433,
 # 8080, 2222, 3100, 3301, 8087, 8088, 18888, 14317 and 14318 of 127.0.0.1
@@ -47,8 +50,8 @@ browser_python="${LAB_BROWSER_PYTHON:-python3}"
 for tool in docker git make python3 "$browser_python"; do
     command -v "$tool" >/dev/null 2>&1 || { echo "this proof needs $tool"; exit 2; }
 done
-"$browser_python" -c "import playwright.sync_api, pydantic" 2>/dev/null \
-    || { echo "LAB_BROWSER_PYTHON ($browser_python) needs playwright and pydantic"; exit 2; }
+"$browser_python" -c "import playwright.sync_api" 2>/dev/null \
+    || { echo "LAB_BROWSER_PYTHON ($browser_python) needs playwright"; exit 2; }
 
 # Nothing of the caller's environment may change the stack.
 unset KRONIKA_BOOTSTRAP_ADMIN_PASSWORD KRONIKA_BOOTSTRAP_TOKEN KRONIKA_INGEST_TOKEN \
@@ -129,9 +132,6 @@ save_logs() {
 finish() {
     local status=$?
     save_logs
-    if [[ -d "$clone/chaos-lab/test-results" ]]; then
-        cp -r "$clone/chaos-lab/test-results" "$work/browser-run$run"
-    fi
     remove
     rm -rf "$clone"
     # The hints of make demo print the password of admin. The stack is gone,
@@ -159,13 +159,13 @@ check() {
 }
 
 browser() {
-    echo "browser test of the chaos lab at http://127.0.0.1:8088/chaos/" | tee -a "$checklog"
-    if (cd "$clone/chaos-lab" && LAB_URL=http://127.0.0.1:8088/chaos/ \
-        "$browser_python" -B tests/browser_live.py) >"$work/browser-run$run.log" 2>&1; then
+    echo "a learner in the browser: http://127.0.0.1:8088/ and the chaos lab" | tee -a "$checklog"
+    if "$browser_python" -B "$here/browser.py" "$work/browser-run$run" \
+        >"$work/browser-run$run.log" 2>&1; then
         echo "ok   the chaos lab runs a lesson in the browser and shows its journal checks" | tee -a "$checklog"
         return 0
     fi
-    echo "FAIL the browser test of the chaos lab; see $work/browser-run$run.log" | tee -a "$checklog"
+    echo "FAIL the browser part; see $work/browser-run$run.log" | tee -a "$checklog"
     return 1
 }
 
