@@ -33,10 +33,10 @@ services:
     cap_drop: [ALL]
     cap_add: [CHOWN, FOWNER]
     security_opt: ["no-new-privileges:true"]
-    pids_limit: 16
     deploy:
       resources:
         limits:
+          pids: 16
           cpus: "0.25"
           memory: 64M
     restart: "no"
@@ -79,10 +79,10 @@ services:
       timeout: 5s
       start_period: 10s
       retries: 3
-    pids_limit: 128
     deploy:
       resources:
         limits:
+          pids: 128
           cpus: "2"
           memory: 768M
     stop_grace_period: 30s
@@ -111,10 +111,10 @@ services:
       interval: 5s
       timeout: 3s
       retries: 5
-    pids_limit: 64
     deploy:
       resources:
         limits:
+          pids: 64
           cpus: "1"
           memory: 128M
     restart: unless-stopped

@@ -57,7 +57,9 @@ def test_every_lab_service_has_limits_of_memory_cpu_and_processes(compose):
     for name, service in compose["services"].items():
         resources = service["deploy"]["resources"]["limits"]
         assert float(resources["cpus"]) > 0, name
-        assert service["pids_limit"] > 0, name
+        # Compose refuses pids_limit next to deploy limits, so pids live there.
+        assert "pids_limit" not in service, name
+        assert int(resources["pids"]) > 0, name
         limits[name] = mib(resources["memory"])
     assert limits == {"labs": 768, "chaos-target": 128, "chaos-setup": 64}
 
