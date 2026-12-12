@@ -3,7 +3,8 @@
 # O1).
 #
 # It builds the images and starts the compose project tumult-demo from
-# docker/docker-compose.demo.yml and docker/docker-compose.kronika.yml on a
+# docker/docker-compose.demo.yml, docker/docker-compose.kronika.yml and
+# docker/docker-compose.labs.yml on a
 # clean state, with throwaway values in an env file of its own: never the
 # .env of the checkout. check.py then checks that:
 #   - every service with a health check is healthy, SigNoz too, every other
@@ -28,8 +29,8 @@
 #
 #   bash scripts/proof/one-stack/proof.sh [run-number]
 #
-# Needs docker with compose v2, python3, and about 10 GB of memory for the
-# limits of the stack. The ports 5433, 8080, 2222, 3100, 3301, 8088, 18888,
+# Needs docker with compose v2, python3, and about 11 GB of memory for the
+# limits of the stack. The ports 5433, 8080, 2222, 3100, 3301, 8087, 8088, 18888,
 # 14317 and 14318 of 127.0.0.1 must be free, and no
 # container of another project may have a name of the stack (an old
 # tumult-kronika project of `make ui` has the names of Krönika: stop it
@@ -75,7 +76,8 @@ secret() { python3 -c 'import secrets; print(secrets.token_hex(16))'; }
     } >"$envfile"
 )
 compose=(docker compose --env-file "$envfile" -p "$project"
-    -f "$repo/docker/docker-compose.demo.yml" -f "$repo/docker/docker-compose.kronika.yml")
+    -f "$repo/docker/docker-compose.demo.yml" -f "$repo/docker/docker-compose.kronika.yml"
+    -f "$repo/docker/docker-compose.labs.yml")
 names=(demo-postgres demo-postgres-standby demo-app demo-sshd demo-signoz demo-collector
     demo-mcp demo-control-panel demo-traffic tumult-kronika-tumultd tumult-kronika-seed
     tumult-kronika-report tumult-kronika-forecastd)
@@ -103,7 +105,7 @@ ready() {
             return 1
         fi
     fi
-    for port in 5433 8080 2222 3100 3301 8088 18888 14317 14318; do
+    for port in 5433 8080 2222 3100 3301 8087 8088 18888 14317 14318; do
         python3 - "$port" <<'PY' && continue
 import socket
 import sys

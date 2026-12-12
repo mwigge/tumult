@@ -5,7 +5,7 @@
 #   make up-targets      Start chaos targets only (PostgreSQL, Redis, Kafka, SSH)
 #   make up-observe      Start observability only (SigNoz + OTel Collector)
 #   make up-classic      Start chaos targets + Jaeger/Prometheus/Grafana
-#   make demo            Start the demo, the web UI and SigNoz as one stack and print the addresses (SIGNOZ=0 leaves SigNoz out)
+#   make demo            Start the demo, the web UI, SigNoz and the learn labs as one stack and print the addresses (SIGNOZ=0 leaves SigNoz out)
 #   make demo-stop       Stop the demo stack and keep its data
 #   make demo-reset      Delete all the data of the demo stack and start it again (lost password)
 #   make demo-down       Stop the demo stack and delete all its data
@@ -25,9 +25,9 @@ COMPOSE_TARGETS = docker compose -f docker/docker-compose.yml
 COMPOSE_OBSERVE = docker compose -f docker/docker-compose.observability.yml
 COMPOSE_FULL    = $(COMPOSE_TARGETS) -f docker/docker-compose.observability.yml
 COMPOSE_CLASSIC = $(COMPOSE_FULL) --profile classic
-# The demo and Krönika, the web UI, are one compose project on one network,
-# with the values of .env.
-COMPOSE_DEMO    = docker compose --env-file .env -p tumult-demo -f docker/docker-compose.demo.yml -f docker/docker-compose.kronika.yml
+# The demo, Krönika (the web UI) and the learn labs are one compose project
+# on one network, with the values of .env.
+COMPOSE_DEMO    = docker compose --env-file .env -p tumult-demo -f docker/docker-compose.demo.yml -f docker/docker-compose.kronika.yml -f docker/docker-compose.labs.yml
 
 .PHONY: up up-targets up-observe up-classic down wipe status reset logs \
         ssh-key test e2e mutants lint demo-test precommit build clean \

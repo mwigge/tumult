@@ -1626,6 +1626,8 @@ class DemoCheckStackTests(unittest.TestCase):
                 f"{root}/docker/docker-compose.demo.yml",
                 "-f",
                 f"{root}/docker/docker-compose.kronika.yml",
+                "-f",
+                f"{root}/docker/docker-compose.labs.yml",
             ],
         )
 

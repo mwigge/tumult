@@ -16,12 +16,14 @@ from threading import Thread
 ROOT = Path(__file__).resolve().parents[1]
 DEMO = ROOT / "docker/docker-compose.demo.yml"
 KRONIKA = ROOT / "docker/docker-compose.kronika.yml"
+LABS = ROOT / "docker/docker-compose.labs.yml"
 COLLECTOR = ROOT / "docker/tumult-collector"
-# The demo and Krönika are one compose project, started from the repository
-# root with the values of .env.
+# The demo, Krönika and the learn labs are one compose project, started from
+# the repository root with the values of .env.
 ONE_STACK = (
     "docker compose --env-file .env -p tumult-demo"
     " -f docker/docker-compose.demo.yml -f docker/docker-compose.kronika.yml"
+    " -f docker/docker-compose.labs.yml"
 )
 # The start script of the stack, for make demo and install.sh.
 LAUNCHER = ROOT / "scripts/demo-up.sh"
@@ -651,6 +653,7 @@ class DistributionTests(unittest.TestCase):
         hints = result.stdout.split("Tumult is ready!", 1)[1]
         for address in (
             "http://localhost:8088/",
+            "http://localhost:8087/",
             "http://localhost:14318/",
             "http://localhost:3301/",
         ):
@@ -809,7 +812,15 @@ def env_value(text, key):
     return found[-1] if found else None
 
 
+MIB = 1 << 20
 GIB = 1 << 30
+
+
+def default_limits():
+    """The memory limits in MiB of every service that starts by default."""
+    return sum(mib for mib, profiled in stack_limits().values() if not profiled)
+
+
 # An .env with the three values of Krönika set.
 BOOTSTRAP = "kro_my_own_token_0123456789"
 SET_ENV = (
@@ -952,12 +963,17 @@ class DemoLauncherTests(unittest.TestCase):
         for address in (
             "http://localhost:14318/",
             "http://localhost:8088/",
+            "http://localhost:8087/",
             "http://localhost:3301/",
             "http://localhost:8080/orders",
             "http://localhost:3100/mcp",
         ):
             with self.subTest(address=address):
                 self.assertIn(address, result.stdout)
+        # The labs shell has the address of the design; the control panel of
+        # the demo moved to 8087 until the Tour lab takes its place.
+        self.assertRegex(result.stdout, r"\n  Learn labs, the chaos lab \.+ http://localhost:8088/\n")
+        self.assertRegex(result.stdout, r"\n  Control panel of the demo \.+ http://localhost:8087/\n")
         self.assertIn("Password:  my-own-password\n", result.stdout)
         self.assertIn(
             f"The password is in {result.repo}/.env, as KRONIKA_BOOTSTRAP_ADMIN_PASSWORD.",
@@ -1172,7 +1188,8 @@ class DemoLauncherTests(unittest.TestCase):
         result, _, calls = run_demo_up(SET_ENV, env={"STUB_MEM": str(8 * GIB)})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Docker has 8.0 GB of memory", result.stderr)
-        self.assertIn("add up to 9.4 GB", result.stderr)
+        # The same number as the README gives.
+        self.assertIn(f"add up to {gb(default_limits())} GB", result.stderr)
         self.assertIn("SIGNOZ=0 make demo", result.stderr)
         # A warning: the stack still starts.
         self.assertIn(UP, calls)
@@ -1183,17 +1200,18 @@ class DemoLauncherTests(unittest.TestCase):
         self.assertNotIn("Warning", result.stderr)
 
     def test_without_signoz_the_stack_needs_less_memory(self):
-        six = str(6 * GIB)
-        result, _, _ = run_demo_up(SET_ENV, env={"STUB_MEM": six, "SIGNOZ": "0"})
+        enough = str((default_limits() - stack_limits()["signoz"][0]) * MIB)
+        result, _, _ = run_demo_up(SET_ENV, env={"STUB_MEM": enough, "SIGNOZ": "0"})
         self.assertNotIn("Warning", result.stderr)
-        result, _, _ = run_demo_up(SET_ENV, env={"STUB_MEM": six})
-        self.assertIn("add up to 9.4 GB", result.stderr)
+        result, _, _ = run_demo_up(SET_ENV, env={"STUB_MEM": enough})
+        self.assertIn(f"add up to {gb(default_limits())} GB", result.stderr)
 
     def test_the_forecast_profile_adds_its_memory(self):
         result, _, _ = run_demo_up(
             SET_ENV, env={"STUB_MEM": str(10 * GIB), "COMPOSE_PROFILES": "forecast"}
         )
-        self.assertIn("add up to 11.4 GB", result.stderr)
+        forecast = default_limits() + stack_limits()["forecastd"][0]
+        self.assertIn(f"add up to {gb(forecast)} GB", result.stderr)
 
     def test_the_memory_limits_of_the_launcher_are_those_of_the_compose_files(self):
         script = LAUNCHER.read_text()
@@ -1287,7 +1305,7 @@ def service_names(compose):
 def stack_services():
     """The text of each service of the one stack, by name."""
     found = {}
-    for path in (DEMO, KRONIKA):
+    for path in (DEMO, KRONIKA, LABS):
         text = path.read_text()
         found.update({name: service(text, name) for name in service_names(text)})
     return found
@@ -1389,10 +1407,10 @@ def make_dry_run(*args, env_file=None):
 
 
 class OneStackTests(unittest.TestCase):
-    """The demo and Krönika are one compose project, tumult-demo."""
+    """The demo, Krönika and the learn labs are one compose project, tumult-demo."""
 
-    def test_the_demo_and_kronika_are_one_compose_project(self):
-        for path in (DEMO, KRONIKA):
+    def test_the_demo_kronika_and_the_labs_are_one_compose_project(self):
+        for path in (DEMO, KRONIKA, LABS):
             with self.subTest(file=path.name):
                 self.assertRegex(path.read_text(), r"(?m)^name: tumult-demo$")
         makefile = (ROOT / "Makefile").read_text()
@@ -1400,9 +1418,10 @@ class OneStackTests(unittest.TestCase):
         self.assertIn(f'COMPOSE="{ONE_STACK}"\n', LAUNCHER.read_text())
 
     def test_the_stack_has_one_network_and_it_is_the_default_of_the_project(self):
-        # Krönika names no network: its services join the default one.
+        # Krönika and the labs name no network: their services join the default one.
         self.assertEqual(top_level(DEMO.read_text(), "networks"), DEFAULT_NETWORK)
         self.assertIsNone(top_level(KRONIKA.read_text(), "networks"))
+        self.assertIsNone(top_level(LABS.read_text(), "networks"))
         for name, block in stack_services().items():
             with self.subTest(service=name):
                 self.assertNotRegex(block, r"(?m)^    networks:")

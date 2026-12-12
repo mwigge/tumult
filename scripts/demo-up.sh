@@ -1,6 +1,7 @@
 #!/bin/sh
 # Start the demo stack of Tumult and say where it is: the demo system,
-# Krönika (the web UI of Tumult) and SigNoz, as one compose project.
+# Krönika (the web UI of Tumult), SigNoz and the learn labs, as one compose
+# project.
 #
 # Usage:
 #   make demo          (or: sh scripts/demo-up.sh)   build, start, print the addresses
@@ -17,8 +18,9 @@
 # as --reset does, start the stack and make the token of tumult-mcp. No
 # warm-up, no dashboards and no hints: the check runs the sweep itself.
 #
-# The stack is docker/docker-compose.demo.yml and
-# docker/docker-compose.kronika.yml, the compose project tumult-demo. .env
+# The stack is docker/docker-compose.demo.yml,
+# docker/docker-compose.kronika.yml and docker/docker-compose.labs.yml, the
+# compose project tumult-demo. .env
 # holds its secrets. The three KRONIKA_* values are generated here when they
 # are missing or empty, and kept when they are set. TUMULT_MCP_DAEMON_TOKEN
 # is the token tumult-mcp sends the journals of its runs to Krönika with:
@@ -33,11 +35,11 @@ set -eu
 cd "$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
 
 ENV_FILE=.env
-COMPOSE="docker compose --env-file .env -p tumult-demo -f docker/docker-compose.demo.yml -f docker/docker-compose.kronika.yml"
+COMPOSE="docker compose --env-file .env -p tumult-demo -f docker/docker-compose.demo.yml -f docker/docker-compose.kronika.yml -f docker/docker-compose.labs.yml"
 # The memory limits of the stack in MiB, as the compose files set them:
 # every service that starts by default, SigNoz of them, and forecastd of
 # the profile forecast. A test keeps them equal to the compose files.
-LIMITS_MIB=9664
+LIMITS_MIB=10624
 SIGNOZ_MIB=4096
 FORECAST_MIB=2048
 # How long the start waits for tumultd to answer: tries, 2 seconds apart.
@@ -129,8 +131,9 @@ stop_old_kronika() {
     echo "Its data stays in its volumes. To delete it: docker volume rm $volumes"
 }
 
-# MiB in GB (1024 MiB), with one decimal, as Docker counts.
-gb() { echo "$(($1 * 10 / 1024 / 10)).$(($1 * 10 / 1024 % 10))"; }
+# MiB in GB (1024 MiB), with one decimal, as Docker counts. It rounds to the
+# nearest tenth, as the README does.
+gb() { echo "$((($1 * 10 + 512) / 1024 / 10)).$((($1 * 10 + 512) / 1024 % 10))"; }
 
 warn_memory() {
     need=$LIMITS_MIB
@@ -277,10 +280,11 @@ SIGNOZ_AT="http://localhost:3301/"
 [ "$SIGNOZ" = 1 ] || SIGNOZ_AT="off (SIGNOZ=0 in .env; SIGNOZ=1 make demo starts it)"
 cat <<HINTS
 
-The Tumult demo is up: the demo, Krönika and SigNoz, as one stack.
+The Tumult demo is up: the demo, Krönika, SigNoz and the learn labs, as one stack.
 
   Krönika, the web UI of Tumult ... http://localhost:$PORT/
-  Control panel of the demo ....... http://localhost:8088/
+  Learn labs, the chaos lab ....... http://localhost:8088/
+  Control panel of the demo ....... http://localhost:8087/
   SigNoz, traces and metrics ...... $SIGNOZ_AT
   Demo app, an order service ...... http://localhost:8080/orders
   Tumult MCP (HTTP) ............... http://localhost:3100/mcp
@@ -311,6 +315,8 @@ The runs of the UI happen inside its own container. They do not touch the
 Docker targets that 'tumult run examples/...' uses.
 
 In the control panel: run a fault card, then follow its trace into SigNoz.
+In the learn labs: open the chaos lab, run its first lesson, then read the
+journal checks of the run.
 
 Tour of every page: https://tumult.rs/guides/platform-walkthrough.html
 Stop:    make demo-stop    (keeps the data)
