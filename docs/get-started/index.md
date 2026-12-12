@@ -163,6 +163,8 @@ and deletes the data too, the SigNoz account and dashboards included.
 ## Next
 
 - [Other ways to run](other-ways-to-run.md): Chaos Lab, the demo, Docker.
+- [Take the tour](take-the-tour.md): your first experiment through the MCP
+  server, step by step, saved in Krönika.
 - [Open the learn labs](open-the-learn-labs.md): the labs of the demo stack
   on <http://localhost:8088/>, and your first chaos lesson.
 - [See your lab runs in Krönika](see-lab-runs-in-kronika.md): where a lab

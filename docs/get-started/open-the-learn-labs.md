@@ -1,7 +1,7 @@
 ---
 title: Open the learn labs
 parent: Get started
-nav_order: 4
+nav_order: 5
 summary: "Open the labs shell of the demo stack and run your first chaos lesson"
 ---
 
@@ -37,15 +37,17 @@ The first build takes a long time. The last lines give the addresses:
 
 ```text
   Krönika, the web UI of Tumult ... http://localhost:14318/
-  Learn labs, the chaos lab ....... http://localhost:8088/
+  Learn labs, the tour first ...... http://localhost:8088/
 ```
 
 `install.sh` runs the same start, so after an install the stack is up.
 
 ## 2. Open the labs shell
 
-Open <http://localhost:8088/>. The page lists the labs. Each card says what
-the lab teaches.
+Open <http://localhost:8088/>. The page has three parts: **The tour**, the
+first step for a new learner, **The labs**, each card with what the lab
+teaches, and **Krönika**, where every run is saved. New here? Take the
+tour first: [Take the tour](take-the-tour.md).
 
 <!-- Screenshot to come: docs/images/3.0/screenshots/labs-home.png, the home
 page of the labs shell, taken from the live stack by scripts/docs-shots. -->
@@ -56,7 +58,7 @@ it starts what is not running.
 
 ## 3. Open the chaos lab
 
-Select **Chaos lab**. It opens at <http://localhost:8088/chaos/>. The
+Under **The labs**, select **Chaos lab**. It opens at <http://localhost:8088/chaos/>. The
 **Your lab** box says which Tumult runs the lab and whether its small API
 is ready.
 
