@@ -1,10 +1,12 @@
 """The HTTP front of the shop (see shop.py). HTTP/1.1 keep-alive is on, as
 oha uses it.
 
-    GET  /health        the shop now: build, workers, queue and faults. It is
-                        open, answers at once and counts no request
+    GET  /health        the shop now: build, workers, queue, faults and the
+                        downstream. It is open, answers at once and counts no
+                        request
     GET  /checkout      one request through the pool: 200, or 503 at once
-                        when the queue is full
+                        when the queue is full. In downstream mode the request
+                        also calls the downstream (see shop.py)
     POST /admin/build   {"build": "1.1.0"}: 202, then a restart with that build
     POST /admin/fault   {"fault": "workers", "lose": 4, "duration_s": 20}
                         {"fault": "latency", "add_ms": 200, "duration_s": 20}

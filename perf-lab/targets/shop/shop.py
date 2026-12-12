@@ -12,6 +12,10 @@ Settings are read once at start, from the environment:
     SHOP_BUILD    the build to run, one of BUILDS (default 1.0.0)
     SHOP_WORKERS  workers in the pool, 1 to 64 (default 8)
     SHOP_QUEUE    places in the queue, 0 to 256 (default 32)
+    SHOP_DOWNSTREAM_URL         http://host[:port][/path] to call once for
+                                each checkout (default: none, mode off)
+    SHOP_DOWNSTREAM_TIMEOUT_MS  the timeout of the fallback build, 1 to
+                                10000 (default 300)
 
 A build is a set of service times. A new build is a restart of the shop with
 other settings, so every count and every fault starts again.
@@ -21,6 +25,12 @@ of each kind can run at a time, and a new one replaces the old:
 
     workers  `lose` workers, 1 to workers - 1, until the lease ends
     latency  `add_ms` to the service time of each request, up to 1000 ms
+
+In downstream mode each checkout calls the downstream once with GET, after
+its service time and while it holds its worker. An answer from 200 to 299 is
+a success. Builds 1.0.0 to 1.3.0 wait up to 10 seconds and answer 503 when
+the call fails. Build 1.4.0 waits only for its timeout and then answers 200
+with the status "fallback". With the mode off, 1.4.0 is 1.0.0.
 """
 
 from __future__ import annotations
@@ -31,8 +41,10 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
-from typing import Any
+from dataclasses import asdict, dataclass
+from http.client import HTTPConnection, HTTPException
+from typing import Any, Literal
+from urllib.parse import urlsplit
 
 DEFAULT_BUILD = "1.0.0"
 DEFAULT_WORKERS = 8
@@ -45,6 +57,9 @@ MAX_LEASE_S = 30
 MAX_ADD_MS = 1000
 # Each fault kind and the name of its amount in the API.
 FAULT_FIELDS = {"workers": "lose", "latency": "add_ms"}
+DEFAULT_DOWNSTREAM_TIMEOUT_MS = 300
+# A build with no timeout of its own still gives up here, so no worker waits forever.
+PATIENT_TIMEOUT_MS = 10_000
 LOGGER = logging.getLogger(__name__)
 
 
@@ -54,6 +69,8 @@ class Build:
 
     `slow_every`: every n-th request takes `slow_ms` instead (0: never).
     `leak_every`: one millisecond more for every n requests (0: no leak).
+    `fallback`: the build waits for the downstream only for the timeout of
+    the setting, and answers the fallback when the call fails.
     """
 
     id: str
@@ -61,6 +78,7 @@ class Build:
     slow_every: int = 0
     slow_ms: float = 0
     leak_every: int = 0
+    fallback: bool = False
 
     def service_ms(self, number: int) -> float:
         """The service time of the request with this number (the first is 1)."""
@@ -79,8 +97,87 @@ BUILDS = {
         Build("1.1.1", base_ms=20, slow_every=50, slow_ms=400),
         Build("1.2.0", base_ms=15),
         Build("1.3.0", base_ms=20, leak_every=2000),
+        Build("1.4.0", base_ms=20, fallback=True),
     )
 }
+
+
+@dataclass(frozen=True)
+class Downstream:
+    """The service the shop calls once for each checkout, in downstream mode.
+
+    `url` is plain http to a host; `host`, `port` and `path` are read from it
+    once. `timeout_ms` is the timeout of the fallback build.
+    """
+
+    url: str
+    host: str
+    port: int
+    path: str
+    timeout_ms: int = DEFAULT_DOWNSTREAM_TIMEOUT_MS
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str]) -> Downstream | None:
+        """The downstream the environment names, or None: downstream mode off."""
+        url = env.get("SHOP_DOWNSTREAM_URL", "")
+        if not url:
+            return None
+        parts = urlsplit(url)
+        try:
+            port = 80 if parts.port is None else parts.port
+        except ValueError as exc:
+            raise _bad_url(url) from exc
+        if (
+            parts.scheme != "http"
+            or not parts.hostname
+            or port == 0
+            or parts.username is not None
+            or parts.fragment
+            or any(char.isspace() for char in url)
+        ):
+            raise _bad_url(url)
+        query = f"?{parts.query}" if parts.query else ""
+        timeout_ms = _bounded(
+            env,
+            "SHOP_DOWNSTREAM_TIMEOUT_MS",
+            DEFAULT_DOWNSTREAM_TIMEOUT_MS,
+            1,
+            PATIENT_TIMEOUT_MS,
+        )
+        return cls(url, parts.hostname, port, (parts.path or "/") + query, timeout_ms)
+
+
+def _bad_url(url: str) -> ValueError:
+    return ValueError(
+        f"SHOP_DOWNSTREAM_URL must be http://host[:port][/path], not {url!r}"
+    )
+
+
+Outcome = Literal["ok", "failed", "timeout"]
+
+
+@dataclass(frozen=True)
+class Call:
+    """One call of the downstream: how it ended, the HTTP status of its answer
+    (None when there was none) and how long it took in ms."""
+
+    outcome: Outcome
+    status: int | None
+    ms: float
+
+
+def call_downstream(downstream: Downstream, timeout_s: float) -> int:
+    """GET the downstream once and return the HTTP status of its answer.
+
+    The timeout bounds the connection and each wait for the answer, and then
+    raises TimeoutError. No answer raises another OSError or HTTPException.
+    """
+    connection = HTTPConnection(downstream.host, downstream.port, timeout=timeout_s)
+    try:
+        connection.request("GET", downstream.path)
+        return connection.getresponse().status
+    finally:
+        connection.close()
 
 
 @dataclass(frozen=True)
@@ -90,6 +187,7 @@ class Settings:
     build: Build
     workers: int = DEFAULT_WORKERS
     queue_size: int = DEFAULT_QUEUE
+    downstream: Downstream | None = None
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> Settings:
@@ -102,6 +200,7 @@ class Settings:
             build=BUILDS[name],
             workers=_bounded(env, "SHOP_WORKERS", DEFAULT_WORKERS, 1, MAX_WORKERS),
             queue_size=_bounded(env, "SHOP_QUEUE", DEFAULT_QUEUE, 0, MAX_QUEUE),
+            downstream=Downstream.from_env(env),
         )
 
 
@@ -187,10 +286,12 @@ class Shop:
         settings: Settings,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
+        call: Callable[[Downstream, float], int] = call_downstream,
     ) -> None:
         self.settings = settings
         self._clock = clock
         self._sleep = sleep
+        self._call = call
         self._lock = threading.Condition()
         self._busy = 0
         self._waiting: deque[Ticket] = deque()
@@ -198,6 +299,8 @@ class Shop:
         self._served = 0
         self._shed = 0
         self._leases: dict[str, Lease] = {}
+        self._outcomes: dict[Outcome, int] = {"ok": 0, "failed": 0, "timeout": 0}
+        self._fallbacks = 0
 
     def apply_fault(self, kind: str, amount: object, duration_s: object) -> Lease:
         """Start a lease of this kind. It replaces a running one of the same kind."""
@@ -273,17 +376,73 @@ class Shop:
             }
         started_at = self.wait(ticket)
         service_ms = self.service_ms(ticket)
+        downstream = self.settings.downstream
         try:
             self._sleep(service_ms / 1000)
+            call = self._call_downstream(downstream) if downstream else None
         finally:
             self.release(ticket)
-        return 200, {
+        answer = {
             "status": "ok",
             "build": self.settings.build.id,
             "service_ms": service_ms,
             "queued_ms": round((started_at - ticket.admitted_at) * 1000, 3),
             "latency_ms": round((self._clock() - ticket.admitted_at) * 1000, 3),
             "simulation": True,
+        }
+        if call is None:
+            return 200, answer
+        return self._answer(answer, call)
+
+    def _call_downstream(self, downstream: Downstream) -> Call:
+        """Call the downstream once, with the timeout of the running build. The
+        request holds its worker while it waits."""
+        started = self._clock()
+        status: int | None = None
+        outcome: Outcome
+        try:
+            status = self._call(downstream, self._timeout_ms(downstream) / 1000)
+            outcome = "ok" if 200 <= status < 300 else "failed"
+        except TimeoutError:
+            outcome = "timeout"
+        except (OSError, HTTPException) as exc:
+            LOGGER.debug("downstream_failed error=%r", exc)
+            outcome = "failed"
+        return Call(outcome, status, round((self._clock() - started) * 1000, 3))
+
+    def _timeout_ms(self, downstream: Downstream) -> int:
+        """How long the running build waits for the downstream."""
+        if self.settings.build.fallback:
+            return downstream.timeout_ms
+        return PATIENT_TIMEOUT_MS
+
+    def _answer(self, answer: dict[str, Any], call: Call) -> tuple[int, dict[str, Any]]:
+        """The answer of a checkout that called the downstream: as it was when
+        the call went well, else the fallback of the build, else a 503."""
+        fallback = call.outcome != "ok" and self.settings.build.fallback
+        with self._lock:
+            self._outcomes[call.outcome] += 1
+            self._fallbacks += fallback
+        answer["downstream"] = asdict(call)
+        if call.outcome == "ok":
+            return 200, answer
+        if fallback:
+            return 200, {**answer, "status": "fallback"}
+        return 503, {
+            **answer,
+            "status": "downstream_failed",
+            "error": "The downstream failed",
+        }
+
+    def _downstream_view(self, downstream: Downstream) -> dict[str, Any]:
+        """The downstream and how its calls ended. The caller holds the lock."""
+        return {
+            "url": downstream.url,
+            "timeout_ms": self._timeout_ms(downstream),
+            "calls": sum(self._outcomes.values()),
+            "failed": self._outcomes["failed"],
+            "timed_out": self._outcomes["timeout"],
+            "fallbacks": self._fallbacks,
         }
 
     def health(self) -> dict[str, Any]:
@@ -296,7 +455,7 @@ class Shop:
                 for lease in map(self._lease, list(self._leases))
                 if lease
             ]
-            return {
+            health: dict[str, Any] = {
                 "status": "degraded" if faults else "ok",
                 "simulation": True,
                 "build": self.settings.build.id,
@@ -310,6 +469,9 @@ class Shop:
                 "shed": self._shed,
                 "faults": faults,
             }
+            if self.settings.downstream:
+                health["downstream"] = self._downstream_view(self.settings.downstream)
+            return health
 
     def _lease(self, kind: str) -> Lease | None:
         """The running lease of this kind. An ended lease is dropped here."""
