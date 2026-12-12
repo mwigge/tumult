@@ -430,6 +430,57 @@ test('the GameDays list shows each score and the team leaderboard', async ({ pag
     await expect(page.getByText('A step that comes to a verdict scores 1')).toBeVisible();
 });
 
+test('the GameDays list says why the latest campaign has no medal', async ({ page }) => {
+    await page.route('**/api/**', async (route) => {
+        const path = new URL(route.request().url()).pathname;
+        const latest = {
+            run_id: 'day-1',
+            overall: 0.95,
+            tier: null,
+            stopped: 'stopped after 1 of 2 steps',
+            ended_at_ns: 2,
+        };
+        const body =
+            path === '/api/me'
+                ? me
+                : path === '/api/gamedays'
+                  ? {
+                        count: 1,
+                        gamedays: [{ id: 'gd-1', name: 'smoke campaign', registered_at_ns: 1 }],
+                    }
+                  : path === '/api/gamedays/board'
+                    ? {
+                          bar: 0.9,
+                          tiers: TIERS,
+                          points: { played: 1, passed: 2, recovered_in_time: 1 },
+                          gamedays: [
+                              {
+                                  id: 'gd-1',
+                                  name: 'smoke campaign',
+                                  campaigns: 1,
+                                  sources: ['cli'],
+                                  active: false,
+                                  latest,
+                                  best: null,
+                                  delta: null,
+                                  achievements: 0,
+                                  achievements_total: 8,
+                              },
+                          ],
+                          teams: [],
+                      }
+                    : {};
+        await route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
+    });
+    await page.goto('/gamedays');
+
+    const row = page.locator('tr', { hasText: 'smoke campaign' });
+    await expect(row).toContainText('0.95');
+    await expect(row).toContainText('no medal');
+    await expect(row).toContainText('stopped after 1 of 2 steps');
+    await expect(row).toContainText('CLI');
+});
+
 // Planning a GameDay: the form writes the GameDay with its targets and the
 // plan of its day, and registers it with the TOON of each experiment.
 

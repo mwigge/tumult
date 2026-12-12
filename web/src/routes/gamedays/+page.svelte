@@ -107,6 +107,8 @@
                             {#if s?.latest}
                                 <span class="mono">{fmtScore(s.latest.overall)}</span>
                                 <Badge kind="medal" value={medalWord(s.latest.tier)} />
+                                {#if s.latest.stopped}<span class="dim">{s.latest.stopped}</span
+                                    >{/if}
                             {:else if s?.active}
                                 <span class="dim">running…</span>
                             {:else}
