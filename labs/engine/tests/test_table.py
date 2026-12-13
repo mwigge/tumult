@@ -1,0 +1,139 @@
+"""labs/labs.json, the one lab table of the demo stack, agrees with the
+compose files, the lessons of each lab and the environment of its runs."""
+
+import json
+import re
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import pytest
+
+from labkit.table import load_table
+from labkit.testing import load_compose
+from tour.lessons import LESSONS as TOUR_LESSONS
+
+REPO = Path(__file__).resolve().parents[3]
+TABLE = REPO / "labs/labs.json"
+LABS_FILE = REPO / "docker/docker-compose.labs.yml"
+STACK = [
+    REPO / "docker/docker-compose.demo.yml",
+    REPO / "docker/docker-compose.kronika.yml",
+    LABS_FILE,
+]
+CHAOS = REPO / "chaos-lab/agent"
+# The services of the labs shell itself, which no lab owns.
+SHELL_SERVICES = {"labs", "lab-setup"}
+
+
+@pytest.fixture(scope="module")
+def labs():
+    return load_table(TABLE)
+
+
+@pytest.fixture(scope="module")
+def stack():
+    """The services and the named volumes of the one stack, by name."""
+    services, volumes = {}, set()
+    for path in STACK:
+        compose = load_compose(path)
+        services.update(compose["services"])
+        volumes.update(compose.get("volumes") or {})
+    return services, volumes
+
+
+def mounted(service: dict) -> set[str]:
+    """The named volumes a service mounts."""
+    names = set()
+    for volume in service.get("volumes", []):
+        source = str(volume).split(":", 1)[0]
+        if re.fullmatch(r"[a-z0-9][a-z0-9_.-]*", source):
+            names.add(source)
+    return names
+
+
+def test_the_table_of_the_stack_has_the_tour_and_the_chaos_lab(labs):
+    assert [(lab.id, lab.path, lab.kind, lab.environment) for lab in labs.labs] == [
+        ("tour", "tour", "tour", "demo"),
+        ("chaos", "chaos", "kit", "lab"),
+    ]
+
+
+def test_every_service_of_the_table_is_a_service_of_the_stack(labs, stack):
+    services, _ = stack
+    for lab in labs.labs:
+        for name in lab.services:
+            assert name in services, f"{lab.id}: {name}"
+
+
+def test_every_lab_service_of_the_labs_file_belongs_to_a_lab_of_the_table(labs):
+    owned = {name for lab in labs.labs for name in lab.services}
+    services = set(load_compose(LABS_FILE)["services"]) - SHELL_SERVICES
+    assert services - owned == set()
+
+
+def test_a_volume_of_a_lab_is_in_the_stack_and_no_other_service_mounts_it(labs, stack):
+    services, volumes = stack
+    for lab in labs.labs:
+        for volume in lab.volumes:
+            assert volume in volumes, f"{lab.id}: {volume}"
+            users = {
+                name for name, block in services.items() if volume in mounted(block)
+            }
+            assert users <= set(lab.services), f"{lab.id}: {volume} {users}"
+
+
+def test_a_volume_that_only_one_lab_mounts_is_a_volume_of_that_lab(labs, stack):
+    # Else make lab-reset would start that lab again with its old data.
+    services, _ = stack
+    for lab in labs.labs:
+        mine = set().union(*(mounted(services[name]) for name in lab.services))
+        for volume in mine:
+            users = {
+                name for name, block in services.items() if volume in mounted(block)
+            }
+            if users <= set(lab.services):
+                assert volume in lab.volumes, f"{lab.id}: {volume}"
+
+
+def test_each_soft_reset_reaches_a_target_of_its_lab_through_the_shell(labs, stack):
+    services, _ = stack
+    environment = services["labs"]["environment"]
+    for lab in labs.labs:
+        for call in lab.reset:
+            assert call.base in environment, f"{lab.id}: {call.base}"
+            url = urlsplit(environment[call.base])
+            assert url.hostname == call.service, f"{lab.id}: {call}"
+            assert call.service in lab.services
+    # The chaos lab resets the same target its runs break.
+    chaos = labs.lab("chaos")
+    assert [call.base for call in chaos.reset] == ["LAB_TARGET_URL"]
+    assert [(call.path, call.auth) for call in chaos.reset] == [("/reset", "control")]
+
+
+def test_lab_check_runs_every_lesson_of_the_chaos_lab(labs):
+    lessons = json.loads((CHAOS / "lessons.json").read_text())["lessons"]
+    chaos = labs.lab("chaos")
+    assert [lesson.lesson for lesson in chaos.check] == [
+        lesson["id"] for lesson in lessons
+    ]
+
+
+def test_lab_check_runs_lessons_of_the_tour_that_run_an_experiment(labs):
+    tour = labs.lab("tour")
+    assert tour.check
+    for check in tour.check:
+        lesson = next(item for item in TOUR_LESSONS if item.id == check.lesson)
+        assert lesson.steps, check
+        assert lesson.experiment(check.experiment) is not None, check
+
+
+def test_the_runs_of_each_lab_land_in_the_environment_of_its_row(labs):
+    lessons = json.loads((CHAOS / "lessons.json").read_text())["lessons"]
+    for lesson in lessons:
+        text = (CHAOS / lesson["experiment"]).read_text()
+        assert "  environment: lab\n" in text, lesson["id"]
+    for check in labs.lab("tour").check:
+        lesson = next(item for item in TOUR_LESSONS if item.id == check.lesson)
+        experiment = lesson.experiment(check.experiment)
+        text = (REPO / "demo/experiments" / experiment.file).read_text()
+        assert "  environment: demo\n" in text, check
