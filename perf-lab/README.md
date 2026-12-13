@@ -12,11 +12,15 @@ result before the run ends; the run panel then shows the answer and why.
 
 | Lesson | Build, users, seconds | What the run shows |
 |---|---|---|
-| Measure a baseline | 1.0.0, 4, 30 | About 190 checkouts a second, p95 near 20 ms, no error |
+| Measure a baseline | 1.0.0, 4, 30 | About 200 checkouts a second, p95 near 20 ms, no error |
 | Find the slow tail with p99 | 1.1.1, 4, 30 | p50 and p95 as before, p99 near 400 ms |
-| Find a leak with a soak | 1.3.0, 4, 60 | p95 of the run under 50 ms, and a drift over 10 % |
-| Find the capacity of the shop | 1.0.0, 32, 30 | At most 400 checkouts a second, p95 near 80 ms, no error |
-| Load the shop during a fault | 1.0.0, 4, 30 | 6 of 8 workers lost for 20 s: p95 grows, no checkout fails |
+| Find a leak with a soak | 1.3.0, 4, 60 | p95 of the run near 23 ms, and a drift near 20 % |
+| Find the capacity of the shop | 1.0.0, 32, 30 | About 390 checkouts a second, p95 near 80 ms, no error |
+| Load the shop during a fault | 1.0.0, 4, 30 | 6 of 8 workers lost for 20 s: p95 near 40 ms in those windows, no checkout fails |
+
+These are the numbers of runs on a laptop with Tumult and oha of this tree.
+The checks of a lesson use bands and the states of objectives, so the
+numbers may move some.
 
 The lessons are data in [perflab/lessons.json](perflab/lessons.json), in
 the lesson manifest of the lab kit (`tumult-lab-lessons/v2`, see
