@@ -1,0 +1,137 @@
+"""A stub shop and a fake Tumult, so the tests drive the real lab code.
+
+The stub shop is a real HTTP server on a loopback port. It answers /health
+with its build, /checkout with 200, and the control calls of the real shop
+with its token, and it keeps each control call it got.
+
+The fake Tumult is a real program. For a run it writes down its arguments
+and its environment, then writes a journal: the recorded journal of the
+lesson the experiment names (tests/journals), unless the file `act` next to
+it says otherwise: `hang` (sleep until stopped), `no-journal` (exit 2) or
+the name of the journal of another lesson.
+"""
+
+import json
+import sys
+import threading
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+TOKEN = "private-perf-lab-control-token-0123456789"
+JOURNALS = Path(__file__).resolve().parent / "journals"
+
+FAKE_TUMULT = """#!{python}
+import json, os, pathlib, shutil, sys, time
+if sys.argv[1:] == ["--version"]:
+    print("tumult 3.1.1")
+    raise SystemExit(0)
+here = pathlib.Path(sys.argv[0]).resolve().parent
+folder = pathlib.Path.cwd()
+(folder / "args").write_text(json.dumps(sys.argv[1:]))
+(folder / "env").write_text(json.dumps(dict(os.environ)))
+act_file = here / "act"
+act = act_file.read_text().strip() if act_file.exists() else ""
+if act == "hang":
+    time.sleep(60)
+if act == "no-journal":
+    raise SystemExit(2)
+title = next(
+    line.split(" ", 1)[1]
+    for line in pathlib.Path(sys.argv[2]).read_text().splitlines()
+    if line.startswith("title: ")
+)
+lesson = act or title.split()[2]
+shutil.copy({journals!r} + "/" + lesson + ".journal.toon", sys.argv[4])
+"""
+
+
+class StubShop:
+    """The shop of the lab as the control API sees it, on a loopback port."""
+
+    def __init__(self) -> None:
+        self.build = "1.0.0"
+        self.calls: list[tuple[str, dict]] = []
+        # Control calls to answer with 500: by path, or by body.
+        self.refuse: set[str] = set()
+        self.refuse_bodies: list[dict] = []
+        # What /health answers in place of the health of the shop.
+        self.health_answer: object = None
+        stub = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args: object) -> None:
+                return
+
+            def reply(self, status: int, body: object) -> None:
+                data = json.dumps(body).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self) -> None:
+                if self.path == "/health":
+                    answer = stub.health_answer
+                    self.reply(200, stub.health() if answer is None else answer)
+                    return
+                self.reply(200 if self.path == "/checkout" else 404, {})
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                body = json.loads(self.rfile.read(length) or b"{}")
+                if self.headers.get("Authorization") != "Bearer " + TOKEN:
+                    self.reply(401, {"error": "Control token required"})
+                    return
+                stub.calls.append((self.path, body))
+                if self.path in stub.refuse or body in stub.refuse_bodies:
+                    self.reply(500, {"error": "refused by the test"})
+                    return
+                if self.path == "/admin/build":
+                    stub.build = body["build"]
+                    self.reply(202, {"status": "restarting", "build": stub.build})
+                    return
+                self.reply(200, {"status": "done", "faults": []})
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+
+    def health(self) -> dict:
+        return {
+            "status": "ok",
+            "simulation": True,
+            "build": self.build,
+            "workers": 8,
+            "workers_available": 8,
+            "faults": [],
+        }
+
+    def paths(self) -> list[str]:
+        return [path for path, _ in self.calls]
+
+
+@pytest.fixture
+def shop() -> Iterator[StubShop]:
+    stub = StubShop()
+    thread = threading.Thread(target=stub.server.serve_forever, daemon=True)
+    thread.start()
+    yield stub
+    stub.server.shutdown()
+    stub.server.server_close()
+
+
+@pytest.fixture
+def fake_tumult(tmp_path: Path) -> Path:
+    binary = tmp_path / "bin" / "tumult"
+    binary.parent.mkdir()
+    binary.write_text(FAKE_TUMULT.format(python=sys.executable, journals=str(JOURNALS)))
+    binary.chmod(0o700)
+    return binary
+
+
+def act(fake: Path, what: str) -> None:
+    """Make the fake Tumult act out `what` in its next runs."""
+    (fake.parent / "act").write_text(what)

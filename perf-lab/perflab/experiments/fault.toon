@@ -1,0 +1,72 @@
+title: lab perf fault of 6 workers at 4 users on build 1.0.0
+description: Four users for 30 seconds on build 1.0.0. After 6 seconds the shop loses 6 of its 8 workers for 20 seconds, then gets them back. The queue holds the users, so they wait and none fails. The run names no version, so the Performance page of Krönika does not take it as a baseline of build 1.0.0.
+tags[2]: lab, performance
+kind: robustness
+target:
+  system: shop
+  technology: http
+  environment: lab
+nfr[2]:
+  - id: p95-at-most-25ms
+    kind: latency
+    metric: load.latency_p95_ms
+    operator: lte
+    threshold: 25
+    criticality: blocking
+  - id: no-errors
+    kind: error_rate
+    metric: load.error_rate
+    operator: lte
+    threshold: 0.01
+    criticality: blocking
+load:
+  tool: oha
+  script: ${shop}/checkout
+  vus: 4
+  duration_s: 30
+  profile:
+    type: soak
+    sample_interval_s: 2
+steady_state_hypothesis:
+  title: The shop answers on build 1.0.0
+  probes[1]:
+    - name: shop-ready
+      activity_type: probe
+      provider:
+        type: process
+        path: ${python}
+        arguments[3]: ${helper}, ready, "1.0.0"
+        timeout_s: 30.0
+      tolerance:
+        type: regex
+        pattern: "\"ready\":\\s*true"
+method[3]:
+  - name: before-the-fault
+    activity_type: probe
+    provider:
+      type: process
+      path: ${python}
+      arguments[3]: ${helper}, hold, "6"
+      timeout_s: 15.0
+  - name: lose-6-of-8-workers
+    activity_type: action
+    provider:
+      type: process
+      path: ${python}
+      arguments[5]: ${helper}, fault, workers, "6", "20"
+      timeout_s: 15.0
+  - name: hold-for-the-load
+    activity_type: probe
+    provider:
+      type: process
+      path: ${python}
+      arguments[3]: ${helper}, hold, "25"
+      timeout_s: 40.0
+rollbacks[1]:
+  - name: end-the-fault
+    activity_type: action
+    provider:
+      type: process
+      path: ${python}
+      arguments[2]: ${helper}, reset
+      timeout_s: 15.0
