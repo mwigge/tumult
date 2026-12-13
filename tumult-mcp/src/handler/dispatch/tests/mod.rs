@@ -6,6 +6,7 @@ mod gameday_autopilot;
 mod manual;
 mod meta;
 mod resource_links;
+mod store_reads;
 
 use rust_mcp_sdk::schema::CallToolMeta;
 

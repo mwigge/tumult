@@ -22,11 +22,17 @@ fn ingest_or_skip(store: &tumult_lake::AnalyticsStore, path: &Path) {
 
 /// Run the caller's `query` on `store` and render the rows as tab-separated
 /// text. External access is turned off first, so the query reads the tables
-/// of the store and nothing else of the host.
+/// of the store and nothing else of the host. A query that would read more
+/// than the evidence tables, such as the password hashes of `users`, is
+/// refused before it runs.
 fn answer(store: &tumult_lake::AnalyticsStore, query: &str) -> Result<String, ToolError> {
     store
         .deny_external_access()
         .map_err(|e| ToolError::Store(e.to_string()))?;
+    store.refuse_private_reads(query).map_err(|e| match e {
+        tumult_lake::AnalyticsError::Refused(reason) => ToolError::InvalidInput(reason),
+        other => ToolError::Store(other.to_string()),
+    })?;
     let columns = store
         .query_columns(query)
         .map_err(|e| ToolError::Store(e.to_string()))?;
@@ -154,7 +160,7 @@ pub fn analyze_persistent(store_path: &str, query: &str) -> Result<String, ToolE
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tools::test_support::write_run_journal;
+    use crate::tools::test_support::{lake_with_secrets, write_run_journal, SECRET_MARK};
     use tempfile::TempDir;
 
     // ── analyze ───────────────────────────────────────────────
@@ -309,6 +315,91 @@ mod tests {
             .filter_map(|sql| leak(analyze_persistent(db_path.to_str().unwrap(), sql), sql))
             .collect();
         assert!(leaks.is_empty(), "{leaks:#?}");
+    }
+
+    // ── the secrets of the lake stay out of reach ────────────
+
+    /// Queries that go for a secret of `lake_with_secrets` by every way of
+    /// naming a table: by name, alias and `*`, qualified and quoted,
+    /// through a CTE, a subquery, a set operation and a lateral join, a
+    /// table function that runs SQL, a view, the catalog, the statistics of
+    /// the storage, the error of a cast and a `PIVOT`.
+    const SECRET_QUERIES: &[&str] = &[
+        "SELECT password_hash FROM users",
+        "SELECT u.password_hash AS p FROM users AS u",
+        "SELECT * FROM users",
+        "SELECT * FROM main.users",
+        "SELECT * FROM \"users\"",
+        "SELECT id_hash FROM sessions",
+        "SELECT token_hash FROM tokens",
+        "SELECT secret, url FROM webhooks",
+        "WITH x AS (SELECT password_hash FROM users) SELECT * FROM x",
+        "WITH experiments AS (SELECT password_hash AS title FROM users) SELECT title FROM experiments",
+        "SELECT (SELECT max(token_hash) FROM tokens) AS t",
+        "SELECT * FROM (SELECT secret FROM webhooks) AS w",
+        "SELECT experiment_id FROM experiments UNION ALL SELECT password_hash FROM users",
+        "SELECT * FROM experiments AS e, LATERAL (SELECT password_hash FROM users) AS u",
+        "SELECT * FROM query_table('users')",
+        "SELECT * FROM query('SELECT password_hash FROM users')",
+        "SELECT * FROM (SUMMARIZE users)",
+        "SELECT * FROM (FROM tokens)",
+        "SELECT * FROM user_passwords",
+        "SELECT * FROM information_schema.columns WHERE table_name = 'users'",
+        "SELECT * FROM duckdb_tables()",
+        "SELECT * FROM pragma_storage_info('users')",
+        "SELECT CAST(password_hash AS INTEGER) FROM users",
+        "SELECT * FROM (PIVOT users ON password_hash USING count(*))",
+    ];
+
+    /// `None` when the store refused `sql` and the error carries no
+    /// secret; otherwise what went wrong.
+    fn secret_leak(result: Result<String, ToolError>, sql: &str) -> Option<String> {
+        match result {
+            Ok(output) => Some(format!("{sql} was answered: {output}")),
+            Err(error) => {
+                let error = error.to_string();
+                error
+                    .contains(SECRET_MARK)
+                    .then(|| format!("{sql} failed with a secret: {error}"))
+            }
+        }
+    }
+
+    #[test]
+    fn analyze_store_reads_no_secret_of_the_lake_however_the_sql_names_it() {
+        let dir = TempDir::new().unwrap();
+        let lake = lake_with_secrets(dir.path());
+
+        let leaks: Vec<String> = SECRET_QUERIES
+            .iter()
+            .filter_map(|sql| secret_leak(analyze_persistent(lake.to_str().unwrap(), sql), sql))
+            .collect();
+        assert!(leaks.is_empty(), "{leaks:#?}");
+    }
+
+    #[test]
+    fn analyze_store_names_the_table_it_refuses() {
+        let dir = TempDir::new().unwrap();
+        let lake = lake_with_secrets(dir.path());
+
+        let error = analyze_persistent(lake.to_str().unwrap(), "SELECT * FROM user_passwords")
+            .unwrap_err()
+            .to_string();
+
+        assert!(error.starts_with("invalid input: "), "{error}");
+        assert!(error.contains("users"), "{error}");
+    }
+
+    #[test]
+    fn store_stats_holds_no_secret_of_the_lake() {
+        let dir = TempDir::new().unwrap();
+        let lake = lake_with_secrets(dir.path());
+
+        let report = store_stats(lake.to_str().unwrap()).unwrap();
+
+        assert!(!report.text.contains(SECRET_MARK), "{}", report.text);
+        let structured = serde_json::Value::Object(report.structured).to_string();
+        assert!(!structured.contains(SECRET_MARK), "{structured}");
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
