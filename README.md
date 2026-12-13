@@ -28,29 +28,33 @@ of the web UI. It needs Git, Make, Docker and Rust 1.92.0 or newer.
 learn labs. Each address is on 127.0.0.1 only, so other machines cannot
 reach it.
 
-| Service | What it is for | Address | Memory limit |
-|---|---|---|---|
-| `tumultd` | Krönika: the web UI, the API and the store of Tumult | `127.0.0.1:14318` web UI and API, `127.0.0.1:14317` OTLP | 1.5 GB |
-| `seed` | Fills Krönika with demo runs, a GameDay and SLOs, then stops | none | 512 MB |
-| `report` | Saves the reports of Krönika in `demo-out/`, then stops | none | 64 MB |
-| `forecastd` | Forecasts for Krönika, only with `COMPOSE_PROFILES=forecast` | none | 2 GB |
-| `signoz` | SigNoz: traces, metrics and dashboards | `127.0.0.1:3301` | 4 GB |
-| `tumult-collector` | Sends the traces to SigNoz and to Krönika | `127.0.0.1:18888` its own metrics | 1 GB |
-| `tumult-mcp` | The MCP server of Tumult, which runs the demo experiments of the tour | `127.0.0.1:3100` | 1 GB |
-| `demo-app` | An order service to test | `127.0.0.1:8080` | 256 MB |
-| `demo-traffic` | Steady load on the order service | none | 128 MB |
-| `demo-postgres` | The database of the order service | `127.0.0.1:5433` | 384 MB |
-| `demo-postgres-standby` | A standby of that database, for failover tests | none | 384 MB |
-| `demo-sshd` | An SSH server to test | `127.0.0.1:2222` | 128 MB |
-| `labs` | The learn labs: the labs shell, with the tour at `/tour/` and the chaos lab at `/chaos/`. Each run is saved in Krönika | `127.0.0.1:8088` | 768 MB |
-| `chaos-target` | The small API the chaos lab breaks | none | 128 MB |
-| `chaos-setup` | Makes the key the chaos lab and its API share, then stops | none | 64 MB |
-| `lab-setup` | Makes the lab users of Krönika (`learner`, `reviewer`) and the token the labs save their runs with, then stops | none | 64 MB |
+| Service | What it is for | Address | Memory limit | Measured use |
+|---|---|---|---|---|
+| `tumultd` | Krönika: the web UI, the API and the store of Tumult | `127.0.0.1:14318` web UI and API, `127.0.0.1:14317` OTLP | 1.5 GB | measured at release |
+| `seed` | Fills Krönika with demo runs, a GameDay and SLOs, then stops | none | 512 MB | measured at release |
+| `report` | Saves the reports of Krönika in `demo-out/`, then stops | none | 64 MB | measured at release |
+| `forecastd` | Forecasts for Krönika, only with `COMPOSE_PROFILES=forecast` | none | 2 GB | measured at release |
+| `signoz` | SigNoz: traces, metrics and dashboards | `127.0.0.1:3301` | 4 GB | measured at release |
+| `tumult-collector` | Sends the traces to SigNoz and to Krönika | `127.0.0.1:18888` its own metrics | 1 GB | measured at release |
+| `tumult-mcp` | The MCP server of Tumult, which runs the demo experiments of the tour | `127.0.0.1:3100` | 1 GB | measured at release |
+| `demo-app` | An order service to test | `127.0.0.1:8080` | 256 MB | measured at release |
+| `demo-traffic` | Steady load on the order service | none | 128 MB | measured at release |
+| `demo-postgres` | The database of the order service | `127.0.0.1:5433` | 384 MB | measured at release |
+| `demo-postgres-standby` | A standby of that database, for failover tests | none | 384 MB | measured at release |
+| `demo-sshd` | An SSH server to test | `127.0.0.1:2222` | 128 MB | measured at release |
+| `labs` | The learn labs: the labs shell, with the tour at `/tour/` and the chaos lab at `/chaos/`. Each run is saved in Krönika | `127.0.0.1:8088` | 768 MB | measured at release |
+| `chaos-target` | The small API the chaos lab breaks | none | 128 MB | measured at release |
+| `chaos-setup` | Makes the key the chaos lab and its API share, then stops | none | 64 MB | measured at release |
+| `lab-setup` | Makes the lab users of Krönika (`learner`, `reviewer`) and the token the labs save their runs with, then stops | none | 64 MB | measured at release |
 
 The memory limits add up to 10.3 GB, 4 GB of it for SigNoz. With `SIGNOZ=0`
-they add up to 6.3 GB. These are limits, not what the stack uses. What it
-really uses is measured later. `make demo` warns when Docker has less
-memory than the limits.
+they add up to 6.3 GB. These are limits, not what the stack uses. `make
+demo` warns when Docker has less memory than the limits. **Measured use**
+is the most each service used after a settled `make demo`, with SigNoz:
+`scripts/proof/memory/measure.sh` reads it from `docker stats` for each
+release.
+
+Measured use in all: measured at release.
 
 The install also starts the test targets of `docker/docker-compose.yml`
 (`make up-targets`), for `tumult run examples/...`. They have no memory
@@ -76,10 +80,17 @@ Stop and reset:
 
 ```bash
 make demo-stop    # stop the stack, keep its data
+make lab-reset LAB=chaos   # start one learn lab again from new; Krönika keeps its runs
 make demo-reset   # delete all its data and start again, also when the admin password is lost
 make demo-down    # stop the stack and delete all its data
 make down         # stop the test targets, keep their data
 ```
+
+Each lab page has a **Reset the lab** button that sets its target back
+without a restart. See [Reset a lab](docs/get-started/reset-a-lab.md).
+`make lab-check` is the check of the learn labs: it starts the stack from
+nothing, runs the lessons of each lab, resets each lab and checks that the
+lab runs stay apart from Demo Firm.
 
 `make demo` prints the password of `admin`. It is in `.env` too, as
 `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`. The user `learner` sees the runs of

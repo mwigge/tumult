@@ -169,6 +169,7 @@ and deletes the data too, the SigNoz account and dashboards included.
   on <http://localhost:8088/>, and your first chaos lesson.
 - [See your lab runs in Krönika](see-lab-runs-in-kronika.md): where a lab
   run lands, and who sees it.
+- [Reset a lab](reset-a-lab.md): set a learn lab back to its start.
 - [Your first experiment](first-experiment.md): test your own service.
 - [Platform walkthrough](../guides/platform-walkthrough.md): every page of
   the web UI.

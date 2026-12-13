@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Regression checks for deployment contracts and installer failure handling."""
 
+import importlib.util
 import json
 import os
 import re
@@ -990,6 +991,12 @@ class DemoLauncherTests(unittest.TestCase):
         for command in ("make demo-stop", "make demo-reset", "make demo-down"):
             with self.subTest(command=command):
                 self.assertIn(command, result.stdout)
+        # A lab that still looks broken starts again on its own.
+        self.assertIn(
+            "\nLab:     make lab-reset LAB=chaos   (starts one lab again, keeps "
+            "Krönika)\n",
+            result.stdout,
+        )
 
     def test_an_unknown_mode_stops_with_the_usage(self):
         result, _, calls = run_demo_up(args=["--nope"])
@@ -1940,8 +1947,23 @@ class LabDocsTests(unittest.TestCase):
 
 # The test targets that install.sh starts with `make up-targets`.
 TARGETS = ROOT / "docker/docker-compose.yml"
-STACK_TABLE = "| Service | What it is for | Address | Memory limit |"
+STACK_TABLE = "| Service | What it is for | Address | Memory limit | Measured use |"
 TARGETS_TABLE = "| Service | What it is for | Port | Memory limit |"
+
+
+# What scripts/proof/memory/measure.sh writes in the column Measured use: a
+# size, or why a service has none. Before a release, the column says when
+# it is measured.
+def measured_cell():
+    spec = importlib.util.spec_from_file_location(
+        "measure", ROOT / "scripts/proof/memory/measure.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.CELL
+
+
+MEASURED = measured_cell()
 
 
 def readme_section(title):
@@ -2032,6 +2054,18 @@ class ReadmeServicesTests(unittest.TestCase):
         self.assertIn(f"With `SIGNOZ=0` they add up to {gb(total - signoz)} GB.", text)
         self.assertIn("These are limits, not what the stack uses.", text)
 
+    def test_the_readme_has_the_measured_use_of_each_service_and_in_all(self):
+        rows = table_rows(self.section, STACK_TABLE)
+        for name, cells in rows.items():
+            with self.subTest(service=name):
+                self.assertEqual(len(cells), 5)
+                self.assertRegex(cells[4], rf"^(?:{MEASURED.pattern})$")
+        text = " ".join(self.section.split())
+        total = re.search(r"Measured use in all: (.+?)\.(?: |$)", text)
+        self.assertTrue(total, "no line Measured use in all")
+        self.assertRegex(total[1], rf"^(?:{MEASURED.pattern})$")
+        self.assertIn("scripts/proof/memory/measure.sh", text)
+
     def test_the_readme_names_the_opt_outs_and_how_to_stop_and_reset(self):
         for words in (
             "`SIGNOZ=0",
@@ -2039,6 +2073,7 @@ class ReadmeServicesTests(unittest.TestCase):
             "make demo-stop",
             "make demo-reset",
             "make demo-down",
+            "make lab-reset LAB=",
             "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD",
         ):
             with self.subTest(words=words):
