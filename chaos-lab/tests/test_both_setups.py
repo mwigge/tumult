@@ -118,15 +118,20 @@ def finished(client, path, run_id, seconds=10.0):
     pytest.fail("The run never finished")
 
 
+def lesson_list(client, path):
+    answer = client.get(f"{path}/api/lessons")
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["lab"] == "chaos"
+    return answer.json()["lessons"]
+
+
 def states(client, path):
-    lessons = client.get(f"{path}/api/lessons").json()
-    assert lessons["lab"] == "chaos"
-    return {lesson["id"]: lesson["state"] for lesson in lessons["lessons"]}
+    return {lesson["id"]: lesson["state"] for lesson in lesson_list(client, path)}
 
 
 def test_the_lab_lists_its_lessons_with_progress_in_order(lab):
     client, path = lab
-    lessons = client.get(f"{path}/api/lessons").json()["lessons"]
+    lessons = lesson_list(client, path)
     assert [lesson["id"] for lesson in lessons] == LESSONS
     assert {lesson["state"] for lesson in lessons} == {"new"}
     assert all(lesson["locked"] is None for lesson in lessons)
