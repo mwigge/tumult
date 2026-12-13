@@ -585,6 +585,10 @@ of a GameDay with a plan opens on **The day**: when, how far off, where,
 the aim, the teams, the roles and the agenda in clock time. The list says
 when the next day of each GameDay is.
 
+![Plan a GameDay filled in: the day and its goal, three experiments in order, the targets, the medals and the frame of the day](../images/3.0/screenshots/gameday-plan.png)
+
+![The day of a GameDay: when, where, the medal to aim for, the teams, the roles and the agenda in clock time](../images/3.0/screenshots/gameday-day.png)
+
 GameDays are also a game for the teams that run them. The list shows the
 latest and the best score of each GameDay, the change since the campaign
 before and how many achievements it has, and a **Team leaderboard**: each
@@ -604,6 +608,10 @@ of three steps at a full score give `0.67`, bronze. It shows where it
 stopped beside its score and medal, such as `stopped after 2 of 3 steps`,
 and its teams get the same share of their pass points. The rules are in
 [the GameDay score](../guides/cli-reference.md#tumult-gameday).
+
+![The GameDays list with the latest and best score of each GameDay, one stopped after 2 of 3 steps, and the team leaderboard](../images/3.0/screenshots/gamedays-board.png)
+
+![The scoreboard of a GameDay: the latest score 0.92 and gold, the steps and their teams, the achievements and the campaign history with a campaign of the CLI that stopped](../images/3.0/screenshots/gameday-scoreboard.png)
 
 A GameDay that `tumult gameday run` ran shows here too, as a campaign with
 its runs. The **Source** column of the list says where the campaigns of
