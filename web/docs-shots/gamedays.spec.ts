@@ -131,11 +131,13 @@ const board = {
                 tier: 'gold',
                 ended_at_ns: NOW_NS - HOUR_NS,
             },
-            delta: 0.25,
+            delta: 0.9167 - 0.5833,
             achievements: 7,
             achievements_total: 8,
         },
         {
+            // Two steps of payments-team ran, one back in time and one
+            // late: 0.875 for its steps, times 2/3.
             id: 'gd-2',
             name: 'Payments failover',
             campaigns: 1,
@@ -143,20 +145,20 @@ const board = {
             active: false,
             latest: {
                 run_id: 'pay-1',
-                overall: 0.6,
+                overall: 0.5833,
                 tier: 'bronze',
                 stopped: 'stopped after 2 of 3 steps',
                 ended_at_ns: NOW_NS - DAY_NS,
             },
             best: {
                 run_id: 'pay-1',
-                overall: 0.6,
+                overall: 0.5833,
                 tier: 'bronze',
                 stopped: 'stopped after 2 of 3 steps',
                 ended_at_ns: NOW_NS - DAY_NS,
             },
             delta: null,
-            achievements: 2,
+            achievements: 1,
             achievements_total: 8,
         },
         {
@@ -174,10 +176,14 @@ const board = {
             achievements_total: 8,
         },
     ],
+    // The points of the steps below and of Payments failover: 1 for a
+    // verdict, 1 for a recovery in time, and 2 for a pass, times 2/3 and
+    // rounded down in a campaign that stopped after 2 of 3 steps.
+    // data-team: 5 + 2 + 7, runtime-team: 4 + 3 + 4, payments-team: 2 + 1 + 2.
     teams: [
-        ['runtime-team', 2, 5, 5, 0, 5, 19],
-        ['data-team', 2, 6, 4, 2, 3, 17],
-        ['payments-team', 1, 2, 1, 1, 1, 5],
+        ['data-team', 1, 5, 4, 1, 2, 14],
+        ['runtime-team', 1, 3, 3, 0, 3, 11],
+        ['payments-team', 1, 2, 2, 0, 1, 5],
     ].map(([team, gamedays, steps, passed, failed, recovered, points], i) => ({
         rank: i + 1,
         team,
@@ -281,8 +287,9 @@ function achievement(id: string, title: string, how: string, first: string | nul
 }
 
 // Three campaigns, newest first: gold and the best yet; one from the
-// command line that stopped after two of three steps, scored 1.00 times
-// 2/3; and the first, silver, which found a weakness.
+// command line that stopped after two of three steps, one of them late,
+// scored 0.875 times 2/3; and the first, silver, which found a weakness.
+// The parts weigh 30, 25, 25 and 20 percent, and no load was declared.
 const scoreboard = {
     bar: 0.9,
     tiers: TIERS,
@@ -300,7 +307,7 @@ const scoreboard = {
             reached: 1,
             stopped: null,
             to_bar: 0,
-            delta: 0.25,
+            delta: 0.9167 - 0.5833,
             best: true,
             earned: ['clean-sweep', 'over-the-bar', 'comeback', 'personal-best', 'regular'],
             steps: [
@@ -316,17 +323,17 @@ const scoreboard = {
             ended_at_ns: NOW_NS - 2 * DAY_NS + HOUR_NS,
             env: null,
             source: 'cli',
-            score: { ...score(2 / 3, 1, 1), load_impact_tolerance: 1 },
+            score: score(0.5833, 1, 0.5),
             tier: 'bronze',
             reached: 2 / 3,
             stopped: 'stopped after 2 of 3 steps',
-            to_bar: 0.9 - 2 / 3,
-            delta: 2 / 3 - 0.8167,
+            to_bar: 0.9 - 0.5833,
+            delta: 0.5833 - 0.8167,
             best: false,
             earned: [],
             steps: [
                 step('c2-1', 'api-worker freeze', 'runtime-team', 'pass', 'within', 14),
-                step('c2-2', 'message-queue loss', 'data-team', 'pass', 'within', 26),
+                step('c2-2', 'message-queue loss', 'data-team', 'pass', 'late', 38),
             ],
         },
         {
