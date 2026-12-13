@@ -50,7 +50,7 @@ session cookie of a lab has the path of the lab, so two labs never share
 a session. A path without its last slash, such as `/chaos`, moves to
 `/chaos/`.
 
-## The lab table and Reset
+## The lab table and the reset of a lab
 
 `labs/labs.json` has one row for each lab of the demo stack. Make, the
 labs shell and `make lab-check` read it with `load_table`:
