@@ -11,6 +11,9 @@ performance and resilience labs build on it.
 | `labkit.kronika` | In the demo stack: each run goes to Krönika, and the lab checks that it arrived |
 | `labkit.run_api` | The status, lesson and run routes |
 | `labkit.manifest` | The lesson manifest, read and checked at start |
+| `labkit.progress` | The progress of each lesson, and what a locked lesson needs first |
+| `labkit.lesson_api` | The routes of the lessons with their progress, and the answers to a lesson with no run |
+| `labkit.hooks` | The calls to the control API of a lab target before and after a run |
 | `labkit.journal` | Lesson checks judged on the facts of the run journal |
 | `labkit.journal_reader` | The journal reader that `scripts/check-proof-journals.py` also uses |
 | `labkit.tutor` | The tutor hook; each lab brings its prompt and context |
@@ -60,11 +63,13 @@ Lesson manifest /app/agent/lessons.json is broken:
 - lessons[1].checks[0].value: "complete" is not one of completed, deviated, aborted, failed, interrupted, halted
 ```
 
-An example with one lesson:
+An example with two lessons. The first runs an experiment. The second runs
+nothing: the learner reads and answers, and it opens once the first is done.
 
 ```json
 {
-  "format": "tumult-lab-lessons/v1",
+  "format": "tumult-lab-lessons/v2",
+  "lab": "perf",
   "lessons": [
     {
       "id": "load-step",
@@ -81,6 +86,36 @@ An example with one lesson:
       "checks": [
         { "fact": "status", "op": "in", "value": ["completed", "deviated"] },
         { "fact": "rollbacks", "op": "at_least", "value": 1 }
+      ],
+      "before": [
+        { "target": "shop", "call": "/admin/build", "body": { "build": "1.1.0" } }
+      ],
+      "after": [{ "target": "shop", "call": "/admin/reset" }],
+      "timeout_s": 240
+    },
+    {
+      "id": "read-the-tail",
+      "order": 2,
+      "kind": "read",
+      "title": "Read the tail",
+      "description": "Find the slow requests of your run in Krönika.",
+      "teaches": "A mean hides the slow tail; p99 shows it.",
+      "requires": ["load-step"],
+      "reading": [
+        {
+          "title": "Performance",
+          "summary": "The latency of each run of the shop.",
+          "kronika": "/performance"
+        }
+      ],
+      "questions": [
+        {
+          "id": "tail",
+          "prompt": "Which number shows the slowest requests?",
+          "choices": ["The mean", "p99"],
+          "answer": "p99",
+          "explain": "p99 is the time 99 of 100 requests stay under."
+        }
       ]
     }
   ]
@@ -91,19 +126,145 @@ An example with one lesson:
 
 | Field | What it holds |
 |---|---|
-| `format` | Always `tumult-lab-lessons/v1` |
+| `format` | Always `tumult-lab-lessons/v2` |
+| `lab` | The id of the lab, such as `chaos`: lower case letters, digits and `-`. It is the path of the lab in the labs shell, and the lessons and their progress belong to it. |
 | `lessons` | One or more lessons |
 | `id` | The lesson name in URLs and run records: lower case letters, digits and `-`. No two lessons share one. |
 | `order` | The place in the lesson list, from 1. No two lessons share one. The list follows `order`, not the place in the file. |
 | `title` | The name the learner sees |
 | `description` | What the lesson does, in one line |
 | `teaches` | What the learner takes away |
+| `kind` | Optional. `run` (the default): the lesson runs an experiment. `read`: the lesson runs nothing (see [Lessons with no run](#lessons-with-no-run)). |
+| `requires` | Optional. The ids of the lessons to finish first. Each comes before this lesson in the order (see [Prerequisites and progress](#prerequisites-and-progress)). |
+
+A run lesson also has these fields:
+
+| Field | What it holds |
+|---|---|
 | `experiment` | The experiment file, relative to the manifest. It must be inside the folder of the manifest, set `target.environment: lab`, and have a title that starts with `lab `. |
 | `parameters` | Optional. The values a learner may set, each with a `min`, a `max` and a `default`. The default lies in the range. |
 | `phases` | The steps of a run, in order, each with an `id` and a `title`. No two steps share an id. |
 | `checks` | Tests of the run journal, each with a `fact`, an `op` and a `value` |
+| `before`, `after` | Optional. Calls to the control API of a lab target before and after the run (see [Hooks](#hooks)). |
+| `timeout_s` | Optional. How many seconds the run may take, from 1 to 3600; 45 when it is not set (see [Time limit](#time-limit)). |
 
-Any other field is refused, unless the lab adds it (see below).
+A read lesson has `reading` and `questions` in their place. A lesson of one
+kind with a field of the other kind is refused. Any other field is refused,
+unless the lab adds it (see below).
+
+A manifest of the first format, `tumult-lab-lessons/v1`, has no lab id. The
+lab refuses it and says what to change:
+
+```text
+- format: tumult-lab-lessons/v1 is the format before lab ids: set format to tumult-lab-lessons/v2 and add lab, the id of the lab, such as chaos
+```
+
+### Prerequisites and progress
+
+A lesson lists in `requires` the lessons to finish first. It is locked until
+they are done. A locked lesson says what to finish first, in the same words
+on its card and in the answer of the lab:
+
+```text
+Finish the lessons "Back up, then prove it" and "Planned switchover" first.
+```
+
+A lab does not start the run of a locked lesson (409, with that sentence)
+and takes no answers to it.
+
+`LessonBook` (labkit.progress) gives the state of each lesson:
+
+| State | When |
+|---|---|
+| `done` | A run lesson: one of its runs completed, so it passed the checks of its lesson. A read lesson: each question was answered right once. |
+| `tried` | A run lesson with runs, none of them completed |
+| `new` | Nothing yet |
+| `locked` | A lesson it requires is not done |
+
+The progress belongs to the lab, not to a browser. It comes from the run
+records of the lab and from `answers.json` in its data folder, so it outlasts
+a reload and a restart.
+
+### Lessons with no run
+
+A lesson with `kind: read` runs nothing. The learner reads, then answers its
+questions, such as "Read it like an auditor" of the DR lab. It has these
+fields in place of the fields of a run lesson:
+
+| Field | What it holds |
+|---|---|
+| `reading` | Optional. What to read, each with a `title`, a `summary` and, for a page of Krönika, its path in `kronika`, such as `/dr`. In the demo stack the page links to that page of Krönika. |
+| `questions` | One or more questions, each with an `id`, a `prompt`, two to six `choices`, the right `answer` (one of the choices, as it reads) and `explain`, why it is right. No two questions share an id. |
+
+The lab checks the answers. A right answer shows its `explain`; a wrong one
+asks the learner to look again. The lesson is done once each answer is
+right, and stays done.
+
+### Hooks
+
+A run lesson may call the control API of a lab target before its run
+(`before`) and after it (`after`), such as a switch of the build of the shop
+or a new standby for the DR pair. Each hook has these fields:
+
+| Field | What it holds |
+|---|---|
+| `target` | A target the lab names, such as `shop` |
+| `call` | The path of the call on the target, such as `/admin/build` |
+| `body` | Optional. The JSON object the call sends; `{}` when it is not set |
+| `timeout_s` | Optional. How many seconds the call may take, from 1 to 600; 30 when it is not set |
+
+A hook is a POST of `body` to `call`, with the control token of the lab in
+`Authorization: Bearer <token>`, as the control APIs of the lab targets take
+it. A target that answers anything but 2xx, or does not answer, fails the
+hook.
+
+The lab names its targets when it reads the manifest, and gives the address
+and token of each to its run lifecycle. A hook to another target is refused
+at start:
+
+```python
+from labkit.hooks import Target
+
+shop = {"shop": Target("http://perf-target:8080", control_token())}
+manifest = load_manifest(Path("lessons.json"), targets=shop)
+engine = MyLab(data_dir, "tumult", targets=shop)
+```
+
+In a run, call the `before` hooks before Tumult starts, and the `after` hooks
+once Tumult ended, also after a failure, a stop or the time limit, so each
+target ends as the lesson left it. `_call_hooks` keeps each answer as an
+event of the run, and raises `HookError` at the first hook that fails:
+
+```python
+try:
+    await self._call_hooks(record, lesson.before, "before")
+    process = await self._run_tumult(arguments, cwd=folder, env=env, timeout_s=lesson.timeout_s)
+    outcome = "completed" if process.returncode == 0 else "failed"
+except (HookError, TimeoutError) as error:
+    await self._terminate()
+    record["explanation"] = str(error)
+finally:
+    try:
+        await self._call_hooks(record, lesson.after, "after")
+    except HookError as error:
+        outcome = "failed"
+        record["explanation"] = str(error)
+    self._finish(record, outcome)
+```
+
+A failed `before` hook stops the run before Tumult starts, and the hooks
+after it in the list do not run. The `after` hooks still run. `LessonLab`
+in `tests/conftest.py` is a whole lab that runs its lessons this way.
+
+### Time limit
+
+A run lesson has a time limit, `timeout_s`, of 45 seconds unless it sets
+another, up to 3600 for a long DR or soak run. Pass it to `_run_tumult`. A
+run that goes on longer stops, and its explanation says why:
+
+```text
+The run took longer than the 45 s its lesson allows, so the lab stopped Tumult.
+```
 
 ### Checks
 
@@ -146,6 +307,41 @@ A lab adds fields of its own by subclassing `Lesson`. The chaos lab adds
 `fault`, checks that each lesson has the three phases it measures, and keeps
 its lessons in `chaos-lab/agent/lessons.json`.
 
+A lab with prerequisites, progress or lessons with no run keeps a
+`LessonBook` and adds the lesson routes:
+
+```python
+from labkit.lesson_api import add_lesson_routes
+from labkit.progress import LessonBook
+
+self.book = LessonBook(manifest, data_dir)  # in the lab engine
+# In start(): LessonLocked, with what to finish first, for a locked lesson.
+lesson = self.book.open_lesson(lesson_id, await self.list_runs())
+add_lesson_routes(app)  # GET api/lessons, POST api/lessons/<id>/answers
+```
+
+`GET api/lessons` gives the lab id and each lesson with its `state` and the
+`locked` sentence, without the answers of its questions. `POST
+api/lessons/<id>/answers` takes `{"answers": {"<question id>": <place of the
+choice, from 0>}}` and gives each question `right` and `explain`, and the
+lesson `done`.
+
+The page of the lab draws them with `kit/shell.js`:
+
+```js
+import { renderLessons, renderReadLesson } from "./kit/shell.js";
+
+renderLessons($("lessons"), lessons, { selected, onSelect });
+renderReadLesson($("lesson"), lesson, { onAnswered });
+```
+
+`renderLessons` draws a card per lesson with its state (Done, Tried, Not
+started or Locked), "Read and answer. Nothing runs." for a lesson with no
+run, and the sentence of what to finish first for a locked lesson.
+`renderReadLesson` draws what to read, with a link to each page of Krönika,
+and the questions with a "Check my answers" button. A locked lesson shows its
+questions with the button off and what to finish first.
+
 ### Schema
 
 `lesson-manifest.schema.json` is the JSON Schema of the format, for editors
@@ -153,9 +349,11 @@ and review. A test makes it from the models of `labkit.manifest`. When they
 change, write it again from `labs/kit` with
 `TUMULT_BLESS=1 python -m pytest tests/test_manifest.py`, never by hand.
 
-The loader also checks what the schema cannot: ids, orders and phase ids are
-unique, each experiment file is a file inside the folder of the manifest,
-each default lies in its range, and each check fits the fact it names.
+The loader also checks what the schema cannot: ids, orders, phase ids and
+question ids are unique, each experiment file is a file inside the folder of
+the manifest, each default lies in its range, each check fits the fact it
+names, each prerequisite is an earlier lesson, each answer is one of its
+choices, and each hook calls a target the lab names.
 
 It also reads each experiment file. A lab experiment runs in the
 environment `lab` and its title starts with `lab `, so in Krönika its runs
@@ -191,7 +389,7 @@ process = await self._run_tumult(
     ["run", experiment, "--journal-path", journal, *sent.arguments],
     cwd=folder,
     env={"PATH": os.defpath, **sent.environment},
-    timeout_s=45,
+    timeout_s=lesson.timeout_s,
 )
 # Once Tumult ended: ask Krönika for the run.
 await self._record_arrival(record, sent)
