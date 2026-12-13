@@ -195,9 +195,10 @@ def state_of_lesson(stack, lesson_id):
 
 def run_lesson(stack, lesson_id, timeout_s):
     """Predict, run the lesson through the shell; its finished record, or None."""
+    # The browser part ran the first lesson already, so it may be done.
     state = state_of_lesson(stack, lesson_id)
     stack.line(
-        state in {"new", "tried"},
+        state in {"new", "tried", "done"},
         f"{lesson_id}: the lesson is open before its run ({state})",
     )
     status, run = stack.lab("/api/runs", {"scenario_id": lesson_id, "armed": True})

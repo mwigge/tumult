@@ -3,7 +3,12 @@
 #
 # It copies the committed tree of this checkout (git archive HEAD) to a new
 # folder, as a clean clone has it: no .env. In that copy:
-#   1. make demo. check.py lessons: the shop is healthy and publishes no
+#   1. make demo. browser.py, as a learner in Chromium: the home page of the
+#      shell, the performance lab at /perf/ with the first lesson open and
+#      the others locked, a prediction, the run of the first lesson, its
+#      numbers, windows, promises and checks, the next lesson, and the page
+#      at 390 px; the pictures of the how-tos go to the evidence folder.
+#      check.py lessons: the shop is healthy and publishes no
 #      port; the labs shell lists the performance lab and serves it at
 #      /perf/ with Tumult and the shop ready. Then the five lessons run in
 #      their order through the shell, each with a prediction: baseline,
@@ -20,9 +25,11 @@
 #
 #   bash scripts/proof/perf-lab/proof.sh [run-number]
 #
-# The lessons take about 5 minutes; the first build of the stack takes much
+# The lessons take about 6 minutes; the first build of the stack takes much
 # longer. Needs docker with compose v2, git, make, python3, and the memory
-# of the limits of the stack (README, "What the install starts"). The ports
+# of the limits of the stack (README, "What the install starts").
+# LAB_BROWSER_PYTHON is a Python with playwright and a Playwright Chromium,
+# python3 by default; PLAYWRIGHT_CHROMIUM_EXECUTABLE may name the browser. The ports
 # 5433, 8080, 2222, 3100, 3301, 8088, 18888, 14317 and 14318 of 127.0.0.1
 # must be free, and no container of another project may have a name of the
 # stack. A project tumult-demo that is there already, with containers or
@@ -40,9 +47,12 @@ run="${1:-1}"
 [[ "$run" =~ ^[0-9]{1,6}$ ]] || { echo "run number must be an integer, got '$run'" >&2; exit 2; }
 project=tumult-demo
 
-for tool in docker git make python3; do
+browser_python="${LAB_BROWSER_PYTHON:-python3}"
+for tool in docker git make python3 "$browser_python"; do
     command -v "$tool" >/dev/null 2>&1 || { echo "this proof needs $tool"; exit 2; }
 done
+"$browser_python" -c "import playwright.sync_api" 2>/dev/null \
+    || { echo "LAB_BROWSER_PYTHON ($browser_python) needs playwright"; exit 2; }
 
 # Nothing of the caller's environment may change the stack.
 unset KRONIKA_BOOTSTRAP_ADMIN_PASSWORD KRONIKA_BOOTSTRAP_TOKEN KRONIKA_INGEST_TOKEN \
@@ -150,6 +160,17 @@ check() {
     return "${PIPESTATUS[0]}"
 }
 
+browser() {
+    echo "a learner in the browser: http://127.0.0.1:8088/ and the performance lab" | tee -a "$checklog"
+    if "$browser_python" -B "$here/browser.py" "$work/browser-run$run" \
+        >"$work/browser-run$run.log" 2>&1; then
+        echo "ok   the performance lab runs its first lesson in the browser" | tee -a "$checklog"
+        return 0
+    fi
+    echo "FAIL the browser part; see $work/browser-run$run.log" | tee -a "$checklog"
+    return 1
+}
+
 echo "run $run: project $project; evidence in $work"
 : >"$checklog"
 ready || exit 2
@@ -163,6 +184,7 @@ echo "a clean copy of $(git -C "$repo" rev-parse --short HEAD) in $clone (the fi
 
 status=0
 step demo demo || exit 1
+browser || status=1
 check lessons || status=1
 save_logs
 step down demo-down || exit 1
