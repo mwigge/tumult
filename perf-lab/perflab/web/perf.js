@@ -254,6 +254,10 @@ function renderPredictionResult(run) {
   if (!prediction) return;
   const line = $("prediction-result");
   line.className = `question-result ${judged ? (prediction.right ? "pass" : "fail") : ""}`;
+  // A run that ended with no numbers keeps the answer for the next run.
+  const waiting = isActive(run)
+    ? "The answer comes when the run ends."
+    : "This run gave no numbers, so the answer waits for your next run.";
   line.replaceChildren(
     node(
       "span",
@@ -263,7 +267,7 @@ function renderPredictionResult(run) {
     ` You predicted: ${prediction.chosen}. `,
     judged
       ? `${prediction.right ? "" : `The answer: ${prediction.answer}. `}${prediction.explain}`
-      : "The answer comes when the run ends.",
+      : waiting,
   );
 }
 
@@ -425,13 +429,10 @@ async function startRun() {
   notice();
   updateRunControls();
   try {
-    const run = await api("/runs", {
-      method: "POST",
-      body: { scenario_id: state.selected.id, armed: true },
-    });
-    renderRun(run);
+    // One call starts the run with the prediction, so no answer can come
+    // before it.
     renderRun(
-      await api(`/runs/${encodeURIComponent(run.id)}/prediction`, {
+      await api(`/lessons/${encodeURIComponent(state.selected.id)}/runs`, {
         method: "POST",
         body: { choice },
       }),

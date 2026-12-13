@@ -2,18 +2,22 @@
 
 The stub shop is a real HTTP server on a loopback port. It answers /health
 with its build, /checkout with 200, and the control calls of the real shop
-with its token, and it keeps each control call it got.
+with its token, and it keeps each control call it got. With `restart_s` it
+restarts after a build call as the real shop does: it answers 202, stops
+listening, and listens again `restart_s` later.
 
-The fake Tumult is a real program. For a run it writes down its arguments
-and its environment, then writes a journal: the recorded journal of the
-lesson the experiment names (tests/journals), unless the file `act` next to
-it says otherwise: `hang` (sleep until stopped), `no-journal` (exit 2) or
-the name of the journal of another lesson.
+The fake Tumult is a real program. For a run it writes down its arguments,
+its environment and what the shop answered on /health when it started,
+then writes a journal: the recorded journal of the lesson the experiment
+names (tests/journals), unless the file `act` next to it says otherwise:
+`hang` (sleep until stopped), `no-journal` (exit 2) or the name of the
+journal of another lesson.
 """
 
 import json
 import sys
 import threading
+import time
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -24,7 +28,7 @@ TOKEN = "private-perf-lab-control-token-0123456789"
 JOURNALS = Path(__file__).resolve().parent / "journals"
 
 FAKE_TUMULT = """#!{python}
-import json, os, pathlib, shutil, sys, time
+import json, os, pathlib, shutil, sys, time, urllib.request
 if sys.argv[1:] == ["--version"]:
     print("tumult 3.1.1")
     raise SystemExit(0)
@@ -32,6 +36,12 @@ here = pathlib.Path(sys.argv[0]).resolve().parent
 folder = pathlib.Path.cwd()
 (folder / "args").write_text(json.dumps(sys.argv[1:]))
 (folder / "env").write_text(json.dumps(dict(os.environ)))
+try:
+    with urllib.request.urlopen(os.environ["LAB_SHOP_URL"] + "/health", timeout=1) as answer:
+        shop = json.loads(answer.read())
+except OSError as error:
+    shop = {{"down": str(error)}}
+(folder / "shop").write_text(json.dumps(shop))
 act_file = here / "act"
 act = act_file.read_text().strip() if act_file.exists() else ""
 if act == "hang":
@@ -59,6 +69,10 @@ class StubShop:
         self.refuse_bodies: list[dict] = []
         # What /health answers in place of the health of the shop.
         self.health_answer: object = None
+        # How long a build call keeps the shop from listening, as a restart.
+        self.restart_s = 0.0
+        # A shop that comes back on its old build after a build call.
+        self.stuck = False
         stub = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -91,13 +105,30 @@ class StubShop:
                     self.reply(500, {"error": "refused by the test"})
                     return
                 if self.path == "/admin/build":
-                    stub.build = body["build"]
-                    self.reply(202, {"status": "restarting", "build": stub.build})
+                    if not stub.stuck:
+                        stub.build = body["build"]
+                    self.reply(202, {"status": "restarting", "build": body["build"]})
+                    if stub.restart_s:
+                        threading.Thread(target=stub.restart, daemon=True).start()
                     return
                 self.reply(200, {"status": "done", "faults": []})
 
+        self.handler = Handler
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.url = f"http://127.0.0.1:{self.server.server_port}"
+        self.port = self.server.server_port
+        self.url = f"http://127.0.0.1:{self.port}"
+
+    def serve(self) -> None:
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def restart(self) -> None:
+        """Stop listening for `restart_s`, then listen again on the same port."""
+        old = self.server
+        old.shutdown()
+        old.server_close()
+        time.sleep(self.restart_s)
+        self.server = ThreadingHTTPServer(("127.0.0.1", self.port), self.handler)
+        self.serve()
 
     def health(self) -> dict:
         return {
@@ -116,8 +147,7 @@ class StubShop:
 @pytest.fixture
 def shop() -> Iterator[StubShop]:
     stub = StubShop()
-    thread = threading.Thread(target=stub.server.serve_forever, daemon=True)
-    thread.start()
+    stub.serve()
     yield stub
     stub.server.shutdown()
     stub.server.server_close()

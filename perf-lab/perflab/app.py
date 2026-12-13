@@ -11,8 +11,8 @@ The settings come from the environment when the app starts:
 
 and Krönika as labkit.kronika reads it. Besides the run and lesson routes of
 the kit, the lab answers `GET api/shop` (the build and the workers of the
-shop now) and `POST api/runs/<id>/prediction` (the prediction of the learner
-for a run that has not ended).
+shop now) and `POST api/lessons/<id>/runs` (`{"choice": 1}`: start the run
+of a lesson with the prediction of the learner, in one call).
 """
 
 import os
@@ -26,17 +26,17 @@ from pydantic import StrictInt
 from labkit.access import Payload, install_local_boundary
 from labkit.kronika import Kronika
 from labkit.lesson_api import add_lesson_routes
-from labkit.run_api import add_run_routes, find_run
+from labkit.run_api import add_run_routes
 from labkit.runs import RunSlot, control_token
 from labkit.sessions import SessionStore
 from labkit.shell import mount_shell
-from perflab.engine import PerfLab, PredictionRefused
+from perflab.engine import PerfLab
 
 COOKIE = "perf_lab_session"
 WEB_DIR = Path(__file__).resolve().parent / "web"
 
 
-class PredictionRequest(Payload):
+class StartRequest(Payload):
     choice: StrictInt
 
 
@@ -79,12 +79,16 @@ def create_app(*, slot: RunSlot | None = None, web_dir: Path | None = None) -> F
     async def shop():
         return await app.state.engine.shop()
 
-    @app.post("/api/runs/{run_id}/prediction")
-    async def predict(run_id: str, body: PredictionRequest):
-        await find_run(app.state.engine, run_id)
+    @app.post("/api/lessons/{lesson_id}/runs", status_code=202)
+    async def start_lesson(lesson_id: str, body: StartRequest):
+        engine = app.state.engine
+        if lesson_id not in engine.plans:
+            raise HTTPException(404, "Lesson not found.")
         try:
-            return await app.state.engine.predict(run_id, body.choice)
-        except PredictionRefused as refused:
+            return await engine.start(lesson_id, choice=body.choice)
+        except RuntimeError as refused:
+            # Another lab runs (LabBusy), a lesson to finish first
+            # (LessonLocked), a run of this lab, or a full history.
             raise HTTPException(409, str(refused)) from None
         except ValueError as wrong:
             raise HTTPException(400, str(wrong)) from None

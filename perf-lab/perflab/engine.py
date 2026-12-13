@@ -3,8 +3,14 @@
 A lesson sets the build of the shop (a `before` hook), runs its experiment
 with `tumult run`, and is judged on the journal of the run: the numbers of
 the load result, the state of each objective, and the checks of the lesson
-(labkit.journal). The learner predicts the result before the run ends; the
-run keeps the prediction, and once it ends, the answer and why.
+(labkit.journal). The learner predicts the result when the run starts; the
+run keeps the prediction, and once the journal is read, the answer and why.
+
+A new build is a restart of the shop: it answers the build call, stops
+listening for a moment, and starts again on the new build. So the lab waits
+for the shop before the hooks of a run, and after a hook that sets a build
+until the shop runs it. A run ends only once the shop is back, so the next
+lesson never meets a shop that is not listening.
 
 The experiments name the shop, Python and the step program as `${shop}`,
 `${python}` and `${helper}`; the lab fills them in for each run. In the demo
@@ -18,10 +24,11 @@ import logging
 import os
 import shutil
 import sys
-from collections.abc import Collection
+import time
+from collections.abc import Collection, Sequence
 from pathlib import Path
 from string import Template
-from typing import Any, Self
+from typing import Any, Literal, Self
 from urllib.error import URLError
 from urllib.parse import urlsplit
 
@@ -54,21 +61,25 @@ RESET = Hook.model_validate(
 # The shop of the stack (`shop`), and a loopback one for tests and proofs.
 SHOP_HOSTS = frozenset({"shop", "localhost", "127.0.0.1", "::1"})
 HEALTH_TIMEOUT_S = 3
+# How long the lab waits for the shop to answer, or to run a build it set.
+SHOP_WAIT_S = 30.0
+SHOP_POLL_S = 0.2
 # The page of Krönika that compares the runs of the shop.
 PERFORMANCE_PAGE = "/performance?target=shop&env=lab"
 
 
-class PredictionRefused(RuntimeError):
-    """A prediction the lab does not take. The message says why."""
-
-
-def build_of(lesson: Lesson) -> str | None:
-    """The build the `before` hooks of a lesson set on the shop, if any."""
-    for hook in lesson.before:
+def build_set_by(hooks: Sequence[Hook]) -> str | None:
+    """The build these hooks set on the shop, if any."""
+    for hook in hooks:
         if hook.target == SHOP and hook.call == "/admin/build":
             build = hook.body.get("build")
             return build if isinstance(build, str) else None
     return None
+
+
+def build_of(lesson: Lesson) -> str | None:
+    """The build the `before` hooks of a lesson set on the shop, if any."""
+    return build_set_by(lesson.before)
 
 
 def _load_problem(experiment: dict[str, Any]) -> str | None:
@@ -218,9 +229,11 @@ class PerfLab(RunLifecycle):
         oha_bin: str = "oha",
         slot: RunSlot | None = None,
         kronika: Kronika | None = None,
+        shop_wait_s: float = SHOP_WAIT_S,
     ) -> None:
         self.shop_url = _shop_url(shop_url)
         self.control_token = control_token
+        self.shop_wait_s = shop_wait_s
         resolved = shutil.which(oha_bin)
         self.oha_bin = str(Path(resolved).resolve()) if resolved else oha_bin
         super().__init__(
@@ -309,9 +322,27 @@ class PerfLab(RunLifecycle):
         result["target"] = (await self.shop())["healthy"]
         return result
 
-    async def start(self, scenario_id: str) -> dict:
-        lesson = self.book.open_lesson(scenario_id, await self.list_runs())
+    async def start(self, scenario_id: str, choice: int | None = None) -> dict:
+        """Start the run of a lesson, with the prediction of the learner.
+
+        `choice` is the place of the predicted answer in the choices of the
+        question, from 0; the run holds it from its first moment. Raises
+        ValueError for a choice the question does not have, and LessonLocked
+        for a lesson that waits on another.
+        """
+        opened = self.book.open_lesson(scenario_id, await self.list_runs())
+        lesson = self._lesson(opened.id)
         plan = self.plans[lesson.id]
+        message = (
+            f"Starting the lesson: {plan['users']} users on build "
+            f"{plan['build']} for {plan['seconds']:g} seconds."
+        )
+        prediction = None
+        if choice is not None:
+            if not 0 <= choice < len(lesson.predict.choices):
+                raise ValueError(f"The question has no choice {choice}.")
+            prediction = {"choice": choice, "chosen": lesson.predict.choices[choice]}
+            message += f" You predicted: {prediction['chosen']}"
         return await self._begin(
             lesson.id,
             lesson.title,
@@ -322,34 +353,59 @@ class PerfLab(RunLifecycle):
                 "load": None,
                 "objectives": None,
                 "checks": None,
-                "prediction": None,
+                "prediction": prediction,
             },
-            f"Starting the lesson: {plan['users']} users on build "
-            f"{plan['build']} for {plan['seconds']:g} seconds.",
-            lambda record: self._execute(record, self._lesson(lesson.id)),
+            message,
+            lambda record: self._execute(record, lesson),
         )
 
-    async def predict(self, run_id: str, choice: int) -> dict:
-        """Keep the prediction of the learner with a run that has not ended.
+    async def _wait_for_shop(self, build: str | None) -> str | None:
+        """Wait until the shop answers, on `build` when one is given.
 
-        Raises KeyError for an unknown run, ValueError for a choice the
-        lesson does not have, and PredictionRefused once the run ended or
-        holds a prediction.
+        None once it does; the reason it did not when the wait is over.
         """
-        record = self._records[run_id]
-        lesson = self._lesson(record["scenario_id"])
-        if not 0 <= choice < len(lesson.predict.choices):
-            raise ValueError(f"The question has no choice {choice}.")
-        if run_id != self.active_run_id or record["status"] != "running":
-            raise PredictionRefused(
-                "The run has ended: a prediction comes before the result."
+        deadline = time.monotonic() + self.shop_wait_s
+        while True:
+            try:
+                seen = (await self._shop_health()).get("build")
+            except (OSError, URLError, ValueError) as error:
+                reason = f"it does not answer ({error})"
+            else:
+                if build is None or seen == build:
+                    return None
+                reason = f"it runs build {seen}"
+            if time.monotonic() >= deadline:
+                return reason
+            await asyncio.sleep(SHOP_POLL_S)
+
+    async def _shop_hooks(
+        self, record: dict, hooks: Sequence[Hook], when: Literal["before", "after"]
+    ) -> None:
+        """Call the hooks of a run, with the shop listening before and after.
+
+        A hook that sets a build restarts the shop, so the lab waits until
+        the shop runs that build. Raises HookError when it does not.
+        """
+        if not hooks:
+            return
+        moment = "Before" if when == "before" else "After"
+        reason = await self._wait_for_shop(None)
+        if reason:
+            raise HookError(
+                f"{moment} the run, the shop did not answer within "
+                f"{self.shop_wait_s:g} s: {reason}."
             )
-        if record.get("prediction"):
-            raise PredictionRefused("A run takes one prediction, once.")
-        chosen = lesson.predict.choices[choice]
-        record["prediction"] = {"choice": choice, "chosen": chosen}
-        self._event(record, f"You predicted: {chosen}")
-        return await self.get(run_id) or record
+        await self._call_hooks(record, hooks, when)
+        build = build_set_by(hooks)
+        if build is None:
+            return
+        reason = await self._wait_for_shop(build)
+        if reason:
+            raise HookError(
+                f"{moment} the run, the shop did not come back on build {build} "
+                f"within {self.shop_wait_s:g} s: {reason}."
+            )
+        self._event(record, f"{moment} the run: the shop runs build {build}.")
 
     def _environment(self, folder: Path, sent: Sending) -> dict[str, str]:
         return {
@@ -394,8 +450,10 @@ class PerfLab(RunLifecycle):
         return True
 
     def _judge_prediction(self, record: dict, lesson: PerfLesson) -> None:
+        """Give the answer with the numbers: a run that read no journal keeps
+        it back, so a failed run does not give it away."""
         prediction = record.get("prediction")
-        if not prediction:
+        if not prediction or record.get("checks") is None:
             return
         prediction.update(
             answer=lesson.predict.answer,
@@ -409,7 +467,7 @@ class PerfLab(RunLifecycle):
         sent: Sending | None = None
         try:
             record["phase"] = "prepare"
-            await self._call_hooks(record, lesson.before, "before")
+            await self._shop_hooks(record, lesson.before, "before")
             experiment = folder / EXPERIMENT_NAME
             experiment.write_text(self._experiment_text(lesson))
             experiment.chmod(0o600)
@@ -445,7 +503,7 @@ class PerfLab(RunLifecycle):
             record["explanation"] = str(error)
         finally:
             try:
-                await self._call_hooks(record, lesson.after, "after")
+                await self._shop_hooks(record, lesson.after, "after")
             except HookError as error:
                 outcome = "failed"
                 record["explanation"] = str(error)

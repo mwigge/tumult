@@ -64,62 +64,47 @@ def test_the_status_reads_tumult_and_the_shop(client, shop):
     assert client.get("/api/shop").json()["build"] == "1.1.1"
 
 
-def test_a_learner_predicts_runs_the_first_lesson_and_unlocks_the_next(client):
-    started = client.post("/api/runs", json={"scenario_id": "baseline", "armed": True})
+def test_a_learner_starts_the_first_lesson_with_a_prediction_and_unlocks_the_next(
+    client,
+):
+    started = client.post("/api/lessons/baseline/runs", json={"choice": 1})
     assert started.status_code == 202
-    run_id = started.json()["id"]
-    predicted = client.post(f"/api/runs/{run_id}/prediction", json={"choice": 1})
-    assert predicted.status_code == 200
-    assert predicted.json()["prediction"]["chosen"] == "About 200"
-    run = wait_for(client, run_id)
+    # The run holds the prediction from its start: one call, no race.
+    assert started.json()["prediction"] == {"choice": 1, "chosen": "About 200"}
+    run = wait_for(client, started.json()["id"])
     assert run["status"] == "completed", run["explanation"]
     assert run["prediction"]["right"] is True
     assert run["load"]["requests"] > 1000
     lessons = client.get("/api/lessons").json()["lessons"]
     assert [item["state"] for item in lessons[:2]] == ["done", "new"]
-    assert client.get(f"/api/runs/{run_id}/journal").status_code == 200
+    assert client.get(f"/api/runs/{run['id']}/journal").status_code == 200
 
 
 def test_a_locked_lesson_answers_409_with_what_to_finish_first(client):
-    answer = client.post("/api/runs", json={"scenario_id": "fault", "armed": True})
+    answer = client.post("/api/lessons/fault/runs", json={"choice": 0})
     assert answer.status_code == 409
     assert answer.json()["detail"] == (
         'Finish the lesson "Find the capacity of the shop" first.'
     )
 
 
-def test_a_prediction_the_lab_does_not_take_says_why(client, fake_tumult):
-    act(fake_tumult, "hang")
-    run_id = client.post(
-        "/api/runs", json={"scenario_id": "baseline", "armed": True}
-    ).json()["id"]
+def test_a_start_the_lab_does_not_take_says_why(client, fake_tumult):
     assert (
-        client.post(
-            "/api/runs/" + "0" * 32 + "/prediction", json={"choice": 0}
-        ).status_code
-        == 404
+        client.post("/api/lessons/nothing/runs", json={"choice": 0}).status_code == 404
     )
-    assert (
-        client.post("/api/runs/not-a-run/prediction", json={"choice": 0}).status_code
-        == 404
-    )
-    bad = client.post(f"/api/runs/{run_id}/prediction", json={"choice": 7})
+    bad = client.post("/api/lessons/baseline/runs", json={"choice": 7})
     assert (bad.status_code, bad.json()["detail"]) == (
         400,
         "The question has no choice 7.",
     )
-    assert (
-        client.post(f"/api/runs/{run_id}/prediction", json={"choice": "1"}).status_code
-        == 422
-    )
-    assert (
-        client.post(f"/api/runs/{run_id}/prediction", json={"choice": 0}).status_code
-        == 200
-    )
-    twice = client.post(f"/api/runs/{run_id}/prediction", json={"choice": 1})
-    assert (twice.status_code, twice.json()["detail"]) == (
+    for body in ({"choice": "1"}, {}, {"choice": 1, "armed": True}):
+        assert client.post("/api/lessons/baseline/runs", json=body).status_code == 422
+    act(fake_tumult, "hang")
+    run_id = client.post("/api/lessons/baseline/runs", json={"choice": 0}).json()["id"]
+    again = client.post("/api/lessons/baseline/runs", json={"choice": 0})
+    assert (again.status_code, again.json()["detail"]) == (
         409,
-        "A run takes one prediction, once.",
+        "An experiment is already running",
     )
     client.post(f"/api/runs/{run_id}/stop", json={})
 

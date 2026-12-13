@@ -4,6 +4,7 @@ of its journal, with a stub shop and a fake Tumult."""
 import asyncio
 import hashlib
 import json
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -12,12 +13,7 @@ from conftest import TOKEN, act
 from labkit.journal_reader import read_toon
 from labkit.progress import LessonLocked
 from labkit.runs import RunSlot
-from perflab.engine import (
-    PerfLab,
-    PredictionRefused,
-    load_numbers,
-    objective_states,
-)
+from perflab.engine import PerfLab, load_numbers, objective_states
 
 
 def make_lab(tmp_path: Path, shop, tumult: Path, **options) -> PerfLab:
@@ -192,19 +188,19 @@ def test_a_locked_lesson_does_not_start_and_says_what_to_finish_first(
     assert shop.calls == []
 
 
-def test_a_prediction_is_kept_with_the_run_and_judged_once_it_ends(
+async def predicted_run(lab: PerfLab, lesson_id: str, choice: int) -> tuple:
+    await lab.initialize()
+    started = await lab.start(lesson_id, choice=choice)
+    return started, await finished(lab, started["id"])
+
+
+def test_a_prediction_comes_with_the_start_and_is_judged_once_the_run_ends(
     tmp_path, shop, fake_tumult
 ):
     lab = make_lab(tmp_path, shop, fake_tumult)
-
-    async def predict_then_finish() -> tuple[dict, dict]:
-        await lab.initialize()
-        run = await lab.start("baseline")
-        predicted = await lab.predict(run["id"], 1)
-        return predicted, await finished(lab, run["id"])
-
-    predicted, run = asyncio.run(predict_then_finish())
-    assert predicted["prediction"] == {"choice": 1, "chosen": "About 200"}
+    started, run = asyncio.run(predicted_run(lab, "baseline", 1))
+    # The run holds the prediction from its first moment: no later call races it.
+    assert started["prediction"] == {"choice": 1, "chosen": "About 200"}
     assert run["prediction"] == {
         "choice": 1,
         "chosen": "About 200",
@@ -212,44 +208,110 @@ def test_a_prediction_is_kept_with_the_run_and_judged_once_it_ends(
         "right": True,
         "explain": lab.book.manifest.lesson("baseline").predict.explain,
     }
+    assert run["events"][0]["message"].endswith(" You predicted: About 200")
 
 
 def test_a_wrong_prediction_gets_the_answer_and_why(tmp_path, shop, fake_tumult):
     lab = make_lab(tmp_path, shop, fake_tumult)
-
-    async def predict_then_finish() -> dict:
-        await lab.initialize()
-        run = await lab.start("baseline")
-        await lab.predict(run["id"], 2)
-        return await finished(lab, run["id"])
-
-    run = asyncio.run(predict_then_finish())
+    _, run = asyncio.run(predicted_run(lab, "baseline", 2))
     assert run["prediction"]["right"] is False
     assert run["prediction"]["chosen"] == "About 2000"
     assert run["prediction"]["answer"] == "About 200"
 
 
-def test_a_prediction_comes_before_the_result_and_only_once(
+def test_a_run_that_ends_before_its_numbers_keeps_the_answer_back(
+    tmp_path, shop, fake_tumult
+):
+    # The answer comes with the numbers, so a failed run gives it away not.
+    lab = make_lab(tmp_path, shop, fake_tumult)
+    shop.refuse.add("/admin/build")
+    _, run = asyncio.run(predicted_run(lab, "baseline", 0))
+    assert run["status"] == "failed"
+    assert run["prediction"] == {"choice": 0, "chosen": "About 20"}
+
+
+def test_a_choice_the_question_does_not_have_starts_no_run(tmp_path, shop, fake_tumult):
+    lab = make_lab(tmp_path, shop, fake_tumult)
+    with pytest.raises(ValueError, match="The question has no choice 3."):
+        asyncio.run(lab.start("baseline", choice=3))
+    assert asyncio.run(lab.list_runs()) == []
+
+
+def test_a_run_ends_only_once_the_shop_is_back_on_the_build_it_put_back(
+    tmp_path, shop, fake_tumult
+):
+    # A new build is a restart of the shop: it answers the call, then stops
+    # listening for a moment. The run waits, so the next lesson finds it.
+    lab = make_lab(tmp_path, shop, fake_tumult)
+    done(lab, "baseline")
+    shop.restart_s = 0.5
+    run = asyncio.run(run_lesson(lab, "tail"))
+    assert run["status"] == "completed", run["explanation"]
+    with urllib.request.urlopen(shop.url + "/health", timeout=1) as answer:
+        assert json.loads(answer.read())["build"] == "1.0.0"
+    messages = [event["message"] for event in run["events"]]
+    assert "After the run: the shop runs build 1.0.0." in messages
+
+
+def test_tumult_starts_once_the_shop_runs_the_build_of_the_lesson(
     tmp_path, shop, fake_tumult
 ):
     lab = make_lab(tmp_path, shop, fake_tumult)
-    act(fake_tumult, "hang")
+    shop.restart_s = 0.5
+    run = asyncio.run(run_lesson(lab, "baseline"))
+    assert run["status"] == "completed", run["explanation"]
+    seen = json.loads((lab.data_dir / run["id"] / "shop").read_text())
+    assert seen.get("build") == "1.0.0", seen
 
-    async def predict_twice() -> None:
-        await lab.initialize()
-        run = await lab.start("baseline")
-        await lab.predict(run["id"], 0)
-        with pytest.raises(PredictionRefused, match="once"):
-            await lab.predict(run["id"], 1)
-        with pytest.raises(ValueError, match="no choice 3"):
-            await lab.predict(run["id"], 3)
-        stopped = await lab.stop(run["id"])
-        with pytest.raises(PredictionRefused, match="before the result"):
-            await lab.predict(stopped["id"], 1)
-        with pytest.raises(KeyError):
-            await lab.predict("0" * 32, 1)
 
-    asyncio.run(predict_twice())
+def test_a_lesson_waits_for_a_shop_that_is_restarting(tmp_path, shop, fake_tumult):
+    lab = make_lab(tmp_path, shop, fake_tumult)
+    done(lab, "baseline", "tail")
+    asyncio.run(lab.initialize())
+    shop.restart_s = 0.5
+    # Another lab switched the build just now; the shop is not listening.
+    request = urllib.request.Request(
+        shop.url + "/admin/build",
+        data=json.dumps({"build": "1.1.0"}).encode(),
+        headers={"Authorization": "Bearer " + TOKEN},
+        method="POST",
+    )
+    urllib.request.urlopen(request, timeout=1).close()
+    run = asyncio.run(run_lesson(lab, "soak"))
+    assert run["status"] == "completed", run["explanation"]
+
+
+def test_a_shop_that_does_not_answer_fails_the_run_before_tumult_starts(
+    tmp_path, fake_tumult
+):
+    lab = PerfLab(
+        data_dir=tmp_path / "data",
+        shop_url="http://127.0.0.1:1",
+        control_token=TOKEN,
+        tumult_bin=str(fake_tumult),
+        shop_wait_s=0.3,
+    )
+    run = asyncio.run(run_lesson(lab, "baseline"))
+    assert run["status"] == "failed"
+    assert run["explanation"].startswith(
+        "Before the run, the shop did not answer within 0.3 s: it does not answer ("
+    )
+    assert not (lab.data_dir / run["id"] / "args").exists()
+
+
+def test_a_shop_that_does_not_come_back_on_the_build_fails_the_run(
+    tmp_path, shop, fake_tumult
+):
+    lab = make_lab(tmp_path, shop, fake_tumult, shop_wait_s=0.5)
+    done(lab, "baseline")
+    shop.stuck = True
+    run = asyncio.run(run_lesson(lab, "tail"))
+    assert run["status"] == "failed"
+    assert run["explanation"] == (
+        "Before the run, the shop did not come back on build 1.1.1 within 0.5 s: "
+        "it runs build 1.0.0."
+    )
+    assert not (lab.data_dir / run["id"] / "args").exists()
 
 
 def test_each_run_lesson_shows_its_plan_and_its_question_without_the_answer(
