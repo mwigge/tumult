@@ -16,9 +16,9 @@
 #      /chaos/, the first lesson run to its end with each journal check
 #      shown as passed, the downloads, and a second run stopped. It takes the
 #      pictures the how-to names (labs-home.png and the others) into the
-#      evidence folder. chaos-lab/tests/browser_live.py is not used: it
-#      expects the native status of Tumult 2.22.0, `completed`, where the
-#      Tumult of this tree writes `deviated` (F4 moves the standalone lab).
+#      evidence folder. The suite of the chaos lab itself,
+#      chaos-lab/tests/browser_live.py, runs at /chaos/ in
+#      scripts/proof/chaos-lab/proof.sh stack.
 #   3. make demo-check in the same copy: it deletes the data of the stack,
 #      starts it again and checks it. check.py after: the shell answers.
 #   4. make demo-down, and nothing of the project is left.

@@ -252,6 +252,170 @@ test("learner takes the tour from the labs shell and opens the run in Krönika",
   }
 });
 
+// A lesson of the chaos lab as `api/lessons` gives it.
+function chaosLesson(id, order, title, state) {
+  return {
+    id,
+    order,
+    kind: "run",
+    title,
+    description: `What ${title} does.`,
+    teaches: `What ${title} teaches.`,
+    requires: [],
+    state,
+    locked: null,
+    phases: [
+      { id: "baseline", title: "Baseline" },
+      { id: "during", title: "Fault active" },
+      { id: "recovery", title: "Recovery" },
+    ],
+    parameters: {},
+    timeout_s: 45,
+  };
+}
+
+test("learner reads whether the prediction was right next to the result", async () => {
+  const finished = (id, estimate) => ({
+    id,
+    scenario_id: "latency",
+    title: "Slow responses",
+    status: "completed",
+    phase: "complete",
+    started_at: "2026-12-13T08:00:00Z",
+    finished_at: "2026-12-13T08:00:20Z",
+    events: [],
+    baseline: null,
+    during: null,
+    recovery: null,
+    journal_available: true,
+    verdict: "deviated",
+    explanation: "The measured fault window broke the objective.",
+    estimate,
+  });
+  const runs = [
+    finished("run-right", { expected_outcome: "deviated", accuracy: 1 }),
+    finished("run-wrong", { expected_outcome: "unaffected", accuracy: 0 }),
+    finished("run-none", null),
+  ];
+  const scenario = (id, title) => ({
+    id,
+    title,
+    description: `What ${title} does.`,
+    hypothesis: "All responses succeed and p95 stays at or below 200 ms.",
+    learning: `What ${title} teaches.`,
+    fault: id,
+    target: "Isolated teaching API",
+    duration_s: 12,
+    threshold_ms: 200,
+  });
+  const server = createServer(async (req, res) => {
+    try {
+      let value;
+      if (req.url === "/api/status")
+        value = {
+          engine: { available: true, version: "tumult 3.0.10" },
+          target: { healthy: true },
+          provider: { configured: false },
+          mode: "local-lab",
+          active_run_id: null,
+        };
+      else if (req.url === "/api/lessons")
+        value = {
+          lab: "chaos",
+          lessons: [
+            chaosLesson("latency", 1, "Slow responses", "done"),
+            chaosLesson("http-errors", 2, "HTTP failures", "new"),
+          ],
+        };
+      else if (req.url === "/api/scenarios")
+        value = [
+          scenario("latency", "Slow responses"),
+          scenario("http-errors", "HTTP failures"),
+        ];
+      else if (req.url === "/api/runs") value = runs;
+      else if (req.url.startsWith("/api/runs/"))
+        value = runs.find((run) => req.url === `/api/runs/${run.id}`);
+      else {
+        await send(
+          res,
+          assets[req.url === "/" ? "index.html" : req.url.slice(1)],
+        );
+        return;
+      }
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify(value));
+    } catch (error) {
+      res.writeHead(500).end(String(error));
+    }
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  let browser;
+  try {
+    browser = await chromium.launch({
+      headless: true,
+      ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
+        ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE }
+        : {}),
+    });
+    const page = await browser.newPage();
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.locator('[data-lesson="http-errors"]').waitFor();
+    assert.deepEqual(await page.locator(".lesson-state").allTextContents(), [
+      "Done",
+      "Not started",
+    ]);
+    assert.deepEqual(await page.locator(".scenario-number").allTextContents(), [
+      "LESSON 01",
+      "LESSON 02",
+    ]);
+    const open = async (index) => {
+      await page.locator(".history-item").nth(index).click();
+      await page.locator("#run-panel").waitFor();
+    };
+    await open(0);
+    await page.locator("#prediction-result", { hasText: "Right." }).waitFor();
+    assert.equal(
+      await page.locator("#prediction-said").textContent(),
+      "You predicted: It breaks while the fault is on.",
+    );
+    assert.equal(
+      await page.locator("#prediction-result").textContent(),
+      "Right. Tumult measured what you predicted (estimate accuracy 1).",
+    );
+    await open(1);
+    await page
+      .locator("#prediction-result", { hasText: "Not this time." })
+      .waitFor();
+    assert.equal(
+      await page.locator("#prediction-said").textContent(),
+      "You predicted: It holds: every request succeeds within 200 ms.",
+    );
+    assert.equal(
+      await page.locator("#prediction-result").textContent(),
+      "Not this time. Tumult measured another outcome (estimate accuracy 0). Compare the fault window with your prediction.",
+    );
+    // A run with no prediction shows no prediction.
+    await open(2);
+    await page.locator("#prediction-panel").waitFor({ state: "hidden" });
+    for (const width of [320, 390, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.equal(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        ),
+        true,
+        `prediction overflow at ${width}px`,
+      );
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
 // The page of a lab that draws its lessons with the kit shell: the lesson
 // cards from `api/lessons`, and a lesson with no run when one is chosen.
 const lessonsPage = `<!doctype html>
@@ -529,14 +693,18 @@ async function learnerRunsALab(base) {
     },
     recovery: null,
     journal_available: false,
+    // The prediction of the learner, not judged while the run goes on.
+    estimate: { expected_outcome: "deviated", accuracy: null },
   };
   const status = {
-    engine: { available: true, version: "2.22.0" },
+    engine: { available: true, version: "3.0.10" },
     target: { healthy: true },
     provider: { configured: false },
     mode: "local-lab",
     active_run_id: null,
   };
+  // The progress of the lesson: new, then tried once a run started.
+  let progress = "new";
   const server = createServer(async (req, res) => {
     try {
       const chunks = [];
@@ -557,6 +725,11 @@ async function learnerRunsALab(base) {
       const url = "/" + req.url.slice(base.length);
       let value;
       if (url === "/api/status") value = status;
+      else if (url === "/api/lessons")
+        value = {
+          lab: "chaos",
+          lessons: [chaosLesson("latency", 1, "Slow dependency", progress)],
+        };
       else if (url === "/api/scenarios")
         value = [
           {
@@ -572,8 +745,10 @@ async function learnerRunsALab(base) {
           },
         ];
       else if (url === "/api/runs" && req.method === "GET") value = history;
-      else if (url === "/api/runs" || url === "/api/runs/run-1") value = run;
-      else if (url === "/api/runs/run-1/stop") {
+      else if (url === "/api/runs" || url === "/api/runs/run-1") {
+        if (req.method === "POST") progress = "tried";
+        value = run;
+      } else if (url === "/api/runs/run-1/stop") {
         run.status = "stopped";
         run.phase = "complete";
         run.journal_available = true;
@@ -682,24 +857,44 @@ async function learnerRunsALab(base) {
       await page.getByRole("link", { name: /Chaos lab/ }).click();
       await page.waitForURL(`${origin}${base}`);
     }
-    await page.getByRole("button", { name: /Slow dependency/ }).click();
+    // Each lesson card says how far the learner got.
+    const card = page.locator('[data-lesson="latency"]');
+    await card.waitFor();
     assert.equal(
-      await page
-        .getByRole("button", { name: "Run experiment", exact: true })
-        .isDisabled(),
-      true,
+      await card.locator(".lesson-state").textContent(),
+      "Not started",
     );
+    await card.click();
+    const start = page.getByRole("button", {
+      name: "Run experiment",
+      exact: true,
+    });
+    assert.equal(await start.isDisabled(), true);
     await page.getByLabel(/I understand this changes only/).check();
-    await page
-      .getByRole("button", { name: "Run experiment", exact: true })
-      .click();
+    // The run waits for the prediction of the learner.
+    assert.equal(await start.isDisabled(), true);
+    await page.getByLabel("It breaks while the fault is on.").check();
+    await start.click();
     await page
       .getByRole("button", { name: "Stop experiment", exact: true })
       .waitFor();
     assert.deepEqual(
       calls.find((c) => c.method === "POST" && c.url === `${base}api/runs`)
         .body,
-      { scenario_id: "latency", armed: true },
+      {
+        scenario_id: "latency",
+        armed: true,
+        estimate: { expected_outcome: "deviated" },
+      },
+    );
+    // The prediction is next to the result, judged once the run ends.
+    assert.equal(
+      await page.locator("#prediction-said").textContent(),
+      "You predicted: It breaks while the fault is on.",
+    );
+    assert.equal(
+      await page.locator("#prediction-result").textContent(),
+      "Tumult judges it when the run ends.",
     );
     assert.equal(await page.locator("#checks-panel").isHidden(), true);
     assert.equal(await page.locator("#kronika-panel").isHidden(), true);
@@ -707,6 +902,13 @@ async function learnerRunsALab(base) {
       .getByRole("button", { name: "Stop experiment", exact: true })
       .click();
     await page.getByRole("link", { name: "Export evidence" }).waitFor();
+    assert.equal(
+      await page.locator("#prediction-result").textContent(),
+      "Not judged. The run ended before Tumult could judge it.",
+    );
+    // The lesson now has a run that did not pass: tried.
+    await card.locator(".lesson-state.tried").waitFor();
+    assert.equal(await card.locator(".lesson-state").textContent(), "Tried");
     // The download is the API of this lab, under the path of the lab.
     assert.equal(
       await page

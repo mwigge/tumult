@@ -83,6 +83,25 @@
             <h4>What you’ll learn</h4>
             <ul id="scenario-learning"></ul>
             <div class="run-controls">
+              <fieldset id="prediction" class="question">
+                <legend>
+                  Your prediction: what happens to the objective while the fault
+                  is on?
+                </legend>
+                <label class="arm-label"
+                  ><input type="radio" name="prediction" value="unaffected" />
+                  <span
+                    >It holds: every request succeeds within 200 ms.</span
+                  ></label
+                ><label class="arm-label"
+                  ><input type="radio" name="prediction" value="deviated" />
+                  <span>It breaks while the fault is on.</span></label
+                >
+                <p class="small muted">
+                  Tumult saves your prediction in the journal of the run and
+                  judges it.
+                </p>
+              </fieldset>
               <label class="arm-label"
                 ><input id="armed" type="checkbox" />
                 <span
@@ -137,6 +156,11 @@
             <div id="verdict-panel" class="verdict" hidden>
               <h4 id="verdict-title"></h4>
               <p id="verdict-explanation"></p>
+            </div>
+            <div id="prediction-panel" class="checks" hidden>
+              <h4>Your prediction</h4>
+              <p id="prediction-said" class="small"></p>
+              <p id="prediction-result" class="small"></p>
             </div>
             <div id="checks-panel" class="checks" hidden>
               <h4 id="checks-title">Journal checks</h4>
