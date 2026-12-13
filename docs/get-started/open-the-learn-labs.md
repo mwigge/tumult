@@ -97,6 +97,8 @@ web UI of Tumult.
 
 - Open the run in Krönika: [See your lab runs in Krönika](see-lab-runs-in-kronika.md).
 - Run the other three lessons, and read the **Learning guide** of the lab.
+- Put a small shop under load: [The performance lab](performance-lab.md),
+  at <http://localhost:8088/perf/>.
 - Stop the stack and keep its data: `make demo-stop`.
 - Delete all the data of the stack and start again: `make demo-reset`.
 - The chaos lab also runs alone, without the demo stack, on

@@ -1,8 +1,63 @@
 # Performance and load lab
 
-The performance and load lab is being built in round 3.1.1. This page covers
-its target, the shop. The lessons, the lab page and the quick start come in
-later units.
+The performance lab puts a small shop under load with oha, and Tumult judges
+each run on its journal. It runs in the labs shell of the demo stack:
+`make demo`, then open <http://localhost:8088/perf/>. Each run is saved in
+Krönika, in the environment `lab`, under Tumult Learning Lab.
+
+## The lessons
+
+Each lesson opens once the one before it is done. The learner predicts the
+result before the run ends; the run panel then shows the answer and why.
+
+| Lesson | Build, users, seconds | What the run shows |
+|---|---|---|
+| Measure a baseline | 1.0.0, 4, 30 | About 190 checkouts a second, p95 near 20 ms, no error |
+| Find the slow tail with p99 | 1.1.1, 4, 30 | p50 and p95 as before, p99 near 400 ms |
+| Find a leak with a soak | 1.3.0, 4, 60 | p95 of the run under 50 ms, and a drift over 10 % |
+| Find the capacity of the shop | 1.0.0, 32, 30 | At most 400 checkouts a second, p95 near 80 ms, no error |
+| Load the shop during a fault | 1.0.0, 4, 30 | 6 of 8 workers lost for 20 s: p95 grows, no checkout fails |
+
+The lessons are data in [perflab/lessons.json](perflab/lessons.json), in
+the lesson manifest of the lab kit (`tumult-lab-lessons/v2`, see
+[labs/kit/README.md](../labs/kit/README.md)). Each lesson has:
+
+- a `before` hook that switches the build of the shop, and for some an
+  `after` hook that puts the shop back (build 1.0.0, no fault);
+- an experiment in [perflab/experiments](perflab/experiments): oha against
+  `${shop}/checkout` with a soak profile of 2 second windows, a hypothesis
+  that waits until the shop runs the build of the lesson, and the
+  objectives the run is judged on;
+- checks on facts of the journal: the status, the numbers of the load
+  (`load.latency_p95_ms` and the others) and the state of each objective;
+- `predict`: a question with the right choice and why.
+
+The experiments call [perflab/shop_activity.py](perflab/shop_activity.py)
+for their steps: wait until the shop runs a build, hold while the load
+runs, set a fault, and end the faults. Only the baseline, the tail and the
+soak name a version (`target.version`), so the Performance page of Krönika
+does not take a run under 32 users or a fault as a baseline of build 1.0.0.
+
+### Tests
+
+The tests use a stub shop and a fake Tumult, and judge the lessons on
+journals of real runs of the five experiments (`tests/journals`). From
+`perf-lab`, with the Python of the lab checks:
+
+```bash
+python -m pytest
+```
+
+### Live proof
+
+[scripts/proof/perf-lab/proof.sh](../scripts/proof/perf-lab/proof.sh)
+starts the demo stack from a clean copy of the tree, runs the five lessons
+through the labs shell, checks each verdict and that each run is in
+Krönika under Tumult Learning Lab, then removes the stack. It needs Docker.
+
+```bash
+bash scripts/proof/perf-lab/proof.sh 1
+```
 
 ## The shop
 
