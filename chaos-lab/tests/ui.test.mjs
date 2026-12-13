@@ -375,7 +375,7 @@ test("learner reads whether the prediction was right next to the result", async 
       await page.locator("#run-panel").waitFor();
     };
     await open(0);
-    await page.locator("#prediction-result", { hasText: "Right." }).waitFor();
+    await page.locator("#prediction-said", { hasText: "It breaks" }).waitFor();
     assert.equal(
       await page.locator("#prediction-said").textContent(),
       "You predicted: It breaks while the fault is on.",
@@ -385,9 +385,7 @@ test("learner reads whether the prediction was right next to the result", async 
       "Right. Tumult measured what you predicted (estimate accuracy 1).",
     );
     await open(1);
-    await page
-      .locator("#prediction-result", { hasText: "Not this time." })
-      .waitFor();
+    await page.locator("#prediction-said", { hasText: "It holds" }).waitFor();
     assert.equal(
       await page.locator("#prediction-said").textContent(),
       "You predicted: It holds: every request succeeds within 200 ms.",
