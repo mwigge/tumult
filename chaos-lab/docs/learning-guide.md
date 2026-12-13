@@ -67,8 +67,10 @@ You get two records, and they answer different questions:
    fault while baseline and recovery held; `held` when every phase met it;
    `inconclusive` when the comparison could not be made.
 
-A completed journal next to a deviated verdict is normal: the experiment
-ran well and found a weakness. The fields of the journal are in the
+The journal of a fault run reads `deviated` too: Tumult judges the probe
+that runs during the fault, and the fault broke it. The experiment ran well
+and found a weakness. The journal also says whether the steady state came
+back after the rollback. The fields of the journal are in the
 [experiment format](https://tumult.rs/guides/experiment-format.html).
 
 ## 5. Reflect

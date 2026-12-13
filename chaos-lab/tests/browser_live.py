@@ -107,12 +107,13 @@ def main() -> None:
             assert record["during"]["p95_ms"] >= 350
             assert record["during"]["errors"] == 0
             assert record["recovery"]["healthy"]
-            assert record["native_status"] == "completed"
+            # Tumult 3 judges the probe of the method, so the fault run deviated.
+            assert record["native_status"] == "deviated"
             assert (
                 "steady_state_hypothesis:"
                 in exports["Experiment definition"].read_text()
             )
-            assert "status: completed" in exports["Tumult journal"].read_text()
+            assert "\nstatus: deviated\n" in exports["Tumult journal"].read_text()
             assert [check["fact"] for check in record["checks"]] == [
                 "status",
                 "hypothesis_before",

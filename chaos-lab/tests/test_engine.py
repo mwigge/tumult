@@ -215,10 +215,12 @@ def test_real_tumult_execution_and_early_cancellation(tmp_path, scenario_id):
             assert result["during"]["p95_ms"] >= 550
         assert result["recovery"]["healthy"]
         assert result["journal_available"]
-        assert "status: completed" in engine.journal_path(run["id"]).read_text()
-        assert result["native_status"] == "completed"
+        # Tumult 3 judges the probe of the method: the fault broke it, so the
+        # run deviated, as the lab verdict says.
+        assert "\nstatus: deviated\n" in engine.journal_path(run["id"]).read_text()
+        assert result["native_status"] == "deviated"
         assert [(c["fact"], c["seen"], c["passed"]) for c in result["checks"]] == [
-            ("status", "completed", True),
+            ("status", "deviated", True),
             ("hypothesis_before", True, True),
             ("rollbacks", 2, True),
             ("rollback_failures", 0, True),

@@ -164,9 +164,9 @@
         </h2>
         <p>
           The native <strong>Tumult journal</strong> records the generated
-          experiment's activities, rollback, and steady-state checks. It can
-          report <strong>Completed</strong> when the method finishes and the
-          post-fault state recovers.
+          experiment's activities, rollback, and steady-state checks. Tumult
+          also judges the probe that runs during the fault. When the fault
+          breaks it, the journal reads <strong>Deviated</strong>.
         </p>
         <p>
           The <strong>lab verdict</strong> compares the measured fault window
@@ -190,9 +190,8 @@
           </dd>
         </dl>
         <p>
-          A completed native journal and a deviated lab result can therefore
-          both be correct. The executor did its job; the service failed the
-          objective during injection.
+          A deviated result does not mean the run went wrong. The executor did
+          its job; the service failed the objective during injection.
         </p>
         <h3>Eight samples are a demonstration, not a production SLO.</h3>
         <p>

@@ -9,7 +9,7 @@
 
 These are **application-level dependency simulations with real HTTP responses and timings**. There is no real Redis or PostgreSQL server to break. The lab does not inject kernel packet loss, stress the host, stop arbitrary containers, or contact a user-selected fault target. It uses a fixed catalogue executed by the real Tumult binary.
 
-A result of **deviated** is an expected learning outcome: the objective failed during the injected fault and recovered afterward. **Inconclusive** means the evidence does not support the intended comparison, for example because baseline or recovery failed or the run was stopped. The native Tumult journal can report successful completion and recovery while the lab reports a fault-window deviation; they answer different questions. See [interpreting results](learning-guide.md#interpret-the-two-results).
+A result of **deviated** is an expected learning outcome: the objective failed during the injected fault and recovered afterward. **Inconclusive** means the evidence does not support the intended comparison, for example because baseline or recovery failed or the run was stopped. The Tumult journal of a fault run reads `deviated` too: Tumult judges the probe that runs during the fault. See [interpreting results](learning-guide.md#interpret-the-two-results).
 
 ## Data, privacy, and the local boundary
 
@@ -20,7 +20,7 @@ A result of **deviated** is an expected learning outcome: the objective failed d
 - History is limited to 200 saved runs. Export evidence before intentionally resetting storage when that limit is reached.
 - Cloud tutors receive the question and run context when you press **Ask tutor**. Guided experiments need no model traffic. Live paid-provider inference has not been validated with customer credentials.
 
-For each completed run, use **Export evidence** for JSON, **Experiment definition** for the generated `.toon` definition, and **Tumult journal** for native execution evidence when available. Download files before resetting storage. The native format is described in the [Tumult experiment-format guide](https://github.com/mwigge/tumult/blob/v2.22.0/docs/guides/experiment-format.md).
+For each completed run, use **Export evidence** for JSON, **Experiment definition** for the generated `.toon` definition, and **Tumult journal** for native execution evidence when available. Download files before resetting storage. The native format is described in the [Tumult experiment-format guide](https://github.com/mwigge/tumult/blob/v3.0.10/docs/guides/experiment-format.md).
 
 ## Runtime configuration
 
@@ -33,7 +33,7 @@ The lab runs two services: `lab` serves the browser/API and executes Tumult; `ta
 
 Set optional overrides in `chaos-lab/.env`, then run `docker compose up -d --wait` from `chaos-lab/`. Enter AI keys in the browser, not in `.env`.
 
-The lab downloads the checksum-pinned Tumult 2.22.0 release; it does not compile the repository’s current Rust source. Update and verify the release hashes in `scripts/install_tumult.py` when changing that version.
+The lab downloads the checksum-pinned Tumult 3.0.10 release, the newest release of Tumult 3; it does not compile the Rust source of the repository. The labs shell of `make demo` runs the same lessons with the Tumult it builds from the source. To move the pin, set the version and the two `unknown-linux-musl` checksums of the `SHA256SUMS.txt` of the release in `scripts/install_tumult.py`.
 
 The `lab` image also takes the shared lab kit from `labs/kit`, next to `chaos-lab/`. The kit holds the parts every lab shares: the local access guard, sessions, the run lifecycle, the tutor and the page shell. Keep both folders together when you copy the lab.
 

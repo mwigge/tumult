@@ -270,7 +270,7 @@ class LabEngine(RunLifecycle):
             elif not record["during"]["healthy"]:
                 record.update(
                     verdict="deviated",
-                    explanation="The measured fault window broke the objective, and the final recovery probe passed. Native status reports Tumult's later steady-state observation; it does not erase the recorded fault-window failures.",
+                    explanation="The measured fault window broke the objective, and the final recovery probe passed.",
                 )
             else:
                 record.update(
