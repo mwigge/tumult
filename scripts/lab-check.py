@@ -17,6 +17,8 @@ KRONIKA_URL and LAB_ENV_FILE (the .env of the stack) set.
 Each check prints one line, PASS or FAIL, as make demo-check does. The stack
 stays up, so its runs can be looked at in Krönika. LAB_CHECK_WAIT is how
 long it waits for the stack and for each run, in seconds (600 by default).
+It takes the DORA view of Demo Firm once the view has stayed the same for
+LAB_CHECK_SETTLE seconds (15 by default).
 
     python3 scripts/lab-check.py
 
@@ -76,6 +78,9 @@ MOVING = ("as_of_ns", "register_checked_at_ns", "register_synced_at_ns")
 GREEN, RED, YELLOW, PLAIN = "\033[32m", "\033[31m", "\033[33m", "\033[0m"
 WAIT_S = float(os.environ.get("LAB_CHECK_WAIT", "600"))
 POLL_S = float(os.environ.get("LAB_CHECK_POLL", "2"))
+# How long the DORA view of Demo Firm must stay the same before the check
+# takes it, so the traces of the runs before have landed.
+SETTLE_S = float(os.environ.get("LAB_CHECK_SETTLE", "15"))
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
@@ -356,18 +361,24 @@ def check_lab(check: Check, stack: Stack, lab: TableLab) -> list[str]:
     return runs
 
 
-def demo_firm_view(stack: Stack) -> dict:
-    """The DORA view of Demo Firm without the parts that move with the clock,
-    once two looks in a row agree."""
-    deadline = time.monotonic() + WAIT_S
+def dora_view(stack: Stack) -> dict:
+    """The DORA view of Demo Firm without the parts that move with the clock."""
     _, view = stack.ask(f"/api/dora?lei={DEMO_LEI}")
-    while True:
+    return {key: value for key, value in view.items() if key not in MOVING}
+
+
+def demo_firm_view(stack: Stack) -> dict:
+    """The DORA view of Demo Firm, once it has stayed the same for SETTLE_S."""
+    deadline = time.monotonic() + WAIT_S
+    view, since = dora_view(stack), time.monotonic()
+    while time.monotonic() < deadline:
         time.sleep(POLL_S)
-        _, again = stack.ask(f"/api/dora?lei={DEMO_LEI}")
-        if again == view or time.monotonic() >= deadline:
+        again = dora_view(stack)
+        if again != view:
+            view, since = again, time.monotonic()
+        elif time.monotonic() - since >= SETTLE_S:
             break
-        view = again
-    return {key: value for key, value in again.items() if key not in MOVING}
+    return view
 
 
 def check_dora(check: Check, before: dict, after: dict) -> None:

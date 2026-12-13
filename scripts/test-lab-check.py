@@ -179,9 +179,15 @@ class Stand:
             return 201, {"token": LEARNER}, None
         if path == f"/api/dora?lei={DEMO_LEI}":
             moved = "dora-moves" in self.faults and self.lab_runs
+            # The view says when it was made: each look gets a later time.
+            self.looks = getattr(self, "looks", 0) + 1
             return (
                 200,
-                {"articles": ["art-24"], "score": 71 + bool(moved), "as_of_ns": 7},
+                {
+                    "articles": ["art-24"],
+                    "score": 71 + bool(moved),
+                    "as_of_ns": self.looks,
+                },
                 None,
             )
         if path == "/api/experiments":
@@ -211,9 +217,10 @@ class Stand:
             server.server_close()
 
 
-def run_check(faults=(), states=None, up_exit=0, journey=None):
+def run_check(faults=(), states=None, up_exit=0, journey=None, env=None):
     """Run make lab-check in a copy of the repository against the stand-ins.
-    Returns the result, the docker calls and the requests of the stand-ins."""
+    `env` adds to the environment of the run. Returns the result, the docker
+    calls and the requests of the stand-ins."""
     stand = Stand(faults)
     try:
         with tempfile.TemporaryDirectory() as directory:
@@ -256,6 +263,7 @@ def run_check(faults=(), states=None, up_exit=0, journey=None):
                     "LAB_CHECK_POLL": "0",
                     "LAB_CHECK_WAIT": "0",
                     "NO_PROXY": "*",
+                    **(env or {}),
                 },
                 capture_output=True,
                 text=True,
@@ -338,6 +346,15 @@ class LabCheckTests(unittest.TestCase):
             "the DORA view of Demo Firm changed with the runs of the environment lab: score",
             lines(result, "FAIL"),
         )
+
+    def test_the_view_of_demo_firm_settles_by_its_evidence_not_by_its_clock(self):
+        # Each look at the view has a later as_of_ns. The check waits until
+        # the evidence stays the same, not until the clock stops.
+        settle = {"LAB_CHECK_WAIT": "10", "LAB_CHECK_SETTLE": "0"}
+        result, _, seen = run_check(env=settle)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        looks = [path for _, path in seen if path.startswith("/api/dora")]
+        self.assertEqual(len(looks), 4)
 
     def test_a_learner_that_sees_a_run_of_the_demo_fails(self):
         result, _, _ = run_check(faults={"learner-sees-demo"})
