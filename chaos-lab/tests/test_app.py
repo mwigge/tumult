@@ -61,7 +61,26 @@ def test_fault_run_requires_existing_session_and_explicit_arming(lab):
     engine.start.assert_not_called()
     result = client.post("/api/runs", json={"scenario_id": "latency", "armed": True})
     assert result.status_code == 202
-    engine.start.assert_awaited_once_with("latency")
+    engine.start.assert_awaited_once_with("latency", None)
+
+
+def test_the_prediction_of_the_learner_reaches_the_engine(lab):
+    from labkit.estimate import Estimate
+
+    client, engine, _ = lab
+    session(client)
+    result = client.post(
+        "/api/runs",
+        json={
+            "scenario_id": "latency",
+            "armed": True,
+            "estimate": {"expected_outcome": "unaffected"},
+        },
+    )
+    assert result.status_code == 202
+    engine.start.assert_awaited_once_with(
+        "latency", Estimate(expected_outcome="unaffected")
+    )
 
 
 @pytest.mark.parametrize(

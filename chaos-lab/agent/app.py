@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from agent.tutor import TUTOR_PROMPT
 from labkit.access import install_local_boundary
 from labkit.kronika import Kronika
+from labkit.lesson_api import add_lesson_routes
 from labkit.run_api import add_run_routes, find_run
 from labkit.runs import RunSlot, control_token
 from labkit.sessions import SessionStore
@@ -67,6 +68,8 @@ def create_app(
 
     install_local_boundary(app, sessions)
     add_run_routes(app, export_format="tumult-chaos-lab/v1", export_name="chaos-lab")
+    # Each lesson with its progress: done, tried, new or locked.
+    add_lesson_routes(app)
     add_tutor_routes(app, prompt=TUTOR_PROMPT, context=tutor_context)
     mount_shell(app, web_dir or Path(__file__).resolve().parent.parent / "web")
     return app

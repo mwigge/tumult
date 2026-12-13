@@ -19,9 +19,11 @@ from agent.lab_activity import (
     request,
     sample,
 )
+from labkit.estimate import Estimate, estimate_block
 from labkit.journal import check_results, journal_facts
 from labkit.kronika import Kronika, Sending
 from labkit.manifest import Lesson, Manifest, Phase, load_manifest
+from labkit.progress import LessonBook
 from labkit.runs import RunLifecycle, RunSlot, atomic_json
 
 LOGGER = logging.getLogger(__name__)
@@ -55,7 +57,8 @@ class LabEngine(RunLifecycle):
     """Execute a fixed catalogue with Tumult and retain measured, private evidence.
 
     In the demo stack `kronika` is set and each run goes to Krönika. The
-    standalone lab has none, and its runs keep `--no-ingest`.
+    standalone lab has none, and its runs keep `--no-ingest`. `book` keeps
+    the progress of each lesson, from the runs of the lab.
     """
 
     def __init__(
@@ -84,6 +87,7 @@ class LabEngine(RunLifecycle):
         super().__init__(
             data_dir, tumult_bin, slot=slot, name="chaos lab", kronika=kronika
         )
+        self.book = LessonBook(self.manifest, self.data_dir)
         self.target_url = target_url.rstrip("/")
         self.control_token = control_token
 
@@ -138,14 +142,19 @@ class LabEngine(RunLifecycle):
             LOGGER.warning("Teaching target is not ready")
         return result
 
-    async def start(self, scenario_id: str) -> dict:
-        lesson = self.manifest.lesson(scenario_id)
+    async def start(self, scenario_id: str, estimate: Estimate | None = None) -> dict:
+        """Start the run of a lesson, with the prediction of the learner if any.
+
+        A lesson whose prerequisites are not done raises `LessonLocked`.
+        """
+        lesson = self.book.open_lesson(scenario_id, await self.list_runs())
         return await self._begin(
             lesson.id,
             lesson.title,
             {phase.id: None for phase in lesson.phases},
             "Starting a fixed Tumult experiment against the isolated teaching API.",
-            lambda record: self._execute(record, lesson),
+            lambda record: self._execute(record, lesson, estimate),
+            estimate=estimate,
         )
 
     def _refresh(self, record: dict) -> None:
@@ -194,20 +203,23 @@ class LabEngine(RunLifecycle):
                 LOGGER.warning("Unreadable phase for run %s", record["id"])
         super()._refresh(record)
 
-    def _experiment(self, lesson: ChaosLesson) -> str:
+    def _experiment(self, lesson: ChaosLesson, estimate: Estimate | None = None) -> str:
         """The lesson's experiment file, with the paths of Python and the helper.
 
         Its title names the fault, so each lesson has runs of its own name in
-        Krönika.
+        Krönika. The prediction of the learner is its `estimate` block.
         """
         helper = str(Path(__file__).with_name("lab_activity.py").resolve())
-        return Template(lesson.experiment_file.read_text()).substitute(
+        text = Template(lesson.experiment_file.read_text()).substitute(
             python=json.dumps(sys.executable),
             helper=json.dumps(helper),
             fault=lesson.fault,
         )
+        return text + estimate_block(estimate) if estimate else text
 
-    async def _execute(self, record: dict, lesson: ChaosLesson) -> None:
+    async def _execute(
+        self, record: dict, lesson: ChaosLesson, estimate: Estimate | None = None
+    ) -> None:
         folder = self.data_dir / record["id"]
         outcome = "failed"
         # Set once Tumult starts: how the run reaches Krönika.
@@ -215,7 +227,7 @@ class LabEngine(RunLifecycle):
         try:
             await self._reset()
             experiment = folder / "experiment.toon"
-            experiment.write_text(self._experiment(lesson))
+            experiment.write_text(self._experiment(lesson, estimate))
             experiment.chmod(0o600)
             sent = self._sending()
             environment = {
