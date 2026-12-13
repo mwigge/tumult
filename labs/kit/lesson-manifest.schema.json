@@ -6,7 +6,7 @@
       "description": "A test of one fact of the run's journal, such as its status.",
       "properties": {
         "fact": {
-          "description": "A journal fact: status, hypothesis_before, hypothesis_after, rollbacks, rollback_failures, load_result, rpo_measured_s or objectives.<objective id>.",
+          "description": "A journal fact: status, hypothesis_before, hypothesis_after, rollbacks, rollback_failures, load_result, a number of the load result (load.throughput_rps, load.latency_p50_ms, load.latency_p95_ms, load.latency_p99_ms, load.error_rate, load.total_requests), rpo_measured_s or objectives.<objective id>.",
           "title": "Fact",
           "type": "string"
         },

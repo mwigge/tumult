@@ -336,6 +336,30 @@ BROKEN = [
         "lessons[1].checks[0].fact",
         lambda m: m["lessons"][1]["checks"][0].update(fact="objectives."),
     ),
+    (
+        "lessons[1].checks[0].op",
+        lambda m: m["lessons"][1]["checks"][0].update(
+            fact="load.latency_p95_ms", op="in", value=[20]
+        ),
+    ),
+    (
+        "lessons[1].checks[0].value",
+        lambda m: m["lessons"][1]["checks"][0].update(
+            fact="load.latency_p99_ms", op="at_least", value=-1
+        ),
+    ),
+    (
+        "lessons[1].checks[0].value",
+        lambda m: m["lessons"][1]["checks"][0].update(
+            fact="load.total_requests", op="at_least", value=1.5
+        ),
+    ),
+    (
+        "lessons[1].checks[0].fact",
+        lambda m: m["lessons"][1]["checks"][0].update(
+            fact="load.latency_p90_ms", op="at_most", value=20
+        ),
+    ),
 ]
 
 
@@ -723,6 +747,41 @@ def test_parameter_values_stay_inside_their_ranges(tmp_path):
         (
             {"fact": "objectives.rto-api", "op": "equals", "value": "met"},
             {"objectives.rto-api": "breached"},
+            False,
+        ),
+        (
+            {"fact": "load.latency_p95_ms", "op": "at_most", "value": 50},
+            {"load.latency_p95_ms": 21.4},
+            True,
+        ),
+        (
+            {"fact": "load.latency_p95_ms", "op": "at_most", "value": 50},
+            {"load.latency_p95_ms": 80.2},
+            False,
+        ),
+        (
+            {"fact": "load.latency_p99_ms", "op": "at_least", "value": 200},
+            {"load.latency_p99_ms": None},
+            False,
+        ),
+        (
+            {"fact": "load.throughput_rps", "op": "at_least", "value": 300},
+            {"load.throughput_rps": 391.5},
+            True,
+        ),
+        (
+            {"fact": "load.error_rate", "op": "at_most", "value": 0},
+            {"load.error_rate": 0.01},
+            False,
+        ),
+        (
+            {"fact": "load.total_requests", "op": "at_least", "value": 1000},
+            {"load.total_requests": 5821},
+            True,
+        ),
+        (
+            {"fact": "load.total_requests", "op": "at_least", "value": 1000},
+            {"load.total_requests": 5821.5},
             False,
         ),
     ],
