@@ -2,7 +2,7 @@
 // the next medal to reach, and the change since the campaign before. The
 // daemon computes the score; this module only says it.
 
-import type { GameDayScore, Medal, MedalTier } from './types';
+import type { CampaignSource, GameDayScore, Medal, MedalTier } from './types';
 
 /** The medal of each tier as a picture, for a page that celebrates it. */
 export const MEDAL_ICON: Readonly<Record<Medal, string>> = {
@@ -75,6 +75,19 @@ export function scoreParts(
         { label: 'Held under load', weight: '25%', value: fmtShare(score.load_impact_tolerance) },
         { label: 'Compliance covered', weight: '20%', value: fmtShare(score.compliance_coverage) },
     ];
+}
+
+/**
+ * Where a campaign ran, in words: `CLI` for `tumult gameday run`, else
+ * `daemon`. A daemon before 3.1.1 sends no source; its campaigns are its own.
+ */
+export function sourceWord(source: CampaignSource | undefined): string {
+    return source === 'cli' ? 'CLI' : 'daemon';
+}
+
+/** Where the campaigns of a GameDay ran, in words, or `—` before the first. */
+export function sourcesText(sources: readonly CampaignSource[] | undefined): string {
+    return sources && sources.length > 0 ? sources.map(sourceWord).join(', ') : '—';
 }
 
 /** How the recovery of a step reads in words. */

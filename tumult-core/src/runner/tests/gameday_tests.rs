@@ -526,8 +526,9 @@ fn a_game_day_that_declares_no_load_scores_full_load_impact() {
 
     let journal = result.expect("the game day runs");
     assert!(journal.load_result.is_none());
-    assert!(
-        (journal.resilience_score.load_impact_tolerance - 1.0).abs() < f64::EPSILON,
+    assert_eq!(
+        journal.resilience_score.load_impact_tolerance,
+        Some(1.0),
         "{:?}",
         journal.resilience_score
     );
@@ -545,8 +546,9 @@ fn a_game_day_whose_load_left_no_result_scores_no_load_impact() {
 
     let journal = result.expect("the game day runs");
     assert!(journal.load_result.is_none());
-    assert!(
-        journal.resilience_score.load_impact_tolerance.abs() < f64::EPSILON,
+    assert_eq!(
+        journal.resilience_score.load_impact_tolerance,
+        Some(0.0),
         "{:?}",
         journal.resilience_score
     );
@@ -568,7 +570,10 @@ fn a_game_day_scores_its_load_by_the_share_of_requests_without_error() {
 
     let journal = result.expect("the game day runs");
     assert!(
-        (journal.resilience_score.load_impact_tolerance - 0.75).abs() < 1e-9,
+        journal
+            .resilience_score
+            .load_impact_tolerance
+            .is_some_and(|share| (share - 0.75).abs() < 1e-9),
         "{:?}",
         journal.resilience_score
     );

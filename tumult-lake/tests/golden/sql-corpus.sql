@@ -2782,6 +2782,9 @@ INSERT INTO runs (id, registry_id, state, params_json, queued_at_ns) VALUES (?,?
 -- tumult-lake/src/sql/runs.rs:SET_GAMEDAY
 UPDATE runs SET gameday_id = ? WHERE id = ?;
 
+-- tumult-lake/src/sql/runs.rs:INSERT_IMPORTED_RUN
+INSERT INTO runs (id, registry_id, state, params_json, experiment_id, queued_at_ns, started_at_ns, ended_at_ns, gameday_id) VALUES (?, ?, ?, CAST(? AS JSON), ?, ?, ?, ?, ?);
+
 -- tumult-lake/src/sql/runs.rs:INSERT_DEFINITION
 INSERT INTO run_registry (id, name, definition_toon, content_hash, registered_at_ns, registered_by) VALUES (?,?,?,?,?,?);
 

@@ -1271,7 +1271,8 @@ export interface GameDayScore {
     overall: number;
     pass_rate: number | null;
     recovery_compliance: number | null;
-    load_impact_tolerance: number;
+    /** `null` when a declared load did not run: not measured. */
+    load_impact_tolerance: number | null;
     compliance_coverage: number;
 }
 
@@ -1287,6 +1288,9 @@ export interface ScoreboardStep {
     team: string;
 }
 
+/** Where a GameDay campaign ran. */
+export type CampaignSource = 'cli' | 'daemon';
+
 /** One campaign on the scoreboard: a finished one has a score. */
 export interface ScoreboardCampaign {
     run_id: string;
@@ -1294,8 +1298,15 @@ export interface ScoreboardCampaign {
     queued_at_ns: number;
     ended_at_ns: number | null;
     env: string | null;
+    /** Where it ran: `cli` for `tumult gameday run`, else `daemon`. A
+     *  daemon before 3.1.1 leaves it out. */
+    source?: CampaignSource;
     score: GameDayScore | null;
     tier: Medal | null;
+    /** The share of the plan whose steps ran; `score.overall` is the score of the steps times it. */
+    reached?: number | null;
+    /** Where a campaign that stopped did so, such as `stopped after 2 of 3 steps`. */
+    stopped?: string | null;
     to_bar: number | null;
     delta: number | null;
     best: boolean;
@@ -1328,6 +1339,8 @@ export interface BoardScore {
     run_id: string;
     overall: number;
     tier: Medal | null;
+    /** Where a campaign that stopped did so. */
+    stopped?: string | null;
     ended_at_ns: number | null;
 }
 
@@ -1340,6 +1353,8 @@ export interface BoardGameDay {
     /** The medal the teams aim for. */
     aim?: Medal | null;
     campaigns: number;
+    /** Where its campaigns ran, sorted. A daemon before 3.1.1 leaves it out. */
+    sources?: CampaignSource[];
     active: boolean;
     latest: BoardScore | null;
     best: BoardScore | null;

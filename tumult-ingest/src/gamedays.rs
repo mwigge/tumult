@@ -240,26 +240,14 @@ fn is_terminal(run: &Value) -> bool {
         .is_some_and(|s| run_state::TERMINAL.contains(&s))
 }
 
-/// The campaign outcome: any failed/orphaned child fails the campaign;
-/// otherwise the fraction of passed children must meet the threshold.
+/// The campaign outcome of its `children`, by the rule of
+/// [`run_state::campaign_outcome`].
 fn campaign_outcome(children: &[Value], pass_threshold: f64) -> &'static str {
-    let failed = children
+    let states: Vec<&str> = children
         .iter()
-        .any(|c| matches!(c["state"].as_str(), Some("failed" | "orphaned")));
-    if failed {
-        return run_state::FAILED;
-    }
-    let passed = children
-        .iter()
-        .filter(|c| c["state"].as_str() == Some(run_state::PASSED))
-        .count();
-    #[allow(clippy::cast_precision_loss)]
-    let fraction = passed as f64 / children.len().max(1) as f64;
-    if fraction >= pass_threshold {
-        run_state::PASSED
-    } else {
-        run_state::DEVIATED
-    }
+        .map(|c| c["state"].as_str().unwrap_or_default())
+        .collect();
+    run_state::campaign_outcome(&states, pass_threshold)
 }
 
 /// Finish the parent run with the campaign outcome.

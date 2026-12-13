@@ -129,6 +129,7 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("POST", "/api/runs/{id}/stop", Role::Operator),
     ("POST", "/api/runs/validate", Role::Operator),
     ("POST", "/api/import/journal", Role::Operator),
+    ("POST", "/api/import/gameday", Role::Operator),
     ("POST", "/api/incidents/import", Role::Operator),
     ("POST", "/api/incidents/{lei}/{ref}/links", Role::Operator),
     ("DELETE", "/api/incidents/{lei}/{ref}/links", Role::Operator),

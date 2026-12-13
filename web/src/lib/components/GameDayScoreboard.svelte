@@ -2,7 +2,8 @@
     // The scoreboard of one GameDay: the score of the latest finished
     // campaign with its medal, the next medal to reach and the change since
     // the campaign before; the achievements; and every campaign with its
-    // score. The daemon computes all of it from the runs of each campaign.
+    // score. The daemon computes all of it from the runs of each campaign,
+    // also of a campaign that `tumult gameday run` ran.
     import { fmtAgo, fmtTs } from '#lib/api.js';
     import {
         MEDAL_ICON,
@@ -12,6 +13,7 @@
         medalWord,
         scoreDelta,
         scoreParts,
+        sourceWord,
     } from '#lib/gameday.js';
     import type { GameDayScoreboard } from '#lib/types.js';
     import Badge from './Badge.svelte';
@@ -58,11 +60,14 @@
                     {/if}
                 </div>
                 <div class="goal">
+                    {#if latest.stopped}{latest.stopped} ·{/if}
                     {goalText(latest.score.overall, board.tiers)}
                     {#if best && !latest.best}
                         · best {fmtScore(best.score?.overall)}
                     {/if}
-                    · {latest.env ?? 'dev'} · {latest.ended_at_ns ? fmtAgo(latest.ended_at_ns) : ''}
+                    · {latest.env ?? sourceWord(latest.source)} · {latest.ended_at_ns
+                        ? fmtAgo(latest.ended_at_ns)
+                        : ''}
                 </div>
                 <div
                     class="bar"
@@ -158,8 +163,8 @@
         <table class="data">
             <thead>
                 <tr
-                    ><th>Campaign</th><th>Ended</th><th>Environment</th><th>Score</th><th>Medal</th
-                    ><th>Change</th><th>Earned</th></tr
+                    ><th>Campaign</th><th>Ended</th><th>Environment</th><th>Source</th><th>Score</th
+                    ><th>Medal</th><th>Change</th><th>Earned</th></tr
                 >
             </thead>
             <tbody>
@@ -174,13 +179,15 @@
                                 <StatusBadge status={c.state} />
                             {/if}
                         </td>
-                        <td>{c.env ?? 'dev'}</td>
+                        <td>{c.env ?? '—'}</td>
+                        <td>{sourceWord(c.source)}</td>
                         <td class="mono">
                             {fmtScore(c.score?.overall)}
                             {#if c.best && finished.length > 1}<span title="best yet">★</span>{/if}
                         </td>
                         <td>
                             {#if c.score}<Badge kind="medal" value={medalWord(c.tier)} />{/if}
+                            {#if c.stopped}<span class="dim">{c.stopped}</span>{/if}
                         </td>
                         <td>
                             {#if change.text}<span class="delta {change.cls}">{change.text}</span

@@ -40,18 +40,14 @@ pub struct GameDayStep {
     registry_id: String,
 }
 
-/// `POST /api/gamedays/validate` — parse the campaign, validate and register
-/// every referenced experiment (deduped), and register the campaign itself.
-/// Returns the gameday registry id and the ordered experiment steps.
-pub async fn validate(
-    State(state): State<ApiState>,
-    Extension(principal): Extension<Principal>,
-    Json(req): Json<ValidateGameDayRequest>,
-) -> Result<Json<Value>, ApiError> {
-    if req.toon.chars().count() > 256_000 {
+/// The GameDay of the TOON text `toon`, when it parses and holds: it has
+/// an experiment, every requirement id it names is known, and its plan
+/// holds. Else a 400 that says why.
+fn checked_gameday(toon: &str) -> Result<tumult_core::types::GameDay, ApiError> {
+    if toon.chars().count() > 256_000 {
         return Err(bad_request("gameday too large (max 256k chars)"));
     }
-    let gameday: tumult_core::types::GameDay = toon_format::decode_default(&req.toon)
+    let gameday: tumult_core::types::GameDay = toon_format::decode_default(toon)
         .map_err(|e| bad_request(format!("gameday does not parse: {e}")))?;
     if gameday.experiments.is_empty() {
         return Err(bad_request("gameday has no experiments"));
@@ -61,6 +57,18 @@ pub async fn validate(
     if let Some(plan) = &gameday.plan {
         plan.check().map_err(bad_request)?;
     }
+    Ok(gameday)
+}
+
+/// `POST /api/gamedays/validate` — parse the campaign, validate and register
+/// every referenced experiment (deduped), and register the campaign itself.
+/// Returns the gameday registry id and the ordered experiment steps.
+pub async fn validate(
+    State(state): State<ApiState>,
+    Extension(principal): Extension<Principal>,
+    Json(req): Json<ValidateGameDayRequest>,
+) -> Result<Json<Value>, ApiError> {
+    let gameday = checked_gameday(&req.toon)?;
     // Every referenced path must come with its TOON; validate each through
     // the normal run pipeline, with the SLOs its objectives name, before
     // anything is registered.
@@ -102,8 +110,11 @@ pub async fn validate(
 
     // Register the campaign envelope itself (kind = 'gameday'). The
     // scoring config rides along so the supervisor needs no TOON parse.
-    let envelope =
-        json!({"toon": req.toon, "experiments": steps, "scoring": gameday.scoring}).to_string();
+    let resolved: Vec<(String, String)> = steps
+        .iter()
+        .map(|step| (step.path.clone(), step.registry_id.clone()))
+        .collect();
+    let envelope = tumult_lake::gameday_envelope(&req.toon, &resolved, &gameday.scoring);
     let gameday_id = crate::registry::register_definition(
         &state,
         &envelope,
@@ -118,6 +129,103 @@ pub async fn validate(
         "gameday_registry_id": gameday_id.id,
         "experiments": steps,
     })))
+}
+
+/// JSON body for `POST /api/import/gameday`: a GameDay that
+/// `tumult gameday run` ran. The GameDay TOON and the TOON of each of its
+/// experiments, as for `POST /api/gamedays/validate`, and what ran.
+#[derive(Debug, Deserialize)]
+pub struct ImportGameDayRequest {
+    toon: String,
+    #[serde(default)]
+    experiments: HashMap<String, String>,
+    campaign: tumult_lake::CampaignRecord,
+}
+
+/// The 400 of a campaign that no GameDay of `experiments` experiments can
+/// have run.
+fn check_campaign(
+    campaign: &tumult_lake::CampaignRecord,
+    experiments: usize,
+) -> Result<(), ApiError> {
+    if campaign.id.is_empty() || campaign.id.chars().count() > 100 {
+        return Err(bad_request("campaign id must have 1 to 100 characters"));
+    }
+    if campaign.runs.len() > experiments {
+        return Err(bad_request(format!(
+            "the campaign holds {} runs and the gameday {experiments} experiments",
+            campaign.runs.len()
+        )));
+    }
+    if campaign
+        .load_impact_tolerance
+        .is_some_and(|load| !(0.0..=1.0).contains(&load))
+    {
+        return Err(bad_request("load_impact_tolerance must be from 0 to 1"));
+    }
+    Ok(())
+}
+
+/// `POST /api/import/gameday`: store a GameDay that `tumult gameday run`
+/// ran, after the journals of its runs, so that the GameDays page and the
+/// scoreboard show it as a campaign. It joins the registered GameDay of the
+/// same text, or registers the GameDay and its experiments. A campaign the
+/// lake has is not stored again: the answer says `"imported": false`.
+pub async fn import(
+    State(state): State<ApiState>,
+    Extension(principal): Extension<Principal>,
+    Json(req): Json<ImportGameDayRequest>,
+) -> Result<Json<Value>, ApiError> {
+    let gameday = checked_gameday(&req.toon)?;
+    check_campaign(&req.campaign, gameday.experiments.len())?;
+    let mut steps = Vec::with_capacity(gameday.experiments.len());
+    for step in &gameday.experiments {
+        let path = step.path.to_string_lossy().into_owned();
+        let Some(toon) = req.experiments.get(&path) else {
+            return Err(bad_request(format!(
+                "experiment {path:?} referenced by the gameday was not supplied"
+            )));
+        };
+        let experiment = tumult_core::engine::parse_experiment(toon)
+            .map_err(|e| bad_request(format!("experiment {path:?}: {e}")))?;
+        steps.push(tumult_lake::ImportStep {
+            path,
+            toon: toon.clone(),
+            title: experiment.title,
+        });
+    }
+    let Some(ingest) = state.ingest_handle() else {
+        return Err(unavailable(
+            "gameday import is not wired (no ingest handle)",
+        ));
+    };
+    let (toon, campaign, actor) = (req.toon, req.campaign, principal.actor());
+    let slot = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let slot2 = std::sync::Arc::clone(&slot);
+    ingest
+        .write(tumult_ingest::Batch::Exec(Box::new(move |writer| {
+            let import = tumult_lake::GameDayImport {
+                gameday: &gameday,
+                toon: &toon,
+                steps: &steps,
+                campaign: &campaign,
+                actor: actor.as_deref(),
+            };
+            *slot2.lock().unwrap_or_else(|e| e.into_inner()) = Some(writer.import_gameday(&import));
+            Ok(())
+        })))
+        .await
+        .map_err(|e| internal(e.to_string()))?;
+    let result = slot.lock().unwrap_or_else(|e| e.into_inner()).take();
+    match result {
+        Some(Ok(stored)) => Ok(Json(json!({
+            "imported": stored.imported,
+            "gameday_registry_id": stored.gameday_id,
+            "campaign_id": stored.campaign_id,
+        }))),
+        Some(Err(e)) => Err(internal(e.to_string())),
+        None => Err(internal("gameday import did not run".into())),
+    }
 }
 
 /// `GET /api/gamedays` — registered campaigns (metadata only), newest first.
@@ -309,18 +417,27 @@ fn plan_of(row: &Value) -> Result<tumult_core::types::GameDay, String> {
 }
 
 /// The campaigns of `rows` that `principal` may see: every one for a
-/// principal with no environment scope, else those of its environments.
+/// principal with no environment scope, else those of its environments. A
+/// campaign that names no environment, as one of `tumult gameday run`, is
+/// in no scope. A campaign of the daemon always names one.
 fn visible(principal: &Principal, rows: &[Value]) -> Vec<crate::gameday_score::Campaign> {
     crate::gameday_score::campaigns(rows)
         .into_iter()
-        .filter(|campaign| principal.env_allowed(campaign.env.as_deref().unwrap_or("dev")))
+        .filter(|campaign| {
+            campaign.env.as_deref().map_or_else(
+                || principal.env_scopes.is_empty(),
+                |env| principal.env_allowed(env),
+            )
+        })
         .collect()
 }
 
 /// `GET /api/gamedays/{id}/scoreboard`: the campaigns of one GameDay,
 /// newest first, each finished one with its score against the bar of
-/// 0.90, its medal, its change since the campaign before and the
-/// achievements it earned; and every achievement of the GameDay. The score
+/// 0.90 (for a campaign that stopped, times the share of its plan that
+/// ran, and where it stopped), its medal, its change since the campaign
+/// before and the achievements it earned; and every achievement of the
+/// GameDay. The score
 /// is computed from the runs of the campaign by the rules of
 /// `tumult gameday run` (see `gameday_score`).
 pub async fn scoreboard(
@@ -347,8 +464,9 @@ pub async fn scoreboard(
 /// `GET /api/gamedays/board`: every GameDay with its latest and its best
 /// score, and the teams of the org file ranked by the points their
 /// experiments earned in finished campaigns: 1 for a step that came to a
-/// verdict, 2 more when it passed, 1 more when it recovered within its
-/// target.
+/// verdict, 2 more when it passed (in a campaign that stopped, times the
+/// share of its plan that ran, rounded down), 1 more when it recovered
+/// within its target.
 pub async fn board(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
