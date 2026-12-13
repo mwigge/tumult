@@ -244,6 +244,15 @@ before each of them, by name.
   `tumult_analyze_store`, `tumult_chaosgraph_cypher`,
   `tumult_autopilot_status` or the manual read tools: they read the default
   store.
+- `tumult_analyze_store` reads only the evidence tables of the lake and the
+  views over them: runs, telemetry, experiments, manual records, DORA, SLOs,
+  incidents and changes. For every role it refuses SQL that reads a table of
+  sign-in or webhooks (`users`, `sessions`, `tokens`, `user_env_scopes`,
+  `webhooks`), the catalog (`duckdb_tables()`, `information_schema`) or a
+  file, and it refuses `PIVOT`. Tumult checks the plan of each query before
+  it runs, so a view, a CTE or a subquery cannot hide a table, and the error
+  names what it refused. `tumult_analyze` follows the same rule. The lists
+  are in `tumult-lake/src/caller_sql.rs`.
 - The manual tools list and read the manual registry and draft a record.
   None of them submits, signs off, verifies or attaches evidence: an agent
   may draft, a person signs. The manual tools read and write the lake file,

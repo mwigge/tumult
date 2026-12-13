@@ -251,8 +251,9 @@ pub enum AnalyticsError {
     Internal(String),
 
     /// The store refused a write that the state of the data does not
-    /// allow, such as a second response to an autopilot decision. The
-    /// text says why.
+    /// allow, such as a second response to an autopilot decision, or SQL
+    /// a caller wrote that would read more than the evidence of the lake
+    /// (`crate::caller_sql`). The text says why.
     #[error("{0}")]
     Refused(String),
 }
