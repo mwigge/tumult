@@ -291,6 +291,19 @@ impl AnalyticsStore {
         Ok(())
     }
 
+    /// Refuse SQL that a caller wrote when it would read anything but the
+    /// evidence of the lake ([`crate::caller_sql::refuse_private_reads`]).
+    /// Call it before the query runs, after
+    /// [`AnalyticsStore::deny_external_access`].
+    ///
+    /// # Errors
+    ///
+    /// [`AnalyticsError::Refused`] says what the query would read that it
+    /// may not. Another error says why `DuckDB` could not plan the query.
+    pub fn refuse_private_reads(&self, sql: &str) -> Result<(), AnalyticsError> {
+        crate::caller_sql::refuse_private_reads(&self.conn, sql, &[])
+    }
+
     /// Initialise or migrate the schema. `lake` is the file of the lake,
     /// `None` for a lake in memory: an open copies the file before it
     /// upgrades the schema.
