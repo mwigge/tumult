@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from labkit.shell import WEB_DIR
 
 CHAOS = Path(__file__).resolve().parents[3] / "chaos-lab"
+PERF = Path(__file__).resolve().parents[3] / "perf-lab" / "perflab"
 FAKE_TUMULT = '#!{python}\nimport sys\nprint("tumult 3.1.1")\n'
 # A Tumult whose run lasts until the lab stops it.
 SLOW_TUMULT = (
@@ -35,6 +36,8 @@ def shell(tmp_path, monkeypatch):
     monkeypatch.delenv("LAB_CONTROL_TOKEN_FILE", raising=False)
     monkeypatch.setenv("LAB_TARGET_URL", "http://127.0.0.1:1")
     monkeypatch.setenv("LAB_DATA_DIR", str(tmp_path / "data" / "chaos"))
+    monkeypatch.setenv("LAB_SHOP_URL", "http://127.0.0.1:1")
+    monkeypatch.setenv("LAB_PERF_DATA_DIR", str(tmp_path / "data" / "perf"))
     monkeypatch.setenv("TUMULT_BIN", str(binary))
     from labs_app import app
 
@@ -49,7 +52,24 @@ def test_the_home_page_starts_with_the_tour_then_lists_the_labs(shell):
     assert [(lab["path"], lab["title"], lab["start"]) for lab in labs["labs"]] == [
         ("tour/", "Tour", True),
         ("chaos/", "Chaos lab", False),
+        ("perf/", "Performance lab", False),
     ]
+
+
+def test_the_performance_lab_answers_at_perf_with_its_page_and_lessons(shell):
+    assert shell.get("/perf/").text == (PERF / "web" / "index.html").read_text()
+    assert shell.get("/perf/perf.js").status_code == 200
+    lessons = json.loads((PERF / "lessons.json").read_text())["lessons"]
+    listed = shell.get("/perf/api/lessons").json()
+    assert listed["lab"] == "perf"
+    assert [item["id"] for item in listed["lessons"]] == [
+        lesson["id"] for lesson in lessons
+    ]
+    # Nothing listens on the shop port of the test, so the shop reads down.
+    status = shell.get("/perf/api/status").json()
+    assert status["engine"]["available"] is True
+    assert status["target"] == {"healthy": False}
+    assert shell.get("/perf/api/shop").json()["healthy"] is False
 
 
 @pytest.fixture
@@ -70,6 +90,8 @@ def test_the_home_page_links_to_the_krönika_of_the_stack(
     monkeypatch.setenv("LAB_KRONIKA_URL", "http://localhost:24318/")
     monkeypatch.setenv("LAB_CONTROL_TOKEN", "private" * 8)
     monkeypatch.setenv("LAB_DATA_DIR", str(tmp_path / "data" / "chaos"))
+    monkeypatch.setenv("LAB_SHOP_URL", "http://127.0.0.1:1")
+    monkeypatch.setenv("LAB_PERF_DATA_DIR", str(tmp_path / "data" / "perf"))
     from labs_app import app
 
     with TestClient(app, base_url="http://localhost:8088") as client:
@@ -138,6 +160,8 @@ def test_a_run_of_the_chaos_lab_holds_the_one_run_of_the_shell(
     monkeypatch.delenv("LAB_CONTROL_TOKEN_FILE", raising=False)
     monkeypatch.setenv("LAB_TARGET_URL", target)
     monkeypatch.setenv("LAB_DATA_DIR", str(tmp_path / "data" / "chaos"))
+    monkeypatch.setenv("LAB_SHOP_URL", "http://127.0.0.1:1")
+    monkeypatch.setenv("LAB_PERF_DATA_DIR", str(tmp_path / "data" / "perf"))
     monkeypatch.setenv("TUMULT_BIN", str(binary))
     from labs_app import app
 
@@ -148,6 +172,15 @@ def test_a_run_of_the_chaos_lab_holds_the_one_run_of_the_shell(
         )
         assert run.status_code == 202
         assert client.get("/api/labs").json()["running"] == "chaos lab"
+        client.get("/perf/api/status")
+        busy = client.post(
+            "/perf/api/runs", json={"scenario_id": "baseline", "armed": True}
+        )
+        assert (busy.status_code, busy.json()["detail"]) == (
+            409,
+            "The chaos lab is running an experiment. Wait until it ends, or stop "
+            "it there.",
+        )
         stopped = client.post(f"/chaos/api/runs/{run.json()['id']}/stop", json={})
         assert stopped.json()["status"] == "stopped"
         assert client.get("/api/labs").json()["running"] is None

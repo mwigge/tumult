@@ -145,6 +145,7 @@ def test_the_shell_is_the_labs_image_built_from_the_workspace(compose):
     assert build["additional_contexts"] == {
         "kit": "../labs/kit",
         "chaos": "../chaos-lab",
+        "perf": "../perf-lab",
     }
 
 

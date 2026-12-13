@@ -82,12 +82,19 @@ def test_the_pinned_tools_are_installed_and_psql_16_comes_first_on_the_path():
     assert path.split(":")[0] == "/usr/lib/postgresql/16/bin"
 
 
+def test_the_performance_lab_is_left_out_of_the_main_build_context():
+    # Its own named context, so a change of a lesson builds no Rust again.
+    ignored = (REPO / ".dockerignore").read_text().splitlines()
+    assert "perf-lab/" in ignored
+
+
 def test_the_shell_the_kit_the_tour_and_the_chaos_lab_run_as_the_lab_user():
     runtime = stage(instructions(DOCKERFILE), "runtime")
     for line in (
         "COPY --from=kit labkit/ /app/labkit/",
         "COPY --from=chaos agent/ /app/chaos/agent/",
         "COPY --from=chaos web/ /app/chaos/web/",
+        "COPY --from=perf perflab/ /app/perflab/",
         "COPY labs/engine/tour/ /app/tour/",
         "COPY labs/engine/labs_app.py /app/labs_app.py",
     ):

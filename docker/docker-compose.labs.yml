@@ -95,11 +95,13 @@ services:
     build:
       context: ..
       dockerfile: labs/engine/Dockerfile
-      # The kit and the chaos lab are named contexts: the root
-      # .dockerignore leaves chaos-lab out of the main context.
+      # The kit, the chaos lab and the performance lab are named contexts:
+      # the root .dockerignore leaves chaos-lab and perf-lab out of the
+      # main context.
       additional_contexts:
         kit: ../labs/kit
         chaos: ../chaos-lab
+        perf: ../perf-lab
     user: "10001:10001"
     init: true
     ports:
