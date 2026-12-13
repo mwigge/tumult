@@ -27,6 +27,17 @@ of the web UI. It needs Git, Make, Docker and Rust 1.92.0 or newer.
 `tumult-demo`: a small system to test, the web UI Krönika and SigNoz. Each
 address is on 127.0.0.1 only, so other machines cannot reach it.
 
+```mermaid
+flowchart LR
+  accTitle: The demo stack of make demo
+  accDescr: make demo starts one compose project. The demo app and tumult-mcp send traces to the collector, which sends them to SigNoz and to Krönika. tumult-mcp sends the journal of each run to Krönika.
+  app["Demo app"] --> collector["Collector"]
+  mcp["tumult-mcp"] --> collector
+  collector --> signoz["SigNoz"]
+  collector --> kronika["Krönika"]
+  mcp -->|"journals"| kronika
+```
+
 | Service | What it is for | Address | Memory limit |
 |---|---|---|---|
 | `tumultd` | Krönika: the web UI, the API and the store of Tumult | `127.0.0.1:14318` web UI and API, `127.0.0.1:14317` OTLP | 1.5 GB |
@@ -121,6 +132,36 @@ web UI Krönika, a CI gate and PDF reports show what it means.
 
 [More pictures](https://tumult.rs/guides/platform-walkthrough.html).
 
+## GameDays with a score
+
+| ![The scoreboard of a GameDay: the latest score 0.92 and gold, the achievements and the campaign history](docs/images/3.0/screenshots/gameday-scoreboard.png) | ![The GameDays list with each score, one stopped after 2 of 3 steps, and the team leaderboard](docs/images/3.0/screenshots/gamedays-board.png) |
+|---|---|
+| **Scoreboard.** Score, medal, achievements and every campaign. | **Team leaderboard.** Each GameDay and each team. |
+
+- **Plan the day** in Krönika in five steps: the goal, the experiments,
+  the targets, the medals and the frame of the day.
+- **Win a medal.** Each campaign scores against 0.90: gold, silver or
+  bronze. A campaign that stops scores the share it ran.
+- **Play as teams.** Each step scores for the team that owns its
+  experiment.
+- **From the CLI too.** `tumult gameday run` lands on the same board.
+
+Read [GameDays in Krönika](https://tumult.rs/reference/kronika-pages.html#gamedays).
+
+## The Star Map says what each thing is
+
+| ![A host selected on the Star Map, with its addresses and operating system in the drawer](docs/images/3.0/screenshots/starmap-host.png) | ![A stateful set, its pod, the container of the pod and the node the pod runs on](docs/images/3.0/screenshots/starmap-entities.png) |
+|---|---|
+| **A host.** Its addresses, operating system and cloud. | **Every entity.** Nodes, workloads, pods and containers. |
+
+- **Hosts, services and databases** show what telemetry said: addresses,
+  ports, versions, the database and its instance. Nothing checks them.
+- **Every entity** of entity events is on the map, with its liveness.
+- **A topology file** loads while the daemon runs: `POST /api/topology`.
+
+Read [Star Map data](https://tumult.rs/guides/star-map-data.html) and the
+[3.1.0 notes](https://tumult.rs/releases/3.1.0.html).
+
 ## DORA data exchange
 
 | ![Reporting readiness on the DORA view: the RoI code of each function, Download B_06.01 and the files for auditors](docs/images/3.0/screenshots/dora-exports.png) | ![The Incidents page: one row per incident, with its stage, dates, loop, late reports and links](docs/images/3.0/screenshots/incidents.png) |
@@ -200,10 +241,6 @@ Read the [3.0.9 notes](https://tumult.rs/releases/3.0.9.html).
 |---|---|
 | **External peers.** Databases and APIs your services call, and the critical functions that reach them. | **Possibly the same.** Two names, maybe one thing. A person decides. |
 
-| ![A host selected on the Star Map, with its addresses and operating system in the drawer](docs/images/3.0/screenshots/starmap-host.png) | ![A stateful set, its pod, the container of the pod and the node the pod runs on](docs/images/3.0/screenshots/starmap-entities.png) |
-|---|---|
-| **Real things.** A host, a service and a database say what they are: addresses, ports, versions and identifiers. | **Every entity.** Hosts, nodes, workloads, pods and containers from entity events, each with its liveness. |
-
 ```mermaid
 flowchart LR
   accTitle: What the Star Map finds, and what a person decides
@@ -219,9 +256,6 @@ flowchart LR
 
 A suggestion is never evidence. No model runs inside: read
 [ideas from auto-ontology](https://tumult.rs/concepts/auto-ontology.html).
-The details are what telemetry said, and nothing checks them. Read
-[Star Map data](https://tumult.rs/guides/star-map-data.html) and the
-[3.1.0 notes](https://tumult.rs/releases/3.1.0.html).
 
 ## Safe by design
 
@@ -271,12 +305,15 @@ More in the [MCP guide](https://tumult.rs/guides/mcp-guide.html).
 
 ## Upgrading
 
-Read the [3.0.10 notes](https://tumult.rs/releases/3.0.10.html) first.
-3.0.10 moves the lake from v28 to v33. Back up the lake, replace the
-binaries and restart: the first open copies the lake to
-`lake.duckdb.v28-to-v33.bak`, then upgrades it. A 3.0.9 build refuses a
-v33 lake. An open re-test after a change makes `tumult gate` warn, and a
-GameDay or an MCP run beside `tumultd` needs `TUMULT_DAEMON_URL`. Read
+Read the [3.1.0 notes](https://tumult.rs/releases/3.1.0.html) first.
+3.1.0 keeps the lake at v33: replace the binaries and restart `tumultd`.
+`make demo` stops a Krönika of 3.0.10 or earlier and keeps its data; the
+new stack starts with new demo data. Give Docker 9.4 GB of memory, or
+5.4 GB with `SIGNOZ=0`.
+
+From 3.0.9 or earlier, read the
+[3.0.10 notes](https://tumult.rs/releases/3.0.10.html) too: 3.0.10 moves
+the lake from v28 to v33, after a copy. Read
 [the lake and its upgrades](https://tumult.rs/operate/lake.html).
 
 ## Documentation
