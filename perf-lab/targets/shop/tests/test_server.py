@@ -397,6 +397,27 @@ def test_the_server_refuses_a_short_token(clock):
         ShopServer(("127.0.0.1", 0), shop, "short", bind=False)
 
 
+def test_a_burst_of_new_connections_is_taken_while_the_server_is_busy(clock):
+    # oha opens all the connections of a window at once. A listen queue of
+    # 5, the default of socketserver, drops the others, and each of them
+    # waits a second for the retry of its connect: a slow window in a lab.
+    shop = Shop(Settings.from_env({}), clock=clock, sleep=clock.sleep)
+    server = ShopServer(("127.0.0.1", 0), shop, TOKEN)
+    burst = []
+    try:
+        for _ in range(64):
+            client = socket.socket()
+            client.settimeout(0.5)
+            burst.append(client)
+            # The server accepts nothing here; the kernel holds each one.
+            client.connect(server.server_address)
+    finally:
+        for client in burst:
+            client.close()
+        server.server_close()
+    assert len(burst) == 64
+
+
 def test_the_token_comes_from_the_environment_or_from_a_file(tmp_path):
     token_file = tmp_path / "token"
     token_file.write_text(TOKEN + "\n", encoding="utf-8")
