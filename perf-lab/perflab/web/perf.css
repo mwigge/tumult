@@ -1,5 +1,5 @@
 /* The performance lab on top of the kit shell (kit/shell.css): the bars of
-   the windows of a load, and the prediction before a run. */
+   the windows of a load. */
 
 .window-chart {
   display: flex;
@@ -26,10 +26,4 @@
   margin-top: 0.25rem;
   font-size: 0.7rem;
   color: var(--muted);
-}
-#prediction legend {
-  font-weight: 650;
-}
-#prediction .arm-label {
-  margin: 0.375rem 0;
 }

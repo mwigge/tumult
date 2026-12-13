@@ -130,6 +130,9 @@ function selectLesson(lesson) {
   const scenario = state.scenarios.get(lesson.id);
   state.selected = lesson;
   renderLessonCards();
+  // The run of another lesson goes out of sight, unless it is still going.
+  if (state.run && state.run.scenario_id !== lesson.id && !isActive(state.run))
+    $("run-panel").hidden = true;
   $("lesson-detail").hidden = false;
   $("lesson-title").textContent = lesson.title;
   $("lesson-description").textContent = lesson.description;
@@ -212,6 +215,9 @@ function renderWindows(run) {
       ? [node("span", "0 s"), node("span", `${values.length * seconds} s`)]
       : []),
   );
+  $("windows-caption").textContent = values.length
+    ? `Each bar is one window of ${seconds} s. The top is ${ms(highest)}${highest === promised ? ", the p95 the run promises" : ""}.`
+    : "The windows appear when the run ends.";
   $("windows-chart").setAttribute(
     "aria-label",
     values.length
