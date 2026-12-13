@@ -237,7 +237,7 @@ Every port is on 127.0.0.1 only.
 | 14317, 14318 | Krönika (tumultd): OTLP gRPC, and OTLP HTTP with the web UI and API |
 | 18888 | Collector self-telemetry |
 
-A Krönika that `make ui` of Tumult 3.1.0 or earlier started runs as the
+A Krönika that Tumult 3.0.10 or earlier started runs as the
 compose project `tumult-kronika`, and holds 14317, 14318 and the same
 container names. `make demo` stops it first. Its data stays in its own
 volume, and `make demo` prints the `docker volume rm` line that deletes it.

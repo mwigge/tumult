@@ -102,7 +102,7 @@ demo-stop:
 demo-reset:
 	@sh scripts/demo-up.sh --reset
 
-# The names of 3.1.0.
+# The old names, from before the one stack. They still work.
 ui: demo
 ui-down: demo-stop
 ui-reset: demo-reset

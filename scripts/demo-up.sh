@@ -115,7 +115,7 @@ ask() {
         | $COMPOSE exec -T tumultd curl -sf -H @- -X "$1" "http://localhost:4318$2"
 }
 
-# An old Krönika of `make ui` (Tumult 3.1.0) is the compose project
+# An old Krönika, from before 3.1.0, is the compose project
 # tumult-kronika. It has the container names and the ports 14317 and 14318
 # of this stack, so this stack cannot start next to it. Stop it and keep
 # its data.

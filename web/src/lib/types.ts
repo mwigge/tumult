@@ -1299,7 +1299,7 @@ export interface ScoreboardCampaign {
     ended_at_ns: number | null;
     env: string | null;
     /** Where it ran: `cli` for `tumult gameday run`, else `daemon`. A
-     *  daemon before 3.1.1 leaves it out. */
+     *  daemon before 3.1.0 leaves it out. */
     source?: CampaignSource;
     score: GameDayScore | null;
     tier: Medal | null;
@@ -1353,7 +1353,7 @@ export interface BoardGameDay {
     /** The medal the teams aim for. */
     aim?: Medal | null;
     campaigns: number;
-    /** Where its campaigns ran, sorted. A daemon before 3.1.1 leaves it out. */
+    /** Where its campaigns ran, sorted. A daemon before 3.1.0 leaves it out. */
     sources?: CampaignSource[];
     active: boolean;
     latest: BoardScore | null;

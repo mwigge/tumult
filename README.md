@@ -65,8 +65,8 @@ Leave parts out:
 - `SIGNOZ=0 make demo`, or `SIGNOZ=0` in `.env`: no SigNoz, and 4 GB less.
   `SIGNOZ=1 make demo` brings it back.
 - `TUMULT_SKIP_DEMO=1`: the install starts no demo stack
-  (`curl ... | TUMULT_SKIP_DEMO=1 sh`). `TUMULT_SKIP_UI=1`, the name of
-  3.1.0, works too.
+  (`curl ... | TUMULT_SKIP_DEMO=1 sh`). `TUMULT_SKIP_UI=1`, the old
+  name, works too.
 
 Stop and reset:
 
