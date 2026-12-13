@@ -41,6 +41,10 @@ The four lessons are data in `agent/lessons.json`, in the [lesson manifest](../.
 
 After a run, the lab reads the native Tumult journal of the run and judges the [journal checks](../../labs/kit/README.md#journal-checks) of the lesson on it. Each lesson checks the status, that the baseline held before the fault, and that both rollback steps ran without a failure. The run panel lists each check with pass or fail and the value of the journal. A failed check, or a journal the lab cannot read, fails the run.
 
+Before a run the page asks for your prediction. The lab writes it into the experiment of the run as its `estimate` block, and the run record keeps it in `estimate`: `{"expected_outcome": "deviated", "accuracy": 1.0}` once Tumult judged it, from `analysis.estimate_accuracy` of the journal. `accuracy` is `null` while the run goes on and for a run Tumult did not judge, such as a stopped one. See [Predictions](../../labs/kit/README.md#predictions).
+
+The progress of each lesson comes from the saved runs: **Done** once a run passed the checks of the lesson, **Tried** while it has runs and none passed, **Not started** with no run. It lives in the `evidence` volume with the runs, so it outlasts a reload and a restart; `docker compose down -v` erases it.
+
 All checkouts use the Compose project name `tumult-chaos-lab`. Starting the repo copy reuses an existing lab’s evidence volumes on the same Docker host. Run one copy at a time; use the repo copy for subsequent start/stop commands.
 
 ## Erase lab data

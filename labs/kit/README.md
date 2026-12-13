@@ -15,6 +15,7 @@ performance and resilience labs build on it.
 | `labkit.lesson_api` | The routes of the lessons with their progress, and the answers to a lesson with no run |
 | `labkit.hooks` | The calls to the control API of a lab target before and after a run |
 | `labkit.journal` | Lesson checks judged on the facts of the run journal |
+| `labkit.estimate` | The prediction of the learner, saved as the estimate block of the run and judged by its journal |
 | `labkit.journal_reader` | The journal reader that `scripts/check-proof-journals.py` also uses |
 | `labkit.tutor` | The tutor hook; each lab brings its prompt and context |
 | `labkit.shell` | The web shell assets at `/kit`, and the one app that hosts every lab |
@@ -363,6 +364,54 @@ are in the environment `lab` and the score tree puts them under the team
 ```text
 - lessons[0].experiment: the experiment experiments/step.toon must set target.environment to lab, not none, so its runs are in the lab environment of Krönika
 ```
+
+## Predictions
+
+Before a run the learner says what will happen. The start of a run takes
+it as `estimate`, in the words of Tumult:
+
+```json
+{ "scenario_id": "latency", "armed": true, "estimate": { "expected_outcome": "deviated" } }
+```
+
+`expected_outcome` is `deviated`, `recovered` or `unaffected`. Any other
+value or field is refused with 422, and no run starts. `estimate` is
+optional; a run without it has no estimate.
+
+The run routes pass it to the lab as `start(scenario_id, estimate)`. The
+lab passes it on to `_begin(..., estimate=estimate)` and writes it into the
+experiment of the run with `estimate_block`:
+
+```python
+from labkit.estimate import Estimate, estimate_block
+
+async def start(self, scenario_id: str, estimate: Estimate | None = None) -> dict:
+    lesson = self.book.open_lesson(scenario_id, await self.list_runs())
+    return await self._begin(
+        lesson.id, lesson.title, {}, "Starting a lesson run.",
+        lambda record: self._run_lesson(record, lesson, estimate),
+        estimate=estimate,
+    )
+
+# In the run: the experiment text, then its estimate block.
+text = experiment + (estimate_block(estimate) if estimate else "")
+```
+
+Tumult keeps the estimate in the journal and judges it against what the run
+measured: `analysis.estimate_accuracy` is 1 when the run measured the
+expected outcome, and 0 when it measured another. A run that deviated
+measured `deviated`. The run record keeps it in `estimate`:
+
+| When | `estimate` |
+|---|---|
+| No prediction | `null` |
+| The run goes on | `{"expected_outcome": "deviated", "accuracy": null}` |
+| Tumult judged it | `{"expected_outcome": "deviated", "accuracy": 1.0}` |
+| The run stopped, or its method failed | `accuracy` stays `null` |
+
+`_finish` reads the judgement from the journal with `journal_estimate`. A
+journal that cannot be read leaves the prediction not judged, and the lab
+logs why.
 
 ## Runs in Krönika
 

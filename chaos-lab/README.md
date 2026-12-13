@@ -50,15 +50,19 @@ macOS, `./start.sh` also starts the lab; on Windows, double-click
 ## 2. Run your first experiment
 
 1. Select **Slow responses** and read its hypothesis.
-2. Tick **I understand this changes only the bundled sandbox**.
-3. Click **Run experiment** and wait 15 to 20 seconds.
-4. Compare **Baseline**, **Fault active** and **Recovery**. The fault adds
+2. Choose your prediction: **It holds** or **It breaks while the fault is
+   on**.
+3. Tick **I understand this changes only the bundled sandbox**.
+4. Click **Run experiment** and wait 15 to 20 seconds.
+5. Compare **Baseline**, **Fault active** and **Recovery**. The fault adds
    about 400 ms; recovery should come back near the baseline.
-5. Read the verdict. **Deviated** is expected here: the fault broke the
-   latency objective, even though every request succeeded.
+6. Read the verdict. **Deviated** is expected here: the fault broke the
+   latency objective, even though every request succeeded. Next to it,
+   **Your prediction** says whether Tumult measured what you predicted.
 
 **Stop experiment** cancels a run and cleans up; the sandbox also ends
-faults by itself. Then try **HTTP failures**, **Unavailable cache** and
+faults by itself. Each lesson card says **Not started**, **Tried** or
+**Done**. Then try **HTTP failures**, **Unavailable cache** and
 **Database timeout**.
 
 **Learning guide** in the page header explains more. Each run offers

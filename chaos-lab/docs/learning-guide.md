@@ -17,6 +17,14 @@ Write down your prediction before you run. Will responses get slower,
 fail, or both? Will the API still meet the hypothesis? What should happen
 after the fault? What would prove you wrong?
 
+The lab asks for one part of it before each run: does the objective hold
+while the fault is on, or does it break? It saves your answer in the
+experiment as its `estimate` block (`expected_outcome: unaffected` or
+`deviated`). Tumult keeps the estimate in the journal and judges it:
+`analysis.estimate_accuracy` is 1 when the run measured what you
+predicted, and 0 when it did not. The run panel shows the result next to
+the verdict.
+
 The hypothesis of every lesson: each sampled request succeeds, and p95
 latency stays at or below **200 ms**. "The server stays up" alone would
 miss slow or failed requests.
