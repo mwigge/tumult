@@ -1,5 +1,5 @@
 # The learn labs of the one demo stack: the labs shell on 127.0.0.1:8088 and
-# the target of the chaos lab.
+# the targets of the chaos lab and the performance lab.
 #
 # This file, docker-compose.demo.yml and docker-compose.kronika.yml are one
 # compose project, tumult-demo, on one network: the default network of the
@@ -8,9 +8,11 @@
 # three files together.
 #
 #   labs          the labs shell: the home page at /, the Tour at /tour/,
-#                 the chaos lab at /chaos/
+#                 the chaos lab at /chaos/, the performance lab at /perf/
 #   chaos-target  the teaching API the chaos lab breaks, with no host port
-#   chaos-setup   writes the control token that labs and chaos-target share
+#   shop          the shop the performance lab loads, with no host port
+#   chaos-setup   writes the control token that labs, chaos-target and shop
+#                 share
 #   lab-setup     makes the lab users of Krönika (lab-runner, learner,
 #                 reviewer) and writes the token of lab-runner for labs
 #
@@ -106,6 +108,9 @@ services:
       LAB_CONTROL_TOKEN_FILE: /control/token
       LAB_TARGET_URL: http://chaos-target:5000
       LAB_DATA_DIR: /data/chaos
+      # The performance lab: the shop it loads with oha, and its runs.
+      LAB_SHOP_URL: http://shop:5000
+      LAB_PERF_DATA_DIR: /data/perf
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       # Each run goes to Krönika: tumultd as the labs reach it, the token of
       # lab-runner, Krönika as the browser reaches it, and the collector.
@@ -174,6 +179,41 @@ services:
       resources:
         limits:
           pids: 64
+          cpus: "1"
+          memory: 128M
+    restart: unless-stopped
+    logging:
+      options: {max-size: "5m", max-file: "2"}
+
+  # ── The shop of the performance lab (perf-lab/targets/shop) ──
+  # 8 workers and a queue of 32; the lessons switch its build and set its
+  # faults through its control API, with the token chaos-setup writes. A
+  # new build is a restart of the program in the same container.
+  shop:
+    build: ../perf-lab/targets/shop
+    user: "10001:10001"
+    init: true
+    environment:
+      LAB_CONTROL_TOKEN_FILE: /control/token
+    volumes:
+      - lab-control:/control:ro
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=16m"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      chaos-setup:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=3)"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          # A thread for each connection of oha: up to 64 users and more.
+          pids: 256
           cpus: "1"
           memory: 128M
     restart: unless-stopped

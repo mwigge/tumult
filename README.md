@@ -42,13 +42,14 @@ reach it.
 | `demo-postgres` | The database of the order service | `127.0.0.1:5433` | 384 MB |
 | `demo-postgres-standby` | A standby of that database, for failover tests | none | 384 MB |
 | `demo-sshd` | An SSH server to test | `127.0.0.1:2222` | 128 MB |
-| `labs` | The learn labs: the labs shell, with the tour at `/tour/` and the chaos lab at `/chaos/`. Each run is saved in Krönika | `127.0.0.1:8088` | 768 MB |
+| `labs` | The learn labs: the labs shell, with the tour at `/tour/`, the chaos lab at `/chaos/` and the performance lab at `/perf/`. Each run is saved in Krönika | `127.0.0.1:8088` | 768 MB |
 | `chaos-target` | The small API the chaos lab breaks | none | 128 MB |
-| `chaos-setup` | Makes the key the chaos lab and its API share, then stops | none | 64 MB |
+| `shop` | The small shop the performance lab puts under load | none | 128 MB |
+| `chaos-setup` | Makes the key the labs and their targets share, then stops | none | 64 MB |
 | `lab-setup` | Makes the lab users of Krönika (`learner`, `reviewer`) and the token the labs save their runs with, then stops | none | 64 MB |
 
-The memory limits add up to 10.3 GB, 4 GB of it for SigNoz. With `SIGNOZ=0`
-they add up to 6.3 GB. These are limits, not what the stack uses. What it
+The memory limits add up to 10.4 GB, 4 GB of it for SigNoz. With `SIGNOZ=0`
+they add up to 6.4 GB. These are limits, not what the stack uses. What it
 really uses is measured later. `make demo` warns when Docker has less
 memory than the limits.
 

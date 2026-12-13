@@ -38,6 +38,7 @@ HEALTHY = {
     "tumultd",
     "labs",
     "chaos-target",
+    "shop",
 }
 RUNNING = {"tumult-collector", "demo-traffic"}
 ONE_SHOT = {"seed", "report", "chaos-setup"}

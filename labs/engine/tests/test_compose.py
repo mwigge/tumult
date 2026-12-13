@@ -32,6 +32,7 @@ def test_the_labs_are_part_of_the_one_demo_project(compose):
         "chaos-target",
         "chaos-setup",
         "lab-setup",
+        "shop",
     }
 
 
@@ -73,6 +74,7 @@ def test_every_lab_service_has_limits_of_memory_cpu_and_processes(compose):
         "chaos-target": 128,
         "chaos-setup": 64,
         "lab-setup": 64,
+        "shop": 128,
     }
 
 
@@ -119,7 +121,7 @@ def test_the_shell_sends_lab_runs_to_krönika_with_the_token_of_lab_runner(compo
     # The shell never holds the bootstrap token of admin, and the token of
     # the labs is on a volume no other lab service mounts.
     assert "KRONIKA_BOOTSTRAP_TOKEN" not in str(labs)
-    for name in ("chaos-target", "chaos-setup"):
+    for name in ("chaos-target", "chaos-setup", "shop"):
         assert "lab-daemon" not in str(compose["services"][name]), name
     assert "lab-daemon" in compose["volumes"]
 
@@ -164,6 +166,31 @@ def test_the_shell_reaches_the_chaos_target_with_the_token_of_the_setup(compose)
         "chaos-target": {"condition": "service_healthy"},
         "lab-setup": {"condition": "service_completed_successfully"},
     }
+
+
+def test_the_shop_of_the_perf_lab_is_built_from_its_folder_with_no_host_port(
+    compose,
+):
+    shop = compose["services"]["shop"]
+    assert shop["build"] == "../perf-lab/targets/shop"
+    assert "ports" not in shop
+    # The shop alone: the resilience lab turns on its downstream mode.
+    assert shop["environment"] == {"LAB_CONTROL_TOKEN_FILE": "/control/token"}
+    assert shop["volumes"] == ["lab-control:/control:ro"]
+    assert shop["depends_on"] == {
+        "chaos-setup": {"condition": "service_completed_successfully"}
+    }
+    test = " ".join(shop["healthcheck"]["test"])
+    assert "http://127.0.0.1:5000/health" in test
+    assert shop["restart"] == "unless-stopped"
+
+
+def test_the_shell_reaches_the_shop_with_the_control_token_of_the_setup(compose):
+    labs = compose["services"]["labs"]
+    assert labs["environment"]["LAB_SHOP_URL"] == "http://shop:5000"
+    assert labs["environment"]["LAB_PERF_DATA_DIR"] == "/data/perf"
+    # The shell serves the other labs while the shop starts.
+    assert "shop" not in labs["depends_on"]
 
 
 def test_the_shell_reports_healthy_on_its_open_health_check(compose):
