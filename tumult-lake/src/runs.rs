@@ -64,6 +64,39 @@ pub mod run_state {
     /// States a failure of the daemon moves a run from: a run that has not
     /// started has failed, one that ran waits for its rollback.
     pub const FAILABLE: [&str; 4] = [QUEUED, VALIDATING, RUNNING, STOPPING];
+
+    /// The state a run ends in, by the status of its journal.
+    #[must_use]
+    pub fn of_status(status: &tumult_core::types::ExperimentStatus) -> &'static str {
+        use tumult_core::types::ExperimentStatus;
+        match status {
+            ExperimentStatus::Completed => PASSED,
+            ExperimentStatus::Deviated => DEVIATED,
+            ExperimentStatus::Failed => FAILED,
+            ExperimentStatus::Aborted
+            | ExperimentStatus::Interrupted
+            | ExperimentStatus::Halted => ABORTED,
+        }
+    }
+
+    /// The outcome of a GameDay campaign whose steps ended in `states`: a
+    /// failed or orphaned step fails the campaign; else it passed when the
+    /// share of the steps that passed meets `pass_threshold`, and deviated
+    /// when it does not.
+    #[must_use]
+    pub fn campaign_outcome(states: &[&str], pass_threshold: f64) -> &'static str {
+        if states.iter().any(|s| matches!(*s, FAILED | ORPHANED)) {
+            return FAILED;
+        }
+        let passed = states.iter().filter(|s| **s == PASSED).count();
+        #[allow(clippy::cast_precision_loss)]
+        let fraction = passed as f64 / states.len().max(1) as f64;
+        if fraction >= pass_threshold {
+            PASSED
+        } else {
+            DEVIATED
+        }
+    }
 }
 
 /// `runs.rollback_status` values.
@@ -559,7 +592,7 @@ impl Reader {
 }
 
 /// Map a `run_registry` JSON row to the typed definition.
-fn row_to_definition(v: &serde_json::Value) -> RegisteredDefinition {
+pub(crate) fn row_to_definition(v: &serde_json::Value) -> RegisteredDefinition {
     RegisteredDefinition {
         id: v["id"].as_str().unwrap_or_default().to_string(),
         name: v["name"].as_str().unwrap_or_default().to_string(),

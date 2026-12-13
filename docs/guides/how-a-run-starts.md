@@ -37,7 +37,7 @@ The run rows are the rows of one run: see
 | Way to start | Who starts it | What lands in the lake | How it flows |
 |---|---|---|---|
 | `tumult run` | A person, cron, a CI job, the Krönika seed | The run rows, written by the CLI, or by `tumultd` with `TUMULT_DAEMON_URL` | [From the command line](execution-flow.md#where-the-data-goes) |
-| `tumult gameday run` | A person, cron | The run rows of each experiment, as for `tumult run` | [From the command line](execution-flow.md#where-the-data-goes) |
+| `tumult gameday run` | A person, cron | The run rows of each experiment, as for `tumult run`. Then the GameDay as a campaign: a parent run with its child runs, on the GameDays page | [From the command line](execution-flow.md#where-the-data-goes) |
 | Krönika **New run**, `POST /api/runs` | An operator, a script | `runs`, `run_audit` and the run rows, written by `tumultd`. No journal file | [In the daemon](../architecture/runs-and-approvals.md) |
 | An approval or break-glass | An approver, an admin | The approval rows, then as a daemon run | [The states of a run](../architecture/runs-and-approvals.md#the-states-of-a-run) |
 | A schedule, a daemon GameDay | The daemon fires a schedule. An operator starts a GameDay campaign, and the daemon starts each of its experiments | `run_schedules`, or a parent run with its child runs, then as a daemon run | [Runs the daemon starts by itself](scheduling.md#how-a-schedule-fires) |
@@ -88,6 +88,7 @@ flowchart LR
 | Way in | Who | Lake rows |
 |---|---|---|
 | `POST /api/import/journal` | `tumult run` and `tumult gameday run` with `TUMULT_DAEMON_URL`, the MCP server with `TUMULT_DAEMON_URL` when another process holds the lake, a script with the operator role | The run rows, written by `tumultd`. A run the lake has already is not stored again. |
+| `POST /api/import/gameday` | `tumult gameday run` with `TUMULT_DAEMON_URL`, after the journals of its runs | The GameDay and its experiments in `run_registry`, a parent run and a child run for each run, written by `tumultd`. A campaign the lake has already is not stored again. |
 | `tumultd import <file>` | On the daemon host, with the daemon stopped | A journal as JSON gives the run rows. It takes no `.toon` journal: turn one into JSON with `tumult export <journal> --format json`. A CSV file gives span rows. |
 | `tumult import <dir>` | A person, on a lake that no other process writes | What `tumult store export` wrote: `experiments`, `activity_results`, `load_results`, `probe_samples`, the root span of each run in `spans`, and `service_version_sightings` |
 | OTLP on 4317 or 4318 | Any sender with the ingest token | `spans`, `logs` and the metric tables. A `resilience.experiment` span is a run in `run_roots`, with no `experiments` row unless its journal arrives too. |

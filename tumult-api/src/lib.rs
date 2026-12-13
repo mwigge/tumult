@@ -101,6 +101,10 @@
 //!   journal ingest for the CLI (`TUMULT_DAEMON_URL`): rides the
 //!   single-writer channel into the analytics tables, idempotent on
 //!   `experiment_id`.
+//! * `POST /api/import/gameday {toon, experiments, campaign}` — a GameDay
+//!   that `tumult gameday run` ran, after the journals of its runs: it
+//!   joins the registered GameDay of the same text, or registers it, and
+//!   becomes a campaign of it. Idempotent on the campaign id.
 //! * `POST /api/runs/validate {toon, vars?}` — the CLI's full
 //!   parse/resolve/validate pipeline as a service; registers the definition
 //!   (content-hash dedup) and returns its `registry_id`.
@@ -792,6 +796,7 @@ pub fn router(state: ApiState) -> Router {
             get(manual_plans::audit_verify),
         )
         .route("/api/import/journal", post(import::import_journal))
+        .route("/api/import/gameday", post(gamedays::import))
         .route("/api/authoring/catalog", get(authoring::catalog))
         .route("/api/authoring/scaffold", post(authoring::scaffold))
         .route("/api/registry", get(runs::registry_list))
