@@ -177,6 +177,17 @@ def test_a_field_of_the_wrong_type_is_named_and_not_read_further(tmp_path):
     ):
         assert line in message.splitlines()
     assert broken(tmp_path, ["chaos"]).endswith("- labs[0]: must be an object")
+    message = broken(tmp_path, [lab(reset=["chaos-target"], check=["latency"])])
+    assert "- labs[0].reset[0]: must be an object" in message.splitlines()
+    assert "- labs[0].check[0]: must be an object" in message.splitlines()
+
+
+def test_a_table_that_is_not_an_object_is_refused(tmp_path):
+    path = tmp_path / "labs.json"
+    path.write_text(json.dumps([CHAOS]))
+    with pytest.raises(TableError) as error:
+        load_table(path)
+    assert str(error.value).endswith("is broken:\n- table: must be an object")
 
 
 def test_a_table_that_is_not_json_names_the_file(tmp_path):
