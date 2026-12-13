@@ -201,15 +201,23 @@ def run_lesson(stack, lesson_id, timeout_s):
         state in {"new", "tried", "done"},
         f"{lesson_id}: the lesson is open before its run ({state})",
     )
-    status, run = stack.lab("/api/runs", {"scenario_id": lesson_id, "armed": True})
+    # One call starts the run with the prediction of the learner.
+    status, run = stack.lab(f"/api/lessons/{lesson_id}/runs", {"choice": 0})
     if not stack.line(status == 202, f"{lesson_id}: the lesson starts ({status})"):
         return None
-    status, predicted = stack.lab(f"/api/runs/{run['id']}/prediction", {"choice": 0})
     stack.line(
-        status == 200 and predicted.get("prediction", {}).get("choice") == 0,
-        f"{lesson_id}: the run takes the prediction of the learner ({status})",
+        (run.get("prediction") or {}).get("choice") == 0,
+        f"{lesson_id}: the run holds the prediction from its start "
+        f"({run.get('prediction')})",
     )
     record = wait_for(stack, run["id"], timeout_s)
+    # A run ends once the shop is back, so the next lesson finds it listening.
+    _, shop = stack.lab("/api/shop")
+    stack.line(
+        shop.get("healthy") is True and shop.get("build") == "1.0.0",
+        f"{lesson_id}: the shop answers on build 1.0.0 as soon as the run ends "
+        f"({shop})",
+    )
     failed = [
         check["fact"] for check in record.get("checks") or [] if not check["passed"]
     ]

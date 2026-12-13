@@ -13,7 +13,9 @@
 #      /perf/ with Tumult and the shop ready. Then the five lessons run in
 #      their order through the shell, each with a prediction: baseline,
 #      tail, soak, saturation and fault. Each lesson is open before its run
-#      and done after it; every check of the lesson passes; the journal has
+#      and done after it; the run holds the prediction from its start; the
+#      shop answers on build 1.0.0 as soon as the run ends, so the next
+#      lesson finds it; every check of the lesson passes; the journal has
 #      the status the lesson expects; the prediction is judged; the run says
 #      "Saved in Krönika" with a link, and Krönika holds it in the
 #      environment lab with a title "lab perf <lesson>". The numbers of each

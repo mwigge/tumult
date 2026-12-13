@@ -8,7 +8,10 @@ Krönika, in the environment `lab`, under Tumult Learning Lab.
 ## The lessons
 
 Each lesson opens once the one before it is done. The learner predicts the
-result before the run ends; the run panel then shows the answer and why.
+result, and one call starts the run with the prediction
+(`POST api/lessons/<id>/runs` with `{"choice": 1}`). Once the run has its
+numbers, the run panel shows the answer and why; a run that ended with no
+numbers keeps the answer for the next run.
 
 | Lesson | Build, users, seconds | What the run shows |
 |---|---|---|
@@ -35,6 +38,13 @@ the lesson manifest of the lab kit (`tumult-lab-lessons/v2`, see
 - checks on facts of the journal: the status, the numbers of the load
   (`load.latency_p95_ms` and the others) and the state of each objective;
 - `predict`: a question with the right choice and why.
+
+A new build is a restart of the shop: it answers the build call, then does
+not listen for a moment (about 70 ms on a laptop, longer in a container
+with one CPU). So the lab waits until the shop answers before the hooks of
+a run, and after a build hook until the shop runs that build, up to 30
+seconds. A run ends only once the shop is back, so the next lesson never
+meets a shop that does not listen.
 
 The experiments call [perflab/shop_activity.py](perflab/shop_activity.py)
 for their steps: wait until the shop runs a build, hold while the load
