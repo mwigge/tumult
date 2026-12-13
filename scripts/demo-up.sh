@@ -121,7 +121,7 @@ ask() {
 # its data.
 stop_old_kronika() {
     [ -n "$(docker ps -aq --filter label=com.docker.compose.project=tumult-kronika)" ] || return 0
-    echo "Stopping the old Krönika of 'make ui' (compose project tumult-kronika): it has the ports and names of this stack."
+    echo "Stopping the old Krönika (compose project tumult-kronika): it has the ports and names of this stack."
     docker compose --env-file .env -p tumult-kronika -f docker/docker-compose.kronika.yml --profile forecast down
     volumes="$(docker volume ls -q --filter label=com.docker.compose.project=tumult-kronika | tr '\n' ' ')"
     volumes="${volumes% }"
