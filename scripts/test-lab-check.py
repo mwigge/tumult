@@ -1,0 +1,434 @@
+#!/usr/bin/env python3
+"""scripts/lab-check.py: make lab-check, the gate of the learn labs. It runs
+here against a stand-in docker, a stand-in labs shell and a stand-in
+Krönika, each on a loopback port."""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+DEMO_LEI = "529900T8BM49AURSDO55"
+ADMIN = "kro_admin_token_of_the_lab_check_tests"
+LEARNER = "kro_learner_token_of_the_lab_check_tests"
+PASSWORD = "learner-password-of-the-tests"
+READY = {
+    "tumultd": "healthy",
+    "tumult-mcp": "healthy",
+    "labs": "healthy",
+    "lab-setup": "exited 0",
+    "seed": "exited 0",
+    "chaos-setup": "exited 0",
+    "chaos-target": "healthy",
+    "demo-postgres": "healthy",
+    "demo-postgres-standby": "healthy",
+    "demo-app": "healthy",
+    "demo-sshd": "healthy",
+    "demo-traffic": "running",
+}
+CHAOS_LESSONS = ["latency", "http-errors", "cache-outage", "db-timeout"]
+
+# A stand-in for docker: it logs each call to STUB_LOG, answers `compose ps`
+# with the states of STUB_PS and `compose port labs 8000` with the port of
+# the stand-in shell.
+STUB_DOCKER = r"""
+import json
+import os
+import sys
+
+ARGS = sys.argv[1:]
+with open(os.environ["STUB_LOG"], "a") as log:
+    log.write("docker " + " ".join(ARGS) + "\n")
+if "ps" in ARGS:
+    for service, state in json.loads(os.environ["STUB_PS"]).items():
+        row = {"Service": service, "State": "running", "Health": "", "ExitCode": 0}
+        if state.startswith("exited "):
+            row.update(State="exited", ExitCode=int(state.split()[1]))
+        elif state != "running":
+            row["Health"] = state
+        print(json.dumps(row))
+if "port" in ARGS:
+    print("127.0.0.1:" + os.environ["STUB_SHELL_PORT"])
+"""
+
+
+class Stand:
+    """The stand-in labs shell and Krönika, with one log of every request
+    both saw, in order. `faults` makes one of them misbehave."""
+
+    def __init__(self, faults=()):
+        self.faults = set(faults)
+        self.seen = []
+        self.lock = threading.Lock()
+        self.shell = self.serve(self.shell_answer)
+        self.kronika = self.serve(self.kronika_answer)
+        self.lab_runs = 0
+
+    def serve(self, answer):
+        stand = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.reply(None)
+
+            def do_POST(self):
+                size = int(self.headers.get("Content-Length", "0"))
+                self.reply(json.loads(self.rfile.read(size) or b"null"))
+
+            def reply(self, body):
+                with stand.lock:
+                    stand.seen.append((self.command, self.path))
+                    status, value, cookie = answer(self, body)
+                data = json.dumps(value).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                if cookie:
+                    self.send_header("Set-Cookie", f"lab=1; Path={cookie}")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *args):
+                return
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        return server
+
+    @property
+    def kronika_url(self):
+        return f"http://localhost:{self.kronika.server_port}"
+
+    def shell_answer(self, request, body):
+        path, method = request.path, request.command
+        lab = path.split("/")[1]
+        if method == "GET" and path.endswith("/api/status"):
+            return 200, {}, f"/{lab}"
+        if method == "POST":
+            origin = f"http://127.0.0.1:{self.shell.server_port}"
+            if request.headers.get("Origin") != origin:
+                return 403, {"detail": "Cross-origin requests are not allowed."}, None
+            if "lab=1" not in request.headers.get("Cookie", ""):
+                return (
+                    403,
+                    {"detail": "Open or reload the lab before continuing."},
+                    None,
+                )
+        if path.endswith("/api/reset"):
+            return 200, {"message": f"Reset of {lab} done."}, None
+        found = re.fullmatch(r"/tour/api/lessons/([\w-]+)/runs", path)
+        if found:
+            return 200, self.tour_run(found[1], body), None
+        if path == "/chaos/api/runs":
+            assert body["armed"] is True
+            self.lab_runs += 1
+            return 202, {"id": f"run-{body['scenario_id']}"}, None
+        found = re.fullmatch(r"/chaos/api/runs/run-([\w-]+)", path)
+        if found:
+            return 200, self.chaos_run(found[1]), None
+        return 404, {"detail": "Not found"}, None
+
+    def tour_run(self, lesson, body):
+        expect = "halted" if body["experiment"] == "guard-halt" else "completed"
+        status = "failed" if "tour-fails" in self.faults else expect
+        return {
+            "steps": [{"tool": "tumult_run_experiment", "ok": True, "said": status}],
+            "run": {
+                "id": f"tour-{lesson}",
+                "status": status,
+                "as_planned": status == expect,
+            },
+            "kronika": {
+                "saved": True,
+                "url": f"{self.kronika_url}/experiments/tour-{lesson}",
+            },
+        }
+
+    def chaos_run(self, lesson):
+        saved = {"saved": True, "url": f"{self.kronika_url}/experiments/chaos-{lesson}"}
+        if "lab-not-saved" in self.faults:
+            saved = {"saved": False, "reason": "Krönika did not answer."}
+        return {
+            "id": f"run-{lesson}",
+            "status": "completed",
+            "finished_at": "2026-12-13T10:00:00Z",
+            "explanation": "The objective held.",
+            "checks": [{"fact": "status", "passed": True}],
+            "kronika": saved,
+        }
+
+    def kronika_answer(self, request, body):
+        path = request.path
+        token = request.headers.get("Authorization", "").removeprefix("Bearer ")
+        if path == "/api/auth/login":
+            ok = body == {"username": "learner", "password": PASSWORD}
+            return (200 if ok else 401), {}, None
+        if path == "/api/users":
+            users = [{"id": "u-learner", "username": "learner"}]
+            return 200, {"users": users}, None
+        if path == "/api/tokens":
+            assert token == ADMIN and body["user_id"] == "u-learner"
+            return 201, {"token": LEARNER}, None
+        if path == f"/api/dora?lei={DEMO_LEI}":
+            moved = "dora-moves" in self.faults and self.lab_runs
+            return (
+                200,
+                {"articles": ["art-24"], "score": 71 + bool(moved), "as_of_ns": 7},
+                None,
+            )
+        if path == "/api/experiments":
+            rows = [{"id": "chaos-latency", "target_environment": "lab"}]
+            if token == ADMIN or "learner-sees-demo" in self.faults:
+                rows.append({"id": "tour-first-run", "target_environment": "demo"})
+            return 200, {"experiments": rows}, None
+        found = re.fullmatch(r"/api/experiments/([\w-]+)", path)
+        if found:
+            run = found[1]
+            environment = "lab" if run.startswith("chaos-") else "demo"
+            if "wrong-environment" in self.faults:
+                environment = "demo"
+            if token == LEARNER and environment != "lab":
+                if "learner-sees-demo" not in self.faults:
+                    return 404, {}, None
+            return (
+                200,
+                {"experiment": {"id": run, "target_environment": environment}},
+                None,
+            )
+        return 404, {}, None
+
+    def close(self):
+        for server in (self.shell, self.kronika):
+            server.shutdown()
+            server.server_close()
+
+
+def run_check(faults=(), states=None, up_exit=0, journey=None):
+    """Run make lab-check in a copy of the repository against the stand-ins.
+    Returns the result, the docker calls and the requests of the stand-ins."""
+    stand = Stand(faults)
+    try:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            repo = root / "repo"
+            for name in (
+                "scripts/lab-check.py",
+                "labs/labs.json",
+                "labs/kit/labkit/__init__.py",
+                "labs/kit/labkit/table.py",
+            ):
+                (repo / name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(ROOT / name, repo / name)
+            log = root / "calls.log"
+            log.write_text("")
+            (repo / "scripts/demo-up.sh").write_text(
+                f'echo "demo-up $*" >> "{log}"\nexit {up_exit}\n'
+            )
+            (repo / ".env").write_text(
+                f"KRONIKA_BOOTSTRAP_TOKEN={ADMIN}\n"
+                f"LAB_LEARNER_PASSWORD={PASSWORD}\n"
+                f"KRONIKA_HOST_HTTP_PORT={stand.kronika.server_port}\n"
+            )
+            if journey is not None:
+                (repo / "labs/journey").mkdir(parents=True)
+                (repo / "labs/journey/run.sh").write_text(journey)
+            stub = root / "bin"
+            stub.mkdir()
+            (stub / "docker").write_text(f"#!{sys.executable}\n{STUB_DOCKER}")
+            (stub / "docker").chmod(0o755)
+            result = subprocess.run(
+                [sys.executable, str(repo / "scripts/lab-check.py")],
+                cwd=root,
+                env={
+                    "PATH": f"{stub}:{os.environ['PATH']}",
+                    "STUB_LOG": str(log),
+                    "STUB_PS": json.dumps(states or READY),
+                    "STUB_SHELL_PORT": str(stand.shell.server_port),
+                    "JOURNEY_LOG": str(root / "journey.log"),
+                    "LAB_CHECK_POLL": "0",
+                    "LAB_CHECK_WAIT": "0",
+                    "NO_PROXY": "*",
+                },
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            result.journey = (
+                (root / "journey.log").read_text()
+                if (root / "journey.log").exists()
+                else ""
+            )
+            return result, log.read_text(), list(stand.seen)
+    finally:
+        stand.close()
+
+
+def lines(result, word):
+    """The text of each line of the output marked `word`: PASS, FAIL or WARN."""
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout)
+    return [
+        line.split(word, 1)[1].strip()
+        for line in plain.splitlines()
+        if f"  {word}  " in line
+    ]
+
+
+class LabCheckTests(unittest.TestCase):
+    def test_it_starts_a_clean_stack_runs_every_lab_and_passes(self):
+        result, calls, seen = run_check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(
+            result.stdout.startswith(
+                "lab-check deletes all the data of the demo stack, Krönika and "
+                "SigNoz with it, and starts the stack again from nothing.\n"
+            )
+        )
+        self.assertEqual(calls.splitlines()[0], "demo-up --check")
+        passed = lines(result, "PASS")
+        for line in (
+            "the stack started from nothing",
+            "tumultd is healthy",
+            "seed is exited 0",
+            "the services of the chaos lab are up: chaos-setup exited 0, chaos-target healthy",
+            "tour: the lesson first-run with postgres went as planned (completed) and is saved in Krönika",
+            "tour: the lesson guardrail with guard-halt went as planned (halted) and is saved in Krönika",
+            "tour: Krönika holds the run of first-run in the environment demo",
+            "chaos: the lesson latency completed, its checks passed, and it is saved in Krönika",
+            "chaos: Krönika holds the run of db-timeout in the environment lab",
+            "chaos: Reset answers: Reset of chaos done.",
+            "tour: Reset answers: Reset of tour done.",
+            "the DORA view of Demo Firm is the same before and after the runs of the environment lab",
+            "learner signs in with the password of .env",
+            "learner lists the runs of the environment lab only (lab)",
+            "learner does not see a run of the environment demo (404)",
+            "ALL CHECKS PASSED",
+        ):
+            self.assertIn(line, passed)
+        self.assertEqual(lines(result, "FAIL"), [])
+
+    def test_the_runs_for_demo_firm_go_first_then_the_lab_runs_between_two_views(
+        self,
+    ):
+        _, _, seen = run_check()
+        order = [path for _, path in seen]
+        dora = [i for i, path in enumerate(order) if path.startswith("/api/dora")]
+        tour = [
+            i for i, path in enumerate(order) if path.startswith("/tour/api/lessons")
+        ]
+        chaos = [i for i, path in enumerate(order) if path == "/chaos/api/runs"]
+        self.assertEqual(len(chaos), len(CHAOS_LESSONS))
+        self.assertLess(max(tour), min(dora))
+        self.assertLess(min(dora), min(chaos))
+        self.assertGreater(max(dora), max(chaos))
+        resets = [path for method, path in seen if path.endswith("/api/reset")]
+        self.assertEqual(resets, ["/tour/api/reset", "/chaos/api/reset"])
+
+    def test_a_lab_run_that_moves_the_dora_view_of_demo_firm_fails(self):
+        result, _, _ = run_check(faults={"dora-moves"})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "the DORA view of Demo Firm changed with the runs of the environment lab: score",
+            lines(result, "FAIL"),
+        )
+
+    def test_a_learner_that_sees_a_run_of_the_demo_fails(self):
+        result, _, _ = run_check(faults={"learner-sees-demo"})
+        self.assertEqual(result.returncode, 1)
+        failed = lines(result, "FAIL")
+        self.assertIn(
+            "learner lists the runs of the environment lab only (demo, lab)", failed
+        )
+        self.assertIn(
+            "learner does not see a run of the environment demo (200)", failed
+        )
+
+    def test_a_lab_run_that_is_not_saved_in_krönika_fails_and_says_why(self):
+        result, _, _ = run_check(faults={"lab-not-saved"})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "chaos: the lesson latency is not saved in Krönika: Krönika did not answer.",
+            lines(result, "FAIL"),
+        )
+
+    def test_a_run_in_another_environment_than_the_table_says_fails(self):
+        result, _, _ = run_check(faults={"wrong-environment"})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "chaos: Krönika holds the run of latency in the environment lab (it is in demo)",
+            lines(result, "FAIL"),
+        )
+
+    def test_a_tour_lesson_that_does_not_go_as_planned_fails(self):
+        result, _, _ = run_check(faults={"tour-fails"})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "tour: the lesson first-run with postgres did not go as planned (failed)",
+            lines(result, "FAIL"),
+        )
+
+    def test_a_stack_that_does_not_start_fails_and_runs_no_lesson(self):
+        result, _, seen = run_check(up_exit=3)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "the stack did not start: scripts/demo-up.sh --check ended with 3",
+            lines(result, "FAIL"),
+        )
+        self.assertEqual(seen, [])
+
+    def test_a_service_that_is_not_up_fails_and_runs_no_lesson(self):
+        result, _, seen = run_check(states={**READY, "labs": "unhealthy"})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("labs is healthy (it is unhealthy)", lines(result, "FAIL"))
+        self.assertEqual(seen, [])
+
+    def test_it_runs_the_first_time_journey_when_j1_has_written_it(self):
+        journey = 'echo "$LAB_SHELL_URL $KRONIKA_URL $LAB_ENV_FILE" > "$JOURNEY_LOG"\n'
+        result, _, _ = run_check(journey=journey)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn(
+            "the first-time journey (labs/journey/run.sh)", lines(result, "PASS")
+        )
+        shell, kronika, env_file = result.journey.split()
+        self.assertRegex(shell, r"^http://127\.0\.0\.1:\d+$")
+        self.assertRegex(kronika, r"^http://127\.0\.0\.1:\d+$")
+        self.assertTrue(env_file.endswith("/repo/.env"))
+
+    def test_a_journey_that_fails_fails_the_check(self):
+        result, _, _ = run_check(journey="echo walked off the path\nexit 4\n")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "the first-time journey (labs/journey/run.sh) ended with 4",
+            lines(result, "FAIL"),
+        )
+        self.assertIn("walked off the path", result.stdout)
+
+    def test_a_missing_journey_is_a_warning_until_j1_writes_it(self):
+        result, _, _ = run_check()
+        self.assertIn(
+            "the first-time journey is not written yet: J1 adds labs/journey/run.sh",
+            lines(result, "WARN"),
+        )
+
+    def test_the_makefile_runs_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            shutil.copy(ROOT / "Makefile", Path(directory) / "Makefile")
+            shown = subprocess.run(
+                ["make", "-n", "--no-print-directory", "-C", directory, "lab-check"],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=True,
+            ).stdout
+        self.assertEqual(shown.strip(), "python3 scripts/lab-check.py")
+
+
+if __name__ == "__main__":
+    unittest.main()

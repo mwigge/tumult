@@ -11,6 +11,7 @@
 #   make demo-down       Stop the demo stack and delete all its data
 #   make demo-check      Delete all the data of the demo stack, start it again and check it
 #   make lab-reset LAB=chaos   Start one learn lab of the demo stack again from new; Krönika keeps its runs
+#   make lab-check       Delete all the data of the demo stack, start it again and check every learn lab
 #   make ui, ui-down, ui-reset   The same as demo, demo-stop and demo-reset
 #   make down            Stop the lab and keep its data
 #   make wipe            Stop the lab and delete its data (SigNoz account, dashboards, traces)
@@ -32,7 +33,7 @@ COMPOSE_DEMO    = docker compose --env-file .env -p tumult-demo -f docker/docker
 
 .PHONY: up up-targets up-observe up-classic down wipe status reset logs \
         ssh-key test e2e mutants lint demo-test precommit build clean \
-        demo demo-stop demo-reset demo-down demo-check lab-reset \
+        demo demo-stop demo-reset demo-down demo-check lab-reset lab-check \
         ui-check ui ui-down ui-reset
 
 # ── Docker Infrastructure ──────────────────────────────────────
@@ -109,6 +110,12 @@ demo-reset:
 #   make lab-reset LAB=chaos
 lab-reset:
 	@python3 scripts/lab-reset.py "$(LAB)"
+
+# The gate of the learn labs. It deletes all the data of the stack, starts
+# it from nothing, runs the lessons of each lab of the lab table, resets
+# each lab, and checks that the lab runs stay apart from Demo Firm.
+lab-check:
+	@python3 scripts/lab-check.py
 
 # The names of 3.1.0.
 ui: demo
