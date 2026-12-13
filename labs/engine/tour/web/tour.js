@@ -3,6 +3,7 @@
 // page, so the tour works under the path the labs shell gives it.
 
 import { $, api, node, notice } from "./kit/shell.js";
+import { setUpReset } from "./kit/reset.js";
 
 const STEP_TITLES = {
   tumult_discover: "Discover",
@@ -252,3 +253,4 @@ async function load() {
 $("armed").addEventListener("change", updateRunControls);
 $("run-start").addEventListener("click", runLesson);
 load();
+setUpReset();

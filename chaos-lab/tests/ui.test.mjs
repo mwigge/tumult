@@ -15,7 +15,19 @@ const assets = {
   "app.js": { path: resolve(root, "web", "app.js"), type: "text/javascript" },
   "kit/shell.js": { path: resolve(kit, "shell.js"), type: "text/javascript" },
   "kit/shell.css": { path: resolve(kit, "shell.css"), type: "text/css" },
+  "kit/reset.js": { path: resolve(kit, "reset.js"), type: "text/javascript" },
 };
+// What the labs shell says of Reset for a lab, and its answer to a reset.
+function resetPlan(lab, calls) {
+  return {
+    lab,
+    calls,
+    hard: `make lab-reset LAB=${lab}`,
+    help: calls
+      ? `Reset sets the target of the lab back to its start. To start the lab again from new, run make lab-reset LAB=${lab} in the clone of Tumult.`
+      : `Each lesson rolls its fault back, so there is nothing to reset here. To start the targets of the lab again, run make lab-reset LAB=${lab} in the clone of Tumult.`,
+  };
+}
 // The home page of the labs shell, which lists the labs and links to each.
 const shellAssets = {
   "": { path: resolve(kit, "home.html"), type: "text/html" },
@@ -48,6 +60,7 @@ const tourAssets = {
   "tour.js": { path: resolve(tour, "tour.js"), type: "text/javascript" },
   "kit/shell.js": assets["kit/shell.js"],
   "kit/shell.css": assets["kit/shell.css"],
+  "kit/reset.js": assets["kit/reset.js"],
 };
 const playwright = process.env.PLAYWRIGHT_MODULE || "@playwright/test";
 const { chromium } = await import(
@@ -160,6 +173,7 @@ test("learner takes the tour from the labs shell and opens the run in Krönika",
         };
       else if (req.url === "/tour/api/lessons") value = lessons;
       else if (req.url === "/tour/api/lessons/first-run/runs") value = result;
+      else if (req.url === "/tour/api/reset") value = resetPlan("tour", 0);
       else if (req.url.startsWith("/tour/")) {
         await send(res, tourAssets[req.url.slice("/tour/".length)]);
         return;
@@ -195,6 +209,15 @@ test("learner takes the tour from the labs shell and opens the run in Krönika",
       .getByRole("heading", { name: "Run your first experiment" })
       .waitFor();
     await page.getByText("✓ tumult-mcp ready").waitFor();
+    // The tour has no target to reset: its page names the hard reset, and
+    // has no Reset button.
+    await page
+      .getByText(/nothing to reset here\. .* make lab-reset LAB=tour/)
+      .waitFor();
+    assert.equal(
+      await page.getByRole("button", { name: "Reset the lab" }).count(),
+      0,
+    );
     const run = page.getByRole("button", {
       name: "Run the lesson",
       exact: true,
@@ -380,6 +403,16 @@ async function learnerRunsALab(base) {
           provider: "openai",
           model: "test-model",
         };
+      // Only the labs shell answers a reset; a lab alone has none.
+      else if (url === "/api/reset" && base !== "/")
+        value =
+          req.method === "POST"
+            ? {
+                lab: "chaos",
+                reset: ["chaos-target"],
+                message: "Reset done: chaos-target took the reset.",
+              }
+            : resetPlan("chaos", 1);
       else {
         await send(res, assets[url === "/" ? "index.html" : url.slice(1)]);
         return;
@@ -503,6 +536,25 @@ async function learnerRunsALab(base) {
     await page.getByText(/Latency increased; inspect recovery/).waitFor();
     assert.equal(await page.evaluate(() => window.pwned), undefined);
     assert.equal(await page.locator("#tutor-answer img").count(), 0);
+    // In the labs shell, Reset sets the target of the lab back. A lab alone
+    // has no reset, and its page shows none.
+    if (base === "/") {
+      assert.equal(await page.locator("#reset-panel").isHidden(), true);
+    } else {
+      await page.getByText(/Reset sets the target of the lab back/).waitFor();
+      await page
+        .getByRole("button", { name: "Reset the lab", exact: true })
+        .click();
+      await page
+        .getByRole("status")
+        .filter({ hasText: "Reset done: chaos-target took the reset." })
+        .waitFor();
+      assert.deepEqual(
+        calls.find((c) => c.method === "POST" && c.url === `${base}api/reset`)
+          .body,
+        {},
+      );
+    }
     assert.deepEqual(
       await page.evaluate(() => ({
         local: Object.keys(window.localStorage),

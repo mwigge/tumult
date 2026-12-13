@@ -1,5 +1,6 @@
 """A change to the kit runs the checks of every lab that uses it."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -25,6 +26,13 @@ def test_the_chaos_lab_check_also_checks_the_kit():
     check = (REPO / "chaos-lab/scripts/check.sh").read_text()
     assert "pytest ../labs/kit/tests" in check
     assert "--cov=labkit" in check
+
+
+def test_the_lab_check_lints_every_script_of_the_kit_pages():
+    scripts = json.loads((REPO / "chaos-lab/package.json").read_text())["scripts"]
+    linted = scripts["lint"].split()
+    for page in sorted((REPO / "labs/kit/labkit/web").glob("*.js")):
+        assert f"../labs/kit/labkit/web/{page.name}" in linted, page.name
 
 
 def test_the_examples_proof_runs_when_the_journal_reader_changes():

@@ -16,6 +16,7 @@ from pathlib import Path
 
 from agent.app import create_app as chaos_app
 from labkit.kronika import Kronika
+from labkit.reset import SoftReset
 from labkit.shell import Lab, create_shell
 from labkit.table import LabTable, load_table
 from tour.app import create_app as tour_app
@@ -43,7 +44,8 @@ HOSTED = {
 
 
 def labs_of(table: LabTable) -> list[Lab]:
-    """The labs of the table, each at the path of its row."""
+    """The labs of the table, each at the path of its row, with the soft reset
+    of its row for the Reset button of its page."""
     labs = []
     for row in table.labs:
         if row.id not in HOSTED:
@@ -51,7 +53,8 @@ def labs_of(table: LabTable) -> list[Lab]:
                 f"The lab table names the lab {row.id}, and the labs image has "
                 f"no such lab. The labs of the image: {', '.join(HOSTED)}."
             )
-        labs.append(replace(HOSTED[row.id], path=row.path))
+        reset = SoftReset(row.id, row.reset)
+        labs.append(replace(HOSTED[row.id], path=row.path, reset=reset))
     return labs
 
 

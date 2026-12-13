@@ -4,6 +4,7 @@ import importlib.util
 import json
 import sys
 import threading
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -217,3 +218,40 @@ def test_a_run_of_the_chaos_lab_holds_the_one_run_of_the_shell(
         stopped = client.post(f"/chaos/api/runs/{run.json()['id']}/stop", json={})
         assert stopped.json()["status"] == "stopped"
         assert client.get("/api/labs").json()["running"] is None
+
+
+def target_call(target, path, body=None):
+    """A call to the chaos target as its control client: the answer as JSON."""
+    data = None if body is None else json.dumps(body).encode()
+    request = urllib.request.Request(target + path, data=data)
+    if body is not None:
+        request.add_header("Authorization", f"Bearer {TOKEN}")
+        request.add_header("Content-Type", "application/json")
+    with urllib.request.urlopen(request, timeout=5) as answer:
+        return json.loads(answer.read())
+
+
+def test_reset_on_the_chaos_page_takes_the_fault_off_the_chaos_target(
+    tmp_path, monkeypatch, target
+):
+    binary = tmp_path / "tumult"
+    binary.write_text(FAKE_TUMULT.format(python=sys.executable))
+    binary.chmod(0o700)
+    monkeypatch.setenv("LAB_CONTROL_TOKEN", TOKEN)
+    monkeypatch.delenv("LAB_CONTROL_TOKEN_FILE", raising=False)
+    monkeypatch.setenv("LAB_TARGET_URL", target)
+    monkeypatch.setenv("LAB_DATA_DIR", str(tmp_path / "data" / "chaos"))
+    monkeypatch.setenv("TUMULT_BIN", str(binary))
+    from labs_app import app
+
+    with TestClient(app, base_url="http://localhost:8088") as client:
+        target_call(target, "/fault", {"fault": "latency", "duration_s": 15})
+        assert target_call(target, "/health")["fault"] == "latency"
+        assert client.get("/chaos/api/reset").json()["calls"] == 1
+        done = client.post("/chaos/api/reset", json={})
+        assert done.status_code == 200
+        assert done.json()["message"] == "Reset done: chaos-target took the reset."
+        assert target_call(target, "/health")["fault"] is None
+        # The tour has no target to reset: its page names the hard reset.
+        tour = client.get("/tour/api/reset").json()
+        assert (tour["calls"], tour["hard"]) == (0, "make lab-reset LAB=tour")

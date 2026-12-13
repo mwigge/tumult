@@ -8,6 +8,7 @@ import {
   notice,
   readable,
 } from "./kit/shell.js";
+import { setUpReset } from "./kit/reset.js";
 
 const state = {
   scenarios: [],
@@ -405,3 +406,4 @@ async function initialize() {
 }
 
 initialize();
+setUpReset();
