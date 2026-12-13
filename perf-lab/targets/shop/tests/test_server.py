@@ -403,19 +403,23 @@ def test_a_burst_of_new_connections_is_taken_while_the_server_is_busy(clock):
     # waits a second for the retry of its connect: a slow window in a lab.
     shop = Shop(Settings.from_env({}), clock=clock, sleep=clock.sleep)
     server = ShopServer(("127.0.0.1", 0), shop, TOKEN)
-    burst = []
+    burst, connected = [], 0
     try:
         for _ in range(64):
             client = socket.socket()
             client.settimeout(0.5)
             burst.append(client)
             # The server accepts nothing here; the kernel holds each one.
-            client.connect(server.server_address)
+            try:
+                client.connect(server.server_address)
+            except TimeoutError:
+                break
+            connected += 1
     finally:
         for client in burst:
             client.close()
         server.server_close()
-    assert len(burst) == 64
+    assert connected == 64
 
 
 def test_the_token_comes_from_the_environment_or_from_a_file(tmp_path):
