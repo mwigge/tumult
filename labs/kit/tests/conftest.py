@@ -16,6 +16,7 @@ import pytest
 from fastapi import FastAPI
 
 from labkit.access import install_local_boundary
+from labkit.estimate import Estimate, estimate_block
 from labkit.hooks import HookError
 from labkit.lesson_api import add_lesson_routes
 from labkit.manifest import Lesson, load_manifest
@@ -33,7 +34,8 @@ if sys.argv[1:] == ["--version"]:
     raise SystemExit(0)
 text = pathlib.Path(sys.argv[2]).read_text()
 acts = [line[13:] for line in text.splitlines() if line.startswith("description: ")]
-lesson = acts[0] if acts else text.strip()
+lesson = acts[0] if acts else text.strip().splitlines()[0]
+expected = [line[20:] for line in text.splitlines() if line.startswith("  expected_outcome: ")]
 folder = pathlib.Path.cwd()
 (folder / "args").write_text(json.dumps(sys.argv[1:]))
 daemon = [os.environ.get("TUMULT_DAEMON_URL"), os.environ.get("TUMULT_DAEMON_TOKEN")]
@@ -46,6 +48,11 @@ if lesson in {{"hang", "ignore-stop"}}:
 if lesson.startswith("sleep "):
     time.sleep(float(lesson.split()[1]))
 journal = "status: completed\\nexperiment_id: run-of-" + lesson + "\\n"
+if expected:
+    # A run with an estimate. Nothing broke, so Tumult measures unaffected.
+    right = 1 if expected[0] == "unaffected" else 0
+    journal += "estimate:\\n  expected_outcome: " + expected[0] + "\\n"
+    journal += "analysis:\\n  estimate_accuracy: " + str(right) + "\\n"
 pathlib.Path(sys.argv[4]).write_text(journal)
 """
 LESSONS = {"steady": "Steady service", "hang": "Hanging run", "ignore-stop": "Stubborn"}
@@ -81,7 +88,7 @@ class DemoLab(RunLifecycle):
         result["target"] = True
         return result
 
-    async def start(self, scenario_id: str) -> dict:
+    async def start(self, scenario_id: str, estimate: Estimate | None = None) -> dict:
         if scenario_id not in LESSONS:
             raise ValueError("Unknown scenario")
         return await self._begin(
@@ -89,17 +96,22 @@ class DemoLab(RunLifecycle):
             LESSONS[scenario_id],
             {"measure": None},
             "Starting a demo run.",
-            lambda record: self._execute(record, scenario_id),
+            lambda record: self._execute(record, scenario_id, estimate),
+            estimate=estimate,
         )
 
-    async def _execute(self, record: dict, scenario_id: str) -> None:
+    async def _execute(
+        self, record: dict, scenario_id: str, estimate: Estimate | None = None
+    ) -> None:
         folder = self.data_dir / record["id"]
         outcome = "failed"
         # In the demo stack the run goes to Krönika; alone, --no-ingest.
         sent = self._sending()
         try:
             experiment = folder / "experiment.toon"
-            experiment.write_text(scenario_id)
+            # The prediction of the learner goes into the experiment.
+            block = "\n" + estimate_block(estimate) if estimate else ""
+            experiment.write_text(scenario_id + block)
             process = await self._run_tumult(
                 [
                     "run",
@@ -224,7 +236,7 @@ class LessonLab(DemoLab):
             if lesson.kind == "run"
         ]
 
-    async def start(self, scenario_id: str) -> dict:
+    async def start(self, scenario_id: str, estimate: Estimate | None = None) -> dict:
         lesson = self.book.open_lesson(scenario_id, await self.list_runs())
         if lesson.kind != "run":
             raise ValueError("A read lesson has no run")
@@ -234,6 +246,7 @@ class LessonLab(DemoLab):
             {},
             "Starting a lesson run.",
             lambda record: self._run_lesson(record, lesson),
+            estimate=estimate,
         )
 
     async def _run_lesson(self, record: dict, lesson: Lesson) -> None:

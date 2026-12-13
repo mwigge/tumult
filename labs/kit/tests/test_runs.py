@@ -9,7 +9,35 @@ import pytest
 from conftest import DemoLab
 
 from labkit import runs
+from labkit.estimate import Estimate
 from labkit.runs import MAX_RUNS, LabBusy, RunSlot, atomic_json, control_token
+
+
+async def test_a_stopped_run_keeps_its_prediction_unjudged(tmp_path, fake_tumult):
+    lab = DemoLab(tmp_path / "data", fake_tumult)
+    run = await lab.start("hang", Estimate(expected_outcome="deviated"))
+    await wait_for_file(tmp_path / "data" / run["id"] / "pid")
+    stopped = await lab.stop(run["id"])
+    assert stopped["status"] == "stopped"
+    assert stopped["estimate"] == {"expected_outcome": "deviated", "accuracy": None}
+
+
+def test_a_journal_the_lab_cannot_read_leaves_the_prediction_unjudged(
+    tmp_path, fake_tumult, caplog
+):
+    lab = DemoLab(tmp_path / "data", fake_tumult)
+    run_id = "b" * 32
+    folder = tmp_path / "data" / run_id
+    folder.mkdir()
+    (folder / "journal.toon").write_text("status: deviated\n    estimate: wrong\n")
+    record = {
+        "id": run_id,
+        "estimate": {"expected_outcome": "deviated", "accuracy": None},
+    }
+    with caplog.at_level("WARNING", logger="labkit.runs"):
+        lab._judge_estimate(record)
+    assert record["estimate"] == {"expected_outcome": "deviated", "accuracy": None}
+    assert f"The estimate of run {run_id} is not judged" in caplog.text
 
 
 async def wait_for_file(path, seconds=10.0):

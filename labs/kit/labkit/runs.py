@@ -34,7 +34,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
+from labkit.estimate import Estimate, journal_estimate, prediction
 from labkit.hooks import HookError, Target, call_hook
+from labkit.journal import JournalError
 from labkit.kronika import Kronika, Sending, arrival, sending
 from labkit.manifest import Hook
 
@@ -226,10 +228,15 @@ class RunLifecycle:
         fields: dict[str, Any],
         message: str,
         execute: Execute,
+        *,
+        estimate: Estimate | None = None,
     ) -> dict:
         """Create a run record and start `execute` on it, one run at a time.
 
         `fields` holds the lab's own measurement fields, all empty at start.
+        `estimate` is the prediction of the learner (labkit.estimate), which
+        `execute` writes into the experiment; `_finish` keeps how the journal
+        judged it.
         """
         async with self._lock:
             if self.active_run_id:
@@ -251,6 +258,7 @@ class RunLifecycle:
                     "started_at": now(),
                     "finished_at": None,
                     **fields,
+                    "estimate": prediction(estimate),
                     "events": [],
                     "verdict": "pending",
                     "explanation": "Collecting real observations.",
@@ -400,10 +408,30 @@ class RunLifecycle:
                 LOGGER.debug("Experiment exited before escalation")
             await process.wait()
 
+    def _judge_estimate(self, record: dict) -> None:
+        """Keep on the record how Tumult judged the prediction of the run.
+
+        The journal holds the estimate of the run and its judgement. A run
+        with no prediction, or that left no journal, keeps what it has.
+        """
+        path = self.journal_path(record["id"])
+        if not record.get("estimate") or path is None:
+            return
+        try:
+            judged = journal_estimate(path)
+        except JournalError as error:
+            LOGGER.warning(
+                "The estimate of run %s is not judged: %s", record["id"], error
+            )
+            return
+        if judged is not None:
+            record["estimate"] = judged
+
     def _finish(self, record: dict, outcome: str) -> None:
         """Save the final status after cleanup and free the slot for a new run."""
         try:
             self._refresh(record)
+            self._judge_estimate(record)
             if record["status"] == "failed":
                 outcome = "failed"
             record.update(
