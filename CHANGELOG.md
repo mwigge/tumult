@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
-## [3.1.0] - 2026-12-DD
+## [3.1.0] - 2026-12-14
 
 This release makes the Star Map show real things: what a host, a service
 and a database are, every entity of entity events, and a topology loaded
