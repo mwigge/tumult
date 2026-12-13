@@ -10,6 +10,7 @@
 #   make demo-reset      Delete all the data of the demo stack and start it again (lost password)
 #   make demo-down       Stop the demo stack and delete all its data
 #   make demo-check      Delete all the data of the demo stack, start it again and check it
+#   make lab-reset LAB=chaos   Start one learn lab of the demo stack again from new; Krönika keeps its runs
 #   make ui, ui-down, ui-reset   The same as demo, demo-stop and demo-reset
 #   make down            Stop the lab and keep its data
 #   make wipe            Stop the lab and delete its data (SigNoz account, dashboards, traces)
@@ -31,7 +32,7 @@ COMPOSE_DEMO    = docker compose --env-file .env -p tumult-demo -f docker/docker
 
 .PHONY: up up-targets up-observe up-classic down wipe status reset logs \
         ssh-key test e2e mutants lint demo-test precommit build clean \
-        demo demo-stop demo-reset demo-down demo-check \
+        demo demo-stop demo-reset demo-down demo-check lab-reset \
         ui-check ui ui-down ui-reset
 
 # ── Docker Infrastructure ──────────────────────────────────────
@@ -101,6 +102,13 @@ demo-stop:
 # the password of admin is lost: admin signs in with the password of .env.
 demo-reset:
 	@sh scripts/demo-up.sh --reset
+
+# Start one learn lab again from new: remove the services and the volumes
+# that the lab table (labs/labs.json) gives the lab, and start the services
+# again. The rest of the stack keeps running, and Krönika keeps every run.
+#   make lab-reset LAB=chaos
+lab-reset:
+	@python3 scripts/lab-reset.py "$(LAB)"
 
 # The names of 3.1.0.
 ui: demo

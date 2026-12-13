@@ -354,6 +354,7 @@ jobs:
       - run: python3 scripts/test-check-sql-quoting.py
       - run: python3 scripts/check-sql-quoting.py
       - run: python3 scripts/test-distribution.py
+      - run: python3 scripts/test-lab-reset.py
       - run: python3 scripts/test-demo-slos.py
       - run: bash -n scripts/smoke-daemon-image.sh
       - run: python3 scripts/test-smoke-daemon-image.py
