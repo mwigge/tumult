@@ -3,7 +3,8 @@
 The routes call the lab engine on `app.state.engine`. An engine has
 `health()`, `scenarios()`, `list_runs()`, `start(scenario_id)`, `get(run_id)`,
 `stop(run_id)`, `journal_path(run_id)` and `experiment_path(run_id)`, as
-`RunLifecycle` and a lab subclass of it give.
+`RunLifecycle` and a lab subclass of it give. A start of a lesson that is
+locked (`LessonLocked`) answers 409 with what to finish first.
 """
 
 import re
@@ -14,6 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import Field, StrictBool
 
 from labkit.access import Payload
+from labkit.progress import LessonLocked
 from labkit.runs import LabBusy
 from labkit.tutor import public_provider
 
@@ -77,7 +79,7 @@ def add_run_routes(app: FastAPI, *, export_format: str, export_name: str) -> Non
             raise HTTPException(
                 400, "Choose a scenario from the lesson catalog."
             ) from None
-        except LabBusy as busy:
+        except (LabBusy, LessonLocked) as busy:
             raise HTTPException(409, str(busy)) from None
         except RuntimeError:
             raise HTTPException(

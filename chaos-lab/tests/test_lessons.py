@@ -237,8 +237,12 @@ def facts_of(folder: Path, text: str) -> dict[str, object]:
 def test_the_lessons_come_from_the_lesson_manifest(tmp_path):
     manifest = load_manifest(module.LESSONS, Manifest[ChaosLesson])
     assert module.LESSONS == ROOT / "agent" / "lessons.json"
+    assert manifest.lab == "chaos"
     assert [lesson.id for lesson in manifest.lessons] == [item[0] for item in LESSONS]
     for lesson in manifest.lessons:
+        # Each lesson runs as before: no prerequisite, no hook, 45 s at most.
+        assert (lesson.kind, lesson.requires, lesson.timeout_s) == ("run", [], 45)
+        assert lesson.before == lesson.after == []
         assert lesson.experiment == ROOT / "agent" / "experiments" / "bounded.toon"
         assert [phase.id for phase in lesson.phases] == [
             "baseline",
@@ -298,6 +302,39 @@ def test_a_lesson_must_list_the_phases_the_lab_measures(tmp_path, monkeypatch):
         engine_at(tmp_path / "evidence")
     assert refused.value.fields == ("lessons[2].phases",)
     assert "baseline, during and recovery" in str(refused.value)
+
+
+def slow_tumult(monkeypatch, seconds: float) -> None:
+    """Act out a Tumult run that writes all evidence, then takes `seconds` to end."""
+    fake_tumult(monkeypatch)
+    launch = module.asyncio.create_subprocess_exec
+
+    async def slow_launch(*args, **kwargs):
+        process = await launch(*args, **kwargs)
+
+        async def wait():
+            await asyncio.sleep(seconds)
+            return 0
+
+        process.wait = wait
+        return process
+
+    monkeypatch.setattr(module.asyncio, "create_subprocess_exec", slow_launch)
+
+
+@pytest.mark.parametrize("limit,status", [(1, "failed"), (3, "completed")])
+def test_a_run_keeps_to_the_time_limit_of_its_lesson(
+    tmp_path, monkeypatch, limit, status
+):
+    lab_copy(tmp_path, monkeypatch, lambda m: m["lessons"][0].update(timeout_s=limit))
+    slow_tumult(monkeypatch, 1.5)
+    run = asyncio.run(finished_run(engine_at(tmp_path / "evidence"), "latency"))
+    assert run["status"] == status
+    if status == "failed":
+        assert run["explanation"] == (
+            "The run took longer than the 1 s its lesson allows, so the lab "
+            "stopped Tumult."
+        )
 
 
 @pytest.mark.parametrize(

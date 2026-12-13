@@ -201,7 +201,7 @@ class LabEngine(RunLifecycle):
         Krönika.
         """
         helper = str(Path(__file__).with_name("lab_activity.py").resolve())
-        return Template(lesson.experiment.read_text()).substitute(
+        return Template(lesson.experiment_file.read_text()).substitute(
             python=json.dumps(sys.executable),
             helper=json.dumps(helper),
             fault=lesson.fault,
@@ -240,7 +240,7 @@ class LabEngine(RunLifecycle):
                 ],
                 cwd=folder,
                 env=environment,
-                timeout_s=45,
+                timeout_s=lesson.timeout_s,
             )
             self._refresh(record)
             if (
