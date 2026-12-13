@@ -16,8 +16,10 @@ make demo          # build, start, run the fault sweep once, print the addresses
 SIGNOZ=0 make demo # the same without SigNoz, on a small machine
 # explore, then:
 make demo-stop     # stop it and keep its data
+make lab-reset LAB=chaos   # start one learn lab again from new; Krönika keeps its runs
 make demo-reset    # delete all its data and start again
 make demo-down     # stop and remove the volumes, the data of Krönika too
+make lab-check     # delete all its data, start it again and check every learn lab
 ```
 
 `make demo` runs [`scripts/demo-up.sh`](../scripts/demo-up.sh), the same

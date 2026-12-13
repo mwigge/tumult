@@ -15,6 +15,8 @@ performance and resilience labs build on it.
 | `labkit.journal_reader` | The journal reader that `scripts/check-proof-journals.py` also uses |
 | `labkit.tutor` | The tutor hook; each lab brings its prompt and context |
 | `labkit.shell` | The web shell assets at `/kit`, and the one app that hosts every lab |
+| `labkit.table` | The lab table of the demo stack (`labs/labs.json`), with the standard library alone |
+| `labkit.reset` | The soft reset of a lab: the Reset button of its page calls the targets of the lab |
 | `labkit.testing` | Test helpers for a lab's compose file |
 
 ## The labs shell
@@ -47,6 +49,45 @@ Then the same page works alone at `/` and in the shell at `/chaos/`. The
 session cookie of a lab has the path of the lab, so two labs never share
 a session. A path without its last slash, such as `/chaos`, moves to
 `/chaos/`.
+
+## The lab table and Reset
+
+`labs/labs.json` has one row for each lab of the demo stack. Make, the
+labs shell and `make lab-check` read it with `load_table`:
+
+```json
+{
+  "id": "chaos",
+  "path": "chaos",
+  "kind": "kit",
+  "environment": "lab",
+  "services": ["chaos-setup", "chaos-target"],
+  "volumes": [],
+  "reset": [
+    { "service": "chaos-target", "base": "LAB_TARGET_URL", "path": "/reset", "auth": "control" }
+  ],
+  "check": [{ "lesson": "latency" }]
+}
+```
+
+- `make lab-reset LAB=chaos` removes the `services` and the `volumes` of the
+  lab and starts the services again. Krönika keeps every run.
+- The shell serves the lab at `path`, and `<path>/api/reset` makes the
+  `reset` calls in order: `POST` to `path` under the address of the setting
+  `base` of the shell, with the control token when `auth` is `control`. No
+  reset runs while a lab runs an experiment. A lab with no call names the
+  hard reset instead.
+- `make lab-check` runs the `check` lessons of each lab and finds each run
+  in Krönika in the `environment` of the lab. A lesson of the tour (`kind`
+  `tour`) also names its `experiment`.
+
+A test fails when the table and the compose files disagree: a service of
+the labs file with no lab, a volume that another service also mounts, or a
+reset call to a target that is not a service of the lab.
+
+A lab page shows Reset with `setUpReset()` of `./kit/reset.js`. The page
+holds `#reset-panel`, `#reset-help`, the button `#lab-reset` and the line
+`#reset-status`. A lab alone has no reset, so the part stays hidden.
 
 ## Lesson manifest
 

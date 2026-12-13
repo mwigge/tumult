@@ -7,5 +7,7 @@
 - `labkit.manifest`: the lesson manifest, read and checked at start.
 - `labkit.tutor`: the tutor hook; each lab brings its prompt and context.
 - `labkit.shell`: the web shell assets at /kit.
+- `labkit.table`: the lab table of the demo stack, with the standard library alone.
+- `labkit.reset`: the soft reset that the Reset button of a lab page makes.
 - `labkit.testing`: test helpers for a lab's compose file.
 """
