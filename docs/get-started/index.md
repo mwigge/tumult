@@ -164,6 +164,8 @@ and deletes the data too, the SigNoz account and dashboards included.
 
 - [Other ways to run](other-ways-to-run.md): Chaos Lab, the demo, Docker.
 - [Your first experiment](first-experiment.md): test your own service.
+- [Learn labs](learn-labs.md): learn in your browser, and what the labs
+  hold now.
 - [Platform walkthrough](../guides/platform-walkthrough.md): every page of
   the web UI.
 - [How a run works](../guides/execution-flow.md) and the
