@@ -21,6 +21,8 @@ def test_the_lab_workflow_runs_when_the_labs_image_changes(event):
     paths = workflow_paths("chaos-lab.yml", event)
     assert "labs/engine/**" in paths
     assert "docker/docker-compose.labs.yml" in paths
+    # The lab table, which the shell, make lab-reset and make lab-check read.
+    assert "labs/labs.json" in paths
 
 
 def test_the_lab_check_also_checks_the_labs_image():

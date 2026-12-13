@@ -26,7 +26,8 @@ FROM python:3.12-slim@sha256:05cda9777409a9c3ffddd94a4c476b79f0769a0b4857f0c7ed9
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/tmp \
     PATH=/usr/lib/postgresql/16/bin:$PATH \
     PYTHONPATH=/app:/app/chaos \
-    TUMULT_PLUGIN_PATH=/opt/tumult/plugins
+    TUMULT_PLUGIN_PATH=/opt/tumult/plugins \
+    LAB_TABLE=/app/labs.json
 WORKDIR /app
 
 # oha and the client package by the pins of install_tools.py, each checked
@@ -49,6 +50,8 @@ COPY --from=chaos agent/ /app/chaos/agent/
 COPY --from=chaos web/ /app/chaos/web/
 COPY labs/engine/tour/ /app/tour/
 COPY labs/engine/labs_app.py /app/labs_app.py
+# The lab table: which labs the shell hosts, at which path, and their resets.
+COPY labs/labs.json /app/labs.json
 
 USER 10001:10001
 EXPOSE 8000

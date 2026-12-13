@@ -4,15 +4,28 @@ The home page at `/` starts a new learner on the Tour at `/tour/`, lists the
 labs, such as the chaos lab at `/chaos/`, and links to Krönika. The labs
 image serves `labs_app:app` on port 8000, which the stack publishes on
 127.0.0.1:8088. One experiment runs at a time across the labs.
+
+The lab table (labs/labs.json, `LAB_TABLE` in the image) says which labs the
+shell hosts, in which order and at which path. `HOSTED` is what the image
+has for each lab of the table: its title, its summary and its app.
 """
+
+import os
+from dataclasses import replace
+from pathlib import Path
 
 from agent.app import create_app as chaos_app
 from labkit.kronika import Kronika
 from labkit.shell import Lab, create_shell
+from labkit.table import LabTable, load_table
 from tour.app import create_app as tour_app
 
-LABS = [
-    Lab(
+TABLE = Path(
+    os.environ.get("LAB_TABLE") or Path(__file__).resolve().parent.parent / "labs.json"
+)
+
+HOSTED = {
+    "tour": Lab(
         path="tour",
         title="Tour",
         summary="Run your first experiment through tumult-mcp, step by step, "
@@ -20,14 +33,31 @@ LABS = [
         make_app=lambda slot: tour_app(slot=slot),
         start=True,
     ),
-    Lab(
+    "chaos": Lab(
         path="chaos",
         title="Chaos lab",
         summary="Turn on one fault of a small API and watch what changes.",
         make_app=lambda slot: chaos_app(slot=slot),
     ),
-]
+}
+
+
+def labs_of(table: LabTable) -> list[Lab]:
+    """The labs of the table, each at the path of its row."""
+    labs = []
+    for row in table.labs:
+        if row.id not in HOSTED:
+            raise ValueError(
+                f"The lab table names the lab {row.id}, and the labs image has "
+                f"no such lab. The labs of the image: {', '.join(HOSTED)}."
+            )
+        labs.append(replace(HOSTED[row.id], path=row.path))
+    return labs
+
 
 KRONIKA = Kronika.from_env()
 
-app = create_shell(LABS, kronika_url=KRONIKA.public_url if KRONIKA else None)
+app = create_shell(
+    labs_of(load_table(TABLE)),
+    kronika_url=KRONIKA.public_url if KRONIKA else None,
+)
