@@ -83,8 +83,14 @@ image: /images/tumult-banner.png
   <h2>GameDays with a score</h2>
   <p style="color: var(--text-dim); max-width: 720px; margin: 0 auto 1.5rem;">
     Plan the day in five steps. Each campaign scores against 0.90 and wins a medal, and the teams get points. A campaign that stops scores the share it ran. Read
-    <a href="/reference/kronika-pages.html#gamedays" style="color: var(--copper);">GameDays in Krönika</a>.
+    <a href="/guides/gamedays.html" style="color: var(--copper);">GameDays</a>.
   </p>
+  <pre class="landing-diagram"><code class="language-mermaid">flowchart LR
+  accTitle: How the score of a GameDay campaign is made
+  accDescr: Four parts come from the steps of a campaign, weighed 30, 25, 25 and 20 percent. The sum is multiplied by the share of the plan that ran, and the result gives the medal.
+  parts["Pass rate 30%&lt;br/&gt;recovery in time 25%&lt;br/&gt;held under load 25%&lt;br/&gt;compliance covered 20%"] --&gt; share["Times the share&lt;br/&gt;of the plan that ran"]
+  share --&gt; medal["Gold from 0.90&lt;br/&gt;silver from 0.75&lt;br/&gt;bronze from 0.50"]
+</code></pre>
 </section>
 <section class="shots shots-even">
   <div class="shot-card">
@@ -106,6 +112,13 @@ image: /images/tumult-banner.png
     Addresses, ports, versions and identifiers, as telemetry said them. Every entity of entity events, and a topology that loads while the daemon runs. Read
     <a href="/guides/star-map-data.html" style="color: var(--copper);">Star Map data</a>.
   </p>
+  <pre class="landing-diagram"><code class="language-mermaid">flowchart LR
+  accTitle: What the Star Map reads in 3.1.0
+  accDescr: Spans give the details of a service and of a database. Entity events give hosts, nodes, workloads, pods and containers. A topology file gives the declared services and their dependencies. All three reach the Star Map.
+  spans["Spans&lt;br/&gt;details of services and databases"] --&gt; map["Star Map"]
+  entities["Entity events&lt;br/&gt;hosts, workloads, pods, containers"] --&gt; map
+  topology["Topology file&lt;br/&gt;loads while the daemon runs"] --&gt; map
+</code></pre>
 </section>
 <section class="shots shots-even">
   <div class="shot-card">
@@ -142,6 +155,31 @@ image: /images/tumult-banner.png
   collector --&gt; signoz["SigNoz"]
   collector --&gt; kronika["Krönika"]
   mcp --&gt;|"journals"| kronika
+</code></pre>
+</section>
+
+<!-- ════════════════════════════════════════════════════ -->
+<!-- Learn labs (3.1.0)                                   -->
+<!-- ════════════════════════════════════════════════════ -->
+<section class="arch-section">
+  <h2>Learn labs</h2>
+  <p style="color: var(--text-dim); max-width: 720px; margin: 0 auto 1.5rem;">
+    The chaos lab teaches fault injection in your browser, on a shared lab kit. The parts of the next labs are in: the kit, a Postgres pair with an orders app for DR, and a shop for performance and load. Their lessons come in 3.1.1. Read
+    <a href="/get-started/learn-labs.html" style="color: var(--copper);">Learn labs</a>.
+  </p>
+  <div class="install-box" onclick="navigator.clipboard.writeText('cd chaos-lab &amp;&amp; docker compose up -d --build --wait')">
+    <div>
+      <span class="prompt">$</span>
+      cd chaos-lab &amp;&amp; docker compose up -d --build --wait
+    </div>
+    <span class="copy-hint">click to copy</span>
+  </div>
+  <pre class="landing-diagram"><code class="language-mermaid">flowchart LR
+  accTitle: The learn labs in 3.1.0 and 3.1.1
+  accDescr: The lab kit holds what every lab shares. The chaos lab runs on it in 3.1.0. The DR, performance and resilience labs come in 3.1.1 and build on the kit and on the lab targets of 3.1.0.
+  kit["Lab kit&lt;br/&gt;shared by every lab"] --&gt; chaos["Chaos lab&lt;br/&gt;in 3.1.0"]
+  kit --&gt; next["DR, performance and&lt;br/&gt;resilience labs&lt;br/&gt;in 3.1.1"]
+  targets["Lab targets&lt;br/&gt;in 3.1.0"] --&gt; next
 </code></pre>
 </section>
 

@@ -146,7 +146,15 @@ web UI Krönika, a CI gate and PDF reports show what it means.
   experiment.
 - **From the CLI too.** `tumult gameday run` lands on the same board.
 
-Read [GameDays in Krönika](https://tumult.rs/reference/kronika-pages.html#gamedays).
+```mermaid
+flowchart LR
+  accTitle: How the score of a GameDay campaign is made
+  accDescr: Four parts come from the steps of a campaign, weighed 30, 25, 25 and 20 percent. The sum is multiplied by the share of the plan that ran, and the result gives the medal.
+  parts["Pass rate 30%<br/>recovery in time 25%<br/>held under load 25%<br/>compliance covered 20%"] --> share["Times the share<br/>of the plan that ran"]
+  share --> medal["Gold from 0.90<br/>silver from 0.75<br/>bronze from 0.50"]
+```
+
+Read the [GameDays guide](https://tumult.rs/guides/gamedays.html).
 
 ## The Star Map says what each thing is
 
@@ -161,6 +169,27 @@ Read [GameDays in Krönika](https://tumult.rs/reference/kronika-pages.html#gamed
 
 Read [Star Map data](https://tumult.rs/guides/star-map-data.html) and the
 [3.1.0 notes](https://tumult.rs/releases/3.1.0.html).
+
+## Learn labs
+
+```mermaid
+flowchart LR
+  accTitle: The learn labs in 3.1.0 and 3.1.1
+  accDescr: The lab kit holds what every lab shares. The chaos lab runs on it in 3.1.0. The DR, performance and resilience labs come in 3.1.1 and build on the kit and on the lab targets of 3.1.0.
+  kit["Lab kit<br/>shared by every lab"] --> chaos["Chaos lab<br/>in 3.1.0"]
+  kit --> next["DR, performance and<br/>resilience labs<br/>in 3.1.1"]
+  targets["Lab targets<br/>in 3.1.0"] --> next
+```
+
+- **The chaos lab** teaches fault injection in four lessons at
+  <http://localhost:8089>. It now runs on a shared lab kit.
+- **Parts for the next labs:** the lab kit, the DR lab targets (a Postgres
+  pair and an orders app) and the shop of the performance lab, with its
+  downstream mode.
+- **Coming in 3.1.1:** the labs join the demo stack, one page opens every
+  lab, and new lessons teach DR, performance and load, and resilience.
+
+Read [Learn labs](https://tumult.rs/get-started/learn-labs.html).
 
 ## DORA data exchange
 
