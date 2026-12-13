@@ -164,7 +164,7 @@ image: /images/tumult-banner.png
 <section class="arch-section">
   <h2>Learn labs</h2>
   <p style="color: var(--text-dim); max-width: 720px; margin: 0 auto 1.5rem;">
-    The chaos lab teaches fault injection in your browser, on a shared lab kit. The parts of the next labs are in: the kit, a Postgres pair with an orders app for DR, and a shop for performance and load. Their lessons come in 3.1.1. Read
+    The chaos lab teaches fault injection in your browser, on a shared lab kit. It needs Docker with the Compose and buildx plugins. The parts of the next labs are in: the kit, a Postgres pair with an orders app for DR, and a shop for performance and load. Their lessons come in 3.1.1. Read
     <a href="/get-started/learn-labs.html" style="color: var(--copper);">Learn labs</a>.
   </p>
   <div class="install-box" onclick="navigator.clipboard.writeText('cd chaos-lab &amp;&amp; docker compose up -d --build --wait')">
@@ -573,7 +573,7 @@ Targets:
 <!-- ════════════════════════════════════════════════════ -->
 <section class="cta">
   <h2>Ready to start?</h2>
-  <p>One command to install. One more, <code>make demo</code>, to see it all on demo data.</p>
+  <p>One command installs Tumult and starts the demo. <code>make demo</code> starts it again later.</p>
   <div class="hero-buttons">
     <a href="https://github.com/mwigge/tumult" class="btn-primary-custom">View on GitHub</a>
     <a href="/get-started/" class="btn-secondary-custom">Get started</a>

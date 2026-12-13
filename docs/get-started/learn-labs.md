@@ -21,13 +21,16 @@ flowchart LR
 
 ## The chaos lab
 
-Four guided lessons with the real engine, and an optional AI tutor.
+Four guided lessons with the real engine, and an optional AI tutor. You
+need Docker with the Compose and buildx plugins: the lab image takes the
+lab kit as a second build context.
 
 1. From the root of a clone, run
    `cd chaos-lab && docker compose up -d --build --wait`.
 2. Open <http://localhost:8089>.
-3. Wait until the page says **Tumult ready** and **Sandbox responding**,
-   then start the first lesson.
+3. Wait until the page says **✓ Tumult 2.22.0 ready** and **✓ Sandbox
+   responding**, then start the first lesson. The lab brings its own
+   Tumult release.
 
 In 3.1.0 the chaos lab runs on the shared lab kit, and its lessons are
 data in one file. It looks and works as before. More in the
@@ -44,7 +47,8 @@ flowchart LR
 
 ## What 3.1.0 adds for the next labs
 
-These are parts of the coming labs. No lesson uses them yet.
+These are parts of the coming labs. The chaos lab uses the kit; no lesson
+uses the DR targets or the shop yet.
 
 - **The lab kit** (`labs/kit`): the page shell, the sessions, the runs,
   the tutor hook and the lesson manifest. A lab lists its lessons, the

@@ -30,15 +30,19 @@ and after the day. You can also write the GameDay as a file: see
 
 ## Hold the day
 
-The page of the GameDay opens on **The day**: when it starts, where, the
-medal to aim for, the teams, the roles and the agenda in clock time.
+The page of a GameDay with a plan opens on **The day**: when it starts,
+where, the medal to aim for, the teams, the roles and the agenda in clock
+time.
 
 Run the campaign in one of two ways:
 
-- In Krönika: type the **Environment** on the page of the GameDay and
-  press **Run GameDay**.
-- From a terminal: `tumult gameday run <file>`. With `TUMULT_DAEMON_URL`
-  set, the GameDay lands in Krönika as a campaign, with its score.
+- In Krönika: first an admin binds each experiment of the GameDay to the
+  environment ([execution bindings](execution-bindings.md)). An unbound
+  step is tier T3 and waits for approval. Then type the **Environment** on
+  the page of the GameDay and press **Run GameDay**.
+- From a terminal: `tumult gameday run <file>`. Set `TUMULT_DAEMON_URL`,
+  and an operator token in `TUMULT_DAEMON_TOKEN`, and the GameDay lands in
+  Krönika as a campaign, with its score.
 
 ![The day of a GameDay: when, where, the medal to aim for, the teams, the roles and the agenda in clock time](../images/3.0/screenshots/gameday-day.png)
 
@@ -65,9 +69,11 @@ flowchart LR
 - **A campaign that stops** scores only the share of its plan that ran.
   Two of three steps at a full score give 0.67, bronze. The scoreboard
   says where it stopped, such as `stopped after 2 of 3 steps`.
-- **A campaign of Krönika runs no shared load.** Its load part is not
+- **A shared load runs only from the CLI.** When a GameDay declares a
+  shared load, a campaign of Krönika does not run it: its load part is not
   measured, and the other parts share its weight. `tumult gameday run`
-  runs the load and scores it.
+  runs the load and scores it. A GameDay with no load gets the full load
+  part.
 - **Achievements** such as **Clean sweep**, **Comeback** and **Personal
   best** mark what a campaign did well.
 

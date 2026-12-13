@@ -29,8 +29,8 @@ tumult-mcp too, and keeps `SIGNOZ` and `COMPOSE_PROFILES` there. `make ui`,
 `make ui-down` and `make ui-reset` are other names of `make demo`,
 `make demo-stop` and `make demo-reset`.
 
-The limits of memory of the stack add up to about 10 GB, 4 of them for
-SigNoz. `SIGNOZ=0` leaves SigNoz out, and with it about 4 GB. `make demo`
+The limits of memory of the stack add up to 9.4 GB, 4 GB of them for
+SigNoz. `SIGNOZ=0` leaves SigNoz out, and with it 4 GB. `make demo`
 warns when Docker has less memory than the limits. The
 [README](../README.md#what-the-install-starts) lists every service with its
 limit.

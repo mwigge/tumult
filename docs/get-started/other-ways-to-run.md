@@ -27,6 +27,7 @@ Four guided lessons with the real engine, and an optional AI tutor. Open
 <http://localhost:8089>. More in the
 [Chaos Lab README](https://github.com/mwigge/tumult/blob/main/chaos-lab/README.md).
 What the labs hold now and what comes next: [Learn labs](learn-labs.md).
+It needs Docker with the Compose and buildx plugins:
 
 ```bash
 cd chaos-lab && docker compose up -d --build --wait

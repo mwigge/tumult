@@ -67,7 +67,7 @@ load.
 [Regulations and standards](regulations.md) says which test counts for
 which framework.
 
-![DORA and NIS2 requirements of a GameDay](../images/3.0/screenshots/gameday-detail.png)
+![DORA coverage per article](../images/3.0/screenshots/scores-dora.png)
 
 ## How the Star Map grows
 

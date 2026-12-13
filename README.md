@@ -76,8 +76,7 @@ Leave parts out:
 - `SIGNOZ=0 make demo`, or `SIGNOZ=0` in `.env`: no SigNoz, and 4 GB less.
   `SIGNOZ=1 make demo` brings it back.
 - `TUMULT_SKIP_DEMO=1`: the install starts no demo stack
-  (`curl ... | TUMULT_SKIP_DEMO=1 sh`). `TUMULT_SKIP_UI=1`, the old
-  name, works too.
+  (`curl ... | TUMULT_SKIP_DEMO=1 sh`). `TUMULT_SKIP_UI=1` works too.
 
 Stop and reset:
 
@@ -99,13 +98,17 @@ make down         # stop the test targets, keep their data
 tumult run examples/redis-chaos.toon
 ```
 
-**See the whole platform** with demo data at <http://localhost:14318/>:
+**See the whole platform** with demo data. The install started it: open
+<http://localhost:14318/> and sign in as `admin` with the printed
+password. The first sign-in asks for a new password. To start it again
+later:
 
 ```bash
 make demo   # prints the addresses, the password of admin and what to try
 ```
 
-**Learn chaos testing in your browser** at <http://localhost:8089>:
+**Learn chaos testing in your browser** at <http://localhost:8089>. It
+needs Docker with the Compose and buildx plugins:
 
 ```bash
 cd chaos-lab && docker compose up -d --build --wait
@@ -144,7 +147,9 @@ web UI Krönika, a CI gate and PDF reports show what it means.
   bronze. A campaign that stops scores the share it ran.
 - **Play as teams.** Each step scores for the team that owns its
   experiment.
-- **From the CLI too.** `tumult gameday run` lands on the same board.
+- **From the CLI too.** `tumult gameday run` lands on the same board when
+  `TUMULT_DAEMON_URL` and an operator token in `TUMULT_DAEMON_TOKEN` are
+  set.
 
 ```mermaid
 flowchart LR

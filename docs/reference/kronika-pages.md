@@ -570,7 +570,7 @@ one; a campaign with its child runs and the **Environment** it runs in.
 The campaign line counts the steps that passed against every step of the
 plan, so a step that waits for its turn counts too.
 
-![One GameDay with its regulatory mapping](../images/3.0/screenshots/gameday-detail.png)
+![The page of one GameDay: its scoreboard, the steps and their teams, and the achievements](../images/3.0/screenshots/gameday-detail.png)
 
 Operators plan a GameDay with **Plan a GameDay** on the list, in five
 steps: the day and its goal; the registered experiments to play, in order,
