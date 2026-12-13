@@ -2,11 +2,13 @@
 //!
 //! Flow: exact **golden** question → curated SQL (no LLM needed); otherwise
 //! LLM → [`sql_guard`] validation → per-user **environment scoping** →
-//! `LIMIT` injection → execution on a **locked-down** connection (read-only
-//! *and* `enable_external_access = false`, so even guard bypasses cannot
-//! reach the server file system or network). When no LLM is reachable the
-//! endpoint degrades to `{ "configured": false }` so the UI can show a setup
-//! hint instead of an error. DuckDB has no statement-timeout setting, so
+//! an outer `LIMIT` of 500 rows → execution on a **locked-down** connection
+//! (read-only *and* `enable_external_access = false`, so even guard
+//! bypasses cannot reach the server file system or network, and the plan of
+//! each query may read only the evidence tables of the lake). When no LLM
+//! is reachable the endpoint degrades to `{ "configured": false }` so the UI
+//! can show a setup hint instead of an error. DuckDB has no statement-timeout
+//! setting, so
 //! execution is bounded by a wall-clock timeout around the blocking task
 //! instead.
 

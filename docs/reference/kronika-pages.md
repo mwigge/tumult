@@ -1094,7 +1094,10 @@ most 500 rows.
   `KRONIKA_LLM_API_KEY`. See
   [Daemon settings](../operate/daemon-settings.md#reports-and-questions). The
   SQL of the model is checked before it runs: one read of the tables of
-  runs and telemetry, with no access to files or the network.
+  runs and telemetry, with no access to files or the network. Tumult also
+  checks the plan of the query, so it never reads the tables of sign-in or
+  webhooks, such as `users` and `tokens`. An answer has at most 500 rows,
+  whatever `LIMIT` the SQL holds.
 - **No model:** when none answers within 30 seconds, the page says that AI
   analytics is not configured and names the settings. The example
   questions still work.
