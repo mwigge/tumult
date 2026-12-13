@@ -208,7 +208,7 @@ def test_a_prediction_comes_with_the_start_and_is_judged_once_the_run_ends(
         "right": True,
         "explain": lab.book.manifest.lesson("baseline").predict.explain,
     }
-    assert run["events"][0]["message"].endswith(" You predicted: About 200")
+    assert run["events"][0]["message"].endswith(" You predicted: About 200.")
 
 
 def test_a_wrong_prediction_gets_the_answer_and_why(tmp_path, shop, fake_tumult):

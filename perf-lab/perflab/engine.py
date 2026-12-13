@@ -342,7 +342,7 @@ class PerfLab(RunLifecycle):
             if not 0 <= choice < len(lesson.predict.choices):
                 raise ValueError(f"The question has no choice {choice}.")
             prediction = {"choice": choice, "chosen": lesson.predict.choices[choice]}
-            message += f" You predicted: {prediction['chosen']}"
+            message += f" You predicted: {prediction['chosen']}."
         return await self._begin(
             lesson.id,
             lesson.title,
