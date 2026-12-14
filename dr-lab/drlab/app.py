@@ -16,10 +16,18 @@ The settings come from the environment when the app starts:
                         the control token of the pair, from chaos-setup
     TUMULT_BIN          Tumult (default tumult on the PATH)
 
+    LAB_LEARNER_TOKEN_FILE  the token of learner, for the drill by hand
+
 and Krönika as labkit.kronika reads it. Besides the run and lesson routes of
 the kit, the lab answers `GET api/pair` (the servers of the pair and the
 orders app now) and `POST api/lessons/<id>/runs` (`{"choice": 1}`: start the
 run of a lesson with the prediction of the learner, in one call).
+
+The drill by hand of lesson 6 (drlab.drill) has three routes: `GET
+api/drill` (the drill and its next step), `POST api/drill/restore` (restore
+the last backup into the check database, the one step the lab runs for the
+learner) and `POST api/drill/record` (enter the record in Krönika as
+learner and submit it for the reviewer).
 """
 
 import os
@@ -30,6 +38,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from pydantic import StrictInt
 
+from drlab.drill import DrillError, KronikaError, LearnerKronika, RecordForm
 from drlab.engine import DrLab, pair_password
 from labkit.access import Payload, install_local_boundary
 from labkit.kronika import Kronika
@@ -56,6 +65,7 @@ def create_app(*, slot: RunSlot | None = None, web_dir: Path | None = None) -> F
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        kronika = Kronika.from_env()
         app.state.engine = DrLab(
             data_dir=Path(os.environ.get("LAB_DR_DATA_DIR", "/data/dr")),
             orders_url=os.environ.get("LAB_DR_ORDERS_URL", "http://dr-orders:8080"),
@@ -69,7 +79,8 @@ def create_app(*, slot: RunSlot | None = None, web_dir: Path | None = None) -> F
             tumult_bin=os.environ.get("TUMULT_BIN", "tumult"),
             password=lambda: pair_password(os.environ),
             slot=slot,
-            kronika=Kronika.from_env(),
+            kronika=kronika,
+            learner=LearnerKronika.from_env(kronika),
         )
         await app.state.engine.initialize()
         try:
@@ -106,6 +117,32 @@ def create_app(*, slot: RunSlot | None = None, web_dir: Path | None = None) -> F
             raise HTTPException(409, str(refused)) from None
         except ValueError as wrong:
             raise HTTPException(400, str(wrong)) from None
+
+    @app.get("/api/drill")
+    async def drill():
+        try:
+            return await app.state.engine.drill_view()
+        except ValueError:
+            raise HTTPException(404, "This lab has no drill by hand.") from None
+
+    @app.post("/api/drill/restore")
+    async def drill_restore():
+        try:
+            return await app.state.engine.drill_restore()
+        except RuntimeError as refused:
+            # A lesson to finish first (LessonLocked), the run of another
+            # lab (LabBusy), no backup, a restore that failed, or no
+            # password of the pair.
+            raise HTTPException(409, str(refused)) from None
+
+    @app.post("/api/drill/record")
+    async def drill_record(body: RecordForm):
+        try:
+            return await app.state.engine.drill_record(body)
+        except KronikaError as refused:
+            raise HTTPException(502, str(refused)) from None
+        except (DrillError, RuntimeError) as refused:
+            raise HTTPException(409, str(refused)) from None
 
     mount_shell(app, web_dir or WEB_DIR)
     return app

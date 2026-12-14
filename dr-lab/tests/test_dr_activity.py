@@ -323,9 +323,10 @@ def test_restore_check_never_restores_into_the_orders_database(drill_tools, caps
 def test_restore_check_with_no_backup_says_which_lesson_makes_it(drill_tools, capsys):
     drill_tools["backup"].unlink()
     backup = str(drill_tools["backup"])
+    # Its own code: the lab says this as it is, with no hint to reset.
     assert (
         dr_activity.main(["restore-check", "lab-pg-primary", "orders_check", backup])
-        == 1
+        == 3
     )
     assert capsys.readouterr().err.strip() == (
         f"There is no backup at {backup}. The lesson Back up and restore "

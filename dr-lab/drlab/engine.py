@@ -37,21 +37,21 @@ import sys
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
-from typing import Annotated, Any, Self
+from typing import Any, Self
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request
 
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    Field,
-    StrictInt,
-    StringConstraints,
-    field_validator,
-    model_validator,
-)
+from pydantic import Field, model_validator
 
+from drlab.drill import (
+    Drill,
+    DrillBook,
+    DrillError,
+    LearnerKronika,
+    ManualDrill,
+    RecordForm,
+)
 from labkit import journal_reader
 from labkit.hooks import HookError, Target
 from labkit.journal import JournalError, check_results, journal_facts
@@ -100,16 +100,11 @@ RESET_HINT = (
 # A value of the lab in an experiment. Any other $, such as the end of a
 # regex, is text.
 VALUE = re.compile(r"\$\{(\w+)\}")
-# The database the orders app writes to. A drill by hand never restores
-# into it.
-LIVE_DATABASE = "orders"
-DatabaseName = Annotated[
-    str, StringConstraints(strict=True, pattern=r"^[a-z_][a-z0-9_]{0,62}$")
-]
-RequirementId = Annotated[
-    str, StringConstraints(strict=True, pattern=r"^[a-z0-9]+(?:\.[a-z0-9_]+){1,4}$")
-]
-ScenarioId = Annotated[str, StringConstraints(strict=True, pattern=r"^[a-z_]{1,40}$")]
+# How long the restore of a drill by hand may take, with its count.
+DRILL_TIMEOUT_S = 150
+# The restore of a drill found no backup (dr_activity.py restore-check).
+NO_BACKUP = 3
+DRILL_HINT = "Press Reset the lab, or run make lab-reset LAB=dr, then restore again."
 
 
 def fill_values(text: str, values: Mapping[str, str]) -> str:
@@ -146,40 +141,6 @@ def _dr_problem(experiment: dict[str, Any]) -> str | None:
 
 def _experiment(lesson: Lesson) -> dict[str, Any]:
     return journal_reader.read_toon(lesson.experiment_file.read_text())
-
-
-class Drill(BaseModel):
-    """A drill by hand: the learner restores the last backup into a check
-    database, records what they did, and another user verifies the record."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    database: DatabaseName = Field(
-        description="The check database the last backup is restored into. "
-        "Never orders, the database of the orders app."
-    )
-    rto_target_s: StrictInt = Field(
-        ge=1, le=3600, description="The planned RTO of the drill, in seconds."
-    )
-    cites: list[RequirementId] = Field(
-        min_length=1,
-        description="The DORA requirements the record of the drill cites, by "
-        "their id in the registry, such as dora.art12.2.",
-    )
-    scenarios: list[ScenarioId] = Field(
-        default_factory=list,
-        description="The plan scenarios of RTS 2024/1774 the drill tests, such "
-        "as backup_restore.",
-    )
-
-    @field_validator("database")
-    @classmethod
-    def _a_check_database(cls, database: str) -> str:
-        if database == LIVE_DATABASE:
-            raise ValueError(
-                "the drill restores into a check database, never into orders"
-            )
-        return database
 
 
 class DrLesson(Lesson):
@@ -243,6 +204,16 @@ def load_lessons(
 ) -> Manifest[DrLesson]:
     """The lessons of the lab; a ManifestError names each broken field."""
     return load_manifest(path, Manifest[DrLesson], targets=targets)
+
+
+def _manual_drill(
+    manifest: Manifest[DrLesson], data_dir: Path, learner: LearnerKronika | None
+) -> ManualDrill | None:
+    """The drill by hand of the lessons, or None when they have none."""
+    for lesson in manifest.lessons:
+        if lesson.drill is not None:
+            return ManualDrill(lesson, lesson.drill, data_dir, learner, lesson.auditor)
+    return None
 
 
 def lesson_plan(lesson: DrLesson) -> dict[str, Any]:
@@ -430,6 +401,7 @@ class DrLab(RunLifecycle):
         kronika: Kronika | None = None,
         orders_wait_s: float = ORDERS_WAIT_S,
         lessons: Path = LESSONS,
+        learner: LearnerKronika | None = None,
     ) -> None:
         self.orders_url = _target_url(
             orders_url, {ORDERS}, "LAB_DR_ORDERS_URL", "http://dr-orders:8080"
@@ -461,7 +433,9 @@ class DrLab(RunLifecycle):
         )
         self.backup_path = self.data_dir / BACKUP
         self.backup_path.parent.mkdir(mode=0o700, exist_ok=True)
-        self.book = LessonBook(load_lessons(lessons), self.data_dir)
+        manifest = load_lessons(lessons)
+        self.drill = _manual_drill(manifest, self.data_dir, learner)
+        self.book: LessonBook[DrLesson] = DrillBook(manifest, self.data_dir, self.drill)
         self.plans = {
             lesson.id: lesson_plan(lesson)
             for lesson in self.book.manifest.lessons
@@ -828,6 +802,80 @@ class DrLab(RunLifecycle):
                 await self._record_arrival(record, sent)
         finally:
             self._finish(record, outcome)
+
+    async def _open_drill(self) -> ManualDrill:
+        """The drill, once the lessons before it are done; LessonLocked
+        says what to finish first."""
+        if self.drill is None:
+            raise DrillError("This lab has no drill by hand.")
+        self.book.open_lesson(self.drill.lesson.id, await self.list_runs())
+        return self.drill
+
+    async def drill_view(self) -> dict[str, Any]:
+        """The drill by hand as the page shows it; a ValueError when the
+        lab has none."""
+        if self.drill is None:
+            raise ValueError("This lab has no drill by hand.")
+        return await self.drill.view()
+
+    async def drill_restore(self) -> dict[str, Any]:
+        """The one step of the drill the lab runs for the learner: restore
+        the last backup into the check database and count its orders.
+
+        It holds the one run of the shell while it runs. Raises
+        LessonLocked, LabBusy, DrillError, and a RuntimeError when the lab
+        has no password of the pair.
+        """
+        drill = await self._open_drill()
+        password = self.password()
+        self.slot.take(NAME, drill.lesson.title, stoppable=False)
+        try:
+            result = await self._restore_check(drill.drill.database, password)
+        finally:
+            self.slot.release()
+        drill.restored(result)
+        return await drill.view()
+
+    async def drill_record(self, form: RecordForm) -> dict[str, Any]:
+        """Enter the record of the drill in Krönika as learner, and submit it."""
+        drill = await self._open_drill()
+        await drill.record(form)
+        return await drill.view()
+
+    async def _restore_check(self, database: str, password: str) -> dict[str, Any]:
+        """Run `dr_activity.py restore-check` on the primary; its answer, or
+        a DrillError that says why it did not work."""
+        process = await asyncio.create_subprocess_exec(
+            sys.executable,
+            str(HELPER),
+            "restore-check",
+            PRIMARY,
+            database,
+            str(self.backup_path.resolve()),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            env=self._environment(self.data_dir, Sending([], {}, None), password),
+        )
+        try:
+            out, err = await asyncio.wait_for(process.communicate(), DRILL_TIMEOUT_S)
+        except TimeoutError:
+            process.kill()
+            await process.wait()
+            raise DrillError(
+                f"The restore took more than {DRILL_TIMEOUT_S} s. {DRILL_HINT}"
+            ) from None
+        said = err.decode(errors="replace").strip()
+        if process.returncode == NO_BACKUP:
+            raise DrillError(said)
+        if process.returncode != 0:
+            raise DrillError(f"{said or 'The restore did not work.'} {DRILL_HINT}")
+        try:
+            answer = json.loads(out)
+        except ValueError:
+            answer = None
+        if not isinstance(answer, dict):
+            raise DrillError(f"The lab cannot read what the restore said. {DRILL_HINT}")
+        return answer
 
     async def _put_back(self, record: dict, lesson: DrLesson) -> bool:
         """Call the `after` hooks; False, with the explanation, when one fails.

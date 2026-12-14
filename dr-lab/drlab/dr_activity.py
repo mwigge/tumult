@@ -27,8 +27,8 @@ fills in its path for each run. It needs the standard library alone.
         the Postgres plugin, then count the orders it holds. Print the
         times of the lab clock, the count and the time of the newest order
         as JSON. The drill never restores into the database orders: exit 2
-        for it or for a name that is no database name. Exit 1 when there is
-        no backup, or when the restore or the count fails.
+        for it or for a name that is no database name. Exit 3 when there is
+        no backup yet, and 1 when the restore or the count fails.
     stop SERVER fast|kill
         Stop SERVER of the pair, lab-pg-primary or lab-pg-standby, through
         its control program. fast is a planned stop: the primary sends the
@@ -64,6 +64,8 @@ from urllib.error import HTTPError
 
 USER = "postgres"
 TABLE_THERE = "SELECT to_regclass('public.orders') IS NOT NULL"
+# restore-check finds no backup: a lesson makes it, nothing is broken.
+NO_BACKUP = 3
 # The orders a restored database holds, and the time of the newest, in UTC.
 COUNT_ORDERS = (
     "SELECT count(*), coalesce(to_char(max(written_at) AT TIME ZONE 'UTC', "
@@ -315,7 +317,7 @@ def restore_check(host: str, database: str, backup: Path) -> int:
             "makes it: run that lesson, then do the drill.",
             file=sys.stderr,
         )
-        return 1
+        return NO_BACKUP
     restore_started = time.time_ns()
     restored = restore(host, database, backup)
     restore_ended = time.time_ns()
