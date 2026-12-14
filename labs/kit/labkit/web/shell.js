@@ -88,6 +88,9 @@ export async function inLabsShell() {
     const response = await fetch("../api/labs", {
       credentials: "same-origin",
     });
+    // Read the body, so the request ends: a body left unread keeps it
+    // open, and the page never goes quiet.
+    await response.text();
     return response.ok;
   } catch {
     return false;
