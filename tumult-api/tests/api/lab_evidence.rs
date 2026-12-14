@@ -61,9 +61,15 @@ fn journal(id: &str, title: &str, system: &str, env: &str, hours: i64) -> Value 
 
 /// Send a journal as `tumult run` does, and check that it was stored.
 async fn import(srv: &TestServer, journal: Value) {
+    send(srv, json!({"journal": journal, "experiment": null})).await;
+}
+
+/// Post `{journal, experiment}` as `tumult run` does, and check that the
+/// run was stored.
+async fn send(srv: &TestServer, body: Value) {
     let resp = reqwest::Client::new()
         .post(format!("{}/api/import/journal", srv.base))
-        .json(&json!({"journal": journal, "experiment": null}))
+        .json(&body)
         .send()
         .await
         .unwrap();
@@ -79,6 +85,93 @@ async fn dora_view(srv: &TestServer, lei: &str) -> String {
     let (status, _, body) = get_with(&srv.base, &path, &[]).await;
     assert_eq!(status, 200, "{body}");
     body
+}
+
+/// The lessons of the performance lab that run, in their order.
+const PERF_LESSONS: [&str; 6] = [
+    "baseline",
+    "tail",
+    "soak",
+    "saturation",
+    "fault",
+    "regression",
+];
+/// 2025-12-01, a day in the last month of `YEAR`: a run of that day is
+/// inside the window of 90 days of the Art. 9 row at the end of the year.
+const LATE_DAY_NS: i64 = 1_764_547_200 * NS;
+
+/// The run of the performance lesson `lesson`, as `tumult run` sends it:
+/// the journal a live run of the lesson wrote (perf-lab/tests/journals),
+/// moved to `hours` after the start of `LATE_DAY_NS`, with the experiment
+/// of the lesson, filled in as the lab fills it in. Its run id, and the
+/// body to post.
+fn perf_lab_run(lesson: &str, hours: i64) -> (String, Value) {
+    let lab = Path::new(env!("CARGO_MANIFEST_DIR")).join("../perf-lab");
+    let path = lab.join(format!("tests/journals/{lesson}.journal.toon"));
+    let recorded = tumult_core::journal::read_journal(&path).unwrap();
+    let started_at_ns = LATE_DAY_NS + hours * 3_600 * NS;
+    let journal = tumult_core::types::Journal {
+        started_at_ns,
+        ended_at_ns: started_at_ns + (recorded.ended_at_ns - recorded.started_at_ns),
+        ..recorded
+    };
+    let text = std::fs::read_to_string(lab.join(format!("perflab/experiments/{lesson}.toon")))
+        .unwrap()
+        .replace("${shop}", "http://shop:5000")
+        .replace("${python}", "\"python3\"")
+        .replace("${helper}", "\"shop_activity.py\"");
+    let experiment = tumult_core::engine::parse_experiment(&text).unwrap();
+    let id = journal.experiment_id.clone();
+    (id, json!({"journal": journal, "experiment": experiment}))
+}
+
+/// One run of each lesson of the performance lab that runs, an hour apart.
+/// The run id of each lesson, in lesson order.
+async fn import_perf_lab_runs(srv: &TestServer) -> Vec<(&'static str, String)> {
+    let mut runs = Vec::new();
+    for (hours, lesson) in (0_i64..).zip(PERF_LESSONS) {
+        let (id, body) = perf_lab_run(lesson, hours);
+        send(srv, body).await;
+        runs.push((lesson, id));
+    }
+    runs
+}
+
+/// The Art. 9 row of an article document of RTS 2024/1774, as the evidence
+/// drawer of the DORA view reads it (`GET /api/dora/rts1774`).
+fn art_9_row(article: &Value) -> &Value {
+    article["requirements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["id"] == "rts1774.art9")
+        .expect("the Art. 9 row")
+}
+
+/// `(run id, outcome, value)` of each record of the Art. 9 row for the
+/// function `function`, sorted by run id.
+fn art_9_records(article: &Value, function: &str) -> Vec<(String, String, f64)> {
+    let row = art_9_row(article);
+    let cell = row["entities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|cell| cell["entity_id"] == function)
+        .unwrap_or_else(|| panic!("no cell of {function} in {row}"));
+    let mut records: Vec<(String, String, f64)> = cell["evidence"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            (
+                e["evidence_id"].as_str().unwrap().to_owned(),
+                e["outcome"].as_str().unwrap().to_owned(),
+                e["v"].as_f64().unwrap(),
+            )
+        })
+        .collect();
+    records.sort_by(|a, b| a.0.cmp(&b.0));
+    records
 }
 
 /// A run of each lab target: the shop, the DR pair and its orders app, and
@@ -183,4 +276,151 @@ async fn a_user_scoped_to_the_lab_reads_a_lab_run_and_not_a_demo_run() {
     assert_eq!(status, 200, "{body}");
     let (status, body) = get_auth(&srv.base, "/api/experiments/demo-run", &learner).await;
     assert_eq!(status, 404, "{body}");
+}
+
+/// Lesson 7 of the performance lab reads the capacity row of RTS 2024/1774
+/// Art. 9 in the DORA view of Tumult Learning Lab. The row counts the run
+/// of each lesson of the lab for Checkout, the function of the shop, and
+/// nothing for the other two functions. A run that kept its promises
+/// passed; a run that deviated, as four lessons do on purpose, is a failed
+/// test, and the house counts it at half of a run that passed.
+#[tokio::test]
+async fn the_art_9_row_of_the_lab_lists_the_run_of_each_lesson_of_the_performance_lab() {
+    let srv = demo_stack_server().await;
+    let runs = import_perf_lab_runs(&srv).await;
+
+    let path = format!("/api/dora/rts1774?lei={LAB_LEI}&year={YEAR}");
+    let (status, article) = get(&srv.base, &path).await;
+    assert_eq!(status, 200, "{article}");
+
+    let mut expected: Vec<(String, String, f64)> = runs
+        .iter()
+        .map(|(lesson, id)| {
+            let passed = matches!(*lesson, "baseline" | "regression");
+            let outcome = if passed { "passed" } else { "failed" };
+            (
+                id.clone(),
+                outcome.to_owned(),
+                if passed { 1.0 } else { 0.5 },
+            )
+        })
+        .collect();
+    expected.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(art_9_records(&article, "lab-0001"), expected);
+    assert_eq!(art_9_records(&article, "lab-0002"), []);
+    assert_eq!(art_9_records(&article, "lab-0003"), []);
+}
+
+/// The right answer of the question `id` of lesson 7 of the performance
+/// lab, as its manifest (perf-lab/perflab/lessons.json) holds it.
+fn art_9_answer(id: &str) -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../perf-lab/perflab/lessons.json");
+    let manifest: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let lesson = manifest["lessons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|lesson| lesson["id"] == "art9")
+        .expect("lesson 7, art9");
+    let question = lesson["questions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|question| question["id"] == id)
+        .unwrap_or_else(|| panic!("no question {id}"));
+    question["answer"].as_str().unwrap().to_owned()
+}
+
+/// Each answer of lesson 7 is what the row shows the learner: the function
+/// that holds the runs, the note of the row on which runs count and what
+/// no run shows, what a failed run counts for, and the window.
+#[tokio::test]
+async fn the_answers_of_lesson_7_of_the_performance_lab_are_what_the_art_9_row_shows() {
+    let srv = demo_stack_server().await;
+    import_perf_lab_runs(&srv).await;
+    let path = format!("/api/dora/rts1774?lei={LAB_LEI}&year={YEAR}");
+    let (status, article) = get(&srv.base, &path).await;
+    assert_eq!(status, 200, "{article}");
+    let row = art_9_row(&article);
+
+    let holding: Vec<&str> = row["entities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|cell| !cell["evidence"].as_array().unwrap().is_empty())
+        .map(|cell| cell["entity_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(holding, ["lab-0001"]);
+    assert!(art_9_answer("function").starts_with("lab-0001, Checkout"));
+
+    let note = row["help"].as_str().unwrap();
+    for words in ["ran its whole plan", "latency, throughput or capacity"] {
+        assert!(note.contains(words), "{note}");
+        assert!(art_9_answer("which-runs").contains(words));
+    }
+    assert!(note.contains("procedures") && note.contains("are not seen from a run"));
+    assert!(art_9_answer("not-seen").contains("procedures"));
+
+    let failed: Vec<f64> = art_9_records(&article, "lab-0001")
+        .into_iter()
+        .filter(|(_, outcome, _)| outcome == "failed")
+        .map(|(_, _, v)| v)
+        .collect();
+    assert_eq!(failed, [0.5; 4]);
+    assert!(art_9_answer("failed").starts_with("50 %"));
+    assert_eq!(
+        art_9_answer("window"),
+        format!("{} days", row["window_days"])
+    );
+}
+
+/// Demo Firm is under the simplified framework, and Art. 9 of the RTS is in
+/// its Title II, the full framework: the row does not apply to Demo Firm,
+/// so the runs of the performance lab never show there.
+#[tokio::test]
+async fn the_art_9_row_does_not_apply_to_demo_firm() {
+    let srv = demo_stack_server().await;
+    import_perf_lab_runs(&srv).await;
+
+    let view: Value = serde_json::from_str(&dora_view(&srv, DEMO_LEI).await).unwrap();
+    let na: Vec<&str> = view["na"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["id"].as_str().unwrap())
+        .collect();
+    assert!(na.contains(&"rts1774.art9"), "{na:?}");
+    let rows = view["expectations"].as_array().unwrap();
+    assert!(rows.iter().all(|row| row["id"] != "rts1774.art9"));
+}
+
+/// The user `learner` sees the environment `lab` only. Its DORA view with
+/// no legal entity named is the view of Tumult Learning Lab, the one firm
+/// it has a function of, with the Art. 9 row of its runs: not an empty
+/// view of Demo Firm, the first firm of the register.
+#[tokio::test]
+async fn a_learner_who_names_no_legal_entity_reads_the_dora_view_of_the_lab() {
+    let srv = demo_stack_server().await;
+    let runs = import_perf_lab_runs(&srv).await;
+    let learner = add_scoped_token(&srv, "learner", "operator", &["lab"]).await;
+
+    let (status, view) = get_auth(&srv.base, &format!("/api/dora?year={YEAR}"), &learner).await;
+    assert_eq!(status, 200, "{view}");
+    assert_eq!(view["lei"], LAB_LEI);
+    assert_eq!(view["entity_name"], "Tumult Learning Lab");
+    let firms: Vec<&str> = view["legal_entities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|firm| firm["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(firms, ["Tumult Learning Lab"]);
+    let art9 = view["expectations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["id"] == "rts1774.art9")
+        .unwrap_or_else(|| panic!("no Art. 9 row in {view}"));
+    let best = art9["evidence"]["id"].as_str().unwrap();
+    assert!(runs.iter().any(|(_, id)| id == best), "{art9}");
 }

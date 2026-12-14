@@ -205,7 +205,9 @@ fn store(e: impl fmt::Display) -> LoadError {
 pub struct Request<'a> {
     /// Environments the caller may see; empty means all.
     pub envs: &'a [String],
-    /// The legal entity; `None` selects the first one registered.
+    /// The legal entity; `None` selects the first one registered, or for a
+    /// caller limited to some environments the first one it has a function
+    /// of.
     pub lei: Option<&'a str>,
     /// Score under this profile instead of the registered one.
     pub profile: Option<&'a str>,
@@ -1226,6 +1228,8 @@ impl Loader<'_> {
 /// A caller limited to some environments that names a legal entity it
 /// has no function of gets `UnknownLei`, the answer an unregistered LEI
 /// gets, whatever profile it asks for: the register is not its to probe.
+/// One that names no legal entity gets the first one it has a function
+/// of, and the first one registered when it has none.
 ///
 /// # Errors
 /// `UnknownLei` and `Profile` for a request that names something that
@@ -1235,6 +1239,9 @@ pub fn load(
     request: Request<'_>,
     params: &HouseParams,
 ) -> Result<Loaded, LoadError> {
+    if request.lei.is_none() && !request.envs.is_empty() {
+        return load_first_in_scope(reader, request, params);
+    }
     let loaded = load_entity(reader, request, params);
     let (false, Some(lei)) = (request.envs.is_empty(), request.lei) else {
         return loaded;
@@ -1259,6 +1266,27 @@ pub fn load(
         }
         Err(e) => Err(e),
     }
+}
+
+/// The first registered legal entity that a caller limited to some
+/// environments has a function of, else the first one registered.
+fn load_first_in_scope(
+    reader: &Reader,
+    request: Request<'_>,
+    params: &HouseParams,
+) -> Result<Loaded, LoadError> {
+    let register = reader.ict_register().map_err(store)?;
+    for entity in &register.legal_entities {
+        let one = Request {
+            lei: Some(&entity.lei),
+            ..request
+        };
+        let loaded = load_entity(reader, one, params)?;
+        if !loaded.inputs.functions.is_empty() {
+            return Ok(loaded);
+        }
+    }
+    load_entity(reader, request, params)
 }
 
 fn load_entity(
@@ -2322,6 +2350,39 @@ functions:
         let empty = loaded(&store, request(&none));
         assert!(empty.inputs.functions.is_empty());
         assert!(empty.inputs.services.is_empty());
+    }
+
+    /// A caller limited to some environments that names no legal entity
+    /// gets the first one it has a function of, as the learner of the labs
+    /// gets the firm of the labs and not the firm of the demo. With nothing
+    /// in its environments it gets the first one registered (the register
+    /// lists them by LEI, so Other Firm comes first), as an unscoped caller
+    /// always does.
+    #[test]
+    fn a_scoped_caller_that_names_no_entity_gets_the_first_one_it_has_a_function_of() {
+        const OTHER: &str = "506700GE1G29325QX363";
+        let (_dir, store) = store_with(TWO_FIRMS);
+        let (mut reporting, done) = run(
+            "r-reporting",
+            "cif-0002",
+            "chaos",
+            "completed",
+            NOW - DAY_NS,
+        );
+        reporting.target_environment = Some("lab".into());
+        seed(&store, &[reporting], &[done]);
+
+        let envs = vec!["lab".to_string()];
+        let lab = loaded(&store, request(&envs));
+        assert_eq!(lab.entity.lei, LEI);
+        let ids: Vec<&str> = lab.inputs.functions.iter().map(|f| f.id.as_str()).collect();
+        assert_eq!(ids, ["cif-0002"]);
+        let leis: Vec<&str> = lab.entities.iter().map(|e| e.lei.as_str()).collect();
+        assert_eq!(leis, [LEI]);
+
+        let none = vec!["dev".to_string()];
+        assert_eq!(loaded(&store, request(&none)).entity.lei, OTHER);
+        assert_eq!(loaded(&store, request(&[])).entity.lei, OTHER);
     }
 
     #[test]

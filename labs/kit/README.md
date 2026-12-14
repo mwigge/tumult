@@ -120,6 +120,11 @@ one lesson fails, the lab refuses the next ones, and lab-check says so for
 each. A test fails when a `choice` of the table is not the answer of its
 lesson.
 
+A lesson with no run, such as `art9`, the last lesson of the performance
+lab, is not in the table: lab-check checks each lesson by its run in
+Krönika, and that lesson makes none. The live proof of its lab checks
+what it reads.
+
 A test fails when the table and the compose files disagree: a service of
 the labs file with no lab, a volume that another service also mounts, or a
 reset call to a target that is not a service of the lab.

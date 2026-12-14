@@ -51,6 +51,7 @@ def test_the_lessons_start_with_the_baseline_and_lock_the_others(client):
         ("saturation", "locked"),
         ("fault", "locked"),
         ("regression", "locked"),
+        ("art9", "locked"),
     ]
     assert lessons["lessons"][1]["locked"] == (
         'Finish the lesson "Measure a baseline" first.'
@@ -58,6 +59,49 @@ def test_the_lessons_start_with_the_baseline_and_lock_the_others(client):
     assert lessons["lessons"][5]["locked"] == (
         'Finish the lesson "Load the shop during a fault" first.'
     )
+    assert lessons["lessons"][6]["locked"] == (
+        'Finish the lesson "Catch a regression between builds" first.'
+    )
+
+
+def test_the_last_lesson_runs_nothing_and_alone_has_no_krönika_to_link_to(client):
+    [art9] = [
+        item
+        for item in client.get("/api/lessons").json()["lessons"]
+        if item["id"] == "art9"
+    ]
+    assert art9["kind"] == "read"
+    assert [(item["page"], item["url"]) for item in art9["reading"]] == [
+        ("/scores?view=dora&lei=TMLT00LEARNLAB000165", None)
+    ]
+    assert "answer" not in str(art9["questions"])
+    started = client.post("/api/lessons/art9/runs", json={"choice": 0})
+    assert started.status_code == 400
+    assert "runs nothing" in started.json()["detail"]
+
+
+def test_in_the_stack_the_last_lesson_links_to_the_dora_view_of_the_lab(
+    client, tmp_path, monkeypatch
+):
+    token = tmp_path / "lab-runner.token"
+    token.write_text("kro_lab_runner_token_of_the_perf_test\n")
+    monkeypatch.setenv("LAB_DAEMON_URL", "http://127.0.0.1:1")
+    monkeypatch.setenv("LAB_DAEMON_TOKEN_FILE", str(token))
+    monkeypatch.setenv("LAB_KRONIKA_URL", "http://localhost:14318/")
+    with TestClient(create_app(), base_url="http://localhost:8088") as stack:
+        lessons = stack.get("/api/lessons").json()["lessons"]
+    [art9] = [item for item in lessons if item["id"] == "art9"]
+    assert [item["url"] for item in art9["reading"]] == [
+        "http://localhost:14318/scores?view=dora&lei=TMLT00LEARNLAB000165"
+    ]
+
+
+def test_the_page_draws_a_lesson_with_no_run_with_the_kit():
+    page = (WEB_DIR / "index.html").read_text()
+    for part in ('id="read-detail"', 'id="read-lesson"', 'id="read-next"'):
+        assert part in page
+    script = (WEB_DIR / "perf.js").read_text()
+    assert "renderReadLesson" in script
 
 
 def test_the_status_reads_tumult_and_the_shop(client, shop):

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Live proof of the performance lab in the one demo stack (round 3.1.1, P4
-# and P5).
+# Live proof of the performance lab in the one demo stack (round 3.1.1, P4,
+# P5 and P7).
 #
 # It copies the committed tree of this checkout (git archive HEAD) to a new
 # folder, as a clean clone has it: no .env. In that copy:
@@ -28,10 +28,20 @@
 #      the runs of the lessons, and inconclusive with its defaults (fewer
 #      than 3 runs of each build). Krönika lists the shop in the environment
 #      lab on its Performance page; the DORA view of Tumult Learning Lab
-#      cites each run and that of Demo Firm does not.
-#      browser.py regression: the run of the last lesson, opened from the
-#      history, shows its four steps, the two builds side by side, the
-#      verdict in words and the command, also at 390 px.
+#      cites each run and that of Demo Firm does not. The last lesson, art9,
+#      runs nothing: it is open, links to the DORA view of Tumult Learning
+#      Lab, and the lab starts no run of it. The row rts1774.art9 of that
+#      view counts each run for Checkout (lab-0001), passed at 100 % or, for
+#      a run that deviated, failed at 50 %, and no run for the other two
+#      functions; it does not apply to Demo Firm; and the user learner,
+#      naming no legal entity, gets the view of Tumult Learning Lab with it.
+#      browser.py regression: the run of the regression lesson, opened from
+#      the history, shows its four steps, the two builds side by side, the
+#      verdict in words and the command, also at 390 px, and its next step
+#      is the last lesson.
+#      browser.py art9: the last lesson, its link to Krönika, the sign in
+#      of learner, the row of Art. 9 and its evidence panel, a wrong answer
+#      then each answer right, the lesson done, and the page at 390 px.
 #   2. make demo-down, and nothing of the project is left.
 #
 #   bash scripts/proof/perf-lab/proof.sh [run-number]
@@ -171,11 +181,13 @@ check() {
     return "${PIPESTATUS[0]}"
 }
 
-# browser.py STAGE: first (the first lesson) or regression (the last one).
+# browser.py STAGE: first (the first lesson), regression (the sixth) or
+# art9 (the last one, with Krönika). The .env of the copy holds the token
+# admin gives learner a password with.
 browser() {
     local stage=$1
     echo "a learner in the browser: http://127.0.0.1:8088/ and the performance lab ($stage)" | tee -a "$checklog"
-    if "$browser_python" -B "$here/browser.py" "$work/browser-run$run" "$stage" \
+    if LAB_ENV_FILE="$clone/.env" "$browser_python" -B "$here/browser.py" "$work/browser-run$run" "$stage" \
         >"$work/browser-$stage-run$run.log" 2>&1; then
         echo "ok   the $stage part of the performance lab in the browser" | tee -a "$checklog"
         return 0
@@ -200,6 +212,7 @@ step demo demo || exit 1
 browser first || status=1
 check lessons || status=1
 browser regression || status=1
+browser art9 || status=1
 save_logs
 step down demo-down || exit 1
 

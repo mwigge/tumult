@@ -23,6 +23,10 @@ lesson on a new build. Once its journal passes the checks, the lab asks
 lesson, on the runs Krönika holds of each, and keeps the two builds side by
 side with the verdict. The lesson is done when the verdict is the one it
 expects.
+
+A read lesson of the kit runs nothing: the last lesson sends the learner to
+the DORA view of the lab in Krönika, and asks questions in place of a
+prediction. It has no plan, and the lab starts no run of it.
 """
 
 import asyncio
@@ -163,11 +167,13 @@ def _version_of(experiment: Mapping[str, Any]) -> object:
 
 
 class PerfLesson(Lesson):
-    """A lesson of the performance lab: it runs, and asks for a prediction first."""
+    """A lesson of the performance lab. A run lesson asks for a prediction
+    first; a read lesson asks its questions, and runs nothing."""
 
-    predict: Question = Field(
+    predict: Question | None = Field(
+        None,
         description="What the learner predicts before the run ends, with the "
-        "right choice and why."
+        "right choice and why. Each run lesson has one.",
     )
     compare: Compare | None = Field(
         None,
@@ -178,7 +184,19 @@ class PerfLesson(Lesson):
     @model_validator(mode="after")
     def _a_lesson_of_the_lab(self) -> Self:
         if self.kind == "read":
-            raise Problem("kind", "the performance lab has lessons that run only")
+            if self.predict is not None:
+                raise Problem(
+                    "predict", "a read lesson asks its questions, so it has no predict"
+                )
+            if self.compare is not None:
+                raise Problem(
+                    "compare", "a read lesson runs nothing, so it compares no builds"
+                )
+            return self
+        if self.predict is None:
+            raise Problem(
+                "predict", "a run lesson of this lab asks for a prediction first"
+            )
         build = build_of(self)
         if build is None:
             raise Problem(
@@ -216,6 +234,17 @@ def _compares_its_own_build(
 
 def _experiment(lesson: Lesson) -> dict[str, Any]:
     return journal_reader.read_toon(lesson.experiment_file.read_text())
+
+
+def prediction_of(lesson: PerfLesson) -> Question:
+    """The question a run lesson asks before its run; a ValueError for a
+    lesson that runs nothing."""
+    if lesson.predict is None:
+        raise ValueError(
+            f'The lesson "{lesson.title}" runs nothing: read the page of Krönika '
+            "it names, then answer its questions."
+        )
+    return lesson.predict
 
 
 def _baseline_problem(earlier: Sequence[PerfLesson], lesson: PerfLesson) -> str | None:
@@ -508,8 +537,11 @@ class PerfLab(RunLifecycle):
             targets={SHOP: Target(self.shop_url, control_token)},
         )
         self.book = LessonBook(load_lessons(), self.data_dir)
+        # The lessons that run; a read lesson has no plan.
         self.plans = {
-            lesson.id: lesson_plan(lesson) for lesson in self.book.manifest.lessons
+            lesson.id: lesson_plan(lesson)
+            for lesson in self.book.manifest.lessons
+            if lesson.kind == "run"
         }
 
     def _lesson(self, lesson_id: str) -> PerfLesson:
@@ -517,7 +549,7 @@ class PerfLab(RunLifecycle):
         return lesson
 
     def scenarios(self) -> list[dict[str, Any]]:
-        """Each lesson with its plan and its question, never its answer."""
+        """Each lesson that runs, with its plan and its question, never its answer."""
         return [
             {
                 "id": lesson.id,
@@ -530,14 +562,15 @@ class PerfLab(RunLifecycle):
                     {"id": phase.id, "title": phase.title} for phase in lesson.phases
                 ],
                 "predict": {
-                    "prompt": lesson.predict.prompt,
-                    "choices": lesson.predict.choices,
+                    "prompt": prediction_of(lesson).prompt,
+                    "choices": prediction_of(lesson).choices,
                 },
                 "performance_url": (
                     self.kronika.public_url + PERFORMANCE_PAGE if self.kronika else None
                 ),
             }
             for lesson in self.book.manifest.lessons
+            if lesson.id in self.plans
         ]
 
     async def initialize(self) -> None:
@@ -593,9 +626,11 @@ class PerfLab(RunLifecycle):
 
         `choice` is the place of the predicted answer in the choices of the
         question, from 0; the run holds it from its first moment. Raises
-        ValueError for a choice the question does not have, and LessonLocked
-        for a lesson that waits on another.
+        ValueError for a lesson that runs nothing and for a choice the
+        question does not have, and LessonLocked for a lesson that waits on
+        another.
         """
+        question = prediction_of(self._lesson(scenario_id))
         opened = self.book.open_lesson(scenario_id, await self.list_runs())
         lesson = self._lesson(opened.id)
         plan = self.plans[lesson.id]
@@ -610,9 +645,9 @@ class PerfLab(RunLifecycle):
             )
         prediction = None
         if choice is not None:
-            if not 0 <= choice < len(lesson.predict.choices):
+            if not 0 <= choice < len(question.choices):
                 raise ValueError(f"The question has no choice {choice}.")
-            prediction = {"choice": choice, "chosen": lesson.predict.choices[choice]}
+            prediction = {"choice": choice, "chosen": question.choices[choice]}
             message += f" You predicted: {prediction['chosen']}."
         return await self._begin(
             lesson.id,
@@ -730,10 +765,11 @@ class PerfLab(RunLifecycle):
             return
         if lesson.compare and not (record.get("comparison") or {}).get("verdict"):
             return
+        question = prediction_of(lesson)
         prediction.update(
-            answer=lesson.predict.answer,
-            right=prediction["chosen"] == lesson.predict.answer,
-            explain=lesson.predict.explain,
+            answer=question.answer,
+            right=prediction["chosen"] == question.answer,
+            explain=question.explain,
         )
 
     async def _run_perf(

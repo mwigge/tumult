@@ -250,6 +250,58 @@ def test_a_choice_the_question_does_not_have_starts_no_run(tmp_path, shop, fake_
     assert asyncio.run(lab.list_runs()) == []
 
 
+def test_the_lesson_that_reads_the_art_9_row_runs_nothing(tmp_path, shop, fake_tumult):
+    lab = make_lab(tmp_path, shop, fake_tumult)
+    assert "art9" not in lab.plans
+    assert "art9" not in [item["id"] for item in lab.scenarios()]
+    done(lab, *EARLIER, "regression")
+    with pytest.raises(ValueError) as refused:
+        asyncio.run(lab.start("art9", choice=0))
+    assert str(refused.value) == (
+        'The lesson "Read your runs as DORA evidence" runs nothing: read the '
+        "page of Krönika it names, then answer its questions."
+    )
+    runs = asyncio.run(lab.list_runs())
+    assert sorted(run["scenario_id"] for run in runs) == sorted(
+        [*EARLIER, "regression"]
+    )
+    assert shop.calls == []
+
+
+# The place of the right answer of each question of the art9 lesson, as the
+# DORA view of Tumult Learning Lab shows it (the tests of tumult-api in
+# lab_evidence.rs check the same answers against the view).
+ART9_ANSWERS = {
+    "function": 0,
+    "which-runs": 1,
+    "failed": 1,
+    "window": 1,
+    "not-seen": 1,
+}
+
+
+def test_the_art_9_lesson_is_done_once_each_answer_is_right(
+    tmp_path, shop, fake_tumult
+):
+    lab = make_lab(tmp_path, shop, fake_tumult)
+    with pytest.raises(LessonLocked, match="Catch a regression between builds"):
+        lab.book.answer("art9", ART9_ANSWERS, [])
+    done(lab, *EARLIER, "regression")
+    runs = asyncio.run(lab.list_runs())
+    wrong = lab.book.answer("art9", {**ART9_ANSWERS, "failed": 0}, runs)
+    assert wrong["done"] is False
+    assert [item["right"] for item in wrong["questions"]] == [
+        True,
+        True,
+        False,
+        True,
+        True,
+    ]
+    right = lab.book.answer("art9", ART9_ANSWERS, runs)
+    assert right["done"] is True
+    assert lab.book.progress(runs)["art9"]["state"] == "done"
+
+
 def test_a_run_ends_only_once_the_shop_is_back_on_the_build_it_put_back(
     tmp_path, shop, fake_tumult
 ):

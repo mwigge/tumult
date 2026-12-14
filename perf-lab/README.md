@@ -21,14 +21,22 @@ numbers keeps the answer for the next run.
 | Find the capacity of the shop | 1.0.0, 32, 30 | About 390 checkouts a second, p95 near 80 ms, no error |
 | Load the shop during a fault | 1.0.0, 4, 30 | 6 of 8 workers lost for 20 s: p95 near 40 ms in those windows, no checkout fails |
 | Catch a regression between builds | 1.1.0, 4, 30 | Every promise met, p95 near 26 ms; `tumult perf` says regressed against 1.0.0 |
+| Read your runs as DORA evidence | Nothing runs | The row of RTS 2024/1774 Art. 9 of Tumult Learning Lab lists each run of the shop: 2 passed, 4 failed at half |
 
 These are the numbers of runs on a laptop with Tumult and oha of this tree.
 The checks of a lesson use bands and the states of objectives, so the
 numbers may move some.
 
+The last lesson is a read lesson of the kit (`kind: read`): it links to the
+DORA view of Tumult Learning Lab in Krönika, and asks five questions whose
+answers that view shows. It has no `predict`, `compare` or experiment, and
+`POST api/lessons/art9/runs` answers 400. The tests of tumult-api
+(`lab_evidence.rs`) score the recorded runs of the six other lessons on a
+real lake, and check the answers against the row.
+
 The lessons are data in [perflab/lessons.json](perflab/lessons.json), in
 the lesson manifest of the lab kit (`tumult-lab-lessons/v2`, see
-[labs/kit/README.md](../labs/kit/README.md)). Each lesson has:
+[labs/kit/README.md](../labs/kit/README.md)). Each lesson that runs has:
 
 - a `before` hook that switches the build of the shop, and for some an
   `after` hook that puts the shop back (build 1.0.0, no fault);
@@ -40,7 +48,7 @@ the lesson manifest of the lab kit (`tumult-lab-lessons/v2`, see
   (`load.latency_p95_ms` and the others) and the state of each objective;
 - `predict`: a question with the right choice and why.
 
-The last lesson also has `compare`: the build to compare with (`baseline`),
+The regression lesson also has `compare`: the build to compare with (`baseline`),
 the earlier `lesson` that ran it under the same load, and the `verdict` a
 good run gets. Once the journal passes the checks, the lab runs this with
 the Krönika settings of the run:
@@ -88,17 +96,20 @@ python -m pytest
 [scripts/proof/perf-lab/proof.sh](../scripts/proof/perf-lab/proof.sh)
 starts the demo stack from a clean copy of the tree, runs the six lessons
 through the labs shell, checks each verdict and that each run is in
-Krönika under Tumult Learning Lab, checks the regression verdict of the
-last lesson against Krönika itself, then removes the stack. It needs
-Docker.
+Krönika under Tumult Learning Lab, checks the regression verdict against
+Krönika itself, checks that the row of RTS 2024/1774 Art. 9 of Tumult
+Learning Lab counts each run, then answers the last lesson in the browser
+and removes the stack. It needs Docker.
 
 ```bash
 bash scripts/proof/perf-lab/proof.sh 1
 ```
 
 `make lab-check`, the check of all the learn labs, runs the six lessons
-too, in order, each with the right prediction. It fails when a run fails,
-when the lab refuses a lesson, or when Krönika does not hold the run. See
+that run too, in order, each with the right prediction. It fails when a
+run fails, when the lab refuses a lesson, or when Krönika does not hold
+the run. The last lesson runs nothing, so lab-check has no run of it to
+find, and the table does not list it. See
 [the lab table](../labs/kit/README.md#the-lab-table-and-the-reset-of-a-lab).
 
 ## The shop

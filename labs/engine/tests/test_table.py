@@ -173,6 +173,12 @@ def test_lab_check_runs_every_lesson_of_the_chaos_lab(labs):
 def test_lab_check_runs_every_lesson_of_the_perf_lab_with_the_right_prediction(labs):
     lessons = json.loads((PERF / "lessons.json").read_text())["lessons"]
     lessons.sort(key=lambda lesson: lesson["order"])
+    # lab-check runs each lesson and finds its run in Krönika. The last
+    # lesson runs nothing, so lab-check has no run of it to find: the proof
+    # of the performance lab checks the Art. 9 row it reads.
+    read = [lesson["id"] for lesson in lessons if lesson.get("kind") == "read"]
+    assert read == ["art9"]
+    lessons = [lesson for lesson in lessons if lesson.get("kind") != "read"]
     right = [
         (lesson["id"], lesson["predict"]["choices"].index(lesson["predict"]["answer"]))
         for lesson in lessons

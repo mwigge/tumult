@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 """The checks of scripts/proof/perf-lab/proof.sh against the running compose
-project tumult-demo: the six lessons of the performance lab run in the
-labs shell, each passes its checks, and each run lands in Krönika under
-Tumult Learning Lab. The last lesson compares two builds with tumult perf:
-its verdict is regressed, and Krönika itself says so on the runs of the
-lessons.
+project tumult-demo: the six lessons of the performance lab that run go in
+the labs shell, each passes its checks, and each run lands in Krönika under
+Tumult Learning Lab. The regression lesson compares two builds with tumult
+perf: its verdict is regressed, and Krönika itself says so on the runs of
+the lessons. The last lesson runs nothing: it opens once the regression is
+done and links to the DORA view of Tumult Learning Lab, where the row of
+RTS 2024/1774 Art. 9 lists each run of the shop for Checkout (lab-0001),
+a deviated run as a failed test at half. The row does not apply to Demo
+Firm, and the user learner, who names no legal entity, gets the view of
+Tumult Learning Lab with the row.
 
 Prints one line per check, `ok   ` or `FAIL `, and exits 1 when a check
 fails. It reads the stack of the copy at --clone, with the .env that make
@@ -45,9 +50,16 @@ NATIVE = {
     "fault": "deviated",
     "regression": "completed",
 }
-# The comparison of the last lesson, as the lab asks tumult perf for it.
+# The comparison of the regression lesson, as the lab asks tumult perf for it.
 PERF = "/api/perf/shop?env=lab&baseline=1.0.0&candidate=1.1.0"
 LAB_MINIMUMS = "&min_runs=1&min_samples=10"
+# The last lesson, the page of Krönika it links to, and the row it reads.
+ART9 = "art9"
+DORA_PAGE = f"/scores?view=dora&lei={LAB_LEI}"
+ART9_ROW = "rts1774.art9"
+# What a run counts for in the row: a deviated run is a failed test, and the
+# house counts a failed test at half of one that passed.
+COUNTS_FOR = {"completed": ("passed", 1.0), "deviated": ("failed", 0.5)}
 
 
 class Stack:
@@ -394,6 +406,121 @@ def lessons(stack):
     check_regression(stack, records["regression"], run_ids)
     check_performance(stack)
     check_learning_lab(stack, run_ids)
+    check_art9_lesson(stack)
+    check_art9_row(stack, run_ids)
+    check_art9_elsewhere(stack, run_ids)
+
+
+def check_art9_lesson(stack):
+    """The last lesson opens once the regression is done, runs nothing, and
+    links to the DORA view of Tumult Learning Lab in Krönika."""
+    _, lessons = stack.lab("/api/lessons")
+    lesson = next(
+        (item for item in lessons.get("lessons", []) if item.get("id") == ART9), {}
+    )
+    stack.line(
+        lesson.get("kind") == "read" and lesson.get("state") == "new",
+        f"{ART9}: the lesson with no run is open once the regression is done "
+        f"({lesson.get('kind')}, {lesson.get('state')}: {lesson.get('locked')})",
+    )
+    urls = [item.get("url") for item in lesson.get("reading") or []]
+    want = f"http://localhost:{stack.port}{DORA_PAGE}"
+    stack.line(urls == [want], f"{ART9}: it links to the DORA view of the lab ({urls})")
+    status, answer = stack.lab(f"/api/lessons/{ART9}/runs", {"choice": 0})
+    stack.line(
+        status == 400 and "runs nothing" in str(answer.get("detail")),
+        f"{ART9}: the lab starts no run of it ({status}: {answer.get('detail')})",
+    )
+
+
+def art9_cells(doc):
+    """The cells of the Art. 9 row of an article document, by function:
+    each record as (run id, outcome, value)."""
+    row = next(
+        (item for item in doc.get("requirements", []) if item.get("id") == ART9_ROW),
+        {},
+    )
+    return {
+        cell.get("entity_id"): [
+            (e.get("evidence_id"), e.get("outcome"), e.get("v"))
+            for e in cell.get("evidence") or []
+        ]
+        for cell in row.get("entities") or []
+    }, row
+
+
+def check_art9_row(stack, run_ids):
+    """The row of RTS 2024/1774 Art. 9 of Tumult Learning Lab, as the panel
+    of the DORA view shows it: each run of the shop for Checkout."""
+    status, doc = stack.ask(f"/api/dora/rts1774?lei={LAB_LEI}")
+    cells, row = art9_cells(doc)
+    stack.line(
+        status == 200 and row.get("window_days") == 90,
+        f"{ART9_ROW}: Tumult Learning Lab has the row, with a window of 90 days "
+        f"({status}, {row.get('window_days')})",
+    )
+    held = {run_id: (outcome, v) for run_id, outcome, v in cells.get("lab-0001", [])}
+    for lesson_id, run_id in run_ids.items():
+        want = COUNTS_FOR[NATIVE[lesson_id]]
+        stack.line(
+            held.get(run_id) == want,
+            f"{ART9_ROW}: Checkout (lab-0001) counts the run of {lesson_id} as "
+            f"{want[0]}, for {want[1]:.0%} ({held.get(run_id)})",
+        )
+    others = {
+        function: [run_id for run_id, _, _ in records]
+        for function, records in cells.items()
+        if function != "lab-0001"
+    }
+    stack.line(
+        sorted(others) == ["lab-0002", "lab-0003"] and not any(others.values()),
+        f"{ART9_ROW}: Lab orders and Teaching API hold no run of the shop ({others})",
+    )
+
+
+def learner_token(stack):
+    """A token of the user learner, made by admin; '' when admin cannot."""
+    _, users = stack.ask("/api/users")
+    learner = next(
+        (u["id"] for u in users.get("users", []) if u.get("username") == "learner"),
+        "",
+    )
+    status, minted = stack.request(
+        stack.kronika + "/api/tokens",
+        {"name": "perf-lab-proof", "user_id": learner},
+        token=stack.admin,
+    )
+    return minted.get("token", "") if status == 201 else ""
+
+
+def check_art9_elsewhere(stack, run_ids):
+    """The row does not apply to Demo Firm. The user learner, who sees the
+    environment lab only and names no legal entity, gets the view of Tumult
+    Learning Lab with the row and the runs of the shop."""
+    _, demo = stack.ask(f"/api/dora?lei={DEMO_LEI}")
+    na = [item.get("id") for item in (demo.get("na") or {}).get("rows", [])]
+    stack.line(
+        ART9_ROW in na,
+        f"{ART9_ROW}: the row does not apply to Demo Firm, under the simplified "
+        f"framework ({demo.get('profile')})",
+    )
+    token = learner_token(stack)
+    if not stack.line(bool(token), "admin gives learner a token for the checks"):
+        return
+    _, view = stack.request(stack.kronika + "/api/dora", token=token)
+    rows = [item.get("id") for item in view.get("expectations", [])]
+    stack.line(
+        view.get("lei") == LAB_LEI and ART9_ROW in rows,
+        f"learner, naming no legal entity, reads the DORA view of Tumult Learning "
+        f"Lab with the row {ART9_ROW} ({view.get('entity_name')})",
+    )
+    _, doc = stack.request(stack.kronika + "/api/dora/rts1774", token=token)
+    held = {run_id for run_id, _, _ in art9_cells(doc)[0].get("lab-0001", [])}
+    stack.line(
+        set(run_ids.values()) <= held,
+        f"learner sees each run of the shop in the row {ART9_ROW} "
+        f"({len(held)} records)",
+    )
 
 
 def main():
