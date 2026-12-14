@@ -268,14 +268,17 @@ what evidence exists; it does not say that an entity complies. Read the
 - **Heatmap rows:** **Functions** or **Org units**. The URL keeps the
   choice: `/scores?view=dora&by=org` opens the heatmap by org unit.
 - **Evidence:** runs and manual records matched to the DORA requirements,
-  the daily snapshots, and the function register in `org.yaml`.
+  the daily snapshots, and the function register in `org.yaml`. A row that
+  reads a feed lists in its evidence drawer each incident, SLO or import
+  it read. An SLO there links the [SLO detail](#slo-detail) page.
 - **Downloads:** under reporting readiness, **Download B_06.01** and a link
   to each DORA export: the OSCAL results of the legal entity on show, the
   catalogue as Tumult JSON, the OSCAL catalog and its profiles. The links
   go to `/api/dora/export/`, and the daemon names each file. Read
   [Exports for auditors and authorities](../guides/dora-exports.md).
 - **Feeds:** each feed of the score, connected or not, with the reason.
-  The incident feed links the [Incidents](#incidents) page.
+  The incident feed links the [Incidents](#incidents) page, and the SLO
+  feed links the [SLOs](#slos) page.
 - **API:** `GET /api/dora` (with `by=entity` or `by=org`),
   `GET /api/dora/{article}`, `GET /api/maturity`,
   `GET /api/roi/b_06.01.csv`.

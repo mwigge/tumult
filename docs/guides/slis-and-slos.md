@@ -185,7 +185,8 @@ pages after about 43 minutes.
 Burn-rate alerts are the alert thresholds of DORA Art. 10(2) and the early
 warning indicators of Art. 17(3)(a). The [DORA score](dora-score.md#slo-rows-and-pillar-s)
 has a row for each, and its pillar S reads how each active SLO met its
-target.
+target. The evidence drawer of each row lists the SLOs it read and links
+their pages.
 
 ## How Tumult counts the events of a day
 
