@@ -101,7 +101,7 @@ exits 4: one run of each build is too little for its default. Run this
 lesson and **Measure a baseline** two more times each, and it says
 `regressed` with its default too.
 
-## 7. Open the Performance page
+## 7. See the builds in Krönika
 
 Under **Saved in Krönika**, select **Open the Performance page**. Choose
 **Baseline version** 1.0.0 and **Candidate version** 1.1.0. The page uses

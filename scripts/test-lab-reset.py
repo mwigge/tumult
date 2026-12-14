@@ -173,7 +173,8 @@ class LabResetTests(unittest.TestCase):
         result, calls = run_reset("storm")
         self.assertEqual(result.returncode, 2)
         self.assertEqual(
-            result.stderr.strip(), "There is no lab 'storm'. The labs: tour, chaos, perf, dr."
+            result.stderr.strip(),
+            "There is no lab 'storm'. The labs: tour, chaos, perf, dr.",
         )
         self.assertEqual(calls, "")
 
