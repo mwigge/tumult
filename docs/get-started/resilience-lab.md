@@ -36,14 +36,20 @@ lab, the DR lab and the chaos lab find their targets as they left them.
 
 ## The lessons
 
-| Lesson | What you learn | Time |
-|---|---|---|
-| [Payday failover](resilience-lesson-payday-failover.md) | A failover can meet its RTO and its RPO and still cost the users something; the SLO turns that cost into a share of the error budget and a reading against RTS 2024/1772 | 2 minutes |
-| [A slow third party](resilience-lesson-slow-third-party.md) | A shop is as slow as the slowest service it waits for: with no timeout, the p95 follows a slow payment provider, while no checkout fails | 1 minute |
-| [A timeout and a fallback](resilience-lesson-slow-third-party.md#6-run-a-timeout-and-a-fallback) | A timeout bounds each wait, a fallback keeps the checkout working, and a breaker stops the waiting: the p95 stays near the baseline | 1 minute |
-| [The GameDay](resilience-lesson-gameday.md) | A GameDay is a plan, not a button: a run sheet and a forecast first, then a slow third party and a failover under one shared load, and one score. A shared load gives the day its load impact, but no run has windows of its own | 3 minutes |
+Do the lessons in order: each one opens the next. The time is the time of
+the run, or of the reading for the last lesson.
 
-One more lesson comes next: reading the evidence.
+| # | Lesson | What you learn | Time | After it |
+|---|---|---|---|---|
+| 1 | [Payday failover](resilience-lesson-payday-failover.md) | A failover can meet its RTO and its RPO and still cost the users something; the SLO turns that cost into a share of the error budget and a reading against RTS 2024/1772 | 2 minutes | The shop works alone, the pair is reset |
+| 2 | [A slow third party](resilience-lesson-slow-third-party.md) | A shop is as slow as the slowest service it waits for: with no timeout, the p95 follows a slow payment provider, while no checkout fails | 1 minute | The shop works alone on build 1.0.0, the fault of the payment provider ends |
+| 3 | [A timeout and a fallback](resilience-lesson-slow-third-party.md#6-run-a-timeout-and-a-fallback) | A timeout bounds each wait, a fallback keeps the checkout working, and a breaker stops the waiting: the p95 stays near the baseline | 1 minute | As after lesson 2 |
+| 4 | [The GameDay](resilience-lesson-gameday.md) | A GameDay is a plan, not a button: a run sheet and a forecast first, then a slow third party and a failover under one shared load, and one score. A shared load gives the day its load impact, but no run has windows of its own | 3 minutes | As after lessons 1 and 2 |
+| 5 | [Read the evidence](resilience-lesson-read-the-evidence.md) | Evidence is the output of a test: the same runs feed the DR page of the shop, the GameDays page and the DORA view of Tumult Learning Lab, with their targets, what they cost and the rows they count for | 10 minutes of reading | Nothing runs, so nothing is put back |
+
+After each run the lab puts the targets back itself, also after a run that
+failed or that you stopped. Your runs stay in Krönika, so the last lesson
+can read them.
 
 ## Before you start
 
@@ -54,11 +60,17 @@ whether it calls the orders app or the payment provider, whether the
 primary takes writes, whether the standby streams a copy, which server the
 orders app writes to, and whether the payment provider answers.
 
-If it says the primary takes no writes, the orders app takes no orders or
-the payment provider does not answer, select **Reset the lab**. If that is
-not enough, run `make lab-reset LAB=resilience`: it starts the shop, the
-pair, the orders app and the payment provider again from new. See
-[Reset a lab](reset-a-lab.md).
+## Reset
+
+If **Your lab** says the primary takes no writes, the orders app takes no
+orders or the payment provider does not answer, select **Reset the lab**.
+It has the shop work alone on build 1.0.0, ends the fault of the payment
+provider and resets the pair. If that is not enough, run
+`make lab-reset LAB=resilience`: it starts the shop, the pair, the orders
+app and the payment provider again from new. Neither deletes your runs:
+the lessons you did stay done, and Krönika keeps their evidence.
+`make demo-reset` deletes everything, and you start again at lesson 1.
+See [Reset a lab](reset-a-lab.md).
 
 ## What a run gives you
 

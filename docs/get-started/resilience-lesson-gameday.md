@@ -174,7 +174,9 @@ the run of the day and the targets put back. -->
 
 ## Next
 
-Select **Back to all labs**. To write a GameDay of your own, see
+Select **Next lesson: Read the evidence**:
+[Read the evidence](resilience-lesson-read-the-evidence.md) reads in
+Krönika what the lessons left there. To write a GameDay of your own, see
 [GameDays](../guides/gamedays.md) and
 [`tumult gameday`](../guides/cli-reference.md#tumult-gameday). To start
 the targets of the lab again from nothing, see
