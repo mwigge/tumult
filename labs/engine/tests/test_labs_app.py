@@ -15,6 +15,7 @@ from labkit.table import load_table
 
 REPO = Path(__file__).resolve().parents[3]
 CHAOS = REPO / "chaos-lab"
+PERF = REPO / "perf-lab" / "perflab"
 # The lab table of the stack, which the shell reads.
 TABLE = REPO / "labs/labs.json"
 FAKE_TUMULT = '#!{python}\nimport sys\nprint("tumult 3.1.1")\n'
@@ -40,6 +41,8 @@ def shell(tmp_path, monkeypatch):
     monkeypatch.delenv("LAB_CONTROL_TOKEN_FILE", raising=False)
     monkeypatch.setenv("LAB_TARGET_URL", "http://127.0.0.1:1")
     monkeypatch.setenv("LAB_DATA_DIR", str(tmp_path / "data" / "chaos"))
+    monkeypatch.setenv("LAB_SHOP_URL", "http://127.0.0.1:1")
+    monkeypatch.setenv("LAB_PERF_DATA_DIR", str(tmp_path / "data" / "perf"))
     monkeypatch.setenv("TUMULT_BIN", str(binary))
     from labs_app import app
 
@@ -54,7 +57,24 @@ def test_the_home_page_starts_with_the_tour_then_lists_the_labs(shell):
     assert [(lab["path"], lab["title"], lab["start"]) for lab in labs["labs"]] == [
         ("tour/", "Tour", True),
         ("chaos/", "Chaos lab", False),
+        ("perf/", "Performance lab", False),
     ]
+
+
+def test_the_performance_lab_answers_at_perf_with_its_page_and_lessons(shell):
+    assert shell.get("/perf/").text == (PERF / "web" / "index.html").read_text()
+    assert shell.get("/perf/perf.js").status_code == 200
+    lessons = json.loads((PERF / "lessons.json").read_text())["lessons"]
+    listed = shell.get("/perf/api/lessons").json()
+    assert listed["lab"] == "perf"
+    assert [item["id"] for item in listed["lessons"]] == [
+        lesson["id"] for lesson in lessons
+    ]
+    # Nothing listens on the shop port of the test, so the shop reads down.
+    status = shell.get("/perf/api/status").json()
+    assert status["engine"]["available"] is True
+    assert status["target"] == {"healthy": False}
+    assert shell.get("/perf/api/shop").json()["healthy"] is False
 
 
 @pytest.fixture
@@ -75,6 +95,8 @@ def test_the_home_page_links_to_the_krönika_of_the_stack(
     monkeypatch.setenv("LAB_KRONIKA_URL", "http://localhost:24318/")
     monkeypatch.setenv("LAB_CONTROL_TOKEN", "private" * 8)
     monkeypatch.setenv("LAB_DATA_DIR", str(tmp_path / "data" / "chaos"))
+    monkeypatch.setenv("LAB_SHOP_URL", "http://127.0.0.1:1")
+    monkeypatch.setenv("LAB_PERF_DATA_DIR", str(tmp_path / "data" / "perf"))
     from labs_app import app
 
     with TestClient(app, base_url="http://localhost:8088") as client:
@@ -92,21 +114,24 @@ def write_table(tmp_path, monkeypatch, change) -> None:
     monkeypatch.setenv("LAB_TABLE", str(path))
     monkeypatch.setenv("LAB_CONTROL_TOKEN", "private" * 8)
     monkeypatch.setenv("LAB_DATA_DIR", str(tmp_path / "data" / "chaos"))
+    monkeypatch.setenv("LAB_SHOP_URL", "http://127.0.0.1:1")
+    monkeypatch.setenv("LAB_PERF_DATA_DIR", str(tmp_path / "data" / "perf"))
 
 
 def test_the_shell_hosts_the_labs_of_the_table_at_their_paths_in_its_order(
     tmp_path, monkeypatch, fresh_import
 ):
-    def chaos_first_at_another_path(labs):
+    def reversed_with_chaos_at_another_path(labs):
         labs.reverse()
-        labs[0]["path"] = "break-it"
+        next(lab for lab in labs if lab["id"] == "chaos")["path"] = "break-it"
 
-    write_table(tmp_path, monkeypatch, chaos_first_at_another_path)
+    write_table(tmp_path, monkeypatch, reversed_with_chaos_at_another_path)
     from labs_app import app
 
     with TestClient(app, base_url="http://localhost:8088") as client:
         listed = client.get("/api/labs").json()["labs"]
         assert [(lab["path"], lab["title"]) for lab in listed] == [
+            ("perf/", "Performance lab"),
             ("break-it/", "Chaos lab"),
             ("tour/", "Tour"),
         ]
@@ -126,7 +151,7 @@ def test_a_table_with_a_lab_the_image_does_not_have_stops_the_shell(
         importlib.import_module("labs_app")
     assert str(error.value) == (
         "The lab table names the lab dr, and the labs image has no such lab. "
-        "The labs of the image: tour, chaos."
+        "The labs of the image: tour, chaos, perf."
     )
 
 
@@ -205,6 +230,8 @@ def test_a_run_of_the_chaos_lab_holds_the_one_run_of_the_shell(
     monkeypatch.delenv("LAB_CONTROL_TOKEN_FILE", raising=False)
     monkeypatch.setenv("LAB_TARGET_URL", target)
     monkeypatch.setenv("LAB_DATA_DIR", str(tmp_path / "data" / "chaos"))
+    monkeypatch.setenv("LAB_SHOP_URL", "http://127.0.0.1:1")
+    monkeypatch.setenv("LAB_PERF_DATA_DIR", str(tmp_path / "data" / "perf"))
     monkeypatch.setenv("TUMULT_BIN", str(binary))
     from labs_app import app
 
@@ -215,6 +242,15 @@ def test_a_run_of_the_chaos_lab_holds_the_one_run_of_the_shell(
         )
         assert run.status_code == 202
         assert client.get("/api/labs").json()["running"] == "chaos lab"
+        client.get("/perf/api/status")
+        busy = client.post(
+            "/perf/api/runs", json={"scenario_id": "baseline", "armed": True}
+        )
+        assert (busy.status_code, busy.json()["detail"]) == (
+            409,
+            "The chaos lab is running an experiment. Wait until it ends, or stop "
+            "it there.",
+        )
         stopped = client.post(f"/chaos/api/runs/{run.json()['id']}/stop", json={})
         assert stopped.json()["status"] == "stopped"
         assert client.get("/api/labs").json()["running"] is None
@@ -241,6 +277,8 @@ def test_reset_on_the_chaos_page_takes_the_fault_off_the_chaos_target(
     monkeypatch.delenv("LAB_CONTROL_TOKEN_FILE", raising=False)
     monkeypatch.setenv("LAB_TARGET_URL", target)
     monkeypatch.setenv("LAB_DATA_DIR", str(tmp_path / "data" / "chaos"))
+    monkeypatch.setenv("LAB_SHOP_URL", "http://127.0.0.1:1")
+    monkeypatch.setenv("LAB_PERF_DATA_DIR", str(tmp_path / "data" / "perf"))
     monkeypatch.setenv("TUMULT_BIN", str(binary))
     from labs_app import app
 

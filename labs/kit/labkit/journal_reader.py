@@ -2,8 +2,10 @@
 
 `read_toon` reads a journal in the layout the Tumult CLI writes, not every
 TOON document. `facts` gives what a check is compared with: the status, the
-hypothesis before and after, the rollbacks, the load result, the RPO and
-the state of each objective.
+hypothesis before and after, the rollbacks, the load result and its
+numbers (`load.throughput_rps`, `load.latency_p95_ms` and the others of
+`LOAD_FACTS`, by the names of the load metrics of an objective), the RPO
+and the state of each objective.
 
 This module uses the standard library only, so the script loads it without
 the packages of the lab kit.
@@ -20,6 +22,16 @@ KEY_LINE = re.compile(
 CELL = re.compile(r"""(?:"(?:[^"\\]|\\.)*"|[^,])+""")
 NUMBER = re.compile(r"-?(?:0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?")
 WORDS = {"true": True, "false": False, "null": None}
+# The numbers of the load result a check can read, each as the fact
+# `load.<name>`. A journal with no load result gives None for each.
+LOAD_FACTS = (
+    "throughput_rps",
+    "latency_p50_ms",
+    "latency_p95_ms",
+    "latency_p99_ms",
+    "error_rate",
+    "total_requests",
+)
 
 
 class Lines:
@@ -152,13 +164,16 @@ def facts(journal: dict[str, Any]) -> dict[str, Any]:
 
     objectives = journal.get("objectives") or {}
     verdicts = objectives.get("verdicts") or []
+    load = journal.get("load_result")
+    measured = load if isinstance(load, dict) else {}
     return {
         "status": journal.get("status"),
         "hypothesis_before": met(journal.get("steady_state_before")),
         "hypothesis_after": met(journal.get("steady_state_after")),
         "rollbacks": len(journal.get("rollback_results") or []),
         "rollback_failures": journal.get("rollback_failures"),
-        "load_result": journal.get("load_result") is not None,
+        "load_result": load is not None,
+        **{f"load.{name}": measured.get(name) for name in LOAD_FACTS},
         "objectives": {row["nfr_id"]: row["state"] for row in verdicts},
         "rpo_measured_s": objectives.get("rpo_measured_s"),
     }

@@ -1,7 +1,7 @@
 ---
 title: See your lab runs in Krönika
 parent: Get started
-nav_order: 6
+nav_order: 7
 summary: "Open a run of a learn lab in Krönika, as admin or as the user learner"
 ---
 

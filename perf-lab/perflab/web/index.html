@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#132c32" />
+    <title>Tumult Performance Lab · Measure before you tune</title>
+    <link rel="stylesheet" href="kit/shell.css" />
+    <link rel="stylesheet" href="perf.css" />
+    <script src="perf.js" type="module"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to the lessons</a>
+    <header class="app-header">
+      <a class="brand" href="./" aria-label="Tumult Performance Lab home"
+        ><span class="brand-mark" aria-hidden="true">↯</span
+        ><span>TUMULT <span class="brand-light">PERFORMANCE LAB</span></span></a
+      >
+      <div class="header-actions">
+        <a class="button quiet" href="../">All labs</a>
+        <span class="local-badge">LOCAL SANDBOX</span>
+      </div>
+    </header>
+    <main id="main">
+      <section class="intro" aria-labelledby="page-title">
+        <div>
+          <p class="eyebrow">PUT A SHOP UNDER LOAD</p>
+          <h1 id="page-title">Measure before you tune.</h1>
+          <p class="intro-copy">
+            Each lesson sends checkouts to a small shop with oha, and Tumult
+            judges the run on its journal. Predict the result first, then read
+            the numbers.
+          </p>
+        </div>
+        <aside class="system-status" aria-label="Lab readiness">
+          <span class="eyebrow">YOUR LAB</span>
+          <p id="engine-status">Connecting to Tumult…</p>
+          <p id="shop-status">Looking for the shop…</p>
+          <span class="status-caption">One run at a time, in any lab.</span>
+        </aside>
+      </section>
+      <div id="notice" class="notice" role="alert" hidden></div>
+      <section class="scope-note">
+        <strong>A teaching shop, not a real one.</strong> It has 8 workers and a
+        queue of 32, and each checkout of build 1.0.0 takes 20 ms. The times are
+        waits, not work, so a slow laptop changes them little.
+      </section>
+      <div class="workspace">
+        <section class="experiment-workspace" aria-labelledby="lessons-title">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">01 / CHOOSE A LESSON</p>
+              <h2 id="lessons-title">The lessons</h2>
+            </div>
+            <span class="small muted">Each one opens the next</span>
+          </div>
+          <div id="lessons" class="scenario-list" aria-label="Lessons">
+            <p class="muted">Loading the lessons…</p>
+          </div>
+          <section
+            id="lesson-detail"
+            class="panel scenario-detail"
+            hidden
+            aria-labelledby="lesson-title"
+          >
+            <div class="section-heading">
+              <h3 id="lesson-title"></h3>
+              <span id="lesson-length" class="tag"></span>
+            </div>
+            <p id="lesson-description"></p>
+            <div class="scenario-meta">
+              <span id="lesson-build"></span><span id="lesson-users"></span
+              ><span id="lesson-windows"></span>
+            </div>
+            <h4>What you’ll learn</h4>
+            <p id="lesson-teaches"></p>
+            <h4 id="promises-title">What the run promises</h4>
+            <p class="small muted">
+              Tumult judges each promise on the run. A blocking promise that
+              breaks marks the run deviated.
+            </p>
+            <ul
+              id="lesson-promises"
+              class="check-list"
+              aria-labelledby="promises-title"
+            ></ul>
+            <p id="lesson-locked" class="lesson-needs" hidden></p>
+            <h4>Predict first</h4>
+            <fieldset id="prediction" class="question">
+              <legend id="prediction-prompt"></legend>
+              <div id="prediction-choices"></div>
+            </fieldset>
+            <div class="run-controls">
+              <button id="run-start" class="button primary" disabled>
+                Run the lesson
+              </button>
+              <p id="run-help" class="small muted">
+                Predict first. The run sets the build of the shop, and puts it
+                back when it ends.
+              </p>
+            </div>
+          </section>
+          <section
+            id="run-panel"
+            class="panel"
+            hidden
+            aria-labelledby="run-title"
+          >
+            <div class="section-heading">
+              <div>
+                <p class="eyebrow">02 / READ THE NUMBERS</p>
+                <h3 id="run-title">The run</h3>
+              </div>
+              <span id="run-status" class="tag"></span>
+            </div>
+            <ol class="phase-track" aria-label="Steps of the run">
+              <li data-phase="prepare">Set the build</li>
+              <li data-phase="load">Under load</li>
+              <li data-phase="judge">Read the journal</li>
+            </ol>
+            <p id="run-description" class="muted" aria-live="polite"></p>
+            <div
+              id="metrics"
+              class="metrics-grid"
+              aria-label="The numbers of the load"
+            ></div>
+            <div class="chart-heading">
+              <h4 id="windows-title">p95 of each window</h4>
+              <span id="windows-caption" class="small muted"
+                >Milliseconds; each bar is one window of the load</span
+              >
+            </div>
+            <div
+              id="windows-chart"
+              class="window-chart"
+              role="img"
+              aria-label="Waiting for the windows of the load"
+            ></div>
+            <div id="windows-axis" class="window-axis" aria-hidden="true"></div>
+            <div id="objectives-panel" class="checks" hidden>
+              <h4 id="objectives-title">The promises, judged</h4>
+              <ul
+                id="run-objectives"
+                class="check-list"
+                aria-labelledby="objectives-title"
+              ></ul>
+            </div>
+            <div id="prediction-panel" class="checks" hidden>
+              <h4>Your prediction</h4>
+              <p id="prediction-result" class="question-result"></p>
+            </div>
+            <div id="verdict-panel" class="verdict" hidden>
+              <h4 id="verdict-title"></h4>
+              <p id="verdict-explanation"></p>
+            </div>
+            <div id="checks-panel" class="checks" hidden>
+              <h4 id="checks-title">Journal checks</h4>
+              <p class="small muted">
+                Each check of the lesson reads one fact from the Tumult journal
+                of this run.
+              </p>
+              <ul
+                id="run-checks"
+                class="check-list"
+                aria-labelledby="checks-title"
+              ></ul>
+            </div>
+            <div id="kronika-panel" class="checks" hidden>
+              <h4 id="kronika-title">Krönika</h4>
+              <p id="kronika-status" class="small"></p>
+              <a
+                id="kronika-link"
+                class="button secondary"
+                target="_blank"
+                rel="noopener noreferrer"
+                hidden
+                >Open the run in Krönika</a
+              ><a
+                id="performance-link"
+                class="button quiet"
+                target="_blank"
+                rel="noopener noreferrer"
+                hidden
+                >Open the Performance page</a
+              >
+            </div>
+            <div class="evidence-actions">
+              <button id="run-stop" class="button danger" hidden>
+                Stop the run</button
+              ><button id="next-step" class="button primary" hidden></button
+              ><a id="export-run" class="button secondary" hidden
+                >Export evidence</a
+              ><a id="export-experiment" class="button quiet" hidden
+                >Experiment definition</a
+              ><a id="export-journal" class="button quiet" hidden
+                >Tumult journal</a
+              >
+            </div>
+            <details class="events">
+              <summary>What the lab did</summary>
+              <ol id="run-events"></ol>
+            </details>
+          </section>
+        </section>
+        <aside class="side-column">
+          <section class="panel history" aria-labelledby="history-title">
+            <div class="section-heading">
+              <h2 id="history-title">Your runs</h2>
+              <button id="refresh-history" class="button quiet small">
+                Refresh
+              </button>
+            </div>
+            <p class="small muted">The runs of this lab, newest first.</p>
+            <div id="history-list">
+              <p class="empty-state">
+                No run yet. Start with the first lesson.
+              </p>
+            </div>
+          </section>
+        </aside>
+      </div>
+      <footer>
+        Tumult Performance Lab <span aria-hidden="true">/</span> oha sends the
+        load, Tumult judges the run. Stop the stack with make demo-stop.
+      </footer>
+    </main>
+  </body>
+</html>

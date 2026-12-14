@@ -58,9 +58,10 @@ value here without updating every component that references it.
 - `signoz`: observability UI (traces+metrics+dashboards), on by default, not with `SIGNOZ=0` → 3301:8080
 - `tumult-collector`: OTel collector, `docker/tumult-collector/config.yaml`, then `tumultd.yaml` (traces and the host entity to tumultd), then `signoz-1.yaml` (SigNoz kept in the pipelines, the default) or `signoz-0.yaml` (`SIGNOZ=0`). By default the traces go to both SigNoz and tumultd → no OTLP host port; 18888:8888, its self-telemetry
 - `tumult-mcp`: Tumult MCP server, HTTP transport → 3100:3100. `tumult run` in it, and each run of its MCP tools, sends each journal to tumultd
-- `labs`: the labs shell, one app for every learn lab: the Tour at `/tour/`, an MCP client of `tumult-mcp`, and the chaos lab at `/chaos/`; one run at a time across the labs → 8088:8000
+- `labs`: the labs shell, one app for every learn lab: the Tour at `/tour/`, an MCP client of `tumult-mcp`, the chaos lab at `/chaos/` and the performance lab at `/perf/`; one run at a time across the labs → 8088:8000
 - `chaos-target`: the teaching API the chaos lab breaks, the one of the standalone chaos lab, with no host port
-- `chaos-setup`: one-shot, writes the control token that `labs` and `chaos-target` share, no network
+- `shop`: the shop the performance lab loads with oha (`perf-lab/targets/shop`), with no host port; the lessons switch its build and set its faults through its control API
+- `chaos-setup`: one-shot, writes the control token that `labs`, `chaos-target` and `shop` share, no network
 - `lab-setup`: one-shot once tumultd is healthy, makes the lab users of Krönika and writes the token of `lab-runner` to the volume `lab-daemon`, which only `labs` reads, no host port
 - `demo-traffic` — lightweight traffic generator hitting demo-app (so there is baseline load to disrupt) — no host port
 - `tumultd`: the daemon and web UI of Krönika → 14317:4317 (OTLP gRPC), 14318:4318 (OTLP HTTP, web UI and API)
@@ -83,10 +84,11 @@ value here without updating every component that references it.
 | forecastd (profile) | 2G | 4 |
 | labs | 768M | 2 |
 | chaos-target | 128M | 1 |
+| shop | 128M | 1 |
 | chaos-setup, lab-setup | 64M each | 0.25 each |
 
-By default the limits add up to about 11 GB of memory (10.3 GiB), SigNoz 4
-of them; `SIGNOZ=0` leaves about 6.3 GB. They are limits, not what the stack
+By default the limits add up to about 11 GB of memory (10.4 GiB), SigNoz 4
+of them; `SIGNOZ=0` leaves about 6.4 GB. They are limits, not what the stack
 uses; round 3.1.1 measures that.
 
 ## Auth / env

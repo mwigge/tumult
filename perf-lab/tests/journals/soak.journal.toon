@@ -1,0 +1,711 @@
+experiment_title: lab perf soak of build 1.3.0 at 4 users
+experiment_id: "b3e1b86c-63d0-480b-bffc-bad76383fe32"
+status: deviated
+started_at_ns: 1797192928988789837
+ended_at_ns: 1797192990394150115
+duration_ms: 61405
+steady_state_before:
+  title: The shop answers on build 1.3.0
+  met: true
+  probe_results[1]{name,activity_type,status,started_at_ns,duration_ms,output,trace_id,span_id}:
+    "shop-ready",probe,succeeded,1797192928988816637,253,"{\"ready\": true, \"build\": \"1.3.0\", \"status\": \"ok\"}","",""
+steady_state_after:
+  title: The shop answers on build 1.3.0
+  met: true
+  probe_results[1]{name,activity_type,status,started_at_ns,duration_ms,output,trace_id,span_id}:
+    "shop-ready",probe,succeeded,1797192990345068433,49,"{\"ready\": true, \"build\": \"1.3.0\", \"status\": \"ok\"}","",""
+method_results[1]{name,activity_type,status,started_at_ns,duration_ms,output,trace_id,span_id}:
+  "hold-for-the-load",probe,succeeded,1797192929244677410,61050,"{\"held_s\": 61.0}","",""
+rollback_results[0]:
+rollback_failures: 0
+estimate: null
+baseline_result: null
+during_result:
+  started_at_ns: 1797192929244623420
+  ended_at_ns: 1797192990295615529
+  fault_active_s: 61.050992109
+  sample_interval_s: 1
+  probes[1]{name,samples,mean,max,min,error_rate,breach_count}:
+    "shop-ready",59,50.71186440677966,57,48,0,0
+post_result:
+  started_at_ns: 1797192990295722020
+  ended_at_ns: 1797192990344969342
+  duration_s: 0.049247322
+  samples: 1
+  probes[1]{name,mean,p95,error_rate,returned_to_baseline,recovery_time_s}:
+    "shop-ready",49,49,0,true,0
+  recovery_time_s: 0
+  full_recovery: true
+  impact_observed: false
+load_result:
+  tool: oha
+  started_at_ns: 1797192929244512759
+  ended_at_ns: 1797192990345003543
+  duration_s: 61.100490784
+  vus: 4
+  throughput_rps: 178.33504644399576
+  latency_p50_ms: 22.391622580912863
+  latency_p95_ms: 22.56958945577141
+  latency_p99_ms: 22.880535752357602
+  error_rate: 0
+  total_requests: 10604
+  thresholds_met: true
+  samples[30]:
+    - ts_ns: 1797192929244612940
+      duration_s: 2.005947114
+      vus: 4
+      throughput_rps: 197.41298124771998
+      latency_p50_ms: 20.212193
+      latency_p95_ms: 20.339164
+      latency_p99_ms: 20.748366
+      error_rate: 0
+      requests: 396
+      counts:
+        sent: 396
+        ok: 396
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797192931271143699
+      duration_s: 2.002994212
+      vus: 4
+      throughput_rps: 197.70401613122584
+      latency_p50_ms: 20.185523
+      latency_p95_ms: 20.355183999999998
+      latency_p99_ms: 20.679595
+      error_rate: 0
+      requests: 396
+      counts:
+        sent: 396
+        ok: 396
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797192933297541437
+      duration_s: 1.962163254
+      vus: 4
+      throughput_rps: 197.74093679974703
+      latency_p50_ms: 20.186422999999998
+      latency_p95_ms: 20.316872999999998
+      latency_p99_ms: 20.565514999999998
+      error_rate: 0
+      requests: 388
+      counts:
+        sent: 388
+        ok: 388
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797192935283593520
+      duration_s: 2.006895918
+      vus: 4
+      throughput_rps: 197.31964993712245
+      latency_p50_ms: 20.203663
+      latency_p95_ms: 20.406744
+      latency_p99_ms: 20.744415
+      error_rate: 0
+      requests: 396
+      counts:
+        sent: 396
+        ok: 396
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797192937310019528
+      duration_s: 1.945402186
+      vus: 4
+      throughput_rps: 197.38849003226113
+      latency_p50_ms: 20.192913
+      latency_p95_ms: 20.340784
+      latency_p99_ms: 20.777886
+      error_rate: 0
+      requests: 384
+      counts:
+        sent: 384
+        ok: 384
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797192939276173309
+      duration_s: 2.010269912
+      vus: 4
+      throughput_rps: 189.02934264282018
+      latency_p50_ms: 21.199897
+      latency_p95_ms: 21.372068000000002
+      latency_p99_ms: 21.477358
+      error_rate: 0
+      requests: 380
+      counts:
+        sent: 380
+        ok: 380
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797192941302674779
+      duration_s: 1.955883609
+      vus: 4
+      throughput_rps: 188.15025511060458
+      latency_p50_ms: 21.205897
+      latency_p95_ms: 21.382618
+      latency_p99_ms: 21.678698999999998
+      error_rate: 0
+      requests: 368
+      counts:
+        sent: 368
+        ok: 368
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797192943268864450
+      duration_s: 2.01918895
+      vus: 4
+      throughput_rps: 188.19437378557365
+      latency_p50_ms: 21.198697
+      latency_p95_ms: 21.384877
+      latency_p99_ms: 21.74287
+      error_rate: 0
+      requests: 380
+      counts:
+        sent: 380
+        ok: 380
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797192945315335202
+      duration_s: 1.932325742
+      vus: 4
+      throughput_rps: 188.3740365758684
+      latency_p50_ms: 21.189797
+      latency_p95_ms: 21.318697
+      latency_p99_ms: 21.696519000000002
+      error_rate: 0
+      requests: 364
+      counts:
+        sent: 364
+        ok: 364
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797192947261478451
+      duration_s: 2.017701873
+      vus: 4
+      throughput_rps: 187.8374625466782
+      latency_p50_ms: 21.198797
+      latency_p95_ms: 21.396078
+      latency_p99_ms: 21.507159
+      error_rate: 0
+      requests: 379
+      counts:
+        sent: 379
+        ok: 379
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797192949308179784
+      duration_s: 1.957397936
+      vus: 4
+      throughput_rps: 183.91763543782545
+      latency_p50_ms: 22.146131
+      latency_p95_ms: 22.223482
+      latency_p99_ms: 22.383812
+      error_rate: 0
+      requests: 360
+      counts:
+        sent: 360
+        ok: 360
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797192951294446208
+      duration_s: 2.023283537
+      vus: 4
+      throughput_rps: 179.90558087558836
+      latency_p50_ms: 22.190651
+      latency_p95_ms: 22.339232
+      latency_p99_ms: 22.842963
+      error_rate: 0
+      requests: 364
+      counts:
+        sent: 364
+        ok: 364
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797192953341065601
+      duration_s: 1.912413691
+      vus: 4
+      throughput_rps: 179.87739871289176
+      latency_p50_ms: 22.182451999999998
+      latency_p95_ms: 22.311141
+      latency_p99_ms: 22.854184
+      error_rate: 0
+      requests: 344
+      counts:
+        sent: 344
+        ok: 344
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797192955267209789
+      duration_s: 2.023206516
+      vus: 4
+      throughput_rps: 179.91242966123383
+      latency_p50_ms: 22.188091
+      latency_p95_ms: 22.352442
+      latency_p99_ms: 22.812013999999998
+      error_rate: 0
+      requests: 364
+      counts:
+        sent: 364
+        ok: 364
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797192957313618241
+      duration_s: 1.936898902
+      vus: 4
+      throughput_rps: 179.66864436789277
+      latency_p50_ms: 22.209532
+      latency_p95_ms: 22.393832
+      latency_p99_ms: 22.503012
+      error_rate: 0
+      requests: 348
+      counts:
+        sent: 348
+        ok: 348
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797192959279935674
+      duration_s: 2.021785321
+      vus: 4
+      throughput_rps: 178.55506034708225
+      latency_p50_ms: 22.195441
+      latency_p95_ms: 22.301171
+      latency_p99_ms: 22.531032999999997
+      error_rate: 0
+      requests: 361
+      counts:
+        sent: 361
+        ok: 361
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797192961326408376
+      duration_s: 1.922763224
+      vus: 4
+      throughput_rps: 172.66816623906885
+      latency_p50_ms: 23.202045000000002
+      latency_p95_ms: 23.356856
+      latency_p99_ms: 23.430926
+      error_rate: 0
+      requests: 332
+      counts:
+        sent: 332
+        ok: 332
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797192963272710637
+      duration_s: 2.022326424
+      vus: 4
+      throughput_rps: 172.0790451383629
+      latency_p50_ms: 23.190325
+      latency_p95_ms: 23.364486
+      latency_p99_ms: 23.834208
+      error_rate: 0
+      requests: 348
+      counts:
+        sent: 348
+        ok: 348
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797192965319139030
+      duration_s: 1.9315993900000001
+      vus: 4
+      throughput_rps: 171.87828993878486
+      latency_p50_ms: 23.209015
+      latency_p95_ms: 23.385366
+      latency_p99_ms: 23.715618
+      error_rate: 0
+      requests: 332
+      counts:
+        sent: 332
+        ok: 332
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797192967265291580
+      duration_s: 2.023329448
+      vus: 4
+      throughput_rps: 171.99374048748584
+      latency_p50_ms: 23.203646000000003
+      latency_p95_ms: 23.401346
+      latency_p99_ms: 23.610667
+      error_rate: 0
+      requests: 348
+      counts:
+        sent: 348
+        ok: 348
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797192969311850444
+      duration_s: 1.95317773
+      vus: 4
+      throughput_rps: 172.0273556467388
+      latency_p50_ms: 23.206196
+      latency_p95_ms: 23.332676
+      latency_p99_ms: 23.886188
+      error_rate: 0
+      requests: 336
+      counts:
+        sent: 336
+        ok: 336
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797192971278176517
+      duration_s: 2.024926665
+      vus: 4
+      throughput_rps: 171.8580756602363
+      latency_p50_ms: 23.185166
+      latency_p95_ms: 23.988109
+      latency_p99_ms: 24.259510000000002
+      error_rate: 0
+      requests: 348
+      counts:
+        sent: 348
+        ok: 348
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797192973324700621
+      duration_s: 1.9420212129999999
+      vus: 4
+      throughput_rps: 164.7767788826929
+      latency_p50_ms: 24.21434
+      latency_p95_ms: 24.42023
+      latency_p99_ms: 24.830662999999998
+      error_rate: 0
+      requests: 320
+      counts:
+        sent: 320
+        ok: 320
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797192975291040175
+      duration_s: 2.013414758
+      vus: 4
+      throughput_rps: 164.89399349083342
+      latency_p50_ms: 24.201130000000003
+      latency_p95_ms: 24.34987
+      latency_p99_ms: 24.813812000000002
+      error_rate: 0
+      requests: 332
+      counts:
+        sent: 332
+        ok: 332
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797192977317677307
+      duration_s: 1.941604973
+      vus: 4
+      throughput_rps: 164.81210362042063
+      latency_p50_ms: 24.19768
+      latency_p95_ms: 24.367151
+      latency_p99_ms: 24.641102
+      error_rate: 0
+      requests: 320
+      counts:
+        sent: 320
+        ok: 320
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797192979283759130
+      duration_s: 2.013332338
+      vus: 4
+      throughput_rps: 164.9007437737783
+      latency_p50_ms: 24.20671
+      latency_p95_ms: 24.35598
+      latency_p99_ms: 24.719232
+      error_rate: 0
+      requests: 332
+      counts:
+        sent: 332
+        ok: 332
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797192981310055031
+      duration_s: 1.9411319900000001
+      vus: 4
+      throughput_rps: 164.85226231318768
+      latency_p50_ms: 24.21022
+      latency_p95_ms: 24.389681
+      latency_p99_ms: 24.551151
+      error_rate: 0
+      requests: 320
+      counts:
+        sent: 320
+        ok: 320
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797192983276096744
+      duration_s: 2.014122501
+      vus: 4
+      throughput_rps: 164.83605134998686
+      latency_p50_ms: 24.19579
+      latency_p95_ms: 24.327
+      latency_p99_ms: 24.784282
+      error_rate: 0
+      requests: 332
+      counts:
+        sent: 332
+        ok: 332
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797192985302451305
+      duration_s: 1.961009073
+      vus: 4
+      throughput_rps: 159.1017626056644
+      latency_p50_ms: 25.182533
+      latency_p95_ms: 25.261734
+      latency_p99_ms: 25.321773999999998
+      error_rate: 0
+      requests: 312
+      counts:
+        sent: 312
+        ok: 312
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797192987288605821
+      duration_s: 2.022592646
+      vus: 4
+      throughput_rps: 158.21277736416727
+      latency_p50_ms: 25.234604
+      latency_p95_ms: 25.436555
+      latency_p99_ms: 25.627585
+      error_rate: 0
+      requests: 320
+      counts:
+        sent: 320
+        ok: 320
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+  execution:
+    planned_windows: 30
+    completed_windows: 30
+    requests:
+      sent: 10604
+      ok: 10604
+      timed_out: 0
+      transport: 0
+      http_4xx: 0
+      http_5xx: 0
+      http_other: 0
+      unclassified: 0
+analysis: null
+regulatory: null
+kind: performance
+objectives:
+  verdicts[2]{nfr_id,kind,metric,operator,threshold,observed,state,margin,criticality}:
+    "p95-at-most-50ms",latency,load.latency_p95_ms,lte,50,22.56958945577141,met,27.43041054422859,blocking
+    "p95-drift-at-most-10pct",latency,load.p95_drift_pct,lte,10,19.70980463748204,breached,-9.70980463748204,blocking
+probe_samples[60]{probe,phase,ts_ns,duration_ms,ok}:
+  "shop-ready",during,1797192929244793720,54,true
+  "shop-ready",during,1797192930299128249,50,true
+  "shop-ready",during,1797192931349322990,52,true
+  "shop-ready",during,1797192932401655881,51,true
+  "shop-ready",during,1797192933452945327,54,true
+  "shop-ready",during,1797192934507420965,49,true
+  "shop-ready",during,1797192935557349326,53,true
+  "shop-ready",during,1797192936610512310,50,true
+  "shop-ready",during,1797192937660727352,52,true
+  "shop-ready",during,1797192938713476464,49,true
+  "shop-ready",during,1797192939762827412,53,true
+  "shop-ready",during,1797192940816727549,49,true
+  "shop-ready",during,1797192941866758980,51,true
+  "shop-ready",during,1797192942918055046,51,true
+  "shop-ready",during,1797192943969813165,49,true
+  "shop-ready",during,1797192945019799036,49,true
+  "shop-ready",during,1797192946069642916,52,true
+  "shop-ready",during,1797192947122303918,50,true
+  "shop-ready",during,1797192948172887582,53,true
+  "shop-ready",during,1797192949226649219,50,true
+  "shop-ready",during,1797192950276819450,49,true
+  "shop-ready",during,1797192951326860362,51,true
+  "shop-ready",during,1797192952378694601,50,true
+  "shop-ready",during,1797192953428828712,49,true
+  "shop-ready",during,1797192954478912944,54,true
+  "shop-ready",during,1797192955533072323,57,true
+  "shop-ready",during,1797192956590344184,50,true
+  "shop-ready",during,1797192957641446580,50,true
+  "shop-ready",during,1797192958692296105,49,true
+  "shop-ready",during,1797192959741575664,49,true
+  "shop-ready",during,1797192960790927792,50,true
+  "shop-ready",during,1797192961841915578,49,true
+  "shop-ready",during,1797192962891834010,50,true
+  "shop-ready",during,1797192963942890055,52,true
+  "shop-ready",during,1797192964995672009,49,true
+  "shop-ready",during,1797192966045655590,50,true
+  "shop-ready",during,1797192967096199524,50,true
+  "shop-ready",during,1797192968146688108,51,true
+  "shop-ready",during,1797192969198588277,49,true
+  "shop-ready",during,1797192970248237188,49,true
+  "shop-ready",during,1797192971297890848,48,true
+  "shop-ready",during,1797192972346363774,50,true
+  "shop-ready",during,1797192973396821128,54,true
+  "shop-ready",during,1797192974451384349,52,true
+  "shop-ready",during,1797192975503878041,48,true
+  "shop-ready",during,1797192976552533757,51,true
+  "shop-ready",during,1797192977604009276,50,true
+  "shop-ready",during,1797192978654472980,53,true
+  "shop-ready",during,1797192979707696095,48,true
+  "shop-ready",during,1797192980756446862,54,true
+  "shop-ready",during,1797192981810728312,50,true
+  "shop-ready",during,1797192982860847574,53,true
+  "shop-ready",during,1797192983914147280,50,true
+  "shop-ready",during,1797192984965267147,52,true
+  "shop-ready",during,1797192986017491368,49,true
+  "shop-ready",during,1797192987067189489,50,true
+  "shop-ready",during,1797192988118030395,50,true
+  "shop-ready",during,1797192989168483719,51,true
+  "shop-ready",during,1797192990220540660,51,true
+  "shop-ready",post,1797192990295739270,49,true
+target_version:
+  version: "1.3.0"
+  version_source: declared
+target:
+  system: shop
+  technology: http
+  environment: lab
+  version: "1.3.0"

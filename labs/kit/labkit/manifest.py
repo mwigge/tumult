@@ -163,6 +163,7 @@ FLAG = frozenset({"equals"})
 NUMBER = frozenset({"equals", "at_least", "at_most"})
 YES_NO = Fact(FLAG, _is_flag, "true or false")
 COUNT = Fact(NUMBER, _is_count, "a whole number, 0 or more")
+AMOUNT = Fact(NUMBER, _is_amount, "a number, 0 or more")
 # The facts follow the names of `facts()` in scripts/check-proof-journals.py.
 FACTS = {
     "status": Fact(
@@ -173,7 +174,11 @@ FACTS = {
     "rollbacks": COUNT,
     "rollback_failures": COUNT,
     "load_result": YES_NO,
-    "rpo_measured_s": Fact(NUMBER, _is_amount, "a number, 0 or more"),
+    **{
+        f"load.{name}": COUNT if name == "total_requests" else AMOUNT
+        for name in journal_reader.LOAD_FACTS
+    },
+    "rpo_measured_s": AMOUNT,
 }
 OBJECTIVE_FACT = Fact(
     TEXT,
@@ -317,8 +322,10 @@ class Check(BaseModel):
 
     fact: StrictStr = Field(
         description="A journal fact: status, hypothesis_before, hypothesis_after, "
-        "rollbacks, rollback_failures, load_result, rpo_measured_s or "
-        "objectives.<objective id>."
+        "rollbacks, rollback_failures, load_result, a number of the load "
+        "result (load.throughput_rps, load.latency_p50_ms, load.latency_p95_ms, "
+        "load.latency_p99_ms, load.error_rate, load.total_requests), "
+        "rpo_measured_s or objectives.<objective id>."
     )
     op: Literal["equals", "in", "at_least", "at_most"] = Field(
         description="How the fact is compared with the value."

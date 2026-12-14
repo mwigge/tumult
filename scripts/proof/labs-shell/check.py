@@ -194,7 +194,8 @@ def check_pages(stack, version):
     status, labs = stack.json("/api/labs")
     stack.line(
         status == 200
-        and [lab["path"] for lab in labs.get("labs", [])] == ["tour/", "chaos/"]
+        and [lab["path"] for lab in labs.get("labs", [])]
+        == ["tour/", "chaos/", "perf/"]
         and labs.get("running") is None,
         f"/api/labs lists the Tour and the chaos lab and no run ({labs})",
     )

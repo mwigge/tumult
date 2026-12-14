@@ -16,8 +16,14 @@
       "volumes": [],
       "reset": [],
       "check": [
-        { "lesson": "first-run", "experiment": "postgres" },
-        { "lesson": "guardrail", "experiment": "guard-halt" }
+        {
+          "lesson": "first-run",
+          "experiment": "postgres"
+        },
+        {
+          "lesson": "guardrail",
+          "experiment": "guard-halt"
+        }
       ]
     },
     {
@@ -25,7 +31,10 @@
       "path": "chaos",
       "kind": "kit",
       "environment": "lab",
-      "services": ["chaos-setup", "chaos-target"],
+      "services": [
+        "chaos-setup",
+        "chaos-target"
+      ],
       "volumes": [],
       "reset": [
         {
@@ -37,11 +46,39 @@
         }
       ],
       "check": [
-        { "lesson": "latency" },
-        { "lesson": "http-errors" },
-        { "lesson": "cache-outage" },
-        { "lesson": "db-timeout" }
+        {
+          "lesson": "latency"
+        },
+        {
+          "lesson": "http-errors"
+        },
+        {
+          "lesson": "cache-outage"
+        },
+        {
+          "lesson": "db-timeout"
+        }
       ]
+    },
+    {
+      "id": "perf",
+      "path": "perf",
+      "kind": "kit",
+      "environment": "lab",
+      "services": [
+        "shop"
+      ],
+      "volumes": [],
+      "reset": [
+        {
+          "service": "shop",
+          "base": "LAB_SHOP_URL",
+          "path": "/admin/reset",
+          "method": "POST",
+          "auth": "control"
+        }
+      ],
+      "check": []
     }
   ]
 }

@@ -18,3 +18,5 @@ target-win/
 
 # The standalone lab has its own build context.
 chaos-lab/
+# The performance lab and its shop: named and own build contexts.
+perf-lab/

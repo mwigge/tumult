@@ -173,7 +173,7 @@ class LabResetTests(unittest.TestCase):
         result, calls = run_reset("dr")
         self.assertEqual(result.returncode, 2)
         self.assertEqual(
-            result.stderr.strip(), "There is no lab 'dr'. The labs: tour, chaos."
+            result.stderr.strip(), "There is no lab 'dr'. The labs: tour, chaos, perf."
         )
         self.assertEqual(calls, "")
 
@@ -182,7 +182,7 @@ class LabResetTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertEqual(
             result.stderr.strip(),
-            "Name the lab to reset: make lab-reset LAB=<id>. The labs: tour, chaos.",
+            "Name the lab to reset: make lab-reset LAB=<id>. The labs: tour, chaos, perf.",
         )
         self.assertEqual(calls, "")
 

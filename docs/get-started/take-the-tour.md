@@ -1,7 +1,7 @@
 ---
 title: Take the tour
 parent: Get started
-nav_order: 4
+nav_order: 5
 summary: "Run your first experiment through the MCP server, step by step, and open it in Krönika"
 ---
 

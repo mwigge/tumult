@@ -40,6 +40,9 @@ MAX_BODY = 1024
 MIN_TOKEN = 16
 # A keep-alive connection that sends nothing for this long is closed.
 IDLE_TIMEOUT_S = 60
+# New connections the kernel holds for the server: more than the users of
+# any lesson (socketserver keeps 5).
+LISTEN_QUEUE = 128
 LOGGER = logging.getLogger(__name__)
 
 
@@ -91,6 +94,9 @@ class ShopServer(ThreadingHTTPServer):
     """One shop behind a threading HTTP server; a thread for each connection."""
 
     daemon_threads = True
+    # oha opens the connections of a window at once. The kernel holds this
+    # many until the server takes them; one more waits a second to connect.
+    request_queue_size = LISTEN_QUEUE
 
     def __init__(
         self, address: tuple[str, int], shop: Shop, token: str, bind: bool = True

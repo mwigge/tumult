@@ -1,7 +1,7 @@
 ---
 title: Open the learn labs
 parent: Get started
-nav_order: 5
+nav_order: 6
 summary: "Open the labs shell of the demo stack and run your first chaos lesson"
 ---
 
@@ -126,6 +126,8 @@ web UI of Tumult. The card of the lesson now reads **Done**.
 - Open the run in Krönika: [See your lab runs in Krönika](see-lab-runs-in-kronika.md).
 - Run the other three lessons, and read the **Learning guide** of the lab.
 - Set the lab back to its start: [Reset a lab](reset-a-lab.md).
+- Put a small shop under load: [The performance lab](performance-lab.md),
+  at <http://localhost:8088/perf/>.
 - Stop the stack and keep its data: `make demo-stop`.
 - Delete all the data of the stack and start again: `make demo-reset`.
 - The chaos lab also runs alone, without the demo stack, on

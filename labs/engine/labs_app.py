@@ -1,9 +1,10 @@
 """The one app of the learn labs in the demo stack.
 
 The home page at `/` starts a new learner on the Tour at `/tour/`, lists the
-labs, such as the chaos lab at `/chaos/`, and links to Krönika. The labs
-image serves `labs_app:app` on port 8000, which the stack publishes on
-127.0.0.1:8088. One experiment runs at a time across the labs.
+labs, such as the chaos lab at `/chaos/` and the performance lab at
+`/perf/`, and links to Krönika. The labs image serves `labs_app:app` on
+port 8000, which the stack publishes on 127.0.0.1:8088. One experiment runs
+at a time across the labs.
 
 The lab table (labs/labs.json, `LAB_TABLE` in the image) says which labs the
 shell hosts, in which order and at which path. `HOSTED` is what the image
@@ -19,6 +20,7 @@ from labkit.kronika import Kronika
 from labkit.reset import SoftReset
 from labkit.shell import Lab, create_shell
 from labkit.table import LabTable, load_table
+from perflab.app import create_app as perf_app
 from tour.app import create_app as tour_app
 
 TABLE = Path(
@@ -40,6 +42,13 @@ HOSTED = {
         summary="Predict what one fault of a small API does, turn it on, "
         "and see if you were right.",
         make_app=lambda slot: chaos_app(slot=slot),
+    ),
+    "perf": Lab(
+        path="perf",
+        title="Performance lab",
+        summary="Put a small shop under load with oha, and read p95, p99, "
+        "capacity and a fault in the numbers.",
+        make_app=lambda slot: perf_app(slot=slot),
     ),
 }
 

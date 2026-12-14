@@ -19,6 +19,8 @@ from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).parents[1]
 ENGINE = ROOT.parent / "labs" / "engine"
+# The shell of the stack also hosts the performance lab.
+PERF = ROOT.parent / "perf-lab"
 # The journal of the latency lesson for a learner who predicted deviated:
 # Tumult 3.0.10 judged it right, analysis.estimate_accuracy 1.
 JOURNAL = Path(__file__).with_name("journals") / "latency-estimate.journal.toon"
@@ -76,6 +78,9 @@ def open_lab(setup, binary, data, monkeypatch, target):
     The settings are the ones the compose file of that setup gives the lab.
     """
     monkeypatch.syspath_prepend(str(ENGINE))
+    monkeypatch.syspath_prepend(str(PERF))
+    monkeypatch.setenv("LAB_SHOP_URL", "http://127.0.0.1:1")
+    monkeypatch.setenv("LAB_PERF_DATA_DIR", str(data.parent / "perf"))
     monkeypatch.setenv("LAB_CONTROL_TOKEN", TOKEN)
     monkeypatch.delenv("LAB_CONTROL_TOKEN_FILE", raising=False)
     monkeypatch.setenv("LAB_TARGET_URL", target)

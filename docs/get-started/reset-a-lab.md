@@ -1,7 +1,7 @@
 ---
 title: Reset a lab
 parent: Get started
-nav_order: 7
+nav_order: 9
 summary: "Set a learn lab back to its start, from its page or from the command line"
 ---
 
@@ -90,5 +90,5 @@ the last lines of make demo-reset. -->
 
 ## Next
 
-- Run the lesson again: [Open the learn labs](open-the-learn-labs.md#4-run-the-first-lesson).
+- Run the lesson again: [Open the learn labs](open-the-learn-labs.md#4-predict-then-run-the-first-lesson).
 - See the runs of the labs: [See your lab runs in Krönika](see-lab-runs-in-kronika.md).

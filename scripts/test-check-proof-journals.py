@@ -94,6 +94,16 @@ EXPECT = {
     "objectives": {"health-survives": "met", "recovers": "breached"},
 }
 
+# The numbers of the load result of JOURNAL, as facts; None for each it lacks.
+LOAD_FACTS = {
+    "load.throughput_rps": None,
+    "load.latency_p50_ms": None,
+    "load.latency_p95_ms": None,
+    "load.latency_p99_ms": 139.1,
+    "load.error_rate": 0,
+    "load.total_requests": 26283,
+}
+
 GAMEDAY_JOURNAL = """gameday_id: "94f279c8"
 title: Q2
 experiment_journals[2]:
@@ -240,8 +250,17 @@ class FactsTests(unittest.TestCase):
                 **EXPECT,
                 "rollback_failures": 0,
                 "load_result": True,
+                **LOAD_FACTS,
                 "rpo_measured_s": None,
             },
+        )
+
+    def test_a_journal_with_no_load_result_has_no_load_numbers(self):
+        journal = checker.read_toon("status: completed\nload_result: null\n")
+        seen = checker.facts(journal)
+        self.assertFalse(seen["load_result"])
+        self.assertEqual(
+            {name: seen[name] for name in LOAD_FACTS}, dict.fromkeys(LOAD_FACTS)
         )
 
     def test_the_rpo_a_run_measured_is_a_fact(self):
@@ -826,6 +845,7 @@ class CommandLineTests(unittest.TestCase):
                 **EXPECT,
                 "rollback_failures": 0,
                 "load_result": True,
+                **LOAD_FACTS,
                 "rpo_measured_s": None,
             },
         )

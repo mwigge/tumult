@@ -50,12 +50,13 @@ environment are fixed in [`CONTRACT.md`](./CONTRACT.md).
 ```mermaid
 flowchart TD
     accTitle: The demo stack
-    accDescr: demo-traffic sends load to demo-app, which uses demo-postgres. demo-postgres streams to its standby, demo-postgres-standby. The tour of the labs shell calls tumult-mcp over MCP. tumult-mcp runs the experiments and reaches the targets through the Docker socket, the tumult-net proxy and SSH to demo-sshd, and sends the journal of each run, of the sweep and of the tour, to tumultd of Krönika. demo-app and the runs send telemetry to the collector, which forwards everything to SigNoz, and the traces and the host to tumultd. SIGNOZ=0 leaves SigNoz out. The labs shell runs the chaos lab against chaos-target, with no Docker socket, and sends the journal of each lab run to tumultd and its traces to the collector.
+    accDescr: demo-traffic sends load to demo-app, which uses demo-postgres. demo-postgres streams to its standby, demo-postgres-standby. The tour of the labs shell calls tumult-mcp over MCP. tumult-mcp runs the experiments and reaches the targets through the Docker socket, the tumult-net proxy and SSH to demo-sshd, and sends the journal of each run, of the sweep and of the tour, to tumultd of Krönika. demo-app and the runs send telemetry to the collector, which forwards everything to SigNoz, and the traces and the host to tumultd. SIGNOZ=0 leaves SigNoz out. The labs shell runs the chaos lab against chaos-target and the performance lab against shop, with no Docker socket, and sends the journal of each lab run to tumultd and its traces to the collector.
     traffic[demo-traffic] -->|HTTP| app[demo-app :8080]
     app -->|SQL| pg[(demo-postgres :5433)]
     pg -->|streams to| standby[(demo-postgres-standby)]
     labs[labs shell :8088] -->|tour, MCP over HTTP| mcp[tumult-mcp :3100]
     labs -->|chaos lab, HTTP| target[chaos-target]
+    labs -->|performance lab, oha| shop[shop]
     mcp -->|Docker socket, net proxy| app
     mcp -->|SSH| sshd[demo-sshd :2222]
     mcp -->|journals| kronika[tumultd of Krönika :14318]
@@ -249,7 +250,7 @@ Every port is on 127.0.0.1 only.
 | Port | Service |
 |---|---|
 | 8080 | demo-app |
-| 8088 | labs, the labs shell: the tour at `/tour/`, the chaos lab at `/chaos/` |
+| 8088 | labs, the labs shell: the tour at `/tour/`, the chaos lab at `/chaos/`, the performance lab at `/perf/` |
 | 5433 | demo-postgres |
 | 2222 | demo-sshd |
 | 3100 | tumult-mcp (HTTP) |

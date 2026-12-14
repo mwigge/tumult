@@ -51,10 +51,11 @@ def mounted(service: dict) -> set[str]:
     return names
 
 
-def test_the_table_of_the_stack_has_the_tour_and_the_chaos_lab(labs):
+def test_the_table_of_the_stack_has_the_tour_the_chaos_lab_and_the_perf_lab(labs):
     assert [(lab.id, lab.path, lab.kind, lab.environment) for lab in labs.labs] == [
         ("tour", "tour", "tour", "demo"),
         ("chaos", "chaos", "kit", "lab"),
+        ("perf", "perf", "kit", "lab"),
     ]
 
 

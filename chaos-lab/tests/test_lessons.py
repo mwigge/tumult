@@ -368,6 +368,12 @@ def test_the_journal_the_lab_writes_gives_every_fact():
         "rollbacks": 2,
         "rollback_failures": 0,
         "load_result": False,
+        "load.throughput_rps": None,
+        "load.latency_p50_ms": None,
+        "load.latency_p95_ms": None,
+        "load.latency_p99_ms": None,
+        "load.error_rate": None,
+        "load.total_requests": None,
         "rpo_measured_s": None,
     }
 

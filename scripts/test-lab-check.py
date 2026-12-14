@@ -28,6 +28,7 @@ READY = {
     "seed": "exited 0",
     "chaos-setup": "exited 0",
     "chaos-target": "healthy",
+    "shop": "healthy",
     "demo-postgres": "healthy",
     "demo-postgres-standby": "healthy",
     "demo-app": "healthy",
@@ -337,7 +338,9 @@ class LabCheckTests(unittest.TestCase):
         self.assertLess(min(dora), min(chaos))
         self.assertGreater(max(dora), max(chaos))
         resets = [path for method, path in seen if path.endswith("/api/reset")]
-        self.assertEqual(resets, ["/tour/api/reset", "/chaos/api/reset"])
+        self.assertEqual(
+            resets, ["/tour/api/reset", "/chaos/api/reset", "/perf/api/reset"]
+        )
 
     def test_a_lab_run_that_moves_the_dora_view_of_demo_firm_fails(self):
         result, _, _ = run_check(faults={"dora-moves"})
