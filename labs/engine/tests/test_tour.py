@@ -227,6 +227,14 @@ def test_the_shell_names_the_tour_while_it_runs(shell, mcp):
     try:
         assert client.get("/api/labs").json()["running"] == "tour"
         assert client.get("/tour/api/status").json()["running"] == "tour"
+        # A second start, from a reloaded page, names the lesson that runs.
+        # The tour has no Stop, so the answer does not offer one.
+        again = start(client, "domains", "net")
+        assert again.status_code == 409
+        assert again.json() == {
+            "detail": "The tour is running the lesson Run your first experiment. "
+            "Wait until it ends."
+        }
     finally:
         go_on.set()
         worker.join(10)

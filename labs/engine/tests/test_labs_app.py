@@ -248,8 +248,8 @@ def test_a_run_of_the_chaos_lab_holds_the_one_run_of_the_shell(
         )
         assert (busy.status_code, busy.json()["detail"]) == (
             409,
-            "The chaos lab is running an experiment. Wait until it ends, or stop "
-            "it there.",
+            "The chaos lab is running the lesson Slow responses. Wait until it "
+            "ends, or stop it there.",
         )
         stopped = client.post(f"/chaos/api/runs/{run.json()['id']}/stop", json={})
         assert stopped.json()["status"] == "stopped"

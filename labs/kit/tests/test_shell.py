@@ -214,7 +214,8 @@ def test_one_experiment_runs_at_a_time_across_the_shell(labs):
     busy = client.post("/dr/api/runs", json={"scenario_id": "steady", "armed": True})
     assert busy.status_code == 409
     assert busy.json() == {
-        "detail": "The chaos lab is running an experiment. Wait until it ends, or stop it there."
+        "detail": "The chaos lab is running the lesson Hanging run. "
+        "Wait until it ends, or stop it there."
     }
     stopped = client.post(f"/chaos/api/runs/{run.json()['id']}/stop", json={})
     assert stopped.json()["status"] == "stopped"

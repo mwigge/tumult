@@ -6,7 +6,7 @@ import pytest
 from conftest import DemoLab, make_app
 from fastapi.testclient import TestClient
 
-from labkit.runs import RunSlot
+from labkit.runs import MAX_RUNS, RunSlot
 
 
 @pytest.fixture
@@ -67,7 +67,36 @@ def test_unknown_lessons_and_a_busy_lab_answer_clearly(lab):
     client.post("/api/runs", json={"scenario_id": "hang", "armed": True})
     busy = client.post("/api/runs", json={"scenario_id": "steady", "armed": True})
     assert busy.status_code == 409
-    assert "another experiment is active" in busy.json()["detail"]
+    assert busy.json() == {
+        "detail": "The lab is running the lesson Hanging run. "
+        "Wait until it ends, or stop it there."
+    }
+
+
+def test_a_full_history_says_so_when_a_run_is_refused(lab):
+    client, engine = lab
+    engine._records = {str(index): {} for index in range(MAX_RUNS)}
+    full = client.post("/api/runs", json={"scenario_id": "steady", "armed": True})
+    assert full.status_code == 409
+    assert full.json() == {
+        "detail": "History limit reached (200 runs). "
+        "Export evidence before resetting lab storage."
+    }
+
+
+def test_a_run_the_lab_cannot_start_says_what_to_check(lab, monkeypatch):
+    client, engine = lab
+
+    async def broken(scenario_id, estimate=None):
+        raise RuntimeError("an inner reason the learner cannot act on")
+
+    monkeypatch.setattr(engine, "start", broken)
+    refused = client.post("/api/runs", json={"scenario_id": "steady", "armed": True})
+    assert refused.status_code == 409
+    assert refused.json() == {
+        "detail": "The lab could not start the run. Check that Tumult and the "
+        "target are ready at the top of the page, then try again."
+    }
 
 
 def test_a_run_of_another_lab_names_that_lab(tmp_path, fake_tumult):
@@ -88,7 +117,8 @@ def test_a_run_of_another_lab_names_that_lab(tmp_path, fake_tumult):
         busy = second.post("/api/runs", json={"scenario_id": "steady", "armed": True})
     assert busy.status_code == 409
     assert busy.json() == {
-        "detail": "The chaos lab is running an experiment. Wait until it ends, or stop it there."
+        "detail": "The chaos lab is running the lesson Hanging run. "
+        "Wait until it ends, or stop it there."
     }
 
 
