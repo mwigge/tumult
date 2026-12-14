@@ -291,7 +291,7 @@ def test_the_lab_verifies_nothing_and_the_reviewer_verifies_in_krönika(lab, kro
         f"/api/lessons/{DRILL}/answers",
         json={"answers": {"who-verifies": 1, "what-counts": 2}},
     )
-    assert (refused.status_code, refused.json()["detail"]) == (409, WAITS)
+    assert (refused.status_code, refused.json().get("detail")) == (409, WAITS)
     # Krönika refuses the one who entered it; reviewer signs it off there.
     with pytest.raises(PermissionError):
         kronika.sign_off(record_id, "learner")

@@ -213,8 +213,11 @@ def test_a_token_of_learner_that_the_daemon_knows_as_another_user_is_replaced(
     tmp_path, daemon
 ):
     provide(daemon, tmp_path)
-    runner = (tmp_path / "lab-runner.token").read_text()
-    (tmp_path / "learner.token").write_text(runner)
+    # Another operator of the environment lab: the same role and scopes.
+    daemon.add_user("lab-journey", "operator", ["lab"], "journey-password-1")
+    other = "kro_of_another_user_of_the_environment_lab"
+    daemon.tokens[other] = daemon.users["lab-journey"]["id"]
+    (tmp_path / "learner.token").write_text(other + "\n")
     said = provide(daemon, tmp_path)
     token = (tmp_path / "learner.token").read_text().strip()
     assert daemon.tokens[token] == daemon.users["learner"]["id"]
