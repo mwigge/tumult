@@ -57,6 +57,13 @@ session cookie of a lab has the path of the lab, so two labs never share
 a session. A path without its last slash, such as `/chaos`, moves to
 `/chaos/`.
 
+Two helpers of `kit/shell.js` keep the journey of a learner in one line.
+`inLabsShell()` says whether the page runs in the labs shell, so a lab
+that also runs alone shows its **All labs** link in the shell only.
+`withLabLink(url)` adds the address of the page to the link of a run in
+Krönika, as `?lab=`, and the page of the run in Krönika then shows **Back
+to the lab**. Krönika takes a loopback address only.
+
 ## The lab table and the reset of a lab
 
 `labs/labs.json` has one row for each lab of the demo stack. Make, the

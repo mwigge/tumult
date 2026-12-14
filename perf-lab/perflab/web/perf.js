@@ -13,6 +13,7 @@ import {
   notice,
   readable,
   renderLessons,
+  withLabLink,
 } from "./kit/shell.js";
 
 const state = {
@@ -315,7 +316,7 @@ function renderKronika(run) {
     ? "Krönika keeps this run in the environment lab, under Tumult Learning Lab. Sign in there to read its steps, its trace and the DORA rows it counts for. The Performance page compares the builds of the shop."
     : kronika.reason || "The lab could not ask Krönika for this run.";
   $("kronika-link").hidden = !saved;
-  if (saved) $("kronika-link").href = link;
+  if (saved) $("kronika-link").href = withLabLink(link);
   else $("kronika-link").removeAttribute("href");
   const showPerformance = /^https?:\/\//.test(performance || "");
   $("performance-link").hidden = !showPerformance;

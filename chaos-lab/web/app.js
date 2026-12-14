@@ -3,11 +3,13 @@ import {
   api,
   createTutor,
   formatTime,
+  inLabsShell,
   isActive,
   node,
   notice,
   readable,
   renderLessons,
+  withLabLink,
 } from "./kit/shell.js";
 import { setUpReset } from "./kit/reset.js";
 
@@ -21,6 +23,8 @@ const state = {
   status: null,
   starting: false,
   polling: false,
+  // Whether the page runs in the labs shell, with all labs to go back to.
+  inShell: false,
 };
 const phases = [
   ["baseline", "Baseline"],
@@ -28,6 +32,9 @@ const phases = [
   ["recovery", "Recovery"],
 ];
 const tutor = createTutor({ currentRun: () => state.run });
+// What to do when Tumult or the sandbox is not ready.
+const NOT_READY =
+  "Reload this page in a minute. If it stays, start the lab again.";
 
 // The outcome the learner predicts, as Tumult names it, or undefined.
 function prediction() {
@@ -67,10 +74,10 @@ function renderStatus(status) {
   const engine = status.engine || {};
   $("engine-status").textContent = engine.available
     ? `✓ Tumult ${(engine.version || "engine").replace(/^tumult\s+/i, "")} ready`
-    : "⚠ Tumult engine unavailable";
+    : `⚠ Tumult is not ready. ${NOT_READY}`;
   $("target-status").textContent = status.target?.healthy
     ? "✓ Sandbox responding"
-    : "⚠ Sandbox is not healthy";
+    : `⚠ The sandbox is not ready. ${NOT_READY}`;
   tutor.renderProvider(status.provider);
   updateRunControls();
 }
@@ -198,10 +205,10 @@ function renderKronika(run) {
     ? "Saved in Krönika"
     : "Not saved in Krönika";
   $("kronika-status").textContent = saved
-    ? "Krönika keeps this run in the environment lab, under Tumult Learning Lab. Sign in there to read its journal, its traces and the DORA rows it counts for."
+    ? "Krönika keeps this run in the environment lab, under Tumult Learning Lab. Sign in there as admin, or as learner, to read its journal, its traces and the DORA rows it counts for."
     : kronika.reason || "The lab could not ask Krönika for this run.";
   $("kronika-link").hidden = !saved;
-  if (saved) $("kronika-link").href = link;
+  if (saved) $("kronika-link").href = withLabLink(link);
   else $("kronika-link").removeAttribute("href");
 }
 
@@ -258,6 +265,38 @@ function renderMetrics(run) {
   );
 }
 
+// The one next step after a run: the next lesson once the run passed its
+// checks, else this lesson again. After the last lesson: all labs in the
+// labs shell, or the learning guide of a lab alone.
+function renderNextStep(run) {
+  const button = $("next-step");
+  button.hidden = isActive(run);
+  if (button.hidden) return;
+  const index = state.scenarios.findIndex(
+    (item) => item.id === run.scenario_id,
+  );
+  const checks = Array.isArray(run.checks) ? run.checks : [];
+  const passed =
+    run.status === "completed" && checks.every((check) => check.passed);
+  const next = passed ? state.scenarios[index + 1] : state.scenarios[index];
+  if (next) {
+    button.textContent = passed
+      ? `Next lesson: ${next.title}`
+      : `Run "${next.title}" again`;
+    button.onclick = () => {
+      selectScenario(next);
+      $("scenario-detail").scrollIntoView({ block: "nearest" });
+    };
+    return;
+  }
+  button.textContent = state.inShell
+    ? "Back to all labs"
+    : "Read the learning guide";
+  button.onclick = () => {
+    window.location.href = state.inShell ? "../" : "guide.html";
+  };
+}
+
 function renderRun(run) {
   state.run = run;
   const active = isActive(run);
@@ -284,6 +323,7 @@ function renderRun(run) {
   renderPrediction(run);
   renderChecks(run);
   renderKronika(run);
+  renderNextStep(run);
   $("run-stop").hidden = !active;
   $("run-stop").disabled = false;
   $("run-stop").textContent = "Stop experiment";
@@ -421,11 +461,14 @@ $("refresh-history").addEventListener("click", () =>
 
 async function initialize() {
   try {
-    const [status, scenarios, lessons] = await Promise.all([
+    const [status, scenarios, lessons, inShell] = await Promise.all([
       api("/status"),
       api("/scenarios"),
       api("/lessons"),
+      inLabsShell(),
     ]);
+    state.inShell = inShell;
+    $("all-labs").hidden = !inShell;
     renderStatus(status);
     state.scenarios = scenarios;
     state.lessons = lessons.lessons;
