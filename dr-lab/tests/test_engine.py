@@ -181,7 +181,7 @@ def test_a_stopped_run_restores_the_database_it_lost(
     run = asyncio.run(stop_it())
     assert run["status"] == "stopped"
     log = (pg_tools / "tools.log").read_text().splitlines()
-    assert log[-1] == f"restore lab-pg-primary orders {backup.resolve()}"
+    assert log[-1:] == [f"restore lab-pg-primary orders {backup.resolve()}"]
     messages = [event["message"] for event in run["events"]]
     assert (
         "After the run: the orders database was lost, so the lab restored the last backup."

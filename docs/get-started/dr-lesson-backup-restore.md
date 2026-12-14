@@ -89,8 +89,8 @@ Under **Saved in Krönika**, select **Open the run in Krönika**. The run is
 in the environment `lab`, under Tumult Learning Lab. **Open the DR page**
 opens the page of Krönika with every DR test of the orders app.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-kronika.png, the
-run on the DR page of Krönika. -->
+<!-- Screenshot to come: docs/images/3.0/screenshots/dr-saved.png, the
+panel Saved in Krönika with its two links. -->
 
 ## Next
 
