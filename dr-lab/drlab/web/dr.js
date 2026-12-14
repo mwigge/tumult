@@ -249,6 +249,49 @@ function renderObjectives(run) {
   );
 }
 
+const readWords = {
+  down: "The first read that failed: the RTO clock starts",
+  up: "The first read that passed again: the RTO clock stops",
+};
+
+// Each step of the run and the two reads of the RTO clock, in seconds from
+// the first step, as the journal timed them.
+function renderTimeline(run) {
+  const rows = Array.isArray(run.timeline) ? run.timeline : [];
+  $("timeline-panel").hidden = !rows.length;
+  $("run-timeline").replaceChildren(
+    ...rows.map((row) => {
+      const kind = { down: "fail", up: "pass" }[row.read] || "";
+      const item = node("li", undefined, kind);
+      item.append(
+        node("span", `+${seconds(row.at_s)}`, "tag"),
+        node(
+          "span",
+          row.read
+            ? readWords[row.read]
+            : `${stepWords(row.step || "")}, ${seconds(row.took_s)}`,
+        ),
+      );
+      return item;
+    }),
+  );
+}
+
+// The targets the run missed, in plain words, and what an auditor reads.
+function renderMisses(run) {
+  const misses = Array.isArray(run.misses) ? run.misses : [];
+  $("misses-panel").hidden = !misses.length;
+  $("run-misses").replaceChildren(
+    ...misses.map((text) => {
+      const item = node("li", undefined, "fail");
+      item.append(node("span", "missed", "tag"), node("span", text));
+      return item;
+    }),
+  );
+  $("auditor-panel").hidden = isActive(run) || !run.auditor;
+  $("auditor-reading").textContent = run.auditor || "";
+}
+
 function renderPredictionResult(run) {
   const prediction = run.prediction;
   const judged = prediction && typeof prediction.right === "boolean";
@@ -357,7 +400,9 @@ function renderRun(run) {
     : `Run ${readable(run.status)}${run.finished_at ? ` · ${formatTime(run.finished_at, true)}` : ""}. Tumult status: ${run.native_status || "none"}.`;
   renderPhases(run);
   renderRecovery(run.recovery);
+  renderTimeline(run);
   renderObjectives(run);
+  renderMisses(run);
   renderPredictionResult(run);
   $("verdict-panel").hidden = active || !run.explanation;
   $("verdict-title").textContent =

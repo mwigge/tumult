@@ -153,6 +153,14 @@
         {
           "lesson": "backup-restore",
           "choice": 1
+        },
+        {
+          "lesson": "rto-rpo",
+          "choice": 1
+        },
+        {
+          "lesson": "missed-target",
+          "choice": 1
         }
       ]
     }

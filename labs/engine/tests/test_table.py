@@ -84,7 +84,7 @@ def test_reset_on_the_dr_page_makes_the_pair_a_primary_and_a_standby_again(labs)
     assert [call.timeout_s for call in labs.lab("dr").reset] == [30, 60, 60]
 
 
-def test_lab_check_runs_the_dr_lesson_with_the_right_prediction(labs):
+def test_lab_check_runs_each_dr_lesson_in_order_with_the_right_prediction(labs):
     lessons = json.loads((DR / "lessons.json").read_text())["lessons"]
     right = [
         (lesson["id"], lesson["predict"]["choices"].index(lesson["predict"]["answer"]))
@@ -92,7 +92,7 @@ def test_lab_check_runs_the_dr_lesson_with_the_right_prediction(labs):
     ]
     dr = labs.lab("dr")
     assert [(lesson.lesson, lesson.choice) for lesson in dr.check] == right
-    assert right == [("backup-restore", 1)]
+    assert right == [("backup-restore", 1), ("rto-rpo", 1), ("missed-target", 1)]
     for lesson in lessons:
         text = (DR / lesson["experiment"]).read_text()
         assert "  environment: lab\n" in text, lesson["id"]

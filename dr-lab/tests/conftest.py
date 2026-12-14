@@ -8,9 +8,14 @@ does: 200 while it takes orders, 503 while it does not.
 
 The fake Tumult is a real program. For a run it writes down its arguments
 and its environment, then writes a journal: the file `journal.toon` next to
-it when a test put one there, else the recorded journal of the lesson the
-experiment names (tests/journals), unless the file `act` next to it says
-otherwise: `hang` (sleep until stopped) or `no-journal` (exit 2).
+it when a test put one there, else the journal of the lesson the experiment
+names (`lesson_journal`), unless the file `act` next to it says otherwise:
+`hang` (sleep until stopped) or `no-journal` (exit 2).
+
+The journal of lesson 1 is a real restore run (tests/journals). Lessons 2
+and 3 run the same restore with a wait before it, and lesson 3 with an
+older backup too, so their journals are that journal with the times and
+the numbers those changes give.
 
 The stand-in psql answers as the file `psql-answer` next to it says: `t`
 (the table orders is there), `fail` (the database is lost) or `slow` (it
@@ -21,6 +26,7 @@ of psql (the fixture `pg_tools`).
 
 import json
 import os
+import re
 import sys
 import threading
 from collections.abc import Iterator
@@ -32,6 +38,86 @@ import pytest
 TOKEN = "private-dr-lab-control-token-0123456789"
 PASSWORD = "superuser-password-of-the-dr-tests"
 JOURNALS = Path(__file__).resolve().parent / "journals"
+RESTORE = JOURNALS / "backup-restore.journal.toon"
+# When the restore and the loss of the database started in that run.
+RESTORE_STARTED_NS = 1795557020193644139
+LOSS_STARTED_NS = 1795557018008290572
+# A time of the journal, in nanoseconds since 1970.
+NANOS = re.compile(r"\b1\d{18}\b")
+
+
+def changed(text: str, *swaps: tuple[str, str]) -> str:
+    """The text with each `old` that occurs once in it made `new`."""
+    for old, new in swaps:
+        assert text.count(old) == 1, old
+        text = text.replace(old, new)
+    return text
+
+
+def shifted(text: str, from_ns: int, by_s: float) -> str:
+    """The journal with each time at `from_ns` or later made `by_s` later."""
+    by_ns = round(by_s * 1_000_000_000)
+
+    def later(found: re.Match[str]) -> str:
+        at = int(found[0])
+        return str(at + by_ns) if at >= from_ns else found[0]
+
+    return NANOS.sub(later, text)
+
+
+def waited_journal(text: str) -> str:
+    """The restore with the wait of lesson 2: it starts 4 s later, 6 s
+    after the orders app lost the database, not 2 s. The RTO target is
+    20 s, so the RTO, 4 s longer, is met."""
+    return changed(
+        shifted(text, RESTORE_STARTED_NS, 4),
+        ("duration_ms: 11520", "duration_ms: 15520"),
+        ("  fault_active_s: 11.293660268", "  fault_active_s: 15.293660268"),
+        ("  mttr_s: 3.758477512", "  mttr_s: 7.758477512"),
+        ("  rto_target_s: 30", "  rto_target_s: 20"),
+        ("  rto_measured_s: 3.758477512", "  rto_measured_s: 7.758477512"),
+        (
+            "      threshold: 30\n      observed: 3.758477512\n"
+            "      state: met\n      margin: 26.241522488",
+            "      threshold: 20\n      observed: 7.758477512\n"
+            "      state: met\n      margin: 12.241522488",
+        ),
+    )
+
+
+def older_backup_journal(text: str) -> str:
+    """The restore of lesson 2 with the older backup of lesson 3: the
+    orders go on for 15 s after the backup, not 4.4 s, so the loss comes
+    10.6 s later and the restore loses 10.6 s more. The RPO, 17.0 s, is
+    over its target of 10 s: a blocking objective is breached, so the run
+    is deviated."""
+    return changed(
+        shifted(waited_journal(text), LOSS_STARTED_NS, 10.6),
+        ("status: completed", "status: deviated"),
+        ("duration_ms: 15520", "duration_ms: 26120"),
+        ("    duration_ms: 4371", "    duration_ms: 14971"),
+        ("  fault_active_s: 15.293660268", "  fault_active_s: 25.893660268"),
+        (',"6.427896",', ',"17.027896",'),
+        ("  rpo_measured_s: 6.427896", "  rpo_measured_s: 17.027896"),
+        (
+            "      observed: 6.427896\n      state: met\n"
+            "      margin: 3.5721040000000004",
+            "      observed: 17.027896\n      state: breached\n"
+            "      margin: -7.027896",
+        ),
+        ("    reading: 6.427896", "    reading: 17.027896"),
+    )
+
+
+def lesson_journal(lesson_id: str) -> str:
+    """The journal the fake Tumult writes for a run of the lesson."""
+    text = RESTORE.read_text()
+    if lesson_id == "rto-rpo":
+        return waited_journal(text)
+    if lesson_id == "missed-target":
+        return older_backup_journal(text)
+    return text
+
 
 FAKE_TUMULT = """#!{python}
 import json, os, pathlib, shutil, sys, time
@@ -199,9 +285,13 @@ def orders_app() -> Iterator[StubOrders]:
 
 @pytest.fixture
 def fake_tumult(tmp_path: Path) -> Path:
+    journals = tmp_path / "journals"
+    journals.mkdir()
+    for lesson_id in ("backup-restore", "rto-rpo", "missed-target"):
+        (journals / f"{lesson_id}.journal.toon").write_text(lesson_journal(lesson_id))
     binary = tmp_path / "bin" / "tumult"
     binary.parent.mkdir()
-    binary.write_text(FAKE_TUMULT.format(python=sys.executable, journals=str(JOURNALS)))
+    binary.write_text(FAKE_TUMULT.format(python=sys.executable, journals=str(journals)))
     binary.chmod(0o700)
     return binary
 

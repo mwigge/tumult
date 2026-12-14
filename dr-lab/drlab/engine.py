@@ -48,6 +48,7 @@ from labkit.manifest import (
     Manifest,
     Problem,
     Question,
+    Sentence,
     load_manifest,
 )
 from labkit.progress import LessonBook
@@ -130,6 +131,11 @@ class DrLesson(Lesson):
         description="What the learner predicts before the run ends, with the "
         "right choice and why."
     )
+    auditor: Sentence | None = Field(
+        None,
+        description="What an auditor reads from a run of the lesson. The "
+        "learner sees it once the journal of the run is read.",
+    )
 
     @model_validator(mode="after")
     def _a_lesson_of_the_lab(self) -> Self:
@@ -182,6 +188,75 @@ def objective_states(journal: dict[str, Any]) -> list[dict[str, Any]]:
         }
         for row in verdicts
     ]
+
+
+def _seconds_from(start_ns: int, at_ns: int) -> float:
+    return round((at_ns - start_ns) / 1e9, 1)
+
+
+def timeline(journal: dict[str, Any]) -> list[dict[str, Any]]:
+    """How the run measured its RTO, in seconds from its first step.
+
+    Each step of the method has its `step` name and the seconds it `took`.
+    The reads that start and stop the RTO clock have `read`: `down`, the
+    first read of a probe that failed, and `up`, the first read that passed
+    after it. A run that saw no outage, or did not recover, has only the
+    reads it had. Empty when the journal ran no step.
+    """
+    steps = [
+        step
+        for step in journal.get("method_results") or []
+        if isinstance(step, dict) and isinstance(step.get("started_at_ns"), int)
+    ]
+    if not steps:
+        return []
+    start = min(step["started_at_ns"] for step in steps)
+    timed = [
+        (
+            step["started_at_ns"],
+            {
+                "at_s": _seconds_from(start, step["started_at_ns"]),
+                "step": step.get("name"),
+                "took_s": round((step.get("duration_ms") or 0) / 1000, 1),
+            },
+        )
+        for step in steps
+    ]
+    post = journal.get("post_result") or {}
+    for read, field in (("down", "outage_started_at_ns"), ("up", "recovered_at_ns")):
+        at = post.get(field)
+        if isinstance(at, int):
+            timed.append((at, {"at_s": _seconds_from(start, at), "read": read}))
+    return [row for _, row in sorted(timed, key=lambda item: item[0])]
+
+
+def _is_number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _missed(objective: dict[str, Any]) -> str:
+    """One target the run missed, in plain words."""
+    seen, target = objective.get("observed"), objective.get("threshold")
+    if not (_is_number(seen) and _is_number(target)):
+        name = {"rto": "RTO", "rpo": "RPO"}.get(str(objective.get("id")))
+        return f"{name or objective.get('id')}: the target is breached."
+    if objective.get("id") == "rpo":
+        return (
+            f"RPO: the run lost {seen:.1f} s of orders, and the target is {target:g} s."
+        )
+    if objective.get("id") != "rto":
+        return f"{objective.get('id')}: Tumult measured {seen:g}, and the target is {target:g}."
+    if objective.get("recovered") is False:
+        return (
+            "RTO: the orders app did not take orders again while Tumult watched. "
+            f"It was down for at least {seen:.1f} s, and the target is {target:g} s."
+        )
+    return f"RTO: the orders app took no orders for {seen:.1f} s, and the target is {target:g} s."
+
+
+def missed_targets(objectives: list[dict[str, Any]]) -> list[str]:
+    """Each target the run missed, in plain words, from `objective_states`."""
+    return [_missed(row) for row in objectives if row.get("state") == "breached"]
 
 
 def pair_password(environ: Mapping[str, str]) -> str:
@@ -423,6 +498,9 @@ class DrLab(RunLifecycle):
                 "rpo_target_s": plan["rpo_target_s"],
                 "recovery": None,
                 "objectives": None,
+                "timeline": None,
+                "misses": None,
+                "auditor": None,
                 "checks": None,
                 "prediction": prediction,
             },
@@ -491,6 +569,9 @@ class DrLab(RunLifecycle):
         record["native_status"] = facts["status"]
         record["recovery"] = recovery_numbers(journal)
         record["objectives"] = objective_states(journal)
+        record["timeline"] = timeline(journal)
+        record["misses"] = missed_targets(record["objectives"])
+        record["auditor"] = lesson.auditor
         record["checks"] = check_results(lesson, facts)
         failed = [check for check in record["checks"] if not check["passed"]]
         if failed:
@@ -500,6 +581,14 @@ class DrLab(RunLifecycle):
                 + ". Read the RTO and the RPO, then run the lesson again."
             )
             return False
+        if record["misses"]:
+            record["explanation"] = (
+                "Every check of the lesson passed. The run missed a target, as "
+                f"this lesson expects, so Tumult marked it {facts['status']}. "
+                "Read what it missed and what an auditor reads, then open the "
+                "run in Krönika."
+            )
+            return True
         record["explanation"] = (
             "Every check of the lesson passed. Read the RTO and the RPO, then "
             "open the run in Krönika."

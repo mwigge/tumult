@@ -56,7 +56,36 @@ def test_the_lab_lists_its_lessons_with_the_first_one_open(client):
     assert lessons["lab"] == "dr"
     assert [(item["id"], item["state"]) for item in lessons["lessons"]] == [
         ("backup-restore", "new"),
+        ("rto-rpo", "locked"),
+        ("missed-target", "locked"),
     ]
+    assert lessons["lessons"][2]["locked"] == (
+        'Finish the lesson "RTO and RPO in depth" first.'
+    )
+
+
+def test_a_learner_runs_the_three_lessons_in_order_and_reads_the_miss(client):
+    refused = client.post("/api/lessons/missed-target/runs", json={"choice": 1})
+    assert (refused.status_code, refused.json()["detail"]) == (
+        409,
+        'Finish the lesson "RTO and RPO in depth" first.',
+    )
+    for lesson_id in ("backup-restore", "rto-rpo", "missed-target"):
+        started = client.post(f"/api/lessons/{lesson_id}/runs", json={"choice": 1})
+        assert started.status_code == 202, started.json()
+        run = wait_for(client, started.json()["id"])
+        assert run["status"] == "completed", run["explanation"]
+    assert run["native_status"] == "deviated"
+    assert run["misses"] == [
+        "RPO: the run lost 17.0 s of orders, and the target is 10 s."
+    ]
+    assert run["auditor"].startswith("An auditor reads")
+    assert [row.get("read") for row in run["timeline"] if "read" in row] == [
+        "down",
+        "up",
+    ]
+    states = [item["state"] for item in client.get("/api/lessons").json()["lessons"]]
+    assert states == ["done", "done", "done"]
 
 
 def test_the_status_reads_tumult_and_the_pair(client, pair):
@@ -71,13 +100,18 @@ def test_the_status_reads_tumult_and_the_pair(client, pair):
 
 
 def test_each_lesson_shows_its_targets_steps_and_question_never_its_answer(client):
-    [scenario] = client.get("/api/scenarios").json()
-    assert scenario["id"] == "backup-restore"
-    assert (scenario["rto_target_s"], scenario["rpo_target_s"]) == (30, 10)
+    scenarios = client.get("/api/scenarios").json()
+    assert [
+        (item["id"], item["rto_target_s"], item["rpo_target_s"]) for item in scenarios
+    ] == [("backup-restore", 30, 10), ("rto-rpo", 20, 10), ("missed-target", 20, 10)]
+    scenario = scenarios[0]
     assert scenario["steps"][1] == "back-up-the-database"
-    assert len(scenario["predict"]["choices"]) == 3
-    assert "answer" not in scenario["predict"]
-    assert "explain" not in scenario["predict"]
+    assert "notice-the-loss" in scenarios[1]["steps"]
+    for item in scenarios:
+        assert len(item["predict"]["choices"]) == 3
+        assert "answer" not in item["predict"]
+        assert "explain" not in item["predict"]
+        assert "auditor" not in item
     # Alone, the lab has no Krönika to link to.
     assert scenario["dr_url"] is None
 
@@ -158,6 +192,21 @@ def test_the_page_names_its_assets_relative_to_itself():
         assert absolute not in page + script
 
 
+def test_the_page_has_the_parts_that_explain_a_run():
+    page = (WEB_DIR / "index.html").read_text()
+    script = (WEB_DIR / "dr.js").read_text()
+    for part in (
+        "timeline-panel",
+        "run-timeline",
+        "misses-panel",
+        "run-misses",
+        "auditor-panel",
+        "auditor-reading",
+    ):
+        assert f'id="{part}"' in page
+        assert f'"{part}"' in script
+
+
 def test_the_page_has_the_reset_part_of_the_kit():
     page = (WEB_DIR / "index.html").read_text()
     for part in (
@@ -179,10 +228,10 @@ def test_in_the_stack_the_lesson_links_to_the_dr_page_of_krönika(
     monkeypatch.setenv("LAB_DAEMON_TOKEN_FILE", str(token))
     monkeypatch.setenv("LAB_KRONIKA_URL", "http://localhost:14318/")
     with TestClient(create_app(), base_url="http://localhost:8088") as stack:
-        [scenario] = stack.get("/api/scenarios").json()
-    assert scenario["dr_url"] == (
+        scenarios = stack.get("/api/scenarios").json()
+    assert {scenario["dr_url"] for scenario in scenarios} == {
         "http://localhost:14318/dr?target=dr-orders&environment=lab"
-    )
+    }
 
 
 def test_the_lab_page_is_where_the_shell_serves_it():

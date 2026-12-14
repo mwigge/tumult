@@ -141,12 +141,33 @@
               class="metrics-grid"
               aria-label="The RTO and the RPO of the run"
             ></div>
+            <div id="timeline-panel" class="checks" hidden>
+              <h4 id="timeline-title">How Tumult measured it</h4>
+              <p class="small muted">
+                The RTO runs from the first read that failed to the first read
+                that passed again. The RPO is the newest marker the run wrote,
+                minus the newest marker the restored database holds.
+              </p>
+              <ol
+                id="run-timeline"
+                class="check-list"
+                aria-labelledby="timeline-title"
+              ></ol>
+            </div>
             <div id="objectives-panel" class="checks" hidden>
               <h4 id="objectives-title">The promises, judged</h4>
               <ul
                 id="run-objectives"
                 class="check-list"
                 aria-labelledby="objectives-title"
+              ></ul>
+            </div>
+            <div id="misses-panel" class="checks" hidden>
+              <h4 id="misses-title">The target the run missed</h4>
+              <ul
+                id="run-misses"
+                class="check-list"
+                aria-labelledby="misses-title"
               ></ul>
             </div>
             <div id="prediction-panel" class="checks" hidden>
@@ -156,6 +177,10 @@
             <div id="verdict-panel" class="verdict" hidden>
               <h4 id="verdict-title"></h4>
               <p id="verdict-explanation"></p>
+            </div>
+            <div id="auditor-panel" class="verdict" hidden>
+              <h4>What an auditor reads</h4>
+              <p id="auditor-reading"></p>
             </div>
             <div id="checks-panel" class="checks" hidden>
               <h4 id="checks-title">Journal checks</h4>

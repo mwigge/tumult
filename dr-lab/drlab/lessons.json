@@ -34,6 +34,75 @@
         "answer": "The orders written after the backup",
         "explain": "A backup is a copy of one moment. The orders written after it are nowhere else, so the restore loses them. That loss is the RPO: about 4 seconds here, and the time the backup took."
       }
+    },
+    {
+      "id": "rto-rpo",
+      "order": 2,
+      "title": "RTO and RPO in depth",
+      "description": "The same restore, with targets this lesson sets: an RTO of 20 s and an RPO of 10 s. The lesson waits 6 seconds before the restore, as a team that must first notice the loss.",
+      "teaches": "The RTO is the time the orders app takes no orders: from the first read that fails to the first read that passes again. The time to notice the loss counts, not only the restore. The RPO is the orders written after the backup.",
+      "requires": ["backup-restore"],
+      "experiment": "experiments/rto-rpo.toon",
+      "phases": [
+        { "id": "prepare", "title": "Check the pair" },
+        { "id": "run", "title": "Back up, lose, wait, restore" },
+        { "id": "judge", "title": "Read the journal" }
+      ],
+      "checks": [
+        { "fact": "status", "op": "equals", "value": "completed" },
+        { "fact": "hypothesis_after", "op": "equals", "value": true },
+        { "fact": "objectives.rto", "op": "equals", "value": "met" },
+        { "fact": "rto_measured_s", "op": "at_least", "value": 5 },
+        { "fact": "objectives.rpo", "op": "equals", "value": "met" },
+        { "fact": "rpo_measured_s", "op": "at_least", "value": 3 }
+      ],
+      "timeout_s": 300,
+      "predict": {
+        "id": "what-the-rto-measures",
+        "prompt": "The database is lost. The lesson waits 6 seconds, as a team that must first notice the loss, and then restores the backup. What does the RTO measure?",
+        "choices": [
+          "Only the restore, from its start to its end",
+          "From the first order that fails to the first order that works again",
+          "From the backup to the end of the restore"
+        ],
+        "answer": "From the first order that fails to the first order that works again",
+        "explain": "The RTO is the time the orders app took no orders. The clock starts at the first read that saw it down and stops at the first read where it took orders again. The 6 seconds of waiting count, and so does the restore."
+      },
+      "auditor": "An auditor reads the date of the test, the targets you set and what the run measured. DORA Art. 12(2) asks that backups are tested with a restore, and Art. 12(6) asks for RTO and RPO targets that are met. This run shows both targets met."
+    },
+    {
+      "id": "missed-target",
+      "order": 3,
+      "title": "A missed target",
+      "description": "The restore of the lesson before, with a backup that is 15 seconds old when the database is lost: older than the RPO target of 10 s allows. The run misses its target on purpose.",
+      "teaches": "A restore that works can still miss its target. A missed blocking target makes the run deviated, and that is evidence too: an auditor reads the miss, and expects a fix and a new test.",
+      "requires": ["rto-rpo"],
+      "experiment": "experiments/missed-target.toon",
+      "phases": [
+        { "id": "prepare", "title": "Check the pair" },
+        { "id": "run", "title": "Back up, wait 15 s, lose, restore" },
+        { "id": "judge", "title": "Read the journal" }
+      ],
+      "checks": [
+        { "fact": "status", "op": "equals", "value": "deviated" },
+        { "fact": "hypothesis_after", "op": "equals", "value": true },
+        { "fact": "objectives.rto", "op": "equals", "value": "met" },
+        { "fact": "objectives.rpo", "op": "equals", "value": "breached" },
+        { "fact": "rpo_measured_s", "op": "at_least", "value": 11 }
+      ],
+      "timeout_s": 300,
+      "predict": {
+        "id": "what-tumult-says",
+        "prompt": "The backup is 15 seconds old when the database is lost. The RPO target is 10 seconds. The restore works, and the orders app comes back in time. What does Tumult say of the run?",
+        "choices": [
+          "Completed: the restore worked",
+          "Deviated: the RPO target is breached",
+          "Failed: the restore did not work"
+        ],
+        "answer": "Deviated: the RPO target is breached",
+        "explain": "A restore that works can still miss its target. The orders of the 15 seconds after the backup are lost, more than the 10 seconds the target allows. The RPO target is blocking, so Tumult marks the run deviated, while the RTO is met."
+      },
+      "auditor": "An auditor reads a test that ran on a date, against targets you set, and missed one. That is evidence, not a failure to hide. DORA Art. 12(6) asks for RTO and RPO targets that are met: this run shows the RPO is not. Art. 24(5) asks you to fix what a test finds, such as backing up more often, and to test again."
     }
   ]
 }
