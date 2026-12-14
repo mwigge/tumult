@@ -195,9 +195,9 @@ def check_pages(stack, version):
     stack.line(
         status == 200
         and [lab["path"] for lab in labs.get("labs", [])]
-        == ["tour/", "chaos/", "perf/"]
+        == ["tour/", "chaos/", "perf/", "dr/", "resilience/"]
         and labs.get("running") is None,
-        f"/api/labs lists the Tour and the chaos lab and no run ({labs})",
+        f"/api/labs lists the Tour and the four labs and no run ({labs})",
     )
     plain = urllib.request.build_opener(NoRedirect)
     status, headers, _ = stack.http("/chaos", opener=plain)

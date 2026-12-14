@@ -49,6 +49,43 @@ PERF = {
     "reset": [],
     "check": [{"lesson": "baseline", "choice": 1}, {"lesson": "tail", "choice": 0}],
 }
+DR = {
+    "id": "dr",
+    "path": "dr",
+    "kind": "predict",
+    "environment": "lab",
+    "services": ["dr-setup", "lab-pg-primary"],
+    "volumes": ["dr-primary-data"],
+    "reset": [],
+    "check": [{"lesson": "failover", "choice": 2}],
+}
+# A lab that owns no service: its lessons use the targets of the
+# performance lab and of the DR lab, and its Reset puts them back.
+RESILIENCE = {
+    "id": "resilience",
+    "path": "resilience",
+    "kind": "predict",
+    "environment": "lab",
+    "services": [],
+    "uses": ["perf", "dr"],
+    "volumes": [],
+    "reset": [
+        {
+            "service": "lab-pg-primary",
+            "base": "LAB_PG_PRIMARY_URL",
+            "path": "/start",
+            "auth": "control",
+        },
+        {
+            "service": "shop",
+            "base": "LAB_SHOP_URL",
+            "path": "/admin/build",
+            "auth": "control",
+            "body": {"build": "1.0.0"},
+        },
+    ],
+    "check": [{"lesson": "payday-failover", "choice": 1}],
+}
 
 
 def write(tmp_path: Path, labs: list[dict], **extra) -> Path:
@@ -203,6 +240,58 @@ def test_a_reset_call_goes_to_a_service_of_its_lab_with_a_known_token(tmp_path):
         "- labs[0].reset[0].auth: must be one of control, none",
     ):
         assert line in message.splitlines()
+
+
+def test_a_lab_may_own_no_service_and_use_the_targets_of_other_labs(tmp_path):
+    labs = load_table(write(tmp_path, [RESILIENCE, PERF, DR]))
+    resilience = labs.lab("resilience")
+    assert (resilience.services, resilience.volumes) == ((), ())
+    assert resilience.uses == ("perf", "dr")
+    # Its Reset puts back the targets of the labs it uses.
+    assert [call.service for call in resilience.reset] == ["lab-pg-primary", "shop"]
+    assert labs.lab("perf").uses == ()
+
+
+def test_a_lab_reaches_its_own_services_and_volumes_and_those_of_the_labs_it_uses(
+    tmp_path,
+):
+    labs = load_table(write(tmp_path, [CHAOS, PERF, DR, RESILIENCE]))
+    resilience = labs.reach("resilience")
+    assert resilience.id == "resilience"
+    assert resilience.services == ("shop", "dr-setup", "lab-pg-primary")
+    assert resilience.volumes == ("dr-primary-data",)
+    # A lab that uses no other lab reaches what it owns.
+    assert labs.reach("chaos") == labs.lab("chaos")
+    with pytest.raises(LookupError):
+        labs.reach("gameday")
+
+
+def test_a_lab_uses_other_labs_of_the_table_each_once(tmp_path):
+    uses = ["perf", "perf", "resilience", "gameday", 5]
+    lines = broken(tmp_path, [PERF, DR, {**RESILIENCE, "uses": uses}]).splitlines()
+    for line in (
+        "- labs[2].uses[1]: perf is already named above",
+        "- labs[2].uses[2]: a lab cannot use itself",
+        "- labs[2].uses[3]: there is no lab gameday in the table",
+        "- labs[2].uses[4]: must be a lower case name, such as dr",
+    ):
+        assert line in lines
+    message = broken(tmp_path, [PERF, DR, {**RESILIENCE, "uses": "perf"}])
+    assert "- labs[2].uses: must be a list" in message.splitlines()
+
+
+def test_a_lab_with_no_service_uses_another_lab(tmp_path):
+    message = broken(tmp_path, [PERF, {**RESILIENCE, "uses": [], "reset": []}])
+    assert "- labs[1].services: must name one service at least" in message.splitlines()
+
+
+def test_a_reset_call_goes_to_a_lab_it_uses_and_to_no_other(tmp_path):
+    only_dr = {**RESILIENCE, "uses": ["dr"]}
+    message = broken(tmp_path, [CHAOS, PERF, DR, only_dr])
+    assert (
+        "- labs[3].reset[1].service: shop is not a service of this lab or of a "
+        "lab it uses"
+    ) in message.splitlines()
 
 
 def test_a_tour_lesson_picks_an_experiment_and_a_kit_lesson_does_not(tmp_path):

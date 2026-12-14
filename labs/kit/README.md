@@ -101,6 +101,10 @@ labs shell and `make lab-check` read it with `load_table`:
   lab, starts it on `api/lessons/<id>/runs` with a prediction, as a
   learner does. Each of its lessons names its `choice`: the place of the
   answer to the question of the lesson, from 0.
+- A lab that combines the targets of other labs, such as the resilience
+  lab, may own no service. It names those labs in `uses`, such as
+  `["perf", "dr"]`. Its reset calls go to their services, and
+  `make lab-reset LAB=resilience` starts their services and volumes again.
 
 `make lab-check` runs the six lessons of the performance lab, each with
 the right answer of its question (`predict.answer` in
@@ -365,6 +369,11 @@ the same names and values there (see [Journal checks](#journal-checks)).
 | `rto_measured_s`, `rpo_measured_s` | A number of seconds | `equals`, `at_least`, `at_most` |
 | `objectives.<id>` | The state of one objective: met, breached or inconclusive | `equals`, `in` |
 | `step.<name>` | The text a step of the method printed, such as `lab-pg-standby:5432` | `equals`, `in` |
+| `windows.during_outage`, `windows.with_errors_during_outage` | A whole number, 0 or more: the windows of the load that overlap the outage, and those of them with errors | `equals`, `at_least`, `at_most` |
+| `windows.cover_outage` | true or false: the windows of the load span the whole outage | `equals` |
+| `slo.<SLO id>.budget_burned`, `slo.<SLO id>.downtime_seen_s` | A number, 0 or more: the share of the error budget of one window the run spent, and the downtime its events saw in seconds | `equals`, `at_least`, `at_most` |
+| `slo.<SLO id>.bad_events`, `slo.<SLO id>.valid_events` | A whole number, 0 or more | `equals`, `at_least`, `at_most` |
+| `slo.<SLO id>.rts_met` | true or false: the outage, handled as fast as in the run, meets the duration and downtime criterion of RTS 2024/1772 | `equals` |
 
 `in` takes a list of values. A fact that the journal does not have fails its
 check.
@@ -561,6 +570,11 @@ journal as TOON.
 | `rpo_measured_s` | `objectives.rpo_measured_s` |
 | `objectives.<id>` | The `state` of objective `<id>` in `objectives.verdicts` |
 | `step.<name>` | The `output` of step `<name>` in `method_results`, none when it printed nothing |
+| `windows.<fact>` | The `samples` of `load_result` against `outage_started_at_ns` and `recovered_at_ns` of `post_result`; none when the run had no windows, saw no outage or did not recover |
+| `slo.<SLO id>.<fact>` | The entry of `slo_impacts` for that SLO; `rts_met` is `rts.criterion_met`, none when the run cannot tell |
+
+The `windows.` and `slo.` facts come from the kit, not from the reader of
+`scripts/check-proof-journals.py`.
 
 A fact the journal does not hold is `null`, and its check fails.
 

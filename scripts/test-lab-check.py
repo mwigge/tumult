@@ -42,8 +42,13 @@ READY = {
 CHAOS_LESSONS = ["latency", "http-errors", "cache-outage", "db-timeout"]
 PERF_LESSONS = ["baseline", "tail", "soak", "saturation", "fault", "regression"]
 DR_LESSONS = ["backup-restore", "rto-rpo", "missed-target", "switchover", "failover"]
+RESILIENCE_LESSONS = ["payday-failover"]
 # The lessons of each lab that starts a run with a prediction, in order.
-PREDICT_LESSONS = {"perf": PERF_LESSONS, "dr": DR_LESSONS}
+PREDICT_LESSONS = {
+    "perf": PERF_LESSONS,
+    "dr": DR_LESSONS,
+    "resilience": RESILIENCE_LESSONS,
+}
 # The lesson whose run misses its target on purpose: its checks expect
 # Tumult to mark the run deviated.
 MISSES = {"dr-missed-target"}
@@ -99,9 +104,11 @@ class Stand:
         # The lesson and the body of each start of a perf lesson, and its run.
         self.posted = []
         self.perf_runs = {}
-        # The same for the DR lab.
+        # The same for the DR lab and the resilience lab.
         self.dr_posted = []
         self.dr_runs = {}
+        self.res_posted = []
+        self.res_runs = {}
 
     def serve(self, answer):
         stand = self
@@ -165,23 +172,26 @@ class Stand:
         found = re.fullmatch(r"/chaos/api/runs/run-([\w-]+)", path)
         if found:
             return 200, self.chaos_run(found[1]), None
-        found = re.fullmatch(r"/(perf|dr)/api/lessons/([\w-]+)/runs", path)
+        found = re.fullmatch(r"/(perf|dr|resilience)/api/lessons/([\w-]+)/runs", path)
         if found:
             return self.predict_start(found[1], found[2], body)
-        found = re.fullmatch(r"/(perf|dr)/api/runs/(?:perf|dr)-([\w-]+)", path)
-        runs = self.perf_runs if found and found[1] == "perf" else self.dr_runs
+        found = re.fullmatch(
+            r"/(perf|dr|resilience)/api/runs/(?:perf|dr|resilience)-([\w-]+)", path
+        )
+        runs = self.predict_runs(found[1]) if found else {}
         if found and found[2] in runs:
             return 200, runs[found[2]], None
         return 404, {"detail": "Not found"}, None
 
+    def predict_runs(self, lab):
+        """The runs of a lab that starts a run with a prediction, by lesson."""
+        return {"perf": self.perf_runs, "dr": self.dr_runs}.get(lab, self.res_runs)
+
     def predict_start(self, lab, lesson, body):
         """The lesson route of the perf lab or the DR lab: a run starts with
         the prediction, and a lesson opens once the lesson before it is done."""
-        posted, runs = (
-            (self.posted, self.perf_runs)
-            if lab == "perf"
-            else (self.dr_posted, self.dr_runs)
-        )
+        posted = {"perf": self.posted, "dr": self.dr_posted}.get(lab, self.res_posted)
+        runs = self.predict_runs(lab)
         posted.append((lesson, body))
         if set(body) != {"choice"} or not isinstance(body["choice"], int):
             return 422, {"detail": "Send the place of the chosen answer."}, None
@@ -279,7 +289,9 @@ class Stand:
         if found:
             run = found[1]
             environment = (
-                "lab" if run.startswith(("chaos-", "perf-", "dr-")) else "demo"
+                "lab"
+                if run.startswith(("chaos-", "perf-", "dr-", "resilience-"))
+                else "demo"
             )
             if "wrong-environment" in self.faults:
                 environment = "demo"
@@ -358,6 +370,7 @@ def run_check(faults=(), states=None, up_exit=0, journey=None, env=None):
             )
             result.posted = list(stand.posted)
             result.dr_posted = list(stand.dr_posted)
+            result.res_posted = list(stand.res_posted)
             return result, log.read_text(), list(stand.seen)
     finally:
         stand.close()
@@ -435,10 +448,24 @@ class LabCheckTests(unittest.TestCase):
         self.assertEqual(len(dr), len(DR_LESSONS))
         self.assertLess(max(perf), min(dr))
         self.assertGreater(max(dora), max(dr))
+        resilience = [
+            i
+            for i, path in enumerate(order)
+            if path.startswith("/resilience/api/lessons")
+        ]
+        self.assertEqual(len(resilience), len(RESILIENCE_LESSONS))
+        self.assertLess(max(dr), min(resilience))
+        self.assertGreater(max(dora), max(resilience))
         resets = [path for method, path in seen if path.endswith("/api/reset")]
         self.assertEqual(
             resets,
-            ["/tour/api/reset", "/chaos/api/reset", "/perf/api/reset", "/dr/api/reset"],
+            [
+                "/tour/api/reset",
+                "/chaos/api/reset",
+                "/perf/api/reset",
+                "/dr/api/reset",
+                "/resilience/api/reset",
+            ],
         )
 
     def test_it_runs_each_dr_lesson_in_order_with_the_right_prediction(self):
@@ -449,6 +476,34 @@ class LabCheckTests(unittest.TestCase):
             result.dr_posted,
             [(lesson, {"choice": right[lesson]}) for lesson in DR_LESSONS],
         )
+
+    def test_it_runs_the_payday_failover_with_the_right_prediction(self):
+        result, _, _ = run_check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        right = right_choices("resilience-lab/reslab/lessons.json")
+        self.assertEqual(
+            result.res_posted,
+            [("payday-failover", {"choice": right["payday-failover"]})],
+        )
+        passed = lines(result, "PASS")
+        for line in (
+            "resilience: the lesson payday-failover completed, its checks passed, "
+            "and it is saved in Krönika",
+            "resilience: Krönika holds the run of payday-failover in the environment lab",
+            "resilience: Reset answers: Reset of resilience done.",
+        ):
+            self.assertIn(line, passed)
+
+    def test_a_lab_that_uses_other_labs_waits_for_their_services(self):
+        result, _, seen = run_check(states={**READY, "shop": "unhealthy"})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "the services of the resilience lab are not all up: shop unhealthy, "
+            "dr-setup exited 0, lab-pg-primary healthy, lab-pg-standby healthy, "
+            "dr-orders healthy",
+            lines(result, "FAIL"),
+        )
+        self.assertEqual(seen, [])
 
     def test_a_lesson_that_misses_its_target_on_purpose_passes_and_says_so(self):
         # Tumult marks the run deviated; the checks of the lesson expect

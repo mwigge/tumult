@@ -52,6 +52,8 @@ STATUSES = ("completed", "deviated", "aborted", "failed", "interrupted", "halted
 OBJECTIVE_STATES = ("met", "breached", "inconclusive")
 OBJECTIVE = re.compile(r"objectives\.[A-Za-z0-9_.:-]{1,120}")
 STEP = re.compile(r"step\.[A-Za-z0-9_.:-]{1,120}")
+# What a run cost an SLO its objectives name: `slo.<SLO id>.<number>`.
+SLO = re.compile(r"slo\.[a-z0-9]+(?:-[a-z0-9]+)*\.(\w+)")
 SCHEMA_DIALECT = "https://json-schema.org/draft/2020-12/schema"
 # The time limit of a run before the limit was a field, and the longest one.
 DEFAULT_TIMEOUT_S = 45
@@ -181,6 +183,10 @@ FACTS = {
     },
     "rto_measured_s": AMOUNT,
     "rpo_measured_s": AMOUNT,
+    # What the windows of a load saw of the outage of the run (labkit.journal).
+    "windows.during_outage": COUNT,
+    "windows.with_errors_during_outage": COUNT,
+    "windows.cover_outage": YES_NO,
 }
 OBJECTIVE_FACT = Fact(
     TEXT,
@@ -189,14 +195,29 @@ OBJECTIVE_FACT = Fact(
 )
 # What a step of the method printed, such as the server an app writes to.
 STEP_FACT = Fact(TEXT, lambda value: isinstance(value, str), "the text a step printed")
+# What a run cost an SLO its objectives name, from `slo_impacts` of the
+# journal: the share of the error budget of one window, the downtime its
+# events saw, the events, and whether the outage meets the criterion of
+# RTS 2024/1772 Art. 9(3).
+SLO_FACTS = {
+    "budget_burned": AMOUNT,
+    "downtime_seen_s": AMOUNT,
+    "bad_events": COUNT,
+    "valid_events": COUNT,
+    "rts_met": YES_NO,
+}
 
 
 def fact_named(name: str) -> Fact | None:
-    """The fact a check names: one of `FACTS`, `objectives.<id>` or `step.<name>`."""
+    """The fact a check names: one of `FACTS`, `objectives.<id>`,
+    `step.<name>` or `slo.<SLO id>.<one of SLO_FACTS>`."""
     if OBJECTIVE.fullmatch(name):
         return OBJECTIVE_FACT
     if STEP.fullmatch(name):
         return STEP_FACT
+    found = SLO.fullmatch(name)
+    if found:
+        return SLO_FACTS.get(found[1])
     return FACTS.get(name)
 
 
@@ -331,8 +352,12 @@ class Check(BaseModel):
         "rollbacks, rollback_failures, load_result, a number of the load "
         "result (load.throughput_rps, load.latency_p50_ms, load.latency_p95_ms, "
         "load.latency_p99_ms, load.error_rate, load.total_requests), "
-        "rto_measured_s, rpo_measured_s, objectives.<objective id> or "
-        "step.<name of a step of the method>: the text the step printed."
+        "rto_measured_s, rpo_measured_s, what the windows of the load saw of "
+        "the outage (windows.during_outage, windows.with_errors_during_outage, "
+        "windows.cover_outage), objectives.<objective id>, "
+        "step.<name of a step of the method>: the text the step printed, or "
+        "slo.<SLO id>.<budget_burned, downtime_seen_s, bad_events, "
+        "valid_events or rts_met>: what the run cost an SLO it names."
     )
     op: Literal["equals", "in", "at_least", "at_most"] = Field(
         description="How the fact is compared with the value."
@@ -347,7 +372,9 @@ class Check(BaseModel):
             raise Problem(
                 "fact",
                 f"{self.fact} is not a journal fact: use {known}, "
-                "objectives.<id> or step.<name>",
+                "objectives.<id>, step.<name> or slo.<SLO id>.<"
+                + ", ".join(SLO_FACTS)
+                + ">",
             )
         if self.op not in fact.ops:
             ops = " or ".join(sorted(fact.ops))

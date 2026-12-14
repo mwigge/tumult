@@ -1,0 +1,97 @@
+{
+  "format": "tumult-lab-lessons/v2",
+  "lab": "resilience",
+  "lessons": [
+    {
+      "id": "payday-failover",
+      "order": 1,
+      "title": "Payday failover",
+      "description": "Shoppers buy in the shop under load while the primary of its orders database crashes. The team takes 10 seconds to decide, then promotes the standby.",
+      "teaches": "A failover can meet its RTO and its RPO and still cost the users something. The windows of the load show the failed checkouts, and the SLO turns them into a share of the error budget and a reading against RTS 2024/1772.",
+      "experiment": "experiments/payday-failover.toon",
+      "slo": "slos/checkout.slo.yaml",
+      "phases": [
+        { "id": "prepare", "title": "Reset the pair, connect the shop" },
+        { "id": "run", "title": "Load, crash, promote" },
+        { "id": "judge", "title": "Read the journal" }
+      ],
+      "checks": [
+        { "fact": "status", "op": "equals", "value": "completed" },
+        { "fact": "hypothesis_after", "op": "equals", "value": true },
+        { "fact": "objectives.rto", "op": "equals", "value": "met" },
+        { "fact": "rto_measured_s", "op": "at_least", "value": 1 },
+        { "fact": "objectives.rpo", "op": "equals", "value": "met" },
+        { "fact": "objectives.back-to-normal", "op": "equals", "value": "met" },
+        {
+          "fact": "step.orders-app-writes-to-the-standby",
+          "op": "equals",
+          "value": "lab-pg-standby:5432"
+        },
+        { "fact": "windows.cover_outage", "op": "equals", "value": true },
+        {
+          "fact": "windows.with_errors_during_outage",
+          "op": "at_least",
+          "value": 2
+        },
+        {
+          "fact": "slo.lab-checkout-availability.downtime_seen_s",
+          "op": "at_least",
+          "value": 3
+        },
+        {
+          "fact": "slo.lab-checkout-availability.budget_burned",
+          "op": "at_most",
+          "value": 0.01
+        },
+        {
+          "fact": "slo.lab-checkout-availability.rts_met",
+          "op": "equals",
+          "value": false
+        }
+      ],
+      "before": [
+        {
+          "target": "lab-pg-standby",
+          "call": "/stop",
+          "body": { "mode": "fast" },
+          "timeout_s": 30
+        },
+        { "target": "lab-pg-primary", "call": "/start", "timeout_s": 60 },
+        { "target": "lab-pg-standby", "call": "/reset", "timeout_s": 60 },
+        {
+          "target": "shop",
+          "call": "/admin/build",
+          "body": { "build": "1.0.0", "downstream": true }
+        }
+      ],
+      "after": [
+        {
+          "target": "shop",
+          "call": "/admin/build",
+          "body": { "build": "1.0.0" }
+        },
+        {
+          "target": "lab-pg-standby",
+          "call": "/stop",
+          "body": { "mode": "fast" },
+          "timeout_s": 30
+        },
+        { "target": "lab-pg-primary", "call": "/start", "timeout_s": 60 },
+        { "target": "lab-pg-standby", "call": "/reset", "timeout_s": 60 }
+      ],
+      "timeout_s": 300,
+      "predict": {
+        "id": "what-the-outage-costs",
+        "prompt": "The SLO of the checkout is 99.5 % over 30 days: an error budget of 216 minutes of full outage. The failover meets its RTO of 30 s. How much of that budget does the outage cost?",
+        "choices": [
+          "Nothing: the RTO is met, so the SLO is safe",
+          "A small part, well under 1 %",
+          "All of it: an outage spends the whole budget"
+        ],
+        "answer": "A small part, well under 1 %",
+        "explain": "Every checkout that failed counts against the budget, so a met RTO still costs something. An outage of about 15 s is about 0.1 % of 216 minutes. A few such failovers a month are fine; one a day would spend a few percent of the budget each month."
+      },
+      "auditor": "An auditor reads a failover under load: the RTO and the RPO against their targets, the failed checkouts in each window, and what the outage cost the SLO. DORA Art. 11(6), second subparagraph, asks that a switchover is tested, and Art. 12(6) asks for RTO and RPO targets that are met. The RTS 2024/1772 reading shows how far the outage is from one criterion of a major incident."
+    }
+  ]
+}

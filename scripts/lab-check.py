@@ -238,7 +238,11 @@ def states() -> dict[str, str]:
 
 
 def wait_for_stack(check: Check, labs: tuple[TableLab, ...]) -> bool:
-    """Wait until the services the labs need are up, then say so for each."""
+    """Wait until the services the labs need are up, then say so for each.
+
+    `labs` are the labs as they reach their services (LabTable.reach): a lab
+    that uses the targets of other labs waits for their services too.
+    """
     services = [name for lab in labs for name in lab.services]
     deadline = time.monotonic() + WAIT_S
     while True:
@@ -532,14 +536,16 @@ def main() -> int:
     print(" Tumult lab check")
     print("=" * 66)
     check = Check()
-    labs = load_table(REPO / "labs/labs.json").labs
+    table = load_table(REPO / "labs/labs.json")
+    labs = table.labs
     if shutil.which("docker") is None:
         check.line(
             False,
             "'docker' is not on PATH: this check runs the demo stack through Docker",
         )
         return check.finish()
-    if not start_stack(check) or not wait_for_stack(check, labs):
+    reached = tuple(table.reach(lab.id) for lab in labs)
+    if not start_stack(check) or not wait_for_stack(check, reached):
         return check.finish()
     stack = Stack()
     demo_runs: list[str] = []

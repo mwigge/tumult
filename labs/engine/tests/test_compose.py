@@ -163,6 +163,7 @@ def test_the_shell_is_the_labs_image_built_from_the_workspace(compose):
         "chaos": "../chaos-lab",
         "perf": "../perf-lab",
         "dr": "../dr-lab",
+        "resilience": "../resilience-lab",
     }
 
 
@@ -193,8 +194,13 @@ def test_the_shop_of_the_perf_lab_is_built_from_its_folder_with_no_host_port(
     shop = compose["services"]["shop"]
     assert shop["build"] == "../perf-lab/targets/shop"
     assert "ports" not in shop
-    # The shop alone: the resilience lab turns on its downstream mode.
-    assert shop["environment"] == {"LAB_CONTROL_TOKEN_FILE": "/control/token"}
+    # The shop alone: the resilience lab turns on its downstream mode, a call
+    # to the orders app of the DR lab for each checkout, for its runs.
+    assert shop["environment"] == {
+        "LAB_CONTROL_TOKEN_FILE": "/control/token",
+        "SHOP_DOWNSTREAM_URL": "http://dr-orders:8080/health",
+        "SHOP_DOWNSTREAM_MODE": "off",
+    }
     assert shop["volumes"] == ["lab-control:/control:ro"]
     assert shop["depends_on"] == {
         "chaos-setup": {"condition": "service_completed_successfully"}
@@ -321,3 +327,22 @@ def test_the_shell_reaches_the_dr_lab_with_the_superuser_password_and_the_token(
     assert {"dr-secrets", "dr-primary-data", "dr-standby-data"} <= set(
         compose["volumes"]
     )
+
+
+def test_the_shell_keeps_the_runs_of_the_resilience_lab_and_reaches_its_targets(
+    compose,
+):
+    environment = compose["services"]["labs"]["environment"]
+    assert environment["LAB_RESILIENCE_DATA_DIR"] == "/data/resilience"
+    # The lab uses the shop, the pair and the orders app by the settings the
+    # performance lab and the DR lab use.
+    for name in (
+        "LAB_SHOP_URL",
+        "LAB_DR_ORDERS_URL",
+        "LAB_PG_PRIMARY_URL",
+        "LAB_PG_STANDBY_URL",
+        "LAB_DR_PG_PASSWORD_FILE",
+    ):
+        assert name in environment, name
+    # The shop calls the orders app by its name on the network of the stack.
+    assert "dr-orders" in compose["services"]

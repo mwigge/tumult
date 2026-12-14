@@ -4,7 +4,8 @@
 The lab table (labs/labs.json) names the services and the volumes of each
 lab. This removes the containers of those services with their anonymous
 volumes, removes the named volumes of the lab, and starts the services
-again. Every other service of the stack keeps running, and Krönika keeps
+again. A lab that uses the targets of other labs, such as the resilience
+lab, starts their services and volumes again. Every other service of the stack keeps running, and Krönika keeps
 every run. Then it waits until each service of the lab is up: healthy,
 running, or exited 0 for a setup that runs once. LAB_RESET_WAIT is how long
 it waits, in seconds (180 by default).
@@ -130,6 +131,10 @@ def wait_until_up(lab: TableLab, wait_s: float) -> dict[str, str]:
 
 
 def reset(lab: TableLab, wait_s: float) -> None:
+    """Start the services of `lab` again from new: what the lab reaches, its
+    own and those of the labs it uses (LabTable.reach)."""
+    if lab.uses:
+        print(f"The {lab.id} lab uses the targets of the {joined(lab.uses)} labs.")
     print(f"Resetting the {lab.id} lab: {joined(lab.services)} start again from new.")
     compose("rm", "--stop", "--force", "--volumes", *lab.services)
     remove_volumes(lab)
@@ -150,7 +155,7 @@ def main(argv: list[str]) -> int:
         )
         return 2
     try:
-        lab = table.lab(lab_id)
+        lab = table.reach(lab_id)
     except LookupError as error:
         print(error.args[0], file=sys.stderr)
         return 2

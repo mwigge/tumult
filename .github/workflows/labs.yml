@@ -86,6 +86,12 @@ jobs:
             audit: drlab targets
             cover: --cov=drlab --cov=targets
             floor: 90
+          - package: resilience-lab
+            lint: .
+            types: reslab
+            audit: reslab
+            cover: --cov=reslab
+            floor: 95
     defaults:
       run:
         working-directory: ${{ matrix.package }}

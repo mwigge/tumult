@@ -82,11 +82,19 @@ def test_the_pinned_tools_are_installed_and_psql_16_comes_first_on_the_path():
     assert path.split(":")[0] == "/usr/lib/postgresql/16/bin"
 
 
-def test_the_performance_and_dr_labs_are_left_out_of_the_main_build_context():
+def test_the_performance_dr_and_resilience_labs_are_left_out_of_the_main_context():
     # Their own named contexts, so a change of a lesson builds no Rust again.
     ignored = (REPO / ".dockerignore").read_text().splitlines()
     assert "perf-lab/" in ignored
     assert "dr-lab/" in ignored
+    assert "resilience-lab/" in ignored
+
+
+def test_the_image_has_the_resilience_lab_with_its_lesson_its_slo_and_its_page():
+    runtime = stage(instructions(DOCKERFILE), "runtime")
+    # The app, its lesson, its experiment, its SLO file, its page and its
+    # step program; it has no target of its own.
+    assert "COPY --from=resilience reslab/ /app/reslab/" in runtime
 
 
 def test_the_image_has_the_dr_lab_with_its_lessons_and_its_page():

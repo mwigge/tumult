@@ -1,0 +1,51 @@
+/* The resilience lab on top of the kit shell (kit/shell.css): the steps a
+   lesson runs, and the failed checkouts of each window of the load, with
+   the windows that saw the outage marked. */
+
+.step-list {
+  margin: 0 0 1rem;
+  padding-left: 1.4rem;
+}
+.step-list li {
+  margin: 0.15rem 0;
+}
+.step-list li::marker {
+  color: var(--teal);
+  font-weight: 700;
+}
+.window-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 120px;
+  padding-top: 0.5rem;
+  border-bottom: 1px solid var(--line);
+}
+.window-bar {
+  flex: 1 1 0;
+  min-width: 2px;
+  min-height: 1px;
+  background: var(--teal);
+  border-radius: 2px 2px 0 0;
+}
+/* A window that overlaps the outage the probes saw. */
+.window-bar.outage {
+  background: #986139;
+}
+.window-axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 0.25rem;
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+.window-key {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 2px;
+  vertical-align: middle;
+}
+.window-key.outage {
+  background: #986139;
+}

@@ -1,0 +1,119 @@
+"""The page and the API of the resilience lab, as the labs shell serves it."""
+
+import time
+
+import pytest
+from conftest import PASSWORD, TOKEN, act
+from fastapi.testclient import TestClient
+
+from labkit.shell import WEB_DIR as KIT_WEB
+from reslab.app import WEB_DIR, create_app
+
+
+def settings(monkeypatch, tmp_path, shop, pair, orders_app, fake_tumult) -> None:
+    """The settings the compose file gives the resilience lab in the labs shell."""
+    monkeypatch.setenv("LAB_CONTROL_TOKEN", TOKEN)
+    monkeypatch.delenv("LAB_CONTROL_TOKEN_FILE", raising=False)
+    monkeypatch.setenv("LAB_SHOP_URL", shop.url)
+    monkeypatch.setenv("LAB_DR_ORDERS_URL", orders_app.url)
+    monkeypatch.setenv("LAB_PG_PRIMARY_URL", pair.url("lab-pg-primary"))
+    monkeypatch.setenv("LAB_PG_STANDBY_URL", pair.url("lab-pg-standby"))
+    secret = tmp_path / "postgres-password"
+    secret.write_text(PASSWORD + "\n")
+    monkeypatch.setenv("LAB_DR_PG_PASSWORD_FILE", str(secret))
+    monkeypatch.setenv("LAB_RESILIENCE_DATA_DIR", str(tmp_path / "data" / "res"))
+    monkeypatch.setenv("TUMULT_BIN", str(fake_tumult))
+    monkeypatch.delenv("LAB_DAEMON_URL", raising=False)
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch, shop, pair, orders_app, fake_tumult):
+    settings(monkeypatch, tmp_path, shop, pair, orders_app, fake_tumult)
+    with TestClient(create_app(), base_url="http://localhost:8088") as test_client:
+        # The first page load opens the session a write needs.
+        test_client.get("/api/status")
+        yield test_client
+
+
+def wait_for(client: TestClient, run_id: str) -> dict:
+    for _ in range(400):
+        run = client.get(f"/api/runs/{run_id}").json()
+        if run["status"] not in {"running", "stopping", "finalizing"}:
+            return run
+        time.sleep(0.05)
+    raise AssertionError("the run did not end")
+
+
+def test_the_lab_serves_its_page_and_the_assets_of_the_kit(client):
+    assert client.get("/").text == (WEB_DIR / "index.html").read_text()
+    assert client.get("/resilience.js").status_code == 200
+    assert client.get("/resilience.css").status_code == 200
+    assert client.get("/kit/shell.js").text == (KIT_WEB / "shell.js").read_text()
+
+
+def test_the_lab_lists_its_lesson_and_its_plan(client, tmp_path):
+    lessons = client.get("/api/lessons").json()
+    assert lessons["lab"] == "resilience"
+    assert [(item["id"], item["state"]) for item in lessons["lessons"]] == [
+        ("payday-failover", "new")
+    ]
+    [scenario] = client.get("/api/scenarios").json()
+    assert scenario["slo"]["id"] == "lab-checkout-availability"
+    assert "answer" not in scenario["predict"]
+    assert (tmp_path / "data" / "res").is_dir()
+
+
+def test_the_targets_say_what_the_shop_the_pair_and_the_orders_app_do(client):
+    targets = client.get("/api/targets").json()
+    assert targets["healthy"] is True
+    assert targets["shop"]["calls_orders"] is False
+    assert targets["primary"]["takes_writes"] is True
+    assert client.get("/api/status").json()["target"] == {"healthy": True}
+
+
+def test_a_learner_runs_the_payday_failover_and_reads_what_it_cost(client, shop):
+    started = client.post("/api/lessons/payday-failover/runs", json={"choice": 1})
+    assert started.status_code == 202, started.json()
+    assert started.json()["prediction"]["chosen"] == "A small part, well under 1 %"
+    run = wait_for(client, started.json()["id"])
+    assert run["status"] == "completed", run["explanation"]
+    assert run["prediction"]["right"] is True
+    assert run["slo"]["budget_words"].startswith("The outage cost 0.08 %")
+    assert len(run["windows"]) == 30
+    assert client.get("/api/lessons").json()["lessons"][0]["state"] == "done"
+    assert shop.calls_orders is False
+
+
+def test_a_lesson_or_a_choice_the_lab_does_not_have_is_refused(client):
+    unknown = client.post("/api/lessons/gameday/runs", json={"choice": 1})
+    assert (unknown.status_code, unknown.json()["detail"]) == (404, "Lesson not found.")
+    wrong = client.post("/api/lessons/payday-failover/runs", json={"choice": 7})
+    assert (wrong.status_code, wrong.json()["detail"]) == (
+        400,
+        "The question has no choice 7.",
+    )
+    missing = client.post("/api/lessons/payday-failover/runs", json={})
+    assert missing.status_code == 422
+
+
+def test_a_second_run_while_one_runs_is_refused(client, fake_tumult):
+    act(fake_tumult, "hang")
+    first = client.post("/api/lessons/payday-failover/runs", json={"choice": 1})
+    assert first.status_code == 202
+    busy = client.post("/api/lessons/payday-failover/runs", json={"choice": 1})
+    assert busy.status_code == 409
+    assert busy.json()["detail"] == (
+        "The resilience lab is running the lesson Payday failover. Wait until it "
+        "ends, or stop it there."
+    )
+    stopped = client.post(f"/api/runs/{first.json()['id']}/stop", json={})
+    assert stopped.json()["status"] == "stopped"
+
+
+def test_a_lab_with_no_password_of_the_pair_says_how_to_get_it(
+    client, monkeypatch, tmp_path
+):
+    monkeypatch.setenv("LAB_DR_PG_PASSWORD_FILE", str(tmp_path / "none"))
+    refused = client.post("/api/lessons/payday-failover/runs", json={"choice": 1})
+    assert refused.status_code == 409
+    assert "Run make demo again" in refused.json()["detail"]

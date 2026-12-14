@@ -171,6 +171,63 @@
           "choice": 2
         }
       ]
+    },
+    {
+      "id": "resilience",
+      "path": "resilience",
+      "kind": "predict",
+      "environment": "lab",
+      "services": [],
+      "uses": [
+        "perf",
+        "dr"
+      ],
+      "volumes": [],
+      "reset": [
+        {
+          "service": "shop",
+          "base": "LAB_SHOP_URL",
+          "path": "/admin/build",
+          "method": "POST",
+          "auth": "control",
+          "body": {
+            "build": "1.0.0"
+          }
+        },
+        {
+          "service": "lab-pg-standby",
+          "base": "LAB_PG_STANDBY_URL",
+          "path": "/stop",
+          "method": "POST",
+          "auth": "control",
+          "body": {
+            "mode": "fast"
+          },
+          "timeout_s": 30
+        },
+        {
+          "service": "lab-pg-primary",
+          "base": "LAB_PG_PRIMARY_URL",
+          "path": "/start",
+          "method": "POST",
+          "auth": "control",
+          "timeout_s": 60
+        },
+        {
+          "service": "lab-pg-standby",
+          "base": "LAB_PG_STANDBY_URL",
+          "path": "/reset",
+          "method": "POST",
+          "auth": "control",
+          "timeout_s": 60
+        }
+      ],
+      "check": [
+        {
+          "lesson": "payday-failover",
+          "choice": 1
+        }
+      ]
     }
   ]
 }

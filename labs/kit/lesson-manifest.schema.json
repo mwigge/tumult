@@ -6,7 +6,7 @@
       "description": "A test of one fact of the run's journal, such as its status.",
       "properties": {
         "fact": {
-          "description": "A journal fact: status, hypothesis_before, hypothesis_after, rollbacks, rollback_failures, load_result, a number of the load result (load.throughput_rps, load.latency_p50_ms, load.latency_p95_ms, load.latency_p99_ms, load.error_rate, load.total_requests), rto_measured_s, rpo_measured_s, objectives.<objective id> or step.<name of a step of the method>: the text the step printed.",
+          "description": "A journal fact: status, hypothesis_before, hypothesis_after, rollbacks, rollback_failures, load_result, a number of the load result (load.throughput_rps, load.latency_p50_ms, load.latency_p95_ms, load.latency_p99_ms, load.error_rate, load.total_requests), rto_measured_s, rpo_measured_s, what the windows of the load saw of the outage (windows.during_outage, windows.with_errors_during_outage, windows.cover_outage), objectives.<objective id>, step.<name of a step of the method>: the text the step printed, or slo.<SLO id>.<budget_burned, downtime_seen_s, bad_events, valid_events or rts_met>: what the run cost an SLO it names.",
           "title": "Fact",
           "type": "string"
         },
