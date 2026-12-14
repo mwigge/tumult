@@ -251,6 +251,7 @@ class FactsTests(unittest.TestCase):
                 "rollback_failures": 0,
                 "load_result": True,
                 **LOAD_FACTS,
+                "rto_measured_s": 0,
                 "rpo_measured_s": None,
             },
         )
@@ -269,6 +270,12 @@ class FactsTests(unittest.TestCase):
         )
         seen = checker.facts(checker.read_toon(journal))
         self.assertEqual(seen["rpo_measured_s"], 4.2)
+
+    def test_the_rto_a_run_measured_is_a_fact(self):
+        journal = JOURNAL.replace("  rto_measured_s: 0\n", "  rto_measured_s: 12.9\n")
+        seen = checker.facts(checker.read_toon(journal))
+        self.assertEqual(seen["rto_measured_s"], 12.9)
+        self.assertIsNone(checker.facts({"status": "completed"})["rto_measured_s"])
 
     def test_a_hypothesis_that_did_not_run_is_none(self):
         journal = checker.read_toon(
@@ -846,6 +853,7 @@ class CommandLineTests(unittest.TestCase):
                 "rollback_failures": 0,
                 "load_result": True,
                 **LOAD_FACTS,
+                "rto_measured_s": 0,
                 "rpo_measured_s": None,
             },
         )

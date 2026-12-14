@@ -4,8 +4,8 @@
 TOON document. `facts` gives what a check is compared with: the status, the
 hypothesis before and after, the rollbacks, the load result and its
 numbers (`load.throughput_rps`, `load.latency_p95_ms` and the others of
-`LOAD_FACTS`, by the names of the load metrics of an objective), the RPO
-and the state of each objective.
+`LOAD_FACTS`, by the names of the load metrics of an objective), the RTO
+and the RPO the run measured, and the state of each objective.
 
 This module uses the standard library only, so the script loads it without
 the packages of the lab kit.
@@ -175,5 +175,6 @@ def facts(journal: dict[str, Any]) -> dict[str, Any]:
         "load_result": load is not None,
         **{f"load.{name}": measured.get(name) for name in LOAD_FACTS},
         "objectives": {row["nfr_id"]: row["state"] for row in verdicts},
+        "rto_measured_s": objectives.get("rto_measured_s"),
         "rpo_measured_s": objectives.get("rpo_measured_s"),
     }

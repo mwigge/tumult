@@ -345,7 +345,7 @@ the same names and values there (see [Journal checks](#journal-checks)).
 | `load_result` | true or false: the journal has a load result | `equals` |
 | `load.throughput_rps`, `load.latency_p50_ms`, `load.latency_p95_ms`, `load.latency_p99_ms`, `load.error_rate` | A number, 0 or more: requests a second, milliseconds, or the share of failed requests from 0 to 1 | `equals`, `at_least`, `at_most` |
 | `load.total_requests` | A whole number, 0 or more | `equals`, `at_least`, `at_most` |
-| `rpo_measured_s` | A number of seconds | `equals`, `at_least`, `at_most` |
+| `rto_measured_s`, `rpo_measured_s` | A number of seconds | `equals`, `at_least`, `at_most` |
 | `objectives.<id>` | The state of one objective: met, breached or inconclusive | `equals`, `in` |
 
 `in` takes a list of values. A fact that the journal does not have fails its
@@ -539,6 +539,7 @@ journal as TOON.
 | `rollback_failures` | `rollback_failures` |
 | `load_result` | True when the journal has a `load_result` |
 | `load.throughput_rps`, `load.latency_p50_ms`, `load.latency_p95_ms`, `load.latency_p99_ms`, `load.error_rate`, `load.total_requests` | The field of the same name in `load_result` |
+| `rto_measured_s` | `objectives.rto_measured_s`, none when the run saw no outage or did not recover |
 | `rpo_measured_s` | `objectives.rpo_measured_s` |
 | `objectives.<id>` | The `state` of objective `<id>` in `objectives.verdicts` |
 

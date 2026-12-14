@@ -740,6 +740,16 @@ def test_parameter_values_stay_inside_their_ranges(tmp_path):
             True,
         ),
         (
+            {"fact": "rto_measured_s", "op": "at_most", "value": 30},
+            {"rto_measured_s": 12.9},
+            True,
+        ),
+        (
+            {"fact": "rto_measured_s", "op": "at_most", "value": 30},
+            {"rto_measured_s": None},
+            False,
+        ),
+        (
             {"fact": "objectives.rto-api", "op": "equals", "value": "met"},
             {"objectives.rto-api": "met"},
             True,
