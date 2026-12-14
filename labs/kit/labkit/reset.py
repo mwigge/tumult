@@ -4,7 +4,9 @@ The labs shell answers `GET <lab>/api/reset` with what Reset does for the
 lab, and `POST <lab>/api/reset` makes the reset calls the lab table names
 for the lab (labkit.table), in order. Each call goes to a target of the lab,
 under the address in a setting of the shell, such as LAB_TARGET_URL, with
-the `body` of the call as JSON, and waits `timeout_s` for the answer. A call
+the `body` of the call as JSON, and waits `timeout_s` for the answer. A
+target that refuses the connection is starting again (the shop does after
+each build call), so the call tries again until `timeout_s` is over. A call
 with `auth: control` carries the control token of the lab. No call runs
 while a lab of the shell runs an experiment, and a redirect is never
 followed, so the token goes to the target alone.
@@ -17,6 +19,7 @@ as the next step when a soft reset is not enough.
 import asyncio
 import json
 import os
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from urllib.error import HTTPError, URLError
@@ -27,6 +30,9 @@ from fastapi import FastAPI, HTTPException
 from labkit.kronika import OPENER
 from labkit.runs import RunSlot, control_token
 from labkit.table import ResetCall
+
+# How long a call waits before it tries a target that refused it once more.
+RETRY_S = 0.5
 
 
 class ResetFailed(RuntimeError):
@@ -67,11 +73,9 @@ class SoftReset:
         }
 
 
-def call_target(call: ResetCall, environ: Mapping[str, str]) -> None:
-    """Make one reset call; ResetFailed says why it did not go through."""
-    base = environ.get(call.base, "").strip().rstrip("/")
-    if not base:
-        raise ResetFailed(f"The labs shell has no setting {call.base}.")
+def _send(call: ResetCall, base: str) -> None:
+    """Send one reset call to `base`, again while the target refuses the
+    connection, until the timeout of the call is over."""
     body = json.dumps(call.body).encode()
     request = Request(base + call.path, data=body, method=call.method)
     request.add_header("Content-Type", "application/json")
@@ -80,9 +84,32 @@ def call_target(call: ResetCall, environ: Mapping[str, str]) -> None:
             request.add_header("Authorization", "Bearer " + control_token())
         except RuntimeError as error:
             raise ResetFailed(str(error)) from None
+    deadline = time.monotonic() + call.timeout_s
+    while True:
+        try:
+            with OPENER.open(request, timeout=call.timeout_s) as answer:
+                answer.read()
+            return
+        except HTTPError:
+            raise
+        except (URLError, OSError) as error:
+            if not _refused(error) or time.monotonic() + RETRY_S > deadline:
+                raise
+        time.sleep(RETRY_S)
+
+
+def _refused(error: OSError) -> bool:
+    """True when the target refused the connection: its port is not open yet."""
+    return isinstance(getattr(error, "reason", error), ConnectionRefusedError)
+
+
+def call_target(call: ResetCall, environ: Mapping[str, str]) -> None:
+    """Make one reset call; ResetFailed says why it did not go through."""
+    base = environ.get(call.base, "").strip().rstrip("/")
+    if not base:
+        raise ResetFailed(f"The labs shell has no setting {call.base}.")
     try:
-        with OPENER.open(request, timeout=call.timeout_s) as answer:
-            answer.read()
+        _send(call, base)
     except HTTPError as error:
         raise ResetFailed(
             f"{call.service} answered the reset with HTTP {error.code}."

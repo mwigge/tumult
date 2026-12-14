@@ -192,7 +192,8 @@
           "auth": "control",
           "body": {
             "build": "1.0.0"
-          }
+          },
+          "timeout_s": 30
         },
         {
           "service": "lab-pg-standby",

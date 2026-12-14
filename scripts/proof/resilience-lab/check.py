@@ -542,7 +542,10 @@ def reset(stack):
     targets = {}
     while time.monotonic() < deadline:
         _, targets = stack.lab("/api/targets")
-        if (targets.get("standby") or {}).get("takes_writes") is True:
+        # The shop starts again on its new build: wait for it too.
+        if (targets.get("standby") or {}).get("takes_writes") is True and (
+            targets.get("shop") or {}
+        ).get("calls_orders") is True:
             break
         time.sleep(2)
     stack.line(

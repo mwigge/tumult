@@ -83,7 +83,7 @@ def test_reset_on_the_resilience_page_puts_the_shop_alone_and_resets_the_pair(la
     ]
     # The shop first, so a failed reset of the pair leaves the performance
     # lab a shop that works alone; then the reset of the DR page.
-    assert calls[0] == ("shop", "/admin/build", {"build": "1.0.0"}, "control", 5)
+    assert calls[0] == ("shop", "/admin/build", {"build": "1.0.0"}, "control", 30)
     dr = [
         (call.service, call.path, call.body, call.auth, call.timeout_s)
         for call in labs.lab("dr").reset

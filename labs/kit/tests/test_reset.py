@@ -28,7 +28,7 @@ class Target:
     """A target of a lab on a loopback port: each request it saw, the body of
     each, the status it answers with and how long it takes to answer."""
 
-    def __init__(self) -> None:
+    def __init__(self, port: int = 0, start_after_s: float = 0.0) -> None:
         self.seen: list[tuple[str, str, str | None]] = []
         self.bodies: list[object] = []
         self.status = 200
@@ -54,12 +54,30 @@ class Target:
             def log_message(self, *args) -> None:
                 return
 
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.handler = Handler
+        self.ready = threading.Event()
+        if start_after_s:
+            # A target that is starting again: its port opens later.
+            self.thread = threading.Thread(
+                target=self._serve, args=(port, start_after_s), daemon=True
+            )
+            self.thread.start()
+            return
+        self._listen(port)
+
+    def _listen(self, port: int) -> None:
+        self.server = ThreadingHTTPServer(("127.0.0.1", port), self.handler)
         self.url = f"http://127.0.0.1:{self.server.server_port}"
+        self.ready.set()
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
 
+    def _serve(self, port: int, start_after_s: float) -> None:
+        time.sleep(start_after_s)
+        self._listen(port)
+
     def close(self) -> None:
+        self.ready.wait(10)
         self.server.shutdown()
         self.server.server_close()
         self.thread.join()
@@ -143,6 +161,25 @@ def test_a_call_waits_for_its_target_as_long_as_its_timeout(target):
     longer = ResetCall("chaos-target", "LAB_TARGET_URL", "/reset", timeout_s=3)
     with TestClient(shell(longer), base_url="http://localhost:8088") as client:
         assert client.post("/chaos/api/reset", json={}).status_code == 200
+
+
+def test_a_call_waits_for_a_target_that_starts_again_within_its_timeout(
+    target, monkeypatch
+):
+    # The shop starts again after each build call: for a few seconds its port
+    # refuses the connection. A reset in that moment waits for it.
+    port = target.server.server_port
+    target.close()
+    monkeypatch.setenv("LAB_TARGET_URL", f"http://127.0.0.1:{port}")
+    late = Target(port, start_after_s=1.5)
+    call = ResetCall("chaos-target", "LAB_TARGET_URL", "/reset", timeout_s=6)
+    try:
+        with TestClient(shell(call), base_url="http://localhost:8088") as client:
+            done = client.post("/chaos/api/reset", json={})
+    finally:
+        late.close()
+    assert done.status_code == 200
+    assert [path for _, path, _ in late.seen] == ["/reset"]
 
 
 def test_a_lab_with_nothing_to_reset_names_the_hard_reset(target):
