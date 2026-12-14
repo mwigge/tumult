@@ -557,6 +557,17 @@ mod tests {
     }
 
     #[test]
+    fn a_table_picked_while_binding_in_a_select_list_reads_no_secret() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = lake_with_a_secret(&dir);
+        let sql = "SELECT (SELECT max(v) FROM query(IF(current_setting('enable_optimizer'), \
+                   'SELECT password_hash AS v FROM users', \
+                   'SELECT experiment_id AS v FROM experiments'))) AS v";
+
+        assert_eq!(secret_through(&store, sql), None);
+    }
+
+    #[test]
     fn a_query_that_picks_its_table_by_chance_never_reads_a_secret() {
         let dir = tempfile::tempdir().unwrap();
         let store = lake_with_a_secret(&dir);
