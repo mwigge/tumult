@@ -8,8 +8,14 @@ provider while it is slow, the p95 of each window, the promises and the
 checks, and the shop and the provider put back. Then The GameDay: the run
 sheet, the forecast, the shop switched between the runs, the score of the
 day, the windows of the day, each run with the forecast, the checks, the
-links to the GameDay and its runs, and the targets put back. Then the page
-at the width of a phone.
+links to the GameDay and its runs, and the targets put back. Then Read the
+evidence, which runs nothing: the learner follows its links to Krönika,
+signs in as learner, reads the DR page of the shop, the SLO budget of
+Payday failover, the p95 of the slow third party, the GameDay, and the
+DORA view of Tumult Learning Lab with the rows of Art. 11(6), second
+subparagraph, and Art. 9 and the plan scenarios, then answers the
+questions, one wrong first, then each right. Then the page at the width
+of a phone.
 
 It takes the pictures the how-tos name into OUT: resilience-payday.png,
 resilience-payday-predict.png, resilience-payday-run.png,
@@ -22,22 +28,39 @@ resilience-fallback-after.png, resilience-gameday.png,
 resilience-gameday-sheet.png, resilience-gameday-forecast.png,
 resilience-gameday-run.png, resilience-gameday-score.png,
 resilience-gameday-windows.png, resilience-gameday-runs.png,
-resilience-gameday-checks.png, resilience-gameday-after.png and
-resilience-phone.png. The picture of the GameDay in Krönika,
-resilience-gameday-kronika.png, needs a sign-in to Krönika: the docs
-pictures of the release take it. Exits 1 on the first failed expectation.
-LABS_URL names another address of the shell.
+resilience-gameday-checks.png, resilience-gameday-after.png,
+resilience-evidence.png, kronika-evidence-dr.png, kronika-evidence-slo.png,
+kronika-evidence-p95.png, kronika-evidence-gameday.png,
+kronika-evidence-switchover.png, kronika-evidence-art9.png,
+kronika-evidence-scenarios.png, resilience-evidence-answers.png,
+resilience-evidence-done.png and resilience-phone.png. The picture of the
+GameDay in Krönika, resilience-gameday-kronika.png, is the docs picture of
+the release. To sign in to Krönika, admin gives learner a new one-time
+password with the token of admin in the .env that LAB_ENV_FILE names.
+Exits 1 on the first failed expectation. LABS_URL names another address of
+the shell.
 
-    python3 scripts/proof/resilience-lab/browser.py OUT
+    LAB_ENV_FILE=.env python3 scripts/proof/resilience-lab/browser.py OUT
 """
 
+import json
 import os
+import re
+import secrets
 import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 from playwright.sync_api import Page, expect, sync_playwright
 
 SHELL = os.environ.get("LABS_URL", "http://127.0.0.1:8088/")
+MANIFEST = Path(__file__).resolve().parents[3] / "resilience-lab/reslab/lessons.json"
+LESSONS = json.loads(MANIFEST.read_text())["lessons"]
+EVIDENCE = "Read the evidence"
+READING = next(item for item in LESSONS if item["title"] == EVIDENCE)["reading"]
+LAB_LEI = "TMLT00LEARNLAB000165"
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 ANSWER = "A small part, well under 1 %"
 SLOW_ANSWER = "About 420 ms: each checkout waits for the provider"
 FALLBACK_ANSWER = "Close to the baseline of about 22 ms"
@@ -65,9 +88,10 @@ def targets_back(page: Page) -> None:
         expect(page.locator(part)).to_contain_text(text, timeout=90000)
 
 
-def payday(page: Page, out: Path) -> None:
-    """Open, predict, run and read the lesson Payday failover."""
-    expect(page.locator(".lesson-card")).to_have_count(4)
+def payday(page: Page, out: Path) -> str:
+    """Open, predict, run and read the lesson Payday failover; the link to
+    its run in Krönika."""
+    expect(page.locator(".lesson-card")).to_have_count(len(LESSONS))
     expect(page.locator("#lesson-title")).to_have_text("Payday failover")
     expect(page.locator("#lesson-load")).to_have_text("4 users for 60 s")
     expect(page.locator("#lesson-rto")).to_have_text("RTO target 30 s")
@@ -124,6 +148,7 @@ def payday(page: Page, out: Path) -> None:
         path=str(out / "resilience-payday-after.png")
     )
     expect(page.locator("#next-step")).to_have_text("Next lesson: A slow third party")
+    return page.locator("#kronika-link").get_attribute("href") or ""
 
 
 def run_slow(page: Page, build: str) -> None:
@@ -140,8 +165,9 @@ def run_slow(page: Page, build: str) -> None:
     )
 
 
-def slow_third_party(page: Page, out: Path) -> None:
-    """Open, predict, run and read the lesson A slow third party."""
+def slow_third_party(page: Page, out: Path) -> str:
+    """Open, predict, run and read the lesson A slow third party; the link
+    to its run in Krönika."""
     page.locator("#next-step").click()
     expect(page.locator("#lesson-title")).to_have_text("A slow third party")
     expect(page.locator("#lesson-load")).to_have_text("4 users for 30 s")
@@ -187,6 +213,7 @@ def slow_third_party(page: Page, out: Path) -> None:
     expect(page.locator("#next-step")).to_have_text(
         "Next lesson: A timeout and a fallback"
     )
+    return page.locator("#kronika-link").get_attribute("href") or ""
 
 
 def timeout_and_fallback(page: Page, out: Path) -> None:
@@ -295,7 +322,202 @@ def gameday(page: Page, out: Path) -> None:
     page.locator("#run-panel").screenshot(
         path=str(out / "resilience-gameday-after.png")
     )
-    expect(page.locator("#next-step")).to_have_text("Back to all labs")
+    expect(page.locator("#next-step")).to_have_text(f"Next lesson: {EVIDENCE}")
+
+
+def env_value(key: str) -> str:
+    """The last value of `key` in the .env of the stack (LAB_ENV_FILE), or ''."""
+    lines = Path(os.environ["LAB_ENV_FILE"]).read_text().splitlines()
+    values = [line.split("=", 1)[1] for line in lines if line.startswith(key + "=")]
+    return values[-1] if values else ""
+
+
+def as_admin(method: str, path: str, body: dict | None = None) -> tuple[int, dict]:
+    """The status and the JSON answer of a request to Krönika as admin."""
+    port = env_value("KRONIKA_HOST_HTTP_PORT") or "14318"
+    data = None if body is None else json.dumps(body).encode()
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{port}{path}", data=data, method=method
+    )
+    request.add_header(
+        "Authorization", "Bearer " + env_value("KRONIKA_BOOTSTRAP_TOKEN")
+    )
+    if data is not None:
+        request.add_header("Content-Type", "application/json")
+    try:
+        with OPENER.open(request, timeout=30) as answer:
+            return answer.status, json.loads(answer.read() or b"{}")
+    except urllib.error.HTTPError as error:
+        return error.code, {}
+
+
+def sign_in_as_learner(kronika: Page) -> None:
+    """Sign in as learner with a one-time password from admin: the form for
+    a new password too. Krönika then opens the page the link named."""
+    _, users = as_admin("GET", "/api/users")
+    learner = next(
+        user["id"] for user in users.get("users", []) if user["username"] == "learner"
+    )
+    password = secrets.token_hex(16)
+    status, _ = as_admin(
+        "POST", f"/api/users/{learner}/password", {"password": password}
+    )
+    if status != 200:
+        raise AssertionError(f"admin cannot give learner a password ({status})")
+    kronika.wait_for_url(re.compile(r"/login\?next="))
+    kronika.get_by_label("Username").fill("learner")
+    kronika.get_by_label("Password", exact=True).fill(password)
+    kronika.get_by_role("button", name="Sign in", exact=True).click()
+    expect(kronika.get_by_label("New password", exact=True)).to_be_visible()
+    password = secrets.token_hex(16)
+    kronika.get_by_label("New password", exact=True).fill(password)
+    kronika.get_by_label("Confirm new password").fill(password)
+    kronika.get_by_role("button", name="Set new password").click()
+    expect(kronika.get_by_role("status")).to_contain_text("Your password is changed")
+    kronika.get_by_label("Username").fill("learner")
+    kronika.get_by_label("Password", exact=True).fill(password)
+    kronika.get_by_role("button", name="Sign in", exact=True).click()
+
+
+def evidence_questions() -> list[dict]:
+    """The questions of Read the evidence, with their answers."""
+    return next(item for item in LESSONS if item["title"] == EVIDENCE)["questions"]
+
+
+def answer(page: Page, question: dict, choice: str) -> None:
+    """Choose `choice` in the set of the question."""
+    page.locator("fieldset.question", has_text=question["prompt"]).get_by_label(
+        choice, exact=True
+    ).check()
+
+
+def drawer_of(kronika: Page, row_id: str):
+    """Open the evidence of the row `row_id` of the DORA view: its drawer."""
+    row = kronika.get_by_test_id("dora-expectations").locator(
+        "tbody tr", has_text=row_id
+    )
+    row.locator("button.link").click()
+    drawer = kronika.get_by_test_id("evidence-drawer")
+    expect(drawer.locator("h3.function").first).to_be_visible(timeout=60000)
+    return drawer
+
+
+def read_kronika(kronika: Page, links: list[str], runs: dict, out: Path) -> None:
+    """The learner reads the pages of the lesson in Krönika, as its links
+    give them, and the runs of Payday failover and of a slow third party."""
+    dr_page, experiments, gamedays, dora = links
+    kronika.wait_for_url(re.compile(r"/dr\?target=shop"))
+    tests = kronika.get_by_role("region", name="DR tests in the period")
+    expect(tests).to_contain_text("lab resilience payday failover", timeout=60000)
+    expect(tests).to_contain_text("lab resilience gameday payday failover")
+    expect(tests).to_contain_text("met")
+    expect(tests).not_to_contain_text("slow third party")
+    kronika.screenshot(path=str(out / "kronika-evidence-dr.png"), full_page=True)
+
+    kronika.goto(runs["payday"])
+    slo = kronika.get_by_test_id("evidence-slos")
+    expect(slo).to_contain_text("lab-checkout-availability", timeout=60000)
+    expect(kronika.get_by_test_id("rts-verdict")).to_contain_text("would not meet")
+    slo.screenshot(path=str(out / "kronika-evidence-slo.png"))
+
+    kronika.goto(experiments)
+    expect(
+        kronika.get_by_text("lab resilience a slow third party on build 1.0.0").first
+    ).to_be_visible(timeout=60000)
+    kronika.goto(runs["slow"])
+    objectives = kronika.get_by_test_id("evidence-objectives")
+    expect(objectives).to_contain_text("p95-at-most-50ms", timeout=60000)
+    expect(objectives).to_contain_text("breached")
+    objectives.screenshot(path=str(out / "kronika-evidence-p95.png"))
+
+    kronika.goto(gamedays)
+    expect(kronika.get_by_text("lab resilience the GameDay").first).to_be_visible(
+        timeout=60000
+    )
+    kronika.screenshot(path=str(out / "kronika-evidence-gameday.png"), full_page=True)
+
+    kronika.goto(dora)
+    expect(kronika.get_by_test_id("dora-header")).to_contain_text(
+        "Tumult Learning Lab", timeout=60000
+    )
+    drawer = drawer_of(kronika, "dora.art11.6.sub2")
+    checkout = drawer.locator("section", has=kronika.locator("h3", has_text="lab-0001"))
+    expect(checkout).to_contain_text("lab resilience payday failover of the checkout")
+    expect(checkout).to_contain_text("lab resilience gameday payday failover")
+    drawer.screenshot(path=str(out / "kronika-evidence-switchover.png"))
+    drawer.get_by_role("button", name="Close").click()
+    drawer = drawer_of(kronika, "rts1774.art9")
+    checkout = drawer.locator("section", has=kronika.locator("h3", has_text="lab-0001"))
+    slow = checkout.locator(
+        "tbody tr", has_text="lab resilience a slow third party on build 1.0.0"
+    )
+    expect(slow.first).to_contain_text("50 %")
+    expect(checkout).not_to_contain_text("payday failover")
+    drawer.screenshot(path=str(out / "kronika-evidence-art9.png"))
+    drawer.get_by_role("button", name="Close").click()
+    scenarios = kronika.get_by_test_id("dora-scenarios")
+    for scenario in ("switchover", "third_party_failure", "ict_asset_failure"):
+        expect(scenarios.locator(f"tr[data-scenario={scenario}]")).to_contain_text(
+            "passed"
+        )
+    scenarios.screenshot(path=str(out / "kronika-evidence-scenarios.png"))
+
+
+def read_the_evidence(page: Page, runs: dict, out: Path) -> None:
+    """The last lesson: nothing runs; the learner reads Krönika as learner,
+    then answers, one wrong first, then each right."""
+    page.locator("#next-step").click()
+    expect(page.locator("#read-detail")).to_be_visible()
+    expect(page.locator("#lesson-detail")).to_be_hidden()
+    expect(page.locator("#read-title")).to_have_text(EVIDENCE)
+    expect(page.locator(".lesson-card", has_text=EVIDENCE)).to_contain_text(
+        "Read and answer. Nothing runs."
+    )
+    links = page.locator("#read-lesson .reading-list a")
+    expect(links).to_have_count(len(READING))
+    hrefs = [
+        links.nth(place).get_attribute("href") or "" for place in range(len(READING))
+    ]
+    for href, item in zip(hrefs, READING, strict=True):
+        if not href.endswith(item["kronika"]):
+            raise AssertionError(f"the link {href} is not {item['kronika']}")
+    expect(links.nth(3)).to_have_attribute(
+        "href", re.compile(rf"/scores\?view=dora&lei={LAB_LEI}$")
+    )
+    page.locator("#read-detail").screenshot(path=str(out / "resilience-evidence.png"))
+    with page.context.expect_page() as opened:
+        links.nth(0).click()
+    kronika = opened.value
+    sign_in_as_learner(kronika)
+    read_kronika(kronika, hrefs, runs, out)
+
+    page.bring_to_front()
+    questions = evidence_questions()
+    wrong_one = questions[1]
+    for question in questions:
+        wrong = next(c for c in question["choices"] if c != question["answer"])
+        answer(page, question, wrong if question is wrong_one else question["answer"])
+    lesson = page.locator("#read-lesson")
+    page.get_by_role("button", name="Check my answers").click()
+    expect(lesson.locator(".answer-summary")).to_have_text(
+        f"{len(questions) - 1} of {len(questions)} answers are right. "
+        "Change the others, then check again."
+    )
+    expect(lesson.locator(".question-result.fail")).to_have_count(1)
+    expect(page.locator("#read-next")).to_be_hidden()
+    page.locator("#read-detail").screenshot(
+        path=str(out / "resilience-evidence-answers.png")
+    )
+    answer(page, wrong_one, wrong_one["answer"])
+    page.get_by_role("button", name="Check my answers").click()
+    expect(lesson.locator(".answer-summary")).to_have_text(
+        "Lesson done. Every answer is right."
+    )
+    expect(page.locator(".lesson-card", has_text=EVIDENCE)).to_contain_text("Done")
+    expect(page.locator("#read-next")).to_have_text("Back to all labs")
+    page.locator("#read-detail").screenshot(
+        path=str(out / "resilience-evidence-done.png")
+    )
 
 
 def main() -> None:
@@ -316,14 +538,16 @@ def main() -> None:
             expect(page.locator("#engine-status")).to_contain_text("ready")
             targets_back(page)
             expect(page.locator("#reset-panel")).to_be_visible()
-            payday(page, out)
-            slow_third_party(page, out)
+            runs = {"payday": payday(page, out)}
+            runs["slow"] = slow_third_party(page, out)
             timeout_and_fallback(page, out)
             gameday(page, out)
+            read_the_evidence(page, runs, out)
 
             phone = browser.new_page(viewport={"width": 390, "height": 844})
             phone.goto(SHELL + "resilience/")
-            expect(phone.locator(".lesson-card")).to_have_count(4)
+            expect(phone.locator(".lesson-card")).to_have_count(len(LESSONS))
+            expect(phone.locator("#read-title")).to_have_text(EVIDENCE)
             width = phone.evaluate("document.documentElement.scrollWidth")
             if width > 390:
                 raise AssertionError(f"the page is {width} px wide on a phone")
@@ -334,7 +558,8 @@ def main() -> None:
             browser.close()
     print(
         "PASS: a learner predicts, runs and reads Payday failover, the slow "
-        "third party and The GameDay in the browser"
+        "third party and The GameDay, and reads the evidence in Krönika, in "
+        "the browser"
     )
 
 

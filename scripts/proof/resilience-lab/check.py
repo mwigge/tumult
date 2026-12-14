@@ -14,9 +14,12 @@ them, a score with its load impact and the exit code that follows it, the
 forecast saved as the estimate block of the failover, each run in Krönika
 under Tumult Learning Lab with its verdicts, and the GameDay on the
 GameDays page in the environment lab, for the team learners and the user
-learner, never under Demo Firm. After them the performance lab, the
-DR lab and the chaos lab run their first lesson on the targets the runs put
-back. Reset puts back a shop, a pair and a payment provider left broken by
+learner, never under Demo Firm. Then Read the evidence: each answer of the
+lesson is what Krönika shows the user learner on the DR page of the shop,
+the pages of the runs, the GameDays page and the DORA view of Tumult
+Learning Lab, and the right answers finish it. After them the performance
+lab, the DR lab and the chaos lab run their first lesson on the targets the
+runs put back. Reset puts back a shop, a pair and a payment provider left broken by
 hand, a stopped run leaves them put back, and make lab-reset
 LAB=resilience keeps the runs of Krönika.
 
@@ -27,8 +30,8 @@ copy, so a later stage can ask for them.
 
     python3 scripts/proof/resilience-lab/check.py STAGE --clone PATH
 
-STAGE is lesson, slow-third-party, gameday, other-labs, reset, stop or
-after-reset.
+STAGE is lesson, slow-third-party, gameday, evidence, other-labs, reset,
+stop or after-reset.
 """
 
 import argparse
@@ -39,6 +42,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -114,8 +118,12 @@ FALLBACK_P95_MS = 33
 # The provider takes 400 ms more for each payment, so a checkout that waits
 # for it takes over 300 ms.
 WAITED_MS = 300
-# The lessons of the lab.
-LESSON_COUNT = 4
+# The lessons of the lab: four that run, and Read the evidence, which reads
+# what they left in Krönika.
+LESSON_COUNT = 5
+RUN_LESSON_COUNT = 4
+EVIDENCE_LESSON = "read-the-evidence"
+MANIFEST = "resilience-lab/reslab/lessons.json"
 # The GameDay: its right forecast, the RTO that forecast names, its hooks
 # in order (the fault ended, the pair reset and the shop set for the first
 # run before the day; the shop alone, the fault ended and the pair reset
@@ -744,7 +752,7 @@ def slow_third_party(stack):
     states = [item["state"] for item in lessons.get("lessons", [])]
     # The browser part may have run The GameDay already.
     stack.line(
-        states[:3] == ["done", "done", "done"] and states[3:] in (["new"], ["done"]),
+        states[:3] == ["done", "done", "done"] and states[3:4] in (["new"], ["done"]),
         f"the three lessons are done, and The GameDay is open ({states})",
     )
 
@@ -996,7 +1004,244 @@ def gameday(stack):
     _, lessons = stack.lab("/api/lessons")
     states = [item["state"] for item in lessons.get("lessons", [])]
     stack.line(
-        states == ["done"] * LESSON_COUNT, f"the four lessons are done ({states})"
+        states[:RUN_LESSON_COUNT] == ["done"] * RUN_LESSON_COUNT
+        and len(states) == LESSON_COUNT,
+        f"the four lessons that run are done ({states})",
+    )
+
+
+def right_answers(root):
+    """The place of the right answer of each question of Read the evidence,
+    from the lesson manifest of the tree at `root`."""
+    manifest = json.loads((Path(root) / MANIFEST).read_text())
+    lesson = next(item for item in manifest["lessons"] if item["id"] == EVIDENCE_LESSON)
+    return {
+        question["id"]: question["choices"].index(question["answer"])
+        for question in lesson["questions"]
+    }
+
+
+def reading_pages(root):
+    """The pages of Krönika that Read the evidence links to, in order."""
+    manifest = json.loads((Path(root) / MANIFEST).read_text())
+    lesson = next(item for item in manifest["lessons"] if item["id"] == EVIDENCE_LESSON)
+    return [item["kronika"] for item in lesson["reading"]]
+
+
+def as_learner(stack, token, path):
+    """What the user learner reads at `path` of Krönika."""
+    return stack.request(stack.kronika + path, token=token)
+
+
+def answer_failover_targets(stack, token):
+    """The DR page of the shop lists the failovers, and Payday failover met
+    its RTO and its RPO."""
+    runs = stack.runs()
+    page = reading_pages(stack.path)[0]
+    path = "/api" + page
+    _, view = as_learner(stack, token, path)
+    tests = {test.get("evidence_id"): test for test in view.get("tests", [])}
+    payday = tests.get(runs.get("lesson"), {})
+    rto, rpo = payday.get("rto_measured_s"), payday.get("rpo_measured_s")
+    stack.line(
+        payday.get("verdict") == "met"
+        and isinstance(rto, (int, float))
+        and 0 < rto < 30
+        and isinstance(rpo, (int, float))
+        and 0 <= rpo < 5,
+        f"evidence: the DR page of the shop shows Payday failover met its RTO "
+        f"and RPO (RTO {rto} s, RPO {rpo} s, {payday.get('verdict')})",
+    )
+    stack.line(
+        runs.get("gameday-2") in tests and runs.get("slow-third-party") not in tests,
+        "evidence: the DR page of the shop lists the failover of the GameDay, and "
+        f"no run of a slow third party ({len(tests)} tests)",
+    )
+
+
+def answer_slo_cost(stack, token):
+    """The page of Payday failover shows an outage that burned under 1 % of
+    the budget and would not meet the criterion of RTS 2024/1772."""
+    run_id = stack.runs().get("lesson")
+    _, detail = as_learner(stack, token, f"/api/experiments/{run_id}")
+    slos = (detail.get("evidence") or {}).get("slos") or [{}]
+    burned = slos[0].get("budget_burned")
+    rts = slos[0].get("rts") or {}
+    stack.line(
+        isinstance(burned, (int, float))
+        and 0 < burned < 0.01
+        and rts.get("criterion_met") is False,
+        f"evidence: the run of Payday failover burned {burned} of the budget, "
+        f"criterion met {rts.get('criterion_met')}",
+    )
+
+
+def answer_slow_p95(stack, token):
+    """The Experiments page of the lesson finds both runs of a slow third
+    party, and the one on build 1.0.0 broke its p95 with no failed checkout."""
+    runs = stack.runs()
+    page = reading_pages(stack.path)[1]
+    _, listed = as_learner(stack, token, "/api" + page)
+    ids = {row.get("id") for row in listed.get("experiments", [])}
+    slow, fallback = runs.get("slow-third-party"), runs.get("timeout-and-fallback")
+    stack.line(
+        {slow, fallback} <= ids and runs.get("lesson") not in ids,
+        f"evidence: the link to the Experiments page finds both runs of a slow "
+        f"third party ({len(ids)} runs)",
+    )
+    _, detail = as_learner(stack, token, f"/api/experiments/{slow}")
+    states = {
+        row.get("nfr_id"): row.get("state")
+        for row in (detail.get("evidence") or {}).get("objectives") or []
+    }
+    stack.line(
+        states == {"p95-at-most-50ms": "breached", "no-errors": "met"},
+        f"evidence: the run on build 1.0.0 broke its p95 and no checkout failed "
+        f"({states})",
+    )
+
+
+def answer_gameday_score(stack, token):
+    """Each campaign of the GameDays page that the CLI sent in the
+    environment lab is gold, at 0.90 or more, with its two runs."""
+    _, days = as_learner(stack, token, "/api/gamedays")
+    campaigns = []
+    for day in days.get("gamedays", []):
+        _, scores = as_learner(
+            stack, token, f"/api/gamedays/{urllib.parse.quote(day['id'])}/scoreboard"
+        )
+        campaigns += [
+            row
+            for row in scores.get("campaigns", [])
+            if row.get("source") == "cli" and row.get("env") == "lab"
+        ]
+    stack.line(
+        bool(campaigns)
+        and all(
+            row.get("tier") == "gold"
+            and (row.get("score") or {}).get("overall", 0) >= BAR
+            and len(row.get("steps") or []) == 2
+            for row in campaigns
+        ),
+        "evidence: the GameDays page shows each campaign of the lab gold at "
+        f"{BAR:.2f} or more, with its two runs "
+        f"({[(row.get('tier'), (row.get('score') or {}).get('overall')) for row in campaigns]})",
+    )
+
+
+def row_of(stack, token, article, row_id):
+    """The row `row_id` of the DORA view of the lab, as the learner reads it."""
+    _, doc = as_learner(stack, token, f"/api/dora/{article}?lei={LAB_LEI}")
+    return next(
+        (row for row in doc.get("requirements", []) if row.get("id") == row_id), {}
+    )
+
+
+def records_of(row, function="lab-0001"):
+    """`{record: (outcome, counts for)}` of a function in a row."""
+    cell = next(
+        (e for e in row.get("entities", []) if e.get("entity_id") == function), {}
+    )
+    return {
+        e.get("evidence_id"): (e.get("outcome"), e.get("v"))
+        for e in cell.get("evidence") or []
+    }
+
+
+def answer_switchover(stack, token):
+    """Art. 11(6), second subparagraph, lists both failovers under Checkout."""
+    runs = stack.runs()
+    row = row_of(stack, token, "11", "dora.art11.6.sub2")
+    held = records_of(row)
+    others = {**records_of(row, "lab-0002"), **records_of(row, "lab-0003")}
+    stack.line(
+        {runs.get("lesson"), runs.get("gameday-2")} <= set(held)
+        and runs.get("slow-third-party") not in held
+        and runs.get("lesson") not in others,
+        f"evidence: Art. 11(6), second subparagraph, lists both failovers under "
+        f"Checkout ({len(held)} records)",
+    )
+
+
+def answer_capacity(stack, token):
+    """RTS 2024/1774 Art. 9 lists the runs of a slow third party under
+    Checkout, the one on build 1.0.0 failed at 50 %, and not Payday
+    failover."""
+    runs = stack.runs()
+    held = records_of(row_of(stack, token, "rts1774", "rts1774.art9"))
+    slow = held.get(runs.get("slow-third-party"))
+    fallback = held.get(runs.get("timeout-and-fallback"))
+    stack.line(
+        slow == ("failed", 0.5)
+        and fallback == ("passed", 1.0)
+        and runs.get("lesson") not in held,
+        f"evidence: Art. 9 counts build 1.0.0 failed at 50 % and build 1.5.0 "
+        f"passed at 100 %, and not Payday failover ({slow}, {fallback})",
+    )
+
+
+def answer_scenarios(stack, token):
+    """The plan scenarios of Checkout that the runs name have a passing test."""
+    _, view = as_learner(stack, token, f"/api/dora?lei={LAB_LEI}")
+    checkout = next(
+        (
+            item
+            for item in (view.get("scenarios") or {}).get("functions", [])
+            if item.get("entity_id") == "lab-0001"
+            and item.get("row") == "rts1774.art26"
+        ),
+        {},
+    )
+    passed = {
+        item.get("id")
+        for item in checkout.get("scenarios") or []
+        if item.get("state") == "passed"
+    }
+    stack.line(
+        passed == {"switchover", "third_party_failure", "ict_asset_failure"},
+        f"evidence: the plan scenarios of Checkout that passed are those the runs "
+        f"name ({sorted(passed)})",
+    )
+
+
+# The check of the answer of each question of Read the evidence.
+EVIDENCE_CHECKS = {
+    "failover-targets": answer_failover_targets,
+    "slo-cost": answer_slo_cost,
+    "slow-p95": answer_slow_p95,
+    "gameday-score": answer_gameday_score,
+    "switchover": answer_switchover,
+    "capacity": answer_capacity,
+    "scenarios": answer_scenarios,
+}
+
+
+def evidence(stack):
+    """Read the evidence: each answer is what Krönika shows the user learner,
+    and the right answers finish the lesson."""
+    _, lessons = stack.lab("/api/lessons")
+    states = {item["id"]: item["state"] for item in lessons.get("lessons", [])}
+    stack.line(
+        states.get(EVIDENCE_LESSON) in {"new", "tried", "done"},
+        f"evidence: the lesson is open after The GameDay ({states.get(EVIDENCE_LESSON)})",
+    )
+    token = learner_token(stack)
+    if not stack.line(bool(token), "evidence: admin gives the user learner a token"):
+        return
+    for check in EVIDENCE_CHECKS.values():
+        check(stack, token)
+    status, answered = stack.lab(
+        f"/api/lessons/{EVIDENCE_LESSON}/answers",
+        {"answers": right_answers(stack.path)},
+    )
+    stack.line(
+        status == 200 and answered.get("done") is True,
+        f"evidence: the right answers finish the lesson ({status}: {answered})",
+    )
+    _, lessons = stack.lab("/api/lessons")
+    states = [item["state"] for item in lessons.get("lessons", [])]
+    stack.line(
+        states == ["done"] * LESSON_COUNT, f"the five lessons are done ({states})"
     )
 
 
@@ -1128,6 +1373,7 @@ STAGES = {
     "lesson": lesson,
     "slow-third-party": slow_third_party,
     "gameday": gameday,
+    "evidence": evidence,
     "other-labs": other_labs,
     "reset": reset,
     "stop": stop,

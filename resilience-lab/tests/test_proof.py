@@ -107,3 +107,32 @@ def test_the_proof_runs_the_gameday_as_the_lab_has_it(check, manifest):
     assert check.LESSON_COUNT == len(manifest.lessons)
     checks = [item for item in lesson.checks if item.fact == "gameday.score"]
     assert [item.value for item in checks] == [check.BAR]
+
+
+def test_the_proof_reads_the_evidence_after_the_gameday_and_before_the_other_labs(
+    check,
+):
+    assert "evidence" in check.STAGES
+    stages = re.findall(r"^check ([a-z-]+)", (PROOF / "proof.sh").read_text(), re.M)
+    assert stages.index("gameday") < stages.index("evidence")
+    assert stages.index("evidence") < stages.index("other-labs")
+
+
+def test_the_proof_answers_the_last_lesson_as_its_manifest_has_it(check, manifest):
+    lesson = manifest.lesson(check.EVIDENCE_LESSON)
+    assert lesson.kind == "read"
+    assert lesson.order == len(manifest.lessons)
+    assert check.right_answers(REPO) == {
+        question.id: question.choices.index(question.answer)
+        for question in lesson.questions
+    }
+    # Each question has a check of its answer in Krönika.
+    assert set(check.EVIDENCE_CHECKS) == {question.id for question in lesson.questions}
+
+
+def test_the_browser_part_reads_the_lessons_and_the_answers_from_the_manifest():
+    browser = (PROOF / "browser.py").read_text()
+    assert "resilience-lab/reslab/lessons.json" in browser
+    counted = '.lesson-card")).to_have_count('
+    assert browser.count(counted) == 2
+    assert browser.count(counted + "len(LESSONS))") == 2

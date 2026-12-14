@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Live proof of the resilience lab in the one demo stack (round 3.1.1, R4,
-# R7 and R6).
+# R7, R6 and R8).
 #
 # It copies the committed tree of this checkout (git archive HEAD) to a new
 # folder, as a clean clone has it: no .env. In that copy:
@@ -16,8 +16,12 @@
 #      forecast, the shop switched between the runs, the score of the day,
 #      the windows of the day, each run and the forecast, the checks, the
 #      links to the GameDay and its runs in Krönika, and the targets put
-#      back; and the page at 390 px. The pictures of the how-tos go to the
-#      evidence folder.
+#      back. Then Read the evidence: its links to Krönika, the sign in as
+#      learner, the DR page of the shop, the SLO budget of Payday failover,
+#      the p95 of the slow third party, the GameDay, the rows of Art. 11(6),
+#      second subparagraph, and Art. 9 and the plan scenarios, then the
+#      answers, one wrong first; and the page at 390 px. The pictures of the
+#      how-tos go to the evidence folder.
 #   2. check.py lesson: the shop, the pair, the orders app and the payment
 #      provider are healthy; the shell lists the lab at /resilience/ with
 #      Tumult and its targets ready and a Reset of five calls; the lesson runs
@@ -61,7 +65,20 @@
 #      Tumult Learning Lab cites the failover; the GameDays page holds the
 #      campaign in the environment lab, from the CLI, passed and gold, for
 #      the team learners, and the user learner sees it; the targets are put
-#      back and the four lessons are done.
+#      back and the four lessons that run are done.
+#   3c. check.py evidence: Read the evidence is open; as the user learner,
+#      the DR page of the shop shows Payday failover met its RTO and RPO and
+#      lists the failover of the GameDay and no slow third party; Payday
+#      failover burned under 1 % of the budget and does not meet the
+#      criterion of RTS 2024/1772; the link to the Experiments page finds
+#      both runs of a slow third party, and build 1.0.0 broke its p95 with
+#      no failed checkout; each campaign of the lab on the GameDays page is
+#      gold at 0.90 or more with two runs; Art. 11(6), second subparagraph,
+#      lists both failovers under Checkout; Art. 9 counts build 1.0.0 failed
+#      at 50 % and build 1.5.0 passed at 100 %, and not Payday failover; the
+#      plan scenarios of Checkout that passed are switchover,
+#      third_party_failure and ict_asset_failure. The right answers finish
+#      the lesson, and the five lessons are done.
 #   4. check.py other-labs: the first lesson of the performance lab passes
 #      on the shop alone, the first lesson of the DR lab passes on the pair
 #      the resilience runs put back, and the lesson latency of the chaos lab
@@ -80,7 +97,7 @@
 #
 #   bash scripts/proof/resilience-lab/proof.sh [run-number]
 #
-# The checks take about 26 minutes; the first build of the stack takes much
+# The checks take about 28 minutes; the first build of the stack takes much
 # longer. Needs docker with compose v2, git, make, python3, and the memory
 # of the limits of the stack (README, "What the install starts").
 # LAB_BROWSER_PYTHON is a Python with playwright and a Playwright Chromium,
@@ -220,9 +237,9 @@ check() {
 
 browser() {
     echo "a learner in the browser: http://127.0.0.1:8088/ and the resilience lab" | tee -a "$checklog"
-    if "$browser_python" -B "$here/browser.py" "$work/browser-run$run" \
+    if LAB_ENV_FILE="$clone/.env" "$browser_python" -B "$here/browser.py" "$work/browser-run$run" \
         >"$work/browser-run$run.log" 2>&1; then
-        echo "ok   the resilience lab runs Payday failover, the slow third party and The GameDay in the browser" | tee -a "$checklog"
+        echo "ok   the resilience lab runs Payday failover, the slow third party and The GameDay, and reads the evidence, in the browser" | tee -a "$checklog"
         return 0
     fi
     echo "FAIL the browser part; see $work/browser-run$run.log" | tee -a "$checklog"
@@ -246,6 +263,7 @@ browser || status=1
 check lesson || status=1
 check slow-third-party || status=1
 check gameday || status=1
+check evidence || status=1
 check other-labs || status=1
 check reset || status=1
 check stop || status=1
