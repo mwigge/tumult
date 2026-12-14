@@ -161,6 +161,14 @@
         {
           "lesson": "missed-target",
           "choice": 1
+        },
+        {
+          "lesson": "switchover",
+          "choice": 0
+        },
+        {
+          "lesson": "failover",
+          "choice": 2
         }
       ]
     }

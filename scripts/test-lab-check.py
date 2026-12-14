@@ -41,7 +41,7 @@ READY = {
 }
 CHAOS_LESSONS = ["latency", "http-errors", "cache-outage", "db-timeout"]
 PERF_LESSONS = ["baseline", "tail", "soak", "saturation", "fault", "regression"]
-DR_LESSONS = ["backup-restore", "rto-rpo", "missed-target"]
+DR_LESSONS = ["backup-restore", "rto-rpo", "missed-target", "switchover", "failover"]
 # The lessons of each lab that starts a run with a prediction, in order.
 PREDICT_LESSONS = {"perf": PERF_LESSONS, "dr": DR_LESSONS}
 # The lesson whose run misses its target on purpose: its checks expect

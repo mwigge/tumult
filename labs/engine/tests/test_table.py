@@ -92,7 +92,13 @@ def test_lab_check_runs_each_dr_lesson_in_order_with_the_right_prediction(labs):
     ]
     dr = labs.lab("dr")
     assert [(lesson.lesson, lesson.choice) for lesson in dr.check] == right
-    assert right == [("backup-restore", 1), ("rto-rpo", 1), ("missed-target", 1)]
+    assert right == [
+        ("backup-restore", 1),
+        ("rto-rpo", 1),
+        ("missed-target", 1),
+        ("switchover", 0),
+        ("failover", 2),
+    ]
     for lesson in lessons:
         text = (DR / lesson["experiment"]).read_text()
         assert "  environment: lab\n" in text, lesson["id"]
