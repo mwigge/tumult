@@ -252,6 +252,253 @@ test("learner takes the tour from the labs shell and opens the run in Krönika",
   }
 });
 
+// The page of a lab that draws its lessons with the kit shell: the lesson
+// cards from `api/lessons`, and a lesson with no run when one is chosen.
+const lessonsPage = `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Lessons</title>
+<link rel="stylesheet" href="kit/shell.css"></head>
+<body><main>
+<p id="notice" class="notice" hidden></p>
+<div id="lessons" class="scenario-list"></div>
+<section id="lesson" class="panel"></section>
+</main>
+<script type="module">
+import { $, api, notice, renderLessons, renderReadLesson } from "./kit/shell.js";
+const state = { lessons: [], selected: null };
+function list() {
+  renderLessons($("lessons"), state.lessons, {
+    selected: state.selected,
+    onSelect: choose,
+  });
+}
+function choose(lesson) {
+  state.selected = lesson.id;
+  list();
+  if (lesson.kind === "read")
+    renderReadLesson($("lesson"), lesson, { onAnswered: load });
+}
+async function load() {
+  try {
+    state.lessons = (await api("/lessons")).lessons;
+    list();
+  } catch (error) {
+    notice(error.message);
+  }
+}
+load();
+</script>
+</body></html>`;
+
+test("learner sees what each lesson needs first and answers a lesson with no run", async () => {
+  const posted = [];
+  const lesson = (id, order, kind, title, state, locked = null) => ({
+    id,
+    order,
+    kind,
+    title,
+    description: `What ${title} does.`,
+    teaches: `What ${title} teaches.`,
+    requires: [],
+    state,
+    locked,
+  });
+  const reading = [
+    {
+      title: "DR register",
+      summary: "Every DR run and record, by target.",
+      page: "/dr",
+      url: "http://localhost:14318/dr",
+    },
+    {
+      title: "Run sheet",
+      summary: "The plan of the day and its roles.",
+      page: null,
+      url: null,
+    },
+  ];
+  const questions = [
+    {
+      id: "counts",
+      prompt: "Which run counts for the restore row?",
+      choices: ["Any run of the day", "A run with a restore step"],
+    },
+    {
+      id: "where",
+      prompt: "Where does an auditor find your run?",
+      choices: ["In Krönika", "In the lab only"],
+    },
+  ];
+  const restoreFirst = 'Finish the lesson "Restore after data loss" first.';
+  const lessons = () => [
+    lesson("backup", 1, "run", "Back up, then prove it", "done"),
+    lesson("restore", 2, "run", "Restore after data loss", "tried"),
+    {
+      ...lesson("auditor", 3, "read", "Read it like an auditor", "new"),
+      reading,
+      questions,
+    },
+    lesson(
+      "failover",
+      4,
+      "run",
+      "Failover after a crash",
+      "locked",
+      restoreFirst,
+    ),
+    {
+      ...lesson(
+        "evidence",
+        5,
+        "read",
+        "Read the evidence",
+        "locked",
+        restoreFirst,
+      ),
+      reading: [reading[1]],
+      questions: [questions[0]],
+    },
+  ];
+  let answered = false;
+  const result = (right) => ({
+    lesson: "auditor",
+    done: right,
+    questions: [
+      {
+        id: "counts",
+        right,
+        explain: right
+          ? "The row reads the restore step of the run."
+          : "Look again at what you read, then choose again.",
+      },
+      {
+        id: "where",
+        right: true,
+        explain: "Each lab run lands in Krönika, in the environment lab.",
+      },
+    ],
+  });
+  const server = createServer(async (req, res) => {
+    try {
+      const chunks = [];
+      for await (const part of req) chunks.push(part);
+      let value;
+      if (req.url === "/") {
+        res.setHeader("Content-Type", "text/html");
+        res.end(lessonsPage);
+        return;
+      } else if (req.url === "/api/lessons") {
+        value = { lab: "dr", lessons: lessons() };
+        if (answered) value.lessons[2].state = "done";
+      } else if (req.url === "/api/lessons/auditor/answers") {
+        const body = JSON.parse(Buffer.concat(chunks));
+        posted.push(body);
+        answered = body.answers.counts === 1;
+        value = result(answered);
+      } else {
+        await send(res, assets[req.url.slice(1)]);
+        return;
+      }
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify(value));
+    } catch (error) {
+      res.writeHead(500).end(String(error));
+    }
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  let browser;
+  try {
+    browser = await chromium.launch({
+      headless: true,
+      ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
+        ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE }
+        : {}),
+    });
+    const page = await browser.newPage();
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    const card = (id) => page.locator(`[data-lesson="${id}"]`);
+    await card("failover").waitFor();
+    // Each card says how far the learner got, and a locked one what to do first.
+    assert.deepEqual(await page.locator(".lesson-state").allTextContents(), [
+      "Done",
+      "Tried",
+      "Not started",
+      "Locked",
+      "Locked",
+    ]);
+    assert.equal(
+      await card("failover").locator(".lesson-needs").textContent(),
+      restoreFirst,
+    );
+    assert.equal(await card("backup").locator(".lesson-needs").count(), 0);
+    assert.equal(
+      await card("auditor").locator(".lesson-kind").textContent(),
+      "Read and answer. Nothing runs.",
+    );
+    assert.equal(await card("restore").locator(".lesson-kind").count(), 0);
+    // A lesson with no run: what to read, then its questions.
+    await card("auditor").click();
+    assert.equal(await card("auditor").getAttribute("aria-pressed"), "true");
+    assert.equal(
+      await page
+        .getByRole("link", { name: "Open DR register in Krönika" })
+        .getAttribute("href"),
+      "http://localhost:14318/dr",
+    );
+    await page.getByText("Run sheet").waitFor();
+    const check = page.getByRole("button", { name: "Check my answers" });
+    await page
+      .getByRole("group", { name: "Which run counts for the restore row?" })
+      .getByLabel("Any run of the day")
+      .check();
+    await page
+      .getByRole("group", { name: "Where does an auditor find your run?" })
+      .getByLabel("In Krönika")
+      .check();
+    await check.click();
+    await page
+      .getByText(
+        "1 of 2 answers are right. Change the others, then check again.",
+      )
+      .waitFor();
+    assert.deepEqual(posted, [{ answers: { counts: 0, where: 0 } }]);
+    assert.equal(
+      await page.locator(".question-result").first().textContent(),
+      "Not yet Look again at what you read, then choose again.",
+    );
+    await page.getByLabel("A run with a restore step").check();
+    await check.click();
+    await page.getByText("Lesson done. Every answer is right.").waitFor();
+    assert.equal(
+      await page.locator(".question-result").first().textContent(),
+      "Right The row reads the restore step of the run.",
+    );
+    // The card of the lesson reads done once the lab says so.
+    await card("auditor").locator(".lesson-state.done").waitFor();
+    // A locked lesson with no run takes no answers and says what to do first.
+    await card("evidence").click();
+    assert.equal(await check.isDisabled(), true);
+    await page.locator(".answer-summary", { hasText: restoreFirst }).waitFor();
+    assert.equal(posted.length, 2);
+    for (const width of [320, 390, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.equal(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        ),
+        true,
+        `lessons overflow at ${width}px`,
+      );
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
 // The lab answers under `base`: `/` alone, or `/chaos/` in the labs shell,
 // which then serves its home page at `/`.
 async function learnerRunsALab(base) {

@@ -1,4 +1,5 @@
-// Shared lab shell: request and render helpers and the tutor controls.
+// Shared lab shell: request and render helpers, the lesson cards, a lesson
+// with no run, and the tutor controls.
 // A lab page imports this module from kit/shell.js, relative to the page.
 // The tutor controls expect the settings dialog and the tutor form of the
 // lab page. `api` asks the API next to the page, at `api/` under its path,
@@ -67,6 +68,163 @@ export function readable(value) {
 
 export function isActive(run) {
   return !!run && !terminalStates.has(String(run.status).toLowerCase());
+}
+
+// The progress of a lesson, as the lesson routes of the kit give it.
+const lessonStates = {
+  done: "Done",
+  tried: "Tried",
+  new: "Not started",
+  locked: "Locked",
+};
+
+// Draw the lesson cards of a lab from `api/lessons`. Each card says how far
+// the learner got; a lesson with no run says so, and a locked lesson says
+// what to finish first. `onSelect` gets the lesson of a clicked card.
+export function renderLessons(container, lessons, { selected, onSelect } = {}) {
+  container.replaceChildren(
+    ...lessons.map((lesson, index) => {
+      const card = node("button", undefined, "scenario-card lesson-card");
+      card.type = "button";
+      card.dataset.lesson = lesson.id;
+      card.dataset.state = lesson.state;
+      card.setAttribute("aria-pressed", String(lesson.id === selected));
+      const top = node("span", undefined, "lesson-top");
+      top.append(
+        node(
+          "span",
+          `LESSON ${String(index + 1).padStart(2, "0")}`,
+          "scenario-number",
+        ),
+        node(
+          "span",
+          lessonStates[lesson.state] || readable(lesson.state),
+          `tag lesson-state ${lesson.state}`,
+        ),
+      );
+      card.append(
+        top,
+        node("strong", lesson.title),
+        node("span", lesson.description),
+      );
+      if (lesson.kind === "read")
+        card.append(
+          node("span", "Read and answer. Nothing runs.", "lesson-kind"),
+        );
+      if (lesson.locked)
+        card.append(node("span", lesson.locked, "lesson-needs"));
+      card.addEventListener("click", () => onSelect?.(lesson));
+      return card;
+    }),
+  );
+}
+
+function readingItem(item) {
+  const entry = node("li");
+  const link = /^https?:\/\//.test(item.url || "") ? item.url : "";
+  if (link) {
+    const anchor = node("a", `Open ${item.title} in Krönika`);
+    anchor.href = link;
+    anchor.target = "_blank";
+    anchor.rel = "noopener noreferrer";
+    entry.append(anchor, node("span", ` ${item.summary}`));
+    return entry;
+  }
+  entry.append(node("strong", item.title), node("span", ` ${item.summary}`));
+  if (item.page)
+    entry.append(
+      node(
+        "span",
+        " This stack has no Krönika. Start the demo stack with make demo.",
+      ),
+    );
+  return entry;
+}
+
+function questionSet(question, locked) {
+  const set = node("fieldset", undefined, "question");
+  set.append(node("legend", question.prompt));
+  question.choices.forEach((choice, place) => {
+    const label = node("label", undefined, "arm-label");
+    const input = node("input");
+    input.type = "radio";
+    input.name = `question-${question.id}`;
+    input.value = String(place);
+    input.required = true;
+    input.disabled = locked;
+    label.append(input, node("span", choice));
+    set.append(label);
+  });
+  const result = node("p", undefined, "question-result");
+  result.hidden = true;
+  set.append(result);
+  return { set, result };
+}
+
+function showAnswers(result, lines, summary) {
+  for (const item of result.questions) {
+    const line = lines.get(item.id);
+    line.hidden = false;
+    line.className = `question-result ${item.right ? "pass" : "fail"}`;
+    line.replaceChildren(
+      node("span", item.right ? "Right" : "Not yet", "tag"),
+      ` ${item.explain}`,
+    );
+  }
+  const right = result.questions.filter((item) => item.right).length;
+  summary.textContent = result.done
+    ? "Lesson done. Every answer is right."
+    : `${right} of ${result.questions.length} answers are right. Change the others, then check again.`;
+}
+
+// Draw a lesson with no run: what to read, then its questions. The lab
+// checks the answers; the lesson is done once each is right. `onAnswered`
+// gets the answer of the lab, so the page can draw the cards again.
+export function renderReadLesson(container, lesson, { onAnswered } = {}) {
+  const locked = Boolean(lesson.locked);
+  const reading = node("ul", undefined, "reading-list");
+  reading.append(...lesson.reading.map(readingItem));
+  const form = node("form", undefined, "questions");
+  const lines = new Map();
+  for (const question of lesson.questions) {
+    const { set, result } = questionSet(question, locked);
+    lines.set(question.id, result);
+    form.append(set);
+  }
+  const check = node("button", "Check my answers", "button primary");
+  check.type = "submit";
+  check.disabled = locked;
+  const summary = node("p", lesson.locked || "", "answer-summary");
+  summary.setAttribute("role", "status");
+  form.append(check, summary);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const answers = Object.fromEntries(
+      lesson.questions.map((question) => [
+        question.id,
+        Number(form.elements[`question-${question.id}`].value),
+      ]),
+    );
+    check.disabled = true;
+    try {
+      const result = await api(
+        `/lessons/${encodeURIComponent(lesson.id)}/answers`,
+        { method: "POST", body: { answers } },
+      );
+      showAnswers(result, lines, summary);
+      onAnswered?.(result);
+    } catch (error) {
+      summary.textContent = error.message;
+    } finally {
+      check.disabled = false;
+    }
+  });
+  container.replaceChildren(
+    node("h3", "Read"),
+    reading,
+    node("h3", "Answer"),
+    form,
+  );
 }
 
 // Wire the AI settings dialog and the tutor form. `currentRun` returns the

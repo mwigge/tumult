@@ -1,5 +1,6 @@
 {
-  "format": "tumult-lab-lessons/v1",
+  "format": "tumult-lab-lessons/v2",
+  "lab": "chaos",
   "lessons": [
     {
       "id": "latency",

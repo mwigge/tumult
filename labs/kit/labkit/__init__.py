@@ -5,6 +5,10 @@
 - `labkit.runs`: the run lifecycle on disk, and Tumult in its own process group.
 - `labkit.run_api`: the status, lesson and run routes.
 - `labkit.manifest`: the lesson manifest, read and checked at start.
+- `labkit.progress`: the progress of each lesson, and what a locked one needs.
+- `labkit.lesson_api`: the lessons with their progress, and the answers to a
+  lesson with no run.
+- `labkit.hooks`: calls to the control API of a lab target around a run.
 - `labkit.tutor`: the tutor hook; each lab brings its prompt and context.
 - `labkit.shell`: the web shell assets at /kit.
 - `labkit.testing`: test helpers for a lab's compose file.

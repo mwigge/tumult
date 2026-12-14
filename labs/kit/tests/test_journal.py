@@ -85,7 +85,8 @@ def lesson_with(folder: Path, checks: list[dict]) -> Lesson:
         "title: lab lesson\ntarget:\n  system: shop\n  environment: lab\n"
     )
     manifest = {
-        "format": "tumult-lab-lessons/v1",
+        "format": "tumult-lab-lessons/v2",
+        "lab": "dr",
         "lessons": [
             {
                 "id": "journal",

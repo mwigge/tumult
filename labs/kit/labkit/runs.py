@@ -13,6 +13,10 @@ A lab in the demo stack has a `Kronika` (labkit.kronika). A run then takes
 the arguments and environment of `_sending()`, so `tumult run` sends its
 journal to Krönika, and `_record_arrival` keeps on the run record whether
 Krönika holds it. A lab alone runs with `--no-ingest` and records nothing.
+
+A lab with targets to call (labkit.hooks) calls the `before` hooks of a
+lesson with `_call_hooks` before it starts Tumult, and the `after` hooks
+once Tumult ended, also after a failure, a stop or the time limit.
 """
 
 import asyncio
@@ -25,12 +29,14 @@ import shutil
 import signal
 import tempfile
 import uuid
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
+from labkit.hooks import HookError, Target, call_hook
 from labkit.kronika import Kronika, Sending, arrival, sending
+from labkit.manifest import Hook
 
 LOGGER = logging.getLogger(__name__)
 MAX_RUNS = 200
@@ -107,7 +113,8 @@ class RunLifecycle:
 
     `name` names the lab in the answer another lab of the shell gives while
     this lab holds the shared `slot`. `kronika` is where the runs go in the
-    demo stack; None for a lab alone.
+    demo stack; None for a lab alone. `targets` are the lab targets the
+    hooks of a lesson may call, by the name the manifest gives them.
     """
 
     def __init__(
@@ -118,10 +125,12 @@ class RunLifecycle:
         slot: RunSlot | None = None,
         name: str = "lab",
         kronika: Kronika | None = None,
+        targets: Mapping[str, Target] | None = None,
     ) -> None:
         self.slot = slot or RunSlot()
         self.name = name
         self.kronika = kronika
+        self.targets = dict(targets or {})
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         resolved_binary = shutil.which(tumult_bin)
@@ -307,6 +316,30 @@ class RunLifecycle:
         )
         self._event(record, message)
 
+    async def _call_hooks(
+        self, record: dict, hooks: Sequence[Hook], when: Literal["before", "after"]
+    ) -> None:
+        """Call each hook in turn, and keep each answer as an event of the run.
+
+        Raises HookError at the first hook that fails, so the hooks after it
+        do not run. A lab calls the `before` hooks before Tumult starts and
+        the `after` hooks once Tumult ended, also after a failure, a stop or
+        the time limit, so the targets end as the lesson left them.
+        """
+        moment = "Before" if when == "before" else "After"
+        for hook in hooks:
+            target = self.targets[hook.target]
+            try:
+                status = await asyncio.to_thread(call_hook, target, hook)
+            except HookError as error:
+                self._event(record, f"{moment} the run: {error}.")
+                raise HookError(f"{moment} the run, {error}.") from error
+            self._event(
+                record,
+                f"{moment} the run: {hook.target} answered {hook.call} "
+                f"with HTTP {status}.",
+            )
+
     async def _run_tumult(
         self,
         arguments: list[str],
@@ -317,7 +350,8 @@ class RunLifecycle:
     ) -> asyncio.subprocess.Process:
         """Run Tumult in its own process group, logged to a private file.
 
-        Raises TimeoutError after `timeout_s`; the caller then terminates it.
+        Raises TimeoutError after `timeout_s`, the time limit of the lesson,
+        with a message that names it; the caller then terminates Tumult.
         A stop that lands while the process starts still gets its handle, so
         the process group can be signalled.
         """
@@ -339,7 +373,13 @@ class RunLifecycle:
             except asyncio.CancelledError:
                 self._process = await launch
                 raise
-            await asyncio.wait_for(self._process.wait(), timeout_s)
+            try:
+                await asyncio.wait_for(self._process.wait(), timeout_s)
+            except TimeoutError as error:
+                raise TimeoutError(
+                    f"The run took longer than the {timeout_s:g} s its lesson "
+                    "allows, so the lab stopped Tumult."
+                ) from error
         return self._process
 
     async def _terminate(self) -> None:

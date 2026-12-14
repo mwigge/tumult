@@ -62,6 +62,8 @@ def test_the_shell_module_exports_what_a_lab_page_imports():
         "formatTime",
         "readable",
         "isActive",
+        "renderLessons",
+        "renderReadLesson",
         "createTutor",
     }
     assert "innerHTML" not in source
