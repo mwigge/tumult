@@ -8,9 +8,11 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import textwrap
 import unittest
+import zipfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from threading import Thread
@@ -2168,6 +2170,103 @@ class ChaosLabLiveJobTests(unittest.TestCase):
             'export TUMULT_TEST_BIN="$PWD/.lab/tumult"',
             workflow_step("chaos-lab.yml", tests),
         )
+
+
+# The bundle of a release tag v9.9.9.
+BUNDLE = "tumult-chaos-lab-v9.9.9"
+
+
+def build_bundle(folder):
+    """Run the bundle step of release.yml in folder, as for a tag v9.9.9."""
+    git_dir = subprocess.run(
+        ["git", "-C", str(ROOT), "rev-parse", "--absolute-git-dir"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    (folder / "release").mkdir()
+    env = dict(os.environ, GITHUB_REF="refs/tags/v9.9.9", GIT_DIR=git_dir)
+    done = run_bash(workflow_step("release.yml", "Bundle the chaos lab"), folder, env)
+    assert done.returncode == 0, done.stderr
+    return folder / "release"
+
+
+class ChaosLabBundleTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = tempfile.TemporaryDirectory()
+        release = build_bundle(Path(cls.folder.name))
+        cls.files = sorted(path.name for path in release.iterdir())
+        with tarfile.open(release / f"{BUNDLE}.tar.gz") as archive:
+            cls.tar = {member.name: member for member in archive.getmembers()}
+            cls.unpacked = Path(cls.folder.name) / "unpacked"
+            archive.extractall(cls.unpacked, filter="data")
+        with zipfile.ZipFile(release / f"{BUNDLE}.zip") as archive:
+            cls.zip = {info.filename: info for info in archive.infolist()}
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.folder.cleanup()
+
+    def test_a_release_has_the_chaos_lab_as_a_zip_and_a_tar_gz(self):
+        self.assertEqual(self.files, [f"{BUNDLE}.tar.gz", f"{BUNDLE}.zip"])
+        files = {name for name, member in self.tar.items() if member.isfile()}
+        self.assertEqual(files, {n for n in self.zip if not n.endswith("/")})
+
+    def test_the_bundle_holds_the_lab_and_the_kit_and_nothing_else(self):
+        tops = {name.split("/")[1] for name in self.tar if name.count("/") > 1}
+        self.assertEqual(tops, {"chaos-lab", "labs"})
+        under_labs = {
+            name.split("/")[2]
+            for name in self.tar
+            if name.startswith(f"{BUNDLE}/labs/") and name.count("/") > 2
+        }
+        self.assertEqual(under_labs, {"kit"})
+        outside = [
+            n for n in self.tar if n != BUNDLE and not n.startswith(f"{BUNDLE}/")
+        ]
+        self.assertEqual(outside, [])
+
+    def test_the_start_scripts_of_the_bundle_can_run(self):
+        start = f"{BUNDLE}/chaos-lab/start.sh"
+        self.assertTrue(self.tar[start].mode & 0o111)
+        self.assertTrue((self.zip[start].external_attr >> 16) & 0o111)
+        self.assertIn(f"{BUNDLE}/chaos-lab/start.cmd", self.zip)
+
+    def test_every_file_the_lab_builds_from_is_in_the_bundle(self):
+        lab = self.unpacked / BUNDLE / "chaos-lab"
+        compose = (lab / "docker-compose.yml").read_text()
+        kit = re.search(r"^        kit: (\S+)$", compose, re.M)[1]
+        self.assertIn("      context: .\n      dockerfile: agent/Dockerfile\n", compose)
+        self.assertIn("    build: ./targets/api\n", compose)
+        self.assertIn("      - ./scripts/setup.py:/setup.py:ro\n", compose)
+        self.assertTrue((lab / "scripts/setup.py").is_file())
+        contexts = {"kit": lab / kit}
+        for dockerfile, context in (
+            ("agent/Dockerfile", lab),
+            ("targets/api/Dockerfile", lab / "targets/api"),
+        ):
+            text = (lab / dockerfile).read_text()
+            for source, path in re.findall(
+                r"^COPY (--from=\w+ )?(\S+) \S+$", text, re.M
+            ):
+                stage = source.removeprefix("--from=").strip()
+                if stage and stage not in contexts:
+                    continue  # a stage of the same Dockerfile
+                with self.subTest(dockerfile=dockerfile, source=path):
+                    self.assertTrue((contexts.get(stage, context) / path).exists())
+
+    def test_the_release_checksums_and_uploads_the_bundle(self):
+        names = step_names("release.yml", "release")
+        bundle = names.index("Bundle the chaos lab")
+        self.assertLess(names.index("Collect tarballs"), bundle)
+        self.assertLess(bundle, names.index("Generate checksums"))
+        self.assertIn(
+            "sha256sum *.tar.gz *.zip > SHA256SUMS.txt",
+            workflow_step("release.yml", "Generate checksums"),
+        )
+        release = (ROOT / ".github/workflows/release.yml").read_text()
+        self.assertIn("            release/*.zip\n", release)
 
 
 if __name__ == "__main__":
