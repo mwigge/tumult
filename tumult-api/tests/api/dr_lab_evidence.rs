@@ -524,6 +524,8 @@ async fn the_plan_of_the_fix_leaves_the_finding_open_and_a_later_passing_run_clo
     assert_eq!(status, 200, "{plan}");
     assert_eq!(plan["plan"]["status"], "planned", "{plan}");
     assert_eq!(plan["plan"]["owner"], "learner", "{plan}");
+    // The token of learner made it, so the plan names learner as its maker.
+    assert_eq!(plan["plan"]["created_by"], "learner", "{plan}");
     let (v, reason) = art_24_5(&srv, &lab).await;
     assert_eq!(v, 0.0);
     assert!(reason.starts_with("open finding: "), "{reason}");
