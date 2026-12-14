@@ -225,6 +225,13 @@ test("learner takes the tour from the labs shell and opens the run in Krönika",
       exact: true,
     });
     assert.equal(await run.isDisabled(), true);
+    // The experiment to run is a small radio button next to its words.
+    assert.equal(
+      await page
+        .getByRole("radio", { name: /Kill database connections/ })
+        .evaluate((radio) => radio.getBoundingClientRect().width),
+      18,
+    );
     await page.getByLabel(/I understand this breaks a part/).check();
     await run.click();
     await page
