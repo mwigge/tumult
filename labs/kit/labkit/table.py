@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -38,8 +38,14 @@ BASE = re.compile(r"LAB_[A-Z0-9_]*URL")
 LAB_FIELDS = frozenset(
     {"id", "path", "kind", "environment", "services", "volumes", "reset", "check"}
 )
-CALL_FIELDS = frozenset({"service", "base", "path", "method", "auth"})
+CALL_FIELDS = frozenset(
+    {"service", "base", "path", "method", "auth", "body", "timeout_s"}
+)
 LESSON_FIELDS = frozenset({"lesson", "experiment", "choice"})
+# How long a reset call may take by default, and at most: a standby of the
+# DR pair copies its primary before it answers.
+RESET_TIMEOUT_S = 5
+MAX_RESET_TIMEOUT_S = 120
 
 
 class TableError(ValueError):
@@ -50,13 +56,16 @@ class TableError(ValueError):
 class ResetCall:
     """One call of the soft reset of a lab: `method` to `path` under the
     address in the setting `base` of the labs shell, such as LAB_TARGET_URL.
-    `auth` is `control` when the call carries the control token of the lab."""
+    `auth` is `control` when the call carries the control token of the lab.
+    The call sends `body` as JSON and waits `timeout_s` for the answer."""
 
     service: str
     base: str
     path: str
     method: str = "POST"
     auth: str = "none"
+    body: dict[str, Any] = field(default_factory=dict, hash=False)
+    timeout_s: int = RESET_TIMEOUT_S
 
 
 @dataclass(frozen=True)
@@ -263,7 +272,29 @@ class _Reader:
         auth = row.get("auth", "none")
         if auth not in AUTHS:
             self.problem(f"{where}.auth", f"must be one of {', '.join(AUTHS)}")
-        return ResetCall(str(service), base, str(path), str(method), str(auth))
+        return ResetCall(
+            str(service),
+            base,
+            str(path),
+            str(method),
+            str(auth),
+            self.body(f"{where}.body", row.get("body", {})),
+            self.timeout(f"{where}.timeout_s", row.get("timeout_s", RESET_TIMEOUT_S)),
+        )
+
+    def body(self, where: str, value: Any) -> dict[str, Any]:
+        """The JSON object a reset call sends."""
+        if isinstance(value, dict):
+            return value
+        self.problem(where, "must be a JSON object, such as {}")
+        return {}
+
+    def timeout(self, where: str, value: Any) -> int:
+        """The seconds a reset call waits for its answer."""
+        if type(value) is int and 1 <= value <= MAX_RESET_TIMEOUT_S:
+            return value
+        self.problem(where, f"must be whole seconds from 1 to {MAX_RESET_TIMEOUT_S}")
+        return RESET_TIMEOUT_S
 
     def lesson(self, where: str, value: Any, kind: Any) -> Lesson:
         row = value if isinstance(value, dict) else {}

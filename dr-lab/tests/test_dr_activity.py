@@ -1,0 +1,223 @@
+"""The steps the DR lessons run with Python: read the orders app, wait until
+it lost its database, and the rollback that restores a lost database.
+
+Each test runs the real program as Tumult runs it, against a stub orders
+app on a loopback port, a stand-in psql and a stand-in restore of the
+Postgres plugin."""
+
+import json
+import os
+import subprocess
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+HELPER = Path(__file__).resolve().parents[1] / "drlab" / "dr_activity.py"
+# A psql that answers as FAKE_PSQL says: t (the table is there), f (it is
+# not), fail (no database) or down (no server). It writes down its arguments.
+FAKE_PSQL = """#!/bin/sh
+echo "$*" >> "$FAKE_LOG"
+case "$FAKE_PSQL" in
+    fail) echo 'psql: error: database "orders" does not exist' >&2; exit 2 ;;
+    down) echo 'psql: error: connection to server failed: Connection refused' >&2; exit 2 ;;
+    *) echo "$FAKE_PSQL" ;;
+esac
+"""
+# The restore of the Postgres plugin: it writes down what it was given.
+FAKE_RESTORE = """#!/bin/sh
+echo "restore $TUMULT_PG_HOST $TUMULT_PG_USER $TUMULT_PG_DATABASE $TUMULT_BACKUP_PATH $TUMULT_PG_PASSWORD" >> "$FAKE_LOG"
+[ "$FAKE_RESTORE" = fail ] && { echo "pg_restore: error: bad archive" >&2; exit 1; }
+echo '{"database":"orders","finished_at":1}'
+"""
+
+
+class Orders:
+    """The orders app as /health answers: the statuses to give, in turn."""
+
+    def __init__(self) -> None:
+        self.statuses = [200]
+        self.asked = 0
+        app = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                status = app.statuses[min(app.asked, len(app.statuses) - 1)]
+                app.asked += 1
+                body = json.dumps({"status": "ok" if status == 200 else "down"})
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body.encode())
+
+            def log_message(self, *args) -> None:
+                return
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
+@pytest.fixture
+def orders():
+    app = Orders()
+    yield app
+    app.close()
+
+
+@pytest.fixture
+def tools(tmp_path):
+    """A folder with the stand-in psql, a plugin folder with the stand-in
+    restore, and the environment a run gives the program."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "psql").write_text(FAKE_PSQL)
+    (bin_dir / "psql").chmod(0o755)
+    actions = tmp_path / "plugins" / "tumult-db-postgres" / "actions"
+    actions.mkdir(parents=True)
+    (actions / "restore.sh").write_text(FAKE_RESTORE)
+    backup = tmp_path / "orders.dump"
+    backup.write_text("PGDMP")
+    env = {
+        "PATH": f"{bin_dir}:{os.defpath}",
+        "TUMULT_PLUGIN_PATH": str(tmp_path / "plugins"),
+        "TUMULT_PG_PASSWORD": "superuser-password-of-the-test",
+        "PGPASSWORD": "superuser-password-of-the-test",
+        "FAKE_LOG": str(tmp_path / "log"),
+        "FAKE_PSQL": "t",
+    }
+    return {"env": env, "backup": backup, "log": tmp_path / "log"}
+
+
+def helper(*args: str, env: dict | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, str(HELPER), *args],
+        env=env or {"PATH": os.defpath},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+
+
+def test_health_prints_the_status_of_the_orders_app(orders):
+    assert helper("health", orders.url).stdout == "200\n"
+    orders.statuses = [503]
+    done = helper("health", orders.url)
+    assert (done.returncode, done.stdout) == (0, "503\n")
+
+
+def test_health_prints_0_when_nothing_answers():
+    done = helper("health", "http://127.0.0.1:1")
+    assert (done.returncode, done.stdout) == (0, "0\n")
+
+
+def test_wait_down_says_lost_once_the_orders_app_stops_taking_orders(orders):
+    orders.statuses = [200, 200, 503]
+    done = helper("wait-down", orders.url, "10")
+    assert (done.returncode, done.stdout) == (0, "lost\n")
+    assert orders.asked == 3
+
+
+def test_wait_down_says_still_up_when_the_time_is_over(orders):
+    done = helper("wait-down", orders.url, "1")
+    assert (done.returncode, done.stdout) == (0, "still-up\n")
+
+
+def test_a_kept_database_is_not_restored(tools):
+    done = helper(
+        "restore-if-lost",
+        "lab-pg-primary",
+        "orders",
+        str(tools["backup"]),
+        env=tools["env"],
+    )
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == {"restored": False, "database": "orders"}
+    assert tools["log"].read_text() == (
+        "-h lab-pg-primary -U postgres -w -d orders -t -A -c "
+        "SELECT to_regclass('public.orders') IS NOT NULL\n"
+    )
+
+
+@pytest.mark.parametrize("answer", ["fail", "f"])
+def test_a_lost_database_is_restored_from_the_backup(tools, answer):
+    tools["env"]["FAKE_PSQL"] = answer
+    done = helper(
+        "restore-if-lost",
+        "lab-pg-primary",
+        "orders",
+        str(tools["backup"]),
+        env=tools["env"],
+    )
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == {
+        "restored": True,
+        "database": "orders",
+        "backup": str(tools["backup"]),
+    }
+    restore = tools["log"].read_text().splitlines()[-1]
+    assert restore == (
+        f"restore lab-pg-primary postgres orders {tools['backup']} "
+        "superuser-password-of-the-test"
+    )
+
+
+def test_a_restore_that_fails_fails_the_rollback_with_its_error(tools):
+    tools["env"].update(FAKE_PSQL="fail", FAKE_RESTORE="fail")
+    done = helper(
+        "restore-if-lost",
+        "lab-pg-primary",
+        "orders",
+        str(tools["backup"]),
+        env=tools["env"],
+    )
+    assert done.returncode == 1
+    assert "pg_restore: error: bad archive" in done.stderr
+
+
+def test_a_lost_database_with_no_backup_says_how_to_start_again(tools):
+    tools["env"]["FAKE_PSQL"] = "fail"
+    tools["backup"].unlink()
+    done = helper(
+        "restore-if-lost",
+        "lab-pg-primary",
+        "orders",
+        str(tools["backup"]),
+        env=tools["env"],
+    )
+    assert done.returncode == 1
+    assert done.stderr.strip() == (
+        f"The database orders is lost and there is no backup at "
+        f"{tools['backup']}. Start the DR lab again: make lab-reset LAB=dr."
+    )
+    assert "restore " not in tools["log"].read_text()
+
+
+def test_a_server_that_does_not_answer_is_not_taken_for_a_lost_database(tools):
+    tools["env"]["FAKE_PSQL"] = "down"
+    done = helper(
+        "restore-if-lost",
+        "lab-pg-primary",
+        "orders",
+        str(tools["backup"]),
+        env=tools["env"],
+    )
+    assert done.returncode == 1
+    assert done.stderr.strip() == (
+        "The lab cannot reach lab-pg-primary to check the database orders: "
+        "psql: error: connection to server failed: Connection refused"
+    )
+    assert "restore " not in tools["log"].read_text()
+
+
+def test_the_program_names_its_commands_when_it_gets_another():
+    done = helper("drop-everything")
+    assert done.returncode == 2
+    assert "health" in done.stderr and "restore-if-lost" in done.stderr

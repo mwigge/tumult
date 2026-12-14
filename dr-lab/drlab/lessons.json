@@ -1,0 +1,39 @@
+{
+  "format": "tumult-lab-lessons/v2",
+  "lab": "dr",
+  "lessons": [
+    {
+      "id": "backup-restore",
+      "order": 1,
+      "title": "Back up and restore",
+      "description": "Back up the orders database, lose it, and restore the backup while the orders app goes on trying to write.",
+      "teaches": "A backup counts once a restore proves it. The RTO runs from the first order that fails to the first that works again. The orders written after the backup are lost: that is the RPO.",
+      "experiment": "experiments/backup-restore.toon",
+      "phases": [
+        { "id": "prepare", "title": "Check the pair" },
+        { "id": "run", "title": "Back up, lose, restore" },
+        { "id": "judge", "title": "Read the journal" }
+      ],
+      "checks": [
+        { "fact": "status", "op": "equals", "value": "completed" },
+        { "fact": "hypothesis_after", "op": "equals", "value": true },
+        { "fact": "objectives.rto", "op": "equals", "value": "met" },
+        { "fact": "rto_measured_s", "op": "at_least", "value": 1 },
+        { "fact": "objectives.rpo", "op": "equals", "value": "met" },
+        { "fact": "rpo_measured_s", "op": "at_least", "value": 3 }
+      ],
+      "timeout_s": 300,
+      "predict": {
+        "id": "what-is-lost",
+        "prompt": "The backup runs, then the orders go on for 4 more seconds. Then the database is lost and the backup is restored. Which orders does the restore lose?",
+        "choices": [
+          "None: the restore brings back every order",
+          "The orders written after the backup",
+          "Every order"
+        ],
+        "answer": "The orders written after the backup",
+        "explain": "A backup is a copy of one moment. The orders written after it are nowhere else, so the restore loses them. That loss is the RPO: about 4 seconds here, and the time the backup took."
+      }
+    }
+  ]
+}

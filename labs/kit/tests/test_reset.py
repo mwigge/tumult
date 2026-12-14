@@ -1,8 +1,10 @@
 """The soft reset of a lab: the Reset button of its page calls the targets of
 the lab that the lab table names, through the labs shell."""
 
+import json
 import re
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -23,13 +25,15 @@ CHAOS_HELP = (
 
 
 class Target:
-    """A target of a lab on a loopback port: each request it saw, and the
-    status it answers with."""
+    """A target of a lab on a loopback port: each request it saw, the body of
+    each, the status it answers with and how long it takes to answer."""
 
     def __init__(self) -> None:
         self.seen: list[tuple[str, str, str | None]] = []
+        self.bodies: list[object] = []
         self.status = 200
         self.location: str | None = None
+        self.delay_s = 0.0
         target = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -37,6 +41,9 @@ class Target:
                 target.seen.append(
                     (self.command, self.path, self.headers.get("Authorization"))
                 )
+                size = int(self.headers.get("Content-Length", "0"))
+                target.bodies.append(json.loads(self.rfile.read(size) or b"null"))
+                time.sleep(target.delay_s)
                 self.send_response(target.status)
                 if target.location:
                     self.send_header("Location", target.location)
@@ -110,6 +117,32 @@ def test_a_call_with_no_token_sends_no_token(target):
     with TestClient(shell(call), base_url="http://localhost:8088") as client:
         assert client.post("/chaos/api/reset", json={}).status_code == 200
     assert target.seen == [("POST", "/reset", None)]
+
+
+def test_each_call_sends_its_body_in_the_order_of_the_table(target):
+    stop = ResetCall(
+        "chaos-target", "LAB_TARGET_URL", "/stop", "POST", "control", {"mode": "fast"}
+    )
+    with TestClient(shell(stop, RESET), base_url="http://localhost:8088") as client:
+        done = client.post("/chaos/api/reset", json={})
+    assert done.json()["reset"] == ["chaos-target", "chaos-target"]
+    # A target that takes two calls is named once.
+    assert done.json()["message"] == "Reset done: chaos-target took the reset."
+    assert [path for _, path, _ in target.seen] == ["/stop", "/reset"]
+    assert target.bodies == [{"mode": "fast"}, {}]
+
+
+def test_a_call_waits_for_its_target_as_long_as_its_timeout(target):
+    # A standby that copies its primary answers after some seconds.
+    target.delay_s = 1.5
+    short = ResetCall("chaos-target", "LAB_TARGET_URL", "/reset", timeout_s=1)
+    with TestClient(shell(short), base_url="http://localhost:8088") as client:
+        refused = client.post("/chaos/api/reset", json={})
+    assert refused.status_code == 502
+    assert refused.json()["detail"].startswith("chaos-target did not answer at ")
+    longer = ResetCall("chaos-target", "LAB_TARGET_URL", "/reset", timeout_s=3)
+    with TestClient(shell(longer), base_url="http://localhost:8088") as client:
+        assert client.post("/chaos/api/reset", json={}).status_code == 200
 
 
 def test_a_lab_with_nothing_to_reset_names_the_hard_reset(target):

@@ -374,6 +374,7 @@ def test_the_journal_the_lab_writes_gives_every_fact():
         "load.latency_p99_ms": None,
         "load.error_rate": None,
         "load.total_requests": None,
+        "rto_measured_s": None,
         "rpo_measured_s": None,
     }
 

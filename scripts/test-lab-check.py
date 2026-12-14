@@ -29,6 +29,10 @@ READY = {
     "chaos-setup": "exited 0",
     "chaos-target": "healthy",
     "shop": "healthy",
+    "dr-setup": "exited 0",
+    "lab-pg-primary": "healthy",
+    "lab-pg-standby": "healthy",
+    "dr-orders": "healthy",
     "demo-postgres": "healthy",
     "demo-postgres-standby": "healthy",
     "demo-app": "healthy",
@@ -37,12 +41,15 @@ READY = {
 }
 CHAOS_LESSONS = ["latency", "http-errors", "cache-outage", "db-timeout"]
 PERF_LESSONS = ["baseline", "tail", "soak", "saturation", "fault"]
+DR_LESSONS = ["backup-restore"]
+# The lessons of each lab that starts a run with a prediction, in order.
+PREDICT_LESSONS = {"perf": PERF_LESSONS, "dr": DR_LESSONS}
 
 
-def right_choices():
-    """The place of the right answer of each lesson of the perf lab, as its
-    own lessons say."""
-    lessons = json.loads((ROOT / "perf-lab/perflab/lessons.json").read_text())
+def right_choices(lessons_file="perf-lab/perflab/lessons.json"):
+    """The place of the right answer of each lesson of a predict lab, as its
+    own lessons say: the perf lab unless another file is named."""
+    lessons = json.loads((ROOT / lessons_file).read_text())
     return {
         lesson["id"]: lesson["predict"]["choices"].index(lesson["predict"]["answer"])
         for lesson in lessons["lessons"]
@@ -87,6 +94,9 @@ class Stand:
         # The lesson and the body of each start of a perf lesson, and its run.
         self.posted = []
         self.perf_runs = {}
+        # The same for the DR lab.
+        self.dr_posted = []
+        self.dr_runs = {}
 
     def serve(self, answer):
         stand = self
@@ -150,26 +160,33 @@ class Stand:
         found = re.fullmatch(r"/chaos/api/runs/run-([\w-]+)", path)
         if found:
             return 200, self.chaos_run(found[1]), None
-        found = re.fullmatch(r"/perf/api/lessons/([\w-]+)/runs", path)
+        found = re.fullmatch(r"/(perf|dr)/api/lessons/([\w-]+)/runs", path)
         if found:
-            return self.perf_start(found[1], body)
-        found = re.fullmatch(r"/perf/api/runs/perf-([\w-]+)", path)
-        if found and found[1] in self.perf_runs:
-            return 200, self.perf_runs[found[1]], None
+            return self.predict_start(found[1], found[2], body)
+        found = re.fullmatch(r"/(perf|dr)/api/runs/(?:perf|dr)-([\w-]+)", path)
+        runs = self.perf_runs if found and found[1] == "perf" else self.dr_runs
+        if found and found[2] in runs:
+            return 200, runs[found[2]], None
         return 404, {"detail": "Not found"}, None
 
-    def perf_start(self, lesson, body):
-        """The lesson route of the perf lab: a run starts with the prediction,
-        and a lesson opens once the lesson before it is done."""
-        self.posted.append((lesson, body))
+    def predict_start(self, lab, lesson, body):
+        """The lesson route of the perf lab or the DR lab: a run starts with
+        the prediction, and a lesson opens once the lesson before it is done."""
+        posted, runs = (
+            (self.posted, self.perf_runs)
+            if lab == "perf"
+            else (self.dr_posted, self.dr_runs)
+        )
+        posted.append((lesson, body))
         if set(body) != {"choice"} or not isinstance(body["choice"], int):
             return 422, {"detail": "Send the place of the chosen answer."}, None
-        place = PERF_LESSONS.index(lesson)
-        before = PERF_LESSONS[place - 1] if place else None
-        if before and self.perf_runs.get(before, {}).get("status") != "completed":
+        lessons = PREDICT_LESSONS[lab]
+        place = lessons.index(lesson)
+        before = lessons[place - 1] if place else None
+        if before and runs.get(before, {}).get("status") != "completed":
             return 409, {"detail": f'Finish the lesson "{before}" first.'}, None
         run = {
-            "id": f"perf-{lesson}",
+            "id": f"{lab}-{lesson}",
             "status": "completed",
             "finished_at": "2026-12-14T10:00:00Z",
             "explanation": "Every check of the lesson passed.",
@@ -177,18 +194,18 @@ class Stand:
             "prediction": {"choice": body["choice"]},
             "kronika": {
                 "saved": True,
-                "url": f"{self.kronika_url}/experiments/perf-{lesson}",
+                "url": f"{self.kronika_url}/experiments/{lab}-{lesson}",
             },
         }
-        if f"perf-{lesson}-fails" in self.faults:
+        if f"{lab}-{lesson}-fails" in self.faults:
             run["status"] = "failed"
             run["explanation"] = "1 of 5 checks failed: load.error_rate."
             run["checks"] = [{"fact": "load.error_rate", "passed": False}]
-        if f"perf-{lesson}-not-saved" in self.faults:
+        if f"{lab}-{lesson}-not-saved" in self.faults:
             run["kronika"] = {"saved": False, "reason": "Krönika did not answer."}
-        if f"perf-{lesson}-never-ends" in self.faults:
+        if f"{lab}-{lesson}-never-ends" in self.faults:
             run.update(status="running", finished_at=None)
-        self.perf_runs[lesson] = run
+        runs[lesson] = run
         return 202, {**run, "status": "running", "finished_at": None}, None
 
     def tour_run(self, lesson, body):
@@ -253,7 +270,9 @@ class Stand:
         found = re.fullmatch(r"/api/experiments/([\w-]+)", path)
         if found:
             run = found[1]
-            environment = "lab" if run.startswith(("chaos-", "perf-")) else "demo"
+            environment = (
+                "lab" if run.startswith(("chaos-", "perf-", "dr-")) else "demo"
+            )
             if "wrong-environment" in self.faults:
                 environment = "demo"
             if token == LEARNER and environment != "lab":
@@ -330,6 +349,7 @@ def run_check(faults=(), states=None, up_exit=0, journey=None, env=None):
                 else ""
             )
             result.posted = list(stand.posted)
+            result.dr_posted = list(stand.dr_posted)
             return result, log.read_text(), list(stand.seen)
     finally:
         stand.close()
@@ -369,6 +389,11 @@ class LabCheckTests(unittest.TestCase):
             "chaos: Krönika holds the run of db-timeout in the environment lab",
             "chaos: Reset answers: Reset of chaos done.",
             "tour: Reset answers: Reset of tour done.",
+            "the services of the dr lab are up: dr-setup exited 0, "
+            "lab-pg-primary healthy, lab-pg-standby healthy, dr-orders healthy",
+            "dr: the lesson backup-restore completed, its checks passed, and it is saved in Krönika",
+            "dr: Krönika holds the run of backup-restore in the environment lab",
+            "dr: Reset answers: Reset of dr done.",
             "the DORA view of Demo Firm is the same before and after the runs of the environment lab",
             "learner signs in with the password of .env",
             "learner lists the runs of the environment lab only (lab)",
@@ -398,10 +423,43 @@ class LabCheckTests(unittest.TestCase):
         self.assertGreater(max(dora), max(chaos))
         self.assertLess(max(chaos), min(perf))
         self.assertGreater(max(dora), max(perf))
+        dr = [i for i, path in enumerate(order) if path.startswith("/dr/api/lessons")]
+        self.assertEqual(len(dr), len(DR_LESSONS))
+        self.assertLess(max(perf), min(dr))
+        self.assertGreater(max(dora), max(dr))
         resets = [path for method, path in seen if path.endswith("/api/reset")]
         self.assertEqual(
-            resets, ["/tour/api/reset", "/chaos/api/reset", "/perf/api/reset"]
+            resets,
+            ["/tour/api/reset", "/chaos/api/reset", "/perf/api/reset", "/dr/api/reset"],
         )
+
+    def test_it_runs_the_dr_lesson_with_the_right_prediction(self):
+        result, _, _ = run_check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        right = right_choices("dr-lab/drlab/lessons.json")
+        self.assertEqual(
+            result.dr_posted,
+            [(lesson, {"choice": right[lesson]}) for lesson in DR_LESSONS],
+        )
+
+    def test_a_dr_lesson_that_fails_fails_the_check_and_says_why(self):
+        result, _, _ = run_check(faults={"dr-backup-restore-fails"})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "dr: the lesson backup-restore did not complete "
+            "(failed: 1 of 5 checks failed: load.error_rate.)",
+            lines(result, "FAIL"),
+        )
+
+    def test_a_pair_that_is_not_up_fails_and_runs_no_lesson(self):
+        result, _, seen = run_check(states={**READY, "lab-pg-standby": "unhealthy"})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "the services of the dr lab are not all up: dr-setup exited 0, "
+            "lab-pg-primary healthy, lab-pg-standby unhealthy, dr-orders healthy",
+            lines(result, "FAIL"),
+        )
+        self.assertEqual(seen, [])
 
     def test_a_lab_run_that_moves_the_dora_view_of_demo_firm_fails(self):
         result, _, _ = run_check(faults={"dora-moves"})

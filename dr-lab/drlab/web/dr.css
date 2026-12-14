@@ -1,0 +1,14 @@
+/* The DR lab on top of the kit shell (kit/shell.css): the steps a lesson
+   runs, in order. */
+
+.step-list {
+  margin: 0 0 1rem;
+  padding-left: 1.4rem;
+}
+.step-list li {
+  margin: 0.15rem 0;
+}
+.step-list li::marker {
+  color: var(--teal);
+  font-weight: 700;
+}

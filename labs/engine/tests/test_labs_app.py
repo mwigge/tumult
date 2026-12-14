@@ -16,6 +16,7 @@ from labkit.table import load_table
 REPO = Path(__file__).resolve().parents[3]
 CHAOS = REPO / "chaos-lab"
 PERF = REPO / "perf-lab" / "perflab"
+DR = REPO / "dr-lab" / "drlab"
 # The lab table of the stack, which the shell reads.
 TABLE = REPO / "labs/labs.json"
 FAKE_TUMULT = '#!{python}\nimport sys\nprint("tumult 3.1.1")\n'
@@ -43,6 +44,9 @@ def shell(tmp_path, monkeypatch):
     monkeypatch.setenv("LAB_DATA_DIR", str(tmp_path / "data" / "chaos"))
     monkeypatch.setenv("LAB_SHOP_URL", "http://127.0.0.1:1")
     monkeypatch.setenv("LAB_PERF_DATA_DIR", str(tmp_path / "data" / "perf"))
+    monkeypatch.setenv("LAB_DR_DATA_DIR", str(tmp_path / "data" / "dr"))
+    for name in ("LAB_DR_ORDERS_URL", "LAB_PG_PRIMARY_URL", "LAB_PG_STANDBY_URL"):
+        monkeypatch.setenv(name, "http://127.0.0.1:1")
     monkeypatch.setenv("TUMULT_BIN", str(binary))
     from labs_app import app
 
@@ -58,7 +62,24 @@ def test_the_home_page_starts_with_the_tour_then_lists_the_labs(shell):
         ("tour/", "Tour", True),
         ("chaos/", "Chaos lab", False),
         ("perf/", "Performance lab", False),
+        ("dr/", "DR lab", False),
     ]
+
+
+def test_the_dr_lab_answers_at_dr_with_its_page_its_lessons_and_its_reset(shell):
+    assert shell.get("/dr/").text == (DR / "web" / "index.html").read_text()
+    assert shell.get("/dr/dr.js").status_code == 200
+    assert shell.get("/dr/kit/reset.js").status_code == 200
+    listed = shell.get("/dr/api/lessons").json()
+    assert listed["lab"] == "dr"
+    assert [item["id"] for item in listed["lessons"]] == ["backup-restore"]
+    # Nothing listens on the ports of the pair in the test, so it reads down.
+    status = shell.get("/dr/api/status").json()
+    assert status["engine"]["available"] is True
+    assert status["target"] == {"healthy": False}
+    assert shell.get("/dr/api/pair").json()["primary"]["state"] == "unknown"
+    plan = shell.get("/dr/api/reset").json()
+    assert (plan["calls"], plan["hard"]) == (3, "make lab-reset LAB=dr")
 
 
 def test_the_performance_lab_answers_at_perf_with_its_page_and_lessons(shell):
@@ -97,6 +118,7 @@ def test_the_home_page_links_to_the_krönika_of_the_stack(
     monkeypatch.setenv("LAB_DATA_DIR", str(tmp_path / "data" / "chaos"))
     monkeypatch.setenv("LAB_SHOP_URL", "http://127.0.0.1:1")
     monkeypatch.setenv("LAB_PERF_DATA_DIR", str(tmp_path / "data" / "perf"))
+    monkeypatch.setenv("LAB_DR_DATA_DIR", str(tmp_path / "data" / "dr"))
     from labs_app import app
 
     with TestClient(app, base_url="http://localhost:8088") as client:
@@ -116,6 +138,7 @@ def write_table(tmp_path, monkeypatch, change) -> None:
     monkeypatch.setenv("LAB_DATA_DIR", str(tmp_path / "data" / "chaos"))
     monkeypatch.setenv("LAB_SHOP_URL", "http://127.0.0.1:1")
     monkeypatch.setenv("LAB_PERF_DATA_DIR", str(tmp_path / "data" / "perf"))
+    monkeypatch.setenv("LAB_DR_DATA_DIR", str(tmp_path / "data" / "dr"))
 
 
 def test_the_shell_hosts_the_labs_of_the_table_at_their_paths_in_its_order(
@@ -131,6 +154,7 @@ def test_the_shell_hosts_the_labs_of_the_table_at_their_paths_in_its_order(
     with TestClient(app, base_url="http://localhost:8088") as client:
         listed = client.get("/api/labs").json()["labs"]
         assert [(lab["path"], lab["title"]) for lab in listed] == [
+            ("dr/", "DR lab"),
             ("perf/", "Performance lab"),
             ("break-it/", "Chaos lab"),
             ("tour/", "Tour"),
@@ -142,16 +166,23 @@ def test_the_shell_hosts_the_labs_of_the_table_at_their_paths_in_its_order(
 def test_a_table_with_a_lab_the_image_does_not_have_stops_the_shell(
     tmp_path, monkeypatch, fresh_import
 ):
-    def add_a_dr_lab(labs):
-        labs.append({**labs[1], "id": "dr", "path": "dr", "services": ["dr-orders"]})
+    def add_a_resilience_lab(labs):
+        labs.append(
+            {
+                **labs[1],
+                "id": "resilience",
+                "path": "resilience",
+                "services": ["payday-target"],
+            }
+        )
         labs[-1]["reset"] = []
 
-    write_table(tmp_path, monkeypatch, add_a_dr_lab)
+    write_table(tmp_path, monkeypatch, add_a_resilience_lab)
     with pytest.raises(ValueError) as error:
         importlib.import_module("labs_app")
     assert str(error.value) == (
-        "The lab table names the lab dr, and the labs image has no such lab. "
-        "The labs of the image: tour, chaos, perf."
+        "The lab table names the lab resilience, and the labs image has no such "
+        "lab. The labs of the image: tour, chaos, perf, dr."
     )
 
 
@@ -232,6 +263,7 @@ def test_a_run_of_the_chaos_lab_holds_the_one_run_of_the_shell(
     monkeypatch.setenv("LAB_DATA_DIR", str(tmp_path / "data" / "chaos"))
     monkeypatch.setenv("LAB_SHOP_URL", "http://127.0.0.1:1")
     monkeypatch.setenv("LAB_PERF_DATA_DIR", str(tmp_path / "data" / "perf"))
+    monkeypatch.setenv("LAB_DR_DATA_DIR", str(tmp_path / "data" / "dr"))
     monkeypatch.setenv("TUMULT_BIN", str(binary))
     from labs_app import app
 
@@ -279,6 +311,7 @@ def test_reset_on_the_chaos_page_takes_the_fault_off_the_chaos_target(
     monkeypatch.setenv("LAB_DATA_DIR", str(tmp_path / "data" / "chaos"))
     monkeypatch.setenv("LAB_SHOP_URL", "http://127.0.0.1:1")
     monkeypatch.setenv("LAB_PERF_DATA_DIR", str(tmp_path / "data" / "perf"))
+    monkeypatch.setenv("LAB_DR_DATA_DIR", str(tmp_path / "data" / "dr"))
     monkeypatch.setenv("TUMULT_BIN", str(binary))
     from labs_app import app
 

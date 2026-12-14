@@ -1,0 +1,642 @@
+"""The DR lab: each lesson breaks the orders database of the lab pair and
+recovers it, and Tumult measures the RTO and the RPO.
+
+A lesson checks that the orders app takes orders (and calls its `before`
+hooks on the pair), runs its experiment with `tumult run`, and is judged on
+the journal of the run: the RTO and the RPO it measured, the state of each
+objective, and the checks of the lesson (labkit.journal). The learner
+predicts the result when the run starts; the run keeps the prediction, and
+once the journal is read, the answer and why.
+
+The experiments name Python, the step program, the orders app, the ledger
+of the markers and the backup as `${python}`, `${helper}`, `${orders}`,
+`${ledger}` and `${backup}`; the lab fills them in for each run. The
+backup is one file the lessons share, so the lab keeps one at most. The
+plugin and psql log in as the superuser postgres with the password of the
+environment of the run, so the experiment and its journal never hold it.
+
+A lesson may lose the database. A run that did not complete (a stop, a
+failure, the time limit) therefore ends with a check: when the database
+lost its table orders, the lab restores the last backup, so the next
+lesson finds the orders app taking orders. In the demo stack each run goes
+to Krönika (labkit.kronika); alone, it keeps `--no-ingest`.
+"""
+
+import asyncio
+import json
+import logging
+import os
+import re
+import sys
+import time
+from collections.abc import Callable, Collection, Mapping, Sequence
+from pathlib import Path
+from typing import Any, Self
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
+from urllib.request import Request
+
+from pydantic import Field, model_validator
+
+from labkit import journal_reader
+from labkit.hooks import HookError, Target
+from labkit.journal import JournalError, check_results, journal_facts
+from labkit.kronika import OPENER, Kronika, Sending
+from labkit.manifest import (
+    Hook,
+    Lesson,
+    Manifest,
+    Problem,
+    Question,
+    load_manifest,
+)
+from labkit.progress import LessonBook
+from labkit.runs import EXPERIMENT_NAME, JOURNAL_NAME, RunLifecycle, RunSlot
+
+LOGGER = logging.getLogger(__name__)
+LESSONS = Path(__file__).with_name("lessons.json")
+HELPER = Path(__file__).with_name("dr_activity.py")
+NAME = "DR lab"
+PRIMARY = "lab-pg-primary"
+STANDBY = "lab-pg-standby"
+ORDERS = "dr-orders"
+# The systems a DR lesson may test, and the targets whose control program
+# a hook may call.
+DR_SYSTEMS = (ORDERS, PRIMARY, STANDBY)
+PAIR = (PRIMARY, STANDBY)
+# The values the lab fills in for each run.
+PLACEHOLDERS = ("python", "helper", "orders", "ledger", "backup")
+LOOPBACK = frozenset({"localhost", "127.0.0.1", "::1"})
+LEDGER_NAME = "orders.ledger"
+BACKUP = Path("backups") / "orders.dump"
+HEALTH_TIMEOUT_S = 3
+# How long a run waits for the orders app to take orders before it starts.
+ORDERS_WAIT_S = 30.0
+ORDERS_POLL_S = 0.5
+# The check after a run that did not complete: a restore may take a while.
+REPAIR_TIMEOUT_S = 180
+# The DR page of Krönika for the orders app of the lab.
+DR_PAGE = "/dr?target=dr-orders&environment=lab"
+STATUS_FIELDS = ("state", "takes_writes", "replication", "busy", "last_error")
+RECOVERY_FIELDS = ("rto_target_s", "rto_measured_s", "rpo_target_s", "rpo_measured_s")
+RESET_HINT = (
+    "Press Reset the lab, or run make lab-reset LAB=dr, then run the lesson again."
+)
+# A value of the lab in an experiment. Any other $, such as the end of a
+# regex, is text.
+VALUE = re.compile(r"\$\{(\w+)\}")
+
+
+def fill_values(text: str, values: Mapping[str, str]) -> str:
+    """The experiment with each `${name}` as the quoted TOON string of its
+    value; a ValueError names a value the lab does not fill in."""
+
+    def value(found: re.Match[str]) -> str:
+        if found[1] not in values:
+            raise ValueError(
+                f"The experiment names ${{{found[1]}}}, a value the DR lab does "
+                "not fill in."
+            )
+        return json.dumps(values[found[1]])
+
+    return VALUE.sub(value, text)
+
+
+def _dr_problem(experiment: dict[str, Any]) -> str | None:
+    """Why the experiment is not one this lab runs; None when it is."""
+    target = experiment.get("target") or {}
+    rto = experiment.get("rto_target_s")
+    if (
+        experiment.get("kind") != "dr"
+        or target.get("system") not in DR_SYSTEMS
+        or isinstance(rto, bool)
+        or not isinstance(rto, (int, float))
+    ):
+        return (
+            "tests the DR pair: kind dr, a target.system of "
+            f"{', '.join(DR_SYSTEMS[:-1])} or {DR_SYSTEMS[-1]}, and an rto_target_s"
+        )
+    return None
+
+
+def _experiment(lesson: Lesson) -> dict[str, Any]:
+    return journal_reader.read_toon(lesson.experiment_file.read_text())
+
+
+class DrLesson(Lesson):
+    """A lesson of the DR lab: it runs, and asks for a prediction first."""
+
+    predict: Question = Field(
+        description="What the learner predicts before the run ends, with the "
+        "right choice and why."
+    )
+
+    @model_validator(mode="after")
+    def _a_lesson_of_the_lab(self) -> Self:
+        if self.kind == "read":
+            raise Problem("kind", "the DR lab has lessons that run only")
+        problem = _dr_problem(_experiment(self))
+        if problem:
+            raise Problem("experiment", f"a run lesson of this lab {problem}")
+        return self
+
+
+def load_lessons(
+    path: Path = LESSONS, targets: Collection[str] = PAIR
+) -> Manifest[DrLesson]:
+    """The lessons of the lab; a ManifestError names each broken field."""
+    return load_manifest(path, Manifest[DrLesson], targets=targets)
+
+
+def lesson_plan(lesson: DrLesson) -> dict[str, Any]:
+    """What the run of a lesson tests: the system, the targets and the steps."""
+    experiment = _experiment(lesson)
+    return {
+        "system": experiment["target"]["system"],
+        "rto_target_s": experiment["rto_target_s"],
+        "rpo_target_s": experiment.get("rpo_target_s"),
+        "steps": [step["name"] for step in experiment.get("method") or []],
+    }
+
+
+def recovery_numbers(journal: dict[str, Any]) -> dict[str, Any] | None:
+    """The RTO and the RPO of a journal: each target and what the run measured."""
+    objectives = journal.get("objectives")
+    if not isinstance(objectives, dict):
+        return None
+    return {name: objectives.get(name) for name in RECOVERY_FIELDS}
+
+
+def objective_states(journal: dict[str, Any]) -> list[dict[str, Any]]:
+    """Each objective the journal judged, with what the run measured."""
+    verdicts = (journal.get("objectives") or {}).get("verdicts") or []
+    return [
+        {
+            "id": row.get("nfr_id"),
+            "metric": row.get("metric"),
+            "operator": row.get("operator"),
+            "threshold": row.get("threshold"),
+            "observed": row.get("observed"),
+            "state": row.get("state"),
+            "recovered": row.get("recovered"),
+        }
+        for row in verdicts
+    ]
+
+
+def pair_password(environ: Mapping[str, str]) -> str:
+    """The password of the superuser of the pair, from the file of dr-setup.
+
+    LAB_DR_PG_PASSWORD gives it directly, for a lab alone. A RuntimeError
+    says how to get it.
+    """
+    given = environ.get("LAB_DR_PG_PASSWORD", "").strip()
+    if given:
+        return given
+    path = Path(environ.get("LAB_DR_PG_PASSWORD_FILE", "/dr-secrets/postgres-password"))
+    try:
+        password = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        password = ""
+    if not password:
+        raise RuntimeError(
+            f"The DR lab has no password of the pair at {path}. "
+            "Run make demo again: dr-setup writes it."
+        )
+    return password
+
+
+def _target_url(url: str, hosts: Collection[str], setting: str, example: str) -> str:
+    parts = urlsplit(url)
+    if (
+        parts.scheme != "http"
+        or parts.hostname not in set(hosts) | LOOPBACK
+        or parts.username
+        or parts.path not in {"", "/"}
+        or parts.query
+        or parts.fragment
+    ):
+        raise ValueError(
+            f"{setting} must be the address in the stack, such as {example}, "
+            f"not {url!r}"
+        )
+    return url.rstrip("/")
+
+
+def _answer(request: Request) -> tuple[int, dict[str, Any]]:
+    """The HTTP status and the JSON object of an answer; a ValueError when
+    the body is no JSON object."""
+    try:
+        # The address is a target of the lab, checked at start.
+        with OPENER.open(request, timeout=HEALTH_TIMEOUT_S) as response:  # nosec B310
+            status, body = int(response.status), response.read()
+    except HTTPError as error:
+        status, body = error.code, error.read()
+    found = json.loads(body or b"{}")
+    if not isinstance(found, dict):
+        raise ValueError("the answer is not a JSON object")
+    return status, found
+
+
+def _no_answer(error: Exception) -> str:
+    return f"no answer ({getattr(error, 'reason', error)})"
+
+
+class DrLab(RunLifecycle):
+    """Run the lessons of the DR lab against the pair, one at a time.
+
+    `password` gives the password of the superuser of the pair when a run
+    starts; it raises a RuntimeError that says what to do when there is none.
+    `lessons` is the lesson manifest of the lab.
+    """
+
+    def __init__(
+        self,
+        data_dir: Path,
+        orders_url: str,
+        primary_url: str,
+        standby_url: str,
+        control_token: str,
+        tumult_bin: str,
+        *,
+        password: Callable[[], str],
+        slot: RunSlot | None = None,
+        kronika: Kronika | None = None,
+        orders_wait_s: float = ORDERS_WAIT_S,
+        lessons: Path = LESSONS,
+    ) -> None:
+        self.orders_url = _target_url(
+            orders_url, {ORDERS}, "LAB_DR_ORDERS_URL", "http://dr-orders:8080"
+        )
+        pair = {
+            PRIMARY: _target_url(
+                primary_url,
+                {PRIMARY},
+                "LAB_PG_PRIMARY_URL",
+                "http://lab-pg-primary:8008",
+            ),
+            STANDBY: _target_url(
+                standby_url,
+                {STANDBY},
+                "LAB_PG_STANDBY_URL",
+                "http://lab-pg-standby:8008",
+            ),
+        }
+        self.control_token = control_token
+        self.password = password
+        self.orders_wait_s = orders_wait_s
+        super().__init__(
+            data_dir,
+            tumult_bin,
+            slot=slot,
+            name=NAME,
+            kronika=kronika,
+            targets={name: Target(url, control_token) for name, url in pair.items()},
+        )
+        self.backup_path = self.data_dir / BACKUP
+        self.backup_path.parent.mkdir(mode=0o700, exist_ok=True)
+        self.book = LessonBook(load_lessons(lessons), self.data_dir)
+        self.plans = {
+            lesson.id: lesson_plan(lesson) for lesson in self.book.manifest.lessons
+        }
+
+    def _lesson(self, lesson_id: str) -> DrLesson:
+        lesson: DrLesson = self.book.manifest.lesson(lesson_id)
+        return lesson
+
+    def scenarios(self) -> list[dict[str, Any]]:
+        """Each lesson with its plan and its question, never its answer."""
+        return [
+            {
+                "id": lesson.id,
+                "title": lesson.title,
+                "description": lesson.description,
+                "teaches": lesson.teaches,
+                **self.plans[lesson.id],
+                "timeout_s": lesson.timeout_s,
+                "predict": {
+                    "prompt": lesson.predict.prompt,
+                    "choices": lesson.predict.choices,
+                },
+                "dr_url": self.kronika.public_url + DR_PAGE if self.kronika else None,
+            }
+            for lesson in self.book.manifest.lessons
+        ]
+
+    async def initialize(self) -> None:
+        """Mark runs a restart cut short."""
+        self._interrupt_unfinished(
+            "The lab restarted before this run ended. No result is inferred.",
+            "Interrupted by a restart of the lab. If the orders app takes no "
+            "orders, press Reset the lab or run make lab-reset LAB=dr.",
+        )
+
+    def _server(self, name: str) -> dict[str, Any]:
+        """What the control program of a server of the pair says of it."""
+        request = Request(self.targets[name].url + "/status")
+        request.add_unredirected_header("Authorization", "Bearer " + self.control_token)
+        try:
+            status, answer = _answer(request)
+        except (URLError, OSError) as error:
+            return {"state": "unknown", "error": _no_answer(error)}
+        except ValueError as error:
+            return {"state": "unknown", "error": str(error)}
+        if status != 200:
+            return {
+                "state": "unknown",
+                "error": f"the control program answered HTTP {status}",
+            }
+        return {name: answer.get(name) for name in STATUS_FIELDS}
+
+    def _orders(self) -> dict[str, Any]:
+        """Whether the orders app takes orders, and from which server."""
+        try:
+            status, answer = _answer(Request(self.orders_url + "/health"))
+        except (URLError, OSError) as error:
+            return {"takes_orders": False, "error": _no_answer(error)}
+        except ValueError as error:
+            return {"takes_orders": False, "error": str(error)}
+        return {
+            "takes_orders": status == 200,
+            "server": answer.get("server"),
+            "last_seq": answer.get("last_seq"),
+            "error": answer.get("error") if status != 200 else None,
+        }
+
+    async def pair(self) -> dict[str, Any]:
+        """The pair and the orders app now, and why a lesson cannot run, if so."""
+        primary, standby, orders = await asyncio.gather(
+            asyncio.to_thread(self._server, PRIMARY),
+            asyncio.to_thread(self._server, STANDBY),
+            asyncio.to_thread(self._orders),
+        )
+        reason = None
+        if primary.get("takes_writes") is not True:
+            why = primary.get("error") or f"it is {primary.get('state')}"
+            reason = f"The primary takes no writes: {why}."
+        elif not orders["takes_orders"]:
+            reason = f"The orders app takes no orders: {orders['error']}."
+        return {
+            "healthy": reason is None,
+            "reason": reason,
+            "primary": primary,
+            "standby": standby,
+            "orders": orders,
+        }
+
+    async def health(self) -> dict[str, Any]:
+        result: dict[str, Any] = {"active_run_id": self.active_run_id}
+        result["tumult"], result["version"] = await self._tumult_ready()
+        result["target"] = (await self.pair())["healthy"]
+        return result
+
+    async def start(self, scenario_id: str, choice: int | None = None) -> dict:
+        """Start the run of a lesson, with the prediction of the learner.
+
+        `choice` is the place of the predicted answer in the choices of the
+        question, from 0. Raises ValueError for a choice the question does
+        not have, LessonLocked for a lesson that waits on another, and
+        RuntimeError when the lab has no password of the pair.
+        """
+        opened = self.book.open_lesson(scenario_id, await self.list_runs())
+        lesson = self._lesson(opened.id)
+        prediction = None
+        if choice is not None:
+            if not 0 <= choice < len(lesson.predict.choices):
+                raise ValueError(f"The question has no choice {choice}.")
+            prediction = {"choice": choice, "chosen": lesson.predict.choices[choice]}
+        password = self.password()
+        plan = self.plans[lesson.id]
+        message = (
+            f"Starting the lesson {lesson.title}: an RTO target of "
+            f"{plan['rto_target_s']:g} s and an RPO target of "
+            f"{plan['rpo_target_s']:g} s."
+        )
+        if prediction:
+            message += f" You predicted: {prediction['chosen']}."
+        return await self._begin(
+            lesson.id,
+            lesson.title,
+            {
+                "system": plan["system"],
+                "rto_target_s": plan["rto_target_s"],
+                "rpo_target_s": plan["rpo_target_s"],
+                "recovery": None,
+                "objectives": None,
+                "checks": None,
+                "prediction": prediction,
+            },
+            message,
+            lambda record: self._execute(record, lesson, password),
+        )
+
+    async def _wait_for_orders(self) -> str | None:
+        """Wait until the orders app takes orders: None once it does, else why not."""
+        deadline = time.monotonic() + self.orders_wait_s
+        while True:
+            orders = await asyncio.to_thread(self._orders)
+            if orders["takes_orders"]:
+                return None
+            if time.monotonic() >= deadline:
+                return str(orders["error"])
+            await asyncio.sleep(ORDERS_POLL_S)
+
+    async def _prepare(self, record: dict, hooks: Sequence[Hook]) -> None:
+        """Call the `before` hooks, then wait for the orders app.
+
+        Raises HookError when a hook fails or the app takes no orders.
+        """
+        await self._call_hooks(record, hooks, "before")
+        reason = await self._wait_for_orders()
+        if reason:
+            raise HookError(
+                f"Before the run, the orders app took no orders within "
+                f"{self.orders_wait_s:g} s: {reason}. {RESET_HINT}"
+            )
+        self._event(record, "Before the run: the orders app takes orders.")
+
+    def _environment(
+        self, folder: Path, sent: Sending, password: str
+    ) -> dict[str, str]:
+        environment = {
+            # The PATH of the image has the PostgreSQL 16 client first.
+            "PATH": os.environ.get("PATH", os.defpath),
+            "HOME": str(folder),
+            "NO_COLOR": "1",
+            "TUMULT_PG_PASSWORD": password,
+            "PGPASSWORD": password,
+            **sent.environment,
+        }
+        plugins = os.environ.get("TUMULT_PLUGIN_PATH")
+        if plugins:
+            environment["TUMULT_PLUGIN_PATH"] = plugins
+        return environment
+
+    def _experiment_text(self, lesson: DrLesson, folder: Path) -> str:
+        values = {
+            "python": sys.executable,
+            "helper": str(HELPER.resolve()),
+            "orders": self.orders_url,
+            "ledger": str((folder / LEDGER_NAME).resolve()),
+            "backup": str(self.backup_path.resolve()),
+        }
+        return fill_values(lesson.experiment_file.read_text(), values)
+
+    def _judge(self, record: dict, lesson: DrLesson) -> bool:
+        """Read the journal into the record; True when every check passed."""
+        path = self.journal_path(record["id"])
+        facts = journal_facts(path)
+        # journal_facts read it, so the journal is there and readable.
+        journal = journal_reader.read_toon(path.read_text()) if path else {}
+        record["native_status"] = facts["status"]
+        record["recovery"] = recovery_numbers(journal)
+        record["objectives"] = objective_states(journal)
+        record["checks"] = check_results(lesson, facts)
+        failed = [check for check in record["checks"] if not check["passed"]]
+        if failed:
+            record["explanation"] = (
+                f"{len(failed)} of {len(record['checks'])} checks failed: "
+                + ", ".join(check["fact"] for check in failed)
+                + ". Read the RTO and the RPO, then run the lesson again."
+            )
+            return False
+        record["explanation"] = (
+            "Every check of the lesson passed. Read the RTO and the RPO, then "
+            "open the run in Krönika."
+        )
+        return True
+
+    def _judge_prediction(self, record: dict, lesson: DrLesson) -> None:
+        """Give the answer with the numbers: a run that read no journal keeps
+        it back, so a failed run does not give it away."""
+        prediction = record.get("prediction")
+        if not prediction or record.get("checks") is None:
+            return
+        prediction.update(
+            answer=lesson.predict.answer,
+            right=prediction["chosen"] == lesson.predict.answer,
+            explain=lesson.predict.explain,
+        )
+
+    async def _repair(self, record: dict, environment: dict[str, str]) -> None:
+        """After a run that did not complete: restore the orders database
+        from the last backup when the run lost it."""
+        process = await asyncio.create_subprocess_exec(
+            sys.executable,
+            str(HELPER),
+            "restore-if-lost",
+            PRIMARY,
+            "orders",
+            str(self.backup_path),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            env=environment,
+        )
+        try:
+            out, err = await asyncio.wait_for(process.communicate(), REPAIR_TIMEOUT_S)
+        except TimeoutError:
+            process.kill()
+            await process.wait()
+            out, err = b"", b"the restore took too long"
+        if process.returncode != 0:
+            why = err.decode(errors="replace").strip() or "it failed"
+            record["explanation"] = (
+                f"The orders database is lost and the lab could not restore it: {why}"
+            )
+            self._event(record, "After the run: " + record["explanation"])
+            return
+        text = out.decode(errors="replace").strip()
+        try:
+            answer = json.loads(text)
+        except ValueError:
+            answer = None
+        if not isinstance(answer, dict):
+            LOGGER.warning("The check of the database said: %s", text)
+            self._event(
+                record,
+                f"After the run: the lab could not read the check of the database: {text}",
+            )
+            return
+        self._event(
+            record,
+            (
+                "After the run: the orders database was lost, so the lab restored "
+                "the last backup."
+                if answer.get("restored") is True
+                else "After the run: the orders database is there."
+            ),
+        )
+
+    async def _execute(self, record: dict, lesson: DrLesson, password: str) -> None:
+        folder = self.data_dir / record["id"]
+        outcome = "failed"
+        sent: Sending | None = None
+        environment = self._environment(folder, Sending([], {}, None), password)
+        try:
+            record["phase"] = "prepare"
+            await self._prepare(record, lesson.before)
+            experiment = folder / EXPERIMENT_NAME
+            experiment.write_text(self._experiment_text(lesson, folder))
+            experiment.chmod(0o600)
+            sent = self._sending()
+            record["phase"] = "run"
+            self._event(
+                record,
+                f"Tumult runs the {len(self.plans[lesson.id]['steps'])} steps of the lesson.",
+            )
+            await self._run_tumult(
+                [
+                    "run",
+                    str(experiment.resolve()),
+                    "--journal-path",
+                    str((folder / JOURNAL_NAME).resolve()),
+                    "--rollback-strategy",
+                    "always",
+                    *sent.arguments,
+                ],
+                cwd=folder,
+                env=self._environment(folder, sent, password),
+                timeout_s=lesson.timeout_s,
+            )
+            record["phase"] = "judge"
+            if self._judge(record, lesson):
+                outcome = "completed"
+        except asyncio.CancelledError:
+            outcome = "stopped"
+            await self._terminate()
+            record["explanation"] = (
+                "Stopped by the learner. The lab checks the orders database, "
+                "and restores the last backup if the run lost it."
+            )
+        except (HookError, TimeoutError, JournalError, OSError, ValueError) as error:
+            await self._terminate()
+            record["explanation"] = str(error)
+        finally:
+            await self._finish_run(record, lesson, outcome, sent, environment)
+
+    async def _finish_run(
+        self,
+        record: dict,
+        lesson: DrLesson,
+        outcome: str,
+        sent: Sending | None,
+        environment: dict[str, str],
+    ) -> None:
+        """The after hooks, the check of the database, the answer, Krönika.
+
+        The run ends whatever goes wrong here, so it lets go of the one run
+        of the shell.
+        """
+        try:
+            try:
+                await self._call_hooks(record, lesson.after, "after")
+            except HookError as error:
+                outcome = "failed"
+                record["explanation"] = str(error)
+            if outcome != "completed" and record.get("phase") != "prepare":
+                await self._repair(record, environment)
+            self._judge_prediction(record, lesson)
+            if sent is not None:
+                await self._record_arrival(record, sent)
+        finally:
+            self._finish(record, outcome)

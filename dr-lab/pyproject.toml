@@ -1,10 +1,13 @@
 [project]
 name = "tumult-dr-lab"
 version = "0.1.0"
+description = "The DR lab of the labs shell: the Postgres pair, the orders app and the lessons that back up, lose and restore."
 requires-python = ">=3.12"
 
 [tool.pytest.ini_options]
-pythonpath = ["."]
+# The shared lab kit lives in labs/kit.
+pythonpath = [".", "../labs/kit"]
+asyncio_mode = "auto"
 testpaths = ["tests"]
 
 [tool.black]
@@ -13,6 +16,7 @@ target-version = ["py312"]
 [tool.ruff]
 target-version = "py312"
 line-length = 88
+src = [".", "../labs/kit"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
@@ -22,6 +26,7 @@ ignore = ["E501"]
 python_version = "3.12"
 check_untyped_defs = true
 ignore_missing_imports = true
+mypy_path = "$MYPY_CONFIG_FILE_DIR/../labs/kit"
 
 [tool.coverage.run]
-source = ["targets"]
+source = ["targets", "drlab"]

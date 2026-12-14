@@ -19,12 +19,14 @@ judges the same facts as the proof checks of the repository:
         "load.latency_p99_ms": 23.1,
         "load.error_rate": 0,
         "load.total_requests": 5739,
+        "rto_measured_s": 4.1,
         "rpo_measured_s": None,
         "objectives.rto": "met",
     }
 
 There is one `objectives.<id>` key for each objective the journal judged.
-The `load.` facts are None when the run had no load.
+The `load.` facts are None when the run had no load. `rto_measured_s` is
+None when the run saw no outage, or did not recover.
 A fact the journal does not hold is None. `check_results` gives each check
 of a lesson with the value the journal holds and whether it passed, as the
 learner sees it. A run without a journal, or with one that cannot be read,

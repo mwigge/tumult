@@ -54,14 +54,18 @@ flowchart LR
 | `demo-postgres` | The database of the order service | `127.0.0.1:5433` | 384 MB | measured at release |
 | `demo-postgres-standby` | A standby of that database, for failover tests | none | 384 MB | measured at release |
 | `demo-sshd` | An SSH server to test | `127.0.0.1:2222` | 128 MB | measured at release |
-| `labs` | The learn labs: the labs shell, with the tour at `/tour/`, the chaos lab at `/chaos/` and the performance lab at `/perf/`. Each run is saved in Krönika | `127.0.0.1:8088` | 768 MB | measured at release |
+| `labs` | The learn labs: the labs shell, with the tour at `/tour/`, the chaos lab at `/chaos/`, the performance lab at `/perf/` and the DR lab at `/dr/`. Each run is saved in Krönika | `127.0.0.1:8088` | 768 MB | measured at release |
 | `chaos-target` | The small API the chaos lab breaks | none | 128 MB | measured at release |
 | `shop` | The small shop the performance lab puts under load | none | 128 MB | measured at release |
+| `lab-pg-primary` | The Postgres primary the DR lab backs up, breaks and restores | none | 384 MB | measured at release |
+| `lab-pg-standby` | A standby of that primary, for the failover lessons of the DR lab | none | 384 MB | measured at release |
+| `dr-orders` | An orders app that writes to the DR pair, so the DR lab can measure what a loss costs | none | 128 MB | measured at release |
 | `chaos-setup` | Makes the key the labs and their targets share, then stops | none | 64 MB | measured at release |
+| `dr-setup` | Makes the passwords of the DR pair, then stops | none | 64 MB | measured at release |
 | `lab-setup` | Makes the lab users of Krönika (`learner`, `reviewer`) and the token the labs save their runs with, then stops | none | 64 MB | measured at release |
 
-The memory limits add up to 10.4 GB, 4 GB of it for SigNoz. With `SIGNOZ=0`
-they add up to 6.4 GB. These are limits, not what the stack uses. `make
+The memory limits add up to 11.4 GB, 4 GB of it for SigNoz. With `SIGNOZ=0`
+they add up to 7.4 GB. These are limits, not what the stack uses. `make
 demo` warns when Docker has less memory than the limits. **Measured use**
 is the most each service used after a settled `make demo`, with SigNoz:
 `scripts/proof/memory/measure.sh` reads it from `docker stats` for each

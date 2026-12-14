@@ -178,6 +178,7 @@ FACTS = {
         f"load.{name}": COUNT if name == "total_requests" else AMOUNT
         for name in journal_reader.LOAD_FACTS
     },
+    "rto_measured_s": AMOUNT,
     "rpo_measured_s": AMOUNT,
 }
 OBJECTIVE_FACT = Fact(
@@ -325,7 +326,7 @@ class Check(BaseModel):
         "rollbacks, rollback_failures, load_result, a number of the load "
         "result (load.throughput_rps, load.latency_p50_ms, load.latency_p95_ms, "
         "load.latency_p99_ms, load.error_rate, load.total_requests), "
-        "rpo_measured_s or objectives.<objective id>."
+        "rto_measured_s, rpo_measured_s or objectives.<objective id>."
     )
     op: Literal["equals", "in", "at_least", "at_most"] = Field(
         description="How the fact is compared with the value."
