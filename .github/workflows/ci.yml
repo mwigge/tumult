@@ -367,6 +367,8 @@ jobs:
       - run: bash -n scripts/smoke-daemon-image.sh
       - run: python3 scripts/test-smoke-daemon-image.py
       - run: python3 scripts/test-smoke-daemon-binary.py
+      # The release checks the platforms of its images by name.
+      - run: python3 scripts/test-check-image-platforms.py
       - run: bash -n scripts/demo-check.sh
       - run: python3 scripts/test-starmap-check.py
       - run: python3 scripts/test-check-proof-journals.py
