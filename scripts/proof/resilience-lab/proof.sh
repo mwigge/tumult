@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Live proof of the resilience lab in the one demo stack (round 3.1.1, R4).
+# Live proof of the resilience lab in the one demo stack (round 3.1.1, R4
+# and R7).
 #
 # It copies the committed tree of this checkout (git archive HEAD) to a new
 # folder, as a clean clone has it: no .env. In that copy:
@@ -8,11 +9,15 @@
 #      prediction, the run of Payday failover, the shop calling the orders
 #      app while it runs, the failed checkouts of each window, what the
 #      outage cost the SLO, the promises and the checks, the links to
-#      Krönika, the shop and the pair put back; and the page at 390 px. The
-#      pictures of the how-to go to the evidence folder.
-#   2. check.py lesson: the shop, the pair and the orders app are healthy;
-#      the shell lists the lab at /resilience/ with Tumult and its targets
-#      ready and a Reset of four calls; the lesson runs through the shell
+#      Krönika, the shop and the pair put back. Then A slow third party and
+#      A timeout and a fallback: the shop paying at the payment provider
+#      while it is slow, the p95 of each window, how the shop paid, and the
+#      shop and the provider put back; and the page at 390 px. The pictures
+#      of the how-tos go to the evidence folder.
+#   2. check.py lesson: the shop, the pair, the orders app and the payment
+#      provider are healthy; the shell lists the lab at /resilience/ with
+#      Tumult and its targets ready and a Reset of five calls; the lesson runs
+#      through the shell
 #      with a prediction; the shop calls the orders app during the run;
 #      every check passes and the journal says completed; the RTO (1 to
 #      30 s), the RPO (0 to 5 s) and back-to-normal are judged met; the
@@ -26,23 +31,38 @@
 #      with its SLO budget, the DR page of the shop lists it as met, and the
 #      DORA view of Tumult Learning Lab cites it while that of Demo Firm
 #      does not.
-#   3. check.py other-labs: the first lesson of the performance lab passes
-#      on the shop alone, and the first lesson of the DR lab passes on the
-#      pair the resilience run put back.
-#   4. check.py reset: the shop switched to call the orders app, the primary
-#      crashed and the standby promoted, all by hand; then Reset the lab
-#      through the shell puts the shop alone and the pair back.
-#   5. check.py stop: the lesson is stopped in the outage; the shop works
+#   3. check.py slow-third-party: A slow third party runs through the shell
+#      with a prediction; during the run the shop pays at the payment
+#      provider on build 1.0.0 and the provider is slow; every check passes;
+#      the journal says deviated, the p95 breaks its promise of 50 ms and no
+#      checkout fails; the first window is fast and the windows after the
+#      fault wait over 300 ms; the shop waited; the lab ended the fault and
+#      switched the shop before and after the run (four calls, in order).
+#      Then A timeout and a fallback on build 1.5.0: the journal says
+#      completed, the p95 is at most 33 ms (1.5 times the baseline of 22
+#      ms) and no checkout fails; the shop used its fallback. After each run
+#      the shop works alone on build 1.0.0 and the provider runs no fault;
+#      Krönika holds the runs in the environment lab, and the DORA view of
+#      Demo Firm cites neither.
+#   4. check.py other-labs: the first lesson of the performance lab passes
+#      on the shop alone, the first lesson of the DR lab passes on the pair
+#      the resilience runs put back, and the lesson latency of the chaos lab
+#      passes on its target.
+#   5. check.py reset: the shop switched to call the orders app, the primary
+#      crashed and the standby promoted, and the payment provider slowed,
+#      all by hand; then Reset the lab through the shell puts the shop alone,
+#      the pair back and the provider with no fault.
+#   6. check.py stop: the lesson is stopped in the outage; the shop works
 #      alone and the pair is back within 90 s, and the lesson runs and
 #      passes once more.
-#   6. make lab-reset LAB=resilience: the shop, the pair and the orders app
-#      start from new, come up healthy, and Krönika keeps the runs
-#      (check.py after-reset).
-#   7. make demo-down, and nothing of the project is left.
+#   7. make lab-reset LAB=resilience: the shop, the pair, the orders app and
+#      the payment provider start from new, come up healthy, and Krönika
+#      keeps the runs (check.py after-reset).
+#   8. make demo-down, and nothing of the project is left.
 #
 #   bash scripts/proof/resilience-lab/proof.sh [run-number]
 #
-# The checks take about 12 minutes; the first build of the stack takes much
+# The checks take about 18 minutes; the first build of the stack takes much
 # longer. Needs docker with compose v2, git, make, python3, and the memory
 # of the limits of the stack (README, "What the install starts").
 # LAB_BROWSER_PYTHON is a Python with playwright and a Playwright Chromium,
@@ -184,7 +204,7 @@ browser() {
     echo "a learner in the browser: http://127.0.0.1:8088/ and the resilience lab" | tee -a "$checklog"
     if "$browser_python" -B "$here/browser.py" "$work/browser-run$run" \
         >"$work/browser-run$run.log" 2>&1; then
-        echo "ok   the resilience lab runs Payday failover in the browser" | tee -a "$checklog"
+        echo "ok   the resilience lab runs Payday failover and the slow third party in the browser" | tee -a "$checklog"
         return 0
     fi
     echo "FAIL the browser part; see $work/browser-run$run.log" | tee -a "$checklog"
@@ -206,6 +226,7 @@ status=0
 step demo demo || exit 1
 browser || status=1
 check lesson || status=1
+check slow-third-party || status=1
 check other-labs || status=1
 check reset || status=1
 check stop || status=1

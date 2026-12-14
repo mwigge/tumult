@@ -4,9 +4,13 @@ compose project tumult-demo: the resilience lab runs its lesson Payday
 failover in the labs shell, the shop calls the orders app only during the
 run, the RTO and the RPO are judged, the windows of the load cover the
 outage, the words of the SLO and RTS 2024/1772 readout match the numbers,
-the run lands in Krönika under Tumult Learning Lab with its SLO budget, and
-after it the performance lab and the DR lab run their first lesson on the
-targets the run put back. Reset puts back a shop and a pair left broken by
+the run lands in Krönika under Tumult Learning Lab with its SLO budget.
+Then A slow third party and A timeout and a fallback: the shop pays at the
+teaching API of the chaos lab while it is slow, the p95 breaks its promise
+on build 1.0.0 and stays near the baseline on build 1.5.0, no checkout
+fails, and the runs land in Krönika. After them the performance lab, the
+DR lab and the chaos lab run their first lesson on the targets the runs put
+back. Reset puts back a shop, a pair and a payment provider left broken by
 hand, a stopped run leaves them put back, and make lab-reset
 LAB=resilience keeps the runs of Krönika.
 
@@ -17,7 +21,7 @@ copy, so a later stage can ask for them.
 
     python3 scripts/proof/resilience-lab/check.py STAGE --clone PATH
 
-STAGE is lesson, other-labs, reset, stop or after-reset.
+STAGE is lesson, slow-third-party, other-labs, reset, stop or after-reset.
 """
 
 import argparse
@@ -69,18 +73,45 @@ WANTED = {
     "tumultd": "healthy",
     "lab-setup": "exited 0",
     "dr-setup": "exited 0",
+    "chaos-setup": "exited 0",
     "labs": "healthy",
     "shop": "healthy",
     "lab-pg-primary": "healthy",
     "lab-pg-standby": "healthy",
     "dr-orders": "healthy",
+    "chaos-target": "healthy",
 }
+# The lessons of a slow payment provider: the place of the right answer,
+# the build of the shop, and what the step how-the-shop-paid says.
+SLOW_LESSONS = (
+    ("slow-third-party", 1, "1.0.0", "waited"),
+    ("timeout-and-fallback", 2, "1.5.0", "fallback"),
+)
+PAID = "step.how-the-shop-paid"
+# Their hooks, in order: the fault of the provider ended and the shop paying
+# there before the run; the shop alone and the fault ended after it.
+SLOW_HOOKS = [
+    "Before the run: chaos-target answered /reset with HTTP 200.",
+    "Before the run: shop answered /admin/build with HTTP 202.",
+    "After the run: shop answered /admin/build with HTTP 202.",
+    "After the run: chaos-target answered /reset with HTTP 200.",
+]
+# The promise of the p95, and the p95 of the run with the breaker: at most
+# 1.5 times the 22 ms of the baseline.
+PROMISED_P95_MS = 50
+FALLBACK_P95_MS = 33
+# The provider takes 400 ms more for each payment, so a checkout that waits
+# for it takes over 300 ms.
+WAITED_MS = 300
+# The calls of Reset the lab, in order, as the lab table has them.
+RESET = ["shop", "chaos-target", "lab-pg-standby", "lab-pg-primary", "lab-pg-standby"]
 RUNS_FILE = ".resilience-proof-runs.json"
 STOP_AFTER_S = float(os.environ.get("RESILIENCE_STOP_AFTER_S", "20"))
-# A shop and a pair left broken by hand, from inside the labs container,
-# which holds the control token and the password of the superuser: the shop
-# calls the orders app, the primary crashes and the standby is promoted.
-# Nothing of it is printed but the states.
+# A shop, a pair and a payment provider left broken by hand, from inside the
+# labs container, which holds the control token and the password of the
+# superuser: the shop calls the orders app, the primary crashes and the
+# standby is promoted, and the payment provider is slow for 15 s. Nothing
+# of it is printed but the states.
 BREAK = """
 import json, os, subprocess, urllib.request
 token = open("/control/token").read().strip()
@@ -99,6 +130,7 @@ promoted = subprocess.run(
     env=env, capture_output=True, text=True, timeout=60,
 )
 print(promoted.stdout.strip() or promoted.stderr.strip())
+print(call("http://chaos-target:5000/fault", {"fault": "latency", "duration_s": 15})["fault"])
 """
 
 
@@ -227,8 +259,9 @@ def check_services(stack, wait=300):
 
 
 def targets_back(stack, wait=90):
-    """Wait until the shop works alone, the primary takes writes, the standby
-    streams and the orders app writes to the primary; the last answer."""
+    """Wait until the shop works alone on build 1.0.0, the primary takes
+    writes, the standby streams, the orders app writes to the primary and the
+    payment provider runs no fault; the last answer."""
     deadline = time.monotonic() + wait
     while True:
         _, targets = stack.lab("/api/targets")
@@ -236,14 +269,19 @@ def targets_back(stack, wait=90):
         primary = targets.get("primary") or {}
         standby = targets.get("standby") or {}
         orders = targets.get("orders") or {}
+        payment = targets.get("payment") or {}
         good = (
             shop.get("answers") is True
+            and shop.get("build") == "1.0.0"
             and shop.get("calls_orders") is False
+            and shop.get("calls_payment") is False
             and primary.get("takes_writes") is True
             and standby.get("replication") == "streaming"
             and standby.get("takes_writes") is False
             and orders.get("takes_orders") is True
             and str(orders.get("server", "")).startswith("lab-pg-primary:")
+            and payment.get("answers") is True
+            and payment.get("fault") is None
         )
         if good or time.monotonic() >= deadline:
             return good, targets
@@ -271,13 +309,15 @@ def check_shell(stack):
     good, targets = targets_back(stack)
     stack.line(
         good,
-        "the shop works alone, the primary takes writes, the standby streams and "
-        f"the orders app writes to the primary ({targets})",
+        "the shop works alone, the primary takes writes, the standby streams, "
+        "the orders app writes to the primary and the payment provider runs no "
+        f"fault ({targets})",
     )
     _, plan = stack.lab("/api/reset")
     stack.line(
-        plan.get("calls") == 4 and plan.get("hard") == "make lab-reset LAB=resilience",
-        f"Reset of the resilience lab makes four calls ({plan})",
+        plan.get("calls") == len(RESET)
+        and plan.get("hard") == "make lab-reset LAB=resilience",
+        f"Reset of the resilience lab makes {len(RESET)} calls ({plan})",
     )
 
 
@@ -490,11 +530,181 @@ def lesson(stack):
     check_numbers(stack, record)
     _, lessons = stack.lab("/api/lessons")
     states = [item["state"] for item in lessons.get("lessons", [])]
-    stack.line(states == ["done"], f"payday: the lesson is done ({states})")
+    stack.line(
+        states[:1] == ["done"] and len(states) == 3,
+        f"payday: the lesson is done, and two lessons follow it ({states})",
+    )
     run_id = check_saved(stack, record)
     stack.keep_run("lesson", run_id)
     check_dr_page(stack, run_id)
     check_evidence(stack, run_id)
+
+
+def run_slow_lesson(stack, lesson_id, choice, build, paid):
+    """Predict and run a lesson of a slow payment provider through the shell;
+    its finished record."""
+    status, run = stack.lab(f"/api/lessons/{lesson_id}/runs", {"choice": choice})
+    if not stack.line(
+        status == 202, f"{lesson_id}: the lesson starts ({status}: {run})"
+    ):
+        return None
+    # While the run goes on, the shop pays at the provider on the build of
+    # the lesson, and the provider is slow.
+    deadline = time.monotonic() + 120
+    paying = slow = False
+    while time.monotonic() < deadline and not (paying and slow):
+        _, targets = stack.lab("/api/targets")
+        shop = targets.get("shop") or {}
+        paying = paying or (
+            shop.get("calls_payment") is True and shop.get("build") == build
+        )
+        slow = slow or (targets.get("payment") or {}).get("fault") == "latency"
+        time.sleep(1)
+    stack.line(
+        paying,
+        f"{lesson_id}: during the run the shop pays at the payment provider on "
+        f"build {build}",
+    )
+    stack.line(slow, f"{lesson_id}: during the run the payment provider is slow")
+    record = wait_for(stack, run["id"], 300)
+    checks = record.get("checks") or []
+    failed = [check["fact"] for check in checks if not check["passed"]]
+    stack.line(
+        record.get("status") == "completed" and checks and not failed,
+        f"{lesson_id}: every check of the lesson passed ({record.get('status')}, "
+        f"failed {failed}: {record.get('explanation')})",
+    )
+    said = next((row for row in checks if row.get("fact") == PAID), {})
+    stack.line(said.get("seen") == paid, f"{lesson_id}: the shop {paid} ({said})")
+    hooks = [
+        event["message"]
+        for event in record.get("events") or []
+        if event["message"].startswith(("Before the run: ", "After the run: "))
+        and "answered" in event["message"]
+    ]
+    stack.line(
+        hooks == SLOW_HOOKS,
+        f"{lesson_id}: the lab ended the fault and switched the shop before and "
+        f"after the run ({hooks})",
+    )
+    prediction = record.get("prediction") or {}
+    stack.line(
+        prediction.get("right") is True and bool(prediction.get("explain")),
+        f"{lesson_id}: the prediction is judged right ({prediction.get('right')})",
+    )
+    good, targets = targets_back(stack)
+    stack.line(
+        good,
+        f"{lesson_id}: after the run the shop works alone on build 1.0.0 and the "
+        f"payment provider runs no fault ({targets})",
+    )
+    return record
+
+
+def window_p95s(record):
+    return [window.get("p95_ms") or 0 for window in record.get("windows") or []]
+
+
+def check_kept(stack, record, lesson_id, title):
+    """The run says it is saved, Krönika holds it in the environment lab
+    under its title, and the DORA view of Demo Firm does not cite it."""
+    kronika = record.get("kronika") or {}
+    url = kronika.get("url", "")
+    run_id = url.rsplit("/", 1)[-1]
+    status, detail = stack.ask(f"/api/experiments/{run_id}")
+    experiment = detail.get("experiment") or {}
+    stack.line(
+        kronika.get("saved") is True
+        and status == 200
+        and experiment.get("target_environment") == "lab"
+        and experiment.get("name") == title,
+        f"{lesson_id}: Krönika holds the run in the environment lab under its "
+        f"title ({status}, {experiment.get('name')}, "
+        f"{experiment.get('target_environment')})",
+    )
+    demo = cited_by(stack, DEMO_LEI, run_id)
+    stack.line(not demo, f"{lesson_id}: Demo Firm does not cite the run ({demo})")
+    return run_id
+
+
+def slow_third_party(stack):
+    """A slow third party on build 1.0.0, then A timeout and a fallback on
+    build 1.5.0, with the same slow payment provider."""
+    (slow_id, slow_choice, slow_build, slow_paid), fallback_lesson = SLOW_LESSONS
+    record = run_slow_lesson(stack, slow_id, slow_choice, slow_build, slow_paid)
+    if record:
+        load = record.get("load") or {}
+        p95s = window_p95s(record)
+        states = {
+            row.get("id"): row.get("state") for row in record.get("objectives") or []
+        }
+        print(
+            f"     {slow_id}: p95 {load.get('p95_ms')} ms, errors "
+            f"{load.get('error_rate')}, windows {[round(p) for p in p95s]}",
+            flush=True,
+        )
+        stack.line(
+            record.get("native_status") == "deviated"
+            and states == {"p95-at-most-50ms": "breached", "no-errors": "met"},
+            f"{slow_id}: the p95 breaks its promise and no checkout fails "
+            f"({record.get('native_status')}, {states})",
+        )
+        stack.line(
+            len(p95s) >= 14
+            and p95s[0] < PROMISED_P95_MS
+            and sum(p95 > WAITED_MS for p95 in p95s) >= 10,
+            f"{slow_id}: the first window is fast, and each window after the fault "
+            f"waits for the provider ({[round(p) for p in p95s]})",
+        )
+        stack.keep_run(
+            slow_id,
+            check_kept(
+                stack,
+                record,
+                slow_id,
+                "lab resilience a slow third party on build 1.0.0",
+            ),
+        )
+    fallback_id, choice, build, paid = fallback_lesson
+    record = run_slow_lesson(stack, fallback_id, choice, build, paid)
+    if record:
+        load = record.get("load") or {}
+        p95s = window_p95s(record)
+        states = {
+            row.get("id"): row.get("state") for row in record.get("objectives") or []
+        }
+        print(
+            f"     {fallback_id}: p95 {load.get('p95_ms')} ms, errors "
+            f"{load.get('error_rate')}, windows {[round(p) for p in p95s]}",
+            flush=True,
+        )
+        stack.line(
+            record.get("native_status") == "completed"
+            and states == {"p95-at-most-50ms": "met", "no-errors": "met"},
+            f"{fallback_id}: the p95 keeps its promise and no checkout fails "
+            f"({record.get('native_status')}, {states})",
+        )
+        stack.line(
+            isinstance(load.get("p95_ms"), (int, float))
+            and load["p95_ms"] <= FALLBACK_P95_MS
+            and sum(p95 > PROMISED_P95_MS for p95 in p95s) <= 1,
+            f"{fallback_id}: the p95 stays within 1.5 times the baseline "
+            f"({load.get('p95_ms')} ms, at most {FALLBACK_P95_MS} ms)",
+        )
+        stack.keep_run(
+            fallback_id,
+            check_kept(
+                stack,
+                record,
+                fallback_id,
+                "lab resilience a slow third party on build 1.5.0",
+            ),
+        )
+    _, lessons = stack.lab("/api/lessons")
+    states = [item["state"] for item in lessons.get("lessons", [])]
+    stack.line(
+        states == ["done", "done", "done"], f"the three lessons are done ({states})"
+    )
 
 
 def first_lesson_of(stack, lab, lesson_id, choice, wait=400):
@@ -508,8 +718,9 @@ def first_lesson_of(stack, lab, lesson_id, choice, wait=400):
 
 
 def other_labs(stack):
-    """After a resilience run, the performance lab finds the shop alone and
-    the DR lab finds lab-pg-primary as the primary: their first lessons pass."""
+    """After the resilience runs, the performance lab finds the shop alone on
+    build 1.0.0, the DR lab finds lab-pg-primary as the primary, and the
+    chaos lab finds its target with no fault: their first lessons pass."""
     perf = first_lesson_of(stack, "perf", "baseline", 1)
     load = perf.get("load") or {}
     stack.line(
@@ -527,16 +738,27 @@ def other_labs(stack):
         f"dr: Back up and restore passes on the pair the resilience run put back "
         f"({dr.get('status')}: {dr.get('explanation')})",
     )
+    status, run = stack.lab(
+        "/api/runs", {"scenario_id": "latency", "armed": True}, lab="chaos"
+    )
+    chaos = wait_for(stack, run.get("id"), 400, lab="chaos") if status == 202 else {}
+    stack.line(
+        chaos.get("status") == "completed",
+        f"chaos: the lesson latency passes on the target the resilience runs put "
+        f"back ({status}, {chaos.get('status')}: {chaos.get('explanation')})",
+    )
 
 
 def reset(stack):
-    """A shop and a pair broken by hand, then Reset the lab through the shell."""
+    """A shop, a pair and a payment provider broken by hand, then Reset the
+    lab through the shell."""
     done = stack.run("exec", "-T", "labs", "python", "-", stdin=BREAK, timeout=180)
     said = done.stdout.split()
     stack.line(
-        done.returncode == 0 and said[:3] == ["on", "stopped", "t"],
-        f"broken by hand: the shop calls the orders app, the primary crashed and "
-        f"the standby was promoted ({said}, {done.stderr.strip()[-200:]})",
+        done.returncode == 0 and said[:4] == ["on", "stopped", "t", "latency"],
+        f"broken by hand: the shop calls the orders app, the primary crashed, "
+        f"the standby was promoted and the payment provider is slow ({said}, "
+        f"{done.stderr.strip()[-200:]})",
     )
     deadline = time.monotonic() + 60
     targets = {}
@@ -547,22 +769,21 @@ def reset(stack):
         time.sleep(2)
     stack.line(
         (targets.get("standby") or {}).get("takes_writes") is True
-        and (targets.get("shop") or {}).get("calls_orders") is True,
-        f"the lab shows the standby taking writes and the shop calling the "
-        f"orders app ({targets})",
+        and (targets.get("shop") or {}).get("calls_orders") is True
+        and (targets.get("payment") or {}).get("fault") == "latency",
+        f"the lab shows the standby taking writes, the shop calling the orders "
+        f"app and the payment provider slow ({targets})",
     )
     status, answer = stack.lab("/api/reset", {}, timeout=240)
     stack.line(
-        status == 200
-        and answer.get("reset")
-        == ["shop", "lab-pg-standby", "lab-pg-primary", "lab-pg-standby"],
+        status == 200 and answer.get("reset") == RESET,
         f"Reset the lab answers ({status}: {answer})",
     )
     good, targets = targets_back(stack)
     stack.line(
         good,
-        "after Reset the shop works alone and the pair is a primary and a "
-        f"streaming standby ({targets})",
+        "after Reset the shop works alone, the pair is a primary and a "
+        f"streaming standby, and the payment provider runs no fault ({targets})",
     )
 
 
@@ -612,6 +833,7 @@ def after_reset(stack):
 
 STAGES = {
     "lesson": lesson,
+    "slow-third-party": slow_third_party,
     "other-labs": other_labs,
     "reset": reset,
     "stop": stop,

@@ -2,15 +2,21 @@
 the labs shell, goes to the resilience lab, reads the lesson Payday
 failover, predicts, runs it, reads the RTO and the RPO, the failed
 checkouts of each window, what the outage cost the SLO and the checks, finds
-the links to Krönika and sees the shop and the pair put back. Then the page
-at the width of a phone.
+the links to Krönika and sees the shop and the pair put back. Then A slow
+third party and A timeout and a fallback: the shop paying at the payment
+provider while it is slow, the p95 of each window, the promises and the
+checks, and the shop and the provider put back. Then the page at the width
+of a phone.
 
-It takes the pictures the how-to names into OUT: resilience-payday.png,
+It takes the pictures the how-tos name into OUT: resilience-payday.png,
 resilience-payday-predict.png, resilience-payday-run.png,
 resilience-payday-windows.png, resilience-payday-slo.png,
-resilience-payday-checks.png, resilience-payday-after.png and
-resilience-phone.png. Exits 1 on the first failed expectation. LABS_URL
-names another address of the shell.
+resilience-payday-checks.png, resilience-payday-after.png,
+resilience-slow.png, resilience-slow-predict.png, resilience-slow-run.png,
+resilience-slow-windows.png, resilience-slow-checks.png,
+resilience-fallback.png, resilience-fallback-windows.png,
+resilience-fallback-after.png and resilience-phone.png. Exits 1 on the
+first failed expectation. LABS_URL names another address of the shell.
 
     python3 scripts/proof/resilience-lab/browser.py OUT
 """
@@ -23,25 +29,31 @@ from playwright.sync_api import Page, expect, sync_playwright
 
 SHELL = os.environ.get("LABS_URL", "http://127.0.0.1:8088/")
 ANSWER = "A small part, well under 1 %"
+SLOW_ANSWER = "About 420 ms: each checkout waits for the provider"
+FALLBACK_ANSWER = "Close to the baseline of about 22 ms"
 # A run of the lesson takes about two minutes, with the resets of the pair.
 RUN_TIMEOUT_MS = 400000
+# The load of a slow third party lasts 30 s in windows of 2 s, and the
+# provider is slow from the third window on.
+SLOW_WINDOWS = 10
 
 
 def targets_back(page: Page) -> None:
     """The box Your lab once the lab put the targets back after a run. The
     page reads the targets every 1.5 s."""
     for part, text in (
-        ("#shop-status", "alone"),
+        ("#shop-status", "build 1.0.0, alone"),
         ("#primary-status", "The primary takes writes"),
         ("#standby-status", "The standby streams a copy"),
         ("#orders-status", "The orders app writes to lab-pg-primary"),
+        ("#payment-status", "The payment provider answers, with no fault"),
     ):
         expect(page.locator(part)).to_contain_text(text, timeout=90000)
 
 
 def payday(page: Page, out: Path) -> None:
     """Open, predict, run and read the lesson Payday failover."""
-    expect(page.locator(".lesson-card")).to_have_count(1)
+    expect(page.locator(".lesson-card")).to_have_count(3)
     expect(page.locator("#lesson-title")).to_have_text("Payday failover")
     expect(page.locator("#lesson-load")).to_have_text("4 users for 60 s")
     expect(page.locator("#lesson-rto")).to_have_text("RTO target 30 s")
@@ -70,6 +82,9 @@ def payday(page: Page, out: Path) -> None:
     expect(page.locator("#prediction-result")).to_contain_text("Right")
 
     expect(page.locator("#windows-panel")).to_be_visible()
+    expect(page.locator("#windows-title")).to_have_text(
+        "Failed checkouts in each window"
+    )
     expect(page.locator(".window-bar.outage")).not_to_have_count(0)
     page.locator("#windows-panel").screenshot(
         path=str(out / "resilience-payday-windows.png")
@@ -94,6 +109,100 @@ def payday(page: Page, out: Path) -> None:
     page.locator(".system-status").screenshot(
         path=str(out / "resilience-payday-after.png")
     )
+    expect(page.locator("#next-step")).to_have_text("Next lesson: A slow third party")
+
+
+def run_slow(page: Page, build: str) -> None:
+    """Run the open lesson of a slow payment provider, its answer chosen: the
+    shop pays at the provider on `build` while the provider is slow."""
+    expect(page.locator("#run-start")).to_be_enabled()
+    page.get_by_role("button", name="Run the lesson").click()
+    expect(page.locator("#run-status")).to_have_text("running")
+    expect(page.locator("#shop-status")).to_contain_text(
+        f"build {build} and pays at the payment provider", timeout=120000
+    )
+    expect(page.locator("#payment-status")).to_contain_text(
+        "runs the fault latency", timeout=120000
+    )
+
+
+def slow_third_party(page: Page, out: Path) -> None:
+    """Open, predict, run and read the lesson A slow third party."""
+    page.locator("#next-step").click()
+    expect(page.locator("#lesson-title")).to_have_text("A slow third party")
+    expect(page.locator("#lesson-load")).to_have_text("4 users for 30 s")
+    expect(page.locator("#lesson-rto")).to_have_text("Shop build 1.0.0")
+    expect(page.locator("#lesson-slo")).to_have_text("")
+    expect(page.locator("#lesson-steps li")).to_have_count(6)
+    expect(page.locator("#lesson-promises li")).to_have_count(2)
+    expect(page.locator("#lesson-promises")).to_contain_text("p95 at most 50 ms")
+    page.screenshot(path=str(out / "resilience-slow.png"))
+    page.get_by_label(SLOW_ANSWER, exact=True).check()
+    page.locator("#prediction").screenshot(
+        path=str(out / "resilience-slow-predict.png")
+    )
+    run_slow(page, "1.0.0")
+    page.locator(".system-status").screenshot(path=str(out / "resilience-slow-run.png"))
+    expect(page.locator("#run-status")).to_have_text(
+        "completed", timeout=RUN_TIMEOUT_MS
+    )
+    expect(page.locator("#verdict-title")).to_have_text("Lesson done")
+    expect(page.locator("#prediction-result")).to_contain_text("Right")
+    expect(page.locator("#windows-title")).to_have_text("The p95 of each window")
+    over = page.locator(".window-bar.over")
+    expect(over).not_to_have_count(0)
+    if over.count() < SLOW_WINDOWS:
+        raise AssertionError(f"only {over.count()} windows are over the promise")
+    page.locator("#windows-panel").screenshot(
+        path=str(out / "resilience-slow-windows.png")
+    )
+    expect(page.locator("#recovery .metric")).to_have_count(4)
+    expect(page.locator("#recovery")).to_contain_text("Before the fault")
+    expect(page.locator("#run-objectives li.fail")).to_have_count(1)
+    expect(page.locator("#run-objectives li.pass")).to_have_count(1)
+    expect(page.locator("#run-misses")).to_contain_text("p95 of the checkout")
+    expect(page.locator("#run-checks li.pass")).to_have_count(6)
+    expect(page.locator("#run-checks")).to_contain_text("waited")
+    page.locator("#checks-panel").screenshot(
+        path=str(out / "resilience-slow-checks.png")
+    )
+    expect(page.locator("#auditor-reading")).to_contain_text("third_party_failure")
+    expect(page.locator("#kronika-title")).to_have_text("Saved in Krönika")
+    expect(page.locator("#dr-link")).to_be_hidden()
+    targets_back(page)
+    expect(page.locator("#next-step")).to_have_text(
+        "Next lesson: A timeout and a fallback"
+    )
+
+
+def timeout_and_fallback(page: Page, out: Path) -> None:
+    """Open, predict, run and read the lesson A timeout and a fallback."""
+    page.locator("#next-step").click()
+    expect(page.locator("#lesson-title")).to_have_text("A timeout and a fallback")
+    expect(page.locator("#lesson-rto")).to_have_text("Shop build 1.5.0")
+    page.get_by_label(FALLBACK_ANSWER, exact=True).check()
+    page.screenshot(path=str(out / "resilience-fallback.png"))
+    run_slow(page, "1.5.0")
+    expect(page.locator("#run-status")).to_have_text(
+        "completed", timeout=RUN_TIMEOUT_MS
+    )
+    expect(page.locator("#verdict-title")).to_have_text("Lesson done")
+    expect(page.locator("#prediction-result")).to_contain_text("Right")
+    expect(page.locator("#windows-title")).to_have_text("The p95 of each window")
+    if page.locator(".window-bar.over").count() > 1:
+        raise AssertionError("more than one window is over the promise")
+    page.locator("#windows-panel").screenshot(
+        path=str(out / "resilience-fallback-windows.png")
+    )
+    expect(page.locator("#run-objectives li.pass")).to_have_count(2)
+    expect(page.locator("#misses-panel")).to_be_hidden()
+    expect(page.locator("#run-checks li.pass")).to_have_count(7)
+    expect(page.locator("#run-checks")).to_contain_text("fallback")
+    expect(page.locator("#auditor-reading")).to_contain_text("Art. 24(5)")
+    targets_back(page)
+    page.locator("#run-panel").screenshot(
+        path=str(out / "resilience-fallback-after.png")
+    )
     expect(page.locator("#next-step")).to_have_text("Back to all labs")
 
 
@@ -116,10 +225,12 @@ def main() -> None:
             targets_back(page)
             expect(page.locator("#reset-panel")).to_be_visible()
             payday(page, out)
+            slow_third_party(page, out)
+            timeout_and_fallback(page, out)
 
             phone = browser.new_page(viewport={"width": 390, "height": 844})
             phone.goto(SHELL + "resilience/")
-            expect(phone.locator(".lesson-card")).to_have_count(1)
+            expect(phone.locator(".lesson-card")).to_have_count(3)
             width = phone.evaluate("document.documentElement.scrollWidth")
             if width > 390:
                 raise AssertionError(f"the page is {width} px wide on a phone")
@@ -128,7 +239,10 @@ def main() -> None:
                 raise AssertionError(f"the page had errors: {errors}")
         finally:
             browser.close()
-    print("PASS: a learner predicts, runs and reads Payday failover in the browser")
+    print(
+        "PASS: a learner predicts, runs and reads Payday failover and the slow "
+        "third party in the browser"
+    )
 
 
 if __name__ == "__main__":
