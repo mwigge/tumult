@@ -456,11 +456,12 @@ page of the SLO.
 
 ### What the run cost the SLO
 
-The run reads its probe samples as the events of the SLO, the way
-`tumult slo check` does. It reads the samples of the probe the metric
-names (`probe.<name>.p95_ms` reads `<name>`). Without one, it reads the
-probes the SLO names, and without those every sample. The journal keeps a
-block `slo_impacts` with one entry for each SLO:
+The run reads its probe samples as the events of the SLO, by the same rule
+as `tumult slo check`. It reads the samples of the probes of the
+objectives that name the SLO (`probe.<name>.p95_ms` reads `<name>`).
+Without one, it reads the probes the operations of the SLO name, and
+without those every sample. The journal keeps a block `slo_impacts` with
+one entry for each SLO:
 
 | Field | What it says |
 |---|---|
@@ -504,9 +505,17 @@ Target met by this run: 90 % is at or above 90 %
 - Each probe sample of the run is one event. An availability event is good
   when the sample passed. A latency event is good when the sample took at
   most `threshold_ms`.
-- A run has no routes, so the probe stands in for the operation. With
-  `operations` in the file, the samples of the probes with those names
-  count. Name other probes with `--probe`, once for each.
+- A run has no routes, so the probe stands in for the operation. The check
+  reads the probes by the same rule as the run:
+  1. the probes you name with `--probe`, once for each;
+  2. else the probes of the objectives that name the SLO, as the journal
+     keeps them;
+  3. else the probes with the names of the `operations` of the file;
+  4. with no `operations` in the file, every probe.
+
+  So an SLO saved in Krönika, whose operations are routes such as
+  `/orders`, reads the same samples in the check as in the run that named
+  it.
 - The windows end at the end of the run. A run is shorter than the SLO
   window, so the result is what this run did, not the SLO over its window.
 

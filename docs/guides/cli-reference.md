@@ -790,7 +790,8 @@ tumult roi reconcile --lei 529900T8BM49AURSDO55
 ## tumult slo
 
 `tumult slo check <SLO> --journal <JOURNAL>` judges the target of an SLO
-file on the probe samples of one run. Each sample is one event. It prints
+file on the probe samples of one run. Each sample is one event. It reads
+the probes by the same rule as `tumult run --slo`. It prints
 the attainment, the error budget left, the burn rate and each alert of the
 SLO. It opens no lake and needs no daemon. A run that misses the target
 exits `1`, and a run with no sample of the probes the SLO reads exits `4`.
@@ -813,7 +814,7 @@ the reason. Neither opens a lake or asks a daemon. See
 
 | Subcommand | Flags (default) | What it does |
 |---|---|---|
-| `check <SLO>` | `--journal <JOURNAL>`, `--probe <PROBE>` (may be repeated; default: the probes the operations of the SLO name, or every probe) | Judge an SLO on the samples of one run |
+| `check <SLO>` | `--journal <JOURNAL>`, `--probe <PROBE>` (may be repeated; default: the probes the objectives of the run that name the SLO measure, else the probes the operations of the SLO name, else every probe) | Judge an SLO on the samples of one run |
 | `suggest` | `--service <SERVICE>`, `--range` (`7d`, or `15m`, `1h`, `6h`, `24h`, `14d`, `30d`), `--json`, `--daemon-url <DAEMON_URL>` | Propose SLIs for each service, as text, or with `--json` as the answer of the daemon |
 | `export <SLO>` | `--openslo` (needed), `--out <OUT>` (stdout) | Write an SLO file as an OpenSLO v1 document |
 | `import <FILE>` | `--openslo` (needed), `--out <OUT>` (stdout) | Read an OpenSLO v1 document as an SLO file |

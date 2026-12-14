@@ -5,9 +5,13 @@
 use std::path::{Path, PathBuf};
 
 use tumult_core::journal::{encode_journal, read_journal};
-use tumult_core::slo::{check_named, run_impacts, SloDefinition, SloImpact, TIME_TO_ACT_S};
+use tumult_core::slo::{
+    check_named, evaluate, metrics_naming, probes_to_read, run_events, run_impacts, SloDefinition,
+    SloImpact, TIME_TO_ACT_S,
+};
 use tumult_core::types::{
-    Journal, NfrCriticality, NfrKind, NfrObjective, NfrOperator, ProbeSample, SamplePhase,
+    Journal, NfrCriticality, NfrKind, NfrObjective, NfrOperator, NfrState, NfrVerdict,
+    ObjectiveOutcome, ProbeSample, SamplePhase,
 };
 
 use super::common::{assert_close, availability, parsed, MINUTE_NS};
@@ -294,6 +298,98 @@ fn an_objective_that_names_no_slo_reads_no_slo() {
     }];
 
     assert_eq!(run_impacts(&journal, &objectives, &[slo]), []);
+}
+
+/// The verdict of `objective` as a run writes it.
+fn verdict_of(objective: &NfrObjective) -> NfrVerdict {
+    NfrVerdict {
+        nfr_id: objective.id.clone(),
+        kind: objective.kind,
+        metric: objective.metric.clone(),
+        operator: objective.operator,
+        threshold: objective.threshold,
+        observed: Some(0.0),
+        state: NfrState::Met,
+        margin: Some(objective.threshold),
+        criticality: objective.criticality,
+        recovered: None,
+        reason: None,
+    }
+}
+
+#[test]
+fn a_journal_names_the_metrics_of_the_objectives_that_named_the_slo() {
+    let mut journal = run_of(&samples(true, 4));
+    let slo = availability(0.99, 28, &[]);
+    let objectives = [
+        objective("orders-up", "probe.orders.error_rate", slo.id()),
+        objective("checkout-up", "probe.checkout.error_rate", "checkout"),
+        NfrObjective {
+            slo: None,
+            ..objective("db-fast", "probe.db.p95_ms", slo.id())
+        },
+        objective("orders-fast", "probe.orders.p95_ms", slo.id()),
+    ];
+    journal.objectives = Some(ObjectiveOutcome {
+        verdicts: objectives.iter().map(verdict_of).collect(),
+        ..ObjectiveOutcome::default()
+    });
+    assert!(
+        metrics_naming(&journal, slo.id()).is_empty(),
+        "a journal without slo_impacts names no SLO"
+    );
+
+    journal.slo_impacts = run_impacts(&journal, &objectives, std::slice::from_ref(&slo));
+
+    assert_eq!(
+        metrics_naming(&journal, slo.id()),
+        ["probe.orders.error_rate", "probe.orders.p95_ms"]
+    );
+    assert!(metrics_naming(&journal, "checkout").is_empty());
+}
+
+#[test]
+fn a_check_of_the_journal_reads_the_probes_and_events_the_run_read() {
+    let mut journal = run_of(&[true, false, true, true]);
+    let mut other = journal.probe_samples.clone();
+    for sample in &mut other {
+        sample.probe = "payments".to_string();
+        sample.ok = false;
+    }
+    journal.probe_samples.extend(other);
+    // An SLO from Krönika names routes; no probe is called like one.
+    let slo = parsed(
+        "id: orders-availability
+name: Orders answer
+service: demo-app
+sli:
+  kind: availability
+  source: spans
+  operations: [GET /orders]
+objective:
+  target: 0.99
+  window_days: 28
+",
+    );
+    let objectives = [objective("orders-up", "probe.orders.error_rate", slo.id())];
+    journal.objectives = Some(ObjectiveOutcome {
+        verdicts: objectives.iter().map(verdict_of).collect(),
+        ..ObjectiveOutcome::default()
+    });
+    journal.slo_impacts = run_impacts(&journal, &objectives, std::slice::from_ref(&slo));
+
+    let probes = probes_to_read(&[], metrics_naming(&journal, slo.id()));
+    let events = run_events(&journal, slo.sli(), &probes);
+    let found = evaluate(&slo, &events.series, events.end_ns);
+
+    let impact = &journal.slo_impacts[0];
+    assert_eq!(impact.probes, ["orders"]);
+    assert_eq!(events.probes, impact.probes);
+    assert_eq!(
+        (found.counts.bad(), found.counts.valid()),
+        (impact.bad_events, impact.valid_events)
+    );
+    assert_eq!((impact.bad_events, impact.valid_events), (1, 4));
 }
 
 #[test]
