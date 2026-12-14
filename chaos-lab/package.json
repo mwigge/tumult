@@ -7,9 +7,9 @@
     "node": ">=22.17"
   },
   "scripts": {
-    "format": "prettier --write web tests/ui.test.mjs ../labs/kit/labkit/web ../labs/engine/tour/web ../perf-lab/perflab/web ../dr-lab/drlab/web",
-    "format:check": "prettier --check web tests/ui.test.mjs ../labs/kit/labkit/web ../labs/engine/tour/web ../perf-lab/perflab/web ../dr-lab/drlab/web",
-    "lint": "eslint web/app.js tests/ui.test.mjs ../labs/kit/labkit/web/shell.js ../labs/kit/labkit/web/home.js ../labs/kit/labkit/web/reset.js ../labs/engine/tour/web/tour.js ../perf-lab/perflab/web/perf.js ../dr-lab/drlab/web/dr.js",
+    "format": "prettier --write web tests/ui.test.mjs ../labs/kit/labkit/web ../labs/engine/tour/web ../perf-lab/perflab/web ../dr-lab/drlab/web ../resilience-lab/reslab/web",
+    "format:check": "prettier --check web tests/ui.test.mjs ../labs/kit/labkit/web ../labs/engine/tour/web ../perf-lab/perflab/web ../dr-lab/drlab/web ../resilience-lab/reslab/web",
+    "lint": "eslint web/app.js tests/ui.test.mjs ../labs/kit/labkit/web/shell.js ../labs/kit/labkit/web/home.js ../labs/kit/labkit/web/reset.js ../labs/engine/tour/web/tour.js ../perf-lab/perflab/web/perf.js ../dr-lab/drlab/web/dr.js ../resilience-lab/reslab/web/resilience.js",
     "test": "node --test tests/ui.test.mjs"
   },
   "devDependencies": {
