@@ -36,7 +36,7 @@ READY = {
     "demo-traffic": "running",
 }
 CHAOS_LESSONS = ["latency", "http-errors", "cache-outage", "db-timeout"]
-PERF_LESSONS = ["baseline", "tail", "soak", "saturation", "fault"]
+PERF_LESSONS = ["baseline", "tail", "soak", "saturation", "fault", "regression"]
 
 
 def right_choices():

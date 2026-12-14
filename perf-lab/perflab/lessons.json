@@ -185,6 +185,47 @@
         "answer": "Checkouts take about twice as long, and none fails",
         "explain": "2 workers serve 4 users, so each checkout waits for one ahead of it: 20 ms more. The queue holds the users, so none fails. Had the shop lost 4, each user would still have a worker, and nothing would show."
       }
+    },
+    {
+      "id": "regression",
+      "order": 6,
+      "title": "Catch a regression between builds",
+      "description": "The load of your baseline, 4 users for 30 seconds, on build 1.1.0. Then tumult perf compares it with build 1.0.0.",
+      "teaches": "A build can keep every promise and still be slower. tumult perf compares the runs of two builds under the same load, and its verdict can stop a release.",
+      "requires": ["fault"],
+      "experiment": "experiments/regression.toon",
+      "phases": [
+        { "id": "prepare", "title": "Set the build" },
+        { "id": "load", "title": "Under load" },
+        { "id": "judge", "title": "Read the journal" },
+        { "id": "compare", "title": "Compare the builds" }
+      ],
+      "checks": [
+        { "fact": "status", "op": "equals", "value": "completed" },
+        { "fact": "objectives.p95-at-most-50ms", "op": "equals", "value": "met" },
+        { "fact": "objectives.no-errors", "op": "equals", "value": "met" },
+        { "fact": "load.latency_p95_ms", "op": "at_least", "value": 23 },
+        { "fact": "load.throughput_rps", "op": "at_most", "value": 170 }
+      ],
+      "before": [
+        { "target": "shop", "call": "/admin/build", "body": { "build": "1.1.0" } }
+      ],
+      "after": [
+        { "target": "shop", "call": "/admin/build", "body": { "build": "1.0.0" } }
+      ],
+      "timeout_s": 90,
+      "compare": { "baseline": "1.0.0", "lesson": "baseline", "verdict": "regressed" },
+      "predict": {
+        "id": "what-tumult-perf-says",
+        "prompt": "Build 1.1.0 keeps every promise of your baseline: p95 under 50 ms, and no failed checkout. But each checkout takes 26 ms, not 20. What does tumult perf say about it?",
+        "choices": [
+          "Unchanged: it keeps every promise",
+          "Regressed: its p95 is about 30 % higher",
+          "Improved: no checkout fails"
+        ],
+        "answer": "Regressed: its p95 is about 30 % higher",
+        "explain": "tumult perf compares the p95 of each window in the runs of both builds, not the promises. 26 ms against 20 ms is 30 % more, far past its noise margin of 5 %. A promise catches a broken build. A regression verdict catches a slower one."
+      }
     }
   ]
 }

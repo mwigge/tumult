@@ -14,6 +14,12 @@ then writes a journal: the recorded journal of the lesson the experiment
 names (tests/journals), unless the file `act` next to it says otherwise:
 `hang` (sleep until stopped), `no-journal` (exit 2) or the name of the
 journal of another lesson.
+
+For `tumult perf` it writes down its arguments and its environment, prints
+a recorded answer of Krönika (tests/journals/<name>.perf.json, `regressed`
+unless the file `perf-act` names another) and exits as `tumult perf` does
+for its verdict: 3 for regressed, 4 for inconclusive, else 0. `perf-act`
+may also say `error` (a refusal on stderr, exit 1) or `hang`.
 """
 
 import json
@@ -36,6 +42,20 @@ if sys.argv[1:] == ["--version"]:
     raise SystemExit(0)
 here = pathlib.Path(sys.argv[0]).resolve().parent
 folder = pathlib.Path.cwd()
+if sys.argv[1:2] == ["perf"]:
+    (folder / "perf-args").write_text(json.dumps(sys.argv[1:]))
+    (folder / "perf-env").write_text(json.dumps(dict(os.environ)))
+    perf_file = here / "perf-act"
+    answer = perf_file.read_text().strip() if perf_file.exists() else "regressed"
+    if answer == "hang":
+        time.sleep(60)
+    if answer == "error":
+        print("Error: perf answered HTTP 401 Unauthorized: invalid token", file=sys.stderr)
+        raise SystemExit(1)
+    text = pathlib.Path({journals!r} + "/" + answer + ".perf.json").read_text()
+    print(text)
+    verdict = json.loads(text)["verdict"]
+    raise SystemExit({{"regressed": 3, "inconclusive": 4}}.get(verdict, 0))
 (folder / "args").write_text(json.dumps(sys.argv[1:]))
 (folder / "env").write_text(json.dumps(dict(os.environ)))
 try:
@@ -177,3 +197,8 @@ def fake_tumult(tmp_path: Path) -> Path:
 def act(fake: Path, what: str) -> None:
     """Make the fake Tumult act out `what` in its next runs."""
     (fake.parent / "act").write_text(what)
+
+
+def perf_act(fake: Path, what: str) -> None:
+    """Make the fake `tumult perf` act out `what`: an answer, error or hang."""
+    (fake.parent / "perf-act").write_text(what)

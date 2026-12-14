@@ -50,9 +50,13 @@ def test_the_lessons_start_with_the_baseline_and_lock_the_others(client):
         ("soak", "locked"),
         ("saturation", "locked"),
         ("fault", "locked"),
+        ("regression", "locked"),
     ]
     assert lessons["lessons"][1]["locked"] == (
         'Finish the lesson "Measure a baseline" first.'
+    )
+    assert lessons["lessons"][5]["locked"] == (
+        'Finish the lesson "Load the shop during a fault" first.'
     )
 
 
