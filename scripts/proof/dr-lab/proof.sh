@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Live proof of the DR lab in the one demo stack (round 3.1.1, D3 and D4).
+# Live proof of the DR lab in the one demo stack (round 3.1.1, D3, D4 and
+# D5).
 #
 # It copies the committed tree of this checkout (git archive HEAD) to a new
 # folder, as a clean clone has it: no .env. In that copy:
@@ -7,10 +8,11 @@
 #      shell, the DR lab at /dr/ with the pair ready, a prediction, the run
 #      of the lesson Back up and restore, its RTO and RPO, its promises and
 #      checks, the links to Krönika, the Reset part; then the lessons RTO
-#      and RPO in depth (the timeline of the run) and A missed target (the
-#      miss and what an auditor reads), each opened with Next lesson; and
-#      the page at 390 px. The pictures of the how-tos go to the evidence
-#      folder.
+#      and RPO in depth (the timeline of the run), A missed target (the
+#      miss and what an auditor reads), A planned switchover and A failover
+#      after a crash (the server the orders app writes to after the switch,
+#      and the pair put back), each opened with Next lesson; and the page at
+#      390 px. The pictures of the how-tos go to the evidence folder.
 #   2. check.py lesson: dr-setup ran, the pair and the orders app are healthy
 #      and publish no port; the shell lists the DR lab at /dr/ with Tumult
 #      and the pair ready; the lesson runs through the shell with a
@@ -29,6 +31,17 @@
 #      journal says deviated with the RTO met and the RPO breached (11 to
 #      60 s), the page says the miss in plain words and what an auditor
 #      reads, and the DR page lists the run as breached.
+#   2d. check.py switchover: the lesson A planned switchover passes with an
+#      RPO of 0, the orders app wrote to lab-pg-standby after the switch,
+#      the lab reset the pair before and after the run (three calls each,
+#      HTTP 200), the RTO clock starts after the stop and stops after the
+#      promote, the pair is a primary and a streaming standby again with
+#      the orders app on lab-pg-primary, the DR page lists the run as met,
+#      and the DORA view of Tumult Learning Lab cites it.
+#   2e. check.py failover: the lesson A failover after a crash passes with
+#      an RPO of 3 to 10 s (the writes the paused standby did not copy),
+#      the same checks of the switch and the pair, then Reset the lab
+#      leaves a primary and a streaming standby.
 #   3. check.py reset: a failover by hand (a crash of the primary through
 #      its control program, pg_promote on the standby), then Reset the lab
 #      through the shell: the pair is a primary and a standby again and the
@@ -41,7 +54,7 @@
 #
 #   bash scripts/proof/dr-lab/proof.sh [run-number]
 #
-# The checks take about 8 minutes; the first build of the stack takes much
+# The checks take about 12 minutes; the first build of the stack takes much
 # longer. Needs docker with compose v2, git, make, python3, and the memory
 # of the limits of the stack (README, "What the install starts").
 # LAB_BROWSER_PYTHON is a Python with playwright and a Playwright Chromium,
@@ -183,7 +196,7 @@ browser() {
     echo "a learner in the browser: http://127.0.0.1:8088/ and the DR lab" | tee -a "$checklog"
     if "$browser_python" -B "$here/browser.py" "$work/browser-run$run" \
         >"$work/browser-run$run.log" 2>&1; then
-        echo "ok   the DR lab runs its first lesson in the browser" | tee -a "$checklog"
+        echo "ok   the DR lab runs its five lessons in the browser" | tee -a "$checklog"
         return 0
     fi
     echo "FAIL the browser part; see $work/browser-run$run.log" | tee -a "$checklog"
@@ -207,6 +220,8 @@ browser || status=1
 check lesson || status=1
 check rto-rpo || status=1
 check missed-target || status=1
+check switchover || status=1
+check failover || status=1
 check reset || status=1
 check stop || status=1
 step lab-reset lab-reset LAB=dr || status=1

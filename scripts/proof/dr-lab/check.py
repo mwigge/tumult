@@ -3,9 +3,13 @@
 project tumult-demo: the DR lab runs its lesson Back up and restore in the
 labs shell, the run lands in Krönika under Tumult Learning Lab, the lesson
 RTO and RPO in depth measures the wait in its RTO, the lesson A missed
-target misses its RPO on purpose and is done, Reset puts the pair back
-after a failover by hand, a stopped run leaves the orders app taking
-orders, and make lab-reset LAB=dr keeps the runs of Krönika.
+target misses its RPO on purpose and is done, the lesson A planned
+switchover moves the primary role to the standby and loses nothing, the
+lesson A failover after a crash loses the writes the standby had not
+copied, each of the two leaves the pair a primary and a streaming standby
+again, Reset puts the pair back after a failover by hand, a stopped run
+leaves the orders app taking orders, and make lab-reset LAB=dr keeps the
+runs of Krönika.
 
 Prints one line per check, `ok   ` or `FAIL `, and exits 1 when a check
 fails. It reads the stack of the copy at --clone, with the .env that make
@@ -14,7 +18,8 @@ copy, so a later stage can ask for them.
 
     python3 scripts/proof/dr-lab/check.py STAGE --clone PATH
 
-STAGE is lesson, rto-rpo, missed-target, reset, stop or after-reset.
+STAGE is lesson, rto-rpo, missed-target, switchover, failover, reset, stop
+or after-reset.
 """
 
 import argparse
@@ -39,11 +44,27 @@ LESSON = "backup-restore"
 # its run, and the range of its RTO and of its RPO in seconds. Lesson 2
 # waits 6 s before its restore, so its RTO is 5 s or more. Lesson 3 loses
 # 15 s of orders, over its RPO target of 10 s, so Tumult marks it deviated.
+# Lesson 4 stops the primary as planned and loses nothing. Lesson 5 crashes
+# it after 4 s of writes the standby did not copy.
 LESSONS = {
     "backup-restore": (1, "completed", (1, 30), (3, 10)),
     "rto-rpo": (1, "completed", (5, 20), (3, 10)),
     "missed-target": (1, "deviated", (5, 20), (11, 60)),
+    "switchover": (0, "completed", (1, 30), (0, 0)),
+    "failover": (2, "completed", (1, 30), (3, 10)),
 }
+# The check of lessons 4 and 5 that reads where the orders app writes.
+WRITES_TO = "step.orders-app-writes-to-the-standby"
+# The hooks of lessons 4 and 5, before and after the run: Reset the lab.
+PAIR_HOOKS = [
+    f"{moment} the run: {target} answered {call} with HTTP 200."
+    for moment in ("Before", "After")
+    for target, call in (
+        ("lab-pg-standby", "/stop"),
+        ("lab-pg-primary", "/start"),
+        ("lab-pg-standby", "/reset"),
+    )
+]
 RIGHT = LESSONS[LESSON][0]
 WANTED = {
     "tumultd": "healthy",
@@ -316,7 +337,7 @@ def run_lesson(stack, name, lesson=LESSON):
     )
     stack.line(
         within(rpo, rpo_range),
-        f"{name}: the RPO is the orders after the backup, "
+        f"{name}: the RPO is the data the run lost, "
         f"{rpo_range[0]} to {rpo_range[1]} s ({rpo})",
     )
     prediction = record.get("prediction") or {}
@@ -467,6 +488,83 @@ def missed_target(stack):
     check_dr_page(stack, run_id, "breached")
 
 
+def switch_lesson(stack, lesson, down_step):
+    """Lessons 4 and 5: the primary role moves to the standby and the orders
+    app writes to it; the lab resets the pair before and after the run, so
+    the pair is a primary and a streaming standby again. `down_step` takes
+    the primary down. The id of the run in Krönika, or ''."""
+    stack.open_lab()
+    record = run_lesson(stack, lesson, lesson)
+    if record is None:
+        return ""
+    writes_to = next(
+        (row for row in record.get("checks") or [] if row.get("fact") == WRITES_TO),
+        {},
+    )
+    stack.line(
+        writes_to.get("seen") == "lab-pg-standby:5432" and writes_to.get("passed"),
+        f"{lesson}: after the switch the orders app wrote to the standby ({writes_to})",
+    )
+    hooks = [
+        event["message"]
+        for event in record.get("events") or []
+        if event["message"].startswith(("Before the run: lab", "After the run: lab"))
+    ]
+    stack.line(
+        hooks == PAIR_HOOKS,
+        f"{lesson}: the lab reset the pair before and after the run ({hooks})",
+    )
+    reads, steps = reads_of(record)
+    down = (steps.get(down_step) or {}).get("at_s")
+    promote = (steps.get("promote-the-standby") or {}).get("at_s")
+    stack.line(
+        set(reads) == {"down", "up"}
+        and down is not None
+        and promote is not None
+        and down <= reads["down"]
+        and promote <= reads["up"],
+        f"{lesson}: the RTO clock starts after {down_step} and stops after the "
+        f"promote ({reads}, {down_step} at {down}, promote at {promote})",
+    )
+    good, pair = pair_ready(stack)
+    stack.line(
+        good,
+        f"{lesson}: after the run the pair is a primary and a streaming standby "
+        f"again, and the orders app writes to lab-pg-primary ({pair})",
+    )
+    run_id = check_saved(stack, lesson, record, lesson)
+    stack.keep_run(lesson, run_id)
+    check_dr_page(stack, run_id)
+    return run_id
+
+
+def switchover(stack):
+    """Lesson 4: a planned switchover loses nothing, and a run with a
+    promote counts as DORA evidence of Tumult Learning Lab."""
+    run_id = switch_lesson(stack, "switchover", "stop-the-primary")
+    if run_id:
+        check_evidence(stack, run_id)
+
+
+def failover(stack):
+    """Lesson 5: a crash loses the writes the standby had not copied. Then
+    Reset the lab leaves the pair a primary and a streaming standby."""
+    switch_lesson(stack, "failover", "crash-the-primary")
+    status, answer = stack.lab("/api/reset", {}, timeout=200)
+    stack.line(
+        status == 200
+        and answer.get("reset")
+        == ["lab-pg-standby", "lab-pg-primary", "lab-pg-standby"],
+        f"failover: Reset the lab answers after the lesson ({status}: {answer})",
+    )
+    good, pair = pair_ready(stack)
+    stack.line(
+        good,
+        "failover: after Reset the pair is a primary and a streaming standby, "
+        f"and the orders app writes to the primary ({pair})",
+    )
+
+
 def reset(stack):
     """A failover by hand, then Reset the lab through the shell."""
     stack.open_lab()
@@ -560,6 +658,8 @@ STAGES = {
     "lesson": lesson,
     "rto-rpo": rto_rpo,
     "missed-target": missed_target,
+    "switchover": switchover,
+    "failover": failover,
     "reset": reset,
     "stop": stop,
     "after-reset": after_reset,

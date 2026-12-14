@@ -4,7 +4,10 @@ runs it, reads its RTO and RPO, its promises and its checks, and finds the
 links to Krönika and the Reset part. Next lesson opens RTO and RPO in
 depth: the learner runs it and reads how Tumult measured the RTO. Next
 lesson opens A missed target: the learner runs it and reads the miss and
-what an auditor reads. Then the page at the width of a phone.
+what an auditor reads. Next lesson opens A planned switchover, then A
+failover after a crash: the learner runs each, reads its RTO, its RPO and
+the server the orders app writes to after the switch, and sees the pair
+put back. Then the page at the width of a phone.
 
 It takes the pictures the how-tos name into OUT: dr-lab.png, dr-steps.png,
 dr-predict.png, dr-run.png, dr-numbers.png, dr-checks.png and dr-saved.png
@@ -12,7 +15,9 @@ for the first lesson; dr-rto-rpo.png, dr-rto-rpo-steps.png,
 dr-rto-rpo-predict.png, dr-rto-rpo-run.png, dr-rto-rpo-timeline.png and
 dr-rto-rpo-checks.png for the second; dr-missed.png, dr-missed-predict.png,
 dr-missed-run.png, dr-missed-result.png, dr-missed-auditor.png and
-dr-missed-saved.png for the third; and dr-phone.png. Exits 1 on the first
+dr-missed-saved.png for the third; dr-switchover.png and
+dr-failover.png, each with -predict, -run, -numbers, -checks and -after,
+for the fourth and the fifth; and dr-phone.png. Exits 1 on the first
 failed expectation. LABS_URL names another address of the shell.
 
     python3 scripts/proof/dr-lab/browser.py OUT
@@ -28,17 +33,26 @@ SHELL = os.environ.get("LABS_URL", "http://127.0.0.1:8088/")
 ANSWER = "The orders written after the backup"
 RTO_ANSWER = "From the first order that fails to the first order that works again"
 MISS_ANSWER = "Deviated: the RPO target is breached"
+SWITCH_ANSWER = "None of them"
+CRASH_ANSWER = "The orders written while the copy was paused"
 # A run of a lesson may take a few minutes.
 RUN_TIMEOUT_MS = 300000
 
 
 def run_next_lesson(
-    page: Page, title: str, answer: str, shot: Path, steps: bool = True
+    page: Page,
+    title: str,
+    answer: str,
+    shot: Path,
+    steps: bool = True,
+    lesson: tuple[int, int, str] = (20, 7, "Notice the loss"),
 ) -> None:
     """Open the next lesson with its button, predict `answer` and run it
     until the lesson is done. The pictures are `shot` with the part of the
     page after it, such as dr-missed-run.png; `steps` takes one of the
-    steps of the lesson too."""
+    steps of the lesson too. `lesson` is the RTO target of the lesson, the
+    number of its steps and the step that sets it apart."""
+    rto, count, step = lesson
 
     def picture(part: str, where) -> None:
         where.screenshot(path=str(shot.with_name(f"{shot.name}{part}.png")))
@@ -46,10 +60,10 @@ def run_next_lesson(
     expect(page.locator("#next-step")).to_have_text(f"Next lesson: {title}")
     page.locator("#next-step").click()
     expect(page.locator("#lesson-title")).to_have_text(title)
-    expect(page.locator("#lesson-rto")).to_have_text("RTO target 20 s")
+    expect(page.locator("#lesson-rto")).to_have_text(f"RTO target {rto} s")
     expect(page.locator("#lesson-rpo")).to_have_text("RPO target 10 s")
-    expect(page.locator("#lesson-steps li")).to_have_count(7)
-    expect(page.locator("#lesson-steps")).to_contain_text("Notice the loss")
+    expect(page.locator("#lesson-steps li")).to_have_count(count)
+    expect(page.locator("#lesson-steps")).to_contain_text(step)
     picture("", page)
     if steps:
         picture("-steps", page.locator("#lesson-detail"))
@@ -64,10 +78,10 @@ def run_next_lesson(
     )
     expect(page.locator("#verdict-title")).to_have_text("Lesson done")
     expect(page.locator("#prediction-result")).to_contain_text("Right")
-    # The two reads of the RTO clock, and the wait before the restore.
+    # The two reads of the RTO clock, and the step that sets the lesson apart.
     expect(page.locator("#run-timeline li.fail")).to_have_count(1)
     expect(page.locator("#run-timeline li.pass")).to_have_count(1)
-    expect(page.locator("#run-timeline")).to_contain_text("Notice the loss")
+    expect(page.locator("#run-timeline")).to_contain_text(step)
     expect(page.locator("#auditor-panel")).to_be_visible()
 
 
@@ -104,6 +118,43 @@ def missed_target(page: Page, out: Path) -> None:
     page.locator("#kronika-panel").screenshot(path=str(out / "dr-missed-saved.png"))
 
 
+def pair_back(page: Page) -> None:
+    """The box Your lab once the lab reset the pair after a run: the primary
+    takes writes, the standby streams a copy, and the orders app writes to
+    lab-pg-primary. The page reads the pair every 1.5 s."""
+    for part, text in (
+        ("#primary-status", "The primary takes writes"),
+        ("#standby-status", "The standby streams a copy"),
+        ("#orders-status", "The orders app writes to lab-pg-primary"),
+    ):
+        expect(page.locator(part)).to_contain_text(text, timeout=60000)
+
+
+def switch_lesson(
+    page: Page,
+    out: Path,
+    title: str,
+    answer: str,
+    name: str,
+    lesson: tuple[int, int, str],
+) -> None:
+    """A lesson that moves the primary role to the standby: the run loses
+    no more than its target, the checks name the server the orders app
+    writes to after the switch, and the pair is back after the run. The
+    pictures are dr-<name>*.png."""
+    run_next_lesson(page, title, answer, out / name, steps=False, lesson=lesson)
+    expect(page.locator("#run-description")).to_contain_text("Tumult status: completed")
+    expect(page.locator("#misses-panel")).to_be_hidden()
+    expect(page.locator("#run-objectives li.pass")).to_have_count(2)
+    page.locator("#recovery").screenshot(path=str(out / f"dr-{name}-numbers.png"))
+    expect(page.locator("#run-checks li.pass")).to_have_count(7)
+    expect(page.locator("#run-checks")).to_contain_text("lab-pg-standby:5432")
+    page.locator("#checks-panel").screenshot(path=str(out / f"dr-{name}-checks.png"))
+    expect(page.locator("#auditor-reading")).to_contain_text("Art. 11(6)")
+    pair_back(page)
+    page.locator(".system-status").screenshot(path=str(out / f"dr-{name}-after.png"))
+
+
 def main() -> None:
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
@@ -128,7 +179,7 @@ def main() -> None:
             )
             expect(page.locator("#reset-panel")).to_be_visible()
             expect(page.locator("#lab-reset")).to_be_visible()
-            expect(page.locator(".lesson-card")).to_have_count(3)
+            expect(page.locator(".lesson-card")).to_have_count(5)
             expect(page.locator("#lesson-title")).to_have_text("Back up and restore")
             expect(page.locator("#run-start")).to_be_disabled()
             page.screenshot(path=str(out / "dr-lab.png"))
@@ -165,11 +216,27 @@ def main() -> None:
             # last lesson is all labs.
             rto_rpo(page, out)
             missed_target(page, out)
+            switch_lesson(
+                page,
+                out,
+                "A planned switchover",
+                SWITCH_ANSWER,
+                "switchover",
+                (30, 5, "Stop the primary"),
+            )
+            switch_lesson(
+                page,
+                out,
+                "A failover after a crash",
+                CRASH_ANSWER,
+                "failover",
+                (30, 7, "Crash the primary"),
+            )
             expect(page.locator("#next-step")).to_have_text("Back to all labs")
 
             phone = browser.new_page(viewport={"width": 390, "height": 844})
             phone.goto(SHELL + "dr/")
-            expect(phone.locator(".lesson-card")).to_have_count(3)
+            expect(phone.locator(".lesson-card")).to_have_count(5)
             width = phone.evaluate("document.documentElement.scrollWidth")
             if width > 390:
                 raise AssertionError(f"the page is {width} px wide on a phone")
@@ -178,7 +245,7 @@ def main() -> None:
                 raise AssertionError(f"the page had errors: {errors}")
         finally:
             browser.close()
-    print("PASS: a learner predicts, runs and reads the first DR lesson in the browser")
+    print("PASS: a learner predicts, runs and reads the five DR lessons in the browser")
 
 
 if __name__ == "__main__":

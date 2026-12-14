@@ -73,7 +73,7 @@ fine. **How Tumult measured it** shows the crash, the first read that
 failed, the promote and the first read that passed again.
 
 <!-- Screenshot to come: docs/images/3.0/screenshots/dr-failover-numbers.png,
-the RTO, the RPO and how Tumult measured them. -->
+the RTO and the RPO of the run. -->
 
 ## 5. Read the checks
 
