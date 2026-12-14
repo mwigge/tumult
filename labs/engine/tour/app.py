@@ -184,7 +184,8 @@ class Tour:
         if self.mcp is None:
             raise HTTPException(503, NO_MCP)
         try:
-            self.slot.take(NAME)
+            # A lesson of the tour is one request: its page has no Stop.
+            self.slot.take(NAME, lesson.title, stoppable=False)
         except LabBusy as busy:
             raise HTTPException(409, str(busy)) from None
         try:

@@ -33,12 +33,15 @@ From the root of the clone:
 make demo
 ```
 
-The first build takes a long time. The last lines give the addresses:
+The first build takes a long time. The output gives the addresses:
 
 ```text
   Krönika, the web UI of Tumult ... http://localhost:14318/
   Learn labs, the tour first ...... http://localhost:8088/
 ```
+
+Its last lines say where to start: the labs shell, and the tour. New here?
+Follow [Your first hour with Tumult](first-hour.md).
 
 `install.sh` runs the same start, so after an install the stack is up.
 
@@ -60,7 +63,7 @@ it starts what is not running.
 
 Under **The labs**, select **Chaos lab**. It opens at <http://localhost:8088/chaos/>. The
 **Your lab** box says which Tumult runs the lab and whether its small API
-is ready.
+is ready. **All labs** at the top goes back to the labs shell.
 
 Each lesson card says how far you got: **Not started**, **Tried** (a run
 that did not pass), **Done** (a run that passed the checks of the lesson),
@@ -120,6 +123,10 @@ the journal checks of the run. -->
 
 Below the checks, **Saved in Krönika** links to the run in Krönika, the
 web UI of Tumult. The card of the lesson now reads **Done**.
+
+Below the run, one button is the next step: **Next lesson: HTTP failures**
+once the run passed its checks, or the same lesson again when it did not.
+After the last lesson it is **Back to all labs**.
 
 ## Next
 

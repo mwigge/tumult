@@ -89,11 +89,16 @@ async def test_the_tumult_run_gets_a_private_log_and_its_own_folder(
 async def test_only_one_run_can_be_active_and_stop_frees_the_slot(
     tmp_path, fake_tumult
 ):
-    lab = DemoLab(tmp_path, fake_tumult)
+    lab = DemoLab(tmp_path, fake_tumult, name="chaos lab")
     run = await lab.start("hang")
     await wait_for_file(tmp_path / run["id"] / "pid")
-    with pytest.raises(RuntimeError, match="already running"):
+    # A second run of the same lab names the lesson that runs.
+    with pytest.raises(LabBusy) as busy:
         await lab.start("steady")
+    assert str(busy.value) == (
+        "The chaos lab is running the lesson Hanging run. "
+        "Wait until it ends, or stop it there."
+    )
     pid = int((tmp_path / run["id"] / "pid").read_text())
     stopped = await lab.stop(run["id"])
     assert stopped["status"] == "stopped"
@@ -178,7 +183,8 @@ async def test_labs_that_share_a_slot_run_one_experiment_at_a_time(
     with pytest.raises(LabBusy) as busy:
         await dr.start("steady")
     assert str(busy.value) == (
-        "The chaos lab is running an experiment. Wait until it ends, or stop it there."
+        "The chaos lab is running the lesson Hanging run. "
+        "Wait until it ends, or stop it there."
     )
     assert dr.active_run_id is None
     assert not list((tmp_path / "dr").iterdir())

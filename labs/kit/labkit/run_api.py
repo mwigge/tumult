@@ -5,9 +5,10 @@ The routes call the lab engine on `app.state.engine`. An engine has
 `get(run_id)`, `stop(run_id)`, `journal_path(run_id)` and
 `experiment_path(run_id)`, as
 `RunLifecycle` and a lab subclass of it give. A start of a lesson that is
-locked (`LessonLocked`) answers 409 with what to finish first. `estimate` is
-the prediction of the learner (labkit.estimate), or None when the start
-names none.
+locked (`LessonLocked`), or that the lab refuses (`RunRefused`: a run that
+goes on, a full history), answers 409 with what to do. `estimate` is the
+prediction of the learner (labkit.estimate), or None when the start names
+none.
 """
 
 import re
@@ -20,10 +21,15 @@ from pydantic import Field, StrictBool
 from labkit.access import Payload
 from labkit.estimate import Estimate
 from labkit.progress import LessonLocked
-from labkit.runs import LabBusy
+from labkit.runs import RunRefused
 from labkit.tutor import public_provider
 
 RUN_PATH_ID = re.compile(r"[A-Za-z0-9-]{1,80}")
+# A refusal the lab did not word for a learner: what to check, then retry.
+NOT_STARTED = (
+    "The lab could not start the run. Check that Tumult and the target are "
+    "ready at the top of the page, then try again."
+)
 
 
 class RunRequest(Payload):
@@ -85,13 +91,10 @@ def add_run_routes(app: FastAPI, *, export_format: str, export_name: str) -> Non
             raise HTTPException(
                 400, "Choose a scenario from the lesson catalog."
             ) from None
-        except (LabBusy, LessonLocked) as busy:
-            raise HTTPException(409, str(busy)) from None
+        except (RunRefused, LessonLocked) as refused:
+            raise HTTPException(409, str(refused)) from None
         except RuntimeError:
-            raise HTTPException(
-                409,
-                "The engine is unavailable or another experiment is active. Check lab status.",
-            ) from None
+            raise HTTPException(409, NOT_STARTED) from None
 
     @app.get("/api/runs/{run_id}")
     async def run_detail(run_id: str):

@@ -43,9 +43,12 @@ labs; and Krönika, at the `kronika_url` that `create_shell` takes.
 
 `make_chaos_app(slot)` builds the app of the lab with the `RunSlot` of the
 shell. Every lab gets the same slot, so one experiment runs at a time
-across the shell. While the chaos lab runs, another lab answers a start
-with 409 and `The chaos lab is running an experiment. Wait until it ends,
-or stop it there.` A lab alone has a slot of its own.
+across the shell. While the chaos lab runs, a start in any lab, the chaos
+lab too, answers 409 with the lab and its lesson: `The chaos lab is running
+the lesson Slow responses. Wait until it ends, or stop it there.` A lab
+whose page has no Stop, such as the Tour, takes the slot with
+`stoppable=False`, and the answer ends at `Wait until it ends.` A lab alone
+has a slot of its own.
 
 A lab page names its assets and its API relative to the page:
 `kit/shell.css`, `./kit/shell.js` and `api/...`, never `/kit` or `/api`.
@@ -53,6 +56,13 @@ Then the same page works alone at `/` and in the shell at `/chaos/`. The
 session cookie of a lab has the path of the lab, so two labs never share
 a session. A path without its last slash, such as `/chaos`, moves to
 `/chaos/`.
+
+Two helpers of `kit/shell.js` keep the journey of a learner in one line.
+`inLabsShell()` says whether the page runs in the labs shell, so a lab
+that also runs alone shows its **All labs** link in the shell only.
+`withLabLink(url)` adds the address of the page to the link of a run in
+Krönika, as `?lab=`, and the page of the run in Krönika then shows **Back
+to the lab**. Krönika takes a loopback address only.
 
 ## The lab table and the reset of a lab
 

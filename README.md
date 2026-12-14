@@ -103,7 +103,8 @@ without a restart. See [Reset a lab](docs/get-started/reset-a-lab.md).
 `make lab-check` is the check of the learn labs: it starts the stack from
 nothing, runs the lessons of each lab (the tour, the chaos lab and the
 performance lab), resets each lab and checks that the lab runs stay apart
-from Demo Firm.
+from Demo Firm. Last, it walks the first-time journey in a browser; set
+`LAB_BROWSER_PYTHON` to a Python with Playwright for that part.
 
 `make demo` prints the password of `admin`. It is in `.env` too, as
 `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`. The user `learner` sees the runs of
@@ -111,6 +112,10 @@ the learn labs only; its password is `LAB_LEARNER_PASSWORD` in `.env`. See
 [See your lab runs in Krönika](docs/get-started/see-lab-runs-in-kronika.md).
 
 ## Try it
+
+**New here?** Follow [Your first hour with Tumult](docs/get-started/first-hour.md):
+one path from `make demo` to your first chaos lesson and its evidence in
+Krönika, one step at a time.
 
 **Run one experiment**, from the `tumult` folder:
 

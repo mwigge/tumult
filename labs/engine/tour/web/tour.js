@@ -2,7 +2,7 @@
 // does, and link each run to Krönika. Every address is relative to the
 // page, so the tour works under the path the labs shell gives it.
 
-import { $, api, node, notice } from "./kit/shell.js";
+import { $, api, node, notice, withLabLink } from "./kit/shell.js";
 import { setUpReset } from "./kit/reset.js";
 
 const STEP_TITLES = {
@@ -11,6 +11,10 @@ const STEP_TITLES = {
   tumult_run_experiment: "Run",
 };
 const state = { lessons: [], selected: null, status: null, running: false };
+// How long the page waits before it asks again whether the one run of the
+// shell is over.
+const RECHECK_MS = 2000;
+let recheck = null;
 
 function renderStatus(status) {
   state.status = status;
@@ -22,14 +26,26 @@ function renderStatus(status) {
     ? "✓ Each run is saved in Krönika"
     : "⚠ This stack has no Krönika, so the runs are not saved there.";
   updateRunControls();
+  // While a run holds the shell, ask again until it is over.
+  window.clearTimeout(recheck);
+  if (status.running && !state.running)
+    recheck = window.setTimeout(refreshStatus, RECHECK_MS);
+}
+
+// What the run help says while another run holds the shell, or null.
+function busyHelp() {
+  const holder = state.status?.running;
+  if (!holder || state.running) return null;
+  // A lesson of the tour from another page, or from before a reload: its
+  // result shows there, and the run is in Krönika once it ends.
+  if (holder === "tour")
+    return "The tour is running a lesson. Wait until it ends. Its run is then at the top of Experiments in Krönika.";
+  return `The ${holder} is running an experiment. Wait until it ends, or stop it there.`;
 }
 
 function updateRunControls() {
   const lesson = state.selected;
-  const busy =
-    state.status?.running && state.status.running !== "tour"
-      ? state.status.running
-      : null;
+  const busy = busyHelp();
   $("run-start").disabled =
     !lesson?.steps.length ||
     !$("armed").checked ||
@@ -39,9 +55,8 @@ function updateRunControls() {
   $("run-start").textContent = state.running
     ? "Running the lesson…"
     : "Run the lesson";
-  $("run-help").textContent = busy
-    ? `The ${busy} is running an experiment. Wait until it ends, or stop it there.`
-    : "A run takes up to a minute. One run at a time, in any lab.";
+  $("run-help").textContent =
+    busy || "A run takes up to a minute. One run at a time, in any lab.";
 }
 
 function nextLesson(lesson) {
@@ -164,10 +179,10 @@ function renderKronika(kronika) {
     ? "Saved in Krönika"
     : "Not saved in Krönika";
   $("kronika-status").textContent = saved
-    ? "Krönika keeps this run in the environment demo, under Demo Firm. Sign in there to read its steps, its journal and its traces."
+    ? "Krönika keeps this run in the environment demo, under Demo Firm. Sign in there as admin, with the password that make demo printed, to read its steps, its journal and its traces."
     : kronika.reason || "The tour could not ask Krönika for this run.";
   $("kronika-link").hidden = !saved;
-  if (saved) $("kronika-link").href = link;
+  if (saved) $("kronika-link").href = withLabLink(link);
   else $("kronika-link").removeAttribute("href");
 }
 

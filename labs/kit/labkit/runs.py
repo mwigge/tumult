@@ -87,8 +87,13 @@ def control_token() -> str:
     return token
 
 
-class LabBusy(RuntimeError):
-    """Another lab that shares the run slot is running an experiment."""
+class RunRefused(RuntimeError):
+    """A run the lab does not start. The message says why, in words a
+    learner can act on."""
+
+
+class LabBusy(RunRefused):
+    """A lab that shares the run slot, this one too, is running an experiment."""
 
 
 class RunSlot:
@@ -96,18 +101,30 @@ class RunSlot:
 
     def __init__(self) -> None:
         self.holder: str | None = None
+        self.lesson: str | None = None
+        self.stoppable = True
 
-    def take(self, lab: str) -> None:
-        """Hold the slot for `lab`, or raise `LabBusy` naming the lab that has it."""
+    def take(
+        self, lab: str, lesson: str | None = None, *, stoppable: bool = True
+    ) -> None:
+        """Hold the slot for `lab`, or raise `LabBusy` naming the lab that has it.
+
+        `lesson` is the title of the lesson that runs. `stoppable` says
+        whether the page of the lab has a Stop for the run.
+        """
         if self.holder is not None:
-            raise LabBusy(
-                f"The {self.holder} is running an experiment. "
-                "Wait until it ends, or stop it there."
-            )
-        self.holder = lab
+            raise LabBusy(self.busy())
+        self.holder, self.lesson, self.stoppable = lab, lesson, stoppable
+
+    def busy(self) -> str:
+        """What a learner reads while the slot is held: the lab, its lesson
+        and what to do."""
+        running = f"the lesson {self.lesson}" if self.lesson else "an experiment"
+        stop = ", or stop it there" if self.stoppable else ""
+        return f"The {self.holder} is running {running}. Wait until it ends{stop}."
 
     def release(self) -> None:
-        self.holder = None
+        self.holder, self.lesson, self.stoppable = None, None, True
 
 
 class RunLifecycle:
@@ -240,12 +257,13 @@ class RunLifecycle:
         """
         async with self._lock:
             if self.active_run_id:
-                raise RuntimeError("An experiment is already running")
+                # This lab holds the slot, so the slot names its lesson.
+                raise LabBusy(self.slot.busy())
             if len(self._records) >= MAX_RUNS:
-                raise RuntimeError(
+                raise RunRefused(
                     "History limit reached (200 runs). Export evidence before resetting lab storage."
                 )
-            self.slot.take(self.name)
+            self.slot.take(self.name, title)
             try:
                 run_id = uuid.uuid4().hex
                 (self.data_dir / run_id).mkdir(mode=0o700)

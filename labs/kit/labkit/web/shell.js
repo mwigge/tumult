@@ -70,6 +70,30 @@ export function isActive(run) {
   return !!run && !terminalStates.has(String(run.status).toLowerCase());
 }
 
+// The address of a run in Krönika, with the address of this page as `lab`,
+// so the page of the run in Krönika links back to this lab.
+export function withLabLink(url) {
+  const link = new window.URL(url);
+  link.searchParams.set(
+    "lab",
+    `${window.location.origin}${window.location.pathname}`,
+  );
+  return link.href;
+}
+
+// Whether the page runs in the labs shell, which answers `../api/labs`. A
+// lab alone has no shell to go back to.
+export async function inLabsShell() {
+  try {
+    const response = await fetch("../api/labs", {
+      credentials: "same-origin",
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
 // The progress of a lesson, as the lesson routes of the kit give it.
 const lessonStates = {
   done: "Done",

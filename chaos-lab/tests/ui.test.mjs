@@ -84,6 +84,8 @@ test("learner opens the chaos lab from the labs shell and runs it under its path
 
 test("learner takes the tour from the labs shell and opens the run in Krönika", async () => {
   const calls = [];
+  // The lab that holds the one run of the shell, as the tour status says.
+  let running = null;
   const lessons = {
     lessons: [
       {
@@ -169,7 +171,7 @@ test("learner takes the tour from the labs shell and opens the run in Krönika",
         value = {
           mcp: { ready: true, role: "operator", reason: null },
           kronika: "http://localhost:14318",
-          running: null,
+          running,
         };
       else if (req.url === "/tour/api/lessons") value = lessons;
       else if (req.url === "/tour/api/lessons/first-run/runs") value = result;
@@ -223,6 +225,13 @@ test("learner takes the tour from the labs shell and opens the run in Krönika",
       exact: true,
     });
     assert.equal(await run.isDisabled(), true);
+    // The experiment to run is a small radio button next to its words.
+    assert.equal(
+      await page
+        .getByRole("radio", { name: /Kill database connections/ })
+        .evaluate((radio) => radio.getBoundingClientRect().width),
+      18,
+    );
     await page.getByLabel(/I understand this breaks a part/).check();
     await run.click();
     await page
@@ -232,11 +241,17 @@ test("learner takes the tour from the labs shell and opens the run in Krönika",
       experiment: "postgres",
       armed: true,
     });
+    // The link names the page of the tour, so Krönika can link back to it.
     assert.equal(
       await page
         .getByRole("link", { name: "Open the run in Krönika" })
         .getAttribute("href"),
-      "http://localhost:14318/experiments/run-1",
+      `http://localhost:14318/experiments/run-1?lab=${encodeURIComponent(`${origin}/tour/`)}`,
+    );
+    // It says who to sign in as: learner does not see the runs of the tour.
+    assert.equal(
+      await page.locator("#kronika-status").textContent(),
+      "Krönika keeps this run in the environment demo, under Demo Firm. Sign in there as admin, with the password that make demo printed, to read its steps, its journal and its traces.",
     );
     const steps = page
       .getByRole("list", { name: "What happened" })
@@ -268,6 +283,23 @@ test("learner takes the tour from the labs shell and opens the run in Krönika",
     );
     await page.getByRole("button", { name: "Back to all labs" }).click();
     await page.waitForURL(`${origin}/`);
+    // A reload while a lesson of the tour runs: the page has no result to
+    // show, so it keeps Run off and says where the run will be.
+    running = "tour";
+    await page.goto(`${origin}/tour/`);
+    await page.getByText("✓ tumult-mcp ready").waitFor();
+    await page.getByLabel(/I understand this breaks a part/).check();
+    assert.equal(await run.isDisabled(), true);
+    assert.equal(
+      await page.locator("#run-help").textContent(),
+      "The tour is running a lesson. Wait until it ends. Its run is then at the top of Experiments in Krönika.",
+    );
+    // The page asks again, and Run comes back once the run is over.
+    running = null;
+    await page
+      .locator("#run-help", { hasText: "A run takes up to a minute." })
+      .waitFor({ timeout: 10000 });
+    assert.equal(await run.isDisabled(), false);
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();
@@ -407,6 +439,16 @@ test("learner reads whether the prediction was right next to the result", async 
       await page.locator("#prediction-result").textContent(),
       "Right. Tumult measured what you predicted (estimate accuracy 1).",
     );
+    // The run passed, so the one next step is the next lesson.
+    assert.equal(
+      await page.locator("#next-step").textContent(),
+      "Next lesson: HTTP failures",
+    );
+    await page.locator("#next-step").click();
+    assert.equal(
+      await page.locator("#selected-title").textContent(),
+      "HTTP failures",
+    );
     await open(1);
     await page.locator("#prediction-said", { hasText: "It holds" }).waitFor();
     assert.equal(
@@ -431,6 +473,61 @@ test("learner reads whether the prediction was right next to the result", async 
       );
     }
     assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("learner reads what to do when Tumult or the sandbox is not ready", async () => {
+  const server = createServer(async (req, res) => {
+    try {
+      let value;
+      if (req.url === "/api/status")
+        value = {
+          engine: { available: false, version: null },
+          target: { healthy: false },
+          provider: { configured: false },
+          mode: "local-lab",
+          active_run_id: null,
+        };
+      else if (req.url === "/api/lessons")
+        value = { lab: "chaos", lessons: [] };
+      else if (req.url === "/api/scenarios" || req.url === "/api/runs")
+        value = [];
+      else {
+        await send(
+          res,
+          assets[req.url === "/" ? "index.html" : req.url.slice(1)],
+        );
+        return;
+      }
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify(value));
+    } catch (error) {
+      res.writeHead(500).end(String(error));
+    }
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  let browser;
+  try {
+    browser = await chromium.launch({
+      headless: true,
+      ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
+        ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE }
+        : {}),
+    });
+    const page = await browser.newPage();
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.locator("#engine-status", { hasText: "⚠" }).waitFor();
+    assert.equal(
+      await page.locator("#engine-status").textContent(),
+      "⚠ Tumult is not ready. Reload this page in a minute. If it stays, start the lab again.",
+    );
+    assert.equal(
+      await page.locator("#target-status").textContent(),
+      "⚠ The sandbox is not ready. Reload this page in a minute. If it stays, start the lab again.",
+    );
   } finally {
     await browser?.close();
     await new Promise((resolve) => server.close(resolve));
@@ -875,6 +972,11 @@ async function learnerRunsALab(base) {
           .getAttribute("href"),
         "http://localhost:14318",
       );
+      // Krönika asks for a sign in: the card says who to sign in as.
+      assert.match(
+        await page.getByRole("link", { name: /Open Krönika/ }).textContent(),
+        /Sign in as admin, with the password that make demo printed\./,
+      );
       for (const width of [320, 390, 1440]) {
         await page.setViewportSize({ width, height: 900 });
         assert.equal(
@@ -891,6 +993,16 @@ async function learnerRunsALab(base) {
     // Each lesson card says how far the learner got.
     const card = page.locator('[data-lesson="latency"]');
     await card.waitFor();
+    // In the labs shell the lab links back to all labs; alone it has no
+    // labs shell to go back to.
+    const allLabs = page.getByRole("link", { name: "All labs", exact: true });
+    if (base === "/") {
+      await page.locator("#engine-status", { hasText: "ready" }).waitFor();
+      assert.equal(await allLabs.count(), 0);
+    } else {
+      await allLabs.waitFor();
+      assert.equal(await allLabs.getAttribute("href"), "../");
+    }
     assert.equal(
       await card.locator(".lesson-state").textContent(),
       "Not started",
@@ -959,11 +1071,24 @@ async function learnerRunsALab(base) {
     await page
       .getByRole("heading", { name: "Saved in Krönika", exact: true })
       .waitFor();
+    // The link names the page of the lab, so Krönika can link back to it.
     assert.equal(
       await page
         .getByRole("link", { name: "Open the run in Krönika" })
         .getAttribute("href"),
-      "http://localhost:14318/experiments/exp-1",
+      `http://localhost:14318/experiments/exp-1?lab=${encodeURIComponent(`${origin}${base}`)}`,
+    );
+    assert.equal(
+      await page.locator("#kronika-status").textContent(),
+      "Krönika keeps this run in the environment lab, under Tumult Learning Lab. Sign in there as admin, or as learner, to read its journal, its traces and the DORA rows it counts for.",
+    );
+    // One next step: the run did not pass its checks, so the lesson again.
+    const next = page.locator("#next-step");
+    assert.equal(await next.textContent(), 'Run "Slow dependency" again');
+    await next.click();
+    assert.equal(
+      await page.locator("#selected-title").textContent(),
+      "Slow dependency",
     );
     await page.getByRole("button", { name: "AI settings" }).click();
     await page.getByLabel("Model", { exact: true }).fill("test-model");
@@ -1045,6 +1170,20 @@ async function learnerRunsALab(base) {
         .isVisible(),
       false,
     );
+    // A run of the last lesson that passed its checks: in the labs shell
+    // the next step is all labs, and alone it is the learning guide.
+    run.status = "completed";
+    run.checks = run.checks.map((check) => ({ ...check, passed: true }));
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    await page.locator(".history-item").click();
+    await page
+      .locator("#run-status")
+      .filter({ hasText: "completed" })
+      .waitFor();
+    assert.equal(
+      await next.textContent(),
+      base === "/" ? "Read the learning guide" : "Back to all labs",
+    );
     if (process.env.UI_SCREENSHOT)
       await page.screenshot({
         path: process.env.UI_SCREENSHOT,
@@ -1077,6 +1216,10 @@ async function learnerRunsALab(base) {
       .click();
     await page.getByRole("heading", { name: "The experiment bench" }).waitFor();
     assert.equal(page.url(), `${origin}${base}`);
+    if (base !== "/") {
+      await allLabs.click();
+      await page.waitForURL(`${origin}/`);
+    }
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

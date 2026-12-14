@@ -1001,6 +1001,20 @@ class DemoLauncherTests(unittest.TestCase):
             result.stdout,
         )
 
+    def test_hints_end_with_the_labs_shell_and_the_one_first_step(self):
+        # The last lines a new user sees name one thing to do first.
+        result, _, _ = run_demo_up(SET_ENV, args=["--hints"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(
+            result.stdout.endswith(
+                "\nStart here: open http://localhost:8088/ and select Take the tour.\n"
+                "  It runs your first experiment and links to it in Krönika.\n"
+                "  Your first hour, step by step: "
+                "https://tumult.rs/get-started/first-hour.html\n"
+            ),
+            result.stdout[-500:],
+        )
+
     def test_an_unknown_mode_stops_with_the_usage(self):
         result, _, calls = run_demo_up(args=["--nope"])
         self.assertEqual(result.returncode, 2)
