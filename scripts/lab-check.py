@@ -10,7 +10,11 @@ list, as the `kind` of the lab says. A lesson of the performance lab (kind
 `predict`) starts its run with its `choice`, the right answer to its
 question. It waits for each run to end, asks Krönika for each run in the
 environment of the lab, and resets the lab as its Reset button
-does. The labs whose runs count for Demo Firm (the environment demo, as the
+does. A lesson passes when its run ends completed: Tumult ran, and every
+check of the lesson holds on the journal. A lesson that misses a target on
+purpose, such as A missed target of the DR lab, has checks that expect
+Tumult to mark the run deviated, so it passes too, and its line says what
+Tumult said. The labs whose runs count for Demo Firm (the environment demo, as the
 tour) go first. Then come the separation checks: the DORA view of Demo Firm
 is the same before and after the runs of the environment lab, and the user
 learner sees the environment lab only. Last comes the first-time journey,
@@ -360,9 +364,21 @@ def follow_run(
     run_id = saved_line(check, lab, lesson, record.get("kronika") or {})
     if run_id:
         check.line(
-            True, f"{name} completed, its checks passed, and it is saved in Krönika"
+            True,
+            f"{name} completed, its checks passed{expected_miss(record)}, "
+            "and it is saved in Krönika",
         )
     return run_id
+
+
+def expected_miss(record: dict) -> str:
+    """What Tumult said of a run whose checks passed although it did not
+    complete in Tumult: the lesson expects the miss. '' for a run Tumult
+    marked completed."""
+    native = record.get("native_status")
+    if native in (None, "completed"):
+        return ""
+    return f" (Tumult said {native}, as the lesson expects)"
 
 
 # How each kind of lab of the table runs a lesson.

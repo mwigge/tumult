@@ -448,6 +448,22 @@ class LabCheckTests(unittest.TestCase):
             [(lesson, {"choice": right[lesson]}) for lesson in DR_LESSONS],
         )
 
+    def test_a_lesson_that_misses_its_target_on_purpose_passes_and_says_so(self):
+        # Tumult marks the run deviated; the checks of the lesson expect
+        # that, so the lab says completed and the lesson is done.
+        result, _, _ = run_check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        passed = lines(result, "PASS")
+        self.assertIn(
+            "dr: the lesson missed-target completed, its checks passed "
+            "(Tumult said deviated, as the lesson expects), and it is saved in Krönika",
+            passed,
+        )
+        self.assertIn(
+            "dr: the lesson rto-rpo completed, its checks passed, and it is saved in Krönika",
+            passed,
+        )
+
     def test_a_dr_lesson_that_fails_stops_the_lessons_after_it(self):
         result, _, _ = run_check(faults={"dr-rto-rpo-fails"})
         self.assertEqual(result.returncode, 1)
