@@ -278,9 +278,73 @@ def test_a_build_call_answers_202_then_asks_for_a_restart_with_that_build(
     assert shop_server.shut_down.wait(timeout=5)
 
 
+@pytest.fixture
+def shop_with_downstream(clock):
+    """A shop of the stack: it has a downstream, with the mode off at start."""
+    env = {"SHOP_DOWNSTREAM_URL": "http://dr-orders:8080/health"}
+    settings = Settings.from_env({**env, "SHOP_DOWNSTREAM_MODE": "off"})
+    shop = Shop(settings, clock=clock, sleep=clock.sleep)
+    server = ShopServer(("127.0.0.1", 0), shop, TOKEN, bind=False)
+    server.shut_down = threading.Event()
+    server.shutdown = server.shut_down.set
+    yield server
+    server.server_close()
+
+
+@pytest.mark.parametrize("downstream,word", [(True, "on"), (False, "off")])
+def test_a_build_call_may_set_the_downstream_mode_of_the_new_build(
+    shop_with_downstream, downstream, word
+):
+    (answer,) = exchange(
+        shop_with_downstream,
+        control("/admin/build", {"build": "1.0.0", "downstream": downstream}),
+    )
+    assert answer.status == 202
+    assert answer.body == {
+        "status": "restarting",
+        "build": "1.0.0",
+        "from": "1.0.0",
+        "downstream": word,
+    }
+    assert shop_with_downstream.restart_build == "1.0.0"
+    assert shop_with_downstream.restart_downstream is downstream
+    assert shop_with_downstream.shut_down.wait(timeout=5)
+
+
+def test_a_build_call_without_a_mode_keeps_the_mode_of_the_start(
+    shop_with_downstream,
+):
+    (answer,) = exchange(
+        shop_with_downstream, control("/admin/build", {"build": "1.1.0"})
+    )
+    assert answer.status == 202
+    assert "downstream" not in answer.body
+    assert shop_with_downstream.restart_downstream is None
+
+
+def test_a_shop_with_no_downstream_refuses_to_turn_the_mode_on(shop_server):
+    (answer,) = exchange(
+        shop_server, control("/admin/build", {"build": "1.0.0", "downstream": True})
+    )
+    assert answer.status == 400
+    assert answer.body["error"] == (
+        "The shop has no downstream to call: start it with SHOP_DOWNSTREAM_URL"
+    )
+    assert shop_server.restart_build is None
+    # Off is what it does already, so the call goes through.
+    (answer,) = exchange(
+        shop_server, control("/admin/build", {"build": "1.0.0", "downstream": False})
+    )
+    assert answer.status == 202
+
+
 @pytest.mark.parametrize(
     "path,payload",
     [
+        ("/admin/build", {"build": "1.1.0", "downstream": "on"}),
+        ("/admin/build", {"build": "1.1.0", "downstream": None}),
+        ("/admin/build", {"build": "1.1.0", "downstream": 1}),
+        ("/admin/build", {"downstream": True}),
         ("/admin/build", b""),
         ("/admin/build", b"not json"),
         ("/admin/build", b"\xff\xfe"),
@@ -444,11 +508,33 @@ def test_a_restart_runs_the_same_program_with_only_another_build():
     assert env["SHOP_BUILD"] == "1.0.0"
 
 
+@pytest.mark.parametrize("downstream,mode", [(True, "on"), (False, "off")])
+def test_a_restart_runs_the_new_build_with_the_downstream_mode_it_asked_for(
+    downstream, mode
+):
+    env = {"SHOP_DOWNSTREAM_URL": "http://dr-orders:8080/health"}
+    _, _, new_env = restart_command(env, "1.0.0", downstream)
+    assert new_env == {**env, "SHOP_BUILD": "1.0.0", "SHOP_BUILD_DOWNSTREAM": mode}
+
+
+def test_a_restart_with_no_mode_goes_back_to_the_mode_of_the_start():
+    env = {
+        "SHOP_DOWNSTREAM_URL": "http://dr-orders:8080/health",
+        "SHOP_DOWNSTREAM_MODE": "off",
+        "SHOP_BUILD_DOWNSTREAM": "on",
+    }
+    _, _, new_env = restart_command(env, "1.1.0")
+    assert "SHOP_BUILD_DOWNSTREAM" not in new_env
+    assert Settings.from_env(new_env).downstream is None
+    assert env["SHOP_BUILD_DOWNSTREAM"] == "on"
+
+
 class OneRound(ShopServer):
     """A server that does not bind and serves one round, as a test seam."""
 
     seen: list["OneRound"] = []
     next_build: str | None = None
+    next_downstream: bool | None = None
 
     def __init__(self, address, shop, token):
         super().__init__(address, shop, token, bind=False)
@@ -456,12 +542,14 @@ class OneRound(ShopServer):
 
     def serve_forever(self, poll_interval: float = 0.5) -> None:
         self.restart_build = OneRound.next_build
+        self.restart_downstream = OneRound.next_downstream
 
 
 @pytest.fixture
 def one_round(monkeypatch):
     calls: list[tuple[str, list[str], dict[str, str]]] = []
     OneRound.seen = []
+    OneRound.next_downstream = None
     monkeypatch.setattr(server_module, "ShopServer", OneRound)
     monkeypatch.setattr(os, "execve", lambda *args: calls.append(args))
     return calls
@@ -478,6 +566,23 @@ def test_main_serves_the_settings_and_restarts_with_the_asked_build(one_round):
     assert new_env["SHOP_BUILD"] == "1.2.0"
     assert new_env["LAB_CONTROL_TOKEN"] == TOKEN
     assert (program, argv) == restart_command(env, "1.2.0")[:2]
+    assert "SHOP_BUILD_DOWNSTREAM" not in new_env
+
+
+def test_main_restarts_with_the_downstream_mode_the_build_call_asked_for(
+    one_round,
+):
+    OneRound.next_build, OneRound.next_downstream = "1.0.0", True
+    env = {
+        "LAB_CONTROL_TOKEN": TOKEN,
+        "SHOP_DOWNSTREAM_URL": "http://dr-orders:8080/health",
+        "SHOP_DOWNSTREAM_MODE": "off",
+    }
+    server_module.main(env)
+    assert OneRound.seen[0].shop.settings.downstream is None
+    ((_, _, new_env),) = one_round
+    assert new_env["SHOP_BUILD_DOWNSTREAM"] == "on"
+    assert Settings.from_env(new_env).downstream is not None
 
 
 def test_main_ends_without_a_restart_when_none_was_asked(one_round):

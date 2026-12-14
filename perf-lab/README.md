@@ -129,6 +129,14 @@ payment provider, or a database that is lost.
 |---|---|---|
 | `SHOP_DOWNSTREAM_URL` | `http://host[:port][/path]` to call | None: the mode is off |
 | `SHOP_DOWNSTREAM_TIMEOUT_MS` | The timeout of build 1.4.0, 1 to 10000 | 300 |
+| `SHOP_DOWNSTREAM_MODE` | `on` or `off`: whether the shop calls its downstream from the start | `on` |
+
+A build call can turn the mode on or off for the new build:
+`{"build": "1.0.0", "downstream": true}`. A build call that does not say
+goes back to the mode of the start. The shop of the demo stack starts with
+the orders app of the DR lab as its downstream and the mode off, so the
+performance lab sees the shop alone. The resilience lab turns the mode on
+for its run and off again after it.
 
 The call comes after the service time, while the request holds its worker. So
 a slow downstream keeps workers busy, and the queue fills.
