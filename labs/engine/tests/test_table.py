@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
+from labkit.manifest import gameday_files
 from labkit.table import load_table
 from labkit.testing import load_compose
 from tour.lessons import LESSONS as TOUR_LESSONS
@@ -114,10 +115,14 @@ def test_lab_check_runs_the_resilience_lessons_with_the_right_prediction(labs):
         ("payday-failover", 1),
         ("slow-third-party", 1),
         ("timeout-and-fallback", 2),
+        ("the-gameday", 0),
     ]
     for lesson in lessons:
-        text = (RESILIENCE / lesson["experiment"]).read_text()
-        assert "  environment: lab\n" in text, lesson["id"]
+        path = RESILIENCE / lesson["experiment"]
+        # A GameDay runs in the environment of the experiments it names.
+        for experiment in gameday_files(path) or (path,):
+            text = experiment.read_text()
+            assert "  environment: lab\n" in text, (lesson["id"], experiment.name)
 
 
 def test_the_dr_lab_owns_its_pair_its_orders_app_and_the_data_of_the_pair(labs):

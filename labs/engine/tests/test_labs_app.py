@@ -106,6 +106,7 @@ def test_the_resilience_lab_answers_at_resilience_with_its_lesson_and_its_reset(
         "payday-failover",
         "slow-third-party",
         "timeout-and-fallback",
+        "the-gameday",
     ]
     # Nothing listens on the ports of the targets in the test.
     status = shell.get("/resilience/api/status").json()

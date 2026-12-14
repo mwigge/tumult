@@ -42,7 +42,12 @@ READY = {
 CHAOS_LESSONS = ["latency", "http-errors", "cache-outage", "db-timeout"]
 PERF_LESSONS = ["baseline", "tail", "soak", "saturation", "fault", "regression"]
 DR_LESSONS = ["backup-restore", "rto-rpo", "missed-target", "switchover", "failover"]
-RESILIENCE_LESSONS = ["payday-failover", "slow-third-party", "timeout-and-fallback"]
+RESILIENCE_LESSONS = [
+    "payday-failover",
+    "slow-third-party",
+    "timeout-and-fallback",
+    "the-gameday",
+]
 # The lessons of each lab that starts a run with a prediction, in order.
 PREDICT_LESSONS = {
     "perf": PERF_LESSONS,
@@ -496,6 +501,9 @@ class LabCheckTests(unittest.TestCase):
             "(Tumult said deviated, as the lesson expects), and it is saved in Krönika",
             "resilience: the lesson timeout-and-fallback completed, its checks passed, "
             "and it is saved in Krönika",
+            "resilience: the lesson the-gameday completed, its checks passed, "
+            "and it is saved in Krönika",
+            "resilience: Krönika holds the run of the-gameday in the environment lab",
             "resilience: Reset answers: Reset of resilience done.",
         ):
             self.assertIn(line, passed)

@@ -242,6 +242,10 @@
         {
           "lesson": "timeout-and-fallback",
           "choice": 2
+        },
+        {
+          "lesson": "the-gameday",
+          "choice": 0
         }
       ]
     }
