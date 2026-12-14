@@ -65,12 +65,15 @@ compare, and says so. The lab refuses a manifest whose `compare` names a
 lesson that ran another build, names no version, or put another load on
 the shop.
 
-A new build is a restart of the shop: it answers the build call, then does
-not listen for a moment (about 70 ms on a laptop, longer in a container
-with one CPU). So the lab waits until the shop answers before the hooks of
-a run, and after a build hook until the shop runs that build, up to 30
-seconds. A run ends only once the shop is back, so the next lesson never
-meets a shop that does not listen.
+A new build is a restart of the shop: it answers the build call, then
+answers the next request of each open connection and closes it, and
+starts the new build on the same listening socket. A client that connects
+meanwhile waits in the queue of the kernel for a moment (about 70 ms on a
+laptop, longer in a container with one CPU) and is not refused, so a
+build call under load loses no request: the GameDay of the resilience lab
+switches the shop between its runs this way. The lab still waits until
+the shop runs the build it asked for, up to 30 seconds, before a run
+starts, and a run ends only once the shop is back.
 
 The experiments call [perflab/shop_activity.py](perflab/shop_activity.py)
 for their steps: wait until the shop runs a build, hold while the load

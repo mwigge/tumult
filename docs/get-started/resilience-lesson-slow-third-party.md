@@ -134,5 +134,6 @@ the run on build 1.5.0 and the targets put back. -->
 
 ## Next
 
-Select **Back to all labs**. To start the targets of the lab again from
+Select **Next lesson: The GameDay**, and follow
+[The GameDay](resilience-lesson-gameday.md). To start the targets of the lab again from
 nothing, see [Reset a lab](reset-a-lab.md).

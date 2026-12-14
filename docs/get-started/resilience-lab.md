@@ -41,9 +41,9 @@ lab, the DR lab and the chaos lab find their targets as they left them.
 | [Payday failover](resilience-lesson-payday-failover.md) | A failover can meet its RTO and its RPO and still cost the users something; the SLO turns that cost into a share of the error budget and a reading against RTS 2024/1772 | 2 minutes |
 | [A slow third party](resilience-lesson-slow-third-party.md) | A shop is as slow as the slowest service it waits for: with no timeout, the p95 follows a slow payment provider, while no checkout fails | 1 minute |
 | [A timeout and a fallback](resilience-lesson-slow-third-party.md#6-run-a-timeout-and-a-fallback) | A timeout bounds each wait, a fallback keeps the checkout working, and a breaker stops the waiting: the p95 stays near the baseline | 1 minute |
+| [The GameDay](resilience-lesson-gameday.md) | A GameDay is a plan, not a button: a run sheet and a forecast first, then a slow third party and a failover under one shared load, and one score. A shared load gives the day its load impact, but no run has windows of its own | 3 minutes |
 
-More lessons come next: a GameDay with a shared load, and reading the
-evidence.
+One more lesson comes next: reading the evidence.
 
 ## Before you start
 
@@ -73,8 +73,13 @@ pair, the orders app and the payment provider again from new. See
 | The promises, judged | Each objective of the run, met or breached, with what the run measured |
 | Your prediction | What you predicted, the answer and why |
 | What an auditor reads | What the run shows as evidence |
+| The run sheet | For the GameDay: the hypothesis, the blast radius and the abort criteria of each run, and the roles of the day |
+| Score, load impact, RTO, RPO | For the GameDay: the score of the day against the bar of 0.90, the share of the checkouts of the shared load that worked, and the failover |
+| The score of the day | For the GameDay: each part of the score with its weight, and why `tumult gameday run` exited as it did |
+| Failed checkouts in each window of the day | For the GameDay: one bar for each 2 second window of the shared load, in the colour of the run it saw |
+| Each run of the day | For the GameDay: each run with its verdict, its promises, and your forecast against what Tumult measured |
 | Journal checks | Each check of the lesson, on a fact of the Tumult journal |
-| Saved in Krönika | The link to the run in Krönika, and for a failover to the DR page of the shop |
+| Saved in Krönika | The link to the run in Krönika, and for a failover to the DR page of the shop. For the GameDay, a link to the GameDay and to each of its runs |
 
 One run goes on at a time, in any lab of the shell. Each run is saved in
 Krönika, in the environment `lab`, under Tumult Learning Lab: see
