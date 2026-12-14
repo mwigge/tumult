@@ -240,6 +240,71 @@ def test_the_payment_steps_in_process_print_their_line_and_exit_the_same(
     assert lines[6].startswith("the shop did not answer: ")
 
 
+@pytest.mark.parametrize(
+    "calls,downstream,health,said",
+    [
+        ("orders", True, {"downstream": {"url": "x"}}, "calls the orders app"),
+        (
+            "payment",
+            "payment",
+            {"payment": {"url": "x"}},
+            "pays at the payment provider",
+        ),
+        ("none", False, {}, "works alone"),
+    ],
+)
+def test_shop_build_asks_for_the_build_and_waits_until_the_shop_runs_it(
+    target, calls, downstream, health, said
+):
+    target.answers["/admin/build"] = (202, {"status": "restarting"})
+    target.answers["/health"] = (200, {"build": "1.5.0", **health})
+    ran = run_with_token("shop-build", target.url, "1.5.0", calls)
+    assert (ran.returncode, ran.stdout) == (0, f"1.5.0 {said}\n")
+    assert target.seen[0] == (
+        "POST",
+        "/admin/build",
+        "Bearer " + TOKEN,
+        {"build": "1.5.0", "downstream": downstream},
+    )
+    assert [path for _, path, _, _ in target.seen[1:]] == ["/health"]
+
+
+def test_shop_build_fails_when_the_shop_does_not_run_it_in_time(
+    target, capsys, monkeypatch
+):
+    monkeypatch.setattr(resilience_activity, "BUILD_WAIT_S", 0.3)
+    env = {"LAB_CONTROL_TOKEN": TOKEN}
+    target.answers["/admin/build"] = (202, {"status": "restarting"})
+    target.answers["/health"] = (200, {"build": "1.0.0", "payment": {"url": "x"}})
+    argv = ["shop-build", target.url, "1.0.0", "orders"]
+    assert resilience_activity.main(argv, env) == 1
+    assert capsys.readouterr().out == (
+        "the shop did not run build 1.0.0 calling the orders app within 0.3 s: "
+        "it runs build 1.0.0 and pays at the payment provider\n"
+    )
+    assert len([path for _, path, _, _ in target.seen if path == "/health"]) > 1
+
+
+def test_shop_build_fails_when_the_shop_refuses_the_call(target, capsys):
+    env = {"LAB_CONTROL_TOKEN": TOKEN}
+    target.answers["/admin/build"] = (401, {"error": "Control token required"})
+    argv = ["shop-build", target.url, "1.0.0", "orders"]
+    assert resilience_activity.main(argv, env) == 1
+    assert capsys.readouterr().out == "the shop answered /admin/build with HTTP 401\n"
+    assert resilience_activity.main(["shop-build", target.url, "1.0.0", "x"], env) == 2
+    assert capsys.readouterr().out == "CALLS must be orders, payment or none\n"
+    assert resilience_activity.main(argv, {}) == 2
+    assert [path for _, path, _, _ in target.seen] == ["/admin/build"]
+
+
+def test_shop_health_prints_the_status_of_the_health_of_the_shop(target):
+    target.answers["/health"] = (200, {"build": "1.0.0"})
+    ran = run("shop-health", target.url)
+    assert (ran.returncode, ran.stdout) == (0, "200\n")
+    gone = run("shop-health", "http://127.0.0.1:1")
+    assert (gone.returncode, gone.stdout) == (0, "0\n")
+
+
 def test_paid_fails_when_the_shop_does_not_pay_at_the_payment_provider(target):
     target.answers["/health"] = (200, {"build": "1.0.0", "downstream": {}})
     ran = run("paid", target.url)

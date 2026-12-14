@@ -20,28 +20,53 @@ lab (`${shop_helper}`: hold while the load runs).
         Say how the shop at URL paid: "fallback" when it answered a
         checkout with its fallback, "waited" when it waited for each
         payment. Fails when the shop does not call the payment provider.
+    shop-build URL BUILD CALLS
+        Have the shop at URL run BUILD and, for each checkout, call CALLS:
+        orders (the orders app), payment (the payment provider) or none.
+        The build call restarts the shop. The step waits until the shop
+        says it runs BUILD and calls CALLS, at most BUILD_WAIT_S, then
+        prints "BUILD calls the orders app", "BUILD pays at the payment
+        provider" or "BUILD works alone". A run of a GameDay takes it first,
+        so each run has the shop it needs.
+    shop-health URL
+        Print the HTTP status of URL/health, the shop: 200 while it
+        answers, 0 when nothing answers. A guard of a GameDay reads it.
 
-A call to the payment provider sends LAB_CONTROL_TOKEN. A step that fails
-exits 1 and prints why; a step that cannot start exits 2.
+A call to the payment provider or to the shop sends LAB_CONTROL_TOKEN. A
+step that fails exits 1 and prints why; a step that cannot start exits 2.
 """
 
 import json
 import os
 import sys
+import time
 import urllib.request
 from collections.abc import Mapping
+from typing import Any
 from urllib.error import HTTPError
 
 TIMEOUT_S = 3
 # The longest fault the teaching API of the chaos lab takes.
 MAX_FAULT_S = 15
+# How long shop-build waits for the shop to run the build it asked for, and
+# how often it asks.
+BUILD_WAIT_S = 20.0
+POLL_S = 0.2
 # Calls to the targets of the lab go straight to them, never to a proxy.
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 USAGE = (
     "usage: resilience_activity.py checkout URL | slow-payments URL SECONDS | "
-    "payment-reset URL | paid URL"
+    "payment-reset URL | paid URL | shop-build URL BUILD CALLS | shop-health URL"
 )
 NO_TOKEN = "LAB_CONTROL_TOKEN is not set: the lab sets it for each run"
+# What a build call asks the shop to call for each checkout, by the word of
+# shop-build, and the words of each.
+CALLS: dict[str, bool | str] = {"orders": True, "payment": "payment", "none": False}
+CALLS_WORDS = {
+    "orders": "calls the orders app",
+    "payment": "pays at the payment provider",
+    "none": "works alone",
+}
 
 
 class StepError(ValueError):
@@ -74,9 +99,11 @@ def _seconds(text: str) -> int:
     return int(text)
 
 
-def control(url: str, path: str, body: dict, token: str) -> tuple[int, str]:
-    """POST `body` to the control API of the payment provider; the exit code
-    and why it failed, if it did."""
+def control(
+    url: str, path: str, body: dict, token: str, who: str = "the payment provider"
+) -> tuple[int, str]:
+    """POST `body` to the control API of `who`, the payment provider or the
+    shop; the exit code and why it failed, if it did."""
     request = urllib.request.Request(
         url + path,
         data=json.dumps(body).encode(),
@@ -85,13 +112,13 @@ def control(url: str, path: str, body: dict, token: str) -> tuple[int, str]:
     )
     request.add_unredirected_header("Authorization", "Bearer " + token)
     try:
-        # The address is the payment provider of the lab, from the experiment.
+        # The address is a target of the lab, from the experiment.
         with OPENER.open(request, timeout=TIMEOUT_S) as answer:  # nosec B310
             answer.read()
     except HTTPError as error:
-        return 1, f"the payment provider answered {path} with HTTP {error.code}"
+        return 1, f"{who} answered {path} with HTTP {error.code}"
     except OSError as error:
-        return 1, f"the payment provider did not answer {path}: {error}"
+        return 1, f"{who} did not answer {path}: {error}"
     return 0, ""
 
 
@@ -123,6 +150,57 @@ def paid(url: str) -> tuple[int, str]:
     return 0, "fallback" if payment.get("fallbacks") else "waited"
 
 
+def _health(url: str) -> dict[str, Any]:
+    """The /health of the shop at `url`; {} when it does not answer."""
+    try:
+        # The address is the shop of the lab, from the experiment.
+        with OPENER.open(url + "/health", timeout=TIMEOUT_S) as answer:  # nosec B310
+            health = json.loads(answer.read())
+    except (OSError, ValueError):
+        return {}
+    return health if isinstance(health, dict) else {}
+
+
+def _calls_now(health: dict[str, Any]) -> str:
+    """What the shop calls for each checkout, by the word of shop-build."""
+    if isinstance(health.get("downstream"), dict):
+        return "orders"
+    if isinstance(health.get("payment"), dict):
+        return "payment"
+    return "none"
+
+
+def _runs(health: dict[str, Any]) -> str:
+    if not health:
+        return "it does not answer"
+    return f"it runs build {health.get('build')} and {CALLS_WORDS[_calls_now(health)]}"
+
+
+def shop_build(
+    url: str, build: str, calls: str, env: Mapping[str, str]
+) -> tuple[int, str]:
+    """Have the shop run `build` and call what `calls` names; wait until it
+    does, at most BUILD_WAIT_S."""
+    if calls not in CALLS:
+        raise StepError("CALLS must be orders, payment or none")
+    body = {"build": build, "downstream": CALLS[calls]}
+    code, why = control(url, "/admin/build", body, _token(env), "the shop")
+    if code:
+        return code, why
+    deadline = time.monotonic() + BUILD_WAIT_S
+    while True:
+        health = _health(url)
+        if health.get("build") == build and _calls_now(health) == calls:
+            return 0, f"{build} {CALLS_WORDS[calls]}"
+        if time.monotonic() >= deadline:
+            wanted = CALLS_WORDS[calls].replace("calls", "calling")
+            return 1, (
+                f"the shop did not run build {build} {wanted} within "
+                f"{BUILD_WAIT_S:g} s: {_runs(health)}"
+            )
+        time.sleep(POLL_S)
+
+
 def step(argv: list[str], env: Mapping[str, str]) -> tuple[int, str] | None:
     """Take the step the arguments name: its exit code and its line. None
     when the arguments name no step."""
@@ -135,6 +213,10 @@ def step(argv: list[str], env: Mapping[str, str]) -> tuple[int, str] | None:
             return payment_reset(url, env)
         case ["paid", url]:
             return paid(url)
+        case ["shop-build", url, build, calls]:
+            return shop_build(url, build, calls, env)
+        case ["shop-health", url]:
+            return 0, str(checkout(url + "/health"))
     return None
 
 
