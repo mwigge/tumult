@@ -357,6 +357,11 @@ jobs:
       - run: python3 scripts/test-lab-reset.py
       - run: python3 scripts/test-lab-check.py
       - run: python3 scripts/test-measure-memory.py
+      # The standalone chaos lab runs the newest release of CHANGELOG.md
+      # (chaos-lab/scripts/install_tumult.py), so a release can not leave
+      # the pin behind.
+      - run: python3 scripts/test-check-lab-pin.py
+      - run: python3 scripts/check-lab-pin.py
       - run: python3 scripts/test-demo-slos.py
       - run: bash -n scripts/smoke-daemon-image.sh
       - run: python3 scripts/test-smoke-daemon-image.py
