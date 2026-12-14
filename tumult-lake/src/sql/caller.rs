@@ -11,6 +11,10 @@ pub(crate) const EXPLAIN_LOGICAL_PLAN: &str = "SET SESSION explain_output = 'opt
 /// into it.
 pub(crate) const NO_OPTIMIZER: &str = "SET SESSION enable_optimizer = false";
 
+/// The parse tree of the SQL bound to the placeholder, as JSON: the
+/// statements it holds, or the error that stopped the parse.
+pub(crate) const SERIALIZE: &str = "SELECT json_serialize_sql(CAST(? AS VARCHAR))";
+
 /// The plan of `sql`, as one row whose second column is JSON.
 pub(crate) fn explain(sql: &str) -> String {
     format!("EXPLAIN (FORMAT JSON) {sql}")
@@ -22,6 +26,7 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
     tumult_test_utils::sql_statements![
         EXPLAIN_LOGICAL_PLAN,
         NO_OPTIMIZER,
+        SERIALIZE,
         explain("SELECT experiment_id FROM experiments")
     ]
 }

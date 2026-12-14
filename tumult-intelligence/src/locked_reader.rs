@@ -362,6 +362,40 @@ mod tests {
         assert_eq!(rows, vec![serde_json::json!({"n": 0})]);
     }
 
+    /// The reader reads no private table with SQL that picks its table
+    /// while it binds, from a value that differs between the check and the
+    /// run.
+    #[test]
+    fn a_table_picked_while_binding_is_no_way_past_the_check() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = store_path(&dir);
+        tumult_lake::Store::at(&path)
+            .writer()
+            .unwrap()
+            .create_user(&tumult_lake::UserRow {
+                id: "u-1".into(),
+                username: "alice".into(),
+                password_hash: "LEAKED-password-hash".into(),
+                role: "admin".into(),
+                must_change: false,
+                disabled: false,
+                created_at_ns: 1,
+            })
+            .unwrap();
+        let reader = LockedReader::open(&path).unwrap();
+
+        for sql in [
+            "SELECT * FROM query_table(IF(current_setting('enable_optimizer'), 'users', 'spans'))",
+            "SELECT * FROM query(IF(starts_with(current_query(), 'EXPLAIN'), \
+             'SELECT 1 AS v', 'SELECT password_hash AS v FROM users'))",
+        ] {
+            match reader.query_json_rows(sql) {
+                Ok(rows) => assert!(!format!("{rows:?}").contains("LEAKED"), "{sql}: {rows:?}"),
+                Err(error) => assert!(!error.to_string().contains("LEAKED"), "{sql}: {error}"),
+            }
+        }
+    }
+
     #[test]
     fn connection_is_read_only() {
         let dir = tempfile::tempdir().unwrap();

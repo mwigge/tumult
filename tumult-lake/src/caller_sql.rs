@@ -7,10 +7,13 @@
 //! keys of `webhooks`. `DuckDB` has no grants, so [`refuse_private_reads`]
 //! asks `DuckDB` for the plan of the query before it runs, and refuses the
 //! query when the plan reads anything but the tables of [`EVIDENCE_TABLES`].
-//! The plan is the one `DuckDB` bound: a view, a CTE, a subquery and a table
-//! function that runs SQL, such as `query_table`, are read through to the
-//! tables they read. A table on neither list is refused too, so a new table
-//! stays out of reach until it is put on the list of evidence.
+//! The plan is the one `DuckDB` bound: a view, a CTE and a subquery are read
+//! through to the tables they read. A table on neither list is refused too,
+//! so a new table stays out of reach until it is put on the list of
+//! evidence. The query must be one statement, and it may call only the
+//! table functions of [`TABLE_FUNCTIONS`]: `query`, `query_table` and the
+//! table macros over them pick their table while the query binds, so the
+//! plan of the check may differ from the plan of the run.
 
 use duckdb::Connection;
 use serde_json::Value;
@@ -115,6 +118,14 @@ const TABLELESS_SOURCES: &[&str] = &[
     "UNNEST",
 ];
 
+/// The table functions SQL a caller wrote may call: each makes its rows
+/// of its arguments alone. Every other table function and table macro is
+/// refused: `query`, `query_table` and the macros over them, such as
+/// `histogram_values`, pick the table they read while the query binds,
+/// from any value, and a value such as a setting, the text of the
+/// statement or `random()` differs between the check and the run.
+const TABLE_FUNCTIONS: &[&str] = &["generate_series", "range", "unnest"];
+
 /// The words of a `PIVOT`. `DuckDB` reads the values of `PIVOT t ON col`
 /// from the table while it parses the query, before there is a plan to
 /// check, and an error of the query can then name them.
@@ -142,13 +153,71 @@ pub fn refuse_private_reads(
              count with FILTER (WHERE ...) instead"
         )));
     }
-    let plan = bound_plan(conn, sql, params)?;
-    match plan.iter().find_map(private_read) {
-        Some(source) => Err(AnalyticsError::Refused(format!(
+    let planner = conn.try_clone()?;
+    let statement = one_select(&planner, sql)?;
+    let plan = bound_plan(&planner, sql, params)?;
+    if let Some(source) = plan.iter().find_map(private_read) {
+        return Err(AnalyticsError::Refused(format!(
             "the query reads {source}, which is not evidence; a query may read only the \
              evidence tables of the lake"
+        )));
+    }
+    match unlisted_table_function(&statement) {
+        Some(name) => Err(AnalyticsError::Refused(format!(
+            "the query calls {name}, which picks what it reads while the query binds; \
+             a query may call only the table functions {}",
+            TABLE_FUNCTIONS.join(", ")
         ))),
         None => Ok(()),
+    }
+}
+
+/// The parse tree of `sql`, made by `DuckDB` on `planner`, when it is one
+/// `SELECT`. `sql` is bound as a value, so no statement of it runs: the
+/// plan of a query of two statements would be the plan of the first, and
+/// the run would return the rows of the last.
+fn one_select(planner: &Connection, sql: &str) -> Result<Value, AnalyticsError> {
+    let tree: String = planner.query_row(sql::SERIALIZE, [sql], |row| row.get(0))?;
+    let mut tree: Value = serde_json::from_str(&tree).map_err(|e| {
+        AnalyticsError::Internal(format!("the parse of the query is not JSON: {e}"))
+    })?;
+    if tree["error"].as_bool() != Some(false) {
+        return Err(AnalyticsError::Refused(format!(
+            "the query is not one SELECT: {}",
+            tree["error_message"].as_str().unwrap_or_default()
+        )));
+    }
+    let mut statements = match tree["statements"].take() {
+        Value::Array(statements) => statements,
+        _ => Vec::new(),
+    };
+    if statements.len() != 1 {
+        return Err(AnalyticsError::Refused(format!(
+            "the query holds {} statements; a query may hold one",
+            statements.len()
+        )));
+    }
+    Ok(statements.remove(0))
+}
+
+/// The first table function or table macro that `node` of a parse tree,
+/// or a node below it, calls and that is not on [`TABLE_FUNCTIONS`].
+fn unlisted_table_function(node: &Value) -> Option<String> {
+    match node {
+        Value::Array(items) => items.iter().find_map(unlisted_table_function),
+        Value::Object(fields) => {
+            if fields.get("type").and_then(Value::as_str) == Some("TABLE_FUNCTION") {
+                let name = node["function"]["function_name"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
+                if !TABLE_FUNCTIONS.contains(&name.as_str()) {
+                    return Some(name);
+                }
+            }
+            fields.values().find_map(unlisted_table_function)
+        }
+        _ => None,
     }
 }
 
@@ -164,14 +233,13 @@ fn pivot_word(sql: &str) -> Option<&'static str> {
         })
 }
 
-/// The logical plan of `sql`, as `DuckDB` bound it, made on a second
-/// connection to the database of `conn`.
+/// The logical plan of `sql`, as `DuckDB` bound it, made on `planner`, a
+/// second connection to the database of the caller.
 fn bound_plan(
-    conn: &Connection,
+    planner: &Connection,
     sql: &str,
     params: &[String],
 ) -> Result<Vec<Value>, AnalyticsError> {
-    let planner = conn.try_clone()?;
     planner.execute_batch(sql::EXPLAIN_LOGICAL_PLAN)?;
     planner.execute_batch(sql::NO_OPTIMIZER)?;
     let mut stmt = planner.prepare(&sql::explain(sql))?;
@@ -420,6 +488,96 @@ mod tests {
 
         assert!(matches!(error, AnalyticsError::DuckDb(_)), "{error:?}");
         assert!(error.to_string().contains("no_such_column"), "{error}");
+    }
+
+    /// A lake with a secret in `users` and `webhooks`, opened as the
+    /// tools open it.
+    fn lake_with_a_secret(dir: &tempfile::TempDir) -> AnalyticsStore {
+        let path = dir.path().join("lake.duckdb");
+        let writer = crate::Store::open(&path).unwrap();
+        let writer = writer.writer().unwrap();
+        writer
+            .create_user(&crate::UserRow {
+                id: "u-1".into(),
+                username: "alice".into(),
+                password_hash: "LEAKED-password-hash".into(),
+                role: "admin".into(),
+                must_change: false,
+                disabled: false,
+                created_at_ns: 1,
+            })
+            .unwrap();
+        writer
+            .create_webhook(&crate::WebhookRow {
+                id: "w-1".into(),
+                name: "chat".into(),
+                url: "https://hooks.example.org/x".into(),
+                secret: "LEAKED-signing-key".into(),
+                events: vec![],
+                enabled: true,
+                created_by: None,
+                created_at_ns: 1,
+            })
+            .unwrap();
+        drop(writer);
+        let store = AnalyticsStore::open_read_only(&path).unwrap();
+        store.deny_external_access().unwrap();
+        store
+    }
+
+    /// `None` when `store` refuses `sql`, or runs it and returns no secret;
+    /// otherwise the rows that hold one.
+    fn secret_through(store: &AnalyticsStore, sql: &str) -> Option<String> {
+        store.refuse_private_reads(sql).ok()?;
+        let rows = format!("{:?}", store.query(sql));
+        rows.contains("LEAKED")
+            .then(|| format!("{sql} returned {rows}"))
+    }
+
+    #[test]
+    fn a_query_that_picks_its_table_while_it_binds_reads_no_secret() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = lake_with_a_secret(&dir);
+
+        let leaks: Vec<String> = [
+            "SELECT * FROM query_table(IF(current_setting('enable_optimizer'), 'users', 'experiments'))",
+            "SELECT * FROM query(IF(starts_with(current_query(), 'EXPLAIN'), \
+             'SELECT experiment_id AS v FROM experiments', 'SELECT secret AS v FROM webhooks'))",
+            "SELECT * FROM query(CASE current_setting('explain_output') \
+             WHEN 'optimized_only' THEN 'SELECT experiment_id AS v FROM experiments' \
+             ELSE 'SELECT password_hash AS v FROM users' END)",
+            "SELECT * FROM histogram_values(IF(current_setting('enable_optimizer'), 'users', 'experiments'), \
+             COLUMNS('^(password_hash|title)$'))",
+        ]
+        .iter()
+        .filter_map(|sql| secret_through(&store, sql))
+        .collect();
+
+        assert!(leaks.is_empty(), "{leaks:#?}");
+    }
+
+    #[test]
+    fn a_query_that_picks_its_table_by_chance_never_reads_a_secret() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = lake_with_a_secret(&dir);
+        let sql = "SELECT * FROM query(IF(random() < 0.5, \
+                   'SELECT password_hash AS v FROM users', 'SELECT experiment_id AS v FROM experiments'))";
+
+        // With the bug, a try leaks with a chance of one in four.
+        let leak = (0..64).find_map(|_| secret_through(&store, sql));
+
+        assert!(leak.is_none(), "{leak:?}");
+    }
+
+    #[test]
+    fn sql_of_two_statements_reads_no_secret_whatever_its_last_statement_returns() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = lake_with_a_secret(&dir);
+        let forged_plan = r#"[{"name":"DUMMY_SCAN","children":[],"extra_info":{}}]"#;
+        let sql =
+            format!("SELECT 1 AS a; SELECT password_hash, '{forged_plan}' AS plan FROM users");
+
+        assert_eq!(secret_through(&store, &sql), None);
     }
 
     #[test]

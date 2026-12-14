@@ -249,7 +249,9 @@ before each of them, by name.
   incidents and changes. For every role it refuses SQL that reads a table of
   sign-in or webhooks (`users`, `sessions`, `tokens`, `user_env_scopes`,
   `webhooks`), the catalog (`duckdb_tables()`, `information_schema`) or a
-  file, and it refuses `PIVOT`. Tumult checks the plan of each query before
+  file. It refuses `PIVOT`, more than one statement, and table functions
+  that pick a table as the query runs (`query`, `query_table`,
+  `histogram_values`); `range`, `generate_series` and `unnest` work. Tumult checks the plan of each query before
   it runs, so a view, a CTE or a subquery cannot hide a table, and the error
   names what it refused. `tumult_analyze` follows the same rule. The lists
   are in `tumult-lake/src/caller_sql.rs`.
