@@ -40,9 +40,10 @@ and the evidence of Demo Firm stay as they are.
 | [A missed target](dr-lesson-missed-target.md) | A restore that works can still miss its target; the run is deviated, and an auditor reads the miss | 1 minute |
 | [A planned switchover](dr-lesson-switchover.md) | A fast stop sends the last changes to the standby first, so a planned move of the primary role loses nothing | 1 minute |
 | [A failover after a crash](dr-lesson-failover.md) | A crash loses the changes the standby had not copied yet; the RPO says how much | 1 minute |
+| [A drill by hand](dr-lesson-manual-drill.md) | A drill that people do counts as evidence once it is recorded and another person verifies it | 10 minutes |
 
-Each lesson opens once the lesson before it is done. More lessons come
-next: a drill by hand, and reading it all like an auditor.
+Each lesson opens once the lesson before it is done. One more lesson
+comes next: reading it all like an auditor.
 
 ## Before you start
 
@@ -82,3 +83,9 @@ The lab resets the pair before and after each of them, as **Reset the
 lab** does, so the next lesson finds lab-pg-primary as the primary and a
 standby that streams a copy. If that reset fails, the run says so:
 select **Reset the lab**.
+
+The drill by hand runs no experiment. The lab restores the last backup
+into a check database, which is the one step it does for you, and enters
+your record of the drill in Krönika as the user `learner`. The user
+`reviewer` verifies the record in Krönika: the lab holds no password or
+token of `reviewer`.

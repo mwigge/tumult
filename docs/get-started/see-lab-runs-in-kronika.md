@@ -104,7 +104,10 @@ the firm of the demo, stays as it is.
 | `reviewer` | approver | The environment `lab` only; verifies a record that `learner` submits |
 
 The labs send their runs with the token of a fourth user, `lab-runner`,
-which nobody signs in as. The service `lab-setup` makes the three lab
+which nobody signs in as. The DR lab holds a token of `learner` too: it
+enters the record of [a drill by hand](dr-lesson-manual-drill.md) as
+`learner`, and `reviewer` verifies it in Krönika. The labs hold no token
+of `reviewer`. The service `lab-setup` makes the three lab
 users each time the stack starts, and keeps a user that is there with its
 password. `make demo-reset` deletes them with all the data.
 

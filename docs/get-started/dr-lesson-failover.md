@@ -101,5 +101,5 @@ the pair put back and what an auditor reads. -->
 
 ## Next
 
-Select **Back to all labs**. To start the DR lab again from nothing, see
-[Reset a lab](reset-a-lab.md).
+Select **Next lesson: A drill by hand**, or read
+[A drill by hand](dr-lesson-manual-drill.md).

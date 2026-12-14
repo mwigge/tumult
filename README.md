@@ -62,7 +62,7 @@ flowchart LR
 | `dr-orders` | An orders app that writes to the DR pair, so the DR lab can measure what a loss costs | none | 128 MB | measured at release |
 | `chaos-setup` | Makes the key the labs and their targets share, then stops | none | 64 MB | measured at release |
 | `dr-setup` | Makes the passwords of the DR pair, then stops | none | 64 MB | measured at release |
-| `lab-setup` | Makes the lab users of Krönika (`learner`, `reviewer`) and the token the labs save their runs with, then stops | none | 64 MB | measured at release |
+| `lab-setup` | Makes the lab users of Krönika (`learner`, `reviewer`), the token the labs save their runs with and a token of `learner` for the drill by hand of the DR lab, then stops | none | 64 MB | measured at release |
 
 The memory limits add up to 11.4 GB, 4 GB of it for SigNoz. With `SIGNOZ=0`
 they add up to 7.4 GB. These are limits, not what the stack uses. `make
@@ -114,6 +114,9 @@ from Demo Firm. Last, it walks the first-time journey in a browser; set
 `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`. The user `learner` sees the runs of
 the learn labs only; its password is `LAB_LEARNER_PASSWORD` in `.env`. See
 [See your lab runs in Krönika](docs/get-started/see-lab-runs-in-kronika.md).
+The user `reviewer` verifies the record of the drill by hand in the DR
+lab; its password is `LAB_REVIEWER_PASSWORD` in `.env`. See
+[A drill by hand](docs/get-started/dr-lesson-manual-drill.md).
 
 ## Try it
 
