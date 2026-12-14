@@ -5,7 +5,10 @@
 //! `access_mode = READ_ONLY` **and** `enable_external_access = false`, so
 //! even a query that slipped past the guard cannot touch the server file
 //! system (`read_text`, `read_csv`, `glob`, …) or the network (`httpfs`).
-//! `/api/ask` executes exclusively through this reader.
+//! Nor can it read a table of the lake that is not evidence, such as
+//! `users`: the plan of each query is checked before it runs
+//! (`tumult_lake::caller_sql`). `/api/ask` executes exclusively through
+//! this reader.
 //!
 //! It opens a `DuckDB` database of its own, not a connection to the one
 //! that the lake shares in the process (`tumult_lake::Store::read_only`):
@@ -86,10 +89,15 @@ impl LockedReader {
     /// this conversion does not depend on extension SQL functions. The
     /// connection still disables external access even with bundled extensions.
     ///
+    /// A query that would read more than the evidence tables of the lake,
+    /// such as the password hashes of `users`, is refused before it runs
+    /// (`tumult_lake::caller_sql`).
+    ///
     /// # Errors
-    /// Returns [`LockedReaderError::Query`] if the query fails to prepare or
-    /// execute — including the permission error any external-access attempt
-    /// (`read_text`, `read_csv`, …) raises on this connection.
+    /// Returns [`LockedReaderError::Query`] if the query is refused, or if it
+    /// fails to prepare or execute. Any external-access attempt
+    /// (`read_text`, `read_csv`, …) fails with a permission error on this
+    /// connection.
     pub fn query_json_rows(&self, sql: &str) -> Result<Vec<JsonValue>, LockedReaderError> {
         self.query_json_rows_bound(sql, &[])
     }
@@ -105,6 +113,8 @@ impl LockedReader {
         sql: &str,
         params: &[String],
     ) -> Result<Vec<JsonValue>, LockedReaderError> {
+        tumult_lake::caller_sql::refuse_private_reads(&self.conn, sql, params)
+            .map_err(|e| LockedReaderError::Query(e.to_string()))?;
         let fail = |e: duckdb::Error| LockedReaderError::Query(e.to_string());
         let mut stmt = self.conn.prepare(sql).map_err(fail)?;
         let mut rows = stmt
@@ -313,6 +323,77 @@ mod tests {
             rows,
             vec![serde_json::json!({"v": "it's'; DROP TABLE spans"})]
         );
+    }
+
+    /// Even SQL that the guard of `/api/ask` would refuse reads no private
+    /// table through the reader: the password hash of a user comes back
+    /// neither in the rows nor in the error. The evidence stays readable.
+    #[test]
+    fn a_private_table_is_refused_even_when_the_guard_is_bypassed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = store_path(&dir);
+        tumult_lake::Store::at(&path)
+            .writer()
+            .unwrap()
+            .create_user(&tumult_lake::UserRow {
+                id: "u-1".into(),
+                username: "alice".into(),
+                password_hash: "LEAKED-password-hash".into(),
+                role: "admin".into(),
+                must_change: false,
+                disabled: false,
+                created_at_ns: 1,
+            })
+            .unwrap();
+        let reader = LockedReader::open(&path).unwrap();
+
+        for sql in [
+            "SELECT password_hash FROM users",
+            "SELECT CAST(password_hash AS INTEGER) FROM users",
+        ] {
+            match reader.query_json_rows(sql) {
+                Ok(rows) => panic!("{sql} was answered: {rows:?}"),
+                Err(error) => assert!(!error.to_string().contains("LEAKED"), "{sql}: {error}"),
+            }
+        }
+        let rows = reader
+            .query_json_rows("SELECT count(*) AS n FROM run_roots")
+            .unwrap();
+        assert_eq!(rows, vec![serde_json::json!({"n": 0})]);
+    }
+
+    /// The reader reads no private table with SQL that picks its table
+    /// while it binds, from a value that differs between the check and the
+    /// run.
+    #[test]
+    fn a_table_picked_while_binding_is_no_way_past_the_check() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = store_path(&dir);
+        tumult_lake::Store::at(&path)
+            .writer()
+            .unwrap()
+            .create_user(&tumult_lake::UserRow {
+                id: "u-1".into(),
+                username: "alice".into(),
+                password_hash: "LEAKED-password-hash".into(),
+                role: "admin".into(),
+                must_change: false,
+                disabled: false,
+                created_at_ns: 1,
+            })
+            .unwrap();
+        let reader = LockedReader::open(&path).unwrap();
+
+        for sql in [
+            "SELECT * FROM query_table(IF(current_setting('enable_optimizer'), 'users', 'spans'))",
+            "SELECT * FROM query(IF(starts_with(current_query(), 'EXPLAIN'), \
+             'SELECT 1 AS v', 'SELECT password_hash AS v FROM users'))",
+        ] {
+            match reader.query_json_rows(sql) {
+                Ok(rows) => assert!(!format!("{rows:?}").contains("LEAKED"), "{sql}: {rows:?}"),
+                Err(error) => assert!(!error.to_string().contains("LEAKED"), "{sql}: {error}"),
+            }
+        }
     }
 
     #[test]

@@ -255,7 +255,7 @@ an approver activates it, and everyone follows it.
 
 ![The SLOs page: each SLO with its attainment, error budget left and burn rate](../images/3.0/screenshots/slos.png)
 
-The demo of `make ui` has three SLOs of the service `api-worker` to look
+The demo of `make demo` has three SLOs of the service `api-worker` to look
 at, on 14 days of made-up requests with one bad day:
 
 | SLO | Status | What it shows |

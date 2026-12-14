@@ -79,7 +79,7 @@ export function scoreParts(
 
 /**
  * Where a campaign ran, in words: `CLI` for `tumult gameday run`, else
- * `daemon`. A daemon before 3.1.1 sends no source; its campaigns are its own.
+ * `daemon`. A daemon before 3.1.0 sends no source; its campaigns are its own.
  */
 export function sourceWord(source: CampaignSource | undefined): string {
     return source === 'cli' ? 'CLI' : 'daemon';

@@ -15,6 +15,22 @@ ring on each node tells you if it has evidence, risks or good telemetry.
 
 ![The Star Map with the risk lens on](../images/3.0/screenshots/starmap-risk.png)
 
+## New in 3.1.0
+
+The map now shows what each thing is, and more things.
+
+- **Details.** A host, a service and a database list what telemetry said
+  about them: addresses, ports, versions, the database and its instance.
+  Click a node: the drawer lists them.
+- **Every entity.** With [entity events](entity-events.md) on, the map
+  shows every entity they report: nodes, workloads, pods, containers and
+  namespaces, each with its liveness.
+- **A topology while the daemon runs.** An admin sends a topology file to
+  `POST /api/topology`, and the next map shows its services and what they
+  depend on. See [Topology and coverage gaps](star-map-data.md#topology-and-coverage-gaps).
+
+![The drawer of the service checkout: it runs on node-a and node-b, has two IP addresses and two versions, and was reached at checkout.shop.svc:8080](../images/3.0/screenshots/starmap-details-service.png)
+
 ## Where the map comes from
 
 Nothing is stored for the map. Each request builds it from the lake, the

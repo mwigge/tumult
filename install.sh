@@ -177,7 +177,7 @@ rm -rf "$VERIFY_DIR"
 #
 # The demo, Krönika (the web UI) with demo data and SigNoz: one stack,
 # built from this clone, as `make demo` starts it. A failure here does not
-# undo the install of the CLI. TUMULT_SKIP_UI is the name of 3.1.0.
+# undo the install of the CLI. TUMULT_SKIP_UI is the old name.
 
 DEMO_UP=0
 SKIP_FLAG=""
