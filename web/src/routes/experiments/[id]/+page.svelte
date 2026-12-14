@@ -2,6 +2,7 @@
     import { page } from '$app/state';
     import { api, fmtAgo, fmtDuration, fmtTs } from '#lib/api.js';
     import { experimentDurationNs } from '#lib/duration.js';
+    import { labReturn } from '#lib/lab-return.js';
     import { toneOf } from '#lib/tone.js';
     import type { ExperimentDetail, Span } from '#lib/types.js';
     import Badge from '#lib/components/Badge.svelte';
@@ -15,6 +16,8 @@
     import State from '#lib/components/State.svelte';
 
     const id = $derived(page.params.id ?? '');
+    // The learn lab that opened this run, to link back to; null for none.
+    const lab = $derived(labReturn(page.url.searchParams.get('lab')));
 
     let detail: ExperimentDetail | null = $state(null);
     let error: string | null = $state(null);
@@ -50,6 +53,9 @@
             />
         {/if}
         <span class="sub mono">{exp.id}</span>
+    {/if}
+    {#if lab}
+        <a class="btn" href={lab}>Back to the lab</a>
     {/if}
 </PageHeader>
 {#if error}
