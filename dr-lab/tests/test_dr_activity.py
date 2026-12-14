@@ -262,3 +262,125 @@ def test_the_program_names_its_commands_when_it_gets_another():
     done = helper("drop-everything")
     assert done.returncode == 2
     assert "health" in done.stderr and "restore-if-lost" in done.stderr
+
+
+# The drill by hand of lesson 6: the backup goes into a check database, and
+# the lab counts what it holds. The orders database stays as it is.
+COUNTED = "1234|2026-12-14T10:12:31Z"
+
+
+@pytest.fixture
+def drill_tools(tools, monkeypatch):
+    """The stand-ins of `tools` in the environment of this process, so the
+    coverage of the lab counts the program; psql answers the count."""
+    for key, value in tools["env"].items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv("FAKE_PSQL", COUNTED)
+    return tools
+
+
+def test_restore_check_restores_the_backup_into_the_check_database_and_counts_it(
+    drill_tools, capsys
+):
+    backup = str(drill_tools["backup"])
+    assert (
+        dr_activity.main(["restore-check", "lab-pg-primary", "orders_check", backup])
+        == 0
+    )
+    done = json.loads(capsys.readouterr().out)
+    assert done["database"] == "orders_check"
+    assert done["backup"] == backup
+    assert done["check"]["orders"] == 1234
+    assert done["check"]["newest_order_at"] == "2026-12-14T10:12:31Z"
+    # The times of the lab clock, in order: the restore, then the count.
+    times = [
+        done["restore"]["started_at_ns"],
+        done["restore"]["ended_at_ns"],
+        done["check"]["started_at_ns"],
+        done["check"]["ended_at_ns"],
+    ]
+    assert times == sorted(times) and times[0] > 1_700_000_000 * 10**9
+    restore, count = drill_tools["log"].read_text().splitlines()
+    assert restore == (
+        f"restore lab-pg-primary postgres orders_check {backup} "
+        "superuser-password-of-the-test"
+    )
+    assert count.startswith("-h lab-pg-primary -U postgres -w -d orders_check -t -A")
+    assert "count(*)" in count and "max(written_at)" in count
+
+
+def test_restore_check_never_restores_into_the_orders_database(drill_tools, capsys):
+    backup = str(drill_tools["backup"])
+    for database in ("orders", "Orders; DROP", ""):
+        assert (
+            dr_activity.main(["restore-check", "lab-pg-primary", database, backup]) == 2
+        )
+    said = capsys.readouterr().err
+    assert "The drill restores into a check database, never into orders." in said
+    assert not drill_tools["log"].exists()
+
+
+def test_restore_check_with_no_backup_says_which_lesson_makes_it(drill_tools, capsys):
+    drill_tools["backup"].unlink()
+    backup = str(drill_tools["backup"])
+    assert (
+        dr_activity.main(["restore-check", "lab-pg-primary", "orders_check", backup])
+        == 1
+    )
+    assert capsys.readouterr().err.strip() == (
+        f"There is no backup at {backup}. The lesson Back up and restore "
+        "makes it: run that lesson, then do the drill."
+    )
+    assert not drill_tools["log"].exists()
+
+
+def test_restore_check_that_cannot_restore_says_what_pg_restore_said(
+    drill_tools, monkeypatch, capsys
+):
+    monkeypatch.setenv("FAKE_RESTORE", "fail")
+    backup = str(drill_tools["backup"])
+    assert (
+        dr_activity.main(["restore-check", "lab-pg-primary", "orders_check", backup])
+        == 1
+    )
+    assert "pg_restore: error: bad archive" in capsys.readouterr().err
+    assert "-d orders_check" not in drill_tools["log"].read_text()
+
+
+@pytest.mark.parametrize(
+    "answer,why",
+    [
+        ("down", "connection to server failed"),
+        ("many|rows", "psql said 'many|rows'"),
+    ],
+)
+def test_restore_check_that_cannot_count_the_orders_says_why(
+    drill_tools, monkeypatch, capsys, answer, why
+):
+    monkeypatch.setenv("FAKE_PSQL", answer)
+    backup = str(drill_tools["backup"])
+    assert (
+        dr_activity.main(["restore-check", "lab-pg-primary", "orders_check", backup])
+        == 1
+    )
+    said = capsys.readouterr().err
+    assert said.startswith(
+        "The backup is restored into orders_check, but the lab cannot count "
+        "its orders: "
+    )
+    assert why in said
+
+
+def test_restore_check_runs_as_its_own_program(tools):
+    tools["env"]["FAKE_PSQL"] = "0|"
+    done = helper(
+        "restore-check",
+        "lab-pg-primary",
+        "orders_check",
+        str(tools["backup"]),
+        env=tools["env"],
+    )
+    assert done.returncode == 0, done.stderr
+    check = json.loads(done.stdout)["check"]
+    # An empty backup holds no order, so it has no newest one.
+    assert (check["orders"], check["newest_order_at"]) == (0, None)

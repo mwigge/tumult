@@ -21,6 +21,14 @@ fills in its path for each run. It needs the standard library alone.
         and the restore so leaves no lost database. Print what it did as
         JSON; exit 1 when the restore fails, or when the server does not
         answer, since then nothing says the database is lost.
+    restore-check HOST DATABASE BACKUP
+        The drill by hand of lesson 6: restore BACKUP into DATABASE on
+        HOST, a check database such as orders_check, with the restore of
+        the Postgres plugin, then count the orders it holds. Print the
+        times of the lab clock, the count and the time of the newest order
+        as JSON. The drill never restores into the database orders: exit 2
+        for it or for a name that is no database name. Exit 1 when there is
+        no backup, or when the restore or the count fails.
     stop SERVER fast|kill
         Stop SERVER of the pair, lab-pg-primary or lab-pg-standby, through
         its control program. fast is a planned stop: the primary sends the
@@ -45,6 +53,7 @@ folder of the plugins.
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -55,6 +64,13 @@ from urllib.error import HTTPError
 
 USER = "postgres"
 TABLE_THERE = "SELECT to_regclass('public.orders') IS NOT NULL"
+# The orders a restored database holds, and the time of the newest, in UTC.
+COUNT_ORDERS = (
+    "SELECT count(*), coalesce(to_char(max(written_at) AT TIME ZONE 'UTC', "
+    "'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), '') FROM orders"
+)
+LIVE_DATABASE = "orders"
+DATABASE_NAME = re.compile(r"[a-z_][a-z0-9_]{0,62}")
 RESTORE = Path("tumult-db-postgres") / "actions" / "restore.sh"
 POLL_S = 0.5
 TIMEOUT_S = 3
@@ -73,6 +89,7 @@ OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 USAGE = (
     "usage: dr_activity.py health URL | wait-down URL SECONDS | "
     "writes-to URL SECONDS | restore-if-lost HOST DATABASE BACKUP | "
+    "restore-check HOST DATABASE BACKUP | "
     "stop SERVER fast|kill | pause SERVER\n"
     "SERVER is lab-pg-primary or lab-pg-standby."
 )
@@ -222,7 +239,18 @@ def restore_if_lost(host: str, database: str, backup: Path) -> int:
             file=sys.stderr,
         )
         return 1
-    restored = subprocess.run(
+    restored = restore(host, database, backup)
+    if restored.returncode != 0:
+        sys.stderr.write(restored.stderr)
+        return 1
+    print(json.dumps({"restored": True, "database": database, "backup": str(backup)}))
+    return 0
+
+
+def restore(host: str, database: str, backup: Path) -> subprocess.CompletedProcess:
+    """Restore `backup` into `database` on `host` with the restore of the
+    Postgres plugin, which drops the database and makes it again."""
+    return subprocess.run(
         ["sh", str(restore_script())],
         env={
             **os.environ,
@@ -236,10 +264,93 @@ def restore_if_lost(host: str, database: str, backup: Path) -> int:
         timeout=300,
         check=False,
     )
+
+
+def count_orders(host: str, database: str) -> tuple[int, str | None]:
+    """The orders `database` holds and the time of the newest; a
+    RuntimeError with what psql said when it cannot tell."""
+    asked = subprocess.run(
+        [
+            "psql",
+            "-h",
+            host,
+            "-U",
+            USER,
+            "-w",
+            "-d",
+            database,
+            "-t",
+            "-A",
+            "-F",
+            "|",
+            "-c",
+            COUNT_ORDERS,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    if asked.returncode != 0:
+        raise RuntimeError(asked.stderr.strip() or "psql failed")
+    count, _, newest = asked.stdout.strip().partition("|")
+    if not count.isdigit():
+        raise RuntimeError(f"psql said {asked.stdout.strip()!r}")
+    return int(count), newest or None
+
+
+def restore_check(host: str, database: str, backup: Path) -> int:
+    """The drill by hand: restore `backup` into the check database
+    `database`, count its orders, and print the times as JSON."""
+    if database == LIVE_DATABASE or not DATABASE_NAME.fullmatch(database):
+        print(
+            "The drill restores into a check database, never into orders. "
+            f"{database!r} is not one.",
+            file=sys.stderr,
+        )
+        return 2
+    if not backup.is_file():
+        print(
+            f"There is no backup at {backup}. The lesson Back up and restore "
+            "makes it: run that lesson, then do the drill.",
+            file=sys.stderr,
+        )
+        return 1
+    restore_started = time.time_ns()
+    restored = restore(host, database, backup)
+    restore_ended = time.time_ns()
     if restored.returncode != 0:
         sys.stderr.write(restored.stderr)
         return 1
-    print(json.dumps({"restored": True, "database": database, "backup": str(backup)}))
+    check_started = time.time_ns()
+    try:
+        orders, newest = count_orders(host, database)
+    except RuntimeError as error:
+        print(
+            f"The backup is restored into {database}, but the lab cannot count "
+            f"its orders: {error}",
+            file=sys.stderr,
+        )
+        return 1
+    check_ended = time.time_ns()
+    print(
+        json.dumps(
+            {
+                "database": database,
+                "backup": str(backup),
+                "restore": {
+                    "started_at_ns": restore_started,
+                    "ended_at_ns": restore_ended,
+                },
+                "check": {
+                    "started_at_ns": check_started,
+                    "ended_at_ns": check_ended,
+                    "orders": orders,
+                    "newest_order_at": newest,
+                },
+            }
+        )
+    )
     return 0
 
 
@@ -256,6 +367,8 @@ def main(argv: list[str]) -> int:
             return 0
         case ["restore-if-lost", host, database, backup]:
             return restore_if_lost(host, database, Path(backup))
+        case ["restore-check", host, database, backup]:
+            return restore_check(host, database, Path(backup))
         case ["stop", server, ("fast" | "kill") as mode] if server in SERVERS:
             return control(server, "/stop", {"mode": mode})
         case ["pause", server] if server in SERVERS:
