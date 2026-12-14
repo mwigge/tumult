@@ -29,6 +29,8 @@ LESSON_IDS = ("backup-restore", "rto-rpo", "missed-target")
 SWITCH_IDS = ("switchover", "failover")
 ALL_IDS = LESSON_IDS + SWITCH_IDS
 NEW_PRIMARY = "lab-pg-standby:5432"
+# Lesson 6 runs no experiment: the learner restores the backup by hand.
+DRILL_ID = "manual-drill"
 
 
 @pytest.fixture(scope="module")
@@ -42,6 +44,7 @@ def experiments(manifest):
     return {
         lesson.id: journal_reader.read_toon(lesson.experiment_file.read_text())
         for lesson in manifest.lessons
+        if lesson.kind == "run"
     }
 
 
@@ -63,20 +66,124 @@ def lab_orders() -> dict:
     return next(item for item in org["functions"] if item["id"] == "lab-0002")
 
 
-def test_the_dr_lab_has_five_lessons_and_each_opens_the_next(manifest):
+def test_the_dr_lab_has_six_lessons_and_each_opens_the_next(manifest):
     assert manifest.lab == "dr"
     assert [
-        (lesson.id, lesson.order, lesson.title, lesson.requires)
+        (lesson.id, lesson.order, lesson.title, lesson.kind, lesson.requires)
         for lesson in manifest.lessons
     ] == [
-        ("backup-restore", 1, "Back up and restore", []),
-        ("rto-rpo", 2, "RTO and RPO in depth", ["backup-restore"]),
-        ("missed-target", 3, "A missed target", ["rto-rpo"]),
-        ("switchover", 4, "A planned switchover", ["missed-target"]),
-        ("failover", 5, "A failover after a crash", ["switchover"]),
+        ("backup-restore", 1, "Back up and restore", "run", []),
+        ("rto-rpo", 2, "RTO and RPO in depth", "run", ["backup-restore"]),
+        ("missed-target", 3, "A missed target", "run", ["rto-rpo"]),
+        ("switchover", 4, "A planned switchover", "run", ["missed-target"]),
+        ("failover", 5, "A failover after a crash", "run", ["switchover"]),
+        (DRILL_ID, 6, "A drill by hand", "read", ["failover"]),
     ]
-    for lesson in manifest.lessons:
+    for lesson in manifest.lessons[:5]:
         assert [phase.id for phase in lesson.phases] == ["prepare", "run", "judge"]
+
+
+def test_the_drill_restores_the_backup_into_a_check_database_against_the_rto_of_its_function(
+    manifest,
+):
+    drill = manifest.lesson(DRILL_ID)
+    assert drill.predict is None and drill.experiment is None
+    assert drill.drill.database == "orders_check"
+    # The planned RTO of the drill is the one Lab orders is held to.
+    assert drill.drill.rto_target_s == lab_orders()["rto_s"] == 30
+    # A restore that a person does and another person verifies counts as a
+    # test of backup and restore, for the scenario of a backup restore.
+    assert drill.drill.cites == ["dora.art12.2"]
+    assert drill.drill.scenarios == ["backup_restore"]
+    assert "Art. 12(2)" in drill.auditor
+    assert [item.kronika for item in drill.reading] == [
+        "/manual?tab=records",
+        "/dr?target=dr-orders&environment=lab",
+    ]
+
+
+def test_the_questions_of_the_drill_ask_who_verifies_and_what_counts(manifest):
+    questions = {item.id: item for item in manifest.lesson(DRILL_ID).questions}
+    assert sorted(questions) == ["what-counts", "who-verifies"]
+    assert questions["who-verifies"].answer == (
+        "Another user with the role approver, such as reviewer"
+    )
+    assert questions["what-counts"].answer == (
+        "Once another person verified the record"
+    )
+
+
+def drill_manifest(tmp_path: Path, **changes) -> Path:
+    """The lessons of the lab with the drill changed as `changes` say: a
+    value of None takes the field out."""
+    lessons = json.loads(LESSONS.read_text())
+    drill = lessons["lessons"][5]
+    for name, value in changes.items():
+        if value is None:
+            drill.pop(name, None)
+        else:
+            drill[name] = value
+    shutil.copytree(LESSONS.parent / "experiments", tmp_path / "experiments")
+    path = tmp_path / "lessons.json"
+    path.write_text(json.dumps(lessons))
+    return path
+
+
+@pytest.mark.parametrize(
+    "changes,field,reason",
+    [
+        (
+            {"drill": None},
+            "lessons[5].drill",
+            "a lesson of this lab with no run is a drill by hand: it needs a drill",
+        ),
+        (
+            {
+                "predict": {
+                    "id": "p",
+                    "prompt": "Why?",
+                    "choices": ["a", "b"],
+                    "answer": "a",
+                    "explain": "Because.",
+                }
+            },
+            "lessons[5].predict",
+            "a drill by hand asks no prediction: its questions come after it",
+        ),
+    ],
+)
+def test_a_lesson_with_no_run_that_is_no_drill_does_not_load(
+    tmp_path, changes, field, reason
+):
+    with pytest.raises(ManifestError) as refused:
+        load_lessons(drill_manifest(tmp_path, **changes))
+    assert refused.value.problems == ((field, reason),)
+
+
+def test_a_drill_that_would_restore_into_the_orders_database_does_not_load(tmp_path):
+    drill = json.loads(LESSONS.read_text())["lessons"][5]["drill"]
+    path = drill_manifest(tmp_path, drill=drill | {"database": "orders"})
+    with pytest.raises(ManifestError) as refused:
+        load_lessons(path)
+    assert refused.value.problems == (
+        (
+            "lessons[5].drill.database",
+            "the drill restores into a check database, never into orders",
+        ),
+    )
+
+
+def test_a_run_lesson_with_a_drill_does_not_load(tmp_path):
+    lessons = json.loads(LESSONS.read_text())
+    lessons["lessons"][0]["drill"] = lessons["lessons"][5]["drill"]
+    shutil.copytree(LESSONS.parent / "experiments", tmp_path / "experiments")
+    path = tmp_path / "lessons.json"
+    path.write_text(json.dumps(lessons))
+    with pytest.raises(ManifestError) as refused:
+        load_lessons(path)
+    assert refused.value.problems == (
+        ("lessons[0].drill", "a run lesson runs Tumult: it has no drill by hand"),
+    )
 
 
 def test_the_lesson_tests_the_orders_app_against_the_targets_of_its_function(
@@ -401,7 +508,9 @@ def test_a_lesson_with_no_prediction_or_one_that_runs_nothing_does_not_load(tmp_
     path.write_text(json.dumps(lessons))
     with pytest.raises(ManifestError) as refused:
         load_lessons(path)
-    assert refused.value.fields == ("lessons[0].predict",)
+    assert refused.value.problems == (
+        ("lessons[0].predict", "a run lesson asks for a prediction before its run"),
+    )
 
 
 def step_named(experiment: dict, name: str) -> dict:

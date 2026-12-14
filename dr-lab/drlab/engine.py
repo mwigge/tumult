@@ -37,12 +37,20 @@ import sys
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
-from typing import Any, Self
+from typing import Annotated, Any, Self
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request
 
-from pydantic import Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictInt,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from labkit import journal_reader
 from labkit.hooks import HookError, Target
@@ -92,6 +100,16 @@ RESET_HINT = (
 # A value of the lab in an experiment. Any other $, such as the end of a
 # regex, is text.
 VALUE = re.compile(r"\$\{(\w+)\}")
+# The database the orders app writes to. A drill by hand never restores
+# into it.
+LIVE_DATABASE = "orders"
+DatabaseName = Annotated[
+    str, StringConstraints(strict=True, pattern=r"^[a-z_][a-z0-9_]{0,62}$")
+]
+RequirementId = Annotated[
+    str, StringConstraints(strict=True, pattern=r"^[a-z0-9]+(?:\.[a-z0-9_]+){1,4}$")
+]
+ScenarioId = Annotated[str, StringConstraints(strict=True, pattern=r"^[a-z_]{1,40}$")]
 
 
 def fill_values(text: str, values: Mapping[str, str]) -> str:
@@ -130,27 +148,94 @@ def _experiment(lesson: Lesson) -> dict[str, Any]:
     return journal_reader.read_toon(lesson.experiment_file.read_text())
 
 
-class DrLesson(Lesson):
-    """A lesson of the DR lab: it runs, and asks for a prediction first."""
+class Drill(BaseModel):
+    """A drill by hand: the learner restores the last backup into a check
+    database, records what they did, and another user verifies the record."""
 
-    predict: Question = Field(
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    database: DatabaseName = Field(
+        description="The check database the last backup is restored into. "
+        "Never orders, the database of the orders app."
+    )
+    rto_target_s: StrictInt = Field(
+        ge=1, le=3600, description="The planned RTO of the drill, in seconds."
+    )
+    cites: list[RequirementId] = Field(
+        min_length=1,
+        description="The DORA requirements the record of the drill cites, by "
+        "their id in the registry, such as dora.art12.2.",
+    )
+    scenarios: list[ScenarioId] = Field(
+        default_factory=list,
+        description="The plan scenarios of RTS 2024/1774 the drill tests, such "
+        "as backup_restore.",
+    )
+
+    @field_validator("database")
+    @classmethod
+    def _a_check_database(cls, database: str) -> str:
+        if database == LIVE_DATABASE:
+            raise ValueError(
+                "the drill restores into a check database, never into orders"
+            )
+        return database
+
+
+class DrLesson(Lesson):
+    """A lesson of the DR lab: a run with a prediction first, or a drill by
+    hand, which runs no experiment (`kind: read`)."""
+
+    predict: Question | None = Field(
+        None,
         description="What the learner predicts before the run ends, with the "
-        "right choice and why."
+        "right choice and why. Every run lesson has one.",
     )
     auditor: Sentence | None = Field(
         None,
-        description="What an auditor reads from a run of the lesson. The "
-        "learner sees it once the journal of the run is read.",
+        description="What an auditor reads from a run of the lesson, or from "
+        "the record of a drill. The learner sees it once the journal of the "
+        "run is read, or once the record is verified.",
+    )
+    drill: Drill | None = Field(
+        None, description="The drill by hand of a lesson with no run."
     )
 
     @model_validator(mode="after")
     def _a_lesson_of_the_lab(self) -> Self:
         if self.kind == "read":
-            raise Problem("kind", "the DR lab has lessons that run only")
+            if self.drill is None:
+                raise Problem(
+                    "drill",
+                    "a lesson of this lab with no run is a drill by hand: it "
+                    "needs a drill",
+                )
+            if self.predict is not None:
+                raise Problem(
+                    "predict",
+                    "a drill by hand asks no prediction: its questions come after it",
+                )
+            return self
+        if self.drill is not None:
+            raise Problem("drill", "a run lesson runs Tumult: it has no drill by hand")
+        if self.predict is None:
+            raise Problem(
+                "predict", "a run lesson asks for a prediction before its run"
+            )
         problem = _dr_problem(_experiment(self))
         if problem:
             raise Problem("experiment", f"a run lesson of this lab {problem}")
         return self
+
+    @property
+    def question(self) -> Question:
+        """The prediction of a run lesson; a ValueError for a drill."""
+        if self.predict is None:
+            raise ValueError(
+                f"{self.title} is a drill by hand: nothing runs, so there is "
+                "nothing to predict"
+            )
+        return self.predict
 
 
 def load_lessons(
@@ -378,7 +463,9 @@ class DrLab(RunLifecycle):
         self.backup_path.parent.mkdir(mode=0o700, exist_ok=True)
         self.book = LessonBook(load_lessons(lessons), self.data_dir)
         self.plans = {
-            lesson.id: lesson_plan(lesson) for lesson in self.book.manifest.lessons
+            lesson.id: lesson_plan(lesson)
+            for lesson in self.book.manifest.lessons
+            if lesson.kind == "run"
         }
 
     def _lesson(self, lesson_id: str) -> DrLesson:
@@ -386,7 +473,8 @@ class DrLab(RunLifecycle):
         return lesson
 
     def scenarios(self) -> list[dict[str, Any]]:
-        """Each lesson with its plan and its question, never its answer."""
+        """Each lesson with a run, its plan and its question, never its
+        answer. The drill by hand has its own routes (drlab.drill)."""
         return [
             {
                 "id": lesson.id,
@@ -396,12 +484,13 @@ class DrLab(RunLifecycle):
                 **self.plans[lesson.id],
                 "timeout_s": lesson.timeout_s,
                 "predict": {
-                    "prompt": lesson.predict.prompt,
-                    "choices": lesson.predict.choices,
+                    "prompt": lesson.question.prompt,
+                    "choices": lesson.question.choices,
                 },
                 "dr_url": self.kronika.public_url + DR_PAGE if self.kronika else None,
             }
             for lesson in self.book.manifest.lessons
+            if lesson.id in self.plans
         ]
 
     async def initialize(self) -> None:
@@ -481,11 +570,12 @@ class DrLab(RunLifecycle):
         """
         opened = self.book.open_lesson(scenario_id, await self.list_runs())
         lesson = self._lesson(opened.id)
+        question = lesson.question
         prediction = None
         if choice is not None:
-            if not 0 <= choice < len(lesson.predict.choices):
+            if not 0 <= choice < len(question.choices):
                 raise ValueError(f"The question has no choice {choice}.")
-            prediction = {"choice": choice, "chosen": lesson.predict.choices[choice]}
+            prediction = {"choice": choice, "chosen": question.choices[choice]}
         password = self.password()
         plan = self.plans[lesson.id]
         message = (
@@ -612,10 +702,11 @@ class DrLab(RunLifecycle):
         prediction = record.get("prediction")
         if not prediction or record.get("checks") is None:
             return
+        question = lesson.question
         prediction.update(
-            answer=lesson.predict.answer,
-            right=prediction["chosen"] == lesson.predict.answer,
-            explain=lesson.predict.explain,
+            answer=question.answer,
+            right=prediction["chosen"] == question.answer,
+            explain=question.explain,
         )
 
     async def _repair(self, record: dict, environment: dict[str, str]) -> None:

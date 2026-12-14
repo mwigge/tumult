@@ -51,11 +51,13 @@ MISSES = {"dr-missed-target"}
 
 def right_choices(lessons_file="perf-lab/perflab/lessons.json"):
     """The place of the right answer of each lesson of a predict lab, as its
-    own lessons say: the perf lab unless another file is named."""
+    own lessons say: the perf lab unless another file is named. A lesson
+    with no run, such as the drill by hand of the DR lab, has no prediction."""
     lessons = json.loads((ROOT / lessons_file).read_text())
     return {
         lesson["id"]: lesson["predict"]["choices"].index(lesson["predict"]["answer"])
         for lesson in lessons["lessons"]
+        if "predict" in lesson
     }
 
 

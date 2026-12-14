@@ -223,6 +223,58 @@
         "explain": "A crash gives the primary no time to send its last changes. The standby holds what it copied before the pause, so the orders of the 4 seconds after it are lost: an RPO of about 4 seconds, inside the target of 10. Nobody pauses the copy in real life, but a standby lags behind when the primary is busy, and a crash loses that lag."
       },
       "auditor": "An auditor reads a failover after a crash, with the time the orders app took no orders and the data it lost. DORA Art. 11(6), second subparagraph, asks that a switchover to redundant capacity is tested, and Art. 12(6) asks for RTO and RPO targets that are met. The loss here is inside the RPO target. A loss above it asks for a fix, such as a standby that confirms each change first."
+    },
+    {
+      "id": "manual-drill",
+      "order": 6,
+      "title": "A drill by hand",
+      "kind": "read",
+      "description": "Restore the last backup by hand into a check database, record what you did and the times, and let another user verify the record in Krönika.",
+      "teaches": "Many DR tests are done by people, not by a tool. A drill by hand counts as evidence once it is recorded and another person verifies the record. Nobody verifies their own record.",
+      "requires": ["failover"],
+      "drill": {
+        "database": "orders_check",
+        "rto_target_s": 30,
+        "cites": ["dora.art12.2"],
+        "scenarios": ["backup_restore"]
+      },
+      "reading": [
+        {
+          "title": "Manual evidence",
+          "summary": "All records lists your record: verified by reviewer, with its sign-off and its audit trail.",
+          "kronika": "/manual?tab=records"
+        },
+        {
+          "title": "The DR page of the orders app",
+          "summary": "Your drill is a DR test of the orders app, next to the runs of the lessons before it.",
+          "kronika": "/dr?target=dr-orders&environment=lab"
+        }
+      ],
+      "questions": [
+        {
+          "id": "who-verifies",
+          "prompt": "You entered the record of the drill as learner. Who may verify it?",
+          "choices": [
+            "You, since you did the drill",
+            "Another user with the role approver, such as reviewer",
+            "The lab, since it ran the restore"
+          ],
+          "answer": "Another user with the role approver, such as reviewer",
+          "explain": "Krönika refuses a sign-off by the user who entered or changed the record. Another person checks what you did and signs it off: that is why a drill by hand can count as evidence."
+        },
+        {
+          "id": "what-counts",
+          "prompt": "When does your drill count for DORA Art. 12(2), backup and restore tested?",
+          "choices": [
+            "Once the restore ran",
+            "Once you submitted the record",
+            "Once another person verified the record"
+          ],
+          "answer": "Once another person verified the record",
+          "explain": "The DORA view of Krönika reads verified records only. A submitted record waits for its sign-off and counts for nothing there yet, though the DR page lists it from the time you submit it."
+        }
+      ],
+      "auditor": "An auditor reads a drill by hand as a run: the date, the planned and the actual RTO, the data checked, the steps with their times and the people. The sign-off of another person makes it evidence, and the seal shows that nobody changed it after. As a restore it counts for DORA Art. 12(2): backups are tested with a restore."
     }
   ]
 }

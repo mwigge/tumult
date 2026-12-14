@@ -78,6 +78,7 @@ def test_the_dr_lab_answers_at_dr_with_its_page_its_lessons_and_its_reset(shell)
         "missed-target",
         "switchover",
         "failover",
+        "manual-drill",
     ]
     # Nothing listens on the ports of the pair in the test, so it reads down.
     status = shell.get("/dr/api/status").json()
