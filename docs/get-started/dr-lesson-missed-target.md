@@ -87,5 +87,5 @@ the panel Saved in Krönika with its two links. -->
 
 ## Next
 
-Select **Back to all labs**, or reset the pair with **Reset the lab**:
-see [Reset a lab](reset-a-lab.md).
+Select **Next lesson: A planned switchover**, or read
+[A planned switchover](dr-lesson-switchover.md).

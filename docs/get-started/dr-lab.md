@@ -38,10 +38,11 @@ and the evidence of Demo Firm stay as they are.
 | [Back up and restore](dr-lesson-backup-restore.md) | A backup counts once a restore proves it; the RTO and the RPO of a restore | 1 minute |
 | [RTO and RPO in depth](dr-lesson-rto-rpo.md) | The RTO runs from the first failed read to the first good one, so the time to notice the loss counts | 1 minute |
 | [A missed target](dr-lesson-missed-target.md) | A restore that works can still miss its target; the run is deviated, and an auditor reads the miss | 1 minute |
+| [A planned switchover](dr-lesson-switchover.md) | A fast stop sends the last changes to the standby first, so a planned move of the primary role loses nothing | 1 minute |
+| [A failover after a crash](dr-lesson-failover.md) | A crash loses the changes the standby had not copied yet; the RPO says how much | 1 minute |
 
 Each lesson opens once the lesson before it is done. More lessons come
-next: a switchover, a failover after a crash, a drill by hand, and
-reading it all like an auditor.
+next: a drill by hand, and reading it all like an auditor.
 
 ## Before you start
 
@@ -75,3 +76,9 @@ Krönika, in the environment `lab`, under Tumult Learning Lab: see
 If you stop a run after the database is lost, the lab checks the
 database and restores the last backup, so the next lesson finds the
 orders app taking orders.
+
+The switchover and the failover move the primary role to the standby.
+The lab resets the pair before and after each of them, as **Reset the
+lab** does, so the next lesson finds lab-pg-primary as the primary and a
+standby that streams a copy. If that reset fails, the run says so:
+select **Reset the lab**.
