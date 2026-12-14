@@ -126,6 +126,8 @@ def test_each_call_sends_its_body_in_the_order_of_the_table(target):
     with TestClient(shell(stop, RESET), base_url="http://localhost:8088") as client:
         done = client.post("/chaos/api/reset", json={})
     assert done.json()["reset"] == ["chaos-target", "chaos-target"]
+    # A target that takes two calls is named once.
+    assert done.json()["message"] == "Reset done: chaos-target took the reset."
     assert [path for _, path, _ in target.seen] == ["/stop", "/reset"]
     assert target.bodies == [{"mode": "fast"}, {}]
 

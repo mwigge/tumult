@@ -99,9 +99,9 @@ def soft_reset(reset: SoftReset, environ: Mapping[str, str]) -> dict:
     for call in reset.calls:
         call_target(call, environ)
     services = [call.service for call in reset.calls]
-    message = (
-        f"Reset done: {', '.join(services)} took the reset." if services else reset.help
-    )
+    # A target that takes more than one call is named once.
+    named = ", ".join(dict.fromkeys(services))
+    message = f"Reset done: {named} took the reset." if services else reset.help
     return {"lab": reset.lab, "reset": services, "message": message}
 
 
