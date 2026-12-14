@@ -210,7 +210,8 @@ def test_the_questions_wait_for_the_plan_and_the_right_answers_finish_the_lesson
 ):
     answers = right_answers()
     refused = lab.post(f"/api/lessons/{AUDITOR}/answers", json={"answers": answers})
-    assert (refused.status_code, refused.json()["detail"]) == (409, PLAN_FIRST)
+    assert refused.status_code == 409, refused.json()
+    assert refused.json()["detail"] == PLAN_FIRST
     assert lesson_state(lab) == "new"
     planned(lab)
     answered = lab.post(f"/api/lessons/{AUDITOR}/answers", json={"answers": answers})
