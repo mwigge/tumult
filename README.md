@@ -101,8 +101,9 @@ make down         # stop the test targets, keep their data
 Each lab page has a **Reset the lab** button that sets its target back
 without a restart. See [Reset a lab](docs/get-started/reset-a-lab.md).
 `make lab-check` is the check of the learn labs: it starts the stack from
-nothing, runs the lessons of each lab, resets each lab and checks that the
-lab runs stay apart from Demo Firm.
+nothing, runs the lessons of each lab (the tour, the chaos lab and the
+performance lab), resets each lab and checks that the lab runs stay apart
+from Demo Firm.
 
 `make demo` prints the password of `admin`. It is in `.env` too, as
 `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`. The user `learner` sees the runs of

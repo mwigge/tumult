@@ -81,9 +81,32 @@ labs shell and `make lab-check` read it with `load_table`:
   `base` of the shell, with the control token when `auth` is `control`. No
   reset runs while a lab runs an experiment. A lab with no call names the
   hard reset instead.
-- `make lab-check` runs the `check` lessons of each lab and finds each run
-  in Krönika in the `environment` of the lab. A lesson of the tour (`kind`
-  `tour`) also names its `experiment`.
+- `make lab-check` runs the `check` lessons of each lab in order, waits for
+  each run to end, and finds each run in Krönika in the `environment` of
+  the lab. A lesson of the tour (`kind` `tour`) also names its
+  `experiment`.
+- The `kind` says how the lab starts a run. A `kit` lab, such as the chaos
+  lab, starts it on `api/runs`. A `predict` lab, such as the performance
+  lab, starts it on `api/lessons/<id>/runs` with a prediction, as a
+  learner does. Each of its lessons names its `choice`: the place of the
+  answer to the question of the lesson, from 0.
+
+`make lab-check` runs the five lessons of the performance lab, each with
+the right answer of its question (`predict.answer` in
+`perf-lab/perflab/lessons.json`):
+
+| Lesson | `choice` | The answer |
+|---|---|---|
+| `baseline` | 1 | About 200 |
+| `tail` | 2 | p99 |
+| `soak` | 1 | p95 grows at most 10 % from the first windows to the last |
+| `saturation` | 1 | About 400 checkouts a second, each about 4 times slower |
+| `fault` | 1 | Checkouts take about twice as long, and none fails |
+
+A lesson opens once the one before it is done, so the order counts. When
+one lesson fails, the lab refuses the next ones, and lab-check says so for
+each. A test fails when a `choice` of the table is not the answer of its
+lesson.
 
 A test fails when the table and the compose files disagree: a service of
 the labs file with no lab, a volume that another service also mounts, or a
