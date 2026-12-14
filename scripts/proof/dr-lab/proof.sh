@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# Live proof of the DR lab in the one demo stack (round 3.1.1, D3).
+# Live proof of the DR lab in the one demo stack (round 3.1.1, D3 and D4).
 #
 # It copies the committed tree of this checkout (git archive HEAD) to a new
 # folder, as a clean clone has it: no .env. In that copy:
 #   1. make demo. browser.py, as a learner in Chromium: the home page of the
 #      shell, the DR lab at /dr/ with the pair ready, a prediction, the run
 #      of the lesson Back up and restore, its RTO and RPO, its promises and
-#      checks, the links to Krönika, the Reset part, and the page at 390 px;
-#      the pictures of the how-to go to the evidence folder.
+#      checks, the links to Krönika, the Reset part; then the lessons RTO
+#      and RPO in depth (the timeline of the run) and A missed target (the
+#      miss and what an auditor reads), each opened with Next lesson; and
+#      the page at 390 px. The pictures of the how-tos go to the evidence
+#      folder.
 #   2. check.py lesson: dr-setup ran, the pair and the orders app are healthy
 #      and publish no port; the shell lists the DR lab at /dr/ with Tumult
 #      and the pair ready; the lesson runs through the shell with a
@@ -18,6 +21,14 @@
 #      page of Krönika lists it as a DR test that met its targets, the DORA
 #      view of Tumult Learning Lab cites it and that of Demo Firm does not,
 #      and the orders app takes orders again after the run.
+#   2b. check.py rto-rpo: the lesson RTO and RPO in depth passes, the journal
+#      says completed with an RTO of 5 to 20 s and an RPO of 3 to 10 s, the
+#      RTO is the time between the two reads of its timeline, the wait of
+#      6 s ends inside it, and the DR page lists the run as met.
+#   2c. check.py missed-target: the lesson A missed target passes, the
+#      journal says deviated with the RTO met and the RPO breached (11 to
+#      60 s), the page says the miss in plain words and what an auditor
+#      reads, and the DR page lists the run as breached.
 #   3. check.py reset: a failover by hand (a crash of the primary through
 #      its control program, pg_promote on the standby), then Reset the lab
 #      through the shell: the pair is a primary and a standby again and the
@@ -30,7 +41,7 @@
 #
 #   bash scripts/proof/dr-lab/proof.sh [run-number]
 #
-# The checks take about 5 minutes; the first build of the stack takes much
+# The checks take about 8 minutes; the first build of the stack takes much
 # longer. Needs docker with compose v2, git, make, python3, and the memory
 # of the limits of the stack (README, "What the install starts").
 # LAB_BROWSER_PYTHON is a Python with playwright and a Playwright Chromium,
@@ -194,6 +205,8 @@ status=0
 step demo demo || exit 1
 browser || status=1
 check lesson || status=1
+check rto-rpo || status=1
+check missed-target || status=1
 check reset || status=1
 check stop || status=1
 step lab-reset lab-reset LAB=dr || status=1

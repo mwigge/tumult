@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
 """The checks of scripts/proof/dr-lab/proof.sh against the running compose
 project tumult-demo: the DR lab runs its lesson Back up and restore in the
-labs shell, the run lands in Krönika under Tumult Learning Lab, Reset puts
-the pair back after a failover by hand, a stopped run leaves the orders app
-taking orders, and make lab-reset LAB=dr keeps the runs of Krönika.
+labs shell, the run lands in Krönika under Tumult Learning Lab, the lesson
+RTO and RPO in depth measures the wait in its RTO, the lesson A missed
+target misses its RPO on purpose and is done, Reset puts the pair back
+after a failover by hand, a stopped run leaves the orders app taking
+orders, and make lab-reset LAB=dr keeps the runs of Krönika.
 
 Prints one line per check, `ok   ` or `FAIL `, and exits 1 when a check
 fails. It reads the stack of the copy at --clone, with the .env that make
 demo wrote there. The stages keep the ids of their runs in Krönika in the
 copy, so a later stage can ask for them.
 
-    python3 scripts/proof/dr-lab/check.py lesson|reset|stop|after-reset --clone PATH
+    python3 scripts/proof/dr-lab/check.py STAGE --clone PATH
+
+STAGE is lesson, rto-rpo, missed-target, reset, stop or after-reset.
 """
 
 import argparse
@@ -31,8 +35,16 @@ DEMO_LEI = "529900T8BM49AURSDO55"
 LAB_LEI = "TMLT00LEARNLAB000165"
 FILES = ("demo", "kronika", "labs")
 LESSON = "backup-restore"
-# The right answer of the lesson: the orders written after the backup.
-RIGHT = 1
+# For each lesson: the place of its right answer, the status Tumult gives
+# its run, and the range of its RTO and of its RPO in seconds. Lesson 2
+# waits 6 s before its restore, so its RTO is 5 s or more. Lesson 3 loses
+# 15 s of orders, over its RPO target of 10 s, so Tumult marks it deviated.
+LESSONS = {
+    "backup-restore": (1, "completed", (1, 30), (3, 10)),
+    "rto-rpo": (1, "completed", (5, 20), (3, 10)),
+    "missed-target": (1, "deviated", (5, 20), (11, 60)),
+}
+RIGHT = LESSONS[LESSON][0]
 WANTED = {
     "tumultd": "healthy",
     "lab-setup": "exited 0",
@@ -258,24 +270,30 @@ def wait_for(stack, run_id, timeout_s):
     return record
 
 
-def state_of_lesson(stack):
+def state_of_lesson(stack, lesson=LESSON):
     _, lessons = stack.lab("/api/lessons")
     states = {item["id"]: item["state"] for item in lessons.get("lessons", [])}
-    return states.get(LESSON)
+    return states.get(lesson)
 
 
-def run_lesson(stack, name):
+def within(value, bounds):
+    low, high = bounds
+    return isinstance(value, (int, float)) and low <= value <= high
+
+
+def run_lesson(stack, name, lesson=LESSON):
     """Predict and run the lesson through the shell; its finished record."""
-    state = state_of_lesson(stack)
+    right, native, rto_range, rpo_range = LESSONS[lesson]
+    state = state_of_lesson(stack, lesson)
     stack.line(
         state in {"new", "tried", "done"},
         f"{name}: the lesson is open before its run ({state})",
     )
-    status, run = stack.lab(f"/api/lessons/{LESSON}/runs", {"choice": RIGHT})
+    status, run = stack.lab(f"/api/lessons/{lesson}/runs", {"choice": right})
     if not stack.line(status == 202, f"{name}: the lesson starts ({status}: {run})"):
         return None
     stack.line(
-        (run.get("prediction") or {}).get("choice") == RIGHT,
+        (run.get("prediction") or {}).get("choice") == right,
         f"{name}: the run holds the prediction from its start ({run.get('prediction')})",
     )
     record = wait_for(stack, run["id"], 360)
@@ -286,32 +304,33 @@ def run_lesson(stack, name):
         f"failed {failed}: {record.get('explanation')})",
     )
     stack.line(
-        record.get("native_status") == "completed",
-        f"{name}: the journal says completed ({record.get('native_status')})",
+        record.get("native_status") == native,
+        f"{name}: the journal says {native} ({record.get('native_status')})",
     )
     recovery = record.get("recovery") or {}
     rto, rpo = recovery.get("rto_measured_s"), recovery.get("rpo_measured_s")
     print(f"     {name}: RTO {rto} s, RPO {rpo} s", flush=True)
     stack.line(
-        isinstance(rto, (int, float)) and 1 <= rto <= 30,
-        f"{name}: the RTO is measured and at most 30 s ({rto})",
+        within(rto, rto_range),
+        f"{name}: the RTO is measured, {rto_range[0]} to {rto_range[1]} s ({rto})",
     )
     stack.line(
-        isinstance(rpo, (int, float)) and 3 <= rpo <= 10,
-        f"{name}: the RPO is the orders after the backup, 3 to 10 s ({rpo})",
+        within(rpo, rpo_range),
+        f"{name}: the RPO is the orders after the backup, "
+        f"{rpo_range[0]} to {rpo_range[1]} s ({rpo})",
     )
     prediction = record.get("prediction") or {}
     stack.line(
         prediction.get("right") is True and bool(prediction.get("explain")),
         f"{name}: the prediction is judged right ({prediction.get('right')})",
     )
-    stack.line(state_of_lesson(stack) == "done", f"{name}: the lesson is done")
+    stack.line(state_of_lesson(stack, lesson) == "done", f"{name}: the lesson is done")
     good, pair = pair_ready(stack)
     stack.line(good, f"{name}: after the run the orders app takes orders ({pair})")
     return record
 
 
-def check_saved(stack, name, record):
+def check_saved(stack, name, record, lesson=LESSON):
     """The run says it is saved, and Krönika holds it in the environment lab."""
     kronika = record.get("kronika") or {}
     url = kronika.get("url", "")
@@ -326,14 +345,16 @@ def check_saved(stack, name, record):
     stack.line(
         status == 200
         and experiment.get("target_environment") == "lab"
-        and str(experiment.get("name", "")).startswith(f"lab dr {LESSON} "),
+        and str(experiment.get("name", "")).startswith(f"lab dr {lesson} "),
         f"{name}: Krönika holds the run in the environment lab under a lab title "
         f"({status}, {experiment.get('name')}, {experiment.get('target_environment')})",
     )
     return run_id
 
 
-def check_dr_page(stack, run_id):
+def check_dr_page(stack, run_id, verdict="met"):
+    """The DR page of Krönika lists the run as a DR test that recovered,
+    with this verdict: met, or breached for a run that missed a target."""
     status, view = stack.ask("/api/dr?target=dr-orders&environment=lab")
     test = next(
         (item for item in view.get("tests", []) if item.get("evidence_id") == run_id),
@@ -341,9 +362,9 @@ def check_dr_page(stack, run_id):
     )
     stack.line(
         status == 200
-        and test.get("verdict") == "met"
+        and test.get("verdict") == verdict
         and test.get("recovered") is True,
-        f"the DR page of Krönika lists the run as a DR test that met its targets ({test})",
+        f"the DR page of Krönika lists the run as a DR test, {verdict} ({test})",
     )
 
 
@@ -376,6 +397,74 @@ def lesson(stack):
     stack.keep_run("lesson", run_id)
     check_dr_page(stack, run_id)
     check_evidence(stack, run_id)
+
+
+def reads_of(record):
+    """The seconds of the first failed read and the first good read of the
+    timeline of a run, and its steps by name."""
+    rows = record.get("timeline") or []
+    reads = {row["read"]: row["at_s"] for row in rows if "read" in row}
+    steps = {row["step"]: row for row in rows if "step" in row}
+    return reads, steps
+
+
+def rto_rpo(stack):
+    """Lesson 2: the RTO runs from the first failed read to the first good
+    one, and the wait before the restore is inside it."""
+    stack.open_lab()
+    record = run_lesson(stack, "rto-rpo", "rto-rpo")
+    if record is None:
+        return
+    reads, steps = reads_of(record)
+    rto = (record.get("recovery") or {}).get("rto_measured_s")
+    stack.line(
+        set(reads) == {"down", "up"}
+        and isinstance(rto, (int, float))
+        and abs(reads["up"] - reads["down"] - rto) <= 0.15,
+        f"rto-rpo: the RTO is the time between the two reads of the timeline "
+        f"({reads}, RTO {rto})",
+    )
+    wait = steps.get("notice-the-loss") or {}
+    end = wait.get("at_s", -1) + wait.get("took_s", 0)
+    stack.line(
+        wait.get("took_s", 0) >= 5.9
+        and reads.get("down", end + 1) <= end <= reads.get("up", -1) + 0.1,
+        f"rto-rpo: the wait of 6 s ends inside the RTO ({wait}, {reads})",
+    )
+    stack.line(
+        not record.get("misses") and bool(record.get("auditor")),
+        f"rto-rpo: no target missed, and the page says what an auditor reads "
+        f"({record.get('misses')})",
+    )
+    run_id = check_saved(stack, "rto-rpo", record, "rto-rpo")
+    stack.keep_run("rto-rpo", run_id)
+    check_dr_page(stack, run_id)
+
+
+def missed_target(stack):
+    """Lesson 3: the run misses its RPO on purpose, the page says so in
+    plain words, and the lesson is done."""
+    stack.open_lab()
+    record = run_lesson(stack, "missed-target", "missed-target")
+    if record is None:
+        return
+    states = {row.get("id"): row.get("state") for row in record.get("objectives") or []}
+    stack.line(
+        states == {"rto": "met", "rpo": "breached"},
+        f"missed-target: the RTO is met and the RPO breached ({states})",
+    )
+    misses = record.get("misses") or []
+    stack.line(
+        len(misses) == 1 and misses[0].startswith("RPO: the run lost "),
+        f"missed-target: the page says the target the run missed ({misses})",
+    )
+    stack.line(
+        "Art. 24(5)" in str(record.get("auditor")),
+        f"missed-target: the page says what an auditor reads ({record.get('auditor')})",
+    )
+    run_id = check_saved(stack, "missed-target", record, "missed-target")
+    stack.keep_run("missed-target", run_id)
+    check_dr_page(stack, run_id, "breached")
 
 
 def reset(stack):
@@ -467,7 +556,14 @@ def after_reset(stack):
         )
 
 
-STAGES = {"lesson": lesson, "reset": reset, "stop": stop, "after-reset": after_reset}
+STAGES = {
+    "lesson": lesson,
+    "rto-rpo": rto_rpo,
+    "missed-target": missed_target,
+    "reset": reset,
+    "stop": stop,
+    "after-reset": after_reset,
+}
 
 
 def main():

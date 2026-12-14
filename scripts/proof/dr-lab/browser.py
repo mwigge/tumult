@@ -1,12 +1,19 @@
 """The browser part of scripts/proof/dr-lab/proof.sh: a learner opens the labs
 shell, goes to the DR lab, reads the lesson Back up and restore, predicts,
 runs it, reads its RTO and RPO, its promises and its checks, and finds the
-links to Krönika and the Reset part. Then the page at the width of a phone.
+links to Krönika and the Reset part. Next lesson opens RTO and RPO in
+depth: the learner runs it and reads how Tumult measured the RTO. Next
+lesson opens A missed target: the learner runs it and reads the miss and
+what an auditor reads. Then the page at the width of a phone.
 
-It takes the pictures the how-to names (dr-lab.png, dr-steps.png,
-dr-predict.png, dr-run.png, dr-numbers.png, dr-checks.png, dr-saved.png and
-dr-phone.png) into OUT. Exits 1 on the first failed expectation. LABS_URL
-names another address of the shell.
+It takes the pictures the how-tos name into OUT: dr-lab.png, dr-steps.png,
+dr-predict.png, dr-run.png, dr-numbers.png, dr-checks.png and dr-saved.png
+for the first lesson; dr-rto-rpo.png, dr-rto-rpo-steps.png,
+dr-rto-rpo-predict.png, dr-rto-rpo-run.png, dr-rto-rpo-timeline.png and
+dr-rto-rpo-checks.png for the second; dr-missed.png, dr-missed-predict.png,
+dr-missed-run.png, dr-missed-result.png, dr-missed-auditor.png and
+dr-missed-saved.png for the third; and dr-phone.png. Exits 1 on the first
+failed expectation. LABS_URL names another address of the shell.
 
     python3 scripts/proof/dr-lab/browser.py OUT
 """
@@ -15,10 +22,86 @@ import os
 import sys
 from pathlib import Path
 
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import Page, expect, sync_playwright
 
 SHELL = os.environ.get("LABS_URL", "http://127.0.0.1:8088/")
 ANSWER = "The orders written after the backup"
+RTO_ANSWER = "From the first order that fails to the first order that works again"
+MISS_ANSWER = "Deviated: the RPO target is breached"
+# A run of a lesson may take a few minutes.
+RUN_TIMEOUT_MS = 300000
+
+
+def run_next_lesson(
+    page: Page, title: str, answer: str, shot: Path, steps: bool = True
+) -> None:
+    """Open the next lesson with its button, predict `answer` and run it
+    until the lesson is done. The pictures are `shot` with the part of the
+    page after it, such as dr-missed-run.png; `steps` takes one of the
+    steps of the lesson too."""
+
+    def picture(part: str, where) -> None:
+        where.screenshot(path=str(shot.with_name(f"{shot.name}{part}.png")))
+
+    expect(page.locator("#next-step")).to_have_text(f"Next lesson: {title}")
+    page.locator("#next-step").click()
+    expect(page.locator("#lesson-title")).to_have_text(title)
+    expect(page.locator("#lesson-rto")).to_have_text("RTO target 20 s")
+    expect(page.locator("#lesson-rpo")).to_have_text("RPO target 10 s")
+    expect(page.locator("#lesson-steps li")).to_have_count(7)
+    expect(page.locator("#lesson-steps")).to_contain_text("Notice the loss")
+    picture("", page)
+    if steps:
+        picture("-steps", page.locator("#lesson-detail"))
+    page.get_by_label(answer, exact=True).check()
+    expect(page.locator("#run-start")).to_be_enabled()
+    picture("-predict", page.locator("#prediction"))
+    page.get_by_role("button", name="Run the lesson").click()
+    expect(page.locator("#run-status")).to_have_text("running")
+    picture("-run", page.locator("#run-panel"))
+    expect(page.locator("#run-status")).to_have_text(
+        "completed", timeout=RUN_TIMEOUT_MS
+    )
+    expect(page.locator("#verdict-title")).to_have_text("Lesson done")
+    expect(page.locator("#prediction-result")).to_contain_text("Right")
+    # The two reads of the RTO clock, and the wait before the restore.
+    expect(page.locator("#run-timeline li.fail")).to_have_count(1)
+    expect(page.locator("#run-timeline li.pass")).to_have_count(1)
+    expect(page.locator("#run-timeline")).to_contain_text("Notice the loss")
+    expect(page.locator("#auditor-panel")).to_be_visible()
+
+
+def rto_rpo(page: Page, out: Path) -> None:
+    """The lesson RTO and RPO in depth: the timeline of the run."""
+    run_next_lesson(page, "RTO and RPO in depth", RTO_ANSWER, out / "dr-rto-rpo")
+    expect(page.locator("#run-description")).to_contain_text("Tumult status: completed")
+    expect(page.locator("#misses-panel")).to_be_hidden()
+    expect(page.locator("#run-objectives li.pass")).to_have_count(2)
+    page.locator("#timeline-panel").screenshot(
+        path=str(out / "dr-rto-rpo-timeline.png")
+    )
+    expect(page.locator("#run-checks li.pass")).to_have_count(6)
+    page.locator("#run-panel").screenshot(path=str(out / "dr-rto-rpo-checks.png"))
+
+
+def missed_target(page: Page, out: Path) -> None:
+    """The lesson A missed target: the miss, in plain words, and what an
+    auditor reads."""
+    run_next_lesson(
+        page, "A missed target", MISS_ANSWER, out / "dr-missed", steps=False
+    )
+    expect(page.locator("#run-description")).to_contain_text("Tumult status: deviated")
+    expect(page.locator("#run-objectives li.pass")).to_have_count(1)
+    expect(page.locator("#run-objectives li.fail")).to_have_count(1)
+    expect(page.locator("#run-misses li")).to_have_count(1)
+    expect(page.locator("#run-misses")).to_contain_text("RPO: the run lost")
+    page.locator("#run-panel").screenshot(path=str(out / "dr-missed-result.png"))
+    expect(page.locator("#auditor-reading")).to_contain_text("Art. 24(5)")
+    expect(page.locator("#run-checks li.pass")).to_have_count(5)
+    page.locator("#auditor-panel").screenshot(path=str(out / "dr-missed-auditor.png"))
+    expect(page.locator("#kronika-title")).to_have_text("Saved in Krönika")
+    expect(page.locator("#dr-link")).to_be_visible()
+    page.locator("#kronika-panel").screenshot(path=str(out / "dr-missed-saved.png"))
 
 
 def main() -> None:
@@ -45,7 +128,7 @@ def main() -> None:
             )
             expect(page.locator("#reset-panel")).to_be_visible()
             expect(page.locator("#lab-reset")).to_be_visible()
-            expect(page.locator(".lesson-card")).to_have_count(1)
+            expect(page.locator(".lesson-card")).to_have_count(3)
             expect(page.locator("#lesson-title")).to_have_text("Back up and restore")
             expect(page.locator("#run-start")).to_be_disabled()
             page.screenshot(path=str(out / "dr-lab.png"))
@@ -77,12 +160,16 @@ def main() -> None:
             expect(page.locator("#kronika-link")).to_be_visible()
             expect(page.locator("#dr-link")).to_be_visible()
             page.locator("#kronika-panel").screenshot(path=str(out / "dr-saved.png"))
-            # The one next step after the last lesson.
+
+            # Each lesson opens the next, and the one next step after the
+            # last lesson is all labs.
+            rto_rpo(page, out)
+            missed_target(page, out)
             expect(page.locator("#next-step")).to_have_text("Back to all labs")
 
             phone = browser.new_page(viewport={"width": 390, "height": 844})
             phone.goto(SHELL + "dr/")
-            expect(phone.locator(".lesson-card")).to_have_count(1)
+            expect(phone.locator(".lesson-card")).to_have_count(3)
             width = phone.evaluate("document.documentElement.scrollWidth")
             if width > 390:
                 raise AssertionError(f"the page is {width} px wide on a phone")
