@@ -8,7 +8,7 @@ summary: "Lose 6 of 8 workers while 4 users buy, and see the spare capacity run 
 
 # Load the shop during a fault
 
-The last lesson of [the performance lab](performance-lab.md). Four users
+The fifth lesson of [the performance lab](performance-lab.md). Four users
 buy for 30 seconds on build 1.0.0. After 6 seconds the shop loses 6 of its
 8 workers for 20 seconds, then gets them back. You see what spare capacity
 does for a fault, and when it runs out.
@@ -66,6 +66,5 @@ robustness: a load and a fault in one run.
 
 ## Next
 
-This was the last lesson: **Back to all labs** takes you to the labs
-shell. Open your runs in Krönika as `learner`, the user that sees the
-labs only: [See your lab runs in Krönika](see-lab-runs-in-kronika.md).
+Select **Next lesson: Catch a regression between builds**, or read
+[Catch a regression between builds](perf-lesson-regression.md).
