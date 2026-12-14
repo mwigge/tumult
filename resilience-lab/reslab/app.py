@@ -28,7 +28,8 @@ and Krönika as labkit.kronika reads it. Besides the run and lesson routes of
 the kit, the lab answers `GET api/targets` (the shop, the pair, the orders
 app and the payment provider now) and `POST api/lessons/<id>/runs`
 (`{"choice": 1}`: start the run of a lesson with the prediction of the
-learner, in one call).
+learner, in one call). A lesson that runs nothing answers 400 there; its
+answers go to the lesson routes of the kit.
 """
 
 import os
@@ -119,7 +120,7 @@ def create_app(*, slot: RunSlot | None = None, web_dir: Path | None = None) -> F
     @app.post("/api/lessons/{lesson_id}/runs", status_code=202)
     async def start_lesson(lesson_id: str, body: StartRequest):
         engine = app.state.engine
-        if lesson_id not in engine.plans:
+        if lesson_id not in {lesson.id for lesson in engine.book.manifest.lessons}:
             raise HTTPException(404, "Lesson not found.")
         try:
             return await engine.start(lesson_id, choice=body.choice)

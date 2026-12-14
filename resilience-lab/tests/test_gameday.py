@@ -57,8 +57,13 @@ def runs(lesson):
     return [read(path) for path in gameday_files(lesson.experiment_file)]
 
 
-def test_the_gameday_comes_last_after_the_slow_third_party(manifest, lesson):
-    assert [item.id for item in manifest.lessons][-1] == LESSON
+def test_the_gameday_is_the_last_lesson_that_runs_after_the_slow_third_party(
+    manifest, lesson
+):
+    run = [item.id for item in manifest.lessons if item.kind == "run"]
+    assert run[-1] == LESSON
+    # Read the evidence comes after it, and runs nothing.
+    assert manifest.lessons[-1].requires == [LESSON]
     assert (lesson.order, lesson.requires) == (4, ["timeout-and-fallback"])
     assert lesson.title == "The GameDay"
     assert lesson.timeout_s == 360

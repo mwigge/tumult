@@ -314,6 +314,116 @@
         }
       ],
       "auditor": "An auditor reads a GameDay as a test programme: the run sheet as its plan, each run with its verdicts, and one score for the day. Each run counts for the rows it names: the slow third party for the scenario third_party_failure of RTS 2024/1774 Art. 26(2), the failover for DORA Art. 11(6), second subparagraph, and Art. 12(6). The score is no compliance verdict."
+    },
+    {
+      "id": "read-the-evidence",
+      "order": 5,
+      "kind": "read",
+      "title": "Read the evidence",
+      "description": "Nothing runs. Read in Krönika what the lessons before left there: the failovers on the DR page of the shop, the run of a slow third party, the GameDay with its score, and the DORA rows of Tumult Learning Lab. Then answer seven questions.",
+      "teaches": "Evidence is the output of a test. The same runs feed the DR page, the GameDays page and the DORA view: an auditor reads each test there, against its targets, with what it cost and the rows it counts for.",
+      "requires": ["the-gameday"],
+      "reading": [
+        {
+          "title": "the DR page of the shop",
+          "summary": "Each failover of the shop with its verdict, and the RTO and the RPO it measured next to the targets. Select the run of Payday failover: its page shows what the outage cost the SLO.",
+          "kronika": "/dr?target=shop&environment=lab"
+        },
+        {
+          "title": "the runs of a slow third party",
+          "summary": "The Experiments page, for the shop. Open the run on build 1.0.0: its objectives show the p95 of the checkout against the promise of 50 ms, and the failed checkouts.",
+          "kronika": "/experiments?range=7d&target=shop&q=slow%20third%20party"
+        },
+        {
+          "title": "the GameDays page",
+          "summary": "Open the GameDay lab resilience the GameDay. Its scoreboard shows your campaign: the score with its medal and its parts, the source, the environment and the two runs.",
+          "kronika": "/gamedays"
+        },
+        {
+          "title": "the DORA view of Tumult Learning Lab",
+          "summary": "In the table, open the evidence of Art. 11(6), second subparagraph, and of RTS 2024/1774 Art. 9. Then read the panel Plan scenarios per function, in the column Checkout.",
+          "kronika": "/scores?view=dora&lei=TMLT00LEARNLAB000165"
+        }
+      ],
+      "questions": [
+        {
+          "id": "failover-targets",
+          "prompt": "On the DR page of the shop, how did the run of Payday failover do against its RTO target of 30 s and its RPO target of 5 s?",
+          "choices": [
+            "It met both: the checkouts worked again well within 30 s, and it lost less than 5 s of orders",
+            "It missed the RTO: the checkouts failed for more than 30 s",
+            "It missed the RPO: it lost more than 5 s of orders"
+          ],
+          "answer": "It met both: the checkouts worked again well within 30 s, and it lost less than 5 s of orders",
+          "explain": "The DR page gives each DR test its verdict, and the RTO and the RPO it measured next to the targets. The team took 10 s to decide and the promote took a second or two, so the RTO is about 11 s. The standby kept up, so the RPO is under a second. The page lists the failovers only: a DR test is a run of kind dr."
+        },
+        {
+          "id": "slo-cost",
+          "prompt": "Open the run of Payday failover from the DR page. What does its SLO budget say about the outage?",
+          "choices": [
+            "Nothing: a failover that meets its RTO costs no budget",
+            "It burned under 1 % of the error budget of the checkout, and would not meet the duration and downtime criterion of RTS 2024/1772",
+            "It burned the whole error budget of the checkout"
+          ],
+          "answer": "It burned under 1 % of the error budget of the checkout, and would not meet the duration and downtime criterion of RTS 2024/1772",
+          "explain": "Every checkout that failed counts against the error budget of 216 minutes, so a met RTO still costs something: an outage of about 11 s is under 0.1 % of it. The RTS 2024/1772 reading adds the time to see the alert and the time to act, about 20 minutes in all, which is under the 2 hours of the criterion."
+        },
+        {
+          "id": "slow-p95",
+          "prompt": "Open the run of A slow third party on build 1.0.0. Which of its promises broke?",
+          "choices": [
+            "None: the run kept every promise",
+            "More than 1 % of the checkouts failed",
+            "The p95 of the checkout went over 50 ms, while no checkout failed"
+          ],
+          "answer": "The p95 of the checkout went over 50 ms, while no checkout failed",
+          "explain": "Its objectives show p95-at-most-50ms breached, at over 100 ms, and no-errors met, so the run is marked deviated. Build 1.0.0 waits for each payment, so the users waited while every checkout worked. The run on build 1.5.0 kept both promises with the same slow provider."
+        },
+        {
+          "id": "gameday-score",
+          "prompt": "On the GameDays page, open the GameDay of the lab. What does its scoreboard show for your campaign?",
+          "choices": [
+            "A score of 0.90 or more and gold, from the CLI, in the environment lab, with its two runs",
+            "A score under 0.50, and no medal",
+            "No score: Krönika keeps no score of a GameDay of the command line"
+          ],
+          "answer": "A score of 0.90 or more and gold, from the CLI, in the environment lab, with its two runs",
+          "explain": "tumult gameday run sent each run, then the GameDay, to Krönika. Krönika scores the campaign from its runs as the command line does: both runs passed, the failover came back in time, and about 9 in 10 checkouts of the shared load worked. Its steps score for the team learners, never for a team of Demo Firm."
+        },
+        {
+          "id": "switchover",
+          "prompt": "In the DORA view, open the evidence of Art. 11(6), second subparagraph: a switchover tested. Which of your runs does it list, and for which function?",
+          "choices": [
+            "None: a failover under load is no test of a switchover",
+            "Payday failover and the failover run of the GameDay, for Checkout, lab-0001",
+            "Every run of this lab, for Lab orders, lab-0002"
+          ],
+          "answer": "Payday failover and the failover run of the GameDay, for Checkout, lab-0001",
+          "explain": "A run counts for the switchover row when it promoted the standby with the promote step of the Postgres plugin, as both failovers did. Their target is the shop, and the register of Tumult Learning Lab binds the shop to Checkout. The runs of a slow third party promote nothing, so they are not in this row."
+        },
+        {
+          "id": "capacity",
+          "prompt": "Open the evidence of RTS 2024/1774 Art. 9: capacity and performance tested under load. Which of your runs does it list for Checkout?",
+          "choices": [
+            "Every run with a load, Payday failover too",
+            "None: only the runs of the performance lab count",
+            "The two runs of a slow third party: build 1.0.0 failed and counts for 50 %, build 1.5.0 passed and counts for 100 %"
+          ],
+          "answer": "The two runs of a slow third party: build 1.0.0 failed and counts for 50 %, build 1.5.0 passed and counts for 100 %",
+          "explain": "The row counts a run whose load ran its whole plan and judged a promise on latency, throughput or capacity. Both runs of a slow third party judged the p95. Payday failover had a load too, but judged its RTO, its RPO and availability, not latency. The runs of the GameDay had no load of their own."
+        },
+        {
+          "id": "scenarios",
+          "prompt": "In the panel Plan scenarios per function, which scenarios of RTS 2024/1774 have a passing test for Checkout?",
+          "choices": [
+            "Only switchover: the failovers",
+            "The three your runs name: switchover, third_party_failure and ict_asset_failure",
+            "None: a run of a lab tests no plan scenario"
+          ],
+          "answer": "The three your runs name: switchover, third_party_failure and ict_asset_failure",
+          "explain": "A run counts for each plan scenario it names. The failovers name switchover and ict_asset_failure, and the runs of a slow third party name third_party_failure. The run on build 1.0.0 failed, but the run on build 1.5.0 passed, so that scenario has a passing test too. No run named the other scenarios, so they were never tested."
+        }
+      ]
     }
   ]
 }

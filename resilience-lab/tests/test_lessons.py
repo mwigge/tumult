@@ -59,6 +59,7 @@ def test_the_resilience_lab_starts_with_the_payday_failover(manifest, lesson):
         ("slow-third-party", 2, ["payday-failover"]),
         ("timeout-and-fallback", 3, ["slow-third-party"]),
         ("the-gameday", 4, ["timeout-and-fallback"]),
+        ("read-the-evidence", 5, ["the-gameday"]),
     ]
     assert lesson.title == "Payday failover"
     assert [phase.id for phase in lesson.phases] == ["prepare", "run", "judge"]
@@ -552,14 +553,107 @@ def test_with_the_breaker_the_p95_stays_near_the_baseline():
     assert facts["step.how-the-shop-paid"] == "fallback"
 
 
-def test_a_lesson_with_no_run_is_not_a_lesson_of_this_lab(tmp_path):
-    def read_lesson(lesson: dict, folder: Path) -> None:
-        for name in ("experiment", "phases", "checks", "before", "after", "timeout_s"):
-            lesson.pop(name)
-        lesson.update(
-            kind="read",
-            questions=[copy.deepcopy(lesson["predict"])],
-        )
+EVIDENCE = "read-the-evidence"
+# The lesson Read the evidence is the fifth: its place in the manifest.
+EVIDENCE_PLACE = 4
 
-    refused = broken(tmp_path, read_lesson)
-    assert "the resilience lab has lessons that run only" in str(refused)
+
+def test_the_last_lesson_reads_the_evidence_of_the_lessons_before_in_kronika(
+    manifest,
+):
+    lesson = manifest.lesson(EVIDENCE)
+    assert (lesson.kind, lesson.title) == ("read", "Read the evidence")
+    assert (lesson.predict, lesson.slo, lesson.forecast) == (None, None, None)
+    assert [item.kronika for item in lesson.reading] == [
+        "/dr?target=shop&environment=lab",
+        "/experiments?range=7d&target=shop&q=slow%20third%20party",
+        "/gamedays",
+        "/scores?view=dora&lei=TMLT00LEARNLAB000165",
+    ]
+    # tumult-api/tests/api/resilience_lab_evidence.rs checks each answer
+    # against what Krönika shows the user learner after lessons 1 to 4.
+    assert [question.id for question in lesson.questions] == [
+        "failover-targets",
+        "slo-cost",
+        "slow-p95",
+        "gameday-score",
+        "switchover",
+        "capacity",
+        "scenarios",
+    ]
+    # The right answer is not in one place, so no pattern gives it away.
+    places = {q.choices.index(q.answer) for q in lesson.questions}
+    assert places == {0, 1, 2}
+
+
+def test_the_evidence_is_read_under_tumult_learning_lab_never_demo_firm(manifest):
+    org = yaml.safe_load((REPO / "demo/kronika/org.yaml").read_text())
+    entities = {item["lei"]: item["name"] for item in org["legal_entities"]}
+    [dora] = [item.kronika for item in manifest.lesson(EVIDENCE).reading][3:]
+    lei = dora.rsplit("lei=", 1)[1]
+    assert entities[lei] == "Tumult Learning Lab"
+    for item in manifest.lesson(EVIDENCE).reading:
+        assert "environment=demo" not in item.kronika
+        assert "Demo Firm" not in item.summary
+
+
+def test_the_experiments_link_finds_both_runs_of_a_slow_third_party(manifest):
+    link = manifest.lesson(EVIDENCE).reading[1].kronika
+    query = dict(part.split("=", 1) for part in link.split("?", 1)[1].split("&"))
+    words = query["q"].replace("%20", " ")
+    # The Experiments page takes the ranges 24h, 7d and 14d: a lab session
+    # of the week before is still there.
+    assert query["range"] in {"24h", "7d", "14d"}
+    for name in ("slow-third-party", "timeout-and-fallback"):
+        lesson = manifest.lesson(name)
+        title = journal_reader.read_toon(lesson.experiment_file.read_text())["title"]
+        assert words in title
+        assert lesson.shop_build["build"] in title
+    payday = manifest.lesson("payday-failover").experiment_file.read_text()
+    assert words not in journal_reader.read_toon(payday)["title"]
+
+
+@pytest.mark.parametrize(
+    "field,words,change",
+    [
+        (
+            "predict",
+            "a read lesson asks its questions, so it has no predict",
+            lambda lesson, folder: lesson.update(
+                predict=copy.deepcopy(lesson["questions"][0])
+            ),
+        ),
+        (
+            "slo",
+            "a read lesson runs nothing, so it reads no SLO",
+            lambda lesson, folder: lesson.update(slo="slos/checkout.slo.yaml"),
+        ),
+        (
+            "auditor",
+            "a read lesson shows no auditor reading: its questions say it",
+            lambda lesson, folder: lesson.update(auditor="An auditor reads it."),
+        ),
+    ],
+    ids=["predict", "slo", "auditor"],
+)
+def test_a_read_lesson_of_this_lab_asks_its_questions_and_nothing_more(
+    tmp_path, field, words, change
+):
+    refused = broken(tmp_path, change, index=EVIDENCE_PLACE)
+    assert f"lessons[{EVIDENCE_PLACE}].{field}" in refused.fields
+    assert words in str(refused)
+
+
+def test_a_read_lesson_with_a_forecast_is_refused(tmp_path):
+    def forecast(lesson: dict, folder: Path) -> None:
+        lesson["forecast"] = [{"expected_outcome": "recovered", "rationale": "A."}]
+
+    refused = broken(tmp_path, forecast, index=EVIDENCE_PLACE)
+    assert f"lessons[{EVIDENCE_PLACE}].forecast" in refused.fields
+    assert "only a GameDay lesson has a forecast" in str(refused)
+
+
+def test_a_run_lesson_with_no_prediction_is_refused(tmp_path):
+    refused = broken(tmp_path, lambda lesson, folder: lesson.pop("predict"))
+    assert "lessons[0].predict" in refused.fields
+    assert "a run lesson of this lab asks for a prediction first" in str(refused)

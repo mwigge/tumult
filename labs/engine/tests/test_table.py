@@ -105,6 +105,12 @@ def test_reset_on_the_resilience_page_puts_the_shop_alone_ends_the_fault_and_res
 
 def test_lab_check_runs_the_resilience_lessons_with_the_right_prediction(labs):
     lessons = json.loads((RESILIENCE / "lessons.json").read_text())["lessons"]
+    # lab-check runs each lesson and finds its run in Krönika. The last
+    # lesson runs nothing, so lab-check has no run of it to find: the proof
+    # of the resilience lab answers it and checks its answers in Krönika.
+    read = [lesson["id"] for lesson in lessons if lesson.get("kind") == "read"]
+    assert read == ["read-the-evidence"]
+    lessons = [lesson for lesson in lessons if lesson.get("kind") != "read"]
     right = [
         (lesson["id"], lesson["predict"]["choices"].index(lesson["predict"]["answer"]))
         for lesson in sorted(lessons, key=lambda lesson: lesson["order"])

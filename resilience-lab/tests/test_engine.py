@@ -19,6 +19,7 @@ LESSON = "payday-failover"
 SLOW_LESSON = "slow-third-party"
 FALLBACK_LESSON = "timeout-and-fallback"
 GAMEDAY_LESSON = "the-gameday"
+EVIDENCE_LESSON = "read-the-evidence"
 SLO_FILE = (Path(LESSONS).parent / "slos" / "checkout.slo.yaml").resolve()
 # The calls that reset the pair, in order: the standby stops first, so two
 # servers never take writes at once.
@@ -356,6 +357,20 @@ def test_the_lab_lists_its_lesson_with_its_plan_and_never_its_answer(lab):
     assert set(scenario["predict"]) == {"prompt", "choices"}
     assert scenario["dr_url"] is None
     assert "answer" not in json.dumps(scenario["predict"])
+    # The last lesson runs nothing, so it has no plan.
+    assert EVIDENCE_LESSON not in lab.plans
+
+
+def test_a_lesson_that_reads_starts_no_run(lab, fake_tumult):
+    asyncio.run(lab.initialize())
+    with pytest.raises(ValueError) as refused:
+        asyncio.run(lab.start(EVIDENCE_LESSON, choice=0))
+    assert str(refused.value) == (
+        'The lesson "Read the evidence" runs nothing: read the pages of Krönika '
+        "it names, then answer its questions."
+    )
+    assert not (fake_tumult.parent / "args").exists()
+    assert lab.slot.holder is None
 
 
 def test_the_targets_say_why_a_lesson_cannot_run(lab, shop, pair, orders_app, payment):

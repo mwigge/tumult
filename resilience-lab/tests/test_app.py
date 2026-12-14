@@ -62,6 +62,7 @@ def test_the_lab_lists_its_lesson_and_its_plan(client, tmp_path):
         ("slow-third-party", "locked"),
         ("timeout-and-fallback", "locked"),
         ("the-gameday", "locked"),
+        ("read-the-evidence", "locked"),
     ]
     payday, slow, fallback, day = client.get("/api/scenarios").json()
     assert payday["slo"]["id"] == "lab-checkout-availability"
@@ -110,6 +111,31 @@ def test_a_lesson_or_a_choice_the_lab_does_not_have_is_refused(client):
     )
     missing = client.post("/api/lessons/payday-failover/runs", json={})
     assert missing.status_code == 422
+
+
+def test_the_last_lesson_reads_in_kronika_and_starts_no_run(client):
+    lessons = client.get("/api/lessons").json()["lessons"]
+    read = next(item for item in lessons if item["id"] == "read-the-evidence")
+    assert (read["kind"], read["locked"]) == (
+        "read",
+        'Finish the lesson "The GameDay" first.',
+    )
+    # With no Krönika in the settings the pages have no link, only a path.
+    assert [(item["page"], item["url"]) for item in read["reading"]][0] == (
+        "/dr?target=shop&environment=lab",
+        None,
+    )
+    assert all(set(item) == {"id", "prompt", "choices"} for item in read["questions"])
+    started = client.post("/api/lessons/read-the-evidence/runs", json={"choice": 0})
+    assert started.status_code == 400
+    assert "runs nothing" in started.json()["detail"]
+    answered = client.post(
+        "/api/lessons/read-the-evidence/answers", json={"answers": {"slo-cost": 0}}
+    )
+    assert (answered.status_code, answered.json()["detail"]) == (
+        409,
+        'Finish the lesson "The GameDay" first.',
+    )
 
 
 def test_a_second_run_while_one_runs_is_refused(client, fake_tumult):

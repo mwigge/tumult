@@ -37,6 +37,12 @@ GameDay: the score of the day, its load impact and each run
 GameDay read the same for every run with the same forecast, so Krönika
 keeps one GameDay for each forecast, with the history of its campaigns.
 
+The last lesson, Read the evidence, is a read lesson of the kit: it runs
+nothing. It sends the learner to the pages of Krönika that the lessons
+before fill, the DR page of the shop, the runs of a slow third party, the
+GameDays page and the DORA view of Tumult Learning Lab, and asks questions
+in place of a prediction. It has no plan, and the lab starts no run of it.
+
 The experiments name Python, the step programs of this lab, of the DR lab
 and of the performance lab, the checkout of the shop, the shop, the orders
 app, the payment provider and the ledger of the markers as `${python}`,
@@ -310,12 +316,14 @@ def _named_slos(experiment: dict[str, Any]) -> set[str]:
 
 
 class ResilienceLesson(Lesson):
-    """A lesson of the resilience lab: it runs under load, a failover with the
-    SLO it reads the outage against, and asks for a prediction first."""
+    """A lesson of the resilience lab. A run lesson runs under load, a
+    failover with the SLO it reads the outage against, and asks for a
+    prediction first; a read lesson asks its questions, and runs nothing."""
 
-    predict: Question = Field(
+    predict: Question | None = Field(
+        None,
         description="What the learner predicts before the run ends, with the "
-        "right choice and why."
+        "right choice and why. Each run lesson has one.",
     )
     auditor: Sentence | None = Field(
         None,
@@ -374,7 +382,11 @@ class ResilienceLesson(Lesson):
     @model_validator(mode="after")
     def _a_lesson_of_the_lab(self) -> Self:
         if self.kind == "read":
-            raise Problem("kind", "the resilience lab has lessons that run only")
+            return self._a_read_lesson()
+        if self.predict is None:
+            raise Problem(
+                "predict", "a run lesson of this lab asks for a prediction first"
+            )
         if self.runs:
             return self._a_gameday_of_the_lab()
         if self.forecast is not None:
@@ -408,6 +420,27 @@ class ResilienceLesson(Lesson):
             )
         return self
 
+    def _a_read_lesson(self) -> Self:
+        """A read lesson: its questions, and nothing of a run."""
+        if self.predict is not None:
+            raise Problem(
+                "predict", "a read lesson asks its questions, so it has no predict"
+            )
+        if self.slo is not None:
+            raise Problem("slo", "a read lesson runs nothing, so it reads no SLO")
+        if self.forecast is not None:
+            raise Problem(
+                "forecast",
+                "only a GameDay lesson has a forecast: it is the estimate block "
+                "of the failover run of its GameDay",
+            )
+        if self.auditor is not None:
+            raise Problem(
+                "auditor",
+                "a read lesson shows no auditor reading: its questions say it",
+            )
+        return self
+
     def _a_gameday_of_the_lab(self) -> Self:
         """A GameDay lesson: the shared load on the checkout, runs this lab
         runs, the shop set for the first run, one failover for the forecast,
@@ -432,7 +465,9 @@ class ResilienceLesson(Lesson):
                 "experiment",
                 "a GameDay of this lab has one failover: the run its forecast is for",
             )
-        if self.forecast is None or len(self.forecast) != len(self.predict.choices):
+        if self.forecast is None or len(self.forecast) != len(
+            prediction_of(self).choices
+        ):
             raise Problem(
                 "forecast",
                 "a GameDay lesson has one forecast for each choice of its question: "
@@ -444,6 +479,17 @@ class ResilienceLesson(Lesson):
                 "a GameDay lesson reads no SLO: its runs have no load of their own",
             )
         return self
+
+
+def prediction_of(lesson: ResilienceLesson) -> Question:
+    """The question a run lesson asks before its run; a ValueError for a
+    lesson that runs nothing."""
+    if lesson.predict is None:
+        raise ValueError(
+            f'The lesson "{lesson.title}" runs nothing: read the pages of Krönika '
+            "it names, then answer its questions."
+        )
+    return lesson.predict
 
 
 def load_lessons(
@@ -661,8 +707,11 @@ class ResilienceLab(RunLifecycle):
             targets={name: Target(url, control_token) for name, url in urls.items()},
         )
         self.book = LessonBook(load_lessons(lessons), self.data_dir)
+        # The lessons that run; a read lesson has no plan.
         self.plans = {
-            lesson.id: lesson_plan(lesson) for lesson in self.book.manifest.lessons
+            lesson.id: lesson_plan(lesson)
+            for lesson in self.book.manifest.lessons
+            if lesson.kind == "run"
         }
 
     def _lesson(self, lesson_id: str) -> ResilienceLesson:
@@ -670,7 +719,8 @@ class ResilienceLab(RunLifecycle):
         return lesson
 
     def scenarios(self) -> list[dict[str, Any]]:
-        """Each lesson with its plan and its question, never its answer."""
+        """Each lesson that runs, with its plan and its question, never its
+        answer."""
         return [
             {
                 "id": lesson.id,
@@ -680,13 +730,14 @@ class ResilienceLab(RunLifecycle):
                 **self.plans[lesson.id],
                 "timeout_s": lesson.timeout_s,
                 "predict": {
-                    "prompt": lesson.predict.prompt,
-                    "choices": lesson.predict.choices,
+                    "prompt": prediction_of(lesson).prompt,
+                    "choices": prediction_of(lesson).choices,
                 },
                 "dr_url": self._dr_url(lesson.id),
                 "gamedays_url": self._gamedays_url(lesson.id),
             }
             for lesson in self.book.manifest.lessons
+            if lesson.id in self.plans
         ]
 
     def _gameday(self, lesson_id: str) -> bool:
@@ -824,17 +875,19 @@ class ResilienceLab(RunLifecycle):
         """Start the run of a lesson, with the prediction of the learner.
 
         `choice` is the place of the predicted answer in the choices of the
-        question, from 0. Raises ValueError for a choice the question does
-        not have, LessonLocked for a lesson that waits on another, and
-        RuntimeError when the lab has no password of the pair.
+        question, from 0. Raises ValueError for a lesson that runs nothing
+        and for a choice the question does not have, LessonLocked for a
+        lesson that waits on another, and RuntimeError when the lab has no
+        password of the pair.
         """
+        question = prediction_of(self._lesson(scenario_id))
         opened = self.book.open_lesson(scenario_id, await self.list_runs())
         lesson = self._lesson(opened.id)
         prediction = None
         if choice is not None:
-            if not 0 <= choice < len(lesson.predict.choices):
+            if not 0 <= choice < len(question.choices):
                 raise ValueError(f"The question has no choice {choice}.")
-            prediction = {"choice": choice, "chosen": lesson.predict.choices[choice]}
+            prediction = {"choice": choice, "chosen": question.choices[choice]}
         password = self.password()
         plan = self.plans[lesson.id]
         message = (
@@ -1105,10 +1158,11 @@ class ResilienceLab(RunLifecycle):
         prediction = record.get("prediction")
         if not prediction or record.get("checks") is None:
             return
+        question = prediction_of(lesson)
         prediction.update(
-            answer=lesson.predict.answer,
-            right=prediction["chosen"] == lesson.predict.answer,
-            explain=lesson.predict.explain,
+            answer=question.answer,
+            right=prediction["chosen"] == question.answer,
+            explain=question.explain,
         )
 
     async def _run_one(
