@@ -449,6 +449,34 @@ def test_a_check_of_the_database_that_takes_too_long_says_so(
     )
 
 
+@pytest.mark.parametrize(
+    "program,said",
+    [
+        (
+            "print('not json')",
+            "After the run: the lab could not read the check of the database: not json",
+        ),
+        (
+            "print('[1]')",
+            "After the run: the lab could not read the check of the database: [1]",
+        ),
+    ],
+)
+def test_a_check_whose_answer_cannot_be_read_still_ends_the_run_and_says_so(
+    tmp_path, pair, orders_app, fake_tumult, pg_tools, monkeypatch, program, said
+):
+    helper = tmp_path / "helper.py"
+    helper.write_text(program + "\n")
+    monkeypatch.setattr(engine, "HELPER", helper)
+    act(fake_tumult, "no-journal")
+    lab = make_lab(tmp_path, pair, orders_app, fake_tumult)
+    run = asyncio.run(run_lesson(lab))
+    assert run["status"] == "failed"
+    assert said in [event["message"] for event in run["events"]]
+    # The run let go of the one run of the shell.
+    assert lab.slot.holder is None
+
+
 def test_a_control_program_or_an_orders_app_that_answers_no_object_is_not_known(
     tmp_path, pair, fake_tumult
 ):

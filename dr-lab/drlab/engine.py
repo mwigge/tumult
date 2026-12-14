@@ -545,13 +545,24 @@ class DrLab(RunLifecycle):
             )
             self._event(record, "After the run: " + record["explanation"])
             return
-        restored = json.loads(out or b"{}").get("restored") is True
+        text = out.decode(errors="replace").strip()
+        try:
+            answer = json.loads(text)
+        except ValueError:
+            answer = None
+        if not isinstance(answer, dict):
+            LOGGER.warning("The check of the database said: %s", text)
+            self._event(
+                record,
+                f"After the run: the lab could not read the check of the database: {text}",
+            )
+            return
         self._event(
             record,
             (
                 "After the run: the orders database was lost, so the lab restored "
                 "the last backup."
-                if restored
+                if answer.get("restored") is True
                 else "After the run: the orders database is there."
             ),
         )
@@ -611,15 +622,21 @@ class DrLab(RunLifecycle):
         sent: Sending | None,
         environment: dict[str, str],
     ) -> None:
-        """The after hooks, the check of the database, the answer, Krönika."""
+        """The after hooks, the check of the database, the answer, Krönika.
+
+        The run ends whatever goes wrong here, so it lets go of the one run
+        of the shell.
+        """
         try:
-            await self._call_hooks(record, lesson.after, "after")
-        except HookError as error:
-            outcome = "failed"
-            record["explanation"] = str(error)
-        if outcome != "completed" and record.get("phase") != "prepare":
-            await self._repair(record, environment)
-        self._judge_prediction(record, lesson)
-        if sent is not None:
-            await self._record_arrival(record, sent)
-        self._finish(record, outcome)
+            try:
+                await self._call_hooks(record, lesson.after, "after")
+            except HookError as error:
+                outcome = "failed"
+                record["explanation"] = str(error)
+            if outcome != "completed" and record.get("phase") != "prepare":
+                await self._repair(record, environment)
+            self._judge_prediction(record, lesson)
+            if sent is not None:
+                await self._record_arrival(record, sent)
+        finally:
+            self._finish(record, outcome)
