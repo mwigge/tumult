@@ -10,8 +10,10 @@ Make, the labs shell and `make lab-check` read this one table:
   in Krönika in the `environment` of the lab (scripts/lab-check.py).
 
 `kind` says how a lab runs a lesson: `kit` for a lab on the run routes of
-the kit, such as the chaos lab, and `tour` for the Tour, whose lesson picks
-an experiment.
+the kit, such as the chaos lab, `tour` for the Tour, whose lesson picks
+an experiment, and `predict` for a lab whose lesson starts its run with a
+prediction on its lesson route, such as the performance lab. A lesson of
+a `predict` lab names its `choice`: the place of the answer, from 0.
 
 This module needs the Python standard library alone, so the scripts of the
 host read the table without the packages of the labs image.
@@ -26,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 FORMAT = "tumult-lab-table/v1"
-KINDS = ("kit", "tour")
+KINDS = ("kit", "tour", "predict")
 AUTHS = ("control", "none")
 METHODS = ("POST",)
 TAKEN_PATHS = frozenset({"api", "kit"})
@@ -37,7 +39,7 @@ LAB_FIELDS = frozenset(
     {"id", "path", "kind", "environment", "services", "volumes", "reset", "check"}
 )
 CALL_FIELDS = frozenset({"service", "base", "path", "method", "auth"})
-LESSON_FIELDS = frozenset({"lesson", "experiment"})
+LESSON_FIELDS = frozenset({"lesson", "experiment", "choice"})
 
 
 class TableError(ValueError):
@@ -60,10 +62,12 @@ class ResetCall:
 @dataclass(frozen=True)
 class Lesson:
     """A lesson `make lab-check` runs. A lesson of the tour also names the
-    experiment it picks."""
+    experiment it picks, and a lesson of a predict lab the `choice` it
+    predicts."""
 
     lesson: str
     experiment: str | None = None
+    choice: int | None = None
 
 
 @dataclass(frozen=True)
@@ -283,4 +287,22 @@ class _Reader:
             self.problem(
                 f"{where}.experiment", "only a lesson of the tour picks an experiment"
             )
-        return Lesson(lesson, experiment if isinstance(experiment, str) else None)
+        return Lesson(
+            lesson,
+            experiment if isinstance(experiment, str) else None,
+            self.choice(f"{where}.choice", row.get("choice"), kind),
+        )
+
+    def choice(self, where: str, choice: Any, kind: Any) -> int | None:
+        """The choice of a lesson of a predict lab; no other lesson has one."""
+        if kind != "predict":
+            if choice is not None:
+                self.problem(where, "only a lesson of a predict lab names a choice")
+            return None
+        if type(choice) is int and choice >= 0:
+            return choice
+        self.problem(
+            where,
+            "a lesson of a predict lab names its choice: the place of the answer, from 0",
+        )
+        return None

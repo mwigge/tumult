@@ -73,6 +73,11 @@ Krönika under Tumult Learning Lab, then removes the stack. It needs Docker.
 bash scripts/proof/perf-lab/proof.sh 1
 ```
 
+`make lab-check`, the check of all the learn labs, runs the five lessons
+too, in order, each with the right prediction. It fails when a run fails,
+when the lab refuses a lesson, or when Krönika does not hold the run. See
+[the lab table](../labs/kit/README.md#the-lab-table-and-the-reset-of-a-lab).
+
 ## The shop
 
 The shop ([targets/shop](targets/shop)) is a small HTTP service that behaves

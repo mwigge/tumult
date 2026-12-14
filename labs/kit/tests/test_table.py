@@ -39,6 +39,16 @@ TOUR = {
     "reset": [],
     "check": [{"lesson": "first-run", "experiment": "postgres"}],
 }
+PERF = {
+    "id": "perf",
+    "path": "perf",
+    "kind": "predict",
+    "environment": "lab",
+    "services": ["shop"],
+    "volumes": [],
+    "reset": [],
+    "check": [{"lesson": "baseline", "choice": 1}, {"lesson": "tail", "choice": 0}],
+}
 
 
 def write(tmp_path: Path, labs: list[dict], **extra) -> Path:
@@ -115,7 +125,7 @@ def test_a_broken_table_names_the_file_and_each_broken_field(tmp_path):
         "- labs[0]: unknown field colour",
         "- labs[0].id: must be a lower case name, such as chaos",
         "- labs[0].path: must be a lower case name that is not api or kit",
-        "- labs[0].kind: must be one of kit, tour",
+        "- labs[0].kind: must be one of kit, tour, predict",
         "- labs[0].environment: must be a lower case name, such as lab",
         "- labs[0].services: must name one service at least",
         "- labs[0].volumes[0]: must be a compose name, such as lab-data",
@@ -166,6 +176,40 @@ def test_a_tour_lesson_picks_an_experiment_and_a_kit_lesson_does_not(tmp_path):
         "- labs[1].check[1].lesson: must be a lower case name, such as latency",
     ):
         assert line in message.splitlines()
+
+
+def test_a_predict_lab_reads_the_choice_of_each_lesson(tmp_path):
+    perf = load_table(write(tmp_path, [PERF])).lab("perf")
+    assert perf.kind == "predict"
+    assert perf.check == (Lesson("baseline", choice=1), Lesson("tail", choice=0))
+
+
+def test_a_predict_lesson_names_its_choice_and_no_other_lesson_does(tmp_path):
+    perf = {
+        **PERF,
+        "check": [
+            {"lesson": "baseline"},
+            {"lesson": "tail", "choice": -1},
+            {"lesson": "soak", "choice": "1"},
+            {"lesson": "saturation", "choice": True},
+            {"lesson": "fault", "choice": 1, "experiment": "fault"},
+        ],
+    }
+    tour = {**TOUR, "check": [{**TOUR["check"][0], "choice": 0}]}
+    chaos = lab(check=[{"lesson": "latency", "choice": 2}])
+    lines = broken(tmp_path, [perf, tour, chaos]).splitlines()
+    for index in range(4):
+        assert (
+            f"- labs[0].check[{index}].choice: a lesson of a predict lab names its "
+            "choice: the place of the answer, from 0"
+        ) in lines
+    for line in (
+        "- labs[0].check[4].experiment: only a lesson of the tour picks an experiment",
+        "- labs[1].check[0].choice: only a lesson of a predict lab names a choice",
+        "- labs[2].check[0].choice: only a lesson of a predict lab names a choice",
+    ):
+        assert line in lines
+    assert not any(line.startswith("- labs[0].check[4].choice") for line in lines)
 
 
 def test_a_field_of_the_wrong_type_is_named_and_not_read_further(tmp_path):

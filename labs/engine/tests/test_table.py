@@ -21,6 +21,7 @@ STACK = [
     LABS_FILE,
 ]
 CHAOS = REPO / "chaos-lab/agent"
+PERF = REPO / "perf-lab/perflab"
 # The services of the labs shell itself, which no lab owns.
 SHELL_SERVICES = {"labs", "lab-setup"}
 
@@ -55,7 +56,7 @@ def test_the_table_of_the_stack_has_the_tour_the_chaos_lab_and_the_perf_lab(labs
     assert [(lab.id, lab.path, lab.kind, lab.environment) for lab in labs.labs] == [
         ("tour", "tour", "tour", "demo"),
         ("chaos", "chaos", "kit", "lab"),
-        ("perf", "perf", "kit", "lab"),
+        ("perf", "perf", "predict", "lab"),
     ]
 
 
@@ -117,6 +118,27 @@ def test_lab_check_runs_every_lesson_of_the_chaos_lab(labs):
     assert [lesson.lesson for lesson in chaos.check] == [
         lesson["id"] for lesson in lessons
     ]
+
+
+def test_lab_check_runs_every_lesson_of_the_perf_lab_with_the_right_prediction(labs):
+    lessons = json.loads((PERF / "lessons.json").read_text())["lessons"]
+    lessons.sort(key=lambda lesson: lesson["order"])
+    right = [
+        (lesson["id"], lesson["predict"]["choices"].index(lesson["predict"]["answer"]))
+        for lesson in lessons
+    ]
+    perf = labs.lab("perf")
+    assert [(lesson.lesson, lesson.choice) for lesson in perf.check] == right
+    assert [lesson for lesson, _ in right] == [
+        "baseline",
+        "tail",
+        "soak",
+        "saturation",
+        "fault",
+    ]
+    for lesson in lessons:
+        text = (PERF / lesson["experiment"]).read_text()
+        assert "  environment: lab\n" in text, lesson["id"]
 
 
 def test_lab_check_runs_lessons_of_the_tour_that_run_an_experiment(labs):

@@ -63,7 +63,7 @@
     {
       "id": "perf",
       "path": "perf",
-      "kind": "kit",
+      "kind": "predict",
       "environment": "lab",
       "services": [
         "shop"
@@ -78,7 +78,28 @@
           "auth": "control"
         }
       ],
-      "check": []
+      "check": [
+        {
+          "lesson": "baseline",
+          "choice": 1
+        },
+        {
+          "lesson": "tail",
+          "choice": 2
+        },
+        {
+          "lesson": "soak",
+          "choice": 1
+        },
+        {
+          "lesson": "saturation",
+          "choice": 1
+        },
+        {
+          "lesson": "fault",
+          "choice": 1
+        }
+      ]
     }
   ]
 }
