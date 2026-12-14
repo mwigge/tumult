@@ -11,7 +11,7 @@
 //! through to the tables they read. A table on neither list is refused too,
 //! so a new table stays out of reach until it is put on the list of
 //! evidence. The query must be one statement, and it may call only the
-//! table functions of [`TABLE_FUNCTIONS`]: `query`, `query_table` and the
+//! table functions of `TABLE_FUNCTIONS`: `query`, `query_table` and the
 //! table macros over them pick their table while the query binds, so the
 //! plan of the check may differ from the plan of the run.
 
