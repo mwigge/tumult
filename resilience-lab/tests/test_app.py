@@ -10,7 +10,9 @@ from labkit.shell import WEB_DIR as KIT_WEB
 from reslab.app import WEB_DIR, create_app
 
 
-def settings(monkeypatch, tmp_path, shop, pair, orders_app, fake_tumult) -> None:
+def settings(
+    monkeypatch, tmp_path, shop, pair, orders_app, fake_tumult, payment
+) -> None:
     """The settings the compose file gives the resilience lab in the labs shell."""
     monkeypatch.setenv("LAB_CONTROL_TOKEN", TOKEN)
     monkeypatch.delenv("LAB_CONTROL_TOKEN_FILE", raising=False)
@@ -18,6 +20,7 @@ def settings(monkeypatch, tmp_path, shop, pair, orders_app, fake_tumult) -> None
     monkeypatch.setenv("LAB_DR_ORDERS_URL", orders_app.url)
     monkeypatch.setenv("LAB_PG_PRIMARY_URL", pair.url("lab-pg-primary"))
     monkeypatch.setenv("LAB_PG_STANDBY_URL", pair.url("lab-pg-standby"))
+    monkeypatch.setenv("LAB_TARGET_URL", payment.url)
     secret = tmp_path / "postgres-password"
     secret.write_text(PASSWORD + "\n")
     monkeypatch.setenv("LAB_DR_PG_PASSWORD_FILE", str(secret))
@@ -27,8 +30,8 @@ def settings(monkeypatch, tmp_path, shop, pair, orders_app, fake_tumult) -> None
 
 
 @pytest.fixture
-def client(tmp_path, monkeypatch, shop, pair, orders_app, fake_tumult):
-    settings(monkeypatch, tmp_path, shop, pair, orders_app, fake_tumult)
+def client(tmp_path, monkeypatch, shop, pair, orders_app, fake_tumult, payment):
+    settings(monkeypatch, tmp_path, shop, pair, orders_app, fake_tumult, payment)
     with TestClient(create_app(), base_url="http://localhost:8088") as test_client:
         # The first page load opens the session a write needs.
         test_client.get("/api/status")
@@ -55,11 +58,14 @@ def test_the_lab_lists_its_lesson_and_its_plan(client, tmp_path):
     lessons = client.get("/api/lessons").json()
     assert lessons["lab"] == "resilience"
     assert [(item["id"], item["state"]) for item in lessons["lessons"]] == [
-        ("payday-failover", "new")
+        ("payday-failover", "new"),
+        ("slow-third-party", "locked"),
+        ("timeout-and-fallback", "locked"),
     ]
-    [scenario] = client.get("/api/scenarios").json()
-    assert scenario["slo"]["id"] == "lab-checkout-availability"
-    assert "answer" not in scenario["predict"]
+    payday, slow, fallback = client.get("/api/scenarios").json()
+    assert payday["slo"]["id"] == "lab-checkout-availability"
+    assert (slow["slo"], slow["build"], fallback["build"]) == (None, "1.0.0", "1.5.0")
+    assert all("answer" not in item["predict"] for item in (payday, slow, fallback))
     assert (tmp_path / "data" / "res").is_dir()
 
 
@@ -67,6 +73,8 @@ def test_the_targets_say_what_the_shop_the_pair_and_the_orders_app_do(client):
     targets = client.get("/api/targets").json()
     assert targets["healthy"] is True
     assert targets["shop"]["calls_orders"] is False
+    assert targets["shop"]["calls_payment"] is False
+    assert targets["payment"] == {"answers": True, "fault": None}
     assert targets["primary"]["takes_writes"] is True
     assert client.get("/api/status").json()["target"] == {"healthy": True}
 

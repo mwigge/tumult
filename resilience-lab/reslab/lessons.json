@@ -92,6 +92,121 @@
         "explain": "Every checkout that failed counts against the budget, so a met RTO still costs something. An outage of about 15 s is about 0.1 % of 216 minutes. A few such failovers a month are fine; one a day would spend a few percent of the budget each month."
       },
       "auditor": "An auditor reads a failover under load: the RTO and the RPO against their targets, the failed checkouts in each window, and what the outage cost the SLO. DORA Art. 11(6), second subparagraph, asks that a switchover is tested, and Art. 12(6) asks for RTO and RPO targets that are met. The RTS 2024/1772 reading shows how far the outage is from one criterion of a major incident."
+    },
+    {
+      "id": "slow-third-party",
+      "order": 2,
+      "title": "A slow third party",
+      "description": "Four users buy in the shop for 30 seconds on build 1.0.0. For each checkout the shop pays at its payment provider, the teaching API of the chaos lab. After 4 seconds the provider takes 400 ms more for each payment.",
+      "teaches": "A shop is as slow as the slowest service it waits for. With no timeout, each checkout waits for the payment provider, so the p95 the users see follows it, while no checkout fails.",
+      "requires": ["payday-failover"],
+      "experiment": "experiments/slow-third-party.toon",
+      "phases": [
+        { "id": "prepare", "title": "End the fault, connect the shop" },
+        { "id": "run", "title": "Load, then slow payments" },
+        { "id": "judge", "title": "Read the journal" }
+      ],
+      "checks": [
+        { "fact": "status", "op": "equals", "value": "deviated" },
+        {
+          "fact": "objectives.p95-at-most-50ms",
+          "op": "equals",
+          "value": "breached"
+        },
+        { "fact": "objectives.no-errors", "op": "equals", "value": "met" },
+        { "fact": "step.how-the-shop-paid", "op": "equals", "value": "waited" },
+        { "fact": "hypothesis_after", "op": "equals", "value": true },
+        { "fact": "rollback_failures", "op": "equals", "value": 0 }
+      ],
+      "before": [
+        { "target": "chaos-target", "call": "/reset" },
+        {
+          "target": "shop",
+          "call": "/admin/build",
+          "body": { "build": "1.0.0", "downstream": "payment" }
+        }
+      ],
+      "after": [
+        {
+          "target": "shop",
+          "call": "/admin/build",
+          "body": { "build": "1.0.0" }
+        },
+        { "target": "chaos-target", "call": "/reset" }
+      ],
+      "timeout_s": 180,
+      "predict": {
+        "id": "what-a-slow-provider-costs",
+        "prompt": "Each checkout of build 1.0.0 takes 20 ms, then waits for the payment provider as long as it takes. The provider gets 400 ms slower. What p95 do the 4 users see?",
+        "choices": [
+          "About 20 ms: the shop has spare workers",
+          "About 420 ms: each checkout waits for the provider",
+          "None: every checkout fails with 503"
+        ],
+        "answer": "About 420 ms: each checkout waits for the provider",
+        "explain": "Build 1.0.0 waits up to 10 s for each payment, so the 400 ms of the provider adds to every checkout. Spare workers do not help: each one waits too. No checkout fails, so the error rate looks fine while the promise of a p95 of at most 50 ms breaks."
+      },
+      "auditor": "An auditor reads a test of a slow ICT third party under load: the p95 the users saw against its promise, and whether a checkout failed. The run counts for the scenario third_party_failure of RTS 2024/1774 Art. 26(2)(b), and its windows for the tests under load of Art. 9."
+    },
+    {
+      "id": "timeout-and-fallback",
+      "order": 3,
+      "title": "A timeout and a fallback",
+      "description": "The same load and the same slow payment provider, on build 1.5.0. It waits at most 300 ms for a payment, then takes the order with its fallback. After 3 slow payments in a row its breaker stops asking for 5 seconds.",
+      "teaches": "A timeout bounds each wait, a fallback keeps the checkout working, and a breaker stops the waiting. Together they keep the p95 near the baseline while the provider is slow.",
+      "requires": ["slow-third-party"],
+      "experiment": "experiments/timeout-and-fallback.toon",
+      "phases": [
+        { "id": "prepare", "title": "End the fault, connect the shop" },
+        { "id": "run", "title": "Load, then slow payments" },
+        { "id": "judge", "title": "Read the journal" }
+      ],
+      "checks": [
+        { "fact": "status", "op": "equals", "value": "completed" },
+        {
+          "fact": "objectives.p95-at-most-50ms",
+          "op": "equals",
+          "value": "met"
+        },
+        { "fact": "objectives.no-errors", "op": "equals", "value": "met" },
+        { "fact": "load.latency_p95_ms", "op": "at_most", "value": 33 },
+        {
+          "fact": "step.how-the-shop-paid",
+          "op": "equals",
+          "value": "fallback"
+        },
+        { "fact": "hypothesis_after", "op": "equals", "value": true },
+        { "fact": "rollback_failures", "op": "equals", "value": 0 }
+      ],
+      "before": [
+        { "target": "chaos-target", "call": "/reset" },
+        {
+          "target": "shop",
+          "call": "/admin/build",
+          "body": { "build": "1.5.0", "downstream": "payment" }
+        }
+      ],
+      "after": [
+        {
+          "target": "shop",
+          "call": "/admin/build",
+          "body": { "build": "1.0.0" }
+        },
+        { "target": "chaos-target", "call": "/reset" }
+      ],
+      "timeout_s": 180,
+      "predict": {
+        "id": "what-the-fallback-saves",
+        "prompt": "Build 1.5.0 waits at most 300 ms for a payment, then takes the order with its fallback. After 3 slow payments in a row it stops asking for 5 s. With the same slow provider, what p95 do the users see?",
+        "choices": [
+          "About 420 ms, as with build 1.0.0",
+          "About 320 ms: each checkout waits for the timeout",
+          "Close to the baseline of about 22 ms"
+        ],
+        "answer": "Close to the baseline of about 22 ms",
+        "explain": "Only the 3 payments that open the breaker, and one try every 5 s, wait the 300 ms: far fewer than 5 % of the checkouts, so the p95 does not see them. A timeout alone, as in build 1.4.0, would make every checkout wait 300 ms: a p95 of about 320 ms."
+      },
+      "auditor": "An auditor reads the same test on a build with a timeout, a fallback and a breaker: the p95 near the baseline again, and no failed checkout. A fix tested again under the same fault is the evidence DORA Art. 24(5) asks for: issues that tests reveal are fixed and tested again."
     }
   ]
 }

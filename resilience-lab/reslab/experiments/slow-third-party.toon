@@ -1,0 +1,107 @@
+title: lab resilience a slow third party on build 1.0.0
+description: The second lesson of the resilience lab. Four users buy in the shop for 30 seconds on build 1.0.0. For each checkout the shop pays at its payment provider, the teaching API of the chaos lab, and waits for the answer as long as it takes. After 4 seconds the provider gets slow, the fault latency of the chaos lab, 400 ms more for each payment. The fault is a lease of 15 seconds, so the run asks for it again after 13 seconds, and the provider stays slow to the end of the load. oha keeps the numbers of each 2 second window. With no timeout, the lesson expects the p95 of the checkout to break its promise of 50 ms while no checkout fails. The step how-the-shop-paid reads the shop: waited, as it has no fallback. The lab ends the fault after the run, and the shop works alone again.
+tags[4]: lab, resilience, third-party, latency
+kind: chaos
+target:
+  system: shop
+  technology: http
+  environment: lab
+  criticality: critical
+nfr[2]:
+  - id: p95-at-most-50ms
+    kind: latency
+    metric: load.latency_p95_ms
+    operator: lte
+    threshold: 50
+    criticality: blocking
+  - id: no-errors
+    kind: error_rate
+    metric: load.error_rate
+    operator: lte
+    threshold: 0.01
+    criticality: blocking
+load:
+  tool: oha
+  script: ${checkout}
+  vus: 4
+  duration_s: 30
+  profile:
+    type: soak
+    sample_interval_s: 2
+regulatory:
+  frameworks[1]: DORA
+  requirements[2]:
+    - id: rts1774.art26
+      description: Response and recovery plans tested against each scenario of Art. 26(2)
+      evidence: The journal of the run, under the scenario third_party_failure, with what the users saw while the payment provider was slow
+    - id: rts1774.art9
+      description: Capacity and performance of the ICT systems tested under load
+      evidence: The load of the run, with the p95 and the error rate of each window
+  scenarios[1]: third_party_failure
+
+steady_state_hypothesis:
+  title: Checkouts work
+  probes[1]:
+    - name: checkout
+      activity_type: probe
+      provider:
+        type: process
+        path: ${python}
+        arguments[3]: ${helper}, checkout, ${checkout}
+        timeout_s: 5.0
+      tolerance:
+        type: regex
+        pattern: "^200$"
+
+method[6]:
+  - name: before-the-fault
+    activity_type: probe
+    provider:
+      type: process
+      path: ${python}
+      arguments[3]: ${shop_helper}, hold, "4"
+      timeout_s: 15.0
+  - name: slow-payments
+    activity_type: action
+    provider:
+      type: process
+      path: ${python}
+      arguments[4]: ${helper}, slow-payments, ${payment}, "15"
+      timeout_s: 10.0
+  - name: hold-while-payments-are-slow
+    activity_type: probe
+    provider:
+      type: process
+      path: ${python}
+      arguments[3]: ${shop_helper}, hold, "13"
+      timeout_s: 25.0
+  - name: keep-payments-slow
+    activity_type: action
+    provider:
+      type: process
+      path: ${python}
+      arguments[4]: ${helper}, slow-payments, ${payment}, "15"
+      timeout_s: 10.0
+  - name: hold-for-the-load
+    activity_type: probe
+    provider:
+      type: process
+      path: ${python}
+      arguments[3]: ${shop_helper}, hold, "14"
+      timeout_s: 25.0
+  - name: how-the-shop-paid
+    activity_type: probe
+    provider:
+      type: process
+      path: ${python}
+      arguments[3]: ${helper}, paid, ${shop}
+      timeout_s: 10.0
+
+rollbacks[1]:
+  - name: end-the-slow-payments
+    activity_type: action
+    provider:
+      type: process
+      path: ${python}
+      arguments[3]: ${helper}, payment-reset, ${payment}
+      timeout_s: 10.0

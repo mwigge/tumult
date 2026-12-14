@@ -1,6 +1,7 @@
 /* The resilience lab on top of the kit shell (kit/shell.css): the steps a
    lesson runs, and the failed checkouts of each window of the load, with
-   the windows that saw the outage marked. */
+   the windows that saw the outage marked, or the p95 of each window, with
+   the windows over the promise marked. */
 
 .step-list {
   margin: 0 0 1rem;
@@ -28,8 +29,10 @@
   background: var(--teal);
   border-radius: 2px 2px 0 0;
 }
-/* A window that overlaps the outage the probes saw. */
-.window-bar.outage {
+/* A window that overlaps the outage the probes saw, or whose p95 is over
+   the p95 the lesson promises. */
+.window-bar.outage,
+.window-bar.over {
   background: #986139;
 }
 .window-axis {
@@ -46,6 +49,7 @@
   border-radius: 2px;
   vertical-align: middle;
 }
-.window-key.outage {
+.window-key.outage,
+.window-key.over {
   background: #986139;
 }

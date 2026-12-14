@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from conftest import PAYDAY
+from conftest import FALLBACK, PAYDAY, SLOW
 
 from drlab.engine import fill_values
 from labkit import journal_reader
@@ -55,7 +55,9 @@ def org_function(function_id: str) -> dict:
 def test_the_resilience_lab_starts_with_the_payday_failover(manifest, lesson):
     assert manifest.lab == "resilience"
     assert [(item.id, item.order, item.requires) for item in manifest.lessons] == [
-        ("payday-failover", 1, [])
+        ("payday-failover", 1, []),
+        ("slow-third-party", 2, ["payday-failover"]),
+        ("timeout-and-fallback", 3, ["slow-third-party"]),
     ]
     assert lesson.title == "Payday failover"
     assert [phase.id for phase in lesson.phases] == ["prepare", "run", "judge"]
@@ -241,19 +243,21 @@ def copy_lab(tmp_path: Path) -> Path:
     return folder / "lessons.json"
 
 
-def broken(tmp_path: Path, change) -> ManifestError:
-    """The error a changed copy of the manifest gives."""
+def broken(tmp_path: Path, change, index: int = 0) -> ManifestError:
+    """The error a copy of the manifest gives with lesson `index` changed."""
     path = copy_lab(tmp_path)
     manifest = json.loads(path.read_text())
-    change(manifest["lessons"][0], path.parent)
+    change(manifest["lessons"][index], path.parent)
     path.write_text(json.dumps(manifest))
     with pytest.raises(ManifestError) as refused:
         load_lessons(path)
     return refused.value
 
 
-def experiment_text(folder: Path, old: str, new: str) -> None:
-    path = folder / "experiments/payday-failover.toon"
+def experiment_text(
+    folder: Path, old: str, new: str, name: str = "payday-failover"
+) -> None:
+    path = folder / f"experiments/{name}.toon"
     text = path.read_text()
     assert text.count(old) == 1, old
     path.write_text(text.replace(old, new))
@@ -284,19 +288,20 @@ def experiment_text(folder: Path, old: str, new: str) -> None:
         ),
         (
             "lessons[0].slo",
-            "Field required",
+            "a failover lesson reads its outage against an SLO: name its file "
+            "in slo",
             lambda lesson, folder: lesson.pop("slo"),
         ),
         (
             "lessons[0].experiment",
-            "tests the shop through a failover: kind dr, target.system shop",
+            "tests the shop, target.system shop, through a failover",
             lambda lesson, folder: experiment_text(
                 folder, "  system: shop\n", "  system: dr-orders\n"
             ),
         ),
         (
             "lessons[0].experiment",
-            "tests the shop through a failover",
+            "or a slow payment provider (kind chaos with no rto_target_s)",
             lambda lesson, folder: experiment_text(
                 folder, "kind: dr\n", "kind: chaos\n"
             ),
@@ -317,8 +322,16 @@ def experiment_text(folder: Path, old: str, new: str) -> None:
         ),
         (
             "lessons[0].before[3].target",
-            "the lab has no target chaos-target to call",
-            lambda lesson, folder: lesson["before"][3].update(target="chaos-target"),
+            "the lab has no target dr-orders to call",
+            lambda lesson, folder: lesson["before"][3].update(target="dr-orders"),
+        ),
+        (
+            "lessons[0].before",
+            "a failover lesson has the shop call the orders app: a build call "
+            'before the run with "downstream": true',
+            lambda lesson, folder: lesson["before"][3]["body"].update(
+                downstream="payment"
+            ),
         ),
     ],
     ids=[
@@ -331,6 +344,7 @@ def experiment_text(folder: Path, old: str, new: str) -> None:
         "load-elsewhere",
         "no-windows",
         "hook-to-another-target",
+        "failover-that-pays",
     ],
 )
 def test_a_broken_lesson_stops_the_lab_and_names_the_field(
@@ -339,6 +353,202 @@ def test_a_broken_lesson_stops_the_lab_and_names_the_field(
     refused = broken(tmp_path, change)
     assert field in refused.fields
     assert words in str(refused)
+
+
+@pytest.mark.parametrize(
+    "field,words,change",
+    [
+        (
+            "lessons[1].experiment",
+            "or a slow payment provider (kind chaos with no rto_target_s)",
+            lambda lesson, folder: experiment_text(
+                folder, "kind: chaos\n", "kind: performance\n", "slow-third-party"
+            ),
+        ),
+        (
+            "lessons[1].experiment",
+            "or a slow payment provider (kind chaos with no rto_target_s)",
+            lambda lesson, folder: experiment_text(
+                folder,
+                "kind: chaos\n",
+                "kind: chaos\nrto_target_s: 30\n",
+                "slow-third-party",
+            ),
+        ),
+        (
+            "lessons[1].before",
+            "a lesson of a slow payment provider has the shop pay at the payment "
+            'provider: a build call before the run with "downstream": "payment"',
+            lambda lesson, folder: lesson["before"][1]["body"].update(downstream=True),
+        ),
+        (
+            "lessons[1].before",
+            "a lesson of a slow payment provider has the shop pay at the payment "
+            "provider",
+            lambda lesson, folder: lesson.pop("before"),
+        ),
+        (
+            "lessons[1].slo",
+            "the SLO file names the SLO lab-checkout-availability, and no "
+            "objective of the experiment names it (none)",
+            lambda lesson, folder: lesson.update(slo="slos/checkout.slo.yaml"),
+        ),
+    ],
+    ids=["not-chaos", "with-an-rto", "calls-the-orders-app", "no-hooks", "slo"],
+)
+def test_a_broken_slow_third_party_stops_the_lab_and_names_the_field(
+    tmp_path, field, words, change
+):
+    refused = broken(tmp_path, change, index=1)
+    assert field in refused.fields
+    assert words in str(refused)
+
+
+SLOW_LESSONS = ("slow-third-party", "timeout-and-fallback")
+# The values the lab fills in for a lesson of a slow payment provider.
+PAYMENT_VALUES = {"python", "helper", "shop_helper", "checkout", "payment", "shop"}
+# The longest fault the teaching API of the chaos lab takes, and the p95 of
+# the baseline lesson of the performance lab: 4 users on build 1.0.0, a
+# checkout of 20 ms plus the call to the payment provider.
+LEASE_S = 15
+BASELINE_P95_MS = 22
+
+
+def slow_experiment(manifest, lesson_id: str) -> dict:
+    return journal_reader.read_toon(
+        manifest.lesson(lesson_id).experiment_file.read_text()
+    )
+
+
+@pytest.mark.parametrize("lesson_id", SLOW_LESSONS)
+def test_a_slow_third_party_loads_the_checkout_while_the_provider_is_slow(
+    manifest, lesson_id
+):
+    experiment = slow_experiment(manifest, lesson_id)
+    assert experiment["title"].startswith("lab resilience a slow third party ")
+    assert experiment["kind"] == "chaos"
+    assert "rto_target_s" not in experiment
+    assert experiment["target"] == {
+        "system": "shop",
+        "technology": "http",
+        "environment": "lab",
+        "criticality": org_function("lab-0001")["tier"],
+    }
+    assert experiment["load"] == {
+        "tool": "oha",
+        "script": "${checkout}",
+        "vus": 4,
+        "duration_s": 30,
+        "profile": {"type": "soak", "sample_interval_s": 2},
+    }
+    assert [
+        (item["id"], item["metric"], item["operator"], item["threshold"])
+        for item in experiment["nfr"]
+    ] == [
+        ("p95-at-most-50ms", "load.latency_p95_ms", "lte", 50),
+        ("no-errors", "load.error_rate", "lte", 0.01),
+    ]
+    assert experiment["regulatory"]["scenarios"] == ["third_party_failure"]
+    text = manifest.lesson(lesson_id).experiment_file.read_text()
+    assert set(re.findall(r"\$\{(\w+)\}", text)) == PAYMENT_VALUES
+
+
+@pytest.mark.parametrize("lesson_id", SLOW_LESSONS)
+def test_the_provider_stays_slow_from_the_fourth_second_to_the_end_of_the_load(
+    manifest, lesson_id
+):
+    experiment = slow_experiment(manifest, lesson_id)
+    at, leases = 0.0, []
+    for step in experiment["method"]:
+        arguments = step["provider"]["arguments"]
+        if arguments[1] == "hold":
+            at += float(arguments[2])
+        if arguments[1] == "slow-payments":
+            assert int(arguments[3]) <= LEASE_S
+            leases.append((at, at + int(arguments[3])))
+    # The method lasts as long as the load, so every window runs.
+    assert at > experiment["load"]["duration_s"]
+    assert leases[0][0] == 4
+    # Each lease starts before the one before it ends, and the last one
+    # lasts to the end of the load.
+    for (_, end), (start, _) in zip(leases, leases[1:], strict=False):
+        assert start < end
+    assert leases[-1][1] >= experiment["load"]["duration_s"]
+    assert experiment["method"][-1]["name"] == "how-the-shop-paid"
+    [rollback] = experiment["rollbacks"]
+    assert rollback["provider"]["arguments"][1] == "payment-reset"
+
+
+def test_the_two_runs_differ_in_the_build_of_the_shop_alone(manifest):
+    slow, fallback = (slow_experiment(manifest, name) for name in SLOW_LESSONS)
+    for part in ("load", "nfr", "steady_state_hypothesis", "method", "rollbacks"):
+        assert slow[part] == fallback[part], part
+    builds = [
+        hook.body
+        for name in SLOW_LESSONS
+        for hook in manifest.lesson(name).before
+        if hook.target == "shop"
+    ]
+    assert builds == [
+        {"build": "1.0.0", "downstream": "payment"},
+        {"build": "1.5.0", "downstream": "payment"},
+    ]
+
+
+@pytest.mark.parametrize("lesson_id", SLOW_LESSONS)
+def test_a_slow_third_party_ends_the_fault_first_and_puts_the_shop_back_after(
+    manifest, lesson_id
+):
+    lesson = manifest.lesson(lesson_id)
+    before = [(hook.target, hook.call) for hook in lesson.before]
+    after = [(hook.target, hook.call, hook.body) for hook in lesson.after]
+    assert before == [("chaos-target", "/reset"), ("shop", "/admin/build")]
+    # Back to the shop alone on build 1.0.0, as the performance lab and
+    # Payday failover expect, and the provider with no fault.
+    assert after == [
+        ("shop", "/admin/build", {"build": "1.0.0"}),
+        ("chaos-target", "/reset", {}),
+    ]
+    assert lesson.slo is None
+
+
+def test_the_right_answers_say_what_the_users_see(manifest):
+    slow, fallback = (manifest.lesson(name).predict for name in SLOW_LESSONS)
+    assert slow.choices.index(slow.answer) == 1
+    assert fallback.choices.index(fallback.answer) == 2
+
+
+def test_the_fallback_run_keeps_its_p95_within_one_and_a_half_times_the_baseline(
+    manifest,
+):
+    lesson = manifest.lesson("timeout-and-fallback")
+    [bound] = [check for check in lesson.checks if check.fact == "load.latency_p95_ms"]
+    assert (bound.op, bound.value) == ("at_most", 1.5 * BASELINE_P95_MS)
+
+
+@pytest.mark.parametrize(
+    "lesson_id,journal",
+    [("slow-third-party", SLOW), ("timeout-and-fallback", FALLBACK)],
+)
+def test_each_check_of_a_slow_third_party_passes_on_the_journal_of_its_run(
+    manifest, lesson_id, journal
+):
+    results = check_results(manifest.lesson(lesson_id), journal_facts(journal))
+    assert [check["fact"] for check in results if not check["passed"]] == []
+
+
+def test_without_a_timeout_the_p95_follows_the_provider_and_no_checkout_fails():
+    facts = journal_facts(SLOW)
+    assert facts["load.latency_p95_ms"] > 100
+    assert facts["load.error_rate"] == 0
+    assert facts["step.how-the-shop-paid"] == "waited"
+
+
+def test_with_the_breaker_the_p95_stays_near_the_baseline():
+    facts = journal_facts(FALLBACK)
+    assert facts["load.latency_p95_ms"] <= 1.5 * BASELINE_P95_MS
+    assert facts["load.error_rate"] == 0
+    assert facts["step.how-the-shop-paid"] == "fallback"
 
 
 def test_a_lesson_with_no_run_is_not_a_lesson_of_this_lab(tmp_path):

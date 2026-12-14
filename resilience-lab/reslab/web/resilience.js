@@ -1,9 +1,10 @@
 // The resilience lab: lessons that combine the targets of the other labs.
-// The learner predicts, runs the lesson, then reads the RTO and the RPO, the
-// failed checkouts of each window of the load, what the outage cost the
-// SLO, the promises Tumult judged and the checks of the lesson. Every
-// address is relative to the page, so the lab works under the path the
-// labs shell gives it.
+// The learner predicts, runs the lesson, then reads the numbers of the run:
+// for a failover the RTO and the RPO, the failed checkouts of each window of
+// the load and what the outage cost the SLO; for a slow payment provider the
+// p95 of each window and how the shop paid. Then the promises Tumult judged
+// and the checks of the lesson. Every address is relative to the page, so
+// the lab works under the path the labs shell gives it.
 
 import {
   $,
@@ -50,18 +51,53 @@ function stepWords(name) {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-// What the shop, the pair and the orders app say now, one line each.
+function ms(value) {
+  return Number.isFinite(value) ? `${Math.round(value)} ms` : "none";
+}
+
+// A failover lesson (kind dr), or one of a slow payment provider (chaos).
+// A run kept from before the lessons had kinds is a failover.
+function isFailover(item) {
+  return (item?.kind || "dr") === "dr";
+}
+
+// A promise of the load in plain words, by the metric it reads.
+const promiseWords = {
+  "load.latency_p95_ms": (bound) => `p95 at most ${bound} ms`,
+  "load.error_rate": (bound) => `Failed checkouts at most ${bound * 100} %`,
+};
+
+function promiseOf(item) {
+  const words = promiseWords[item.metric];
+  return words ? words(item.threshold) : `${item.id} at most ${item.threshold}`;
+}
+
+// What the shop says it calls now.
+function shopWords(shop) {
+  if (shop.calls_orders)
+    return `✓ The shop runs build ${shop.build} and calls the orders app`;
+  if (shop.calls_payment)
+    return `✓ The shop runs build ${shop.build} and pays at the payment provider`;
+  return `✓ The shop runs build ${shop.build}, alone`;
+}
+
+// What the shop, the pair, the orders app and the payment provider say
+// now, one line each.
 function renderTargets() {
   const targets = state.targets || {};
   const shop = targets.shop || {};
   const primary = targets.primary || {};
   const standby = targets.standby || {};
   const orders = targets.orders || {};
+  const payment = targets.payment || {};
   $("shop-status").textContent = !shop.answers
     ? `⚠ The shop does not answer: ${shop.error || "not known"}. Press Reset the lab.`
-    : shop.calls_orders
-      ? `✓ The shop runs build ${shop.build} and calls the orders app`
-      : `✓ The shop runs build ${shop.build}, alone`;
+    : shopWords(shop);
+  $("payment-status").textContent = !payment.answers
+    ? `⚠ The payment provider does not answer: ${payment.error || "not known"}. Press Reset the lab.`
+    : payment.fault
+      ? `The payment provider runs the fault ${payment.fault}`
+      : "✓ The payment provider answers, with no fault";
   $("primary-status").textContent =
     primary.takes_writes === true
       ? "✓ The primary takes writes"
@@ -112,7 +148,9 @@ function updateRunControls() {
       ? "A run is going on. Wait until it ends, or stop it."
       : state.targets && !state.targets.healthy
         ? `${state.targets.reason} Press Reset the lab, then run the lesson.`
-        : "Predict first. The run breaks the pair under load on purpose and brings it back.";
+        : isFailover(state.scenarios.get(lesson?.id))
+          ? "Predict first. The run breaks the pair under load on purpose and brings it back."
+          : "Predict first. The run slows the payment provider under load on purpose and ends the fault after.";
 }
 
 function renderLessonCards() {
@@ -140,6 +178,7 @@ function renderPrediction(scenario, locked) {
 }
 
 function promises(scenario) {
+  if (!isFailover(scenario)) return scenario.objectives.map(promiseOf);
   const items = [
     `RTO at most ${scenario.rto_target_s} s: the checkouts work again in time`,
   ];
@@ -168,12 +207,15 @@ function selectLesson(lesson) {
     `${Math.round(scenario.timeout_s / 60)} minutes at most`;
   $("lesson-load").textContent =
     `${scenario.users} users for ${scenario.seconds} s`;
-  $("lesson-rto").textContent = `RTO target ${scenario.rto_target_s} s`;
+  $("lesson-rto").textContent = isFailover(scenario)
+    ? `RTO target ${scenario.rto_target_s} s`
+    : `Shop build ${scenario.build}`;
   $("lesson-rpo").textContent = Number.isFinite(scenario.rpo_target_s)
     ? `RPO target ${scenario.rpo_target_s} s`
     : "";
-  $("lesson-slo").textContent =
-    `SLO ${percent(scenario.slo.target)} over ${scenario.slo.window_days} days`;
+  $("lesson-slo").textContent = scenario.slo
+    ? `SLO ${percent(scenario.slo.target)} over ${scenario.slo.window_days} days`
+    : "";
   $("lesson-steps").replaceChildren(
     ...scenario.steps.map((step) => node("li", stepWords(step))),
   );
@@ -216,10 +258,53 @@ function metricCard(label, value, detail) {
   return card;
 }
 
+// The p95 the run promises, from the plan of its lesson.
+function promisedP95(run) {
+  const scenario = state.scenarios.get(run.scenario_id);
+  return (scenario?.objectives || []).find(
+    (item) => item.metric === "load.latency_p95_ms",
+  )?.threshold;
+}
+
+// The numbers of the load of a slow payment provider: the p95 against its
+// promise and against the first window, before the fault, the failed
+// checkouts and the checkouts a second.
+function renderLoadNumbers(run) {
+  const load = run.load;
+  const first = Array.isArray(run.windows) ? run.windows[0] : null;
+  const waiting = "Waiting for the journal";
+  $("recovery").replaceChildren(
+    metricCard(
+      "p95",
+      load ? ms(load.p95_ms) : "none",
+      load ? `promise ${promisedP95(run)} ms` : waiting,
+    ),
+    metricCard(
+      "Before the fault",
+      first ? ms(first.p95_ms) : "none",
+      first ? "the p95 of the first window" : waiting,
+    ),
+    metricCard(
+      "Failed checkouts",
+      load ? percent(load.error_rate) : "none",
+      load ? `of ${load.requests} checkouts` : waiting,
+    ),
+    metricCard(
+      "Checkouts a second",
+      load && Number.isFinite(load.rps) ? String(Math.round(load.rps)) : "none",
+      load ? "over the whole load" : waiting,
+    ),
+  );
+}
+
 // The RTO and the RPO next to their targets, and what the outage cost the
 // SLO: the share of the error budget and the downtime handled as fast as
 // in the run.
 function renderRecovery(run) {
+  if (!isFailover(run)) {
+    renderLoadNumbers(run);
+    return;
+  }
   const recovery = run.recovery;
   const slo = run.slo;
   const waiting = "Waiting for the journal";
@@ -252,12 +337,54 @@ function renderRecovery(run) {
   );
 }
 
+// One bar for each window of the load: its p95, as high as the highest
+// window or the promise. A window over the promise is marked.
+function renderLatencyWindows(windows, promise) {
+  const length = windows[0].seconds || 2;
+  const values = windows.map((window) => window.p95_ms || 0);
+  const highest = Math.max(1, promise || 0, ...values);
+  $("windows-title").textContent = "The p95 of each window";
+  $("windows-key").className = "window-key over";
+  $("windows-key-text").textContent =
+    `A window whose p95 is over the promise of ${promise} ms.`;
+  $("windows-chart").replaceChildren(
+    ...windows.map((window, place) => {
+      const bar = node("span", undefined, "window-bar");
+      bar.style.height = `${Math.max(1, (values[place] / highest) * 100)}%`;
+      if (promise && values[place] > promise) bar.classList.add("over");
+      bar.title = `${window.at_s} s: p95 ${ms(values[place])} of ${window.requests} checkouts`;
+      return bar;
+    }),
+  );
+  const last = windows.at(-1);
+  $("windows-axis").replaceChildren(
+    node("span", "0 s"),
+    node("span", `${Math.round(last.at_s + (last.seconds || length))} s`),
+  );
+  const over = values.filter((value) => promise && value > promise);
+  $("windows-caption").textContent =
+    `${windows.length} windows of ${Math.round(length)} s; ${over.length} over the promise. The top is ${ms(highest)}.`;
+  $("windows-chart").setAttribute(
+    "aria-label",
+    `p95 of ${windows.length} windows: first ${ms(values[0])}, highest ${ms(Math.max(...values))}, last ${ms(values.at(-1))}; ${over.length} over the promise of ${promise} ms.`,
+  );
+}
+
 // One bar for each window of the load: the share of the checkouts that
-// failed. The windows that saw the outage are marked.
+// failed. The windows that saw the outage are marked. For a slow payment
+// provider, the p95 of each window instead.
 function renderWindows(run) {
   const windows = Array.isArray(run.windows) ? run.windows : [];
   $("windows-panel").hidden = !windows.length;
   if (!windows.length) return;
+  if (!isFailover(run)) {
+    renderLatencyWindows(windows, promisedP95(run));
+    return;
+  }
+  $("windows-title").textContent = "Failed checkouts in each window";
+  $("windows-key").className = "window-key outage";
+  $("windows-key-text").textContent =
+    "A window that saw the outage, from the first checkout that failed to the first that worked again.";
   const length = windows[0].seconds || 2;
   $("windows-chart").replaceChildren(
     ...windows.map((window) => {
@@ -295,6 +422,7 @@ function renderSlo(run) {
 }
 
 function objectiveWords(objective) {
+  if (objective.metric in promiseWords) return promiseOf(objective);
   const names = { rto: "RTO", rpo: "RPO" };
   const name = names[objective.id] || stepWords(objective.id || "");
   const bound =
@@ -339,6 +467,9 @@ const readWords = {
 function renderTimeline(run) {
   const rows = Array.isArray(run.timeline) ? run.timeline : [];
   $("timeline-panel").hidden = !rows.length;
+  $("timeline-help").textContent = isFailover(run)
+    ? "The RTO runs from the first checkout that failed to the first that worked again. The RPO is the newest marker the run wrote, minus the newest marker the standby holds."
+    : "Each step of the run, in seconds from the first: when the payment provider got slow, and when the lab read how the shop paid.";
   $("run-timeline").replaceChildren(
     ...rows.map((row) => {
       const kind = { down: "fail", up: "pass" }[row.read] || "";
@@ -436,8 +567,11 @@ function renderKronika(run) {
   $("kronika-title").textContent = saved
     ? "Saved in Krönika"
     : "Not saved in Krönika";
-  $("kronika-status").textContent = saved
+  const kept = isFailover(run)
     ? "Krönika keeps this run in the environment lab, under Tumult Learning Lab. Sign in there to read its windows, its SLO budget and the DORA rows it counts for. The DR page shows every DR test of the shop."
+    : "Krönika keeps this run in the environment lab, under Tumult Learning Lab. Sign in there to read its windows and the DORA rows it counts for.";
+  $("kronika-status").textContent = saved
+    ? kept
     : kronika.reason || "The lab could not ask Krönika for this run.";
   $("kronika-link").hidden = !saved;
   if (saved) $("kronika-link").href = link;
@@ -475,8 +609,11 @@ function renderRun(run) {
   $("run-panel").hidden = false;
   $("run-title").textContent = run.title || "The run";
   $("run-status").textContent = readable(run.status);
+  const doing = isFailover(run)
+    ? `fails the database over: an RTO target of ${run.rto_target_s} s and an RPO target of ${run.rpo_target_s} s`
+    : `slows the payment provider, on build ${run.build} of the shop`;
   $("run-description").textContent = active
-    ? `Tumult puts ${run.users} users on the checkout for ${run.seconds} s and fails the database over: an RTO target of ${run.rto_target_s} s and an RPO target of ${run.rpo_target_s} s. The numbers come when the run ends.`
+    ? `Tumult puts ${run.users} users on the checkout for ${run.seconds} s and ${doing}. The numbers come when the run ends.`
     : `Run ${readable(run.status)}${run.finished_at ? ` · ${formatTime(run.finished_at, true)}` : ""}. Tumult status: ${run.native_status || "none"}.`;
   renderPhases(run);
   renderRecovery(run);

@@ -29,9 +29,11 @@
           <p class="intro-copy">
             Each lesson combines the targets of the other labs. The shop of the
             performance lab is under load while the database of the DR lab fails
-            over. Tumult measures the RTO and the RPO, the windows of the load
-            show the checkouts that failed, and the SLO says what the outage
-            cost. Predict the result first, then read the journal.
+            over, or while its payment provider, the teaching API of the chaos
+            lab, gets slow. Tumult measures the RTO and the RPO, the windows of
+            the load show the checkouts that failed or waited, and the SLO says
+            what an outage cost. Predict the result first, then read the
+            journal.
           </p>
         </div>
         <aside class="system-status" aria-label="Lab readiness">
@@ -41,6 +43,7 @@
           <p id="primary-status">Looking for the primary…</p>
           <p id="standby-status">Looking for the standby…</p>
           <p id="orders-status">Looking for the orders app…</p>
+          <p id="payment-status">Looking for the payment provider…</p>
           <div id="reset-panel" hidden>
             <p id="reset-help"></p>
             <button id="lab-reset" class="button secondary" type="button">
@@ -55,8 +58,9 @@
       <section class="scope-note">
         <strong>Teaching targets, not a real shop.</strong> While a lesson runs,
         the shop calls the orders app of the DR lab for each checkout, and the
-        orders app writes to the primary of the DR pair. After the run the shop
-        works alone again. Reset the lab puts the shop and the pair back.
+        orders app writes to the primary of the DR pair. Or it pays at the
+        teaching API of the chaos lab. After the run the shop works alone again.
+        Reset the lab puts the shop, the pair and the payment provider back.
       </section>
       <div class="workspace">
         <section class="experiment-workspace" aria-labelledby="lessons-title">
@@ -141,7 +145,7 @@
             <div
               id="recovery"
               class="metrics-grid"
-              aria-label="The RTO, the RPO and what the outage cost the SLO"
+              aria-label="The numbers of the run"
             ></div>
             <div id="windows-panel" class="checks" hidden>
               <div class="section-heading">
@@ -160,9 +164,15 @@
                 aria-hidden="true"
               ></div>
               <p class="small muted">
-                <span class="window-key outage" aria-hidden="true"></span>
-                A window that saw the outage, from the first checkout that
-                failed to the first that worked again.
+                <span
+                  id="windows-key"
+                  class="window-key outage"
+                  aria-hidden="true"
+                ></span>
+                <span id="windows-key-text"
+                  >A window that saw the outage, from the first checkout that
+                  failed to the first that worked again.</span
+                >
               </p>
             </div>
             <div id="slo-panel" class="verdict" hidden>
@@ -178,7 +188,7 @@
             </div>
             <div id="timeline-panel" class="checks" hidden>
               <h4 id="timeline-title">How Tumult measured it</h4>
-              <p class="small muted">
+              <p id="timeline-help" class="small muted">
                 The RTO runs from the first checkout that failed to the first
                 that worked again. The RPO is the newest marker the run wrote,
                 minus the newest marker the standby holds.
@@ -285,8 +295,8 @@
       </div>
       <footer>
         Tumult Resilience Lab <span aria-hidden="true">/</span> Tumult loads the
-        shop, fails the database over and measures what the users saw. Stop the
-        stack with make demo-stop.
+        shop, fails the database over or slows the payment provider, and
+        measures what the users saw. Stop the stack with make demo-stop.
       </footer>
     </main>
   </body>

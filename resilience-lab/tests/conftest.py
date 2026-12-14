@@ -1,24 +1,28 @@
-"""Stubs of the shop, the DR pair and the orders app, and a fake Tumult, so
-the tests drive the real code of the resilience lab.
+"""Stubs of the shop, the DR pair, the orders app and the payment provider,
+and a fake Tumult, so the tests drive the real code of the resilience lab.
 
 Each stub is a real HTTP server on a loopback port. The stub shop answers
 `GET /health` as the shop does, and takes `POST /admin/build` with the
 control token: with `"downstream": true` it calls the orders app from then
-on, and without it, it works alone again. The stub pair answers the control
-programs of the lab Postgres image, and the stub orders app answers
-`/health` as the orders app does.
+on, with `"downstream": "payment"` the payment provider, and without it, it
+works alone again. The stub pair answers the control programs of the lab
+Postgres image, and the stub orders app answers `/health` as the orders app
+does. The stub payment provider answers as the teaching API of the chaos
+lab: `/health` says its fault, and `/fault` and `/reset` take the token.
 
 The fake Tumult is a real program. For a run it writes down its arguments
 and its environment, then writes a journal: the file `journal.toon` next to
-it when a test put one there, else the journal of the lesson
-(tests/journals), unless the file `act` next to it says `hang` (sleep until
-stopped) or `no-journal` (exit 2).
+it when a test put one there, else the journal of the lesson the experiment
+is from (tests/journals), unless the file `act` next to it says `hang`
+(sleep until stopped) or `no-journal` (exit 2).
 
-The journal of the lesson Payday failover is a run of the real Tumult of
-this tree on the real experiment, with the real shop in downstream mode
-and a stand-in of the pair and of the orders app on loopback ports, so it
-has the shape and the pace of a run in the stack. The steps of the Postgres
-plugin print what the plugin prints. The live proof records the real ones.
+The journal of each lesson is a run of the real Tumult of this tree on the
+real experiment. Payday failover ran with the real shop in downstream mode
+and a stand-in of the pair and of the orders app; the steps of the Postgres
+plugin print what the plugin prints. A slow third party and A timeout and a
+fallback ran with the real shop paying at the real teaching API of the
+chaos lab, and oha. So each has the shape and the pace of a run in the
+stack. The live proof records the real ones.
 """
 
 import json
@@ -34,6 +38,13 @@ TOKEN = "private-resilience-lab-control-token-0123456789"
 PASSWORD = "superuser-password-of-the-resilience-tests"
 JOURNALS = Path(__file__).resolve().parent / "journals"
 PAYDAY = JOURNALS / "payday-failover.journal.toon"
+SLOW = JOURNALS / "slow-third-party.journal.toon"
+FALLBACK = JOURNALS / "timeout-and-fallback.journal.toon"
+# The journal the fake Tumult writes for the first line of an experiment.
+JOURNAL_OF_TITLE = {
+    "title: lab resilience a slow third party on build 1.0.0": str(SLOW),
+    "title: lab resilience a slow third party on build 1.5.0": str(FALLBACK),
+}
 
 FAKE_TUMULT = """#!{python}
 import json, os, pathlib, shutil, sys, time
@@ -51,7 +62,9 @@ if act == "hang":
 if act == "no-journal":
     raise SystemExit(2)
 given = here / "journal.toon"
-shutil.copy(given if given.exists() else {journal!r}, sys.argv[4])
+title = pathlib.Path(sys.argv[2]).read_text().splitlines()[0]
+journal = {journals!r}.get(title, {journal!r})
+shutil.copy(given if given.exists() else journal, sys.argv[4])
 """
 
 
@@ -96,12 +109,13 @@ def authorized(handler: BaseHTTPRequestHandler) -> bool:
 
 
 class StubShop:
-    """The shop: its build, whether it calls the orders app, and whether a
-    build call may change that (`obeys`)."""
+    """The shop: its build, whether it calls the orders app or the payment
+    provider, and whether a build call may change that (`obeys`)."""
 
     def __init__(self) -> None:
         self.build = "1.0.0"
         self.calls_orders = False
+        self.calls_payment = False
         self.obeys = True
         self.down = False
         self.server = Server(self._answer)
@@ -114,6 +128,8 @@ class StubShop:
             health: dict[str, object] = {"status": "ok", "build": self.build}
             if self.calls_orders:
                 health["downstream"] = {"url": "http://dr-orders:8080/health"}
+            if self.calls_payment:
+                health["payment"] = {"url": "http://chaos-target:5000/work"}
             return 200, health
         if not authorized(handler):
             return 401, {"error": "Control token required"}
@@ -121,6 +137,7 @@ class StubShop:
             self.build = body["build"]
             if self.obeys:
                 self.calls_orders = body.get("downstream") is True
+                self.calls_payment = body.get("downstream") == "payment"
             return 202, {"status": "restarting", "build": self.build}
         return 404, {"error": "Not found"}
 
@@ -204,6 +221,49 @@ class StubOrders:
         self.server.close()
 
 
+class StubPayment:
+    """The payment provider, the teaching API of the chaos lab: /health says
+    its fault, and /fault and /reset take the control token. `down` makes
+    it answer 503 to everything."""
+
+    def __init__(self) -> None:
+        self.fault: str | None = None
+        self.down = False
+        self.server = Server(self._answer)
+        self.url = self.server.url
+
+    def _answer(self, handler: BaseHTTPRequestHandler, body: object):
+        if self.down:
+            return 503, {"error": "down"}
+        if handler.path == "/health":
+            return 200, {"status": "ok", "simulation": True, "fault": self.fault}
+        if not authorized(handler):
+            return 401, {"error": "Control authentication required"}
+        if handler.path == "/reset":
+            self.fault = None
+            return 200, {"status": "reset"}
+        if handler.path == "/fault" and isinstance(body, dict):
+            self.fault = body["fault"]
+            return 200, {"status": "injected", "fault": self.fault}
+        return 404, {"error": "Not found"}
+
+    def calls(self) -> list[tuple[str, object]]:
+        """Each control call, in order: the path and the body."""
+        return [
+            (path, body) for method, path, body in self.server.seen if path != "/health"
+        ]
+
+    def close(self) -> None:
+        self.server.close()
+
+
+@pytest.fixture
+def payment() -> Iterator[StubPayment]:
+    stub = StubPayment()
+    yield stub
+    stub.close()
+
+
 @pytest.fixture
 def shop() -> Iterator[StubShop]:
     stub = StubShop()
@@ -229,7 +289,11 @@ def orders_app() -> Iterator[StubOrders]:
 def fake_tumult(tmp_path: Path) -> Path:
     binary = tmp_path / "bin" / "tumult"
     binary.parent.mkdir()
-    binary.write_text(FAKE_TUMULT.format(python=sys.executable, journal=str(PAYDAY)))
+    binary.write_text(
+        FAKE_TUMULT.format(
+            python=sys.executable, journal=str(PAYDAY), journals=JOURNAL_OF_TITLE
+        )
+    )
     binary.chmod(0o700)
     return binary
 

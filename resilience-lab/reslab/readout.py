@@ -11,9 +11,15 @@ service downtime of Art. 9(3). The words say whether the outage, handled as
 fast as in the run, crosses the duration threshold. They never call it a
 major incident: that needs a second criterion, which a run does not
 measure.
+
+`missed_promises` says each objective the run breached in plain words: the
+p95 and the failed checkouts of the load as this lab says them, the RTO and
+the RPO as the DR lab says them.
 """
 
 from typing import Any, TypeGuard
+
+from drlab.engine import missed_targets
 
 # The limb of Art. 9(3) for a service that supports critical or important
 # functions: service downtime over 2 hours.
@@ -212,3 +218,35 @@ def slo_readout(journal: dict[str, Any]) -> dict[str, Any] | None:
     slo["budget_words"] = _budget_words(slo)
     slo["rts_words"] = _rts_words(slo)
     return slo
+
+
+def _load_words(metric: object, seen: float, target: float) -> str | None:
+    """A missed promise of the load in plain words; None for another metric."""
+    if metric == "load.latency_p95_ms":
+        return (
+            f"p95 of the checkout: {seen:.0f} ms, and the promise is at most "
+            f"{target:g} ms."
+        )
+    if metric == "load.error_rate":
+        return (
+            f"Failed checkouts: {seen * 100:.1f} %, and the promise is at most "
+            f"{target * 100:g} %."
+        )
+    return None
+
+
+def missed_promises(objectives: list[dict[str, Any]]) -> list[str]:
+    """Each objective the run breached, in plain words, from the objective
+    states of the journal (drlab.engine.objective_states)."""
+    words = []
+    for row in objectives:
+        if row.get("state") != "breached":
+            continue
+        seen, target = row.get("observed"), row.get("threshold")
+        said = (
+            _load_words(row.get("metric"), seen, target)
+            if _number(seen) and _number(target)
+            else None
+        )
+        words.extend([said] if said else missed_targets([row]))
+    return words
