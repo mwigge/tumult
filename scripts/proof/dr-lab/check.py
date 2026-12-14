@@ -1,0 +1,484 @@
+#!/usr/bin/env python3
+"""The checks of scripts/proof/dr-lab/proof.sh against the running compose
+project tumult-demo: the DR lab runs its lesson Back up and restore in the
+labs shell, the run lands in Krönika under Tumult Learning Lab, Reset puts
+the pair back after a failover by hand, a stopped run leaves the orders app
+taking orders, and make lab-reset LAB=dr keeps the runs of Krönika.
+
+Prints one line per check, `ok   ` or `FAIL `, and exits 1 when a check
+fails. It reads the stack of the copy at --clone, with the .env that make
+demo wrote there. The stages keep the ids of their runs in Krönika in the
+copy, so a later stage can ask for them.
+
+    python3 scripts/proof/dr-lab/check.py lesson|reset|stop|after-reset --clone PATH
+"""
+
+import argparse
+import http.cookiejar
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+PROJECT = "tumult-demo"
+SHELL = "http://127.0.0.1:8088"
+LAB = SHELL + "/dr"
+DEMO_LEI = "529900T8BM49AURSDO55"
+LAB_LEI = "TMLT00LEARNLAB000165"
+FILES = ("demo", "kronika", "labs")
+LESSON = "backup-restore"
+# The right answer of the lesson: the orders written after the backup.
+RIGHT = 1
+WANTED = {
+    "tumultd": "healthy",
+    "lab-setup": "exited 0",
+    "dr-setup": "exited 0",
+    "labs": "healthy",
+    "lab-pg-primary": "healthy",
+    "lab-pg-standby": "healthy",
+    "dr-orders": "healthy",
+}
+DR_SERVICES = ("lab-pg-primary", "lab-pg-standby", "dr-orders")
+RUNS_FILE = ".dr-proof-runs.json"
+STOP_AFTER_S = float(os.environ.get("DR_STOP_AFTER_S", "6"))
+# A failover by hand from inside the labs container, which holds the
+# control token and the password of the superuser: a crash of the primary,
+# then pg_promote on the standby. Nothing of it is printed.
+FAILOVER = """
+import json, os, subprocess, urllib.request
+token = open("/control/token").read().strip()
+request = urllib.request.Request(
+    "http://lab-pg-primary:8008/stop", data=json.dumps({"mode": "kill"}).encode(),
+    headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
+)
+print(json.load(urllib.request.urlopen(request, timeout=60))["state"])
+env = dict(os.environ, PGPASSWORD=open("/dr-secrets/postgres-password").read().strip())
+promoted = subprocess.run(
+    ["psql", "-h", "lab-pg-standby", "-U", "postgres", "-w", "-d", "postgres", "-tAc",
+     "SELECT pg_promote(true, 30)"],
+    env=env, capture_output=True, text=True, timeout=60,
+)
+print(promoted.stdout.strip() or promoted.stderr.strip())
+"""
+
+
+class Stack:
+    """The compose project of the copy, Krönika and the labs shell, and the
+    checks that ran."""
+
+    def __init__(self, clone):
+        self.path = Path(clone)
+        self.compose = ["docker", "compose", "--env-file", str(self.path / ".env")]
+        self.compose += ["-p", PROJECT]
+        for name in FILES:
+            self.compose += ["-f", str(self.path / f"docker/docker-compose.{name}.yml")]
+        self.port = self.env("KRONIKA_HOST_HTTP_PORT") or "14318"
+        self.kronika = f"http://127.0.0.1:{self.port}"
+        self.admin = self.env("KRONIKA_BOOTSTRAP_TOKEN")
+        self.browser = urllib.request.build_opener(
+            urllib.request.ProxyHandler({}),
+            urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
+        )
+        self.failed = 0
+
+    def env(self, key):
+        """The last value of `key` in the .env of the copy, or ''."""
+        values = [
+            line.split("=", 1)[1]
+            for line in (self.path / ".env").read_text().splitlines()
+            if line.startswith(key + "=")
+        ]
+        return values[-1] if values else ""
+
+    def line(self, ok, text):
+        print(("ok   " if ok else "FAIL ") + text, flush=True)
+        if not ok:
+            self.failed += 1
+        return ok
+
+    def run(self, *args, timeout=120, stdin=None):
+        return subprocess.run(
+            self.compose + list(args),
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+            input=stdin,
+        )
+
+    def services(self):
+        """Each container of the project by service: its row of `ps`."""
+        out = self.run("ps", "-a", "--format", "json").stdout.strip()
+        if out.startswith("["):
+            rows = json.loads(out)
+        else:
+            rows = [json.loads(line) for line in out.splitlines() if line.strip()]
+        return {row["Service"]: row for row in rows}
+
+    def request(self, url, body=None, token=None, opener=None, origin=None, timeout=30):
+        """The status and the JSON answer of a request."""
+        data = None if body is None else json.dumps(body).encode()
+        request = urllib.request.Request(url, data=data)
+        if data is not None:
+            request.add_header("Content-Type", "application/json")
+        if origin:
+            request.add_header("Origin", origin)
+        if token:
+            request.add_header("Authorization", "Bearer " + token)
+        opener = opener or urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        try:
+            with opener.open(request, timeout=timeout) as answer:
+                status, text = answer.status, answer.read().decode()
+        except urllib.error.HTTPError as error:
+            status, text = error.code, error.read().decode()
+        except OSError as error:
+            return 0, {"error": str(error)}
+        try:
+            return status, json.loads(text)
+        except ValueError:
+            return status, {"text": text}
+
+    def ask(self, path):
+        """A request to Krönika with the token of admin."""
+        return self.request(self.kronika + path, token=self.admin)
+
+    def lab(self, path, body=None, timeout=30):
+        """A request to the DR lab as a browser on this machine sends it."""
+        origin = SHELL if body is not None else None
+        return self.request(
+            LAB + path, body, opener=self.browser, origin=origin, timeout=timeout
+        )
+
+    def open_lab(self):
+        """Open the page, as a browser does first: the session a write needs."""
+        self.lab("/api/status")
+
+    def runs(self):
+        path = self.path / RUNS_FILE
+        return json.loads(path.read_text()) if path.exists() else {}
+
+    def keep_run(self, name, run_id):
+        runs = self.runs() | {name: run_id}
+        (self.path / RUNS_FILE).write_text(json.dumps(runs))
+
+
+def state_of(row):
+    if row["State"] == "exited":
+        return f"exited {row.get('ExitCode')}"
+    return row.get("Health") or row["State"]
+
+
+def check_services(stack, wait=300):
+    deadline = time.monotonic() + wait
+    while True:
+        rows = stack.services()
+        states = {
+            name: state_of(rows[name]) if name in rows else "missing" for name in WANTED
+        }
+        if states == WANTED or time.monotonic() >= deadline:
+            break
+        time.sleep(5)
+    for name, want in WANTED.items():
+        stack.line(states[name] == want, f"{name} is {want} (it is {states[name]})")
+    rows = stack.services()
+    for name in DR_SERVICES:
+        published = [
+            f"{entry['URL']}:{entry['PublishedPort']}"
+            for entry in rows.get(name, {}).get("Publishers") or []
+            if entry.get("PublishedPort")
+        ]
+        stack.line(not published, f"{name} publishes no port ({published})")
+
+
+def pair_ready(stack, wait=60):
+    """Wait until the primary takes writes, the standby streams and the
+    orders app writes to the primary; the last answer of the lab."""
+    deadline = time.monotonic() + wait
+    while True:
+        _, pair = stack.lab("/api/pair")
+        primary = pair.get("primary") or {}
+        standby = pair.get("standby") or {}
+        orders = pair.get("orders") or {}
+        good = (
+            primary.get("takes_writes") is True
+            and standby.get("replication") == "streaming"
+            and standby.get("takes_writes") is False
+            and orders.get("takes_orders") is True
+            and str(orders.get("server", "")).startswith("lab-pg-primary:")
+        )
+        if good or time.monotonic() >= deadline:
+            return good, pair
+        time.sleep(2)
+
+
+def check_shell(stack):
+    status, labs = stack.request(SHELL + "/api/labs")
+    paths = [lab.get("path") for lab in labs.get("labs", [])]
+    stack.line(
+        status == 200 and "dr/" in paths,
+        f"the labs shell lists the DR lab at /dr/ ({paths})",
+    )
+    status, page = stack.request(LAB + "/")
+    stack.line(
+        status == 200 and "DR Lab" in page.get("text", ""),
+        f"the shell serves the page of the lab at /dr/ ({status})",
+    )
+    stack.open_lab()
+    _, health = stack.lab("/api/status")
+    stack.line(
+        health.get("engine", {}).get("available") is True
+        and health.get("target") == {"healthy": True},
+        f"the lab has Tumult and the pair ready ({health})",
+    )
+    good, pair = pair_ready(stack)
+    stack.line(
+        good,
+        "the primary takes writes, the standby streams and the orders app "
+        f"writes to the primary ({pair})",
+    )
+    _, plan = stack.lab("/api/reset")
+    stack.line(
+        plan.get("calls") == 3 and plan.get("hard") == "make lab-reset LAB=dr",
+        f"Reset of the DR lab makes three calls to the pair ({plan})",
+    )
+
+
+def wait_for(stack, run_id, timeout_s):
+    deadline = time.monotonic() + timeout_s
+    record = {}
+    while time.monotonic() < deadline:
+        _, record = stack.lab(f"/api/runs/{run_id}")
+        if record.get("finished_at"):
+            break
+        time.sleep(2)
+    return record
+
+
+def state_of_lesson(stack):
+    _, lessons = stack.lab("/api/lessons")
+    states = {item["id"]: item["state"] for item in lessons.get("lessons", [])}
+    return states.get(LESSON)
+
+
+def run_lesson(stack, name):
+    """Predict and run the lesson through the shell; its finished record."""
+    state = state_of_lesson(stack)
+    stack.line(
+        state in {"new", "tried", "done"},
+        f"{name}: the lesson is open before its run ({state})",
+    )
+    status, run = stack.lab(f"/api/lessons/{LESSON}/runs", {"choice": RIGHT})
+    if not stack.line(status == 202, f"{name}: the lesson starts ({status}: {run})"):
+        return None
+    stack.line(
+        (run.get("prediction") or {}).get("choice") == RIGHT,
+        f"{name}: the run holds the prediction from its start ({run.get('prediction')})",
+    )
+    record = wait_for(stack, run["id"], 360)
+    failed = [c["fact"] for c in record.get("checks") or [] if not c["passed"]]
+    stack.line(
+        record.get("status") == "completed" and record.get("checks") and not failed,
+        f"{name}: every check of the lesson passed ({record.get('status')}, "
+        f"failed {failed}: {record.get('explanation')})",
+    )
+    stack.line(
+        record.get("native_status") == "completed",
+        f"{name}: the journal says completed ({record.get('native_status')})",
+    )
+    recovery = record.get("recovery") or {}
+    rto, rpo = recovery.get("rto_measured_s"), recovery.get("rpo_measured_s")
+    print(f"     {name}: RTO {rto} s, RPO {rpo} s", flush=True)
+    stack.line(
+        isinstance(rto, (int, float)) and 1 <= rto <= 30,
+        f"{name}: the RTO is measured and at most 30 s ({rto})",
+    )
+    stack.line(
+        isinstance(rpo, (int, float)) and 3 <= rpo <= 10,
+        f"{name}: the RPO is the orders after the backup, 3 to 10 s ({rpo})",
+    )
+    prediction = record.get("prediction") or {}
+    stack.line(
+        prediction.get("right") is True and bool(prediction.get("explain")),
+        f"{name}: the prediction is judged right ({prediction.get('right')})",
+    )
+    stack.line(state_of_lesson(stack) == "done", f"{name}: the lesson is done")
+    good, pair = pair_ready(stack)
+    stack.line(good, f"{name}: after the run the orders app takes orders ({pair})")
+    return record
+
+
+def check_saved(stack, name, record):
+    """The run says it is saved, and Krönika holds it in the environment lab."""
+    kronika = record.get("kronika") or {}
+    url = kronika.get("url", "")
+    run_id = url.rsplit("/", 1)[-1]
+    stack.line(
+        kronika.get("saved") is True
+        and url.startswith(f"http://localhost:{stack.port}/experiments/"),
+        f"{name}: the run says Saved in Krönika with a link ({kronika})",
+    )
+    status, detail = stack.ask(f"/api/experiments/{run_id}")
+    experiment = detail.get("experiment") or {}
+    stack.line(
+        status == 200
+        and experiment.get("target_environment") == "lab"
+        and str(experiment.get("name", "")).startswith(f"lab dr {LESSON} "),
+        f"{name}: Krönika holds the run in the environment lab under a lab title "
+        f"({status}, {experiment.get('name')}, {experiment.get('target_environment')})",
+    )
+    return run_id
+
+
+def check_dr_page(stack, run_id):
+    status, view = stack.ask("/api/dr?target=dr-orders&environment=lab")
+    test = next(
+        (item for item in view.get("tests", []) if item.get("evidence_id") == run_id),
+        {},
+    )
+    stack.line(
+        status == 200
+        and test.get("verdict") == "met"
+        and test.get("recovered") is True,
+        f"the DR page of Krönika lists the run as a DR test that met its targets ({test})",
+    )
+
+
+def cited_by(stack, lei, run_id):
+    """The articles of the DORA view of `lei` whose evidence names the run."""
+    _, view = stack.ask(f"/api/dora?lei={lei}")
+    found = []
+    for article in view.get("articles", []):
+        key = article.get("article")
+        _, doc = stack.ask(f"/api/dora/{key}?lei={lei}")
+        if run_id in json.dumps(doc):
+            found.append(key)
+    return found
+
+
+def check_evidence(stack, run_id):
+    lab = cited_by(stack, LAB_LEI, run_id)
+    stack.line(bool(lab), f"Tumult Learning Lab cites the run in DORA ({lab})")
+    demo = cited_by(stack, DEMO_LEI, run_id)
+    stack.line(not demo, f"Demo Firm does not cite the run ({demo})")
+
+
+def lesson(stack):
+    check_services(stack)
+    check_shell(stack)
+    record = run_lesson(stack, LESSON)
+    if record is None:
+        return
+    run_id = check_saved(stack, LESSON, record)
+    stack.keep_run("lesson", run_id)
+    check_dr_page(stack, run_id)
+    check_evidence(stack, run_id)
+
+
+def reset(stack):
+    """A failover by hand, then Reset the lab through the shell."""
+    stack.open_lab()
+    done = stack.run("exec", "-T", "labs", "python", "-", stdin=FAILOVER, timeout=180)
+    said = done.stdout.split()
+    stack.line(
+        done.returncode == 0 and said[:2] == ["stopped", "t"],
+        f"a failover by hand: the primary crashed and the standby was promoted "
+        f"({said}, {done.stderr.strip()[-200:]})",
+    )
+    deadline = time.monotonic() + 60
+    pair = {}
+    while time.monotonic() < deadline:
+        _, pair = stack.lab("/api/pair")
+        if (pair.get("standby") or {}).get("takes_writes") is True:
+            break
+        time.sleep(2)
+    stack.line(
+        (pair.get("standby") or {}).get("takes_writes") is True
+        and (pair.get("primary") or {}).get("state") == "stopped",
+        f"the lab shows the standby taking writes and the primary stopped ({pair})",
+    )
+    status, answer = stack.lab("/api/reset", {}, timeout=200)
+    stack.line(
+        status == 200
+        and answer.get("reset")
+        == ["lab-pg-standby", "lab-pg-primary", "lab-pg-standby"],
+        f"Reset the lab answers ({status}: {answer})",
+    )
+    good, pair = pair_ready(stack)
+    stack.line(
+        good,
+        "after Reset the pair is a primary and a streaming standby again, and the "
+        f"orders app writes to the primary ({pair})",
+    )
+
+
+def stop(stack):
+    """Stop the lesson part way; the orders app takes orders again, and the
+    lesson runs and passes once more."""
+    stack.open_lab()
+    status, run = stack.lab(f"/api/lessons/{LESSON}/runs", {"choice": RIGHT})
+    if not stack.line(status == 202, f"stop: the lesson starts ({status}: {run})"):
+        return
+    deadline = time.monotonic() + 60
+    record = run
+    while time.monotonic() < deadline and record.get("phase") != "run":
+        time.sleep(0.5)
+        _, record = stack.lab(f"/api/runs/{run['id']}")
+    time.sleep(STOP_AFTER_S)
+    _, stopped = stack.lab(f"/api/runs/{run['id']}/stop", {}, timeout=240)
+    stack.line(
+        stopped.get("status") == "stopped",
+        f"stop: the run stopped {STOP_AFTER_S:g} s into Tumult ({stopped.get('status')}: "
+        f"{stopped.get('explanation')})",
+    )
+    after = [
+        event["message"]
+        for event in stopped.get("events", [])
+        if event["message"].startswith("After the run")
+    ]
+    print(f"     stop: {after}", flush=True)
+    stack.line(
+        any("orders database" in message for message in after),
+        f"stop: the lab checked the orders database after the stop ({after})",
+    )
+    good, pair = pair_ready(stack, wait=60)
+    stack.line(good, f"stop: the orders app takes orders within 60 s ({pair})")
+    record = run_lesson(stack, "again")
+    if record is not None:
+        stack.keep_run("again", check_saved(stack, "again", record))
+
+
+def after_reset(stack):
+    """make lab-reset LAB=dr ran: the pair is up again and Krönika keeps the runs."""
+    check_services(stack, wait=240)
+    stack.open_lab()
+    good, pair = pair_ready(stack, wait=120)
+    stack.line(
+        good, f"after make lab-reset the pair and the orders app are ready ({pair})"
+    )
+    for name, run_id in stack.runs().items():
+        status, _ = stack.ask(f"/api/experiments/{run_id}")
+        stack.line(
+            status == 200,
+            f"after make lab-reset Krönika keeps the run {name} ({status})",
+        )
+
+
+STAGES = {"lesson": lesson, "reset": reset, "stop": stop, "after-reset": after_reset}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("stage", choices=sorted(STAGES))
+    parser.add_argument("--clone", required=True)
+    options = parser.parse_args()
+    stack = Stack(options.clone)
+    STAGES[options.stage](stack)
+    sys.exit(1 if stack.failed else 0)
+
+
+if __name__ == "__main__":
+    main()
