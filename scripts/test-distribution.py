@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -2078,6 +2079,95 @@ class ReadmeServicesTests(unittest.TestCase):
         ):
             with self.subTest(words=words):
                 self.assertIn(words, self.section)
+
+
+def workflow_step(workflow, name):
+    """The `run: |` block of the step `name` of a workflow, as bash runs it."""
+    text = (ROOT / ".github/workflows" / workflow).read_text()
+    match = re.search(
+        rf"^      - name: {re.escape(name)}\n(?:        (?!run:).*\n)*"
+        r"        run: \|\n((?:          .*\n)+)",
+        text,
+        re.M,
+    )
+    assert match, f"no step {name} in {workflow}"
+    return textwrap.dedent(match[1])
+
+
+def step_names(workflow, job):
+    text = (ROOT / ".github/workflows" / workflow).read_text()
+    body = re.search(rf"^  {job}:\n(.*?)(?=^  \S|\Z)", text, re.M | re.S)[1]
+    return re.findall(r"^      - name: (.+)$", body, re.M)
+
+
+def run_bash(script, cwd, env):
+    # The default shell of a step on a Linux runner.
+    return subprocess.run(
+        ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def pinned_tumult():
+    text = (ROOT / "chaos-lab/scripts/install_tumult.py").read_text()
+    return re.search(r'^VERSION = "([^"]+)"$', text, re.M)[1]
+
+
+# A stand-in for docker in the chaos lab job: `docker compose cp SRC DEST`
+# writes DEST, a tumult that prints the version of STUB_TUMULT.
+STUB_COMPOSE_CP = """#!/bin/sh
+echo "$*" >> "$STUB_LOG"
+printf '#!/bin/sh\\necho tumult %s\\n' "$STUB_TUMULT" > "$4"
+chmod +x "$4"
+"""
+
+
+class ChaosLabLiveJobTests(unittest.TestCase):
+    STEP = "Check that the lab runs the pinned Tumult"
+
+    def run_step(self, version):
+        with tempfile.TemporaryDirectory() as folder:
+            lab = Path(folder)
+            (lab / "scripts").mkdir()
+            shutil.copy(ROOT / "chaos-lab/scripts/install_tumult.py", lab / "scripts")
+            (lab / "stub").mkdir()
+            docker = lab / "stub/docker"
+            docker.write_text(STUB_COMPOSE_CP)
+            docker.chmod(0o755)
+            env = dict(
+                os.environ,
+                PATH=f"{lab / 'stub'}:{os.environ['PATH']}",
+                STUB_LOG=str(lab / "docker.log"),
+                STUB_TUMULT=version,
+            )
+            done = run_bash(workflow_step("chaos-lab.yml", self.STEP), lab, env)
+            calls = (lab / "docker.log").read_text().splitlines()
+            copied = (lab / ".lab/tumult").is_file()
+        return done, calls, copied
+
+    def test_it_passes_when_the_lab_runs_the_pinned_tumult(self):
+        done, calls, copied = self.run_step(pinned_tumult())
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(calls, ["compose cp lab:/usr/local/bin/tumult .lab/tumult"])
+        self.assertTrue(copied)
+
+    def test_it_fails_when_the_lab_runs_another_tumult(self):
+        done, _, _ = self.run_step("2.22.0")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn(f"not the pinned Tumult {pinned_tumult()}", done.stdout)
+
+    def test_the_tests_of_the_lab_use_the_tumult_it_checked(self):
+        names = step_names("chaos-lab.yml", "lab")
+        tests = "Run quality and real Tumult tests"
+        self.assertLess(names.index(self.STEP), names.index(tests))
+        self.assertIn(
+            'export TUMULT_TEST_BIN="$PWD/.lab/tumult"',
+            workflow_step("chaos-lab.yml", tests),
+        )
 
 
 if __name__ == "__main__":
