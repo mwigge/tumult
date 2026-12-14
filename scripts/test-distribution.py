@@ -2318,6 +2318,23 @@ class ReadmeServicesTests(unittest.TestCase):
             with self.subTest(words=words):
                 self.assertIn(words, self.section)
 
+    def test_the_readme_says_when_the_images_are_pulled_and_what_helps_a_slow_network(
+        self,
+    ):
+        text = " ".join(self.section.split())
+        for words in (
+            "### Pulled or built",
+            "`TUMULT_BUILD=1 make demo`",
+            "`linux/amd64` and `linux/arm64`",
+            "Apple silicon",
+            "### A slow or blocked network",
+            "over HTTPS",
+            "stalls for 30 seconds",
+            "Settings > Resources > Proxies",
+        ):
+            with self.subTest(words=words):
+                self.assertIn(words, text)
+
 
 def workflow_step(workflow, name):
     """The `run: |` block of the step `name` of a workflow, as bash runs it."""

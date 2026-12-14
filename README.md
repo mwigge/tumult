@@ -118,6 +118,40 @@ The user `reviewer` verifies the record of the drill by hand in the DR
 lab; its password is `LAB_REVIEWER_PASSWORD` in `.env`. See
 [A drill by hand](docs/get-started/dr-lesson-manual-drill.md).
 
+### Pulled or built
+
+`make demo` and the install pull the images of `tumult`, `tumultd` and
+`tumult-mcp` when the clone is a release: `HEAD` is the tag of the version
+in `Cargo.toml` (`v3.1.1` for 3.1.1), and no file is changed. Then only the
+small images are built: the demo app, its traffic, the SSH target, the
+labs and their targets. Any other clone builds every image from source,
+and so does `TUMULT_BUILD=1 make demo`. `make demo` says which way it goes,
+and why.
+
+From 3.1.1 on, each release has these images for `linux/amd64` and
+`linux/arm64`, so a Mac with Apple silicon pulls images of its own kind. A
+release before 3.1.1 has `linux/amd64` only. There, `make demo` builds from
+source.
+
+To run a release, check out its tag:
+
+```bash
+git fetch --tags
+git checkout v3.1.1
+make demo
+```
+
+### A slow or blocked network
+
+- The builds fetch Debian packages over HTTPS, not plain HTTP on port 80.
+  A download that stalls for 30 seconds is tried again, up to 5 times.
+- A build that stops still keeps the steps it finished. Run `make demo`
+  again: it starts at the step that failed.
+- Run a release, as above. It pulls the three big images and builds only
+  the small ones.
+- Behind a proxy, set it in Docker Desktop: Settings > Resources > Proxies.
+  Docker pulls the images through it.
+
 ## Try it
 
 **New here?** Follow [Your first hour with Tumult](docs/get-started/first-hour.md):
