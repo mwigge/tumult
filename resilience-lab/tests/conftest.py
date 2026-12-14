@@ -14,15 +14,19 @@ The fake Tumult is a real program. For a run it writes down its arguments
 and its environment, then writes a journal: the file `journal.toon` next to
 it when a test put one there, else the journal of the lesson the experiment
 is from (tests/journals), unless the file `act` next to it says `hang`
-(sleep until stopped) or `no-journal` (exit 2).
+(sleep until stopped) or `no-journal` (exit 2). For `gameday run` it writes
+the journal of the GameDay next to the GameDay file, as Tumult does, and
+exits 1 when `act` says `exit-1`.
 
 The journal of each lesson is a run of the real Tumult of this tree on the
 real experiment. Payday failover ran with the real shop in downstream mode
 and a stand-in of the pair and of the orders app; the steps of the Postgres
 plugin print what the plugin prints. A slow third party and A timeout and a
 fallback ran with the real shop paying at the real teaching API of the
-chaos lab, and oha. So each has the shape and the pace of a run in the
-stack. The live proof records the real ones.
+chaos lab, and oha. The GameDay ran with `tumult gameday run`, the real
+shop, the real teaching API, oha as the shared load and the stand-in pair.
+So each has the shape and the pace of a run in the stack. The live proof
+records the real ones.
 """
 
 import json
@@ -40,6 +44,7 @@ JOURNALS = Path(__file__).resolve().parent / "journals"
 PAYDAY = JOURNALS / "payday-failover.journal.toon"
 SLOW = JOURNALS / "slow-third-party.journal.toon"
 FALLBACK = JOURNALS / "timeout-and-fallback.journal.toon"
+GAMEDAY = JOURNALS / "the-gameday.journal.toon"
 # The journal the fake Tumult writes for the first line of an experiment.
 JOURNAL_OF_TITLE = {
     "title: lab resilience a slow third party on build 1.0.0": str(SLOW),
@@ -62,6 +67,10 @@ if act == "hang":
 if act == "no-journal":
     raise SystemExit(2)
 given = here / "journal.toon"
+if sys.argv[1:3] == ["gameday", "run"]:
+    day = pathlib.Path(sys.argv[3])
+    shutil.copy(given if given.exists() else {gameday!r}, day.with_suffix(".journal.toon"))
+    raise SystemExit(1 if act == "exit-1" else 0)
 title = pathlib.Path(sys.argv[2]).read_text().splitlines()[0]
 journal = {journals!r}.get(title, {journal!r})
 shutil.copy(given if given.exists() else journal, sys.argv[4])
@@ -293,7 +302,10 @@ def fake_tumult(tmp_path: Path) -> Path:
     binary.parent.mkdir()
     binary.write_text(
         FAKE_TUMULT.format(
-            python=sys.executable, journal=str(PAYDAY), journals=JOURNAL_OF_TITLE
+            python=sys.executable,
+            journal=str(PAYDAY),
+            journals=JOURNAL_OF_TITLE,
+            gameday=str(GAMEDAY),
         )
     )
     binary.chmod(0o700)

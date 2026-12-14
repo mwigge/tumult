@@ -207,6 +207,113 @@
         "explain": "Only the 3 payments that open the breaker, and one try every 5 s, wait the 300 ms: far fewer than 5 % of the checkouts, so the p95 does not see them. A timeout alone, as in build 1.4.0, would make every checkout wait 300 ms: a p95 of about 320 ms."
       },
       "auditor": "An auditor reads the same test on a build with a timeout, a fallback and a breaker: the p95 near the baseline again, and no failed checkout. A fix tested again under the same fault is the evidence DORA Art. 24(5) asks for: issues that tests reveal are fixed and tested again."
+    },
+    {
+      "id": "the-gameday",
+      "order": 4,
+      "title": "The GameDay",
+      "description": "Read the run sheet and forecast the failover. Then one load of 4 users runs on the checkout for 100 seconds, and under it run a slow third party on build 1.5.0 and Payday failover, as one GameDay with one score.",
+      "teaches": "A GameDay is a plan, not a button: a run sheet first, then several runs and one score. A shared load gives the day its load impact, the share of checkouts that worked, but no run has windows of its own.",
+      "requires": ["timeout-and-fallback"],
+      "experiment": "experiments/the-gameday.gameday.toon",
+      "phases": [
+        { "id": "prepare", "title": "Reset the pair, end the fault, set the shop" },
+        { "id": "run", "title": "Shared load, two runs" },
+        { "id": "judge", "title": "Read the score and each run" }
+      ],
+      "checks": [
+        { "fact": "gameday.runs", "op": "equals", "value": 2 },
+        { "fact": "gameday.stopped", "op": "equals", "value": false },
+        { "fact": "load_result", "op": "equals", "value": true },
+        { "fact": "gameday.load_impact", "op": "at_most", "value": 0.99 },
+        { "fact": "gameday.score", "op": "at_least", "value": 0.9 },
+        { "fact": "gameday.passed", "op": "equals", "value": true },
+        { "fact": "exit_code", "op": "equals", "value": 0 },
+        { "fact": "run.1.status", "op": "equals", "value": "completed" },
+        {
+          "fact": "run.1.objectives.checkouts-work",
+          "op": "equals",
+          "value": "met"
+        },
+        {
+          "fact": "run.1.step.how-the-shop-paid",
+          "op": "equals",
+          "value": "fallback"
+        },
+        { "fact": "run.1.load_result", "op": "equals", "value": false },
+        { "fact": "run.2.status", "op": "equals", "value": "completed" },
+        { "fact": "run.2.objectives.rto", "op": "equals", "value": "met" },
+        { "fact": "run.2.objectives.rpo", "op": "equals", "value": "met" },
+        { "fact": "run.2.rto_measured_s", "op": "at_least", "value": 1 },
+        {
+          "fact": "run.2.step.orders-app-writes-to-the-standby",
+          "op": "equals",
+          "value": "lab-pg-standby:5432"
+        },
+        { "fact": "run.2.load_result", "op": "equals", "value": false }
+      ],
+      "before": [
+        { "target": "chaos-target", "call": "/reset" },
+        {
+          "target": "lab-pg-standby",
+          "call": "/stop",
+          "body": { "mode": "fast" },
+          "timeout_s": 30
+        },
+        { "target": "lab-pg-primary", "call": "/start", "timeout_s": 60 },
+        { "target": "lab-pg-standby", "call": "/reset", "timeout_s": 60 },
+        {
+          "target": "shop",
+          "call": "/admin/build",
+          "body": { "build": "1.5.0", "downstream": "payment" }
+        }
+      ],
+      "after": [
+        {
+          "target": "shop",
+          "call": "/admin/build",
+          "body": { "build": "1.0.0" }
+        },
+        { "target": "chaos-target", "call": "/reset" },
+        {
+          "target": "lab-pg-standby",
+          "call": "/stop",
+          "body": { "mode": "fast" },
+          "timeout_s": 30
+        },
+        { "target": "lab-pg-primary", "call": "/start", "timeout_s": 60 },
+        { "target": "lab-pg-standby", "call": "/reset", "timeout_s": 60 }
+      ],
+      "timeout_s": 360,
+      "predict": {
+        "id": "forecast-the-failover",
+        "prompt": "The run sheet asks for your forecast of the failover under the shared load. Its RTO target is 30 s and its RPO target 5 s. What do you forecast?",
+        "choices": [
+          "RTO about 15 s and RPO under 5 s: both targets hold",
+          "RTO over 30 s: the load slows the promote",
+          "RPO over 5 s: the standby falls behind under the load"
+        ],
+        "answer": "RTO about 15 s and RPO under 5 s: both targets hold",
+        "explain": "The team takes 10 s to decide, the promote takes a second or two, and the orders app finds the standby at once: about 11 to 15 s. 4 users are a light load for the pair, so the standby keeps up and the crash loses less than a second of orders."
+      },
+      "forecast": [
+        {
+          "expected_outcome": "recovered",
+          "expected_recovery_s": 15,
+          "rationale": "Run sheet forecast: RTO about 15 s and RPO under 5 s, both targets hold"
+        },
+        {
+          "expected_outcome": "deviated",
+          "expected_recovery_s": 45,
+          "rationale": "Run sheet forecast: RTO over 30 s, as the load slows the promote"
+        },
+        {
+          "expected_outcome": "deviated",
+          "expected_data_loss": true,
+          "rationale": "Run sheet forecast: RPO over 5 s, as the standby falls behind under the load"
+        }
+      ],
+      "auditor": "An auditor reads a GameDay as a test programme: the run sheet as its plan, each run with its verdicts, and one score for the day. Each run counts for the rows it names: the slow third party for the scenario third_party_failure of RTS 2024/1774 Art. 26(2), the failover for DORA Art. 11(6), second subparagraph, and Art. 12(6). The score is no compliance verdict."
     }
   ]
 }

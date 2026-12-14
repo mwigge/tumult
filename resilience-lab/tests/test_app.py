@@ -61,11 +61,19 @@ def test_the_lab_lists_its_lesson_and_its_plan(client, tmp_path):
         ("payday-failover", "new"),
         ("slow-third-party", "locked"),
         ("timeout-and-fallback", "locked"),
+        ("the-gameday", "locked"),
     ]
-    payday, slow, fallback = client.get("/api/scenarios").json()
+    payday, slow, fallback, day = client.get("/api/scenarios").json()
     assert payday["slo"]["id"] == "lab-checkout-availability"
     assert (slow["slo"], slow["build"], fallback["build"]) == (None, "1.0.0", "1.5.0")
-    assert all("answer" not in item["predict"] for item in (payday, slow, fallback))
+    assert (day["kind"], [run["kind"] for run in day["runs"]]) == (
+        "gameday",
+        ["chaos", "dr"],
+    )
+    every = (payday, slow, fallback, day)
+    assert all("answer" not in item["predict"] for item in every)
+    # The forecast of each choice is no part of the question either.
+    assert all("forecast" not in item for item in every)
     assert (tmp_path / "data" / "res").is_dir()
 
 

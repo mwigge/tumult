@@ -58,6 +58,7 @@ def test_the_resilience_lab_starts_with_the_payday_failover(manifest, lesson):
         ("payday-failover", 1, []),
         ("slow-third-party", 2, ["payday-failover"]),
         ("timeout-and-fallback", 3, ["slow-third-party"]),
+        ("the-gameday", 4, ["timeout-and-fallback"]),
     ]
     assert lesson.title == "Payday failover"
     assert [phase.id for phase in lesson.phases] == ["prepare", "run", "judge"]

@@ -1,0 +1,151 @@
+title: lab resilience gameday payday failover of the checkout
+description: The second run of the GameDay of the resilience lab, Payday failover without its own load. The shared load of the GameDay puts 4 users on the checkout of the shop. The run has the shop call the orders app of the DR lab for each checkout, on build 1.0.0. It writes markers to the primary for 15 seconds, then crashes the primary. It waits until the orders app takes no orders, and gives the team 10 seconds to decide. Then it promotes the standby, and the orders app follows it. The RTO runs from the first checkout that failed to the first that worked again. The RPO is the seconds of confirmed markers the standby does not hold. The run has no windows of its own and reads no SLO; the windows of the shared load are in the journal of the GameDay.
+tags[5]: lab, resilience, gameday, failover, payday
+kind: dr
+target:
+  system: shop
+  technology: http
+  environment: lab
+  criticality: critical
+blast_radius: The orders database pair of the DR lab, the orders app and the shop that calls it. The primary crashes and the standby takes over. Checkouts fail while no server takes writes. The lab rebuilds the pair after the run.
+rto_target_s: 30
+rpo_target_s: 5
+recovery:
+  window_s: 30
+  interval_s: 0.5
+nfr[2]:
+  - id: rpo
+    kind: rpo
+    metric: probe.orders-lost.lost_s
+    operator: lte
+    threshold: 5
+    criticality: blocking
+  - id: back-to-normal
+    kind: availability
+    metric: post.availability
+    operator: gte
+    threshold: 0.99
+    criticality: blocking
+regulatory:
+  frameworks[1]: DORA
+  requirements[2]:
+    - id: dora.art11.6.sub2
+      description: Switchover between primary and redundant capacity tested
+      evidence: The journal of the run in the GameDay, with the RTO, the RPO and the server that takes the orders after it
+    - id: dora.art12.6
+      description: Recovery time and recovery point objectives declared and met
+      evidence: The journal of the run in the GameDay, with the RTO and the RPO against their targets
+  scenarios[2]: switchover, ict_asset_failure
+
+steady_state_hypothesis:
+  title: Checkouts work and the standby holds the markers the primary confirmed
+  probes[2]:
+    - name: checkout
+      activity_type: probe
+      provider:
+        type: process
+        path: ${python}
+        arguments[3]: ${helper}, checkout, ${checkout}
+        timeout_s: 5.0
+      tolerance:
+        type: regex
+        pattern: "^200$"
+    - name: orders-lost
+      activity_type: probe
+      provider:
+        type: script
+        plugin: tumult-db-postgres
+        function: markers-lost
+        arguments:
+          pg_host: lab-pg-standby
+          pg_user: postgres
+          pg_database: orders
+          ledger_path: ${ledger}
+        timeout_s: 30.0
+      tolerance:
+        type: number
+
+guards[1]:
+  - name: stop-if-the-shop-is-down
+    probe:
+      name: the-shop-answers
+      activity_type: probe
+      provider:
+        type: process
+        path: ${python}
+        arguments[3]: ${helper}, shop-health, ${shop}
+        timeout_s: 5.0
+      tolerance:
+        type: regex
+        pattern: "^200$"
+    min_breaches: 3
+
+method[7]:
+  - name: the-shop-calls-the-orders-app
+    activity_type: action
+    provider:
+      type: process
+      path: ${python}
+      arguments[5]: ${helper}, shop-build, ${shop}, "1.0.0", orders
+      timeout_s: 30.0
+  - name: write-under-load
+    activity_type: action
+    provider:
+      type: script
+      plugin: tumult-db-postgres
+      function: write-markers
+      arguments:
+        pg_host: lab-pg-primary
+        pg_user: postgres
+        pg_database: orders
+        ledger_path: ${ledger}
+        duration: 15
+        interval_ms: 200
+      timeout_s: 40.0
+  - name: crash-the-primary
+    activity_type: action
+    provider:
+      type: process
+      path: ${python}
+      arguments[4]: ${dr_helper}, stop, lab-pg-primary, kill
+      timeout_s: 40.0
+  - name: orders-app-lost-the-primary
+    activity_type: probe
+    provider:
+      type: process
+      path: ${python}
+      arguments[4]: ${dr_helper}, wait-down, ${orders}, "10"
+      timeout_s: 15.0
+    tolerance:
+      type: regex
+      pattern: "^lost$"
+    pause_after_s: 10.0
+  - name: promote-the-standby
+    activity_type: action
+    provider:
+      type: script
+      plugin: tumult-db-postgres
+      function: promote-replica
+      arguments:
+        pg_host: lab-pg-standby
+        pg_user: postgres
+      timeout_s: 90.0
+  - name: orders-app-writes-to-the-standby
+    activity_type: probe
+    provider:
+      type: process
+      path: ${python}
+      arguments[4]: ${dr_helper}, writes-to, ${orders}, "30"
+      timeout_s: 35.0
+    tolerance:
+      type: regex
+      pattern: "^lab-pg-standby:5432$"
+  - name: hold-after-the-failover
+    activity_type: probe
+    provider:
+      type: process
+      path: ${python}
+      arguments[3]: ${shop_helper}, hold, "10"
+      timeout_s: 20.0
+
+rollbacks[0]:

@@ -18,6 +18,7 @@ from reslab.engine import LESSONS, RESET_HINT, ResilienceLab
 LESSON = "payday-failover"
 SLOW_LESSON = "slow-third-party"
 FALLBACK_LESSON = "timeout-and-fallback"
+GAMEDAY_LESSON = "the-gameday"
 SLO_FILE = (Path(LESSONS).parent / "slos" / "checkout.slo.yaml").resolve()
 # The calls that reset the pair, in order: the standby stops first, so two
 # servers never take writes at once.
@@ -330,7 +331,11 @@ def test_a_stopped_run_puts_the_shop_and_the_pair_back(lab, shop, pair, fake_tum
 
 def test_the_lab_lists_its_lesson_with_its_plan_and_never_its_answer(lab):
     scenario, *others = lab.scenarios()
-    assert [item["id"] for item in others] == [SLOW_LESSON, FALLBACK_LESSON]
+    assert [item["id"] for item in others] == [
+        SLOW_LESSON,
+        FALLBACK_LESSON,
+        GAMEDAY_LESSON,
+    ]
     assert scenario["id"] == LESSON
     assert scenario["kind"] == "dr"
     assert (scenario["users"], scenario["seconds"], scenario["window_s"]) == (4, 60, 2)
@@ -731,12 +736,17 @@ def test_in_the_stack_only_the_failover_links_to_the_dr_page(
     lab = make_lab(
         tmp_path, shop, pair, orders_app, fake_tumult, payment, kronika=kronika
     )
-    links = {item["id"]: item["dr_url"] for item in lab.scenarios()}
-    assert links == {
-        LESSON: "http://localhost:1/dr?target=shop&environment=lab",
-        SLOW_LESSON: None,
-        FALLBACK_LESSON: None,
+    links = {
+        item["id"]: (item["dr_url"], item["gamedays_url"]) for item in lab.scenarios()
     }
+    assert links == {
+        LESSON: ("http://localhost:1/dr?target=shop&environment=lab", None),
+        SLOW_LESSON: (None, None),
+        FALLBACK_LESSON: (None, None),
+        GAMEDAY_LESSON: (None, "http://localhost:1/gamedays"),
+    }
+    alone = make_lab(tmp_path / "alone", shop, pair, orders_app, fake_tumult, payment)
+    assert {item["gamedays_url"] for item in alone.scenarios()} == {None}
 
 
 def test_a_payment_provider_that_keeps_its_fault_stops_the_run_before_tumult(

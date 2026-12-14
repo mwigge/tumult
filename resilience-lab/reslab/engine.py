@@ -24,6 +24,19 @@ failure or a stop, so the performance lab finds the shop alone on build
 finds its target with no fault. When an `after` hook fails, the lab says to
 reset the lab.
 
+The last lesson, The GameDay, runs a GameDay file (kind gameday): a shared
+load on the checkout, and under it the slow third party on build 1.5.0 and
+Payday failover, each without a load of its own. Each run first has the
+shop call what it tests (a shop-build step), so the GameDay needs no hook
+between its runs. The learner's prediction is the forecast of the run
+sheet: the lab writes the forecast of the chosen answer into the failover
+run as its `estimate` block, and Tumult judges it on the run. The lab runs
+`tumult gameday run`, keeps its exit code, and judges the journal of the
+GameDay: the score of the day, its load impact and each run
+(labkit.journal), and the exit code against the score. The files of the
+GameDay read the same for every run with the same forecast, so Krönika
+keeps one GameDay for each forecast, with the history of its campaigns.
+
 The experiments name Python, the step programs of this lab, of the DR lab
 and of the performance lab, the checkout of the shop, the shop, the orders
 app, the payment provider and the ledger of the markers as `${python}`,
@@ -49,7 +62,15 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request
 
-from pydantic import Field, ValidationInfo, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from drlab.engine import HELPER as DR_HELPER
 from drlab.engine import (
@@ -62,22 +83,32 @@ from drlab.engine import (
     timeline,
 )
 from labkit import journal_reader
+from labkit.estimate import Outcome
 from labkit.hooks import HookError, Target
-from labkit.journal import JournalError, check_results, journal_facts
+from labkit.journal import SCORE_BAR, JournalError, check_results, journal_facts
 from labkit.kronika import OPENER, Kronika, Sending
 from labkit.manifest import (
     Lesson,
     Manifest,
+    Number,
     Problem,
     Question,
     Sentence,
+    gameday_files,
     load_manifest,
 )
 from labkit.progress import LessonBook
 from labkit.runs import EXPERIMENT_NAME, JOURNAL_NAME, RunLifecycle, RunSlot
 from perflab.engine import HELPER as SHOP_HELPER
 from perflab.engine import SHOP, load_numbers
-from reslab.readout import missed_promises, outage_windows, slo_readout
+from reslab.readout import (
+    day_readout,
+    day_runs,
+    day_windows,
+    missed_promises,
+    outage_windows,
+    slo_readout,
+)
 
 LESSONS = Path(__file__).with_name("lessons.json")
 HELPER = Path(__file__).with_name("resilience_activity.py")
@@ -100,26 +131,73 @@ CALLS_WORDS = {
     SLOW_PAYMENTS: "a lesson of a slow payment provider has the shop pay at the "
     'payment provider: a build call before the run with "downstream": "payment"',
 }
+# The kind of the plan of a lesson that runs a GameDay, and what each run of
+# a GameDay has the shop call first (resilience_activity.py shop-build).
+GAMEDAY = "gameday"
+SHOP_BUILD_CALLS = {FAILOVER: "orders", SLOW_PAYMENTS: "payment"}
 LOOPBACK = frozenset({"localhost", "127.0.0.1", "::1"})
 LEDGER_NAME = "orders.ledger"
+# The files of a GameDay in the folder of a run: the GameDay, and the
+# journal `tumult gameday run` writes next to it. The ledger of the markers
+# of a GameDay is one file of the lab, so the files read the same each run.
+DAY_NAME = "gameday.toon"
+DAY_JOURNAL_NAME = "gameday.journal.toon"
+DAY_LEDGER_NAME = "gameday-orders.ledger"
 HEALTH_TIMEOUT_S = 3
 # How long a run waits for the orders app and the shop before it starts,
 # and for the shop to come back after it.
 WAIT_S = 30.0
 POLL_S = 0.5
-# The DR page of Krönika for the shop of the lab.
+# The DR page of Krönika for the shop of the lab, and its GameDays page.
 DR_PAGE = "/dr?target=shop&environment=lab"
+GAMEDAYS_PAGE = "/gamedays"
 STATUS_FIELDS = ("state", "takes_writes", "replication", "busy", "last_error")
 RESET_HINT = (
     "Press Reset the lab, or run make lab-reset LAB=resilience, then run the "
     "lesson again."
 )
+# What the lab says of a run the learner stopped, and of the targets once
+# it put them back, by the kind of the lesson.
+STOPPED = {
+    FAILOVER: "Stopped by the learner. The lab turns the downstream mode of the "
+    "shop off and resets the pair.",
+    SLOW_PAYMENTS: "Stopped by the learner. The lab has the shop work alone "
+    "again and ends the fault of the payment provider.",
+    GAMEDAY: "Stopped by the learner. Tumult stops the GameDay, and the lab has "
+    "the shop work alone again, ends the fault of the payment provider and "
+    "resets the pair.",
+}
+PUT_BACK = {
+    FAILOVER: "After the run: the shop works alone again, and the pair is a "
+    "primary and a standby.",
+    SLOW_PAYMENTS: "After the run: the shop works alone again, and the payment "
+    "provider has no fault.",
+    GAMEDAY: "After the run: the shop works alone again, the payment provider "
+    "has no fault, and the pair is a primary and a standby.",
+}
 # The lines of an SLO file the lab reads: its id, and its target and window.
 SLO_LINE = re.compile(r"^(id|  target|  window_days): *(\S+)", re.M)
 
 
 def _experiment(lesson: Lesson) -> dict[str, Any]:
     return journal_reader.read_toon(lesson.experiment_file.read_text())
+
+
+def _private(path: Path, text: str) -> None:
+    """Write `text` to `path`, readable by the lab alone."""
+    path.write_text(text)
+    path.chmod(0o600)
+
+
+def _day_status(facts: dict[str, object]) -> str:
+    """The status of a GameDay in the words of a run: completed when it
+    passed, aborted when it stopped, deviated when its score is below the
+    bar."""
+    if facts.get("gameday.passed") is True:
+        return "completed"
+    if facts.get("gameday.stopped") is True:
+        return "aborted"
+    return "deviated"
 
 
 def _load_problem(experiment: dict[str, Any]) -> str | None:
@@ -137,8 +215,9 @@ def _is_number(value: object) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
-def _resilience_problem(experiment: dict[str, Any]) -> str | None:
-    """Why the experiment is not one this lab runs; None when it is."""
+def _kind_problem(experiment: dict[str, Any]) -> str | None:
+    """Why the experiment tests no failover or slow payment provider of the
+    shop; None when it does."""
     target = experiment.get("target") or {}
     kind = experiment.get("kind")
     rto = experiment.get("rto_target_s")
@@ -150,7 +229,71 @@ def _resilience_problem(experiment: dict[str, Any]) -> str | None:
             "with an rto_target_s) or a slow payment provider (kind chaos with "
             "no rto_target_s)"
         )
-    return _load_problem(experiment)
+    return None
+
+
+def _resilience_problem(experiment: dict[str, Any]) -> str | None:
+    """Why the experiment is not one this lab runs; None when it is."""
+    return _kind_problem(experiment) or _load_problem(experiment)
+
+
+def _first_build(run: dict[str, Any]) -> list[Any]:
+    """The arguments of the first step of a run, after the program."""
+    method = run.get("method") or [{}]
+    provider = method[0].get("provider") if isinstance(method[0], dict) else None
+    arguments = provider.get("arguments") if isinstance(provider, dict) else None
+    return arguments[1:] if isinstance(arguments, list) else []
+
+
+def _day_run_problem(run: dict[str, Any]) -> str | None:
+    """Why a run of a GameDay is not one this lab runs; None when it is. It
+    tests the shop as a lesson does, has no load of its own, and first has
+    the shop call what it tests."""
+    problem = _kind_problem(run)
+    if problem:
+        return problem
+    if run.get("load"):
+        return (
+            "has a load of its own: a run of a GameDay runs under the shared "
+            "load of the GameDay"
+        )
+    calls = SHOP_BUILD_CALLS[run["kind"]]
+    first = _first_build(run)
+    if first[:1] != ["shop-build"] or first[3:4] != [calls]:
+        return (
+            "must first have the shop call what it tests: a first step "
+            f"shop-build with {calls}"
+        )
+    return None
+
+
+class Forecast(BaseModel):
+    """The forecast of one choice of the question of a GameDay lesson: the
+    estimate block the lab writes into the failover run of the GameDay."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    expected_outcome: Outcome = Field(
+        description="What the failover run measures: recovered, deviated or "
+        "unaffected."
+    )
+    expected_recovery_s: Number | None = Field(
+        None, description="The RTO the learner forecasts, in seconds."
+    )
+    expected_data_loss: StrictBool | None = Field(
+        None, description="Whether the learner forecasts lost orders."
+    )
+    rationale: Sentence = Field(description="The forecast in words.")
+
+    def block(self) -> str:
+        """The `estimate` block of an experiment file, in TOON."""
+        lines = ["estimate:", f"  expected_outcome: {self.expected_outcome}"]
+        if self.expected_recovery_s is not None:
+            lines.append(f"  expected_recovery_s: {self.expected_recovery_s}")
+        if self.expected_data_loss is not None:
+            lines.append(f"  expected_data_loss: {json.dumps(self.expected_data_loss)}")
+        lines.append(f"  rationale: {json.dumps(self.rationale)}")
+        return "\n".join(lines) + "\n"
 
 
 def slo_values(path: Path) -> dict[str, str]:
@@ -185,6 +328,12 @@ class ResilienceLesson(Lesson):
         "the manifest folder. An objective of the experiment names its id. A "
         "failover lesson has one.",
     )
+    forecast: list[Forecast] | None = Field(
+        None,
+        description="A GameDay lesson only: for each choice of its question, in "
+        "order, the forecast the lab writes into the failover run of the "
+        "GameDay as its estimate block.",
+    )
 
     @field_validator("slo")
     @classmethod
@@ -216,10 +365,24 @@ class ResilienceLesson(Lesson):
                 return hook.body
         return {}
 
+    @property
+    def runs(self) -> tuple[Path, ...]:
+        """The experiment files of the GameDay a lesson runs, in order; ()
+        for a lesson that runs one experiment."""
+        return gameday_files(self.experiment_file)
+
     @model_validator(mode="after")
     def _a_lesson_of_the_lab(self) -> Self:
         if self.kind == "read":
             raise Problem("kind", "the resilience lab has lessons that run only")
+        if self.runs:
+            return self._a_gameday_of_the_lab()
+        if self.forecast is not None:
+            raise Problem(
+                "forecast",
+                "only a GameDay lesson has a forecast: it is the estimate block "
+                "of the failover run of its GameDay",
+            )
         experiment = _experiment(self)
         problem = _resilience_problem(experiment)
         if problem:
@@ -245,6 +408,43 @@ class ResilienceLesson(Lesson):
             )
         return self
 
+    def _a_gameday_of_the_lab(self) -> Self:
+        """A GameDay lesson: the shared load on the checkout, runs this lab
+        runs, the shop set for the first run, one failover for the forecast,
+        a forecast for each choice, and no SLO."""
+        problem = _load_problem(_experiment(self))
+        if problem:
+            raise Problem(
+                "experiment", f"the GameDay of a lesson of this lab {problem}"
+            )
+        runs = [journal_reader.read_toon(path.read_text()) for path in self.runs]
+        for place, run in enumerate(runs, start=1):
+            problem = _day_run_problem(run)
+            if problem:
+                raise Problem("experiment", f"run {place} of the GameDay {problem}")
+        first = runs[0]["kind"]
+        if self.shop_build.get("downstream") != CALLS[first]:
+            raise Problem(
+                "before", f"for the first run of the GameDay, {CALLS_WORDS[first]}"
+            )
+        if [run["kind"] for run in runs].count(FAILOVER) != 1:
+            raise Problem(
+                "experiment",
+                "a GameDay of this lab has one failover: the run its forecast is for",
+            )
+        if self.forecast is None or len(self.forecast) != len(self.predict.choices):
+            raise Problem(
+                "forecast",
+                "a GameDay lesson has one forecast for each choice of its question: "
+                "the estimate block of its failover run",
+            )
+        if self.slo is not None:
+            raise Problem(
+                "slo",
+                "a GameDay lesson reads no SLO: its runs have no load of their own",
+            )
+        return self
+
 
 def load_lessons(
     path: Path = LESSONS, targets: Collection[str] = TARGETS
@@ -264,11 +464,71 @@ def _slo_plan(path: Path | None) -> dict[str, Any] | None:
     }
 
 
+def _run_sheet(run: dict[str, Any]) -> dict[str, Any]:
+    """What the run sheet says of one run of a GameDay: its hypothesis, its
+    blast radius, its abort criteria (the guards that stop it), its steps
+    and its targets."""
+    hypothesis = run.get("steady_state_hypothesis") or {}
+    return {
+        "title": run.get("title"),
+        "kind": run.get("kind"),
+        "hypothesis": hypothesis.get("title"),
+        "blast_radius": run.get("blast_radius"),
+        "abort": [
+            {
+                "name": guard.get("name"),
+                "probe": (guard.get("probe") or {}).get("name"),
+                "times": guard.get("min_breaches", 1),
+            }
+            for guard in run.get("guards") or []
+        ],
+        "steps": [step["name"] for step in run.get("method") or []],
+        "rto_target_s": run.get("rto_target_s"),
+        "rpo_target_s": run.get("rpo_target_s"),
+    }
+
+
+def gameday_plan(lesson: ResilienceLesson) -> dict[str, Any]:
+    """What the run of a GameDay lesson does: the shared load, the build of
+    the shop for the first run, the targets of the failover run, each run
+    with its part of the run sheet, the roles and the agenda of the day,
+    and the rules of the score."""
+    day = _experiment(lesson)
+    load = day["load"]
+    runs = [
+        _run_sheet(journal_reader.read_toon(path.read_text())) for path in lesson.runs
+    ]
+    failover = next(run for run in runs if run["kind"] == FAILOVER)
+    plan = day.get("plan") or {}
+    return {
+        "kind": GAMEDAY,
+        "system": SHOP,
+        "build": lesson.shop_build.get("build"),
+        "rto_target_s": failover["rto_target_s"],
+        "rpo_target_s": failover["rpo_target_s"],
+        "users": load["vus"],
+        "seconds": load["duration_s"],
+        "window_s": load["profile"]["sample_interval_s"],
+        "steps": [run["title"] for run in runs],
+        "objectives": [],
+        "slo": None,
+        "runs": runs,
+        "roles": plan.get("roles") or [],
+        "agenda": plan.get("agenda") or [],
+        "scoring": {
+            "pass_threshold": (day.get("scoring") or {}).get("pass_threshold"),
+            "bar": SCORE_BAR,
+        },
+    }
+
+
 def lesson_plan(lesson: ResilienceLesson) -> dict[str, Any]:
     """What the run of a lesson does: its kind (dr for a failover, chaos for
     a slow payment provider), the build of the shop, the load, the targets,
     the steps, the promises of the load and the SLO it reads the outage
-    against."""
+    against. A GameDay lesson has the plan of `gameday_plan`."""
+    if lesson.runs:
+        return gameday_plan(lesson)
     experiment = _experiment(lesson)
     load = experiment["load"]
     return {
@@ -424,9 +684,27 @@ class ResilienceLab(RunLifecycle):
                     "choices": lesson.predict.choices,
                 },
                 "dr_url": self._dr_url(lesson.id),
+                "gamedays_url": self._gamedays_url(lesson.id),
             }
             for lesson in self.book.manifest.lessons
         ]
+
+    def _gameday(self, lesson_id: str) -> bool:
+        return bool(self.plans[lesson_id]["kind"] == GAMEDAY)
+
+    def _gamedays_url(self, lesson_id: str) -> str | None:
+        """The GameDays page of Krönika, for a GameDay lesson in the stack."""
+        if self.kronika is None or not self._gameday(lesson_id):
+            return None
+        return self.kronika.public_url + GAMEDAYS_PAGE
+
+    def journal_path(self, run_id: str) -> Path | None:
+        """The journal of a run: of its experiment, or of its GameDay."""
+        return super().journal_path(run_id) or self._evidence(run_id, DAY_JOURNAL_NAME)
+
+    def experiment_path(self, run_id: str) -> Path | None:
+        """The experiment of a run, or its GameDay file."""
+        return super().experiment_path(run_id) or self._evidence(run_id, DAY_NAME)
 
     def _failover(self, lesson_id: str) -> bool:
         return bool(self.plans[lesson_id]["kind"] == FAILOVER)
@@ -563,7 +841,9 @@ class ResilienceLab(RunLifecycle):
             f"Starting the lesson {lesson.title}: {plan['users']} users on the "
             f"checkout for {plan['seconds']:g} seconds"
         )
-        if self._failover(lesson.id):
+        if self._gameday(lesson.id):
+            message += f", under {len(plan['runs'])} runs, one after the other."
+        elif self._failover(lesson.id):
             message += (
                 f", an RTO target of {plan['rto_target_s']:g} s and an RPO "
                 f"target of {plan['rpo_target_s']:g} s."
@@ -574,28 +854,31 @@ class ResilienceLab(RunLifecycle):
             )
         if prediction:
             message += f" You predicted: {prediction['chosen']}."
+        fields = {
+            "kind": plan["kind"],
+            "build": plan["build"],
+            "system": plan["system"],
+            "rto_target_s": plan["rto_target_s"],
+            "rpo_target_s": plan["rpo_target_s"],
+            "users": plan["users"],
+            "seconds": plan["seconds"],
+            "recovery": None,
+            "objectives": None,
+            "timeline": None,
+            "misses": None,
+            "load": None,
+            "windows": None,
+            "slo": None,
+            "auditor": None,
+            "checks": None,
+            "prediction": prediction,
+        }
+        if self._gameday(lesson.id):
+            fields |= {"gameday": None, "runs": None, "exit_code": None}
         return await self._begin(
             lesson.id,
             lesson.title,
-            {
-                "kind": plan["kind"],
-                "build": plan["build"],
-                "system": plan["system"],
-                "rto_target_s": plan["rto_target_s"],
-                "rpo_target_s": plan["rpo_target_s"],
-                "users": plan["users"],
-                "seconds": plan["seconds"],
-                "recovery": None,
-                "objectives": None,
-                "timeline": None,
-                "misses": None,
-                "load": None,
-                "windows": None,
-                "slo": None,
-                "auditor": None,
-                "checks": None,
-                "prediction": prediction,
-            },
+            fields,
             message,
             lambda record: self._execute(record, lesson, password),
         )
@@ -657,8 +940,12 @@ class ResilienceLab(RunLifecycle):
     async def _prepare(self, record: dict, lesson: ResilienceLesson) -> None:
         """Call the `before` hooks, then wait for the orders app and for the
         shop in downstream mode, or for the payment provider with no fault and
-        for the shop paying there. Raises HookError when one is not ready."""
+        for the shop paying there. A GameDay waits for both, with the shop
+        set for its first run. Raises HookError when one is not ready."""
         await self._call_hooks(record, lesson.before, "before")
+        if self._gameday(lesson.id):
+            await self._prepare_day(record, lesson)
+            return
         if not self._failover(lesson.id):
             await self._wait_until(
                 self._payment_calm, "the payment provider was not ready", "Before"
@@ -686,6 +973,27 @@ class ResilienceLab(RunLifecycle):
             "for each checkout.",
         )
 
+    async def _prepare_day(self, record: dict, lesson: ResilienceLesson) -> None:
+        """Wait for the orders app, for the payment provider with no fault and
+        for the shop set for the first run of the GameDay."""
+        await self._wait_until(
+            self._orders_take_orders, "the orders app took no orders", "Before"
+        )
+        await self._wait_until(
+            self._payment_calm, "the payment provider was not ready", "Before"
+        )
+        if lesson.shop_build.get("downstream") is True:
+            ready, words = self._shop_calls_orders, "call the orders app"
+        else:
+            ready, words = self._shop_calls_payment, "call the payment provider"
+        await self._wait_until(ready, f"the shop did not {words}", "Before")
+        self._event(
+            record,
+            "Before the run: the orders app takes orders, the payment provider "
+            f"has no fault, and the shop runs build {lesson.shop_build.get('build')} "
+            "for the first run of the GameDay.",
+        )
+
     def _environment(
         self, folder: Path, sent: Sending, password: str
     ) -> dict[str, str]:
@@ -709,8 +1017,9 @@ class ResilienceLab(RunLifecycle):
             environment["TUMULT_PLUGIN_PATH"] = plugins
         return environment
 
-    def _experiment_text(self, lesson: ResilienceLesson, folder: Path) -> str:
-        values = {
+    def _values(self, ledger: Path) -> dict[str, str]:
+        """The values the lab fills in, with `ledger` the ledger of markers."""
+        return {
             "python": sys.executable,
             "helper": str(HELPER.resolve()),
             "dr_helper": str(DR_HELPER.resolve()),
@@ -719,9 +1028,36 @@ class ResilienceLab(RunLifecycle):
             "shop": self.shop_url,
             "orders": self.orders_url,
             "payment": self.payment_url,
-            "ledger": str((folder / LEDGER_NAME).resolve()),
+            "ledger": str(ledger.resolve()),
         }
+
+    def _experiment_text(self, lesson: ResilienceLesson, folder: Path) -> str:
+        values = self._values(folder / LEDGER_NAME)
         return fill_values(lesson.experiment_file.read_text(), values)
+
+    def _write_day(
+        self, lesson: ResilienceLesson, folder: Path, prediction: dict | None
+    ) -> Path:
+        """Write the GameDay of the lesson and each of its runs into the folder
+        of the run, with the values of the lab, and the forecast of the
+        learner as the estimate block of the failover run; the GameDay file.
+        The ledger of the markers is one file of the lab, emptied first."""
+        ledger = self.data_dir / DAY_LEDGER_NAME
+        ledger.unlink(missing_ok=True)
+        values = self._values(ledger)
+        forecast = (
+            lesson.forecast[prediction["choice"]]
+            if prediction and lesson.forecast
+            else None
+        )
+        for path in lesson.runs:
+            text = path.read_text()
+            if forecast and journal_reader.read_toon(text)["kind"] == FAILOVER:
+                text += "\n" + forecast.block()
+            _private(folder / path.name, fill_values(text, values))
+        day = folder / DAY_NAME
+        _private(day, fill_values(lesson.experiment_file.read_text(), values))
+        return day
 
     def _judge(self, record: dict, lesson: ResilienceLesson) -> bool:
         """Read the journal into the record; True when every check passed."""
@@ -775,6 +1111,97 @@ class ResilienceLab(RunLifecycle):
             explain=lesson.predict.explain,
         )
 
+    async def _run_one(
+        self,
+        record: dict,
+        lesson: ResilienceLesson,
+        folder: Path,
+        sent: Sending,
+        password: str,
+    ) -> None:
+        """Run the experiment of a lesson with `tumult run`."""
+        experiment = folder / EXPERIMENT_NAME
+        _private(experiment, self._experiment_text(lesson, folder))
+        record["phase"] = "run"
+        self._event(
+            record,
+            "oha puts the checkout under load, and Tumult runs the "
+            f"{len(self.plans[lesson.id]['steps'])} steps of the lesson.",
+        )
+        await self._run_tumult(
+            [
+                "run",
+                str(experiment.resolve()),
+                "--journal-path",
+                str((folder / JOURNAL_NAME).resolve()),
+                "--rollback-strategy",
+                "always",
+                *(["--slo", str(lesson.slo)] if lesson.slo else []),
+                *sent.arguments,
+            ],
+            cwd=folder,
+            env=self._environment(folder, sent, password),
+            timeout_s=lesson.timeout_s,
+        )
+
+    async def _run_day(
+        self,
+        record: dict,
+        lesson: ResilienceLesson,
+        folder: Path,
+        sent: Sending,
+        password: str,
+    ) -> None:
+        """Run the GameDay of a lesson with `tumult gameday run`, and keep its
+        exit code. Tumult writes the journal of the day next to its file."""
+        day = self._write_day(lesson, folder, record.get("prediction"))
+        record["phase"] = "run"
+        self._event(
+            record,
+            "oha puts the checkout under load for the whole day, and Tumult runs "
+            f"the {len(lesson.runs)} runs of the GameDay, one after the other.",
+        )
+        process = await self._run_tumult(
+            ["gameday", "run", str(day.resolve()), *sent.arguments],
+            cwd=folder,
+            env=self._environment(folder, sent, password),
+            timeout_s=lesson.timeout_s,
+        )
+        record["exit_code"] = process.returncode
+
+    def _judge_day(self, record: dict, lesson: ResilienceLesson) -> bool:
+        """Read the journal of the GameDay and the exit code into the record;
+        True when every check passed."""
+        path = self.journal_path(record["id"])
+        facts = journal_facts(path) | {"exit_code": record["exit_code"]}
+        # journal_facts read it, so the journal is there and readable.
+        journal = journal_reader.read_toon(path.read_text()) if path else {}
+        runs = day_runs(journal)
+        failover = next((run for run in runs if run["kind"] == FAILOVER), {})
+        record["native_status"] = _day_status(facts)
+        record["gameday"] = day_readout(journal, facts, record["exit_code"])
+        record["runs"] = runs
+        record["recovery"] = failover.get("recovery")
+        record["load"] = load_numbers(journal)
+        record["windows"] = day_windows(journal)
+        record["auditor"] = lesson.auditor
+        record["checks"] = check_results(lesson, facts)
+        failed = [check for check in record["checks"] if not check["passed"]]
+        if failed:
+            record["explanation"] = (
+                f"{len(failed)} of {len(record['checks'])} checks failed: "
+                + ", ".join(check["fact"] for check in failed)
+                + ". Read the score of the day, each run and the windows of the "
+                "shared load, then run the lesson again."
+            )
+            return False
+        record["explanation"] = (
+            "Every check of the lesson passed. Read the score of the day and its "
+            "load impact, each run with its verdicts and your forecast, then "
+            "open the GameDay in Krönika."
+        )
+        return True
+
     async def _execute(
         self, record: dict, lesson: ResilienceLesson, password: str
     ) -> None:
@@ -784,44 +1211,21 @@ class ResilienceLab(RunLifecycle):
         try:
             record["phase"] = "prepare"
             await self._prepare(record, lesson)
-            experiment = folder / EXPERIMENT_NAME
-            experiment.write_text(self._experiment_text(lesson, folder))
-            experiment.chmod(0o600)
             sent = self._sending()
-            record["phase"] = "run"
-            self._event(
-                record,
-                "oha puts the checkout under load, and Tumult runs the "
-                f"{len(self.plans[lesson.id]['steps'])} steps of the lesson.",
-            )
-            await self._run_tumult(
-                [
-                    "run",
-                    str(experiment.resolve()),
-                    "--journal-path",
-                    str((folder / JOURNAL_NAME).resolve()),
-                    "--rollback-strategy",
-                    "always",
-                    *(["--slo", str(lesson.slo)] if lesson.slo else []),
-                    *sent.arguments,
-                ],
-                cwd=folder,
-                env=self._environment(folder, sent, password),
-                timeout_s=lesson.timeout_s,
-            )
-            record["phase"] = "judge"
-            if self._judge(record, lesson):
+            if self._gameday(lesson.id):
+                await self._run_day(record, lesson, folder, sent, password)
+                record["phase"] = "judge"
+                passed = self._judge_day(record, lesson)
+            else:
+                await self._run_one(record, lesson, folder, sent, password)
+                record["phase"] = "judge"
+                passed = self._judge(record, lesson)
+            if passed:
                 outcome = "completed"
         except asyncio.CancelledError:
             outcome = "stopped"
             await self._terminate()
-            record["explanation"] = (
-                "Stopped by the learner. The lab turns the downstream mode of "
-                "the shop off and resets the pair."
-                if self._failover(lesson.id)
-                else "Stopped by the learner. The lab has the shop work alone "
-                "again and ends the fault of the payment provider."
-            )
+            record["explanation"] = STOPPED[self.plans[lesson.id]["kind"]]
         except (HookError, TimeoutError, JournalError, OSError, ValueError) as error:
             await self._terminate()
             record["explanation"] = str(error)
@@ -857,14 +1261,5 @@ class ResilienceLab(RunLifecycle):
         except HookError as error:
             record["explanation"] = f"{error} {RESET_HINT}"
             return False
-        self._event(
-            record,
-            (
-                "After the run: the shop works alone again, and the pair is a primary "
-                "and a standby."
-                if self._failover(lesson.id)
-                else "After the run: the shop works alone again, and the payment "
-                "provider has no fault."
-            ),
-        )
+        self._event(record, PUT_BACK[self.plans[lesson.id]["kind"]])
         return True
