@@ -14,7 +14,8 @@ fills in its path for each run. It needs the standard library alone.
         HOST has no table orders, restore it from BACKUP with the restore
         of the Postgres plugin. A run that a learner stops between the loss
         and the restore so leaves no lost database. Print what it did as
-        JSON; exit 1 when the restore fails.
+        JSON; exit 1 when the restore fails, or when the server does not
+        answer, since then nothing says the database is lost.
 
 psql and the plugin log in as the superuser postgres with the password of
 the environment of the run (PGPASSWORD and TUMULT_PG_PASSWORD), which the
@@ -68,8 +69,9 @@ def wait_down(url: str, seconds: float) -> str:
     return "still-up"
 
 
-def table_there(host: str, database: str) -> bool:
-    """Whether the table orders is in the database; False when it is lost."""
+def table_state(host: str, database: str) -> tuple[str, str]:
+    """`there` when the table orders is in the database, `lost` when the
+    database or its table is gone, else `unknown` with the error of psql."""
     asked = subprocess.run(
         [
             "psql",
@@ -90,7 +92,12 @@ def table_there(host: str, database: str) -> bool:
         timeout=30,
         check=False,
     )
-    return asked.returncode == 0 and asked.stdout.strip() == "t"
+    error = asked.stderr.strip()
+    if asked.returncode == 0:
+        return ("there" if asked.stdout.strip() == "t" else "lost"), ""
+    if "does not exist" in error:
+        return "lost", error
+    return "unknown", error
 
 
 def restore_script() -> Path:
@@ -100,9 +107,16 @@ def restore_script() -> Path:
 
 
 def restore_if_lost(host: str, database: str, backup: Path) -> int:
-    if table_there(host, database):
+    state, error = table_state(host, database)
+    if state == "there":
         print(json.dumps({"restored": False, "database": database}))
         return 0
+    if state == "unknown":
+        print(
+            f"The lab cannot reach {host} to check the database {database}: {error}",
+            file=sys.stderr,
+        )
+        return 1
     if not backup.is_file():
         print(
             f"The database {database} is lost and there is no backup at {backup}. "

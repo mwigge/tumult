@@ -17,11 +17,12 @@ import pytest
 
 HELPER = Path(__file__).resolve().parents[1] / "drlab" / "dr_activity.py"
 # A psql that answers as FAKE_PSQL says: t (the table is there), f (it is
-# not), or fail (no database). It writes down its arguments.
+# not), fail (no database) or down (no server). It writes down its arguments.
 FAKE_PSQL = """#!/bin/sh
 echo "$*" >> "$FAKE_LOG"
 case "$FAKE_PSQL" in
     fail) echo 'psql: error: database "orders" does not exist' >&2; exit 2 ;;
+    down) echo 'psql: error: connection to server failed: Connection refused' >&2; exit 2 ;;
     *) echo "$FAKE_PSQL" ;;
 esac
 """
@@ -195,6 +196,23 @@ def test_a_lost_database_with_no_backup_says_how_to_start_again(tools):
     assert done.stderr.strip() == (
         f"The database orders is lost and there is no backup at "
         f"{tools['backup']}. Start the DR lab again: make lab-reset LAB=dr."
+    )
+    assert "restore " not in tools["log"].read_text()
+
+
+def test_a_server_that_does_not_answer_is_not_taken_for_a_lost_database(tools):
+    tools["env"]["FAKE_PSQL"] = "down"
+    done = helper(
+        "restore-if-lost",
+        "lab-pg-primary",
+        "orders",
+        str(tools["backup"]),
+        env=tools["env"],
+    )
+    assert done.returncode == 1
+    assert done.stderr.strip() == (
+        "The lab cannot reach lab-pg-primary to check the database orders: "
+        "psql: error: connection to server failed: Connection refused"
     )
     assert "restore " not in tools["log"].read_text()
 
