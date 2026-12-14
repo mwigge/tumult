@@ -107,6 +107,9 @@ if ARGS[:1] == ["compose"]:
         for key in ("SIGNOZ", "COMPOSE_PROFILES", "TUMULT_MCP_DAEMON_TOKEN")
     )
     log("STUB_ENV_LOG", f"{TEXT} | {seen}")
+    if ARGS[-2:] == ["config", "--services"]:
+        print("\n".join(ENV.get("STUB_SERVICES", "tumultd seed tumult-mcp").split()))
+        sys.exit(0)
 if ARGS[:1] == ["info"]:
     if "--format" in ARGS:
         print(ENV.get("STUB_MEM", str(64 << 30)))
@@ -654,6 +657,12 @@ class DistributionTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         # The whole stack, not only the services of Krönika.
         self.assertIn(f"{ONE_STACK} up -d\n", calls)
+        # The launcher says which way it goes: this clone has no version.
+        self.assertIn(
+            "Building every image of the demo stack from this tree: Cargo.toml "
+            "names no version.",
+            result.stdout,
+        )
         hints = result.stdout.split("Tumult is ready!", 1)[1]
         for address in (
             "http://localhost:8088/",
@@ -741,11 +750,69 @@ CALLER_SETTINGS = (
     "TUMULT_MCP_DAEMON_TOKEN",
     "KRONIKA_HOST_HTTP_PORT",
     "KRONIKA_HOST_GRPC_PORT",
+    "KRONIKA_IMAGE",
+    "TUMULT_BUILD",
     "MAKEFLAGS",
+)
+# git reads no config of the machine, and no repository of a git hook.
+GIT_ENV = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
+
+def caller_env():
+    """The environment of the caller without its settings of the launcher
+    and of git."""
+    return {
+        key: value
+        for key, value in os.environ.items()
+        if key not in CALLER_SETTINGS and not key.startswith("GIT_")
+    }
+
+
+def git(repo, *args):
+    """Run git in the repository `repo`, as a user of its own."""
+    subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=Test", "-c", "user.email=t@t.test"]
+        + list(args),
+        env={**caller_env(), **GIT_ENV},
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+
+
+# The version of a stand-in release, its images and the names the compose
+# files give them.
+RELEASE = "9.9.9"
+RELEASE_PULLS = "".join(
+    f"docker pull ghcr.io/mwigge/{name}:{RELEASE}\n"
+    for name in ("tumult", "tumultd", "tumult-mcp")
+)
+RELEASE_TAGS = (
+    f"docker tag ghcr.io/mwigge/tumult:{RELEASE} tumult\n"
+    f"docker tag ghcr.io/mwigge/tumultd:{RELEASE} tumult-kronika:latest\n"
+    f"docker tag ghcr.io/mwigge/tumult-mcp:{RELEASE} tumult-mcp:demo\n"
 )
 
 
-def run_demo_up(env_text=None, args=(), env=None, env_mode=None, stale_tmp=False):
+def release_clone(repo, tag=f"v{RELEASE}"):
+    """Make the checkout `repo` a clone at the tag `tag`, with the version
+    RELEASE in its Cargo.toml and .env ignored, as the clone of a release."""
+    (repo / "Cargo.toml").write_text(
+        '[workspace]\nmembers = []\n\n[workspace.package]\nversion = "'
+        + RELEASE
+        + '"\nedition = "2021"\n'
+    )
+    (repo / ".gitignore").write_text(".env*\n!.env.example\n")
+    git(repo, "init", "-q")
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "release")
+    git(repo, "tag", tag)
+
+
+def run_demo_up(
+    env_text=None, args=(), env=None, env_mode=None, stale_tmp=False, tree=None
+):
     """Run scripts/demo-up.sh in a copy of the repository with the stand-in
     docker. `env` adds to the environment of the run: a setting such as
     SIGNOZ, or what the stand-in answers (see STUB_DOCKER). Returns the
@@ -756,12 +823,15 @@ def run_demo_up(env_text=None, args=(), env=None, env_mode=None, stale_tmp=False
     halfway does. The result also carries the mode of .env at the end
     (`env_mode`), the mode of each file that mv moved (`moved`), the
     environment of each compose call (`compose_env`), each request to
-    tumultd with its token (`asked`) and the folder of the copy (`repo`)."""
+    tumultd with its token (`asked`) and the folder of the copy (`repo`).
+    `tree` makes more of the copy before the run, such as release_clone."""
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         repo = root / "repo"
         stub = root / "bin"
         stub_checkout(repo, stub)
+        if tree is not None:
+            tree(repo)
         if env_text is not None:
             (repo / ".env").write_text(env_text)
         if env_mode is not None:
@@ -780,14 +850,14 @@ def run_demo_up(env_text=None, args=(), env=None, env_mode=None, stale_tmp=False
         }
         for path in logs.values():
             path.write_text("")
-        base = {k: v for k, v in os.environ.items() if k not in CALLER_SETTINGS}
         # The usual umask: a file that the script makes without care is
         # readable by everyone.
         result = subprocess.run(
             ["sh", str(repo / "scripts/demo-up.sh"), *args],
             cwd=root,
             env={
-                **base,
+                **caller_env(),
+                **GIT_ENV,
                 "PATH": f"{stub}:{os.environ['PATH']}",
                 "STUB_LOG": str(logs["calls"]),
                 "STUB_MOVES": str(logs["moves"]),
@@ -1329,6 +1399,158 @@ class DemoLauncherTests(unittest.TestCase):
         self.assertEqual(result.moved, ["-rw-r--r--"])
         self.assertRegex(env_value(env, "KRONIKA_INGEST_TOKEN"), r"^kro_.{20,}$")
         self.assertEqual(oct(result.env_mode), "0o600")
+
+
+# What the launcher builds from the tree when it pulls the images of a
+# release: each service the stand-in names, but tumultd and tumult-mcp.
+SERVICES = "tumultd seed tumult-mcp demo-app labs"
+LOCAL_BUILD = f"{ONE_STACK} build seed demo-app labs\n"
+FULL_BUILD = f"{ONE_STACK} build\n"
+BUILDS_ALL = "Building every image of the demo stack from this tree"
+
+
+def ahead_of_the_tag(repo):
+    release_clone(repo)
+    (repo / "scripts/demo-check.sh").write_text("#!/bin/sh\necho changed\n")
+    git(repo, "commit", "-q", "-am", "after the release")
+
+
+class DemoImagesTests(unittest.TestCase):
+    """make demo pulls the images of tumult, tumultd and tumult-mcp when the
+    tree is the release of its version, and builds them from the tree when
+    it is not: it never runs an image of other code than the tree holds."""
+
+    def start(self, tree=release_clone, env_text=SET_ENV, env=None):
+        result, _, calls = run_demo_up(
+            env_text, tree=tree, env={"STUB_SERVICES": SERVICES, **(env or {})}
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result, calls
+
+    def assert_builds_all(self, result, calls, reason, tried_to_pull=False):
+        self.assertEqual("docker pull" in calls, tried_to_pull)
+        self.assertNotIn("docker tag", calls)
+        self.assertLess(self.at(calls, BUILD_BASE), self.at(calls, FULL_BUILD))
+        self.assertLess(self.at(calls, FULL_BUILD), self.at(calls, UP))
+        self.assertIn(f"{BUILDS_ALL}: {reason}.", result.stdout)
+
+    def at(self, calls, line):
+        self.assertIn(line, calls)
+        return calls.index(line)
+
+    def test_a_clone_at_the_tag_of_its_version_pulls_the_images_of_the_release(
+        self,
+    ):
+        result, calls = self.start()
+        pulls = self.at(calls, RELEASE_PULLS)
+        tags = self.at(calls, RELEASE_TAGS)
+        self.assertLess(pulls, tags)
+        # The labs image takes tumult from the image named tumult.
+        self.assertLess(tags, self.at(calls, LOCAL_BUILD))
+        self.assertLess(self.at(calls, LOCAL_BUILD), self.at(calls, UP))
+        self.assertNotIn(BUILD_BASE, calls)
+        self.assertNotIn(FULL_BUILD, calls)
+        self.assertIn(
+            f"Pulling the images of release {RELEASE}: tumult, tumultd and "
+            "tumult-mcp.",
+            result.stdout,
+        )
+        self.assertIn("TUMULT_BUILD=1 builds them from this tree", result.stdout)
+        self.assertNotIn(BUILDS_ALL, result.stdout)
+
+    def test_the_daemon_image_gets_the_name_kronika_image_gives_it(self):
+        own = f"docker tag ghcr.io/mwigge/tumultd:{RELEASE} "
+        _, calls = self.start(env_text=SET_ENV + "KRONIKA_IMAGE=env-kronika:1\n")
+        self.assertIn(f"{own}env-kronika:1\n", calls)
+        # Compose takes the value of the shell before the one of .env.
+        _, calls = self.start(
+            env_text=SET_ENV + "KRONIKA_IMAGE=env-kronika:1\n",
+            env={"KRONIKA_IMAGE": "shell-kronika:2"},
+        )
+        self.assertIn(f"{own}shell-kronika:2\n", calls)
+
+    def test_tumult_build_1_builds_every_image_of_a_release_clone_from_its_tree(
+        self,
+    ):
+        result, calls = self.start(env={"TUMULT_BUILD": "1"})
+        self.assert_builds_all(result, calls, "TUMULT_BUILD=1 asks for it")
+
+    def test_a_tree_ahead_of_the_tag_of_its_version_builds_every_image(self):
+        result, calls = self.start(tree=ahead_of_the_tag)
+        self.assert_builds_all(
+            result,
+            calls,
+            f"this tree is not the release {RELEASE} (HEAD is not the tag v{RELEASE})",
+        )
+
+    def test_a_version_with_no_tag_in_the_clone_builds_every_image(self):
+        result, calls = self.start(tree=lambda repo: release_clone(repo, "v9.9.8"))
+        self.assert_builds_all(
+            result,
+            calls,
+            f"this tree is not the release {RELEASE} (HEAD is not the tag v{RELEASE})",
+        )
+
+    def test_a_release_clone_with_local_changes_builds_every_image(self):
+        def changed(repo):
+            release_clone(repo)
+            (repo / "scripts/demo-check.sh").write_text("#!/bin/sh\necho changed\n")
+
+        def added(repo):
+            release_clone(repo)
+            (repo / "new-plugin.sh").write_text("#!/bin/sh\n")
+
+        for tree in (changed, added):
+            with self.subTest(tree=tree.__name__):
+                result, calls = self.start(tree=tree)
+                self.assert_builds_all(
+                    result, calls, "this tree has local changes (see git status)"
+                )
+
+    def test_a_pull_that_fails_builds_every_image_from_the_tree(self):
+        # A release before 3.1.1 has no image for arm64.
+        result, calls = self.start(
+            env={"MOCK_DOCKER_FAILS": f"pull ghcr.io/mwigge/tumultd:{RELEASE}"}
+        )
+        self.assert_builds_all(
+            result,
+            calls,
+            f"the images of release {RELEASE} could not be pulled for this machine",
+            tried_to_pull=True,
+        )
+
+    def test_a_folder_that_is_no_git_clone_builds_every_image(self):
+        def unversioned(repo):
+            (repo / "Cargo.toml").write_text(
+                f'[workspace.package]\nversion = "{RELEASE}"\n'
+            )
+
+        result, calls = self.start(tree=unversioned)
+        self.assert_builds_all(
+            result,
+            calls,
+            f"this tree is not the release {RELEASE} (HEAD is not the tag v{RELEASE})",
+        )
+
+    def test_a_git_that_answers_nothing_never_makes_a_tree_the_release(self):
+        # The stand-in git of the installer tests answers every call with
+        # nothing: an empty HEAD is no tag.
+        def silent_git(repo):
+            release_clone(repo)
+            stub = repo.parent / "bin/git"
+            stub.write_text("#!/bin/sh\nexit 0\n")
+            stub.chmod(0o755)
+
+        result, calls = self.start(tree=silent_git)
+        self.assert_builds_all(
+            result,
+            calls,
+            f"this tree is not the release {RELEASE} (HEAD is not the tag v{RELEASE})",
+        )
+
+    def test_a_tree_with_no_version_builds_every_image(self):
+        result, calls = self.start(tree=None)
+        self.assert_builds_all(result, calls, "Cargo.toml names no version")
 
 
 def service(compose, name):
