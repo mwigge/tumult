@@ -23,7 +23,8 @@ LABS = [
     Lab(
         path="chaos",
         title="Chaos lab",
-        summary="Turn on one fault of a small API and watch what changes.",
+        summary="Predict what one fault of a small API does, turn it on, "
+        "and see if you were right.",
         make_app=lambda slot: chaos_app(slot=slot),
     ),
 ]

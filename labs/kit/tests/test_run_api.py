@@ -115,6 +115,55 @@ def test_a_finished_run_can_be_followed_and_downloaded(lab):
     )
 
 
+@pytest.mark.parametrize(
+    "outcome,accuracy", [("unaffected", 1.0), ("deviated", 0.0)], ids=["right", "wrong"]
+)
+def test_a_prediction_goes_into_the_experiment_and_the_journal_judges_it(
+    lab, outcome, accuracy
+):
+    client, _ = lab
+    started = client.post(
+        "/api/runs",
+        json={
+            "scenario_id": "steady",
+            "armed": True,
+            "estimate": {"expected_outcome": outcome},
+        },
+    )
+    assert started.status_code == 202
+    assert started.json()["estimate"] == {"expected_outcome": outcome, "accuracy": None}
+    finished = wait_until_finished(client, started.json()["id"])
+    experiment = client.get(f"/api/runs/{finished['id']}/experiment").text
+    assert experiment == f"steady\nestimate:\n  expected_outcome: {outcome}\n"
+    # The journal holds the estimate and how Tumult judged it.
+    assert finished["estimate"] == {"expected_outcome": outcome, "accuracy": accuracy}
+
+
+def test_a_run_with_no_prediction_has_no_estimate(lab):
+    client, _ = lab
+    run = client.post("/api/runs", json={"scenario_id": "steady", "armed": True}).json()
+    assert run["estimate"] is None
+    assert wait_until_finished(client, run["id"])["estimate"] is None
+
+
+@pytest.mark.parametrize(
+    "estimate",
+    [
+        {"expected_outcome": "broken"},
+        {"expected_outcome": "deviated", "rationale": "a guess"},
+        "deviated",
+    ],
+    ids=["unknown-outcome", "other-field", "not-an-object"],
+)
+def test_a_prediction_tumult_does_not_take_starts_no_run(lab, estimate):
+    client, _ = lab
+    refused = client.post(
+        "/api/runs", json={"scenario_id": "steady", "armed": True, "estimate": estimate}
+    )
+    assert refused.status_code == 422
+    assert client.get("/api/runs").json() == []
+
+
 def test_missing_downloads_say_they_are_not_ready(lab, tmp_path):
     client, _ = lab
     run_id = "a" * 32

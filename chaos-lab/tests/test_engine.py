@@ -5,15 +5,69 @@ from pathlib import Path
 import pytest
 
 from agent.engine import LabEngine
+from labkit.estimate import Estimate
 from labkit.runs import LabBusy, RunSlot
 
 # A journal the chaos lab wrote with Tumult 2.22.0 for the latency lesson.
 JOURNAL = (Path(__file__).with_name("journals") / "latency.journal.toon").read_text()
+# The journal Tumult 3.0.10 wrote for the latency lesson, for a learner who
+# predicted that the objective breaks: estimate deviated, judged right.
+JUDGED = (
+    Path(__file__).with_name("journals") / "latency-estimate.journal.toon"
+).read_text()
 
 
 def journal(status: str) -> str:
     """The real journal of the lab, with another native status."""
     return JOURNAL.replace("\nstatus: completed\n", f"\nstatus: {status}\n", 1)
+
+
+def test_the_prediction_is_the_estimate_block_and_the_journal_judges_it(
+    tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from agent import engine as module
+
+    experiments = []
+
+    async def launch(*args, **kwargs):
+        folder = kwargs["cwd"]
+        experiments.append((folder / "experiment.toon").read_text())
+        for stage in ("baseline", "during", "recovery"):
+            healthy = stage != "during"
+            metrics = {
+                "healthy": healthy,
+                "requests": 8,
+                "errors": 0,
+                "error_rate": 0,
+                "p95_ms": 2 if healthy else 402,
+                "mean_ms": 2 if healthy else 401,
+            }
+            (folder / (stage + ".json")).write_text(json.dumps(metrics))
+        (folder / "journal.toon").write_text(JUDGED)
+        return SimpleNamespace(returncode=1, wait=AsyncMock(return_value=1))
+
+    monkeypatch.setattr(module.asyncio, "create_subprocess_exec", launch)
+    monkeypatch.setattr(module, "request", lambda *args: (200, {}))
+    engine = LabEngine(
+        tmp_path, "http://127.0.0.1:1", "private-token", "/missing/tumult"
+    )
+
+    async def finished():
+        run = await engine.start("latency", Estimate(expected_outcome="deviated"))
+        assert run["estimate"] == {"expected_outcome": "deviated", "accuracy": None}
+        await engine._task
+        return await engine.get(run["id"])
+
+    result = asyncio.run(finished())
+    (experiment,) = experiments
+    assert experiment.startswith("title: lab chaos latency on the teaching API\n")
+    assert experiment.endswith("\nestimate:\n  expected_outcome: deviated\n")
+    assert result["status"] == "completed"
+    assert result["native_status"] == "deviated"
+    assert result["estimate"] == {"expected_outcome": "deviated", "accuracy": 1.0}
 
 
 def test_catalogue_is_bounded_and_has_no_arbitrary_commands(tmp_path):
@@ -193,10 +247,13 @@ def test_real_tumult_execution_and_early_cancellation(tmp_path, scenario_id):
         tmp_path, f"http://127.0.0.1:{server.server_port}", token, binary
     )
 
+    # The learner predicts the objective breaks; for one lesson, that it holds.
+    predicted = "unaffected" if scenario_id == "db-timeout" else "deviated"
+
     async def check():
         await engine.initialize()
         assert (await engine.health())["tumult"]
-        run = await engine.start(scenario_id)
+        run = await engine.start(scenario_id, Estimate(expected_outcome=predicted))
         with pytest.raises(RuntimeError):
             await engine.start("cache-outage")
         for _ in range(300):
@@ -215,10 +272,20 @@ def test_real_tumult_execution_and_early_cancellation(tmp_path, scenario_id):
             assert result["during"]["p95_ms"] >= 550
         assert result["recovery"]["healthy"]
         assert result["journal_available"]
-        assert "status: completed" in engine.journal_path(run["id"]).read_text()
-        assert result["native_status"] == "completed"
+        # Tumult 3 judges the probe of the method: the fault broke it, so the
+        # run deviated, as the lab verdict says.
+        written = engine.journal_path(run["id"]).read_text()
+        assert "\nstatus: deviated\n" in written
+        assert result["native_status"] == "deviated"
+        # The journal keeps the prediction, and Tumult judged it: right for
+        # deviated, wrong for unaffected.
+        assert f"\nestimate:\n  expected_outcome: {predicted}\n" in written
+        assert result["estimate"] == {
+            "expected_outcome": predicted,
+            "accuracy": 1.0 if predicted == "deviated" else 0.0,
+        }
         assert [(c["fact"], c["seen"], c["passed"]) for c in result["checks"]] == [
-            ("status", "completed", True),
+            ("status", "deviated", True),
             ("hypothesis_before", True, True),
             ("rollbacks", 2, True),
             ("rollback_failures", 0, True),

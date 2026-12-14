@@ -37,15 +37,16 @@ def first_finish(titles: Sequence[str]) -> str:
     return f"Finish the lessons {', '.join(quoted[:-1])} and {quoted[-1]} first."
 
 
-class LessonBook:
+class LessonBook[L: Lesson]:
     """The lessons of a lab with the progress of each.
 
     The runs of a lesson come from the run records of the lab (`list_runs()`
     of `RunLifecycle`). The right answers of a read lesson are kept in
-    `answers.json` in the data folder of the lab.
+    `answers.json` in the data folder of the lab. A lab with its own lesson
+    fields gets its own lessons back from `open_lesson`.
     """
 
-    def __init__(self, manifest: Manifest[Any], data_dir: Path) -> None:
+    def __init__(self, manifest: Manifest[L], data_dir: Path) -> None:
         self.manifest = manifest
         self.path = Path(data_dir) / ANSWERS_NAME
         self._answered = self._load()
@@ -109,7 +110,7 @@ class LessonBook:
             }
         return result
 
-    def open_lesson(self, lesson_id: str, runs: Runs) -> Lesson:
+    def open_lesson(self, lesson_id: str, runs: Runs) -> L:
         """The lesson, once its prerequisites are done.
 
         Raises ValueError for an unknown lesson, and LessonLocked with the

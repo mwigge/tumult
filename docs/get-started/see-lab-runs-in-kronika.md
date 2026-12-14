@@ -27,7 +27,7 @@ You need the demo stack of [Open the learn labs](open-the-learn-labs.md).
 ## 1. Run a lesson
 
 Open the chaos lab at <http://localhost:8088/chaos/> and run **Slow
-responses**, as in [Open the learn labs](open-the-learn-labs.md#4-run-the-first-lesson).
+responses**, as in [Open the learn labs](open-the-learn-labs.md#4-predict-then-run-the-first-lesson).
 
 ## 2. Read what the lesson page says
 

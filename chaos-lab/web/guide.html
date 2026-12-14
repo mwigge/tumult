@@ -44,6 +44,12 @@
               cause slow responses, errors, or both. Write down what would
               contradict your prediction.
             </p>
+            <p>
+              The lab asks whether the objective holds or breaks while the fault
+              is on. Tumult saves your answer in the journal as the estimate of
+              the run, and the result says whether it measured what you
+              predicted.
+            </p>
           </li>
           <li>
             <h3>Establish the baseline.</h3>
@@ -164,9 +170,9 @@
         </h2>
         <p>
           The native <strong>Tumult journal</strong> records the generated
-          experiment's activities, rollback, and steady-state checks. It can
-          report <strong>Completed</strong> when the method finishes and the
-          post-fault state recovers.
+          experiment's activities, rollback, and steady-state checks. Tumult
+          also judges the probe that runs during the fault. When the fault
+          breaks it, the journal reads <strong>Deviated</strong>.
         </p>
         <p>
           The <strong>lab verdict</strong> compares the measured fault window
@@ -190,9 +196,8 @@
           </dd>
         </dl>
         <p>
-          A completed native journal and a deviated lab result can therefore
-          both be correct. The executor did its job; the service failed the
-          objective during injection.
+          A deviated result does not mean the run went wrong. The executor did
+          its job; the service failed the objective during injection.
         </p>
         <h3>Eight samples are a demonstration, not a production SLO.</h3>
         <p>

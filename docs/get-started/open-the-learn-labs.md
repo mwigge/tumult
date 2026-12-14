@@ -62,14 +62,25 @@ Under **The labs**, select **Chaos lab**. It opens at <http://localhost:8088/cha
 **Your lab** box says which Tumult runs the lab and whether its small API
 is ready.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/labs-chaos.png, the
-chaos lab with its four lessons. -->
+Each lesson card says how far you got: **Not started**, **Tried** (a run
+that did not pass), **Done** (a run that passed the checks of the lesson),
+or **Locked**, with the lesson to finish first. The lab keeps your progress
+when you reload the page or restart the stack.
 
-## 4. Run the first lesson
+<!-- Screenshot to come: docs/images/3.0/screenshots/labs-chaos.png, the
+chaos lab with its four lesson cards and the progress of each. -->
+
+## 4. Predict, then run the first lesson
 
 1. Select **Slow responses**.
-2. Tick **I understand this changes only the bundled sandbox**.
-3. Select **Run experiment**.
+2. Read the hypothesis, then choose your prediction: **It holds: every
+   request succeeds within 200 ms.** or **It breaks while the fault is
+   on.**
+3. Tick **I understand this changes only the bundled sandbox**.
+4. Select **Run experiment**. It waits until you made a prediction.
+
+<!-- Screenshot to come: docs/images/3.0/screenshots/labs-chaos-predict.png,
+the lesson with the two predictions and the run button. -->
 
 The run panel follows the baseline, the fault and the recovery. A run
 takes less than a minute.
@@ -81,17 +92,34 @@ One experiment runs at a time, in any lab of the shell. When another lab
 runs one, the lab says so and names that lab: wait until it ends, or stop
 it there.
 
-## 5. Read the journal checks
+## 5. Compare your prediction with the result
+
+The lab saves your prediction in the experiment of the run, as its
+`estimate` block. Tumult keeps it in the journal and judges it. Next to the
+verdict, **Your prediction** says what you predicted and whether Tumult
+measured it:
+
+- **Right**: the run measured what you predicted.
+- **Not this time**: the run measured another outcome. Compare the fault
+  window with your prediction.
+- **Not judged**: the run stopped before Tumult could judge it.
+
+<!-- Screenshot to come: docs/images/3.0/screenshots/labs-chaos-prediction.png,
+the verdict of the run with your prediction next to it. -->
+
+## 6. Read the journal checks
 
 When the run ends, **Journal checks** lists each check of the lesson with
-pass or fail, the rule and the value of the Tumult journal. A failed check
-fails the run. **Export evidence** and **Tumult journal** download the run.
+pass or fail, the rule and the value of the Tumult journal. A fault run
+reads `deviated`: the fault broke the probe that ran during it. A failed
+check fails the run. **Export evidence** and **Tumult journal** download
+the run.
 
 <!-- Screenshot to come: docs/images/3.0/screenshots/labs-chaos-checks.png,
 the journal checks of the run. -->
 
 Below the checks, **Saved in Krönika** links to the run in Krönika, the
-web UI of Tumult.
+web UI of Tumult. The card of the lesson now reads **Done**.
 
 ## Next
 

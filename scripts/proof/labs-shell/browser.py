@@ -44,7 +44,8 @@ def main() -> None:
             expect(page.locator(".scenario-card")).to_have_count(4)
             page.screenshot(path=str(out / "labs-chaos.png"))
 
-            page.get_by_role("button", name="EXPERIMENT 01 Slow responses").click()
+            page.locator('[data-lesson="latency"]').click()
+            page.get_by_label("It breaks while the fault is on.", exact=True).check()
             page.get_by_label("I understand this changes only", exact=False).check()
             page.get_by_role("button", name="Run experiment", exact=True).click()
             expect(page.locator("#run-description")).to_contain_text(
@@ -73,7 +74,8 @@ def main() -> None:
             page.locator("#checks-panel").scroll_into_view_if_needed()
             page.screenshot(path=str(out / "labs-chaos-checks.png"))
 
-            page.get_by_role("button", name="EXPERIMENT 04 Database timeout").click()
+            page.locator('[data-lesson="db-timeout"]').click()
+            page.get_by_label("It breaks while the fault is on.", exact=True).check()
             page.get_by_label("I understand this changes only", exact=False).check()
             page.get_by_role("button", name="Run experiment", exact=True).click()
             expect(page.locator("#run-description")).to_contain_text(

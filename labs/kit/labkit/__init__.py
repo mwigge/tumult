@@ -9,6 +9,8 @@
 - `labkit.lesson_api`: the lessons with their progress, and the answers to a
   lesson with no run.
 - `labkit.hooks`: calls to the control API of a lab target around a run.
+- `labkit.estimate`: the prediction of a learner, saved as the estimate block
+  of the run and judged by its journal.
 - `labkit.tutor`: the tutor hook; each lab brings its prompt and context.
 - `labkit.shell`: the web shell assets at /kit.
 - `labkit.testing`: test helpers for a lab's compose file.

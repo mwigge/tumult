@@ -1,15 +1,25 @@
-"""Exercise the running Compose lab without an AI key or fabricated responses."""
+"""Exercise the running Compose lab without an AI key or fabricated responses.
+
+One suite for both ways the chaos lab runs. LAB_URL names the lab: the
+standalone lab, such as http://127.0.0.1:8089, or the chaos lab of the demo
+stack, http://127.0.0.1:8088/chaos/. In the demo stack each run is saved in
+Krönika; alone, the run panel has no Krönika part.
+"""
 
 import json
 import os
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from playwright.sync_api import Page, expect, sync_playwright
 
 ROOT = Path(__file__).parents[1]
 OUTPUT = ROOT / "test-results"
 KIT = ROOT.parent / "labs" / "kit"
+LAB_URL = os.environ.get("LAB_URL", "http://127.0.0.1:8089")
+IN_THE_STACK = urlsplit(LAB_URL).path.rstrip("/").endswith("/chaos")
+BREAKS = "It breaks while the fault is on."
 
 
 def journal_facts(path: Path) -> dict[str, object]:
@@ -44,6 +54,22 @@ def check_rows_show_the_journal(page: Page, checks: list[dict], journal: Path) -
         expect(row).to_contain_text(f"Journal: {shown(check['seen'])}")
 
 
+def start_lesson(page: Page, lesson: str, predicted: str) -> None:
+    """Open a lesson, predict, arm the lab and run it."""
+    page.locator(f'[data-lesson="{lesson}"]').click()
+    start = page.get_by_role("button", name="Run experiment", exact=True)
+    expect(start).to_be_disabled()
+    page.get_by_label("I understand this changes only", exact=False).check()
+    # The run waits for the prediction of the learner.
+    expect(start).to_be_disabled()
+    page.get_by_label(predicted, exact=True).check()
+    start.click()
+
+
+def card_state(page: Page, lesson: str):
+    return page.locator(f'[data-lesson="{lesson}"] .lesson-state')
+
+
 def main() -> None:
     OUTPUT.mkdir(exist_ok=True)
     with sync_playwright() as browser_api:
@@ -56,11 +82,12 @@ def main() -> None:
             page = browser.new_page(viewport={"width": 1440, "height": 1000})
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
-            page.goto(os.environ.get("LAB_URL", "http://127.0.0.1:8089"))
+            page.goto(LAB_URL)
             page.wait_for_load_state("networkidle")
             expect(page.locator("#engine-status")).to_contain_text("ready")
             expect(page.locator("#target-status")).to_contain_text("responding")
             expect(page.locator(".scenario-card")).to_have_count(4)
+            expect(page.locator(".scenario-number").first).to_have_text("LESSON 01")
             page.get_by_role("button", name="AI settings").click()
             expect(page.get_by_label("Model", exact=True)).to_have_value("gpt-4.1-mini")
             page.get_by_label("Provider", exact=True).select_option("anthropic")
@@ -83,17 +110,17 @@ def main() -> None:
             expect(page.get_by_role("dialog")).not_to_be_visible()
             page.get_by_role("button", name="AI settings").click()
             page.locator("#settings-clear").click()
-            page.get_by_role(
-                "button", name="EXPERIMENT 01 Slow responses", exact=False
-            ).click()
-            expect(
-                page.get_by_role("button", name="Run experiment", exact=True)
-            ).to_be_disabled()
-            page.get_by_label("I understand this changes only", exact=False).check()
-            page.get_by_role("button", name="Run experiment", exact=True).click()
+            start_lesson(page, "latency", BREAKS)
             expect(page.locator("#run-status")).to_have_text("completed", timeout=65000)
             expect(page.locator("#verdict-title")).to_contain_text(
                 "deviated", ignore_case=True
+            )
+            # The prediction is next to the result, judged by the journal.
+            expect(page.locator("#prediction-said")).to_have_text(
+                f"You predicted: {BREAKS}"
+            )
+            expect(page.locator("#prediction-result")).to_have_text(
+                "Right. Tumult measured what you predicted (estimate accuracy 1)."
             )
             exports = {}
             for label in ("Export evidence", "Tumult journal", "Experiment definition"):
@@ -107,12 +134,18 @@ def main() -> None:
             assert record["during"]["p95_ms"] >= 350
             assert record["during"]["errors"] == 0
             assert record["recovery"]["healthy"]
-            assert record["native_status"] == "completed"
-            assert (
-                "steady_state_hypothesis:"
-                in exports["Experiment definition"].read_text()
-            )
-            assert "status: completed" in exports["Tumult journal"].read_text()
+            # Tumult 3 judges the probe of the method, so the fault run deviated.
+            assert record["native_status"] == "deviated"
+            assert record["estimate"] == {
+                "expected_outcome": "deviated",
+                "accuracy": 1.0,
+            }
+            definition = exports["Experiment definition"].read_text()
+            assert "steady_state_hypothesis:" in definition
+            assert "\nestimate:\n  expected_outcome: deviated\n" in definition
+            journal = exports["Tumult journal"].read_text()
+            assert "\nstatus: deviated\n" in journal
+            assert "\nestimate:\n  expected_outcome: deviated\n" in journal
             assert [check["fact"] for check in record["checks"]] == [
                 "status",
                 "hypothesis_before",
@@ -122,6 +155,14 @@ def main() -> None:
             check_rows_show_the_journal(
                 page, record["checks"], exports["Tumult journal"]
             )
+            if IN_THE_STACK:
+                expect(page.locator("#kronika-title")).to_have_text("Saved in Krönika")
+                assert record["kronika"]["saved"] is True, record["kronika"]
+            else:
+                expect(page.locator("#kronika-panel")).to_be_hidden()
+                assert "kronika" not in record
+            # The lesson is done: its run passed the checks.
+            expect(card_state(page, "latency")).to_have_text("Done")
             page.screenshot(path=str(OUTPUT / "lab-desktop.png"), full_page=True)
             for width in (320, 768, 1024):
                 page.set_viewport_size({"width": width, "height": 900})
@@ -130,11 +171,7 @@ def main() -> None:
                 )
             page.screenshot(path=str(OUTPUT / "lab-mobile.png"), full_page=True)
             page.set_viewport_size({"width": 1440, "height": 1000})
-            page.get_by_role(
-                "button", name="EXPERIMENT 04 Database timeout", exact=False
-            ).click()
-            page.get_by_label("I understand this changes only", exact=False).check()
-            page.get_by_role("button", name="Run experiment", exact=True).click()
+            start_lesson(page, "db-timeout", BREAKS)
             expect(page.locator("#run-description")).to_contain_text(
                 "during", timeout=15000
             )
@@ -148,10 +185,20 @@ def main() -> None:
             assert stopped["recovery"]["healthy"]
             assert stopped["verdict"] == "inconclusive"
             assert "checks" not in stopped
+            assert stopped["estimate"] == {
+                "expected_outcome": "deviated",
+                "accuracy": None,
+            }
             expect(page.locator("#checks-panel")).to_be_hidden()
+            expect(page.locator("#prediction-result")).to_have_text(
+                "Not judged. The run ended before Tumult could judge it."
+            )
             page.reload()
             page.wait_for_load_state("networkidle")
             expect(page.locator("#provider-status")).to_contain_text("Optional")
+            # The progress outlasts a reload: done stays done, a stop is tried.
+            expect(card_state(page, "latency")).to_have_text("Done")
+            expect(card_state(page, "db-timeout")).to_have_text("Tried")
             assert (
                 page.evaluate(
                     "Object.keys(localStorage).length + Object.keys(sessionStorage).length"
@@ -162,11 +209,14 @@ def main() -> None:
             (OUTPUT / "browser-result.json").write_text(
                 json.dumps(
                     {
+                        "lab_url": LAB_URL,
                         "completed_run": record["id"],
                         "stopped_run": stopped["id"],
                         "baseline_p95_ms": record["baseline"]["p95_ms"],
                         "during_p95_ms": record["during"]["p95_ms"],
                         "recovery_p95_ms": record["recovery"]["p95_ms"],
+                        "native_status": record["native_status"],
+                        "estimate": record["estimate"],
                         "checks": record["checks"],
                         "browser_errors": errors,
                     },

@@ -1,0 +1,8 @@
+# Used by scripts/proof/chaos-lab/proof.sh with chaos-lab/docker-compose.yml.
+# The images of the proof get names of their own, so the build never tags
+# tumult-chaos-lab:1.0.0, the image of a lab a learner runs.
+services:
+  lab:
+    image: ${PROOF_IMAGE:?set by proof.sh}-lab:proof
+  target:
+    image: ${PROOF_IMAGE:?set by proof.sh}-target:proof

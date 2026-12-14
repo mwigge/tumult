@@ -7,10 +7,13 @@ import {
   node,
   notice,
   readable,
+  renderLessons,
 } from "./kit/shell.js";
 
 const state = {
   scenarios: [],
+  // The lessons with their progress, as `api/lessons` gives them.
+  lessons: [],
   selected: null,
   run: null,
   activeRunId: null,
@@ -25,9 +28,28 @@ const phases = [
 ];
 const tutor = createTutor({ currentRun: () => state.run });
 
+// The outcome the learner predicts, as Tumult names it, or undefined.
+function prediction() {
+  return document.querySelector('input[name="prediction"]:checked')?.value;
+}
+
+// The words of a predicted outcome, as its choice on the page reads.
+function predictionWords(outcome) {
+  const choice = document.querySelector(
+    `input[name="prediction"][value="${outcome}"]`,
+  );
+  return choice?.labels?.[0]?.textContent.trim() || readable(outcome);
+}
+
+function selectedLesson() {
+  return state.lessons.find((lesson) => lesson.id === state.selected?.id);
+}
+
 function updateRunControls() {
   $("run-start").disabled =
     !state.selected ||
+    !!selectedLesson()?.locked ||
+    !prediction() ||
     !$("armed").checked ||
     state.starting ||
     !!state.activeRunId ||
@@ -52,44 +74,40 @@ function renderStatus(status) {
   updateRunControls();
 }
 
-function renderScenarios(scenarios) {
-  state.scenarios = scenarios;
-  const cards = scenarios.map((scenario, index) => {
-    const button = node("button", undefined, "scenario-card");
-    button.type = "button";
-    button.dataset.scenario = scenario.id;
-    button.setAttribute(
-      "aria-pressed",
-      String(scenario.id === state.selected?.id),
-    );
-    button.append(
+// Draw a card per lesson with its progress: done, tried, not started or
+// locked. A card opens the lesson with its hypothesis and the run controls.
+function renderLessonCards() {
+  if (!state.lessons.length) {
+    $("scenarios").replaceChildren(
       node(
-        "span",
-        `EXPERIMENT ${String(index + 1).padStart(2, "0")}`,
-        "scenario-number",
+        "p",
+        "No lessons are available. Check the lab service configuration.",
+        "muted",
       ),
-      node("strong", scenario.title),
-      node("span", scenario.description),
     );
-    button.addEventListener("click", () => selectScenario(scenario));
-    return button;
+    return;
+  }
+  renderLessons($("scenarios"), state.lessons, {
+    selected: state.selected?.id,
+    onSelect: (lesson) => {
+      const scenario = state.scenarios.find((item) => item.id === lesson.id);
+      if (scenario) selectScenario(scenario);
+    },
   });
-  $("scenarios").replaceChildren(
-    ...(cards.length
-      ? cards
-      : [
-          node(
-            "p",
-            "No experiments are available. Check the lab service configuration.",
-            "muted",
-          ),
-        ]),
-  );
+}
+
+async function refreshLessons() {
+  state.lessons = (await api("/lessons")).lessons;
+  renderLessonCards();
+  updateRunControls();
 }
 
 function selectScenario(scenario) {
   state.selected = scenario;
   $("armed").checked = false;
+  document
+    .querySelectorAll('input[name="prediction"]')
+    .forEach((choice) => (choice.checked = false));
   $("scenario-detail").hidden = false;
   $("selected-title").textContent = scenario.title;
   $("scenario-description").textContent = scenario.description;
@@ -104,15 +122,26 @@ function selectScenario(scenario) {
   $("scenario-learning").replaceChildren(
     ...learning.filter(Boolean).map((item) => node("li", item)),
   );
-  document
-    .querySelectorAll("[data-scenario]")
-    .forEach((card) =>
-      card.setAttribute(
-        "aria-pressed",
-        String(card.dataset.scenario === scenario.id),
-      ),
-    );
+  renderLessonCards();
   updateRunControls();
+}
+
+// The prediction of the run next to its result, and how Tumult judged it
+// once the run ended: 1 when the run measured what the learner predicted.
+function renderPrediction(run) {
+  const estimate = run.estimate;
+  $("prediction-panel").hidden = !estimate;
+  if (!estimate) return;
+  $("prediction-said").textContent =
+    `You predicted: ${predictionWords(estimate.expected_outcome)}`;
+  let result = "Not judged. The run ended before Tumult could judge it.";
+  if (isActive(run)) result = "Tumult judges it when the run ends.";
+  else if (estimate.accuracy === 1)
+    result = "Right. Tumult measured what you predicted (estimate accuracy 1).";
+  else if (estimate.accuracy === 0)
+    result =
+      "Not this time. Tumult measured another outcome (estimate accuracy 0). Compare the fault window with your prediction.";
+  $("prediction-result").textContent = result;
 }
 
 function metricValue(value) {
@@ -251,6 +280,7 @@ function renderRun(run) {
   $("verdict-panel").hidden = !run.verdict && !run.explanation;
   $("verdict-title").textContent = readable(run.verdict) || "What happened";
   $("verdict-explanation").textContent = run.explanation || "";
+  renderPrediction(run);
   renderChecks(run);
   renderKronika(run);
   $("run-stop").hidden = !active;
@@ -316,12 +346,16 @@ async function startRun() {
     renderRun(
       await api("/runs", {
         method: "POST",
-        body: { scenario_id: state.selected.id, armed: true },
+        body: {
+          scenario_id: state.selected.id,
+          armed: true,
+          estimate: { expected_outcome: prediction() },
+        },
       }),
     );
     $("armed").checked = false;
     $("run-panel").scrollIntoView({ behavior: "smooth", block: "nearest" });
-    await refreshHistory();
+    await Promise.all([refreshHistory(), refreshLessons()]);
   } catch (error) {
     notice(error.message);
   } finally {
@@ -343,7 +377,7 @@ async function stopRun() {
     renderRun(
       result?.id ? result : await api(`/runs/${encodeURIComponent(runId)}`),
     );
-    await refreshHistory();
+    await Promise.all([refreshHistory(), refreshLessons()]);
   } catch (error) {
     notice(error.message);
     $("run-stop").disabled = false;
@@ -364,7 +398,8 @@ async function poll() {
           ? status.active_run_id
           : null;
     if (id) renderRun(await api(`/runs/${encodeURIComponent(id)}`));
-    if (previousActive && !state.activeRunId) await refreshHistory();
+    if (previousActive && !state.activeRunId)
+      await Promise.all([refreshHistory(), refreshLessons()]);
   } catch (error) {
     $("engine-status").textContent = "⚠ Lab connection interrupted";
     $("target-status").textContent = `Retrying automatically: ${error.message}`;
@@ -376,6 +411,7 @@ async function poll() {
 }
 
 $("armed").addEventListener("change", updateRunControls);
+$("prediction").addEventListener("change", updateRunControls);
 $("run-start").addEventListener("click", startRun);
 $("run-stop").addEventListener("click", stopRun);
 $("refresh-history").addEventListener("click", () =>
@@ -384,12 +420,15 @@ $("refresh-history").addEventListener("click", () =>
 
 async function initialize() {
   try {
-    const [status, scenarios] = await Promise.all([
+    const [status, scenarios, lessons] = await Promise.all([
       api("/status"),
       api("/scenarios"),
+      api("/lessons"),
     ]);
     renderStatus(status);
-    renderScenarios(scenarios);
+    state.scenarios = scenarios;
+    state.lessons = lessons.lessons;
+    renderLessonCards();
     if (scenarios.length) selectScenario(scenarios[0]);
     await refreshHistory();
     if (status.active_run_id) await openRun(status.active_run_id);
@@ -398,7 +437,7 @@ async function initialize() {
       `Couldn’t load the lab: ${error.message} Reload this page after the service is available.`,
     );
     $("scenarios").replaceChildren(
-      node("p", "Experiments could not be loaded.", "muted"),
+      node("p", "Lessons could not be loaded.", "muted"),
     );
   }
   setInterval(poll, 1500);

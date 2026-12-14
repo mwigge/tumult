@@ -26,6 +26,7 @@ raises `JournalError`: its checks never pass.
 
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 from labkit import journal_reader
 from labkit.manifest import Lesson
@@ -35,19 +36,25 @@ class JournalError(ValueError):
     """The run has no journal a lesson can be judged on."""
 
 
-def journal_facts(path: Path | None) -> dict[str, object]:
-    """The facts of the journal at `path`; a JournalError when there is none."""
+def read_journal(path: Path | None) -> dict[str, Any]:
+    """The journal at `path` as dicts and lists; a JournalError when there is none."""
     if path is None or not path.is_file():
         raise JournalError(
             "The run left no Tumult journal, so no check of the lesson can pass."
         )
     try:
-        text = path.read_text(encoding="utf-8")
-        found = journal_reader.facts(journal_reader.read_toon(text))
+        return journal_reader.read_toon(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, ValueError) as error:
         raise JournalError(
             f"The Tumult journal of the run cannot be read: {error}"
         ) from error
+
+
+def journal_facts(path: Path | None) -> dict[str, object]:
+    """The facts of the journal at `path`; a JournalError when there is none."""
+    journal = read_journal(path)
+    try:
+        found = journal_reader.facts(journal)
     except (AttributeError, KeyError, TypeError) as error:
         raise JournalError(
             "The Tumult journal of the run cannot be read: "

@@ -118,8 +118,11 @@ make demo   # prints the addresses, the password of admin and what to try
 your first experiment through the MCP server, step by step, and open it in
 Krönika. See [Take the tour](docs/get-started/take-the-tour.md).
 
-**Learn chaos testing in your browser** at <http://localhost:8089>. It
-needs Docker with the Compose and buildx plugins:
+**Learn chaos testing in your browser** at <http://localhost:8089>, or at
+<http://localhost:8088/chaos/> in the same stack: predict what a fault
+does, run it, and see whether Tumult measured what you predicted. Each
+lesson card shows your progress. On its own, the lab needs Docker with the
+Compose and buildx plugins:
 
 ```bash
 cd chaos-lab && docker compose up -d --build --wait
