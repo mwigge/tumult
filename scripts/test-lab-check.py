@@ -40,7 +40,7 @@ READY = {
     "demo-traffic": "running",
 }
 CHAOS_LESSONS = ["latency", "http-errors", "cache-outage", "db-timeout"]
-PERF_LESSONS = ["baseline", "tail", "soak", "saturation", "fault"]
+PERF_LESSONS = ["baseline", "tail", "soak", "saturation", "fault", "regression"]
 DR_LESSONS = ["backup-restore"]
 # The lessons of each lab that starts a run with a prediction, in order.
 PREDICT_LESSONS = {"perf": PERF_LESSONS, "dr": DR_LESSONS}

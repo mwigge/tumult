@@ -48,7 +48,7 @@ HOSTED = {
         path="perf",
         title="Performance lab",
         summary="Put a small shop under load with oha, and read p95, p99, "
-        "capacity and a fault in the numbers.",
+        "capacity, a fault and a regression between builds in the numbers.",
         make_app=lambda slot: perf_app(slot=slot),
     ),
     "dr": Lab(

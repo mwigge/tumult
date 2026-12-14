@@ -8,12 +8,25 @@ import urllib.request
 from pathlib import Path
 
 import pytest
-from conftest import TOKEN, act
+from conftest import JOURNALS, TOKEN, act, perf_act
 
 from labkit.journal_reader import read_toon
+from labkit.kronika import Kronika
 from labkit.progress import LessonLocked
 from labkit.runs import RunSlot
-from perflab.engine import PerfLab, load_numbers, objective_states
+from perflab.engine import (
+    PerfLab,
+    load_numbers,
+    objective_states,
+    perf_answer,
+    read_comparison,
+    verdict_words,
+)
+
+DAEMON_TOKEN = "kro_lab_runner_token_of_the_perf_lab_tests"
+DAEMON_URL = "http://127.0.0.1:1"
+# The lessons before the one that compares two builds.
+EARLIER = ("baseline", "tail", "soak", "saturation", "fault")
 
 
 def make_lab(tmp_path: Path, shop, tumult: Path, **options) -> PerfLab:
@@ -256,7 +269,12 @@ def test_a_run_ends_only_once_the_shop_is_back_on_the_build_it_put_back(
 def test_tumult_starts_once_the_shop_runs_the_build_of_the_lesson(
     tmp_path, shop, fake_tumult
 ):
+    # The shop answers on its old build until it is back from the restart,
+    # so the build of the lesson says the restart is done. A build call for
+    # the build the shop runs restarts it too, and then the build cannot
+    # tell the shop before the restart from the shop after it.
     lab = make_lab(tmp_path, shop, fake_tumult)
+    shop.build = "1.2.0"
     shop.restart_s = 0.5
     run = asyncio.run(run_lesson(lab, "baseline"))
     assert run["status"] == "completed", run["explanation"]
@@ -325,6 +343,7 @@ def test_each_run_lesson_shows_its_plan_and_its_question_without_the_answer(
         "soak",
         "saturation",
         "fault",
+        "regression",
     ]
     tail = scenarios[1]
     assert (tail["build"], tail["users"], tail["seconds"]) == ("1.1.1", 4, 30)
@@ -340,6 +359,23 @@ def test_each_run_lesson_shows_its_plan_and_its_question_without_the_answer(
         "criticality": "blocking",
     }
     assert "answer" not in json.dumps(scenarios)
+    assert tail["compare"] is None
+    # The lesson that compares two builds names them, never the verdict it
+    # expects: that is the answer to its question.
+    regression = scenarios[5]
+    assert (regression["build"], regression["users"], regression["seconds"]) == (
+        "1.1.0",
+        4,
+        30,
+    )
+    assert regression["compare"] == {"baseline": "1.0.0", "candidate": "1.1.0"}
+    assert [phase["id"] for phase in regression["phases"]] == [
+        "prepare",
+        "load",
+        "judge",
+        "compare",
+    ]
+    assert [phase["id"] for phase in tail["phases"]] == ["prepare", "load", "judge"]
 
 
 def test_the_health_of_the_lab_reads_tumult_and_the_build_of_the_shop(
@@ -465,3 +501,368 @@ def test_a_restart_marks_an_unfinished_run_interrupted(tmp_path, shop, fake_tumu
     assert run["status"] == "interrupted"
     # A restart ends any fault the run left on the shop.
     assert shop.paths() == ["/admin/reset"]
+
+
+def kronika_of(tmp_path: Path) -> Kronika:
+    """Krönika as the demo stack gives it to the lab, with the token of
+    lab-runner. Nothing answers at its address."""
+    token = tmp_path / "lab-runner.token"
+    token.write_text(DAEMON_TOKEN)
+    return Kronika(DAEMON_URL, token, "http://localhost:14318")
+
+
+def compare_run(tmp_path, shop, fake_tumult, **options) -> dict:
+    """The finished run of the lesson that compares two builds, predicted right."""
+    lab = make_lab(tmp_path, shop, fake_tumult, **options)
+    done(lab, *EARLIER)
+    _, run = asyncio.run(predicted_run(lab, "regression", 1))
+    return run
+
+
+def perf_call(tmp_path: Path, run: dict, name: str):
+    """What the fake `tumult perf` wrote down in the folder of the run."""
+    path = tmp_path / "data" / run["id"] / name
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+def test_the_regression_lesson_asks_tumult_perf_to_compare_the_two_builds(
+    tmp_path, shop, fake_tumult
+):
+    run = compare_run(tmp_path, shop, fake_tumult, kronika=kronika_of(tmp_path))
+    assert run["status"] == "completed", run["explanation"]
+    # The same load as the baseline, on the new build; then the shop is back.
+    assert shop.calls == [
+        ("/admin/reset", {}),
+        ("/admin/build", {"build": "1.1.0"}),
+        ("/admin/build", {"build": "1.0.0"}),
+    ]
+    assert perf_call(tmp_path, run, "perf-args") == [
+        "perf",
+        "shop",
+        "--env",
+        "lab",
+        "--baseline",
+        "1.0.0",
+        "--candidate",
+        "1.1.0",
+        "--min-runs",
+        "1",
+        "--min-samples",
+        "10",
+        "--json",
+    ]
+    # tumult perf asks Krönika with the token of lab-runner, as the run did.
+    env = perf_call(tmp_path, run, "perf-env")
+    assert env["TUMULT_DAEMON_URL"] == DAEMON_URL
+    assert env["TUMULT_DAEMON_TOKEN"] == DAEMON_TOKEN
+    assert env["HOME"] == str(tmp_path / "data" / run["id"])
+    assert "LAB_CONTROL_TOKEN" not in env
+
+
+def test_a_run_keeps_the_two_builds_side_by_side_and_the_verdict_in_words(
+    tmp_path, shop, fake_tumult
+):
+    answer = json.loads((JOURNALS / "regressed.perf.json").read_text())
+    run = compare_run(tmp_path, shop, fake_tumult, kronika=kronika_of(tmp_path))
+    comparison = run["comparison"]
+    assert comparison["command"] == (
+        "tumult perf shop --env lab --baseline 1.0.0 --candidate 1.1.0 "
+        "--min-runs 1 --min-samples 10"
+    )
+    assert (comparison["verdict"], comparison["exit_code"]) == ("regressed", 3)
+    for side in ("baseline", "candidate"):
+        assert comparison[side] == {
+            "version": answer[side]["version"],
+            "p95_ms": answer[side]["p95"],
+            "samples": answer[side]["samples"],
+            # The answer lists the runs; the record counts them.
+            "runs": len(answer[side]["runs"]),
+        }
+    assert (comparison["baseline"]["version"], comparison["candidate"]["version"]) == (
+        "1.0.0",
+        "1.1.0",
+    )
+    numbers = answer["comparison"]
+    assert comparison["delta_ms"] == numbers["delta"]
+    assert comparison["delta_pct"] == numbers["delta_pct"]
+    assert comparison["margin_ms"] == numbers["margin"]
+    assert comparison["ci_ms"] == [numbers["ci_low"], numbers["ci_high"]]
+    assert comparison["reasons"] == answer["reasons"]
+    assert comparison["words"] == verdict_words(comparison)
+    assert comparison["words"].startswith(
+        "Regressed. Build 1.1.0 is slower than build 1.0.0: its p95 is "
+    )
+    assert run["explanation"].startswith(
+        "Every check of the lesson passed, and tumult perf says regressed."
+    )
+    assert run["phase"] == "complete"
+    assert run["prediction"]["right"] is True
+    messages = [event["message"] for event in run["events"]]
+    assert "tumult perf compares build 1.1.0 with build 1.0.0." in messages
+    assert "tumult perf says regressed (exit 3)." in messages
+
+
+def test_a_verdict_the_lesson_does_not_expect_fails_it_and_says_what_to_run(
+    tmp_path, shop, fake_tumult
+):
+    perf_act(fake_tumult, "inconclusive")
+    answer = json.loads((JOURNALS / "inconclusive.perf.json").read_text())
+    run = compare_run(tmp_path, shop, fake_tumult, kronika=kronika_of(tmp_path))
+    assert run["status"] == "failed"
+    assert (run["comparison"]["verdict"], run["comparison"]["exit_code"]) == (
+        "inconclusive",
+        4,
+    )
+    reason = answer["reasons"][0].rstrip(".")
+    assert run["explanation"] == (
+        f"tumult perf says inconclusive, not regressed: {reason}. "
+        "It compares the runs Krönika holds of build 1.0.0, from the lesson "
+        '"Measure a baseline", with those of build 1.1.0, from this lesson. '
+        'Run "Measure a baseline" again, then this lesson.'
+    )
+    # The run gave a verdict, so the answer comes with it.
+    assert run["prediction"]["answer"] == "Regressed: its p95 is about 30 % higher"
+
+
+def test_a_lab_with_no_kronika_cannot_compare_and_says_where_it_can(
+    tmp_path, shop, fake_tumult
+):
+    run = compare_run(tmp_path, shop, fake_tumult)
+    assert run["status"] == "failed"
+    assert perf_call(tmp_path, run, "perf-args") is None
+    assert run["explanation"] == (
+        "tumult perf compares the runs that Krönika holds, and this lab sends "
+        "its runs to no Krönika. Open the lab in the demo stack: make demo, "
+        "then http://localhost:8088/perf/."
+    )
+    assert run["comparison"]["verdict"] is None
+    # No verdict, so the answer waits for a run that has one.
+    assert run["prediction"] == {
+        "choice": 1,
+        "chosen": "Regressed: its p95 is about 30 % higher",
+    }
+
+
+def test_tumult_perf_that_gives_no_answer_fails_the_lesson_with_its_reason(
+    tmp_path, shop, fake_tumult
+):
+    perf_act(fake_tumult, "error")
+    run = compare_run(tmp_path, shop, fake_tumult, kronika=kronika_of(tmp_path))
+    assert run["status"] == "failed"
+    assert run["comparison"]["exit_code"] == 1
+    assert run["comparison"]["verdict"] is None
+    assert run["explanation"] == (
+        "tumult perf gave no verdict (exit 1): Error: perf answered HTTP 401 "
+        "Unauthorized: invalid token"
+    )
+    assert "answer" not in run["prediction"]
+
+
+def test_tumult_perf_that_does_not_answer_in_time_is_stopped(
+    tmp_path, shop, fake_tumult
+):
+    perf_act(fake_tumult, "hang")
+    run = compare_run(
+        tmp_path,
+        shop,
+        fake_tumult,
+        kronika=kronika_of(tmp_path),
+        perf_timeout_s=0.5,
+    )
+    assert run["status"] == "failed"
+    assert run["explanation"] == (
+        "tumult perf did not answer within 0.5 s, so the lab stopped it."
+    )
+    # The shop still gets its build back.
+    assert shop.calls[-1] == ("/admin/build", {"build": "1.0.0"})
+
+
+def test_a_lesson_that_compares_nothing_does_not_call_tumult_perf(
+    tmp_path, shop, fake_tumult
+):
+    lab = make_lab(tmp_path, shop, fake_tumult, kronika=kronika_of(tmp_path))
+    run = asyncio.run(run_lesson(lab, "baseline"))
+    assert run["status"] == "completed", run["explanation"]
+    assert run["comparison"] is None
+    assert perf_call(tmp_path, run, "perf-args") is None
+
+
+def test_a_lab_with_no_token_for_kronika_says_how_to_get_one(
+    tmp_path, shop, fake_tumult
+):
+    kronika = Kronika(DAEMON_URL, tmp_path / "no-token", "http://localhost:14318")
+    run = compare_run(tmp_path, shop, fake_tumult, kronika=kronika)
+    assert run["status"] == "failed"
+    assert perf_call(tmp_path, run, "perf-args") is None
+    assert run["explanation"] == (
+        f"tumult perf cannot ask Krönika: there is no token file "
+        f"{tmp_path / 'no-token'}. Run make demo again: the service lab-setup "
+        "makes a new token."
+    )
+
+
+def test_a_regression_run_that_fails_a_check_asks_tumult_perf_nothing(
+    tmp_path, shop, fake_tumult
+):
+    act(fake_tumult, "baseline")
+    run = compare_run(tmp_path, shop, fake_tumult, kronika=kronika_of(tmp_path))
+    assert run["status"] == "failed"
+    failed = [check["fact"] for check in run["checks"] if not check["passed"]]
+    assert failed == ["load.latency_p95_ms", "load.throughput_rps"]
+    assert run["comparison"] is None
+    assert perf_call(tmp_path, run, "perf-args") is None
+    # No verdict, so the answer waits.
+    assert "answer" not in run["prediction"]
+
+
+def test_the_regression_lesson_waits_for_each_restart_of_the_shop(
+    tmp_path, shop, fake_tumult
+):
+    # Each build call restarts the shop: Tumult starts on build 1.1.0, and
+    # the run ends once the shop is back on build 1.0.0.
+    shop.restart_s = 0.5
+    run = compare_run(tmp_path, shop, fake_tumult, kronika=kronika_of(tmp_path))
+    assert run["status"] == "completed", run["explanation"]
+    seen = perf_call(tmp_path, run, "shop")
+    assert seen.get("build") == "1.1.0", seen
+    with urllib.request.urlopen(shop.url + "/health", timeout=1) as answer:
+        assert json.loads(answer.read())["build"] == "1.0.0"
+    messages = [event["message"] for event in run["events"]]
+    assert "Before the run: the shop runs build 1.1.0." in messages
+    assert "After the run: the shop runs build 1.0.0." in messages
+
+
+SIDES = {
+    "baseline": {"version": "1.0.0", "p95_ms": 20.4, "samples": 15, "runs": 1},
+    "candidate": {"version": "1.1.0", "p95_ms": 26.5, "samples": 15, "runs": 1},
+}
+
+
+@pytest.mark.parametrize(
+    "comparison,words",
+    [
+        (
+            {
+                **SIDES,
+                "verdict": "regressed",
+                "delta_ms": 6.1,
+                "delta_pct": 29.9,
+                "margin_ms": 1.02,
+                "exit_code": 3,
+                "reasons": [],
+            },
+            "Regressed. Build 1.1.0 is slower than build 1.0.0: its p95 is "
+            "26.5 ms, where build 1.0.0 had 20.4 ms. That is 6.1 ms more "
+            "(+29.9 %), past the noise margin of 1.0 ms. tumult perf exits 3: "
+            "in a pipeline, this stops the release.",
+        ),
+        (
+            {
+                "baseline": SIDES["baseline"],
+                "candidate": {**SIDES["candidate"], "version": "1.2.0", "p95_ms": 15.3},
+                "verdict": "improved",
+                "delta_ms": -5.1,
+                "delta_pct": -25.0,
+                "margin_ms": 1.02,
+                "exit_code": 0,
+                "reasons": [],
+            },
+            "Improved. Build 1.2.0 is faster than build 1.0.0: its p95 is "
+            "15.3 ms, where build 1.0.0 had 20.4 ms. That is 5.1 ms less "
+            "(-25.0 %), past the noise margin of 1.0 ms. tumult perf exits 0: "
+            "the build passes.",
+        ),
+        (
+            {
+                "baseline": SIDES["baseline"],
+                "candidate": {**SIDES["candidate"], "version": "1.0.1", "p95_ms": 20.6},
+                "verdict": "unchanged",
+                "delta_ms": 0.2,
+                "delta_pct": 1.0,
+                "margin_ms": 1.02,
+                "exit_code": 0,
+                "reasons": [],
+            },
+            "Unchanged. Build 1.0.1 is as fast as build 1.0.0: its p95 is "
+            "20.6 ms, where build 1.0.0 had 20.4 ms. That is inside the noise "
+            "margin of 1.0 ms. tumult perf exits 0: the build passes.",
+        ),
+        (
+            {
+                **SIDES,
+                "verdict": "inconclusive",
+                "delta_ms": None,
+                "delta_pct": None,
+                "margin_ms": None,
+                "exit_code": 4,
+                "reasons": ["baseline has 1 run(s) with samples; need at least 3."],
+            },
+            "Inconclusive. tumult perf cannot tell: baseline has 1 run(s) with "
+            "samples; need at least 3. tumult perf exits 4: in a pipeline, "
+            "this stops the release until it can tell.",
+        ),
+        (
+            {
+                "baseline": None,
+                "candidate": SIDES["candidate"],
+                "verdict": "inconclusive",
+                "delta_ms": None,
+                "delta_pct": None,
+                "margin_ms": None,
+                "exit_code": 4,
+                "reasons": [],
+            },
+            "Inconclusive. tumult perf cannot tell: it found no run of the "
+            "baseline. tumult perf exits 4: in a pipeline, this stops the "
+            "release until it can tell.",
+        ),
+        (
+            {
+                **SIDES,
+                "verdict": "regressed",
+                "delta_ms": None,
+                "delta_pct": None,
+                "margin_ms": None,
+                "exit_code": 3,
+                "reasons": ["the candidate failed 12.0% of its requests"],
+            },
+            "Regressed. Build 1.1.0 is worse than build 1.0.0: the candidate "
+            "failed 12.0% of its requests. tumult perf exits 3: in a pipeline, "
+            "this stops the release.",
+        ),
+    ],
+)
+def test_the_verdict_is_said_in_plain_words(comparison, words):
+    assert verdict_words(comparison) == words
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        "",
+        "Error: no daemon URL",
+        "[]",
+        '{"verdict": 3}',
+        '{"verdict": "slower"}',
+    ],
+)
+def test_output_with_no_verdict_is_no_answer(output):
+    assert perf_answer(output) is None
+
+
+def test_an_answer_with_one_version_only_has_no_baseline():
+    answer = perf_answer(
+        json.dumps(
+            {
+                "verdict": "inconclusive",
+                "baseline": None,
+                "candidate": {"version": "1.1.0", "p95": 26.4, "samples": 15},
+            }
+        )
+    )
+    assert answer is not None
+    comparison = read_comparison(answer)
+    assert comparison["baseline"] is None
+    # An answer that lists no runs counts none.
+    assert comparison["candidate"]["runs"] is None
+    assert comparison["ci_ms"] is None

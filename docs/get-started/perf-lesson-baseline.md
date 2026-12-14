@@ -18,11 +18,11 @@ You need the demo stack: run `make demo` (see
 ## 1. Open the lesson
 
 Open <http://localhost:8088/perf/>. **Measure a baseline** is selected: it
-is the one lesson that is open. The other four say **Locked** and what to
+is the one lesson that is open. The other five say **Locked** and what to
 finish first.
 
 <!-- Screenshot to come: docs/images/3.0/screenshots/perf-lab.png, the
-performance lab with its five lessons, the first one open. -->
+performance lab with its six lessons, the first one open. -->
 
 ## 2. Read what the run promises
 

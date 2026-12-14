@@ -102,7 +102,7 @@ labs shell and `make lab-check` read it with `load_table`:
   learner does. Each of its lessons names its `choice`: the place of the
   answer to the question of the lesson, from 0.
 
-`make lab-check` runs the five lessons of the performance lab, each with
+`make lab-check` runs the six lessons of the performance lab, each with
 the right answer of its question (`predict.answer` in
 `perf-lab/perflab/lessons.json`):
 
@@ -113,6 +113,7 @@ the right answer of its question (`predict.answer` in
 | `soak` | 1 | p95 grows at most 10 % from the first windows to the last |
 | `saturation` | 1 | About 400 checkouts a second, each about 4 times slower |
 | `fault` | 1 | Checkouts take about twice as long, and none fails |
+| `regression` | 1 | Regressed: its p95 is about 30 % higher |
 
 A lesson opens once the one before it is done, so the order counts. When
 one lesson fails, the lab refuses the next ones, and lab-check says so for

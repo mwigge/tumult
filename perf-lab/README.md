@@ -20,6 +20,7 @@ numbers keeps the answer for the next run.
 | Find a leak with a soak | 1.3.0, 4, 60 | p95 of the run near 23 ms, and a drift near 20 % |
 | Find the capacity of the shop | 1.0.0, 32, 30 | About 390 checkouts a second, p95 near 80 ms, no error |
 | Load the shop during a fault | 1.0.0, 4, 30 | 6 of 8 workers lost for 20 s: p95 near 40 ms in those windows, no checkout fails |
+| Catch a regression between builds | 1.1.0, 4, 30 | Every promise met, p95 near 26 ms; `tumult perf` says regressed against 1.0.0 |
 
 These are the numbers of runs on a laptop with Tumult and oha of this tree.
 The checks of a lesson use bands and the states of objectives, so the
@@ -39,6 +40,23 @@ the lesson manifest of the lab kit (`tumult-lab-lessons/v2`, see
   (`load.latency_p95_ms` and the others) and the state of each objective;
 - `predict`: a question with the right choice and why.
 
+The last lesson also has `compare`: the build to compare with (`baseline`),
+the earlier `lesson` that ran it under the same load, and the `verdict` a
+good run gets. Once the journal passes the checks, the lab runs this with
+the Krönika settings of the run:
+
+```bash
+tumult perf shop --env lab --baseline 1.0.0 --candidate 1.1.0 --min-runs 1 --min-samples 10 --json
+```
+
+The run panel shows the two builds side by side and the verdict in words,
+and the lesson is done when the verdict is `regressed`. `tumult perf` wants 3 runs and 20
+windows of each build by default; the times of the shop are fixed waits,
+so the lab asks for one run of 15 windows. A lab with no Krönika cannot
+compare, and says so. The lab refuses a manifest whose `compare` names a
+lesson that ran another build, names no version, or put another load on
+the shop.
+
 A new build is a restart of the shop: it answers the build call, then does
 not listen for a moment (about 70 ms on a laptop, longer in a container
 with one CPU). So the lab waits until the shop answers before the hooks of
@@ -48,15 +66,18 @@ meets a shop that does not listen.
 
 The experiments call [perflab/shop_activity.py](perflab/shop_activity.py)
 for their steps: wait until the shop runs a build, hold while the load
-runs, set a fault, and end the faults. Only the baseline, the tail and the
-soak name a version (`target.version`), so the Performance page of Krönika
-does not take a run under 32 users or a fault as a baseline of build 1.0.0.
+runs, set a fault, and end the faults. Only the baseline, the tail, the
+soak and the regression name a version (`target.version`), so the
+Performance page of Krönika does not take a run under 32 users or a fault
+as a baseline of build 1.0.0.
 
 ### Tests
 
 The tests use a stub shop and a fake Tumult, and judge the lessons on
-journals of real runs of the five experiments (`tests/journals`). From
-`perf-lab`, with the Python of the lab checks:
+journals of real runs of the six experiments (`tests/journals`). The fake
+`tumult perf` prints answers that a real `tumult perf` got from a real
+daemon on those runs (`tests/journals/*.perf.json`). From `perf-lab`, with
+the Python of the lab checks:
 
 ```bash
 python -m pytest
@@ -65,15 +86,17 @@ python -m pytest
 ### Live proof
 
 [scripts/proof/perf-lab/proof.sh](../scripts/proof/perf-lab/proof.sh)
-starts the demo stack from a clean copy of the tree, runs the five lessons
+starts the demo stack from a clean copy of the tree, runs the six lessons
 through the labs shell, checks each verdict and that each run is in
-Krönika under Tumult Learning Lab, then removes the stack. It needs Docker.
+Krönika under Tumult Learning Lab, checks the regression verdict of the
+last lesson against Krönika itself, then removes the stack. It needs
+Docker.
 
 ```bash
 bash scripts/proof/perf-lab/proof.sh 1
 ```
 
-`make lab-check`, the check of all the learn labs, runs the five lessons
+`make lab-check`, the check of all the learn labs, runs the six lessons
 too, in order, each with the right prediction. It fails when a run fails,
 when the lab refuses a lesson, or when Krönika does not hold the run. See
 [the lab table](../labs/kit/README.md#the-lab-table-and-the-reset-of-a-lab).

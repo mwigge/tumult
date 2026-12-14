@@ -1,4 +1,4 @@
-"""The five lessons of the performance lab: the manifest, the experiments and
+"""The six lessons of the performance lab: the manifest, the experiments and
 the checks, judged on journals of real runs (tests/journals)."""
 
 import json
@@ -12,7 +12,7 @@ from labkit.journal import check_results, journal_facts
 from labkit.manifest import ManifestError
 from perflab.engine import LESSONS, lesson_plan, load_lessons
 
-ORDER = ["baseline", "tail", "soak", "saturation", "fault"]
+ORDER = ["baseline", "tail", "soak", "saturation", "fault", "regression"]
 # What each lesson runs: the build, the users and the seconds of the load.
 PLANS = {
     "baseline": ("1.0.0", 4, 30),
@@ -20,6 +20,7 @@ PLANS = {
     "soak": ("1.3.0", 4, 60),
     "saturation": ("1.0.0", 32, 30),
     "fault": ("1.0.0", 4, 30),
+    "regression": ("1.1.0", 4, 30),
 }
 
 
@@ -32,7 +33,7 @@ def experiment_of(lesson) -> dict:
     return journal_reader.read_toon(lesson.experiment_file.read_text())
 
 
-def test_the_lab_has_five_lessons_each_after_the_one_before(manifest):
+def test_the_lab_has_six_lessons_each_after_the_one_before(manifest):
     assert manifest.lab == "perf"
     assert [lesson.id for lesson in manifest.lessons] == ORDER
     assert [lesson.requires for lesson in manifest.lessons] == [
@@ -41,6 +42,7 @@ def test_the_lab_has_five_lessons_each_after_the_one_before(manifest):
         ["tail"],
         ["soak"],
         ["saturation"],
+        ["fault"],
     ]
 
 
@@ -97,7 +99,45 @@ def test_only_the_baseline_load_of_a_build_names_its_version(manifest):
         "soak": "1.3.0",
         "saturation": None,
         "fault": None,
+        "regression": "1.1.0",
     }
+
+
+def test_only_the_regression_lesson_compares_builds(manifest):
+    compares = {
+        lesson.id: lesson.compare.model_dump() if lesson.compare else None
+        for lesson in manifest.lessons
+    }
+    assert compares == {
+        "baseline": None,
+        "tail": None,
+        "soak": None,
+        "saturation": None,
+        "fault": None,
+        "regression": {
+            "baseline": "1.0.0",
+            "lesson": "baseline",
+            "verdict": "regressed",
+        },
+    }
+    assert lesson_plan(manifest.lesson("regression"))["compare"] == {
+        "baseline": "1.0.0",
+        "candidate": "1.1.0",
+    }
+    assert lesson_plan(manifest.lesson("baseline"))["compare"] is None
+
+
+def test_the_regression_lesson_puts_the_load_of_the_baseline_on_the_new_build(
+    manifest,
+):
+    # A regression is a change between builds under the same load, judged
+    # on the same promises: only the build and its version differ.
+    baseline = experiment_of(manifest.lesson("baseline"))
+    regression = experiment_of(manifest.lesson("regression"))
+    assert regression["load"] == baseline["load"]
+    assert regression["nfr"] == baseline["nfr"]
+    assert regression["kind"] == baseline["kind"] == "performance"
+    assert regression["target"] == {**baseline["target"], "version": "1.1.0"}
 
 
 @pytest.mark.parametrize("lesson_id", ORDER)
@@ -134,6 +174,7 @@ def test_each_lesson_passes_its_checks_on_a_real_run_of_it(manifest, lesson_id):
         ("soak", "baseline"),
         ("saturation", "baseline"),
         ("fault", "baseline"),
+        ("regression", "baseline"),
     ],
 )
 def test_each_lesson_fails_its_checks_on_a_run_of_another_lesson(
@@ -163,6 +204,11 @@ def test_the_recorded_runs_show_what_each_lesson_teaches():
     # The fault: slower, and no checkout failed.
     assert fault["load.latency_p95_ms"] > 1.2 * baseline["load.latency_p95_ms"]
     assert fault["load.error_rate"] == 0
+    # The new build: about 30 % slower, and it keeps every promise.
+    regression = facts("regression")
+    assert regression["load.latency_p95_ms"] > 1.2 * baseline["load.latency_p95_ms"]
+    assert regression["load.error_rate"] == 0
+    assert regression["status"] == "completed"
 
 
 def test_the_recorded_journals_hold_no_path_of_a_machine():
@@ -250,3 +296,82 @@ def test_an_experiment_that_does_not_load_the_shop_in_windows_is_refused(
         load_lessons(path)
     assert refused.value.fields == ("lessons[0].experiment",)
     assert reason in str(refused.value)
+
+
+def compare_lesson(data: dict) -> dict:
+    """The lesson of the manifest that compares two builds."""
+    return next(lesson for lesson in data["lessons"] if "compare" in lesson)
+
+
+def set_compare(**fields):
+    return lambda data: compare_lesson(data)["compare"].update(fields)
+
+
+@pytest.mark.parametrize(
+    "field,reason,change",
+    [
+        (
+            "lessons[5].compare",
+            "its experiment must name target.version 1.2.0, not 1.1.0",
+            lambda data: compare_lesson(data)["before"][0]["body"].update(
+                build="1.2.0"
+            ),
+        ),
+        (
+            "lessons[5].compare.baseline",
+            "is the build of the lesson itself",
+            set_compare(baseline="1.1.0"),
+        ),
+        (
+            "lessons[5].compare.verdict",
+            "Input should be 'improved', 'unchanged', 'regressed' or 'inconclusive'",
+            set_compare(verdict="slower"),
+        ),
+        (
+            "lessons[5].compare.runs",
+            "Extra inputs are not permitted",
+            set_compare(runs=3),
+        ),
+    ],
+)
+def test_a_lesson_that_compares_builds_wrongly_is_refused(
+    tmp_path, field, reason, change
+):
+    path = write_manifest(tmp_path, change)
+    with pytest.raises(ManifestError) as refused:
+        load_lessons(path)
+    assert field in refused.value.fields
+    assert reason in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    "lesson,reason",
+    [
+        ("nothing", "names no earlier lesson"),
+        ("regression", "names no earlier lesson"),
+        ("tail", "runs build 1.1.1, not the baseline 1.0.0"),
+        ("fault", "names no version"),
+    ],
+)
+def test_a_comparison_with_a_lesson_that_did_not_measure_the_baseline_is_refused(
+    tmp_path, lesson, reason
+):
+    path = write_manifest(tmp_path, set_compare(lesson=lesson))
+    with pytest.raises(ManifestError) as refused:
+        load_lessons(path)
+    assert refused.value.fields == ("lessons[5].compare.lesson",)
+    assert reason in str(refused.value)
+
+
+def test_a_comparison_with_a_baseline_under_another_load_is_refused(tmp_path):
+    path = write_manifest(
+        tmp_path, lambda data: first(data).update(experiment="experiments/other.toon")
+    )
+    baseline = (tmp_path / "experiments" / "baseline.toon").read_text()
+    (tmp_path / "experiments" / "other.toon").write_text(
+        baseline.replace("  vus: 4\n", "  vus: 8\n")
+    )
+    with pytest.raises(ManifestError) as refused:
+        load_lessons(path)
+    assert refused.value.fields == ("lessons[5].compare.lesson",)
+    assert "puts another load on the shop" in str(refused.value)

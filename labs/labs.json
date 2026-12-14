@@ -98,6 +98,10 @@
         {
           "lesson": "fault",
           "choice": 1
+        },
+        {
+          "lesson": "regression",
+          "choice": 1
         }
       ]
     },

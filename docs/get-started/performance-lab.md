@@ -3,7 +3,7 @@ title: The performance lab
 parent: Get started
 nav_order: 8
 has_children: true
-summary: "Put a small shop under load with oha, and learn to read throughput, p95, p99, capacity and a fault"
+summary: "Put a small shop under load with oha, and learn to read throughput, p95, p99, capacity, a fault and a regression between builds"
 ---
 
 # The performance lab
@@ -40,6 +40,7 @@ Do them in their order: each lesson opens once the one before it is done.
 | [Find a leak with a soak](perf-lesson-soak.md) | A soak compares its first and last windows, and the drift shows a leak | 2 minutes |
 | [Find the capacity of the shop](perf-lesson-saturation.md) | Past its capacity a service serves no more; each user waits longer | 1 minute |
 | [Load the shop during a fault](perf-lesson-fault.md) | Spare workers absorb a fault until they run out | 1 minute |
+| [Catch a regression between builds](perf-lesson-regression.md) | A build can keep every promise and still be slower; `tumult perf` compares two builds | 1 minute |
 
 ## Before you start
 
@@ -58,6 +59,7 @@ what is not running.
 | The numbers | Throughput, p50, p95, p99, the share of failed checkouts and the number of checkouts |
 | p95 of each window | One bar for each 2 second window of the load |
 | The promises, judged | Each objective of the experiment, met or breached, with what the run measured |
+| Two builds, side by side | In the last lesson: the p95 of the baseline and of the new build, and the verdict of `tumult perf` in words |
 | Your prediction | What you predicted, the answer and why |
 | Journal checks | Each check of the lesson, on a fact of the Tumult journal |
 | Saved in Krönika | The link to the run in Krönika, and to the Performance page of the shop |
