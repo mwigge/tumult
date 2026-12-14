@@ -7,7 +7,14 @@ lesson opens A missed target: the learner runs it and reads the miss and
 what an auditor reads. Next lesson opens A planned switchover, then A
 failover after a crash: the learner runs each, reads its RTO, its RPO and
 the server the orders app writes to after the switch, and sees the pair
-put back. Then the page at the width of a phone.
+put back. Next lesson opens A drill by hand: the learner restores the last
+backup with its button, records the drill and submits it; then, in a
+browser of its own, the reviewer signs in to Krönika (a new password at
+the first sign-in), approves the record and verifies its audit trail.
+Back in the lab the record shows verified; the learner signs in to
+Krönika, finds the record among the evidence of DORA Art. 12(2) of Tumult
+Learning Lab, and answers the questions of the lesson. Then the page at
+the width of a phone.
 
 It takes the pictures the how-tos name into OUT: dr-lab.png, dr-steps.png,
 dr-predict.png, dr-run.png, dr-numbers.png, dr-checks.png and dr-saved.png
@@ -17,17 +24,24 @@ dr-rto-rpo-checks.png for the second; dr-missed.png, dr-missed-predict.png,
 dr-missed-run.png, dr-missed-result.png, dr-missed-auditor.png and
 dr-missed-saved.png for the third; dr-switchover.png and
 dr-failover.png, each with -predict, -run, -numbers, -checks and -after,
-for the fourth and the fifth; and dr-phone.png. Exits 1 on the first
-failed expectation. LABS_URL names another address of the shell.
+for the fourth and the fifth; dr-drill.png, dr-drill-restored.png,
+dr-drill-record.png, dr-drill-sign-in.png, dr-drill-approve.png,
+dr-drill-verified.png, dr-drill-dora.png and dr-drill-done.png for the
+sixth; and dr-phone.png. Exits 1 on the first failed expectation.
+LABS_URL names another address of the shell. LAB_ENV_FILE names the .env
+of the stack, with the passwords of reviewer and learner.
 
-    python3 scripts/proof/dr-lab/browser.py OUT
+    LAB_ENV_FILE=.env python3 scripts/proof/dr-lab/browser.py OUT
 """
 
 import os
+import re
+import secrets
 import sys
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
-from playwright.sync_api import Page, expect, sync_playwright
+from playwright.sync_api import Browser, Page, expect, sync_playwright
 
 SHELL = os.environ.get("LABS_URL", "http://127.0.0.1:8088/")
 ANSWER = "The orders written after the backup"
@@ -35,6 +49,11 @@ RTO_ANSWER = "From the first order that fails to the first order that works agai
 MISS_ANSWER = "Deviated: the RPO target is breached"
 SWITCH_ANSWER = "None of them"
 CRASH_ANSWER = "The orders written while the copy was paused"
+LAB_LEI = "TMLT00LEARNLAB000165"
+DRILL_ANSWERS = (
+    "Another user with the role approver, such as reviewer",
+    "Once another person verified the record",
+)
 # A run of a lesson may take a few minutes.
 RUN_TIMEOUT_MS = 300000
 
@@ -155,6 +174,132 @@ def switch_lesson(
     page.locator(".system-status").screenshot(path=str(out / f"dr-{name}-after.png"))
 
 
+def env_value(key: str) -> str:
+    """The last value of `key` in the .env of LAB_ENV_FILE."""
+    lines = Path(os.environ["LAB_ENV_FILE"]).read_text().splitlines()
+    values = [line.split("=", 1)[1] for line in lines if line.startswith(key + "=")]
+    if not values:
+        raise AssertionError(f"the .env of the stack has no {key}")
+    return values[-1]
+
+
+def sign_in(kronika: Page, user: str, password: str, shot: Path | None = None) -> None:
+    """Sign in to Krönika for the first time, as a new user does: the
+    password of .env, then a new one, then sign in with it."""
+    kronika.wait_for_url(re.compile(r"/login\?next="))
+    kronika.get_by_label("Username").fill(user)
+    kronika.get_by_label("Password", exact=True).fill(password)
+    if shot:
+        kronika.screenshot(path=str(shot))
+    kronika.get_by_role("button", name="Sign in", exact=True).click()
+    expect(kronika.get_by_label("New password", exact=True)).to_be_visible()
+    fresh = secrets.token_hex(16)
+    kronika.get_by_label("New password", exact=True).fill(fresh)
+    kronika.get_by_label("Confirm new password").fill(fresh)
+    kronika.get_by_role("button", name="Set new password").click()
+    expect(kronika.get_by_role("status")).to_contain_text("Your password is changed")
+    kronika.get_by_label("Username").fill(user)
+    kronika.get_by_label("Password", exact=True).fill(fresh)
+    kronika.get_by_role("button", name="Sign in", exact=True).click()
+
+
+def review(browser: Browser, link: str, out: Path) -> None:
+    """The reviewer, in a browser of its own: signs in to Krönika, approves
+    the record and verifies its audit trail."""
+    record = parse_qs(urlsplit(link).query)["record"][0]
+    reviewer = browser.new_context(viewport={"width": 1440, "height": 1000})
+    try:
+        kronika = reviewer.new_page()
+        kronika.goto(link)
+        sign_in(
+            kronika,
+            "reviewer",
+            env_value("LAB_REVIEWER_PASSWORD"),
+            out / "dr-drill-sign-in.png",
+        )
+        kronika.wait_for_url(re.compile(rf"/manual\?tab=queue&record={record}"))
+        expect(kronika.get_by_role("heading", name="Sign-off")).to_be_visible()
+        kronika.get_by_role("button", name="Approve", exact=True).click()
+        expect(
+            kronika.get_by_text("Verified with 1 of 1 approvals").first
+        ).to_be_visible()
+        kronika.get_by_role("button", name="Verify audit trail").click()
+        expect(kronika.get_by_test_id("audit-verdict")).to_contain_text(
+            "Audit trail ok"
+        )
+        kronika.screenshot(path=str(out / "dr-drill-approve.png"), full_page=True)
+    finally:
+        reviewer.close()
+
+
+def counted(browser: Browser, link: str, out: Path) -> None:
+    """The learner, in Krönika: the evidence of DORA Art. 12(2) of Tumult
+    Learning Lab holds the record of the drill."""
+    record = parse_qs(urlsplit(link).query)["record"][0]
+    base = f"{urlsplit(link).scheme}://{urlsplit(link).netloc}"
+    learner = browser.new_context(viewport={"width": 1440, "height": 1000})
+    try:
+        kronika = learner.new_page()
+        kronika.goto(f"{base}/scores?view=dora&lei={LAB_LEI}")
+        sign_in(kronika, "learner", env_value("LAB_LEARNER_PASSWORD"))
+        kronika.wait_for_url(re.compile(r"/scores\?view=dora"))
+        row = kronika.get_by_test_id("dora-expectations").locator(
+            "tr", has_text="Art. 12(2)"
+        )
+        row.get_by_role("button").first.click()
+        drawer = kronika.get_by_test_id("evidence-drawer")
+        expect(drawer).to_contain_text(record, timeout=60000)
+        expect(drawer).to_contain_text("manual · dr · restore")
+        drawer.screenshot(path=str(out / "dr-drill-dora.png"))
+    finally:
+        learner.close()
+
+
+def drill(page: Page, browser: Browser, out: Path) -> None:
+    """The lesson A drill by hand: restore, record, the reviewer verifies in
+    Krönika, the record counts, and the questions."""
+    expect(page.locator("#next-step")).to_have_text("Next lesson: A drill by hand")
+    page.locator("#next-step").click()
+    expect(page.locator("#drill-panel")).to_be_visible()
+    expect(page.locator("#drill-title")).to_have_text("A drill by hand")
+    expect(page.locator("#drill-restore")).to_be_enabled(timeout=60000)
+    page.screenshot(path=str(out / "dr-drill.png"))
+    page.locator("#drill-restore").click()
+    expect(page.locator("#drill-restored .metric")).to_have_count(3, timeout=120000)
+    expect(page.locator("#drill-counted")).to_contain_text("The backup holds")
+    expect(page.locator("#drill-restored")).to_contain_text("planned 30 s: met")
+    page.locator("#drill-step-restore").screenshot(
+        path=str(out / "dr-drill-restored.png")
+    )
+    page.locator("#drill-action").fill("Back up the orders database every hour")
+    page.locator("#drill-record").click()
+    expect(page.locator("#drill-record-status")).to_contain_text("Submitted by learner")
+    link = page.locator("#drill-review-link")
+    expect(link).to_be_visible()
+    page.locator("#drill-panel").screenshot(path=str(out / "dr-drill-record.png"))
+    href = link.get_attribute("href") or ""
+    review(browser, href, out)
+    status = page.locator("#drill-record-status")
+    expect(status).to_contain_text("Verified by reviewer", timeout=30000)
+    expect(status).to_contain_text("Its seal and audit trail check out")
+    expect(status).to_contain_text("The DR page of the orders app lists it")
+    expect(page.locator("#drill-auditor-reading")).to_contain_text("Art. 12(2)")
+    page.locator("#drill-step-review").screenshot(
+        path=str(out / "dr-drill-verified.png")
+    )
+    counted(browser, href, out)
+    for answer in DRILL_ANSWERS:
+        page.get_by_label(answer, exact=True).check()
+    page.get_by_role("button", name="Check my answers").click()
+    expect(page.locator("#drill-questions .answer-summary")).to_contain_text(
+        "Lesson done"
+    )
+    expect(page.locator(".lesson-card[data-lesson=manual-drill]")).to_contain_text(
+        "Done"
+    )
+    page.locator("#drill-step-answer").screenshot(path=str(out / "dr-drill-done.png"))
+
+
 def main() -> None:
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
@@ -179,7 +324,7 @@ def main() -> None:
             )
             expect(page.locator("#reset-panel")).to_be_visible()
             expect(page.locator("#lab-reset")).to_be_visible()
-            expect(page.locator(".lesson-card")).to_have_count(5)
+            expect(page.locator(".lesson-card")).to_have_count(6)
             expect(page.locator("#lesson-title")).to_have_text("Back up and restore")
             expect(page.locator("#run-start")).to_be_disabled()
             page.screenshot(path=str(out / "dr-lab.png"))
@@ -232,11 +377,12 @@ def main() -> None:
                 "failover",
                 (30, 7, "Crash the primary"),
             )
-            expect(page.locator("#next-step")).to_have_text("Back to all labs")
+            drill(page, browser, out)
+            expect(page.locator("#drill-next")).to_have_text("Back to all labs")
 
             phone = browser.new_page(viewport={"width": 390, "height": 844})
             phone.goto(SHELL + "dr/")
-            expect(phone.locator(".lesson-card")).to_have_count(5)
+            expect(phone.locator(".lesson-card")).to_have_count(6)
             width = phone.evaluate("document.documentElement.scrollWidth")
             if width > 390:
                 raise AssertionError(f"the page is {width} px wide on a phone")
@@ -245,7 +391,10 @@ def main() -> None:
                 raise AssertionError(f"the page had errors: {errors}")
         finally:
             browser.close()
-    print("PASS: a learner predicts, runs and reads the five DR lessons in the browser")
+    print(
+        "PASS: a learner predicts, runs and reads the five DR lessons, and does "
+        "the drill by hand that the reviewer verifies, in the browser"
+    )
 
 
 if __name__ == "__main__":
