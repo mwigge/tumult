@@ -23,6 +23,7 @@ STACK = [
 CHAOS = REPO / "chaos-lab/agent"
 PERF = REPO / "perf-lab/perflab"
 DR = REPO / "dr-lab/drlab"
+RESILIENCE = REPO / "resilience-lab/reslab"
 # The services of the labs shell itself, which no lab owns.
 SHELL_SERVICES = {"labs", "lab-setup"}
 
@@ -53,13 +54,55 @@ def mounted(service: dict) -> set[str]:
     return names
 
 
-def test_the_table_of_the_stack_has_the_tour_and_the_chaos_perf_and_dr_labs(labs):
+def test_the_table_of_the_stack_has_the_tour_and_the_chaos_perf_dr_and_resilience_labs(
+    labs,
+):
     assert [(lab.id, lab.path, lab.kind, lab.environment) for lab in labs.labs] == [
         ("tour", "tour", "tour", "demo"),
         ("chaos", "chaos", "kit", "lab"),
         ("perf", "perf", "predict", "lab"),
         ("dr", "dr", "predict", "lab"),
+        ("resilience", "resilience", "predict", "lab"),
     ]
+
+
+def test_the_resilience_lab_owns_no_service_and_uses_the_perf_and_dr_labs(labs):
+    resilience = labs.lab("resilience")
+    assert (resilience.services, resilience.volumes) == ((), ())
+    assert resilience.uses == ("perf", "dr")
+    # make lab-reset LAB=resilience starts the targets it uses from new.
+    reach = labs.reach("resilience")
+    assert reach.services == labs.lab("perf").services + labs.lab("dr").services
+    assert reach.volumes == labs.lab("dr").volumes
+
+
+def test_reset_on_the_resilience_page_puts_the_shop_alone_and_resets_the_pair(labs):
+    calls = [
+        (call.service, call.path, call.body, call.auth, call.timeout_s)
+        for call in labs.lab("resilience").reset
+    ]
+    # The shop first, so a failed reset of the pair leaves the performance
+    # lab a shop that works alone; then the reset of the DR page.
+    assert calls[0] == ("shop", "/admin/build", {"build": "1.0.0"}, "control", 5)
+    dr = [
+        (call.service, call.path, call.body, call.auth, call.timeout_s)
+        for call in labs.lab("dr").reset
+    ]
+    assert calls[1:] == dr
+
+
+def test_lab_check_runs_the_resilience_lesson_with_the_right_prediction(labs):
+    lessons = json.loads((RESILIENCE / "lessons.json").read_text())["lessons"]
+    right = [
+        (lesson["id"], lesson["predict"]["choices"].index(lesson["predict"]["answer"]))
+        for lesson in lessons
+    ]
+    resilience = labs.lab("resilience")
+    assert [(lesson.lesson, lesson.choice) for lesson in resilience.check] == right
+    assert right == [("payday-failover", 1)]
+    for lesson in lessons:
+        text = (RESILIENCE / lesson["experiment"]).read_text()
+        assert "  environment: lab\n" in text, lesson["id"]
 
 
 def test_the_dr_lab_owns_its_pair_its_orders_app_and_the_data_of_the_pair(labs):
@@ -149,7 +192,7 @@ def test_each_soft_reset_reaches_a_target_of_its_lab_through_the_shell(labs, sta
             assert call.base in environment, f"{lab.id}: {call.base}"
             url = urlsplit(environment[call.base])
             assert url.hostname == call.service, f"{lab.id}: {call}"
-            assert call.service in lab.services
+            assert call.service in labs.reach(lab.id).services
     # The chaos lab resets the same target its runs break.
     chaos = labs.lab("chaos")
     assert [call.base for call in chaos.reset] == ["LAB_TARGET_URL"]

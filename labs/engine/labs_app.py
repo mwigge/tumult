@@ -1,8 +1,9 @@
 """The one app of the learn labs in the demo stack.
 
 The home page at `/` starts a new learner on the Tour at `/tour/`, lists the
-labs, such as the chaos lab at `/chaos/`, the performance lab at `/perf/`
-and the DR lab at `/dr/`, and links to Krönika. The labs image serves `labs_app:app` on
+labs, such as the chaos lab at `/chaos/`, the performance lab at `/perf/`,
+the DR lab at `/dr/` and the resilience lab at `/resilience/`, and links to
+Krönika. The labs image serves `labs_app:app` on
 port 8000, which the stack publishes on 127.0.0.1:8088. One experiment runs
 at a time across the labs.
 
@@ -22,6 +23,7 @@ from labkit.reset import SoftReset
 from labkit.shell import Lab, create_shell
 from labkit.table import LabTable, load_table
 from perflab.app import create_app as perf_app
+from reslab.app import create_app as resilience_app
 from tour.app import create_app as tour_app
 
 TABLE = Path(
@@ -57,6 +59,13 @@ HOSTED = {
         summary="Back up the orders database of a Postgres pair, lose it, "
         "restore it, and read the RTO and the RPO.",
         make_app=lambda slot: dr_app(slot=slot),
+    ),
+    "resilience": Lab(
+        path="resilience",
+        title="Resilience lab",
+        summary="Put the shop under load while its database fails over, and "
+        "read the RTO, the RPO and what the outage cost the SLO.",
+        make_app=lambda slot: resilience_app(slot=slot),
     ),
 }
 

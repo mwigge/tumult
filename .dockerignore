@@ -22,3 +22,5 @@ chaos-lab/
 perf-lab/
 # The DR lab and its pair: named and own build contexts.
 dr-lab/
+# The resilience lab: a named build context.
+resilience-lab/

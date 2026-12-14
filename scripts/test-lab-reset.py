@@ -140,6 +140,9 @@ class LabResetTests(unittest.TestCase):
             table=table_with_a_lab_that_uses_others(),
             env={"STUB_PS": json.dumps(ready)},
         )
+        # The resilience lab of the table resets the same way.
+        again, same = run_reset("resilience", env={"STUB_PS": json.dumps(ready)})
+        self.assertEqual((again.returncode, same), (0, calls))
         self.assertEqual(result.returncode, 0, result.stderr)
         services = " ".join(USED)
         lines = calls.splitlines()
@@ -225,7 +228,7 @@ class LabResetTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertEqual(
             result.stderr.strip(),
-            "There is no lab 'storm'. The labs: tour, chaos, perf, dr.",
+            "There is no lab 'storm'. The labs: tour, chaos, perf, dr, resilience.",
         )
         self.assertEqual(calls, "")
 
@@ -234,7 +237,8 @@ class LabResetTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertEqual(
             result.stderr.strip(),
-            "Name the lab to reset: make lab-reset LAB=<id>. The labs: tour, chaos, perf, dr.",
+            "Name the lab to reset: make lab-reset LAB=<id>. The labs: tour, chaos, "
+            "perf, dr, resilience.",
         )
         self.assertEqual(calls, "")
 

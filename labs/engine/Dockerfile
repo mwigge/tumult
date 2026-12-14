@@ -1,13 +1,14 @@
 # The labs image of the demo stack: Tumult built from this workspace, its
 # plugins, oha and the PostgreSQL 16 client by checked pins, and the labs
 # shell (labs/engine/labs_app.py) with the lab kit, the Tour
-# (labs/engine/tour), the chaos lab, the performance lab and the DR lab.
+# (labs/engine/tour), the chaos lab, the performance lab, the DR lab and the
+# resilience lab.
 #
 # docker/docker-compose.labs.yml builds it from the repository root with
-# four named contexts: `kit` (labs/kit), `chaos` (chaos-lab), `perf`
-# (perf-lab) and `dr` (dr-lab). The root .dockerignore leaves chaos-lab,
-# perf-lab and dr-lab out of the main context, so a change of a lesson
-# builds no Rust again.
+# five named contexts: `kit` (labs/kit), `chaos` (chaos-lab), `perf`
+# (perf-lab), `dr` (dr-lab) and `resilience` (resilience-lab). The root
+# .dockerignore leaves chaos-lab, perf-lab, dr-lab and resilience-lab out of
+# the main context, so a change of a lesson builds no Rust again.
 #
 # The builder stage is the one of docker/Dockerfile.tumult, so BuildKit
 # reuses its layers and the stack builds Tumult once. A test keeps the two
@@ -55,6 +56,7 @@ COPY --from=chaos agent/ /app/chaos/agent/
 COPY --from=chaos web/ /app/chaos/web/
 COPY --from=perf perflab/ /app/perflab/
 COPY --from=dr drlab/ /app/drlab/
+COPY --from=resilience reslab/ /app/reslab/
 COPY labs/engine/tour/ /app/tour/
 COPY labs/engine/labs_app.py /app/labs_app.py
 # The lab table: which labs the shell hosts, at which path, and their resets.
