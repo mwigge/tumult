@@ -23,9 +23,11 @@ too, in the labs shell at <http://localhost:8088/chaos/>. See
 
 ## 1. Start the lab
 
-Download and unpack the ZIP or tar.gz bundle from the
-[Chaos Lab 1.0.0 release](https://github.com/mwigge/tumult/releases/tag/chaos-lab-v1.0.0),
-and open a terminal in the `tumult-chaos-lab-1.0.0` folder. Or clone Tumult:
+Each Tumult release from 3.1.1 on has the lab as a bundle. Download
+`tumult-chaos-lab-v<version>.zip` or `.tar.gz` from the
+[newest Tumult release](https://github.com/mwigge/tumult/releases/latest),
+unpack it, and open a terminal in the `tumult-chaos-lab-v<version>` folder.
+Or clone Tumult:
 
 ```sh
 git clone https://github.com/mwigge/tumult.git

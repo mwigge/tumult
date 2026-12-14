@@ -316,10 +316,23 @@ jobs:
           find artifacts/ -name '*.tar.gz' -exec cp {} release/ \;
           ls -lh release/
 
+      # The standalone chaos lab of this release, as a zip and a tar.gz: the
+      # lab and the lab kit it builds from (chaos-lab/docker-compose.yml
+      # names ../labs/kit). It runs the Tumult that
+      # chaos-lab/scripts/install_tumult.py pins.
+      - name: Bundle the chaos lab
+        run: |
+          TAG=${GITHUB_REF#refs/tags/}
+          for format in tar.gz zip; do
+            git archive --format="$format" --prefix="tumult-chaos-lab-${TAG}/" \
+              --output="release/tumult-chaos-lab-${TAG}.${format}" HEAD chaos-lab labs/kit
+          done
+          ls -lh release/tumult-chaos-lab-*
+
       - name: Generate checksums
         working-directory: release
         run: |
-          sha256sum *.tar.gz > SHA256SUMS.txt
+          sha256sum *.tar.gz *.zip > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Extract version from tag
@@ -331,6 +344,7 @@ jobs:
         with:
           files: |
             release/*.tar.gz
+            release/*.zip
             release/SHA256SUMS.txt
           body: |
             ## Docker Images
@@ -374,6 +388,19 @@ jobs:
             ```bash
             curl -fsSL https://github.com/mwigge/tumult/releases/download/v${{ steps.version.outputs.version }}/tumult-v${{ steps.version.outputs.version }}-x86_64-unknown-linux-gnu.tar.gz | tar xz && sudo mkdir -p /usr/local/bin && sudo mv tumult-*/tumult tumult-*/tumult-net-proxyd /usr/local/bin/
             ```
+
+            ## Chaos lab
+
+            `tumult-chaos-lab-v${{ steps.version.outputs.version }}.zip` and `.tar.gz` hold the
+            standalone chaos lab. It needs Docker with Compose and buildx. Unpack it, then:
+
+            ```bash
+            cd tumult-chaos-lab-v${{ steps.version.outputs.version }}/chaos-lab
+            ./start.sh
+            ```
+
+            Open http://localhost:8089. On Windows, double-click `start.cmd` in the
+            `chaos-lab` folder.
           generate_release_notes: true
           draft: false
           prerelease: ${{ contains(github.ref, '-rc') || contains(github.ref, '-beta') || contains(github.ref, '-alpha') }}

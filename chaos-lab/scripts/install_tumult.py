@@ -12,15 +12,15 @@ import tarfile
 import urllib.request
 from pathlib import Path
 
-VERSION = "3.0.10"
+VERSION = "3.1.0"
 ASSETS = {
     "x86_64": (
         "x86_64",
-        "a64c793d574e45d4313a5c25121e1c7f15d8de3b84947d2544b2c1e20a910a07",
+        "c32ebe5cc445be63798372b5c867840ca0f77df3db838cda7cfe1015c2d054fb",
     ),
     "aarch64": (
         "aarch64",
-        "fee0462e5ac9ff71d276ff9075f2d1bc37f10fb8f4d8a8feb275cc56ae301a35",
+        "4767efbd1aaa6f769b74e1b69e110bb60f4b64350e241319aa725735724c082b",
     ),
 }
 

@@ -51,10 +51,21 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Build and start from the documented quick start
         run: docker compose up -d --build --wait --wait-timeout 120
-      - name: Run quality and real Tumult tests
+      # The image holds the release that scripts/install_tumult.py pins;
+      # scripts/check-lab-pin.py keeps the pin on the newest release.
+      - name: Check that the lab runs the pinned Tumult
         run: |
           mkdir -p .lab
           docker compose cp lab:/usr/local/bin/tumult .lab/tumult
+          pinned=$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' scripts/install_tumult.py)
+          running=$(.lab/tumult --version)
+          if [ "$running" != "tumult $pinned" ]; then
+            echo "The lab runs $running, not the pinned Tumult $pinned."
+            exit 1
+          fi
+          echo "The lab runs the pinned Tumult $pinned."
+      - name: Run quality and real Tumult tests
+        run: |
           export TUMULT_TEST_BIN="$PWD/.lab/tumult"
           ./scripts/check.sh
       - name: Exercise the browser and crash recovery

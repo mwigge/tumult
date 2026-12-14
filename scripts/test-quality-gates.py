@@ -2,7 +2,9 @@
 """Static checks that the local gates are the gates of CI.
 
 `make precommit` runs the checks of the CI jobs, every crate reads the
-workspace lints, and every script test runs in CI.
+workspace lints, and every script test runs in CI. The Labs workflow checks
+every lab package with the coverage floor it sets, and every workflow pins
+its actions by commit.
 """
 
 import re
@@ -129,6 +131,190 @@ class ScriptTests(unittest.TestCase):
 
 def manifest(path):
     return tomllib.loads(path.read_text(encoding="utf-8"))
+
+
+def workflow(name):
+    return (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
+
+
+# Folders that hold no package of a lab, even with a pyproject.toml inside.
+NOT_LAB = {"node_modules", ".venv", ".lab", "site-packages"}
+# The tests of the scripts that start, check, reset and measure the labs.
+LAB_SCRIPT_TESTS = sorted(
+    [path.name for path in (ROOT / "scripts").glob("test-*lab*.py")]
+    + ["test-measure-memory.py"]
+)
+
+
+def lab_packages():
+    """Each folder under labs/ or under a top folder named *-lab that holds
+    a pyproject.toml."""
+    found = set()
+    for pattern in ("labs/**/pyproject.toml", "*-lab/**/pyproject.toml"):
+        for path in ROOT.glob(pattern):
+            if NOT_LAB.isdisjoint(path.relative_to(ROOT).parts):
+                found.add(path.parent.relative_to(ROOT).as_posix())
+    return found
+
+
+def matrix_rows(text):
+    """The rows of the matrix of labs.yml: each `- package:` with its keys."""
+    blocks = re.findall(r"^ +- package: .*\n(?: +\w+: .*\n)*", text, re.M)
+    return [dict(re.findall(r"(\w+): (.*)", block)) for block in blocks]
+
+
+def check_sh_tests():
+    """For each pytest line of chaos-lab/scripts/check.sh, the package it
+    tests, with its coverage modules and floor."""
+    text = (ROOT / "chaos-lab/scripts/check.sh").read_text(encoding="utf-8")
+    found = {}
+    for line in re.findall(r"^\.venv/bin/python -m pytest (.*)$", text, re.M):
+        where = re.match(r"\.\./(\S+)/tests ", line)
+        package = where[1] if where else "chaos-lab"
+        modules = sorted(re.findall(r"--cov=(\S+)", line))
+        found[package] = (modules, int(re.search(r"--cov-fail-under=(\d+)", line)[1]))
+    return found
+
+
+def coverage(package):
+    """The coverage modules and floor a package sets: in its pyproject.toml,
+    else in check.sh, else no floor (0)."""
+    config = manifest(ROOT / package / "pyproject.toml").get("tool", {})
+    config = config.get("coverage", {})
+    modules, floor = check_sh_tests().get(package, ([], 0))
+    modules = sorted(config.get("run", {}).get("source", modules))
+    return modules, config.get("report", {}).get("fail_under", floor)
+
+
+def trigger_paths(text, event):
+    block = re.search(
+        rf"^  {event}:\n(?:    .*\n)*?    paths:\n((?:      - .*\n)+)", text, re.M
+    )
+    assert block, f"no paths for {event}"
+    return re.findall(r'- "([^"]+)"', block[1])
+
+
+def from_chaos_lab(path):
+    """A path as the npm scripts name it: they run in chaos-lab."""
+    name = path.as_posix()
+    if name.startswith("chaos-lab/"):
+        return name.removeprefix("chaos-lab/")
+    return f"../{name}"
+
+
+def matches(pattern, path):
+    """A path filter of GitHub: `**` crosses folders, `*` does not."""
+    parts = re.split(r"(\*\*|\*)", pattern)
+    regex = "".join(
+        ".*" if part == "**" else "[^/]*" if part == "*" else re.escape(part)
+        for part in parts
+    )
+    return re.fullmatch(regex, path) is not None
+
+
+class LabsWorkflow(unittest.TestCase):
+    def test_every_lab_package_has_a_row_in_labs_yml(self):
+        rows = [row["package"] for row in matrix_rows(workflow("labs.yml"))]
+        self.assertGreaterEqual(len(rows), 6)
+        self.assertEqual(sorted(rows), sorted(lab_packages()))
+
+    def test_each_row_keeps_the_coverage_floor_and_modules_of_its_package(self):
+        for row in matrix_rows(workflow("labs.yml")):
+            modules, floor = coverage(row["package"])
+            with self.subTest(package=row["package"]):
+                self.assertEqual(int(row["floor"]), floor)
+                self.assertEqual(
+                    sorted(re.findall(r"--cov=(\S+)", row["cover"])), modules
+                )
+
+    def test_each_row_is_linted_typed_audited_and_tested(self):
+        text = workflow("labs.yml")
+        self.assertIn("        working-directory: ${{ matrix.package }}\n", text)
+        for step in (
+            "ruff check ${{ matrix.lint }}",
+            "black --check ${{ matrix.lint }}",
+            "mypy ${{ matrix.types }}",
+            "bandit -r ${{ matrix.audit }} -ll",
+            "python -m pytest ${{ matrix.cover }} --cov-report=term-missing"
+            " --cov-fail-under=${{ matrix.floor }}",
+        ):
+            with self.subTest(step=step):
+                self.assertIn(f"      - run: {step}\n", text)
+        for row in matrix_rows(text):
+            with self.subTest(package=row["package"]):
+                self.assertEqual(
+                    {"package", "lint", "types", "audit", "cover", "floor"}, set(row)
+                )
+
+    def test_the_tools_of_the_lab_checks_are_pinned(self):
+        self.assertIn(
+            "run: python -m pip install -r chaos-lab/requirements-dev.txt\n",
+            workflow("labs.yml"),
+        )
+        for name in ("requirements-dev.txt", "agent/requirements.txt"):
+            text = (ROOT / "chaos-lab" / name).read_text(encoding="utf-8")
+            for line in text.splitlines():
+                if line and not line.startswith(("#", "-r ")):
+                    with self.subTest(requirement=line):
+                        self.assertRegex(line, r"^[\w.-]+==[\w.]+$")
+
+    def test_labs_yml_runs_the_tests_of_the_lab_scripts(self):
+        text = workflow("labs.yml")
+        self.assertGreaterEqual(len(LAB_SCRIPT_TESTS), 4)
+        for name in LAB_SCRIPT_TESTS:
+            with self.subTest(test=name):
+                self.assertIn(f"      - run: python3 scripts/{name}\n", text)
+
+    def test_labs_yml_runs_when_a_lab_or_a_lab_script_changes(self):
+        changed = [f"{package}/pyproject.toml" for package in lab_packages()]
+        changed += [f"scripts/{name}" for name in LAB_SCRIPT_TESTS]
+        changed += [
+            "labs/labs.json",
+            "docker/docker-compose.labs.yml",
+            "scripts/lab-check.py",
+            "scripts/lab-reset.py",
+            "scripts/check-lab-pin.py",
+            "scripts/proof/memory/measure.sh",
+            ".github/workflows/labs.yml",
+        ]
+        for event in ("push", "pull_request"):
+            paths = trigger_paths(workflow("labs.yml"), event)
+            for path in changed:
+                with self.subTest(event=event, path=path):
+                    self.assertTrue(any(matches(p, path) for p in paths))
+
+    def test_the_page_of_every_lab_is_linted_and_format_checked(self):
+        package = (ROOT / "chaos-lab/package.json").read_text(encoding="utf-8")
+        lint = re.search(r'"lint": "([^"]+)"', package)[1].split()
+        formatted = re.search(r'"format:check": "([^"]+)"', package)[1].split()
+        pages = [
+            path.relative_to(ROOT)
+            for pattern in ("labs/**/web/*.js", "*-lab/**/web/*.js")
+            for path in ROOT.glob(pattern)
+            if NOT_LAB.isdisjoint(path.relative_to(ROOT).parts)
+        ]
+        self.assertGreaterEqual(len(pages), 6)
+        for page in pages:
+            name = from_chaos_lab(page)
+            with self.subTest(page=name):
+                self.assertIn(name, lint)
+                self.assertIn(name.rsplit("/", 1)[0], formatted)
+        text = workflow("labs.yml")
+        for step in ("npm ci", "npm run lint", "npm run format:check"):
+            with self.subTest(step=step):
+                self.assertIn(f"      - run: {step}\n", text)
+
+
+class Actions(unittest.TestCase):
+    def test_every_action_of_every_workflow_is_pinned_by_its_commit(self):
+        # A tag can move to other code; a commit can not.
+        found = 0
+        for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+            for action in re.findall(r"^\s*(?:- )?uses: (\S+)", path.read_text(), re.M):
+                found += 1
+                with self.subTest(workflow=path.name, action=action):
+                    self.assertRegex(action, r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
+        self.assertGreater(found, 20)
 
 
 class Lints(unittest.TestCase):

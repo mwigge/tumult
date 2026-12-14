@@ -52,7 +52,12 @@ These jobs run on every pull request to `main`.
 Some workflows run only when their files change: the site preview for
 `docs/` (it builds the site, runs `scripts/site-check.py` and takes pictures
 at 1440 and 390 px), the examples proof (the examples and GameDays against a
-lab) and the Chaos Lab. Coverage runs on `main` and every night, with a floor
+lab), the Labs workflow and the Chaos Lab. The Labs workflow needs no Docker:
+it runs Ruff, Black, mypy, Bandit and the tests with the coverage floor of
+each lab package, ESLint and Prettier on the lab pages, and the tests of the
+lab scripts. The Chaos Lab workflow starts the standalone chaos lab, checks
+that it runs the pinned Tumult, and runs it in a browser and through a crash.
+Coverage runs on `main` and every night, with a floor
 of 90 %.
 
 `make precommit` runs the checks of Format, Test, Demo crates, Cargo Deny and
@@ -224,6 +229,10 @@ python3 scripts/test-check-test-hygiene.py   # the guard's own tests
   `mcp serve --help`, and the readiness of the daemon image with a read-only
   root and a persistent volume. They do not run faults or certify a
   deployment.
+- The release workflow also bundles the standalone chaos lab
+  (`tumult-chaos-lab-v<version>.zip` and `.tar.gz`). It does not start the
+  bundle. The bundle runs the Tumult that the lab pins, which may be the
+  release before.
 - Before you trust a deployment, start the exact image with its identity
   and mounts, run a harmless approved experiment, check the journal and the
   telemetry, then restart it and stop a run.
