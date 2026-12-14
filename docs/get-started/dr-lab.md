@@ -41,9 +41,9 @@ and the evidence of Demo Firm stay as they are.
 | [A planned switchover](dr-lesson-switchover.md) | A fast stop sends the last changes to the standby first, so a planned move of the primary role loses nothing | 1 minute |
 | [A failover after a crash](dr-lesson-failover.md) | A crash loses the changes the standby had not copied yet; the RPO says how much | 1 minute |
 | [A drill by hand](dr-lesson-manual-drill.md) | A drill that people do counts as evidence once it is recorded and another person verifies it | 10 minutes |
+| [Read it like an auditor](dr-lesson-auditor.md) | An auditor reads the evidence as a whole; a missed target stays open until a later run of the same test passes, and its fix needs an owner and a due date | 15 minutes |
 
-Each lesson opens once the lesson before it is done. One more lesson
-comes next: reading it all like an auditor.
+Each lesson opens once the lesson before it is done.
 
 ## Before you start
 
@@ -89,3 +89,8 @@ into a check database, which is the one step it does for you, and enters
 your record of the drill in Krönika as the user `learner`. The user
 `reviewer` verifies the record in Krönika: the lab holds no password or
 token of `reviewer`.
+
+Read it like an auditor runs no experiment either. The lab enters the
+plan of the fix of the missed target in Krönika as the user `learner`,
+with the due date you pick. Then you read the evidence in Krönika,
+signed in as `learner`.

@@ -286,6 +286,106 @@
             </ol>
           </section>
           <section
+            id="plan-panel"
+            class="panel scenario-detail"
+            hidden
+            aria-labelledby="plan-title"
+          >
+            <div class="section-heading">
+              <h3 id="plan-title"></h3>
+              <span class="tag">Read and plan</span>
+            </div>
+            <p id="plan-description"></p>
+            <h4>What you’ll learn</h4>
+            <p id="plan-teaches"></p>
+            <p id="plan-locked" class="lesson-needs" hidden></p>
+            <p id="plan-problem" class="notice" role="status" hidden></p>
+            <ol class="drill-steps">
+              <li id="plan-step-plan" class="drill-step">
+                <h4>1. Plan the fix of the missed target</h4>
+                <p id="plan-missed"></p>
+                <a
+                  id="plan-run-link"
+                  class="button quiet"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  hidden
+                  >Open the run in Krönika</a
+                >
+                <p class="small muted">
+                  An auditor reads a missed target as evidence, and asks for its
+                  fix with an owner and a due date. The lab enters the plan in
+                  Krönika as the user learner: a new restore test of the orders
+                  app, held to the targets the run missed, owned by learner.
+                </p>
+                <form id="plan-form">
+                  <label for="plan-days">Due in how many days</label>
+                  <input
+                    id="plan-days"
+                    type="number"
+                    min="1"
+                    max="90"
+                    step="1"
+                    required
+                  />
+                  <div class="run-controls">
+                    <button
+                      id="plan-make"
+                      class="button primary"
+                      type="submit"
+                      disabled
+                    >
+                      Plan the fix
+                    </button>
+                    <p id="plan-help" class="small muted"></p>
+                  </div>
+                </form>
+                <p id="plan-status" role="status"></p>
+                <a
+                  id="plan-link"
+                  class="button secondary"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  hidden
+                  >Open the plans in Krönika</a
+                >
+              </li>
+              <li id="plan-step-answer" class="drill-step">
+                <h4>2. Read the evidence and answer</h4>
+                <ol id="plan-sign-in" class="step-list">
+                  <li>
+                    Open a page below. If Krönika shows you signed in as another
+                    user, such as reviewer, select
+                    <strong>Log out</strong> first.
+                  </li>
+                  <li>
+                    Sign in as <code>learner</code>. The password is in the file
+                    <code>.env</code> of Tumult, as
+                    <code>LAB_LEARNER_PASSWORD</code>. The first sign-in asks
+                    for a new password.
+                  </li>
+                  <li>Read each page, then answer here.</li>
+                </ol>
+                <div id="plan-auditor" class="verdict" hidden>
+                  <h4>What an auditor reads</h4>
+                  <p id="plan-auditor-reading"></p>
+                </div>
+                <div id="plan-questions">
+                  <p class="small muted">
+                    The pages to read and the questions open once the plan is in
+                    Krönika.
+                  </p>
+                </div>
+                <button
+                  id="plan-next"
+                  class="button primary"
+                  type="button"
+                  hidden
+                ></button>
+              </li>
+            </ol>
+          </section>
+          <section
             id="run-panel"
             class="panel"
             hidden

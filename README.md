@@ -62,7 +62,7 @@ flowchart LR
 | `dr-orders` | An orders app that writes to the DR pair, so the DR lab can measure what a loss costs | none | 128 MB | measured at release |
 | `chaos-setup` | Makes the key the labs and their targets share, then stops | none | 64 MB | measured at release |
 | `dr-setup` | Makes the passwords of the DR pair, then stops | none | 64 MB | measured at release |
-| `lab-setup` | Makes the lab users of Krönika (`learner`, `reviewer`), the token the labs save their runs with and a token of `learner` for the drill by hand of the DR lab, then stops | none | 64 MB | measured at release |
+| `lab-setup` | Makes the lab users of Krönika (`learner`, `reviewer`), the token the labs save their runs with and a token of `learner` for the drill by hand and the plan of a fix of the DR lab, then stops | none | 64 MB | measured at release |
 
 The memory limits add up to 11.4 GB, 4 GB of it for SigNoz. With `SIGNOZ=0`
 they add up to 7.4 GB. These are limits, not what the stack uses. `make

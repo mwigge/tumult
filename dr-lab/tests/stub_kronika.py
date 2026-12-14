@@ -1,12 +1,13 @@
-"""Krönika as the drill by hand of the DR lab sees it: a small HTTP server on
-a loopback port that keeps manual records as tumultd does, for the routes
-the lab calls.
+"""Krönika as the drill by hand and the plan of a fix of the DR lab see it: a
+small HTTP server on a loopback port that keeps manual records and plans as
+tumultd does, for the routes the lab calls.
 
-It keeps the rules the drill leans on: a token is a user with a role and
-environments, a record is entered as the user of the token and only in its
-environments, a record is submitted before it is signed off, and the user
-who entered a record cannot sign it off. The tests sign off as reviewer
-with `sign_off`, as the reviewer does in the page of Krönika.
+It keeps the rules the lessons lean on: a token is a user with a role and
+environments, a record or a plan is entered as the user of the token and
+only in its environments, a record is submitted before it is signed off,
+and the user who entered a record cannot sign it off. The tests sign off as
+reviewer with `sign_off`, as the reviewer does in the page of Krönika. The
+DR page lists the records, and names the plan that covers each target.
 """
 
 import json
@@ -23,7 +24,10 @@ USERS = {
     RUNNER_TOKEN: ("lab-runner", "operator", []),
 }
 RECORD = re.compile(r"^/api/manual/experiments/([^/]+)(/submit|/audit/verify)?$")
+PLAN = re.compile(r"^/api/manual/plans/([^/]+)$")
 WRITERS = ("operator", "approver", "admin")
+# What a plan must hold, as `POST /api/manual/plans` asks for it.
+PLAN_FIELDS = ("name", "exercise_type", "owner", "due_at_ns")
 
 
 class StubKronika:
@@ -36,6 +40,8 @@ class StubKronika:
         self.calls: list[tuple[str, str, str]] = []
         self.refuse: dict[tuple[str, str], tuple[int, str]] = {}
         self.forgotten: set[str] = set()
+        # The plans, by id, with the user who made each one.
+        self.plans: dict[str, dict[str, Any]] = {}
         stub = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -85,9 +91,20 @@ class StubKronika:
         name, role, scopes = user
         if (method, path) == ("POST", "/api/manual/experiments"):
             return self.enter(body, name, role, scopes)
+        if (method, path) == ("POST", "/api/manual/plans"):
+            return self.plan(body, name, role, scopes)
         if (method, path) == ("GET", "/api/dr"):
             query = parse_qs(urlsplit(target).query)
-            return 200, {"tests": self.dr_tests(query)}
+            return 200, {
+                "targets": self.dr_targets(query),
+                "tests": self.dr_tests(query),
+            }
+        planned = PLAN.match(path)
+        if planned:
+            found = self.plans.get(planned[1])
+            if method != "GET" or found is None or not visible(found, scopes):
+                return 404, {"error": "plan not found"}
+            return 200, {"plan": found, "audit": []}
         matched = RECORD.match(path)
         record = self.records.get(matched[1]) if matched else None
         if (
@@ -152,6 +169,47 @@ class StubKronika:
             "signoffs_required": 1,
             "signoffs_needed": needed,
         }
+
+    def plan(self, body: dict, name: str, role: str, scopes: list[str]):
+        """Make a plan as `POST /api/manual/plans` does: planned, made by the
+        user of the token, in one of its environments."""
+        if role not in WRITERS:
+            return 403, {"error": "forbidden"}
+        if scopes and body.get("target_environment") not in scopes:
+            return 403, {"error": "environment is outside the principal's scopes"}
+        missing = [field for field in PLAN_FIELDS if field not in body]
+        if missing:
+            return 422, {"error": f"missing field '{missing[0]}'"}
+        plan_id = f"plan-{len(self.plans) + 1:04d}"
+        self.plans[plan_id] = {
+            **body,
+            "id": plan_id,
+            "status": "planned",
+            "created_by": name,
+        }
+        return 201, {"id": plan_id}
+
+    def dr_targets(self, query: dict[str, list[str]]) -> list[dict]:
+        """The target of the query in the due register, with the planned
+        plan that covers it, due first."""
+        target = (query.get("target") or [None])[0]
+        environment = (query.get("environment") or [None])[0]
+        covering = sorted(
+            (
+                plan
+                for plan in self.plans.values()
+                if plan["status"] == "planned"
+                and plan.get("target_system") == target
+                and plan.get("target_environment") == environment
+            ),
+            key=lambda plan: plan["due_at_ns"],
+        )
+        plan = (
+            {"id": covering[0]["id"], "due_at_ns": covering[0]["due_at_ns"]}
+            if covering
+            else None
+        )
+        return [{"system": target, "environment": environment, "plan": plan}]
 
     def dr_tests(self, query: dict[str, list[str]]) -> list[dict]:
         """The manual records the DR page lists: submitted or verified."""

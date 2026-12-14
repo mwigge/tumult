@@ -9,10 +9,11 @@ lesson A failover after a crash loses the writes the standby had not
 copied, each of the two leaves the pair a primary and a streaming standby
 again, the drill by hand restores the backup into a check database, its
 record goes to Krönika as learner and the reviewer verifies it there, the
-record counts for DORA Art. 12(2) of Tumult Learning Lab, Reset puts the
-pair back after a failover by hand, a stopped run leaves the orders app
-taking orders, and make lab-reset LAB=dr keeps the runs and the record of
-Krönika.
+record counts for DORA Art. 12(2) of Tumult Learning Lab, Read it like an
+auditor plans the fix of the missed target in Krönika as learner and each
+of its answers is what Krönika shows, Reset puts the pair back after a
+failover by hand, a stopped run leaves the orders app taking orders, and
+make lab-reset LAB=dr keeps the runs, the record and the plan of Krönika.
 
 Prints one line per check, `ok   ` or `FAIL `, and exits 1 when a check
 fails. It reads the stack of the copy at --clone, with the .env that make
@@ -22,7 +23,7 @@ copy, so a later stage can ask for them.
     python3 scripts/proof/dr-lab/check.py STAGE --clone PATH
 
 STAGE is lesson, rto-rpo, missed-target, switchover, failover, drill,
-reset, stop or after-reset.
+auditor, reset, stop or after-reset.
 """
 
 import argparse
@@ -91,6 +92,12 @@ DRILL_FORM = {
     "findings": "",
     "action": "Back up the orders database every hour",
 }
+# Read it like an auditor: its lesson, and the days to the due date of the
+# plan of the fix.
+AUDITOR = "auditor"
+PLAN_DAYS = 30
+DAY_NS = 86_400 * 1_000_000_000
+PLANS_FILE = ".dr-proof-plans.json"
 STOP_AFTER_S = float(os.environ.get("DR_STOP_AFTER_S", "6"))
 # A failover by hand from inside the labs container, which holds the
 # control token and the password of the superuser: a crash of the primary,
@@ -219,6 +226,24 @@ class Stack:
     def keep_record(self, name, record_id):
         records = self.records() | {name: record_id}
         (self.path / RECORDS_FILE).write_text(json.dumps(records))
+
+    def plans(self):
+        path = self.path / PLANS_FILE
+        return json.loads(path.read_text()) if path.exists() else {}
+
+    def keep_plan(self, name, plan_id):
+        plans = self.plans() | {name: plan_id}
+        (self.path / PLANS_FILE).write_text(json.dumps(plans))
+
+    def answers_of(self, lesson_id):
+        """The place of the right answer of each question of a lesson with
+        no run, from the lesson manifest of the copy."""
+        manifest = json.loads((self.path / "dr-lab/drlab/lessons.json").read_text())
+        lesson = next(item for item in manifest["lessons"] if item["id"] == lesson_id)
+        return {
+            question["id"]: question["choices"].index(question["answer"])
+            for question in lesson["questions"]
+        }
 
     def token_of(self, username):
         """A token that admin gives the user `username` for this check, as
@@ -759,6 +784,152 @@ def drill(stack):
     stack.line(state_of_lesson(stack, DRILL) == "done", "drill: the lesson is done")
 
 
+def auditor_plan(stack):
+    """Plan the fix of the missed target through the lab, unless the plan
+    the browser part made is there; the id of the plan in Krönika, or ''."""
+    status, view = stack.lab("/api/plan")
+    missed = view.get("missed") or {}
+    stack.line(
+        missed.get("lesson") == "missed-target"
+        and str((missed.get("misses") or [""])[0]).startswith("RPO: the run lost ")
+        and str(missed.get("url")).startswith(
+            f"http://localhost:{stack.port}/experiments/"
+        ),
+        f"auditor: the lesson names the run that missed its RPO, with its link ({missed})",
+    )
+    if (view.get("plan") or {}).get("status") != "planned":
+        status, view = stack.lab("/api/plan", {"due_in_days": PLAN_DAYS})
+    plan = view.get("plan") or {}
+    stack.line(
+        status == 200
+        and view.get("step") == "answer"
+        and plan.get("status") == "planned"
+        and plan.get("listed") is True
+        and "Art. 24(5)" in str(view.get("auditor")),
+        f"auditor: the lab planned the fix in Krönika, and the DR page shows it "
+        f"({status}: {view.get('detail') or plan})",
+    )
+    plan_id = plan.get("id", "")
+    if not plan_id:
+        return ""
+    stack.keep_plan("fix", plan_id)
+    _, detail = stack.ask(f"/api/manual/plans/{plan_id}")
+    stored = detail.get("plan") or {}
+    due = stored.get("due_at_ns", 0) - time.time_ns()
+    stack.line(
+        stored.get("created_by") == "learner"
+        and stored.get("owner") == "learner"
+        and stored.get("exercise_type") == "restore"
+        and stored.get("target_system") == "dr-orders"
+        and stored.get("target_environment") == "lab"
+        and stored.get("function_id") == "lab-0002"
+        and stored.get("status") == "planned"
+        and (PLAN_DAYS - 1) * DAY_NS < due <= PLAN_DAYS * DAY_NS,
+        "auditor: Krönika holds a planned restore of dr-orders for Lab orders, "
+        f"made and owned by learner, due in {PLAN_DAYS} days "
+        f"({ {k: stored.get(k) for k in ('created_by', 'owner', 'exercise_type', 'status')} })",
+    )
+    return plan_id
+
+
+def auditor_dr_page(stack, plan_id):
+    """The answers the DR page gives: the run of A missed target is the one
+    breached test, the drill is a manual test with reviewer, and the plan
+    covers the orders app."""
+    runs, records = stack.runs(), stack.records()
+    _, view = stack.ask("/api/dr?target=dr-orders&environment=lab")
+    tests = view.get("tests", [])
+    breached = {t.get("evidence_id") for t in tests if t.get("verdict") == "breached"}
+    stack.line(
+        runs.get("missed-target") in breached
+        and all(
+            str(t.get("experiment_name")).startswith("lab dr missed-target ")
+            for t in tests
+            if t.get("verdict") == "breached"
+        ),
+        f"auditor: the DR page shows the run of A missed target as the test that "
+        f"missed a target ({breached})",
+    )
+    drill = next((t for t in tests if t.get("evidence_id") == records.get("drill")), {})
+    stack.line(
+        drill.get("origin") == "manual" and drill.get("reviewer") == "reviewer",
+        f"auditor: the DR page shows the drill as manual, verified by reviewer ({drill})",
+    )
+    target = next(
+        (t for t in view.get("targets", []) if t.get("system") == "dr-orders"), {}
+    )
+    stack.line(
+        (target.get("plan") or {}).get("id") == plan_id
+        and target.get("interval_source") == "plan",
+        f"auditor: the due register shows the plan covering the orders app ({target})",
+    )
+
+
+def cell_of(stack, article, row_id, function="lab-0002"):
+    """The cell of `function` in the row `row_id` of the DORA view of the lab."""
+    _, doc = stack.ask(f"/api/dora/{article}?lei={LAB_LEI}")
+    row = next((r for r in doc.get("requirements", []) if r.get("id") == row_id), {})
+    return next(
+        (e for e in row.get("entities", []) if e.get("entity_id") == function), {}
+    )
+
+
+def auditor_dora(stack):
+    """The answers the DORA view of Tumult Learning Lab gives."""
+    missed = stack.runs().get("missed-target")
+    held = {
+        function: [
+            e.get("evidence_id")
+            for e in cell_of(stack, "11", "dora.art11.6.a", function).get("evidence")
+            or []
+        ]
+        for function in ("lab-0001", "lab-0002", "lab-0003")
+    }
+    stack.line(
+        missed in held["lab-0002"]
+        and missed not in held["lab-0001"] + held["lab-0003"],
+        f"auditor: Art. 11(6)(a) holds the lesson runs under Lab orders ({held})",
+    )
+    evidence = cell_of(stack, "12", "dora.art12.2").get("evidence") or []
+    counted = {e.get("evidence_id"): (e.get("outcome"), e.get("v")) for e in evidence}
+    stack.line(
+        counted.get(missed) == ("failed", 0.5)
+        and counted.get(stack.runs().get("lesson")) == ("passed", 1.0),
+        "auditor: Art. 12(2) counts the run of A missed target as failed at 50 % "
+        f"and a run that passed at 100 % ({counted.get(missed)})",
+    )
+    cell = cell_of(stack, "24", "dora.art24.5")
+    stack.line(
+        cell.get("v") == 0
+        and str(cell.get("reason")).startswith("open finding: lab dr missed-target "),
+        f"auditor: Art. 24(5) holds Lab orders at 0 with an open finding ({cell.get('reason')})",
+    )
+
+
+def auditor(stack):
+    """Lesson 7: plan the fix of the missed target as learner, check each
+    answer of the lesson against Krönika, then answer."""
+    stack.open_lab()
+    state = state_of_lesson(stack, AUDITOR)
+    stack.line(
+        state in {"new", "tried", "done"},
+        f"auditor: the lesson is open after the drill by hand ({state})",
+    )
+    plan_id = auditor_plan(stack)
+    if not plan_id:
+        return
+    auditor_dr_page(stack, plan_id)
+    auditor_dora(stack)
+    status, answered = stack.lab(
+        f"/api/lessons/{AUDITOR}/answers", {"answers": stack.answers_of(AUDITOR)}
+    )
+    stack.line(
+        status == 200 and answered.get("done") is True,
+        f"auditor: the right answers finish the lesson ({status}: {answered})",
+    )
+    stack.line(state_of_lesson(stack, AUDITOR) == "done", "auditor: the lesson is done")
+
+
 def reset(stack):
     """A failover by hand, then Reset the lab through the shell."""
     stack.open_lab()
@@ -833,7 +1004,8 @@ def stop(stack):
 
 
 def after_reset(stack):
-    """make lab-reset LAB=dr ran: the pair is up again and Krönika keeps the runs."""
+    """make lab-reset LAB=dr ran: the pair is up again and Krönika keeps the
+    runs, the record and the plan."""
     check_services(stack, wait=240)
     stack.open_lab()
     good, pair = pair_ready(stack, wait=120)
@@ -854,6 +1026,14 @@ def after_reset(stack):
             f"after make lab-reset Krönika keeps the record of the {name}, "
             f"{verified} ({status})",
         )
+    for name, plan_id in stack.plans().items():
+        status, detail = stack.ask(f"/api/manual/plans/{plan_id}")
+        planned = (detail.get("plan") or {}).get("status")
+        stack.line(
+            status == 200 and planned == "planned",
+            f"after make lab-reset Krönika keeps the plan of the {name}, "
+            f"{planned} ({status})",
+        )
 
 
 STAGES = {
@@ -863,6 +1043,7 @@ STAGES = {
     "switchover": switchover,
     "failover": failover,
     "drill": drill,
+    "auditor": auditor,
     "reset": reset,
     "stop": stop,
     "after-reset": after_reset,

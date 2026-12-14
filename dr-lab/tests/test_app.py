@@ -62,6 +62,7 @@ def test_the_lab_lists_its_lessons_with_the_first_one_open(client):
         ("switchover", "locked"),
         ("failover", "locked"),
         ("manual-drill", "locked"),
+        ("auditor", "locked"),
     ]
     assert lessons["lessons"][2]["locked"] == (
         'Finish the lesson "RTO and RPO in depth" first.'
@@ -71,6 +72,9 @@ def test_the_lab_lists_its_lessons_with_the_first_one_open(client):
     )
     assert lessons["lessons"][5]["locked"] == (
         'Finish the lesson "A failover after a crash" first.'
+    )
+    assert lessons["lessons"][6]["locked"] == (
+        'Finish the lesson "A drill by hand" first.'
     )
 
 
@@ -96,7 +100,7 @@ def test_a_learner_runs_the_three_lessons_in_order_and_reads_the_miss(client):
     ]
     states = [item["state"] for item in client.get("/api/lessons").json()["lessons"]]
     # The switchover opens next.
-    assert states == ["done", "done", "done", "new", "locked", "locked"]
+    assert states == ["done", "done", "done", "new", "locked", "locked", "locked"]
 
 
 def test_a_learner_switches_over_then_fails_over_and_the_pair_is_reset_each_time(
@@ -128,8 +132,8 @@ def test_a_learner_switches_over_then_fails_over_and_the_pair_is_reset_each_time
     ]
     assert resets == [("POST", "/reset", f"Bearer {TOKEN}")] * 4
     states = [item["state"] for item in client.get("/api/lessons").json()["lessons"]]
-    # The drill by hand opens next.
-    assert states == ["done"] * 5 + ["new"]
+    # The drill by hand opens next, and lesson 7 waits for it.
+    assert states == ["done"] * 5 + ["new", "locked"]
 
 
 def test_the_status_reads_tumult_and_the_pair(client, pair):
@@ -295,7 +299,22 @@ def test_each_part_the_script_of_the_page_names_is_in_the_page():
     page = (WEB_DIR / "index.html").read_text()
     named = set(re.findall(r'(?:\$|showLink)\(\s*"([a-z0-9-]+)"', script))
     assert {"drill-restore", "drill-form", "drill-review-link"} <= named
+    assert {"plan-form", "plan-make", "plan-link", "plan-run-link"} <= named
     assert [name for name in sorted(named) if f'id="{name}"' not in page] == []
+
+
+def test_the_plan_panel_says_how_the_learner_signs_in_to_read_krönika():
+    page = (WEB_DIR / "index.html").read_text()
+    panel = page[page.index('id="plan-panel"') : page.index('id="run-panel"')]
+    # The learner reads Krönika as learner, with the password of .env: the
+    # page says where it is, and holds no password itself.
+    assert "Sign in as <code>learner</code>" in panel
+    assert "<code>LAB_LEARNER_PASSWORD</code>" in panel
+    assert "<strong>Log out</strong>" in panel
+    for step in ("plan-step-plan", "plan-step-answer"):
+        assert f'id="{step}"' in panel
+    script = (WEB_DIR / "dr.js").read_text()
+    assert '"Read in Krönika and plan a fix. Nothing runs."' in script
 
 
 def test_the_drill_panel_says_how_the_reviewer_verifies_in_krönika():

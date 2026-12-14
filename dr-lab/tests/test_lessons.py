@@ -31,6 +31,8 @@ ALL_IDS = LESSON_IDS + SWITCH_IDS
 NEW_PRIMARY = "lab-pg-standby:5432"
 # Lesson 6 runs no experiment: the learner restores the backup by hand.
 DRILL_ID = "manual-drill"
+# Lesson 7 runs none either: the learner reads Krönika and plans a fix.
+AUDITOR_ID = "auditor"
 
 
 @pytest.fixture(scope="module")
@@ -66,7 +68,9 @@ def lab_orders() -> dict:
     return next(item for item in org["functions"] if item["id"] == "lab-0002")
 
 
-def test_the_dr_lab_has_six_lessons_and_each_opens_the_next(manifest):
+def test_the_dr_lab_lists_seven_lessons_from_back_up_and_restore_to_read_it_like_an_auditor(
+    manifest,
+):
     assert manifest.lab == "dr"
     assert [
         (lesson.id, lesson.order, lesson.title, lesson.kind, lesson.requires)
@@ -78,9 +82,67 @@ def test_the_dr_lab_has_six_lessons_and_each_opens_the_next(manifest):
         ("switchover", 4, "A planned switchover", "run", ["missed-target"]),
         ("failover", 5, "A failover after a crash", "run", ["switchover"]),
         (DRILL_ID, 6, "A drill by hand", "read", ["failover"]),
+        (AUDITOR_ID, 7, "Read it like an auditor", "read", [DRILL_ID]),
     ]
     for lesson in manifest.lessons[:5]:
         assert [phase.id for phase in lesson.phases] == ["prepare", "run", "judge"]
+
+
+def lab_lei() -> str:
+    """The LEI of Tumult Learning Lab in the org file of Krönika."""
+    org = yaml.safe_load((REPO / "demo/kronika/org.yaml").read_text())
+    return next(
+        item["lei"]
+        for item in org["legal_entities"]
+        if item["name"] == "Tumult Learning Lab"
+    )
+
+
+def test_lesson_7_plans_the_fix_of_the_target_lesson_3_missed(manifest, experiments):
+    lesson = manifest.lesson(AUDITOR_ID)
+    assert lesson.predict is None and lesson.drill is None
+    plan = lesson.plan
+    assert plan.fixes == "missed-target"
+    # The fix is a restore of the orders app again, held to the targets the
+    # run of lesson 3 missed, for the function the orders app serves.
+    assert plan.exercise_type == "restore"
+    assert plan.function == lab_orders()["id"]
+    missed = experiments["missed-target"]
+    assert (plan.rto_target_s, plan.rpo_target_s) == (
+        missed["rto_target_s"],
+        missed["rpo_target_s"],
+    )
+    assert plan.due_in_days.model_dump() == {"min": 1, "max": 90, "default": 30}
+    assert "Art. 24(5)" in lesson.auditor
+
+
+def test_lesson_7_links_to_the_dr_page_the_dora_view_the_record_and_the_plans(
+    manifest,
+):
+    reading = manifest.lesson(AUDITOR_ID).reading
+    assert [item.kronika for item in reading] == [
+        "/dr?target=dr-orders&environment=lab",
+        f"/scores?view=dora&lei={lab_lei()}",
+        "/manual?tab=records&target=dr-orders&environment=lab",
+        "/manual?tab=plans&target=dr-orders&environment=lab",
+    ]
+
+
+def test_each_answer_of_lesson_7_is_checked_against_the_api_of_kronika(manifest):
+    questions = {item.id: item for item in manifest.lesson(AUDITOR_ID).questions}
+    assert sorted(questions) == [
+        "drill-record",
+        "failed-test",
+        "missed-test",
+        "open-finding",
+        "what-closes",
+        "which-function",
+    ]
+    # tumult-api/tests/api/dr_lab_evidence.rs stores what lessons 1 to 6
+    # send to Krönika and reads each answer of this manifest against it.
+    api_test = (REPO / "tumult-api/tests/api/dr_lab_evidence.rs").read_text()
+    for question_id in questions:
+        assert f'auditor_answer("{question_id}")' in api_test, question_id
 
 
 def test_the_drill_restores_the_backup_into_a_check_database_against_the_rto_of_its_function(
@@ -113,11 +175,11 @@ def test_the_questions_of_the_drill_ask_who_verifies_and_what_counts(manifest):
     )
 
 
-def drill_manifest(tmp_path: Path, **changes) -> Path:
-    """The lessons of the lab with the drill changed as `changes` say: a
-    value of None takes the field out."""
+def drill_manifest(tmp_path: Path, place: int = 5, **changes) -> Path:
+    """The lessons of the lab with the lesson at `place`, the drill by
+    default, changed as `changes` say: a value of None takes the field out."""
     lessons = json.loads(LESSONS.read_text())
-    drill = lessons["lessons"][5]
+    drill = lessons["lessons"][place]
     for name, value in changes.items():
         if value is None:
             drill.pop(name, None)
@@ -129,35 +191,136 @@ def drill_manifest(tmp_path: Path, **changes) -> Path:
     return path
 
 
+PREDICT = {
+    "id": "p",
+    "prompt": "Why?",
+    "choices": ["a", "b"],
+    "answer": "a",
+    "explain": "Because.",
+}
+
+
 @pytest.mark.parametrize(
-    "changes,field,reason",
+    "place,changes,field,reason",
     [
         (
+            5,
             {"drill": None},
             "lessons[5].drill",
-            "a lesson of this lab with no run is a drill by hand: it needs a drill",
+            "a lesson of this lab with no run is a drill by hand or the plan "
+            "of a fix: it needs a drill or a plan",
         ),
         (
-            {
-                "predict": {
-                    "id": "p",
-                    "prompt": "Why?",
-                    "choices": ["a", "b"],
-                    "answer": "a",
-                    "explain": "Because.",
-                }
-            },
+            6,
+            {"plan": None},
+            "lessons[6].drill",
+            "a lesson of this lab with no run is a drill by hand or the plan "
+            "of a fix: it needs a drill or a plan",
+        ),
+        (
+            5,
+            {"predict": PREDICT},
             "lessons[5].predict",
-            "a drill by hand asks no prediction: its questions come after it",
+            "a lesson with no run asks no prediction: its questions come after it",
+        ),
+        (
+            6,
+            {"predict": PREDICT},
+            "lessons[6].predict",
+            "a lesson with no run asks no prediction: its questions come after it",
         ),
     ],
 )
-def test_a_lesson_with_no_run_that_is_no_drill_does_not_load(
-    tmp_path, changes, field, reason
+def test_a_lesson_with_no_run_that_is_no_drill_or_plan_does_not_load(
+    tmp_path, place, changes, field, reason
 ):
     with pytest.raises(ManifestError) as refused:
-        load_lessons(drill_manifest(tmp_path, **changes))
+        load_lessons(drill_manifest(tmp_path, place, **changes))
     assert refused.value.problems == ((field, reason),)
+
+
+def test_a_lesson_with_a_drill_and_a_plan_does_not_load(tmp_path):
+    plan = json.loads(LESSONS.read_text())["lessons"][6]["plan"]
+    with pytest.raises(ManifestError) as refused:
+        load_lessons(drill_manifest(tmp_path, plan=plan))
+    assert refused.value.problems == (
+        (
+            "lessons[5].plan",
+            "a lesson with no run has a drill by hand or the plan of a fix, not both",
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    "fixes,reason",
+    [
+        ("nobody", "there is no lesson nobody"),
+        (
+            DRILL_ID,
+            "manual-drill runs no experiment: a plan fixes what the run of a "
+            "lesson before it missed",
+        ),
+        (
+            AUDITOR_ID,
+            "auditor runs no experiment: a plan fixes what the run of a lesson "
+            "before it missed",
+        ),
+    ],
+)
+def test_a_plan_that_fixes_no_run_of_a_lesson_before_it_does_not_load(
+    tmp_path, fixes, reason
+):
+    plan = json.loads(LESSONS.read_text())["lessons"][6]["plan"]
+    path = drill_manifest(tmp_path, 6, plan=plan | {"fixes": fixes})
+    with pytest.raises(ManifestError) as refused:
+        load_lessons(path)
+    assert refused.value.problems == (("lessons[6].plan.fixes", reason),)
+
+
+def test_a_plan_that_fixes_a_lesson_after_it_does_not_load(tmp_path):
+    lessons = json.loads(LESSONS.read_text())
+    # The failover comes last, after the plan, and the drill needs the
+    # switchover only, so each lesson still needs lessons before it.
+    lessons["lessons"][4]["order"] = 8
+    lessons["lessons"][5]["requires"] = ["switchover"]
+    lessons["lessons"][6]["plan"]["fixes"] = "failover"
+    shutil.copytree(LESSONS.parent / "experiments", tmp_path / "experiments")
+    path = tmp_path / "lessons.json"
+    path.write_text(json.dumps(lessons))
+    with pytest.raises(ManifestError) as refused:
+        load_lessons(path)
+    assert refused.value.problems == (
+        (
+            "lessons[6].plan.fixes",
+            "failover comes after this lesson: a plan fixes a lesson before it",
+        ),
+    )
+
+
+def test_a_plan_due_today_or_with_a_day_out_of_its_range_does_not_load(tmp_path):
+    plan = json.loads(LESSONS.read_text())["lessons"][6]["plan"]
+    days = {"min": 0, "max": 90, "default": 30}
+    path = drill_manifest(tmp_path, 6, plan=plan | {"due_in_days": days})
+    with pytest.raises(ManifestError) as refused:
+        load_lessons(path)
+    assert refused.value.problems == (
+        ("lessons[6].plan.due_in_days.min", "a plan is due one day from now or later"),
+    )
+    days = {"min": 1, "max": 90, "default": 120}
+    path = drill_manifest(tmp_path / "late", 6, plan=plan | {"due_in_days": days})
+    with pytest.raises(ManifestError) as refused:
+        load_lessons(path)
+    assert refused.value.fields == ("lessons[6].plan.due_in_days.default",)
+
+
+def test_a_run_lesson_with_a_plan_does_not_load(tmp_path):
+    plan = json.loads(LESSONS.read_text())["lessons"][6]["plan"]
+    path = drill_manifest(tmp_path, 2, plan=plan)
+    with pytest.raises(ManifestError) as refused:
+        load_lessons(path)
+    assert refused.value.problems == (
+        ("lessons[2].plan", "a run lesson runs Tumult: it has no plan of a fix"),
+    )
 
 
 def test_a_drill_that_would_restore_into_the_orders_database_does_not_load(tmp_path):

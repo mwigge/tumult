@@ -129,11 +129,12 @@ def test_reset_on_the_dr_page_makes_the_pair_a_primary_and_a_standby_again(labs)
 
 def test_lab_check_runs_each_dr_lesson_in_order_with_the_right_prediction(labs):
     lessons = json.loads((DR / "lessons.json").read_text())["lessons"]
-    # lab-check runs the lessons with a run. The drill by hand runs no
-    # experiment and waits for the reviewer in Krönika: the live proof of
-    # the DR lab (scripts/proof/dr-lab) does it, and verifies it.
+    # lab-check runs the lessons with a run. The drill by hand and Read it
+    # like an auditor run no experiment, and wait for the reviewer or for a
+    # plan in Krönika: the live proof of the DR lab (scripts/proof/dr-lab)
+    # does them.
     drills = [lesson["id"] for lesson in lessons if lesson.get("kind") == "read"]
-    assert drills == ["manual-drill"]
+    assert drills == ["manual-drill", "auditor"]
     lessons = [lesson for lesson in lessons if lesson.get("kind") != "read"]
     right = [
         (lesson["id"], lesson["predict"]["choices"].index(lesson["predict"]["answer"]))

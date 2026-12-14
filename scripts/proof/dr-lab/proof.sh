@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Live proof of the DR lab in the one demo stack (round 3.1.1, D3, D4, D5
-# and D6).
+# Live proof of the DR lab in the one demo stack (round 3.1.1, D3, D4, D5,
+# D6 and D7).
 #
 # It copies the committed tree of this checkout (git archive HEAD) to a new
 # folder, as a clean clone has it: no .env. In that copy:
@@ -16,8 +16,10 @@
 #      signing in to Krönika in a browser of its own to approve it and
 #      verify its audit trail, the record verified in the lab, the learner
 #      finding it among the evidence of DORA Art. 12(2) in Krönika, and the
-#      questions); and the page at 390 px. The pictures of the how-tos go to
-#      the evidence folder.
+#      questions); Read it like an auditor (the run that missed its target,
+#      the plan of its fix, the DR page, the DORA view and the plans read in
+#      Krönika as learner, and the questions); and the page at 390 px. The
+#      pictures of the how-tos go to the evidence folder.
 #   2. check.py lesson: dr-setup ran, the pair and the orders app are healthy
 #      and publish no port; the shell lists the DR lab at /dr/ with Tumult
 #      and the pair ready; the lesson runs through the shell with a
@@ -56,6 +58,15 @@
 #      check out, the lab shows it verified and on the DR page, the DR page
 #      lists it with reviewer, DORA Art. 12(2) of Lab orders counts it and
 #      Demo Firm does not, and the right answers finish the lesson.
+#   2g. check.py auditor: lesson 7 names the run of A missed target and
+#      its miss, the lab plans its fix in Krönika as learner (a planned
+#      restore of dr-orders for Lab orders, due in 30 days, that the DR
+#      page shows covering the orders app), and each answer holds in
+#      Krönika: the run of A missed target is the one breached test, the
+#      drill is manual with reviewer, Art. 11(6)(a) holds the runs under
+#      Lab orders, Art. 12(2) counts the miss as failed at 50 %, Art. 24(5)
+#      holds Lab orders at 0 with an open finding; the right answers finish
+#      the lesson.
 #   3. check.py reset: a failover by hand (a crash of the primary through
 #      its control program, pg_promote on the standby), then Reset the lab
 #      through the shell: the pair is a primary and a standby again and the
@@ -63,8 +74,8 @@
 #   4. check.py stop: the lesson is stopped part way; the orders app takes
 #      orders again within 60 s, and the lesson runs and passes once more.
 #   5. make lab-reset LAB=dr: the pair starts from empty volumes, comes up
-#      healthy, and Krönika keeps the runs and the verified record of the
-#      drill (check.py after-reset).
+#      healthy, and Krönika keeps the runs, the verified record of the
+#      drill and the plan of the fix (check.py after-reset).
 #   6. make demo-down, and nothing of the project is left.
 #
 #   bash scripts/proof/dr-lab/proof.sh [run-number]
@@ -211,7 +222,7 @@ browser() {
     echo "a learner in the browser: http://127.0.0.1:8088/ and the DR lab" | tee -a "$checklog"
     if LAB_ENV_FILE="$clone/.env" "$browser_python" -B "$here/browser.py" \
         "$work/browser-run$run" >"$work/browser-run$run.log" 2>&1; then
-        echo "ok   the DR lab runs its five lessons and the drill by hand in the browser" \
+        echo "ok   the DR lab runs its five lessons, the drill by hand and lesson 7 in the browser" \
             | tee -a "$checklog"
         return 0
     fi
@@ -239,6 +250,7 @@ check missed-target || status=1
 check switchover || status=1
 check failover || status=1
 check drill || status=1
+check auditor || status=1
 check reset || status=1
 check stop || status=1
 step lab-reset lab-reset LAB=dr || status=1
