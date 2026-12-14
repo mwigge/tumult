@@ -1,5 +1,5 @@
 /* The performance lab on top of the kit shell (kit/shell.css): the bars of
-   the windows of a load. */
+   the windows of a load, and two builds side by side. */
 
 .window-chart {
   display: flex;
@@ -26,4 +26,9 @@
   margin-top: 0.25rem;
   font-size: 0.7rem;
   color: var(--muted);
+}
+/* The baseline and the new build of a comparison, in two columns. */
+.compare-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-bottom: 0.5rem;
 }

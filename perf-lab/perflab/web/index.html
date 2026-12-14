@@ -70,7 +70,8 @@
             <p id="lesson-description"></p>
             <div class="scenario-meta">
               <span id="lesson-build"></span><span id="lesson-users"></span
-              ><span id="lesson-windows"></span>
+              ><span id="lesson-windows"></span
+              ><span id="lesson-compare" hidden></span>
             </div>
             <h4>What you’ll learn</h4>
             <p id="lesson-teaches"></p>
@@ -113,7 +114,11 @@
               </div>
               <span id="run-status" class="tag"></span>
             </div>
-            <ol class="phase-track" aria-label="Steps of the run">
+            <ol
+              id="phase-track"
+              class="phase-track"
+              aria-label="Steps of the run"
+            >
               <li data-phase="prepare">Set the build</li>
               <li data-phase="load">Under load</li>
               <li data-phase="judge">Read the journal</li>
@@ -144,6 +149,28 @@
                 class="check-list"
                 aria-labelledby="objectives-title"
               ></ul>
+            </div>
+            <div id="compare-panel" class="checks" hidden>
+              <h4 id="compare-title">Two builds, side by side</h4>
+              <p class="small muted">
+                tumult perf compares the p95 of each window in the runs that
+                Krönika holds of each build. The lab asks for one run of each
+                build, as the times of the shop are fixed waits. For a real
+                service, keep its default of 3 runs or more.
+              </p>
+              <div
+                id="compare-sides"
+                class="metrics-grid compare-grid"
+                aria-labelledby="compare-title"
+              ></div>
+              <p
+                id="compare-verdict"
+                class="question-result"
+                aria-live="polite"
+              ></p>
+              <p id="compare-command-line" class="small muted" hidden>
+                The command: <code id="compare-command"></code>
+              </p>
             </div>
             <div id="prediction-panel" class="checks" hidden>
               <h4>Your prediction</h4>

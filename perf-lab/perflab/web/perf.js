@@ -1,8 +1,9 @@
 // The performance lab: lessons that put the shop under load with oha. The
 // learner predicts, runs the lesson, then reads the numbers of the load,
 // the p95 of each window, the promises Tumult judged and the checks of the
-// lesson. Every address is relative to the page, so the lab works under
-// the path the labs shell gives it.
+// lesson. A lesson that compares two builds also shows them side by side,
+// with the verdict of tumult perf. Every address is relative to the page,
+// so the lab works under the path the labs shell gives it.
 
 import {
   $,
@@ -26,7 +27,18 @@ const state = {
   starting: false,
   polling: false,
 };
-const phases = ["prepare", "load", "judge"];
+// The steps of a run of a lesson that names none.
+const defaultPhases = [
+  { id: "prepare", title: "Set the build" },
+  { id: "load", title: "Under load" },
+  { id: "judge", title: "Read the journal" },
+];
+const verdictTags = {
+  regressed: "Regressed",
+  improved: "Improved",
+  unchanged: "Unchanged",
+  inconclusive: "Inconclusive",
+};
 const operators = { lte: "at most", gte: "at least", eq: "equal to" };
 const checkWords = {
   equals: "is",
@@ -141,6 +153,10 @@ function selectLesson(lesson) {
   $("lesson-build").textContent = `Build ${scenario.build}`;
   $("lesson-users").textContent = `${scenario.users} users`;
   $("lesson-windows").textContent = `Windows of ${scenario.window_s} s`;
+  $("lesson-compare").hidden = !scenario.compare;
+  $("lesson-compare").textContent = scenario.compare
+    ? `Compared with build ${scenario.compare.baseline}`
+    : "";
   $("lesson-promises").replaceChildren(
     ...scenario.objectives.map((objective) => {
       const item = node("li");
@@ -254,10 +270,14 @@ function renderPredictionResult(run) {
   if (!prediction) return;
   const line = $("prediction-result");
   line.className = `question-result ${judged ? (prediction.right ? "pass" : "fail") : ""}`;
-  // A run that ended with no numbers keeps the answer for the next run.
+  // A run that ended with no numbers keeps the answer for the next run; a
+  // lesson that compares builds keeps it until tumult perf gave a verdict.
+  const missing = state.scenarios.get(run.scenario_id)?.compare
+    ? "no verdict"
+    : "no numbers";
   const waiting = isActive(run)
     ? "The answer comes when the run ends."
-    : "This run gave no numbers, so the answer waits for your next run.";
+    : `This run gave ${missing}, so the answer waits for your next run.`;
   line.replaceChildren(
     node(
       "span",
@@ -268,6 +288,67 @@ function renderPredictionResult(run) {
     judged
       ? `${prediction.right ? "" : `The answer: ${prediction.answer}. `}${prediction.explain}`
       : waiting,
+  );
+}
+
+// One build of a comparison: its p95 and the runs and windows it rests on.
+function sideCard(label, build, side) {
+  const card = node("div", undefined, "metric");
+  const runs = side?.runs;
+  card.append(
+    node("span", `${label}: build ${side?.version || build}`, "metric-label"),
+    node("strong", ms(side?.p95_ms), "metric-value"),
+    node(
+      "span",
+      side
+        ? `p95 over ${number(side.samples)} windows in ${number(runs)} ${runs === 1 ? "run" : "runs"}`
+        : "Waiting for tumult perf",
+      "metric-detail",
+    ),
+  );
+  return card;
+}
+
+// The two builds of a lesson that compares them, side by side, and the
+// verdict of tumult perf in words.
+function renderComparison(run) {
+  const builds = state.scenarios.get(run.scenario_id)?.compare;
+  $("compare-panel").hidden = !builds;
+  if (!builds) return;
+  const comparison = run.comparison || {};
+  $("compare-sides").replaceChildren(
+    sideCard("Baseline", builds.baseline, comparison.baseline),
+    sideCard("New build", builds.candidate, comparison.candidate),
+  );
+  const verdict = comparison.verdict;
+  const good = verdict === "improved" || verdict === "unchanged";
+  const line = $("compare-verdict");
+  line.className = `question-result ${verdict ? (good ? "pass" : "fail") : ""}`;
+  const waiting = isActive(run)
+    ? "tumult perf compares the two builds once the journal passes its checks."
+    : "tumult perf gave no verdict for this run. What happened says why.";
+  // The tag names the verdict, so the words go on after their first one.
+  const words = (comparison.words || "").replace(/^[A-Z][a-z]+\. /, "");
+  line.replaceChildren(
+    node("span", verdictTags[verdict] || "No verdict", "tag"),
+    ` ${words || waiting}`,
+  );
+  $("compare-command-line").hidden = !comparison.command;
+  $("compare-command").textContent = comparison.command || "";
+}
+
+// The steps of the run, from the lesson: done, current or to come.
+function renderPhases(run, active) {
+  const steps = state.scenarios.get(run.scenario_id)?.phases || defaultPhases;
+  const current = steps.findIndex((step) => step.id === run.phase);
+  $("phase-track").replaceChildren(
+    ...steps.map((step, index) => {
+      const item = node("li", step.title);
+      item.dataset.phase = step.id;
+      item.classList.toggle("done", !active || index < current);
+      item.classList.toggle("current", active && index === current);
+      return item;
+    }),
   );
 }
 
@@ -353,14 +434,11 @@ function renderRun(run) {
   $("run-description").textContent = active
     ? `${run.users} users on build ${run.build} for ${run.seconds} s. The numbers come when the run ends.`
     : `Run ${readable(run.status)}${run.finished_at ? ` · ${formatTime(run.finished_at, true)}` : ""}. Tumult status: ${run.native_status || "none"}.`;
-  const current = phases.indexOf(run.phase);
-  document.querySelectorAll("[data-phase]").forEach((element, index) => {
-    element.classList.toggle("done", !active || index < current);
-    element.classList.toggle("current", active && index === current);
-  });
+  renderPhases(run, active);
   renderMetrics(run.load);
   renderWindows(run);
   renderObjectives(run);
+  renderComparison(run);
   renderPredictionResult(run);
   $("verdict-panel").hidden = active || !run.explanation;
   $("verdict-title").textContent =
