@@ -4,7 +4,7 @@
 # project.
 #
 # Usage:
-#   make demo          (or: sh scripts/demo-up.sh)   build, start, print the addresses
+#   make demo          (or: sh scripts/demo-up.sh)   pull or build, start, print the addresses
 #   make demo-stop     stop the stack and keep its data
 #   make demo-reset    delete all the data and start again (sh scripts/demo-up.sh --reset):
 #                      the way back in when the password of admin is lost
@@ -17,6 +17,12 @@
 # make demo-check runs `sh scripts/demo-up.sh --check`: delete all the data,
 # as --reset does, start the stack and make the token of tumult-mcp. No
 # warm-up, no dashboards and no hints: the check runs the sweep itself.
+#
+# The images of tumult, tumultd and tumult-mcp: a clean clone at the tag of
+# its version (v3.1.1 for the version 3.1.1 of Cargo.toml) pulls the ones of
+# that release from ghcr.io/mwigge, and builds only the images that no
+# release has. Any other tree builds every image from source, and so does
+# TUMULT_BUILD=1. The script says which way it goes, and why.
 #
 # The stack is docker/docker-compose.demo.yml,
 # docker/docker-compose.kronika.yml and docker/docker-compose.labs.yml, the
@@ -46,6 +52,9 @@ SIGNOZ_MIB=4096
 FORECAST_MIB=2048
 # How long the start waits for tumultd to answer: tries, 2 seconds apart.
 DAEMON_TRIES=60
+# Where each release publishes the images of tumult, tumultd and
+# tumult-mcp: for linux/amd64, and for linux/arm64 too from 3.1.1 on.
+REGISTRY=ghcr.io/mwigge
 
 MODE="${1:-all}"
 case "$MODE" in
@@ -212,6 +221,87 @@ mcp_token() {
     $COMPOSE up -d --no-deps tumult-mcp
 }
 
+# The version of the workspace in Cargo.toml, or nothing.
+tree_version() {
+    [ -f Cargo.toml ] || return 0
+    sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\([0-9A-Za-z.+-]*\)"$/\1/p' Cargo.toml | head -1
+}
+
+# Why this tree builds the images of tumult, tumultd and tumult-mcp
+# itself, or nothing when it may pull those of its release. A release
+# builds its images from the commit of its tag, so only a clean tree at the
+# tag of its version runs them: a tree ahead of the tag, or with local
+# changes, holds other code than the images.
+build_reason() {
+    if [ "${TUMULT_BUILD:-0}" = 1 ]; then
+        echo "TUMULT_BUILD=1 asks for it"
+        return 0
+    fi
+    version="$(tree_version)"
+    if [ -z "$version" ]; then
+        echo "Cargo.toml names no version"
+        return 0
+    fi
+    # No git, no clone or no such tag: each answer is "not the release".
+    head="$(git rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null)" || head=""
+    tag="$(git rev-parse -q --verify "refs/tags/v$version^{commit}" 2>/dev/null)" || tag=""
+    if [ -z "$tag" ] || [ "$head" != "$tag" ]; then
+        echo "this tree is not the release $version (HEAD is not the tag v$version)"
+        return 0
+    fi
+    if ! changes="$(git status --porcelain)" || [ -n "$changes" ]; then
+        echo "this tree has local changes (see git status)"
+    fi
+}
+
+# Pull the images of release $1, for the architecture of this machine,
+# and give them the names the compose files build them under. A release
+# before 3.1.1 has no image for arm64, so the pull fails on Apple silicon.
+pull_release() {
+    for image in tumult tumultd tumult-mcp; do
+        docker pull "$REGISTRY/$image:$1" || return 1
+    done
+    # Compose takes KRONIKA_IMAGE of the shell first, then the one of .env.
+    daemon="${KRONIKA_IMAGE:-$(value KRONIKA_IMAGE)}"
+    docker tag "$REGISTRY/tumult:$1" tumult || return 1
+    docker tag "$REGISTRY/tumultd:$1" "${daemon:-tumult-kronika:latest}" || return 1
+    docker tag "$REGISTRY/tumult-mcp:$1" tumult-mcp:demo || return 1
+}
+
+# The services of the list $1 that build here when the images of a
+# release are pulled: all but tumultd and tumult-mcp.
+local_builds() {
+    for service in $1; do
+        case "$service" in
+            tumultd|tumult-mcp) ;;
+            *) printf '%s ' "$service" ;;
+        esac
+    done
+}
+
+# Pull the images of the release of this tree, or build them from it, and
+# build the images that no release has: the demo app, its traffic, the SSH
+# target, the labs and their targets, and forecastd with its profile.
+build_images() {
+    reason="$(build_reason)"
+    version="$(tree_version)"
+    if [ -z "$reason" ]; then
+        echo "Pulling the images of release $version: tumult, tumultd and tumult-mcp. This tree is that release; TUMULT_BUILD=1 builds them from this tree instead."
+        if pull_release "$version"; then
+            echo "Building the images that no release has: the demo app, its traffic, the labs and their targets."
+            services="$($COMPOSE config --services)"
+            builds="$(local_builds "$services")"
+            [ -z "$builds" ] || $COMPOSE build $builds
+            return 0
+        fi
+        reason="the images of release $version could not be pulled for this machine"
+    fi
+    echo "Building every image of the demo stack from this tree: $reason. The first build takes a long time."
+    # tumult-mcp builds FROM the full tumult image, so that one comes first.
+    docker build -f docker/Dockerfile.tumult -t tumult .
+    $COMPOSE build
+}
+
 if [ ! -f "$ENV_FILE" ]; then
     cp .env.example "$ENV_FILE"
 fi
@@ -250,10 +340,7 @@ if [ "$MODE" = "--reset" ] || [ "$MODE" = "--check" ]; then
     $COMPOSE --profile forecast down -v --remove-orphans
 fi
 
-echo "Building the images of the demo stack. The first build takes a long time."
-# tumult-mcp builds FROM the full tumult image, so that one comes first.
-docker build -f docker/Dockerfile.tumult -t tumult .
-$COMPOSE build
+build_images
 echo "Starting the demo stack..."
 if [ "$SIGNOZ" = 0 ]; then
     $COMPOSE up -d --scale signoz=0

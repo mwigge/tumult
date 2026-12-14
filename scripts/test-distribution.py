@@ -107,6 +107,9 @@ if ARGS[:1] == ["compose"]:
         for key in ("SIGNOZ", "COMPOSE_PROFILES", "TUMULT_MCP_DAEMON_TOKEN")
     )
     log("STUB_ENV_LOG", f"{TEXT} | {seen}")
+    if ARGS[-2:] == ["config", "--services"]:
+        print("\n".join(ENV.get("STUB_SERVICES", "tumultd seed tumult-mcp").split()))
+        sys.exit(0)
 if ARGS[:1] == ["info"]:
     if "--format" in ARGS:
         print(ENV.get("STUB_MEM", str(64 << 30)))
@@ -654,6 +657,12 @@ class DistributionTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         # The whole stack, not only the services of Krönika.
         self.assertIn(f"{ONE_STACK} up -d\n", calls)
+        # The launcher says which way it goes: this clone has no version.
+        self.assertIn(
+            "Building every image of the demo stack from this tree: Cargo.toml "
+            "names no version.",
+            result.stdout,
+        )
         hints = result.stdout.split("Tumult is ready!", 1)[1]
         for address in (
             "http://localhost:8088/",
@@ -741,11 +750,69 @@ CALLER_SETTINGS = (
     "TUMULT_MCP_DAEMON_TOKEN",
     "KRONIKA_HOST_HTTP_PORT",
     "KRONIKA_HOST_GRPC_PORT",
+    "KRONIKA_IMAGE",
+    "TUMULT_BUILD",
     "MAKEFLAGS",
+)
+# git reads no config of the machine, and no repository of a git hook.
+GIT_ENV = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
+
+def caller_env():
+    """The environment of the caller without its settings of the launcher
+    and of git."""
+    return {
+        key: value
+        for key, value in os.environ.items()
+        if key not in CALLER_SETTINGS and not key.startswith("GIT_")
+    }
+
+
+def git(repo, *args):
+    """Run git in the repository `repo`, as a user of its own."""
+    subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=Test", "-c", "user.email=t@t.test"]
+        + list(args),
+        env={**caller_env(), **GIT_ENV},
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+
+
+# The version of a stand-in release, its images and the names the compose
+# files give them.
+RELEASE = "9.9.9"
+RELEASE_PULLS = "".join(
+    f"docker pull ghcr.io/mwigge/{name}:{RELEASE}\n"
+    for name in ("tumult", "tumultd", "tumult-mcp")
+)
+RELEASE_TAGS = (
+    f"docker tag ghcr.io/mwigge/tumult:{RELEASE} tumult\n"
+    f"docker tag ghcr.io/mwigge/tumultd:{RELEASE} tumult-kronika:latest\n"
+    f"docker tag ghcr.io/mwigge/tumult-mcp:{RELEASE} tumult-mcp:demo\n"
 )
 
 
-def run_demo_up(env_text=None, args=(), env=None, env_mode=None, stale_tmp=False):
+def release_clone(repo, tag=f"v{RELEASE}"):
+    """Make the checkout `repo` a clone at the tag `tag`, with the version
+    RELEASE in its Cargo.toml and .env ignored, as the clone of a release."""
+    (repo / "Cargo.toml").write_text(
+        '[workspace]\nmembers = []\n\n[workspace.package]\nversion = "'
+        + RELEASE
+        + '"\nedition = "2021"\n'
+    )
+    (repo / ".gitignore").write_text(".env*\n!.env.example\n")
+    git(repo, "init", "-q")
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "release")
+    git(repo, "tag", tag)
+
+
+def run_demo_up(
+    env_text=None, args=(), env=None, env_mode=None, stale_tmp=False, tree=None
+):
     """Run scripts/demo-up.sh in a copy of the repository with the stand-in
     docker. `env` adds to the environment of the run: a setting such as
     SIGNOZ, or what the stand-in answers (see STUB_DOCKER). Returns the
@@ -756,12 +823,15 @@ def run_demo_up(env_text=None, args=(), env=None, env_mode=None, stale_tmp=False
     halfway does. The result also carries the mode of .env at the end
     (`env_mode`), the mode of each file that mv moved (`moved`), the
     environment of each compose call (`compose_env`), each request to
-    tumultd with its token (`asked`) and the folder of the copy (`repo`)."""
+    tumultd with its token (`asked`) and the folder of the copy (`repo`).
+    `tree` makes more of the copy before the run, such as release_clone."""
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         repo = root / "repo"
         stub = root / "bin"
         stub_checkout(repo, stub)
+        if tree is not None:
+            tree(repo)
         if env_text is not None:
             (repo / ".env").write_text(env_text)
         if env_mode is not None:
@@ -780,14 +850,14 @@ def run_demo_up(env_text=None, args=(), env=None, env_mode=None, stale_tmp=False
         }
         for path in logs.values():
             path.write_text("")
-        base = {k: v for k, v in os.environ.items() if k not in CALLER_SETTINGS}
         # The usual umask: a file that the script makes without care is
         # readable by everyone.
         result = subprocess.run(
             ["sh", str(repo / "scripts/demo-up.sh"), *args],
             cwd=root,
             env={
-                **base,
+                **caller_env(),
+                **GIT_ENV,
                 "PATH": f"{stub}:{os.environ['PATH']}",
                 "STUB_LOG": str(logs["calls"]),
                 "STUB_MOVES": str(logs["moves"]),
@@ -1329,6 +1399,158 @@ class DemoLauncherTests(unittest.TestCase):
         self.assertEqual(result.moved, ["-rw-r--r--"])
         self.assertRegex(env_value(env, "KRONIKA_INGEST_TOKEN"), r"^kro_.{20,}$")
         self.assertEqual(oct(result.env_mode), "0o600")
+
+
+# What the launcher builds from the tree when it pulls the images of a
+# release: each service the stand-in names, but tumultd and tumult-mcp.
+SERVICES = "tumultd seed tumult-mcp demo-app labs"
+LOCAL_BUILD = f"{ONE_STACK} build seed demo-app labs\n"
+FULL_BUILD = f"{ONE_STACK} build\n"
+BUILDS_ALL = "Building every image of the demo stack from this tree"
+
+
+def ahead_of_the_tag(repo):
+    release_clone(repo)
+    (repo / "scripts/demo-check.sh").write_text("#!/bin/sh\necho changed\n")
+    git(repo, "commit", "-q", "-am", "after the release")
+
+
+class DemoImagesTests(unittest.TestCase):
+    """make demo pulls the images of tumult, tumultd and tumult-mcp when the
+    tree is the release of its version, and builds them from the tree when
+    it is not: it never runs an image of other code than the tree holds."""
+
+    def start(self, tree=release_clone, env_text=SET_ENV, env=None):
+        result, _, calls = run_demo_up(
+            env_text, tree=tree, env={"STUB_SERVICES": SERVICES, **(env or {})}
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result, calls
+
+    def assert_builds_all(self, result, calls, reason, tried_to_pull=False):
+        self.assertEqual("docker pull" in calls, tried_to_pull)
+        self.assertNotIn("docker tag", calls)
+        self.assertLess(self.at(calls, BUILD_BASE), self.at(calls, FULL_BUILD))
+        self.assertLess(self.at(calls, FULL_BUILD), self.at(calls, UP))
+        self.assertIn(f"{BUILDS_ALL}: {reason}.", result.stdout)
+
+    def at(self, calls, line):
+        self.assertIn(line, calls)
+        return calls.index(line)
+
+    def test_a_clone_at_the_tag_of_its_version_pulls_the_images_of_the_release(
+        self,
+    ):
+        result, calls = self.start()
+        pulls = self.at(calls, RELEASE_PULLS)
+        tags = self.at(calls, RELEASE_TAGS)
+        self.assertLess(pulls, tags)
+        # The labs image takes tumult from the image named tumult.
+        self.assertLess(tags, self.at(calls, LOCAL_BUILD))
+        self.assertLess(self.at(calls, LOCAL_BUILD), self.at(calls, UP))
+        self.assertNotIn(BUILD_BASE, calls)
+        self.assertNotIn(FULL_BUILD, calls)
+        self.assertIn(
+            f"Pulling the images of release {RELEASE}: tumult, tumultd and "
+            "tumult-mcp.",
+            result.stdout,
+        )
+        self.assertIn("TUMULT_BUILD=1 builds them from this tree", result.stdout)
+        self.assertNotIn(BUILDS_ALL, result.stdout)
+
+    def test_the_daemon_image_gets_the_name_kronika_image_gives_it(self):
+        own = f"docker tag ghcr.io/mwigge/tumultd:{RELEASE} "
+        _, calls = self.start(env_text=SET_ENV + "KRONIKA_IMAGE=env-kronika:1\n")
+        self.assertIn(f"{own}env-kronika:1\n", calls)
+        # Compose takes the value of the shell before the one of .env.
+        _, calls = self.start(
+            env_text=SET_ENV + "KRONIKA_IMAGE=env-kronika:1\n",
+            env={"KRONIKA_IMAGE": "shell-kronika:2"},
+        )
+        self.assertIn(f"{own}shell-kronika:2\n", calls)
+
+    def test_tumult_build_1_builds_every_image_of_a_release_clone_from_its_tree(
+        self,
+    ):
+        result, calls = self.start(env={"TUMULT_BUILD": "1"})
+        self.assert_builds_all(result, calls, "TUMULT_BUILD=1 asks for it")
+
+    def test_a_tree_ahead_of_the_tag_of_its_version_builds_every_image(self):
+        result, calls = self.start(tree=ahead_of_the_tag)
+        self.assert_builds_all(
+            result,
+            calls,
+            f"this tree is not the release {RELEASE} (HEAD is not the tag v{RELEASE})",
+        )
+
+    def test_a_version_with_no_tag_in_the_clone_builds_every_image(self):
+        result, calls = self.start(tree=lambda repo: release_clone(repo, "v9.9.8"))
+        self.assert_builds_all(
+            result,
+            calls,
+            f"this tree is not the release {RELEASE} (HEAD is not the tag v{RELEASE})",
+        )
+
+    def test_a_release_clone_with_local_changes_builds_every_image(self):
+        def changed(repo):
+            release_clone(repo)
+            (repo / "scripts/demo-check.sh").write_text("#!/bin/sh\necho changed\n")
+
+        def added(repo):
+            release_clone(repo)
+            (repo / "new-plugin.sh").write_text("#!/bin/sh\n")
+
+        for tree in (changed, added):
+            with self.subTest(tree=tree.__name__):
+                result, calls = self.start(tree=tree)
+                self.assert_builds_all(
+                    result, calls, "this tree has local changes (see git status)"
+                )
+
+    def test_a_pull_that_fails_builds_every_image_from_the_tree(self):
+        # A release before 3.1.1 has no image for arm64.
+        result, calls = self.start(
+            env={"MOCK_DOCKER_FAILS": f"pull ghcr.io/mwigge/tumultd:{RELEASE}"}
+        )
+        self.assert_builds_all(
+            result,
+            calls,
+            f"the images of release {RELEASE} could not be pulled for this machine",
+            tried_to_pull=True,
+        )
+
+    def test_a_folder_that_is_no_git_clone_builds_every_image(self):
+        def unversioned(repo):
+            (repo / "Cargo.toml").write_text(
+                f'[workspace.package]\nversion = "{RELEASE}"\n'
+            )
+
+        result, calls = self.start(tree=unversioned)
+        self.assert_builds_all(
+            result,
+            calls,
+            f"this tree is not the release {RELEASE} (HEAD is not the tag v{RELEASE})",
+        )
+
+    def test_a_git_that_answers_nothing_never_makes_a_tree_the_release(self):
+        # The stand-in git of the installer tests answers every call with
+        # nothing: an empty HEAD is no tag.
+        def silent_git(repo):
+            release_clone(repo)
+            stub = repo.parent / "bin/git"
+            stub.write_text("#!/bin/sh\nexit 0\n")
+            stub.chmod(0o755)
+
+        result, calls = self.start(tree=silent_git)
+        self.assert_builds_all(
+            result,
+            calls,
+            f"this tree is not the release {RELEASE} (HEAD is not the tag v{RELEASE})",
+        )
+
+    def test_a_tree_with_no_version_builds_every_image(self):
+        result, calls = self.start(tree=None)
+        self.assert_builds_all(result, calls, "Cargo.toml names no version")
 
 
 def service(compose, name):
@@ -2096,6 +2318,23 @@ class ReadmeServicesTests(unittest.TestCase):
             with self.subTest(words=words):
                 self.assertIn(words, self.section)
 
+    def test_the_readme_says_when_the_images_are_pulled_and_what_helps_a_slow_network(
+        self,
+    ):
+        text = " ".join(self.section.split())
+        for words in (
+            "### Pulled or built",
+            "`TUMULT_BUILD=1 make demo`",
+            "`linux/amd64` and `linux/arm64`",
+            "Apple silicon",
+            "### A slow or blocked network",
+            "over HTTPS",
+            "stalls for 30 seconds",
+            "Settings > Resources > Proxies",
+        ):
+            with self.subTest(words=words):
+                self.assertIn(words, text)
+
 
 def workflow_step(workflow, name):
     """The `run: |` block of the step `name` of a workflow, as bash runs it."""
@@ -2281,6 +2520,252 @@ class ChaosLabBundleTests(unittest.TestCase):
         )
         release = (ROOT / ".github/workflows/release.yml").read_text()
         self.assertIn("            release/*.zip\n", release)
+
+
+def dockerfile_stages(path):
+    """The build stages of a Dockerfile: for each FROM, its base with the
+    ARG values filled in, and its instructions, one line each, comments
+    left out."""
+    text = re.sub(r"\\\n\s*", " ", path.read_text())
+    args = {}
+    stages = []
+    for line in text.splitlines():
+        line = " ".join(line.split())
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("FROM "):
+            base = re.sub(r"\$\{(\w+)\}", lambda m: args[m[1]], line.split()[1])
+            stages.append((base, []))
+        elif stages:
+            stages[-1][1].append(line)
+        elif line.startswith("ARG ") and "=" in line:
+            name, value = line.removeprefix("ARG ").split("=", 1)
+            args[name] = value
+    return stages
+
+
+def apt_stages():
+    """Each stage of a Dockerfile of the repository that runs apt-get: where
+    it is, its base and its instructions."""
+    listed = subprocess.run(
+        ["git", "-C", str(ROOT), "ls-files", "--", "*Dockerfile*"],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    found = []
+    for name in listed.stdout.split():
+        for index, (base, lines) in enumerate(dockerfile_stages(ROOT / name)):
+            if any("apt-get" in line for line in lines):
+                found.append((f"{name}, stage {index + 1}", base, lines))
+    return found
+
+
+# What apt of an image build reads first: Debian over HTTPS, and a download
+# that fails, or stalls for 30 seconds, is tried again.
+APT_HTTPS = "sed -i 's|http://|https://|g' /etc/apt/sources.list.d/debian.sources"
+APT_SETTINGS = (
+    'Acquire::Retries "5";',
+    'Acquire::http::Timeout "30";',
+    'Acquire::https::Timeout "30";',
+)
+# The official Rust and Python images have the CA certificates that HTTPS
+# needs. debian:bookworm-slim has none.
+CA_BASES = ("rust:", "python:", "python@")
+CA_BUNDLE = "/etc/ssl/certs/ca-certificates.crt"
+
+
+class AptTests(unittest.TestCase):
+    """An image build reads Debian over HTTPS, so a network that slows or
+    blocks plain HTTP on port 80 does not stop it."""
+
+    def test_every_apt_of_an_image_build_reads_debian_over_https_and_tries_again(
+        self,
+    ):
+        stages = apt_stages()
+        self.assertGreaterEqual(len(stages), 6)
+        for where, _, lines in stages:
+            with self.subTest(stage=where):
+                runs = " ".join(line for line in lines if line.startswith("RUN "))
+                self.assertIn("apt-get update", runs)
+                before = runs.split("apt-get update", 1)[0]
+                self.assertIn(APT_HTTPS, before)
+                for setting in APT_SETTINGS:
+                    self.assertIn(setting, before)
+
+    def test_a_base_without_ca_certificates_gets_them_before_apt_runs(self):
+        for where, base, lines in apt_stages():
+            if base.startswith(CA_BASES):
+                continue
+            with self.subTest(stage=where, base=base):
+                first = next(i for i, line in enumerate(lines) if "apt-get" in line)
+                copies = [
+                    re.match(r"COPY --from=(\S+) ", line)[1]
+                    for line in lines[:first]
+                    if line.startswith("COPY --from=")
+                    and line.endswith(f" {CA_BUNDLE} {CA_BUNDLE}")
+                ]
+                self.assertEqual(len(copies), 1, f"{base} has no CA bundle")
+                self.assertTrue(copies[0].startswith(CA_BASES), copies)
+
+
+def workflow_job(workflow, job):
+    """The text of the job `job` of a workflow."""
+    text = (ROOT / ".github/workflows" / workflow).read_text()
+    match = re.search(rf"^  {re.escape(job)}:\n(.*?)(?=^  \S|\Z)", text, re.M | re.S)
+    assert match, f"no job {job} in {workflow}"
+    return match[1]
+
+
+# A stand-in for docker in the release job. `docker buildx imagetools
+# inspect --raw IMAGE` prints the index of IMAGE: an image for amd64 and
+# one for arm64, each with its attestation, or for an image of
+# STUB_AMD64_ONLY the index of 3.1.0, amd64 and its attestation only.
+STUB_IMAGETOOLS = r"""
+import json
+import os
+import sys
+
+image = sys.argv[-1]
+with open(os.environ["STUB_LOG"], "a") as log:
+    log.write(" ".join(sys.argv[1:]) + "\n")
+
+
+def entry(arch, os_name="linux"):
+    return {"digest": "sha256:" + arch.ljust(64, "0"),
+            "platform": {"architecture": arch, "os": os_name}}
+
+
+attestation = entry("unknown", "unknown")
+attestation["annotations"] = {"vnd.docker.reference.type": "attestation-manifest"}
+manifests = [entry("amd64"), attestation]
+if image.split(":")[0] not in os.environ.get("STUB_AMD64_ONLY", "").split():
+    manifests += [entry("arm64"), attestation]
+print(json.dumps({"schemaVersion": 2, "manifests": manifests}))
+"""
+
+# The images of a release, as the release job checks them for a tag v9.9.9.
+RELEASE_IMAGES = [
+    f"ghcr.io/mwigge/{name}:9.9.9" for name in ("tumult", "tumultd", "tumult-mcp")
+]
+
+
+class ReleaseImageTests(unittest.TestCase):
+    """The release publishes tumult, tumultd and tumult-mcp for linux/amd64
+    and linux/arm64, and checks each platform by its name."""
+
+    VERIFY = "Verify the platforms of the images"
+
+    def run_verify(self, amd64_only=""):
+        with tempfile.TemporaryDirectory() as folder:
+            stub = Path(folder)
+            docker = stub / "docker"
+            docker.write_text(f"#!{sys.executable}\n{STUB_IMAGETOOLS}")
+            docker.chmod(0o755)
+            env = dict(
+                os.environ,
+                PATH=f"{stub}:{os.environ['PATH']}",
+                STUB_LOG=str(stub / "docker.log"),
+                STUB_AMD64_ONLY=amd64_only,
+                OWNER="mwigge",
+                VERSION="9.9.9",
+            )
+            done = run_bash(workflow_step("release.yml", self.VERIFY), ROOT, env)
+            log = stub / "docker.log"
+            calls = log.read_text().splitlines() if log.exists() else []
+        return done, calls
+
+    def test_each_platform_builds_on_a_runner_of_its_own_architecture(self):
+        # Rust under QEMU takes hours; GitHub gives public repositories
+        # runners of both architectures.
+        for job in ("docker", "docker-daemon"):
+            with self.subTest(job=job):
+                block = workflow_job("release.yml", job)
+                self.assertIn("    runs-on: ${{ matrix.runner }}\n", block)
+                self.assertIn(
+                    "          - arch: amd64\n            runner: ubuntu-24.04\n",
+                    block,
+                )
+                self.assertIn(
+                    "          - arch: arm64\n            runner: ubuntu-24.04-arm\n",
+                    block,
+                )
+                self.assertIn("platforms: linux/${{ matrix.arch }}\n", block)
+                self.assertIn("push-by-digest=true", block)
+        release = (ROOT / ".github/workflows/release.yml").read_text()
+        self.assertNotIn("setup-qemu-action", release)
+
+    def test_one_index_of_both_platforms_gets_the_version_and_latest(self):
+        block = workflow_job("release.yml", "docker-merge")
+        self.assertIn("    needs: [docker, docker-daemon]\n", block)
+        self.assertIn("        image: [tumult, tumultd]\n", block)
+        self.assertIn("pattern: image-digest-${{ matrix.image }}-*\n", block)
+        self.assertIn(
+            'docker buildx imagetools create -t "$IMAGE:$VERSION" -t "$IMAGE:latest"',
+            block,
+        )
+
+    def test_the_index_names_the_image_of_each_digest_the_builds_kept(self):
+        with tempfile.TemporaryDirectory() as folder:
+            digests = Path(folder) / "digests"
+            digests.mkdir()
+            for digest in ("a" * 64, "b" * 64):
+                (digests / digest).write_text("")
+            stub = Path(folder) / "bin"
+            stub.mkdir()
+            docker = stub / "docker"
+            docker.write_text('#!/bin/sh\necho "$*" >> "$STUB_LOG"\n')
+            docker.chmod(0o755)
+            log = Path(folder) / "docker.log"
+            env = dict(
+                os.environ,
+                PATH=f"{stub}:{os.environ['PATH']}",
+                STUB_LOG=str(log),
+                IMAGE="ghcr.io/mwigge/tumultd",
+                VERSION="9.9.9",
+            )
+            step = workflow_step("release.yml", "Publish one index of both platforms")
+            done = run_bash(step, digests, env)
+            calls = log.read_text().splitlines()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        image = "ghcr.io/mwigge/tumultd"
+        self.assertEqual(
+            calls,
+            [
+                f"buildx imagetools create -t {image}:9.9.9 -t {image}:latest "
+                f"{image}@sha256:{'a' * 64} {image}@sha256:{'b' * 64}"
+            ],
+        )
+
+    def test_the_mcp_image_on_the_index_of_tumult_has_both_platforms(self):
+        block = workflow_job("release.yml", "docker-mcp")
+        self.assertIn("    needs: docker-merge\n", block)
+        self.assertIn("          platforms: linux/amd64,linux/arm64\n", block)
+
+    def test_the_release_is_made_only_after_the_platforms_are_checked(self):
+        block = workflow_job("release.yml", "release")
+        self.assertIn("    needs: [build, docker-merge, docker-mcp]\n", block)
+        names = step_names("release.yml", "release")
+        self.assertLess(names.index(self.VERIFY), names.index("Create GitHub Release"))
+
+    def test_the_check_passes_when_each_image_has_both_platforms(self):
+        done, calls = self.run_verify()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(
+            calls,
+            [f"buildx imagetools inspect --raw {image}" for image in RELEASE_IMAGES],
+        )
+
+    def test_the_check_fails_on_an_image_of_amd64_and_its_attestation_only(self):
+        # Two entries, one platform: a count of the entries passed 3.1.0.
+        done, _ = self.run_verify(amd64_only="ghcr.io/mwigge/tumultd")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn(
+            "ghcr.io/mwigge/tumultd:9.9.9 has no image for linux/arm64. "
+            "It has: linux/amd64.",
+            done.stderr,
+        )
 
 
 if __name__ == "__main__":

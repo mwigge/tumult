@@ -15,8 +15,10 @@
 #   3. Starts the Docker infrastructure (requires Docker)
 #   4. Extracts the SSH test key
 #   5. Runs a sample experiment to verify everything works
-#   6. Builds and starts the demo stack: the demo, the web UI Krönika and
-#      SigNoz (TUMULT_SKIP_DEMO=1 skips it; so does TUMULT_SKIP_UI=1)
+#   6. Starts the demo stack: the demo, the web UI Krönika and SigNoz
+#      (TUMULT_SKIP_DEMO=1 skips it; so does TUMULT_SKIP_UI=1). A clone at
+#      the tag of a release pulls the images of that release; any other
+#      clone builds them, and so does TUMULT_BUILD=1
 #
 # After install, run:
 #   tumult init              — scaffold a new experiment.toon from a template
@@ -175,9 +177,10 @@ rm -rf "$VERIFY_DIR"
 
 # ── Demo stack ─────────────────────────────────────────────────
 #
-# The demo, Krönika (the web UI) with demo data and SigNoz: one stack,
-# built from this clone, as `make demo` starts it. A failure here does not
-# undo the install of the CLI. TUMULT_SKIP_UI is the old name.
+# The demo, Krönika (the web UI) with demo data and SigNoz: one stack, as
+# `make demo` starts it. scripts/demo-up.sh says whether it pulls the
+# images of a release or builds them from this clone. A failure here does
+# not undo the install of the CLI. TUMULT_SKIP_UI is the old name.
 
 DEMO_UP=0
 SKIP_FLAG=""
@@ -186,7 +189,7 @@ SKIP_FLAG=""
 if [ -n "$SKIP_FLAG" ]; then
     info "Skipping the demo stack ($SKIP_FLAG=1)"
 else
-    info "Building and starting the demo stack: the demo, the web UI and SigNoz (a long build the first time)..."
+    info "Starting the demo stack: the demo, the web UI and SigNoz (a long build the first time, unless it pulls the images of a release)..."
     if sh "$TUMULT_DIR/scripts/demo-up.sh" --start-only; then
         DEMO_UP=1
         ok "Demo stack started"

@@ -1,4 +1,4 @@
-# The labs image of the demo stack: Tumult built from this workspace, its
+# The labs image of the demo stack: Tumult of the image tumult, its
 # plugins, oha and the PostgreSQL 16 client by checked pins, and the labs
 # shell (labs/engine/labs_app.py) with the lab kit, the Tour
 # (labs/engine/tour), the chaos lab, the performance lab, the DR lab and the
@@ -8,18 +8,17 @@
 # five named contexts: `kit` (labs/kit), `chaos` (chaos-lab), `perf`
 # (perf-lab), `dr` (dr-lab) and `resilience` (resilience-lab). The root
 # .dockerignore leaves chaos-lab, perf-lab, dr-lab and resilience-lab out of
-# the main context, so a change of a lesson builds no Rust again.
+# the main context.
 #
-# The builder stage is the one of docker/Dockerfile.tumult, so BuildKit
-# reuses its layers and the stack builds Tumult once. A test keeps the two
-# stages the same.
+# tumult and its network helper come from the image tumult, as tumult-mcp
+# does: scripts/demo-up.sh builds that image from this workspace first, or
+# pulls the one of the release of a clean clone at its tag. So the labs
+# image builds no Rust: the stack builds Tumult once, or not at all. Build
+# the image tumult before this one by hand
+# (docker build -f docker/Dockerfile.tumult -t tumult .).
 
-FROM rust:1.92.0-bookworm AS builder
-
-WORKDIR /build
-COPY . .
-RUN cargo build --release -p tumult-cli -p tumult-mcp -p tumult-net && \
-    strip target/release/tumult target/release/tumult-mcp target/release/tumult-net-proxyd
+ARG TUMULT_IMAGE=tumult
+FROM ${TUMULT_IMAGE} AS tumult
 
 # ── Runtime: the base of the chaos lab (Debian 13) ──────────
 FROM python:3.12-slim@sha256:05cda9777409a9c3ffddd94a4c476b79f0769a0b4857f0c7ed9226b6800b0d6f AS runtime
@@ -36,10 +35,14 @@ WORKDIR /app
 # oha and the client package by the pins of install_tools.py, each checked
 # before it is written; apt takes the dependencies of the package from Debian.
 COPY labs/engine/install_tools.py /tmp/install_tools.py
-# A download that fails is tried again, so one bad mirror fetch does not
-# stop the build.
+# apt reads Debian over HTTPS, so a network that slows or blocks plain HTTP
+# on port 80 does not stop the build. The Python base has the CA
+# certificates. A download that fails, or stalls for 30 seconds, is tried
+# again, up to 5 times.
 RUN python /tmp/install_tools.py /usr/local/bin /tmp/debs && \
-    echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries && \
+    printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' \
+        'Acquire::https::Timeout "30";' > /etc/apt/apt.conf.d/80-network && \
+    sed -i 's|http://|https://|g' /etc/apt/sources.list.d/debian.sources && \
     apt-get update -qq && \
     apt-get install -y --no-install-recommends /tmp/debs/postgresql-client-16_*.deb && \
     rm -rf /var/lib/apt/lists/* /tmp/debs /tmp/install_tools.py && \
@@ -48,8 +51,8 @@ RUN python /tmp/install_tools.py /usr/local/bin /tmp/debs && \
 COPY --from=chaos agent/requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt && mkdir /data && chown 10001:10001 /data
 
-COPY --from=builder /build/target/release/tumult /usr/local/bin/tumult
-COPY --from=builder /build/target/release/tumult-net-proxyd /usr/local/bin/tumult-net-proxyd
+COPY --from=tumult /usr/local/bin/tumult /usr/local/bin/tumult
+COPY --from=tumult /usr/local/bin/tumult-net-proxyd /usr/local/bin/tumult-net-proxyd
 COPY plugins/ /opt/tumult/plugins/
 COPY --from=kit labkit/ /app/labkit/
 COPY --from=chaos agent/ /app/chaos/agent/

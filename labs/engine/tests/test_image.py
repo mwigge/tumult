@@ -28,22 +28,20 @@ def stage(lines: list[str], name: str) -> list[str]:
     return lines[start:end]
 
 
-def test_tumult_is_built_from_the_workspace_in_a_rust_stage():
-    builder = stage(instructions(DOCKERFILE), "builder")
-    assert builder[0] == "FROM rust:1.92.0-bookworm AS builder"
-    assert "COPY . ." in builder
-    build = next(line for line in builder if line.startswith("RUN cargo build"))
-    assert "--release" in build
-    assert "-p tumult-cli" in build
-    assert "-p tumult-net" in build
+def test_tumult_comes_from_the_tumult_image_so_the_stack_builds_rust_once():
+    # make demo builds the image tumult first, or pulls it with the images
+    # of a release: the labs image then builds no Rust of its own.
+    lines = instructions(DOCKERFILE)
+    assert lines[0] == "ARG TUMULT_IMAGE=tumult"
+    assert stage(lines, "tumult") == ["FROM ${TUMULT_IMAGE} AS tumult"]
+    assert not any("cargo" in line for line in lines)
 
 
-def test_the_rust_stage_is_the_one_of_the_tumult_image_so_the_stack_builds_once():
-    # BuildKit reuses the layers of the same stage on the same context.
-    tumult = REPO / "docker/Dockerfile.tumult"
-    assert stage(instructions(DOCKERFILE), "builder") == stage(
-        instructions(tumult), "builder"
-    )
+def test_the_tumult_image_has_tumult_and_its_network_helper_where_labs_copy_them():
+    tumult = instructions(REPO / "docker/Dockerfile.tumult")
+    for binary in ("tumult", "tumult-net-proxyd"):
+        copy = f"COPY --from=builder /build/target/release/{binary} /usr/local/bin/"
+        assert copy in tumult
 
 
 def test_the_runtime_is_the_python_base_of_the_chaos_lab():
@@ -56,8 +54,8 @@ def test_the_runtime_is_the_python_base_of_the_chaos_lab():
 def test_tumult_its_network_helper_and_plugins_are_in_the_image():
     runtime = stage(instructions(DOCKERFILE), "runtime")
     for line in (
-        "COPY --from=builder /build/target/release/tumult /usr/local/bin/tumult",
-        "COPY --from=builder /build/target/release/tumult-net-proxyd"
+        "COPY --from=tumult /usr/local/bin/tumult /usr/local/bin/tumult",
+        "COPY --from=tumult /usr/local/bin/tumult-net-proxyd"
         " /usr/local/bin/tumult-net-proxyd",
         "COPY plugins/ /opt/tumult/plugins/",
     ):

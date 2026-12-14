@@ -85,7 +85,9 @@ dashboards:
 # stack, makes the token of tumult-mcp, runs the fault sweep once, imports
 # the SigNoz dashboards and prints the addresses and the password of admin.
 # SigNoz is on by default; SIGNOZ=0 leaves it out on a small machine, and
-# .env keeps that choice.
+# .env keeps that choice. A clean clone at the tag of a release pulls the
+# images of tumult, tumultd and tumult-mcp of that release instead of
+# building them; TUMULT_BUILD=1 builds every image.
 demo:
 	@sh scripts/demo-up.sh
 
