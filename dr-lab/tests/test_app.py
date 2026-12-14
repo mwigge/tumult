@@ -299,7 +299,22 @@ def test_each_part_the_script_of_the_page_names_is_in_the_page():
     page = (WEB_DIR / "index.html").read_text()
     named = set(re.findall(r'(?:\$|showLink)\(\s*"([a-z0-9-]+)"', script))
     assert {"drill-restore", "drill-form", "drill-review-link"} <= named
+    assert {"plan-form", "plan-make", "plan-link", "plan-run-link"} <= named
     assert [name for name in sorted(named) if f'id="{name}"' not in page] == []
+
+
+def test_the_plan_panel_says_how_the_learner_signs_in_to_read_krönika():
+    page = (WEB_DIR / "index.html").read_text()
+    panel = page[page.index('id="plan-panel"') : page.index('id="run-panel"')]
+    # The learner reads Krönika as learner, with the password of .env: the
+    # page says where it is, and holds no password itself.
+    assert "Sign in as <code>learner</code>" in panel
+    assert "<code>LAB_LEARNER_PASSWORD</code>" in panel
+    assert "<strong>Log out</strong>" in panel
+    for step in ("plan-step-plan", "plan-step-answer"):
+        assert f'id="{step}"' in panel
+    script = (WEB_DIR / "dr.js").read_text()
+    assert '"Read in Krönika and plan a fix. Nothing runs."' in script
 
 
 def test_the_drill_panel_says_how_the_reviewer_verifies_in_krönika():

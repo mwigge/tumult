@@ -1,10 +1,11 @@
 // The DR lab: lessons that break the orders database of the lab pair and
 // measure how it comes back. The learner predicts, runs the lesson, then
 // reads the RTO and the RPO the run measured, the promises Tumult judged
-// and the checks of the lesson. The drill by hand (a lesson with no run)
-// has its own panel: restore, record, the reviewer verifies, answer.
-// Every address is relative to the page, so the lab works under the path
-// the labs shell gives it.
+// and the checks of the lesson. The lessons with no run have a panel each:
+// the drill by hand (restore, record, the reviewer verifies, answer) and
+// Read it like an auditor (plan the fix of the missed target, then read
+// Krönika and answer). Every address is relative to the page, so the lab
+// works under the path the labs shell gives it.
 
 import {
   $,
@@ -31,6 +32,15 @@ const state = {
   polling: false,
   drill: null,
   drilling: false,
+  // Each lesson with no run, by id: "drill" or "plan" (api/read-lessons).
+  readKinds: {},
+  fix: null,
+  planning: false,
+};
+// What the card of a lesson with no run says, by its kind.
+const readCards = {
+  drill: "By hand. No experiment runs.",
+  plan: "Read in Krönika and plan a fix. Nothing runs.",
 };
 const checkWords = {
   equals: "is",
@@ -75,6 +85,18 @@ function renderStatus() {
   renderPair();
   updateRunControls();
   updateDrillControls();
+  updatePlanControls();
+}
+
+// Whether the lesson is the drill by hand: a lesson with no run that is
+// no plan of a fix.
+function isDrill(lesson) {
+  return lesson?.kind === "read" && state.readKinds[lesson.id] !== "plan";
+}
+
+// Whether the lesson is the plan of a fix: Read it like an auditor.
+function isPlan(lesson) {
+  return lesson?.kind === "read" && state.readKinds[lesson.id] === "plan";
 }
 
 function lessonOf(id) {
@@ -113,10 +135,12 @@ function renderLessonCards() {
     selected: state.selected?.id,
     onSelect: selectLesson,
   });
-  // The lesson with no run of this lab is a drill: the learner restores.
-  document
-    .querySelectorAll(".lesson-card .lesson-kind")
-    .forEach((line) => (line.textContent = "By hand. No experiment runs."));
+  // A lesson with no run of this lab is a drill by hand or a plan of a fix.
+  document.querySelectorAll(".lesson-card").forEach((card) => {
+    const line = card.querySelector(".lesson-kind");
+    const kind = state.readKinds[card.dataset.lesson];
+    if (line && readCards[kind]) line.textContent = readCards[kind];
+  });
 }
 
 function renderPrediction(scenario, locked) {
@@ -219,7 +243,7 @@ function showLink(id, url) {
 function updateDrillControls() {
   const drill = state.drill;
   const lesson = state.selected;
-  if (!drill || lesson?.kind !== "read") return;
+  if (!drill || !isDrill(lesson)) return;
   const locked = Boolean(lesson.locked);
   const busy = Boolean(state.drilling || state.activeRunId);
   const step = drill.step;
@@ -308,7 +332,7 @@ function renderDrillNext(lesson) {
 function renderDrill() {
   const drill = state.drill;
   const lesson = state.selected;
-  if (!drill || lesson?.kind !== "read") return;
+  if (!drill || !isDrill(lesson)) return;
   $("drill-database").textContent = drill.database;
   if (!$("drill-rto").value) $("drill-rto").value = String(drill.rto_target_s);
   $("drill-problem").hidden = !drill.problem;
@@ -339,6 +363,7 @@ function selectDrill(lesson) {
   renderLessonCards();
   if (state.run && !isActive(state.run)) $("run-panel").hidden = true;
   $("lesson-detail").hidden = true;
+  $("plan-panel").hidden = true;
   $("drill-panel").hidden = false;
   $("drill-title").textContent = lesson.title;
   $("drill-description").textContent = lesson.description;
@@ -405,12 +430,182 @@ async function recordDrill(event) {
   }
 }
 
+// Read it like an auditor, from api/plan: the run that missed its target,
+// the plan of its fix in Krönika, then the pages to read and the questions.
+const planWords = {
+  fulfilled: "A verified record fulfilled the plan: the new test is done.",
+  cancelled: "Someone cancelled the plan in Krönika. Plan the fix again.",
+  lost: "Krönika no longer has the plan. Plan the fix again.",
+};
+
+function day(ns) {
+  return new Date(ns / 1e6).toLocaleDateString();
+}
+
+function missedWords(fix) {
+  const missed = fix.missed;
+  if (!missed)
+    return 'Run the lesson "A missed target" again: the plan fixes the target its run missed.';
+  const when = missed.finished_at
+    ? ` on ${formatTime(missed.finished_at, true)}`
+    : "";
+  return `The run of ${missed.title}${when} missed its target. ${missed.misses.join(" ")}`;
+}
+
+function planStatus(fix) {
+  const plan = fix.plan;
+  if (!fix.kronika)
+    return "The plan goes to Krönika. Start the demo stack with make demo.";
+  if (!plan)
+    return "No plan yet. Pick the days to the due date, then plan the fix.";
+  if (planWords[plan.status]) return planWords[plan.status];
+  const listed = plan.listed
+    ? "The DR page shows it as the plan that covers the orders app."
+    : "The DR page shows it in a moment.";
+  const overdue = plan.overdue
+    ? " It is overdue: its due date passed with no record of the new test."
+    : "";
+  return `Planned in Krönika: ${plan.name}. Owner ${plan.owner}, due ${day(plan.due_at_ns)}. ${listed}${overdue}`;
+}
+
+function updatePlanControls() {
+  const fix = state.fix;
+  const lesson = state.selected;
+  if (!fix || !isPlan(lesson)) return;
+  const locked = Boolean(lesson.locked);
+  const open = fix.step === "plan" && fix.kronika && Boolean(fix.missed);
+  $("plan-make").disabled = locked || state.planning || !open;
+  $("plan-days").disabled = $("plan-make").disabled;
+  $("plan-make").textContent = state.planning ? "Planning…" : "Plan the fix";
+  $("plan-help").textContent = locked
+    ? lesson.locked
+    : !fix.kronika
+      ? "The plan goes to Krönika. Start the demo stack with make demo."
+      : fix.step === "plan" && fix.missed
+        ? "The plan names you, learner, as its owner."
+        : "";
+}
+
+function renderPlanSteps(fix, locked) {
+  const at = fix.step === "plan" ? 0 : 1;
+  ["plan", "answer"].forEach((name, index) => {
+    const item = $(`plan-step-${name}`);
+    item.classList.toggle("current", !locked && index === at);
+    item.classList.toggle("done", !locked && index < at);
+  });
+}
+
+// The pages to read and the questions open once the plan is in Krönika.
+// They are drawn once, so a new view does not clear the choices.
+function renderPlanQuestions(lesson, fix) {
+  const container = $("plan-questions");
+  if (fix.step !== "answer" && lesson.state !== "done") {
+    container.dataset.lesson = "";
+    container.replaceChildren(
+      node(
+        "p",
+        "The pages to read and the questions open once the plan is in Krönika.",
+        "small muted",
+      ),
+    );
+    return;
+  }
+  if (container.dataset.lesson === lesson.id) return;
+  container.dataset.lesson = lesson.id;
+  renderReadLesson(container, lesson, {
+    onAnswered: () =>
+      refreshLessons()
+        .then(renderPlan)
+        .catch((error) => notice(error.message)),
+  });
+}
+
+// After the lesson: the next lesson, or all labs.
+function renderPlanNext(lesson) {
+  const button = $("plan-next");
+  button.hidden = lesson.state !== "done";
+  if (button.hidden) return;
+  const index = state.lessons.findIndex((item) => item.id === lesson.id);
+  const next = state.lessons[index + 1];
+  button.textContent = next ? `Next lesson: ${next.title}` : "Back to all labs";
+  button.onclick = () => {
+    if (!next) window.location.href = "../";
+    else selectLesson(lessonOf(next.id) || next);
+  };
+}
+
+function renderPlan() {
+  const fix = state.fix;
+  const lesson = state.selected;
+  if (!fix || !isPlan(lesson)) return;
+  if (!$("plan-days").value)
+    $("plan-days").value = String(fix.due_in_days.default);
+  $("plan-days").min = String(fix.due_in_days.min);
+  $("plan-days").max = String(fix.due_in_days.max);
+  $("plan-problem").hidden = !fix.problem;
+  $("plan-problem").textContent = fix.problem || "";
+  $("plan-missed").textContent = missedWords(fix);
+  showLink("plan-run-link", fix.missed?.url);
+  $("plan-status").textContent = planStatus(fix);
+  showLink("plan-link", fix.plan ? fix.plans_url : "");
+  $("plan-auditor").hidden = !fix.auditor;
+  $("plan-auditor-reading").textContent = fix.auditor || "";
+  renderPlanSteps(fix, Boolean(lesson.locked));
+  renderPlanQuestions(lesson, fix);
+  renderPlanNext(lesson);
+  updatePlanControls();
+}
+
+async function refreshPlan() {
+  state.fix = await api("/plan");
+  renderPlan();
+}
+
+function selectPlan(lesson) {
+  state.selected = lesson;
+  renderLessonCards();
+  if (state.run && !isActive(state.run)) $("run-panel").hidden = true;
+  $("lesson-detail").hidden = true;
+  $("drill-panel").hidden = true;
+  $("plan-panel").hidden = false;
+  $("plan-title").textContent = lesson.title;
+  $("plan-description").textContent = lesson.description;
+  $("plan-teaches").textContent = lesson.teaches;
+  $("plan-locked").hidden = !lesson.locked;
+  $("plan-locked").textContent = lesson.locked || "";
+  $("plan-questions").dataset.lesson = "";
+  $("plan-title").scrollIntoView({ block: "nearest" });
+  refreshPlan().catch((error) => notice(error.message));
+}
+
+async function makePlan(event) {
+  event.preventDefault();
+  if ($("plan-make").disabled) return;
+  state.planning = true;
+  notice();
+  updatePlanControls();
+  try {
+    state.fix = await api("/plan", {
+      method: "POST",
+      body: { due_in_days: Number($("plan-days").value) },
+    });
+    await refreshLessons();
+  } catch (error) {
+    notice(error.message);
+  } finally {
+    state.planning = false;
+    renderPlan();
+  }
+}
+
 function selectLesson(lesson) {
   if (lesson.kind === "read") {
-    selectDrill(lesson);
+    if (isPlan(lesson)) selectPlan(lesson);
+    else selectDrill(lesson);
     return;
   }
   $("drill-panel").hidden = true;
+  $("plan-panel").hidden = true;
   const scenario = state.scenarios.get(lesson.id);
   state.selected = lesson;
   renderLessonCards();
@@ -823,12 +1018,14 @@ function nextLesson() {
 
 async function initialize() {
   try {
-    const [status, pair, lessons, scenarios] = await Promise.all([
+    const [status, pair, lessons, scenarios, readKinds] = await Promise.all([
       api("/status"),
       api("/pair"),
       api("/lessons"),
       api("/scenarios"),
+      api("/read-lessons"),
     ]);
+    state.readKinds = readKinds;
     state.status = status;
     state.pair = pair;
     state.lessons = lessons.lessons;
@@ -855,6 +1052,7 @@ $("run-start").addEventListener("click", startRun);
 $("run-stop").addEventListener("click", stopRun);
 $("drill-restore").addEventListener("click", restoreDrill);
 $("drill-form").addEventListener("submit", recordDrill);
+$("plan-form").addEventListener("submit", makePlan);
 $("refresh-history").addEventListener("click", () =>
   refreshHistory().catch((error) => notice(error.message)),
 );
