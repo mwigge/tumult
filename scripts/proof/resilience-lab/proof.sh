@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Live proof of the resilience lab in the one demo stack (round 3.1.1, R4
-# and R7).
+# Live proof of the resilience lab in the one demo stack (round 3.1.1, R4,
+# R7 and R6).
 #
 # It copies the committed tree of this checkout (git archive HEAD) to a new
 # folder, as a clean clone has it: no .env. In that copy:
@@ -12,8 +12,12 @@
 #      Krönika, the shop and the pair put back. Then A slow third party and
 #      A timeout and a fallback: the shop paying at the payment provider
 #      while it is slow, the p95 of each window, how the shop paid, and the
-#      shop and the provider put back; and the page at 390 px. The pictures
-#      of the how-tos go to the evidence folder.
+#      shop and the provider put back. Then The GameDay: the run sheet, the
+#      forecast, the shop switched between the runs, the score of the day,
+#      the windows of the day, each run and the forecast, the checks, the
+#      links to the GameDay and its runs in Krönika, and the targets put
+#      back; and the page at 390 px. The pictures of the how-tos go to the
+#      evidence folder.
 #   2. check.py lesson: the shop, the pair, the orders app and the payment
 #      provider are healthy; the shell lists the lab at /resilience/ with
 #      Tumult and its targets ready and a Reset of five calls; the lesson runs
@@ -44,6 +48,20 @@
 #      the shop works alone on build 1.0.0 and the provider runs no fault;
 #      Krönika holds the runs in the environment lab, and the DORA view of
 #      Demo Firm cites neither.
+#   3b. check.py gameday: The GameDay runs through the shell with the right
+#      forecast; the shop pays at the provider on build 1.5.0 in run 1 and
+#      calls the orders app on build 1.0.0 in run 2; every check passes;
+#      the score reaches the bar of 0.90 and tumult gameday run exited 0;
+#      the load impact is below 1, as the shared load saw the outage; both
+#      runs completed with no load of their own, and the failover met its
+#      RTO and RPO; only the windows of run 2 failed; the forecast is the
+#      estimate block of the failover in the journal, judged by Tumult; the
+#      hooks ran in order (eleven calls); Krönika holds each run in the
+#      environment lab with its verdicts, Demo Firm cites neither and
+#      Tumult Learning Lab cites the failover; the GameDays page holds the
+#      campaign in the environment lab, from the CLI, passed and gold, for
+#      the team learners, and the user learner sees it; the targets are put
+#      back and the four lessons are done.
 #   4. check.py other-labs: the first lesson of the performance lab passes
 #      on the shop alone, the first lesson of the DR lab passes on the pair
 #      the resilience runs put back, and the lesson latency of the chaos lab
@@ -62,7 +80,7 @@
 #
 #   bash scripts/proof/resilience-lab/proof.sh [run-number]
 #
-# The checks take about 18 minutes; the first build of the stack takes much
+# The checks take about 26 minutes; the first build of the stack takes much
 # longer. Needs docker with compose v2, git, make, python3, and the memory
 # of the limits of the stack (README, "What the install starts").
 # LAB_BROWSER_PYTHON is a Python with playwright and a Playwright Chromium,
@@ -204,7 +222,7 @@ browser() {
     echo "a learner in the browser: http://127.0.0.1:8088/ and the resilience lab" | tee -a "$checklog"
     if "$browser_python" -B "$here/browser.py" "$work/browser-run$run" \
         >"$work/browser-run$run.log" 2>&1; then
-        echo "ok   the resilience lab runs Payday failover and the slow third party in the browser" | tee -a "$checklog"
+        echo "ok   the resilience lab runs Payday failover, the slow third party and The GameDay in the browser" | tee -a "$checklog"
         return 0
     fi
     echo "FAIL the browser part; see $work/browser-run$run.log" | tee -a "$checklog"
@@ -227,6 +245,7 @@ step demo demo || exit 1
 browser || status=1
 check lesson || status=1
 check slow-third-party || status=1
+check gameday || status=1
 check other-labs || status=1
 check reset || status=1
 check stop || status=1

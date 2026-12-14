@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from labkit.table import load_table
-from reslab.engine import load_lessons
+from reslab.engine import gameday_plan, load_lessons
 
 REPO = Path(__file__).resolve().parents[2]
 PROOF = REPO / "scripts/proof/resilience-lab"
@@ -85,3 +85,25 @@ def test_the_proof_runs_the_slow_third_party_after_payday_and_before_the_other_l
     stages = re.findall(r"^check ([a-z-]+)", (PROOF / "proof.sh").read_text(), re.M)
     assert stages.index("lesson") < stages.index("slow-third-party")
     assert stages.index("slow-third-party") < stages.index("other-labs")
+
+
+def test_the_proof_runs_the_gameday_after_the_slow_third_party(check):
+    assert "gameday" in check.STAGES
+    stages = re.findall(r"^check ([a-z-]+)", (PROOF / "proof.sh").read_text(), re.M)
+    assert stages.index("slow-third-party") < stages.index("gameday")
+    assert stages.index("gameday") < stages.index("other-labs")
+
+
+def test_the_proof_runs_the_gameday_as_the_lab_has_it(check, manifest):
+    lesson = manifest.lesson(check.GAMEDAY_LESSON)
+    assert check.GAMEDAY_LESSON == "the-gameday"
+    assert lesson.predict.choices.index(lesson.predict.answer) == check.GAMEDAY_CHOICE
+    assert hook_events(lesson) == check.GAMEDAY_HOOKS
+    assert check.GAMEDAY_RUNS == tuple(
+        run["title"] for run in gameday_plan(lesson)["runs"]
+    )
+    forecast = lesson.forecast[check.GAMEDAY_CHOICE]
+    assert check.FORECAST_RTO_S == forecast.expected_recovery_s
+    assert check.LESSON_COUNT == len(manifest.lessons)
+    checks = [item for item in lesson.checks if item.fact == "gameday.score"]
+    assert [item.value for item in checks] == [check.BAR]

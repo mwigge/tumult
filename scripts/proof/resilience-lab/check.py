@@ -8,7 +8,13 @@ the run lands in Krönika under Tumult Learning Lab with its SLO budget.
 Then A slow third party and A timeout and a fallback: the shop pays at the
 teaching API of the chaos lab while it is slow, the p95 breaks its promise
 on build 1.0.0 and stays near the baseline on build 1.5.0, no checkout
-fails, and the runs land in Krönika. After them the performance lab, the
+fails, and the runs land in Krönika. Then The GameDay: one shared load,
+the slow third party and the failover under it, the shop switched between
+them, a score with its load impact and the exit code that follows it, the
+forecast saved as the estimate block of the failover, each run in Krönika
+under Tumult Learning Lab with its verdicts, and the GameDay on the
+GameDays page in the environment lab, for the team learners and the user
+learner, never under Demo Firm. After them the performance lab, the
 DR lab and the chaos lab run their first lesson on the targets the runs put
 back. Reset puts back a shop, a pair and a payment provider left broken by
 hand, a stopped run leaves them put back, and make lab-reset
@@ -21,7 +27,8 @@ copy, so a later stage can ask for them.
 
     python3 scripts/proof/resilience-lab/check.py STAGE --clone PATH
 
-STAGE is lesson, slow-third-party, other-labs, reset, stop or after-reset.
+STAGE is lesson, slow-third-party, gameday, other-labs, reset, stop or
+after-reset.
 """
 
 import argparse
@@ -38,7 +45,11 @@ from pathlib import Path
 # The readout of the lab says its numbers in words with duration_words: the
 # proof checks the words against the numbers the same way.
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "resilience-lab"))
+# The journal of a run downloaded from the lab is read with the reader of
+# the lab kit, which needs the standard library alone.
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "labs/kit"))
 
+from labkit.journal_reader import read_toon  # noqa: E402
 from reslab.readout import duration_words  # noqa: E402
 
 PROJECT = "tumult-demo"
@@ -103,6 +114,34 @@ FALLBACK_P95_MS = 33
 # The provider takes 400 ms more for each payment, so a checkout that waits
 # for it takes over 300 ms.
 WAITED_MS = 300
+# The lessons of the lab.
+LESSON_COUNT = 4
+# The GameDay: its right forecast, the RTO that forecast names, its hooks
+# in order (the fault ended, the pair reset and the shop set for the first
+# run before the day; the shop alone, the fault ended and the pair reset
+# after it), the titles of its runs, and the bar of its score.
+GAMEDAY_LESSON = "the-gameday"
+GAMEDAY_CHOICE = 0
+FORECAST_RTO_S = 15
+GAMEDAY_HOOKS = (
+    ["Before the run: chaos-target answered /reset with HTTP 200."]
+    + [
+        f"Before the run: {target} answered {call} with HTTP 200."
+        for target, call in PAIR
+    ]
+    + ["Before the run: shop answered /admin/build with HTTP 202."]
+    + ["After the run: shop answered /admin/build with HTTP 202."]
+    + ["After the run: chaos-target answered /reset with HTTP 200."]
+    + [
+        f"After the run: {target} answered {call} with HTTP 200."
+        for target, call in PAIR
+    ]
+)
+GAMEDAY_RUNS = (
+    "lab resilience gameday a slow third party on build 1.5.0",
+    "lab resilience gameday payday failover of the checkout",
+)
+BAR = 0.9
 # The calls of Reset the lab, in order, as the lab table has them.
 RESET = ["shop", "chaos-target", "lab-pg-standby", "lab-pg-primary", "lab-pg-standby"]
 RUNS_FILE = ".resilience-proof-runs.json"
@@ -531,8 +570,9 @@ def lesson(stack):
     _, lessons = stack.lab("/api/lessons")
     states = [item["state"] for item in lessons.get("lessons", [])]
     stack.line(
-        states[:1] == ["done"] and len(states) == 3,
-        f"payday: the lesson is done, and two lessons follow it ({states})",
+        states[:1] == ["done"] and len(states) == LESSON_COUNT,
+        f"payday: the lesson is done, and {LESSON_COUNT - 1} lessons follow it "
+        f"({states})",
     )
     run_id = check_saved(stack, record)
     stack.keep_run("lesson", run_id)
@@ -702,8 +742,261 @@ def slow_third_party(stack):
         )
     _, lessons = stack.lab("/api/lessons")
     states = [item["state"] for item in lessons.get("lessons", [])]
+    # The browser part may have run The GameDay already.
     stack.line(
-        states == ["done", "done", "done"], f"the three lessons are done ({states})"
+        states[:3] == ["done", "done", "done"] and states[3:] in (["new"], ["done"]),
+        f"the three lessons are done, and The GameDay is open ({states})",
+    )
+
+
+def run_gameday(stack):
+    """Forecast and run The GameDay through the shell; its finished record.
+    While it runs, the shop pays at the provider on build 1.5.0, then calls
+    the orders app on build 1.0.0: the second run switched it."""
+    status, run = stack.lab(
+        f"/api/lessons/{GAMEDAY_LESSON}/runs", {"choice": GAMEDAY_CHOICE}
+    )
+    if not stack.line(status == 202, f"gameday: the lesson starts ({status}: {run})"):
+        return None
+    deadline = time.monotonic() + 240
+    paying = calling = False
+    while time.monotonic() < deadline and not (paying and calling):
+        _, targets = stack.lab("/api/targets")
+        shop = targets.get("shop") or {}
+        paying = paying or (
+            shop.get("calls_payment") is True and shop.get("build") == "1.5.0"
+        )
+        calling = calling or (
+            paying and shop.get("calls_orders") is True and shop.get("build") == "1.0.0"
+        )
+        time.sleep(1)
+    stack.line(
+        paying and calling,
+        "gameday: the shop pays at the provider on build 1.5.0 in run 1, then "
+        "calls the orders app on build 1.0.0 in run 2",
+    )
+    record = wait_for(stack, run["id"], 600)
+    checks = record.get("checks") or []
+    failed = [check["fact"] for check in checks if not check["passed"]]
+    stack.line(
+        record.get("status") == "completed" and checks and not failed,
+        f"gameday: every check of the lesson passed ({record.get('status')}, "
+        f"failed {failed}: {record.get('explanation')})",
+    )
+    return record
+
+
+def check_day(stack, record):
+    """The score of the day, its load impact, the exit code, each run and
+    the windows of the shared load, as the record of the lab has them."""
+    day = record.get("gameday") or {}
+    print(
+        f"     gameday: score {day.get('score')}, load impact "
+        f"{day.get('load_impact')}, exit code {record.get('exit_code')}",
+        flush=True,
+    )
+    stack.line(
+        record.get("native_status") == "completed"
+        and record.get("exit_code") == 0
+        and day.get("passed") is True
+        and day.get("exit_follows_score") is True
+        and isinstance(day.get("score"), (int, float))
+        and day["score"] >= BAR,
+        f"gameday: the score of the day reaches the bar of {BAR} and tumult "
+        f"gameday run exited 0 ({day.get('words')})",
+    )
+    stack.line(
+        isinstance(day.get("load_impact"), (int, float))
+        and 0.6 < day["load_impact"] < 1,
+        "gameday: the score has a load impact, and the shared load saw the "
+        f"outage of the failover ({day.get('load_impact')})",
+    )
+    runs = record.get("runs") or []
+    stack.line(
+        tuple(run.get("title") for run in runs) == GAMEDAY_RUNS
+        and [run.get("status") for run in runs] == ["completed", "completed"]
+        and not any(run.get("own_load") for run in runs),
+        "gameday: both runs completed in order, and neither has a load of its own "
+        f"({[(run.get('title'), run.get('status')) for run in runs]})",
+    )
+    recovery = (runs[1].get("recovery") or {}) if len(runs) == 2 else {}
+    rto, rpo = recovery.get("rto_measured_s"), recovery.get("rpo_measured_s")
+    stack.line(
+        isinstance(rto, (int, float))
+        and 1 <= rto <= 30
+        and isinstance(rpo, (int, float))
+        and 0 <= rpo <= 5,
+        f"gameday: the failover run met its RTO and its RPO ({rto} s, {rpo} s)",
+    )
+    windows = record.get("windows") or []
+    failed = {
+        item.get("run") for item in windows if (item.get("error_rate") or 0) > 0.5
+    }
+    stack.line(
+        len(windows) >= 45
+        and {item.get("run") for item in windows} >= {1, 2}
+        and failed == {2},
+        f"gameday: the windows of the day say the run each saw, and only run 2 "
+        f"has windows of failed checkouts ({len(windows)} windows, {failed})",
+    )
+    prediction = record.get("prediction") or {}
+    stack.line(
+        prediction.get("right") is True,
+        f"gameday: the forecast is judged right ({prediction.get('right')})",
+    )
+    hooks = [
+        event["message"]
+        for event in record.get("events") or []
+        if event["message"].startswith(("Before the run: ", "After the run: "))
+        and "answered" in event["message"]
+    ]
+    stack.line(
+        hooks == GAMEDAY_HOOKS,
+        "gameday: the lab ended the fault, reset the pair and set the shop before "
+        f"the day, and put them back after it ({hooks})",
+    )
+
+
+def check_forecast(stack, record):
+    """The forecast is the estimate block of the failover run in the journal
+    of the GameDay, and Tumult judged it."""
+    opener = stack.openers["resilience"]
+    request = urllib.request.Request(
+        f"{SHELL}/resilience/api/runs/{record['id']}/journal"
+    )
+    try:
+        with opener.open(request, timeout=30) as answer:
+            journal = read_toon(answer.read().decode())
+    except (OSError, ValueError) as error:
+        stack.line(False, f"gameday: the journal of the day can be read ({error})")
+        return None
+    runs = journal.get("experiment_journals") or []
+    failover = runs[1] if len(runs) == 2 else {}
+    estimate = failover.get("estimate") or {}
+    analysis = failover.get("analysis") or {}
+    stack.line(
+        estimate.get("expected_recovery_s") == FORECAST_RTO_S
+        and estimate.get("expected_outcome") == "recovered"
+        and isinstance(analysis.get("estimate_recovery_delta_s"), (int, float))
+        and analysis.get("estimate_accuracy") == 1,
+        f"gameday: the forecast is the estimate block of the failover run, and "
+        f"Tumult judged it ({estimate}, {analysis})",
+    )
+    return journal
+
+
+def learner_token(stack):
+    """A token of the user learner, given by admin; '' when there is none."""
+    _, users = stack.ask("/api/users")
+    learner = next(
+        (u["id"] for u in users.get("users", []) if u.get("username") == "learner"),
+        "",
+    )
+    status, minted = stack.request(
+        stack.kronika + "/api/tokens",
+        {"name": "resilience-proof", "user_id": learner},
+        token=stack.admin,
+    )
+    return minted.get("token", "") if status == 201 else ""
+
+
+def check_day_kept(stack, record, journal):
+    """Each run of the day is in Krönika under Tumult Learning Lab with its
+    verdicts, and the GameDay is on the GameDays page in the environment
+    lab, scored for the team learners and seen by learner, never under Demo
+    Firm."""
+    kronika = record.get("kronika") or {}
+    runs = kronika.get("runs") or []
+    stack.line(
+        kronika.get("saved") is True and len(runs) == 2,
+        f"gameday: the lab says the GameDay and its 2 runs are saved in Krönika "
+        f"({kronika.get('message') or kronika.get('reason')})",
+    )
+    wanted = ({"checkouts-work": "met"}, {"rto": "met", "rpo": "met"})
+    for number, (item, states) in enumerate(zip(runs, wanted, strict=False), start=1):
+        run_id = item.get("url", "").rsplit("/", 1)[-1]
+        status, detail = stack.ask(f"/api/experiments/{run_id}")
+        experiment = detail.get("experiment") or {}
+        verdicts = {
+            row.get("nfr_id"): row.get("state")
+            for row in (detail.get("evidence") or {}).get("objectives") or []
+        }
+        stack.line(
+            status == 200
+            and experiment.get("target_environment") == "lab"
+            and experiment.get("name") == GAMEDAY_RUNS[number - 1]
+            and states.items() <= verdicts.items(),
+            f"gameday: Krönika holds run {number} in the environment lab with its "
+            f"verdicts ({status}, {experiment.get('name')}, {verdicts})",
+        )
+        demo = cited_by(stack, DEMO_LEI, run_id)
+        stack.line(not demo, f"gameday: Demo Firm does not cite run {number} ({demo})")
+        stack.keep_run(f"gameday-{number}", run_id)
+    if len(runs) == 2:
+        failover = runs[1].get("url", "").rsplit("/", 1)[-1]
+        lab = cited_by(stack, LAB_LEI, failover)
+        stack.line(
+            bool(lab),
+            f"gameday: Tumult Learning Lab cites the failover in DORA ({lab})",
+        )
+    day = kronika.get("gameday") or {}
+    gameday_id = str(day.get("url", "")).rsplit("/", 1)[-1]
+    status, scores = stack.ask(f"/api/gamedays/{gameday_id}/scoreboard")
+    campaign = next(
+        (
+            row
+            for row in scores.get("campaigns", [])
+            if row.get("run_id") == (journal or {}).get("gameday_id")
+        ),
+        {},
+    )
+    teams = {step.get("team") for step in campaign.get("steps") or []}
+    stack.line(
+        day.get("saved") is True
+        and campaign.get("env") == "lab"
+        and campaign.get("source") == "cli"
+        and campaign.get("state") == "passed"
+        and campaign.get("tier") == "gold"
+        and teams == {"learners"},
+        f"gameday: the GameDays page holds the campaign in the environment lab, "
+        f"from the CLI, passed and gold, for the team learners ({status}, "
+        f"{campaign.get('env')}, {campaign.get('source')}, {campaign.get('state')}, "
+        f"{campaign.get('tier')}, {teams})",
+    )
+    token = learner_token(stack)
+    status, seen = stack.request(
+        stack.kronika + f"/api/gamedays/{gameday_id}/scoreboard", token=token
+    )
+    stack.line(
+        bool(token)
+        and status == 200
+        and any(
+            row.get("run_id") == (journal or {}).get("gameday_id")
+            for row in seen.get("campaigns", [])
+        ),
+        f"gameday: the user learner sees the campaign of the GameDay ({status})",
+    )
+
+
+def gameday(stack):
+    """The GameDay after the three lessons before it: the score, the runs,
+    the forecast, Krönika and the targets put back."""
+    record = run_gameday(stack)
+    if record is None:
+        return
+    check_day(stack, record)
+    journal = check_forecast(stack, record)
+    check_day_kept(stack, record, journal)
+    good, targets = targets_back(stack)
+    stack.line(
+        good,
+        "gameday: after the day the shop works alone on build 1.0.0, the pair is "
+        f"a primary and a streaming standby, and the provider has no fault ({targets})",
+    )
+    _, lessons = stack.lab("/api/lessons")
+    states = [item["state"] for item in lessons.get("lessons", [])]
+    stack.line(
+        states == ["done"] * LESSON_COUNT, f"the four lessons are done ({states})"
     )
 
 
@@ -834,6 +1127,7 @@ def after_reset(stack):
 STAGES = {
     "lesson": lesson,
     "slow-third-party": slow_third_party,
+    "gameday": gameday,
     "other-labs": other_labs,
     "reset": reset,
     "stop": stop,
