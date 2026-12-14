@@ -1,5 +1,5 @@
-"""The DR lab: each lesson breaks the orders database of the lab pair and
-recovers it, and Tumult measures the RTO and the RPO.
+"""The DR lab: each lesson breaks the orders database or a server of the lab
+pair and recovers it, and Tumult measures the RTO and the RPO.
 
 A lesson checks that the orders app takes orders (and calls its `before`
 hooks on the pair), runs its experiment with `tumult run`, and is judged on
@@ -14,12 +14,18 @@ of the markers and the backup as `${python}`, `${helper}`, `${orders}`,
 backup is one file the lessons share, so the lab keeps one at most. The
 plugin and psql log in as the superuser postgres with the password of the
 environment of the run, so the experiment and its journal never hold it.
+The same goes for the control token of the pair: the steps that stop or
+pause a server read it, and the address of each control program, from the
+environment of the run.
 
 A lesson may lose the database. A run that did not complete (a stop, a
 failure, the time limit) therefore ends with a check: when the database
 lost its table orders, the lab restores the last backup, so the next
-lesson finds the orders app taking orders. In the demo stack each run goes
-to Krönika (labkit.kronika); alone, it keeps `--no-ingest`.
+lesson finds the orders app taking orders. A lesson that moves the primary
+role to the standby has `before` and `after` hooks that reset the pair as
+Reset does; when one of them fails, the lab checks nothing and says to
+reset the lab. In the demo stack each run goes to Krönika
+(labkit.kronika); alone, it keeps `--no-ingest`.
 """
 
 import asyncio
@@ -38,6 +44,14 @@ from urllib.request import Request
 
 from pydantic import Field, model_validator
 
+from drlab.drill import (
+    Drill,
+    DrillBook,
+    DrillError,
+    LearnerKronika,
+    ManualDrill,
+    RecordForm,
+)
 from labkit import journal_reader
 from labkit.hooks import HookError, Target
 from labkit.journal import JournalError, check_results, journal_facts
@@ -48,6 +62,7 @@ from labkit.manifest import (
     Manifest,
     Problem,
     Question,
+    Sentence,
     load_manifest,
 )
 from labkit.progress import LessonBook
@@ -85,6 +100,11 @@ RESET_HINT = (
 # A value of the lab in an experiment. Any other $, such as the end of a
 # regex, is text.
 VALUE = re.compile(r"\$\{(\w+)\}")
+# How long the restore of a drill by hand may take, with its count.
+DRILL_TIMEOUT_S = 150
+# The restore of a drill found no backup (dr_activity.py restore-check).
+NO_BACKUP = 3
+DRILL_HINT = "Press Reset the lab, or run make lab-reset LAB=dr, then restore again."
 
 
 def fill_values(text: str, values: Mapping[str, str]) -> str:
@@ -124,21 +144,59 @@ def _experiment(lesson: Lesson) -> dict[str, Any]:
 
 
 class DrLesson(Lesson):
-    """A lesson of the DR lab: it runs, and asks for a prediction first."""
+    """A lesson of the DR lab: a run with a prediction first, or a drill by
+    hand, which runs no experiment (`kind: read`)."""
 
-    predict: Question = Field(
+    predict: Question | None = Field(
+        None,
         description="What the learner predicts before the run ends, with the "
-        "right choice and why."
+        "right choice and why. Every run lesson has one.",
+    )
+    auditor: Sentence | None = Field(
+        None,
+        description="What an auditor reads from a run of the lesson, or from "
+        "the record of a drill. The learner sees it once the journal of the "
+        "run is read, or once the record is verified.",
+    )
+    drill: Drill | None = Field(
+        None, description="The drill by hand of a lesson with no run."
     )
 
     @model_validator(mode="after")
     def _a_lesson_of_the_lab(self) -> Self:
         if self.kind == "read":
-            raise Problem("kind", "the DR lab has lessons that run only")
+            if self.drill is None:
+                raise Problem(
+                    "drill",
+                    "a lesson of this lab with no run is a drill by hand: it "
+                    "needs a drill",
+                )
+            if self.predict is not None:
+                raise Problem(
+                    "predict",
+                    "a drill by hand asks no prediction: its questions come after it",
+                )
+            return self
+        if self.drill is not None:
+            raise Problem("drill", "a run lesson runs Tumult: it has no drill by hand")
+        if self.predict is None:
+            raise Problem(
+                "predict", "a run lesson asks for a prediction before its run"
+            )
         problem = _dr_problem(_experiment(self))
         if problem:
             raise Problem("experiment", f"a run lesson of this lab {problem}")
         return self
+
+    @property
+    def question(self) -> Question:
+        """The prediction of a run lesson; a ValueError for a drill."""
+        if self.predict is None:
+            raise ValueError(
+                f"{self.title} is a drill by hand: nothing runs, so there is "
+                "nothing to predict"
+            )
+        return self.predict
 
 
 def load_lessons(
@@ -146,6 +204,16 @@ def load_lessons(
 ) -> Manifest[DrLesson]:
     """The lessons of the lab; a ManifestError names each broken field."""
     return load_manifest(path, Manifest[DrLesson], targets=targets)
+
+
+def _manual_drill(
+    manifest: Manifest[DrLesson], data_dir: Path, learner: LearnerKronika | None
+) -> ManualDrill | None:
+    """The drill by hand of the lessons, or None when they have none."""
+    for lesson in manifest.lessons:
+        if lesson.drill is not None:
+            return ManualDrill(lesson, lesson.drill, data_dir, learner, lesson.auditor)
+    return None
 
 
 def lesson_plan(lesson: DrLesson) -> dict[str, Any]:
@@ -182,6 +250,75 @@ def objective_states(journal: dict[str, Any]) -> list[dict[str, Any]]:
         }
         for row in verdicts
     ]
+
+
+def _seconds_from(start_ns: int, at_ns: int) -> float:
+    return round((at_ns - start_ns) / 1e9, 1)
+
+
+def timeline(journal: dict[str, Any]) -> list[dict[str, Any]]:
+    """How the run measured its RTO, in seconds from its first step.
+
+    Each step of the method has its `step` name and the seconds it `took`.
+    The reads that start and stop the RTO clock have `read`: `down`, the
+    first read of a probe that failed, and `up`, the first read that passed
+    after it. A run that saw no outage, or did not recover, has only the
+    reads it had. Empty when the journal ran no step.
+    """
+    steps = [
+        step
+        for step in journal.get("method_results") or []
+        if isinstance(step, dict) and isinstance(step.get("started_at_ns"), int)
+    ]
+    if not steps:
+        return []
+    start = min(step["started_at_ns"] for step in steps)
+    timed = [
+        (
+            step["started_at_ns"],
+            {
+                "at_s": _seconds_from(start, step["started_at_ns"]),
+                "step": step.get("name"),
+                "took_s": round((step.get("duration_ms") or 0) / 1000, 1),
+            },
+        )
+        for step in steps
+    ]
+    post = journal.get("post_result") or {}
+    for read, field in (("down", "outage_started_at_ns"), ("up", "recovered_at_ns")):
+        at = post.get(field)
+        if isinstance(at, int):
+            timed.append((at, {"at_s": _seconds_from(start, at), "read": read}))
+    return [row for _, row in sorted(timed, key=lambda item: item[0])]
+
+
+def _is_number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _missed(objective: dict[str, Any]) -> str:
+    """One target the run missed, in plain words."""
+    seen, target = objective.get("observed"), objective.get("threshold")
+    if not (_is_number(seen) and _is_number(target)):
+        name = {"rto": "RTO", "rpo": "RPO"}.get(str(objective.get("id")))
+        return f"{name or objective.get('id')}: the target is breached."
+    if objective.get("id") == "rpo":
+        return (
+            f"RPO: the run lost {seen:.1f} s of orders, and the target is {target:g} s."
+        )
+    if objective.get("id") != "rto":
+        return f"{objective.get('id')}: Tumult measured {seen:g}, and the target is {target:g}."
+    if objective.get("recovered") is False:
+        return (
+            "RTO: the orders app did not take orders again while Tumult watched. "
+            f"It was down for at least {seen:.1f} s, and the target is {target:g} s."
+        )
+    return f"RTO: the orders app took no orders for {seen:.1f} s, and the target is {target:g} s."
+
+
+def missed_targets(objectives: list[dict[str, Any]]) -> list[str]:
+    """Each target the run missed, in plain words, from `objective_states`."""
+    return [_missed(row) for row in objectives if row.get("state") == "breached"]
 
 
 def pair_password(environ: Mapping[str, str]) -> str:
@@ -264,6 +401,7 @@ class DrLab(RunLifecycle):
         kronika: Kronika | None = None,
         orders_wait_s: float = ORDERS_WAIT_S,
         lessons: Path = LESSONS,
+        learner: LearnerKronika | None = None,
     ) -> None:
         self.orders_url = _target_url(
             orders_url, {ORDERS}, "LAB_DR_ORDERS_URL", "http://dr-orders:8080"
@@ -295,9 +433,13 @@ class DrLab(RunLifecycle):
         )
         self.backup_path = self.data_dir / BACKUP
         self.backup_path.parent.mkdir(mode=0o700, exist_ok=True)
-        self.book = LessonBook(load_lessons(lessons), self.data_dir)
+        manifest = load_lessons(lessons)
+        self.drill = _manual_drill(manifest, self.data_dir, learner)
+        self.book: LessonBook[DrLesson] = DrillBook(manifest, self.data_dir, self.drill)
         self.plans = {
-            lesson.id: lesson_plan(lesson) for lesson in self.book.manifest.lessons
+            lesson.id: lesson_plan(lesson)
+            for lesson in self.book.manifest.lessons
+            if lesson.kind == "run"
         }
 
     def _lesson(self, lesson_id: str) -> DrLesson:
@@ -305,7 +447,8 @@ class DrLab(RunLifecycle):
         return lesson
 
     def scenarios(self) -> list[dict[str, Any]]:
-        """Each lesson with its plan and its question, never its answer."""
+        """Each lesson with a run, its plan and its question, never its
+        answer. The drill by hand has its own routes (drlab.drill)."""
         return [
             {
                 "id": lesson.id,
@@ -315,12 +458,13 @@ class DrLab(RunLifecycle):
                 **self.plans[lesson.id],
                 "timeout_s": lesson.timeout_s,
                 "predict": {
-                    "prompt": lesson.predict.prompt,
-                    "choices": lesson.predict.choices,
+                    "prompt": lesson.question.prompt,
+                    "choices": lesson.question.choices,
                 },
                 "dr_url": self.kronika.public_url + DR_PAGE if self.kronika else None,
             }
             for lesson in self.book.manifest.lessons
+            if lesson.id in self.plans
         ]
 
     async def initialize(self) -> None:
@@ -400,11 +544,12 @@ class DrLab(RunLifecycle):
         """
         opened = self.book.open_lesson(scenario_id, await self.list_runs())
         lesson = self._lesson(opened.id)
+        question = lesson.question
         prediction = None
         if choice is not None:
-            if not 0 <= choice < len(lesson.predict.choices):
+            if not 0 <= choice < len(question.choices):
                 raise ValueError(f"The question has no choice {choice}.")
-            prediction = {"choice": choice, "chosen": lesson.predict.choices[choice]}
+            prediction = {"choice": choice, "chosen": question.choices[choice]}
         password = self.password()
         plan = self.plans[lesson.id]
         message = (
@@ -423,6 +568,9 @@ class DrLab(RunLifecycle):
                 "rpo_target_s": plan["rpo_target_s"],
                 "recovery": None,
                 "objectives": None,
+                "timeline": None,
+                "misses": None,
+                "auditor": None,
                 "checks": None,
                 "prediction": prediction,
             },
@@ -465,6 +613,11 @@ class DrLab(RunLifecycle):
             "NO_COLOR": "1",
             "TUMULT_PG_PASSWORD": password,
             "PGPASSWORD": password,
+            # The steps that stop or pause a server of the pair call its
+            # control program (dr_activity.py stop and pause).
+            "LAB_CONTROL_TOKEN": self.control_token,
+            "LAB_PG_PRIMARY_URL": self.targets[PRIMARY].url,
+            "LAB_PG_STANDBY_URL": self.targets[STANDBY].url,
             **sent.environment,
         }
         plugins = os.environ.get("TUMULT_PLUGIN_PATH")
@@ -491,6 +644,9 @@ class DrLab(RunLifecycle):
         record["native_status"] = facts["status"]
         record["recovery"] = recovery_numbers(journal)
         record["objectives"] = objective_states(journal)
+        record["timeline"] = timeline(journal)
+        record["misses"] = missed_targets(record["objectives"])
+        record["auditor"] = lesson.auditor
         record["checks"] = check_results(lesson, facts)
         failed = [check for check in record["checks"] if not check["passed"]]
         if failed:
@@ -500,6 +656,14 @@ class DrLab(RunLifecycle):
                 + ". Read the RTO and the RPO, then run the lesson again."
             )
             return False
+        if record["misses"]:
+            record["explanation"] = (
+                "Every check of the lesson passed. The run missed a target, as "
+                f"this lesson expects, so Tumult marked it {facts['status']}. "
+                "Read what it missed and what an auditor reads, then open the "
+                "run in Krönika."
+            )
+            return True
         record["explanation"] = (
             "Every check of the lesson passed. Read the RTO and the RPO, then "
             "open the run in Krönika."
@@ -512,10 +676,11 @@ class DrLab(RunLifecycle):
         prediction = record.get("prediction")
         if not prediction or record.get("checks") is None:
             return
+        question = lesson.question
         prediction.update(
-            answer=lesson.predict.answer,
-            right=prediction["chosen"] == lesson.predict.answer,
-            explain=lesson.predict.explain,
+            answer=question.answer,
+            right=prediction["chosen"] == question.answer,
+            explain=question.explain,
         )
 
     async def _repair(self, record: dict, environment: dict[str, str]) -> None:
@@ -628,15 +793,99 @@ class DrLab(RunLifecycle):
         of the shell.
         """
         try:
-            try:
-                await self._call_hooks(record, lesson.after, "after")
-            except HookError as error:
+            if not await self._put_back(record, lesson):
                 outcome = "failed"
-                record["explanation"] = str(error)
-            if outcome != "completed" and record.get("phase") != "prepare":
+            elif outcome != "completed" and record.get("phase") != "prepare":
                 await self._repair(record, environment)
             self._judge_prediction(record, lesson)
             if sent is not None:
                 await self._record_arrival(record, sent)
         finally:
             self._finish(record, outcome)
+
+    async def _open_drill(self) -> ManualDrill:
+        """The drill, once the lessons before it are done; LessonLocked
+        says what to finish first."""
+        if self.drill is None:
+            raise DrillError("This lab has no drill by hand.")
+        self.book.open_lesson(self.drill.lesson.id, await self.list_runs())
+        return self.drill
+
+    async def drill_view(self) -> dict[str, Any]:
+        """The drill by hand as the page shows it; a ValueError when the
+        lab has none."""
+        if self.drill is None:
+            raise ValueError("This lab has no drill by hand.")
+        return await self.drill.view()
+
+    async def drill_restore(self) -> dict[str, Any]:
+        """The one step of the drill the lab runs for the learner: restore
+        the last backup into the check database and count its orders.
+
+        It holds the one run of the shell while it runs. Raises
+        LessonLocked, LabBusy, DrillError, and a RuntimeError when the lab
+        has no password of the pair.
+        """
+        drill = await self._open_drill()
+        password = self.password()
+        self.slot.take(NAME, drill.lesson.title, stoppable=False)
+        try:
+            result = await self._restore_check(drill.drill.database, password)
+        finally:
+            self.slot.release()
+        drill.restored(result)
+        return await drill.view()
+
+    async def drill_record(self, form: RecordForm) -> dict[str, Any]:
+        """Enter the record of the drill in Krönika as learner, and submit it."""
+        drill = await self._open_drill()
+        await drill.record(form)
+        return await drill.view()
+
+    async def _restore_check(self, database: str, password: str) -> dict[str, Any]:
+        """Run `dr_activity.py restore-check` on the primary; its answer, or
+        a DrillError that says why it did not work."""
+        process = await asyncio.create_subprocess_exec(
+            sys.executable,
+            str(HELPER),
+            "restore-check",
+            PRIMARY,
+            database,
+            str(self.backup_path.resolve()),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            env=self._environment(self.data_dir, Sending([], {}, None), password),
+        )
+        try:
+            out, err = await asyncio.wait_for(process.communicate(), DRILL_TIMEOUT_S)
+        except TimeoutError:
+            process.kill()
+            await process.wait()
+            raise DrillError(
+                f"The restore took more than {DRILL_TIMEOUT_S} s. {DRILL_HINT}"
+            ) from None
+        said = err.decode(errors="replace").strip()
+        if process.returncode == NO_BACKUP:
+            raise DrillError(said)
+        if process.returncode != 0:
+            raise DrillError(f"{said or 'The restore did not work.'} {DRILL_HINT}")
+        try:
+            answer = json.loads(out)
+        except ValueError:
+            answer = None
+        if not isinstance(answer, dict):
+            raise DrillError(f"The lab cannot read what the restore said. {DRILL_HINT}")
+        return answer
+
+    async def _put_back(self, record: dict, lesson: DrLesson) -> bool:
+        """Call the `after` hooks; False, with the explanation, when one fails.
+
+        The pair may then be half way back, with the primary down, so the
+        lab does not check the database: Reset puts the pair right.
+        """
+        try:
+            await self._call_hooks(record, lesson.after, "after")
+        except HookError as error:
+            record["explanation"] = f"{error} {RESET_HINT}"
+            return False
+        return True

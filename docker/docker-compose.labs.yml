@@ -21,7 +21,8 @@
 #                 share
 #   dr-setup      writes the passwords of the DR pair
 #   lab-setup     makes the lab users of Krönika (lab-runner, learner,
-#                 reviewer) and writes the token of lab-runner for labs
+#                 reviewer) and writes the tokens of lab-runner and of
+#                 learner for labs
 #
 # Each lab run goes to Krönika: `tumult run` sends its journal to tumultd
 # with the token of lab-runner, and its traces to the collector. The run
@@ -133,6 +134,10 @@ services:
       # lab-runner, Krönika as the browser reaches it, and the collector.
       LAB_DAEMON_URL: http://tumultd:4318
       LAB_DAEMON_TOKEN_FILE: /lab-daemon/lab-runner.token
+      # The DR lab enters the record of its drill by hand as learner, an
+      # operator of the environment lab only. The reviewer verifies it in
+      # Krönika: the labs hold no token of reviewer.
+      LAB_LEARNER_TOKEN_FILE: /lab-daemon/learner.token
       LAB_KRONIKA_URL: http://localhost:${KRONIKA_HOST_HTTP_PORT:-14318}
       LAB_OTLP_ENDPOINT: http://tumult-collector:4317
       # The Tour calls tumult-mcp, with the token tumult-mcp takes.

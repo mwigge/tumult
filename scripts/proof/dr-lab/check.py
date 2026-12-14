@@ -1,16 +1,28 @@
 #!/usr/bin/env python3
 """The checks of scripts/proof/dr-lab/proof.sh against the running compose
 project tumult-demo: the DR lab runs its lesson Back up and restore in the
-labs shell, the run lands in Krönika under Tumult Learning Lab, Reset puts
-the pair back after a failover by hand, a stopped run leaves the orders app
-taking orders, and make lab-reset LAB=dr keeps the runs of Krönika.
+labs shell, the run lands in Krönika under Tumult Learning Lab, the lesson
+RTO and RPO in depth measures the wait in its RTO, the lesson A missed
+target misses its RPO on purpose and is done, the lesson A planned
+switchover moves the primary role to the standby and loses nothing, the
+lesson A failover after a crash loses the writes the standby had not
+copied, each of the two leaves the pair a primary and a streaming standby
+again, the drill by hand restores the backup into a check database, its
+record goes to Krönika as learner and the reviewer verifies it there, the
+record counts for DORA Art. 12(2) of Tumult Learning Lab, Reset puts the
+pair back after a failover by hand, a stopped run leaves the orders app
+taking orders, and make lab-reset LAB=dr keeps the runs and the record of
+Krönika.
 
 Prints one line per check, `ok   ` or `FAIL `, and exits 1 when a check
 fails. It reads the stack of the copy at --clone, with the .env that make
 demo wrote there. The stages keep the ids of their runs in Krönika in the
 copy, so a later stage can ask for them.
 
-    python3 scripts/proof/dr-lab/check.py lesson|reset|stop|after-reset --clone PATH
+    python3 scripts/proof/dr-lab/check.py STAGE --clone PATH
+
+STAGE is lesson, rto-rpo, missed-target, switchover, failover, drill,
+reset, stop or after-reset.
 """
 
 import argparse
@@ -31,8 +43,32 @@ DEMO_LEI = "529900T8BM49AURSDO55"
 LAB_LEI = "TMLT00LEARNLAB000165"
 FILES = ("demo", "kronika", "labs")
 LESSON = "backup-restore"
-# The right answer of the lesson: the orders written after the backup.
-RIGHT = 1
+# For each lesson: the place of its right answer, the status Tumult gives
+# its run, and the range of its RTO and of its RPO in seconds. Lesson 2
+# waits 6 s before its restore, so its RTO is 5 s or more. Lesson 3 loses
+# 15 s of orders, over its RPO target of 10 s, so Tumult marks it deviated.
+# Lesson 4 stops the primary as planned and loses nothing. Lesson 5 crashes
+# it after 4 s of writes the standby did not copy.
+LESSONS = {
+    "backup-restore": (1, "completed", (1, 30), (3, 10)),
+    "rto-rpo": (1, "completed", (5, 20), (3, 10)),
+    "missed-target": (1, "deviated", (5, 20), (11, 60)),
+    "switchover": (0, "completed", (1, 30), (0, 0)),
+    "failover": (2, "completed", (1, 30), (3, 10)),
+}
+# The check of lessons 4 and 5 that reads where the orders app writes.
+WRITES_TO = "step.orders-app-writes-to-the-standby"
+# The hooks of lessons 4 and 5, before and after the run: Reset the lab.
+PAIR_HOOKS = [
+    f"{moment} the run: {target} answered {call} with HTTP 200."
+    for moment in ("Before", "After")
+    for target, call in (
+        ("lab-pg-standby", "/stop"),
+        ("lab-pg-primary", "/start"),
+        ("lab-pg-standby", "/reset"),
+    )
+]
+RIGHT = LESSONS[LESSON][0]
 WANTED = {
     "tumultd": "healthy",
     "lab-setup": "exited 0",
@@ -44,6 +80,17 @@ WANTED = {
 }
 DR_SERVICES = ("lab-pg-primary", "lab-pg-standby", "dr-orders")
 RUNS_FILE = ".dr-proof-runs.json"
+RECORDS_FILE = ".dr-proof-records.json"
+# The drill by hand: its lesson, the right answers to its questions, and
+# the record the lab enters for it.
+DRILL = "manual-drill"
+DRILL_ANSWERS = {"who-verifies": 1, "what-counts": 2}
+DRILL_FORM = {
+    "rto_target_s": 30,
+    "data_verified": True,
+    "findings": "",
+    "action": "Back up the orders database every hour",
+}
 STOP_AFTER_S = float(os.environ.get("DR_STOP_AFTER_S", "6"))
 # A failover by hand from inside the labs container, which holds the
 # control token and the password of the superuser: a crash of the primary,
@@ -165,6 +212,29 @@ class Stack:
         runs = self.runs() | {name: run_id}
         (self.path / RUNS_FILE).write_text(json.dumps(runs))
 
+    def records(self):
+        path = self.path / RECORDS_FILE
+        return json.loads(path.read_text()) if path.exists() else {}
+
+    def keep_record(self, name, record_id):
+        records = self.records() | {name: record_id}
+        (self.path / RECORDS_FILE).write_text(json.dumps(records))
+
+    def token_of(self, username):
+        """A token that admin gives the user `username` for this check, as
+        make lab-check gives one to learner; '' when Krönika refuses."""
+        _, users = self.ask("/api/users")
+        user_id = next(
+            (u["id"] for u in users.get("users", []) if u.get("username") == username),
+            "",
+        )
+        status, minted = self.request(
+            self.kronika + "/api/tokens",
+            {"name": f"dr-proof-{username}", "user_id": user_id},
+            token=self.admin,
+        )
+        return minted.get("token", "") if status == 201 else ""
+
 
 def state_of(row):
     if row["State"] == "exited":
@@ -258,24 +328,30 @@ def wait_for(stack, run_id, timeout_s):
     return record
 
 
-def state_of_lesson(stack):
+def state_of_lesson(stack, lesson=LESSON):
     _, lessons = stack.lab("/api/lessons")
     states = {item["id"]: item["state"] for item in lessons.get("lessons", [])}
-    return states.get(LESSON)
+    return states.get(lesson)
 
 
-def run_lesson(stack, name):
+def within(value, bounds):
+    low, high = bounds
+    return isinstance(value, (int, float)) and low <= value <= high
+
+
+def run_lesson(stack, name, lesson=LESSON):
     """Predict and run the lesson through the shell; its finished record."""
-    state = state_of_lesson(stack)
+    right, native, rto_range, rpo_range = LESSONS[lesson]
+    state = state_of_lesson(stack, lesson)
     stack.line(
         state in {"new", "tried", "done"},
         f"{name}: the lesson is open before its run ({state})",
     )
-    status, run = stack.lab(f"/api/lessons/{LESSON}/runs", {"choice": RIGHT})
+    status, run = stack.lab(f"/api/lessons/{lesson}/runs", {"choice": right})
     if not stack.line(status == 202, f"{name}: the lesson starts ({status}: {run})"):
         return None
     stack.line(
-        (run.get("prediction") or {}).get("choice") == RIGHT,
+        (run.get("prediction") or {}).get("choice") == right,
         f"{name}: the run holds the prediction from its start ({run.get('prediction')})",
     )
     record = wait_for(stack, run["id"], 360)
@@ -286,32 +362,33 @@ def run_lesson(stack, name):
         f"failed {failed}: {record.get('explanation')})",
     )
     stack.line(
-        record.get("native_status") == "completed",
-        f"{name}: the journal says completed ({record.get('native_status')})",
+        record.get("native_status") == native,
+        f"{name}: the journal says {native} ({record.get('native_status')})",
     )
     recovery = record.get("recovery") or {}
     rto, rpo = recovery.get("rto_measured_s"), recovery.get("rpo_measured_s")
     print(f"     {name}: RTO {rto} s, RPO {rpo} s", flush=True)
     stack.line(
-        isinstance(rto, (int, float)) and 1 <= rto <= 30,
-        f"{name}: the RTO is measured and at most 30 s ({rto})",
+        within(rto, rto_range),
+        f"{name}: the RTO is measured, {rto_range[0]} to {rto_range[1]} s ({rto})",
     )
     stack.line(
-        isinstance(rpo, (int, float)) and 3 <= rpo <= 10,
-        f"{name}: the RPO is the orders after the backup, 3 to 10 s ({rpo})",
+        within(rpo, rpo_range),
+        f"{name}: the RPO is the data the run lost, "
+        f"{rpo_range[0]} to {rpo_range[1]} s ({rpo})",
     )
     prediction = record.get("prediction") or {}
     stack.line(
         prediction.get("right") is True and bool(prediction.get("explain")),
         f"{name}: the prediction is judged right ({prediction.get('right')})",
     )
-    stack.line(state_of_lesson(stack) == "done", f"{name}: the lesson is done")
+    stack.line(state_of_lesson(stack, lesson) == "done", f"{name}: the lesson is done")
     good, pair = pair_ready(stack)
     stack.line(good, f"{name}: after the run the orders app takes orders ({pair})")
     return record
 
 
-def check_saved(stack, name, record):
+def check_saved(stack, name, record, lesson=LESSON):
     """The run says it is saved, and Krönika holds it in the environment lab."""
     kronika = record.get("kronika") or {}
     url = kronika.get("url", "")
@@ -326,14 +403,16 @@ def check_saved(stack, name, record):
     stack.line(
         status == 200
         and experiment.get("target_environment") == "lab"
-        and str(experiment.get("name", "")).startswith(f"lab dr {LESSON} "),
+        and str(experiment.get("name", "")).startswith(f"lab dr {lesson} "),
         f"{name}: Krönika holds the run in the environment lab under a lab title "
         f"({status}, {experiment.get('name')}, {experiment.get('target_environment')})",
     )
     return run_id
 
 
-def check_dr_page(stack, run_id):
+def check_dr_page(stack, run_id, verdict="met"):
+    """The DR page of Krönika lists the run as a DR test that recovered,
+    with this verdict: met, or breached for a run that missed a target."""
     status, view = stack.ask("/api/dr?target=dr-orders&environment=lab")
     test = next(
         (item for item in view.get("tests", []) if item.get("evidence_id") == run_id),
@@ -341,9 +420,9 @@ def check_dr_page(stack, run_id):
     )
     stack.line(
         status == 200
-        and test.get("verdict") == "met"
+        and test.get("verdict") == verdict
         and test.get("recovered") is True,
-        f"the DR page of Krönika lists the run as a DR test that met its targets ({test})",
+        f"the DR page of Krönika lists the run as a DR test, {verdict} ({test})",
     )
 
 
@@ -376,6 +455,308 @@ def lesson(stack):
     stack.keep_run("lesson", run_id)
     check_dr_page(stack, run_id)
     check_evidence(stack, run_id)
+
+
+def reads_of(record):
+    """The seconds of the first failed read and the first good read of the
+    timeline of a run, and its steps by name."""
+    rows = record.get("timeline") or []
+    reads = {row["read"]: row["at_s"] for row in rows if "read" in row}
+    steps = {row["step"]: row for row in rows if "step" in row}
+    return reads, steps
+
+
+def rto_rpo(stack):
+    """Lesson 2: the RTO runs from the first failed read to the first good
+    one, and the wait before the restore is inside it."""
+    stack.open_lab()
+    record = run_lesson(stack, "rto-rpo", "rto-rpo")
+    if record is None:
+        return
+    reads, steps = reads_of(record)
+    rto = (record.get("recovery") or {}).get("rto_measured_s")
+    stack.line(
+        set(reads) == {"down", "up"}
+        and isinstance(rto, (int, float))
+        and abs(reads["up"] - reads["down"] - rto) <= 0.15,
+        f"rto-rpo: the RTO is the time between the two reads of the timeline "
+        f"({reads}, RTO {rto})",
+    )
+    wait = steps.get("notice-the-loss") or {}
+    end = wait.get("at_s", -1) + wait.get("took_s", 0)
+    stack.line(
+        wait.get("took_s", 0) >= 5.9
+        and reads.get("down", end + 1) <= end <= reads.get("up", -1) + 0.1,
+        f"rto-rpo: the wait of 6 s ends inside the RTO ({wait}, {reads})",
+    )
+    stack.line(
+        not record.get("misses") and bool(record.get("auditor")),
+        f"rto-rpo: no target missed, and the page says what an auditor reads "
+        f"({record.get('misses')})",
+    )
+    run_id = check_saved(stack, "rto-rpo", record, "rto-rpo")
+    stack.keep_run("rto-rpo", run_id)
+    check_dr_page(stack, run_id)
+
+
+def missed_target(stack):
+    """Lesson 3: the run misses its RPO on purpose, the page says so in
+    plain words, and the lesson is done."""
+    stack.open_lab()
+    record = run_lesson(stack, "missed-target", "missed-target")
+    if record is None:
+        return
+    states = {row.get("id"): row.get("state") for row in record.get("objectives") or []}
+    stack.line(
+        states == {"rto": "met", "rpo": "breached"},
+        f"missed-target: the RTO is met and the RPO breached ({states})",
+    )
+    misses = record.get("misses") or []
+    stack.line(
+        len(misses) == 1 and misses[0].startswith("RPO: the run lost "),
+        f"missed-target: the page says the target the run missed ({misses})",
+    )
+    stack.line(
+        "Art. 24(5)" in str(record.get("auditor")),
+        f"missed-target: the page says what an auditor reads ({record.get('auditor')})",
+    )
+    run_id = check_saved(stack, "missed-target", record, "missed-target")
+    stack.keep_run("missed-target", run_id)
+    check_dr_page(stack, run_id, "breached")
+
+
+def switch_lesson(stack, lesson, down_step):
+    """Lessons 4 and 5: the primary role moves to the standby and the orders
+    app writes to it; the lab resets the pair before and after the run, so
+    the pair is a primary and a streaming standby again. `down_step` takes
+    the primary down. The id of the run in Krönika, or ''."""
+    stack.open_lab()
+    record = run_lesson(stack, lesson, lesson)
+    if record is None:
+        return ""
+    writes_to = next(
+        (row for row in record.get("checks") or [] if row.get("fact") == WRITES_TO),
+        {},
+    )
+    stack.line(
+        writes_to.get("seen") == "lab-pg-standby:5432" and writes_to.get("passed"),
+        f"{lesson}: after the switch the orders app wrote to the standby ({writes_to})",
+    )
+    hooks = [
+        event["message"]
+        for event in record.get("events") or []
+        if event["message"].startswith(("Before the run: lab", "After the run: lab"))
+    ]
+    stack.line(
+        hooks == PAIR_HOOKS,
+        f"{lesson}: the lab reset the pair before and after the run ({hooks})",
+    )
+    reads, steps = reads_of(record)
+    down = (steps.get(down_step) or {}).get("at_s")
+    promote = (steps.get("promote-the-standby") or {}).get("at_s")
+    stack.line(
+        set(reads) == {"down", "up"}
+        and down is not None
+        and promote is not None
+        and down <= reads["down"]
+        and promote <= reads["up"],
+        f"{lesson}: the RTO clock starts after {down_step} and stops after the "
+        f"promote ({reads}, {down_step} at {down}, promote at {promote})",
+    )
+    good, pair = pair_ready(stack)
+    stack.line(
+        good,
+        f"{lesson}: after the run the pair is a primary and a streaming standby "
+        f"again, and the orders app writes to lab-pg-primary ({pair})",
+    )
+    run_id = check_saved(stack, lesson, record, lesson)
+    stack.keep_run(lesson, run_id)
+    check_dr_page(stack, run_id)
+    return run_id
+
+
+def switchover(stack):
+    """Lesson 4: a planned switchover loses nothing, and a run with a
+    promote counts as DORA evidence of Tumult Learning Lab."""
+    run_id = switch_lesson(stack, "switchover", "stop-the-primary")
+    if run_id:
+        check_evidence(stack, run_id)
+
+
+def failover(stack):
+    """Lesson 5: a crash loses the writes the standby had not copied. Then
+    Reset the lab leaves the pair a primary and a streaming standby."""
+    switch_lesson(stack, "failover", "crash-the-primary")
+    status, answer = stack.lab("/api/reset", {}, timeout=200)
+    stack.line(
+        status == 200
+        and answer.get("reset")
+        == ["lab-pg-standby", "lab-pg-primary", "lab-pg-standby"],
+        f"failover: Reset the lab answers after the lesson ({status}: {answer})",
+    )
+    good, pair = pair_ready(stack)
+    stack.line(
+        good,
+        "failover: after Reset the pair is a primary and a streaming standby, "
+        f"and the orders app writes to the primary ({pair})",
+    )
+
+
+def drill_restore(stack):
+    """Restore the last backup into the check database through the lab;
+    the drill the lab answers, or None."""
+    status, drill = stack.lab("/api/drill/restore", {}, timeout=200)
+    restore = drill.get("restore") or {}
+    stack.line(
+        status == 200
+        and drill.get("step") == "record"
+        and drill.get("database") == "orders_check"
+        and restore.get("orders", 0) > 0,
+        f"drill: the lab restored the last backup into orders_check and counted "
+        f"{restore.get('orders')} orders ({status}: {drill.get('detail')})",
+    )
+    stack.line(
+        restore.get("met") is True and within(restore.get("rto_s"), (0, 30)),
+        f"drill: the restore and the count took {restore.get('rto_s')} s, inside "
+        "the planned RTO of 30 s",
+    )
+    good, pair = pair_ready(stack)
+    stack.line(
+        good,
+        f"drill: the orders app still writes to the primary, its database as it was ({pair})",
+    )
+    return drill if status == 200 else None
+
+
+def drill_verified(stack, record_id):
+    """The reviewer verifies the record in Krönika, never the lab; the lab
+    then shows it verified, sealed and on the DR page."""
+    learner = stack.token_of("learner")
+    status, _ = stack.request(
+        f"{stack.kronika}/api/manual/experiments/{record_id}/verify", {}, token=learner
+    )
+    stack.line(
+        bool(learner) and status in (403, 422),
+        f"drill: Krönika refuses a sign-off by learner, who entered the record ({status})",
+    )
+    reviewer = stack.token_of("reviewer")
+    status, signed = stack.request(
+        f"{stack.kronika}/api/manual/experiments/{record_id}/verify",
+        {"note": "Checked the times and the count."},
+        token=reviewer,
+    )
+    stack.line(
+        bool(reviewer) and status == 200 and signed.get("status") == "verified",
+        f"drill: reviewer verifies the record in Krönika ({status}: {signed})",
+    )
+    _, audit = stack.ask(f"/api/manual/experiments/{record_id}/audit/verify")
+    stack.line(
+        audit.get("ok") is True,
+        f"drill: the seal and the audit trail of the record check out ({audit})",
+    )
+    deadline = time.monotonic() + 60
+    record = {}
+    while time.monotonic() < deadline:
+        _, drill = stack.lab("/api/drill")
+        record = drill.get("record") or {}
+        if record.get("sealed") and record.get("listed"):
+            break
+        time.sleep(2)
+    stack.line(
+        drill.get("step") == "answer"
+        and record.get("status") == "verified"
+        and record.get("reviewed_by") == "reviewer"
+        and record.get("sealed") is True
+        and record.get("listed") is True,
+        f"drill: the lab shows the record verified by reviewer, sealed and on the "
+        f"DR page ({record})",
+    )
+
+
+def drill_counted(stack, record_id):
+    """Krönika counts the verified record: the DR page lists it, and the row
+    Art. 12(2) of Lab orders of Tumult Learning Lab cites it."""
+    _, view = stack.ask("/api/dr?target=dr-orders&environment=lab")
+    test = next(
+        (t for t in view.get("tests", []) if t.get("evidence_id") == record_id), {}
+    )
+    stack.line(
+        test.get("origin") == "manual" and test.get("reviewer") == "reviewer",
+        f"drill: the DR page of Krönika lists the record as a manual DR test ({test})",
+    )
+    deadline = time.monotonic() + 60
+    evidence = []
+    while time.monotonic() < deadline:
+        _, doc = stack.ask(f"/api/dora/12?lei={LAB_LEI}")
+        row = next(
+            (r for r in doc.get("requirements", []) if r.get("id") == "dora.art12.2"),
+            {},
+        )
+        cell = next(
+            (e for e in row.get("entities", []) if e.get("entity_id") == "lab-0002"),
+            {},
+        )
+        evidence = [
+            e for e in cell.get("evidence") or [] if e.get("evidence_id") == record_id
+        ]
+        if evidence:
+            break
+        time.sleep(3)
+    stack.line(
+        len(evidence) == 1
+        and evidence[0].get("source") == "manual"
+        and evidence[0].get("exercise_type") == "restore",
+        f"drill: DORA Art. 12(2) of Lab orders, Tumult Learning Lab, counts the "
+        f"record ({evidence})",
+    )
+    demo = cited_by(stack, DEMO_LEI, record_id)
+    stack.line(not demo, f"drill: Demo Firm does not cite the record ({demo})")
+
+
+def drill(stack):
+    """Lesson 6: restore by hand, record as learner, the reviewer verifies in
+    Krönika, the record counts, and the questions open."""
+    stack.open_lab()
+    state = state_of_lesson(stack, DRILL)
+    stack.line(
+        state in {"new", "tried", "done"},
+        f"drill: the lesson is open after the failover ({state})",
+    )
+    if drill_restore(stack) is None:
+        return
+    status, drill = stack.lab("/api/drill/record", DRILL_FORM)
+    record = drill.get("record") or {}
+    record_id = record.get("id", "")
+    stack.line(
+        status == 200
+        and drill.get("step") == "review"
+        and record.get("status") == "submitted",
+        f"drill: the lab entered the record and submitted it ({status}: "
+        f"{drill.get('detail') or record})",
+    )
+    if not record_id:
+        return
+    stack.keep_record("drill", record_id)
+    _, detail = stack.ask(f"/api/manual/experiments/{record_id}")
+    entered = detail.get("experiment") or {}
+    stack.line(
+        entered.get("entered_by") == "learner"
+        and entered.get("target_environment") == "lab"
+        and entered.get("exercise_type") == "restore"
+        and entered.get("target_system") == "dr-orders",
+        "drill: Krönika holds a restore of dr-orders in the environment lab, "
+        f"entered by learner ({ {k: entered.get(k) for k in ('entered_by', 'target_environment', 'exercise_type', 'status')} })",
+    )
+    drill_verified(stack, record_id)
+    drill_counted(stack, record_id)
+    status, answered = stack.lab(
+        f"/api/lessons/{DRILL}/answers", {"answers": DRILL_ANSWERS}
+    )
+    stack.line(
+        status == 200 and answered.get("done") is True,
+        f"drill: the right answers finish the lesson ({status}: {answered})",
+    )
+    stack.line(state_of_lesson(stack, DRILL) == "done", "drill: the lesson is done")
 
 
 def reset(stack):
@@ -465,9 +846,27 @@ def after_reset(stack):
             status == 200,
             f"after make lab-reset Krönika keeps the run {name} ({status})",
         )
+    for name, record_id in stack.records().items():
+        status, detail = stack.ask(f"/api/manual/experiments/{record_id}")
+        verified = (detail.get("experiment") or {}).get("status")
+        stack.line(
+            status == 200 and verified == "verified",
+            f"after make lab-reset Krönika keeps the record of the {name}, "
+            f"{verified} ({status})",
+        )
 
 
-STAGES = {"lesson": lesson, "reset": reset, "stop": stop, "after-reset": after_reset}
+STAGES = {
+    "lesson": lesson,
+    "rto-rpo": rto_rpo,
+    "missed-target": missed_target,
+    "switchover": switchover,
+    "failover": failover,
+    "drill": drill,
+    "reset": reset,
+    "stop": stop,
+    "after-reset": after_reset,
+}
 
 
 def main():

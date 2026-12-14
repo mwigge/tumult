@@ -22,9 +22,12 @@ judges the same facts as the proof checks of the repository:
         "rto_measured_s": 4.1,
         "rpo_measured_s": None,
         "objectives.rto": "met",
+        "step.orders-app-writes-to-the-standby": "lab-pg-standby:5432",
     }
 
-There is one `objectives.<id>` key for each objective the journal judged.
+There is one `objectives.<id>` key for each objective the journal judged,
+and one `step.<name>` key for each step of the method that printed
+something: the text it printed, such as the server an app writes to.
 The `load.` facts are None when the run had no load. `rto_measured_s` is
 None when the run saw no outage, or did not recover.
 A fact the journal does not hold is None. `check_results` gives each check
@@ -74,7 +77,24 @@ def journal_facts(path: Path | None) -> dict[str, object]:
             "The Tumult journal of the run is not a journal: it has no status."
         )
     objectives = found.pop("objectives")
-    return found | {f"objectives.{name}": state for name, state in objectives.items()}
+    return (
+        found
+        | {f"objectives.{name}": state for name, state in objectives.items()}
+        | _printed(journal)
+    )
+
+
+def _printed(journal: dict[str, Any]) -> dict[str, object]:
+    """What each step of the method printed, as `step.<name>`. A step that
+    printed nothing has no fact, so a check of it fails."""
+    steps = journal.get("method_results") or []
+    return {
+        f"step.{step['name']}": step["output"]
+        for step in steps
+        if isinstance(step, dict)
+        and isinstance(step.get("name"), str)
+        and isinstance(step.get("output"), str)
+    }
 
 
 def check_results(lesson: Lesson, facts: Mapping[str, object]) -> list[dict]:

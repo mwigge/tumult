@@ -41,18 +41,23 @@ READY = {
 }
 CHAOS_LESSONS = ["latency", "http-errors", "cache-outage", "db-timeout"]
 PERF_LESSONS = ["baseline", "tail", "soak", "saturation", "fault", "regression"]
-DR_LESSONS = ["backup-restore"]
+DR_LESSONS = ["backup-restore", "rto-rpo", "missed-target", "switchover", "failover"]
 # The lessons of each lab that starts a run with a prediction, in order.
 PREDICT_LESSONS = {"perf": PERF_LESSONS, "dr": DR_LESSONS}
+# The lesson whose run misses its target on purpose: its checks expect
+# Tumult to mark the run deviated.
+MISSES = {"dr-missed-target"}
 
 
 def right_choices(lessons_file="perf-lab/perflab/lessons.json"):
     """The place of the right answer of each lesson of a predict lab, as its
-    own lessons say: the perf lab unless another file is named."""
+    own lessons say: the perf lab unless another file is named. A lesson
+    with no run, such as the drill by hand of the DR lab, has no prediction."""
     lessons = json.loads((ROOT / lessons_file).read_text())
     return {
         lesson["id"]: lesson["predict"]["choices"].index(lesson["predict"]["answer"])
         for lesson in lessons["lessons"]
+        if "predict" in lesson
     }
 
 
@@ -188,6 +193,9 @@ class Stand:
         run = {
             "id": f"{lab}-{lesson}",
             "status": "completed",
+            "native_status": (
+                "deviated" if f"{lab}-{lesson}" in MISSES else "completed"
+            ),
             "finished_at": "2026-12-14T10:00:00Z",
             "explanation": "Every check of the lesson passed.",
             "checks": [{"fact": "status", "passed": True}],
@@ -433,13 +441,43 @@ class LabCheckTests(unittest.TestCase):
             ["/tour/api/reset", "/chaos/api/reset", "/perf/api/reset", "/dr/api/reset"],
         )
 
-    def test_it_runs_the_dr_lesson_with_the_right_prediction(self):
+    def test_it_runs_each_dr_lesson_in_order_with_the_right_prediction(self):
         result, _, _ = run_check()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         right = right_choices("dr-lab/drlab/lessons.json")
         self.assertEqual(
             result.dr_posted,
             [(lesson, {"choice": right[lesson]}) for lesson in DR_LESSONS],
+        )
+
+    def test_a_lesson_that_misses_its_target_on_purpose_passes_and_says_so(self):
+        # Tumult marks the run deviated; the checks of the lesson expect
+        # that, so the lab says completed and the lesson is done.
+        result, _, _ = run_check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        passed = lines(result, "PASS")
+        self.assertIn(
+            "dr: the lesson missed-target completed, its checks passed "
+            "(Tumult said deviated, as the lesson expects), and it is saved in Krönika",
+            passed,
+        )
+        self.assertIn(
+            "dr: the lesson rto-rpo completed, its checks passed, and it is saved in Krönika",
+            passed,
+        )
+
+    def test_a_dr_lesson_that_fails_stops_the_lessons_after_it(self):
+        result, _, _ = run_check(faults={"dr-rto-rpo-fails"})
+        self.assertEqual(result.returncode, 1)
+        failed = lines(result, "FAIL")
+        self.assertIn(
+            "dr: the lesson rto-rpo did not complete "
+            "(failed: 1 of 5 checks failed: load.error_rate.)",
+            failed,
+        )
+        self.assertIn(
+            'dr: the lesson missed-target did not start (409: Finish the lesson "rto-rpo" first.)',
+            failed,
         )
 
     def test_a_dr_lesson_that_fails_fails_the_check_and_says_why(self):

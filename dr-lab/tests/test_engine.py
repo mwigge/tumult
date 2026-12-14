@@ -11,9 +11,13 @@ import pytest
 from conftest import JOURNALS, PASSWORD, TOKEN, Server, act, lose_the_database
 
 from drlab import engine
-from drlab.engine import LESSONS, DrLab, fill_values
+from drlab.engine import LESSONS, RESET_HINT, DrLab, fill_values
 from labkit.journal_reader import read_toon
 from labkit.manifest import ManifestError
+from labkit.progress import LessonLocked
+
+LESSON_IDS = ["backup-restore", "rto-rpo", "missed-target"]
+SWITCH_IDS = ["switchover", "failover"]
 
 
 def test_the_lab_fills_in_each_value_as_a_quoted_string_and_keeps_other_dollars():
@@ -61,6 +65,15 @@ async def run_lesson(lab: DrLab, choice: int | None = None) -> dict:
     await lab.initialize()
     started = await lab.start("backup-restore", choice=choice)
     return await finished(lab, started["id"])
+
+
+async def run_lessons(lab: DrLab, lesson_ids: list[str], choice: int = 1) -> list[dict]:
+    """Run each lesson in turn with the same choice; the finished runs."""
+    runs = []
+    for lesson_id in lesson_ids:
+        started = await lab.start(lesson_id, choice=choice)
+        runs.append(await finished(lab, started["id"]))
+    return runs
 
 
 def test_a_lesson_runs_tumult_on_its_experiment_with_the_values_of_the_lab(
@@ -141,6 +154,144 @@ def test_the_prediction_comes_with_the_start_and_is_judged_when_the_run_ends(
     assert run["prediction"]["explain"].startswith("A backup is a copy of one moment.")
     with pytest.raises(ValueError, match="The question has no choice 3."):
         asyncio.run(lab.start("backup-restore", choice=3))
+
+
+def test_a_lesson_opens_once_the_lesson_before_it_is_done(
+    tmp_path, pair, orders_app, fake_tumult, pg_tools
+):
+    lab = make_lab(tmp_path, pair, orders_app, fake_tumult)
+
+    async def in_order() -> list[dict]:
+        await lab.initialize()
+        with pytest.raises(
+            LessonLocked, match='Finish the lesson "Back up and restore" first.'
+        ):
+            await lab.start("rto-rpo", choice=1)
+        with pytest.raises(
+            LessonLocked, match='Finish the lesson "RTO and RPO in depth" first.'
+        ):
+            await lab.start("missed-target", choice=1)
+        return await run_lessons(lab, LESSON_IDS)
+
+    runs = asyncio.run(in_order())
+    assert [run["status"] for run in runs] == ["completed"] * 3
+    progress = lab.book.progress(asyncio.run(lab.list_runs()))
+    assert [progress[lesson_id]["state"] for lesson_id in LESSON_IDS] == ["done"] * 3
+
+
+def test_a_run_that_meets_its_targets_has_no_miss_and_says_what_an_auditor_reads(
+    tmp_path, pair, orders_app, fake_tumult, pg_tools
+):
+    lab = make_lab(tmp_path, pair, orders_app, fake_tumult)
+
+    async def two_lessons() -> list[dict]:
+        await lab.initialize()
+        return await run_lessons(lab, LESSON_IDS[:2])
+
+    first, second = asyncio.run(two_lessons())
+    assert first["misses"] == second["misses"] == []
+    assert first["auditor"] is None
+    assert second["auditor"] == lab.book.manifest.lesson("rto-rpo").auditor
+    assert second["recovery"]["rto_measured_s"] == 7.758477512
+    assert second["explanation"] == (
+        "Every check of the lesson passed. Read the RTO and the RPO, then open "
+        "the run in Krönika."
+    )
+    reads = [row for row in second["timeline"] if "read" in row]
+    # The RTO is the time between the two reads, as the journal measured it.
+    assert reads == [{"at_s": 7.5, "read": "down"}, {"at_s": 15.3, "read": "up"}]
+
+
+def test_a_run_that_misses_its_target_as_the_lesson_expects_finishes_the_lesson(
+    tmp_path, pair, orders_app, fake_tumult, pg_tools
+):
+    lab = make_lab(tmp_path, pair, orders_app, fake_tumult)
+
+    async def three_lessons() -> list[dict]:
+        await lab.initialize()
+        return await run_lessons(lab, LESSON_IDS)
+
+    run = asyncio.run(three_lessons())[-1]
+    assert run["status"] == "completed", run["explanation"]
+    assert run["native_status"] == "deviated"
+    assert [(item["id"], item["state"]) for item in run["objectives"]] == [
+        ("rpo", "breached"),
+        ("rto", "met"),
+    ]
+    assert [check["passed"] for check in run["checks"]] == [True] * 5
+    assert run["misses"] == [
+        "RPO: the run lost 17.0 s of orders, and the target is 10 s."
+    ]
+    assert run["explanation"] == (
+        "Every check of the lesson passed. The run missed a target, as this "
+        "lesson expects, so Tumult marked it deviated. Read what it missed and "
+        "what an auditor reads, then open the run in Krönika."
+    )
+    assert run["auditor"] == lab.book.manifest.lesson("missed-target").auditor
+    assert run["prediction"]["right"] is True
+    # The run restored the database itself: nothing to check after it.
+    assert (pg_tools / "tools.log").read_text() == ""
+
+
+def test_the_timeline_shows_each_step_and_the_reads_that_start_and_stop_the_rto_clock():
+    journal = read_toon((JOURNALS / "backup-restore.journal.toon").read_text())
+    assert engine.timeline(journal) == [
+        {"at_s": 0.0, "step": "start-a-new-ledger", "took_s": 0.0},
+        {"at_s": 0.0, "step": "write-before-the-backup", "took_s": 0.5},
+        {"at_s": 0.5, "step": "back-up-the-database", "took_s": 2.1},
+        {"at_s": 2.6, "step": "write-after-the-backup", "took_s": 4.4},
+        {"at_s": 7.0, "step": "lose-the-database", "took_s": 0.2},
+        {"at_s": 7.1, "step": "clients-lost-the-database", "took_s": 0.0},
+        {"at_s": 7.5, "read": "down"},
+        {"at_s": 9.2, "step": "restore-the-backup", "took_s": 2.1},
+        {"at_s": 11.3, "read": "up"},
+    ]
+
+
+def test_a_timeline_has_only_the_reads_the_run_saw():
+    steps = [{"name": "lose", "started_at_ns": 10**18, "duration_ms": 1000}]
+    not_back = {"outage_started_at_ns": 10**18 + 500_000_000, "recovered_at_ns": None}
+    assert engine.timeline({"method_results": steps, "post_result": not_back}) == [
+        {"at_s": 0.0, "step": "lose", "took_s": 1.0},
+        {"at_s": 0.5, "read": "down"},
+    ]
+    assert engine.timeline({"method_results": steps, "post_result": None}) == [
+        {"at_s": 0.0, "step": "lose", "took_s": 1.0},
+    ]
+    assert engine.timeline({"status": "failed"}) == []
+
+
+@pytest.mark.parametrize(
+    "objective,said",
+    [
+        (
+            {"id": "rpo", "threshold": 10, "observed": 17.027896, "recovered": None},
+            "RPO: the run lost 17.0 s of orders, and the target is 10 s.",
+        ),
+        (
+            {"id": "rto", "threshold": 20, "observed": 24.51, "recovered": True},
+            "RTO: the orders app took no orders for 24.5 s, and the target is 20 s.",
+        ),
+        (
+            {"id": "rto", "threshold": 20, "observed": 31.2, "recovered": False},
+            "RTO: the orders app did not take orders again while Tumult "
+            "watched. It was down for at least 31.2 s, and the target is 20 s.",
+        ),
+        (
+            {"id": "p95", "threshold": 0.5, "observed": 0.9, "recovered": None},
+            "p95: Tumult measured 0.9, and the target is 0.5.",
+        ),
+    ],
+)
+def test_each_missed_target_is_said_in_plain_words(objective, said):
+    breached = {**objective, "state": "breached"}
+    met = {**objective, "state": "met"}
+    assert engine.missed_targets([breached, met]) == [said]
+
+
+def test_a_missed_target_with_no_numbers_is_still_said():
+    breached = {"id": "rpo", "threshold": 10, "observed": None, "state": "breached"}
+    assert engine.missed_targets([breached]) == ["RPO: the target is breached."]
 
 
 def test_a_run_waits_for_the_orders_app_and_fails_when_it_takes_no_orders(
@@ -412,8 +563,102 @@ def test_an_after_hook_that_fails_fails_the_run_and_says_which(
     run = asyncio.run(run_lesson(lab))
     assert run["status"] == "failed"
     assert run["explanation"] == (
-        "After the run, lab-pg-standby answered /reset with HTTP 500."
+        "After the run, lab-pg-standby answered /reset with HTTP 500. " + RESET_HINT
     )
+
+
+def test_after_hooks_that_fail_leave_the_database_alone_and_say_to_reset(
+    tmp_path, pair, orders_app, fake_tumult, pg_tools
+):
+    # The hooks of a switch lesson could not put the pair back, so the
+    # primary may be down: the lab does not take that for a lost database.
+    path = lessons_with_hooks(
+        tmp_path,
+        [],
+        [
+            {"target": "lab-pg-standby", "call": "/stop", "body": {"mode": "fast"}},
+            {"target": "lab-pg-primary", "call": "/start"},
+        ],
+    )
+    pair.refuse.add(("lab-pg-primary", "/start"))
+    act(fake_tumult, "no-journal")
+    (pg_tools / "psql-answer").write_text("down")
+    lab = make_lab(tmp_path, pair, orders_app, fake_tumult, lessons=path)
+    run = asyncio.run(run_lesson(lab))
+    assert run["status"] == "failed"
+    assert run["explanation"] == (
+        "After the run, lab-pg-primary answered /start with HTTP 500. " + RESET_HINT
+    )
+    assert (pg_tools / "tools.log").read_text() == ""
+    messages = [event["message"] for event in run["events"]]
+    assert "After the run: lab-pg-standby answered /stop with HTTP 200." in messages
+    assert not [message for message in messages if "orders database" in message]
+
+
+def test_a_switch_lesson_resets_the_pair_before_and_after_its_run(
+    tmp_path, pair, orders_app, fake_tumult, pg_tools
+):
+    lab = make_lab(tmp_path, pair, orders_app, fake_tumult)
+
+    async def all_lessons() -> list[dict]:
+        await lab.initialize()
+        return await run_lessons(lab, LESSON_IDS + SWITCH_IDS)
+
+    runs = asyncio.run(all_lessons())
+    for run in runs[3:]:
+        assert run["status"] == "completed", run["explanation"]
+        hooks = [
+            event["message"]
+            for event in run["events"]
+            if event["message"].startswith(
+                ("Before the run: lab", "After the run: lab")
+            )
+        ]
+        assert hooks == [
+            f"{moment} the run: {target} answered {call} with HTTP 200."
+            for moment in ("Before", "After")
+            for target, call in (
+                ("lab-pg-standby", "/stop"),
+                ("lab-pg-primary", "/start"),
+                ("lab-pg-standby", "/reset"),
+            )
+        ]
+    # The restore lessons leave the pair alone.
+    for run in runs[:3]:
+        assert not [
+            event
+            for event in run["events"]
+            if event["message"].startswith(
+                ("Before the run: lab", "After the run: lab")
+            )
+        ]
+
+
+def test_a_run_gets_the_control_token_of_the_pair_in_its_environment_only(
+    tmp_path, pair, orders_app, fake_tumult, pg_tools
+):
+    lab = make_lab(tmp_path, pair, orders_app, fake_tumult)
+
+    async def all_lessons() -> list[dict]:
+        await lab.initialize()
+        return await run_lessons(lab, LESSON_IDS + SWITCH_IDS)
+
+    runs = asyncio.run(all_lessons())
+    for run in runs:
+        folder = lab.data_dir / run["id"]
+        env = json.loads((folder / "env").read_text())
+        # The steps that stop and pause a server read the token and the
+        # addresses of the pair from the environment of the run.
+        assert env["LAB_CONTROL_TOKEN"] == TOKEN
+        assert env["LAB_PG_PRIMARY_URL"] == pair.url("lab-pg-primary")
+        assert env["LAB_PG_STANDBY_URL"] == pair.url("lab-pg-standby")
+        # The fake Tumult writes its environment down: no other file of the
+        # run, and not the record the page and the export show, holds it.
+        files = [path for path in folder.iterdir() if path.name != "env"]
+        assert {path.name for path in files} >= {"experiment.toon", "journal.toon"}
+        for path in files:
+            assert TOKEN not in path.read_text(errors="replace"), path.name
+        assert TOKEN not in json.dumps(asyncio.run(lab.get(run["id"])))
 
 
 def test_a_journal_that_fails_a_check_fails_the_lesson_and_says_which(
@@ -497,9 +742,9 @@ def test_a_control_program_or_an_orders_app_that_answers_no_object_is_not_known(
     }
 
 
-def test_a_read_lesson_is_no_lesson_of_the_dr_lab(tmp_path):
+def test_a_read_lesson_with_no_drill_is_no_lesson_of_the_dr_lab(tmp_path):
     folder = tmp_path / "lessons"
-    folder.mkdir()
+    shutil.copytree(LESSONS.parent / "experiments", folder / "experiments")
     lessons = json.loads(LESSONS.read_text())
     lesson = lessons["lessons"][0]
     for name in ("experiment", "phases", "checks", "timeout_s"):
@@ -513,7 +758,10 @@ def test_a_read_lesson_is_no_lesson_of_the_dr_lab(tmp_path):
     with pytest.raises(ManifestError) as refused:
         engine.load_lessons(path)
     assert refused.value.problems == (
-        ("lessons[0].kind", "the DR lab has lessons that run only"),
+        (
+            "lessons[0].drill",
+            "a lesson of this lab with no run is a drill by hand: it needs a drill",
+        ),
     )
 
 

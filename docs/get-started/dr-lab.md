@@ -36,10 +36,14 @@ and the evidence of Demo Firm stay as they are.
 | Lesson | What you learn | Time |
 |---|---|---|
 | [Back up and restore](dr-lesson-backup-restore.md) | A backup counts once a restore proves it; the RTO and the RPO of a restore | 1 minute |
+| [RTO and RPO in depth](dr-lesson-rto-rpo.md) | The RTO runs from the first failed read to the first good one, so the time to notice the loss counts | 1 minute |
+| [A missed target](dr-lesson-missed-target.md) | A restore that works can still miss its target; the run is deviated, and an auditor reads the miss | 1 minute |
+| [A planned switchover](dr-lesson-switchover.md) | A fast stop sends the last changes to the standby first, so a planned move of the primary role loses nothing | 1 minute |
+| [A failover after a crash](dr-lesson-failover.md) | A crash loses the changes the standby had not copied yet; the RPO says how much | 1 minute |
+| [A drill by hand](dr-lesson-manual-drill.md) | A drill that people do counts as evidence once it is recorded and another person verifies it | 10 minutes |
 
-More lessons come next: the RTO and the RPO in more depth, a missed
-target, a switchover, a failover after a crash, a drill by hand, and
-reading it all like an auditor.
+Each lesson opens once the lesson before it is done. One more lesson
+comes next: reading it all like an auditor.
 
 ## Before you start
 
@@ -58,8 +62,11 @@ that is not enough, run `make lab-reset LAB=dr`: see
 | Part of the page | What it shows |
 |---|---|
 | RTO and RPO | What the run measured, next to each target |
+| How Tumult measured it | Each step of the run, and the reads that start and stop the RTO clock |
 | The promises, judged | Each objective of the run, met or breached, with what the run measured |
+| The target the run missed | Each target the run missed, in plain words |
 | Your prediction | What you predicted, the answer and why |
+| What an auditor reads | What the run shows as evidence, in the lessons that say so |
 | Journal checks | Each check of the lesson, on a fact of the Tumult journal |
 | Saved in Krönika | The link to the run in Krönika, and to the DR page of the orders app |
 
@@ -70,3 +77,15 @@ Krönika, in the environment `lab`, under Tumult Learning Lab: see
 If you stop a run after the database is lost, the lab checks the
 database and restores the last backup, so the next lesson finds the
 orders app taking orders.
+
+The switchover and the failover move the primary role to the standby.
+The lab resets the pair before and after each of them, as **Reset the
+lab** does, so the next lesson finds lab-pg-primary as the primary and a
+standby that streams a copy. If that reset fails, the run says so:
+select **Reset the lab**.
+
+The drill by hand runs no experiment. The lab restores the last backup
+into a check database, which is the one step it does for you, and enters
+your record of the drill in Krönika as the user `learner`. The user
+`reviewer` verifies the record in Krönika: the lab holds no password or
+token of `reviewer`.

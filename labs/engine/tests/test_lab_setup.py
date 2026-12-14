@@ -93,6 +93,7 @@ class Daemon:
                 return 401, {"authenticated": False}
             return 200, {
                 "authenticated": True,
+                "username": user["username"],
                 "role": user["role"],
                 "env_scopes": user["env_scopes"],
             }
@@ -173,19 +174,54 @@ def test_a_first_start_makes_the_lab_users_and_the_token_of_lab_runner(
         "made the user learner (operator, environment lab)",
         "made the user reviewer (approver, environment lab)",
         "made the token of lab-runner for the labs",
+        "made the token of learner for the drill of the DR lab",
     ]
+
+
+def test_the_drill_of_the_dr_lab_gets_a_token_of_learner_and_none_of_reviewer(
+    tmp_path, daemon
+):
+    provide(daemon, tmp_path)
+    token = (tmp_path / "learner.token").read_text().strip()
+    # The lab enters the record of a drill as learner, with no more power
+    # than learner has: an operator of the environment lab.
+    assert daemon.tokens[token] == daemon.users["learner"]["id"]
+    assert (tmp_path / "learner.token").stat().st_mode & 0o777 == 0o600
+    # The reviewer verifies in Krönika: the labs get no token of reviewer.
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "lab-runner.token",
+        "learner.token",
+    ]
+    assert daemon.users["reviewer"]["id"] not in daemon.tokens.values()
 
 
 def test_a_second_start_keeps_the_token_and_the_passwords(tmp_path, daemon):
     provide(daemon, tmp_path)
     token = (tmp_path / "lab-runner.token").read_text()
+    learner = (tmp_path / "learner.token").read_text()
     daemon.calls.clear()
     said = provide(daemon, tmp_path, {"learner": "another-password-1"})
     assert (tmp_path / "lab-runner.token").read_text() == token
+    assert (tmp_path / "learner.token").read_text() == learner
     assert ("POST", "/api/tokens") not in daemon.calls
-    assert len(daemon.tokens) == 1
+    assert len(daemon.tokens) == 2
     assert daemon.users["learner"]["password"] == PASSWORDS["learner"]
-    assert said[-1] == "kept the token of lab-runner"
+    assert said[-2:] == ["kept the token of lab-runner", "kept the token of learner"]
+
+
+def test_a_token_of_learner_that_the_daemon_knows_as_another_user_is_replaced(
+    tmp_path, daemon
+):
+    provide(daemon, tmp_path)
+    # Another operator of the environment lab: the same role and scopes.
+    daemon.add_user("lab-journey", "operator", ["lab"], "journey-password-1")
+    other = "kro_of_another_user_of_the_environment_lab"
+    daemon.tokens[other] = daemon.users["lab-journey"]["id"]
+    (tmp_path / "learner.token").write_text(other + "\n")
+    said = provide(daemon, tmp_path)
+    token = (tmp_path / "learner.token").read_text().strip()
+    assert daemon.tokens[token] == daemon.users["learner"]["id"]
+    assert said[-1] == "made the token of learner for the drill of the DR lab"
 
 
 def test_a_user_that_is_there_gets_the_role_and_scope_of_the_lab_again(
@@ -217,6 +253,13 @@ def test_a_sign_in_user_with_no_password_is_not_made_and_setup_says_so(
         "(make demo writes it to .env)" in said
     )
     assert (tmp_path / "lab-runner.token").is_file()
+
+
+def test_with_no_user_learner_setup_writes_no_token_of_learner(tmp_path, daemon):
+    said = provide(daemon, tmp_path, {"reviewer": PASSWORDS["reviewer"]})
+    assert set(daemon.users) == {"lab-runner", "reviewer"}
+    assert not (tmp_path / "learner.token").exists()
+    assert said[-1] == "made the token of lab-runner for the labs"
 
 
 @pytest.mark.parametrize(

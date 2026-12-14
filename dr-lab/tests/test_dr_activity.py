@@ -1,9 +1,11 @@
 """The steps the DR lessons run with Python: read the orders app, wait until
-it lost its database, and the rollback that restores a lost database.
+it lost its database or until it writes to a server again, and the
+rollback that restores a lost database.
 
 Each test runs the real program as Tumult runs it, against a stub orders
 app on a loopback port, a stand-in psql and a stand-in restore of the
-Postgres plugin."""
+Postgres plugin. The steps that stop and pause a server of the pair are in
+test_switch_pair."""
 
 import json
 import os
@@ -14,6 +16,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+
+from drlab import dr_activity
 
 HELPER = Path(__file__).resolve().parents[1] / "drlab" / "dr_activity.py"
 # A psql that answers as FAKE_PSQL says: t (the table is there), f (it is
@@ -35,18 +39,25 @@ echo '{"database":"orders","finished_at":1}'
 
 
 class Orders:
-    """The orders app as /health answers: the statuses to give, in turn."""
+    """The orders app as /health answers: the statuses to give, in turn, and
+    the server it writes to while it takes orders."""
 
     def __init__(self) -> None:
         self.statuses = [200]
         self.asked = 0
+        self.writes_to = "lab-pg-primary:5432"
         app = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self) -> None:
                 status = app.statuses[min(app.asked, len(app.statuses) - 1)]
                 app.asked += 1
-                body = json.dumps({"status": "ok" if status == 200 else "down"})
+                body = json.dumps(
+                    {
+                        "status": "ok" if status == 200 else "down",
+                        "server": app.writes_to if status == 200 else None,
+                    }
+                )
                 self.send_response(status)
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
@@ -128,6 +139,36 @@ def test_wait_down_says_lost_once_the_orders_app_stops_taking_orders(orders):
 def test_wait_down_says_still_up_when_the_time_is_over(orders):
     done = helper("wait-down", orders.url, "1")
     assert (done.returncode, done.stdout) == (0, "still-up\n")
+
+
+def test_writes_to_waits_for_the_orders_app_and_prints_the_server_it_writes_to(
+    orders,
+):
+    # The app takes no orders until the standby is promoted, then writes to it.
+    orders.statuses = [503, 503, 200]
+    orders.writes_to = "lab-pg-standby:5432"
+    done = helper("writes-to", orders.url, "10")
+    assert (done.returncode, done.stdout) == (0, "lab-pg-standby:5432\n")
+    assert orders.asked == 3
+
+
+# The same program, called in this process, so the coverage of the lab counts it.
+@pytest.mark.parametrize(
+    "statuses,down,printed",
+    [
+        ([503, 200], False, "lab-pg-standby:5432\n"),
+        ([503], False, "none\n"),
+        ([200], True, "none\n"),
+    ],
+)
+def test_writes_to_prints_the_server_in_time_or_none(
+    orders, capsys, statuses, down, printed
+):
+    orders.statuses = statuses
+    orders.writes_to = "lab-pg-standby:5432"
+    url = "http://127.0.0.1:1" if down else orders.url
+    assert dr_activity.main(["writes-to", url, "1"]) == 0
+    assert capsys.readouterr().out == printed
 
 
 def test_a_kept_database_is_not_restored(tools):
@@ -221,3 +262,126 @@ def test_the_program_names_its_commands_when_it_gets_another():
     done = helper("drop-everything")
     assert done.returncode == 2
     assert "health" in done.stderr and "restore-if-lost" in done.stderr
+
+
+# The drill by hand of lesson 6: the backup goes into a check database, and
+# the lab counts what it holds. The orders database stays as it is.
+COUNTED = "1234|2026-12-14T10:12:31Z"
+
+
+@pytest.fixture
+def drill_tools(tools, monkeypatch):
+    """The stand-ins of `tools` in the environment of this process, so the
+    coverage of the lab counts the program; psql answers the count."""
+    for key, value in tools["env"].items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv("FAKE_PSQL", COUNTED)
+    return tools
+
+
+def test_restore_check_restores_the_backup_into_the_check_database_and_counts_it(
+    drill_tools, capsys
+):
+    backup = str(drill_tools["backup"])
+    assert (
+        dr_activity.main(["restore-check", "lab-pg-primary", "orders_check", backup])
+        == 0
+    )
+    done = json.loads(capsys.readouterr().out)
+    assert done["database"] == "orders_check"
+    assert done["backup"] == backup
+    assert done["check"]["orders"] == 1234
+    assert done["check"]["newest_order_at"] == "2026-12-14T10:12:31Z"
+    # The times of the lab clock, in order: the restore, then the count.
+    times = [
+        done["restore"]["started_at_ns"],
+        done["restore"]["ended_at_ns"],
+        done["check"]["started_at_ns"],
+        done["check"]["ended_at_ns"],
+    ]
+    assert times == sorted(times) and times[0] > 1_700_000_000 * 10**9
+    restore, count = drill_tools["log"].read_text().splitlines()
+    assert restore == (
+        f"restore lab-pg-primary postgres orders_check {backup} "
+        "superuser-password-of-the-test"
+    )
+    assert count.startswith("-h lab-pg-primary -U postgres -w -d orders_check -t -A")
+    assert "count(*)" in count and "max(written_at)" in count
+
+
+def test_restore_check_never_restores_into_the_orders_database(drill_tools, capsys):
+    backup = str(drill_tools["backup"])
+    for database in ("orders", "Orders; DROP", ""):
+        assert (
+            dr_activity.main(["restore-check", "lab-pg-primary", database, backup]) == 2
+        )
+    said = capsys.readouterr().err
+    assert "The drill restores into a check database, never into orders." in said
+    assert not drill_tools["log"].exists()
+
+
+def test_restore_check_with_no_backup_says_which_lesson_makes_it(drill_tools, capsys):
+    drill_tools["backup"].unlink()
+    backup = str(drill_tools["backup"])
+    # Its own code: the lab says this as it is, with no hint to reset.
+    assert (
+        dr_activity.main(["restore-check", "lab-pg-primary", "orders_check", backup])
+        == 3
+    )
+    assert capsys.readouterr().err.strip() == (
+        f"There is no backup at {backup}. The lesson Back up and restore "
+        "makes it: run that lesson, then do the drill."
+    )
+    assert not drill_tools["log"].exists()
+
+
+def test_restore_check_that_cannot_restore_says_what_pg_restore_said(
+    drill_tools, monkeypatch, capsys
+):
+    monkeypatch.setenv("FAKE_RESTORE", "fail")
+    backup = str(drill_tools["backup"])
+    assert (
+        dr_activity.main(["restore-check", "lab-pg-primary", "orders_check", backup])
+        == 1
+    )
+    assert "pg_restore: error: bad archive" in capsys.readouterr().err
+    assert "-d orders_check" not in drill_tools["log"].read_text()
+
+
+@pytest.mark.parametrize(
+    "answer,why",
+    [
+        ("down", "connection to server failed"),
+        ("many|rows", "psql said 'many|rows'"),
+    ],
+)
+def test_restore_check_that_cannot_count_the_orders_says_why(
+    drill_tools, monkeypatch, capsys, answer, why
+):
+    monkeypatch.setenv("FAKE_PSQL", answer)
+    backup = str(drill_tools["backup"])
+    assert (
+        dr_activity.main(["restore-check", "lab-pg-primary", "orders_check", backup])
+        == 1
+    )
+    said = capsys.readouterr().err
+    assert said.startswith(
+        "The backup is restored into orders_check, but the lab cannot count "
+        "its orders: "
+    )
+    assert why in said
+
+
+def test_restore_check_runs_as_its_own_program(tools):
+    tools["env"]["FAKE_PSQL"] = "0|"
+    done = helper(
+        "restore-check",
+        "lab-pg-primary",
+        "orders_check",
+        str(tools["backup"]),
+        env=tools["env"],
+    )
+    assert done.returncode == 0, done.stderr
+    check = json.loads(done.stdout)["check"]
+    # An empty backup holds no order, so it has no newest one.
+    assert (check["orders"], check["newest_order_at"]) == (0, None)

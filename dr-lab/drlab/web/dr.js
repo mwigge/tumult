@@ -1,8 +1,10 @@
 // The DR lab: lessons that break the orders database of the lab pair and
 // measure how it comes back. The learner predicts, runs the lesson, then
 // reads the RTO and the RPO the run measured, the promises Tumult judged
-// and the checks of the lesson. Every address is relative to the page, so
-// the lab works under the path the labs shell gives it.
+// and the checks of the lesson. The drill by hand (a lesson with no run)
+// has its own panel: restore, record, the reviewer verifies, answer.
+// Every address is relative to the page, so the lab works under the path
+// the labs shell gives it.
 
 import {
   $,
@@ -13,6 +15,7 @@ import {
   notice,
   readable,
   renderLessons,
+  renderReadLesson,
 } from "./kit/shell.js";
 import { setUpReset } from "./kit/reset.js";
 
@@ -26,6 +29,8 @@ const state = {
   pair: null,
   starting: false,
   polling: false,
+  drill: null,
+  drilling: false,
 };
 const checkWords = {
   equals: "is",
@@ -69,6 +74,7 @@ function renderStatus() {
     : "⚠ Tumult is not ready. Run make demo again.";
   renderPair();
   updateRunControls();
+  updateDrillControls();
 }
 
 function lessonOf(id) {
@@ -99,7 +105,7 @@ function updateRunControls() {
       ? "A run is going on. Wait until it ends, or stop it."
       : state.pair && !state.pair.healthy
         ? `${state.pair.reason} Press Reset the lab, then run the lesson.`
-        : "Predict first. The run breaks the orders database and restores it.";
+        : "Predict first. The run breaks the pair on purpose and brings it back.";
 }
 
 function renderLessonCards() {
@@ -107,6 +113,10 @@ function renderLessonCards() {
     selected: state.selected?.id,
     onSelect: selectLesson,
   });
+  // The lesson with no run of this lab is a drill: the learner restores.
+  document
+    .querySelectorAll(".lesson-card .lesson-kind")
+    .forEach((line) => (line.textContent = "By hand. No experiment runs."));
 }
 
 function renderPrediction(scenario, locked) {
@@ -137,7 +147,270 @@ function promises(scenario) {
   return items;
 }
 
+// The drill by hand, from api/drill: what the lab clock measured, the
+// record in Krönika, and the one next step of the learner.
+const drillSteps = ["restore", "record", "review", "answer"];
+
+function clock(ns) {
+  return Number.isFinite(ns) ? formatTime(ns / 1e6) : "";
+}
+
+function metricCard(label, value, detail) {
+  const card = node("div", undefined, "metric");
+  card.append(
+    node("span", label, "metric-label"),
+    node("strong", value, "metric-value"),
+    node("span", detail, "metric-detail"),
+  );
+  return card;
+}
+
+function renderRestored(restore) {
+  $("drill-restored").hidden = !restore;
+  $("drill-counted").hidden = !restore;
+  if (!restore) return;
+  const planned = state.drill.rto_target_s;
+  $("drill-restored").replaceChildren(
+    metricCard(
+      "Restore",
+      seconds(restore.restore_s),
+      `started ${clock(restore.restore_started_at_ns)}`,
+    ),
+    metricCard("Count", seconds(restore.check_s), `${restore.orders} orders`),
+    metricCard(
+      "RTO",
+      seconds(restore.rto_s),
+      `planned ${planned} s: ${restore.met ? "met" : "missed"}`,
+    ),
+  );
+  $("drill-counted").textContent = restore.newest_order_at
+    ? `The backup holds ${restore.orders} orders. The newest was written at ${restore.newest_order_at}. A real restore of this backup loses the orders written after it. This restore went into ${restore.database}, so it lost nothing.`
+    : "The backup holds no order.";
+}
+
+function recordStatus(drill) {
+  const record = drill.record;
+  if (!record)
+    return drill.kronika
+      ? "Your record comes here once you submit it."
+      : "The record goes to Krönika. Start the demo stack with make demo.";
+  switch (record.status) {
+    case "draft":
+      return "Krönika keeps a draft of your record. Select Record and submit again.";
+    case "submitted":
+      return `Submitted by ${record.entered_by || "learner"}. It waits for the reviewer: verify it in Krönika as reviewer.`;
+    case "verified":
+      return `Verified by ${record.reviewed_by}. ${record.sealed ? "Its seal and audit trail check out." : "Krönika checks its seal."} ${record.listed ? "The DR page of the orders app lists it." : "The DR page lists it in a moment."} The DORA view of Krönika reads it for Art. 12(2).`;
+    case "rejected":
+      return `Rejected by ${record.reviewed_by}${record.note ? `: ${record.note}` : ""}. Restore the backup again for a new drill.`;
+    default:
+      return "Krönika no longer has this record. Restore the backup again for a new drill.";
+  }
+}
+
+function showLink(id, url) {
+  const link = $(id);
+  const ok = /^https?:\/\//.test(url || "");
+  link.hidden = !ok;
+  if (ok) link.href = url;
+  else link.removeAttribute("href");
+}
+
+function updateDrillControls() {
+  const drill = state.drill;
+  const lesson = state.selected;
+  if (!drill || lesson?.kind !== "read") return;
+  const locked = Boolean(lesson.locked);
+  const busy = Boolean(state.drilling || state.activeRunId);
+  const step = drill.step;
+  $("drill-restore").disabled =
+    locked || busy || !state.pair?.healthy || step === "review";
+  $("drill-restore").textContent =
+    state.drilling === "restore"
+      ? "Restoring the backup…"
+      : drill.restore
+        ? "Restore again for a new drill"
+        : "Restore the last backup";
+  $("drill-restore-help").textContent = locked
+    ? lesson.locked
+    : state.activeRunId
+      ? "A run is going on. Wait until it ends."
+      : state.pair && !state.pair.healthy
+        ? `${state.pair.reason} Press Reset the lab, then restore.`
+        : step === "review"
+          ? "Your record waits for the reviewer. Let the reviewer verify it first."
+          : "";
+  $("drill-record").disabled =
+    locked || busy || step !== "record" || !drill.kronika;
+  // Once the record is in Krönika, the form shows what it holds.
+  for (const field of $("drill-form").elements)
+    if (field.id !== "drill-record")
+      field.disabled = $("drill-record").disabled;
+  $("drill-record").textContent =
+    state.drilling === "record" ? "Recording…" : "Record and submit";
+  $("drill-record-help").textContent = !drill.kronika
+    ? "The record goes to Krönika. Start the demo stack with make demo."
+    : !drill.restore
+      ? "Restore the backup first: the record holds its times."
+      : step === "record"
+        ? "The record names you, learner, as the one who entered it."
+        : "";
+}
+
+function renderDrillSteps(step, locked) {
+  const at = drillSteps.indexOf(step === "again" ? "restore" : step);
+  drillSteps.forEach((name, index) => {
+    const item = $(`drill-step-${name}`);
+    item.classList.toggle("current", !locked && index === at);
+    item.classList.toggle("done", !locked && index < at);
+  });
+}
+
+// The questions open once the reviewer verified a record. They are drawn
+// once, so a poll does not clear the choices of the learner.
+function renderDrillQuestions(lesson, drill) {
+  const container = $("drill-questions");
+  if (drill.step !== "answer" && lesson.state !== "done") {
+    container.dataset.lesson = "";
+    container.replaceChildren(
+      node(
+        "p",
+        "The questions open once the reviewer verified your record.",
+        "small muted",
+      ),
+    );
+    return;
+  }
+  if (container.dataset.lesson === lesson.id) return;
+  container.dataset.lesson = lesson.id;
+  renderReadLesson(container, lesson, {
+    onAnswered: () =>
+      refreshLessons()
+        .then(renderDrill)
+        .catch((error) => notice(error.message)),
+  });
+}
+
+// After the drill: the next lesson, or all labs.
+function renderDrillNext(lesson) {
+  const button = $("drill-next");
+  button.hidden = lesson.state !== "done";
+  if (button.hidden) return;
+  const index = state.lessons.findIndex((item) => item.id === lesson.id);
+  const next = state.lessons[index + 1];
+  button.textContent = next ? `Next lesson: ${next.title}` : "Back to all labs";
+  button.onclick = () => {
+    if (!next) window.location.href = "../";
+    else selectLesson(lessonOf(next.id) || next);
+  };
+}
+
+function renderDrill() {
+  const drill = state.drill;
+  const lesson = state.selected;
+  if (!drill || lesson?.kind !== "read") return;
+  $("drill-database").textContent = drill.database;
+  if (!$("drill-rto").value) $("drill-rto").value = String(drill.rto_target_s);
+  $("drill-problem").hidden = !drill.problem;
+  $("drill-problem").textContent = drill.problem || "";
+  renderRestored(drill.restore);
+  $("drill-record-status").textContent = recordStatus(drill);
+  $("drill-review-how").hidden = drill.step !== "review";
+  showLink(
+    "drill-review-link",
+    drill.step === "review" ? drill.record?.review_url : "",
+  );
+  showLink("drill-record-link", drill.record?.url);
+  $("drill-auditor").hidden = !drill.auditor;
+  $("drill-auditor-reading").textContent = drill.auditor || "";
+  renderDrillSteps(drill.step, Boolean(lesson.locked));
+  renderDrillQuestions(lesson, drill);
+  renderDrillNext(lesson);
+  updateDrillControls();
+}
+
+async function refreshDrill() {
+  state.drill = await api("/drill");
+  renderDrill();
+}
+
+function selectDrill(lesson) {
+  state.selected = lesson;
+  renderLessonCards();
+  if (state.run && !isActive(state.run)) $("run-panel").hidden = true;
+  $("lesson-detail").hidden = true;
+  $("drill-panel").hidden = false;
+  $("drill-title").textContent = lesson.title;
+  $("drill-description").textContent = lesson.description;
+  $("drill-teaches").textContent = lesson.teaches;
+  $("drill-locked").hidden = !lesson.locked;
+  $("drill-locked").textContent = lesson.locked || "";
+  $("drill-questions").dataset.lesson = "";
+  $("drill-title").scrollIntoView({ block: "nearest" });
+  refreshDrill().catch((error) => notice(error.message));
+}
+
+// While the record waits for the reviewer, or for its seal and the DR
+// page, the page asks again at each poll.
+function drillWaits() {
+  const drill = state.drill;
+  if ($("drill-panel").hidden || !drill || state.drilling) return false;
+  if (drill.step === "review") return true;
+  return (
+    drill.step === "answer" && !(drill.record?.sealed && drill.record?.listed)
+  );
+}
+
+async function restoreDrill() {
+  if ($("drill-restore").disabled) return;
+  state.drilling = "restore";
+  notice();
+  updateDrillControls();
+  try {
+    state.drill = await api("/drill/restore", { method: "POST", body: {} });
+    $("drill-findings").value = "";
+    $("drill-action").value = "";
+    await refreshLessons();
+  } catch (error) {
+    notice(error.message);
+  } finally {
+    state.drilling = false;
+    renderDrill();
+  }
+}
+
+async function recordDrill(event) {
+  event.preventDefault();
+  if ($("drill-record").disabled) return;
+  const body = {
+    rto_target_s: Number($("drill-rto").value),
+    data_verified:
+      document.querySelector('input[name="drill-data"]:checked')?.value ===
+      "complete",
+    findings: $("drill-findings").value.trim(),
+    action: $("drill-action").value.trim(),
+  };
+  state.drilling = "record";
+  notice();
+  updateDrillControls();
+  try {
+    state.drill = await api("/drill/record", { method: "POST", body });
+  } catch (error) {
+    notice(error.message);
+    // Krönika may keep a draft: the page shows where the drill stands.
+    state.drill = await api("/drill").catch(() => state.drill);
+  } finally {
+    state.drilling = false;
+    renderDrill();
+  }
+}
+
 function selectLesson(lesson) {
+  if (lesson.kind === "read") {
+    selectDrill(lesson);
+    return;
+  }
+  $("drill-panel").hidden = true;
   const scenario = state.scenarios.get(lesson.id);
   state.selected = lesson;
   renderLessonCards();
@@ -249,6 +522,49 @@ function renderObjectives(run) {
   );
 }
 
+const readWords = {
+  down: "The first read that failed: the RTO clock starts",
+  up: "The first read that passed again: the RTO clock stops",
+};
+
+// Each step of the run and the two reads of the RTO clock, in seconds from
+// the first step, as the journal timed them.
+function renderTimeline(run) {
+  const rows = Array.isArray(run.timeline) ? run.timeline : [];
+  $("timeline-panel").hidden = !rows.length;
+  $("run-timeline").replaceChildren(
+    ...rows.map((row) => {
+      const kind = { down: "fail", up: "pass" }[row.read] || "";
+      const item = node("li", undefined, kind);
+      item.append(
+        node("span", `+${seconds(row.at_s)}`, "tag"),
+        node(
+          "span",
+          row.read
+            ? readWords[row.read]
+            : `${stepWords(row.step || "")}, ${seconds(row.took_s)}`,
+        ),
+      );
+      return item;
+    }),
+  );
+}
+
+// The targets the run missed, in plain words, and what an auditor reads.
+function renderMisses(run) {
+  const misses = Array.isArray(run.misses) ? run.misses : [];
+  $("misses-panel").hidden = !misses.length;
+  $("run-misses").replaceChildren(
+    ...misses.map((text) => {
+      const item = node("li", undefined, "fail");
+      item.append(node("span", "missed", "tag"), node("span", text));
+      return item;
+    }),
+  );
+  $("auditor-panel").hidden = isActive(run) || !run.auditor;
+  $("auditor-reading").textContent = run.auditor || "";
+}
+
 function renderPredictionResult(run) {
   const prediction = run.prediction;
   const judged = prediction && typeof prediction.right === "boolean";
@@ -357,7 +673,9 @@ function renderRun(run) {
     : `Run ${readable(run.status)}${run.finished_at ? ` · ${formatTime(run.finished_at, true)}` : ""}. Tumult status: ${run.native_status || "none"}.`;
   renderPhases(run);
   renderRecovery(run.recovery);
+  renderTimeline(run);
   renderObjectives(run);
+  renderMisses(run);
   renderPredictionResult(run);
   $("verdict-panel").hidden = active || !run.explanation;
   $("verdict-title").textContent =
@@ -483,6 +801,7 @@ async function poll() {
         renderNextStep(state.run);
       }
     }
+    if (drillWaits()) await refreshDrill();
   } catch (error) {
     $("engine-status").textContent = "⚠ The lab does not answer";
     $("orders-status").textContent = `Trying again: ${error.message}`;
@@ -534,6 +853,8 @@ async function initialize() {
 
 $("run-start").addEventListener("click", startRun);
 $("run-stop").addEventListener("click", stopRun);
+$("drill-restore").addEventListener("click", restoreDrill);
+$("drill-form").addEventListener("submit", recordDrill);
 $("refresh-history").addEventListener("click", () =>
   refreshHistory().catch((error) => notice(error.message)),
 );
