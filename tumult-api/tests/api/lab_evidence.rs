@@ -7,6 +7,7 @@
 use std::path::Path;
 
 use serde_json::{json, Value};
+use tumult_lake::SpanRow;
 
 use crate::common::*;
 
@@ -123,6 +124,66 @@ async fn lab_runs_leave_the_dora_view_of_demo_firm_byte_identical() {
     let before = dora_view(&srv, DEMO_LEI).await;
 
     import_lab_runs(&srv).await;
+
+    assert_eq!(dora_view(&srv, DEMO_LEI).await, before);
+}
+
+/// The trace the runner sends for the lab run `lab-run-orders` when a
+/// script step runs: its root, a probe, and the `script.execute` span the
+/// plugin opens under the probe, with no run id and no environment.
+fn lab_trace_with_a_script_step() -> Vec<SpanRow> {
+    let at = DAY_NS + 2 * 3_600 * NS;
+    let span = |id: &str, parent: Option<&str>, name: &str, offset: i64| SpanRow {
+        ts_ns: at + offset,
+        trace_id: "d85136f7c9192fb0fd69b10f2334efcb".into(),
+        span_id: id.into(),
+        parent_span_id: parent.map(str::to_string),
+        span_name: name.into(),
+        span_kind: "Internal".into(),
+        status_code: "Unset".into(),
+        service_name: "tumult".into(),
+        events: "[]".into(),
+        ..SpanRow::default()
+    };
+    let root = SpanRow {
+        experiment_id: Some("lab-run-orders".into()),
+        experiment_name: Some("lab restore after data loss".into()),
+        target_system: Some("dr-orders".into()),
+        target_environment: Some("lab".into()),
+        ..span("e747cb0e1096a8ff", None, "resilience.experiment", 0)
+    };
+    let probe = span(
+        "777d1ae3961656ca",
+        Some("e747cb0e1096a8ff"),
+        "resilience.probe",
+        NS,
+    );
+    let script = SpanRow {
+        span_attrs: vec![(
+            "script.path".into(),
+            "/opt/tumult/plugins/tumult-db-postgres/probes/markers-lost.sh".into(),
+        )],
+        ..span(
+            "bea99c9ca7edf19b",
+            Some("777d1ae3961656ca"),
+            "script.execute",
+            2 * NS,
+        )
+    };
+    vec![root, probe, script]
+}
+
+#[tokio::test]
+async fn a_lab_run_with_a_script_step_leaves_the_dora_view_of_demo_firm_byte_identical() {
+    let srv = demo_stack_with_a_demo_run().await;
+    let before = dora_view(&srv, DEMO_LEI).await;
+
+    import_lab_runs(&srv).await;
+    let trace = lab_trace_with_a_script_step();
+    exec_write(&srv, move |w| {
+        w.insert_spans(&trace).map_err(|e| e.to_string())
+    })
+    .await;
 
     assert_eq!(dora_view(&srv, DEMO_LEI).await, before);
 }
