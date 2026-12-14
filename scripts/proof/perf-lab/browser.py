@@ -250,7 +250,12 @@ def read_the_row(kronika: Page, out: Path) -> None:
     for place in range(4):
         expect(failed.nth(place)).to_contain_text("50 %")
     expect(checkout).to_contain_text("lab perf baseline at 4 users on build 1.0.0")
-    expect(drawer.get_by_text("No record on file for this function.")).to_have_count(2)
+    # Only Checkout holds the perf runs: no other function of the drawer
+    # lists one, whether the row shows that function or not.
+    others = drawer.locator(
+        "section", has_not=kronika.locator("h3", has_text="lab-0001")
+    )
+    expect(others.locator("tbody tr", has_text="lab perf")).to_have_count(0)
     drawer.screenshot(path=str(out / "kronika-art9-panel.png"))
 
 
