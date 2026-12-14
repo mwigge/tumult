@@ -36,10 +36,14 @@ WORKDIR /app
 # oha and the client package by the pins of install_tools.py, each checked
 # before it is written; apt takes the dependencies of the package from Debian.
 COPY labs/engine/install_tools.py /tmp/install_tools.py
-# A download that fails is tried again, so one bad mirror fetch does not
-# stop the build.
+# apt reads Debian over HTTPS, so a network that slows or blocks plain HTTP
+# on port 80 does not stop the build. The Python base has the CA
+# certificates. A download that fails, or stalls for 30 seconds, is tried
+# again, up to 5 times.
 RUN python /tmp/install_tools.py /usr/local/bin /tmp/debs && \
-    echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries && \
+    printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' \
+        'Acquire::https::Timeout "30";' > /etc/apt/apt.conf.d/80-network && \
+    sed -i 's|http://|https://|g' /etc/apt/sources.list.d/debian.sources && \
     apt-get update -qq && \
     apt-get install -y --no-install-recommends /tmp/debs/postgresql-client-16_*.deb && \
     rm -rf /var/lib/apt/lists/* /tmp/debs /tmp/install_tools.py && \

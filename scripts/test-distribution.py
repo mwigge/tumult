@@ -2283,5 +2283,93 @@ class ChaosLabBundleTests(unittest.TestCase):
         self.assertIn("            release/*.zip\n", release)
 
 
+def dockerfile_stages(path):
+    """The build stages of a Dockerfile: for each FROM, its base with the
+    ARG values filled in, and its instructions, one line each, comments
+    left out."""
+    text = re.sub(r"\\\n\s*", " ", path.read_text())
+    args = {}
+    stages = []
+    for line in text.splitlines():
+        line = " ".join(line.split())
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("FROM "):
+            base = re.sub(r"\$\{(\w+)\}", lambda m: args[m[1]], line.split()[1])
+            stages.append((base, []))
+        elif stages:
+            stages[-1][1].append(line)
+        elif line.startswith("ARG ") and "=" in line:
+            name, value = line.removeprefix("ARG ").split("=", 1)
+            args[name] = value
+    return stages
+
+
+def apt_stages():
+    """Each stage of a Dockerfile of the repository that runs apt-get: where
+    it is, its base and its instructions."""
+    listed = subprocess.run(
+        ["git", "-C", str(ROOT), "ls-files", "--", "*Dockerfile*"],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    found = []
+    for name in listed.stdout.split():
+        for index, (base, lines) in enumerate(dockerfile_stages(ROOT / name)):
+            if any("apt-get" in line for line in lines):
+                found.append((f"{name}, stage {index + 1}", base, lines))
+    return found
+
+
+# What apt of an image build reads first: Debian over HTTPS, and a download
+# that fails, or stalls for 30 seconds, is tried again.
+APT_HTTPS = "sed -i 's|http://|https://|g' /etc/apt/sources.list.d/debian.sources"
+APT_SETTINGS = (
+    'Acquire::Retries "5";',
+    'Acquire::http::Timeout "30";',
+    'Acquire::https::Timeout "30";',
+)
+# The official Rust and Python images have the CA certificates that HTTPS
+# needs. debian:bookworm-slim has none.
+CA_BASES = ("rust:", "python:", "python@")
+CA_BUNDLE = "/etc/ssl/certs/ca-certificates.crt"
+
+
+class AptTests(unittest.TestCase):
+    """An image build reads Debian over HTTPS, so a network that slows or
+    blocks plain HTTP on port 80 does not stop it."""
+
+    def test_every_apt_of_an_image_build_reads_debian_over_https_and_tries_again(
+        self,
+    ):
+        stages = apt_stages()
+        self.assertGreaterEqual(len(stages), 6)
+        for where, _, lines in stages:
+            with self.subTest(stage=where):
+                runs = " ".join(line for line in lines if line.startswith("RUN "))
+                self.assertIn("apt-get update", runs)
+                before = runs.split("apt-get update", 1)[0]
+                self.assertIn(APT_HTTPS, before)
+                for setting in APT_SETTINGS:
+                    self.assertIn(setting, before)
+
+    def test_a_base_without_ca_certificates_gets_them_before_apt_runs(self):
+        for where, base, lines in apt_stages():
+            if base.startswith(CA_BASES):
+                continue
+            with self.subTest(stage=where, base=base):
+                first = next(i for i, line in enumerate(lines) if "apt-get" in line)
+                copies = [
+                    re.match(r"COPY --from=(\S+) ", line)[1]
+                    for line in lines[:first]
+                    if line.startswith("COPY --from=")
+                    and line.endswith(f" {CA_BUNDLE} {CA_BUNDLE}")
+                ]
+                self.assertEqual(len(copies), 1, f"{base} has no CA bundle")
+                self.assertTrue(copies[0].startswith(CA_BASES), copies)
+
+
 if __name__ == "__main__":
     unittest.main()

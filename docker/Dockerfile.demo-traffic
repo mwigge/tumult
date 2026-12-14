@@ -19,9 +19,16 @@ RUN touch src/main.rs && cargo build --release
 
 # ---- Stage 2: runtime ----
 FROM debian:bookworm-slim
-# A download that fails is tried again, so one bad mirror fetch does not
-# stop the build.
-RUN echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries && apt-get update \
+# apt reads Debian over HTTPS, so a network that slows or blocks plain HTTP
+# on port 80 does not stop the build. This base has no CA certificates, so
+# the bundle of the Rust image (the same Debian) comes first; the package
+# ca-certificates then writes it again. A download that fails, or stalls
+# for 30 seconds, is tried again, up to 5 times.
+COPY --from=rust:1.92.0-bookworm /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+RUN printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' \
+        'Acquire::https::Timeout "30";' > /etc/apt/apt.conf.d/80-network \
+    && sed -i 's|http://|https://|g' /etc/apt/sources.list.d/debian.sources \
+    && apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --no-create-home demo
