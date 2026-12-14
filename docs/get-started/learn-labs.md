@@ -60,7 +60,8 @@ uses the DR targets or the shop yet.
 - **The shop of the performance lab** (`perf-lab/targets/shop`): a small
   service that acts like a real one under load. In downstream mode each
   checkout also calls another service, so a slow downstream fills the
-  workers. Build 1.4.0 has a timeout and a fallback.
+  workers. Build 1.4.0 has a timeout and a fallback, and build 1.5.0 also
+  a breaker.
 
 ```mermaid
 flowchart LR

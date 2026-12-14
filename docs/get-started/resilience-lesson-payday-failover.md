@@ -119,5 +119,6 @@ the targets put back and what an auditor reads. -->
 
 ## Next
 
-Select **Back to all labs**. To start the targets of the lab again from
-nothing, see [Reset a lab](reset-a-lab.md).
+Select **Next lesson: A slow third party**, and follow
+[A slow third party](resilience-lesson-slow-third-party.md). To start the
+targets of the lab again from nothing, see [Reset a lab](reset-a-lab.md).

@@ -126,6 +126,7 @@ workers and a queue of 32. When the queue is full it answers 503 at once.
 | 1.2.0 | 15 ms a request |
 | 1.3.0 | Starts at 20 ms and slows 1 ms for every 2,000 requests |
 | 1.4.0 | 20 ms, with a timeout and a fallback for its downstream |
+| 1.5.0 | 1.4.0 with a breaker: after 3 failed calls in a row it stops calling for 5 seconds |
 
 `POST /admin/build` with the control token starts the shop again with another
 build. Faults are leases that end on their own after at most 30 seconds.
@@ -139,15 +140,19 @@ payment provider, or a database that is lost.
 | Setting | What it is | Default |
 |---|---|---|
 | `SHOP_DOWNSTREAM_URL` | `http://host[:port][/path]` to call | None: the mode is off |
-| `SHOP_DOWNSTREAM_TIMEOUT_MS` | The timeout of build 1.4.0, 1 to 10000 | 300 |
+| `SHOP_DOWNSTREAM_TIMEOUT_MS` | The timeout of builds 1.4.0 and 1.5.0, 1 to 10000 | 300 |
 | `SHOP_DOWNSTREAM_MODE` | `on` or `off`: whether the shop calls its downstream from the start | `on` |
+| `SHOP_PAYMENT_URL` | `http://host[:port][/path]` of a payment provider, which a build call may pick instead of the downstream | None |
 
 A build call can turn the mode on or off for the new build:
-`{"build": "1.0.0", "downstream": true}`. A build call that does not say
-goes back to the mode of the start. The shop of the demo stack starts with
-the orders app of the DR lab as its downstream and the mode off, so the
-performance lab sees the shop alone. The resilience lab turns the mode on
-for its run and off again after it.
+`{"build": "1.0.0", "downstream": true}`. With `"downstream": "payment"`
+the new build calls the payment provider instead, in the same way. A build
+call that does not say goes back to the mode of the start. The shop of the
+demo stack starts with the orders app of the DR lab as its downstream, the
+teaching API of the chaos lab as its payment provider, and the mode off, so
+the performance lab sees the shop alone. The resilience lab turns the mode
+on for its run and off again after it. A checkout and `/health` name the
+service the shop calls: `downstream` or `payment`.
 
 The call comes after the service time, while the request holds its worker. So
 a slow downstream keeps workers busy, and the queue fills.
@@ -156,19 +161,24 @@ a slow downstream keeps workers busy, and the queue fills.
 |---|---|---|---|
 | 1.0.0 to 1.3.0 | 200 `ok` | 503 `downstream_failed` | Waits up to 10 s, then 503 |
 | 1.4.0 | 200 `ok` | 200 `fallback` | 200 `fallback` after the timeout |
+| 1.5.0 | 200 `ok` | 200 `fallback` | 200 `fallback` after the timeout; after 3 in a row, at once for 5 s |
 
 A failure is an answer outside 200 to 299, or no answer at all. The answer of
-`/checkout` has a `downstream` block: the `outcome` (`ok`, `failed` or
-`timeout`), the HTTP `status` of the downstream, and the time of the call in
-`ms`. `/health` shows the downstream, the timeout of the running build, and
-how many calls failed, timed out or got the fallback.
+`/checkout` has a `downstream` block: the `outcome` (`ok`, `failed`,
+`timeout`, or `skipped` when the breaker answered without a call), the HTTP
+`status` of the downstream, and the time of the call in `ms`. `/health` shows
+the downstream, the timeout of the running build, and how many calls failed,
+timed out or got the fallback. For build 1.5.0 it also shows the breaker,
+`closed` or `open`, and how many checkouts it answered without a call.
 
 A timeout bounds the damage but does not remove it. While the downstream is
 slow, a checkout of build 1.4.0 takes the service time plus the timeout: about
-320 ms with the defaults.
+320 ms with the defaults. The breaker of build 1.5.0 removes most of it: after
+3 slow calls in a row it answers the fallback at once for 5 seconds, then
+tries one call again. Only those few calls wait the timeout.
 
-With the mode off every build answers as before, and 1.4.0 is the same as
-1.0.0.
+With the mode off every build answers as before, and 1.4.0 and 1.5.0 are the
+same as 1.0.0.
 
 ## Live proof of downstream mode
 
