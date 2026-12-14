@@ -281,7 +281,7 @@
       "order": 7,
       "title": "Read it like an auditor",
       "kind": "read",
-      "description": "Read the evidence of the lessons before in Krönika, as an auditor does. Plan the fix of the target that A missed target missed, with an owner and a due date.",
+      "description": "Read the evidence of the lessons before in Krönika, as an auditor does. Plan the fix of the target that lesson 3 missed, with an owner and a due date.",
       "teaches": "An auditor reads what was tested, when, against which targets, for which function, and who checked it. A missed target is evidence too: it stays an open finding until a later run of the same test passes, and its fix needs an owner and a due date.",
       "requires": ["manual-drill"],
       "plan": {
