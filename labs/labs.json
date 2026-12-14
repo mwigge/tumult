@@ -100,6 +100,57 @@
           "choice": 1
         }
       ]
+    },
+    {
+      "id": "dr",
+      "path": "dr",
+      "kind": "predict",
+      "environment": "lab",
+      "services": [
+        "dr-setup",
+        "lab-pg-primary",
+        "lab-pg-standby",
+        "dr-orders"
+      ],
+      "volumes": [
+        "dr-primary-data",
+        "dr-standby-data"
+      ],
+      "reset": [
+        {
+          "service": "lab-pg-standby",
+          "base": "LAB_PG_STANDBY_URL",
+          "path": "/stop",
+          "method": "POST",
+          "auth": "control",
+          "body": {
+            "mode": "fast"
+          },
+          "timeout_s": 30
+        },
+        {
+          "service": "lab-pg-primary",
+          "base": "LAB_PG_PRIMARY_URL",
+          "path": "/start",
+          "method": "POST",
+          "auth": "control",
+          "timeout_s": 60
+        },
+        {
+          "service": "lab-pg-standby",
+          "base": "LAB_PG_STANDBY_URL",
+          "path": "/reset",
+          "method": "POST",
+          "auth": "control",
+          "timeout_s": 60
+        }
+      ],
+      "check": [
+        {
+          "lesson": "backup-restore",
+          "choice": 1
+        }
+      ]
     }
   ]
 }

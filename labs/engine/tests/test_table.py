@@ -22,6 +22,7 @@ STACK = [
 ]
 CHAOS = REPO / "chaos-lab/agent"
 PERF = REPO / "perf-lab/perflab"
+DR = REPO / "dr-lab/drlab"
 # The services of the labs shell itself, which no lab owns.
 SHELL_SERVICES = {"labs", "lab-setup"}
 
@@ -52,12 +53,49 @@ def mounted(service: dict) -> set[str]:
     return names
 
 
-def test_the_table_of_the_stack_has_the_tour_the_chaos_lab_and_the_perf_lab(labs):
+def test_the_table_of_the_stack_has_the_tour_and_the_chaos_perf_and_dr_labs(labs):
     assert [(lab.id, lab.path, lab.kind, lab.environment) for lab in labs.labs] == [
         ("tour", "tour", "tour", "demo"),
         ("chaos", "chaos", "kit", "lab"),
         ("perf", "perf", "predict", "lab"),
+        ("dr", "dr", "predict", "lab"),
     ]
+
+
+def test_the_dr_lab_owns_its_pair_its_orders_app_and_the_data_of_the_pair(labs):
+    dr = labs.lab("dr")
+    assert dr.services == ("dr-setup", "lab-pg-primary", "lab-pg-standby", "dr-orders")
+    # make lab-reset LAB=dr starts the pair from an empty volume. The
+    # passwords stay, since the labs shell reads them too.
+    assert dr.volumes == ("dr-primary-data", "dr-standby-data")
+
+
+def test_reset_on_the_dr_page_makes_the_pair_a_primary_and_a_standby_again(labs):
+    calls = [
+        (call.service, call.path, call.body, call.auth) for call in labs.lab("dr").reset
+    ]
+    # The standby stops first, so two servers never take writes at once.
+    assert calls == [
+        ("lab-pg-standby", "/stop", {"mode": "fast"}, "control"),
+        ("lab-pg-primary", "/start", {}, "control"),
+        ("lab-pg-standby", "/reset", {}, "control"),
+    ]
+    # A copy of the primary takes some seconds.
+    assert [call.timeout_s for call in labs.lab("dr").reset] == [30, 60, 60]
+
+
+def test_lab_check_runs_the_dr_lesson_with_the_right_prediction(labs):
+    lessons = json.loads((DR / "lessons.json").read_text())["lessons"]
+    right = [
+        (lesson["id"], lesson["predict"]["choices"].index(lesson["predict"]["answer"]))
+        for lesson in sorted(lessons, key=lambda lesson: lesson["order"])
+    ]
+    dr = labs.lab("dr")
+    assert [(lesson.lesson, lesson.choice) for lesson in dr.check] == right
+    assert right == [("backup-restore", 1)]
+    for lesson in lessons:
+        text = (DR / lesson["experiment"]).read_text()
+        assert "  environment: lab\n" in text, lesson["id"]
 
 
 def test_every_service_of_the_table_is_a_service_of_the_stack(labs, stack):

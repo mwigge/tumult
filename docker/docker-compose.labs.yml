@@ -1,5 +1,5 @@
 # The learn labs of the one demo stack: the labs shell on 127.0.0.1:8088 and
-# the targets of the chaos lab and the performance lab.
+# the targets of the chaos lab, the performance lab and the DR lab.
 #
 # This file, docker-compose.demo.yml and docker-compose.kronika.yml are one
 # compose project, tumult-demo, on one network: the default network of the
@@ -8,11 +8,18 @@
 # three files together.
 #
 #   labs          the labs shell: the home page at /, the Tour at /tour/,
-#                 the chaos lab at /chaos/, the performance lab at /perf/
+#                 the chaos lab at /chaos/, the performance lab at /perf/,
+#                 the DR lab at /dr/
 #   chaos-target  the teaching API the chaos lab breaks, with no host port
 #   shop          the shop the performance lab loads, with no host port
-#   chaos-setup   writes the control token that labs, chaos-target and shop
+#   lab-pg-primary, lab-pg-standby
+#                 the Postgres pair the DR lab backs up, breaks and resets
+#                 through its control program, with no host port
+#   dr-orders     the orders app of the DR lab: an order every 200 ms to the
+#                 server of the pair that takes writes, with no host port
+#   chaos-setup   writes the control token that labs and every lab target
 #                 share
+#   dr-setup      writes the passwords of the DR pair
 #   lab-setup     makes the lab users of Krönika (lab-runner, learner,
 #                 reviewer) and writes the token of lab-runner for labs
 #
@@ -95,13 +102,14 @@ services:
     build:
       context: ..
       dockerfile: labs/engine/Dockerfile
-      # The kit, the chaos lab and the performance lab are named contexts:
-      # the root .dockerignore leaves chaos-lab and perf-lab out of the
-      # main context.
+      # The kit and the chaos, performance and DR labs are named contexts:
+      # the root .dockerignore leaves chaos-lab, perf-lab and dr-lab out of
+      # the main context.
       additional_contexts:
         kit: ../labs/kit
         chaos: ../chaos-lab
         perf: ../perf-lab
+        dr: ../dr-lab
     user: "10001:10001"
     init: true
     ports:
@@ -113,6 +121,13 @@ services:
       # The performance lab: the shop it loads with oha, and its runs.
       LAB_SHOP_URL: http://shop:5000
       LAB_PERF_DATA_DIR: /data/perf
+      # The DR lab: the orders app, the control programs of the pair, the
+      # password of the superuser for the backup and the restore, its runs.
+      LAB_DR_ORDERS_URL: http://dr-orders:8080
+      LAB_PG_PRIMARY_URL: http://lab-pg-primary:8008
+      LAB_PG_STANDBY_URL: http://lab-pg-standby:8008
+      LAB_DR_PG_PASSWORD_FILE: /dr-secrets/postgres-password
+      LAB_DR_DATA_DIR: /data/dr
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       # Each run goes to Krönika: tumultd as the labs reach it, the token of
       # lab-runner, Krönika as the browser reaches it, and the collector.
@@ -128,6 +143,7 @@ services:
       - lab-control:/control:ro
       - lab-daemon:/lab-daemon:ro
       - lab-data:/data
+      - dr-secrets:/dr-secrets:ro
     tmpfs: ["/tmp:rw,noexec,nosuid,size=64m"]
     read_only: true
     cap_drop: [ALL]
@@ -138,6 +154,8 @@ services:
       chaos-target:
         condition: service_healthy
       lab-setup:
+        condition: service_completed_successfully
+      dr-setup:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
@@ -222,7 +240,148 @@ services:
     logging:
       options: {max-size: "5m", max-file: "2"}
 
+  # ── The passwords of the DR pair (dr-lab/setup.py) ──
+  # The superuser postgres, the role replicator the standby copies with and
+  # the role orders_app of the orders app, each in a file of dr-secrets that
+  # only user 10001 reads. A second start keeps them.
+  dr-setup:
+    image: python:3.12-slim@sha256:05cda9777409a9c3ffddd94a4c476b79f0769a0b4857f0c7ed9226b6800b0d6f
+    user: "0:0"
+    command: ["python", "/setup.py"]
+    volumes:
+      - dr-secrets:/secrets
+      - ../dr-lab/setup.py:/setup.py:ro
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, FOWNER]
+    security_opt: ["no-new-privileges:true"]
+    deploy:
+      resources:
+        limits:
+          pids: 16
+          cpus: "0.25"
+          memory: 64M
+    restart: "no"
+
+  # ── The Postgres pair of the DR lab (dr-lab/targets/postgres) ──
+  # One image in two roles. The control program on port 8008 stops,
+  # crashes, starts and copies a server with the control token of
+  # chaos-setup, never through the Docker socket; the container stays up
+  # while its server is stopped. The DR lab is its own pair, apart from the
+  # demo pair: its lessons break it, and the evidence of Demo Firm stays
+  # as it is.
+  lab-pg-primary:
+    build: ../dr-lab/targets/postgres
+    user: "10001:10001"
+    init: true
+    environment:
+      LAB_PG_ROLE: primary
+      LAB_CONTROL_TOKEN_FILE: /control/token
+      POSTGRES_PASSWORD_FILE: /secrets/postgres-password
+      LAB_PG_REPLICATION_PASSWORD_FILE: /secrets/replication-password
+      LAB_PG_APP_PASSWORD_FILE: /secrets/app-password
+    volumes:
+      - lab-control:/control:ro
+      - dr-secrets:/secrets:ro
+      - dr-primary-data:/var/lib/postgresql/data
+    tmpfs:
+      - /var/run/postgresql:rw,noexec,nosuid,size=8m
+      - /tmp:rw,noexec,nosuid,size=16m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      chaos-setup:
+        condition: service_completed_successfully
+      dr-setup:
+        condition: service_completed_successfully
+    deploy:
+      resources:
+        limits:
+          # 100 connections and the processes of the server.
+          pids: 160
+          cpus: "1"
+          memory: 384M
+    stop_grace_period: 30s
+    restart: unless-stopped
+    logging:
+      options: {max-size: "5m", max-file: "2"}
+
+  lab-pg-standby:
+    build: ../dr-lab/targets/postgres
+    user: "10001:10001"
+    init: true
+    environment:
+      LAB_PG_ROLE: standby
+      LAB_PG_PRIMARY_HOST: lab-pg-primary
+      LAB_CONTROL_TOKEN_FILE: /control/token
+      LAB_PG_REPLICATION_PASSWORD_FILE: /secrets/replication-password
+    volumes:
+      - lab-control:/control:ro
+      - dr-secrets:/secrets:ro
+      - dr-standby-data:/var/lib/postgresql/data
+    tmpfs:
+      - /var/run/postgresql:rw,noexec,nosuid,size=8m
+      - /tmp:rw,noexec,nosuid,size=16m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      chaos-setup:
+        condition: service_completed_successfully
+      lab-pg-primary:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          pids: 160
+          cpus: "1"
+          memory: 384M
+    stop_grace_period: 30s
+    restart: unless-stopped
+    logging:
+      options: {max-size: "5m", max-file: "2"}
+
+  # ── The orders app of the DR lab (dr-lab/targets/orders) ──
+  # Its address names both servers with target_session_attrs=read-write, so
+  # it follows a promoted standby without a restart.
+  dr-orders:
+    build: ../dr-lab/targets/orders
+    user: "10001:10001"
+    init: true
+    environment:
+      ORDERS_DB_HOSTS: lab-pg-primary:5432,lab-pg-standby:5432
+      ORDERS_DB_PASSWORD_FILE: /secrets/app-password
+    volumes:
+      - dr-secrets:/secrets:ro
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=16m"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      lab-pg-standby:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          pids: 64
+          cpus: "0.5"
+          memory: 128M
+    restart: unless-stopped
+    logging:
+      options: {max-size: "5m", max-file: "2"}
+
 volumes:
   lab-control:
   lab-daemon:
   lab-data:
+  dr-secrets:
+  dr-primary-data:
+  dr-standby-data:

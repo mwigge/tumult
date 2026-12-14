@@ -20,3 +20,5 @@ target-win/
 chaos-lab/
 # The performance lab and its shop: named and own build contexts.
 perf-lab/
+# The DR lab and its pair: named and own build contexts.
+dr-lab/

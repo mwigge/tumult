@@ -250,7 +250,7 @@ Every port is on 127.0.0.1 only.
 | Port | Service |
 |---|---|
 | 8080 | demo-app |
-| 8088 | labs, the labs shell: the tour at `/tour/`, the chaos lab at `/chaos/`, the performance lab at `/perf/` |
+| 8088 | labs, the labs shell: the tour at `/tour/`, the chaos lab at `/chaos/`, the performance lab at `/perf/`, the DR lab at `/dr/` |
 | 5433 | demo-postgres |
 | 2222 | demo-sshd |
 | 3100 | tumult-mcp (HTTP) |

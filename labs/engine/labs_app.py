@@ -1,8 +1,8 @@
 """The one app of the learn labs in the demo stack.
 
 The home page at `/` starts a new learner on the Tour at `/tour/`, lists the
-labs, such as the chaos lab at `/chaos/` and the performance lab at
-`/perf/`, and links to Krönika. The labs image serves `labs_app:app` on
+labs, such as the chaos lab at `/chaos/`, the performance lab at `/perf/`
+and the DR lab at `/dr/`, and links to Krönika. The labs image serves `labs_app:app` on
 port 8000, which the stack publishes on 127.0.0.1:8088. One experiment runs
 at a time across the labs.
 
@@ -16,6 +16,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from agent.app import create_app as chaos_app
+from drlab.app import create_app as dr_app
 from labkit.kronika import Kronika
 from labkit.reset import SoftReset
 from labkit.shell import Lab, create_shell
@@ -49,6 +50,13 @@ HOSTED = {
         summary="Put a small shop under load with oha, and read p95, p99, "
         "capacity and a fault in the numbers.",
         make_app=lambda slot: perf_app(slot=slot),
+    ),
+    "dr": Lab(
+        path="dr",
+        title="DR lab",
+        summary="Back up the orders database of a Postgres pair, lose it, "
+        "restore it, and read the RTO and the RPO.",
+        make_app=lambda slot: dr_app(slot=slot),
     ),
 }
 

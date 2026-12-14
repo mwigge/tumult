@@ -5,9 +5,9 @@ description = "The labs image of the demo stack: Tumult, its load and database t
 requires-python = ">=3.12"
 
 [tool.pytest.ini_options]
-# The shell hosts the kit (labs/kit), the chaos lab (chaos-lab) and the
-# performance lab (perf-lab).
-pythonpath = [".", "../kit", "../../chaos-lab", "../../perf-lab"]
+# The shell hosts the kit (labs/kit), the chaos lab (chaos-lab), the
+# performance lab (perf-lab) and the DR lab (dr-lab).
+pythonpath = [".", "../kit", "../../chaos-lab", "../../perf-lab", "../../dr-lab"]
 asyncio_mode = "auto"
 testpaths = ["tests"]
 
@@ -17,7 +17,7 @@ target-version = ["py312"]
 [tool.ruff]
 target-version = "py312"
 line-length = 88
-src = [".", "../kit", "../../chaos-lab", "../../perf-lab"]
+src = [".", "../kit", "../../chaos-lab", "../../perf-lab", "../../dr-lab"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
@@ -27,4 +27,4 @@ ignore = ["E501"]
 python_version = "3.12"
 check_untyped_defs = true
 ignore_missing_imports = true
-mypy_path = "$MYPY_CONFIG_FILE_DIR/../kit:$MYPY_CONFIG_FILE_DIR/../../chaos-lab:$MYPY_CONFIG_FILE_DIR/../../perf-lab"
+mypy_path = "$MYPY_CONFIG_FILE_DIR/../kit:$MYPY_CONFIG_FILE_DIR/../../chaos-lab:$MYPY_CONFIG_FILE_DIR/../../perf-lab:$MYPY_CONFIG_FILE_DIR/../../dr-lab"
