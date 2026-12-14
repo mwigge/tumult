@@ -26,7 +26,7 @@ RUN cargo build --release --locked -p tumultd -p tumult-cli -p tumult-net \
     && strip target/release/tumultd target/release/tumult target/release/tumult-net-proxyd
 
 # Stage 3: slim runtime.
-FROM debian:bookworm-slim
+FROM debian:bookworm-slim AS runtime
 # apt reads Debian over HTTPS, so a network that slows or blocks plain HTTP
 # on port 80 does not stop the build. This base has no CA certificates, so
 # the bundle of the Rust image (the same Debian) comes first; the package

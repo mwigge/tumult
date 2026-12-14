@@ -18,7 +18,7 @@ COPY demo/traffic/src ./src
 RUN touch src/main.rs && cargo build --release
 
 # ---- Stage 2: runtime ----
-FROM debian:bookworm-slim
+FROM debian:bookworm-slim AS runtime
 # apt reads Debian over HTTPS, so a network that slows or blocks plain HTTP
 # on port 80 does not stop the build. This base has no CA certificates, so
 # the bundle of the Rust image (the same Debian) comes first; the package
