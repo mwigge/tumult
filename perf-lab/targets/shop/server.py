@@ -20,6 +20,12 @@ oha uses it.
 Every call under /admin/ needs `Authorization: Bearer <token>`. The token is
 LAB_CONTROL_TOKEN, or the text of the file named by LAB_CONTROL_TOKEN_FILE,
 and has at least 16 characters. The port is PORT (default 5000).
+
+A build call restarts the shop with the same program. The shop hands its
+listening socket to the new build (SHOP_LISTEN_FD), so a client that
+connects during the restart waits in the queue of the kernel and the new
+build serves it. A socket closed for the restart would refuse it: under
+load, thousands of failed requests in the second the restart takes.
 """
 
 from __future__ import annotations
@@ -28,6 +34,7 @@ import hmac
 import json
 import logging
 import os
+import socket
 import sys
 import threading
 from collections.abc import Callable, Mapping
@@ -50,6 +57,8 @@ IDLE_TIMEOUT_S = 60
 LISTEN_QUEUE = 128
 # The setting that carries the downstream mode a build call asked for.
 BUILD_DOWNSTREAM = "SHOP_BUILD_DOWNSTREAM"
+# The setting that carries the listening socket a build hands to the next.
+LISTEN_FD = "SHOP_LISTEN_FD"
 NO_DOWNSTREAM = "The shop has no downstream to call: start it with SHOP_DOWNSTREAM_URL"
 NO_PAYMENT = "The shop has no payment provider to call: start it with SHOP_PAYMENT_URL"
 # The mode a build call asks for: the downstream on or off, or the payment
@@ -109,19 +118,26 @@ def fault_request(payload: object) -> tuple[str, object, object]:
 
 
 def restart_command(
-    env: Mapping[str, str], build: str, downstream: Mode | None = None
+    env: Mapping[str, str],
+    build: str,
+    downstream: Mode | None = None,
+    listen_fd: int | None = None,
 ) -> tuple[str, list[str], dict[str, str]]:
     """The same program again, with the same environment and another build.
 
     `downstream` is the mode the build call asked for; None leaves it out,
-    so the new build goes back to the mode of the start.
+    so the new build goes back to the mode of the start. `listen_fd` is the
+    listening socket the new build serves on (see `hand_over`).
     """
     program = sys.executable
     argv = [program, str(Path(__file__).resolve())]
     new_env = {**env, "SHOP_BUILD": build}
     new_env.pop(BUILD_DOWNSTREAM, None)
+    new_env.pop(LISTEN_FD, None)
     if downstream is not None:
         new_env[BUILD_DOWNSTREAM] = MODE_WORDS[downstream]
+    if listen_fd is not None:
+        new_env[LISTEN_FD] = str(listen_fd)
     return program, argv, new_env
 
 
@@ -276,26 +292,52 @@ class Handler(BaseHTTPRequestHandler):
             LOGGER.debug("shop_client_gone status=%d", status)
 
 
+def listening_server(env: Mapping[str, str], shop: Shop, token: str) -> ShopServer:
+    """The server of `shop`: on the listening socket the build before
+    handed over (SHOP_LISTEN_FD), or on a new one bound to PORT."""
+    port = int(env.get("PORT", "5000"))
+    handed = env.get(LISTEN_FD)
+    if not handed:
+        return ShopServer((ALL_INTERFACES, port), shop, token)
+    server = ShopServer((ALL_INTERFACES, port), shop, token, bind=False)
+    server.socket.close()
+    server.socket = socket.socket(fileno=int(handed))
+    server.server_address = server.socket.getsockname()
+    return server
+
+
+def hand_over(server: ShopServer) -> int:
+    """Take the listening socket from `server` for the next build: it stays
+    open when the server closes, and the next program inherits it."""
+    handed = server.socket.detach()
+    os.set_inheritable(handed, True)
+    return handed
+
+
 def main(env: Mapping[str, str]) -> None:
     """Serve until a build call asks for a restart, then start again with it."""
     settings = Settings.from_env(env)
-    port = int(env.get("PORT", "5000"))
-    server = ShopServer((ALL_INTERFACES, port), Shop(settings), read_token(env))
+    server = listening_server(env, Shop(settings), read_token(env))
     LOGGER.info(
         "shop_started build=%s workers=%d queue=%d port=%d",
         settings.build.id,
         settings.workers,
         settings.queue_size,
-        port,
+        server.server_address[1],
     )
     server.serve_forever()
-    server.server_close()
     if server.restart_build is None:
+        server.server_close()
         return
+    handed = hand_over(server)
+    server.server_close()
     LOGGER.info("shop_restarting build=%s", server.restart_build)
     # A new build is this program again, with the same settings and another
-    # build, in the downstream mode the build call asked for.
-    os.execve(*restart_command(env, server.restart_build, server.restart_downstream))
+    # build, in the downstream mode the build call asked for, on the same
+    # listening socket.
+    os.execve(
+        *restart_command(env, server.restart_build, server.restart_downstream, handed)
+    )
 
 
 if __name__ == "__main__":
