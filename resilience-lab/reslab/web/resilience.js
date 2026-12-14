@@ -4,9 +4,10 @@
 // the load and what the outage cost the SLO; for a slow payment provider the
 // p95 of each window and how the shop paid; for the GameDay the run sheet
 // first, then the score of the day, each run and the windows of the shared
-// load. Then the promises Tumult judged and the checks of the lesson. Every
-// address is relative to the page, so the lab works under the path the
-// labs shell gives it.
+// load. Then the promises Tumult judged and the checks of the lesson. The
+// last lesson runs nothing: the learner reads the evidence of the lessons
+// in Krönika and answers its questions. Every address is relative to the
+// page, so the lab works under the path the labs shell gives it.
 
 import {
   $,
@@ -17,6 +18,7 @@ import {
   notice,
   readable,
   renderLessons,
+  renderReadLesson,
 } from "./kit/shell.js";
 import { setUpReset } from "./kit/reset.js";
 
@@ -265,13 +267,57 @@ function sheetLine(label, text) {
   return item;
 }
 
+// The one next step once each answer of a lesson with no run is right: the
+// next lesson, or back to all labs after the last one.
+function renderReadNext(done) {
+  const button = $("read-next");
+  button.hidden = !done;
+  if (!done) return;
+  const index = state.lessons.findIndex(
+    (item) => item.id === state.selected?.id,
+  );
+  const next = state.lessons[index + 1];
+  button.textContent = next ? `Next lesson: ${next.title}` : "Back to all labs";
+  button.onclick = () => {
+    if (!next) window.location.href = "../";
+    else selectLesson(lessonOf(next.id) || next);
+  };
+}
+
+async function answered(result) {
+  try {
+    await refreshLessons();
+  } catch (error) {
+    notice(error.message);
+  }
+  renderReadNext(result.done);
+}
+
+// A lesson that runs nothing: the pages of Krönika to read, and its
+// questions. The lab checks the answers.
+function selectReadLesson(lesson) {
+  $("lesson-detail").hidden = true;
+  $("read-detail").hidden = false;
+  $("read-title").textContent = lesson.title;
+  $("read-description").textContent = lesson.description;
+  $("read-teaches").textContent = lesson.teaches;
+  renderReadLesson($("read-lesson"), lesson, { onAnswered: answered });
+  renderReadNext(lesson.state === "done");
+  $("read-title").scrollIntoView({ block: "nearest" });
+}
+
 function selectLesson(lesson) {
-  const scenario = state.scenarios.get(lesson.id);
   state.selected = lesson;
   renderLessonCards();
   // The run of another lesson goes out of sight, unless it is still going.
   if (state.run && state.run.scenario_id !== lesson.id && !isActive(state.run))
     $("run-panel").hidden = true;
+  if (lesson.kind === "read") {
+    selectReadLesson(lesson);
+    return;
+  }
+  const scenario = state.scenarios.get(lesson.id);
+  $("read-detail").hidden = true;
   $("lesson-detail").hidden = false;
   $("lesson-title").textContent = lesson.title;
   $("lesson-description").textContent = lesson.description;
