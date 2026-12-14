@@ -374,6 +374,48 @@ BROKEN = [
             fact="step.promote", op="at_least", value="ok"
         ),
     ),
+    (
+        "lessons[1].checks[0].value",
+        lambda m: m["lessons"][1]["checks"][0].update(
+            fact="windows.cover_outage", value="yes"
+        ),
+    ),
+    (
+        "lessons[1].checks[0].value",
+        lambda m: m["lessons"][1]["checks"][0].update(
+            fact="windows.with_errors_during_outage", op="at_least", value=0.5
+        ),
+    ),
+    (
+        "lessons[1].checks[0].fact",
+        lambda m: m["lessons"][1]["checks"][0].update(
+            fact="windows.with_errors", op="at_least", value=1
+        ),
+    ),
+    (
+        "lessons[1].checks[0].op",
+        lambda m: m["lessons"][1]["checks"][0].update(
+            fact="slo.lab-checkout.rts_met", op="at_most", value=1
+        ),
+    ),
+    (
+        "lessons[1].checks[0].value",
+        lambda m: m["lessons"][1]["checks"][0].update(
+            fact="slo.lab-checkout.budget_burned", op="at_most", value=-0.1
+        ),
+    ),
+    (
+        "lessons[1].checks[0].fact",
+        lambda m: m["lessons"][1]["checks"][0].update(
+            fact="slo.lab-checkout.burn", op="at_most", value=1
+        ),
+    ),
+    (
+        "lessons[1].checks[0].fact",
+        lambda m: m["lessons"][1]["checks"][0].update(
+            fact="slo.Lab_Checkout.budget_burned", op="at_most", value=1
+        ),
+    ),
 ]
 
 
@@ -827,6 +869,63 @@ def test_parameter_values_stay_inside_their_ranges(tmp_path):
         (
             {"fact": "step.writes-to", "op": "equals", "value": "lab-pg-standby:5432"},
             {},
+            False,
+        ),
+        (
+            {"fact": "windows.cover_outage", "op": "equals", "value": True},
+            {"windows.cover_outage": True},
+            True,
+        ),
+        # A run that saw no outage, or did not recover, has no window facts.
+        (
+            {"fact": "windows.cover_outage", "op": "equals", "value": True},
+            {},
+            False,
+        ),
+        (
+            {"fact": "windows.with_errors_during_outage", "op": "at_least", "value": 2},
+            {"windows.with_errors_during_outage": 5},
+            True,
+        ),
+        (
+            {"fact": "windows.during_outage", "op": "at_least", "value": 2},
+            {"windows.during_outage": 1},
+            False,
+        ),
+        (
+            {"fact": "slo.lab-checkout.budget_burned", "op": "at_most", "value": 0.01},
+            {"slo.lab-checkout.budget_burned": 0.0012},
+            True,
+        ),
+        (
+            {"fact": "slo.lab-checkout.budget_burned", "op": "at_most", "value": 0.01},
+            {"slo.lab-checkout.budget_burned": None},
+            False,
+        ),
+        (
+            {"fact": "slo.lab-checkout.downtime_seen_s", "op": "at_least", "value": 3},
+            {"slo.lab-checkout.downtime_seen_s": 12.4},
+            True,
+        ),
+        (
+            {"fact": "slo.lab-checkout.bad_events", "op": "at_least", "value": 1},
+            {"slo.lab-checkout.bad_events": 0},
+            False,
+        ),
+        (
+            {"fact": "slo.lab-checkout.valid_events", "op": "at_least", "value": 1},
+            {"slo.lab-checkout.valid_events": 60},
+            True,
+        ),
+        (
+            {"fact": "slo.lab-checkout.rts_met", "op": "equals", "value": False},
+            {"slo.lab-checkout.rts_met": False},
+            True,
+        ),
+        # Not known: no alert of the SLO would detect the outage.
+        (
+            {"fact": "slo.lab-checkout.rts_met", "op": "equals", "value": False},
+            {"slo.lab-checkout.rts_met": None},
             False,
         ),
     ],

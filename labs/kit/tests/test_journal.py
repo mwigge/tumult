@@ -303,6 +303,140 @@ def test_each_check_shows_the_journal_value_and_whether_it_passed(tmp_path):
     assert json.loads(json.dumps(results, allow_nan=False)) == results
 
 
+START_NS = 1_797_000_000_000_000_000
+
+
+def at_ns(seconds: float) -> int:
+    """A time of the run: `seconds` after its start, in nanoseconds."""
+    return START_NS + round(seconds * 1e9)
+
+
+def loaded_run(
+    errors: list[float],
+    outage: tuple[float, float | None] | None,
+    slo: str = "",
+) -> str:
+    """A journal of a run under load, in the layout Tumult writes: windows of
+    2 s from the start with these error rates, the outage the probes saw
+    (from, to; to is None when the run did not recover), and `slo`, the
+    block slo_impacts as it is."""
+    windows = "".join(
+        f"    - ts_ns: {at_ns(2 * place)}\n"
+        "      duration_s: 2.004\n"
+        "      vus: 4\n"
+        f"      error_rate: {rate}\n"
+        for place, rate in enumerate(errors)
+    )
+    post = "post_result: null\n"
+    if outage is not None:
+        start, end = outage
+        recovered = "null" if end is None else at_ns(end)
+        post = (
+            "post_result:\n"
+            f"  outage_started_at_ns: {at_ns(start)}\n"
+            f"  recovered_at_ns: {recovered}\n"
+        )
+    return (
+        "experiment_title: lab under load\n"
+        "status: completed\n"
+        f"{post}"
+        "load_result:\n"
+        "  tool: oha\n"
+        f"  samples[{len(errors)}]:\n"
+        f"{windows}"
+        f"{slo}"
+    )
+
+
+def facts_of(tmp_path: Path, text: str) -> dict:
+    path = tmp_path / "journal.toon"
+    path.write_text(text)
+    return journal_facts(path)
+
+
+def test_the_windows_of_a_load_say_what_they_saw_of_the_outage(tmp_path):
+    # The outage runs from 3 s to 7.5 s: the windows from 2, 4 and 6 s
+    # saw it, and the first two of them had errors.
+    facts = facts_of(tmp_path, loaded_run([0, 0.5, 1.0, 0, 0, 0], (3, 7.5)))
+    assert facts["windows.during_outage"] == 3
+    assert facts["windows.with_errors_during_outage"] == 2
+    assert facts["windows.cover_outage"] is True
+
+
+def test_windows_that_end_before_the_recovery_do_not_cover_the_outage(tmp_path):
+    facts = facts_of(tmp_path, loaded_run([0, 0.5, 1.0], (3, 7.5)))
+    assert facts["windows.cover_outage"] is False
+    # Windows that start after the outage began do not cover it either.
+    facts = facts_of(tmp_path, loaded_run([0.2, 0, 0, 0, 0], (-1, 3)))
+    assert facts["windows.cover_outage"] is False
+    assert facts["windows.during_outage"] == 2
+
+
+@pytest.mark.parametrize(
+    "errors,outage",
+    [([0, 0.5, 0], (1, None)), ([0, 0, 0], None), ([], (1, 3))],
+    ids=["did-not-recover", "no-outage", "no-windows"],
+)
+def test_a_run_with_no_outage_seen_end_to_end_has_no_window_facts(
+    tmp_path, errors, outage
+):
+    facts = facts_of(tmp_path, loaded_run(errors, outage))
+    assert not [name for name in facts if name.startswith("windows.")]
+
+
+SLO_IMPACT = """\
+slo_impacts[1]:
+  - slo_id: lab-checkout-availability
+    objectives[1]: back-to-normal
+    target: 0.995
+    window_days: 30
+    probes[1]: checkout
+    valid_events: 64
+    bad_events: 13
+    burn_rate: 40.625
+    budget_burned: 0.001003
+    downtime_seen_s: 13.04
+    recovered: true
+    rts:
+      critical_service: true
+      time_to_detect_s: 259.2
+      detected_by: page
+      time_to_act_s: 900
+      time_to_recover_s: 13.04
+      projected_downtime_s: 1172.24
+      limbs[2]{limb,over_s,applies,time_left_to_act_s,met}:
+        rts1772.art9.3.a,86400,true,86127.76,false
+        rts1772.art9.3.b,7200,true,6927.76,false
+      criterion_met: false
+"""
+
+
+def test_each_slo_a_run_names_gives_what_the_run_cost_it(tmp_path):
+    facts = facts_of(tmp_path, loaded_run([0, 1.0, 0], (2, 4), SLO_IMPACT))
+    slo = "slo.lab-checkout-availability"
+    assert {name: value for name, value in facts.items() if name.startswith(slo)} == {
+        f"{slo}.budget_burned": 0.001003,
+        f"{slo}.downtime_seen_s": 13.04,
+        f"{slo}.bad_events": 13,
+        f"{slo}.valid_events": 64,
+        f"{slo}.rts_met": False,
+    }
+
+
+def test_an_slo_whose_events_saw_no_outage_has_no_rts_reading(tmp_path):
+    quiet = (
+        "slo_impacts[1]:\n"
+        "  - slo_id: lab-checkout-availability\n"
+        "    valid_events: 40\n"
+        "    bad_events: 0\n"
+        "    budget_burned: 0\n"
+        "    downtime_seen_s: 0\n"
+    )
+    facts = facts_of(tmp_path, loaded_run([0, 0], None, quiet))
+    assert facts["slo.lab-checkout-availability.downtime_seen_s"] == 0
+    assert facts["slo.lab-checkout-availability.rts_met"] is None
+
+
 def test_a_missing_journal_is_a_lesson_error_never_a_pass(tmp_path):
     for path in (None, tmp_path / "journal.toon", tmp_path):
         with pytest.raises(JournalError) as error:
