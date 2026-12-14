@@ -63,8 +63,8 @@ HOSTED = {
     "resilience": Lab(
         path="resilience",
         title="Resilience lab",
-        summary="Put the shop under load while its database fails over, and "
-        "read the RTO, the RPO and what the outage cost the SLO.",
+        summary="Put the shop under load while its database fails over or its "
+        "payment provider gets slow, and read what the users saw.",
         make_app=lambda slot: resilience_app(slot=slot),
     ),
 }

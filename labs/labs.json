@@ -180,7 +180,8 @@
       "services": [],
       "uses": [
         "perf",
-        "dr"
+        "dr",
+        "chaos"
       ],
       "volumes": [],
       "reset": [
@@ -193,6 +194,13 @@
           "body": {
             "build": "1.0.0"
           }
+        },
+        {
+          "service": "chaos-target",
+          "base": "LAB_TARGET_URL",
+          "path": "/reset",
+          "method": "POST",
+          "auth": "control"
         },
         {
           "service": "lab-pg-standby",
@@ -226,6 +234,14 @@
         {
           "lesson": "payday-failover",
           "choice": 1
+        },
+        {
+          "lesson": "slow-third-party",
+          "choice": 1
+        },
+        {
+          "lesson": "timeout-and-fallback",
+          "choice": 2
         }
       ]
     }
