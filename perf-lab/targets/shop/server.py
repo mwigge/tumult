@@ -25,7 +25,9 @@ A build call restarts the shop with the same program. The shop hands its
 listening socket to the new build (SHOP_LISTEN_FD), so a client that
 connects during the restart waits in the queue of the kernel and the new
 build serves it. A socket closed for the restart would refuse it: under
-load, thousands of failed requests in the second the restart takes.
+load, thousands of failed requests in the second the restart takes. Before
+the restart the shop answers the next request of each open connection and
+closes it (`ShopServer.drain`), so no request is cut short.
 """
 
 from __future__ import annotations
@@ -52,6 +54,9 @@ MAX_BODY = 1024
 MIN_TOKEN = 16
 # A keep-alive connection that sends nothing for this long is closed.
 IDLE_TIMEOUT_S = 60
+# How long a restart waits for the open connections to send their next
+# request, which the shop answers and closes; an idle one is left.
+DRAIN_S = 1.0
 # New connections the kernel holds for the server: more than the users of
 # any lesson (socketserver keeps 5).
 LISTEN_QUEUE = 128
@@ -158,7 +163,33 @@ class ShopServer(ThreadingHTTPServer):
         self.authorization = ("Bearer " + token).encode()
         self.restart_build: str | None = None
         self.restart_downstream: Mode | None = None
+        # While the shop drains for a restart, each answer closes its
+        # connection. The connections still open, and their condition.
+        self.draining = False
+        self.open_connections = 0
+        self._connections = threading.Condition()
         super().__init__(address, Handler, bind_and_activate=bind)
+
+    def connection_opened(self) -> None:
+        with self._connections:
+            self.open_connections += 1
+
+    def connection_closed(self) -> None:
+        with self._connections:
+            self.open_connections -= 1
+            self._connections.notify_all()
+
+    def drain(self, timeout_s: float) -> int:
+        """Answer the next request of each open connection and close it, and
+        wait until no connection is open, at most `timeout_s`. The shop has
+        stopped taking connections, so the next build takes the new ones.
+        The connections still open: idle ones, which no client uses."""
+        self.draining = True
+        with self._connections:
+            self._connections.wait_for(
+                lambda: self.open_connections == 0, timeout=timeout_s
+            )
+            return self.open_connections
 
     def handle_error(self, request: object, client_address: object) -> None:
         """A client that drops its connection is normal under load. Any other
@@ -180,6 +211,16 @@ class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     timeout = IDLE_TIMEOUT_S
     server: ShopServer
+
+    def setup(self) -> None:
+        super().setup()
+        self.server.connection_opened()
+
+    def finish(self) -> None:
+        try:
+            super().finish()
+        finally:
+            self.server.connection_closed()
 
     def log_message(self, format: str, *args: Any) -> None:
         LOGGER.debug("shop_request " + format, *args)
@@ -274,7 +315,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def reply(self, status: int, payload: dict[str, Any], close: bool = False) -> None:
         """Send the answer in one write. Headers and body in two small writes
-        meet Nagle and delayed acks on a keep-alive connection: 40 ms more."""
+        meet Nagle and delayed acks on a keep-alive connection: 40 ms more.
+        A shop that drains for a restart closes the connection after it."""
         body = json.dumps(payload).encode()
         head = [
             f"{self.protocol_version} {status} {HTTPStatus(status).phrase}",
@@ -282,7 +324,7 @@ class Handler(BaseHTTPRequestHandler):
             f"Content-Length: {len(body)}",
             "Cache-Control: no-store",
         ]
-        if close:
+        if close or self.server.draining:
             head.append("Connection: close")
             self.close_connection = True
         self.log_request(status)
@@ -329,9 +371,11 @@ def main(env: Mapping[str, str]) -> None:
     if server.restart_build is None:
         server.server_close()
         return
+    # The requests on open connections end before the new build starts.
+    idle = server.drain(DRAIN_S)
     handed = hand_over(server)
     server.server_close()
-    LOGGER.info("shop_restarting build=%s", server.restart_build)
+    LOGGER.info("shop_restarting build=%s idle=%d", server.restart_build, idle)
     # A new build is this program again, with the same settings and another
     # build, in the downstream mode the build call asked for, on the same
     # listening socket.

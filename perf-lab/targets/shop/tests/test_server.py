@@ -6,6 +6,7 @@ import os
 import socket
 import sys
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -595,6 +596,67 @@ def test_a_shop_with_no_socket_handed_over_listens_on_its_port(clock):
     finally:
         server.server_close()
     assert answer.status == 200
+
+
+def read_answer(client: socket.socket) -> bytes:
+    """One answer from a connection that stays open: its head and its body."""
+    data = b""
+    while b"\r\n\r\n" not in data:
+        data += client.recv(65536)
+    head, _, body = data.partition(b"\r\n\r\n")
+    length = int(
+        next(
+            line.split(b":", 1)[1]
+            for line in head.split(b"\r\n")
+            if line.lower().startswith(b"content-length:")
+        )
+    )
+    while len(body) < length:
+        body += client.recv(65536)
+    return head + b"\r\n\r\n" + body
+
+
+@pytest.fixture
+def serving(clock):
+    """A shop that serves on a loopback port until the test ends."""
+    server = ShopServer(
+        ("127.0.0.1", 0), Shop(Settings.from_env({}), clock=clock), TOKEN
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield server
+    server.shutdown()
+    server.server_close()
+
+
+def test_a_restart_answers_an_open_connection_once_more_and_closes_it(serving):
+    # A client of the build before, such as oha, sends its next request on
+    # its open connection. The shop answers it, says it closes, and closes,
+    # so no request is lost when the new build takes over.
+    with socket.create_connection(serving.server_address, timeout=5) as client:
+        client.sendall(request("GET", "/health"))
+        (first,) = parse(read_answer(client))
+        assert "connection" not in first.headers
+        left: list[int] = []
+        draining = threading.Thread(target=lambda: left.append(serving.drain(5)))
+        draining.start()
+        while not serving.draining:
+            time.sleep(0.01)
+        client.sendall(request("GET", "/health"))
+        (last,) = parse(read_all(client))
+        draining.join(timeout=5)
+    assert last.status == 200
+    assert last.headers["connection"] == "close"
+    assert left == [0]
+
+
+def test_a_restart_waits_for_an_idle_connection_only_as_long_as_it_may(serving):
+    with socket.create_connection(serving.server_address, timeout=5):
+        while serving.open_connections == 0:
+            time.sleep(0.01)
+        started = time.monotonic()
+        assert serving.drain(0.2) == 1
+        assert time.monotonic() - started >= 0.2
 
 
 class OneRound(ShopServer):
