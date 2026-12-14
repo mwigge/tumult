@@ -3,7 +3,7 @@ title: The performance lab
 parent: Get started
 nav_order: 8
 has_children: true
-summary: "Put a small shop under load with oha, and learn to read throughput, p95, p99, capacity, a fault and a regression between builds"
+summary: "Put a small shop under load with oha, and learn to read throughput, p95, p99, capacity, a fault, a regression between builds and the DORA evidence of your runs"
 ---
 
 # The performance lab
@@ -11,7 +11,8 @@ summary: "Put a small shop under load with oha, and learn to read throughput, p9
 The performance lab is a lab of the labs shell, at
 <http://localhost:8088/perf/>. Each lesson sends checkouts to a small shop
 with oha, and Tumult judges the run on its journal. You predict the result
-first, then read the numbers.
+first, then read the numbers. The last lesson runs nothing: you read your
+runs as DORA evidence in Krönika.
 
 ```mermaid
 flowchart LR
@@ -41,6 +42,7 @@ Do them in their order: each lesson opens once the one before it is done.
 | [Find the capacity of the shop](perf-lesson-saturation.md) | Past its capacity a service serves no more; each user waits longer | 1 minute |
 | [Load the shop during a fault](perf-lesson-fault.md) | Spare workers absorb a fault until they run out | 1 minute |
 | [Catch a regression between builds](perf-lesson-regression.md) | A build can keep every promise and still be slower; `tumult perf` compares two builds | 1 minute |
+| [Read your runs as DORA evidence](perf-lesson-art9.md) | Which runs count for RTS 2024/1774 Art. 9, and why a failed test still counts | 5 minutes |
 
 ## Before you start
 

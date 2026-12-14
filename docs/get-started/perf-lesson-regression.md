@@ -111,6 +111,8 @@ for how a verdict is made and how to gate a pipeline on it.
 
 ## Next
 
-This is the last lesson: **Back to all labs** takes you to the labs shell.
-Open your runs in Krönika as `learner`, the user that sees the labs only:
+**Next lesson: Read your runs as DORA evidence** opens the last lesson,
+[Read your runs as DORA evidence](perf-lesson-art9.md). It runs nothing:
+you read your six runs in the DORA view of Krönika. Open your runs in
+Krönika as `learner`, the user that sees the labs only:
 [See your lab runs in Krönika](see-lab-runs-in-kronika.md).
