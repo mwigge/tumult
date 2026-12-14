@@ -9,9 +9,10 @@ oha uses it.
                         also calls the downstream (see shop.py)
     POST /admin/build   {"build": "1.1.0"}: 202, then a restart with that build.
                         {"build": "1.0.0", "downstream": true} also turns the
-                        downstream mode on (false: off) for that build; a
-                        call that does not say goes back to the mode of the
-                        start
+                        downstream mode on (false: off) for that build, and
+                        "downstream": "payment" calls the payment provider
+                        instead; a call that does not say goes back to the
+                        mode of the start
     POST /admin/fault   {"fault": "workers", "lose": 4, "duration_s": 20}
                         {"fault": "latency", "add_ms": 200, "duration_s": 20}
     POST /admin/reset   end every fault now
@@ -33,10 +34,10 @@ from collections.abc import Callable, Mapping
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
-from shop import BUILDS, FAULT_FIELDS, MAX_LEASE_S, Settings, Shop
+from shop import BUILDS, FAULT_FIELDS, MAX_LEASE_S, PAYMENT, Settings, Shop
 
 # The shop is only on the isolated lab network, with no published port.
 ALL_INTERFACES = "0.0.0.0"  # nosec B104
@@ -50,6 +51,11 @@ LISTEN_QUEUE = 128
 # The setting that carries the downstream mode a build call asked for.
 BUILD_DOWNSTREAM = "SHOP_BUILD_DOWNSTREAM"
 NO_DOWNSTREAM = "The shop has no downstream to call: start it with SHOP_DOWNSTREAM_URL"
+NO_PAYMENT = "The shop has no payment provider to call: start it with SHOP_PAYMENT_URL"
+# The mode a build call asks for: the downstream on or off, or the payment
+# provider; and the word of each, in the answer and in BUILD_DOWNSTREAM.
+Mode = bool | Literal["payment"]
+MODE_WORDS: dict[Mode, str] = {True: "on", False: "off", PAYMENT: PAYMENT}
 LOGGER = logging.getLogger(__name__)
 
 
@@ -64,22 +70,26 @@ def read_token(env: Mapping[str, str]) -> str:
     return Path(path).read_text(encoding="utf-8").strip()
 
 
-def build_request(payload: object) -> tuple[str, bool | None]:
+def build_request(payload: object) -> tuple[str, Mode | None]:
     """The build a control call asks for, and the downstream mode it asks
-    for that build: True (on), False (off), or None to keep the mode of
-    the start."""
+    for that build: True (on), False (off), "payment" (the payment
+    provider), or None to keep the mode of the start."""
     if isinstance(payload, dict) and set(payload) <= {"build", "downstream"}:
         build = payload.get("build")
         downstream = payload.get("downstream")
         if (
             isinstance(build, str)
             and build in BUILDS
-            and ("downstream" not in payload or isinstance(downstream, bool))
+            and (
+                "downstream" not in payload
+                or isinstance(downstream, bool)
+                or downstream == PAYMENT
+            )
         ):
             return build, downstream
     raise ValueError(
         f'Expected {{"build": one of {", ".join(BUILDS)}}}, and "downstream": '
-        "true or false if the mode changes"
+        'true, false or "payment" if the mode changes'
     )
 
 
@@ -99,7 +109,7 @@ def fault_request(payload: object) -> tuple[str, object, object]:
 
 
 def restart_command(
-    env: Mapping[str, str], build: str, downstream: bool | None = None
+    env: Mapping[str, str], build: str, downstream: Mode | None = None
 ) -> tuple[str, list[str], dict[str, str]]:
     """The same program again, with the same environment and another build.
 
@@ -111,7 +121,7 @@ def restart_command(
     new_env = {**env, "SHOP_BUILD": build}
     new_env.pop(BUILD_DOWNSTREAM, None)
     if downstream is not None:
-        new_env[BUILD_DOWNSTREAM] = "on" if downstream else "off"
+        new_env[BUILD_DOWNSTREAM] = MODE_WORDS[downstream]
     return program, argv, new_env
 
 
@@ -131,7 +141,7 @@ class ShopServer(ThreadingHTTPServer):
         self.shop = shop
         self.authorization = ("Bearer " + token).encode()
         self.restart_build: str | None = None
-        self.restart_downstream: bool | None = None
+        self.restart_downstream: Mode | None = None
         super().__init__(address, Handler, bind_and_activate=bind)
 
     def handle_error(self, request: object, client_address: object) -> None:
@@ -142,7 +152,7 @@ class ShopServer(ThreadingHTTPServer):
             return
         LOGGER.exception("shop_request_failed client=%s", client_address)
 
-    def request_restart(self, build: str, downstream: bool | None = None) -> None:
+    def request_restart(self, build: str, downstream: Mode | None = None) -> None:
         """Stop serving, so that the program starts again with this build,
         and the downstream mode a build call asked for, if any."""
         self.restart_build = build
@@ -216,12 +226,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def build(self, body: bytes) -> None:
         build, downstream = build_request(json.loads(body))
-        if downstream and not self.server.shop.settings.has_downstream:
+        settings = self.server.shop.settings
+        if downstream is True and not settings.has_downstream:
             raise ValueError(NO_DOWNSTREAM)
-        current = self.server.shop.settings.build.id
+        if downstream == PAYMENT and not settings.has_payment:
+            raise ValueError(NO_PAYMENT)
+        current = settings.build.id
         answer = {"status": "restarting", "build": build, "from": current}
         if downstream is not None:
-            answer["downstream"] = "on" if downstream else "off"
+            answer["downstream"] = MODE_WORDS[downstream]
         self.reply(202, answer, close=True)
         LOGGER.info(
             "restart_requested from=%s to=%s downstream=%s",
