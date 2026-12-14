@@ -99,7 +99,7 @@ function updateRunControls() {
       ? "A run is going on. Wait until it ends, or stop it."
       : state.pair && !state.pair.healthy
         ? `${state.pair.reason} Press Reset the lab, then run the lesson.`
-        : "Predict first. The run breaks the orders database and restores it.";
+        : "Predict first. The run breaks the pair on purpose and brings it back.";
 }
 
 function renderLessonCards() {
