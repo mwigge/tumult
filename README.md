@@ -103,7 +103,8 @@ without a restart. See [Reset a lab](docs/get-started/reset-a-lab.md).
 `make lab-check` is the check of the learn labs: it starts the stack from
 nothing, runs the lessons of each lab (the tour, the chaos lab and the
 performance lab), resets each lab and checks that the lab runs stay apart
-from Demo Firm.
+from Demo Firm. Last, it walks the first-time journey in a browser; set
+`LAB_BROWSER_PYTHON` to a Python with Playwright for that part.
 
 `make demo` prints the password of `admin`. It is in `.env` too, as
 `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`. The user `learner` sees the runs of
