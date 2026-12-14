@@ -400,7 +400,9 @@ it, or brings a retired SLO back as a draft.
 ![The page of one SLO: its numbers, its days, its alerts and its versions](../images/3.0/screenshots/slo-detail.png)
 
 On the [Star Map](star-map.md), each SLO in use is a node that measures
-its service, and the service counts its SLOs.
+its service, and the service counts its SLOs. The drawer of an SLO node
+shows its status, its objective, the attainment and the error budget left,
+as its page does, and links the page.
 
 ## Use an SLO in a run
 

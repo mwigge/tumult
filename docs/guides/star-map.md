@@ -141,7 +141,8 @@ time next to the button says when the map on the screen was loaded.
 ## The drawer
 
 The drawer of a node shows its kind, environment, tier, evidence and
-risks. Some rows show only on some nodes:
+risks. An SLO has no runs or risks of its own, so its drawer shows how it
+stands instead. Some rows show only on some nodes:
 
 | Row | On | Says |
 |---|---|---|
@@ -152,7 +153,8 @@ risks. Some rows show only on some nodes:
 | address, network peer, transport, protocol, database, database instance | an external peer | where its callers reached it, and the database and instance they name |
 | liveness | a workload or a host that entity events report | `live`, `expired` (no report in three report intervals) or `gone` (deleted). The map draws an expired or a gone node dimmed, with a dashed ring |
 | Possibly the same | a service or an external peer in a pair | the other node, and why |
-| Known from a declaration only | a node that only a file names | it was not seen in telemetry |
+| status, objective, attainment, error budget | an SLO | how the SLO stands over its window, as on its [page](slis-and-slos.md#follow-an-slo). Its numbers come from the telemetry of its service |
+| Known from a declaration only | a node that only a file names | it was not seen in telemetry. An SLO never says this: it is saved in Krönika |
 
 For a system, the drawer also lists its runs, the gate verdict, objective
 verdicts, manual records and findings.

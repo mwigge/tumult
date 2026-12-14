@@ -40,6 +40,7 @@ use serde_json::{json, Value};
 use tumult_core::slo::{
     burn_rate, evaluate, Burn, CountSeries, SloDefinition, SloEvaluation, SloSpec,
 };
+use tumult_graph::starmap::SloStanding;
 use tumult_ingest::Batch;
 use tumult_lake::{
     last_complete_day, Approval, SloDay, SloDayKey, SloSaved, StoreError, StoredSlo, Writer,
@@ -126,6 +127,24 @@ fn evaluation(standing: &Standing) -> Value {
         "met": found.met,
         "burn_rate": rate(found.burn),
         "burn_rate_last_day": standing.last_day,
+    })
+}
+
+/// How the newest version `stored` of an SLO stands over its window at
+/// `now_ns`, as its page says: what its node on the Star Map carries.
+pub(crate) fn standing_on_map(
+    reader: &tumult_lake::Reader,
+    stored: &StoredSlo,
+    now_ns: i64,
+) -> Result<SloStanding, String> {
+    let (window, days) = days_of(reader, stored, now_ns)?;
+    let found = standing(&stored.definition, &days, window).found;
+    Ok(SloStanding {
+        status: stored.status.as_str().to_string(),
+        target: stored.definition.target(),
+        window_days: stored.definition.window_days(),
+        attainment: found.attainment,
+        budget_left: found.budget_left,
     })
 }
 

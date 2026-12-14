@@ -460,11 +460,12 @@ export interface StarNode {
     evidence: StarEvidence;
     gap: StarGap | null;
     risks: StarRisks;
-    /** Reserved for the SLO and maturity sources; null until they exist. */
-    slo: unknown;
+    /** How the SLO of an `slo` node stands over its window; null on every other node. */
+    slo: StarSlo | null;
     slo_count: number;
     /** Set on an external peer that a critical or important function reaches; else null. */
     dora: StarDora | null;
+    /** Reserved for the maturity source; null until it exists. */
     maturity: unknown;
     conflict: boolean;
     /** `malformed_id`, `multiple_owners`, `owner_conflict`; sorted. */
@@ -478,6 +479,18 @@ export interface StarNode {
     details: StarDetail[];
     children: number;
     members: number | null;
+}
+
+/** How the SLO of an `slo` node stands over its window, as its page says. */
+export interface StarSlo {
+    /** A map shows the SLOs in use only: a draft or an active one. */
+    status: SloStatus;
+    target: number;
+    window_days: number;
+    /** Share of the valid events of the window that were good; null with no event. */
+    attainment: number | null;
+    /** Share of the error budget not spent, from 0 to 1; null with no event. */
+    budget_left: number | null;
 }
 
 /**

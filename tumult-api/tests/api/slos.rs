@@ -586,6 +586,17 @@ async fn an_slo_in_use_is_a_star_map_node_that_measures_its_service() {
     assert_eq!(slos.len(), 1, "a retired SLO is not on the map: {slos:?}");
     assert_eq!(slos[0]["id"], json!("slo:orders-availability"));
     assert_eq!(slos[0]["label"], json!("Orders answer"));
+    assert_eq!(
+        slos[0]["slo"],
+        json!({
+            "status": "draft",
+            "target": 0.9,
+            "window_days": 28,
+            "attainment": 1.0,
+            "budget_left": 1.0,
+        }),
+        "the node says how the SLO stands, as its page does"
+    );
     let service = nodes
         .iter()
         .find(|n| n["id"] == "svc:orders-api")

@@ -454,7 +454,10 @@ Read the [Star Map guide](../guides/star-map.md).
   `KRONIKA_MANIFESTS_DIR`, and entity events when they are on.
 - **Drawer of a system:** links to its manual records and to its DR page,
   with the target and environment of the system in the URL.
-- **Drawer of an SLO:** a link to the page of the SLO. The drawer of a
+- **Drawer of an SLO:** its status, its objective, the attainment and the
+  error budget left over its window, as on its page, and a link to that
+  page. An SLO is saved in Krönika and its numbers come from telemetry, so
+  its drawer never says it was not seen in telemetry. The drawer of a
   service with SLOs links to the SLOs page.
 - **Node list:** two nodes of the same kind and name show their
   environment, such as `system cdn · demo` and `system cdn · production`.

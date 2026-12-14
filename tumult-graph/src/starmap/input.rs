@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::model::{DetailKey, Liveness};
+use super::model::{DetailKey, Liveness, SloStanding};
 
 /// What telemetry reported about one thing, by field: the caller reads
 /// the values, the assembly puts them on the node. A caller that read
@@ -299,6 +299,9 @@ pub struct SloRow {
     pub service: String,
     /// `None` when the SLO reads every environment of the service.
     pub environment: Option<String>,
+    /// How the SLO stands over its window, as the caller counted it; its
+    /// node carries it. `None` when the caller did not count it.
+    pub standing: Option<SloStanding>,
 }
 
 /// Label a manifest uses to name the entity behind a workload.
