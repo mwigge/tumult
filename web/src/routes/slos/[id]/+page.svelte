@@ -8,6 +8,7 @@
     import { page } from '$app/state';
     import { api, fmtTs } from '#lib/api.js';
     import {
+        alertText,
         budgetText,
         budgetTime,
         burnText,
@@ -76,8 +77,6 @@
 
     const reading = (met: boolean | null) =>
         met === null ? 'no event to judge yet' : met ? 'the target is met' : 'the target is missed';
-    const firing = (on: boolean | null) =>
-        on === null ? 'needs counts finer than a day' : on ? 'firing' : 'quiet';
     const share = (good: number, valid: number) => (valid === 0 ? null : good / valid);
 </script>
 
@@ -214,7 +213,7 @@
                         <tr>
                             <th scope="col">Alert</th>
                             <th scope="col">Windows</th>
-                            <th scope="col">Burn rate</th>
+                            <th scope="col">Fires at</th>
                             <th scope="col">Now</th>
                         </tr>
                     </thead>
@@ -224,7 +223,7 @@
                                 <th scope="row">{alert.name}</th>
                                 <td class="mono">{alert.long} and {alert.short}</td>
                                 <td class="mono">{burnText(alert.burn_rate)}</td>
-                                <td>{firing(alert.firing)}</td>
+                                <td>{alertText(alert)}</td>
                             </tr>
                         {/each}
                     </tbody>

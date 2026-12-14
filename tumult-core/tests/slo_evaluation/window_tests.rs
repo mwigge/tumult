@@ -183,6 +183,45 @@ fn daily_counts_read_whole_days_and_cannot_judge_a_shorter_window() {
 }
 
 #[test]
+fn an_alert_whose_long_window_burns_below_its_rate_is_quiet_on_daily_counts() {
+    // The ticket of the guide: 3 days and 6 hours at 1. The page: 1 hour
+    // and 5 minutes, which whole days cannot tell.
+    let slo = availability(
+        0.99,
+        28,
+        &[("ticket", "3d", "6h", 1.0), ("page", "1h", "5m", 14.4)],
+    );
+    let quiet = CountSeries::daily([
+        (DAY - 2, counts(995, 1_000)),
+        (DAY - 1, counts(999, 1_000)),
+        (DAY, counts(996, 1_000)),
+    ]);
+
+    let found = evaluate(&slo, &quiet, end_of(DAY));
+
+    let ticket = &found.alerts[0];
+    // 10 bad of 3000 at 0.01 allowed: a third of the rate.
+    assert_close(Some(rate(&ticket.long)), 1.0 / 3.0, "long");
+    assert_eq!(ticket.short, Burn::TooShort);
+    assert_eq!(
+        ticket.firing,
+        Some(false),
+        "both windows must burn at the rate, and the long one does not"
+    );
+    let page = &found.alerts[1];
+    assert_eq!((page.long, page.short), (Burn::TooShort, Burn::TooShort));
+    assert_eq!(page.firing, None, "whole days cannot tell an hour");
+
+    let empty = evaluate(&slo, &CountSeries::daily([]), end_of(DAY));
+    assert_eq!(empty.alerts[0].long, Burn::NoEvents);
+    assert_eq!(
+        empty.alerts[0].firing,
+        Some(false),
+        "a window with no event spends nothing"
+    );
+}
+
+#[test]
 fn the_step_of_a_series_is_a_day_or_nothing() {
     assert_eq!(CountSeries::daily([]).step(), Duration::from_secs(86_400));
     assert_eq!(CountSeries::events([]).step(), Duration::ZERO);

@@ -2674,14 +2674,24 @@ export interface SloUnmatched {
     service_valid: number;
 }
 
+/** A burn-rate alert of an SLO, as the daily counts of its window read it. */
+export interface SloAlertReading extends SloAlertSpec {
+    /**
+     * Whether both windows burn at its rate. Null when daily counts cannot
+     * settle it: a window under a day, and no other window below the rate.
+     */
+    firing: boolean | null;
+    /** The burn rate of the long window; null with no event, or under a day. */
+    long_burn_rate: number | null;
+}
+
 /** One SLO with its file, its days, its alerts and its versions: `GET /api/slos/{id}`. */
 export interface SloDetail {
     slo: SloSummary;
     spec: SloSpec;
     yaml: string;
     days: { day: string; good: number; valid: number }[];
-    /** Each alert; `firing` is null when daily counts cannot tell its windows. */
-    alerts: (SloAlertSpec & { firing: boolean | null })[];
+    alerts: SloAlertReading[];
     /** Newest first. */
     versions: { version: number; status: SloStatus; saved_by: string; saved_at_ns: number }[];
     /** Set when the SLO names operations and none matched an event of its window. */

@@ -3,7 +3,9 @@
 //! * `GET /api/slos` (Viewer): the newest version of each SLO, with the
 //!   attainment, the error budget left and the burn rate of its window.
 //! * `GET /api/slos/{id}` (Viewer): one SLO with its file, the days of its
-//!   window, its alerts and every version, newest first. When the SLO names
+//!   window, its alerts and every version, newest first. Each alert says
+//!   whether it fires on the days, `null` when they cannot settle it, and
+//!   the burn rate of its long window. When the SLO names
 //!   operations and no event of its window has one of them,
 //!   `unmatched_operations` says so, with the valid events of the service
 //!   with any operation.
@@ -185,7 +187,7 @@ pub(crate) async fn list(
 }
 
 /// The alerts of `slo` as `standing` reads them, each with the windows of
-/// its file.
+/// its file and the burn rate of its long window.
 fn alerts(slo: &SloDefinition, standing: &Standing) -> Vec<Value> {
     let spec = SloSpec::from(slo);
     spec.alerting
@@ -198,6 +200,7 @@ fn alerts(slo: &SloDefinition, standing: &Standing) -> Vec<Value> {
                 "short": written.short,
                 "burn_rate": written.burn_rate,
                 "firing": read.firing,
+                "long_burn_rate": rate(read.long),
             })
         })
         .collect()

@@ -382,8 +382,13 @@ The page of one SLO adds:
 
 - the error budget as a time, and the burn rate of the whole window;
 - the good and valid events of each day of the window;
-- its alerts. On daily counts an alert whose short window is under a day
-  cannot be read, and the page says so;
+- its alerts, and what each says now. An alert fires when both of its
+  windows burn at its rate. Days cannot tell a window under a day, so the
+  page reads the long window. When it burns below the rate, the alert is
+  quiet. When it burns at the rate or faster, the page says the alert may
+  fire, with the burn rate of the long window. An alert whose long window
+  is under a day, such as a page of 1h and 5m, needs counts finer than a
+  day;
 - the file, and every version with who saved it and when;
 - a warning when the SLO names operations and no event of its window has
   one of them, with the entry spans the service sent with other

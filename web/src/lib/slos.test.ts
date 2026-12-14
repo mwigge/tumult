@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
     ALERT_PRESETS,
+    alertText,
     blankDraft,
     budgetText,
     budgetTime,
@@ -108,6 +109,28 @@ describe('the numbers of a window', () => {
         );
         expect(windowText({ from_day: '2026-11-10', to_day: '2026-12-07', covered_days: 3 })).toBe(
             '2026-11-10 to 2026-12-07, 3 of 28 days counted',
+        );
+    });
+});
+
+describe('an alert on the daily counts of the lake', () => {
+    const ticket = { name: 'ticket', long: '3d', short: '6h', burn_rate: 1 };
+
+    it('fires or stays quiet when the counts settle it', () => {
+        expect(alertText({ ...ticket, firing: true, long_burn_rate: 2 })).toBe('firing');
+        expect(alertText({ ...ticket, firing: false, long_burn_rate: 0.4 })).toBe('quiet');
+    });
+
+    it('may fire when its long window burns at its rate and days cannot tell the short one', () => {
+        expect(alertText({ ...ticket, firing: null, long_burn_rate: 6.44 })).toBe(
+            'may fire: the 3d window burns 6.44×, the 6h window needs counts finer than a day',
+        );
+    });
+
+    it('needs finer counts when days cannot tell its long window either', () => {
+        const page = { name: 'page', long: '1h', short: '5m', burn_rate: 14.4 };
+        expect(alertText({ ...page, firing: null, long_burn_rate: null })).toBe(
+            'needs counts finer than a day',
         );
     });
 });

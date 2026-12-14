@@ -253,7 +253,11 @@ test('the page of an SLO shows its numbers, its days, its alerts and its version
         ['2026-11-12', '3571', '3571', '100.00 %'],
         ['2026-11-13', '3540', '3561', '99.41 %'],
     ]);
-    await expect(page.getByText('needs counts finer than a day')).toHaveCount(2);
+    const alerts = page.locator('table:has(caption:text("burn-rate alert")) tbody tr');
+    await expect(alerts).toHaveText([
+        /page\s*1h and 5m\s*14\.40×\s*needs counts finer than a day/,
+        /ticket\s*3d and 6h\s*1\.00×\s*quiet/,
+    ]);
     await expect(page.getByText('id: orders-availability')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Activate' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Retire' })).toHaveCount(0);

@@ -405,8 +405,12 @@ file and every version with who saved it and when.
   event of its window has one of them, the page says so. It says how many
   entry spans the service sent with other operations, and that an
   operation is the `http.route` of a span, else its name.
-- **Alerts.** An alert whose windows are shorter than a day says that daily
-  counts cannot tell them.
+- **Alerts.** Each alert with its windows, the burn rate it fires at, and
+  what it says now: **firing**, **quiet**, or **may fire** with the burn
+  rate of its long window. Days cannot tell a window under a day. So an
+  alert whose long window burns at its rate may fire: only its short window
+  could say. An alert whose long window is under a day says that it needs
+  counts finer than a day.
 - An SLO that is not there, or is outside your scopes, shows the error of
   the API with the link back to the list.
 - **API:** `GET /api/slos/{id}`, `POST /api/slos`,
