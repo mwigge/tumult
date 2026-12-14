@@ -15,6 +15,7 @@ from labkit.manifest import (
     Lesson,
     Manifest,
     ManifestError,
+    gameday_files,
     load_manifest,
     manifest_schema,
 )
@@ -416,6 +417,56 @@ BROKEN = [
             fact="slo.Lab_Checkout.budget_burned", op="at_most", value=1
         ),
     ),
+    (
+        "lessons[1].checks[0].fact",
+        lambda m: m["lessons"][1]["checks"][0].update(fact="gameday.mood"),
+    ),
+    (
+        "lessons[1].checks[0].value",
+        lambda m: m["lessons"][1]["checks"][0].update(fact="gameday.passed", value=1),
+    ),
+    (
+        "lessons[1].checks[0].op",
+        lambda m: m["lessons"][1]["checks"][0].update(
+            fact="gameday.score", op="in", value=[1]
+        ),
+    ),
+    (
+        "lessons[1].checks[0].value",
+        lambda m: m["lessons"][1]["checks"][0].update(
+            fact="gameday.runs", op="at_least", value=1.5
+        ),
+    ),
+    (
+        "lessons[1].checks[0].fact",
+        lambda m: m["lessons"][1]["checks"][0].update(fact="run.0.hypothesis_before"),
+    ),
+    (
+        "lessons[1].checks[0].fact",
+        lambda m: m["lessons"][1]["checks"][0].update(fact="run.1.mood"),
+    ),
+    (
+        "lessons[1].checks[0].fact",
+        lambda m: m["lessons"][1]["checks"][0].update(
+            fact="run.1.run.1.hypothesis_before"
+        ),
+    ),
+    (
+        "lessons[1].checks[0].fact",
+        lambda m: m["lessons"][1]["checks"][0].update(
+            fact="run.1.gameday.passed", value=True
+        ),
+    ),
+    (
+        "lessons[1].checks[0].value",
+        lambda m: m["lessons"][1]["checks"][0].update(
+            fact="run.2.objectives.rto", value="passed"
+        ),
+    ),
+    (
+        "lessons[1].checks[0].value",
+        lambda m: m["lessons"][1]["checks"][0].update(fact="exit_code", value=-1),
+    ),
 ]
 
 
@@ -655,6 +706,91 @@ def test_a_symlink_out_of_the_lab_folder_is_not_an_experiment(tmp_path):
         load_manifest(path)
     assert refused.value.fields == ("lessons[0].experiment",)
     assert "inside the lab folder" in str(refused.value)
+
+
+GAMEDAY = """\
+title: lab the day
+load:
+  tool: oha
+  script: http://shop:5000/checkout
+experiments[2]:
+  - path: first.toon
+    compliance_maps[0]:
+  - path: second.toon
+    compliance_maps[0]:
+"""
+
+
+def write_gameday(
+    folder: Path, gameday: str = GAMEDAY, experiment: str = LAB_EXPERIMENT
+) -> Path:
+    """A manifest whose lesson load-step runs a GameDay of two experiments."""
+    day = "experiments/day.gameday.toon"
+    path = write(folder, edited(lambda m: first(m).update(experiment=day)))
+    (folder / day).write_text(gameday)
+    for name in ("first.toon", "second.toon"):
+        (folder / "experiments" / name).write_text(experiment)
+    return path
+
+
+def test_a_run_lesson_may_run_a_gameday_of_lab_experiments(tmp_path):
+    manifest = load_manifest(write_gameday(tmp_path))
+    experiments = (tmp_path / "experiments").resolve()
+    day = manifest.lesson("load-step").experiment_file
+    assert day == experiments / "day.gameday.toon"
+    assert gameday_files(day) == (
+        experiments / "first.toon",
+        experiments / "second.toon",
+    )
+    assert gameday_files(manifest.lesson("baseline").experiment_file) == ()
+
+
+@pytest.mark.parametrize(
+    "gameday,experiment,reason",
+    [
+        (
+            GAMEDAY.replace("title: lab the day", "title: the day"),
+            LAB_EXPERIMENT,
+            "its title must start with 'lab ', not 'the day'",
+        ),
+        (
+            GAMEDAY,
+            LAB_EXPERIMENT.replace("environment: lab", "environment: demo"),
+            "names the experiment first.toon, which must set target.environment "
+            "to lab, not demo",
+        ),
+        (
+            GAMEDAY.replace("first.toon", "missing.toon"),
+            LAB_EXPERIMENT,
+            "names the experiment missing.toon, and there is no such file next "
+            "to it",
+        ),
+        (
+            GAMEDAY.replace("first.toon", "../first.toon"),
+            LAB_EXPERIMENT,
+            "names the experiment ../first.toon: each experiment of a GameDay "
+            "is a file next to it",
+        ),
+        (
+            GAMEDAY.replace("first.toon", "day.gameday.toon"),
+            LAB_EXPERIMENT,
+            "names the experiment day.gameday.toon, which is a GameDay",
+        ),
+        (
+            "title: lab the day\nexperiments[0]:\n",
+            LAB_EXPERIMENT,
+            "a GameDay names one experiment or more",
+        ),
+    ],
+    ids=["title", "environment", "missing", "outside", "nested", "empty"],
+)
+def test_a_gameday_runs_only_lab_experiments_next_to_it(
+    tmp_path, gameday, experiment, reason
+):
+    with pytest.raises(ManifestError) as refused:
+        load_manifest(write_gameday(tmp_path, gameday, experiment))
+    assert refused.value.fields == ("lessons[0].experiment",)
+    assert reason in str(refused.value)
 
 
 @pytest.mark.parametrize(
@@ -926,6 +1062,82 @@ def test_parameter_values_stay_inside_their_ranges(tmp_path):
         (
             {"fact": "slo.lab-checkout.rts_met", "op": "equals", "value": False},
             {"slo.lab-checkout.rts_met": None},
+            False,
+        ),
+        # The facts of a GameDay journal: the day, and each of its runs.
+        (
+            {"fact": "gameday.score", "op": "at_least", "value": 0.9},
+            {"gameday.score": 0.97},
+            True,
+        ),
+        (
+            {"fact": "gameday.score", "op": "at_least", "value": 0.9},
+            {"gameday.score": 0.85},
+            False,
+        ),
+        (
+            {"fact": "gameday.passed", "op": "equals", "value": True},
+            {"gameday.passed": False},
+            False,
+        ),
+        (
+            {"fact": "gameday.stopped", "op": "equals", "value": False},
+            {"gameday.stopped": False},
+            True,
+        ),
+        (
+            {"fact": "gameday.runs", "op": "equals", "value": 2},
+            {"gameday.runs": 2},
+            True,
+        ),
+        # A load that was not measured has no load impact.
+        (
+            {"fact": "gameday.load_impact", "op": "at_least", "value": 0.5},
+            {"gameday.load_impact": None},
+            False,
+        ),
+        (
+            {"fact": "gameday.load_impact", "op": "at_most", "value": 0.99},
+            {"gameday.load_impact": 0.91},
+            True,
+        ),
+        (
+            {"fact": "run.2.objectives.rto", "op": "equals", "value": "met"},
+            {"run.2.objectives.rto": "met"},
+            True,
+        ),
+        (
+            {"fact": "run.2.objectives.rto", "op": "equals", "value": "met"},
+            {"run.1.objectives.rto": "met"},
+            False,
+        ),
+        (
+            {
+                "fact": "run.1.step.how-the-shop-paid",
+                "op": "equals",
+                "value": "fallback",
+            },
+            {"run.1.step.how-the-shop-paid": "waited"},
+            False,
+        ),
+        (
+            {"fact": "run.2.rto_measured_s", "op": "at_least", "value": 1},
+            {"run.2.rto_measured_s": 11.2},
+            True,
+        ),
+        (
+            {"fact": "run.12.status", "op": "equals", "value": "completed"},
+            {"run.12.status": "completed"},
+            True,
+        ),
+        (
+            {"fact": "exit_code", "op": "equals", "value": 0},
+            {"exit_code": 0},
+            True,
+        ),
+        (
+            {"fact": "exit_code", "op": "equals", "value": 0},
+            {"exit_code": 1},
             False,
         ),
     ],

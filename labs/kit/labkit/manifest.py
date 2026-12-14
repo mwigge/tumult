@@ -13,6 +13,10 @@ and has a title that starts with `lab `. So in Krönika its runs are in the
 environment `lab`, and the score tree puts them under the team `learners`.
 The loader refuses an experiment file that does not.
 
+A run lesson may run a GameDay instead: its `experiment` is then a GameDay
+file, whose title starts with `lab ` and whose experiments are lab
+experiments next to it (`gameday_files`).
+
 A manifest names its lab (`lab`). A lesson may need other lessons first
 (`requires`). A run lesson runs an experiment, may call the control API of a
 lab target before and after the run (`before`, `after`), and has a time
@@ -206,10 +210,27 @@ SLO_FACTS = {
     "valid_events": COUNT,
     "rts_met": YES_NO,
 }
+# The facts of the journal of a GameDay (labkit.journal): its score and its
+# parts, its runs, whether it stopped, and whether it passed: it ran every
+# experiment, and its score is 0.90 or more. And the exit code of the Tumult
+# command of the run, which the lab adds to the facts of its journal.
+DAY_FACTS = {
+    "gameday.score": AMOUNT,
+    "gameday.pass_rate": AMOUNT,
+    "gameday.recovery": AMOUNT,
+    "gameday.load_impact": AMOUNT,
+    "gameday.compliance": AMOUNT,
+    "gameday.runs": COUNT,
+    "gameday.stopped": YES_NO,
+    "gameday.passed": YES_NO,
+    "exit_code": COUNT,
+}
+# A fact of run <n> of a GameDay, from 1: `run.<n>.<a fact of one run>`.
+RUN = re.compile(r"run\.([1-9][0-9]{0,2})\.(.+)")
 
 
-def fact_named(name: str) -> Fact | None:
-    """The fact a check names: one of `FACTS`, `objectives.<id>`,
+def _run_fact(name: str) -> Fact | None:
+    """The fact of the journal of one run: one of `FACTS`, `objectives.<id>`,
     `step.<name>` or `slo.<SLO id>.<one of SLO_FACTS>`."""
     if OBJECTIVE.fullmatch(name):
         return OBJECTIVE_FACT
@@ -221,22 +242,86 @@ def fact_named(name: str) -> Fact | None:
     return FACTS.get(name)
 
 
-def _lab_experiment_problem(path: Path) -> str | None:
-    """Why the experiment file at `path` is not one a lab runs; None when it is."""
+def fact_named(name: str) -> Fact | None:
+    """The fact a check names: a fact of the journal of one run, a fact of
+    `DAY_FACTS`, or `run.<n>.<a fact of one run>` of a GameDay."""
+    found = RUN.fullmatch(name)
+    if found:
+        return _run_fact(found[2])
+    return DAY_FACTS.get(name) or _run_fact(name)
+
+
+def is_gameday(document: object) -> bool:
+    """Whether a TOON document, as `journal_reader.read_toon` reads it, is a
+    GameDay file: it lists its experiments."""
+    return isinstance(document, dict) and "experiments" in document
+
+
+def _document(path: Path) -> dict[str, Any] | str:
+    """The TOON document at `path`, or why it cannot be read."""
     try:
         document = journal_reader.read_toon(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, ValueError) as error:
         return f"cannot be read as an experiment: {error}"
     if not isinstance(document, dict):
         return "cannot be read as an experiment: it has no keys"
-    target = document.get("target")
-    environment = target.get("environment") if isinstance(target, dict) else None
-    if environment != LAB_ENVIRONMENT:
-        return (
-            f"must set target.environment to {LAB_ENVIRONMENT}, not "
-            f"{environment or 'none'}, so its runs are in the lab environment "
-            "of Krönika"
-        )
+    return document
+
+
+def _gameday_names(document: dict[str, Any]) -> list[object]:
+    """The `path` of each experiment a GameDay names, as written."""
+    steps = document.get("experiments")
+    if not isinstance(steps, list):
+        return []
+    return [step.get("path") if isinstance(step, dict) else None for step in steps]
+
+
+def gameday_files(path: Path) -> tuple[Path, ...]:
+    """The experiment files of the GameDay file at `path`, in its order, each
+    next to it; () for an experiment file. Read a lesson with
+    `load_manifest` first: it checks each of them."""
+    document = _document(path)
+    if not is_gameday(document) or isinstance(document, str):
+        return ()
+    return tuple(
+        (path.parent / str(name)).resolve() for name in _gameday_names(document)
+    )
+
+
+def _gameday_step_problem(folder: Path, name: object) -> str | None:
+    """Why the experiment `name` of a GameDay in `folder` is not one a lab
+    runs, after its name; None when it is."""
+    if not isinstance(name, str) or len(Path(name).parts) != 1 or name in {".", ".."}:
+        return ": each experiment of a GameDay is a file next to it"
+    path = folder / name
+    if not path.is_file():
+        return ", and there is no such file next to it"
+    if not path.resolve().is_relative_to(folder.resolve()):
+        return ", which leads out of the folder of the GameDay"
+    if is_gameday(_document(path)):
+        return ", which is a GameDay: a GameDay runs experiments only"
+    problem = _lab_experiment_problem(path)
+    return f", which {problem}" if problem else None
+
+
+def _lab_gameday_problem(path: Path, document: dict[str, Any]) -> str | None:
+    """Why the GameDay file at `path` is not one a lab runs; None when it is.
+    Its title starts with `lab `, and each experiment it names is a lab
+    experiment next to it."""
+    problem = _title_problem(document)
+    if problem:
+        return problem
+    names = _gameday_names(document)
+    if not names:
+        return "is a GameDay with no experiment: a GameDay names one experiment or more"
+    for name in names:
+        problem = _gameday_step_problem(path.parent, name)
+        if problem:
+            return f"names the experiment {name}{problem}"
+    return None
+
+
+def _title_problem(document: dict[str, Any]) -> str | None:
     title = document.get("title")
     if not isinstance(title, str) or not title.startswith(LAB_TITLE_PREFIX):
         shown = f"'{title}'" if isinstance(title, str) else "none"
@@ -245,6 +330,25 @@ def _lab_experiment_problem(path: Path) -> str | None:
             "Krönika puts its runs under the team learners"
         )
     return None
+
+
+def _lab_experiment_problem(path: Path) -> str | None:
+    """Why the experiment file at `path` is not one a lab runs; None when it
+    is. A GameDay file runs when each experiment it names runs."""
+    document = _document(path)
+    if isinstance(document, str):
+        return document
+    if is_gameday(document):
+        return _lab_gameday_problem(path, document)
+    target = document.get("target")
+    environment = target.get("environment") if isinstance(target, dict) else None
+    if environment != LAB_ENVIRONMENT:
+        return (
+            f"must set target.environment to {LAB_ENVIRONMENT}, not "
+            f"{environment or 'none'}, so its runs are in the lab environment "
+            "of Krönika"
+        )
+    return _title_problem(document)
 
 
 def _unique(field: str, values: list[Any]) -> None:
@@ -357,7 +461,12 @@ class Check(BaseModel):
         "windows.cover_outage), objectives.<objective id>, "
         "step.<name of a step of the method>: the text the step printed, or "
         "slo.<SLO id>.<budget_burned, downtime_seen_s, bad_events, "
-        "valid_events or rts_met>: what the run cost an SLO it names."
+        "valid_events or rts_met>: what the run cost an SLO it names. A "
+        "GameDay journal gives the facts of the day (gameday.score, "
+        "gameday.pass_rate, gameday.recovery, gameday.load_impact, "
+        "gameday.compliance, gameday.runs, gameday.stopped, gameday.passed), "
+        "the load facts of its shared load, and run.<n>.<fact> for each of its "
+        "runs. exit_code is the exit code of the Tumult command of the run."
     )
     op: Literal["equals", "in", "at_least", "at_most"] = Field(
         description="How the fact is compared with the value."
@@ -368,13 +477,13 @@ class Check(BaseModel):
     def _fits_the_fact(self) -> Self:
         fact = fact_named(self.fact)
         if fact is None:
-            known = ", ".join(FACTS)
+            known = ", ".join([*FACTS, *DAY_FACTS])
             raise Problem(
                 "fact",
                 f"{self.fact} is not a journal fact: use {known}, "
-                "objectives.<id>, step.<name> or slo.<SLO id>.<"
+                "objectives.<id>, step.<name>, slo.<SLO id>.<"
                 + ", ".join(SLO_FACTS)
-                + ">",
+                + "> or run.<n>.<a fact of one run>",
             )
         if self.op not in fact.ops:
             ops = " or ".join(sorted(fact.ops))
@@ -514,7 +623,9 @@ class Lesson(BaseModel):
         description="The lessons to finish first, each one before this lesson.",
     )
     experiment: Path | None = Field(
-        None, description="The experiment file, relative to the manifest folder."
+        None,
+        description="The experiment file, relative to the manifest folder, or "
+        "a GameDay file whose experiments are files next to it.",
     )
     parameters: dict[Name, Parameter] = Field(
         default_factory=dict,

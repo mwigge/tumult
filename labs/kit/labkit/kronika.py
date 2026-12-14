@@ -10,6 +10,10 @@ with a link, or why not.
 A lab with no `LAB_DAEMON_URL`, such as the standalone chaos lab, keeps its
 runs to itself: they run with `--no-ingest`.
 
+`tumult gameday run` sends each run of a GameDay, then the GameDay itself as
+a campaign. The lab asks Krönika for each run and for the campaign, so the
+lesson page links to each run and to the GameDay.
+
 The settings come from the environment of the lab. They are the lab's own,
 so a `TUMULT_DAEMON_URL` of the shell of a developer does not send runs:
 
@@ -19,11 +23,12 @@ so a `TUMULT_DAEMON_URL` of the shell of a developer does not send runs:
     LAB_OTLP_ENDPOINT      the collector, for the traces of the runs
 """
 
+import json
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
 from urllib.request import (
@@ -39,6 +44,10 @@ TOKEN_PREFIX = "kro_"
 TIMEOUT_S = 5
 LOG_TAIL_BYTES = 65536
 NOT_STORED = "the run was not stored: "
+GAMEDAY_NOT_STORED = "the GameDay was not stored: "
+# The key of the journal of a GameDay that holds its id: the id of its
+# campaign in Krönika.
+GAMEDAY_ID = "gameday_id"
 JOURNAL_AT = " Its journal is at "
 SAVED = "Saved in Krönika."
 RESTART = "Run make demo again: the service lab-setup makes a new token."
@@ -140,81 +149,74 @@ def _not_saved(reason: str) -> dict:
     return {"saved": False, "reason": reason}
 
 
-def _run_id(journal: Path | None) -> str | None:
-    """The run id the journal holds; None when there is no journal or no id."""
+def _document(journal: Path | None) -> dict[str, Any]:
+    """The journal at `journal` as dicts and lists; {} when there is none or
+    it cannot be read."""
     if journal is None:
-        return None
+        return {}
     try:
         document = journal_reader.read_toon(journal.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, ValueError):
-        return None
-    run_id = document.get("experiment_id") if isinstance(document, dict) else None
-    return run_id if isinstance(run_id, str) and run_id.strip() else None
+        return {}
+    return document if isinstance(document, dict) else {}
 
 
-def _why_not_stored(log: Path) -> str | None:
-    """What `tumult run` said when it did not store the run, from its log."""
+def _an_id(value: object) -> str | None:
+    return value if isinstance(value, str) and value.strip() else None
+
+
+def _run_ids(document: dict[str, Any]) -> list[str]:
+    """The ids of the runs a journal holds: its own run, or each run of the
+    journal of a GameDay, in order."""
+    if GAMEDAY_ID not in document:
+        run_id = _an_id(document.get("experiment_id"))
+        return [run_id] if run_id else []
+    runs = document.get("experiment_journals")
+    found = [
+        _an_id(run.get("experiment_id"))
+        for run in (runs if isinstance(runs, list) else [])
+        if isinstance(run, dict)
+    ]
+    return [run_id for run_id in found if run_id]
+
+
+def _why_not_stored(log: Path, prefix: str = NOT_STORED) -> str | None:
+    """What Tumult said when it did not store the run, or the GameDay with
+    the prefix GAMEDAY_NOT_STORED, from its log."""
     try:
         with log.open("rb") as handle:
             handle.seek(max(0, log.stat().st_size - LOG_TAIL_BYTES))
             tail = handle.read().decode("utf-8", errors="replace")
     except OSError:
         return None
-    lines = [line for line in tail.splitlines() if line.startswith(NOT_STORED)]
+    lines = [line for line in tail.splitlines() if line.startswith(prefix)]
     if not lines:
         return None
-    return lines[-1].removeprefix(NOT_STORED).split(JOURNAL_AT, 1)[0]
+    return lines[-1].removeprefix(prefix).split(JOURNAL_AT, 1)[0]
 
 
-def _ask(kronika: Kronika, run_id: str) -> int:
-    """The HTTP status of the daemon for the run `run_id`."""
-    request = Request(f"{kronika.url}/api/experiments/{quote(run_id, safe='')}")
+def _get(kronika: Kronika, path: str) -> tuple[int, Any]:
+    """The HTTP status of the daemon for `path`, and its JSON answer: {}
+    when the answer is no JSON."""
+    request = Request(kronika.url + path)
     request.add_unredirected_header("Authorization", "Bearer " + kronika.token())
     try:
         # The address is the daemon of the stack, set by the compose file.
         with OPENER.open(request, timeout=TIMEOUT_S) as response:  # nosec B310
-            return int(response.status)
+            status, body = int(response.status), response.read()
     except HTTPError as error:
-        return error.code
-
-
-def arrival(
-    kronika: Kronika, journal: Path | None, log: Path, refusal: str | None = None
-) -> dict:
-    """Whether Krönika holds the run: a link to it, or the reason it does not.
-
-    `refusal` is the reason the run was not sent, from `sending`.
-    """
-    if refusal:
-        return _not_saved(
-            f"The run was not sent to Krönika: {refusal}. Start the stack "
-            "with make demo: the service lab-setup writes the token."
-        )
-    run_id = _run_id(journal)
-    if run_id is None:
-        return _not_saved(
-            "The run left no journal with a run id, so there was nothing to "
-            "send to Krönika."
-        )
-    why = _why_not_stored(log)
-    if why:
-        return look_up(kronika, run_id, f"Krönika did not store the run: {why}")
-    return look_up(
-        kronika,
-        run_id,
-        "Krönika has no record of this run. The log of the run (tumult.log) "
-        "says why.",
-    )
-
-
-def look_up(kronika: Kronika, run_id: str, missing: str) -> dict:
-    """Whether Krönika holds the run `run_id`: a link to it, or why not.
-
-    `missing` is the reason when Krönika answers that it has no such run.
-    The Tour lab asks this for a run that tumult-mcp sent.
-    """
+        return error.code, {}
     try:
-        status = _ask(kronika, run_id)
+        return status, json.loads(body or b"{}")
+    except ValueError:
+        return status, {}
+
+
+def _asked(kronika: Kronika, path: str) -> tuple[int, Any] | dict:
+    """The answer of the daemon for `path`, or the run record when the lab
+    could not ask: why it is not saved."""
+    try:
+        return _get(kronika, path)
     except Unavailable as error:
         return _not_saved(f"The run was not sent to Krönika: {error}. {RESTART}")
     except (URLError, OSError) as error:
@@ -223,9 +225,11 @@ def look_up(kronika: Kronika, run_id: str, missing: str) -> dict:
             f"Krönika did not answer at {kronika.url} ({reason}). Start the "
             "demo stack with make demo."
         )
-    if status == 200:
-        url = f"{kronika.public_url}/experiments/{quote(run_id, safe='')}"
-        return {"saved": True, "url": url, "message": SAVED}
+
+
+def _not_held(status: int, missing: str) -> dict:
+    """Why Krönika holds no run for an answer that is not 200; `missing`
+    for 404."""
     if status in {401, 403}:
         return _not_saved(
             f"Krönika refused the token of the labs (HTTP {status}). {RESTART}"
@@ -235,3 +239,110 @@ def look_up(kronika: Kronika, run_id: str, missing: str) -> dict:
             f"Krönika answered HTTP {status} when the lab asked for the run."
         )
     return _not_saved(missing)
+
+
+def arrival(
+    kronika: Kronika, journal: Path | None, log: Path, refusal: str | None = None
+) -> dict:
+    """Whether Krönika holds the run: a link to it, or the reason it does not.
+
+    `refusal` is the reason the run was not sent, from `sending`. The run
+    of a GameDay is saved when Krönika holds each of its runs and the
+    GameDay (`day_arrival`).
+    """
+    if refusal:
+        return _not_saved(
+            f"The run was not sent to Krönika: {refusal}. Start the stack "
+            "with make demo: the service lab-setup writes the token."
+        )
+    document = _document(journal)
+    run_ids = _run_ids(document)
+    if not run_ids:
+        return _not_saved(
+            "The run left no journal with a run id, so there was nothing to "
+            "send to Krönika."
+        )
+    why = _why_not_stored(log)
+    missing = (
+        f"Krönika did not store the run: {why}"
+        if why
+        else "Krönika has no record of this run. The log of the run (tumult.log) "
+        "says why."
+    )
+    if GAMEDAY_ID in document:
+        return day_arrival(kronika, str(document[GAMEDAY_ID]), run_ids, log, missing)
+    return look_up(kronika, run_ids[0], missing)
+
+
+def day_arrival(
+    kronika: Kronika, campaign_id: str, run_ids: list[str], log: Path, missing: str
+) -> dict:
+    """Whether Krönika holds the GameDay whose journal has the id
+    `campaign_id`, and each of its runs `run_ids`.
+
+    The answer has `runs`, the answer for each run, and `gameday`, the link
+    to the GameDay with the state and the environment of its campaign. It is
+    saved, with the link to its first run, when Krönika holds them all;
+    else the reason names the first that is missing. `missing` is the
+    reason for a run that Krönika does not hold.
+    """
+    runs = [look_up(kronika, run_id, missing) for run_id in run_ids]
+    why = _why_not_stored(log, GAMEDAY_NOT_STORED)
+    day = look_up_campaign(
+        kronika,
+        campaign_id,
+        (
+            f"Krönika holds the runs, and not the GameDay: {why}"
+            if why
+            else "Krönika holds the runs, and not the GameDay. The log of the run "
+            "(tumult.log) says why."
+        ),
+    )
+    found = {"runs": runs, "gameday": day}
+    for number, run in enumerate(runs, start=1):
+        if not run["saved"]:
+            reason = f"Run {number} of the GameDay: {run['reason']}"
+            return {**_not_saved(reason), **found}
+    if not day["saved"]:
+        return {**_not_saved(day["reason"]), **found}
+    message = f"Saved in Krönika: the GameDay and its {len(runs)} runs."
+    return {"saved": True, "url": runs[0]["url"], "message": message, **found}
+
+
+def look_up_campaign(kronika: Kronika, campaign_id: str, missing: str) -> dict:
+    """Whether Krönika holds the campaign `campaign_id` of a GameDay that
+    `tumult gameday run` sent: a link to its GameDay, with the state and the
+    environment of the campaign, or why not. `missing` is the reason when
+    Krönika has no such campaign."""
+    asked = _asked(kronika, f"/api/runs/{quote(campaign_id, safe='')}")
+    if isinstance(asked, dict):
+        return asked
+    status, body = asked
+    run = body.get("run") if isinstance(body, dict) else None
+    if status != 200 or not isinstance(run, dict):
+        return _not_held(status if status != 200 else 404, missing)
+    params = run.get("params_json")
+    environment = params.get("env") if isinstance(params, dict) else None
+    gameday = quote(str(run.get("registry_id", "")), safe="")
+    return {
+        "saved": True,
+        "url": f"{kronika.public_url}/gamedays/{gameday}",
+        "state": run.get("state"),
+        "environment": environment,
+    }
+
+
+def look_up(kronika: Kronika, run_id: str, missing: str) -> dict:
+    """Whether Krönika holds the run `run_id`: a link to it, or why not.
+
+    `missing` is the reason when Krönika answers that it has no such run.
+    The Tour lab asks this for a run that tumult-mcp sent.
+    """
+    asked = _asked(kronika, f"/api/experiments/{quote(run_id, safe='')}")
+    if isinstance(asked, dict):
+        return asked
+    status, _ = asked
+    if status == 200:
+        url = f"{kronika.public_url}/experiments/{quote(run_id, safe='')}"
+        return {"saved": True, "url": url, "message": SAVED}
+    return _not_held(status, missing)
