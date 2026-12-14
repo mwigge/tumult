@@ -170,5 +170,5 @@ the questions answered and the lesson done. -->
 
 ## Next
 
-Select **Back to all labs**. To start the DR lab again from nothing, see
-[Reset a lab](reset-a-lab.md).
+Select **Next lesson: Read it like an auditor**, or read
+[Read it like an auditor](dr-lesson-auditor.md).
