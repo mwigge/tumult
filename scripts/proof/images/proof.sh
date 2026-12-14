@@ -156,11 +156,18 @@ pull_part() {
         exit 2
     fi
     if ! grep -q '^build_images()' "$clone/scripts/demo-up.sh"; then
-        cp "$repo/scripts/demo-up.sh" "$clone/scripts/demo-up.sh"
-        git -C "$clone" -c user.name=proof -c user.email=proof@proof.invalid \
-            commit -q -m "proof: the start script of this checkout" scripts/demo-up.sh
+        # A release before the start script pulled: its start script, compose
+        # files and the rest go together, so the clone takes the whole tree
+        # of this checkout, which still has the version of the tag.
+        head="$(git -C "$repo" rev-parse HEAD)"
+        git -C "$clone" -c advice.detachedHead=false checkout -q "$head"
+        version="$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' "$clone/Cargo.toml" | head -1)"
+        if [[ "$tag" != "v$version" ]]; then
+            echo "$tag has the old start script and this checkout holds the version $version: run the pull part on a release that has the new one"
+            exit 2
+        fi
         git -C "$clone" tag -f "$tag" HEAD >/dev/null
-        echo "$tag has the old start script: the clone has the one of this checkout, and its tag moved onto it (in the clone only)" \
+        echo "$tag has the old start script: the clone is at the commit of this checkout, with the version of $tag, and the tag moved onto it (in the clone only)" \
             | tee -a "$checklog"
     fi
     echo "sh scripts/demo-up.sh --start-only in a clean clone at $tag" | tee -a "$checklog"
