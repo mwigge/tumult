@@ -32,8 +32,9 @@
             over, or while its payment provider, the teaching API of the chaos
             lab, gets slow. Tumult measures the RTO and the RPO, the windows of
             the load show the checkouts that failed or waited, and the SLO says
-            what an outage cost. Predict the result first, then read the
-            journal.
+            what an outage cost. The last lesson runs two of them as one
+            GameDay, under one load, with a score. Predict the result first,
+            then read the journal.
           </p>
         </div>
         <aside class="system-status" aria-label="Lab readiness">
@@ -108,7 +109,35 @@
               aria-labelledby="promises-title"
             ></ul>
             <p id="lesson-locked" class="lesson-needs" hidden></p>
-            <h4>Predict first</h4>
+            <section
+              id="run-sheet"
+              class="run-sheet"
+              hidden
+              aria-labelledby="run-sheet-title"
+            >
+              <h4 id="run-sheet-title">The run sheet</h4>
+              <p class="small muted">
+                A GameDay is a plan before it is a run. Read what each run
+                tests, what it may break, when it stops, and who does what.
+              </p>
+              <div id="run-sheet-runs"></div>
+              <h5>Roles</h5>
+              <ul id="run-sheet-roles" class="check-list"></ul>
+              <h5>One load for the whole day</h5>
+              <p id="run-sheet-trade">
+                The GameDay puts one load on the checkout for the whole day,
+                under both runs. Its journal gives the load impact: the share of
+                the checkouts of the day that worked. The price: no run has a
+                load of its own, so no run has windows of its own, and the
+                failover cannot say what it cost the SLO, as Payday failover
+                does. The windows of the day are drawn with the run each saw.
+              </p>
+            </section>
+            <h4 id="predict-title">Predict first</h4>
+            <p id="predict-note" class="small muted" hidden>
+              Your forecast is saved as the estimate block of the failover run,
+              and Tumult compares it with what the run measures.
+            </p>
             <fieldset id="prediction" class="question">
               <legend id="prediction-prompt"></legend>
               <div id="prediction-choices"></div>
@@ -175,6 +204,28 @@
                 >
               </p>
             </div>
+            <div id="score-panel" class="verdict" hidden>
+              <h4 id="score-title">The score of the day</h4>
+              <ul
+                id="score-parts"
+                class="check-list"
+                aria-labelledby="score-title"
+              ></ul>
+              <p id="score-words"></p>
+              <p class="small muted">
+                The bar of 0.90 decides the exit code of tumult gameday run.
+                pass_threshold, the share of runs that must pass, decides
+                whether Krönika marks the campaign passed.
+              </p>
+            </div>
+            <div id="runs-panel" class="checks" hidden>
+              <h4 id="runs-title">Each run of the day</h4>
+              <ol
+                id="day-runs"
+                class="check-list"
+                aria-labelledby="runs-title"
+              ></ol>
+            </div>
             <div id="slo-panel" class="verdict" hidden>
               <h4 id="slo-title">What the outage cost the SLO</h4>
               <p id="slo-budget"></p>
@@ -229,7 +280,7 @@
             </div>
             <div id="checks-panel" class="checks" hidden>
               <h4 id="checks-title">Journal checks</h4>
-              <p class="small muted">
+              <p id="checks-help" class="small muted">
                 Each check of the lesson reads one fact from the Tumult journal
                 of this run.
               </p>
@@ -256,7 +307,15 @@
                 rel="noopener noreferrer"
                 hidden
                 >Open the DR page</a
+              ><a
+                id="gameday-link"
+                class="button quiet"
+                target="_blank"
+                rel="noopener noreferrer"
+                hidden
+                >Open the GameDay in Krönika</a
               >
+              <ul id="kronika-runs" class="small" hidden></ul>
             </div>
             <div class="evidence-actions">
               <button id="run-stop" class="button danger" hidden>

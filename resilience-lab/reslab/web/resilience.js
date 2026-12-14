@@ -2,9 +2,11 @@
 // The learner predicts, runs the lesson, then reads the numbers of the run:
 // for a failover the RTO and the RPO, the failed checkouts of each window of
 // the load and what the outage cost the SLO; for a slow payment provider the
-// p95 of each window and how the shop paid. Then the promises Tumult judged
-// and the checks of the lesson. Every address is relative to the page, so
-// the lab works under the path the labs shell gives it.
+// p95 of each window and how the shop paid; for the GameDay the run sheet
+// first, then the score of the day, each run and the windows of the shared
+// load. Then the promises Tumult judged and the checks of the lesson. Every
+// address is relative to the page, so the lab works under the path the
+// labs shell gives it.
 
 import {
   $,
@@ -59,6 +61,21 @@ function ms(value) {
 // A run kept from before the lessons had kinds is a failover.
 function isFailover(item) {
   return (item?.kind || "dr") === "dr";
+}
+
+// The GameDay lesson: a shared load, and runs one after the other.
+function isGameDay(item) {
+  return item?.kind === "gameday";
+}
+
+// A run of the GameDay by its title, without the words every title starts with.
+function runWords(title) {
+  const text = (title || "").replace(/^lab resilience (gameday )?/, "");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function score(value) {
+  return Number.isFinite(value) ? value.toFixed(2) : "not measured";
 }
 
 // A promise of the load in plain words, by the metric it reads.
@@ -148,9 +165,15 @@ function updateRunControls() {
       ? "A run is going on. Wait until it ends, or stop it."
       : state.targets && !state.targets.healthy
         ? `${state.targets.reason} Press Reset the lab, then run the lesson.`
-        : isFailover(state.scenarios.get(lesson?.id))
-          ? "Predict first. The run breaks the pair under load on purpose and brings it back."
-          : "Predict first. The run slows the payment provider under load on purpose and ends the fault after.";
+        : runHelp(state.scenarios.get(lesson?.id));
+}
+
+function runHelp(scenario) {
+  if (isGameDay(scenario))
+    return "Read the run sheet and forecast first. The day slows the payment provider and fails the database over under load on purpose, and puts both back.";
+  return isFailover(scenario)
+    ? "Predict first. The run breaks the pair under load on purpose and brings it back."
+    : "Predict first. The run slows the payment provider under load on purpose and ends the fault after.";
 }
 
 function renderLessonCards() {
@@ -178,6 +201,7 @@ function renderPrediction(scenario, locked) {
 }
 
 function promises(scenario) {
+  if (isGameDay(scenario)) return dayPromises(scenario);
   if (!isFailover(scenario)) return scenario.objectives.map(promiseOf);
   const items = [
     `RTO at most ${scenario.rto_target_s} s: the checkouts work again in time`,
@@ -190,6 +214,55 @@ function promises(scenario) {
     `Back to normal: the checkouts work after the failover, read by the SLO ${scenario.slo.id}`,
   );
   return items;
+}
+
+// The promises of the GameDay: the bar of the day, then the promises of
+// each run.
+function dayPromises(scenario) {
+  const [slow, failover] = scenario.runs;
+  return [
+    `The day: both runs run, and the score is ${scenario.scoring.bar.toFixed(2)} or more, so tumult gameday run exits 0`,
+    `${runWords(slow.title)}: every checkout works while the provider is slow`,
+    `${runWords(failover.title)}: RTO at most ${failover.rto_target_s} s, RPO at most ${failover.rpo_target_s} s, and back to normal`,
+  ];
+}
+
+// What each run of the day tests, may break and stops on, and who does what.
+function renderRunSheet(scenario) {
+  const day = isGameDay(scenario);
+  $("run-sheet").hidden = !day;
+  $("predict-title").textContent = day
+    ? "Forecast the failover"
+    : "Predict first";
+  $("predict-note").hidden = !day;
+  if (!day) return;
+  $("run-sheet-runs").replaceChildren(
+    ...scenario.runs.map((run, place) => {
+      const part = node("div", undefined, "run-sheet-run");
+      const list = node("ul", undefined, "check-list");
+      list.append(
+        sheetLine("Hypothesis", run.hypothesis),
+        sheetLine("Blast radius", run.blast_radius),
+        ...run.abort.map((guard) =>
+          sheetLine(
+            "Abort",
+            `Tumult stops the run when its probe ${guard.probe} fails ${guard.times} times in a row (${guard.name}). You may stop the day at any time.`,
+          ),
+        ),
+      );
+      part.append(node("h5", `Run ${place + 1}: ${runWords(run.title)}`), list);
+      return part;
+    }),
+  );
+  $("run-sheet-roles").replaceChildren(
+    ...scenario.roles.map((role) => sheetLine(readable(role.role), role.who)),
+  );
+}
+
+function sheetLine(label, text) {
+  const item = node("li");
+  item.append(node("span", label, "tag"), node("span", text || "none"));
+  return item;
 }
 
 function selectLesson(lesson) {
@@ -205,20 +278,27 @@ function selectLesson(lesson) {
   $("lesson-teaches").textContent = lesson.teaches;
   $("lesson-length").textContent =
     `${Math.round(scenario.timeout_s / 60)} minutes at most`;
-  $("lesson-load").textContent =
-    `${scenario.users} users for ${scenario.seconds} s`;
-  $("lesson-rto").textContent = isFailover(scenario)
-    ? `RTO target ${scenario.rto_target_s} s`
-    : `Shop build ${scenario.build}`;
+  $("lesson-load").textContent = isGameDay(scenario)
+    ? `${scenario.users} users for ${scenario.seconds} s, shared by ${scenario.runs.length} runs`
+    : `${scenario.users} users for ${scenario.seconds} s`;
+  $("lesson-rto").textContent =
+    isFailover(scenario) || isGameDay(scenario)
+      ? `RTO target ${scenario.rto_target_s} s`
+      : `Shop build ${scenario.build}`;
   $("lesson-rpo").textContent = Number.isFinite(scenario.rpo_target_s)
     ? `RPO target ${scenario.rpo_target_s} s`
     : "";
   $("lesson-slo").textContent = scenario.slo
     ? `SLO ${percent(scenario.slo.target)} over ${scenario.slo.window_days} days`
-    : "";
+    : isGameDay(scenario)
+      ? `Bar ${scenario.scoring.bar.toFixed(2)}`
+      : "";
   $("lesson-steps").replaceChildren(
-    ...scenario.steps.map((step) => node("li", stepWords(step))),
+    ...scenario.steps.map((step) =>
+      node("li", isGameDay(scenario) ? runWords(step) : stepWords(step)),
+    ),
   );
+  renderRunSheet(scenario);
   $("lesson-promises").replaceChildren(
     ...promises(scenario).map((text) => {
       const item = node("li");
@@ -297,10 +377,44 @@ function renderLoadNumbers(run) {
   );
 }
 
+// The numbers of a GameDay: its score against the bar, its load impact, and
+// the RTO and the RPO of its failover run.
+function renderDayNumbers(run) {
+  const day = run.gameday;
+  const recovery = run.recovery;
+  const waiting = "Waiting for the journal";
+  $("recovery").replaceChildren(
+    metricCard(
+      "Score",
+      day ? score(day.score) : "none",
+      day ? `the bar is ${day.bar.toFixed(2)}` : waiting,
+    ),
+    metricCard(
+      "Load impact",
+      day ? score(day.load_impact) : "none",
+      day ? "the share of the checkouts of the day that worked" : waiting,
+    ),
+    metricCard(
+      "RTO",
+      recovery ? seconds(recovery.rto_measured_s) : "none",
+      recovery ? `target ${seconds(recovery.rto_target_s)}` : waiting,
+    ),
+    metricCard(
+      "RPO",
+      recovery ? seconds(recovery.rpo_measured_s) : "none",
+      recovery ? `target ${seconds(recovery.rpo_target_s)}` : waiting,
+    ),
+  );
+}
+
 // The RTO and the RPO next to their targets, and what the outage cost the
 // SLO: the share of the error budget and the downtime handled as fast as
 // in the run.
 function renderRecovery(run) {
+  if (isGameDay(run)) {
+    renderDayNumbers(run);
+    return;
+  }
   if (!isFailover(run)) {
     renderLoadNumbers(run);
     return;
@@ -370,6 +484,41 @@ function renderLatencyWindows(windows, promise) {
   );
 }
 
+// One bar for each window of the shared load of a GameDay: the share of the
+// checkouts that failed, in the colour of the run the window saw. The
+// windows belong to the day: no run has windows of its own.
+function renderDayWindows(windows) {
+  const length = windows[0].seconds || 2;
+  $("windows-title").textContent = "Failed checkouts in each window of the day";
+  $("windows-key").className = "window-key run-2";
+  $("windows-key-text").textContent =
+    "A window of run 2, the failover. The windows of run 1 are teal, and those after the runs grey: the load runs to the end of its plan.";
+  $("windows-chart").replaceChildren(
+    ...windows.map((window) => {
+      const share = window.error_rate || 0;
+      const bar = node("span", undefined, "window-bar");
+      bar.style.height = `${Math.max(1, share * 100)}%`;
+      bar.classList.add(window.run ? `run-${window.run}` : "no-run");
+      bar.title = `${window.at_s} s, ${window.run ? `run ${window.run}` : "after the runs"}: ${percent(share)} of ${window.requests} checkouts failed`;
+      return bar;
+    }),
+  );
+  const last = windows.at(-1);
+  $("windows-axis").replaceChildren(
+    node("span", "0 s"),
+    node("span", `${Math.round(last.at_s + (last.seconds || length))} s`),
+  );
+  const count = (number) =>
+    windows.filter((window) => window.run === number).length;
+  const failed = windows.filter((window) => window.error_rate > 0);
+  $("windows-caption").textContent =
+    `${windows.length} windows of ${Math.round(length)} s: ${count(1)} in run 1, ${count(2)} in run 2, ${count(null)} after; ${failed.length} with failed checkouts.`;
+  $("windows-chart").setAttribute(
+    "aria-label",
+    `Failed checkouts in ${windows.length} windows of the day: ${count(1)} in run 1, ${count(2)} in run 2; ${failed.length} windows had failed checkouts, the worst ${percent(Math.max(...windows.map((window) => window.error_rate || 0)))}.`,
+  );
+}
+
 // One bar for each window of the load: the share of the checkouts that
 // failed. The windows that saw the outage are marked. For a slow payment
 // provider, the p95 of each window instead.
@@ -377,6 +526,10 @@ function renderWindows(run) {
   const windows = Array.isArray(run.windows) ? run.windows : [];
   $("windows-panel").hidden = !windows.length;
   if (!windows.length) return;
+  if (isGameDay(run)) {
+    renderDayWindows(windows);
+    return;
+  }
   if (!isFailover(run)) {
     renderLatencyWindows(windows, promisedP95(run));
     return;
@@ -419,6 +572,113 @@ function renderSlo(run) {
     `What the outage cost the SLO ${slo.id} (${percent(slo.target)} over ${slo.window_days} days)`;
   $("slo-budget").textContent = slo.budget_words;
   $("slo-rts").textContent = slo.rts_words;
+}
+
+function scoreLine(label, value, detail) {
+  const item = node("li");
+  item.append(
+    node("span", score(value), "tag"),
+    node("span", label),
+    node("span", detail, "small muted"),
+  );
+  return item;
+}
+
+// The score of a GameDay, each of its parts with its weight, and why
+// tumult gameday run exited as it did.
+function renderScore(run) {
+  const day = run.gameday;
+  $("score-panel").hidden = isActive(run) || !day;
+  if (!day) return;
+  $("score-title").textContent = `The score of the day: ${score(day.score)}`;
+  $("score-parts").replaceChildren(
+    scoreLine("Pass rate", day.pass_rate, "the runs that passed; weight 0.30"),
+    scoreLine(
+      "Recovery",
+      day.recovery,
+      "the runs that came back within their RTO; weight 0.25",
+    ),
+    scoreLine(
+      "Load impact",
+      day.load_impact,
+      "the checkouts of the shared load that worked; weight 0.25",
+    ),
+    scoreLine(
+      "Compliance",
+      day.compliance,
+      "the articles of the runs that completed; weight 0.20",
+    ),
+  );
+  $("score-words").textContent = day.words;
+}
+
+// What a step of a run of the day said, in plain words.
+const printedWords = {
+  "how-the-shop-paid": (text) =>
+    text === "fallback"
+      ? "The shop answered with its fallback while the provider was slow."
+      : "The shop waited for each payment.",
+  "orders-app-writes-to-the-standby": (text) =>
+    `After the failover the orders app writes to ${text}.`,
+};
+
+// The forecast of the run sheet against what the failover run measured.
+function forecastWords(forecast, recovery) {
+  const words = [
+    `Your forecast: ${forecast.rationale.replace(/^Run sheet forecast: /, "")}.`,
+  ];
+  const delta = forecast.recovery_delta_s;
+  if (Number.isFinite(delta) && Number.isFinite(recovery?.rto_measured_s))
+    words.push(
+      `Tumult measured an RTO of ${seconds(recovery.rto_measured_s)}: ${seconds(Math.abs(delta))} ${delta > 0 ? "slower" : "faster"} than you forecast.`,
+    );
+  if (forecast.accuracy === 1)
+    words.push(
+      `The run measured the outcome you forecast: ${forecast.expected_outcome}.`,
+    );
+  if (forecast.accuracy === 0)
+    words.push(
+      `The run did not measure the outcome you forecast: ${forecast.expected_outcome}.`,
+    );
+  return words.join(" ");
+}
+
+// Each run of the day: its verdict, its time in the day, its promises, what
+// its steps said and, for the failover, the forecast it was judged on.
+function renderDayRuns(run) {
+  const runs = Array.isArray(run.runs) ? run.runs : [];
+  $("runs-panel").hidden = !runs.length;
+  $("day-runs").replaceChildren(
+    ...runs.map((item) => {
+      const row = node(
+        "li",
+        undefined,
+        item.status === "completed" ? "pass" : "fail",
+      );
+      const detail = node("ul", undefined, "check-list");
+      detail.append(
+        ...item.objectives.map((objective) =>
+          sheetLine(readable(objective.state), objectiveWords(objective)),
+        ),
+        ...Object.entries(item.printed)
+          .filter(([name]) => name in printedWords)
+          .map(([name, text]) => sheetLine("Step", printedWords[name](text))),
+      );
+      if (item.forecast)
+        detail.append(
+          sheetLine("Forecast", forecastWords(item.forecast, item.recovery)),
+        );
+      row.append(
+        node("span", readable(item.status), "tag"),
+        node(
+          "span",
+          `Run ${item.number}: ${runWords(item.title)}, from ${seconds(item.from_s)} to ${seconds(item.to_s)} of the day, ${item.own_load ? "with" : "with no"} load of its own`,
+        ),
+        detail,
+      );
+      return row;
+    }),
+  );
 }
 
 function objectiveWords(objective) {
@@ -567,18 +827,49 @@ function renderKronika(run) {
   $("kronika-title").textContent = saved
     ? "Saved in Krönika"
     : "Not saved in Krönika";
-  const kept = isFailover(run)
-    ? "Krönika keeps this run in the environment lab, under Tumult Learning Lab. Sign in there to read its windows, its SLO budget and the DORA rows it counts for. The DR page shows every DR test of the shop."
-    : "Krönika keeps this run in the environment lab, under Tumult Learning Lab. Sign in there to read its windows and the DORA rows it counts for.";
+  const kept = isGameDay(run)
+    ? "Krönika keeps each run of the day in the environment lab, under Tumult Learning Lab, and the GameDay with its score as a campaign of the CLI in the environment lab. Sign in there to read the GameDays page and the DORA rows each run counts for."
+    : isFailover(run)
+      ? "Krönika keeps this run in the environment lab, under Tumult Learning Lab. Sign in there to read its windows, its SLO budget and the DORA rows it counts for. The DR page shows every DR test of the shop."
+      : "Krönika keeps this run in the environment lab, under Tumult Learning Lab. Sign in there to read its windows and the DORA rows it counts for.";
   $("kronika-status").textContent = saved
     ? kept
     : kronika.reason || "The lab could not ask Krönika for this run.";
   $("kronika-link").hidden = !saved;
+  $("kronika-link").textContent = isGameDay(run)
+    ? "Open the first run in Krönika"
+    : "Open the run in Krönika";
   if (saved) $("kronika-link").href = link;
   else $("kronika-link").removeAttribute("href");
   const showPage = /^https?:\/\//.test(page || "");
   $("dr-link").hidden = !showPage;
   if (showPage) $("dr-link").href = page;
+  renderGameDayLinks(kronika);
+}
+
+// The GameDay in Krönika, and each run of the day, for a GameDay.
+function renderGameDayLinks(kronika) {
+  const day = kronika.gameday;
+  const dayLink = day?.saved && /^https?:\/\//.test(day.url || "");
+  $("gameday-link").hidden = !dayLink;
+  if (dayLink) $("gameday-link").href = day.url;
+  const runs = Array.isArray(kronika.runs) ? kronika.runs : [];
+  $("kronika-runs").hidden = !runs.length;
+  $("kronika-runs").replaceChildren(
+    ...runs.map((item, place) => {
+      const row = node("li");
+      if (item.saved && /^https?:\/\//.test(item.url || "")) {
+        const link = node("a", `Run ${place + 1} in Krönika`);
+        link.href = item.url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        row.append(link);
+      } else {
+        row.append(`Run ${place + 1}: ${item.reason || "not saved"}`);
+      }
+      return row;
+    }),
+  );
 }
 
 // The one next step after a run: the next lesson once this one is done,
@@ -609,15 +900,22 @@ function renderRun(run) {
   $("run-panel").hidden = false;
   $("run-title").textContent = run.title || "The run";
   $("run-status").textContent = readable(run.status);
-  const doing = isFailover(run)
-    ? `fails the database over: an RTO target of ${run.rto_target_s} s and an RPO target of ${run.rpo_target_s} s`
-    : `slows the payment provider, on build ${run.build} of the shop`;
+  const doing = isGameDay(run)
+    ? "runs a slow third party, then a failover of the database, under it"
+    : isFailover(run)
+      ? `fails the database over: an RTO target of ${run.rto_target_s} s and an RPO target of ${run.rpo_target_s} s`
+      : `slows the payment provider, on build ${run.build} of the shop`;
   $("run-description").textContent = active
     ? `Tumult puts ${run.users} users on the checkout for ${run.seconds} s and ${doing}. The numbers come when the run ends.`
-    : `Run ${readable(run.status)}${run.finished_at ? ` · ${formatTime(run.finished_at, true)}` : ""}. Tumult status: ${run.native_status || "none"}.`;
+    : `Run ${readable(run.status)}${run.finished_at ? ` · ${formatTime(run.finished_at, true)}` : ""}. Tumult status: ${run.native_status || "none"}${Number.isInteger(run.exit_code) ? `, exit code ${run.exit_code}` : ""}.`;
+  $("checks-help").textContent = isGameDay(run)
+    ? "Each check reads one fact of the journal of the GameDay: of the day, or of one run as run.1 and run.2. exit_code is the exit code of tumult gameday run."
+    : "Each check of the lesson reads one fact from the Tumult journal of this run.";
   renderPhases(run);
   renderRecovery(run);
   renderWindows(run);
+  renderScore(run);
+  renderDayRuns(run);
   renderSlo(run);
   renderTimeline(run);
   renderObjectives(run);

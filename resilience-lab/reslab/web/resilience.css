@@ -53,3 +53,21 @@
 .window-key.over {
   background: #986139;
 }
+/* The windows of the shared load of a GameDay, by the run each saw. */
+.window-bar.run-2,
+.window-key.run-2 {
+  background: var(--accent-dark);
+}
+.window-bar.no-run {
+  background: var(--muted);
+}
+/* The run sheet of the GameDay: each run, its roles and the trade. */
+.run-sheet {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.run-sheet h5 {
+  margin: 0.75rem 0 0.25rem;
+}
