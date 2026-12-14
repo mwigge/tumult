@@ -53,6 +53,7 @@ mod reconciliation;
 mod recovery;
 mod reports;
 mod reports_page;
+mod resilience_lab_evidence;
 mod retest;
 mod risks;
 mod roi;
