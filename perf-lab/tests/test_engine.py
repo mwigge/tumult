@@ -256,7 +256,12 @@ def test_a_run_ends_only_once_the_shop_is_back_on_the_build_it_put_back(
 def test_tumult_starts_once_the_shop_runs_the_build_of_the_lesson(
     tmp_path, shop, fake_tumult
 ):
+    # The shop answers on its old build until it is back from the restart,
+    # so the build of the lesson says the restart is done. A build call for
+    # the build the shop runs restarts it too, and then the build cannot
+    # tell the shop before the restart from the shop after it.
     lab = make_lab(tmp_path, shop, fake_tumult)
+    shop.build = "1.2.0"
     shop.restart_s = 0.5
     run = asyncio.run(run_lesson(lab, "baseline"))
     assert run["status"] == "completed", run["explanation"]
