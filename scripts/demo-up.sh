@@ -333,4 +333,8 @@ Stop:    make demo-stop    (keeps the data)
 Lab:     make lab-reset LAB=chaos   (starts one lab again, keeps Krönika)
 Reset:   make demo-reset   (deletes all the data, starts again)
 Delete:  make demo-down    (stops the stack and deletes all its data)
+
+Start here: open http://localhost:8088/ and select Take the tour.
+  It runs your first experiment and links to it in Krönika.
+  Your first hour, step by step: https://tumult.rs/get-started/first-hour.html
 HINTS

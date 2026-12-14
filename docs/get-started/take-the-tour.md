@@ -89,7 +89,8 @@ A call that fails stops the lesson, and the line says why:
 Below the calls, **Saved in Krönika** says that Krönika holds the run.
 Select **Open the run in Krönika**, and sign in as `admin` with the password
 that `make demo` printed. The run is in the environment `demo`, under Demo
-Firm.
+Firm. At the top of the page of the run, **Back to the lab** opens the tour
+again.
 
 <!-- Screenshot to come: docs/images/3.0/screenshots/tour-saved.png, Saved
 in Krönika with its link. -->
