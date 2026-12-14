@@ -359,6 +359,7 @@ the same names and values there (see [Journal checks](#journal-checks)).
 | `load.total_requests` | A whole number, 0 or more | `equals`, `at_least`, `at_most` |
 | `rto_measured_s`, `rpo_measured_s` | A number of seconds | `equals`, `at_least`, `at_most` |
 | `objectives.<id>` | The state of one objective: met, breached or inconclusive | `equals`, `in` |
+| `step.<name>` | The text a step of the method printed, such as `lab-pg-standby:5432` | `equals`, `in` |
 
 `in` takes a list of values. A fact that the journal does not have fails its
 check.
@@ -554,6 +555,7 @@ journal as TOON.
 | `rto_measured_s` | `objectives.rto_measured_s`, none when the run saw no outage or did not recover |
 | `rpo_measured_s` | `objectives.rpo_measured_s` |
 | `objectives.<id>` | The `state` of objective `<id>` in `objectives.verdicts` |
+| `step.<name>` | The `output` of step `<name>` in `method_results`, none when it printed nothing |
 
 A fact the journal does not hold is `null`, and its check fails.
 

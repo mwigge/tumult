@@ -58,6 +58,8 @@ FACTS = {
         "rto_measured_s": None,
         "rpo_measured_s": None,
         "objectives.rto": "inconclusive",
+        # The step slow-ledger printed nothing, so it has no fact.
+        "step.payments-during-fault": "down",
     },
     "postgres-restore-rpo.journal.toon": {
         "status": "completed",
@@ -76,6 +78,24 @@ FACTS = {
         "rpo_measured_s": 6.427896,
         "objectives.rpo": "met",
         "objectives.rto": "met",
+        "step.write-before-the-backup": (
+            '{"database":"orders","markers":3,"first_at":1795557011.100267,'
+            '"last_at":1795557011.574879}'
+        ),
+        "step.back-up-the-database": (
+            '{"database":"orders","path":"/tmp/postgres-restore-rpo.dump",'
+            '"size_bytes":21220317,"finished_at":1795557013.635}'
+        ),
+        "step.write-after-the-backup": (
+            '{"database":"orders","markers":9,"first_at":1795557013.706565,'
+            '"last_at":1795557018.002775}'
+        ),
+        "step.lose-the-database": "DROP DATABASE",
+        "step.clients-lost-the-database": "lost",
+        "step.restore-the-backup": (
+            '{"database":"orders","path":"/tmp/postgres-restore-rpo.dump",'
+            '"finished_at":1795557022.321}'
+        ),
     },
     "api-malformed-input.journal.toon": {
         "status": "completed",
@@ -93,6 +113,10 @@ FACTS = {
         "rto_measured_s": 0,
         "rpo_measured_s": None,
         "objectives.survives-garbage": "met",
+        "step.not-a-number": "400",
+        "step.number-too-large": "400",
+        "step.badly-encoded": "400",
+        "step.far-too-long": "414",
     },
 }
 SLOW_LEDGER = "payments-slow-ledger.journal.toon"
@@ -212,6 +236,22 @@ def test_a_journal_gives_the_facts_the_proof_check_reads(name):
         (
             SLOW_LEDGER,
             {"fact": "objectives.rpo", "op": "equals", "value": "met"},
+            False,
+        ),
+        (
+            RESTORE,
+            {"fact": "step.clients-lost-the-database", "op": "equals", "value": "lost"},
+            True,
+        ),
+        (
+            RESTORE,
+            {"fact": "step.lose-the-database", "op": "equals", "value": "lost"},
+            False,
+        ),
+        # A step that printed nothing fails a check of what it printed.
+        (
+            SLOW_LEDGER,
+            {"fact": "step.slow-ledger", "op": "in", "value": ["", "down"]},
             False,
         ),
     ],

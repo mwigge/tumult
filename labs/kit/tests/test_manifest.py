@@ -360,6 +360,20 @@ BROKEN = [
             fact="load.latency_p90_ms", op="at_most", value=20
         ),
     ),
+    (
+        "lessons[1].checks[0].fact",
+        lambda m: m["lessons"][1]["checks"][0].update(fact="step."),
+    ),
+    (
+        "lessons[1].checks[0].value",
+        lambda m: m["lessons"][1]["checks"][0].update(fact="step.promote", value=1),
+    ),
+    (
+        "lessons[1].checks[0].op",
+        lambda m: m["lessons"][1]["checks"][0].update(
+            fact="step.promote", op="at_least", value="ok"
+        ),
+    ),
 ]
 
 
@@ -792,6 +806,27 @@ def test_parameter_values_stay_inside_their_ranges(tmp_path):
         (
             {"fact": "load.total_requests", "op": "at_least", "value": 1000},
             {"load.total_requests": 5821.5},
+            False,
+        ),
+        (
+            {"fact": "step.writes-to", "op": "equals", "value": "lab-pg-standby:5432"},
+            {"step.writes-to": "lab-pg-standby:5432"},
+            True,
+        ),
+        (
+            {"fact": "step.writes-to", "op": "equals", "value": "lab-pg-standby:5432"},
+            {"step.writes-to": "lab-pg-primary:5432"},
+            False,
+        ),
+        (
+            {"fact": "step.writes-to", "op": "in", "value": ["a:1", "b:2"]},
+            {"step.writes-to": "b:2"},
+            True,
+        ),
+        # A step that printed nothing has no fact.
+        (
+            {"fact": "step.writes-to", "op": "equals", "value": "lab-pg-standby:5432"},
+            {},
             False,
         ),
     ],

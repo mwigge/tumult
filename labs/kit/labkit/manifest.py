@@ -51,6 +51,7 @@ LAB_TITLE_PREFIX = "lab "
 STATUSES = ("completed", "deviated", "aborted", "failed", "interrupted", "halted")
 OBJECTIVE_STATES = ("met", "breached", "inconclusive")
 OBJECTIVE = re.compile(r"objectives\.[A-Za-z0-9_.:-]{1,120}")
+STEP = re.compile(r"step\.[A-Za-z0-9_.:-]{1,120}")
 SCHEMA_DIALECT = "https://json-schema.org/draft/2020-12/schema"
 # The time limit of a run before the limit was a field, and the longest one.
 DEFAULT_TIMEOUT_S = 45
@@ -186,12 +187,16 @@ OBJECTIVE_FACT = Fact(
     lambda value: value in OBJECTIVE_STATES,
     "one of " + ", ".join(OBJECTIVE_STATES),
 )
+# What a step of the method printed, such as the server an app writes to.
+STEP_FACT = Fact(TEXT, lambda value: isinstance(value, str), "the text a step printed")
 
 
 def fact_named(name: str) -> Fact | None:
-    """The fact a check names: one of `FACTS`, or `objectives.<id>`."""
+    """The fact a check names: one of `FACTS`, `objectives.<id>` or `step.<name>`."""
     if OBJECTIVE.fullmatch(name):
         return OBJECTIVE_FACT
+    if STEP.fullmatch(name):
+        return STEP_FACT
     return FACTS.get(name)
 
 
@@ -326,7 +331,8 @@ class Check(BaseModel):
         "rollbacks, rollback_failures, load_result, a number of the load "
         "result (load.throughput_rps, load.latency_p50_ms, load.latency_p95_ms, "
         "load.latency_p99_ms, load.error_rate, load.total_requests), "
-        "rto_measured_s, rpo_measured_s or objectives.<objective id>."
+        "rto_measured_s, rpo_measured_s, objectives.<objective id> or "
+        "step.<name of a step of the method>: the text the step printed."
     )
     op: Literal["equals", "in", "at_least", "at_most"] = Field(
         description="How the fact is compared with the value."
@@ -340,7 +346,8 @@ class Check(BaseModel):
             known = ", ".join(FACTS)
             raise Problem(
                 "fact",
-                f"{self.fact} is not a journal fact: use {known} or objectives.<id>",
+                f"{self.fact} is not a journal fact: use {known}, "
+                "objectives.<id> or step.<name>",
             )
         if self.op not in fact.ops:
             ops = " or ".join(sorted(fact.ops))
