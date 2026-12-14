@@ -36,9 +36,11 @@ and the evidence of Demo Firm stay as they are.
 | Lesson | What you learn | Time |
 |---|---|---|
 | [Back up and restore](dr-lesson-backup-restore.md) | A backup counts once a restore proves it; the RTO and the RPO of a restore | 1 minute |
+| [RTO and RPO in depth](dr-lesson-rto-rpo.md) | The RTO runs from the first failed read to the first good one, so the time to notice the loss counts | 1 minute |
+| [A missed target](dr-lesson-missed-target.md) | A restore that works can still miss its target; the run is deviated, and an auditor reads the miss | 1 minute |
 
-More lessons come next: the RTO and the RPO in more depth, a missed
-target, a switchover, a failover after a crash, a drill by hand, and
+Each lesson opens once the lesson before it is done. More lessons come
+next: a switchover, a failover after a crash, a drill by hand, and
 reading it all like an auditor.
 
 ## Before you start
@@ -58,8 +60,11 @@ that is not enough, run `make lab-reset LAB=dr`: see
 | Part of the page | What it shows |
 |---|---|
 | RTO and RPO | What the run measured, next to each target |
+| How Tumult measured it | Each step of the run, and the reads that start and stop the RTO clock |
 | The promises, judged | Each objective of the run, met or breached, with what the run measured |
+| The target the run missed | Each target the run missed, in plain words |
 | Your prediction | What you predicted, the answer and why |
+| What an auditor reads | What the run shows as evidence, in the lessons that say so |
 | Journal checks | Each check of the lesson, on a fact of the Tumult journal |
 | Saved in Krönika | The link to the run in Krönika, and to the DR page of the orders app |
 
