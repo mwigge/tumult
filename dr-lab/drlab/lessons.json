@@ -275,6 +275,114 @@
         }
       ],
       "auditor": "An auditor reads a drill by hand as a run: the date, the planned and the actual RTO, the data checked, the steps with their times and the people. The sign-off of another person makes it evidence, and the seal shows that nobody changed it after. As a restore it counts for DORA Art. 12(2): backups are tested with a restore."
+    },
+    {
+      "id": "auditor",
+      "order": 7,
+      "title": "Read it like an auditor",
+      "kind": "read",
+      "description": "Read the evidence of the lessons before in Krönika, as an auditor does. Plan the fix of the target that A missed target missed, with an owner and a due date.",
+      "teaches": "An auditor reads what was tested, when, against which targets, for which function, and who checked it. A missed target is evidence too: it stays an open finding until a later run of the same test passes, and its fix needs an owner and a due date.",
+      "requires": ["manual-drill"],
+      "plan": {
+        "fixes": "missed-target",
+        "exercise_type": "restore",
+        "function": "lab-0002",
+        "rto_target_s": 20,
+        "rpo_target_s": 10,
+        "due_in_days": { "min": 1, "max": 90, "default": 30 }
+      },
+      "reading": [
+        {
+          "title": "the DR page of the orders app",
+          "summary": "Every DR test of the lessons, newest first, with its verdict: which met its targets and which missed one. The due register shows your plan as the plan that covers the orders app.",
+          "kronika": "/dr?target=dr-orders&environment=lab"
+        },
+        {
+          "title": "the DORA view of Tumult Learning Lab",
+          "summary": "Open the evidence of Art. 11(6)(a) and Art. 12(2): which tests each row counts, for which function, and how much. Then find Art. 24(5) in the table, and the functions it shows short.",
+          "kronika": "/scores?view=dora&lei=TMLT00LEARNLAB000165"
+        },
+        {
+          "title": "your record of the drill",
+          "summary": "The record of lesson 6: who entered it, who verified it, its sign-off and its audit trail.",
+          "kronika": "/manual?tab=records&target=dr-orders&environment=lab"
+        },
+        {
+          "title": "the plans of the orders app",
+          "summary": "Your plan of the fix: what it tests, its owner and its due date. Once that date passes and no verified record fulfils it, Krönika marks it overdue.",
+          "kronika": "/manual?tab=plans&target=dr-orders&environment=lab"
+        }
+      ],
+      "questions": [
+        {
+          "id": "which-function",
+          "prompt": "In the DORA view, open the evidence of Art. 11(6)(a) or Art. 12(2). Which function holds the DR tests of these lessons?",
+          "choices": [
+            "Checkout, lab-0001",
+            "Lab orders, lab-0002",
+            "Teaching API, lab-0003"
+          ],
+          "answer": "Lab orders, lab-0002",
+          "explain": "The lessons test dr-orders and its pair. The org file of Krönika binds them to the function Lab orders, so its cell holds the tests. An auditor reads each test against the function it protects."
+        },
+        {
+          "id": "missed-test",
+          "prompt": "On the DR page of the orders app, which DR test missed a target?",
+          "choices": [
+            "None: each test met its targets",
+            "The run of A missed target: its RPO is breached",
+            "The drill by hand: it measured no RPO"
+          ],
+          "answer": "The run of A missed target: its RPO is breached",
+          "explain": "The DR page gives each test its verdict. The run of lesson 3 lost more orders than its RPO target allows, so its verdict is breached. The other tests met their targets."
+        },
+        {
+          "id": "drill-record",
+          "prompt": "The DR page lists the drill by hand of lesson 6 next to the runs. What tells an auditor that people did it and another person checked it?",
+          "choices": [
+            "Its origin is manual, and it names reviewer, who verified it",
+            "Its name starts with lab",
+            "Nothing: it reads as a run does"
+          ],
+          "answer": "Its origin is manual, and it names reviewer, who verified it",
+          "explain": "A run is automated and names no reviewer. A manual test names the person who verified its record. The record in Krönika shows the sign-off, and an audit trail that nobody changed."
+        },
+        {
+          "id": "failed-test",
+          "prompt": "In the DORA view, open the evidence of Art. 12(2), backup and restoration tested, for Lab orders. How does it count the run of A missed target?",
+          "choices": [
+            "It leaves the run out: the run missed a target",
+            "As a failed test, worth half of a test that passed",
+            "As a test that passed: the restore worked"
+          ],
+          "answer": "As a failed test, worth half of a test that passed",
+          "explain": "The run backed up and restored, so it is a test of Art. 12(2). It missed a target, so the row counts it as failed, at half of a test that passed. An auditor sees the miss, not a gap."
+        },
+        {
+          "id": "open-finding",
+          "prompt": "Art. 24(5) asks that the issues tests reveal are fixed and tested again. The DORA view shows Lab orders, lab-0002, short there. Why?",
+          "choices": [
+            "Nothing was tested",
+            "The run of A missed target failed, and no run of that test passed since",
+            "The drill by hand is not verified yet"
+          ],
+          "answer": "The run of A missed target failed, and no run of that test passed since",
+          "explain": "A failed test is a finding. Krönika keeps it open until a later run of the same test passes, and holds the function at 0 for Art. 24(5) while one is open. A missed target is that kind of finding."
+        },
+        {
+          "id": "what-closes",
+          "prompt": "Your plan of the fix has an owner and a due date. What closes the open finding of Art. 24(5)?",
+          "choices": [
+            "The plan, now that it is in Krönika",
+            "A later run of the same test that passes",
+            "The due date of the plan, once it passes"
+          ],
+          "answer": "A later run of the same test that passes",
+          "explain": "A plan is a promise with a date: an auditor asks for one, but it proves nothing yet. The test that failed, run again and passed, proves the fix. In this lab A missed target misses on purpose, so its finding stays open."
+        }
+      ],
+      "auditor": "An auditor reads the evidence as a whole: what was tested, when, against which targets and for which function, who verified the work done by hand, and what is still open. A missed target is no failure to hide. The auditor asks for its fix with an owner and a due date, and then for the test that proves it. DORA Art. 24(5) asks that the issues tests reveal are fixed and tested again."
     }
   ]
 }

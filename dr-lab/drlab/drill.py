@@ -41,10 +41,10 @@ import asyncio
 import json
 import logging
 import os
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Protocol
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request
@@ -157,7 +157,7 @@ class KronikaError(DrillError):
     """Krönika did not take a call of the drill: the message says why."""
 
 
-def _refusal(step: str, status: int, answer: Mapping[str, Any]) -> str:
+def refusal(step: str, status: int, answer: Mapping[str, Any]) -> str:
     reason = answer.get("error") or "no reason given"
     return f"Krönika refused to {step}: HTTP {status}: {reason}"
 
@@ -335,6 +335,9 @@ class ManualDrill:
     """The drill by hand of a lesson: its state on the data volume, its
     record in Krönika, and the next step of the learner."""
 
+    # What the questions of the lesson say while the record waits.
+    waits = WAITS
+
     def __init__(
         self,
         lesson: Lesson,
@@ -379,6 +382,11 @@ class ManualDrill:
         """Whether the reviewer verified a record of a drill of the learner."""
         return bool(self._state["verified"])
 
+    @property
+    def ready(self) -> bool:
+        """Whether the questions open: once a record is verified."""
+        return self.verified
+
     def restored(self, result: Mapping[str, Any]) -> None:
         """Keep a restore of the learner: a new drill, with no record yet."""
         self._state["restore"] = restore_view(result, self.drill.rto_target_s)
@@ -415,7 +423,7 @@ class ManualDrill:
                 learner.call, "POST", RECORDS, payload
             )
             if status != 201 or not isinstance(answer.get("id"), str):
-                raise KronikaError(_refusal("enter the record", status, answer))
+                raise KronikaError(refusal("enter the record", status, answer))
             record = {"id": answer["id"], "status": "draft"}
             self._state["record"] = record
             self._save()
@@ -423,7 +431,7 @@ class ManualDrill:
         status, answer = await asyncio.to_thread(learner.call, "POST", path, {})
         if status != 200:
             raise KronikaError(
-                _refusal("submit the record", status, answer)
+                refusal("submit the record", status, answer)
                 + ". Krönika keeps the draft: select Record and submit again."
             )
         record["status"] = "submitted"
@@ -492,7 +500,7 @@ class ManualDrill:
             self._save()
             return
         if status != 200:
-            raise KronikaError(_refusal("read the record", status, detail))
+            raise KronikaError(refusal("read the record", status, detail))
         experiment = detail.get("experiment") or {}
         record["status"] = experiment.get("status", record["status"])
         record["entered_by"] = experiment.get("entered_by")
@@ -525,30 +533,46 @@ class ManualDrill:
         record["settled"] = record["sealed"] and record["listed"]
 
 
+class HandsOn(Protocol):
+    """The work of a lesson with no run that its questions wait for, such
+    as the drill by hand or the plan of a fix (drlab.plan)."""
+
+    lesson: Lesson
+    # What the questions say while they wait.
+    waits: str
+
+    @property
+    def tried(self) -> bool: ...
+
+    @property
+    def ready(self) -> bool: ...
+
+
 class DrillBook[L: Lesson](LessonBook[L]):
-    """The lessons of the lab, where the drill is tried once the learner
-    restored, and its questions open once the reviewer verified a record."""
+    """The lessons of the lab, where a lesson with no run is tried once the
+    learner started its work, such as a restore of the drill, and its
+    questions open once the work is ready, such as a verified record."""
 
     def __init__(
-        self, manifest: Manifest[L], data_dir: Path, drill: ManualDrill | None
+        self, manifest: Manifest[L], data_dir: Path, work: Sequence[HandsOn] = ()
     ) -> None:
         super().__init__(manifest, data_dir)
-        self.drill = drill
+        self.work = {item.lesson.id: item for item in work}
 
     def progress(self, runs: Runs) -> dict[str, dict[str, Any]]:
         result = super().progress(runs)
-        if self.drill is None:
-            return result
-        state = result[self.drill.lesson.id]
-        if state["state"] == "new" and self.drill.tried:
-            state["state"] = "tried"
+        for lesson_id, item in self.work.items():
+            state = result[lesson_id]
+            if state["state"] == "new" and item.tried:
+                state["state"] = "tried"
         return result
 
     def answer(
         self, lesson_id: str, chosen: Mapping[str, int], runs: Runs
     ) -> dict[str, Any]:
-        if self.drill is not None and lesson_id == self.drill.lesson.id:
+        item = self.work.get(lesson_id)
+        if item is not None:
             self.open_lesson(lesson_id, runs)
-            if not self.drill.verified:
-                raise LessonLocked(WAITS)
+            if not item.ready:
+                raise LessonLocked(item.waits)
         return super().answer(lesson_id, chosen, runs)

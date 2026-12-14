@@ -16,18 +16,24 @@ The settings come from the environment when the app starts:
                         the control token of the pair, from chaos-setup
     TUMULT_BIN          Tumult (default tumult on the PATH)
 
-    LAB_LEARNER_TOKEN_FILE  the token of learner, for the drill by hand
+    LAB_LEARNER_TOKEN_FILE  the token of learner, for the drill by hand and
+                            the plan of a fix
 
 and Krönika as labkit.kronika reads it. Besides the run and lesson routes of
 the kit, the lab answers `GET api/pair` (the servers of the pair and the
 orders app now) and `POST api/lessons/<id>/runs` (`{"choice": 1}`: start the
 run of a lesson with the prediction of the learner, in one call).
+`GET api/read-lessons` names each lesson with no run: a drill or a plan.
 
 The drill by hand of lesson 6 (drlab.drill) has three routes: `GET
 api/drill` (the drill and its next step), `POST api/drill/restore` (restore
 the last backup into the check database, the one step the lab runs for the
 learner) and `POST api/drill/record` (enter the record in Krönika as
 learner and submit it for the reviewer).
+
+Lesson 7 (drlab.plan) has two: `GET api/plan` (the run that missed its
+target, the plan of its fix and the next step) and `POST api/plan`
+(`{"due_in_days": 30}`: enter the plan in Krönika as learner).
 """
 
 import os
@@ -40,6 +46,7 @@ from pydantic import StrictInt
 
 from drlab.drill import DrillError, KronikaError, LearnerKronika, RecordForm
 from drlab.engine import DrLab, pair_password
+from drlab.plan import PlanForm
 from labkit.access import Payload, install_local_boundary
 from labkit.kronika import Kronika
 from labkit.lesson_api import add_lesson_routes
@@ -143,6 +150,30 @@ def create_app(*, slot: RunSlot | None = None, web_dir: Path | None = None) -> F
             raise HTTPException(502, str(refused)) from None
         except (DrillError, RuntimeError) as refused:
             raise HTTPException(409, str(refused)) from None
+
+    @app.get("/api/read-lessons")
+    async def read_lessons():
+        return app.state.engine.read_lessons()
+
+    @app.get("/api/plan")
+    async def plan():
+        try:
+            return await app.state.engine.plan_view()
+        except ValueError:
+            raise HTTPException(404, "This lab has no plan of a fix.") from None
+
+    @app.post("/api/plan")
+    async def plan_make(body: PlanForm):
+        try:
+            return await app.state.engine.plan_make(body)
+        except KronikaError as refused:
+            raise HTTPException(502, str(refused)) from None
+        except RuntimeError as refused:
+            # A lesson to finish first (LessonLocked), no Krönika, a plan
+            # there already, or no run that missed its target.
+            raise HTTPException(409, str(refused)) from None
+        except ValueError as wrong:
+            raise HTTPException(400, str(wrong)) from None
 
     mount_shell(app, web_dir or WEB_DIR)
     return app

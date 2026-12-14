@@ -52,6 +52,7 @@ from drlab.drill import (
     ManualDrill,
     RecordForm,
 )
+from drlab.plan import FixPlan, PlanForm, PlannedFix
 from labkit import journal_reader
 from labkit.hooks import HookError, Target
 from labkit.journal import JournalError, check_results, journal_facts
@@ -60,6 +61,7 @@ from labkit.manifest import (
     Hook,
     Lesson,
     Manifest,
+    ManifestError,
     Problem,
     Question,
     Sentence,
@@ -144,8 +146,8 @@ def _experiment(lesson: Lesson) -> dict[str, Any]:
 
 
 class DrLesson(Lesson):
-    """A lesson of the DR lab: a run with a prediction first, or a drill by
-    hand, which runs no experiment (`kind: read`)."""
+    """A lesson of the DR lab: a run with a prediction first, or a lesson
+    with no run (`kind: read`): a drill by hand, or the plan of a fix."""
 
     predict: Question | None = Field(
         None,
@@ -154,31 +156,46 @@ class DrLesson(Lesson):
     )
     auditor: Sentence | None = Field(
         None,
-        description="What an auditor reads from a run of the lesson, or from "
-        "the record of a drill. The learner sees it once the journal of the "
-        "run is read, or once the record is verified.",
+        description="What an auditor reads from a run of the lesson, from "
+        "the record of a drill, or from the evidence of the lessons. The "
+        "learner sees it once the journal of the run is read, once the record "
+        "is verified, or once the plan is made.",
     )
     drill: Drill | None = Field(
         None, description="The drill by hand of a lesson with no run."
+    )
+    plan: FixPlan | None = Field(
+        None,
+        description="The plan of a fix of a lesson with no run: a new test of "
+        "the target an earlier lesson missed, by a due date.",
     )
 
     @model_validator(mode="after")
     def _a_lesson_of_the_lab(self) -> Self:
         if self.kind == "read":
-            if self.drill is None:
+            if self.drill is None and self.plan is None:
                 raise Problem(
                     "drill",
-                    "a lesson of this lab with no run is a drill by hand: it "
-                    "needs a drill",
+                    "a lesson of this lab with no run is a drill by hand or the "
+                    "plan of a fix: it needs a drill or a plan",
+                )
+            if self.drill is not None and self.plan is not None:
+                raise Problem(
+                    "plan",
+                    "a lesson with no run has a drill by hand or the plan of a "
+                    "fix, not both",
                 )
             if self.predict is not None:
                 raise Problem(
                     "predict",
-                    "a drill by hand asks no prediction: its questions come after it",
+                    "a lesson with no run asks no prediction: its questions come "
+                    "after it",
                 )
             return self
         if self.drill is not None:
             raise Problem("drill", "a run lesson runs Tumult: it has no drill by hand")
+        if self.plan is not None:
+            raise Problem("plan", "a run lesson runs Tumult: it has no plan of a fix")
         if self.predict is None:
             raise Problem(
                 "predict", "a run lesson asks for a prediction before its run"
@@ -190,20 +207,52 @@ class DrLesson(Lesson):
 
     @property
     def question(self) -> Question:
-        """The prediction of a run lesson; a ValueError for a drill."""
+        """The prediction of a run lesson; a ValueError for a lesson with no run."""
         if self.predict is None:
             raise ValueError(
-                f"{self.title} is a drill by hand: nothing runs, so there is "
-                "nothing to predict"
+                f"{self.title} runs nothing, so there is nothing to predict"
             )
         return self.predict
+
+
+def _fix_problem(
+    lessons: Sequence[DrLesson], lesson: DrLesson, fixes: str
+) -> str | None:
+    """Why a plan of `lesson` cannot fix the run of the lesson `fixes`; None
+    when it can: a run lesson before it."""
+    fixed = next((item for item in lessons if item.id == fixes), None)
+    if fixed is None:
+        return f"there is no lesson {fixes}"
+    if fixed.kind != "run":
+        return (
+            f"{fixes} runs no experiment: a plan fixes what the run of a lesson "
+            "before it missed"
+        )
+    if fixed.order >= lesson.order:
+        return f"{fixes} comes after this lesson: a plan fixes a lesson before it"
+    return None
 
 
 def load_lessons(
     path: Path = LESSONS, targets: Collection[str] = PAIR
 ) -> Manifest[DrLesson]:
-    """The lessons of the lab; a ManifestError names each broken field."""
-    return load_manifest(path, Manifest[DrLesson], targets=targets)
+    """The lessons of the lab; a ManifestError names each broken field. A
+    plan of a fix must fix the run of a lesson before it."""
+    manifest = load_manifest(path, Manifest[DrLesson], targets=targets)
+    lessons = manifest.lessons
+    # The manifest keeps the lessons in their order; a field names the
+    # place of the lesson in the file.
+    written = json.loads(path.read_text(encoding="utf-8"))["lessons"]
+    place = {item["id"]: index for index, item in enumerate(written)}
+    problems = [
+        (f"lessons[{place[lesson.id]}].plan.fixes", problem)
+        for lesson in lessons
+        if lesson.plan is not None
+        and (problem := _fix_problem(lessons, lesson, lesson.plan.fixes))
+    ]
+    if problems:
+        raise ManifestError(path, problems)
+    return manifest
 
 
 def _manual_drill(
@@ -213,6 +262,19 @@ def _manual_drill(
     for lesson in manifest.lessons:
         if lesson.drill is not None:
             return ManualDrill(lesson, lesson.drill, data_dir, learner, lesson.auditor)
+    return None
+
+
+def _planned_fix(
+    manifest: Manifest[DrLesson], data_dir: Path, learner: LearnerKronika | None
+) -> PlannedFix | None:
+    """The plan of a fix of the lessons, or None when they have none."""
+    for lesson in manifest.lessons:
+        if lesson.plan is not None:
+            fixes = manifest.lesson(lesson.plan.fixes)
+            return PlannedFix(
+                lesson, lesson.plan, fixes, data_dir, learner, lesson.auditor
+            )
     return None
 
 
@@ -435,7 +497,9 @@ class DrLab(RunLifecycle):
         self.backup_path.parent.mkdir(mode=0o700, exist_ok=True)
         manifest = load_lessons(lessons)
         self.drill = _manual_drill(manifest, self.data_dir, learner)
-        self.book: LessonBook[DrLesson] = DrillBook(manifest, self.data_dir, self.drill)
+        self.fix = _planned_fix(manifest, self.data_dir, learner)
+        work = [item for item in (self.drill, self.fix) if item is not None]
+        self.book: LessonBook[DrLesson] = DrillBook(manifest, self.data_dir, work)
         self.plans = {
             lesson.id: lesson_plan(lesson)
             for lesson in self.book.manifest.lessons
@@ -817,6 +881,35 @@ class DrLab(RunLifecycle):
         if self.drill is None:
             raise ValueError("This lab has no drill by hand.")
         return await self.drill.view()
+
+    def read_lessons(self) -> dict[str, str]:
+        """Each lesson with no run, by its id: `drill` for a drill by hand,
+        `plan` for the plan of a fix. The page draws each one its way."""
+        return {
+            lesson.id: "drill" if lesson.drill is not None else "plan"
+            for lesson in self.book.manifest.lessons
+            if lesson.kind == "read"
+        }
+
+    async def plan_view(self) -> dict[str, Any]:
+        """The lesson with the plan of a fix as the page shows it; a
+        ValueError when the lab has none."""
+        if self.fix is None:
+            raise ValueError("This lab has no plan of a fix.")
+        return await self.fix.view(await self.list_runs())
+
+    async def plan_make(self, form: PlanForm) -> dict[str, Any]:
+        """Enter the plan of the fix in Krönika as learner, due in the days
+        the learner picked. Raises ValueError for days the lesson does not
+        allow, LessonLocked for a lesson that waits on another, DrillError
+        when the lab cannot plan now, and KronikaError when Krönika refuses.
+        """
+        if self.fix is None:
+            raise DrillError("This lab has no plan of a fix.")
+        runs = await self.list_runs()
+        self.book.open_lesson(self.fix.lesson.id, runs)
+        await self.fix.make(form.due_in_days, runs)
+        return await self.fix.view(runs)
 
     async def drill_restore(self) -> dict[str, Any]:
         """The one step of the drill the lab runs for the learner: restore

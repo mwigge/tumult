@@ -17,6 +17,7 @@ mod dora;
 mod dora_export;
 mod dora_test_types;
 mod dr;
+mod dr_lab_evidence;
 mod dr_reports;
 mod endpoints;
 mod entities;

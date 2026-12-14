@@ -742,7 +742,7 @@ def test_a_control_program_or_an_orders_app_that_answers_no_object_is_not_known(
     }
 
 
-def test_a_read_lesson_with_no_drill_is_no_lesson_of_the_dr_lab(tmp_path):
+def test_a_read_lesson_with_no_drill_or_plan_is_no_lesson_of_the_dr_lab(tmp_path):
     folder = tmp_path / "lessons"
     shutil.copytree(LESSONS.parent / "experiments", folder / "experiments")
     lessons = json.loads(LESSONS.read_text())
@@ -760,7 +760,8 @@ def test_a_read_lesson_with_no_drill_is_no_lesson_of_the_dr_lab(tmp_path):
     assert refused.value.problems == (
         (
             "lessons[0].drill",
-            "a lesson of this lab with no run is a drill by hand: it needs a drill",
+            "a lesson of this lab with no run is a drill by hand or the plan of "
+            "a fix: it needs a drill or a plan",
         ),
     )
 

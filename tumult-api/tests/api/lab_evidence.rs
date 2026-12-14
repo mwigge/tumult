@@ -11,14 +11,14 @@ use serde_json::{json, Value};
 use crate::common::*;
 
 const DEMO_LEI: &str = "529900T8BM49AURSDO55";
-const LAB_LEI: &str = "TMLT00LEARNLAB000165";
+pub(crate) const LAB_LEI: &str = "TMLT00LEARNLAB000165";
 /// The DORA view of one past year, so the view is the same at every call.
 const YEAR: &str = "2025";
 /// 2025-06-02, a day inside that year.
 const DAY_NS: i64 = 1_748_822_400 * NS;
 
 /// A server with the org file of the demo stack, its register in the lake.
-async fn demo_stack_server() -> TestServer {
+pub(crate) async fn demo_stack_server() -> TestServer {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../demo/kronika/org.yaml");
     let text = std::fs::read_to_string(&path).unwrap();
     let srv = spawn_server_with_org(&text).await;

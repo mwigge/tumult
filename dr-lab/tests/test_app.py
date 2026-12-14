@@ -62,6 +62,7 @@ def test_the_lab_lists_its_lessons_with_the_first_one_open(client):
         ("switchover", "locked"),
         ("failover", "locked"),
         ("manual-drill", "locked"),
+        ("auditor", "locked"),
     ]
     assert lessons["lessons"][2]["locked"] == (
         'Finish the lesson "RTO and RPO in depth" first.'
@@ -71,6 +72,9 @@ def test_the_lab_lists_its_lessons_with_the_first_one_open(client):
     )
     assert lessons["lessons"][5]["locked"] == (
         'Finish the lesson "A failover after a crash" first.'
+    )
+    assert lessons["lessons"][6]["locked"] == (
+        'Finish the lesson "A drill by hand" first.'
     )
 
 
@@ -96,7 +100,7 @@ def test_a_learner_runs_the_three_lessons_in_order_and_reads_the_miss(client):
     ]
     states = [item["state"] for item in client.get("/api/lessons").json()["lessons"]]
     # The switchover opens next.
-    assert states == ["done", "done", "done", "new", "locked", "locked"]
+    assert states == ["done", "done", "done", "new", "locked", "locked", "locked"]
 
 
 def test_a_learner_switches_over_then_fails_over_and_the_pair_is_reset_each_time(
@@ -128,8 +132,8 @@ def test_a_learner_switches_over_then_fails_over_and_the_pair_is_reset_each_time
     ]
     assert resets == [("POST", "/reset", f"Bearer {TOKEN}")] * 4
     states = [item["state"] for item in client.get("/api/lessons").json()["lessons"]]
-    # The drill by hand opens next.
-    assert states == ["done"] * 5 + ["new"]
+    # The drill by hand opens next, and lesson 7 waits for it.
+    assert states == ["done"] * 5 + ["new", "locked"]
 
 
 def test_the_status_reads_tumult_and_the_pair(client, pair):
