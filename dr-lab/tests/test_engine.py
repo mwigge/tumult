@@ -610,7 +610,9 @@ def test_a_switch_lesson_resets_the_pair_before_and_after_its_run(
         hooks = [
             event["message"]
             for event in run["events"]
-            if event["message"].startswith(("Before the run: lab", "After the run: lab"))
+            if event["message"].startswith(
+                ("Before the run: lab", "After the run: lab")
+            )
         ]
         assert hooks == [
             f"{moment} the run: {target} answered {call} with HTTP 200."
@@ -626,7 +628,9 @@ def test_a_switch_lesson_resets_the_pair_before_and_after_its_run(
         assert not [
             event
             for event in run["events"]
-            if event["message"].startswith(("Before the run: lab", "After the run: lab"))
+            if event["message"].startswith(
+                ("Before the run: lab", "After the run: lab")
+            )
         ]
 
 

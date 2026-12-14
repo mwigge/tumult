@@ -118,7 +118,9 @@ def test_a_learner_switches_over_then_fails_over_and_the_pair_is_reset_each_time
     assert runs["switchover"]["recovery"]["rpo_measured_s"] == 0
     assert runs["failover"]["recovery"]["rpo_measured_s"] == 4.401603
     # Each switch lesson resets the pair before its run and after it.
-    resets = [call for call in pair.servers["lab-pg-standby"].seen if call[1] == "/reset"]
+    resets = [
+        call for call in pair.servers["lab-pg-standby"].seen if call[1] == "/reset"
+    ]
     assert resets == [("POST", "/reset", f"Bearer {TOKEN}")] * 4
     states = [item["state"] for item in client.get("/api/lessons").json()["lessons"]]
     assert states == ["done"] * 5

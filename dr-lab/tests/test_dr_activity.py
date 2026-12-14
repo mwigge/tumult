@@ -17,6 +17,8 @@ from pathlib import Path
 
 import pytest
 
+from drlab import dr_activity
+
 HELPER = Path(__file__).resolve().parents[1] / "drlab" / "dr_activity.py"
 # A psql that answers as FAKE_PSQL says: t (the table is there), f (it is
 # not), fail (no database) or down (no server). It writes down its arguments.
@@ -150,14 +152,23 @@ def test_writes_to_waits_for_the_orders_app_and_prints_the_server_it_writes_to(
     assert orders.asked == 3
 
 
-@pytest.mark.parametrize("down", ["takes no orders", "does not answer"])
-def test_writes_to_says_none_when_the_orders_app_takes_no_orders_in_time(
-    orders, down
+# The same program, called in this process, so the coverage of the lab counts it.
+@pytest.mark.parametrize(
+    "statuses,down,printed",
+    [
+        ([503, 200], False, "lab-pg-standby:5432\n"),
+        ([503], False, "none\n"),
+        ([200], True, "none\n"),
+    ],
+)
+def test_writes_to_prints_the_server_in_time_or_none(
+    orders, capsys, statuses, down, printed
 ):
-    orders.statuses = [503]
-    url = orders.url if down == "takes no orders" else "http://127.0.0.1:1"
-    done = helper("writes-to", url, "1")
-    assert (done.returncode, done.stdout) == (0, "none\n")
+    orders.statuses = statuses
+    orders.writes_to = "lab-pg-standby:5432"
+    url = "http://127.0.0.1:1" if down else orders.url
+    assert dr_activity.main(["writes-to", url, "1"]) == 0
+    assert capsys.readouterr().out == printed
 
 
 def test_a_kept_database_is_not_restored(tools):

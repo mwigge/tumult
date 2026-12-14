@@ -1,7 +1,11 @@
 """The switch lessons of the DR lab on the real control programs of the pair
 (a fake postmaster stands in for Postgres, as in test_pgctl): the steps that
 stop and pause a server, run as Tumult runs them with the environment the
-lab gives a run, and the hooks that put the pair back after the run."""
+lab gives a run, and the hooks that put the pair back after the run.
+
+The steps of the lessons run as a process, as Tumult runs them. The other
+cases call the same program in this process (the fixture `step`), so the
+coverage of the lab counts them."""
 
 import json
 import os
@@ -13,11 +17,30 @@ from types import SimpleNamespace
 import pytest
 from real_pair import TOKEN, a_primary_and_a_standby, promote, serving, supervisor
 
+from drlab import dr_activity
 from drlab.engine import load_lessons
 from labkit import journal_reader
 from labkit.hooks import Target, call_hook
 
 HELPER = Path(__file__).resolve().parents[1] / "drlab" / "dr_activity.py"
+SETTINGS = ("LAB_CONTROL_TOKEN", "LAB_PG_PRIMARY_URL", "LAB_PG_STANDBY_URL")
+
+
+@pytest.fixture
+def step(monkeypatch, capsys):
+    """Run the step program in this process with the settings of `env`; its
+    exit code and what it printed, as a finished process."""
+
+    def run(env: dict, *args: str) -> subprocess.CompletedProcess:
+        for name in SETTINGS:
+            monkeypatch.delenv(name, raising=False)
+            if name in env:
+                monkeypatch.setenv(name, env[name])
+        code = dr_activity.main(list(args))
+        printed = capsys.readouterr()
+        return subprocess.CompletedProcess(args, code, printed.out, printed.err)
+
+    return run
 
 
 @pytest.fixture
@@ -85,8 +108,8 @@ def test_a_kill_crashes_the_primary(servers):
     assert (servers.primary.settings.pgdata / "postmaster.pid").exists()
 
 
-def test_a_pause_stops_the_copy_to_the_standby_and_keeps_it_running(servers):
-    done = helper(servers.env, "pause", "lab-pg-standby")
+def test_a_pause_stops_the_copy_to_the_standby_and_keeps_it_running(servers, step):
+    done = step(servers.env, "pause", "lab-pg-standby")
     assert done.returncode == 0, done.stderr
     assert json.loads(done.stdout) == {
         "server": "lab-pg-standby",
@@ -99,9 +122,9 @@ def test_a_pause_stops_the_copy_to_the_standby_and_keeps_it_running(servers):
     assert (status["takes_writes"], status["replication"]) == (False, "paused")
 
 
-def test_a_control_program_that_refuses_the_token_fails_the_step(servers):
+def test_a_control_program_that_refuses_the_token_fails_the_step(servers, step):
     env = servers.env | {"LAB_CONTROL_TOKEN": "another-control-token-0123456789"}
-    done = helper(env, "stop", "lab-pg-primary", "kill")
+    done = step(env, "stop", "lab-pg-primary", "kill")
     assert done.returncode == 1
     assert done.stderr.strip() == (
         "lab-pg-primary answered /stop with HTTP 401: control authentication required"
@@ -110,8 +133,8 @@ def test_a_control_program_that_refuses_the_token_fails_the_step(servers):
     assert servers.primary.status()["state"] == "running"
 
 
-def test_a_call_the_server_does_not_take_fails_the_step_with_its_reason(servers):
-    done = helper(servers.env, "pause", "lab-pg-primary")
+def test_a_call_the_server_does_not_take_fails_the_step_with_its_reason(servers, step):
+    done = step(servers.env, "pause", "lab-pg-primary")
     assert done.returncode == 1
     assert done.stderr.strip() == (
         "lab-pg-primary answered /pause with HTTP 409: only the standby can "
@@ -122,10 +145,10 @@ def test_a_call_the_server_does_not_take_fails_the_step_with_its_reason(servers)
 
 @pytest.mark.parametrize("missing", ["LAB_CONTROL_TOKEN", "LAB_PG_PRIMARY_URL"])
 def test_a_run_without_the_settings_of_the_lab_stops_nothing_and_says_why(
-    servers, missing
+    servers, step, missing
 ):
     env = {key: value for key, value in servers.env.items() if key != missing}
-    done = helper(env, "stop", "lab-pg-primary", "kill")
+    done = step(env, "stop", "lab-pg-primary", "kill")
     assert done.returncode == 2
     assert done.stderr.strip() == (
         "The run has no address of lab-pg-primary or no control token of the "
@@ -134,9 +157,9 @@ def test_a_run_without_the_settings_of_the_lab_stops_nothing_and_says_why(
     assert servers.primary.status()["state"] == "running"
 
 
-def test_a_control_program_that_does_not_answer_fails_the_step(servers):
+def test_a_control_program_that_does_not_answer_fails_the_step(servers, step):
     env = servers.env | {"LAB_PG_STANDBY_URL": "http://127.0.0.1:1"}
-    done = helper(env, "pause", "lab-pg-standby")
+    done = step(env, "pause", "lab-pg-standby")
     assert done.returncode == 1
     assert done.stderr.startswith("lab-pg-standby did not answer /pause: ")
     no_token_in(done)
@@ -150,8 +173,8 @@ def test_a_control_program_that_does_not_answer_fails_the_step(servers):
         ("pause",),
     ],
 )
-def test_a_server_or_a_mode_the_lab_does_not_have_stops_nothing(servers, args):
-    done = helper(servers.env, *args)
+def test_a_server_or_a_mode_the_lab_does_not_have_stops_nothing(servers, step, args):
+    done = step(servers.env, *args)
     assert done.returncode == 2
     assert "stop SERVER fast|kill" in done.stderr
     assert servers.primary.status()["state"] == "running"

@@ -452,7 +452,12 @@ def test_a_switch_lesson_promotes_the_standby_once_the_old_primary_is_down(
 ):
     experiment = experiments[lesson_id]
     lost = step_named(experiment, "orders-app-lost-the-primary")
-    assert lost["provider"]["arguments"] == ["${helper}", "wait-down", "${orders}", "10"]
+    assert lost["provider"]["arguments"] == [
+        "${helper}",
+        "wait-down",
+        "${orders}",
+        "10",
+    ]
     assert lost["tolerance"] == {"type": "regex", "pattern": "^lost$"}
     # The outage lasts long enough for the reads of the RTO clock to see it.
     assert lost["pause_after_s"] >= 2
