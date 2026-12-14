@@ -147,6 +147,23 @@ def test_an_outage_that_passes_the_limit_meets_one_criterion_and_no_more():
     )
 
 
+def test_an_outage_over_the_limit_of_a_service_of_no_known_criticality_cannot_tell():
+    # The downtime limb holds only for a service that supports critical or
+    # important functions; a run whose target names no criticality cannot
+    # tell whether it does.
+    impact = copy.deepcopy(IMPACT)
+    impact["rts"].update(
+        critical_service=None, projected_downtime_s=7400.0, criterion_met=None
+    )
+    impact["rts"]["limbs"][1].update(applies=None, time_left_to_act_s=-200.0, met=None)
+    words = slo_readout(journal(impact))["rts_words"]
+    assert words.endswith(
+        "That is longer than the 2 h of service downtime of RTS 2024/1772 Art. "
+        "9(3)(b), but the target of the run names no criticality, so the run "
+        "cannot tell whether that limb holds for the service."
+    )
+
+
 def test_an_outage_no_alert_would_detect_has_no_reading():
     impact = copy.deepcopy(IMPACT)
     for name in ("time_to_detect_s", "detected_by", "projected_downtime_s"):

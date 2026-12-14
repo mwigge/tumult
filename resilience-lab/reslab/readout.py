@@ -164,6 +164,13 @@ def _rts_words(slo: dict[str, Any]) -> str:
             "threshold, which is 1 of the 2 criteria Art. 8(1)(b) needs for a "
             "major incident."
         )
+    if rts["met"] is None:
+        # Over the limit, for a service whose criticality the run does not name.
+        return (
+            f"{said} That is longer than {limb}, but the target of the run names "
+            "no criticality, so the run cannot tell whether that limb holds for "
+            "the service."
+        )
     left = rts["time_left_to_act_s"]
     rest = (
         f": the team would have {duration_words(left)} left to act"
