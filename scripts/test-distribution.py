@@ -2371,5 +2371,163 @@ class AptTests(unittest.TestCase):
                 self.assertTrue(copies[0].startswith(CA_BASES), copies)
 
 
+def workflow_job(workflow, job):
+    """The text of the job `job` of a workflow."""
+    text = (ROOT / ".github/workflows" / workflow).read_text()
+    match = re.search(rf"^  {re.escape(job)}:\n(.*?)(?=^  \S|\Z)", text, re.M | re.S)
+    assert match, f"no job {job} in {workflow}"
+    return match[1]
+
+
+# A stand-in for docker in the release job. `docker buildx imagetools
+# inspect --raw IMAGE` prints the index of IMAGE: an image for amd64 and
+# one for arm64, each with its attestation, or for an image of
+# STUB_AMD64_ONLY the index of 3.1.0, amd64 and its attestation only.
+STUB_IMAGETOOLS = r"""
+import json
+import os
+import sys
+
+image = sys.argv[-1]
+with open(os.environ["STUB_LOG"], "a") as log:
+    log.write(" ".join(sys.argv[1:]) + "\n")
+
+
+def entry(arch, os_name="linux"):
+    return {"digest": "sha256:" + arch.ljust(64, "0"),
+            "platform": {"architecture": arch, "os": os_name}}
+
+
+attestation = entry("unknown", "unknown")
+attestation["annotations"] = {"vnd.docker.reference.type": "attestation-manifest"}
+manifests = [entry("amd64"), attestation]
+if image.split(":")[0] not in os.environ.get("STUB_AMD64_ONLY", "").split():
+    manifests += [entry("arm64"), attestation]
+print(json.dumps({"schemaVersion": 2, "manifests": manifests}))
+"""
+
+# The images of a release, as the release job checks them for a tag v9.9.9.
+RELEASE_IMAGES = [
+    f"ghcr.io/mwigge/{name}:9.9.9" for name in ("tumult", "tumultd", "tumult-mcp")
+]
+
+
+class ReleaseImageTests(unittest.TestCase):
+    """The release publishes tumult, tumultd and tumult-mcp for linux/amd64
+    and linux/arm64, and checks each platform by its name."""
+
+    VERIFY = "Verify the platforms of the images"
+
+    def run_verify(self, amd64_only=""):
+        with tempfile.TemporaryDirectory() as folder:
+            stub = Path(folder)
+            docker = stub / "docker"
+            docker.write_text(f"#!{sys.executable}\n{STUB_IMAGETOOLS}")
+            docker.chmod(0o755)
+            env = dict(
+                os.environ,
+                PATH=f"{stub}:{os.environ['PATH']}",
+                STUB_LOG=str(stub / "docker.log"),
+                STUB_AMD64_ONLY=amd64_only,
+                OWNER="mwigge",
+                VERSION="9.9.9",
+            )
+            done = run_bash(workflow_step("release.yml", self.VERIFY), ROOT, env)
+            log = stub / "docker.log"
+            calls = log.read_text().splitlines() if log.exists() else []
+        return done, calls
+
+    def test_each_platform_builds_on_a_runner_of_its_own_architecture(self):
+        # Rust under QEMU takes hours; GitHub gives public repositories
+        # runners of both architectures.
+        for job in ("docker", "docker-daemon"):
+            with self.subTest(job=job):
+                block = workflow_job("release.yml", job)
+                self.assertIn("    runs-on: ${{ matrix.runner }}\n", block)
+                self.assertIn(
+                    "          - arch: amd64\n            runner: ubuntu-24.04\n",
+                    block,
+                )
+                self.assertIn(
+                    "          - arch: arm64\n            runner: ubuntu-24.04-arm\n",
+                    block,
+                )
+                self.assertIn("platforms: linux/${{ matrix.arch }}\n", block)
+                self.assertIn("push-by-digest=true", block)
+        release = (ROOT / ".github/workflows/release.yml").read_text()
+        self.assertNotIn("setup-qemu-action", release)
+
+    def test_one_index_of_both_platforms_gets_the_version_and_latest(self):
+        block = workflow_job("release.yml", "docker-merge")
+        self.assertIn("    needs: [docker, docker-daemon]\n", block)
+        self.assertIn("        image: [tumult, tumultd]\n", block)
+        self.assertIn("pattern: image-digest-${{ matrix.image }}-*\n", block)
+        self.assertIn(
+            'docker buildx imagetools create -t "$IMAGE:$VERSION" -t "$IMAGE:latest"',
+            block,
+        )
+
+    def test_the_index_names_the_image_of_each_digest_the_builds_kept(self):
+        with tempfile.TemporaryDirectory() as folder:
+            digests = Path(folder) / "digests"
+            digests.mkdir()
+            for digest in ("a" * 64, "b" * 64):
+                (digests / digest).write_text("")
+            stub = Path(folder) / "bin"
+            stub.mkdir()
+            docker = stub / "docker"
+            docker.write_text('#!/bin/sh\necho "$*" >> "$STUB_LOG"\n')
+            docker.chmod(0o755)
+            log = Path(folder) / "docker.log"
+            env = dict(
+                os.environ,
+                PATH=f"{stub}:{os.environ['PATH']}",
+                STUB_LOG=str(log),
+                IMAGE="ghcr.io/mwigge/tumultd",
+                VERSION="9.9.9",
+            )
+            step = workflow_step("release.yml", "Publish one index of both platforms")
+            done = run_bash(step, digests, env)
+            calls = log.read_text().splitlines()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        image = "ghcr.io/mwigge/tumultd"
+        self.assertEqual(
+            calls,
+            [
+                f"buildx imagetools create -t {image}:9.9.9 -t {image}:latest "
+                f"{image}@sha256:{'a' * 64} {image}@sha256:{'b' * 64}"
+            ],
+        )
+
+    def test_the_mcp_image_on_the_index_of_tumult_has_both_platforms(self):
+        block = workflow_job("release.yml", "docker-mcp")
+        self.assertIn("    needs: docker-merge\n", block)
+        self.assertIn("          platforms: linux/amd64,linux/arm64\n", block)
+
+    def test_the_release_is_made_only_after_the_platforms_are_checked(self):
+        block = workflow_job("release.yml", "release")
+        self.assertIn("    needs: [build, docker-merge, docker-mcp]\n", block)
+        names = step_names("release.yml", "release")
+        self.assertLess(names.index(self.VERIFY), names.index("Create GitHub Release"))
+
+    def test_the_check_passes_when_each_image_has_both_platforms(self):
+        done, calls = self.run_verify()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(
+            calls,
+            [f"buildx imagetools inspect --raw {image}" for image in RELEASE_IMAGES],
+        )
+
+    def test_the_check_fails_on_an_image_of_amd64_and_its_attestation_only(self):
+        # Two entries, one platform: a count of the entries passed 3.1.0.
+        done, _ = self.run_verify(amd64_only="ghcr.io/mwigge/tumultd")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn(
+            "ghcr.io/mwigge/tumultd:9.9.9 has no image for linux/arm64. "
+            "It has: linux/amd64.",
+            done.stderr,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
