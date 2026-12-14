@@ -1,0 +1,47 @@
+{
+  "format": "tumult-lab-table/v1",
+  "labs": [
+    {
+      "id": "tour",
+      "path": "tour",
+      "kind": "tour",
+      "environment": "demo",
+      "services": [
+        "demo-postgres",
+        "demo-postgres-standby",
+        "demo-app",
+        "demo-sshd",
+        "demo-traffic"
+      ],
+      "volumes": [],
+      "reset": [],
+      "check": [
+        { "lesson": "first-run", "experiment": "postgres" },
+        { "lesson": "guardrail", "experiment": "guard-halt" }
+      ]
+    },
+    {
+      "id": "chaos",
+      "path": "chaos",
+      "kind": "kit",
+      "environment": "lab",
+      "services": ["chaos-setup", "chaos-target"],
+      "volumes": [],
+      "reset": [
+        {
+          "service": "chaos-target",
+          "base": "LAB_TARGET_URL",
+          "path": "/reset",
+          "method": "POST",
+          "auth": "control"
+        }
+      ],
+      "check": [
+        { "lesson": "latency" },
+        { "lesson": "http-errors" },
+        { "lesson": "cache-outage" },
+        { "lesson": "db-timeout" }
+      ]
+    }
+  ]
+}

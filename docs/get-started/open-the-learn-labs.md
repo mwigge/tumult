@@ -125,6 +125,7 @@ web UI of Tumult. The card of the lesson now reads **Done**.
 
 - Open the run in Krönika: [See your lab runs in Krönika](see-lab-runs-in-kronika.md).
 - Run the other three lessons, and read the **Learning guide** of the lab.
+- Set the lab back to its start: [Reset a lab](reset-a-lab.md).
 - Stop the stack and keep its data: `make demo-stop`.
 - Delete all the data of the stack and start again: `make demo-reset`.
 - The chaos lab also runs alone, without the demo stack, on

@@ -1,0 +1,136 @@
+"""Soft reset: the Reset button of a lab page sets the targets of the lab back.
+
+The labs shell answers `GET <lab>/api/reset` with what Reset does for the
+lab, and `POST <lab>/api/reset` makes the reset calls the lab table names
+for the lab (labkit.table), in order. Each call goes to a target of the lab,
+under the address in a setting of the shell, such as LAB_TARGET_URL. A call
+with `auth: control` carries the control token of the lab. No call runs
+while a lab of the shell runs an experiment, and a redirect is never
+followed, so the token goes to the target alone.
+
+A hard reset removes the services and the volumes of the lab and starts them
+again: `make lab-reset LAB=<id>` in the clone of Tumult. Each answer names it
+as the next step when a soft reset is not enough.
+"""
+
+import asyncio
+import os
+from collections.abc import Mapping
+from dataclasses import dataclass
+from urllib.error import HTTPError, URLError
+from urllib.request import Request
+
+from fastapi import FastAPI, HTTPException
+
+from labkit.kronika import OPENER
+from labkit.runs import RunSlot, control_token
+from labkit.table import ResetCall
+
+TIMEOUT_S = 5
+
+
+class ResetFailed(RuntimeError):
+    """A reset call did not go through: the message says which and why."""
+
+
+@dataclass(frozen=True)
+class SoftReset:
+    """The reset calls of the lab `lab`, the id of its row in the lab table."""
+
+    lab: str
+    calls: tuple[ResetCall, ...]
+
+    @property
+    def hard(self) -> str:
+        """The command of the hard reset of the lab."""
+        return f"make lab-reset LAB={self.lab}"
+
+    @property
+    def help(self) -> str:
+        if self.calls:
+            return (
+                "Reset sets the target of the lab back to its start. To start "
+                f"the lab again from new, run {self.hard} in the clone of Tumult."
+            )
+        return (
+            "Each lesson rolls its fault back, so there is nothing to reset here. "
+            f"To start the targets of the lab again, run {self.hard} in the "
+            "clone of Tumult."
+        )
+
+    def plan(self) -> dict:
+        return {
+            "lab": self.lab,
+            "calls": len(self.calls),
+            "hard": self.hard,
+            "help": self.help,
+        }
+
+
+def call_target(call: ResetCall, environ: Mapping[str, str]) -> None:
+    """Make one reset call; ResetFailed says why it did not go through."""
+    base = environ.get(call.base, "").strip().rstrip("/")
+    if not base:
+        raise ResetFailed(f"The labs shell has no setting {call.base}.")
+    request = Request(base + call.path, data=b"{}", method=call.method)
+    request.add_header("Content-Type", "application/json")
+    if call.auth == "control":
+        try:
+            request.add_header("Authorization", "Bearer " + control_token())
+        except RuntimeError as error:
+            raise ResetFailed(str(error)) from None
+    try:
+        with OPENER.open(request, timeout=TIMEOUT_S) as answer:
+            answer.read()
+    except HTTPError as error:
+        raise ResetFailed(
+            f"{call.service} answered the reset with HTTP {error.code}."
+        ) from None
+    except (URLError, OSError) as error:
+        reason = getattr(error, "reason", error)
+        raise ResetFailed(
+            f"{call.service} did not answer at {base} ({reason})."
+        ) from None
+
+
+def soft_reset(reset: SoftReset, environ: Mapping[str, str]) -> dict:
+    """Make every call of `reset` in order, and say what was reset."""
+    for call in reset.calls:
+        call_target(call, environ)
+    services = [call.service for call in reset.calls]
+    message = (
+        f"Reset done: {', '.join(services)} took the reset." if services else reset.help
+    )
+    return {"lab": reset.lab, "reset": services, "message": message}
+
+
+def add_reset_routes(
+    app: FastAPI, prefix: str, reset: SoftReset, slot: RunSlot
+) -> None:
+    """Answer `<prefix>/api/reset`: what Reset does, and the reset itself.
+
+    The shell adds these routes before it mounts the lab at `prefix`, so they
+    answer first. The access guard of the shell already refused a request
+    from another host or site.
+    """
+
+    @app.get(f"{prefix}/api/reset")
+    async def reset_plan():
+        return reset.plan()
+
+    @app.post(f"{prefix}/api/reset")
+    async def reset_lab():
+        if slot.holder is not None:
+            raise HTTPException(
+                409,
+                f"The {slot.holder} is running an experiment. Wait until it "
+                "ends, then reset the lab.",
+            )
+        try:
+            return await asyncio.to_thread(soft_reset, reset, os.environ)
+        except ResetFailed as failed:
+            raise HTTPException(
+                502,
+                f"{failed} To start the lab again, run {reset.hard} in the clone "
+                "of Tumult.",
+            ) from None

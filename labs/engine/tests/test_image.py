@@ -100,3 +100,10 @@ def test_the_shell_the_kit_the_tour_and_the_chaos_lab_run_as_the_lab_user():
     assert '"--no-proxy-headers"' in command
     env = " ".join(line for line in runtime if line.startswith("ENV "))
     assert "PYTHONPATH=/app:/app/chaos" in env
+
+
+def test_the_shell_reads_the_lab_table_of_the_repository_in_the_image():
+    runtime = stage(instructions(DOCKERFILE), "runtime")
+    assert "COPY labs/labs.json /app/labs.json" in runtime
+    env = " ".join(line for line in runtime if line.startswith("ENV "))
+    assert "LAB_TABLE=/app/labs.json" in env.split()

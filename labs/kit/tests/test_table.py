@@ -1,0 +1,220 @@
+"""The lab table: one row per lab of the demo stack, read by Make, the labs
+shell and make lab-check."""
+
+import ast
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+from labkit import table
+from labkit.table import Lesson, ResetCall, TableError, load_table
+
+CHAOS = {
+    "id": "chaos",
+    "path": "chaos",
+    "kind": "kit",
+    "environment": "lab",
+    "services": ["chaos-setup", "chaos-target"],
+    "volumes": ["chaos-data"],
+    "reset": [
+        {
+            "service": "chaos-target",
+            "base": "LAB_TARGET_URL",
+            "path": "/reset",
+            "method": "POST",
+            "auth": "control",
+        }
+    ],
+    "check": [{"lesson": "latency"}, {"lesson": "db-timeout"}],
+}
+TOUR = {
+    "id": "tour",
+    "path": "tour",
+    "kind": "tour",
+    "environment": "demo",
+    "services": ["demo-app", "demo-postgres"],
+    "volumes": [],
+    "reset": [],
+    "check": [{"lesson": "first-run", "experiment": "postgres"}],
+}
+
+
+def write(tmp_path: Path, labs: list[dict], **extra) -> Path:
+    path = tmp_path / "labs.json"
+    path.write_text(json.dumps({"format": table.FORMAT, "labs": labs, **extra}))
+    return path
+
+
+def broken(tmp_path: Path, labs: list[dict], **extra) -> str:
+    """The message of the error a broken table gives."""
+    with pytest.raises(TableError) as error:
+        load_table(write(tmp_path, labs, **extra))
+    return str(error.value)
+
+
+def lab(**changes) -> dict:
+    return {**CHAOS, **changes}
+
+
+def test_the_table_reads_each_lab_with_its_services_volumes_and_resets(tmp_path):
+    labs = load_table(write(tmp_path, [TOUR, CHAOS]))
+    assert labs.ids == ("tour", "chaos")
+    chaos = labs.lab("chaos")
+    assert (chaos.path, chaos.kind, chaos.environment) == ("chaos", "kit", "lab")
+    assert chaos.services == ("chaos-setup", "chaos-target")
+    assert chaos.volumes == ("chaos-data",)
+    assert chaos.reset == (
+        ResetCall("chaos-target", "LAB_TARGET_URL", "/reset", "POST", "control"),
+    )
+    assert chaos.check == (Lesson("latency"), Lesson("db-timeout"))
+    tour = labs.lab("tour")
+    assert tour.reset == ()
+    assert tour.check == (Lesson("first-run", "postgres"),)
+
+
+def test_a_reset_call_names_no_method_or_token_unless_it_needs_one(tmp_path):
+    call = {"service": "chaos-target", "base": "LAB_TARGET_URL", "path": "/reset"}
+    labs = load_table(write(tmp_path, [lab(reset=[call])]))
+    assert labs.lab("chaos").reset == (
+        ResetCall("chaos-target", "LAB_TARGET_URL", "/reset", "POST", "none"),
+    )
+
+
+def test_an_unknown_lab_names_the_labs_of_the_table(tmp_path):
+    labs = load_table(write(tmp_path, [TOUR, CHAOS]))
+    with pytest.raises(LookupError) as error:
+        labs.lab("dr")
+    assert str(error.value) == "There is no lab 'dr'. The labs: tour, chaos."
+
+
+def test_a_table_of_another_format_or_with_no_lab_is_refused(tmp_path):
+    message = broken(tmp_path, [], format="tumult-lab-table/v0")
+    assert f"- format: must be {table.FORMAT}" in message
+    assert "- labs: must name one lab at least" in message
+
+
+def test_a_broken_table_names_the_file_and_each_broken_field(tmp_path):
+    message = broken(
+        tmp_path,
+        [
+            lab(
+                id="Chaos",
+                path="api",
+                kind="robot",
+                environment="",
+                services=[],
+                volumes=["Bad Volume"],
+                colour="red",
+            )
+        ],
+    )
+    assert message.startswith(f"The lab table {tmp_path / 'labs.json'} is broken:\n")
+    for line in (
+        "- labs[0]: unknown field colour",
+        "- labs[0].id: must be a lower case name, such as chaos",
+        "- labs[0].path: must be a lower case name that is not api or kit",
+        "- labs[0].kind: must be one of kit, tour",
+        "- labs[0].environment: must be a lower case name, such as lab",
+        "- labs[0].services: must name one service at least",
+        "- labs[0].volumes[0]: must be a compose name, such as lab-data",
+    ):
+        assert line in message.splitlines()
+
+
+def test_two_labs_never_share_an_id_a_path_a_service_or_a_volume(tmp_path):
+    other = lab(services=["chaos-target", "dr-orders"])
+    message = broken(tmp_path, [CHAOS, other])
+    for line in (
+        "- labs[1].id: chaos is the id of another lab",
+        "- labs[1].path: chaos is the path of another lab",
+        "- labs[1].services: chaos-target is a service of another lab",
+        "- labs[1].volumes: chaos-data is a volume of another lab",
+    ):
+        assert line in message.splitlines()
+
+
+def test_a_reset_call_goes_to_a_service_of_its_lab_with_a_known_token(tmp_path):
+    call = {
+        "service": "demo-app",
+        "base": "TARGET",
+        "path": "reset",
+        "method": "GET",
+        "auth": "admin",
+        "body": {},
+    }
+    message = broken(tmp_path, [lab(reset=[call])])
+    for line in (
+        "- labs[0].reset[0]: unknown field body",
+        "- labs[0].reset[0].service: demo-app is not a service of this lab",
+        "- labs[0].reset[0].base: must be a setting of the shell such as LAB_TARGET_URL",
+        "- labs[0].reset[0].path: must start with /",
+        "- labs[0].reset[0].method: must be one of POST",
+        "- labs[0].reset[0].auth: must be one of control, none",
+    ):
+        assert line in message.splitlines()
+
+
+def test_a_tour_lesson_picks_an_experiment_and_a_kit_lesson_does_not(tmp_path):
+    tour = {**TOUR, "check": [{"lesson": "first-run"}]}
+    chaos = lab(check=[{"lesson": "latency", "experiment": "postgres"}, {}])
+    message = broken(tmp_path, [tour, chaos])
+    for line in (
+        "- labs[0].check[0].experiment: a lesson of the tour picks an experiment",
+        "- labs[1].check[0].experiment: only a lesson of the tour picks an experiment",
+        "- labs[1].check[1].lesson: must be a lower case name, such as latency",
+    ):
+        assert line in message.splitlines()
+
+
+def test_a_field_of_the_wrong_type_is_named_and_not_read_further(tmp_path):
+    message = broken(tmp_path, [lab(services="chaos-target", reset={}, check=None)])
+    for line in (
+        "- labs[0].services: must be a list",
+        "- labs[0].reset: must be a list",
+        "- labs[0].check: must be a list",
+    ):
+        assert line in message.splitlines()
+    assert broken(tmp_path, ["chaos"]).endswith("- labs[0]: must be an object")
+    message = broken(tmp_path, [lab(reset=["chaos-target"], check=["latency"])])
+    assert "- labs[0].reset[0]: must be an object" in message.splitlines()
+    assert "- labs[0].check[0]: must be an object" in message.splitlines()
+
+
+def test_a_table_that_is_not_an_object_is_refused(tmp_path):
+    path = tmp_path / "labs.json"
+    path.write_text(json.dumps([CHAOS]))
+    with pytest.raises(TableError) as error:
+        load_table(path)
+    assert str(error.value).endswith("is broken:\n- table: must be an object")
+
+
+def test_a_table_that_is_not_json_names_the_file(tmp_path):
+    path = tmp_path / "labs.json"
+    path.write_text("{")
+    with pytest.raises(TableError) as error:
+        load_table(path)
+    assert str(error.value).startswith(f"The lab table {path} is not JSON: ")
+    with pytest.raises(TableError) as error:
+        load_table(tmp_path / "missing.json")
+    assert str(error.value).startswith(
+        f"The lab table {tmp_path / 'missing.json'} cannot be read: "
+    )
+
+
+def test_the_table_reader_needs_the_standard_library_alone():
+    # make lab-reset and make lab-check read the table on the host, where
+    # the packages of the labs image are not installed.
+    tree = ast.parse(Path(table.__file__).read_text())
+    imported = {
+        alias.name.split(".")[0]
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for alias in node.names
+    } | {
+        node.module.split(".")[0]
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module
+    }
+    assert imported <= set(sys.stdlib_module_names) | {"__future__"}

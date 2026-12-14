@@ -330,6 +330,7 @@ Sign in as learner to see the runs of the learn labs only:
 
 Walk through every page: https://tumult.rs/guides/platform-walkthrough.html
 Stop:    make demo-stop    (keeps the data)
+Lab:     make lab-reset LAB=chaos   (starts one lab again, keeps Krönika)
 Reset:   make demo-reset   (deletes all the data, starts again)
 Delete:  make demo-down    (stops the stack and deletes all its data)
 HINTS

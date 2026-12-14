@@ -22,6 +22,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from labkit.access import HEALTH_PATH, SECURITY_HEADERS, refuse
+from labkit.reset import SoftReset, add_reset_routes
 from labkit.runs import RunSlot
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
@@ -48,7 +49,9 @@ class Lab:
     `path` is where the lab answers: `chaos` serves it at `/chaos/`.
     `title` and `summary` are what the home page shows. `make_app` builds the
     app of the lab with the run slot of the shell. `start` marks the lab the
-    home page offers first, as the one next step of a new learner.
+    home page offers first, as the one next step of a new learner. `reset`
+    is the soft reset of the Reset button of the lab page (labkit.reset);
+    None for a lab with no Reset.
     """
 
     path: str
@@ -56,6 +59,7 @@ class Lab:
     summary: str
     make_app: Callable[[RunSlot], FastAPI]
     start: bool = False
+    reset: SoftReset | None = None
 
 
 def _check_paths(labs: Sequence[Lab]) -> None:
@@ -126,6 +130,10 @@ def create_shell(labs: Sequence[Lab], *, kronika_url: str | None = None) -> Fast
     async def home():
         return FileResponse(HOME_PAGE)
 
+    # The reset routes come before the mounts of the labs, so they answer first.
+    for lab in labs:
+        if lab.reset is not None:
+            add_reset_routes(shell, f"/{lab.path}", lab.reset, slot)
     shell.mount(SHELL_PATH, StaticFiles(directory=WEB_DIR), name="kit")
     for lab, app in hosted:
         shell.mount(f"/{lab.path}", app, name=lab.path)
