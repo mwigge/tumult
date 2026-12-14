@@ -118,6 +118,173 @@
             </div>
           </section>
           <section
+            id="drill-panel"
+            class="panel scenario-detail"
+            hidden
+            aria-labelledby="drill-title"
+          >
+            <div class="section-heading">
+              <h3 id="drill-title"></h3>
+              <span class="tag">By hand</span>
+            </div>
+            <p id="drill-description"></p>
+            <h4>What you’ll learn</h4>
+            <p id="drill-teaches"></p>
+            <p id="drill-locked" class="lesson-needs" hidden></p>
+            <p class="small muted">
+              In a firm, another person verifies your record. In the lab you
+              play that person too: you sign in to Krönika as a second user,
+              reviewer. Krönika refuses a sign-off by the user who entered the
+              record.
+            </p>
+            <p id="drill-problem" class="notice" role="status" hidden></p>
+            <ol class="drill-steps">
+              <li id="drill-step-restore" class="drill-step">
+                <h4>1. Restore the last backup</h4>
+                <p>
+                  The lab restores the backup of the lesson Back up and restore
+                  into the check database
+                  <code id="drill-database">orders_check</code>, then counts its
+                  orders. The orders database stays as it is. This is the one
+                  step the lab does for you.
+                </p>
+                <button
+                  id="drill-restore"
+                  class="button primary"
+                  type="button"
+                  disabled
+                >
+                  Restore the last backup
+                </button>
+                <p id="drill-restore-help" class="small muted"></p>
+                <div
+                  id="drill-restored"
+                  class="metrics-grid"
+                  aria-label="What the lab clock measured"
+                  hidden
+                ></div>
+                <p id="drill-counted" class="small" hidden></p>
+              </li>
+              <li id="drill-step-record" class="drill-step">
+                <h4>2. Record the drill</h4>
+                <p class="small muted">
+                  The lab clock wrote the times. In a drill at work you write
+                  them down as you go. The lab enters the record in Krönika as
+                  the user learner, in the environment lab, and submits it.
+                </p>
+                <form id="drill-form">
+                  <label for="drill-rto">Planned RTO, in seconds</label>
+                  <input
+                    id="drill-rto"
+                    type="number"
+                    min="1"
+                    max="3600"
+                    step="1"
+                    required
+                  />
+                  <fieldset class="question">
+                    <legend>The orders you counted</legend>
+                    <label class="arm-label"
+                      ><input
+                        type="radio"
+                        name="drill-data"
+                        value="complete"
+                        checked
+                      /><span>Are complete: the data is checked</span></label
+                    >
+                    <label class="arm-label"
+                      ><input
+                        type="radio"
+                        name="drill-data"
+                        value="missing"
+                      /><span>Miss orders, or cannot be read</span></label
+                    >
+                  </fieldset>
+                  <label for="drill-findings">What you found (optional)</label>
+                  <textarea
+                    id="drill-findings"
+                    maxlength="1000"
+                    rows="3"
+                    placeholder="Left empty, the lab writes the time of the restore, the count and the newest order."
+                  ></textarea>
+                  <label for="drill-action"
+                    >An action to take, owned by you (optional)</label
+                  >
+                  <input
+                    id="drill-action"
+                    type="text"
+                    maxlength="200"
+                    placeholder="Such as: back up the orders database every hour"
+                  />
+                  <div class="run-controls">
+                    <button
+                      id="drill-record"
+                      class="button primary"
+                      type="submit"
+                      disabled
+                    >
+                      Record and submit
+                    </button>
+                    <p id="drill-record-help" class="small muted"></p>
+                  </div>
+                </form>
+              </li>
+              <li id="drill-step-review" class="drill-step">
+                <h4>3. Let the reviewer verify it</h4>
+                <p id="drill-record-status" role="status">
+                  Your record comes here once you submit it.
+                </p>
+                <ol id="drill-review-how" class="step-list" hidden>
+                  <li>
+                    Open the record with the link below. If Krönika shows you
+                    signed in, sign out first.
+                  </li>
+                  <li>
+                    Sign in as <code>reviewer</code>. The password is in the
+                    file <code>.env</code> of Tumult, as
+                    <code>LAB_REVIEWER_PASSWORD</code>. The first sign-in asks
+                    for a new password.
+                  </li>
+                  <li>Under <strong>Sign-off</strong>, select Approve.</li>
+                  <li>Come back to this page: it sees the sign-off.</li>
+                </ol>
+                <a
+                  id="drill-review-link"
+                  class="button secondary"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  hidden
+                  >Open the record to verify</a
+                ><a
+                  id="drill-record-link"
+                  class="button quiet"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  hidden
+                  >Open your record in Krönika</a
+                >
+              </li>
+              <li id="drill-step-answer" class="drill-step">
+                <h4>4. Read and answer</h4>
+                <div id="drill-auditor" class="verdict" hidden>
+                  <h4>What an auditor reads</h4>
+                  <p id="drill-auditor-reading"></p>
+                </div>
+                <div id="drill-questions">
+                  <p class="small muted">
+                    The questions open once the reviewer verified your record.
+                  </p>
+                </div>
+                <button
+                  id="drill-next"
+                  class="button primary"
+                  type="button"
+                  hidden
+                ></button>
+              </li>
+            </ol>
+          </section>
+          <section
             id="run-panel"
             class="panel"
             hidden

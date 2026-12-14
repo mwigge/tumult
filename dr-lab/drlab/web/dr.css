@@ -1,5 +1,5 @@
 /* The DR lab on top of the kit shell (kit/shell.css): the steps a lesson
-   runs, in order. */
+   runs, in order, and the four steps of the drill by hand. */
 
 .step-list {
   margin: 0 0 1rem;
@@ -11,4 +11,29 @@
 .step-list li::marker {
   color: var(--teal);
   font-weight: 700;
+}
+
+/* The drill by hand: the step to take now has a teal edge, a step done a
+   green one. */
+.drill-steps {
+  list-style: none;
+  margin: 1rem 0 0;
+  padding: 0;
+}
+.drill-step {
+  border-left: 3px solid var(--line);
+  margin: 0 0 0.75rem;
+  padding: 0.25rem 0 0.75rem 1rem;
+}
+.drill-step.current {
+  border-left-color: var(--teal);
+}
+.drill-step.done {
+  border-left-color: var(--accent-dark);
+}
+.drill-step h4 {
+  margin-top: 0;
+}
+.drill-step .button + .button {
+  margin-left: 0.5rem;
 }
