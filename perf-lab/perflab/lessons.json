@@ -226,6 +226,75 @@
         "answer": "Regressed: its p95 is about 30 % higher",
         "explain": "tumult perf compares the p95 of each window in the runs of both builds, not the promises. 26 ms against 20 ms is 30 % more, far past its noise margin of 5 %. A promise catches a broken build. A regression verdict catches a slower one."
       }
+    },
+    {
+      "id": "art9",
+      "order": 7,
+      "kind": "read",
+      "title": "Read your runs as DORA evidence",
+      "description": "Open the DORA view of Tumult Learning Lab in Krönika, and find your runs of the shop in the row of RTS 2024/1774 Art. 9.",
+      "teaches": "Which runs count as evidence of capacity and performance under RTS 2024/1774 Art. 9, and why a run that broke a promise still counts, as a failed test.",
+      "requires": ["regression"],
+      "reading": [
+        {
+          "title": "DORA view of Tumult Learning Lab",
+          "summary": "In the table Expected and actual evidence status, find the row RTS 2024/1774 Art. 9, and select the id in its column Evidence. The panel that opens lists each function of the row, with the runs that count for it.",
+          "kronika": "/scores?view=dora&lei=TMLT00LEARNLAB000165"
+        }
+      ],
+      "questions": [
+        {
+          "id": "function",
+          "prompt": "Which function in the panel holds your runs of the shop?",
+          "choices": [
+            "lab-0001, Checkout: the shop",
+            "lab-0002, Lab orders: the orders app of the DR lab",
+            "lab-0003, Teaching API: the API of the chaos lab"
+          ],
+          "answer": "lab-0001, Checkout: the shop",
+          "explain": "The register of Tumult Learning Lab binds the service shop to the function Checkout, lab-0001. Your runs name the target shop, so they count for Checkout. The other two functions have no record on file."
+        },
+        {
+          "id": "which-runs",
+          "prompt": "Which of your runs does the row list?",
+          "choices": [
+            "Only the runs that kept every promise",
+            "Each run whose load ran its whole plan and judged a promise on latency, throughput or capacity",
+            "Each run of every lab"
+          ],
+          "answer": "Each run whose load ran its whole plan and judged a promise on latency, throughput or capacity",
+          "explain": "The note at the top of the panel says so. Each lesson of this lab sent its whole load and judged a promise on p95, p99, throughput or capacity, so each of its runs counts, also a run that broke a promise. A run of the chaos lab sends no load, so it is not in this row."
+        },
+        {
+          "id": "failed",
+          "prompt": "The runs of the tail, soak, capacity and fault lessons show the outcome failed. How much does each count for, in the column Counts for?",
+          "choices": [
+            "0 %: a failed test is no evidence",
+            "50 %: half of a run that passed",
+            "100 %: as much as a run that passed"
+          ],
+          "answer": "50 %: half of a run that passed",
+          "explain": "These lessons break a promise on purpose, so their runs deviated, and a run that deviated is a failed test. A failed test still shows that the shop was tested under load, and what broke, so it counts for half."
+        },
+        {
+          "id": "window",
+          "prompt": "For how long does a run count in full for this row?",
+          "choices": ["30 days", "90 days", "One year"],
+          "answer": "90 days",
+          "explain": "The panel says window 90 days. An older run counts for less and less, so the shop needs a new load test each quarter to keep the row full."
+        },
+        {
+          "id": "not-seen",
+          "prompt": "What part of Art. 9 can no run show?",
+          "choices": [
+            "The p95 of the shop under load",
+            "The capacity procedures, and the care for systems that are slow to buy or heavy to run",
+            "Whether the load ran its whole plan"
+          ],
+          "answer": "The capacity procedures, and the care for systems that are slow to buy or heavy to run",
+          "explain": "The note at the top of the panel says so: the procedures that Art. 9 asks for, and its care in paragraph 2 for slow or resource-intensive systems, are not seen from a run. The owners of the shop keep them."
+        }
+      ]
     }
   ]
 }

@@ -1,10 +1,12 @@
-"""The six lessons of the performance lab: the manifest, the experiments and
-the checks, judged on journals of real runs (tests/journals)."""
+"""The seven lessons of the performance lab: the manifest, the experiments and
+the checks of the six that run, judged on journals of real runs
+(tests/journals), and the last one, which reads the runs in Krönika."""
 
 import json
 from pathlib import Path
 
 import pytest
+import yaml
 from conftest import JOURNALS
 
 from labkit import journal_reader
@@ -13,6 +15,8 @@ from labkit.manifest import ManifestError
 from perflab.engine import LESSONS, lesson_plan, load_lessons
 
 ORDER = ["baseline", "tail", "soak", "saturation", "fault", "regression"]
+# The org file of the demo stack: the legal entities Krönika scores.
+ORG = Path(__file__).resolve().parents[2] / "demo/kronika/org.yaml"
 # What each lesson runs: the build, the users and the seconds of the load.
 PLANS = {
     "baseline": ("1.0.0", 4, 30),
@@ -33,9 +37,10 @@ def experiment_of(lesson) -> dict:
     return journal_reader.read_toon(lesson.experiment_file.read_text())
 
 
-def test_the_lab_has_six_lessons_each_after_the_one_before(manifest):
+def test_the_lab_has_seven_lessons_each_after_the_one_before(manifest):
     assert manifest.lab == "perf"
-    assert [lesson.id for lesson in manifest.lessons] == ORDER
+    assert [lesson.id for lesson in manifest.lessons] == [*ORDER, "art9"]
+    assert [lesson.kind for lesson in manifest.lessons] == ["run"] * 6 + ["read"]
     assert [lesson.requires for lesson in manifest.lessons] == [
         [],
         ["baseline"],
@@ -43,6 +48,30 @@ def test_the_lab_has_six_lessons_each_after_the_one_before(manifest):
         ["soak"],
         ["saturation"],
         ["fault"],
+        ["regression"],
+    ]
+
+
+def test_the_last_lesson_reads_the_art_9_row_of_the_lab_in_krönika(manifest):
+    lesson = manifest.lesson("art9")
+    assert lesson.title == "Read your runs as DORA evidence"
+    assert lesson.predict is None and lesson.compare is None
+    # The DORA view of Tumult Learning Lab, the legal entity of the labs.
+    [page] = lesson.reading
+    lab = next(
+        entity
+        for entity in yaml.safe_load(ORG.read_text())["legal_entities"]
+        if entity["name"] == "Tumult Learning Lab"
+    )
+    assert lab["profile"] == "full"
+    assert page.kronika == f"/scores?view=dora&lei={lab['lei']}"
+    assert "RTS 2024/1774 Art. 9" in page.summary
+    assert [question.id for question in lesson.questions] == [
+        "function",
+        "which-runs",
+        "failed",
+        "window",
+        "not-seen",
     ]
 
 
@@ -92,6 +121,7 @@ def test_only_the_baseline_load_of_a_build_names_its_version(manifest):
     versions = {
         lesson.id: experiment_of(lesson)["target"].get("version")
         for lesson in manifest.lessons
+        if lesson.kind == "run"
     }
     assert versions == {
         "baseline": "1.0.0",
@@ -119,6 +149,7 @@ def test_only_the_regression_lesson_compares_builds(manifest):
             "lesson": "baseline",
             "verdict": "regressed",
         },
+        "art9": None,
     }
     assert lesson_plan(manifest.lesson("regression"))["compare"] == {
         "baseline": "1.0.0",
@@ -234,7 +265,12 @@ def first(data: dict) -> dict:
     return data["lessons"][0]
 
 
+def last(data: dict) -> dict:
+    return data["lessons"][-1]
+
+
 def read_lesson(data: dict) -> None:
+    """The first lesson as a read lesson that still asks for a prediction."""
     lesson = first(data)
     for name in ("experiment", "phases", "checks", "before", "timeout_s"):
         lesson.pop(name)
@@ -246,7 +282,7 @@ def read_lesson(data: dict) -> None:
     [
         (
             "lessons[0].predict",
-            "Field required",
+            "a run lesson of this lab asks for a prediction first",
             lambda data: first(data).pop("predict"),
         ),
         (
@@ -259,7 +295,22 @@ def read_lesson(data: dict) -> None:
             "sets the build of the shop first",
             lambda data: first(data).update(before=[]),
         ),
-        ("lessons[0].kind", "has lessons that run only", read_lesson),
+        (
+            "lessons[0].predict",
+            "a read lesson asks its questions, so it has no predict",
+            read_lesson,
+        ),
+        (
+            "lessons[6].compare",
+            "a read lesson runs nothing, so it compares no builds",
+            lambda data: last(data).update(
+                compare={
+                    "baseline": "1.0.0",
+                    "lesson": "baseline",
+                    "verdict": "regressed",
+                }
+            ),
+        ),
     ],
 )
 def test_a_lesson_that_breaks_a_rule_of_the_lab_is_refused(
