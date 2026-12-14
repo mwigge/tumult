@@ -82,10 +82,10 @@ jobs:
             floor: 95
           - package: dr-lab
             lint: .
-            types: targets
-            audit: targets
-            cover: --cov=targets
-            floor: 0
+            types: drlab targets
+            audit: drlab targets
+            cover: --cov=drlab --cov=targets
+            floor: 90
     defaults:
       run:
         working-directory: ${{ matrix.package }}
@@ -136,4 +136,5 @@ jobs:
       - run: python3 scripts/test-check-lab-pin.py
       - run: python3 scripts/test-lab-check.py
       - run: python3 scripts/test-lab-reset.py
+      - run: python3 scripts/test-lab-journey.py
       - run: python3 scripts/test-measure-memory.py

@@ -30,3 +30,6 @@ mypy_path = "$MYPY_CONFIG_FILE_DIR/../labs/kit"
 
 [tool.coverage.run]
 source = ["targets", "drlab"]
+
+[tool.coverage.report]
+fail_under = 90

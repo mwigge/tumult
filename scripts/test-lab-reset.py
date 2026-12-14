@@ -170,10 +170,10 @@ class LabResetTests(unittest.TestCase):
         self.assertNotIn("volume rm", calls)
 
     def test_an_unknown_lab_names_the_labs_and_changes_nothing(self):
-        result, calls = run_reset("dr")
+        result, calls = run_reset("storm")
         self.assertEqual(result.returncode, 2)
         self.assertEqual(
-            result.stderr.strip(), "There is no lab 'dr'. The labs: tour, chaos, perf."
+            result.stderr.strip(), "There is no lab 'storm'. The labs: tour, chaos, perf, dr."
         )
         self.assertEqual(calls, "")
 
@@ -182,7 +182,7 @@ class LabResetTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertEqual(
             result.stderr.strip(),
-            "Name the lab to reset: make lab-reset LAB=<id>. The labs: tour, chaos, perf.",
+            "Name the lab to reset: make lab-reset LAB=<id>. The labs: tour, chaos, perf, dr.",
         )
         self.assertEqual(calls, "")
 

@@ -119,7 +119,8 @@ def test_a_start_the_lab_does_not_take_says_why(client, fake_tumult):
     again = client.post("/api/lessons/backup-restore/runs", json={"choice": 0})
     assert (again.status_code, again.json()["detail"]) == (
         409,
-        "An experiment is already running",
+        "The DR lab is running the lesson Back up and restore. "
+        "Wait until it ends, or stop it there.",
     )
     client.post(f"/api/runs/{run_id}/stop", json={})
 
