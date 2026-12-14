@@ -26,6 +26,8 @@ flowchart TD
 Four guided lessons with the real engine, and an optional AI tutor. Open
 <http://localhost:8089>. More in the
 [Chaos Lab README](https://github.com/mwigge/tumult/blob/main/chaos-lab/README.md).
+What the labs hold now and what comes next: [Learn labs](learn-labs.md).
+It needs Docker with the Compose and buildx plugins:
 
 ```bash
 cd chaos-lab && docker compose up -d --build --wait
@@ -89,8 +91,8 @@ every page.
 An order service under load, SigNoz at <http://localhost:3301>, the web UI
 at <http://localhost:14318/> and the learn labs at <http://localhost:8088>,
 which start with the tour: see [Take the tour](take-the-tour.md). One fault
-per domain has already run when it opens. Its limits add up to about 11 GB of memory;
-`SIGNOZ=0 make demo` leaves SigNoz out and needs about 4 GB less. More in the
+per domain has already run when it opens. Its memory limits add up to
+10.3 GB; `SIGNOZ=0 make demo` leaves SigNoz out and needs 4 GB less. More in the
 [demo README](https://github.com/mwigge/tumult/blob/main/demo/README.md).
 
 ```bash

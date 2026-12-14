@@ -77,6 +77,113 @@ image: /images/tumult-banner.png
 </section>
 
 <!-- ════════════════════════════════════════════════════ -->
+<!-- GameDays with a score (3.1.0)                        -->
+<!-- ════════════════════════════════════════════════════ -->
+<section class="arch-section" style="padding-bottom: 1rem;">
+  <h2>GameDays with a score</h2>
+  <p style="color: var(--text-dim); max-width: 720px; margin: 0 auto 1.5rem;">
+    Plan the day in five steps. Each campaign scores against 0.90 and wins a medal, and the teams get points. A campaign that stops scores the share it ran. Read
+    <a href="/guides/gamedays.html" style="color: var(--copper);">GameDays</a>.
+  </p>
+  <pre class="landing-diagram"><code class="language-mermaid">flowchart LR
+  accTitle: How the score of a GameDay campaign is made
+  accDescr: Four parts come from the steps of a campaign, weighed 30, 25, 25 and 20 percent. The sum is multiplied by the share of the plan that ran, and the result gives the medal.
+  parts["Pass rate 30%&lt;br/&gt;recovery in time 25%&lt;br/&gt;held under load 25%&lt;br/&gt;compliance covered 20%"] --&gt; share["Times the share&lt;br/&gt;of the plan that ran"]
+  share --&gt; medal["Gold from 0.90&lt;br/&gt;silver from 0.75&lt;br/&gt;bronze from 0.50"]
+</code></pre>
+</section>
+<section class="shots shots-even">
+  <div class="shot-card">
+    <img src="/images/3.0/screenshots/gameday-scoreboard.png" alt="The scoreboard of a GameDay: the latest score 0.92 and gold, the steps and their teams, the achievements and the campaign history">
+    <div class="caption"><b>Scoreboard</b>The score, its medal, the achievements and every campaign.</div>
+  </div>
+  <div class="shot-card">
+    <img src="/images/3.0/screenshots/gamedays-board.png" alt="The GameDays list with each score, one campaign stopped after 2 of 3 steps, and the team leaderboard">
+    <div class="caption"><b>Team leaderboard</b>Each GameDay with its best score, and each team with its points.</div>
+  </div>
+</section>
+
+<!-- ════════════════════════════════════════════════════ -->
+<!-- The Star Map says what each thing is (3.1.0)         -->
+<!-- ════════════════════════════════════════════════════ -->
+<section class="arch-section" style="padding-bottom: 1rem;">
+  <h2>The Star Map says what each thing is</h2>
+  <p style="color: var(--text-dim); max-width: 720px; margin: 0 auto 1.5rem;">
+    Addresses, ports, versions and identifiers, as telemetry said them. Every entity of entity events, and a topology that loads while the daemon runs. Read
+    <a href="/guides/star-map-data.html" style="color: var(--copper);">Star Map data</a>.
+  </p>
+  <pre class="landing-diagram"><code class="language-mermaid">flowchart LR
+  accTitle: What the Star Map reads in 3.1.0
+  accDescr: Spans give the details of a service and of a database. Entity events give hosts, nodes, workloads, pods and containers. A topology file gives the declared services and their dependencies. All three reach the Star Map.
+  spans["Spans&lt;br/&gt;details of services and databases"] --&gt; map["Star Map"]
+  entities["Entity events&lt;br/&gt;hosts, workloads, pods, containers"] --&gt; map
+  topology["Topology file&lt;br/&gt;loads while the daemon runs"] --&gt; map
+</code></pre>
+</section>
+<section class="shots shots-even">
+  <div class="shot-card">
+    <img src="/images/3.0/screenshots/starmap-host.png" alt="A host selected on the Star Map, with its addresses and operating system in the drawer">
+    <div class="caption"><b>A host</b>Its IP and MAC addresses, operating system and cloud.</div>
+  </div>
+  <div class="shot-card">
+    <img src="/images/3.0/screenshots/starmap-entities.png" alt="A stateful set, its pod, the container of the pod and the node the pod runs on">
+    <div class="caption"><b>Every entity</b>Nodes, workloads, pods and containers, each with its liveness.</div>
+  </div>
+</section>
+
+<!-- ════════════════════════════════════════════════════ -->
+<!-- One command for the demo (3.1.0)                     -->
+<!-- ════════════════════════════════════════════════════ -->
+<section class="arch-section">
+  <h2>The demo and Krönika in one command</h2>
+  <p style="color: var(--text-dim); max-width: 720px; margin: 0 auto 1.5rem;">
+    A system to test, SigNoz and Krönika with demo data, as one stack on 127.0.0.1. It prints the addresses and the password of admin. Read
+    <a href="https://github.com/mwigge/tumult#what-the-install-starts" style="color: var(--copper);">what the install starts</a>.
+  </p>
+  <div class="install-box" onclick="navigator.clipboard.writeText('make demo')">
+    <div>
+      <span class="prompt">$</span>
+      make demo
+    </div>
+    <span class="copy-hint">click to copy</span>
+  </div>
+  <pre class="landing-diagram"><code class="language-mermaid">flowchart LR
+  accTitle: The demo stack of make demo
+  accDescr: make demo starts one compose project. The demo app and tumult-mcp send traces to the collector, which sends them to SigNoz and to Krönika. tumult-mcp sends the journal of each run to Krönika.
+  app["Demo app"] --&gt; collector["Collector"]
+  mcp["tumult-mcp"] --&gt; collector
+  collector --&gt; signoz["SigNoz"]
+  collector --&gt; kronika["Krönika"]
+  mcp --&gt;|"journals"| kronika
+</code></pre>
+</section>
+
+<!-- ════════════════════════════════════════════════════ -->
+<!-- Learn labs (3.1.0)                                   -->
+<!-- ════════════════════════════════════════════════════ -->
+<section class="arch-section">
+  <h2>Learn labs</h2>
+  <p style="color: var(--text-dim); max-width: 720px; margin: 0 auto 1.5rem;">
+    The chaos lab teaches fault injection in your browser, on a shared lab kit. It needs Docker with the Compose and buildx plugins. The parts of the next labs are in: the kit, a Postgres pair with an orders app for DR, and a shop for performance and load. Their lessons come in 3.1.1. Read
+    <a href="/get-started/learn-labs.html" style="color: var(--copper);">Learn labs</a>.
+  </p>
+  <div class="install-box" onclick="navigator.clipboard.writeText('cd chaos-lab &amp;&amp; docker compose up -d --build --wait')">
+    <div>
+      <span class="prompt">$</span>
+      cd chaos-lab &amp;&amp; docker compose up -d --build --wait
+    </div>
+    <span class="copy-hint">click to copy</span>
+  </div>
+  <pre class="landing-diagram"><code class="language-mermaid">flowchart LR
+  accTitle: The learn labs in 3.1.0 and 3.1.1
+  accDescr: The lab kit holds what every lab shares. The chaos lab runs on it in 3.1.0. The DR, performance and resilience labs come in 3.1.1 and build on the kit and on the lab targets of 3.1.0.
+  kit["Lab kit&lt;br/&gt;shared by every lab"] --&gt; chaos["Chaos lab&lt;br/&gt;in 3.1.0"]
+  kit --&gt; next["DR, performance and&lt;br/&gt;resilience labs&lt;br/&gt;in 3.1.1"]
+  targets["Lab targets&lt;br/&gt;in 3.1.0"] --&gt; next
+</code></pre>
+</section>
+
+<!-- ════════════════════════════════════════════════════ -->
 <!-- DORA data exchange (3.0.10)                          -->
 <!-- ════════════════════════════════════════════════════ -->
 <section class="arch-section" style="padding-bottom: 1rem;">
@@ -466,7 +573,7 @@ Targets:
 <!-- ════════════════════════════════════════════════════ -->
 <section class="cta">
   <h2>Ready to start?</h2>
-  <p>One command to install. One compose file to see it all on demo data.</p>
+  <p>One command installs Tumult and starts the demo. <code>make demo</code> starts it again later.</p>
   <div class="hero-buttons">
     <a href="https://github.com/mwigge/tumult" class="btn-primary-custom">View on GitHub</a>
     <a href="/get-started/" class="btn-secondary-custom">Get started</a>

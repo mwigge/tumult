@@ -7,7 +7,7 @@ value here without updating every component that references it.
 ## One command
 - `make demo` runs `scripts/demo-up.sh`, which `install.sh` runs too: write
   the secrets to `.env` when they are missing, stop an old `tumult-kronika`
-  project of 3.1.0 (its data stays), warn when Docker has less memory than
+  project from before 3.1.0 (its data stays), warn when Docker has less memory than
   the limits, bring the whole stack up on a single docker network, the demo
   system, SigNoz and Krönika, make the operator token of `tumult-mcp`, run a
   per-domain fault-injection sweep once so the dashboards and Krönika have

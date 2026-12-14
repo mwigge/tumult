@@ -223,6 +223,9 @@
   box-shadow: var(--shadow);
 }
 .arch-section pre.landing-diagram code { background: none; padding: 0; }
+/* A command to copy above a diagram: as wide as the diagram, with room
+   below it. */
+.arch-section .install-box { max-width: none; margin-bottom: 1.5rem; }
 
 /* ── Screenshot gallery ───────────────────────────── */
 .shots {

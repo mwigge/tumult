@@ -163,6 +163,67 @@ async fn generated_sql_that_lists_users_after_an_allowed_table_is_refused_like_u
     assert!(errors.iter().all(|e| *e == errors[0]), "{errors:?}");
 }
 
+/// Generated SQL reads no secret of the lake, however it names the table:
+/// qualified or quoted, through a CTE, a subquery, a set operation, a
+/// table function that runs SQL, the catalog, the error of a cast or a
+/// `PIVOT`. Neither the password hash nor the token hash of the viewer
+/// comes back.
+#[tokio::test]
+async fn generated_sql_reads_no_secret_of_the_lake_however_it_names_the_table() {
+    for sql in [
+        "SELECT password_hash FROM users",
+        "SELECT * FROM main.users",
+        "SELECT * FROM \"users\"",
+        "WITH spans AS (SELECT password_hash AS span_id FROM users) SELECT span_id FROM spans",
+        "SELECT (SELECT max(token_hash) FROM tokens) AS t FROM spans",
+        "SELECT span_id FROM spans UNION ALL SELECT password_hash FROM users",
+        "SELECT * FROM query_table('users')",
+        "SELECT * FROM query('SELECT password_hash FROM users')",
+        "SELECT * FROM (SUMMARIZE users)",
+        "SELECT * FROM (FROM tokens)",
+        "SELECT * FROM information_schema.columns",
+        "SELECT * FROM duckdb_tables()",
+        "SELECT CAST(password_hash AS INTEGER) FROM users",
+        "SELECT * FROM (PIVOT users ON password_hash USING count(*))",
+    ] {
+        let (base, tmp) = spawn_with_llm(Arc::new(SameReply(sql.into()))).await;
+        let token = add_viewer(&tmp.path().join("k.duckdb"), "viewer-everywhere", &[]);
+
+        let (status, body) = ask_as(&base, &token, "who can sign in").await;
+
+        assert_ne!(status, 200, "{sql}: {body}");
+        assert!(body.get("rows").is_none(), "{sql}: {body}");
+        let text = body.to_string();
+        assert!(!text.contains("$argon2"), "{sql}: {body}");
+        assert!(
+            !text.contains(&tumult_auth::sha256_hex(&token)),
+            "{sql}: {body}"
+        );
+    }
+}
+
+/// Five copies of the four spans of the seed: 1024 rows.
+const SPANS_TO_THE_FIFTH: &str =
+    "SELECT a.span_id FROM spans a, spans b, spans c, spans d, spans e";
+
+/// An answer has at most 500 rows, whatever LIMIT its SQL holds: in a
+/// subquery, above the cap, or in a string.
+#[tokio::test]
+async fn an_answer_has_at_most_500_rows_whatever_limit_its_sql_holds() {
+    for sql in [
+        format!("{SPANS_TO_THE_FIFTH} WHERE a.span_id IN (SELECT span_id FROM spans LIMIT 600)"),
+        format!("{SPANS_TO_THE_FIFTH} LIMIT 600"),
+        format!("{SPANS_TO_THE_FIFTH} WHERE a.span_name <> 'LIMIT 600'"),
+    ] {
+        let (base, _tmp) = spawn_with_llm(Arc::new(SameReply(sql.clone()))).await;
+
+        let (status, body) = ask(&base, "list the spans").await;
+
+        assert_eq!(status, 200, "{sql}: {body}");
+        assert_eq!(body["rows"].as_array().unwrap().len(), 500, "{sql}");
+    }
+}
+
 #[tokio::test]
 async fn llm_generated_sql_runs_and_returns_rows() {
     let (base, _tmp) = spawn_with_llm(Arc::new(StubLlm::replying(
@@ -199,7 +260,7 @@ async fn llm_sql_that_cannot_execute_is_a_500_with_the_sql() {
     assert!(body["error"].as_str().unwrap().contains("query failed"));
     assert_eq!(
         body["sql"],
-        json!("SELECT no_such_column FROM spans LIMIT 500")
+        json!("SELECT * FROM (SELECT no_such_column FROM spans) AS capped LIMIT 500")
     );
 }
 

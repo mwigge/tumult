@@ -30,8 +30,8 @@ tumult-mcp too, and keeps `SIGNOZ` and `COMPOSE_PROFILES` there. `make ui`,
 `make ui-down` and `make ui-reset` are other names of `make demo`,
 `make demo-stop` and `make demo-reset`.
 
-The limits of memory of the stack add up to about 10 GB, 4 of them for
-SigNoz. `SIGNOZ=0` leaves SigNoz out, and with it about 4 GB. `make demo`
+The limits of memory of the stack add up to 9.4 GB, 4 GB of them for
+SigNoz. `SIGNOZ=0` leaves SigNoz out, and with it 4 GB. `make demo`
 warns when Docker has less memory than the limits. The
 [README](../README.md#what-the-install-starts) lists every service with its
 limit.
@@ -255,7 +255,7 @@ Every port is on 127.0.0.1 only.
 | 14317, 14318 | Krönika (tumultd): OTLP gRPC, and OTLP HTTP with the web UI and API |
 | 18888 | Collector self-telemetry |
 
-A Krönika that `make ui` of Tumult 3.1.0 or earlier started runs as the
+A Krönika that Tumult 3.0.10 or earlier started runs as the
 compose project `tumult-kronika`, and holds 14317, 14318 and the same
 container names. `make demo` stops it first. Its data stays in its own
 volume, and `make demo` prints the `docker volume rm` line that deletes it.

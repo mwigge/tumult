@@ -119,13 +119,13 @@ ask() {
         | $COMPOSE exec -T tumultd curl -sf -H @- -X "$1" "http://localhost:4318$2"
 }
 
-# An old Krönika of `make ui` (Tumult 3.1.0) is the compose project
+# An old Krönika, from before 3.1.0, is the compose project
 # tumult-kronika. It has the container names and the ports 14317 and 14318
 # of this stack, so this stack cannot start next to it. Stop it and keep
 # its data.
 stop_old_kronika() {
     [ -n "$(docker ps -aq --filter label=com.docker.compose.project=tumult-kronika)" ] || return 0
-    echo "Stopping the old Krönika of 'make ui' (compose project tumult-kronika): it has the ports and names of this stack."
+    echo "Stopping the old Krönika (compose project tumult-kronika): it has the ports and names of this stack."
     docker compose --env-file .env -p tumult-kronika -f docker/docker-compose.kronika.yml --profile forecast down
     volumes="$(docker volume ls -q --filter label=com.docker.compose.project=tumult-kronika | tr '\n' ' ')"
     volumes="${volumes% }"

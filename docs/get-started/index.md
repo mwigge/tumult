@@ -170,6 +170,8 @@ and deletes the data too, the SigNoz account and dashboards included.
 - [See your lab runs in Krönika](see-lab-runs-in-kronika.md): where a lab
   run lands, and who sees it.
 - [Your first experiment](first-experiment.md): test your own service.
+- [Learn labs](learn-labs.md): learn in your browser, and what the labs
+  hold now.
 - [Platform walkthrough](../guides/platform-walkthrough.md): every page of
   the web UI.
 - [How a run works](../guides/execution-flow.md) and the

@@ -27,7 +27,7 @@ ONE_STACK = (
 )
 # The start script of the stack, for make demo and install.sh.
 LAUNCHER = ROOT / "scripts/demo-up.sh"
-# The old Krönika of `make ui` in Tumult 3.1.0, a compose project of its own.
+# The old Krönika from before 3.1.0, a compose project of its own.
 OLD_KRONIKA = (
     "docker compose --env-file .env -p tumult-kronika"
     " -f docker/docker-compose.kronika.yml --profile forecast down"

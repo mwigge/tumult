@@ -69,7 +69,7 @@ describe('the GameDay scoreboard words', () => {
     it('says where a campaign ran', () => {
         expect(sourceWord('cli')).toBe('CLI');
         expect(sourceWord('daemon')).toBe('daemon');
-        // A daemon before 3.1.1 sends no source: each campaign is its own.
+        // A daemon before 3.1.0 sends no source: each campaign is its own.
         expect(sourceWord(undefined)).toBe('daemon');
         expect(sourcesText(['cli', 'daemon'])).toBe('CLI, daemon');
         expect(sourcesText(['cli'])).toBe('CLI');

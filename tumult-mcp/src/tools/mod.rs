@@ -240,6 +240,73 @@ pub(crate) mod test_support {
         journal
     }
 
+    /// The mark that every secret of [`lake_with_secrets`] holds. No answer
+    /// of a tool may carry it.
+    pub(crate) const SECRET_MARK: &str = "LEAKED";
+
+    /// A lake in `dir` with a secret in each private table a caller would
+    /// go for: the password hash of a user, the hashes of a session and of
+    /// an API token, and the signing key and address of a webhook. The view
+    /// `user_passwords` reads the password hashes, as a view that someone
+    /// added to the lake would. Returns the path of the lake.
+    pub(crate) fn lake_with_secrets(dir: &std::path::Path) -> std::path::PathBuf {
+        let path = dir.join("lake.duckdb");
+        let store = tumult_lake::Store::open(&path).unwrap();
+        let writer = store.writer().unwrap();
+        writer
+            .create_user(&tumult_lake::UserRow {
+                id: "u-1".into(),
+                username: "alice".into(),
+                password_hash: format!("{SECRET_MARK}-password-hash"),
+                role: "admin".into(),
+                must_change: false,
+                disabled: false,
+                created_at_ns: 1,
+            })
+            .unwrap();
+        writer
+            .create_session(&tumult_lake::SessionRow {
+                id_hash: format!("{SECRET_MARK}-session-hash"),
+                user_id: "u-1".into(),
+                created_at_ns: 1,
+                expires_at_ns: i64::MAX,
+            })
+            .unwrap();
+        writer
+            .create_token(&tumult_lake::TokenRow {
+                id: "t-1".into(),
+                user_id: "u-1".into(),
+                name: "deploy".into(),
+                token_hash: format!("{SECRET_MARK}-token-hash"),
+                created_at_ns: 1,
+                last_used_at_ns: None,
+                revoked: false,
+                expires_at_ns: None,
+            })
+            .unwrap();
+        writer
+            .create_webhook(&tumult_lake::WebhookRow {
+                id: "w-1".into(),
+                name: "chat".into(),
+                url: format!("https://hooks.example.org/{SECRET_MARK}-path"),
+                secret: format!("{SECRET_MARK}-signing-key"),
+                events: vec![],
+                enabled: true,
+                created_by: None,
+                created_at_ns: 1,
+            })
+            .unwrap();
+        drop((writer, store));
+        let store = tumult_lake::AnalyticsStore::open(&path).unwrap();
+        store
+            .__connection()
+            .execute_batch(
+                "CREATE VIEW user_passwords AS SELECT username, password_hash FROM users",
+            )
+            .unwrap();
+        path
+    }
+
     /// The workspace's real `plugins/` directory (the live fault catalog).
     pub(crate) fn workspace_plugins_dir() -> std::path::PathBuf {
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))

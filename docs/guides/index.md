@@ -14,6 +14,9 @@ The guides follow that loop, grouped by task.
 To test disaster recovery and robustness, read
 [Disaster recovery](disaster-recovery.md).
 
+To plan a GameDay with your teams and read its score, read
+[GameDays](gamedays.md).
+
 To see every way a run starts, from the person or program that starts it
 to the lake rows it writes, read [How a run starts](how-a-run-starts.md).
 

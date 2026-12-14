@@ -2193,6 +2193,18 @@ SELECT t.id, t.user_id, t.name, t.token_hash, t.created_at_ns, t.last_used_at_ns
 -- tumult-lake/src/sql/auth.rs:ENV_SCOPES
 SELECT environment FROM user_env_scopes WHERE user_id = ? ORDER BY environment;
 
+-- tumult-lake/src/sql/caller.rs:EXPLAIN_LOGICAL_PLAN
+SET SESSION explain_output = 'optimized_only';
+
+-- tumult-lake/src/sql/caller.rs:NO_OPTIMIZER
+SET SESSION enable_optimizer = false;
+
+-- tumult-lake/src/sql/caller.rs:SERIALIZE
+SELECT json_serialize_sql(CAST(? AS VARCHAR));
+
+-- tumult-lake/src/sql/caller.rs:explain("SELECT experiment_id FROM experiments")
+EXPLAIN (FORMAT JSON) SELECT experiment_id FROM experiments;
+
 -- tumult-lake/src/sql/changes.rs:INSERT_CHANGE
 INSERT INTO service_changes (
        id, service_name, environment, service_version, previous_version,

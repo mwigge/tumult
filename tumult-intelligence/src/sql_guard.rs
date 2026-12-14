@@ -17,7 +17,7 @@
 //!    followed by `(`) must be on a fixed allow-list of safe aggregate and
 //!    scalar functions. This is what stops `read_text`, `read_csv`, `glob`
 //!    and friends from exfiltrating server files through a plain SELECT.
-//! 6. [`inject_limit`] — append `LIMIT n` unless the query already has one.
+//! 6. [`inject_limit`]: cap the rows of the query under an outer `LIMIT n`.
 //!
 //! [`scope_tables`] rewrites a validated query so every base-table reference
 //! is wrapped in a filtering subquery — the mechanism behind per-user
@@ -637,17 +637,13 @@ pub fn scope_tables(sql: &str, predicates: &[(&str, &str)]) -> Result<String, Sq
     Ok(out)
 }
 
-/// Append `LIMIT n` unless the query already carries one.
+/// Cap the rows of `sql` at `n`: the query becomes a subquery under an
+/// outer `LIMIT n`, whatever `LIMIT` it holds itself, in a subquery, above
+/// `n` or in a string.
 #[must_use]
 pub fn inject_limit(sql: &str, n: u64) -> String {
-    let has_limit = tokenize(sql)
-        .iter()
-        .any(|t| t.eq_ignore_ascii_case("LIMIT"));
-    if has_limit {
-        sql.to_string()
-    } else {
-        format!("{} LIMIT {n}", sql.trim_end_matches(';').trim_end())
-    }
+    let sql = sql.trim().trim_end_matches(';').trim_end();
+    format!("SELECT * FROM ({sql}) AS capped LIMIT {n}")
 }
 
 #[cfg(test)]
@@ -721,13 +717,22 @@ mod tests {
     }
 
     #[test]
-    fn inject_limit_appends_once() {
+    fn inject_limit_caps_the_outer_result_whatever_limit_the_query_holds() {
+        for sql in [
+            "SELECT * FROM spans",
+            "SELECT * FROM spans LIMIT 5000",
+            "SELECT * FROM spans WHERE span_id IN (SELECT span_id FROM spans LIMIT 5)",
+            "SELECT * FROM spans WHERE span_name <> 'LIMIT 5'",
+        ] {
+            assert_eq!(
+                inject_limit(sql, 100),
+                format!("SELECT * FROM ({sql}) AS capped LIMIT 100")
+            );
+        }
         assert_eq!(
-            inject_limit("SELECT * FROM spans", 100),
-            "SELECT * FROM spans LIMIT 100"
+            inject_limit("SELECT * FROM spans; ", 100),
+            "SELECT * FROM (SELECT * FROM spans) AS capped LIMIT 100"
         );
-        let already = "SELECT * FROM spans LIMIT 5";
-        assert_eq!(inject_limit(already, 100), already);
     }
 
     #[test]
