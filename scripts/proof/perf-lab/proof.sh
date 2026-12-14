@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
-# Live proof of the performance lab in the one demo stack (round 3.1.1, P4).
+# Live proof of the performance lab in the one demo stack (round 3.1.1, P4
+# and P5).
 #
 # It copies the committed tree of this checkout (git archive HEAD) to a new
 # folder, as a clean clone has it: no .env. In that copy:
-#   1. make demo. browser.py, as a learner in Chromium: the home page of the
-#      shell, the performance lab at /perf/ with the first lesson open and
-#      the others locked, a prediction, the run of the first lesson, its
-#      numbers, windows, promises and checks, the next lesson, and the page
-#      at 390 px; the pictures of the how-tos go to the evidence folder.
+#   1. make demo. browser.py first, as a learner in Chromium: the home page
+#      of the shell, the performance lab at /perf/ with the first lesson
+#      open and the others locked, a prediction, the run of the first
+#      lesson, its numbers, windows, promises and checks, the next lesson,
+#      and the page at 390 px; the pictures of the how-tos go to the
+#      evidence folder.
 #      check.py lessons: the shop is healthy and publishes no
 #      port; the labs shell lists the performance lab and serves it at
-#      /perf/ with Tumult and the shop ready. Then the five lessons run in
+#      /perf/ with Tumult and the shop ready. Then the six lessons run in
 #      their order through the shell, each with a prediction: baseline,
-#      tail, soak, saturation and fault. Each lesson is open before its run
+#      tail, soak, saturation, fault and regression. Each lesson is open before its run
 #      and done after it; the run holds the prediction from its start; the
 #      shop answers on build 1.0.0 as soon as the run ends, so the next
 #      lesson finds it; every check of the lesson passes; the journal has
@@ -20,14 +22,21 @@
 #      "Saved in Krönika" with a link, and Krönika holds it in the
 #      environment lab with a title "lab perf <lesson>". The numbers of each
 #      load go to the log. After the lessons the shop runs build 1.0.0 with
-#      no fault; Krönika lists the shop in the environment lab on its
-#      Performance page; the DORA view of Tumult Learning Lab cites each run
-#      and that of Demo Firm does not.
+#      no fault. The regression lesson: tumult perf in the lab says
+#      regressed and exits 3, with build 1.0.0 and build 1.1.0 side by side
+#      and the verdict in words; Krönika says regressed for the same pair on
+#      the runs of the lessons, and inconclusive with its defaults (fewer
+#      than 3 runs of each build). Krönika lists the shop in the environment
+#      lab on its Performance page; the DORA view of Tumult Learning Lab
+#      cites each run and that of Demo Firm does not.
+#      browser.py regression: the run of the last lesson, opened from the
+#      history, shows its four steps, the two builds side by side, the
+#      verdict in words and the command, also at 390 px.
 #   2. make demo-down, and nothing of the project is left.
 #
 #   bash scripts/proof/perf-lab/proof.sh [run-number]
 #
-# The lessons take about 6 minutes; the first build of the stack takes much
+# The lessons take about 7 minutes; the first build of the stack takes much
 # longer. Needs docker with compose v2, git, make, python3, and the memory
 # of the limits of the stack (README, "What the install starts").
 # LAB_BROWSER_PYTHON is a Python with playwright and a Playwright Chromium,
@@ -162,14 +171,16 @@ check() {
     return "${PIPESTATUS[0]}"
 }
 
+# browser.py STAGE: first (the first lesson) or regression (the last one).
 browser() {
-    echo "a learner in the browser: http://127.0.0.1:8088/ and the performance lab" | tee -a "$checklog"
-    if "$browser_python" -B "$here/browser.py" "$work/browser-run$run" \
-        >"$work/browser-run$run.log" 2>&1; then
-        echo "ok   the performance lab runs its first lesson in the browser" | tee -a "$checklog"
+    local stage=$1
+    echo "a learner in the browser: http://127.0.0.1:8088/ and the performance lab ($stage)" | tee -a "$checklog"
+    if "$browser_python" -B "$here/browser.py" "$work/browser-run$run" "$stage" \
+        >"$work/browser-$stage-run$run.log" 2>&1; then
+        echo "ok   the $stage part of the performance lab in the browser" | tee -a "$checklog"
         return 0
     fi
-    echo "FAIL the browser part; see $work/browser-run$run.log" | tee -a "$checklog"
+    echo "FAIL the $stage part in the browser; see $work/browser-$stage-run$run.log" | tee -a "$checklog"
     return 1
 }
 
@@ -186,8 +197,9 @@ echo "a clean copy of $(git -C "$repo" rev-parse --short HEAD) in $clone (the fi
 
 status=0
 step demo demo || exit 1
-browser || status=1
+browser first || status=1
 check lessons || status=1
+browser regression || status=1
 save_logs
 step down demo-down || exit 1
 

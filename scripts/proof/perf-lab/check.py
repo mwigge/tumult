@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """The checks of scripts/proof/perf-lab/proof.sh against the running compose
-project tumult-demo: the five lessons of the performance lab run in the
+project tumult-demo: the six lessons of the performance lab run in the
 labs shell, each passes its checks, and each run lands in Krönika under
-Tumult Learning Lab.
+Tumult Learning Lab. The last lesson compares two builds with tumult perf:
+its verdict is regressed, and Krönika itself says so on the runs of the
+lessons.
 
 Prints one line per check, `ok   ` or `FAIL `, and exits 1 when a check
 fails. It reads the stack of the copy at --clone, with the .env that make
@@ -33,7 +35,7 @@ WANTED = {
     "labs": "healthy",
     "shop": "healthy",
 }
-LESSONS = ("baseline", "tail", "soak", "saturation", "fault")
+LESSONS = ("baseline", "tail", "soak", "saturation", "fault", "regression")
 # The status each lesson leaves in its journal, and so in Krönika.
 NATIVE = {
     "baseline": "completed",
@@ -41,7 +43,11 @@ NATIVE = {
     "soak": "deviated",
     "saturation": "deviated",
     "fault": "deviated",
+    "regression": "completed",
 }
+# The comparison of the last lesson, as the lab asks tumult perf for it.
+PERF = "/api/perf/shop?env=lab&baseline=1.0.0&candidate=1.1.0"
+LAB_MINIMUMS = "&min_runs=1&min_samples=10"
 
 
 class Stack:
@@ -319,18 +325,73 @@ def check_shop_back(stack):
     )
 
 
+def side_runs(answer, side):
+    """The ids of the runs on one side of an answer of /api/perf."""
+    details = (answer.get(side) or {}).get("run_details") or []
+    return {item.get("experiment_id") for item in details}
+
+
+def check_regression(stack, record, run_ids):
+    """The last lesson: tumult perf in the lab said regressed, with the two
+    builds side by side, and Krönika itself says so on the runs of the
+    lessons."""
+    comparison = record.get("comparison") or {}
+    base = comparison.get("baseline") or {}
+    new = comparison.get("candidate") or {}
+    stack.line(
+        (comparison.get("verdict"), comparison.get("exit_code")) == ("regressed", 3),
+        f"regression: tumult perf says regressed and exits 3 "
+        f"({comparison.get('verdict')}, {comparison.get('exit_code')})",
+    )
+    sides = (base.get("version"), new.get("version"))
+    slower = (new.get("p95_ms") or 0) > 1.2 * (base.get("p95_ms") or float("inf"))
+    stack.line(
+        sides == ("1.0.0", "1.1.0") and slower,
+        f"regression: the run shows build 1.0.0 and build 1.1.0 side by side, the "
+        f"new one slower ({base}, {new})",
+    )
+    words = comparison.get("words") or ""
+    stack.line(
+        words.startswith("Regressed. Build 1.1.0 is slower than build 1.0.0"),
+        f"regression: the verdict is said in words ({words})",
+    )
+    status, answer = stack.ask(PERF + LAB_MINIMUMS)
+    stack.line(
+        status == 200 and answer.get("verdict") == "regressed",
+        f"regression: Krönika says regressed for the same pair ({status}, "
+        f"{answer.get('verdict')}: {answer.get('reasons')})",
+    )
+    stack.line(
+        run_ids.get("regression") in side_runs(answer, "candidate")
+        and run_ids.get("baseline") in side_runs(answer, "baseline"),
+        "regression: Krönika compares the run of the lesson with the run of the "
+        f"baseline ({side_runs(answer, 'baseline')}, {side_runs(answer, 'candidate')})",
+    )
+    # Fewer than 3 runs of each build: the defaults of tumult perf and of
+    # the Performance page cannot tell, as the how-to says.
+    status, answer = stack.ask(PERF)
+    stack.line(
+        status == 200 and answer.get("verdict") == "inconclusive",
+        f"regression: with its defaults Krönika says inconclusive on so few runs "
+        f"({status}, {answer.get('verdict')})",
+    )
+
+
 def lessons(stack):
     check_services(stack)
     check_shell(stack)
     _, scenarios = stack.lab("/api/scenarios")
     limits = {item["id"]: item["timeout_s"] for item in scenarios or []}
     run_ids = {}
+    records = {}
     for lesson_id in LESSONS:
         record = run_lesson(stack, lesson_id, limits.get(lesson_id, 120) + 60)
         if record is None:
             return
+        records[lesson_id] = record
         run_ids[lesson_id] = check_saved(stack, lesson_id, record)
     check_shop_back(stack)
+    check_regression(stack, records["regression"], run_ids)
     check_performance(stack)
     check_learning_lab(stack, run_ids)
 
