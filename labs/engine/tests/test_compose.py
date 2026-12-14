@@ -120,6 +120,10 @@ def test_the_shell_sends_lab_runs_to_krönika_with_the_token_of_lab_runner(compo
     environment = labs["environment"]
     assert environment["LAB_DAEMON_URL"] == "http://tumultd:4318"
     assert environment["LAB_DAEMON_TOKEN_FILE"] == "/lab-daemon/lab-runner.token"
+    # The drill of the DR lab enters its record as learner; no token of
+    # reviewer reaches the shell.
+    assert environment["LAB_LEARNER_TOKEN_FILE"] == "/lab-daemon/learner.token"
+    assert "reviewer" not in str(environment).lower()
     assert environment["LAB_KRONIKA_URL"] == (
         "http://localhost:${KRONIKA_HOST_HTTP_PORT:-14318}"
     )

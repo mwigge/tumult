@@ -12,8 +12,12 @@ tumultd is healthy. With the bootstrap token of admin it makes three users:
                 submits, since the one who enters a record cannot verify it.
 
 It mints a token for lab-runner and writes it to the token volume, which
-only the labs read. A token the daemon still knows is kept, so a second
-start changes nothing. The labs never get the bootstrap token.
+only the labs read. It mints one for learner too: the drill of the DR lab
+enters the record of the drill as learner, so the record names the one
+who did it, and the token can do no more than learner can. The labs get
+no token of reviewer: reviewer verifies the record in Krönika, so the
+sign-off stays with another user. A token the daemon still knows is kept,
+so a second start changes nothing. The labs never get the bootstrap token.
 
 A user that is there keeps its password, and gets its role and environments
 again. learner and reviewer sign in with the passwords of
@@ -36,6 +40,9 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 
 TOKEN_NAME = "lab-runner.token"
 TOKEN_USER = "lab-runner"
+# The token the DR lab enters the record of a drill with.
+LEARNER_TOKEN_NAME = "learner.token"
+LEARNER = "learner"
 TOKEN_PREFIX = "kro_"
 # The labs run as 10001; the token is theirs, the folder stays root's.
 LAB_OWNER = (10001, 10001)
@@ -54,7 +61,7 @@ class LabUser(NamedTuple):
 
 USERS = (
     LabUser(TOKEN_USER, "operator", [], None),
-    LabUser("learner", "operator", ["lab"], "LAB_LEARNER_PASSWORD"),
+    LabUser(LEARNER, "operator", ["lab"], "LAB_LEARNER_PASSWORD"),
     LabUser("reviewer", "approver", ["lab"], "LAB_REVIEWER_PASSWORD"),
 )
 
@@ -117,7 +124,15 @@ def provide(
             )
             continue
         ids[user.name] = _user(client, user, password, listed, said)
-    said.append(_token(client, directory / TOKEN_NAME, ids[TOKEN_USER], owner))
+    said.append(
+        _token(client, directory / TOKEN_NAME, USERS[0], ids[TOKEN_USER], owner)
+    )
+    if LEARNER in ids:
+        said.append(
+            _token(
+                client, directory / LEARNER_TOKEN_NAME, USERS[1], ids[LEARNER], owner
+            )
+        )
     return said
 
 
@@ -161,12 +176,18 @@ def _user(
     return user_id
 
 
-def _token(client: "_Client", path: Path, user_id: str, owner: tuple[int, int]) -> str:
-    """Keep the token of lab-runner the daemon knows, or write a new one."""
-    if path.is_file() and client.knows(path.read_text(encoding="utf-8").strip()):
-        return f"kept the token of {TOKEN_USER}"
+def _token(
+    client: "_Client",
+    path: Path,
+    user: LabUser,
+    user_id: str,
+    owner: tuple[int, int],
+) -> str:
+    """Keep the token of `user` the daemon knows, or write a new one."""
+    if path.is_file() and client.knows(path.read_text(encoding="utf-8").strip(), user):
+        return f"kept the token of {user.name}"
     status, answer = client.request(
-        "/api/tokens", {"name": TOKEN_USER, "user_id": user_id}
+        "/api/tokens", {"name": user.name, "user_id": user_id}
     )
     token = answer.get("token")
     if (
@@ -174,9 +195,11 @@ def _token(client: "_Client", path: Path, user_id: str, owner: tuple[int, int]) 
         or not isinstance(token, str)
         or not token.startswith(TOKEN_PREFIX)
     ):
-        raise RuntimeError(_refusal(f"mint the token of {TOKEN_USER}", status, answer))
+        raise RuntimeError(_refusal(f"mint the token of {user.name}", status, answer))
     _publish(path, token, owner)
-    return f"made the token of {TOKEN_USER} for the labs"
+    if user.name == LEARNER:
+        return f"made the token of {LEARNER} for the drill of the DR lab"
+    return f"made the token of {user.name} for the labs"
 
 
 def _refusal(step: str, status: int, answer: dict) -> str:
@@ -225,16 +248,18 @@ class _Client:
         if status != 200:
             raise RuntimeError(_refusal(step, status, answer))
 
-    def knows(self, token: str) -> bool:
-        """Whether the daemon knows `token` as an operator of every environment."""
+    def knows(self, token: str, user: LabUser) -> bool:
+        """Whether the daemon knows `token` as `user`, with its role and
+        environments."""
         if not token.startswith(TOKEN_PREFIX):
             return False
         status, me = self.request("/api/me", token=token)
         return (
             status == 200
             and me.get("authenticated") is True
-            and me.get("role") == "operator"
-            and me.get("env_scopes") == []
+            and me.get("username") == user.name
+            and me.get("role") == user.role
+            and me.get("env_scopes") == user.environments
         )
 
     def request(
