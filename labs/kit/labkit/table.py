@@ -15,6 +15,11 @@ an experiment, and `predict` for a lab whose lesson starts its run with a
 prediction on its lesson route, such as the performance lab. A lesson of
 a `predict` lab names its `choice`: the place of the answer, from 0.
 
+A lab that combines the targets of other labs, such as the resilience lab,
+may own no service: it names the labs whose targets it `uses`. Its reset
+calls go to their services, and `make lab-reset` starts their services
+again (`LabTable.reach`).
+
 This module needs the Python standard library alone, so the scripts of the
 host read the table without the packages of the labs image.
 """
@@ -23,7 +28,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -36,7 +41,17 @@ ID = re.compile(r"[a-z][a-z0-9-]{0,30}")
 NAME = re.compile(r"[a-z0-9][a-z0-9_.-]{0,62}")
 BASE = re.compile(r"LAB_[A-Z0-9_]*URL")
 LAB_FIELDS = frozenset(
-    {"id", "path", "kind", "environment", "services", "volumes", "reset", "check"}
+    {
+        "id",
+        "path",
+        "kind",
+        "environment",
+        "services",
+        "uses",
+        "volumes",
+        "reset",
+        "check",
+    }
 )
 CALL_FIELDS = frozenset(
     {"service", "base", "path", "method", "auth", "body", "timeout_s"}
@@ -81,7 +96,8 @@ class Lesson:
 
 @dataclass(frozen=True)
 class TableLab:
-    """One row of the table: one lab of the demo stack."""
+    """One row of the table: one lab of the demo stack. `uses` names the
+    labs whose targets its lessons use, for a lab that combines them."""
 
     id: str
     path: str
@@ -91,6 +107,7 @@ class TableLab:
     volumes: tuple[str, ...]
     reset: tuple[ResetCall, ...]
     check: tuple[Lesson, ...]
+    uses: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -110,6 +127,17 @@ class LabTable:
                 return lab
         raise LookupError(
             f"There is no lab {lab_id!r}. The labs: {', '.join(self.ids)}."
+        )
+
+    def reach(self, lab_id: str) -> TableLab:
+        """The lab `lab_id` with the services and the volumes it owns, and
+        those of each lab it uses: what `make lab-reset` starts again."""
+        lab = self.lab(lab_id)
+        used = [self.lab(name) for name in lab.uses]
+        return replace(
+            lab,
+            services=lab.services + sum((item.services for item in used), ()),
+            volumes=lab.volumes + sum((item.volumes for item in used), ()),
         )
 
 
@@ -142,6 +170,10 @@ class _Reader:
             "service": set(),
             "volume": set(),
         }
+        # Checked once every lab is read: each lab a row uses, and each
+        # reset call that goes to a service of a lab it uses.
+        self.used: list[tuple[str, str]] = []
+        self.calls_to_used: list[tuple[str, str, tuple[str, ...]]] = []
 
     def problem(self, where: str, message: str) -> None:
         self.problems.append(f"{where}: {message}")
@@ -157,7 +189,41 @@ class _Reader:
             self.problem("labs", "must name one lab at least")
             return ()
         rows = (self.lab(f"labs[{index}]", row) for index, row in enumerate(labs))
-        return tuple(row for row in rows if row is not None)
+        found = tuple(row for row in rows if row is not None)
+        self.check_uses({row.id: row for row in found})
+        return found
+
+    def check_uses(self, labs: dict[str, TableLab]) -> None:
+        """Each lab a row uses is a lab of the table, and each reset call to
+        a lab it uses goes to a service of that lab."""
+        for where, name in self.used:
+            if name not in labs:
+                self.problem(where, f"there is no lab {name} in the table")
+        for where, service, uses in self.calls_to_used:
+            reached = {
+                owned for name in uses if name in labs for owned in labs[name].services
+            }
+            if service not in reached:
+                self.problem(
+                    where, f"{service} is not a service of this lab or of a lab it uses"
+                )
+
+    def uses(self, where: str, value: Any, lab_id: str) -> tuple[str, ...]:
+        """The labs whose targets a lab uses, each once and none itself."""
+        found: list[str] = []
+        for index, item in enumerate(self.items(where, value)):
+            place = f"{where}[{index}]"
+            name = self.name(place, item, ID, "must be a lower case name, such as dr")
+            if not name:
+                continue
+            if name in found:
+                self.problem(place, f"{name} is already named above")
+            elif name == lab_id:
+                self.problem(place, "a lab cannot use itself")
+            else:
+                self.used.append((place, name))
+                found.append(name)
+        return tuple(found)
 
     def unknown(self, where: str, row: dict, known: frozenset[str]) -> None:
         for name in sorted(set(row) - known):
@@ -210,12 +276,13 @@ class _Reader:
             ID,
             "must be a lower case name, such as lab",
         )
+        uses = self.uses(f"{where}.uses", row.get("uses", []), lab_id)
         services = self.names(f"{where}.services", row.get("services"), "service")
-        if isinstance(row.get("services"), list) and not row["services"]:
+        if isinstance(row.get("services"), list) and not row["services"] and not uses:
             self.problem(f"{where}.services", "must name one service at least")
         volumes = self.names(f"{where}.volumes", row.get("volumes"), "volume")
         reset = tuple(
-            self.call(f"{where}.reset[{index}]", call, services)
+            self.call(f"{where}.reset[{index}]", call, services, uses)
             for index, call in enumerate(self.items(f"{where}.reset", row.get("reset")))
         )
         check = tuple(
@@ -233,6 +300,7 @@ class _Reader:
             volumes=volumes,
             reset=reset,
             check=check,
+            uses=uses,
         )
 
     def names(self, where: str, value: Any, kind: str) -> tuple[str, ...]:
@@ -249,13 +317,22 @@ class _Reader:
             found.append(name)
         return tuple(found)
 
-    def call(self, where: str, value: Any, services: tuple[str, ...]) -> ResetCall:
+    def call(
+        self,
+        where: str,
+        value: Any,
+        services: tuple[str, ...],
+        uses: tuple[str, ...] = (),
+    ) -> ResetCall:
         row = value if isinstance(value, dict) else {}
         if not isinstance(value, dict):
             self.problem(where, "must be an object")
         self.unknown(where, row, CALL_FIELDS)
         service = row.get("service")
-        if service not in services:
+        if service not in services and uses:
+            # A service of a lab it uses: known once every lab is read.
+            self.calls_to_used.append((f"{where}.service", str(service), uses))
+        elif service not in services:
             self.problem(f"{where}.service", f"{service} is not a service of this lab")
         base = self.name(
             f"{where}.base",

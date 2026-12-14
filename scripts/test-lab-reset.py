@@ -105,7 +105,58 @@ def table_with_chaos_volume():
     return table
 
 
+# The services and the volumes of the performance lab and the DR lab, which
+# the resilience lab uses.
+USED = ["shop", "dr-setup", "lab-pg-primary", "lab-pg-standby", "dr-orders"]
+USED_VOLUMES = ["dr-primary-data", "dr-standby-data"]
+
+
+def table_with_a_lab_that_uses_others():
+    """The lab table with a lab that owns no service and uses the targets of
+    the performance lab and the DR lab, as the resilience lab does."""
+    table = json.loads((ROOT / "labs/labs.json").read_text())
+    table["labs"] = [lab for lab in table["labs"] if lab["id"] != "resilience"]
+    table["labs"].append(
+        {
+            "id": "resilience",
+            "path": "resilience",
+            "kind": "predict",
+            "environment": "lab",
+            "services": [],
+            "uses": ["perf", "dr"],
+            "volumes": [],
+            "reset": [],
+            "check": [],
+        }
+    )
+    return table
+
+
 class LabResetTests(unittest.TestCase):
+    def test_a_lab_that_uses_other_labs_starts_their_targets_again_from_new(self):
+        ready = {name: "healthy" for name in USED} | {"dr-setup": "exited 0"}
+        result, calls = run_reset(
+            "resilience",
+            table=table_with_a_lab_that_uses_others(),
+            env={"STUB_PS": json.dumps(ready)},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        services = " ".join(USED)
+        lines = calls.splitlines()
+        self.assertEqual(lines[0], f"{STACK} rm --stop --force --volumes {services}")
+        self.assertIn(f"{STACK} up --detach {services}", lines)
+        for volume in USED_VOLUMES:
+            self.assertIn(f"label=com.docker.compose.volume={volume}", calls)
+        self.assertIn(
+            "The resilience lab uses the targets of the perf and dr labs.",
+            result.stdout,
+        )
+        self.assertIn(
+            "Resetting the resilience lab: shop, dr-setup, lab-pg-primary, "
+            "lab-pg-standby and dr-orders start again from new.",
+            result.stdout,
+        )
+
     def test_it_removes_and_starts_the_services_of_the_lab_and_waits_for_them(self):
         result, calls = run_reset("chaos")
         self.assertEqual(result.returncode, 0, result.stderr)

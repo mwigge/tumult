@@ -101,6 +101,10 @@ labs shell and `make lab-check` read it with `load_table`:
   lab, starts it on `api/lessons/<id>/runs` with a prediction, as a
   learner does. Each of its lessons names its `choice`: the place of the
   answer to the question of the lesson, from 0.
+- A lab that combines the targets of other labs, such as the resilience
+  lab, may own no service. It names those labs in `uses`, such as
+  `["perf", "dr"]`. Its reset calls go to their services, and
+  `make lab-reset LAB=resilience` starts their services and volumes again.
 
 `make lab-check` runs the six lessons of the performance lab, each with
 the right answer of its question (`predict.answer` in
