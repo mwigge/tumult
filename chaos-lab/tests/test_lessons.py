@@ -361,7 +361,12 @@ def test_a_run_passes_the_journal_checks_of_its_lesson(
 
 
 def test_the_journal_the_lab_writes_gives_every_fact():
-    assert journal_facts(JOURNAL_FILE) == {
+    facts = journal_facts(JOURNAL_FILE)
+    # One fact per step of the method: the text the step printed.
+    steps = {name for name in facts if name.startswith("step.")}
+    assert steps == {"step.during", "step.inject"}
+    assert all(isinstance(facts[name], str) for name in steps)
+    assert {name: facts[name] for name in facts if name not in steps} == {
         "status": "completed",
         "hypothesis_before": True,
         "hypothesis_after": True,
