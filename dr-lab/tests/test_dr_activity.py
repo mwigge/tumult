@@ -1,9 +1,11 @@
 """The steps the DR lessons run with Python: read the orders app, wait until
-it lost its database, and the rollback that restores a lost database.
+it lost its database or until it writes to a server again, and the
+rollback that restores a lost database.
 
 Each test runs the real program as Tumult runs it, against a stub orders
 app on a loopback port, a stand-in psql and a stand-in restore of the
-Postgres plugin."""
+Postgres plugin. The steps that stop and pause a server of the pair are in
+test_switch_pair."""
 
 import json
 import os
@@ -35,18 +37,25 @@ echo '{"database":"orders","finished_at":1}'
 
 
 class Orders:
-    """The orders app as /health answers: the statuses to give, in turn."""
+    """The orders app as /health answers: the statuses to give, in turn, and
+    the server it writes to while it takes orders."""
 
     def __init__(self) -> None:
         self.statuses = [200]
         self.asked = 0
+        self.writes_to = "lab-pg-primary:5432"
         app = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self) -> None:
                 status = app.statuses[min(app.asked, len(app.statuses) - 1)]
                 app.asked += 1
-                body = json.dumps({"status": "ok" if status == 200 else "down"})
+                body = json.dumps(
+                    {
+                        "status": "ok" if status == 200 else "down",
+                        "server": app.writes_to if status == 200 else None,
+                    }
+                )
                 self.send_response(status)
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
@@ -128,6 +137,27 @@ def test_wait_down_says_lost_once_the_orders_app_stops_taking_orders(orders):
 def test_wait_down_says_still_up_when_the_time_is_over(orders):
     done = helper("wait-down", orders.url, "1")
     assert (done.returncode, done.stdout) == (0, "still-up\n")
+
+
+def test_writes_to_waits_for_the_orders_app_and_prints_the_server_it_writes_to(
+    orders,
+):
+    # The app takes no orders until the standby is promoted, then writes to it.
+    orders.statuses = [503, 503, 200]
+    orders.writes_to = "lab-pg-standby:5432"
+    done = helper("writes-to", orders.url, "10")
+    assert (done.returncode, done.stdout) == (0, "lab-pg-standby:5432\n")
+    assert orders.asked == 3
+
+
+@pytest.mark.parametrize("down", ["takes no orders", "does not answer"])
+def test_writes_to_says_none_when_the_orders_app_takes_no_orders_in_time(
+    orders, down
+):
+    orders.statuses = [503]
+    url = orders.url if down == "takes no orders" else "http://127.0.0.1:1"
+    done = helper("writes-to", url, "1")
+    assert (done.returncode, done.stdout) == (0, "none\n")
 
 
 def test_a_kept_database_is_not_restored(tools):
