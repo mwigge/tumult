@@ -39,7 +39,9 @@ ENV PIP_NO_CACHE_DIR=1 \
 # The Timestral release the service is tested against (1.0.0, Apache-2.0).
 ARG TIMESTRAL_COMMIT=a534bdbd244d64f3d9d743f46c7bf6fc330ed4ff
 
-RUN apt-get update \
+# A download that fails is tried again, so one bad mirror fetch does not
+# stop the build.
+RUN echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries && apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 

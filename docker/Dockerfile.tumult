@@ -47,7 +47,9 @@ FROM rust:1.92.0-bookworm AS runtime
 # (PostgreSQL 16). Debian bookworm has 15 only: the client comes from the
 # PostgreSQL apt repository, which postgresql-common adds with the key it
 # ships.
-RUN apt-get update -qq && apt-get install -y --no-install-recommends postgresql-common && \
+# A download that fails is tried again, so one bad mirror fetch does not
+# stop the build.
+RUN echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries && apt-get update -qq && apt-get install -y --no-install-recommends postgresql-common && \
     /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y && \
     apt-get install -y --no-install-recommends \
     docker.io openssh-client curl wget psmisc procps tini postgresql-client-16 && \

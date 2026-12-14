@@ -27,7 +27,9 @@ RUN cargo build --release --locked -p tumultd -p tumult-cli -p tumult-net \
 
 # Stage 3: slim runtime.
 FROM debian:bookworm-slim
-RUN apt-get update \
+# A download that fails is tried again, so one bad mirror fetch does not
+# stop the build.
+RUN echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries && apt-get update \
     && apt-get install -y --no-install-recommends curl ca-certificates \
         docker.io openssh-client wget psmisc procps stress-ng tini \
     && rm -rf /var/lib/apt/lists/* \

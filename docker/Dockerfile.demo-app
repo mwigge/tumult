@@ -23,7 +23,9 @@ RUN touch src/main.rs && cargo build --release
 
 # ---- Stage 2: runtime ----
 FROM debian:bookworm-slim
-RUN apt-get update \
+# A download that fails is tried again, so one bad mirror fetch does not
+# stop the build.
+RUN echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries && apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --no-create-home demo
