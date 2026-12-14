@@ -5,8 +5,11 @@ It deletes all the data of the demo stack and starts it again from nothing
 (sh scripts/demo-up.sh --check, as make demo-check does), and waits until
 Krönika, tumult-mcp, the labs shell and the services of each lab are up.
 Then, for each lab of the lab table (labs/labs.json), it runs the lessons of
-the `check` list of the lab through the labs shell, asks Krönika for each
-run in the environment of the lab, and resets the lab as its Reset button
+the `check` list of the lab through the labs shell, in the order of the
+list, as the `kind` of the lab says. A lesson of the performance lab (kind
+`predict`) starts its run with its `choice`, the right answer to its
+question. It waits for each run to end, asks Krönika for each run in the
+environment of the lab, and resets the lab as its Reset button
 does. The labs whose runs count for Demo Firm (the environment demo, as the
 tour) go first. Then come the separation checks: the DORA view of Demo Firm
 is the same before and after the runs of the environment lab, and the user
@@ -309,6 +312,31 @@ def run_kit_lesson(check: Check, stack: Stack, lab: TableLab, lesson: Lesson) ->
     status, started = stack.lab(
         lab, "/api/runs", {"scenario_id": lesson.lesson, "armed": True}
     )
+    return follow_run(check, stack, lab, lesson, status, started)
+
+
+def run_predict_lesson(
+    check: Check, stack: Stack, lab: TableLab, lesson: Lesson
+) -> str:
+    """Run a lesson of a lab that starts the run with a prediction on its
+    lesson route, as the performance lab does; the id of its run in
+    Krönika, or ''."""
+    status, started = stack.lab(
+        lab, f"/api/lessons/{lesson.lesson}/runs", {"choice": lesson.choice}
+    )
+    return follow_run(check, stack, lab, lesson, status, started)
+
+
+def follow_run(
+    check: Check,
+    stack: Stack,
+    lab: TableLab,
+    lesson: Lesson,
+    status: int,
+    started: Any,
+) -> str:
+    """Follow a run a lab started on the run routes of the kit until it ends,
+    for WAIT_S at most; the id of its run in Krönika, or ''."""
     name = f"{lab.id}: the lesson {lesson.lesson}"
     if status != 202:
         check.line(False, f"{name} did not start ({status}: {started.get('detail')})")
@@ -320,6 +348,10 @@ def run_kit_lesson(check: Check, stack: Stack, lab: TableLab, lesson: Lesson) ->
         if record.get("finished_at") or time.monotonic() >= deadline:
             break
         time.sleep(POLL_S)
+    if not record.get("finished_at"):
+        why = record.get("status") or record.get("detail")
+        check.line(False, f"{name} did not end within {WAIT_S:g} s ({why})")
+        return ""
     checks = record.get("checks") or []
     if record.get("status") != "completed" or not all(c.get("passed") for c in checks):
         why = f"{record.get('status')}: {record.get('explanation')}"
@@ -333,13 +365,20 @@ def run_kit_lesson(check: Check, stack: Stack, lab: TableLab, lesson: Lesson) ->
     return run_id
 
 
+# How each kind of lab of the table runs a lesson.
+RUNS = {
+    "tour": run_tour_lesson,
+    "kit": run_kit_lesson,
+    "predict": run_predict_lesson,
+}
+
+
 def check_lab(check: Check, stack: Stack, lab: TableLab) -> list[str]:
     """Run the lessons of a lab, find each run in Krönika in the environment
     of the lab, then reset the lab. The ids of its runs in Krönika."""
     runs = []
     for lesson in lab.check:
-        run = run_tour_lesson if lab.kind == "tour" else run_kit_lesson
-        run_id = run(check, stack, lab, lesson)
+        run_id = RUNS[lab.kind](check, stack, lab, lesson)
         if not run_id:
             continue
         status, detail = stack.ask(f"/api/experiments/{run_id}")

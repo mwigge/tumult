@@ -36,6 +36,18 @@ READY = {
     "demo-traffic": "running",
 }
 CHAOS_LESSONS = ["latency", "http-errors", "cache-outage", "db-timeout"]
+PERF_LESSONS = ["baseline", "tail", "soak", "saturation", "fault"]
+
+
+def right_choices():
+    """The place of the right answer of each lesson of the perf lab, as its
+    own lessons say."""
+    lessons = json.loads((ROOT / "perf-lab/perflab/lessons.json").read_text())
+    return {
+        lesson["id"]: lesson["predict"]["choices"].index(lesson["predict"]["answer"])
+        for lesson in lessons["lessons"]
+    }
+
 
 # A stand-in for docker: it logs each call to STUB_LOG, answers `compose ps`
 # with the states of STUB_PS and `compose port labs 8000` with the port of
@@ -72,6 +84,9 @@ class Stand:
         self.shell = self.serve(self.shell_answer)
         self.kronika = self.serve(self.kronika_answer)
         self.lab_runs = 0
+        # The lesson and the body of each start of a perf lesson, and its run.
+        self.posted = []
+        self.perf_runs = {}
 
     def serve(self, answer):
         stand = self
@@ -135,7 +150,46 @@ class Stand:
         found = re.fullmatch(r"/chaos/api/runs/run-([\w-]+)", path)
         if found:
             return 200, self.chaos_run(found[1]), None
+        found = re.fullmatch(r"/perf/api/lessons/([\w-]+)/runs", path)
+        if found:
+            return self.perf_start(found[1], body)
+        found = re.fullmatch(r"/perf/api/runs/perf-([\w-]+)", path)
+        if found and found[1] in self.perf_runs:
+            return 200, self.perf_runs[found[1]], None
         return 404, {"detail": "Not found"}, None
+
+    def perf_start(self, lesson, body):
+        """The lesson route of the perf lab: a run starts with the prediction,
+        and a lesson opens once the lesson before it is done."""
+        self.posted.append((lesson, body))
+        if set(body) != {"choice"} or not isinstance(body["choice"], int):
+            return 422, {"detail": "Send the place of the chosen answer."}, None
+        place = PERF_LESSONS.index(lesson)
+        before = PERF_LESSONS[place - 1] if place else None
+        if before and self.perf_runs.get(before, {}).get("status") != "completed":
+            return 409, {"detail": f'Finish the lesson "{before}" first.'}, None
+        run = {
+            "id": f"perf-{lesson}",
+            "status": "completed",
+            "finished_at": "2026-12-14T10:00:00Z",
+            "explanation": "Every check of the lesson passed.",
+            "checks": [{"fact": "status", "passed": True}],
+            "prediction": {"choice": body["choice"]},
+            "kronika": {
+                "saved": True,
+                "url": f"{self.kronika_url}/experiments/perf-{lesson}",
+            },
+        }
+        if f"perf-{lesson}-fails" in self.faults:
+            run["status"] = "failed"
+            run["explanation"] = "1 of 5 checks failed: load.error_rate."
+            run["checks"] = [{"fact": "load.error_rate", "passed": False}]
+        if f"perf-{lesson}-not-saved" in self.faults:
+            run["kronika"] = {"saved": False, "reason": "Krönika did not answer."}
+        if f"perf-{lesson}-never-ends" in self.faults:
+            run.update(status="running", finished_at=None)
+        self.perf_runs[lesson] = run
+        return 202, {**run, "status": "running", "finished_at": None}, None
 
     def tour_run(self, lesson, body):
         expect = "halted" if body["experiment"] == "guard-halt" else "completed"
@@ -199,7 +253,7 @@ class Stand:
         found = re.fullmatch(r"/api/experiments/([\w-]+)", path)
         if found:
             run = found[1]
-            environment = "lab" if run.startswith("chaos-") else "demo"
+            environment = "lab" if run.startswith(("chaos-", "perf-")) else "demo"
             if "wrong-environment" in self.faults:
                 environment = "demo"
             if token == LEARNER and environment != "lab":
@@ -275,6 +329,7 @@ def run_check(faults=(), states=None, up_exit=0, journey=None, env=None):
                 if (root / "journey.log").exists()
                 else ""
             )
+            result.posted = list(stand.posted)
             return result, log.read_text(), list(stand.seen)
     finally:
         stand.close()
@@ -333,10 +388,16 @@ class LabCheckTests(unittest.TestCase):
             i for i, path in enumerate(order) if path.startswith("/tour/api/lessons")
         ]
         chaos = [i for i, path in enumerate(order) if path == "/chaos/api/runs"]
+        perf = [
+            i for i, path in enumerate(order) if path.startswith("/perf/api/lessons")
+        ]
         self.assertEqual(len(chaos), len(CHAOS_LESSONS))
+        self.assertEqual(len(perf), len(PERF_LESSONS))
         self.assertLess(max(tour), min(dora))
         self.assertLess(min(dora), min(chaos))
         self.assertGreater(max(dora), max(chaos))
+        self.assertLess(max(chaos), min(perf))
+        self.assertGreater(max(dora), max(perf))
         resets = [path for method, path in seen if path.endswith("/api/reset")]
         self.assertEqual(
             resets, ["/tour/api/reset", "/chaos/api/reset", "/perf/api/reset"]
@@ -375,6 +436,84 @@ class LabCheckTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn(
             "chaos: the lesson latency is not saved in Krönika: Krönika did not answer.",
+            lines(result, "FAIL"),
+        )
+
+    def test_it_runs_each_perf_lesson_in_order_with_the_right_prediction(self):
+        result, _, seen = run_check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        right = right_choices()
+        self.assertEqual(
+            result.posted,
+            [(lesson, {"choice": right[lesson]}) for lesson in PERF_LESSONS],
+        )
+        # Each run ends before the next lesson starts.
+        perf = [
+            (method, path)
+            for method, path in seen
+            if path.startswith(("/perf/api/lessons/", "/perf/api/runs/"))
+        ]
+        self.assertEqual(
+            perf,
+            [
+                call
+                for lesson in PERF_LESSONS
+                for call in (
+                    ("POST", f"/perf/api/lessons/{lesson}/runs"),
+                    ("GET", f"/perf/api/runs/perf-{lesson}"),
+                )
+            ],
+        )
+        passed = lines(result, "PASS")
+        for lesson in PERF_LESSONS:
+            self.assertIn(
+                f"perf: the lesson {lesson} completed, its checks passed, "
+                "and it is saved in Krönika",
+                passed,
+            )
+            self.assertIn(
+                f"perf: Krönika holds the run of {lesson} in the environment lab",
+                passed,
+            )
+        self.assertIn("perf: Reset answers: Reset of perf done.", passed)
+
+    def test_a_perf_lesson_that_fails_fails_and_the_lab_refuses_the_next_ones(self):
+        result, _, _ = run_check(faults={"perf-baseline-fails"})
+        self.assertEqual(result.returncode, 1)
+        failed = lines(result, "FAIL")
+        self.assertIn(
+            "perf: the lesson baseline did not complete "
+            "(failed: 1 of 5 checks failed: load.error_rate.)",
+            failed,
+        )
+        self.assertIn(
+            'perf: the lesson tail did not start (409: Finish the lesson "baseline" first.)',
+            failed,
+        )
+        refused = [line for line in failed if "did not start (409: " in line]
+        self.assertEqual(len(refused), len(PERF_LESSONS) - 1)
+
+    def test_a_perf_run_that_is_not_saved_in_krönika_fails_and_names_the_lesson(
+        self,
+    ):
+        result, _, _ = run_check(faults={"perf-soak-not-saved"})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "perf: the lesson soak is not saved in Krönika: Krönika did not answer.",
+            lines(result, "FAIL"),
+        )
+        self.assertIn(
+            "perf: the lesson fault completed, its checks passed, and it is saved in Krönika",
+            lines(result, "PASS"),
+        )
+
+    def test_a_lab_run_that_does_not_end_in_time_fails_and_says_how_long_it_waited(
+        self,
+    ):
+        result, _, _ = run_check(faults={"perf-saturation-never-ends"})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "perf: the lesson saturation did not end within 0 s (running)",
             lines(result, "FAIL"),
         )
 
