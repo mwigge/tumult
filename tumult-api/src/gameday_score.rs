@@ -27,7 +27,8 @@
 //!
 //! A campaign that `tumult gameday run` ran comes in with its runs
 //! (`tumult_lake::GameDayImport`) and is read as one of the daemon. Its
-//! `source` is `cli`, it names no environment, and the load part of its
+//! `source` is `cli`, it names the environment that every experiment of its
+//! GameDay names, or none, and the load part of its
 //! score is the one the command gave it: what its shared load measured, or
 //! 0 for a declared load that left no result.
 //!

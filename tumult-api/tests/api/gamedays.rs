@@ -1054,6 +1054,48 @@ async fn a_gameday_of_the_command_line_is_for_unscoped_principals_only() {
     assert_eq!(board["teams"], json!([]), "{board}");
 }
 
+/// A GameDay of the command line whose experiments all name one
+/// environment is in that environment: a principal scoped to it sees its
+/// campaign, and one scoped to another environment does not.
+#[tokio::test]
+async fn a_gameday_of_the_command_line_is_in_the_environment_its_experiments_name() {
+    let srv = spawn_server_with_org(SCORE_ORG).await;
+    store_journals(
+        &srv,
+        &[("cli-a", Ended::Recovered), ("cli-b", Ended::Recovered)],
+    )
+    .await;
+    let in_lab = |text: &str| {
+        text.replacen(
+            "\nmethod[1]:",
+            "\ntarget:\n  system: shop\n  environment: lab\nmethod[1]:",
+            1,
+        )
+    };
+    let body = json!({
+        "toon": GAMEDAY,
+        "experiments": {"a.toon": in_lab(EXP_A), "b.toon": in_lab(EXP_B)},
+        "campaign": cli_campaign("day-1", &[("cli-a", "completed"), ("cli-b", "completed")]),
+    });
+    let (status, body) = import_gameday(&srv.base, body).await;
+    assert_eq!(status, 200, "{body}");
+    let scoreboard = format!(
+        "/api/gamedays/{}/scoreboard",
+        body["gameday_registry_id"].as_str().unwrap()
+    );
+    let learner = add_scoped_token(&srv, "learner", "viewer", &["lab"]).await;
+    let demo = add_scoped_token(&srv, "demo-viewer", "viewer", &["demo"]).await;
+
+    let (status, scores) = get_auth(&srv.base, &scoreboard, &learner).await;
+    assert_eq!(status, 200, "{scores}");
+    assert_eq!(scores["campaigns"][0]["run_id"], "day-1", "{scores}");
+    assert_eq!(scores["campaigns"][0]["env"], "lab", "{scores}");
+    assert_eq!(scores["campaigns"][0]["source"], "cli", "{scores}");
+    let (status, scores) = get_auth(&srv.base, &scoreboard, &demo).await;
+    assert_eq!(status, 200, "{scores}");
+    assert_eq!(scores["campaigns"], json!([]), "{scores}");
+}
+
 /// A GameDay of the command line that stopped before its last experiment
 /// scores as a campaign of the daemon that stopped: the score of its steps
 /// times the share of the plan that they reached.

@@ -626,8 +626,10 @@ and its teams get the same share of their pass points. The rules are in
 A GameDay that `tumult gameday run` ran shows here too, as a campaign with
 its runs. The **Source** column of the list says where the campaigns of
 each GameDay ran, `CLI` or `daemon`, and so does the **Campaign history**.
-A campaign of the command line names no environment: only a user with no
-environment scope sees it. Its score holds the load impact that its shared
+A campaign of the command line is in the environment that every experiment
+of its GameDay names, such as `lab` for the GameDay of the resilience lab;
+else it names none, and only a user with no environment scope sees it. Its
+score holds the load impact that its shared
 load measured. `tumult gameday run` sends such a campaign to the daemon
 through the import route of the [HTTP API](http-api.md); the page only reads it.
 

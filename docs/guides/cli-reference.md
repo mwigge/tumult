@@ -593,8 +593,11 @@ its steps score for the teams on the board. When Krönika holds the same
 GameDay file and experiment files already, word for word, the campaign
 joins that GameDay. Else the GameDay is added to the list. The same
 journal is stored once. A GameDay stored in the lake
-shows when `tumultd` opens that lake. A campaign of the command line
-names no environment, so only a user with no environment scope sees it.
+shows when `tumultd` opens that lake. A campaign of the command line is in
+the environment that every experiment of the GameDay names in
+`target.environment`, so a user scoped to that environment sees it. When
+the experiments name no environment, or different ones, the campaign names
+none, and only a user with no environment scope sees it.
 
 The GameDay score is a weighted mean of four parts.
 
