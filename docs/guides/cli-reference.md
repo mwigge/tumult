@@ -791,7 +791,7 @@ tumult roi reconcile --lei 529900T8BM49AURSDO55
 
 `tumult slo check <SLO> --journal <JOURNAL>` judges the target of an SLO
 file on the probe samples of one run. Each sample is one event. It reads
-the probes by the same rule as `tumult run --slo`. It prints
+the probes by the same rule as a run that names the SLO. It prints
 the attainment, the error budget left, the burn rate and each alert of the
 SLO. It opens no lake and needs no daemon. A run that misses the target
 exits `1`, and a run with no sample of the probes the SLO reads exits `4`.
