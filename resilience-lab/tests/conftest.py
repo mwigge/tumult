@@ -224,11 +224,12 @@ class StubOrders:
 class StubPayment:
     """The payment provider, the teaching API of the chaos lab: /health says
     its fault, and /fault and /reset take the control token. `down` makes
-    it answer 503 to everything."""
+    it answer 503 to everything, and `sticky` keeps its fault after a reset."""
 
     def __init__(self) -> None:
         self.fault: str | None = None
         self.down = False
+        self.sticky = False
         self.server = Server(self._answer)
         self.url = self.server.url
 
@@ -240,7 +241,8 @@ class StubPayment:
         if not authorized(handler):
             return 401, {"error": "Control authentication required"}
         if handler.path == "/reset":
-            self.fault = None
+            if not self.sticky:
+                self.fault = None
             return 200, {"status": "reset"}
         if handler.path == "/fault" and isinstance(body, dict):
             self.fault = body["fault"]

@@ -12,6 +12,7 @@ import pytest
 from conftest import PASSWORD, PAYDAY, TOKEN, Server, act, journal_of
 
 from labkit.journal_reader import read_toon
+from labkit.kronika import Kronika
 from reslab.engine import LESSONS, RESET_HINT, ResilienceLab
 
 LESSON = "payday-failover"
@@ -721,3 +722,37 @@ def test_a_slow_third_party_says_what_it_does_when_it_starts(lab):
         "seconds on build 1.0.0, while the payment provider gets slow. You "
         "predicted: About 420 ms: each checkout waits for the provider."
     )
+
+
+def test_in_the_stack_only_the_failover_links_to_the_dr_page(
+    tmp_path, shop, pair, orders_app, fake_tumult, payment
+):
+    kronika = Kronika("http://tumultd:4318", tmp_path / "token", "http://localhost:1")
+    lab = make_lab(
+        tmp_path, shop, pair, orders_app, fake_tumult, payment, kronika=kronika
+    )
+    links = {item["id"]: item["dr_url"] for item in lab.scenarios()}
+    assert links == {
+        LESSON: "http://localhost:1/dr?target=shop&environment=lab",
+        SLOW_LESSON: None,
+        FALLBACK_LESSON: None,
+    }
+
+
+def test_a_payment_provider_that_keeps_its_fault_stops_the_run_before_tumult(
+    lab, payment
+):
+    async def payday_then_stuck():
+        await run_lesson(lab)
+        payment.sticky = True
+        payment.fault = "latency"
+        started = await lab.start(SLOW_LESSON, choice=1)
+        return await finished(lab, started["id"])
+
+    run = asyncio.run(payday_then_stuck())
+    assert run["status"] == "failed"
+    assert run["explanation"] == (
+        "Before the run, the payment provider was not ready within 0.5 s: it "
+        "still runs the fault latency."
+    )
+    assert not (lab.data_dir / run["id"] / "args").exists()
