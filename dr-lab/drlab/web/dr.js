@@ -113,6 +113,10 @@ function renderLessonCards() {
     selected: state.selected?.id,
     onSelect: selectLesson,
   });
+  // The lesson with no run of this lab is a drill: the learner restores.
+  document
+    .querySelectorAll(".lesson-card .lesson-kind")
+    .forEach((line) => (line.textContent = "By hand. No experiment runs."));
 }
 
 function renderPrediction(scenario, locked) {
