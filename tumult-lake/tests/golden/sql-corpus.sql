@@ -2199,6 +2199,9 @@ SET SESSION explain_output = 'optimized_only';
 -- tumult-lake/src/sql/caller.rs:NO_OPTIMIZER
 SET SESSION enable_optimizer = false;
 
+-- tumult-lake/src/sql/caller.rs:SERIALIZE
+SELECT json_serialize_sql(CAST(? AS VARCHAR));
+
 -- tumult-lake/src/sql/caller.rs:explain("SELECT experiment_id FROM experiments")
 EXPLAIN (FORMAT JSON) SELECT experiment_id FROM experiments;
 

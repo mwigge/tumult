@@ -377,6 +377,32 @@ mod tests {
         assert!(leaks.is_empty(), "{leaks:#?}");
     }
 
+    /// Queries that pick the table they read while they bind, from a value
+    /// that differs between the check and the run: a setting the check
+    /// changes, or the text of the statement.
+    const PICKED_WHILE_BINDING: &[&str] = &[
+        "SELECT * FROM query_table(IF(current_setting('enable_optimizer'), 'users', 'experiments'))",
+        "SELECT * FROM query(IF(starts_with(current_query(), 'EXPLAIN'), \
+         'SELECT experiment_id AS v FROM experiments', 'SELECT secret AS v FROM webhooks'))",
+        "SELECT * FROM query(CASE current_setting('explain_output') \
+         WHEN 'optimized_only' THEN 'SELECT experiment_id AS v FROM experiments' \
+         ELSE 'SELECT token_hash AS v FROM tokens' END)",
+        "SELECT * FROM histogram_values(IF(current_setting('enable_optimizer'), 'users', 'experiments'), \
+         COLUMNS('^(password_hash|title)$'))",
+    ];
+
+    #[test]
+    fn analyze_store_reads_no_secret_when_the_query_picks_its_table_while_it_binds() {
+        let dir = TempDir::new().unwrap();
+        let lake = lake_with_secrets(dir.path());
+
+        let leaks: Vec<String> = PICKED_WHILE_BINDING
+            .iter()
+            .filter_map(|sql| secret_leak(analyze_persistent(lake.to_str().unwrap(), sql), sql))
+            .collect();
+        assert!(leaks.is_empty(), "{leaks:#?}");
+    }
+
     #[test]
     fn analyze_store_names_the_table_it_refuses() {
         let dir = TempDir::new().unwrap();
