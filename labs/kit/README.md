@@ -78,9 +78,10 @@ labs shell and `make lab-check` read it with `load_table`:
   lab and starts the services again. Krönika keeps every run.
 - The shell serves the lab at `path`, and `<path>/api/reset` makes the
   `reset` calls in order: `POST` to `path` under the address of the setting
-  `base` of the shell, with the control token when `auth` is `control`. No
-  reset runs while a lab runs an experiment. A lab with no call names the
-  hard reset instead.
+  `base` of the shell, with the control token when `auth` is `control`. A
+  call sends its `body` as JSON (`{}` by default) and waits `timeout_s` for
+  the answer (5 seconds by default, 120 at most). No reset runs while a lab
+  runs an experiment. A lab with no call names the hard reset instead.
 - `make lab-check` runs the `check` lessons of each lab in order, waits for
   each run to end, and finds each run in Krönika in the `environment` of
   the lab. A lesson of the tour (`kind` `tour`) also names its

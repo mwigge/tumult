@@ -90,6 +90,45 @@ def test_a_reset_call_names_no_method_or_token_unless_it_needs_one(tmp_path):
     assert labs.lab("chaos").reset == (
         ResetCall("chaos-target", "LAB_TARGET_URL", "/reset", "POST", "none"),
     )
+    [read] = labs.lab("chaos").reset
+    assert (read.body, read.timeout_s) == ({}, 5)
+
+
+def test_a_reset_call_may_send_a_body_and_wait_longer_than_5_seconds(tmp_path):
+    stop = {
+        "service": "chaos-target",
+        "base": "LAB_TARGET_URL",
+        "path": "/stop",
+        "auth": "control",
+        "body": {"mode": "fast"},
+        "timeout_s": 60,
+    }
+    [call] = load_table(write(tmp_path, [lab(reset=[stop])])).lab("chaos").reset
+    assert call == ResetCall(
+        "chaos-target",
+        "LAB_TARGET_URL",
+        "/stop",
+        "POST",
+        "control",
+        body={"mode": "fast"},
+        timeout_s=60,
+    )
+
+
+@pytest.mark.parametrize("timeout", [0, 121, 1.5, True, "60"])
+def test_a_reset_call_with_a_body_that_is_no_object_or_a_wrong_wait_is_named(
+    tmp_path, timeout
+):
+    call = {
+        "service": "chaos-target",
+        "base": "LAB_TARGET_URL",
+        "path": "/reset",
+        "body": ["fast"],
+        "timeout_s": timeout,
+    }
+    lines = broken(tmp_path, [lab(reset=[call])]).splitlines()
+    assert "- labs[0].reset[0].body: must be a JSON object, such as {}" in lines
+    assert "- labs[0].reset[0].timeout_s: must be whole seconds from 1 to 120" in lines
 
 
 def test_an_unknown_lab_names_the_labs_of_the_table(tmp_path):
@@ -152,11 +191,11 @@ def test_a_reset_call_goes_to_a_service_of_its_lab_with_a_known_token(tmp_path):
         "path": "reset",
         "method": "GET",
         "auth": "admin",
-        "body": {},
+        "headers": {},
     }
     message = broken(tmp_path, [lab(reset=[call])])
     for line in (
-        "- labs[0].reset[0]: unknown field body",
+        "- labs[0].reset[0]: unknown field headers",
         "- labs[0].reset[0].service: demo-app is not a service of this lab",
         "- labs[0].reset[0].base: must be a setting of the shell such as LAB_TARGET_URL",
         "- labs[0].reset[0].path: must start with /",

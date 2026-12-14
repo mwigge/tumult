@@ -3,7 +3,8 @@
 The labs shell answers `GET <lab>/api/reset` with what Reset does for the
 lab, and `POST <lab>/api/reset` makes the reset calls the lab table names
 for the lab (labkit.table), in order. Each call goes to a target of the lab,
-under the address in a setting of the shell, such as LAB_TARGET_URL. A call
+under the address in a setting of the shell, such as LAB_TARGET_URL, with
+the `body` of the call as JSON, and waits `timeout_s` for the answer. A call
 with `auth: control` carries the control token of the lab. No call runs
 while a lab of the shell runs an experiment, and a redirect is never
 followed, so the token goes to the target alone.
@@ -14,6 +15,7 @@ as the next step when a soft reset is not enough.
 """
 
 import asyncio
+import json
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -25,8 +27,6 @@ from fastapi import FastAPI, HTTPException
 from labkit.kronika import OPENER
 from labkit.runs import RunSlot, control_token
 from labkit.table import ResetCall
-
-TIMEOUT_S = 5
 
 
 class ResetFailed(RuntimeError):
@@ -72,7 +72,8 @@ def call_target(call: ResetCall, environ: Mapping[str, str]) -> None:
     base = environ.get(call.base, "").strip().rstrip("/")
     if not base:
         raise ResetFailed(f"The labs shell has no setting {call.base}.")
-    request = Request(base + call.path, data=b"{}", method=call.method)
+    body = json.dumps(call.body).encode()
+    request = Request(base + call.path, data=body, method=call.method)
     request.add_header("Content-Type", "application/json")
     if call.auth == "control":
         try:
@@ -80,7 +81,7 @@ def call_target(call: ResetCall, environ: Mapping[str, str]) -> None:
         except RuntimeError as error:
             raise ResetFailed(str(error)) from None
     try:
-        with OPENER.open(request, timeout=TIMEOUT_S) as answer:
+        with OPENER.open(request, timeout=call.timeout_s) as answer:
             answer.read()
     except HTTPError as error:
         raise ResetFailed(
