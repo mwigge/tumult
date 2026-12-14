@@ -72,6 +72,7 @@ demo-out/
 # Browser verification artifacts
 web/playwright-report/
 web/test-results/
+labs/journey/shots/
 
 .quality-venv/
 

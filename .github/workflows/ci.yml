@@ -356,6 +356,7 @@ jobs:
       - run: python3 scripts/test-distribution.py
       - run: python3 scripts/test-lab-reset.py
       - run: python3 scripts/test-lab-check.py
+      - run: python3 scripts/test-lab-journey.py
       - run: python3 scripts/test-measure-memory.py
       - run: python3 scripts/test-demo-slos.py
       - run: bash -n scripts/smoke-daemon-image.sh

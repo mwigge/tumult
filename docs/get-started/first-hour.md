@@ -1,0 +1,218 @@
+---
+title: Your first hour with Tumult
+parent: Get started
+nav_order: 0.5
+summary: "One path from make demo to your first chaos lesson and its evidence in Krönika"
+---
+
+# Your first hour with Tumult
+
+This page is one path through Tumult for a new user. You start the demo
+stack, take the tour, open your first run in Krönika, run your first chaos
+lesson, reset the lab and pick what to learn next. Each step has one thing
+to do. The whole path takes less than an hour.
+
+```mermaid
+flowchart LR
+  accTitle: The first-time journey
+  accDescr: make demo starts the stack. The labs shell on port 8088 starts with the tour. The first lesson of the tour runs an experiment and links to it in Krönika, and Krönika links back to the lab. Then the chaos lab runs its first lesson, its run is in Krönika too, and Reset the lab sets the lab back. The labs shell then shows where to go next.
+  demo["make demo"] --> shell["Labs shell<br/>localhost:8088"]
+  shell --> tour["Tour<br/>first lesson"]
+  tour <-->|Open the run, Back to the lab| kronika["Krönika<br/>localhost:14318"]
+  tour --> chaos["Chaos lab<br/>first lesson"]
+  chaos <-->|Open the run, Back to the lab| kronika
+  chaos --> reset["Reset the lab"]
+  reset --> next["All labs:<br/>what next"]
+```
+
+You need the clone of [Get started](index.md), and Docker with the memory
+that the [README](https://github.com/mwigge/tumult#what-the-install-starts)
+names for the stack.
+
+## 1. Start the stack
+
+From the root of the clone:
+
+```bash
+make demo
+```
+
+The first build takes a long time. The install runs the same start, so after
+an install the stack is up. The last lines say where to start:
+
+```text
+Start here: open http://localhost:8088/ and select Take the tour.
+```
+
+Above them are the addresses and the password of `admin` for Krönika. Keep
+the terminal open: you need the password in step 5.
+
+<!-- Screenshot to come: the last lines of make demo in a terminal, with
+"Start here". -->
+
+## 2. Open the labs shell
+
+Open <http://localhost:8088/>. The page has three parts: **The tour**, **The
+labs** and **Krönika**. Nothing runs yet.
+
+<!-- Screenshot to come: light-1440-01-shell.png of the walk-through, the
+labs shell with the tour first. -->
+
+## 3. Take the tour
+
+Under **The tour**, select **Take the tour**. The first lesson, **Run your
+first experiment**, is open. The **Your tour** box says that tumult-mcp is
+ready and that each run is saved in Krönika.
+
+<!-- Screenshot to come: light-1440-02-tour.png of the walk-through, the
+first lesson of the tour. -->
+
+## 4. Run the first lesson
+
+1. Tick **I understand this breaks a part of the demo app of this stack**.
+2. Select **Run the lesson**.
+
+The run takes up to a minute. **What happened** then lists the three calls
+to tumult-mcp, each with **Pass**, and says that the run went as planned.
+Below them, **Saved in Krönika** has the link to the run.
+
+<!-- Screenshot to come: light-1440-03-tour-run.png of the walk-through,
+the calls of the lesson and Saved in Krönika. -->
+
+## 5. Open the run in Krönika
+
+1. Select **Open the run in Krönika**. Krönika opens in a new tab and asks
+   you to sign in.
+2. Sign in as `admin` with the password that `make demo` printed. It is
+   also in `.env`, as `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`.
+
+<!-- Screenshot to come: light-1440-04-kronika-sign-in.png of the
+walk-through, the sign-in page of Krönika. -->
+
+3. The first sign-in asks for a new password of 12 characters or more. Set
+   it, and keep it: it is not stored anywhere else.
+
+<!-- Screenshot to come: light-1440-05-kronika-new-password.png of the
+walk-through, the form for a new password. -->
+
+4. Sign in with the new password. Krönika opens the page of your run, with
+   its status, its target and its journal.
+
+<!-- Screenshot to come: light-1440-06-kronika-run.png of the walk-through,
+the run of the tour in Krönika, with Back to the lab. -->
+
+Sign in as `admin` for the tour. The user `learner` sees the runs of the
+labs only, not the runs of the tour.
+
+## 6. Go back to the lab
+
+Select **Back to the lab** at the top of the page of the run. It opens the
+lesson page that sent you to Krönika.
+
+<!-- Screenshot to come: light-1440-07-back-to-tour.png of the walk-through,
+the tour again. -->
+
+## 7. Open the chaos lab
+
+Select **All labs** at the top of the tour, then **Chaos lab**. The **Your
+lab** box says that Tumult is ready and that the sandbox is responding.
+
+<!-- Screenshot to come: light-1440-08-chaos.png of the walk-through, the
+chaos lab with its lessons. -->
+
+## 8. Predict what the fault does
+
+1. Select the first lesson, **Slow responses**.
+2. Read the hypothesis. Then choose your prediction: **It holds: every
+   request succeeds within 200 ms.** or **It breaks while the fault is on.**
+3. Tick **I understand this changes only the bundled sandbox**.
+
+<!-- Screenshot to come: light-1440-09-chaos-predict.png of the
+walk-through, the two predictions and Run experiment. -->
+
+## 9. Run the lesson
+
+Select **Run experiment**. The run panel follows the baseline, the fault
+and the recovery. A run takes less than a minute.
+
+One experiment runs at a time, in any lab. While this one runs, the labs
+shell says **The chaos lab is running an experiment**, and the tour waits.
+
+<!-- Screenshot to come: light-1440-10-chaos-run.png of the walk-through,
+the run while the fault is on. -->
+
+## 10. Read the verdict
+
+When the run ends you see:
+
+- the verdict, such as **deviated**: the fault broke the objective;
+- **Your prediction**, and whether Tumult measured it: **Right** or **Not
+  this time**;
+- **Journal checks**: each check of the lesson, read from the Tumult
+  journal of the run;
+- **Saved in Krönika**, with the link to the run;
+- one next step, such as **Next lesson: HTTP failures**.
+
+<!-- Screenshot to come: light-1440-11-chaos-verdict.png of the
+walk-through, the verdict, the prediction and the journal checks. -->
+
+## 11. See the lesson run in Krönika
+
+Select **Open the run in Krönika**. You are signed in already, so the page
+of the run opens at once. Its name starts with `lab `, and it counts for
+Tumult Learning Lab, not for Demo Firm. **Back to the lab** opens the chaos
+lab again.
+
+<!-- Screenshot to come: light-1440-12-chaos-kronika.png of the
+walk-through, the run of the lesson in Krönika. -->
+
+## 12. Reset the lab
+
+In the **Your lab** box, select **Reset the lab**. The line below says
+**Reset done: chaos-target took the reset.** The small API of the lab has
+no fault now.
+
+<!-- Screenshot to come: light-1440-13-reset.png of the walk-through, the
+Your lab box after the reset. -->
+
+## 13. Pick what to learn next
+
+Select **All labs**. The labs shell lists every lab, and Krönika.
+
+<!-- Screenshot to come: light-1440-14-next.png of the walk-through, the
+labs of the shell. -->
+
+- Run the other lessons of the chaos lab: [Open the learn labs](open-the-learn-labs.md).
+- Put a small shop under load: [The performance lab](performance-lab.md).
+- Read every lab run in Krönika: [See your lab runs in Krönika](see-lab-runs-in-kronika.md).
+- Take the rest of the tour: [Take the tour](take-the-tour.md).
+- Test your own service: [Your first experiment](first-experiment.md).
+
+## When a step says something else
+
+| The page says | What to do |
+|---|---|
+| The chaos lab is running the lesson ... | Wait until it ends, or stop it there |
+| The tour is running a lesson | Wait until it ends. Its run is then at the top of Experiments in Krönika |
+| Tumult is not ready, or The sandbox is not ready | Reload the page in a minute. If it stays, run `make lab-reset LAB=chaos` |
+| Not saved in Krönika | The line below says why: see [See your lab runs in Krönika](see-lab-runs-in-kronika.md#2-read-what-the-lesson-page-says) |
+| The labs did not answer | Reload the page. If nothing answers on 8088, run `make demo` again |
+| Krönika says the run is not found | Sign in as `admin`: the user `learner` sees the runs of the labs only |
+
+To set one lab back to its start, see [Reset a lab](reset-a-lab.md). To
+start the whole stack again from new, run `make demo-reset`.
+
+## The walk-through
+
+`make lab-check` walks this path in a browser, in the light and the dark
+theme, at 1440 and 390 pixels wide, and takes a picture of each step. To
+walk it on a stack that is up, with a Python that has Playwright:
+
+```bash
+LAB_SHELL_URL=http://127.0.0.1:8088 KRONIKA_URL=http://127.0.0.1:14318 \
+LAB_ENV_FILE=.env LAB_BROWSER_PYTHON=/path/to/python \
+  sh labs/journey/run.sh
+```
+
+It signs in to Krönika as a user of its own, `lab-journey`, and disables
+it at the end, so the password of `admin` stays as `make demo` printed it.

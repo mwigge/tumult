@@ -162,6 +162,8 @@ and deletes the data too, the SigNoz account and dashboards included.
 
 ## Next
 
+- [Your first hour with Tumult](first-hour.md): one path from `make demo`
+  to your first chaos lesson and its run in Krönika.
 - [Other ways to run](other-ways-to-run.md): Chaos Lab, the demo, Docker.
 - [Take the tour](take-the-tour.md): your first experiment through the MCP
   server, step by step, saved in Krönika.

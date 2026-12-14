@@ -112,6 +112,10 @@ the learn labs only; its password is `LAB_LEARNER_PASSWORD` in `.env`. See
 
 ## Try it
 
+**New here?** Follow [Your first hour with Tumult](docs/get-started/first-hour.md):
+one path from `make demo` to your first chaos lesson and its evidence in
+Krönika, one step at a time.
+
 **Run one experiment**, from the `tumult` folder:
 
 ```bash
