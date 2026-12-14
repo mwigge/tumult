@@ -73,7 +73,7 @@ pub use self::evaluate::{
     attainment, budget_left, burn_rate, evaluate, AlertReading, Burn, CountSeries, EventCounts,
     Slice, SloEvaluation, Window,
 };
-pub use self::events::{run_events, HistogramPoint, RunEvents};
+pub use self::events::{metrics_naming, probes_to_read, run_events, HistogramPoint, RunEvents};
 pub use self::impact::{check_named, run_impacts, SloImpact, UnknownSlo};
 pub use self::rts::{
     read_rts, supports_critical_functions, IncidentTime, Limb, LimbReading, Outage, RtsReading,

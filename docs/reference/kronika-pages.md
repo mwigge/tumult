@@ -268,14 +268,17 @@ what evidence exists; it does not say that an entity complies. Read the
 - **Heatmap rows:** **Functions** or **Org units**. The URL keeps the
   choice: `/scores?view=dora&by=org` opens the heatmap by org unit.
 - **Evidence:** runs and manual records matched to the DORA requirements,
-  the daily snapshots, and the function register in `org.yaml`.
+  the daily snapshots, and the function register in `org.yaml`. A row that
+  reads a feed lists in its evidence drawer each incident, SLO or import
+  it read. An SLO there links the [SLO detail](#slo-detail) page.
 - **Downloads:** under reporting readiness, **Download B_06.01** and a link
   to each DORA export: the OSCAL results of the legal entity on show, the
   catalogue as Tumult JSON, the OSCAL catalog and its profiles. The links
   go to `/api/dora/export/`, and the daemon names each file. Read
   [Exports for auditors and authorities](../guides/dora-exports.md).
 - **Feeds:** each feed of the score, connected or not, with the reason.
-  The incident feed links the [Incidents](#incidents) page.
+  The incident feed links the [Incidents](#incidents) page, and the SLO
+  feed links the [SLOs](#slos) page.
 - **API:** `GET /api/dora` (with `by=entity` or `by=org`),
   `GET /api/dora/{article}`, `GET /api/maturity`,
   `GET /api/roi/b_06.01.csv`.
@@ -405,8 +408,12 @@ file and every version with who saved it and when.
   event of its window has one of them, the page says so. It says how many
   entry spans the service sent with other operations, and that an
   operation is the `http.route` of a span, else its name.
-- **Alerts.** An alert whose windows are shorter than a day says that daily
-  counts cannot tell them.
+- **Alerts.** Each alert with its windows, the burn rate it fires at, and
+  what it says now: **firing**, **quiet**, or **may fire** with the burn
+  rate of its long window. Days cannot tell a window under a day. So an
+  alert whose long window burns at its rate may fire: only its short window
+  could say. An alert whose long window is under a day says that it needs
+  counts finer than a day.
 - An SLO that is not there, or is outside your scopes, shows the error of
   the API with the link back to the list.
 - **API:** `GET /api/slos/{id}`, `POST /api/slos`,
@@ -450,7 +457,10 @@ Read the [Star Map guide](../guides/star-map.md).
   `KRONIKA_MANIFESTS_DIR`, and entity events when they are on.
 - **Drawer of a system:** links to its manual records and to its DR page,
   with the target and environment of the system in the URL.
-- **Drawer of an SLO:** a link to the page of the SLO. The drawer of a
+- **Drawer of an SLO:** its status, its objective, the attainment and the
+  error budget left over its window, as on its page, and a link to that
+  page. An SLO is saved in Krönika and its numbers come from telemetry, so
+  its drawer never says it was not seen in telemetry. The drawer of a
   service with SLOs links to the SLOs page.
 - **Node list:** two nodes of the same kind and name show their
   environment, such as `system cdn · demo` and `system cdn · production`.

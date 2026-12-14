@@ -16,8 +16,10 @@
 //!
 //! The samples read are those of the probes the metrics of the objectives
 //! name (`probe.<name>.*`); without any, those the SLO names; without
-//! those either, every sample. A run lasts minutes and an SLO weeks, so a
-//! run never says an SLO is met: it says what the run cost.
+//! those either, every sample. `tumult slo check` reads a journal by the
+//! same rule ([`probes_to_read`](super::probes_to_read)). A run lasts
+//! minutes and an SLO weeks, so a run never says an SLO is met: it says
+//! what the run cost.
 
 // Event counts are far below 2^53 in practice; above it a share is still
 // a share, only less precise.
@@ -26,7 +28,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::evaluate::{evaluate, Burn, Slice};
-use super::events::run_events;
+use super::events::{probes_to_read, run_events};
 use super::rts::{read_rts, supports_critical_functions, Outage, RtsReading, TIME_TO_ACT_S};
 use super::SloDefinition;
 use crate::types::{Journal, NfrObjective};
@@ -123,31 +125,13 @@ pub fn run_impacts(
         .collect()
 }
 
-/// The probes the metrics of `objectives` name: `<name>` of
-/// `probe.<name>.<stat>`, each once.
-fn probes_named(objectives: &[&NfrObjective]) -> Vec<String> {
-    let mut probes: Vec<String> = Vec::new();
-    for objective in objectives {
-        let Some((name, _)) = objective
-            .metric
-            .strip_prefix("probe.")
-            .and_then(|rest| rest.rsplit_once('.'))
-        else {
-            continue;
-        };
-        if !probes.iter().any(|known| known == name) {
-            probes.push(name.to_string());
-        }
-    }
-    probes
-}
-
 fn impact(journal: &Journal, objectives: &[NfrObjective], slo: &SloDefinition) -> SloImpact {
     let naming: Vec<&NfrObjective> = objectives
         .iter()
         .filter(|o| o.slo.as_deref() == Some(slo.id()))
         .collect();
-    let events = run_events(journal, slo.sli(), &probes_named(&naming));
+    let probes = probes_to_read(&[], naming.iter().map(|o| o.metric.as_str()));
+    let events = run_events(journal, slo.sli(), &probes);
     let found = evaluate(slo, &events.series, events.end_ns);
     let valid = found.counts.valid();
     let burn_rate = match found.burn {

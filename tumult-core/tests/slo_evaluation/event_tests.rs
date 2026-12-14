@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use tumult_core::journal::read_journal;
-use tumult_core::slo::{evaluate, run_events, HistogramPoint, SloDefinition};
+use tumult_core::slo::{evaluate, probes_to_read, run_events, HistogramPoint, SloDefinition};
 use tumult_core::types::{Journal, ProbeSample, SamplePhase};
 
 use super::common::{availability, availability_of, counts, latency, parsed, MINUTE_NS};
@@ -129,6 +129,27 @@ fn a_run_without_a_sample_of_the_probes_has_no_events() {
     let found = read(&availability_of(&["GET /orders"]), &journal, &[]);
 
     assert_eq!(found, (0, 0, Vec::<String>::new()));
+}
+
+#[test]
+fn probes_asked_for_come_first_then_the_probes_the_objectives_measure() {
+    let metrics = [
+        "probe.orders.error_rate",
+        "during.error_rate",
+        "probe.orders.p95_ms",
+        "probe.db.ping.max_ms",
+        "probe.health",
+    ];
+
+    assert_eq!(
+        probes_to_read(&["db-ping".to_string()], metrics),
+        ["db-ping"]
+    );
+    assert_eq!(probes_to_read(&[], metrics), ["orders", "db.ping"]);
+    assert!(
+        probes_to_read(&[], ["during.error_rate", "load.latency_p95_ms"]).is_empty(),
+        "no objective measures a probe: the SLO chooses"
+    );
 }
 
 #[test]

@@ -382,9 +382,25 @@ pub struct Detail {
     pub more: bool,
 }
 
+/// How an SLO stands over its window, on its `slo` node: the numbers its
+/// page shows.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SloStanding {
+    /// `draft` or `active`: the map shows the SLOs in use only.
+    pub status: String,
+    pub target: f64,
+    pub window_days: u32,
+    /// Share of the valid events of the window that were good; `None`
+    /// with no event.
+    pub attainment: Option<f64>,
+    /// Share of the error budget not spent, from 0 to 1; `None` with no
+    /// event.
+    pub budget_left: Option<f64>,
+}
+
 /// One node. Every field is always present so the shape is stable; the
-/// `slo` and `maturity` blocks are reserved for the score document's
-/// sources and stay `null` until those exist.
+/// `maturity` block is reserved for the score document's source and stays
+/// `null` until it exists.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct StarNode {
     pub id: String,
@@ -406,7 +422,8 @@ pub struct StarNode {
     pub evidence: Evidence,
     pub gap: Option<Gap>,
     pub risks: RiskSummary,
-    pub slo: Option<serde_json::Value>,
+    /// How the SLO of an `slo` node stands; `null` on every other node.
+    pub slo: Option<SloStanding>,
     pub slo_count: u32,
     /// Set on an external peer that a critical or important function of
     /// the register reaches; `null` on every other node.

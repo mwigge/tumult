@@ -260,5 +260,8 @@ test('the DORA feeds panel shows the incident feed connected and links the incid
         'href',
         `/incidents?lei=${LEI}`,
     );
-    await expect(feeds.locator('.feed', { hasText: 'slo' }).getByRole('link')).toHaveCount(0);
+    // The SLO feed links the SLOs page, where the SLOs it reads are kept.
+    await expect(
+        feeds.locator('.feed', { hasText: 'slo' }).getByRole('link', { name: 'SLOs' }),
+    ).toHaveAttribute('href', '/slos');
 });

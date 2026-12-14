@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { chartTokens } from '../echarts.js';
 import type { ChartTheme } from '../echarts.js';
-import type { StarEdge, StarNode } from '../types.js';
+import type { StarEdge, StarNode, StarSlo } from '../types.js';
 import {
     KINDS,
     KIND_COLOR,
@@ -21,6 +21,7 @@ import {
     relStroke,
     rollupLines,
     PART_OF,
+    sloLine,
     spineTooltipHtml,
     statusOf,
     toItem,
@@ -588,6 +589,43 @@ describe('liveness', () => {
         const { html } = tooltipHtml(node({ kind: 'workload', liveness: 'gone' }), ctx());
         expect(html).toContain(livenessText('gone'));
         expect(tooltipHtml(node(), ctx()).html).not.toContain('entity event');
+    });
+});
+
+describe('an SLO node', () => {
+    const standing: StarSlo = {
+        status: 'active',
+        target: 0.995,
+        window_days: 28,
+        attainment: 0.9982,
+        budget_left: 0.64,
+    };
+    const slo = (over: Partial<StarSlo> = {}) =>
+        node({
+            id: 'slo:orders-availability',
+            kind: 'slo',
+            label: 'Orders answer',
+            declared: true,
+            slo: { ...standing, ...over },
+        });
+
+    it('says how the SLO stands over its window', () => {
+        expect(sloLine(slo())).toBe(
+            'SLO active: attainment 99.82 %, objective 99.50 % over 28 days',
+        );
+        expect(sloLine(slo({ status: 'draft', attainment: null }))).toBe(
+            'SLO draft: no event to judge yet, objective 99.50 % over 28 days',
+        );
+        expect(sloLine(node())).toBeNull();
+    });
+
+    it('puts its standing in the tooltip, and never that telemetry did not see it', () => {
+        const { html } = tooltipHtml(slo(), ctx());
+        expect(html).toContain('attainment 99.82 %');
+        expect(html).not.toContain('not seen in telemetry');
+        expect(tooltipHtml(node({ declared: true }), ctx()).html).toContain(
+            'declared only, not seen in telemetry',
+        );
     });
 });
 

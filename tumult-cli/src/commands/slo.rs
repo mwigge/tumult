@@ -14,7 +14,10 @@ use std::time::Duration;
 
 use anyhow::{anyhow, Context, Result};
 use tumult_core::journal::read_journal;
-use tumult_core::slo::{evaluate, run_events, AlertReading, Burn, SliKind, SloDefinition};
+use tumult_core::slo::{
+    evaluate, metrics_naming, probes_to_read, run_events, AlertReading, Burn, SliKind,
+    SloDefinition,
+};
 
 mod openslo;
 mod suggest;
@@ -40,8 +43,10 @@ pub struct SloCheckFailed {
 }
 
 /// `slo check`: judge the SLO in the file `slo_path` on the probe samples
-/// of the journal `journal_path`. With `probes`, the samples of those
-/// probes are read; without, those of the probes the operations of the SLO
+/// of the journal `journal_path`, read by the rule of a run that names the
+/// SLO (`probes_to_read`). With `probes`, the samples of those probes are
+/// read; without, those the objectives of the run that name the SLO
+/// measure; without those, those of the probes the operations of the SLO
 /// name, or every sample when it names none.
 ///
 /// # Errors
@@ -55,14 +60,15 @@ pub fn cmd_slo_check(slo_path: &Path, journal_path: &Path, probes: &[String]) ->
         .map_err(|e| anyhow!("{} is not valid: {e}", slo_path.display()))?;
     let journal = read_journal(journal_path)
         .with_context(|| format!("cannot read the journal {}", journal_path.display()))?;
-    let events = run_events(&journal, slo.sli(), probes);
+    let read = probes_to_read(probes, metrics_naming(&journal, slo.id()));
+    let events = run_events(&journal, slo.sli(), &read);
     let found = evaluate(&slo, &events.series, events.end_ns);
     crate::outln!("{}", slo_line(&slo));
     let Some(attained) = found.attainment else {
-        let asked = if probes.is_empty() {
+        let asked = if read.is_empty() {
             slo.sli().operations()
         } else {
-            probes
+            &read
         };
         crate::outln!("{}", nothing_to_judge(asked, &journal));
         return Err(failed(

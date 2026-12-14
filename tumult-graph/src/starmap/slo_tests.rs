@@ -19,6 +19,7 @@ fn slo(id: &str, service: &str, environment: Option<&str>) -> SloRow {
         name: format!("{id} name"),
         service: service.to_string(),
         environment: environment.map(str::to_string),
+        standing: None,
     }
 }
 
@@ -61,6 +62,46 @@ fn an_slo_is_a_node_that_measures_the_service_it_names() {
     let service = node(&map, "svc:checkout").expect("service node");
     assert_eq!(service.slo_count, 1);
     assert!(!service.declared, "the service sent spans");
+}
+
+#[test]
+fn an_slo_node_carries_how_the_slo_stands_and_no_other_node_does() {
+    let standing = SloStanding {
+        status: "active".to_string(),
+        target: 0.995,
+        window_days: 28,
+        attainment: Some(0.9982),
+        budget_left: Some(0.64),
+    };
+    let inputs = StarInputs {
+        services: vec![svc("checkout", "demo")],
+        slos: vec![SloRow {
+            standing: Some(standing.clone()),
+            ..slo("checkout-availability", "checkout", Some("demo"))
+        }],
+        ..StarInputs::default()
+    };
+
+    let map = assemble(&inputs, &StarQuery::default());
+
+    let found = node(&map, "slo:checkout-availability").expect("slo node");
+    assert_eq!(found.slo.as_ref(), Some(&standing));
+    let service = node(&map, "svc:checkout").expect("service node");
+    assert_eq!(
+        service.slo, None,
+        "a service counts its SLOs, it has no standing"
+    );
+    let json = serde_json::to_value(found).expect("serialise");
+    assert_eq!(
+        json["slo"],
+        serde_json::json!({
+            "status": "active",
+            "target": 0.995,
+            "window_days": 28,
+            "attainment": 0.9982,
+            "budget_left": 0.64,
+        })
+    );
 }
 
 #[test]

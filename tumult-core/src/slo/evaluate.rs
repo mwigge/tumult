@@ -201,8 +201,10 @@ pub struct AlertReading {
     /// The burn of the short window.
     pub short: Burn,
     /// Whether the alert fires: both windows burn at its rate or faster.
-    /// `Some(false)` when either window holds no event, and `None` when
-    /// either cannot be read.
+    /// `Some(false)` when either window burns slower or holds no event,
+    /// also when the other cannot be read. `None` when a window cannot be
+    /// read and no window settles it: on daily counts, a long window that
+    /// burns at the rate with a short window under a day.
     pub firing: Option<bool>,
 }
 
@@ -256,12 +258,20 @@ fn burn(window: Option<Window>, target: f64) -> Burn {
     burn_rate(window.counts, target).map_or(Burn::NoEvents, Burn::Rate)
 }
 
-/// Whether an alert with the rate `limit` fires on these two windows.
+/// Whether an alert with the rate `limit` fires on these two windows: both
+/// burn at its rate or faster. One window that is known to burn slower, or
+/// to hold no event, settles it; a window that cannot be read leaves it
+/// open.
 fn firing(long: Burn, short: Burn, limit: f64) -> Option<bool> {
-    match (long, short) {
-        (Burn::TooShort, _) | (_, Burn::TooShort) => None,
-        (Burn::Rate(long), Burn::Rate(short)) => Some(long >= limit && short >= limit),
-        _ => Some(false),
+    let fast = |burn: Burn| match burn {
+        Burn::Rate(rate) => Some(rate >= limit),
+        Burn::NoEvents => Some(false),
+        Burn::TooShort => None,
+    };
+    match (fast(long), fast(short)) {
+        (Some(false), _) | (_, Some(false)) => Some(false),
+        (Some(true), Some(true)) => Some(true),
+        _ => None,
     }
 }
 

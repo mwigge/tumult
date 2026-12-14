@@ -460,11 +460,12 @@ export interface StarNode {
     evidence: StarEvidence;
     gap: StarGap | null;
     risks: StarRisks;
-    /** Reserved for the SLO and maturity sources; null until they exist. */
-    slo: unknown;
+    /** How the SLO of an `slo` node stands over its window; null on every other node. */
+    slo: StarSlo | null;
     slo_count: number;
     /** Set on an external peer that a critical or important function reaches; else null. */
     dora: StarDora | null;
+    /** Reserved for the maturity source; null until it exists. */
     maturity: unknown;
     conflict: boolean;
     /** `malformed_id`, `multiple_owners`, `owner_conflict`; sorted. */
@@ -478,6 +479,18 @@ export interface StarNode {
     details: StarDetail[];
     children: number;
     members: number | null;
+}
+
+/** How the SLO of an `slo` node stands over its window, as its page says. */
+export interface StarSlo {
+    /** A map shows the SLOs in use only: a draft or an active one. */
+    status: SloStatus;
+    target: number;
+    window_days: number;
+    /** Share of the valid events of the window that were good; null with no event. */
+    attainment: number | null;
+    /** Share of the error budget not spent, from 0 to 1; null with no event. */
+    budget_left: number | null;
 }
 
 /**
@@ -2674,14 +2687,24 @@ export interface SloUnmatched {
     service_valid: number;
 }
 
+/** A burn-rate alert of an SLO, as the daily counts of its window read it. */
+export interface SloAlertReading extends SloAlertSpec {
+    /**
+     * Whether both windows burn at its rate. Null when daily counts cannot
+     * settle it: a window under a day, and no other window below the rate.
+     */
+    firing: boolean | null;
+    /** The burn rate of the long window; null with no event, or under a day. */
+    long_burn_rate: number | null;
+}
+
 /** One SLO with its file, its days, its alerts and its versions: `GET /api/slos/{id}`. */
 export interface SloDetail {
     slo: SloSummary;
     spec: SloSpec;
     yaml: string;
     days: { day: string; good: number; valid: number }[];
-    /** Each alert; `firing` is null when daily counts cannot tell its windows. */
-    alerts: (SloAlertSpec & { firing: boolean | null })[];
+    alerts: SloAlertReading[];
     /** Newest first. */
     versions: { version: number; status: SloStatus; saved_by: string; saved_at_ns: number }[];
     /** Set when the SLO names operations and none matched an event of its window. */

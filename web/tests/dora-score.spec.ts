@@ -262,6 +262,46 @@ test('a status of none with evidence held reads insufficient in the table and th
     ]);
 });
 
+test('an SLO that a feed row reads links its page from the evidence drawer', async ({ page }) => {
+    const [requirement] = article24.requirements;
+    const [held] = requirement.entities;
+    const slo = {
+        evidence_id: 'orders-availability',
+        source: 'slo',
+        kind: null,
+        exercise_type: null,
+        experiment: null,
+        at_ns: 1_793_000_000_000_000_000,
+        age_days: 0,
+        outcome: 'alerting',
+        phi: null,
+        o: null,
+        s: null,
+        v: 1,
+    };
+    await mockApi(page, [], {
+        article: {
+            ...article24,
+            requirements: [{ ...requirement, entities: [{ ...held, evidence: [slo] }] }],
+        },
+    });
+    await page.goto('/scores?view=dora');
+
+    await page
+        .getByTestId('dora-expectations')
+        .getByRole('button', { name: 'ev-dora.art24.1' })
+        .click();
+
+    const drawer = page.getByRole('dialog', { name: 'Requirement dora.art24.1' });
+    await expect(drawer.getByRole('link', { name: 'orders-availability' })).toHaveAttribute(
+        'href',
+        '/slos/orders-availability',
+    );
+    await expect(drawer.locator('tbody tr')).toHaveText([
+        /orders-availability\s*slo\s*\d{4}-\d{2}-\d{2} \(0 d\)\s*alerting\s*100/,
+    ]);
+});
+
 test('a label with markup is shown as text in the heatmap tooltip', async ({ page }) => {
     const base = dora(null);
     await mockApi(page, [], {

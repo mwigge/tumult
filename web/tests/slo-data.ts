@@ -113,8 +113,23 @@ export const ordersDetail: SloDetail = {
         { day: '2026-11-13', good: 3_540, valid: 3_561 },
     ],
     alerts: [
-        { name: 'page', long: '1h', short: '5m', burn_rate: 14.4, firing: null },
-        { name: 'ticket', long: '3d', short: '6h', burn_rate: 1, firing: null },
+        {
+            name: 'page',
+            long: '1h',
+            short: '5m',
+            burn_rate: 14.4,
+            firing: null,
+            long_burn_rate: null,
+        },
+        // The last three days: 31 bad of 10702 at 0.005 allowed.
+        {
+            name: 'ticket',
+            long: '3d',
+            short: '6h',
+            burn_rate: 1,
+            firing: false,
+            long_burn_rate: 0.58,
+        },
     ],
     versions: [
         { version: 2, status: 'active', saved_by: 'bo', saved_at_ns: NOW_NS - 3 * DAY_NS },
