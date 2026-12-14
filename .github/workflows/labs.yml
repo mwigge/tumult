@@ -1,0 +1,139 @@
+name: Labs
+
+# The checks of the learn labs that need no Docker: the Python of each lab
+# package with the coverage floor it sets, the pages of the labs, and the
+# tests of the lab scripts. The Chaos Lab workflow starts the standalone
+# chaos lab and runs it live.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "labs/**"
+      - "*-lab/**"
+      - "docker/docker-compose.labs.yml"
+      - "scripts/*lab*.py"
+      - "scripts/proof/memory/**"
+      - "scripts/test-measure-memory.py"
+      - ".github/workflows/labs.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "labs/**"
+      - "*-lab/**"
+      - "docker/docker-compose.labs.yml"
+      - "scripts/*lab*.py"
+      - "scripts/proof/memory/**"
+      - "scripts/test-measure-memory.py"
+      - ".github/workflows/labs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: labs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Python of ${{ matrix.package }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # One row per lab package, a folder with a pyproject.toml.
+        # lint: what Ruff and Black check. types: what mypy checks.
+        # audit: what Bandit checks. cover: the modules of the coverage.
+        # floor: the coverage floor of the package, from its pyproject.toml
+        # or else from chaos-lab/scripts/check.sh; 0 when it sets none.
+        # scripts/test-quality-gates.py keeps the rows equal to the packages.
+        include:
+          - package: labs/kit
+            lint: .
+            types: labkit
+            audit: labkit
+            cover: --cov=labkit
+            floor: 95
+          - package: labs/engine
+            lint: .
+            types: install_tools.py labs_app.py lab_setup.py tour
+            audit: . -x ./tests
+            cover: --cov=install_tools --cov=labs_app --cov=lab_setup --cov=tour
+            floor: 95
+          - package: chaos-lab
+            lint: agent scripts tests targets
+            types: agent scripts
+            audit: agent scripts targets
+            cover: --cov=agent
+            floor: 95
+          - package: perf-lab
+            lint: perflab tests
+            types: perflab
+            audit: perflab
+            cover: --cov=perflab
+            floor: 95
+          - package: perf-lab/targets/shop
+            lint: .
+            types: shop.py server.py
+            audit: shop.py server.py
+            cover: --cov=shop --cov=server
+            floor: 95
+          - package: dr-lab
+            lint: .
+            types: targets
+            audit: targets
+            cover: --cov=targets
+            floor: 0
+    defaults:
+      run:
+        working-directory: ${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      # The Python of the lab images (chaos-lab/agent/Dockerfile).
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      # The pinned tools and libraries of the lab checks. The tests of the
+      # chaos lab that need the real Tumult skip here; the Chaos Lab
+      # workflow runs them with the Tumult of the lab.
+      - name: Install the lab tools
+        working-directory: .
+        run: python -m pip install -r chaos-lab/requirements-dev.txt
+      - run: ruff check ${{ matrix.lint }}
+      - run: black --check ${{ matrix.lint }}
+      - run: mypy ${{ matrix.types }}
+      - run: bandit -r ${{ matrix.audit }} -ll
+      - run: python -m pytest ${{ matrix.cover }} --cov-report=term-missing --cov-fail-under=${{ matrix.floor }}
+
+  pages:
+    name: Pages of the labs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: chaos-lab
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: chaos-lab/package-lock.json
+      # ESLint and Prettier as chaos-lab/package.json pins them, on the
+      # pages of every lab.
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+
+  scripts:
+    name: Tests of the lab scripts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - run: python3 scripts/test-check-lab-pin.py
+      - run: python3 scripts/test-lab-check.py
+      - run: python3 scripts/test-lab-reset.py
+      - run: python3 scripts/test-measure-memory.py
