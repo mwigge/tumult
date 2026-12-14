@@ -1,0 +1,168 @@
+experiment_title: lab dr switchover of the orders database
+experiment_id: "4b9c1f0e-7d2a-4e8b-9a51-3c6f2d8e1a47"
+status: completed
+started_at_ns: 1795557200104361207
+ended_at_ns: 1795557205529170652
+duration_ms: 5424
+steady_state_before:
+  title: The orders app takes orders and the standby holds the markers the primary confirmed
+  met: true
+  probe_results[2]{name,activity_type,status,started_at_ns,duration_ms,output,trace_id,span_id}:
+    "orders-app",probe,succeeded,1795557200104390112,5,"200",6e2d4a9c1b7f3e05a8d1c4b2e9f07a63,1c4e7a92b0d35f68
+    "orders-lost",probe,succeeded,1795557200110518934,64,"0",6e2d4a9c1b7f3e05a8d1c4b2e9f07a63,9a3f0c7e5b21d846
+steady_state_after:
+  title: The orders app takes orders and the standby holds the markers the primary confirmed
+  met: true
+  probe_results[2]{name,activity_type,status,started_at_ns,duration_ms,output,trace_id,span_id}:
+    "orders-app",probe,succeeded,1795557205459233519,6,"200",6e2d4a9c1b7f3e05a8d1c4b2e9f07a63,5d8b2e0f4a9c1763
+    "orders-lost",probe,succeeded,1795557205465611207,63,"0",6e2d4a9c1b7f3e05a8d1c4b2e9f07a63,b7e1c3a9f2d40856
+method_results[5]{name,activity_type,status,started_at_ns,duration_ms,output,trace_id,span_id}:
+  "write-before-the-switchover",action,succeeded,1795557200176640310,2081,"{\"database\":\"orders\",\"markers\":10,\"first_at\":1795557200.243118,\"last_at\":1795557202.199734}",6e2d4a9c1b7f3e05a8d1c4b2e9f07a63,2f6a9d1e8c4b0735
+  "stop-the-primary",action,succeeded,1795557202258919402,486,"{\"server\": \"lab-pg-primary\", \"state\": \"stopped\", \"replication\": null, \"changed\": true, \"escalated\": false}",6e2d4a9c1b7f3e05a8d1c4b2e9f07a63,e4b07c2a9d1f6538
+  "orders-app-lost-the-primary",probe,succeeded,1795557202745312877,214,lost,6e2d4a9c1b7f3e05a8d1c4b2e9f07a63,7c1d5e9a3b08f264
+  "promote-the-standby",action,succeeded,1795557204961778405,183,"{\"writable_at\":1795557205.142659}",6e2d4a9c1b7f3e05a8d1c4b2e9f07a63,a9e3f17c0d5b2846
+  "orders-app-writes-to-the-standby",probe,succeeded,1795557205146204913,236,"lab-pg-standby:5432",6e2d4a9c1b7f3e05a8d1c4b2e9f07a63,3b8d0f6e2a9c1475
+rollback_results[0]:
+rollback_failures: 0
+estimate: null
+baseline_result: null
+during_result:
+  started_at_ns: 1795557200176602117
+  ended_at_ns: 1795557205383557201
+  fault_active_s: 5.206955084
+  sample_interval_s: 1
+  probes[2]:
+    - name: "orders-app"
+      samples: 5
+      mean: 5.8
+      max: 7
+      min: 5
+      error_rate: 0.4
+      breached_at_ns: 1795557203403118563
+      breach_count: 2
+    - name: "orders-lost"
+      samples: 5
+      mean: 63.4
+      max: 67
+      min: 60
+      error_rate: 0
+      breach_count: 0
+post_result:
+  started_at_ns: 1795557205383612944
+  ended_at_ns: 1795557205459210331
+  duration_s: 0.075597387
+  samples: 2
+  probes[2]{name,mean,p95,error_rate,returned_to_baseline,recovery_time_s}:
+    "orders-app",6,6,0,true,0
+    "orders-lost",65,65,0,true,0
+  recovery_time_s: 0
+  full_recovery: true
+  mttr_s: 1.980539355
+  impact_observed: true
+  outage_started_at_ns: 1795557203403118563
+  recovered_at_ns: 1795557205383657918
+load_result: null
+analysis: null
+regulatory:
+  frameworks[1]: DORA
+  requirements[2]{id,description,evidence}:
+    dora.art11.6.sub2,Switchover between primary and redundant capacity tested,"The journal of the run, with the RTO, the RPO and the server that takes the orders after it"
+    dora.art12.6,Recovery time and recovery point objectives declared and met,"The journal of the run, with the RTO and the RPO against their targets"
+  scenarios[1]: switchover
+kind: dr
+objectives:
+  rto_target_s: 30
+  rpo_target_s: 10
+  rto_measured_s: 1.980539355
+  rpo_measured_s: 0
+  verdicts[2]:
+    - nfr_id: rpo
+      kind: rpo
+      metric: "probe.orders-lost.lost_s"
+      operator: lte
+      threshold: 10
+      observed: 0
+      state: met
+      margin: 10
+      criticality: blocking
+    - nfr_id: rto
+      kind: rto
+      metric: recovery.mttr_s
+      operator: lte
+      threshold: 30
+      observed: 1.980539355
+      state: met
+      margin: 28.019460645
+      criticality: blocking
+      recovered: true
+probe_samples[12]:
+  - probe: "orders-app"
+    phase: during
+    ts_ns: 1795557200176690540
+    duration_ms: 5
+    ok: true
+  - probe: "orders-app"
+    phase: during
+    ts_ns: 1795557201251301877
+    duration_ms: 6
+    ok: true
+  - probe: "orders-app"
+    phase: during
+    ts_ns: 1795557202327455012
+    duration_ms: 5
+    ok: true
+  - probe: "orders-app"
+    phase: during
+    ts_ns: 1795557203403118563
+    duration_ms: 7
+    ok: false
+  - probe: "orders-app"
+    phase: during
+    ts_ns: 1795557204478902274
+    duration_ms: 6
+    ok: false
+  - probe: "orders-lost"
+    phase: during
+    ts_ns: 1795557200183029611
+    duration_ms: 64
+    ok: true
+    reading: 0
+  - probe: "orders-lost"
+    phase: during
+    ts_ns: 1795557201257520453
+    duration_ms: 60
+    ok: true
+    reading: 0
+  - probe: "orders-lost"
+    phase: during
+    ts_ns: 1795557202333719886
+    duration_ms: 67
+    ok: true
+    reading: 0
+  - probe: "orders-lost"
+    phase: during
+    ts_ns: 1795557203409531071
+    duration_ms: 63
+    ok: true
+    reading: 0
+  - probe: "orders-lost"
+    phase: during
+    ts_ns: 1795557204485123695
+    duration_ms: 63
+    ok: true
+    reading: 0
+  - probe: "orders-app"
+    phase: post
+    ts_ns: 1795557205383657918
+    duration_ms: 6
+    ok: true
+  - probe: "orders-lost"
+    phase: post
+    ts_ns: 1795557205390012446
+    duration_ms: 65
+    ok: true
+    reading: 0
+target:
+  system: "dr-orders"
+  technology: postgresql
+  environment: lab

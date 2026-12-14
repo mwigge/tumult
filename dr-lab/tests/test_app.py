@@ -58,9 +58,14 @@ def test_the_lab_lists_its_lessons_with_the_first_one_open(client):
         ("backup-restore", "new"),
         ("rto-rpo", "locked"),
         ("missed-target", "locked"),
+        ("switchover", "locked"),
+        ("failover", "locked"),
     ]
     assert lessons["lessons"][2]["locked"] == (
         'Finish the lesson "RTO and RPO in depth" first.'
+    )
+    assert lessons["lessons"][4]["locked"] == (
+        'Finish the lesson "A planned switchover" first.'
     )
 
 
@@ -85,7 +90,38 @@ def test_a_learner_runs_the_three_lessons_in_order_and_reads_the_miss(client):
         "up",
     ]
     states = [item["state"] for item in client.get("/api/lessons").json()["lessons"]]
-    assert states == ["done", "done", "done"]
+    # The switchover opens next.
+    assert states == ["done", "done", "done", "new", "locked"]
+
+
+def test_a_learner_switches_over_then_fails_over_and_the_pair_is_reset_each_time(
+    client, pair
+):
+    for lesson_id in ("backup-restore", "rto-rpo", "missed-target"):
+        started = client.post(f"/api/lessons/{lesson_id}/runs", json={"choice": 1})
+        assert wait_for(client, started.json()["id"])["status"] == "completed"
+    runs = {}
+    for lesson_id, choice in (("switchover", 0), ("failover", 2)):
+        started = client.post(f"/api/lessons/{lesson_id}/runs", json={"choice": choice})
+        assert started.status_code == 202, started.json()
+        runs[lesson_id] = wait_for(client, started.json()["id"])
+        assert runs[lesson_id]["status"] == "completed", runs[lesson_id]["explanation"]
+        assert runs[lesson_id]["prediction"]["right"] is True
+    # The checks name the server that takes the orders after the switch.
+    for run in runs.values():
+        [server] = [
+            check
+            for check in run["checks"]
+            if check["fact"] == "step.orders-app-writes-to-the-standby"
+        ]
+        assert (server["seen"], server["passed"]) == ("lab-pg-standby:5432", True)
+    assert runs["switchover"]["recovery"]["rpo_measured_s"] == 0
+    assert runs["failover"]["recovery"]["rpo_measured_s"] == 4.401603
+    # Each switch lesson resets the pair before its run and after it.
+    resets = [call for call in pair.servers["lab-pg-standby"].seen if call[1] == "/reset"]
+    assert resets == [("POST", "/reset", f"Bearer {TOKEN}")] * 4
+    states = [item["state"] for item in client.get("/api/lessons").json()["lessons"]]
+    assert states == ["done"] * 5
 
 
 def test_the_status_reads_tumult_and_the_pair(client, pair):
@@ -103,10 +139,18 @@ def test_each_lesson_shows_its_targets_steps_and_question_never_its_answer(clien
     scenarios = client.get("/api/scenarios").json()
     assert [
         (item["id"], item["rto_target_s"], item["rpo_target_s"]) for item in scenarios
-    ] == [("backup-restore", 30, 10), ("rto-rpo", 20, 10), ("missed-target", 20, 10)]
+    ] == [
+        ("backup-restore", 30, 10),
+        ("rto-rpo", 20, 10),
+        ("missed-target", 20, 10),
+        ("switchover", 30, 10),
+        ("failover", 30, 10),
+    ]
     scenario = scenarios[0]
     assert scenario["steps"][1] == "back-up-the-database"
     assert "notice-the-loss" in scenarios[1]["steps"]
+    assert "stop-the-primary" in scenarios[3]["steps"]
+    assert "crash-the-primary" in scenarios[4]["steps"]
     for item in scenarios:
         assert len(item["predict"]["choices"]) == 3
         assert "answer" not in item["predict"]

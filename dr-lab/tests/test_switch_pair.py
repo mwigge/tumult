@@ -11,7 +11,11 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from real_pair import TOKEN, serving, supervisor
+from real_pair import TOKEN, a_primary_and_a_standby, promote, serving, supervisor
+
+from drlab.engine import load_lessons
+from labkit import journal_reader
+from labkit.hooks import Target, call_hook
 
 HELPER = Path(__file__).resolve().parents[1] / "drlab" / "dr_activity.py"
 
@@ -152,3 +156,80 @@ def test_a_server_or_a_mode_the_lab_does_not_have_stops_nothing(servers, args):
     assert "stop SERVER fast|kill" in done.stderr
     assert servers.primary.status()["state"] == "running"
     assert servers.standby.status()["replication"] == "streaming"
+
+
+def lesson_and_experiment(lesson_id: str):
+    lesson = load_lessons().lesson(lesson_id)
+    return lesson, journal_reader.read_toon(lesson.experiment_file.read_text())
+
+
+def run_step(servers, experiment: dict, name: str) -> None:
+    """Run a step of the method that runs the step program, as Tumult runs it
+    with the environment of the lab."""
+    step = next(step for step in experiment["method"] if step["name"] == name)
+    provider = step["provider"]
+    assert (provider["path"], provider["arguments"][0]) == ("${python}", "${helper}")
+    done = helper(servers.env, *provider["arguments"][1:])
+    assert done.returncode == 0, done.stderr
+    no_token_in(done)
+
+
+def call_hooks(servers, hooks) -> None:
+    """Call the hooks in turn, as the lab does. After each call, at most one
+    server of the pair takes writes."""
+    targets = {
+        "lab-pg-primary": Target(servers.env["LAB_PG_PRIMARY_URL"], TOKEN),
+        "lab-pg-standby": Target(servers.env["LAB_PG_STANDBY_URL"], TOKEN),
+    }
+    for hook in hooks:
+        assert call_hook(targets[hook.target], hook) == 200
+        writers = [
+            server
+            for server in (servers.primary, servers.standby)
+            if server.status()["takes_writes"] is True
+        ]
+        assert len(writers) <= 1, hook
+
+
+def test_after_a_switchover_the_hooks_of_the_lesson_put_the_pair_back(servers):
+    lesson, experiment = lesson_and_experiment("switchover")
+    run_step(servers, experiment, "stop-the-primary")
+    assert servers.primary.status()["state"] == "stopped"
+    promote(servers.standby)
+    # The run never starts the old primary again.
+    assert servers.primary.status()["state"] == "stopped"
+
+    call_hooks(servers, lesson.after)
+
+    a_primary_and_a_standby(servers.primary, servers.standby)
+
+
+def test_after_a_failover_the_hooks_of_the_lesson_put_the_pair_back_streaming(
+    servers,
+):
+    lesson, experiment = lesson_and_experiment("failover")
+    run_step(servers, experiment, "pause-the-copy-to-the-standby")
+    assert servers.standby.status()["replication"] == "paused"
+    run_step(servers, experiment, "crash-the-primary")
+    assert servers.primary.status()["state"] == "stopped"
+    promote(servers.standby)
+
+    call_hooks(servers, lesson.after)
+
+    # The standby is a new copy of the primary that streams again.
+    a_primary_and_a_standby(servers.primary, servers.standby)
+
+
+@pytest.mark.parametrize("lesson_id", ["switchover", "failover"])
+def test_before_its_run_a_switch_lesson_gets_a_new_copy_on_the_standby(
+    servers, tmp_path, lesson_id
+):
+    lesson, _ = lesson_and_experiment(lesson_id)
+    copies = tmp_path / "standby" / "copies"
+    before = int(copies.read_text())
+    servers.standby.pause()
+
+    call_hooks(servers, lesson.before)
+
+    a_primary_and_a_standby(servers.primary, servers.standby)
+    assert int(copies.read_text()) == before + 1

@@ -15,11 +15,17 @@ names (`lesson_journal`), unless the file `act` next to it says otherwise:
 The journal of lesson 1 is a real restore run (tests/journals). Lessons 2
 and 3 run the same restore with a wait before it, and lesson 3 with an
 older backup too, so their journals are that journal with the times and
-the numbers those changes give.
+the numbers those changes give. Lessons 4 and 5 move the primary role to
+the standby. Their journals (tests/journals) are made by hand, in the
+shape and at the pace of the real failover run of the demo
+(scripts/testdata/dr-check/postgres-failover.journal.toon), with the
+steps, the probes and the RPO of each lesson. The live proof records the
+real ones.
 
 The stand-in psql answers as the file `psql-answer` next to it says: `t`
-(the table orders is there), `fail` (the database is lost) or `slow` (it
-answers after 5 seconds). The stand-in restore of the Postgres plugin
+(the table orders is there), `fail` (the database is lost), `down` (the
+primary does not answer) or `slow` (it answers after 5 seconds). The
+stand-in restore of the Postgres plugin
 writes down that it ran. Both write to the file `tools.log` in the folder
 of psql (the fixture `pg_tools`).
 """
@@ -39,6 +45,9 @@ TOKEN = "private-dr-lab-control-token-0123456789"
 PASSWORD = "superuser-password-of-the-dr-tests"
 JOURNALS = Path(__file__).resolve().parent / "journals"
 RESTORE = JOURNALS / "backup-restore.journal.toon"
+# The lessons that move the primary role to the standby, in order.
+SWITCH_LESSONS = ("switchover", "failover")
+LESSON_IDS = ("backup-restore", "rto-rpo", "missed-target") + SWITCH_LESSONS
 # When the restore and the loss of the database started in that run.
 RESTORE_STARTED_NS = 1795557020193644139
 LOSS_STARTED_NS = 1795557018008290572
@@ -111,6 +120,8 @@ def older_backup_journal(text: str) -> str:
 
 def lesson_journal(lesson_id: str) -> str:
     """The journal the fake Tumult writes for a run of the lesson."""
+    if lesson_id in SWITCH_LESSONS:
+        return (JOURNALS / f"{lesson_id}.journal.toon").read_text()
     text = RESTORE.read_text()
     if lesson_id == "rto-rpo":
         return waited_journal(text)
@@ -149,6 +160,7 @@ echo "psql $*" >> "$here/tools.log"
 answer="$(cat "$here/psql-answer" 2>/dev/null || echo t)"
 [ "$answer" = slow ] && { sleep 5; echo t; exit 0; }
 [ "$answer" = fail ] && { echo 'psql: error: database "orders" does not exist' >&2; exit 2; }
+[ "$answer" = down ] && { echo 'psql: error: connection to server failed: Connection refused' >&2; exit 2; }
 echo "$answer"
 """
 # The plugin folder is next to the folder of psql.
@@ -287,7 +299,7 @@ def orders_app() -> Iterator[StubOrders]:
 def fake_tumult(tmp_path: Path) -> Path:
     journals = tmp_path / "journals"
     journals.mkdir()
-    for lesson_id in ("backup-restore", "rto-rpo", "missed-target"):
+    for lesson_id in LESSON_IDS:
         (journals / f"{lesson_id}.journal.toon").write_text(lesson_journal(lesson_id))
     binary = tmp_path / "bin" / "tumult"
     binary.parent.mkdir()

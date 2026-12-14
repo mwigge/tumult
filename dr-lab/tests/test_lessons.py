@@ -1,6 +1,7 @@
 """The lessons of the DR lab: the manifest, the experiments and the checks,
-judged on the journal of a real restore run (tests/journals) and on that
-journal as lessons 2 and 3 change the run (conftest.lesson_journal)."""
+judged on the journal of a real restore run (tests/journals), on that
+journal as lessons 2 and 3 change the run, and on the journals of the
+switch lessons 4 and 5 (conftest.lesson_journal)."""
 
 import json
 import re
@@ -9,19 +10,25 @@ from pathlib import Path
 
 import pytest
 import yaml
-from conftest import lesson_journal
+from conftest import changed, lesson_journal
 
 from drlab.engine import LESSONS, PLACEHOLDERS, lesson_plan, load_lessons
 from labkit import journal_reader
 from labkit.journal import check_results, journal_facts
 from labkit.manifest import ManifestError
+from labkit.table import load_table
 
 REPO = Path(__file__).resolve().parents[2]
 JOURNALS = Path(__file__).resolve().parent / "journals"
 RESTORE = JOURNALS / "backup-restore.journal.toon"
 # The journal is a copy, as it is, of a restore run the repository keeps.
 SOURCE = REPO / "scripts/testdata/dr-check/postgres-restore-rpo.journal.toon"
+TABLE = REPO / "labs/labs.json"
 LESSON_IDS = ("backup-restore", "rto-rpo", "missed-target")
+# The lessons that move the primary role to the standby.
+SWITCH_IDS = ("switchover", "failover")
+ALL_IDS = LESSON_IDS + SWITCH_IDS
+NEW_PRIMARY = "lab-pg-standby:5432"
 
 
 @pytest.fixture(scope="module")
@@ -56,7 +63,7 @@ def lab_orders() -> dict:
     return next(item for item in org["functions"] if item["id"] == "lab-0002")
 
 
-def test_the_dr_lab_has_three_lessons_and_each_opens_the_next(manifest):
+def test_the_dr_lab_has_five_lessons_and_each_opens_the_next(manifest):
     assert manifest.lab == "dr"
     assert [
         (lesson.id, lesson.order, lesson.title, lesson.requires)
@@ -65,6 +72,8 @@ def test_the_dr_lab_has_three_lessons_and_each_opens_the_next(manifest):
         ("backup-restore", 1, "Back up and restore", []),
         ("rto-rpo", 2, "RTO and RPO in depth", ["backup-restore"]),
         ("missed-target", 3, "A missed target", ["rto-rpo"]),
+        ("switchover", 4, "A planned switchover", ["missed-target"]),
+        ("failover", 5, "A failover after a crash", ["switchover"]),
     ]
     for lesson in manifest.lessons:
         assert [phase.id for phase in lesson.phases] == ["prepare", "run", "judge"]
@@ -141,12 +150,18 @@ def test_the_rpo_is_read_back_from_the_markers_the_lesson_wrote(experiment):
     assert ledgers == {lost["provider"]["arguments"]["ledger_path"]} == {"${ledger}"}
 
 
-@pytest.mark.parametrize("lesson_id", LESSON_IDS)
-def test_no_password_is_in_the_experiment_or_its_journal(manifest, lesson_id):
-    # The lab gives the password to the run in its environment.
+@pytest.mark.parametrize("lesson_id", ALL_IDS)
+def test_no_password_or_control_token_is_in_the_experiment_or_its_journal(
+    manifest, lesson_id
+):
+    # The lab gives the password and the control token of the pair to the
+    # run in its environment.
     text = manifest.lesson(lesson_id).experiment_file.read_text()
     assert "password" not in text.lower()
     assert "PGPASSWORD" not in text
+    assert "token" not in text.lower()
+    assert "LAB_CONTROL" not in text
+    assert "8008" not in text
 
 
 @pytest.mark.parametrize("lesson_id", LESSON_IDS)
@@ -387,3 +402,257 @@ def test_a_lesson_with_no_prediction_or_one_that_runs_nothing_does_not_load(tmp_
     with pytest.raises(ManifestError) as refused:
         load_lessons(path)
     assert refused.value.fields == ("lessons[0].predict",)
+
+
+def step_named(experiment: dict, name: str) -> dict:
+    return next(step for step in experiment["method"] if step["name"] == name)
+
+
+def test_the_switchover_stops_the_primary_as_planned_then_promotes_the_standby(
+    experiments,
+):
+    four = experiments["switchover"]
+    assert method_of(four) == [
+        ("write-before-the-switchover", "write-markers"),
+        ("stop-the-primary", "${python}"),
+        ("orders-app-lost-the-primary", "${python}"),
+        ("promote-the-standby", "promote-replica"),
+        ("orders-app-writes-to-the-standby", "${python}"),
+    ]
+    writes = step_named(four, "write-before-the-switchover")["provider"]["arguments"]
+    assert (writes["pg_host"], writes["ledger_path"]) == ("lab-pg-primary", "${ledger}")
+    # A fast stop: the primary sends the last of its changes to the standby.
+    stop = step_named(four, "stop-the-primary")["provider"]["arguments"]
+    assert stop == ["${helper}", "stop", "lab-pg-primary", "fast"]
+
+
+def test_the_failover_pauses_the_copy_writes_then_crashes_the_primary(experiments):
+    five = experiments["failover"]
+    assert method_of(five) == [
+        ("write-before-the-pause", "write-markers"),
+        ("pause-the-copy-to-the-standby", "${python}"),
+        ("write-while-the-standby-is-behind", "write-markers"),
+        ("crash-the-primary", "${python}"),
+        ("orders-app-lost-the-primary", "${python}"),
+        ("promote-the-standby", "promote-replica"),
+        ("orders-app-writes-to-the-standby", "${python}"),
+    ]
+    pause = step_named(five, "pause-the-copy-to-the-standby")["provider"]
+    assert pause["arguments"] == ["${helper}", "pause", "lab-pg-standby"]
+    behind = step_named(five, "write-while-the-standby-is-behind")["provider"]
+    assert behind["arguments"]["pg_host"] == "lab-pg-primary"
+    assert behind["arguments"]["duration"] == 4
+    crash = step_named(five, "crash-the-primary")["provider"]["arguments"]
+    assert crash == ["${helper}", "stop", "lab-pg-primary", "kill"]
+
+
+@pytest.mark.parametrize("lesson_id", SWITCH_IDS)
+def test_a_switch_lesson_promotes_the_standby_once_the_old_primary_is_down(
+    experiments, lesson_id
+):
+    experiment = experiments[lesson_id]
+    lost = step_named(experiment, "orders-app-lost-the-primary")
+    assert lost["provider"]["arguments"] == ["${helper}", "wait-down", "${orders}", "10"]
+    assert lost["tolerance"] == {"type": "regex", "pattern": "^lost$"}
+    # The outage lasts long enough for the reads of the RTO clock to see it.
+    assert lost["pause_after_s"] >= 2
+    promote = step_named(experiment, "promote-the-standby")["provider"]
+    assert promote["plugin"] == "tumult-db-postgres"
+    assert promote["arguments"] == {"pg_host": "lab-pg-standby", "pg_user": "postgres"}
+    follows = step_named(experiment, "orders-app-writes-to-the-standby")
+    assert follows["provider"]["arguments"] == [
+        "${helper}",
+        "writes-to",
+        "${orders}",
+        "30",
+    ]
+    assert follows["tolerance"] == {"type": "regex", "pattern": "^lab-pg-standby:5432$"}
+    # Never start the old primary again in the run: two servers would take
+    # writes. The hooks after the run put the pair back.
+    text = json.dumps(experiment["method"])
+    assert "start" not in text
+    assert experiment["rollbacks"] == []
+
+
+@pytest.mark.parametrize("lesson_id", SWITCH_IDS)
+def test_a_switch_lesson_reads_the_rpo_from_the_standby(experiments, lesson_id):
+    experiment = experiments[lesson_id]
+    function = lab_orders()
+    assert experiment["title"].split()[:3] == ["lab", "dr", lesson_id]
+    assert experiment["target"] == {
+        "system": "dr-orders",
+        "technology": "postgresql",
+        "environment": "lab",
+    }
+    assert experiment["rto_target_s"] == function["rto_s"] == 30
+    assert experiment["rpo_target_s"] == function["rpo_s"] == 10
+    assert experiment["recovery"] == {"window_s": 30, "interval_s": 0.5}
+    probes = experiment["steady_state_hypothesis"]["probes"]
+    assert [probe["name"] for probe in probes] == ["orders-app", "orders-lost"]
+    # What the standby holds of the markers is what a move to it keeps.
+    lost = probes[1]["provider"]
+    assert (lost["function"], lost["arguments"]["pg_host"]) == (
+        "markers-lost",
+        "lab-pg-standby",
+    )
+    assert lost["arguments"]["ledger_path"] == "${ledger}"
+    [objective] = experiment["nfr"]
+    assert objective["metric"] == "probe.orders-lost.lost_s"
+    assert objective["threshold"] == experiment["rpo_target_s"]
+    regulatory = experiment["regulatory"]
+    assert [item["id"] for item in regulatory["requirements"]] == [
+        "dora.art11.6.sub2",
+        "dora.art12.6",
+    ]
+    assert regulatory["scenarios"] == ["switchover"]
+
+
+@pytest.mark.parametrize("lesson_id", SWITCH_IDS)
+def test_a_switch_lesson_names_only_values_the_lab_fills_in(manifest, lesson_id):
+    text = manifest.lesson(lesson_id).experiment_file.read_text()
+    assert set(re.findall(r"\$\{(\w+)\}", text)) == {
+        "python",
+        "helper",
+        "orders",
+        "ledger",
+    }
+    assert set(re.findall(r"\$\{(\w+)\}", text)) <= set(PLACEHOLDERS)
+
+
+@pytest.mark.parametrize("lesson_id", SWITCH_IDS)
+def test_a_switch_lesson_resets_the_pair_before_and_after_as_reset_does(
+    manifest, lesson_id
+):
+    reset = [
+        (call.service, call.path, call.body, call.timeout_s)
+        for call in load_table(TABLE).lab("dr").reset
+    ]
+    lesson = manifest.lesson(lesson_id)
+    for hooks in (lesson.before, lesson.after):
+        assert [
+            (hook.target, hook.call, hook.body, hook.timeout_s) for hook in hooks
+        ] == reset
+    # The standby stops first, so two servers never take writes.
+    assert reset[0][:3] == ("lab-pg-standby", "/stop", {"mode": "fast"})
+
+
+@pytest.mark.parametrize("lesson_id", LESSON_IDS)
+def test_the_restore_lessons_leave_the_pair_alone(manifest, lesson_id):
+    lesson = manifest.lesson(lesson_id)
+    assert (lesson.before, lesson.after) == ([], [])
+
+
+def test_the_switchover_is_done_when_nothing_is_lost_and_the_standby_takes_the_orders(
+    manifest, tmp_path
+):
+    lesson = manifest.lesson("switchover")
+    assert [(check.fact, check.op, check.value) for check in lesson.checks] == [
+        ("status", "equals", "completed"),
+        ("hypothesis_after", "equals", True),
+        ("objectives.rto", "equals", "met"),
+        ("rto_measured_s", "at_least", 1),
+        ("objectives.rpo", "equals", "met"),
+        ("rpo_measured_s", "equals", 0),
+        ("step.orders-app-writes-to-the-standby", "equals", NEW_PRIMARY),
+    ]
+    results = check_results(lesson, facts_of(tmp_path, lesson_journal("switchover")))
+    seen = {item["fact"]: item["seen"] for item in results}
+    assert seen["step.orders-app-writes-to-the-standby"] == NEW_PRIMARY
+    assert seen["rpo_measured_s"] == 0
+
+
+def test_the_failover_is_done_when_the_crash_loses_the_orders_of_the_pause(
+    manifest, tmp_path
+):
+    lesson = manifest.lesson("failover")
+    assert [(check.fact, check.op, check.value) for check in lesson.checks] == [
+        ("status", "equals", "completed"),
+        ("hypothesis_after", "equals", True),
+        ("objectives.rto", "equals", "met"),
+        ("rto_measured_s", "at_least", 1),
+        ("objectives.rpo", "equals", "met"),
+        ("rpo_measured_s", "at_least", 3),
+        ("step.orders-app-writes-to-the-standby", "equals", NEW_PRIMARY),
+    ]
+    results = check_results(lesson, facts_of(tmp_path, lesson_journal("failover")))
+    seen = {item["fact"]: item["seen"] for item in results}
+    assert seen["rpo_measured_s"] == 4.401603
+
+
+@pytest.mark.parametrize(
+    "lesson_id,swaps,failed",
+    [
+        # The orders app went back to the old primary: the role did not move.
+        (
+            "switchover",
+            [(',"lab-pg-standby:5432",', ',"lab-pg-primary:5432",')],
+            ["step.orders-app-writes-to-the-standby"],
+        ),
+        # A switchover that lost data was no planned stop.
+        (
+            "switchover",
+            [("  rpo_measured_s: 0\n", "  rpo_measured_s: 0.4\n")],
+            ["rpo_measured_s"],
+        ),
+        # A crash that lost nothing is not what the failover teaches.
+        (
+            "failover",
+            [("  rpo_measured_s: 4.401603\n", "  rpo_measured_s: 0\n")],
+            ["rpo_measured_s"],
+        ),
+        # The app did not take orders again in time.
+        (
+            "failover",
+            [(',"lab-pg-standby:5432",', ",none,")],
+            ["step.orders-app-writes-to-the-standby"],
+        ),
+    ],
+)
+def test_a_switch_journal_that_misses_the_point_of_its_lesson_fails_a_check(
+    manifest, tmp_path, lesson_id, swaps, failed
+):
+    lesson = manifest.lesson(lesson_id)
+    text = changed(lesson_journal(lesson_id), *swaps)
+    results = check_results(lesson, facts_of(tmp_path, text))
+    assert [item["fact"] for item in results if not item["passed"]] == failed
+
+
+@pytest.mark.parametrize("lesson_id", SWITCH_IDS)
+def test_the_journal_of_a_switch_lesson_runs_the_steps_of_its_experiment(
+    experiments, lesson_id
+):
+    # The journals of lessons 4 and 5 are made by hand (conftest): they must
+    # keep the title, the target and the steps of the experiment.
+    journal = journal_reader.read_toon(lesson_journal(lesson_id))
+    experiment = experiments[lesson_id]
+    assert journal["experiment_title"] == experiment["title"]
+    assert journal["target"] == experiment["target"]
+    assert [step["name"] for step in journal["method_results"]] == [
+        step["name"] for step in experiment["method"]
+    ]
+    assert journal["regulatory"]["scenarios"] == ["switchover"]
+
+
+@pytest.mark.parametrize(
+    "lesson_id,answer,place",
+    [
+        ("switchover", "None of them", 0),
+        ("failover", "The orders written while the copy was paused", 2),
+    ],
+)
+def test_the_answer_of_a_switch_lesson_is_the_data_it_loses(
+    manifest, lesson_id, answer, place
+):
+    question = manifest.lesson(lesson_id).predict
+    assert question.answer == answer
+    assert question.choices.index(answer) == place
+
+
+@pytest.mark.parametrize("lesson_id", SWITCH_IDS)
+def test_a_switch_lesson_says_what_an_auditor_reads(manifest, lesson_id):
+    lesson = manifest.lesson(lesson_id)
+    assert lesson.auditor and lesson.auditor.startswith("An auditor reads")
+    assert "Art. 11(6), second subparagraph" in lesson.auditor
+    assert "Art. 12(6)" in lesson.auditor
+    # The hooks and the run of the lesson fit in the time it allows.
+    assert lesson.timeout_s >= 180

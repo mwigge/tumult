@@ -1,5 +1,5 @@
-"""The DR lab: each lesson breaks the orders database of the lab pair and
-recovers it, and Tumult measures the RTO and the RPO.
+"""The DR lab: each lesson breaks the orders database or a server of the lab
+pair and recovers it, and Tumult measures the RTO and the RPO.
 
 A lesson checks that the orders app takes orders (and calls its `before`
 hooks on the pair), runs its experiment with `tumult run`, and is judged on
@@ -14,12 +14,18 @@ of the markers and the backup as `${python}`, `${helper}`, `${orders}`,
 backup is one file the lessons share, so the lab keeps one at most. The
 plugin and psql log in as the superuser postgres with the password of the
 environment of the run, so the experiment and its journal never hold it.
+The same goes for the control token of the pair: the steps that stop or
+pause a server read it, and the address of each control program, from the
+environment of the run.
 
 A lesson may lose the database. A run that did not complete (a stop, a
 failure, the time limit) therefore ends with a check: when the database
 lost its table orders, the lab restores the last backup, so the next
-lesson finds the orders app taking orders. In the demo stack each run goes
-to Krönika (labkit.kronika); alone, it keeps `--no-ingest`.
+lesson finds the orders app taking orders. A lesson that moves the primary
+role to the standby has `before` and `after` hooks that reset the pair as
+Reset does; when one of them fails, the lab checks nothing and says to
+reset the lab. In the demo stack each run goes to Krönika
+(labkit.kronika); alone, it keeps `--no-ingest`.
 """
 
 import asyncio
@@ -543,6 +549,11 @@ class DrLab(RunLifecycle):
             "NO_COLOR": "1",
             "TUMULT_PG_PASSWORD": password,
             "PGPASSWORD": password,
+            # The steps that stop or pause a server of the pair call its
+            # control program (dr_activity.py stop and pause).
+            "LAB_CONTROL_TOKEN": self.control_token,
+            "LAB_PG_PRIMARY_URL": self.targets[PRIMARY].url,
+            "LAB_PG_STANDBY_URL": self.targets[STANDBY].url,
             **sent.environment,
         }
         plugins = os.environ.get("TUMULT_PLUGIN_PATH")
@@ -717,15 +728,25 @@ class DrLab(RunLifecycle):
         of the shell.
         """
         try:
-            try:
-                await self._call_hooks(record, lesson.after, "after")
-            except HookError as error:
+            if not await self._put_back(record, lesson):
                 outcome = "failed"
-                record["explanation"] = str(error)
-            if outcome != "completed" and record.get("phase") != "prepare":
+            elif outcome != "completed" and record.get("phase") != "prepare":
                 await self._repair(record, environment)
             self._judge_prediction(record, lesson)
             if sent is not None:
                 await self._record_arrival(record, sent)
         finally:
             self._finish(record, outcome)
+
+    async def _put_back(self, record: dict, lesson: DrLesson) -> bool:
+        """Call the `after` hooks; False, with the explanation, when one fails.
+
+        The pair may then be half way back, with the primary down, so the
+        lab does not check the database: Reset puts the pair right.
+        """
+        try:
+            await self._call_hooks(record, lesson.after, "after")
+        except HookError as error:
+            record["explanation"] = f"{error} {RESET_HINT}"
+            return False
+        return True

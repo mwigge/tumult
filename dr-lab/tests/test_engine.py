@@ -11,12 +11,13 @@ import pytest
 from conftest import JOURNALS, PASSWORD, TOKEN, Server, act, lose_the_database
 
 from drlab import engine
-from drlab.engine import LESSONS, DrLab, fill_values
+from drlab.engine import LESSONS, RESET_HINT, DrLab, fill_values
 from labkit.journal_reader import read_toon
 from labkit.manifest import ManifestError
 from labkit.progress import LessonLocked
 
 LESSON_IDS = ["backup-restore", "rto-rpo", "missed-target"]
+SWITCH_IDS = ["switchover", "failover"]
 
 
 def test_the_lab_fills_in_each_value_as_a_quoted_string_and_keeps_other_dollars():
@@ -562,8 +563,98 @@ def test_an_after_hook_that_fails_fails_the_run_and_says_which(
     run = asyncio.run(run_lesson(lab))
     assert run["status"] == "failed"
     assert run["explanation"] == (
-        "After the run, lab-pg-standby answered /reset with HTTP 500."
+        "After the run, lab-pg-standby answered /reset with HTTP 500. " + RESET_HINT
     )
+
+
+def test_after_hooks_that_fail_leave_the_database_alone_and_say_to_reset(
+    tmp_path, pair, orders_app, fake_tumult, pg_tools
+):
+    # The hooks of a switch lesson could not put the pair back, so the
+    # primary may be down: the lab does not take that for a lost database.
+    path = lessons_with_hooks(
+        tmp_path,
+        [],
+        [
+            {"target": "lab-pg-standby", "call": "/stop", "body": {"mode": "fast"}},
+            {"target": "lab-pg-primary", "call": "/start"},
+        ],
+    )
+    pair.refuse.add(("lab-pg-primary", "/start"))
+    act(fake_tumult, "no-journal")
+    (pg_tools / "psql-answer").write_text("down")
+    lab = make_lab(tmp_path, pair, orders_app, fake_tumult, lessons=path)
+    run = asyncio.run(run_lesson(lab))
+    assert run["status"] == "failed"
+    assert run["explanation"] == (
+        "After the run, lab-pg-primary answered /start with HTTP 500. " + RESET_HINT
+    )
+    assert (pg_tools / "tools.log").read_text() == ""
+    messages = [event["message"] for event in run["events"]]
+    assert "After the run: lab-pg-standby answered /stop with HTTP 200." in messages
+    assert not [message for message in messages if "orders database" in message]
+
+
+def test_a_switch_lesson_resets_the_pair_before_and_after_its_run(
+    tmp_path, pair, orders_app, fake_tumult, pg_tools
+):
+    lab = make_lab(tmp_path, pair, orders_app, fake_tumult)
+
+    async def all_lessons() -> list[dict]:
+        await lab.initialize()
+        return await run_lessons(lab, LESSON_IDS + SWITCH_IDS)
+
+    runs = asyncio.run(all_lessons())
+    for run in runs[3:]:
+        assert run["status"] == "completed", run["explanation"]
+        hooks = [
+            event["message"]
+            for event in run["events"]
+            if event["message"].startswith(("Before the run: lab", "After the run: lab"))
+        ]
+        assert hooks == [
+            f"{moment} the run: {target} answered {call} with HTTP 200."
+            for moment in ("Before", "After")
+            for target, call in (
+                ("lab-pg-standby", "/stop"),
+                ("lab-pg-primary", "/start"),
+                ("lab-pg-standby", "/reset"),
+            )
+        ]
+    # The restore lessons leave the pair alone.
+    for run in runs[:3]:
+        assert not [
+            event
+            for event in run["events"]
+            if event["message"].startswith(("Before the run: lab", "After the run: lab"))
+        ]
+
+
+def test_a_run_gets_the_control_token_of_the_pair_in_its_environment_only(
+    tmp_path, pair, orders_app, fake_tumult, pg_tools
+):
+    lab = make_lab(tmp_path, pair, orders_app, fake_tumult)
+
+    async def all_lessons() -> list[dict]:
+        await lab.initialize()
+        return await run_lessons(lab, LESSON_IDS + SWITCH_IDS)
+
+    runs = asyncio.run(all_lessons())
+    for run in runs:
+        folder = lab.data_dir / run["id"]
+        env = json.loads((folder / "env").read_text())
+        # The steps that stop and pause a server read the token and the
+        # addresses of the pair from the environment of the run.
+        assert env["LAB_CONTROL_TOKEN"] == TOKEN
+        assert env["LAB_PG_PRIMARY_URL"] == pair.url("lab-pg-primary")
+        assert env["LAB_PG_STANDBY_URL"] == pair.url("lab-pg-standby")
+        # The fake Tumult writes its environment down: no other file of the
+        # run, and not the record the page and the export show, holds it.
+        files = [path for path in folder.iterdir() if path.name != "env"]
+        assert {path.name for path in files} >= {"experiment.toon", "journal.toon"}
+        for path in files:
+            assert TOKEN not in path.read_text(errors="replace"), path.name
+        assert TOKEN not in json.dumps(asyncio.run(lab.get(run["id"])))
 
 
 def test_a_journal_that_fails_a_check_fails_the_lesson_and_says_which(

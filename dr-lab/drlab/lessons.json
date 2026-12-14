@@ -103,6 +103,126 @@
         "explain": "A restore that works can still miss its target. The orders of the 15 seconds after the backup are lost, more than the 10 seconds the target allows. The RPO target is blocking, so Tumult marks the run deviated, while the RTO is met."
       },
       "auditor": "An auditor reads a test that ran on a date, against targets you set, and missed one. That is evidence, not a failure to hide. DORA Art. 12(6) asks for RTO and RPO targets that are met: this run shows the RPO is not. Art. 24(5) asks you to fix what a test finds, such as backing up more often, and to test again."
+    },
+    {
+      "id": "switchover",
+      "order": 4,
+      "title": "A planned switchover",
+      "description": "Move the primary role to the standby as planned: stop the primary with a fast stop, promote the standby, and watch the orders app follow it.",
+      "teaches": "A switchover is a planned move of the primary role. A fast stop sends the last changes to the standby first, so nothing is lost: the RPO is 0. The orders app finds the new primary on its own, and the RTO is the time it took no orders.",
+      "requires": ["missed-target"],
+      "experiment": "experiments/switchover.toon",
+      "phases": [
+        { "id": "prepare", "title": "Reset the pair" },
+        { "id": "run", "title": "Stop, promote, follow" },
+        { "id": "judge", "title": "Read the journal" }
+      ],
+      "checks": [
+        { "fact": "status", "op": "equals", "value": "completed" },
+        { "fact": "hypothesis_after", "op": "equals", "value": true },
+        { "fact": "objectives.rto", "op": "equals", "value": "met" },
+        { "fact": "rto_measured_s", "op": "at_least", "value": 1 },
+        { "fact": "objectives.rpo", "op": "equals", "value": "met" },
+        { "fact": "rpo_measured_s", "op": "equals", "value": 0 },
+        {
+          "fact": "step.orders-app-writes-to-the-standby",
+          "op": "equals",
+          "value": "lab-pg-standby:5432"
+        }
+      ],
+      "before": [
+        {
+          "target": "lab-pg-standby",
+          "call": "/stop",
+          "body": { "mode": "fast" },
+          "timeout_s": 30
+        },
+        { "target": "lab-pg-primary", "call": "/start", "timeout_s": 60 },
+        { "target": "lab-pg-standby", "call": "/reset", "timeout_s": 60 }
+      ],
+      "after": [
+        {
+          "target": "lab-pg-standby",
+          "call": "/stop",
+          "body": { "mode": "fast" },
+          "timeout_s": 30
+        },
+        { "target": "lab-pg-primary", "call": "/start", "timeout_s": 60 },
+        { "target": "lab-pg-standby", "call": "/reset", "timeout_s": 60 }
+      ],
+      "timeout_s": 300,
+      "predict": {
+        "id": "what-the-switchover-loses",
+        "prompt": "The primary writes the orders. It stops as planned, with a fast stop, and then the standby is promoted. How many of the orders the primary confirmed does the switchover lose?",
+        "choices": [
+          "None of them",
+          "The orders of the last second or two",
+          "Every order since the standby was copied"
+        ],
+        "answer": "None of them",
+        "explain": "A fast stop is a planned stop. Before the primary stops, it sends the last of its changes to the standby and waits until the standby has them. So the standby holds every order the primary confirmed: the RPO is 0. The orders app takes no orders from the stop until it writes to the new primary: that is the RTO."
+      },
+      "auditor": "An auditor reads a switchover from the primary to the standby, with the time the orders app took no orders and the data it kept. DORA Art. 11(6), second subparagraph, asks that a switchover between primary and redundant capacity is tested, and Art. 12(6) asks for RTO and RPO targets that are met. This run shows both, with an RPO of 0."
+    },
+    {
+      "id": "failover",
+      "order": 5,
+      "title": "A failover after a crash",
+      "description": "The primary crashes while the standby lags behind, and the standby takes over. The orders the standby had not copied yet are lost.",
+      "teaches": "A failover after a crash can lose data: the changes the standby had not copied yet. The RPO says how much. The orders app follows the new primary, and the old primary is never started again on its own: two servers would take writes.",
+      "requires": ["switchover"],
+      "experiment": "experiments/failover.toon",
+      "phases": [
+        { "id": "prepare", "title": "Reset the pair" },
+        { "id": "run", "title": "Pause, crash, promote" },
+        { "id": "judge", "title": "Read the journal" }
+      ],
+      "checks": [
+        { "fact": "status", "op": "equals", "value": "completed" },
+        { "fact": "hypothesis_after", "op": "equals", "value": true },
+        { "fact": "objectives.rto", "op": "equals", "value": "met" },
+        { "fact": "rto_measured_s", "op": "at_least", "value": 1 },
+        { "fact": "objectives.rpo", "op": "equals", "value": "met" },
+        { "fact": "rpo_measured_s", "op": "at_least", "value": 3 },
+        {
+          "fact": "step.orders-app-writes-to-the-standby",
+          "op": "equals",
+          "value": "lab-pg-standby:5432"
+        }
+      ],
+      "before": [
+        {
+          "target": "lab-pg-standby",
+          "call": "/stop",
+          "body": { "mode": "fast" },
+          "timeout_s": 30
+        },
+        { "target": "lab-pg-primary", "call": "/start", "timeout_s": 60 },
+        { "target": "lab-pg-standby", "call": "/reset", "timeout_s": 60 }
+      ],
+      "after": [
+        {
+          "target": "lab-pg-standby",
+          "call": "/stop",
+          "body": { "mode": "fast" },
+          "timeout_s": 30
+        },
+        { "target": "lab-pg-primary", "call": "/start", "timeout_s": 60 },
+        { "target": "lab-pg-standby", "call": "/reset", "timeout_s": 60 }
+      ],
+      "timeout_s": 300,
+      "predict": {
+        "id": "what-the-crash-loses",
+        "prompt": "The copy to the standby is paused, as a standby that lags behind. The primary goes on for 4 seconds, then crashes, and the standby is promoted. Which orders does the failover lose?",
+        "choices": [
+          "None: the standby takes over every order",
+          "Every order: the standby starts empty",
+          "The orders written while the copy was paused"
+        ],
+        "answer": "The orders written while the copy was paused",
+        "explain": "A crash gives the primary no time to send its last changes. The standby holds what it copied before the pause, so the orders of the 4 seconds after it are lost: an RPO of about 4 seconds, inside the target of 10. Nobody pauses the copy in real life, but a standby lags behind when the primary is busy, and a crash loses that lag."
+      },
+      "auditor": "An auditor reads a failover after a crash, with the time the orders app took no orders and the data it lost. DORA Art. 11(6), second subparagraph, asks that a switchover to redundant capacity is tested, and Art. 12(6) asks for RTO and RPO targets that are met. The loss here is inside the RPO target. A loss above it asks for a fix, such as a standby that confirms each change first."
     }
   ]
 }
