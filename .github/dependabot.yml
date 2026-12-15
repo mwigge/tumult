@@ -1,10 +1,17 @@
 version: 2
+
+# Every update waits seven days after a release before Dependabot proposes
+# it (cooldown), so a release that is pulled for a flaw in its first days
+# never reaches a pull request. A security update does not wait.
+
 updates:
   - package-ecosystem: cargo
     directory: /
     schedule:
       interval: monthly
       day: monday
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     labels:
       - dependencies
@@ -37,6 +44,8 @@ updates:
     schedule:
       interval: monthly
       day: monday
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     labels:
       - dependencies
@@ -55,7 +64,120 @@ updates:
     schedule:
       interval: monthly
       day: monday
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 3
     labels:
       - dependencies
       - ci
+
+  # The web UI, the pages of the labs and the diagram tools of the docs.
+  - package-ecosystem: npm
+    directories:
+      - /web
+      - /chaos-lab
+      - /scripts/diagrams
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+    groups:
+      svelte:
+        patterns:
+          - "svelte"
+          - "svelte-check"
+          - "@sveltejs/*"
+          - "prettier-plugin-svelte"
+          - "eslint-plugin-svelte"
+      lint:
+        patterns:
+          - "eslint"
+          - "eslint-*"
+          - "@eslint/*"
+          - "typescript-eslint"
+          - "prettier"
+          - "globals"
+      test:
+        patterns:
+          - "@playwright/*"
+          - "vitest"
+          - "@vitest/*"
+
+  # The Python of the labs, the services and the checks of CI. The lock of
+  # forecastd is made by pip-compile with hashes, which Dependabot can not
+  # write: the weekly pip-audit of the Security workflow reads it.
+  - package-ecosystem: pip
+    directories:
+      - /
+      - /chaos-lab
+      - /chaos-lab/agent
+      - /dr-lab/targets/orders
+      - /examples/otel/python-app
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+    groups:
+      web-stack:
+        patterns:
+          - "fastapi"
+          - "starlette"
+          - "uvicorn"
+          - "pydantic*"
+          - "httpx"
+          - "httpcore"
+          - "anyio"
+          - "h11"
+      check-tools:
+        patterns:
+          - "pytest*"
+          - "black"
+          - "ruff"
+          - "mypy"
+          - "bandit"
+          - "pip-audit"
+          - "sqlfluff"
+      opentelemetry:
+        patterns:
+          - "opentelemetry*"
+      psycopg:
+        patterns:
+          - "psycopg*"
+
+  # The base images of the images Tumult builds and of the labs.
+  - package-ecosystem: docker
+    directories:
+      - /docker
+      - /chaos-lab/agent
+      - /chaos-lab/targets/api
+      - /dr-lab/targets/orders
+      - /dr-lab/targets/postgres
+      - /examples/otel/python-app
+      - /forecastd
+      - /labs/engine
+      - /perf-lab/targets/shop
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+    groups:
+      python:
+        patterns:
+          - "python"
+      rust-and-debian:
+        patterns:
+          - "rust"
+          - "debian"
+          - "node"
