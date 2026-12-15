@@ -104,7 +104,7 @@ of the budget.
 <!-- Screenshot to come: docs/images/3.0/screenshots/resilience-budget-checks.png,
 the journal checks of the run. -->
 
-## 6. Find the run under Art. 25
+## 6. Find the run in the DORA view
 
 Under **Saved in Krönika**, select **Open the DORA view**. It opens the
 DORA view of Tumult Learning Lab. In the table, open the evidence of
