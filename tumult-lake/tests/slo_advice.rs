@@ -69,11 +69,12 @@ fn save_with_days(store: &Store, slo: &SloDefinition, days: &[(i64, u64, u64)]) 
 fn the_advice_now_reads_the_days_of_the_window_of_the_newest_version() {
     let (_dir, store) = fixture();
     // 8 bad of 1,000 over the window: 20 % of the budget left, burn 0.8.
-    // A day before the window does not count.
+    // The window is the 28 days up to DAY, so the day before it does not
+    // count.
     save_with_days(
         &store,
         &orders(""),
-        &[(DAY - 40, 0, 1_000), (DAY - 1, 496, 500), (DAY, 496, 500)],
+        &[(DAY - 28, 0, 1_000), (DAY - 27, 496, 500), (DAY, 496, 500)],
     );
 
     let now = store
