@@ -645,3 +645,111 @@ async fn the_evidence_of_the_lessons_leaves_demo_firm_as_it_was() {
         assert!(!listed.contains(id.as_str()), "{id} in {demo}");
     }
 }
+
+/// The SLO file of each lab target, as `lab-setup` mounts it.
+const LAB_SLO_FILES: [&str; 3] = [
+    "perf-lab/perflab/slos/checkout.slo.yaml",
+    "dr-lab/drlab/slos/orders.slo.yaml",
+    "chaos-lab/agent/slos/teaching-api.slo.yaml",
+];
+
+/// The SLO file `file` of the repository as the JSON body of
+/// `POST /api/slos`, as `lab-setup` sends it.
+fn lab_slo(file: &str) -> Value {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(file);
+    let text = std::fs::read_to_string(path).unwrap();
+    serde_json::to_value(tumult_core::slo::SloDefinition::from_yaml(&text).unwrap()).unwrap()
+}
+
+/// What `lab-setup` does with the lab SLOs at the start of the stack:
+/// admin saves each one as a draft, and `reviewer`, an approver of the
+/// environment `lab` alone, activates it. Each is then active in the
+/// environment `lab`, `learner` reads it, and the DORA view of Tumult
+/// Learning Lab counts it while that of Demo Firm stays as it was.
+#[tokio::test]
+async fn the_lab_slos_that_admin_saves_and_reviewer_activates_count_for_the_lab_alone() {
+    let srv = demo_stack_server().await;
+    let admin = add_scoped_token(&srv, "admin", "admin", &[]).await;
+    let reviewer = add_scoped_token(&srv, "reviewer", "approver", &["lab"]).await;
+    let learner = add_scoped_token(&srv, "learner", "operator", &["lab"]).await;
+    let year = chrono::Utc::now().year();
+    let demo_before = demo_view(&srv, &admin, year).await;
+    // Art. 10(2) reads the active SLOs that serve a function.
+    let alerts = format!("/api/dora/10?lei={LAB_LEI}&year={year}");
+    let (_, lab_before) = get_auth(&srv.base, &alerts, &admin).await;
+
+    for file in LAB_SLO_FILES {
+        let slo = lab_slo(file);
+        let id = slo["id"].as_str().unwrap().to_owned();
+        assert_eq!(slo["environment"], "lab", "{file}");
+        let (status, saved) = post_auth(&srv.base, "/api/slos", &admin, slo).await;
+        assert_eq!(
+            (status, &saved["status"]),
+            (201, &json!("draft")),
+            "{saved}"
+        );
+        let activate = format!("/api/slos/{id}/activate");
+        let (status, done) = post_auth(&srv.base, &activate, &reviewer, json!({})).await;
+        assert_eq!((status, &done["status"]), (200, &json!("active")), "{done}");
+        let (status, page) = get_auth(&srv.base, &format!("/api/slos/{id}"), &learner).await;
+        assert_eq!(status, 200, "{page}");
+        let steps: Vec<(&str, &str)> = page["versions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| {
+                (
+                    v["saved_by"].as_str().unwrap(),
+                    v["status"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(steps, [("reviewer", "active"), ("admin", "draft")]);
+    }
+
+    assert_eq!(demo_view(&srv, &admin, year).await, demo_before);
+    let (_, lab_after) = get_auth(&srv.base, &alerts, &admin).await;
+    let serves = |doc: &Value| {
+        evidence(requirement(doc, "dora.art10.2"), "lab-0001")
+            .to_string()
+            .contains("lab-checkout-availability")
+    };
+    assert!(!serves(&lab_before), "{lab_before}");
+    assert!(serves(&lab_after), "{lab_after}");
+}
+
+/// Lesson 6, From budget to evidence: the run of its small test names the
+/// SLO of the checkout, so Krönika keeps what it cost, and the DORA view
+/// of Tumult Learning Lab lists it under Art. 25 for Checkout. The view of
+/// Demo Firm does not cite it.
+#[tokio::test]
+async fn the_small_test_of_from_budget_to_evidence_is_listed_under_art_25_for_checkout() {
+    let srv = demo_stack_server().await;
+    let lab = lab_after_the_lessons(&srv).await;
+    let run = journal("budget-small", now_ns() - 3_600 * NS);
+    let id = run.experiment_id.clone();
+    send_run(
+        &srv,
+        &lab.runner,
+        serde_json::to_value(&run).unwrap(),
+        experiment("budget-small.toon"),
+    )
+    .await;
+
+    let detail = read(&srv, &lab, &format!("/api/experiments/{id}")).await;
+    let slos = detail["evidence"]["slos"].as_array().unwrap();
+    assert!(
+        slos.iter()
+            .any(|slo| slo["slo_id"] == "lab-checkout-availability"),
+        "{detail}"
+    );
+    let row = requirement(&article(&srv, &lab, "25").await, "dora.art25.1").clone();
+    assert!(
+        ids(evidence(&row, "lab-0001"), "evidence_id").contains(&id),
+        "{row}"
+    );
+    let path = format!("/api/dora/25?lei={DEMO_LEI}&year={}", lab.year);
+    let (status, demo) = get_auth(&srv.base, &path, &lab.runner).await;
+    assert_eq!(status, 200, "{demo}");
+    assert!(!demo.to_string().contains(&id), "{demo}");
+}
