@@ -80,13 +80,17 @@ pub use self::suggest::{
     HTTP_SERVER_DURATION, SERVER_ERROR_STATUS, SPAN_THRESHOLDS_MS,
 };
 
-pub use self::advice::{test_advice, window_advice, TestAdvice, TestBand, TestPolicy};
+pub use self::advice::{
+    advice_json, test_advice, window_advice, TestAdvice, TestBand, TestPolicy, NO_ADVICE,
+};
 pub use self::evaluate::{
     attainment, budget_left, burn_rate, evaluate, AlertReading, Burn, CountSeries, EventCounts,
     Slice, SloEvaluation, Window,
 };
 pub use self::events::{metrics_naming, probes_to_read, run_events, HistogramPoint, RunEvents};
-pub use self::impact::{check_named, note_advice_at_start, run_impacts, SloImpact, UnknownSlo};
+pub use self::impact::{
+    check_named, named_slos, note_advice_at_start, run_impacts, SloImpact, UnknownSlo,
+};
 pub use self::rts::{
     read_rts, supports_critical_functions, IncidentTime, Limb, LimbReading, Outage, RtsReading,
     RTS_2024_1772, TIME_TO_ACT_S,

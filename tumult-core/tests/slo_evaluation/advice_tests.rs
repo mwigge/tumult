@@ -3,7 +3,8 @@
 //! policy is checked on its exact value.
 
 use tumult_core::slo::{
-    evaluate, test_advice, window_advice, CountSeries, TestAdvice, TestBand, TestPolicy,
+    advice_json, evaluate, test_advice, window_advice, CountSeries, TestAdvice, TestBand,
+    TestPolicy, NO_ADVICE,
 };
 
 use super::common::{availability, counts, DAY, DAY_NS};
@@ -39,6 +40,21 @@ fn the_default_policy_starts_each_band_at_its_documented_edge() {
             "budget left {budget_left}, burn rate {burn_rate}"
         );
     }
+}
+
+#[test]
+fn float_noise_at_an_edge_does_not_move_the_band() {
+    // 10 bad of 200 at a target of 90 % reads as 0.4999999999999999 left.
+    assert_eq!(band(0.5 - 1e-12, 1.0 + 1e-12), TestBand::Room);
+    assert_eq!(band(0.2 - 1e-12, 0.0), TestBand::Care);
+    assert_eq!(band(1.0, 14.4 - 1e-12), TestBand::Freeze);
+    assert_eq!(band(1e-12, 0.0), TestBand::Freeze);
+    // A real step past an edge still moves the band.
+    assert_eq!(band(0.5 - 1e-6, 0.0), TestBand::Care);
+    assert_eq!(band(1.0, 1.0 + 1e-6), TestBand::Care);
+    assert_eq!(band(0.2 - 1e-6, 0.0), TestBand::Protect);
+    assert_eq!(band(1e-6, 0.0), TestBand::Protect);
+    assert_eq!(band(1.0, 14.4 - 1e-6), TestBand::Care);
 }
 
 #[test]
@@ -168,4 +184,40 @@ fn the_band_is_written_as_a_lower_case_word() {
     .collect();
 
     assert_eq!(words, ["room", "care", "protect", "freeze"]);
+}
+
+#[test]
+fn the_json_of_advice_has_its_band_reason_and_numbers() {
+    let advice = test_advice(0.1, 0.5, &TestPolicy::default());
+
+    let json = advice_json(Some(&advice));
+
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "band": "protect",
+            "reason": advice.reason,
+            "budget_left": 0.1,
+            "burn_rate": 0.5,
+        })
+    );
+}
+
+#[test]
+fn the_json_of_no_advice_has_no_band_and_says_why() {
+    let json = advice_json(None);
+
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "band": null,
+            "reason": NO_ADVICE,
+            "budget_left": null,
+            "burn_rate": null,
+        })
+    );
+    assert_eq!(
+        NO_ADVICE,
+        "The window holds no event yet, so its error budget cannot be read."
+    );
 }

@@ -90,6 +90,10 @@ pub struct TestAdvice {
     pub burn_rate: f64,
 }
 
+/// Room for float error at the edge of a band: a budget of exactly half
+/// can read as 0.4999999999999999, and it is still half.
+const EDGE_TOLERANCE: f64 = 1e-9;
+
 /// What each band advises, after the numbers that chose it.
 const ROOM: &str = "chaos and load tests on this SLI are affordable.";
 const CARE: &str = "test with care, with a small blast radius and off peak.";
@@ -112,34 +116,34 @@ pub fn test_advice(budget_left: f64, burn_rate: f64, policy: &TestPolicy) -> Tes
 fn band_and_reason(budget_left: f64, burn_rate: f64, policy: &TestPolicy) -> (TestBand, String) {
     let left = percent(budget_left);
     let rate = number(burn_rate);
-    if budget_left <= 0.0 {
+    if budget_left <= EDGE_TOLERANCE {
         return (
             TestBand::Freeze,
             format!("The error budget is spent: {FREEZE}"),
         );
     }
-    if burn_rate >= policy.freeze_burn_rate {
+    if burn_rate >= policy.freeze_burn_rate - EDGE_TOLERANCE {
         let limit = number(policy.freeze_burn_rate);
         return (
             TestBand::Freeze,
             format!("The burn rate is {rate}, at least {limit}: {FREEZE}"),
         );
     }
-    if budget_left < policy.protect_budget_left {
+    if budget_left < policy.protect_budget_left - EDGE_TOLERANCE {
         let limit = percent(policy.protect_budget_left);
         return (
             TestBand::Protect,
             format!("{left} of the error budget is left, under {limit}: {PROTECT}"),
         );
     }
-    if budget_left < policy.room_budget_left {
+    if budget_left < policy.room_budget_left - EDGE_TOLERANCE {
         let limit = percent(policy.room_budget_left);
         return (
             TestBand::Care,
             format!("{left} of the error budget is left, under {limit}: {CARE}"),
         );
     }
-    if burn_rate > policy.care_burn_rate {
+    if burn_rate > policy.care_burn_rate + EDGE_TOLERANCE {
         let limit = number(policy.care_burn_rate);
         return (
             TestBand::Care,
@@ -173,4 +177,28 @@ pub fn window_advice(found: &SloEvaluation, policy: &TestPolicy) -> Option<TestA
         return None;
     };
     Some(test_advice(budget_left, burn_rate, policy))
+}
+
+/// Why a window gives no advice.
+pub const NO_ADVICE: &str = "The window holds no event yet, so its error budget cannot be read.";
+
+/// The advice as JSON, as the SLO API and `tumult slo check --json` give
+/// it: the band, the reason, the budget left and the burn rate. Without
+/// advice, the band and the numbers are null and the reason says why.
+#[must_use]
+pub fn advice_json(advice: Option<&TestAdvice>) -> serde_json::Value {
+    let Some(advice) = advice else {
+        return serde_json::json!({
+            "band": null,
+            "reason": NO_ADVICE,
+            "budget_left": null,
+            "burn_rate": null,
+        });
+    };
+    serde_json::json!({
+        "band": advice.band.as_str(),
+        "reason": advice.reason,
+        "budget_left": advice.budget_left,
+        "burn_rate": advice.burn_rate,
+    })
 }

@@ -128,6 +128,17 @@ pub fn run_impacts(
     objectives: &[NfrObjective],
     slos: &[SloDefinition],
 ) -> Vec<SloImpact> {
+    named_slos(objectives)
+        .into_iter()
+        .filter_map(|id| slos.iter().find(|slo| slo.id() == id))
+        .map(|slo| impact(journal, objectives, slo))
+        .collect()
+}
+
+/// The SLOs that `objectives` name, each once, in the order they are first
+/// named.
+#[must_use]
+pub fn named_slos(objectives: &[NfrObjective]) -> Vec<&str> {
     let mut named: Vec<&str> = Vec::new();
     for slo in objectives.iter().filter_map(|o| o.slo.as_deref()) {
         if !named.contains(&slo) {
@@ -135,10 +146,6 @@ pub fn run_impacts(
         }
     }
     named
-        .into_iter()
-        .filter_map(|id| slos.iter().find(|slo| slo.id() == id))
-        .map(|slo| impact(journal, objectives, slo))
-        .collect()
 }
 
 fn impact(journal: &Journal, objectives: &[NfrObjective], slo: &SloDefinition) -> SloImpact {
