@@ -1,8 +1,11 @@
 """lab-setup makes the users of the learn labs in Krönika and the token of the labs,
-and saves the SLO of each lab target there as a draft.
+saves the SLO of each lab target there as a draft, and has the reviewer
+activate it.
 
 The daemon here is a small HTTP server on 127.0.0.1 that keeps users,
-tokens and SLOs as tumultd does, for the routes setup calls.
+tokens and SLOs as tumultd does, for the routes setup calls: only admin
+lists and makes users and tokens, an approver activates an SLO of its
+environments, and the one who saved a draft may not activate it.
 """
 
 import json
@@ -10,6 +13,7 @@ import os
 import re
 import shutil
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -22,6 +26,11 @@ ADMIN = "kro_demo_seed_admin_token_for_the_tests"
 PASSWORDS = {"learner": "learner-first-password", "reviewer": "reviewer-first-pw"}
 OWNER = (os.getuid(), os.getgid())
 USER_PATH = re.compile(r"^/api/users/([^/]+)/(role|scopes)$")
+SLO_PATH = re.compile(r"^/api/slos/([^/]+)(/activate)?$")
+REVOKE_PATH = re.compile(r"^/api/tokens/([^/]+)/revoke$")
+ROLES = ("viewer", "operator", "approver", "admin")
+# The first admin of the daemon, whose bootstrap token setup gets.
+ADMIN_USER = {"id": "id-admin", "username": "admin", "role": "admin", "env_scopes": []}
 REPO = Path(__file__).resolve().parents[3]
 # The one SLO file of each lab target, by the name compose mounts it under.
 LAB_SLOS = {
@@ -29,19 +38,35 @@ LAB_SLOS = {
     "orders.slo.yaml": REPO / "dr-lab/drlab/slos/orders.slo.yaml",
     "teaching-api.slo.yaml": REPO / "chaos-lab/agent/slos/teaching-api.slo.yaml",
 }
+LAB_SLO_IDS = [
+    "lab-checkout-availability",
+    "lab-orders-availability",
+    "lab-teaching-api-availability",
+]
+
+
+def _at_least(user: dict, role: str) -> bool:
+    return ROLES.index(user["role"]) >= ROLES.index(role)
 
 
 class Daemon:
     """tumultd as setup sees it: users, their roles and scopes, tokens and
-    SLOs."""
+    SLOs with their status."""
 
     def __init__(self) -> None:
         self.users: dict[str, dict] = {}
         self.tokens: dict[str, str] = {}
+        # Each minted token: its id, name, owner, expiry and whether it is
+        # revoked.
+        self.minted: dict[str, dict] = {}
         self.slos: dict[str, dict] = {}
+        # Each SLO: its status, who saved its newest draft and who activated it.
+        self.states: dict[str, dict] = {}
         self.calls: list[tuple[str, str]] = []
         self.refuse: dict[tuple[str, str], int] = {}
         self.redirect: str | None = None
+        # An activation answers 200 and keeps the draft.
+        self.keep_drafts = False
         daemon = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -94,6 +119,19 @@ class Daemon:
     def by_id(self, user_id: str) -> dict | None:
         return next((u for u in self.users.values() if u["id"] == user_id), None)
 
+    def caller(self, bearer: str) -> dict | None:
+        """The user of a bearer token: admin for the bootstrap token, else
+        the owner of a minted token that is not revoked or past its expiry."""
+        if bearer == ADMIN:
+            return ADMIN_USER
+        row = self.minted.get(bearer)
+        if row is None or row["revoked"]:
+            return None
+        expires = row["expires_at_ns"]
+        if expires is not None and expires <= time.time_ns():
+            return None
+        return self.by_id(row["user_id"])
+
     def route(self, method: str, path: str, body: dict, bearer: str):
         if self.redirect:
             return 302, {}
@@ -109,8 +147,14 @@ class Daemon:
                 "role": user["role"],
                 "env_scopes": user["env_scopes"],
             }
-        if bearer != ADMIN:
+        caller = self.caller(bearer)
+        if caller is None:
             return 401, {"error": "unauthorized"}
+        matched = SLO_PATH.match(path)
+        if matched:
+            return self.slo_route(method, matched[1], bool(matched[2]), caller)
+        if caller is not ADMIN_USER:
+            return 403, {"error": "admin only"}
         if (method, path) == ("GET", "/api/users"):
             listed = [
                 {k: v for k, v in u.items() if k != "password"}
@@ -127,14 +171,28 @@ class Daemon:
             self.add_user(name, body["role"], body.get("env_scopes") or [], password)
             return 201, {"id": self.users[name]["id"], "username": name}
         if (method, path) == ("POST", "/api/tokens"):
-            token = f"kro_{body['name']}_{len(self.tokens):04d}_minted_by_test"
+            name = body["name"].replace(" ", "-")
+            token = f"kro_{name}_{len(self.tokens):04d}_minted_by_test"
             self.tokens[token] = body["user_id"]
-            return 201, {"token": token}
+            self.minted[token] = {
+                "id": f"token-{len(self.minted)}",
+                "name": body["name"],
+                "user_id": body["user_id"],
+                "expires_at_ns": body.get("expires_at_ns"),
+                "revoked": False,
+            }
+            return 201, {"id": self.minted[token]["id"], "token": token}
         if (method, path) == ("POST", "/api/slos"):
-            # A save that changes nothing adds no version: 200, not 201.
-            added = self.slos.get(body["id"]) != body
-            self.slos[body["id"]] = body
-            return (201 if added else 200), {"id": body["id"], "added": added}
+            return self.save(body, caller)
+        revoked = REVOKE_PATH.match(path)
+        if method == "POST" and revoked:
+            row = next(
+                (row for row in self.minted.values() if row["id"] == revoked[1]), None
+            )
+            if row is None:
+                return 404, {"error": "unknown token"}
+            row["revoked"] = True
+            return 200, {"ok": True}
         matched = USER_PATH.match(path)
         user = self.by_id(matched[1]) if matched else None
         if user is None:
@@ -144,6 +202,42 @@ class Daemon:
         else:
             user["env_scopes"] = body["environments"]
         return 200, {"ok": True}
+
+    def save(self, body: dict, caller: dict):
+        """A save that changes nothing adds no version: 200, not 201. A
+        change, or a save of a retired SLO, is a new draft of the caller."""
+        state = self.states.get(body["id"])
+        if self.slos.get(body["id"]) == body and state["status"] != "retired":
+            return 200, {"id": body["id"], "status": state["status"], "added": False}
+        self.slos[body["id"]] = body
+        self.states[body["id"]] = {
+            "status": "draft",
+            "saved_by": caller["username"],
+            "decided_by": None,
+        }
+        return 201, {"id": body["id"], "status": "draft", "added": True}
+
+    def slo_route(self, method: str, slo_id: str, activate: bool, caller: dict):
+        """GET an SLO, or activate it: an approver of its environment who
+        did not save the draft."""
+        slo = self.slos.get(slo_id)
+        scopes = caller["env_scopes"]
+        if slo is None or (scopes and slo["environment"] not in scopes):
+            return 404, {"error": f"no SLO {slo_id}"}
+        state = self.states[slo_id]
+        if not activate:
+            # As GET /api/slos/{id} of tumultd: the newest version under slo.
+            return 200, {
+                "slo": {"id": slo_id, "environment": slo["environment"], **state},
+                "versions": [],
+            }
+        if method != "POST" or not _at_least(caller, "approver"):
+            return 403, {"error": "approver only"}
+        if state["status"] == "draft" and not self.keep_drafts:
+            if state["saved_by"] == caller["username"]:
+                return 409, {"error": "the one who saved the draft may not activate it"}
+            state.update(status="active", decided_by=caller["username"])
+        return 200, {"id": slo_id, "status": state["status"]}
 
 
 @pytest.fixture
@@ -430,7 +524,7 @@ def test_an_slo_file_setup_cannot_read_stops_setup_and_names_it(tmp_path, daemon
     assert daemon.slos == {}
 
 
-def test_main_saves_the_slos_of_its_folder_after_the_users(
+def test_main_saves_the_slos_of_its_folder_after_the_users_and_the_reviewer_activates_them(
     tmp_path, daemon, monkeypatch, capsys
 ):
     monkeypatch.setattr(lab_setup, "LAB_OWNER", OWNER)
@@ -438,15 +532,22 @@ def test_main_saves_the_slos_of_its_folder_after_the_users(
     monkeypatch.setenv("KRONIKA_URL", daemon.url)
     monkeypatch.setenv("KRONIKA_ADMIN_TOKEN", ADMIN)
     monkeypatch.setenv("LAB_TOKEN_DIR", str(tmp_path / "tokens"))
+    monkeypatch.setenv("LAB_LEARNER_PASSWORD", PASSWORDS["learner"])
+    monkeypatch.setenv("LAB_REVIEWER_PASSWORD", PASSWORDS["reviewer"])
     (tmp_path / "tokens").mkdir()
     monkeypatch.setenv("LAB_SLO_DIR", str(slo_folder(tmp_path / "slos")))
     lab_setup.main()
     lines = capsys.readouterr().out.splitlines()
-    assert lines[-1] == (
+    assert lines[-4] == (
         "lab-setup: saved the SLO lab-teaching-api-availability as a draft in "
         "environment lab"
     )
+    assert lines[-1] == (
+        "lab-setup: reviewer activated the SLO lab-teaching-api-availability "
+        "in environment lab"
+    )
     assert len(daemon.slos) == 3
+    assert {state["status"] for state in daemon.states.values()} == {"active"}
 
 
 def test_main_without_a_folder_of_slos_says_it_saves_none(
@@ -463,3 +564,169 @@ def test_main_without_a_folder_of_slos_says_it_saves_none(
         "lab-setup: saved no SLO: LAB_SLO_DIR names no folder"
     )
     assert daemon.slos == {}
+
+
+def set_up(daemon: Daemon, tmp_path: Path, passwords=PASSWORDS) -> list[str]:
+    """What setup does at a start: the users and tokens, then the SLOs saved
+    and activated."""
+    tokens = tmp_path / "tokens"
+    tokens.mkdir(exist_ok=True)
+    folder = tmp_path / "slos"
+    if not folder.exists():
+        slo_folder(folder)
+    said = provide(daemon, tokens, passwords)
+    said += lab_setup.save_slos(daemon.url, ADMIN, folder)
+    return said + lab_setup.activate_slos(daemon.url, ADMIN, folder)
+
+
+def test_the_reviewer_activates_each_lab_slo_that_admin_saved(tmp_path, daemon):
+    said = set_up(daemon, tmp_path)
+    assert {
+        slo_id: (state["status"], state["saved_by"], state["decided_by"])
+        for slo_id, state in daemon.states.items()
+    } == {slo_id: ("active", "admin", "reviewer") for slo_id in LAB_SLO_IDS}
+    assert said[-3:] == [
+        f"reviewer activated the SLO {slo_id} in environment lab"
+        for slo_id in LAB_SLO_IDS
+    ]
+
+
+def test_the_token_of_the_reviewer_is_short_lived_revoked_and_never_written(
+    tmp_path, daemon
+):
+    before = time.time_ns()
+    set_up(daemon, tmp_path)
+    reviewer = daemon.users["reviewer"]["id"]
+    rows = [row for row in daemon.minted.values() if row["user_id"] == reviewer]
+    assert len(rows) == 1
+    assert rows[0]["revoked"] is True
+    assert before < rows[0]["expires_at_ns"] <= time.time_ns() + 300 * 10**9
+    # The labs never get a token of reviewer: the sign-off stays a person's.
+    assert sorted(path.name for path in (tmp_path / "tokens").iterdir()) == [
+        "lab-runner.token",
+        "learner.token",
+    ]
+
+
+def test_a_second_setup_keeps_the_active_slos_and_mints_no_token_of_reviewer(
+    tmp_path, daemon
+):
+    set_up(daemon, tmp_path)
+    minted = len(daemon.minted)
+    daemon.calls.clear()
+    said = set_up(daemon, tmp_path)
+    assert len(daemon.minted) == minted
+    assert not [call for call in daemon.calls if call[1].endswith("/activate")]
+    assert said[-3:] == [f"kept the active SLO {slo_id}" for slo_id in LAB_SLO_IDS]
+    assert {state["status"] for state in daemon.states.values()} == {"active"}
+
+
+def test_setup_after_a_reset_of_krönika_activates_the_slos_again(tmp_path, daemon):
+    set_up(daemon, tmp_path)
+    fresh = Daemon()
+    try:
+        said = set_up(fresh, tmp_path)
+        assert {state["status"] for state in fresh.states.values()} == {"active"}
+        assert said[-1] == (
+            "reviewer activated the SLO lab-teaching-api-availability in "
+            "environment lab"
+        )
+    finally:
+        fresh.close()
+
+
+def test_a_changed_slo_file_is_a_new_draft_that_the_reviewer_activates(
+    tmp_path, daemon
+):
+    set_up(daemon, tmp_path)
+    checkout = tmp_path / "slos" / "checkout.slo.yaml"
+    checkout.write_text(checkout.read_text().replace("target: 0.995", "target: 0.99"))
+    said = set_up(daemon, tmp_path)
+    assert said[-3:] == [
+        "reviewer activated the SLO lab-checkout-availability in environment lab",
+        "kept the active SLO lab-orders-availability",
+        "kept the active SLO lab-teaching-api-availability",
+    ]
+    assert daemon.states["lab-checkout-availability"]["status"] == "active"
+
+
+def test_without_a_user_reviewer_setup_activates_nothing_and_says_so(tmp_path, daemon):
+    said = set_up(daemon, tmp_path, {"learner": PASSWORDS["learner"]})
+    assert {state["status"] for state in daemon.states.values()} == {"draft"}
+    assert said[-1] == (
+        "did not activate the SLOs lab-checkout-availability, "
+        "lab-orders-availability, lab-teaching-api-availability: there is no "
+        "user reviewer (make demo writes LAB_REVIEWER_PASSWORD to .env)"
+    )
+
+
+def test_a_refused_activation_stops_setup_and_the_token_is_still_revoked(
+    tmp_path, daemon
+):
+    daemon.refuse[("POST", "/api/slos/lab-orders-availability/activate")] = 409
+    with pytest.raises(RuntimeError) as refused:
+        set_up(daemon, tmp_path)
+    assert str(refused.value) == (
+        "Krönika refused to activate the SLO lab-orders-availability as "
+        "reviewer: HTTP 409: refused by the test"
+    )
+    assert [row["revoked"] for row in daemon.minted.values()][-1] is True
+
+
+def test_an_activation_whose_answer_does_not_say_active_stops_setup(tmp_path, daemon):
+    daemon.keep_drafts = True
+    with pytest.raises(RuntimeError) as refused:
+        set_up(daemon, tmp_path)
+    assert str(refused.value) == (
+        "Krönika refused to activate the SLO lab-checkout-availability as "
+        "reviewer: HTTP 200: it says draft, not active"
+    )
+
+
+def test_an_slo_file_of_another_environment_is_refused_before_any_save(
+    tmp_path, daemon
+):
+    folder = slo_folder(tmp_path / "slos")
+    orders = folder / "orders.slo.yaml"
+    orders.write_text(
+        orders.read_text().replace("environment: lab", "environment: demo")
+    )
+    for step in (lab_setup.save_slos, lab_setup.activate_slos):
+        with pytest.raises(RuntimeError) as refused:
+            step(daemon.url, ADMIN, folder)
+        assert str(refused.value) == (
+            "cannot read the SLO file orders.slo.yaml: it names the environment "
+            "demo, and a lab SLO is of the environment lab"
+        )
+    assert daemon.slos == {}
+
+
+def test_each_lab_slo_serves_a_function_of_tumult_learning_lab():
+    org = yaml.safe_load((REPO / "demo/kronika/org.yaml").read_text())
+    entities = {item["name"]: item["lei"] for item in org["legal_entities"]}
+    functions = {item["id"]: item["lei"] for item in org["functions"]}
+    for path in LAB_SLOS.values():
+        slo = yaml.safe_load(path.read_text())
+        assert slo["environment"] == "lab"
+        assert functions[slo["function"]] == entities["Tumult Learning Lab"]
+
+
+@pytest.mark.parametrize(
+    "call,status,step",
+    [
+        (("GET", "/api/slos/lab-checkout-availability"), 404, "read the SLO"),
+        (("POST", "/api/tokens"), 403, "mint the token of reviewer"),
+        (("POST", "/api/tokens/token-2/revoke"), 500, "revoke the token of reviewer"),
+    ],
+)
+def test_a_refusal_while_activating_stops_setup_with_the_step(
+    tmp_path, daemon, call, status, step
+):
+    tokens = tmp_path / "tokens"
+    tokens.mkdir()
+    folder = slo_folder(tmp_path / "slos")
+    provide(daemon, tokens)
+    lab_setup.save_slos(daemon.url, ADMIN, folder)
+    daemon.refuse[call] = status
+    with pytest.raises(RuntimeError, match=f"Krönika refused to {step}.*HTTP {status}"):
+        lab_setup.activate_slos(daemon.url, ADMIN, folder)
