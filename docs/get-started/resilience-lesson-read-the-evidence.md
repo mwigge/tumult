@@ -108,7 +108,7 @@ Lab binds the shop to Checkout.
 <!-- Screenshot to come: docs/images/3.0/screenshots/kronika-evidence-switchover.png,
 the evidence of Art. 11(6), second subparagraph, with the two failovers. -->
 
-## 7. Find the slow third party in Art. 9
+## 7. Find the slow third party in the row `rts1774.art9`
 
 Close the panel. Find the row **RTS 2024/1774 Art. 9**, id
 `rts1774.art9`, and open its evidence. Under **lab-0001** it lists the two
