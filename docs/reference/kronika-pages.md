@@ -1291,6 +1291,11 @@ DORA score counts for that year (the `year` parameter of `/api/dora`).
   closed and re-tests.
 - The tests by kind, as runs and manual records, and each test with its
   date and id.
+- Service level objectives: each active SLO that serves the function,
+  with its attainment, error budget left and test advice, and the tests of
+  the year that named it, each with its band at start and the budget it
+  burned. See
+  [What a test cost an SLO](../guides/dora-score.md#what-a-test-cost-an-slo).
 - The rows of the DORA registry that bind the function and hold no run or
   record of the year.
 - The findings: each test that did not pass, the re-tests of the same

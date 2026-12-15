@@ -5,7 +5,7 @@ import type { Page } from '@playwright/test';
 
 import { COMPLIANCE_SCORE, COMPLIANCE_SCORE_LINE } from '../src/lib/score-names';
 import { EVIL, expectShownAsText, installChartHooks, showTip } from './charts';
-import { article24, dora, maturity, tree } from './dora-data';
+import { article24, article24SloCost, dora, maturity, tree } from './dora-data';
 
 // The API is mocked. Charts render to canvas, so the heatmap, the gauge
 // and the component bars are asserted through the option mirrored at
@@ -220,6 +220,41 @@ test('the evidence drawer opens from the keyboard, and Escape gives the focus ba
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('evidence-drawer')).toHaveCount(0);
     await expect(opener).toBeFocused();
+});
+
+test('a run that named an SLO shows the SLO, its band at start and the budget it burned', async ({
+    page,
+}) => {
+    await mockApi(page, [], { article: article24SloCost });
+    await page.goto('/scores?view=dora');
+    await page
+        .getByTestId('dora-expectations')
+        .getByRole('button', { name: 'ev-dora.art24.1' })
+        .click();
+
+    const drawer = page.getByRole('dialog', { name: 'Requirement dora.art24.1' });
+    const costs = drawer.getByTestId('slo-cost');
+    await expect(costs).toHaveText([
+        'SLO Payments answer · band at start care · budget burned 4 %',
+        'SLO Payments are fast · band at start not kept · budget burned not read',
+    ]);
+    await expect(costs.first().getByRole('link', { name: 'Payments answer' })).toHaveAttribute(
+        'href',
+        '/slos/payments-availability',
+    );
+});
+
+test('a run that named no SLO shows no SLO line', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/scores?view=dora');
+    await page
+        .getByTestId('dora-expectations')
+        .getByRole('button', { name: 'ev-dora.art24.1' })
+        .click();
+
+    const drawer = page.getByRole('dialog', { name: 'Requirement dora.art24.1' });
+    await expect(drawer).toContainText('payments-api restore');
+    await expect(drawer.getByTestId('slo-cost')).toHaveCount(0);
 });
 
 test('a status of none with evidence held reads insufficient in the table and the drawer', async ({

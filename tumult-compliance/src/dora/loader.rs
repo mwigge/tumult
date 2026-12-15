@@ -41,6 +41,12 @@
 //!   belongs to the entity through the function it names, else the
 //!   functions its service supports. The SLO feed is connected while an
 //!   active SLO has a counted day in its window.
+//! - **What a run cost an SLO**: each row of `run_slo_impacts` of a run
+//!   that names an active SLO of the entity: the SLO with the name of its
+//!   version in force, the band of its test advice when the run started
+//!   and the share of its error budget the run burned
+//!   ([`super::model::SloCost`]). A row of a draft, a retired SLO or an
+//!   SLO the entity does not hold is left out.
 //! - **Feeds**: a feed counts only through records of it stored in the
 //!   lake. The lake has no ingest path for alert rules or forecasts, so
 //!   those feeds are not connected, every row that needs one is unknown,
@@ -80,7 +86,7 @@ use super::change::{self, Change, ChangeOrigin, Changes};
 use super::incident;
 use super::model::{
     day_of, parse_day, Evidence, Facts, Function, IncidentFeed, Inputs, LoadFacts, Outcome,
-    PlannedTest, Service, SloFeed, Snapshots, Source, Tier, Workload, DAY_NS,
+    PlannedTest, Service, SloCost, SloFeed, Snapshots, Source, Tier, Workload, DAY_NS,
 };
 use super::params::HouseParams;
 use super::register::{FEED_NAMES, MAP_ENTITY, MAP_SERVICE};
@@ -539,6 +545,12 @@ fn runs_sql(as_of_ns: i64, envs: &[String]) -> Bound {
     );
     Bound { sql, binds }
 }
+
+/// What each run cost each SLO it named, in the order the run kept them:
+/// the run, the SLO, the share of the error budget the run burned and the
+/// band of the test advice of the SLO when the run started.
+const SLO_COSTS_SQL: &str = "SELECT experiment_id AS id, slo_id, budget_burned, \
+     band_at_start FROM run_slo_impacts ORDER BY experiment_id, rowid";
 
 /// The backup and restore steps of every run, one row a step: the id of
 /// the run and whether the step failed. A run that sent its trace is
@@ -1111,7 +1123,7 @@ impl Loader<'_> {
     /// gate, and at least the longest window. An SLO in force that is not
     /// active, of an environment the caller does not see, or of another
     /// legal entity is left out.
-    fn slos(&self) -> Result<SloFeed, LoadError> {
+    fn slos(&self) -> Result<Vec<KeptSlo>, LoadError> {
         let as_of_ns = self.request.as_of_ns;
         let today = day_of(as_of_ns);
         let from = today - i64::from(self.params.gates.l3_slo_history_days.max(WINDOW_DAYS_MAX));
@@ -1152,7 +1164,34 @@ impl Loader<'_> {
                 function,
             });
         }
-        Ok(slo::feed(&kept, as_of_ns))
+        Ok(kept)
+    }
+
+    /// Note on each run of `runs` what it cost each SLO of `kept` it
+    /// named, in the order the run kept them. An SLO not in `kept` is left
+    /// out: a draft, a retired SLO, or one the entity or the caller does
+    /// not hold.
+    fn cite_slos(&self, runs: &mut [Evidence], kept: &[KeptSlo]) -> Result<(), LoadError> {
+        let names = slo::names(kept);
+        let mut costs: BTreeMap<String, Vec<SloCost>> = BTreeMap::new();
+        for row in self.reader.query_json_rows(SLO_COSTS_SQL).map_err(store)? {
+            let (Some(run), Some(slo_id)) = (text(&row, "id"), text(&row, "slo_id")) else {
+                continue;
+            };
+            let Some(name) = names.get(slo_id.as_str()) else {
+                continue;
+            };
+            costs.entry(run).or_default().push(SloCost {
+                name: (*name).to_string(),
+                slo_id,
+                band_at_start: text(&row, "band_at_start"),
+                budget_burned: num(&row, "budget_burned"),
+            });
+        }
+        for run in runs {
+            run.slos = costs.remove(&run.id).unwrap_or_default();
+        }
+        Ok(())
     }
 
     /// Facts the gates read, each from what the lake holds. Alert
@@ -1356,7 +1395,9 @@ fn load_entity(
             ..StoredDays::default()
         }
     };
+    let kept_slos = loader.slos()?;
     let mut evidence = loader.runs(&run_rows, &loader.restore_steps()?);
+    loader.cite_slos(&mut evidence, &kept_slos)?;
     evidence.extend(loader.manual()?);
     let services = loader.services(&service_rows);
     let mut inputs = Inputs {
@@ -1365,7 +1406,7 @@ fn load_entity(
         changes: loader.changes(&services)?,
         services,
         workloads: request.workloads.to_vec(),
-        slos: loader.slos()?,
+        slos: slo::feed(&kept_slos, request.as_of_ns),
         incidents: loader.incidents(&entity.lei)?,
         facts: loader.facts(stored.since)?,
         snapshots: stored.values,

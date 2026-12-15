@@ -187,6 +187,15 @@ This report lists the tests of Ledger (cif\-0001), a critical function of Demo B
 )
 ]
 
+== Service level objectives
+
+
+Each active SLO that serves the function, read over its own window as of 2025\-12\-31: the share of good events, the error budget left and the test advice. Under each SLO are the tests of the year that named it, with the band of the test advice when the test started and the share of the error budget the test burned. The band says why the test ran then, and the budget burned says what it cost.
+
+
+No active SLO serves the function, or none counted an event in its window, so there is nothing to show.
+
+
 == Rows without evidence
 
 

@@ -639,6 +639,61 @@ in any of its active versions. When you activate an SLO, the daemon
 counts the days of its window from the spans still in the lake, so its
 history can start before that day.
 
+## What a test cost an SLO
+
+A run can name an SLO in its objectives, with `slo: <id>`. The run then
+keeps two facts of that SLO: the band of its
+[test advice](slis-and-slos.md#test-advice) when the run started, and the
+share of its error budget the run burned. The testing rows of Art. 24 and
+Art. 25 cite both facts with the run. So the evidence says why the test
+ran then and what it cost.
+
+| Cited with the run | Where it comes from |
+|---|---|
+| The SLO, by id and name | The active SLO the run named, in the version in force |
+| Band at start | `room`, `care`, `protect` or `freeze`, kept when the run started |
+| Budget burned | The share of the error budget of one window that the run burned |
+
+- Only an active SLO is cited. A draft is not approved yet, and a retired
+  SLO is no longer in use. A view of a past day cites the SLOs that were
+  active on that day.
+- A run that named no active SLO is cited as before.
+- The citation is evidence, not a new rule. It does not change the value
+  or the status of any row.
+- The band is empty when the run could not read the budget at its start,
+  and for a run kept before Tumult 3.1.1. The budget burned is empty when
+  the run read no event of the SLO.
+
+An example. A chaos run of `ledger` named the SLO `ledger-availability`.
+When it started, 40 % of the error budget was left, so the advice was
+`care`. The run burned 4 % of the budget. In the evidence drawer of
+Art. 24(6), the run has this line:
+
+```text
+SLO Ledger answers · band at start care · budget burned 4 %
+```
+
+<!-- Screenshot to come: docs/images/3.0/screenshots/dora-slo-cost.png, the
+evidence drawer of Art. 24(6) with a run that named an SLO. -->
+
+`GET /api/dora/24` gives the same facts in the evidence row of the run:
+
+```json
+"slos": [
+  {
+    "slo_id": "ledger-availability",
+    "name": "Ledger answers",
+    "band_at_start": "care",
+    "budget_burned": 0.04
+  }
+]
+```
+
+The OSCAL results cite the same facts, as
+[Exports for auditors and authorities](dora-exports.md#the-oscal-results)
+says. The testing year report has a section on each SLO, as
+[The testing year](#the-testing-year) says.
+
 ## Re-test after a change
 
 DORA Art. 11(6)(a) asks you to test the continuity and recovery plans
@@ -1066,6 +1121,10 @@ error 400.
 yearly report. It covers one critical or important function in one year:
 
 - the tests of the year by kind, and each test with its id;
+- each active SLO that serves the function: its attainment, the error
+  budget left and the test advice as of the end of the year, or as of now
+  while the year runs, and the tests of the year that named it, each with
+  its band at start and the budget it burned;
 - the registry rows of the function with no run or record of the year;
 - the findings, each test that did not pass, with the re-tests after it
   and the day a later passing test closed it.

@@ -24,7 +24,7 @@ import type {
 } from '../src/lib/types';
 import { bodies, HOUR_NS, NOW_MS, NOW_NS } from './chart-theme-data';
 import { answerOf, fullLake } from './dr-data';
-import { dora, maturity, tree } from './dora-data';
+import { article24SloCost, dora, maturity, tree } from './dora-data';
 import {
     LEI as INCIDENT_LEI,
     REFERENCE as INCIDENT,
@@ -1004,6 +1004,19 @@ export const STATES: SnapshotPage[] = [
             await page.getByRole('button', { name: /^Use / }).first().click();
             await page.getByRole('button', { name: 'Check the SLO' }).click();
             await expect(page.getByTestId('slo-file')).toBeVisible();
+        },
+    }),
+    stateOf('dora', {
+        name: 'dora-evidence-slo',
+        path: '/scores?view=dora',
+        shows: 'the evidence drawer of a run that named two SLOs',
+        api: { '/api/dora/24': article24SloCost },
+        open: async (page) => {
+            await page
+                .getByTestId('dora-expectations')
+                .getByRole('button', { name: 'ev-dora.art24.1' })
+                .click();
+            await expect(page.getByTestId('slo-cost').first()).toBeVisible();
         },
     }),
 ];

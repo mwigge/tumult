@@ -22,10 +22,15 @@
 //!   window: the daemon counts it.
 //! - The SLO history is the days before the as-of day on which an active
 //!   version counted a valid event, each day once.
+//! - A run that named an SLO kept what it cost it
+//!   ([`super::model::SloCost`]). The testing rows of Art. 24 and Art. 25
+//!   cite that cost with the run ([`cites_costs`]), for the active SLOs
+//!   only ([`names`]). The cost is evidence: it changes no value of a row.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use tumult_core::slo::{evaluate, CountSeries};
+use tumult_core::compliance::Requirement;
+use tumult_core::slo::{evaluate, window_advice, CountSeries};
 use tumult_core::types::NfrCriticality;
 use tumult_lake::{SloDay, StoredSlo};
 
@@ -54,6 +59,31 @@ pub fn served(named: Option<&str>, bound: &[String]) -> Option<String> {
         [only] => Some(only.clone()),
         _ => None,
     }
+}
+
+/// The name of each SLO of `kept` in its version in force, by id.
+#[must_use]
+pub fn names(kept: &[KeptSlo]) -> BTreeMap<&str, &str> {
+    kept.iter()
+        .filter_map(|slo| slo.versions.last())
+        .map(|(in_force, _)| (in_force.definition.id(), in_force.definition.name()))
+        .collect()
+}
+
+/// A share from 0 to 1 as a percentage with at most two decimals, as
+/// `4 %` or `99.3 %`.
+#[must_use]
+pub fn percent(share: f64) -> String {
+    let text = format!("{:.2}", share * 100.0);
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    format!("{text} %")
+}
+
+/// Whether the row `req` cites what its runs cost the SLOs they named:
+/// the testing rows of Art. 24 and Art. 25.
+#[must_use]
+pub fn cites_costs(req: &Requirement) -> bool {
+    matches!(req.article, "24" | "25")
 }
 
 /// The SLO feed of `kept` at `as_of_ns`. Not connected unless an SLO has
@@ -92,12 +122,15 @@ fn judge(
     let evaluation = evaluate(definition, &series, as_of_ns);
     let slo = Slo {
         id: definition.id().to_string(),
+        name: definition.name().to_string(),
         function,
         service: Some(definition.service().to_string()),
         criticality: criticality(definition.criticality()),
         alerting: !definition.alerting().is_empty(),
         met: evaluation.met,
         remaining: evaluation.budget_left,
+        attainment: evaluation.attainment,
+        advice: window_advice(&evaluation, &definition.policy()),
     };
     (slo, !evaluation.covered.is_zero())
 }
@@ -122,4 +155,32 @@ fn history_days(kept: &[KeptSlo], as_of_ns: i64) -> u32 {
         .map(|day| day.day)
         .collect();
     u32::try_from(days.len()).unwrap_or(u32::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use tumult_core::compliance::requirement;
+
+    use super::*;
+
+    #[test]
+    fn a_share_reads_as_a_percentage_with_at_most_two_decimals() {
+        assert_eq!(percent(0.04), "4 %");
+        assert_eq!(percent(0.993), "99.3 %");
+        assert_eq!(percent(0.123_456), "12.35 %");
+        assert_eq!(percent(0.0), "0 %");
+        assert_eq!(percent(1.0), "100 %");
+        assert_eq!(percent(1.5), "150 %");
+    }
+
+    #[test]
+    fn only_the_testing_rows_of_art_24_and_25_cite_what_a_run_cost_an_slo() {
+        let cites = |id: &str| cites_costs(requirement(id).unwrap_or_else(|| panic!("{id}")));
+
+        assert!(cites("dora.art24.6"));
+        assert!(cites("dora.art25.1"));
+        assert!(!cites("dora.art26.1"));
+        assert!(!cites("dora.art11.4"));
+        assert!(!cites("rts1774.art26"));
+    }
 }
