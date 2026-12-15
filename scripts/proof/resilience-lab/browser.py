@@ -70,7 +70,9 @@ BUDGET = "From budget to evidence"
 BUDGET_LESSON = next(item for item in LESSONS if item["title"] == BUDGET)
 HEAVY, SMALL = BUDGET_LESSON["predict"]["choices"]
 SLO = "lab-checkout-availability"
-READING = next(item for item in LESSONS if item["title"] == EVIDENCE)["reading"]
+EVIDENCE_LESSON = next(item for item in LESSONS if item["title"] == EVIDENCE)
+READING = EVIDENCE_LESSON["reading"]
+EVIDENCE_CARD = f'.lesson-card[data-lesson="{EVIDENCE_LESSON["id"]}"]'
 LAB_LEI = "TMLT00LEARNLAB000165"
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 ANSWER = "A small part, well under 1 %"
@@ -483,7 +485,7 @@ def read_the_evidence(page: Page, runs: dict, out: Path) -> Page:
     expect(page.locator("#read-detail")).to_be_visible()
     expect(page.locator("#lesson-detail")).to_be_hidden()
     expect(page.locator("#read-title")).to_have_text(EVIDENCE)
-    expect(page.locator(".lesson-card", has_text=EVIDENCE)).to_contain_text(
+    expect(page.locator(EVIDENCE_CARD)).to_contain_text(
         "Read and answer. Nothing runs."
     )
     links = page.locator("#read-lesson .reading-list a")
@@ -526,7 +528,7 @@ def read_the_evidence(page: Page, runs: dict, out: Path) -> Page:
     expect(lesson.locator(".answer-summary")).to_have_text(
         "Lesson done. Every answer is right."
     )
-    expect(page.locator(".lesson-card", has_text=EVIDENCE)).to_contain_text("Done")
+    expect(page.locator(EVIDENCE_CARD)).to_contain_text("Done")
     expect(page.locator("#read-next")).to_have_text(f"Next lesson: {BUDGET}")
     page.locator("#read-detail").screenshot(
         path=str(out / "resilience-evidence-done.png")
