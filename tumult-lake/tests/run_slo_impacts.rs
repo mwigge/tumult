@@ -85,6 +85,7 @@ fn orders_impact() -> SloImpact {
             time_to_act_s: TIME_TO_ACT_S,
             time_to_recover_s: 6_600.0,
         })),
+        advice_at_start: None,
     }
 }
 

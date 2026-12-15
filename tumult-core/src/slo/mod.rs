@@ -33,6 +33,12 @@
 //!     long: 1h                # whole minutes (m), hours (h) or days (d)
 //!     short: 5m               # shorter than long; long fits in the window
 //!     burn_rate: 14.4         # above 0, at most 1 / (1 - target)
+//! policy:                     # optional: where the bands of the test advice start
+//!   room_budget_left: 0.5     # room from this budget left, at most care_burn_rate
+//!   protect_budget_left: 0.2  # protect under this budget left; below room_budget_left
+//!   care_burn_rate: 1         # care over this burn rate
+//!   freeze_burn_rate: 14.4    # freeze from this burn rate; above care_burn_rate
+//!   freeze_holds: false       # the daemon holds a scheduled run in freeze
 //! ```
 //!
 //! [`SloSpec`](crate::slo::SloSpec) is the file as written.
@@ -55,7 +61,12 @@
 //! [`propose_slis`](crate::slo::propose_slis) proposes SLIs from the
 //! traffic of the entry operations of each service, each as an SLO for a
 //! person to review.
+//!
+//! [`test_advice`](crate::slo::test_advice) reads the budget left and the
+//! burn rate of an SLO as test advice: room, care, protect or freeze, with
+//! the thresholds of its `policy` block.
 
+mod advice;
 mod evaluate;
 mod events;
 mod impact;
@@ -69,12 +80,13 @@ pub use self::suggest::{
     HTTP_SERVER_DURATION, SERVER_ERROR_STATUS, SPAN_THRESHOLDS_MS,
 };
 
+pub use self::advice::{test_advice, window_advice, TestAdvice, TestBand, TestPolicy};
 pub use self::evaluate::{
     attainment, budget_left, burn_rate, evaluate, AlertReading, Burn, CountSeries, EventCounts,
     Slice, SloEvaluation, Window,
 };
 pub use self::events::{metrics_naming, probes_to_read, run_events, HistogramPoint, RunEvents};
-pub use self::impact::{check_named, run_impacts, SloImpact, UnknownSlo};
+pub use self::impact::{check_named, note_advice_at_start, run_impacts, SloImpact, UnknownSlo};
 pub use self::rts::{
     read_rts, supports_critical_functions, IncidentTime, Limb, LimbReading, Outage, RtsReading,
     RTS_2024_1772, TIME_TO_ACT_S,
@@ -87,7 +99,7 @@ use serde::{Deserialize, Serialize};
 
 use self::rules::{
     build_alerts, build_sli, check_function, check_id, check_objective, check_optional_text,
-    check_text, window_text,
+    check_policy, check_text, window_text,
 };
 use crate::types::NfrCriticality;
 
@@ -133,6 +145,10 @@ pub struct SloSpec {
     pub criticality: NfrCriticality,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub alerting: Vec<AlertSpec>,
+    /// The thresholds of the test advice. Without it, the defaults; it is
+    /// written only when the file sets it, so a stored SLO keeps its text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy: Option<TestPolicy>,
 }
 
 /// What an SLI measures.
@@ -311,6 +327,7 @@ pub struct SloDefinition {
     window_days: u32,
     criticality: NfrCriticality,
     alerting: Vec<BurnRateAlert>,
+    policy: Option<TestPolicy>,
 }
 
 impl SloDefinition {
@@ -392,6 +409,13 @@ impl SloDefinition {
     pub fn alerting(&self) -> &[BurnRateAlert] {
         &self.alerting
     }
+
+    /// The thresholds of the test advice: those of the file, else the
+    /// defaults.
+    #[must_use]
+    pub fn policy(&self) -> TestPolicy {
+        self.policy.unwrap_or_default()
+    }
 }
 
 impl TryFrom<SloSpec> for SloDefinition {
@@ -407,6 +431,9 @@ impl TryFrom<SloSpec> for SloDefinition {
         let sli = build_sli(spec.sli)?;
         check_objective(spec.objective)?;
         let alerting = build_alerts(spec.alerting, spec.objective)?;
+        if let Some(policy) = &spec.policy {
+            check_policy(policy)?;
+        }
         Ok(Self {
             id: spec.id,
             name: spec.name,
@@ -419,6 +446,7 @@ impl TryFrom<SloSpec> for SloDefinition {
             window_days: spec.objective.window_days,
             criticality: spec.criticality,
             alerting,
+            policy: spec.policy,
         })
     }
 }
@@ -439,6 +467,7 @@ impl From<&SloDefinition> for SloSpec {
             },
             criticality: slo.criticality,
             alerting: slo.alerting.iter().map(AlertSpec::from).collect(),
+            policy: slo.policy,
         }
     }
 }

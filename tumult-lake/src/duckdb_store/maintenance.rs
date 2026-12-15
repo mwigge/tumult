@@ -652,6 +652,7 @@ mod tests {
             downtime_seen_s: Some(0.0),
             recovered: None,
             rts: None,
+            advice_at_start: None,
         }];
         journal
     }

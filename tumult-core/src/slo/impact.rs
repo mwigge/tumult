@@ -25,8 +25,11 @@
 // a share, only less precise.
 #![allow(clippy::cast_precision_loss)]
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
+use super::advice::TestAdvice;
 use super::evaluate::{evaluate, Burn, Slice};
 use super::events::{probes_to_read, run_events};
 use super::rts::{read_rts, supports_critical_functions, Outage, RtsReading, TIME_TO_ACT_S};
@@ -73,6 +76,19 @@ pub struct SloImpact {
     /// events saw no outage.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rts: Option<RtsReading>,
+    /// The test advice of the SLO when the run started, read from its
+    /// window: why the test ran then. `None` when the run could not read
+    /// the budget of the SLO, and in a journal written before it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub advice_at_start: Option<TestAdvice>,
+}
+
+/// Note on each impact of `impacts` the advice its SLO had when the run
+/// started, from `advice` by SLO id. An SLO without advice keeps none.
+pub fn note_advice_at_start(impacts: &mut [SloImpact], advice: &BTreeMap<String, TestAdvice>) {
+    for impact in impacts {
+        impact.advice_at_start = advice.get(&impact.slo_id).cloned();
+    }
 }
 
 /// An objective names an SLO the run was not given.
@@ -158,6 +174,7 @@ fn impact(journal: &Journal, objectives: &[NfrObjective], slo: &SloDefinition) -
         downtime_seen_s,
         recovered: outage.as_ref().map(|seen| seen.recovered),
         rts: outage.map(|seen| rts_reading(journal, slo, &seen)),
+        advice_at_start: None,
     }
 }
 

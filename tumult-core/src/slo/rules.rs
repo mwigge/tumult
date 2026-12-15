@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use super::{
     AlertSpec, BurnRateAlert, EventSource, GoodEvents, GoodSpec, ObjectiveSpec, Sli, SliKind,
-    SliSource, SliSpec, SloError, SLO_ID_MAX_LEN, WINDOW_DAYS_MAX,
+    SliSource, SliSpec, SloError, TestPolicy, SLO_ID_MAX_LEN, WINDOW_DAYS_MAX,
 };
 use crate::compliance::check_entity_id;
 
@@ -242,6 +242,47 @@ fn check_burn_rate(at: &str, rate: f64, target: f64) -> Result<(), SloError> {
         ));
     }
     Ok(())
+}
+
+/// The thresholds of a `policy` block are in range and in order: each
+/// budget a share above 0 and at most 1, each burn rate above 0, protect
+/// below room and care below freeze.
+pub(super) fn check_policy(policy: &TestPolicy) -> Result<(), SloError> {
+    let room = policy.room_budget_left;
+    let protect = policy.protect_budget_left;
+    check_share("policy.room_budget_left", room)?;
+    check_share("policy.protect_budget_left", protect)?;
+    if protect >= room {
+        return invalid(format!(
+            "policy.protect_budget_left ({protect}) must be below policy.room_budget_left ({room})"
+        ));
+    }
+    let care = policy.care_burn_rate;
+    let freeze = policy.freeze_burn_rate;
+    check_rate("policy.care_burn_rate", care)?;
+    check_rate("policy.freeze_burn_rate", freeze)?;
+    if care >= freeze {
+        return invalid(format!(
+            "policy.care_burn_rate ({care}) must be below policy.freeze_burn_rate ({freeze})"
+        ));
+    }
+    Ok(())
+}
+
+fn check_share(field: &str, share: f64) -> Result<(), SloError> {
+    if share > 0.0 && share <= 1.0 {
+        return Ok(());
+    }
+    invalid(format!(
+        "{field} must be above 0 and at most 1, got {share}"
+    ))
+}
+
+fn check_rate(field: &str, rate: f64) -> Result<(), SloError> {
+    if rate > 0.0 && rate.is_finite() {
+        return Ok(());
+    }
+    invalid(format!("{field} must be above 0, got {rate}"))
 }
 
 /// A whole number in digits only: no sign, no space, no point.

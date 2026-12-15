@@ -283,6 +283,7 @@ fn impact(slo: &str, objective: &str, downtime_s: f64, outage: bool) -> SloImpac
                 time_to_recover_s: downtime_s,
             })
         }),
+        advice_at_start: None,
     }
 }
 

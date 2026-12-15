@@ -15,3 +15,6 @@ mod openslo_tests;
 
 #[path = "slo_definition/property_tests.rs"]
 mod property_tests;
+
+#[path = "slo_definition/policy_tests.rs"]
+mod policy_tests;

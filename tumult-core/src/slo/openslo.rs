@@ -6,7 +6,8 @@
 //! the same events without the rule. The window is one rolling window in
 //! days, the budgeting is `Occurrences` and there is one objective. The
 //! parts `OpenSLO` has no field for (environment, function, journey,
-//! criticality and alerting) are annotations under `tumult.rs/`.
+//! criticality, alerting and the test advice policy) are annotations under
+//! `tumult.rs/`.
 //!
 //! An import reads that subset and nothing more. Any other part is refused
 //! with a message that names it, so nothing in a file is dropped without a
@@ -18,7 +19,9 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_yaml::Value;
 
-use super::{AlertSpec, ObjectiveSpec, SliSource, SliSpec, SloDefinition, SloError, SloSpec};
+use super::{
+    AlertSpec, ObjectiveSpec, SliSource, SliSpec, SloDefinition, SloError, SloSpec, TestPolicy,
+};
 use crate::types::NfrCriticality;
 
 const API_VERSION: &str = "openslo/v1";
@@ -31,7 +34,15 @@ const CRITICALITY: &str = "tumult.rs/criticality";
 const ENVIRONMENT: &str = "tumult.rs/environment";
 const FUNCTION: &str = "tumult.rs/function";
 const JOURNEY: &str = "tumult.rs/journey";
-const ANNOTATIONS: [&str; 5] = [ALERTING, CRITICALITY, ENVIRONMENT, FUNCTION, JOURNEY];
+const POLICY: &str = "tumult.rs/policy";
+const ANNOTATIONS: [&str; 6] = [
+    ALERTING,
+    CRITICALITY,
+    ENVIRONMENT,
+    FUNCTION,
+    JOURNEY,
+    POLICY,
+];
 
 /// What an import reads, added to every message about a part it cannot read.
 const SUBSET: &str = "Tumult reads one openslo/v1 SLO with an inline ratioMetric indicator \
@@ -228,6 +239,7 @@ fn spec_of(doc: Document) -> Result<SloSpec, SloError> {
         objective,
         criticality: NfrCriticality::default(),
         alerting: Vec::new(),
+        policy: None,
     };
     read_annotations(&mut out, metadata.annotations)?;
     Ok(out)
@@ -321,6 +333,7 @@ fn read_annotations(
             ENVIRONMENT => spec.environment = Some(value),
             FUNCTION => spec.function = Some(value),
             JOURNEY => spec.journey = Some(value),
+            POLICY => spec.policy = Some(policy(&value)?),
             _ => {
                 return unsupported(format!(
                     "annotation '{key}' is not supported: Tumult reads {}",
@@ -336,6 +349,14 @@ fn alerting(value: &str) -> Result<Vec<AlertSpec>, SloError> {
     serde_json::from_str(value).map_err(|e| {
         SloError::Invalid(format!(
             "annotation {ALERTING} must be a JSON list of alerts: {e}"
+        ))
+    })
+}
+
+fn policy(value: &str) -> Result<TestPolicy, SloError> {
+    serde_json::from_str(value).map_err(|e| {
+        SloError::Invalid(format!(
+            "annotation {POLICY} must be a JSON object of the policy thresholds: {e}"
         ))
     })
 }
@@ -379,6 +400,10 @@ fn annotations(spec: &SloSpec) -> Result<BTreeMap<String, String>, SloError> {
         let json =
             serde_json::to_string(&spec.alerting).map_err(|e| SloError::Yaml(e.to_string()))?;
         out.insert(ALERTING.to_string(), json);
+    }
+    if let Some(policy) = &spec.policy {
+        let json = serde_json::to_string(policy).map_err(|e| SloError::Yaml(e.to_string()))?;
+        out.insert(POLICY.to_string(), json);
     }
     Ok(out)
 }
