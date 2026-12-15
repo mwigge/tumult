@@ -1,0 +1,2 @@
+SLO lab-checkout-availability: availability, target 99.5 % over 30 days
+No sample of the probes checkout in the run. Its probes: shop-ready. Name the probes to read with --probe.

@@ -2,8 +2,12 @@ name: Labs
 
 # The checks of the learn labs that need no Docker: the Python of each lab
 # package with the coverage floor it sets, the pages of the labs, and the
-# tests of the lab scripts. The Chaos Lab workflow starts the standalone
-# chaos lab and runs it live.
+# tests of the lab scripts. The tests of a lab package also read its live
+# proof in scripts/proof, so a change there runs them too. The Chaos Lab
+# workflow starts the standalone chaos lab and runs it live. The CI
+# workflow checks the experiments and the GameDay of the resilience lab
+# against the API (tumult-api/tests/api/resilience_lab_evidence.rs): this
+# workflow has no Tumult to run tumult validate with.
 
 on:
   push:
@@ -13,6 +17,9 @@ on:
       - "*-lab/**"
       - "docker/docker-compose.labs.yml"
       - "scripts/*lab*.py"
+      - "scripts/proof/*-lab/**"
+      - "scripts/proof/shop-downstream/**"
+      - "scripts/proof/slo-check/**"
       - "scripts/proof/memory/**"
       - "scripts/test-measure-memory.py"
       - ".github/workflows/labs.yml"
@@ -23,6 +30,9 @@ on:
       - "*-lab/**"
       - "docker/docker-compose.labs.yml"
       - "scripts/*lab*.py"
+      - "scripts/proof/*-lab/**"
+      - "scripts/proof/shop-downstream/**"
+      - "scripts/proof/slo-check/**"
       - "scripts/proof/memory/**"
       - "scripts/test-measure-memory.py"
       - ".github/workflows/labs.yml"

@@ -24,6 +24,13 @@ lesson, on the runs Krönika holds of each, and keeps the two builds side by
 side with the verdict. The lesson is done when the verdict is the one it
 expects.
 
+The shop has one SLO file, `slos/checkout.slo.yaml`. Once a run ended, the
+lab checks it against that SLO with `tumult slo check` (labkit.slo), and the
+checks of a lesson may read the result. A lesson whose experiment names the
+SLO in an objective gives the run the file (`tumult run --slo`), so its
+journal says what the run cost the error budget. That lesson asks the
+learner first which journey the SLO is for (`journey`).
+
 A read lesson of the kit runs nothing: the last lesson sends the learner to
 the DORA view of the lab in Krönika, and asks questions in place of a
 prediction. It has no plan, and the lab starts no run of it.
@@ -63,12 +70,29 @@ from labkit.manifest import (
 )
 from labkit.progress import LessonBook
 from labkit.runs import EXPERIMENT_NAME, JOURNAL_NAME, RunLifecycle, RunSlot
+from labkit.slo import check_facts, slo_id
 
 LOGGER = logging.getLogger(__name__)
 LESSONS = Path(__file__).with_name("lessons.json")
 HELPER = Path(__file__).with_name("shop_activity.py")
 NAME = "performance lab"
 SHOP = "shop"
+# The one SLO file of the shop; the resilience lab uses it too.
+SLO_FILE = Path(__file__).with_name("slos") / "checkout.slo.yaml"
+SLO_ID = slo_id(SLO_FILE)
+# Where the SLO file is in the repository, as the page names it.
+SLO_SHOWN = "perf-lab/perflab/slos/checkout.slo.yaml"
+# Why the SLO has nothing to judge in a lesson that measures the load only.
+# A probe that buys spends a little of the time the load measures, so only
+# the SLO lesson has one.
+NO_CHECKOUT_PROBE = (
+    "This lesson measures the load with oha and has no probe that buys, so it "
+    "says nothing of the SLO; the lesson Set an SLO and spend its budget has one."
+)
+# What the lab says of a journey a user does not take; it keeps the answer.
+NOT_A_JOURNEY = (
+    "Not this one: a user never takes that journey. Pick the one a user takes."
+)
 # The call that ends every fault of the shop, when the lab starts.
 RESET = Hook.model_validate(
     {"target": SHOP, "call": "/admin/reset"}, context={"targets": {SHOP}}
@@ -166,6 +190,33 @@ def _version_of(experiment: Mapping[str, Any]) -> object:
     return (experiment.get("target") or {}).get("version")
 
 
+def named_slos(experiment: Mapping[str, Any]) -> set[str]:
+    """The SLOs the objectives of the experiment name (`nfr[].slo`)."""
+    return {
+        str(item["slo"])
+        for item in experiment.get("nfr") or []
+        if isinstance(item, dict) and item.get("slo")
+    }
+
+
+def _slo_problem(lesson: "PerfLesson", experiment: Mapping[str, Any]) -> None:
+    """Raise a Problem unless the objectives name the SLO of the shop, if
+    any SLO, and a lesson that asks for the journey names it."""
+    other = sorted(named_slos(experiment) - {SLO_ID})
+    if other:
+        raise Problem(
+            "experiment",
+            f"an objective names the SLO {other[0]}, and the shop has one SLO, "
+            f"{SLO_ID} ({SLO_SHOWN})",
+        )
+    if lesson.journey is not None and not named_slos(experiment):
+        raise Problem(
+            "journey",
+            "a lesson asks for the journey of the SLO it runs with: an objective "
+            f"of its experiment names the SLO of the shop, {SLO_ID}",
+        )
+
+
 class PerfLesson(Lesson):
     """A lesson of the performance lab. A run lesson asks for a prediction
     first; a read lesson asks its questions, and runs nothing."""
@@ -180,6 +231,12 @@ class PerfLesson(Lesson):
         description="Compare the build of the lesson with the build of an "
         "earlier lesson, with tumult perf, once the run passes its checks.",
     )
+    journey: Question | None = Field(
+        None,
+        description="Which journey of the shop its SLO is for: the learner "
+        "picks it on the page before the prediction, and reads why. A lesson "
+        "whose experiment names the SLO of the shop may ask it.",
+    )
 
     @model_validator(mode="after")
     def _a_lesson_of_the_lab(self) -> Self:
@@ -191,6 +248,10 @@ class PerfLesson(Lesson):
             if self.compare is not None:
                 raise Problem(
                     "compare", "a read lesson runs nothing, so it compares no builds"
+                )
+            if self.journey is not None:
+                raise Problem(
+                    "journey", "a read lesson runs nothing, so it sets no SLO"
                 )
             return self
         if self.predict is None:
@@ -208,6 +269,7 @@ class PerfLesson(Lesson):
         problem = _load_problem(experiment)
         if problem:
             raise Problem("experiment", f"a run lesson of this lab {problem}")
+        _slo_problem(self, experiment)
         if self.compare:
             _compares_its_own_build(self.compare, build, experiment)
         return self
@@ -295,10 +357,21 @@ def load_lessons(
 
 def lesson_plan(lesson: PerfLesson) -> dict[str, Any]:
     """What the run of a lesson does: the build, the load and the objectives,
-    and the builds it compares, if any."""
+    the builds it compares, if any, and the SLO file it runs with and the
+    journey question, if it names the SLO of the shop."""
     experiment = _experiment(lesson)
     load = experiment["load"]
+    slo = (
+        {"id": SLO_ID, "file": SLO_SHOWN, "text": SLO_FILE.read_text()}
+        if named_slos(experiment)
+        else None
+    )
+    journey = lesson.journey
     return {
+        "slo": slo,
+        "journey": (
+            {"prompt": journey.prompt, "choices": journey.choices} if journey else None
+        ),
         "build": build_of(lesson),
         "users": load["vus"],
         "seconds": load["duration_s"],
@@ -489,6 +562,13 @@ def load_numbers(journal: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+def _say_why_nothing_to_judge(check: dict[str, Any] | None) -> None:
+    """Add to the words of an SLO check with nothing to judge why a lesson
+    of this lab has no sample of the checkout."""
+    if check and check["result"] == "nothing_to_judge":
+        check["words"] += " " + NO_CHECKOUT_PROBE
+
+
 def objective_states(journal: dict[str, Any]) -> list[dict[str, Any]]:
     """Each objective the journal judged, with what the run measured."""
     verdicts = (journal.get("objectives") or {}).get("verdicts") or []
@@ -535,6 +615,7 @@ class PerfLab(RunLifecycle):
             name=NAME,
             kronika=kronika,
             targets={SHOP: Target(self.shop_url, control_token)},
+            slo=SLO_FILE,
         )
         self.book = LessonBook(load_lessons(), self.data_dir)
         # The lessons that run; a read lesson has no plan.
@@ -572,6 +653,19 @@ class PerfLab(RunLifecycle):
             for lesson in self.book.manifest.lessons
             if lesson.id in self.plans
         ]
+
+    def journey(self, lesson_id: str, choice: int) -> dict[str, Any]:
+        """Whether `choice` is the journey the SLO of the lesson is for, and
+        why. A wrong choice keeps the answer back. Raises ValueError for a
+        lesson that asks for no journey and for a choice it does not have."""
+        lesson = self._lesson(lesson_id)
+        question = lesson.journey
+        if question is None:
+            raise ValueError(f'The lesson "{lesson.title}" asks for no journey.')
+        if not 0 <= choice < len(question.choices):
+            raise ValueError(f"The question has no choice {choice}.")
+        right = question.choices[choice] == question.answer
+        return {"right": right, "explain": question.explain if right else NOT_A_JOURNEY}
 
     async def initialize(self) -> None:
         """Mark runs a restart cut short, and end any fault they left on the shop."""
@@ -660,6 +754,7 @@ class PerfLab(RunLifecycle):
                 "objectives": None,
                 "checks": None,
                 "comparison": None,
+                "slo_check": None,
                 "prediction": prediction,
             },
             message,
@@ -733,9 +828,10 @@ class PerfLab(RunLifecycle):
         )
 
     def _judge(self, record: dict, lesson: PerfLesson) -> bool:
-        """Read the journal into the record; True when every check passed."""
+        """Read the journal and the SLO check into the record; True when
+        every check passed."""
         path = self.journal_path(record["id"])
-        facts = journal_facts(path)
+        facts = journal_facts(path) | check_facts(record.get("slo_check"))
         # journal_facts read it, so the journal is there and readable.
         journal = journal_reader.read_toon(path.read_text()) if path else {}
         record["native_status"] = facts["status"]
@@ -891,12 +987,15 @@ class PerfLab(RunLifecycle):
                     "--rollback-strategy",
                     "always",
                     *sent.arguments,
+                    *(["--slo", str(SLO_FILE)] if self.plans[lesson.id]["slo"] else []),
                 ],
                 cwd=folder,
                 env=self._environment(folder, sent),
                 timeout_s=lesson.timeout_s,
             )
             record["phase"] = "judge"
+            await self._check_slo(record)
+            _say_why_nothing_to_judge(record.get("slo_check"))
             if self._judge(record, lesson) and await self._compare(
                 record, lesson, sent, folder
             ):

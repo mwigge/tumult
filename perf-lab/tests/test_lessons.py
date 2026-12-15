@@ -1,20 +1,22 @@
-"""The seven lessons of the performance lab: the manifest, the experiments and
-the checks of the six that run, judged on journals of real runs
-(tests/journals), and the last one, which reads the runs in Krönika."""
+"""The eight lessons of the performance lab: the manifest, the experiments and
+the checks of the seven that run, judged on journals of real runs
+(tests/journals) and on what the real tumult slo check printed for them, and
+the last one, which reads the runs in Krönika."""
 
 import json
 from pathlib import Path
 
 import pytest
 import yaml
-from conftest import JOURNALS
+from conftest import JOURNALS, slo_check_of
 
 from labkit import journal_reader
 from labkit.journal import check_results, journal_facts
 from labkit.manifest import ManifestError
-from perflab.engine import LESSONS, lesson_plan, load_lessons
+from labkit.slo import check_facts, slo_id
+from perflab.engine import LESSONS, SLO_FILE, lesson_plan, load_lessons
 
-ORDER = ["baseline", "tail", "soak", "saturation", "fault", "regression"]
+ORDER = ["baseline", "tail", "soak", "saturation", "fault", "regression", "slo"]
 # The org file of the demo stack: the legal entities Krönika scores.
 ORG = Path(__file__).resolve().parents[2] / "demo/kronika/org.yaml"
 # What each lesson runs: the build, the users and the seconds of the load.
@@ -25,6 +27,7 @@ PLANS = {
     "saturation": ("1.0.0", 32, 30),
     "fault": ("1.0.0", 4, 30),
     "regression": ("1.1.0", 4, 30),
+    "slo": ("1.0.0", 48, 30),
 }
 
 
@@ -37,10 +40,10 @@ def experiment_of(lesson) -> dict:
     return journal_reader.read_toon(lesson.experiment_file.read_text())
 
 
-def test_the_lab_has_seven_lessons_each_after_the_one_before(manifest):
+def test_the_lab_has_eight_lessons_each_after_the_one_before(manifest):
     assert manifest.lab == "perf"
     assert [lesson.id for lesson in manifest.lessons] == [*ORDER, "art9"]
-    assert [lesson.kind for lesson in manifest.lessons] == ["run"] * 6 + ["read"]
+    assert [lesson.kind for lesson in manifest.lessons] == ["run"] * 7 + ["read"]
     assert [lesson.requires for lesson in manifest.lessons] == [
         [],
         ["baseline"],
@@ -49,6 +52,7 @@ def test_the_lab_has_seven_lessons_each_after_the_one_before(manifest):
         ["saturation"],
         ["fault"],
         ["regression"],
+        ["slo"],
     ]
 
 
@@ -87,8 +91,20 @@ def test_each_lesson_sets_the_build_then_loads_the_shop_with_oha(manifest, lesso
     assert experiment["load"]["tool"] == "oha"
     assert experiment["load"]["script"] == "${shop}/checkout"
     # The hypothesis waits until the shop runs the build of the lesson.
-    [probe] = experiment["steady_state_hypothesis"]["probes"]
-    assert probe["provider"]["arguments"][1:] == ["ready", plan["build"]]
+    ready, *others = experiment["steady_state_hypothesis"]["probes"]
+    assert ready["provider"]["arguments"][1:] == ["ready", plan["build"]]
+    # Only the SLO lesson asks for one checkout each second, as a user
+    # does: a probe that buys spends a little of the time the load
+    # measures, and the other lessons teach those numbers.
+    assert [probe["name"] for probe in others] == (
+        ["checkout"] if lesson_id == "slo" else []
+    )
+    for checkout in others:
+        assert checkout["provider"]["arguments"][1:] == ["checkout"]
+        assert checkout["tolerance"] == {
+            "type": "regex",
+            "pattern": '"status":\\s*200\\b',
+        }
 
 
 @pytest.mark.parametrize("lesson_id", ORDER)
@@ -130,6 +146,7 @@ def test_only_the_baseline_load_of_a_build_names_its_version(manifest):
         "saturation": None,
         "fault": None,
         "regression": "1.1.0",
+        "slo": None,
     }
 
 
@@ -149,6 +166,7 @@ def test_only_the_regression_lesson_compares_builds(manifest):
             "lesson": "baseline",
             "verdict": "regressed",
         },
+        "slo": None,
         "art9": None,
     }
     assert lesson_plan(manifest.lesson("regression"))["compare"] == {
@@ -189,10 +207,18 @@ def test_each_check_on_an_objective_names_an_objective_of_the_experiment(
     ]
 
 
+def facts_of_run(name: str) -> dict[str, object]:
+    """The facts of the recorded run of a lesson, with the SLO check the
+    real tumult slo check printed for it."""
+    return journal_facts(JOURNALS / f"{name}.journal.toon") | check_facts(
+        slo_check_of(name)
+    )
+
+
 @pytest.mark.parametrize("lesson_id", ORDER)
 def test_each_lesson_passes_its_checks_on_a_real_run_of_it(manifest, lesson_id):
     lesson = manifest.lesson(lesson_id)
-    facts = journal_facts(JOURNALS / f"{lesson_id}.journal.toon")
+    facts = facts_of_run(lesson_id)
     failed = [check for check in check_results(lesson, facts) if not check["passed"]]
     assert failed == []
 
@@ -206,14 +232,66 @@ def test_each_lesson_passes_its_checks_on_a_real_run_of_it(manifest, lesson_id):
         ("saturation", "baseline"),
         ("fault", "baseline"),
         ("regression", "baseline"),
+        ("slo", "saturation"),
     ],
 )
 def test_each_lesson_fails_its_checks_on_a_run_of_another_lesson(
     manifest, lesson_id, other
 ):
     lesson = manifest.lesson(lesson_id)
-    facts = journal_facts(JOURNALS / f"{other}.journal.toon")
-    assert lesson.failed_checks(facts)
+    assert lesson.failed_checks(facts_of_run(other))
+
+
+def test_the_shop_has_one_slo_file_for_the_checkout_of_its_function():
+    slo = yaml.safe_load(SLO_FILE.read_text())
+    assert sorted(path.name for path in SLO_FILE.parent.iterdir()) == [SLO_FILE.name]
+    assert slo["id"] == slo_id(SLO_FILE) == "lab-checkout-availability"
+    assert (slo["service"], slo["environment"]) == ("shop", "lab")
+    assert slo["sli"] == {
+        "kind": "availability",
+        "source": "spans",
+        "operations": ["checkout"],
+        "good": {"http_status_below": 500},
+    }
+    # The function of Tumult Learning Lab that the shop serves.
+    org = yaml.safe_load(ORG.read_text())
+    [function] = [item for item in org["functions"] if item["id"] == slo["function"]]
+    assert "shop" in function["services"]
+
+
+def test_the_slo_lesson_names_the_slo_of_the_shop_and_asks_for_the_journey(manifest):
+    lesson = manifest.lesson("slo")
+    experiment = experiment_of(lesson)
+    named = [item for item in experiment["nfr"] if item.get("slo")]
+    assert [(item["id"], item["slo"], item["criticality"]) for item in named] == [
+        ("checkouts-work", "lab-checkout-availability", "blocking")
+    ]
+    # The probe of the operation the SLO names: one checkout, as a user buys.
+    probes = experiment["steady_state_hypothesis"]["probes"]
+    checkout = next(probe for probe in probes if probe["name"] == "checkout")
+    assert checkout["provider"]["arguments"][1:] == ["checkout"]
+    assert lesson.journey is not None
+    assert lesson.journey.answer == "Buy in the shop: GET /checkout"
+    assert lesson.predict.answer == lesson.predict.choices[1]
+    plan = lesson_plan(lesson)
+    assert plan["slo"] == {
+        "id": "lab-checkout-availability",
+        "file": "perf-lab/perflab/slos/checkout.slo.yaml",
+        "text": SLO_FILE.read_text(),
+    }
+    assert plan["journey"] == {
+        "prompt": lesson.journey.prompt,
+        "choices": lesson.journey.choices,
+    }
+    assert lesson_plan(manifest.lesson("baseline"))["slo"] is None
+
+
+def test_the_slo_lesson_spends_the_budget_on_purpose_and_the_check_says_so():
+    facts = facts_of_run("slo")
+    assert facts["slo_check.result"] == "missed"
+    assert facts["slo_check.attainment"] < 0.5
+    assert facts["slo.lab-checkout-availability.budget_burned"] > 0
+    assert facts["load.error_rate"] > 0.01
 
 
 def test_the_recorded_runs_show_what_each_lesson_teaches():
@@ -301,7 +379,7 @@ def read_lesson(data: dict) -> None:
             read_lesson,
         ),
         (
-            "lessons[6].compare",
+            "lessons[7].compare",
             "a read lesson runs nothing, so it compares no builds",
             lambda data: last(data).update(
                 compare={
@@ -310,6 +388,17 @@ def read_lesson(data: dict) -> None:
                     "verdict": "regressed",
                 }
             ),
+        ),
+        (
+            "lessons[7].journey",
+            "a read lesson runs nothing, so it sets no SLO",
+            lambda data: last(data).update(journey=slo_lesson(data)["journey"]),
+        ),
+        (
+            "lessons[0].journey",
+            "a lesson asks for the journey of the SLO it runs with: an objective "
+            "of its experiment names the SLO of the shop, lab-checkout-availability",
+            lambda data: first(data).update(journey=slo_lesson(data)["journey"]),
         ),
     ],
 )
@@ -321,6 +410,27 @@ def test_a_lesson_that_breaks_a_rule_of_the_lab_is_refused(
         load_lessons(path)
     assert field in refused.value.fields
     assert reason in str(refused.value)
+
+
+def slo_lesson(data: dict) -> dict:
+    return next(lesson for lesson in data["lessons"] if lesson["id"] == "slo")
+
+
+def test_an_experiment_that_names_another_slo_than_the_shop_has_is_refused(tmp_path):
+    path = write_manifest(tmp_path, lambda data: None)
+    experiment = tmp_path / "experiments" / "slo.toon"
+    text = experiment.read_text()
+    assert text.count("    slo: lab-checkout-availability\n") == 1
+    experiment.write_text(
+        text.replace("    slo: lab-checkout-availability\n", "    slo: lab-other\n")
+    )
+    with pytest.raises(ManifestError) as refused:
+        load_lessons(path)
+    assert refused.value.fields == ("lessons[6].experiment",)
+    assert (
+        "an objective names the SLO lab-other, and the shop has one SLO, "
+        "lab-checkout-availability (perf-lab/perflab/slos/checkout.slo.yaml)"
+    ) in str(refused.value)
 
 
 @pytest.mark.parametrize(

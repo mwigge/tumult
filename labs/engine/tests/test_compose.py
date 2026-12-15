@@ -110,9 +110,30 @@ def test_lab_setup_makes_the_lab_users_once_krönika_is_healthy(compose):
         "LAB_TOKEN_DIR": "/lab-daemon",
         "LAB_LEARNER_PASSWORD": "${LAB_LEARNER_PASSWORD:-}",
         "LAB_REVIEWER_PASSWORD": "${LAB_REVIEWER_PASSWORD:-}",
+        "LAB_SLO_DIR": "/lab-slos",
     }
     assert setup["depends_on"] == {"tumultd": {"condition": "service_healthy"}}
     assert setup["restart"] == "no"
+
+
+def test_lab_setup_reads_the_one_slo_file_of_each_lab_target(compose):
+    # Each file is mounted alone and read only, under the name setup reads.
+    mounted = {
+        volume.split(":")[1]: volume.split(":")[0]
+        for volume in compose["services"]["lab-setup"]["volumes"]
+        if ":/lab-slos/" in volume
+    }
+    assert mounted == {
+        "/lab-slos/checkout.slo.yaml": "../perf-lab/perflab/slos/checkout.slo.yaml",
+        "/lab-slos/orders.slo.yaml": "../dr-lab/drlab/slos/orders.slo.yaml",
+        "/lab-slos/teaching-api.slo.yaml": "../chaos-lab/agent/slos/teaching-api.slo.yaml",
+    }
+    for volume in compose["services"]["lab-setup"]["volumes"]:
+        if ":/lab-slos/" in volume:
+            assert volume.endswith(":ro"), volume
+    root = Path(__file__).resolve().parents[3] / "docker"
+    for source in mounted.values():
+        assert (root / source).resolve().is_file(), source
 
 
 def test_the_shell_sends_lab_runs_to_krönika_with_the_token_of_lab_runner(compose):
@@ -195,11 +216,13 @@ def test_the_shop_of_the_perf_lab_is_built_from_its_folder_with_no_host_port(
     assert shop["build"] == "../perf-lab/targets/shop"
     assert "ports" not in shop
     # The shop alone: the resilience lab turns on its downstream mode, a call
-    # to the orders app of the DR lab for each checkout, for its runs.
+    # to the orders app of the DR lab for each checkout, or picks the teaching
+    # API of the chaos lab as its payment provider, for its runs.
     assert shop["environment"] == {
         "LAB_CONTROL_TOKEN_FILE": "/control/token",
         "SHOP_DOWNSTREAM_URL": "http://dr-orders:8080/health",
         "SHOP_DOWNSTREAM_MODE": "off",
+        "SHOP_PAYMENT_URL": "http://chaos-target:5000/work",
     }
     assert shop["volumes"] == ["lab-control:/control:ro"]
     assert shop["depends_on"] == {
@@ -334,15 +357,18 @@ def test_the_shell_keeps_the_runs_of_the_resilience_lab_and_reaches_its_targets(
 ):
     environment = compose["services"]["labs"]["environment"]
     assert environment["LAB_RESILIENCE_DATA_DIR"] == "/data/resilience"
-    # The lab uses the shop, the pair and the orders app by the settings the
-    # performance lab and the DR lab use.
+    # The lab uses the shop, the pair, the orders app and the payment
+    # provider by the settings the performance lab, the DR lab and the chaos
+    # lab use.
     for name in (
         "LAB_SHOP_URL",
         "LAB_DR_ORDERS_URL",
         "LAB_PG_PRIMARY_URL",
         "LAB_PG_STANDBY_URL",
         "LAB_DR_PG_PASSWORD_FILE",
+        "LAB_TARGET_URL",
     ):
         assert name in environment, name
-    # The shop calls the orders app by its name on the network of the stack.
-    assert "dr-orders" in compose["services"]
+    # The shop calls the orders app and the payment provider by their names
+    # on the network of the stack.
+    assert {"dr-orders", "chaos-target"} <= set(compose["services"])

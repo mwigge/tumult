@@ -13,11 +13,13 @@ from typing import get_args
 from unittest.mock import AsyncMock
 
 import pytest
+import yaml
+from conftest import SLO_CHECKS, slo_aware
 from fastapi.testclient import TestClient
 
 from agent import engine as module
 from agent.app import create_app
-from agent.engine import ChaosLesson, LabEngine
+from agent.engine import SLO_FILE, ChaosLesson, LabEngine
 from labkit.journal import journal_facts
 from labkit.manifest import Manifest, ManifestError, load_manifest
 
@@ -156,7 +158,7 @@ def fake_tumult(monkeypatch, journal_text: str | None = None) -> list[dict]:
         )
         return SimpleNamespace(returncode=0, wait=AsyncMock(return_value=0))
 
-    monkeypatch.setattr(module.asyncio, "create_subprocess_exec", launch)
+    monkeypatch.setattr(module.asyncio, "create_subprocess_exec", slo_aware(launch))
     monkeypatch.setattr(module, "request", lambda *args: (200, {}))
     return environments
 
@@ -215,6 +217,68 @@ def test_each_lesson_runs_the_same_experiment_with_its_own_fault(
         helper=json.dumps(str(HELPER.resolve())),
         fault=lesson_id,
     )
+
+
+def test_each_run_is_checked_against_the_slo_of_the_teaching_api(tmp_path, monkeypatch):
+    fake_tumult(monkeypatch)
+    engine = engine_at(tmp_path)
+    run = asyncio.run(finished_run(engine, "latency"))
+    folder = tmp_path / run["id"]
+    assert SLO_CHECKS == [
+        (
+            "/missing/tumult",
+            "slo",
+            "check",
+            str(SLO_FILE),
+            "--journal",
+            str(folder / "journal.toon"),
+        )
+    ]
+    check = run["slo_check"]
+    assert (check["slo"], check["result"]) == (
+        "lab-teaching-api-availability",
+        "missed",
+    )
+    assert check["words"].startswith("Missed by this run: 1 of 4 samples of steady")
+    # The fault breaks the SLO on purpose: the checks of the lesson decide.
+    assert run["status"] == "completed"
+    assert all(item["passed"] for item in run["checks"])
+
+
+def test_a_check_of_the_slo_that_does_not_run_does_not_fail_the_lesson(
+    tmp_path, monkeypatch
+):
+    fake_tumult(monkeypatch)
+    either = module.asyncio.create_subprocess_exec
+
+    async def no_check(*args, **kwargs):
+        if args[1:3] == ("slo", "check"):
+            raise FileNotFoundError("no tumult here")
+        return await either(*args, **kwargs)
+
+    monkeypatch.setattr(module.asyncio, "create_subprocess_exec", no_check)
+    run = asyncio.run(finished_run(engine_at(tmp_path), "latency"))
+    assert run["status"] == "completed"
+    assert run["slo_check"]["result"] is None
+    assert run["slo_check"]["words"] == (
+        "The check did not run: tumult did not start (no tumult here)."
+    )
+
+
+def test_the_teaching_api_has_one_slo_file_for_the_probe_of_the_lab():
+    slo = yaml.safe_load(SLO_FILE.read_text())
+    assert sorted(path.name for path in SLO_FILE.parent.iterdir()) == [SLO_FILE.name]
+    assert slo["id"] == "lab-teaching-api-availability"
+    assert (slo["service"], slo["environment"]) == ("chaos-target", "lab")
+    # Each sample of the probe steady of the experiment is one event.
+    assert slo["sli"]["operations"] == ["steady"]
+    assert (
+        "    - name: steady\n" in (ROOT / "agent/experiments/bounded.toon").read_text()
+    )
+    org = yaml.safe_load((ROOT.parent / "demo/kronika/org.yaml").read_text())
+    [function] = [item for item in org["functions"] if item["id"] == slo["function"]]
+    assert function["services"] == ["chaos-target"]
+    assert function["lei"] == "TMLT00LEARNLAB000165"
 
 
 def lab_copy(folder: Path, monkeypatch, change) -> Path:

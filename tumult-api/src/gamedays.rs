@@ -418,8 +418,9 @@ fn plan_of(row: &Value) -> Result<tumult_core::types::GameDay, String> {
 
 /// The campaigns of `rows` that `principal` may see: every one for a
 /// principal with no environment scope, else those of its environments. A
-/// campaign that names no environment, as one of `tumult gameday run`, is
-/// in no scope. A campaign of the daemon always names one.
+/// campaign that names no environment, as one of `tumult gameday run` whose
+/// experiments do not all name one, is in no scope. A campaign of the
+/// daemon always names one.
 fn visible(principal: &Principal, rows: &[Value]) -> Vec<crate::gameday_score::Campaign> {
     crate::gameday_score::campaigns(rows)
         .into_iter()

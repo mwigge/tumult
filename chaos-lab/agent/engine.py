@@ -25,9 +25,13 @@ from labkit.kronika import Kronika, Sending
 from labkit.manifest import Lesson, Manifest, Phase, load_manifest
 from labkit.progress import LessonBook
 from labkit.runs import RunLifecycle, RunSlot, atomic_json
+from labkit.slo import check_facts
 
 LOGGER = logging.getLogger(__name__)
 LESSONS = Path(__file__).with_name("lessons.json")
+# The one SLO file of the teaching API. Each run is checked against it with
+# tumult slo check, in the demo stack and alone.
+SLO_FILE = Path(__file__).with_name("slos") / "teaching-api.slo.yaml"
 STAGES = ("baseline", "during", "recovery")
 # The teaching API of the standalone lab (`target`), of the demo stack
 # (`chaos-target`), and a loopback test server.
@@ -85,7 +89,12 @@ class LabEngine(RunLifecycle):
             )
         self.manifest = load_manifest(LESSONS, Manifest[ChaosLesson])
         super().__init__(
-            data_dir, tumult_bin, slot=slot, name="chaos lab", kronika=kronika
+            data_dir,
+            tumult_bin,
+            slot=slot,
+            name="chaos lab",
+            kronika=kronika,
+            slo=SLO_FILE,
         )
         self.book = LessonBook(self.manifest, self.data_dir)
         self.target_url = target_url.rstrip("/")
@@ -264,7 +273,10 @@ class LabEngine(RunLifecycle):
                 raise RuntimeError(
                     "Tumult did not produce a complete experiment; inspect the saved journal when available"
                 )
-            facts = journal_facts(self.journal_path(record["id"]))
+            await self._check_slo(record)
+            facts = journal_facts(self.journal_path(record["id"])) | check_facts(
+                record.get("slo_check")
+            )
             record["native_status"] = facts["status"]
             record["checks"] = check_results(lesson, facts)
             passed = all(check["passed"] for check in record["checks"])

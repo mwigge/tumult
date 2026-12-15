@@ -118,6 +118,12 @@ reads `deviated`: the fault broke the probe that ran during it. A failed
 check fails the run. **Export evidence** and **Tumult journal** download
 the run.
 
+Above them, **The SLO lab-teaching-api-availability** says what the run
+did to the SLO of the teaching API, from `tumult slo check` on its file
+`chaos-lab/agent/slos/teaching-api.slo.yaml`. Each sample of the probe
+`steady` is one event. A fault misses the SLO on purpose; the checks of
+the lesson decide whether it is done.
+
 <!-- Screenshot to come: docs/images/3.0/screenshots/labs-chaos-checks.png,
 the journal checks of the run. -->
 

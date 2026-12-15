@@ -15,6 +15,7 @@ from labkit.kronika import Kronika
 from labkit.progress import LessonLocked
 from labkit.runs import RunSlot
 from perflab.engine import (
+    SLO_FILE,
     PerfLab,
     load_numbers,
     objective_states,
@@ -27,6 +28,106 @@ DAEMON_TOKEN = "kro_lab_runner_token_of_the_perf_lab_tests"
 DAEMON_URL = "http://127.0.0.1:1"
 # The lessons before the one that compares two builds.
 EARLIER = ("baseline", "tail", "soak", "saturation", "fault")
+
+
+def test_each_run_is_checked_against_the_slo_of_the_shop(tmp_path, shop, fake_tumult):
+    lab = make_lab(tmp_path, shop, fake_tumult)
+    run = asyncio.run(run_lesson(lab, "baseline"))
+    folder = lab.data_dir / run["id"]
+    assert json.loads((folder / "slo-args").read_text()) == [
+        "slo",
+        "check",
+        str(SLO_FILE),
+        "--journal",
+        str(folder / "journal.toon"),
+    ]
+    check = run["slo_check"]
+    assert check["slo"] == "lab-checkout-availability"
+    # The baseline measures the load with oha, and has no probe that buys.
+    assert check["result"] == "nothing_to_judge"
+    assert check["words"] == (
+        "Nothing to judge: the run has no sample of checkout, the probe the SLO "
+        "reads. Its probes: shop-ready. This lesson measures the load with oha "
+        "and has no probe that buys, so it says nothing of the SLO; the lesson "
+        "Set an SLO and spend its budget has one."
+    )
+    assert any(
+        event["message"].startswith("tumult slo check: Nothing to judge")
+        for event in run["events"]
+    )
+    assert run["status"] == "completed", run["explanation"]
+    # A lesson with no objective on the SLO runs without the SLO file.
+    assert "--slo" not in json.loads((folder / "args").read_text())
+
+
+def test_a_check_of_the_slo_that_does_not_run_does_not_fail_the_lesson(
+    tmp_path, shop, fake_tumult
+):
+    lab = make_lab(tmp_path, shop, fake_tumult)
+    (fake_tumult.parent / "slo-act").write_text("error")
+    run = asyncio.run(run_lesson(lab, "baseline"))
+    assert run["status"] == "completed", run["explanation"]
+    assert run["slo_check"]["result"] is None
+    assert run["slo_check"]["words"] == (
+        "The check did not run: Error: cannot read the journal journal.toon"
+    )
+
+
+def test_the_slo_lesson_gives_the_run_the_slo_file_and_checks_the_budget_it_spent(
+    tmp_path, shop, fake_tumult
+):
+    lab = make_lab(tmp_path, shop, fake_tumult)
+    done(lab, *EARLIER, "regression")
+    started, run = asyncio.run(predicted_run(lab, "slo", 1))
+    assert started["slo_check"] is None
+    assert run["status"] == "completed", run["explanation"]
+    folder = lab.data_dir / run["id"]
+    arguments = json.loads((folder / "args").read_text())
+    assert arguments[-3:] == ["--no-ingest", "--slo", str(SLO_FILE)]
+    assert run["slo_check"]["result"] == "missed"
+    assert run["native_status"] == "deviated"
+    passed = {check["fact"]: check["passed"] for check in run["checks"]}
+    assert passed["slo_check.result"] is True
+    assert run["prediction"]["right"] is True
+    assert shop.paths() == ["/admin/reset", "/admin/build"]
+
+
+def test_the_plan_of_the_slo_lesson_has_the_slo_file_and_the_journey(
+    tmp_path, shop, fake_tumult
+):
+    lab = make_lab(tmp_path, shop, fake_tumult)
+    plans = {item["id"]: item for item in lab.scenarios()}
+    assert plans["slo"]["slo"]["id"] == "lab-checkout-availability"
+    assert plans["slo"]["slo"]["text"] == SLO_FILE.read_text()
+    # The page asks the question of the journey; the lab keeps its answer.
+    assert plans["slo"]["journey"] == {
+        "prompt": "Which journey of the shop do its users care about?",
+        "choices": [
+            "Buy in the shop: GET /checkout",
+            "Ask if the shop is up: GET /health",
+            "Set the build: POST /admin/build",
+        ],
+    }
+    assert plans["baseline"]["slo"] is None
+    assert plans["baseline"]["journey"] is None
+
+
+def test_the_journey_of_the_slo_is_judged_by_the_lab(tmp_path, shop, fake_tumult):
+    lab = make_lab(tmp_path, shop, fake_tumult)
+    right = lab.journey("slo", 0)
+    assert right == {
+        "right": True,
+        "explain": lab.book.manifest.lesson("slo").journey.explain,
+    }
+    assert lab.journey("slo", 1) == {
+        "right": False,
+        "explain": "Not this one: a user never takes that journey. Pick the one "
+        "a user takes.",
+    }
+    with pytest.raises(ValueError, match="The question has no choice 3."):
+        lab.journey("slo", 3)
+    with pytest.raises(ValueError, match='"Measure a baseline" asks for no journey'):
+        lab.journey("baseline", 0)
 
 
 def make_lab(tmp_path: Path, shop, tumult: Path, **options) -> PerfLab:
@@ -284,9 +385,9 @@ def test_the_art_9_lesson_is_done_once_each_answer_is_right(
     tmp_path, shop, fake_tumult
 ):
     lab = make_lab(tmp_path, shop, fake_tumult)
-    with pytest.raises(LessonLocked, match="Catch a regression between builds"):
+    with pytest.raises(LessonLocked, match="Set an SLO and spend its budget"):
         lab.book.answer("art9", ART9_ANSWERS, [])
-    done(lab, *EARLIER, "regression")
+    done(lab, *EARLIER, "regression", "slo")
     runs = asyncio.run(lab.list_runs())
     wrong = lab.book.answer("art9", {**ART9_ANSWERS, "failed": 0}, runs)
     assert wrong["done"] is False
@@ -396,6 +497,7 @@ def test_each_run_lesson_shows_its_plan_and_its_question_without_the_answer(
         "saturation",
         "fault",
         "regression",
+        "slo",
     ]
     tail = scenarios[1]
     assert (tail["build"], tail["users"], tail["seconds"]) == ("1.1.1", 4, 30)

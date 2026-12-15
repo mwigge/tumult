@@ -1,0 +1,120 @@
+title: lab resilience gameday a slow third party on build 1.5.0
+description: The first run of the GameDay of the resilience lab, A timeout and a fallback without its own load. The shared load of the GameDay puts 4 users on the checkout of the shop. The run has the shop pay at the teaching API of the chaos lab on build 1.5.0, which waits at most 300 ms for a payment and then takes the order with its fallback. After 4 seconds the payment provider gets 400 ms slower for each payment, to the end of the run. The run expects every checkout to work while the provider is slow, and the shop to answer with its fallback. It ends the fault of the provider as its last step.
+tags[5]: lab, resilience, gameday, third-party, fallback
+kind: chaos
+target:
+  system: shop
+  technology: http
+  environment: lab
+  criticality: critical
+blast_radius: The checkout of the shop and its payment provider, the teaching API of the chaos lab. Each payment gets 400 ms slower for 26 seconds. No order is lost and no other service is touched. A fault of the provider ends on its own after 15 seconds unless the run asks again.
+nfr[1]:
+  - id: checkouts-work
+    kind: availability
+    metric: during.availability
+    operator: gte
+    threshold: 0.99
+    criticality: blocking
+regulatory:
+  frameworks[1]: DORA
+  requirements[1]:
+    - id: rts1774.art26
+      description: Response and recovery plans tested against each scenario of Art. 26(2)
+      evidence: The journal of the run in the GameDay, under the scenario third_party_failure, with the checkouts that worked while the payment provider was slow
+  scenarios[1]: third_party_failure
+
+steady_state_hypothesis:
+  title: Checkouts work
+  probes[1]:
+    - name: checkout
+      activity_type: probe
+      provider:
+        type: process
+        path: ${python}
+        arguments[3]: ${helper}, checkout, ${checkout}
+        timeout_s: 5.0
+      tolerance:
+        type: regex
+        pattern: "^200$"
+
+guards[1]:
+  - name: stop-if-checkouts-fail
+    probe:
+      name: checkout-works
+      activity_type: probe
+      provider:
+        type: process
+        path: ${python}
+        arguments[3]: ${helper}, checkout, ${checkout}
+        timeout_s: 5.0
+      tolerance:
+        type: regex
+        pattern: "^200$"
+    min_breaches: 3
+
+method[8]:
+  - name: the-shop-pays-on-build-1.5.0
+    activity_type: action
+    provider:
+      type: process
+      path: ${python}
+      arguments[5]: ${helper}, shop-build, ${shop}, "1.5.0", payment
+      timeout_s: 30.0
+  - name: before-the-fault
+    activity_type: probe
+    provider:
+      type: process
+      path: ${python}
+      arguments[3]: ${shop_helper}, hold, "4"
+      timeout_s: 15.0
+  - name: slow-payments
+    activity_type: action
+    provider:
+      type: process
+      path: ${python}
+      arguments[4]: ${helper}, slow-payments, ${payment}, "15"
+      timeout_s: 10.0
+  - name: hold-while-payments-are-slow
+    activity_type: probe
+    provider:
+      type: process
+      path: ${python}
+      arguments[3]: ${shop_helper}, hold, "13"
+      timeout_s: 25.0
+  - name: keep-payments-slow
+    activity_type: action
+    provider:
+      type: process
+      path: ${python}
+      arguments[4]: ${helper}, slow-payments, ${payment}, "15"
+      timeout_s: 10.0
+  - name: hold-to-the-end-of-the-fault
+    activity_type: probe
+    provider:
+      type: process
+      path: ${python}
+      arguments[3]: ${shop_helper}, hold, "13"
+      timeout_s: 25.0
+  - name: how-the-shop-paid
+    activity_type: probe
+    provider:
+      type: process
+      path: ${python}
+      arguments[3]: ${helper}, paid, ${shop}
+      timeout_s: 10.0
+  - name: end-the-slow-payments
+    activity_type: action
+    provider:
+      type: process
+      path: ${python}
+      arguments[3]: ${helper}, payment-reset, ${payment}
+      timeout_s: 10.0
+
+rollbacks[1]:
+  - name: end-the-slow-payments
+    activity_type: action
+    provider:
+      type: process
+      path: ${python}
+      arguments[3]: ${helper}, payment-reset, ${payment}
+      timeout_s: 10.0

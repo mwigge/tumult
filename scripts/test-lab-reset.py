@@ -105,15 +105,24 @@ def table_with_chaos_volume():
     return table
 
 
-# The services and the volumes of the performance lab and the DR lab, which
-# the resilience lab uses.
-USED = ["shop", "dr-setup", "lab-pg-primary", "lab-pg-standby", "dr-orders"]
+# The services and the volumes of the performance lab, the DR lab and the
+# chaos lab, which the resilience lab uses.
+USED = [
+    "shop",
+    "dr-setup",
+    "lab-pg-primary",
+    "lab-pg-standby",
+    "dr-orders",
+    "chaos-setup",
+    "chaos-target",
+]
 USED_VOLUMES = ["dr-primary-data", "dr-standby-data"]
 
 
 def table_with_a_lab_that_uses_others():
     """The lab table with a lab that owns no service and uses the targets of
-    the performance lab and the DR lab, as the resilience lab does."""
+    the performance lab, the DR lab and the chaos lab, as the resilience lab
+    does."""
     table = json.loads((ROOT / "labs/labs.json").read_text())
     table["labs"] = [lab for lab in table["labs"] if lab["id"] != "resilience"]
     table["labs"].append(
@@ -123,7 +132,7 @@ def table_with_a_lab_that_uses_others():
             "kind": "predict",
             "environment": "lab",
             "services": [],
-            "uses": ["perf", "dr"],
+            "uses": ["perf", "dr", "chaos"],
             "volumes": [],
             "reset": [],
             "check": [],
@@ -134,7 +143,10 @@ def table_with_a_lab_that_uses_others():
 
 class LabResetTests(unittest.TestCase):
     def test_a_lab_that_uses_other_labs_starts_their_targets_again_from_new(self):
-        ready = {name: "healthy" for name in USED} | {"dr-setup": "exited 0"}
+        ready = {name: "healthy" for name in USED} | {
+            "dr-setup": "exited 0",
+            "chaos-setup": "exited 0",
+        }
         result, calls = run_reset(
             "resilience",
             table=table_with_a_lab_that_uses_others(),
@@ -151,12 +163,13 @@ class LabResetTests(unittest.TestCase):
         for volume in USED_VOLUMES:
             self.assertIn(f"label=com.docker.compose.volume={volume}", calls)
         self.assertIn(
-            "The resilience lab uses the targets of the perf and dr labs.",
+            "The resilience lab uses the targets of the perf, dr and chaos labs.",
             result.stdout,
         )
         self.assertIn(
             "Resetting the resilience lab: shop, dr-setup, lab-pg-primary, "
-            "lab-pg-standby and dr-orders start again from new.",
+            "lab-pg-standby, dr-orders, chaos-setup and chaos-target start again "
+            "from new.",
             result.stdout,
         )
 

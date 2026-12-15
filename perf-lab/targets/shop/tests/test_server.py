@@ -6,6 +6,7 @@ import os
 import socket
 import sys
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -13,7 +14,14 @@ from typing import Any
 import pytest
 
 import server as server_module
-from server import Handler, ShopServer, read_token, restart_command
+from server import (
+    Handler,
+    ShopServer,
+    hand_over,
+    listening_server,
+    read_token,
+    restart_command,
+)
 from shop import BUILDS, Downstream, Settings, Shop
 
 TOKEN = "a-secure-test-token"
@@ -529,6 +537,128 @@ def test_a_restart_with_no_mode_goes_back_to_the_mode_of_the_start():
     assert env["SHOP_BUILD_DOWNSTREAM"] == "on"
 
 
+def test_a_restart_names_the_listening_socket_it_hands_to_the_new_build():
+    env = {"SHOP_BUILD": "1.0.0", "SHOP_LISTEN_FD": "9"}
+    _, _, new_env = restart_command(env, "1.5.0", listen_fd=7)
+    assert new_env == {"SHOP_BUILD": "1.5.0", "SHOP_LISTEN_FD": "7"}
+    _, _, without = restart_command(env, "1.5.0")
+    assert "SHOP_LISTEN_FD" not in without
+    assert env["SHOP_LISTEN_FD"] == "9"
+
+
+def read_all(client: socket.socket) -> bytes:
+    data = b""
+    while chunk := client.recv(65536):
+        data += chunk
+    return data
+
+
+def test_a_client_that_connects_while_the_shop_restarts_waits_and_is_served(clock):
+    # A build call restarts the shop. The build before hands its listening
+    # socket over, so a client that connects in between waits in the queue
+    # of the kernel and the new build serves it. A socket closed for the
+    # restart refuses it: under load, thousands of failed requests.
+    before = ShopServer(
+        ("127.0.0.1", 0), Shop(Settings.from_env({}), clock=clock), TOKEN
+    )
+    address = before.server_address
+    handed = hand_over(before)
+    before.server_close()
+    assert os.get_inheritable(handed)
+    env = {"SHOP_BUILD": "1.5.0", "SHOP_LISTEN_FD": str(handed)}
+    with socket.create_connection(address, timeout=5) as client:
+        client.sendall(request("GET", "/health"))
+        client.shutdown(socket.SHUT_WR)
+        after = listening_server(env, Shop(Settings.from_env(env), clock=clock), TOKEN)
+        try:
+            assert after.server_address == address
+            after.timeout = 5
+            after.handle_request()
+            data = read_all(client)
+        finally:
+            after.server_close()
+    (answer,) = parse(data)
+    assert answer.status == 200
+    assert answer.body["build"] == "1.5.0"
+
+
+def test_a_shop_with_no_socket_handed_over_listens_on_its_port(clock):
+    shop = Shop(Settings.from_env({}), clock=clock)
+    server = listening_server({"PORT": "0"}, shop, TOKEN)
+    try:
+        assert server.server_address[1] > 0
+        with socket.create_connection(server.server_address, timeout=5) as client:
+            client.sendall(request("GET", "/health"))
+            client.shutdown(socket.SHUT_WR)
+            server.timeout = 5
+            server.handle_request()
+            (answer,) = parse(read_all(client))
+    finally:
+        server.server_close()
+    assert answer.status == 200
+
+
+def read_answer(client: socket.socket) -> bytes:
+    """One answer from a connection that stays open: its head and its body."""
+    data = b""
+    while b"\r\n\r\n" not in data:
+        data += client.recv(65536)
+    head, _, body = data.partition(b"\r\n\r\n")
+    length = int(
+        next(
+            line.split(b":", 1)[1]
+            for line in head.split(b"\r\n")
+            if line.lower().startswith(b"content-length:")
+        )
+    )
+    while len(body) < length:
+        body += client.recv(65536)
+    return head + b"\r\n\r\n" + body
+
+
+@pytest.fixture
+def serving(clock):
+    """A shop that serves on a loopback port until the test ends."""
+    server = ShopServer(
+        ("127.0.0.1", 0), Shop(Settings.from_env({}), clock=clock), TOKEN
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield server
+    server.shutdown()
+    server.server_close()
+
+
+def test_a_restart_answers_an_open_connection_once_more_and_closes_it(serving):
+    # A client of the build before, such as oha, sends its next request on
+    # its open connection. The shop answers it, says it closes, and closes,
+    # so no request is lost when the new build takes over.
+    with socket.create_connection(serving.server_address, timeout=5) as client:
+        client.sendall(request("GET", "/health"))
+        (first,) = parse(read_answer(client))
+        assert "connection" not in first.headers
+        left: list[int] = []
+        draining = threading.Thread(target=lambda: left.append(serving.drain(5)))
+        draining.start()
+        while not serving.draining:
+            time.sleep(0.01)
+        client.sendall(request("GET", "/health"))
+        (last,) = parse(read_all(client))
+        draining.join(timeout=5)
+    assert last.status == 200
+    assert last.headers["connection"] == "close"
+    assert left == [0]
+
+
+def test_a_restart_waits_for_an_idle_connection_only_as_long_as_it_may(serving):
+    with socket.create_connection(serving.server_address, timeout=5):
+        while serving.open_connections == 0:
+            time.sleep(0.01)
+        started = time.monotonic()
+        assert serving.drain(0.2) == 1
+        assert time.monotonic() - started >= 0.2
+
+
 class OneRound(ShopServer):
     """A server that does not bind and serves one round, as a test seam."""
 
@@ -536,7 +666,7 @@ class OneRound(ShopServer):
     next_build: str | None = None
     next_downstream: bool | None = None
 
-    def __init__(self, address, shop, token):
+    def __init__(self, address, shop, token, bind=True):
         super().__init__(address, shop, token, bind=False)
         OneRound.seen.append(self)
 
@@ -567,6 +697,26 @@ def test_main_serves_the_settings_and_restarts_with_the_asked_build(one_round):
     assert new_env["LAB_CONTROL_TOKEN"] == TOKEN
     assert (program, argv) == restart_command(env, "1.2.0")[:2]
     assert "SHOP_BUILD_DOWNSTREAM" not in new_env
+    # The new build serves on the socket of this one: open, and inherited.
+    handed = int(new_env["SHOP_LISTEN_FD"])
+    try:
+        assert os.get_inheritable(handed)
+        assert served.socket.fileno() == -1
+    finally:
+        os.close(handed)
+
+
+def test_main_serves_on_the_socket_the_build_before_handed_over(one_round):
+    OneRound.next_build = None
+    listening = socket.socket()
+    listening.bind(("127.0.0.1", 0))
+    listening.listen()
+    address = listening.getsockname()
+    handed = listening.detach()
+    server_module.main({"LAB_CONTROL_TOKEN": TOKEN, "SHOP_LISTEN_FD": str(handed)})
+    (served,) = OneRound.seen
+    assert served.server_address == address
+    assert one_round == []
 
 
 def test_main_restarts_with_the_downstream_mode_the_build_call_asked_for(

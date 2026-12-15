@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 
 import pytest
+from conftest import slo_aware
 
 from agent.engine import LabEngine
 from labkit.estimate import Estimate
@@ -49,7 +50,7 @@ def test_the_prediction_is_the_estimate_block_and_the_journal_judges_it(
         (folder / "journal.toon").write_text(JUDGED)
         return SimpleNamespace(returncode=1, wait=AsyncMock(return_value=1))
 
-    monkeypatch.setattr(module.asyncio, "create_subprocess_exec", launch)
+    monkeypatch.setattr(module.asyncio, "create_subprocess_exec", slo_aware(launch))
     monkeypatch.setattr(module, "request", lambda *args: (200, {}))
     engine = LabEngine(
         tmp_path, "http://127.0.0.1:1", "private-token", "/missing/tumult"
@@ -145,7 +146,7 @@ def test_a_run_goes_to_krönika_in_the_stack_and_alone_keeps_no_ingest(
         (folder / "journal.toon").write_text(JOURNAL)
         return SimpleNamespace(returncode=0, wait=AsyncMock(return_value=0))
 
-    monkeypatch.setattr(module.asyncio, "create_subprocess_exec", launch)
+    monkeypatch.setattr(module.asyncio, "create_subprocess_exec", slo_aware(launch))
     monkeypatch.setattr(module, "request", lambda *args: (200, {}))
     daemon = StandInDaemon(run_id)
     (tmp_path / "lab-runner.token").write_text(token + "\n")
@@ -595,7 +596,7 @@ def test_native_outcome_and_required_evidence_gate_verdict(
         (folder / "journal.toon").write_text(journal(native_status))
         return process
 
-    monkeypatch.setattr(module.asyncio, "create_subprocess_exec", launch)
+    monkeypatch.setattr(module.asyncio, "create_subprocess_exec", slo_aware(launch))
     monkeypatch.setattr(module, "request", lambda *args: (200, {}))
     engine = LabEngine(
         tmp_path, "http://127.0.0.1:1", "private-token", "/missing/tumult"
@@ -665,7 +666,7 @@ def test_cancellation_during_process_launch_waits_for_handle_then_reaps(
             return process
 
         signals = Mock()
-        monkeypatch.setattr(module.asyncio, "create_subprocess_exec", launch)
+        monkeypatch.setattr(module.asyncio, "create_subprocess_exec", slo_aware(launch))
         monkeypatch.setattr(module.os, "killpg", signals)
         monkeypatch.setattr(module, "request", lambda *args: (200, {}))
         monkeypatch.setattr(module, "sample", lambda *args: metrics)
@@ -789,7 +790,7 @@ def test_terminal_status_waits_for_cleanup_and_final_evidence(
 
         monkeypatch.setattr(engine, "_reset", reset)
         monkeypatch.setattr(engine, "_terminate", AsyncMock())
-        monkeypatch.setattr(module.asyncio, "create_subprocess_exec", launch)
+        monkeypatch.setattr(module.asyncio, "create_subprocess_exec", slo_aware(launch))
         monkeypatch.setattr(module, "sample", lambda *args: metrics)
         run = await engine.start("latency")
         await process_entered.wait()

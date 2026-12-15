@@ -1,5 +1,6 @@
 /* The performance lab on top of the kit shell (kit/shell.css): the bars of
-   the windows of a load, and two builds side by side. */
+   the windows of a load, two builds side by side, and the steps of the SLO
+   lesson with its SLO file. */
 
 .window-chart {
   display: flex;
@@ -31,4 +32,18 @@
 .compare-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   margin-bottom: 0.5rem;
+}
+/* The steps of the SLO lesson before its prediction. */
+.slo-steps {
+  border-top: 1px solid var(--line);
+  margin-top: 1rem;
+}
+/* The SLO file as it is, scrolled sideways on a narrow screen. */
+.slo-file {
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  font-size: 0.75rem;
+  line-height: 1.4;
 }

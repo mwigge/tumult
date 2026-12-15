@@ -5,13 +5,17 @@ of JSON, which the tolerance of a probe reads. The shop is LAB_SHOP_URL; a
 call to its control API sends LAB_CONTROL_TOKEN.
 
     ready BUILD                  wait until the shop answers on BUILD
+    checkout                     ask for one checkout, print its HTTP status
     hold SECONDS                 wait while the load runs
     fault workers LOSE SECONDS   the shop loses LOSE workers for SECONDS
     fault latency MS SECONDS     each checkout of the shop takes MS more
     reset                        end every fault of the shop now
 
-A step that fails exits 1 and says why in its line. The program uses the
-standard library only: Tumult runs it with the Python of the labs image.
+A step that fails exits 1 and says why in its line. The checkout step never
+fails: it prints the status, 200 when the checkout worked, 503 when the
+queue of the shop was full and 0 when nothing answered, and the tolerance
+of the probe judges it. The program uses the standard library only: Tumult
+runs it with the Python of the labs image.
 """
 
 import json
@@ -32,7 +36,7 @@ MAX_HOLD_S = 3600
 # Each fault of the shop and the name of its amount in the control API.
 FAULTS = {"workers": "lose", "latency": "add_ms"}
 USAGE = (
-    "usage: shop_activity.py ready BUILD | hold SECONDS | "
+    "usage: shop_activity.py ready BUILD | checkout | hold SECONDS | "
     "fault workers|latency AMOUNT SECONDS | reset"
 )
 # The shop is on the network of the stack; no proxy stands between.
@@ -84,6 +88,22 @@ def ready(
         if clock() >= deadline:
             return 1, {"ready": False, "build": seen, "reason": reason}
         sleep(POLL_S)
+
+
+def checkout(url: str) -> Result:
+    """Ask for one checkout, as a user does; its HTTP status, 0 when nothing
+    answers. The step does not fail: the tolerance of the probe judges it."""
+    try:
+        # The address is the shop of the lab, which the lab checked.
+        with OPENER.open(
+            url + "/checkout", timeout=TIMEOUT_S
+        ) as response:  # nosec B310
+            response.read()
+            return 0, {"status": int(response.status)}
+    except HTTPError as error:
+        return 0, {"status": error.code}
+    except OSError:
+        return 0, {"status": 0}
 
 
 def control(url: str, token: str, path: str, body: dict[str, Any]) -> Result:
@@ -150,6 +170,8 @@ def step(
     match list(arguments):
         case ["ready", build]:
             return ready(shop_url(env), build)
+        case ["checkout"]:
+            return checkout(shop_url(env))
         case ["hold", seconds]:
             held = _number(seconds, "SECONDS")
             if held > MAX_HOLD_S:

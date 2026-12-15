@@ -65,6 +65,7 @@ that is not enough, run `make lab-reset LAB=dr`: see
 | How Tumult measured it | Each step of the run, and the reads that start and stop the RTO clock |
 | The promises, judged | Each objective of the run, met or breached, with what the run measured |
 | The target the run missed | Each target the run missed, in plain words |
+| The SLO lab-orders-availability | What the run did to the SLO of the orders app, from `tumult slo check` on its file `dr-lab/drlab/slos/orders.slo.yaml`. A lesson that loses the database misses it on purpose; the checks of the lesson decide |
 | Your prediction | What you predicted, the answer and why |
 | What an auditor reads | What the run shows as evidence, in the lessons that say so |
 | Journal checks | Each check of the lesson, on a fact of the Tumult journal |

@@ -102,6 +102,10 @@
         {
           "lesson": "regression",
           "choice": 1
+        },
+        {
+          "lesson": "slo",
+          "choice": 1
         }
       ]
     },
@@ -180,7 +184,8 @@
       "services": [],
       "uses": [
         "perf",
-        "dr"
+        "dr",
+        "chaos"
       ],
       "volumes": [],
       "reset": [
@@ -194,6 +199,13 @@
             "build": "1.0.0"
           },
           "timeout_s": 30
+        },
+        {
+          "service": "chaos-target",
+          "base": "LAB_TARGET_URL",
+          "path": "/reset",
+          "method": "POST",
+          "auth": "control"
         },
         {
           "service": "lab-pg-standby",
@@ -227,6 +239,18 @@
         {
           "lesson": "payday-failover",
           "choice": 1
+        },
+        {
+          "lesson": "slow-third-party",
+          "choice": 1
+        },
+        {
+          "lesson": "timeout-and-fallback",
+          "choice": 2
+        },
+        {
+          "lesson": "the-gameday",
+          "choice": 0
         }
       ]
     }

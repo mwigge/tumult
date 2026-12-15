@@ -55,8 +55,8 @@ flowchart LR
 | `demo-postgres-standby` | A standby of that database, for failover tests | none | 384 MB | measured at release |
 | `demo-sshd` | An SSH server to test | `127.0.0.1:2222` | 128 MB | measured at release |
 | `labs` | The learn labs: the labs shell, with the tour at `/tour/`, the chaos lab at `/chaos/`, the performance lab at `/perf/`, the DR lab at `/dr/` and the resilience lab at `/resilience/`. Each run is saved in Krönika | `127.0.0.1:8088` | 768 MB | measured at release |
-| `chaos-target` | The small API the chaos lab breaks | none | 128 MB | measured at release |
-| `shop` | The small shop the performance lab puts under load. In a run of the resilience lab it also calls `dr-orders` for each checkout | none | 128 MB | measured at release |
+| `chaos-target` | The small API the chaos lab breaks. In the resilience lab it is the payment provider of the shop | none | 128 MB | measured at release |
+| `shop` | The small shop the performance lab puts under load. In a run of the resilience lab it also calls `dr-orders`, or `chaos-target` as its payment provider, for each checkout | none | 128 MB | measured at release |
 | `lab-pg-primary` | The Postgres primary the DR lab backs up, breaks and restores | none | 384 MB | measured at release |
 | `lab-pg-standby` | A standby of that primary, for the failover lessons of the DR lab | none | 384 MB | measured at release |
 | `dr-orders` | An orders app that writes to the DR pair, so the DR lab can measure what a loss costs | none | 128 MB | measured at release |

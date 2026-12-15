@@ -9,7 +9,7 @@
       "description": "Shoppers buy in the shop under load while the primary of its orders database crashes. The team takes 10 seconds to decide, then promotes the standby.",
       "teaches": "A failover can meet its RTO and its RPO and still cost the users something. The windows of the load show the failed checkouts, and the SLO turns them into a share of the error budget and a reading against RTS 2024/1772.",
       "experiment": "experiments/payday-failover.toon",
-      "slo": "slos/checkout.slo.yaml",
+      "slo": "shop",
       "phases": [
         { "id": "prepare", "title": "Reset the pair, connect the shop" },
         { "id": "run", "title": "Load, crash, promote" },
@@ -92,6 +92,338 @@
         "explain": "Every checkout that failed counts against the budget, so a met RTO still costs something. An outage of about 15 s is about 0.1 % of 216 minutes. A few such failovers a month are fine; one a day would spend a few percent of the budget each month."
       },
       "auditor": "An auditor reads a failover under load: the RTO and the RPO against their targets, the failed checkouts in each window, and what the outage cost the SLO. DORA Art. 11(6), second subparagraph, asks that a switchover is tested, and Art. 12(6) asks for RTO and RPO targets that are met. The RTS 2024/1772 reading shows how far the outage is from one criterion of a major incident."
+    },
+    {
+      "id": "slow-third-party",
+      "order": 2,
+      "title": "A slow third party",
+      "description": "Four users buy in the shop for 30 seconds on build 1.0.0. For each checkout the shop pays at its payment provider, the teaching API of the chaos lab. After 4 seconds the provider takes 400 ms more for each payment.",
+      "teaches": "A shop is as slow as the slowest service it waits for. With no timeout, each checkout waits for the payment provider, so the p95 the users see follows it, while no checkout fails.",
+      "requires": ["payday-failover"],
+      "experiment": "experiments/slow-third-party.toon",
+      "phases": [
+        { "id": "prepare", "title": "End the fault, connect the shop" },
+        { "id": "run", "title": "Load, then slow payments" },
+        { "id": "judge", "title": "Read the journal" }
+      ],
+      "checks": [
+        { "fact": "status", "op": "equals", "value": "deviated" },
+        {
+          "fact": "objectives.p95-at-most-50ms",
+          "op": "equals",
+          "value": "breached"
+        },
+        { "fact": "objectives.no-errors", "op": "equals", "value": "met" },
+        { "fact": "step.how-the-shop-paid", "op": "equals", "value": "waited" },
+        { "fact": "hypothesis_after", "op": "equals", "value": true },
+        { "fact": "rollback_failures", "op": "equals", "value": 0 }
+      ],
+      "before": [
+        { "target": "chaos-target", "call": "/reset" },
+        {
+          "target": "shop",
+          "call": "/admin/build",
+          "body": { "build": "1.0.0", "downstream": "payment" }
+        }
+      ],
+      "after": [
+        {
+          "target": "shop",
+          "call": "/admin/build",
+          "body": { "build": "1.0.0" }
+        },
+        { "target": "chaos-target", "call": "/reset" }
+      ],
+      "timeout_s": 180,
+      "predict": {
+        "id": "what-a-slow-provider-costs",
+        "prompt": "Each checkout of build 1.0.0 takes 20 ms, then waits for the payment provider as long as it takes. The provider gets 400 ms slower. What p95 do the 4 users see?",
+        "choices": [
+          "About 20 ms: the shop has spare workers",
+          "About 420 ms: each checkout waits for the provider",
+          "None: every checkout fails with 503"
+        ],
+        "answer": "About 420 ms: each checkout waits for the provider",
+        "explain": "Build 1.0.0 waits up to 10 s for each payment, so the 400 ms of the provider adds to every checkout. Spare workers do not help: each one waits too. No checkout fails, so the error rate looks fine while the promise of a p95 of at most 50 ms breaks."
+      },
+      "auditor": "An auditor reads a test of a slow ICT third party under load: the p95 the users saw against its promise, and whether a checkout failed. The run counts for the scenario third_party_failure of RTS 2024/1774 Art. 26(2)(b), and its windows for the tests under load of Art. 9."
+    },
+    {
+      "id": "timeout-and-fallback",
+      "order": 3,
+      "title": "A timeout and a fallback",
+      "description": "The same load and the same slow payment provider, on build 1.5.0. It waits at most 300 ms for a payment, then takes the order with its fallback. After 3 slow payments in a row its breaker stops asking for 5 seconds.",
+      "teaches": "A timeout bounds each wait, a fallback keeps the checkout working, and a breaker stops the waiting. Together they keep the p95 near the baseline while the provider is slow.",
+      "requires": ["slow-third-party"],
+      "experiment": "experiments/timeout-and-fallback.toon",
+      "phases": [
+        { "id": "prepare", "title": "End the fault, connect the shop" },
+        { "id": "run", "title": "Load, then slow payments" },
+        { "id": "judge", "title": "Read the journal" }
+      ],
+      "checks": [
+        { "fact": "status", "op": "equals", "value": "completed" },
+        {
+          "fact": "objectives.p95-at-most-50ms",
+          "op": "equals",
+          "value": "met"
+        },
+        { "fact": "objectives.no-errors", "op": "equals", "value": "met" },
+        { "fact": "load.latency_p95_ms", "op": "at_most", "value": 33 },
+        {
+          "fact": "step.how-the-shop-paid",
+          "op": "equals",
+          "value": "fallback"
+        },
+        { "fact": "hypothesis_after", "op": "equals", "value": true },
+        { "fact": "rollback_failures", "op": "equals", "value": 0 }
+      ],
+      "before": [
+        { "target": "chaos-target", "call": "/reset" },
+        {
+          "target": "shop",
+          "call": "/admin/build",
+          "body": { "build": "1.5.0", "downstream": "payment" }
+        }
+      ],
+      "after": [
+        {
+          "target": "shop",
+          "call": "/admin/build",
+          "body": { "build": "1.0.0" }
+        },
+        { "target": "chaos-target", "call": "/reset" }
+      ],
+      "timeout_s": 180,
+      "predict": {
+        "id": "what-the-fallback-saves",
+        "prompt": "Build 1.5.0 waits at most 300 ms for a payment, then takes the order with its fallback. After 3 slow payments in a row it stops asking for 5 s. With the same slow provider, what p95 do the users see?",
+        "choices": [
+          "About 420 ms, as with build 1.0.0",
+          "About 320 ms: each checkout waits for the timeout",
+          "Close to the baseline of about 22 ms"
+        ],
+        "answer": "Close to the baseline of about 22 ms",
+        "explain": "Only the 3 payments that open the breaker, and one try every 5 s, wait the 300 ms: far fewer than 5 % of the checkouts, so the p95 does not see them. A timeout alone, as in build 1.4.0, would make every checkout wait 300 ms: a p95 of about 320 ms."
+      },
+      "auditor": "An auditor reads the same test on a build with a timeout, a fallback and a breaker: the p95 near the baseline again, and no failed checkout. A fix tested again under the same fault is the evidence DORA Art. 24(5) asks for: issues that tests reveal are fixed and tested again."
+    },
+    {
+      "id": "the-gameday",
+      "order": 4,
+      "title": "The GameDay",
+      "description": "Read the run sheet and forecast the failover. Then one load of 4 users runs on the checkout for 100 seconds, and under it run a slow third party on build 1.5.0 and Payday failover, as one GameDay with one score.",
+      "teaches": "A GameDay is a plan, not a button: a run sheet first, then several runs and one score. A shared load gives the day its load impact, the share of checkouts that worked, but no run has windows of its own.",
+      "requires": ["timeout-and-fallback"],
+      "experiment": "experiments/the-gameday.gameday.toon",
+      "phases": [
+        { "id": "prepare", "title": "Reset the pair, end the fault, set the shop" },
+        { "id": "run", "title": "Shared load, two runs" },
+        { "id": "judge", "title": "Read the score and each run" }
+      ],
+      "checks": [
+        { "fact": "gameday.runs", "op": "equals", "value": 2 },
+        { "fact": "gameday.stopped", "op": "equals", "value": false },
+        { "fact": "load_result", "op": "equals", "value": true },
+        { "fact": "gameday.load_impact", "op": "at_most", "value": 0.99 },
+        { "fact": "gameday.score", "op": "at_least", "value": 0.9 },
+        { "fact": "gameday.passed", "op": "equals", "value": true },
+        { "fact": "exit_code", "op": "equals", "value": 0 },
+        { "fact": "run.1.status", "op": "equals", "value": "completed" },
+        {
+          "fact": "run.1.objectives.checkouts-work",
+          "op": "equals",
+          "value": "met"
+        },
+        {
+          "fact": "run.1.step.how-the-shop-paid",
+          "op": "equals",
+          "value": "fallback"
+        },
+        { "fact": "run.1.load_result", "op": "equals", "value": false },
+        { "fact": "run.2.status", "op": "equals", "value": "completed" },
+        { "fact": "run.2.objectives.rto", "op": "equals", "value": "met" },
+        { "fact": "run.2.objectives.rpo", "op": "equals", "value": "met" },
+        { "fact": "run.2.rto_measured_s", "op": "at_least", "value": 1 },
+        {
+          "fact": "run.2.step.orders-app-writes-to-the-standby",
+          "op": "equals",
+          "value": "lab-pg-standby:5432"
+        },
+        { "fact": "run.2.load_result", "op": "equals", "value": false }
+      ],
+      "before": [
+        { "target": "chaos-target", "call": "/reset" },
+        {
+          "target": "lab-pg-standby",
+          "call": "/stop",
+          "body": { "mode": "fast" },
+          "timeout_s": 30
+        },
+        { "target": "lab-pg-primary", "call": "/start", "timeout_s": 60 },
+        { "target": "lab-pg-standby", "call": "/reset", "timeout_s": 60 },
+        {
+          "target": "shop",
+          "call": "/admin/build",
+          "body": { "build": "1.5.0", "downstream": "payment" }
+        }
+      ],
+      "after": [
+        {
+          "target": "shop",
+          "call": "/admin/build",
+          "body": { "build": "1.0.0" }
+        },
+        { "target": "chaos-target", "call": "/reset" },
+        {
+          "target": "lab-pg-standby",
+          "call": "/stop",
+          "body": { "mode": "fast" },
+          "timeout_s": 30
+        },
+        { "target": "lab-pg-primary", "call": "/start", "timeout_s": 60 },
+        { "target": "lab-pg-standby", "call": "/reset", "timeout_s": 60 }
+      ],
+      "timeout_s": 360,
+      "predict": {
+        "id": "forecast-the-failover",
+        "prompt": "The run sheet asks for your forecast of the failover under the shared load. Its RTO target is 30 s and its RPO target 5 s. What do you forecast?",
+        "choices": [
+          "RTO about 15 s and RPO under 5 s: both targets hold",
+          "RTO over 30 s: the load slows the promote",
+          "RPO over 5 s: the standby falls behind under the load"
+        ],
+        "answer": "RTO about 15 s and RPO under 5 s: both targets hold",
+        "explain": "The team takes 10 s to decide, the promote takes a second or two, and the orders app finds the standby at once: about 11 to 15 s. 4 users are a light load for the pair, so the standby keeps up and the crash loses less than a second of orders."
+      },
+      "forecast": [
+        {
+          "expected_outcome": "recovered",
+          "expected_recovery_s": 15,
+          "rationale": "Run sheet forecast: RTO about 15 s and RPO under 5 s, both targets hold"
+        },
+        {
+          "expected_outcome": "deviated",
+          "expected_recovery_s": 45,
+          "rationale": "Run sheet forecast: RTO over 30 s, as the load slows the promote"
+        },
+        {
+          "expected_outcome": "deviated",
+          "expected_data_loss": true,
+          "rationale": "Run sheet forecast: RPO over 5 s, as the standby falls behind under the load"
+        }
+      ],
+      "auditor": "An auditor reads a GameDay as a test programme: the run sheet as its plan, each run with its verdicts, and one score for the day. Each run counts for the rows it names: the slow third party for the scenario third_party_failure of RTS 2024/1774 Art. 26(2), the failover for DORA Art. 11(6), second subparagraph, and Art. 12(6). The score is no compliance verdict."
+    },
+    {
+      "id": "read-the-evidence",
+      "order": 5,
+      "kind": "read",
+      "title": "Read the evidence",
+      "description": "Nothing runs. Read in Krönika what the lessons before left there: the failovers on the DR page of the shop, the run of a slow third party, the GameDay with its score, and the DORA rows of Tumult Learning Lab. Then answer seven questions.",
+      "teaches": "Evidence is the output of a test. The same runs feed the DR page, the GameDays page and the DORA view: an auditor reads each test there, against its targets, with what it cost and the rows it counts for.",
+      "requires": ["the-gameday"],
+      "reading": [
+        {
+          "title": "the DR page of the shop",
+          "summary": "Each failover of the shop with its verdict, and the RTO and the RPO it measured next to the targets. Select the run of Payday failover: its page shows what the outage cost the SLO.",
+          "kronika": "/dr?target=shop&environment=lab"
+        },
+        {
+          "title": "the runs of a slow third party",
+          "summary": "The Experiments page, for the shop. Open the run on build 1.0.0: its objectives show the p95 of the checkout against the promise of 50 ms, and the failed checkouts.",
+          "kronika": "/experiments?range=7d&target=shop&q=slow%20third%20party"
+        },
+        {
+          "title": "the GameDays page",
+          "summary": "Open the GameDay lab resilience the GameDay. Its scoreboard shows your campaign: the score with its medal and its parts, the source, the environment and the two runs.",
+          "kronika": "/gamedays"
+        },
+        {
+          "title": "the DORA view of Tumult Learning Lab",
+          "summary": "In the table, open the evidence of Art. 11(6), second subparagraph, and of RTS 2024/1774 Art. 9. Then read the panel Plan scenarios per function, in the column Checkout.",
+          "kronika": "/scores?view=dora&lei=TMLT00LEARNLAB000165"
+        }
+      ],
+      "questions": [
+        {
+          "id": "failover-targets",
+          "prompt": "On the DR page of the shop, how did the run of Payday failover do against its RTO target of 30 s and its RPO target of 5 s?",
+          "choices": [
+            "It met both: the checkouts worked again well within 30 s, and it lost less than 5 s of orders",
+            "It missed the RTO: the checkouts failed for more than 30 s",
+            "It missed the RPO: it lost more than 5 s of orders"
+          ],
+          "answer": "It met both: the checkouts worked again well within 30 s, and it lost less than 5 s of orders",
+          "explain": "The DR page gives each DR test its verdict, and the RTO and the RPO it measured next to the targets. The team took 10 s to decide and the promote took a second or two, so the RTO is about 11 s. The standby kept up, so the RPO is under a second. The page lists the failovers only: a DR test is a run of kind dr."
+        },
+        {
+          "id": "slo-cost",
+          "prompt": "Open the run of Payday failover from the DR page. What does its SLO budget say about the outage?",
+          "choices": [
+            "Nothing: a failover that meets its RTO costs no budget",
+            "It burned under 1 % of the error budget of the checkout, and would not meet the duration and downtime criterion of RTS 2024/1772",
+            "It burned the whole error budget of the checkout"
+          ],
+          "answer": "It burned under 1 % of the error budget of the checkout, and would not meet the duration and downtime criterion of RTS 2024/1772",
+          "explain": "Every checkout that failed counts against the error budget of 216 minutes, so a met RTO still costs something: an outage of about 11 s is under 0.1 % of it. The RTS 2024/1772 reading adds the time to see the alert and the time to act, about 20 minutes in all, which is under the 2 hours of the criterion."
+        },
+        {
+          "id": "slow-p95",
+          "prompt": "Open the run of A slow third party on build 1.0.0. Which of its promises broke?",
+          "choices": [
+            "None: the run kept every promise",
+            "More than 1 % of the checkouts failed",
+            "The p95 of the checkout went over 50 ms, while no checkout failed"
+          ],
+          "answer": "The p95 of the checkout went over 50 ms, while no checkout failed",
+          "explain": "Its objectives show p95-at-most-50ms breached, at over 100 ms, and no-errors met, so the run is marked deviated. Build 1.0.0 waits for each payment, so the users waited while every checkout worked. The run on build 1.5.0 kept both promises with the same slow provider."
+        },
+        {
+          "id": "gameday-score",
+          "prompt": "On the GameDays page, open the GameDay of the lab. What does its scoreboard show for your campaign?",
+          "choices": [
+            "A score of 0.90 or more and gold, from the CLI, in the environment lab, with its two runs",
+            "A score under 0.50, and no medal",
+            "No score: Krönika keeps no score of a GameDay of the command line"
+          ],
+          "answer": "A score of 0.90 or more and gold, from the CLI, in the environment lab, with its two runs",
+          "explain": "tumult gameday run sent each run, then the GameDay, to Krönika. Krönika scores the campaign from its runs as the command line does: both runs passed, the failover came back in time, and about 9 in 10 checkouts of the shared load worked. Its steps score for the team learners, never for a team of Demo Firm."
+        },
+        {
+          "id": "switchover",
+          "prompt": "In the DORA view, open the evidence of Art. 11(6), second subparagraph: a switchover tested. Which of your runs does it list, and for which function?",
+          "choices": [
+            "None: a failover under load is no test of a switchover",
+            "Payday failover and the failover run of the GameDay, for Checkout, lab-0001",
+            "Every run of this lab, for Lab orders, lab-0002"
+          ],
+          "answer": "Payday failover and the failover run of the GameDay, for Checkout, lab-0001",
+          "explain": "A run counts for the switchover row when it promoted the standby with the promote step of the Postgres plugin, as both failovers did. Their target is the shop, and the register of Tumult Learning Lab binds the shop to Checkout. The runs of a slow third party promote nothing, so they are not in this row."
+        },
+        {
+          "id": "capacity",
+          "prompt": "Open the evidence of RTS 2024/1774 Art. 9: capacity and performance tested under load. Which of your runs does it list for Checkout?",
+          "choices": [
+            "Every run with a load, Payday failover too",
+            "None: only the runs of the performance lab count",
+            "The two runs of a slow third party: build 1.0.0 failed and counts for 50 %, build 1.5.0 passed and counts for 100 %"
+          ],
+          "answer": "The two runs of a slow third party: build 1.0.0 failed and counts for 50 %, build 1.5.0 passed and counts for 100 %",
+          "explain": "The row counts a run whose load ran its whole plan and judged a promise on latency, throughput or capacity. Both runs of a slow third party judged the p95. Payday failover had a load too, but judged its RTO, its RPO and availability, not latency. The runs of the GameDay had no load of their own."
+        },
+        {
+          "id": "scenarios",
+          "prompt": "In the panel Plan scenarios per function, which scenarios of RTS 2024/1774 have a passing test for Checkout?",
+          "choices": [
+            "Only switchover: the failovers",
+            "The three your runs name: switchover, third_party_failure and ict_asset_failure",
+            "None: a run of a lab tests no plan scenario"
+          ],
+          "answer": "The three your runs name: switchover, third_party_failure and ict_asset_failure",
+          "explain": "A run counts for each plan scenario it names. The failovers name switchover and ict_asset_failure, and the runs of a slow third party name third_party_failure. The run on build 1.0.0 failed, but the run on build 1.5.0 passed, so that scenario has a passing test too. No run named the other scenarios, so they were never tested."
+        }
+      ]
     }
   ]
 }

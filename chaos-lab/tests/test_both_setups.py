@@ -26,12 +26,18 @@ RESILIENCE = ROOT.parent / "resilience-lab"
 # The journal of the latency lesson for a learner who predicted deviated:
 # Tumult 3.0.10 judged it right, analysis.estimate_accuracy 1.
 JOURNAL = Path(__file__).with_name("journals") / "latency-estimate.journal.toon"
+# What the real tumult slo check printed on that journal: the run missed the
+# SLO of the teaching API.
+SAID = Path(__file__).with_name("journals") / "latency-estimate.slo-check.txt"
 TOKEN = "private-integration-control-token"
 STAND_IN = """#!{python}
 import json, os, pathlib, sys
 if sys.argv[1:] == ["--version"]:
     print("tumult 3.0.10")
     raise SystemExit(0)
+if sys.argv[1:3] == ["slo", "check"]:
+    print(pathlib.Path({said!r}).read_text(), end="")
+    raise SystemExit(1)
 folder = pathlib.Path(os.environ["LAB_RUN_DIR"])
 for stage, healthy in (("baseline", True), ("during", False), ("recovery", True)):
     p95 = 2 if healthy else 402
@@ -105,7 +111,9 @@ def open_lab(setup, binary, data, monkeypatch, target):
 def lab(request, tmp_path, monkeypatch, target):
     """The chaos lab in one setup, with the stand-in Tumult."""
     binary = tmp_path / "tumult"
-    binary.write_text(STAND_IN.format(python=sys.executable, journal=str(JOURNAL)))
+    binary.write_text(
+        STAND_IN.format(python=sys.executable, journal=str(JOURNAL), said=str(SAID))
+    )
     binary.chmod(0o700)
     yield from open_lab(request.param, binary, tmp_path / "data", monkeypatch, target)
 
@@ -163,6 +171,9 @@ def test_a_run_that_passes_its_checks_marks_its_lesson_done(lab):
     assert run["status"] == "completed"
     assert run["verdict"] == "deviated"
     assert run["native_status"] == "deviated"
+    # The fault misses the SLO of the teaching API; the checks decide.
+    assert run["slo_check"]["result"] == "missed"
+    assert run["slo_check"]["slo"] == "lab-teaching-api-availability"
     assert states(client, path) == {
         "latency": "done",
         "http-errors": "new",
@@ -224,4 +235,8 @@ def test_one_lesson_package_runs_a_real_tumult_in_both_setups(real_lab):
     assert run["native_status"] == "deviated"
     assert run["checks"] and all(check["passed"] for check in run["checks"])
     assert run["estimate"] == {"expected_outcome": "deviated", "accuracy": 1.0}
+    # The real tumult slo check reads the samples of the probe steady: the
+    # fault breaks them, so the run misses the SLO of the teaching API.
+    assert run["slo_check"]["result"] == "missed", run["slo_check"]
+    assert run["slo_check"]["words"].startswith("Missed by this run: ")
     assert states(client, path)["latency"] == "done"

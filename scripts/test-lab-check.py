@@ -40,18 +40,31 @@ READY = {
     "demo-traffic": "running",
 }
 CHAOS_LESSONS = ["latency", "http-errors", "cache-outage", "db-timeout"]
-PERF_LESSONS = ["baseline", "tail", "soak", "saturation", "fault", "regression"]
+PERF_LESSONS = [
+    "baseline",
+    "tail",
+    "soak",
+    "saturation",
+    "fault",
+    "regression",
+    "slo",
+]
 DR_LESSONS = ["backup-restore", "rto-rpo", "missed-target", "switchover", "failover"]
-RESILIENCE_LESSONS = ["payday-failover"]
+RESILIENCE_LESSONS = [
+    "payday-failover",
+    "slow-third-party",
+    "timeout-and-fallback",
+    "the-gameday",
+]
 # The lessons of each lab that starts a run with a prediction, in order.
 PREDICT_LESSONS = {
     "perf": PERF_LESSONS,
     "dr": DR_LESSONS,
     "resilience": RESILIENCE_LESSONS,
 }
-# The lesson whose run misses its target on purpose: its checks expect
+# The lessons whose run misses its target on purpose: their checks expect
 # Tumult to mark the run deviated.
-MISSES = {"dr-missed-target"}
+MISSES = {"dr-missed-target", "resilience-slow-third-party"}
 
 
 def right_choices(lessons_file="perf-lab/perflab/lessons.json"):
@@ -477,19 +490,28 @@ class LabCheckTests(unittest.TestCase):
             [(lesson, {"choice": right[lesson]}) for lesson in DR_LESSONS],
         )
 
-    def test_it_runs_the_payday_failover_with_the_right_prediction(self):
+    def test_it_runs_the_resilience_lessons_after_payday_failover_with_the_right_prediction(
+        self,
+    ):
         result, _, _ = run_check()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         right = right_choices("resilience-lab/reslab/lessons.json")
         self.assertEqual(
             result.res_posted,
-            [("payday-failover", {"choice": right["payday-failover"]})],
+            [(lesson, {"choice": right[lesson]}) for lesson in RESILIENCE_LESSONS],
         )
         passed = lines(result, "PASS")
         for line in (
             "resilience: the lesson payday-failover completed, its checks passed, "
             "and it is saved in Krönika",
             "resilience: Krönika holds the run of payday-failover in the environment lab",
+            "resilience: the lesson slow-third-party completed, its checks passed "
+            "(Tumult said deviated, as the lesson expects), and it is saved in Krönika",
+            "resilience: the lesson timeout-and-fallback completed, its checks passed, "
+            "and it is saved in Krönika",
+            "resilience: the lesson the-gameday completed, its checks passed, "
+            "and it is saved in Krönika",
+            "resilience: Krönika holds the run of the-gameday in the environment lab",
             "resilience: Reset answers: Reset of resilience done.",
         ):
             self.assertIn(line, passed)
@@ -500,7 +522,7 @@ class LabCheckTests(unittest.TestCase):
         self.assertIn(
             "the services of the resilience lab are not all up: shop unhealthy, "
             "dr-setup exited 0, lab-pg-primary healthy, lab-pg-standby healthy, "
-            "dr-orders healthy",
+            "dr-orders healthy, chaos-setup exited 0, chaos-target healthy",
             lines(result, "FAIL"),
         )
         self.assertEqual(seen, [])

@@ -18,14 +18,19 @@ Settings are read once at start, from the environment:
                                 10000 (default 300)
     SHOP_DOWNSTREAM_MODE        on or off: whether a shop with a downstream
                                 calls it from the start (default on)
-    SHOP_BUILD_DOWNSTREAM       on or off: the mode a build call asked for,
-                                which wins over SHOP_DOWNSTREAM_MODE for
-                                that build only (set by the restart)
+    SHOP_PAYMENT_URL            http://host[:port][/path] of a payment
+                                provider, which a build call may pick
+                                instead of the downstream (default: none)
+    SHOP_BUILD_DOWNSTREAM       on, off or payment: the mode a build call
+                                asked for, which wins over
+                                SHOP_DOWNSTREAM_MODE for that build only
+                                (set by the restart)
 
 A build is a set of service times. A new build is a restart of the shop with
 other settings, so every count and every fault starts again. A build call
-may also turn the downstream mode on or off for the new build. A build call
-that does not say goes back to the mode of the start.
+may also turn the downstream mode on or off for the new build, or pick the
+payment provider. A build call that does not say goes back to the mode of
+the start.
 
 A fault is a lease that ends on its own after at most 30 seconds. One lease
 of each kind can run at a time, and a new one replaces the old:
@@ -37,7 +42,15 @@ In downstream mode each checkout calls the downstream once with GET, after
 its service time and while it holds its worker. An answer from 200 to 299 is
 a success. Builds 1.0.0 to 1.3.0 wait up to 10 seconds and answer 503 when
 the call fails. Build 1.4.0 waits only for its timeout and then answers 200
-with the status "fallback". With the mode off, 1.4.0 is 1.0.0.
+with the status "fallback". Build 1.5.0 is 1.4.0 with a breaker: after 3
+calls in a row that fail or time out, it stops calling for 5 seconds and
+answers the fallback at once. Then one checkout tries the call again: when
+it works the shop calls again, else it waits 5 seconds more. With the mode
+off, 1.4.0 and 1.5.0 are 1.0.0.
+
+In payment mode the shop calls the payment provider instead of the
+downstream, in the same way. A checkout and /health name the service the
+shop calls: `downstream` or `payment`.
 """
 
 from __future__ import annotations
@@ -50,7 +63,7 @@ from collections import deque
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
 from http.client import HTTPConnection, HTTPException
-from typing import Any, Literal
+from typing import Any, Final, Literal
 from urllib.parse import urlsplit
 
 DEFAULT_BUILD = "1.0.0"
@@ -67,6 +80,12 @@ FAULT_FIELDS = {"workers": "lose", "latency": "add_ms"}
 DEFAULT_DOWNSTREAM_TIMEOUT_MS = 300
 # A build with no timeout of its own still gives up here, so no worker waits forever.
 PATIENT_TIMEOUT_MS = 10_000
+# Calls in a row that fail or time out open the breaker of build 1.5.0, and
+# how long it then answers the fallback without a call.
+BREAKER_FAILURES = 3
+BREAKER_OPEN_S = 5
+# The mode of a build call that picks the payment provider.
+PAYMENT: Final = "payment"
 LOGGER = logging.getLogger(__name__)
 
 
@@ -78,6 +97,8 @@ class Build:
     `leak_every`: one millisecond more for every n requests (0: no leak).
     `fallback`: the build waits for the downstream only for the timeout of
     the setting, and answers the fallback when the call fails.
+    `breaker`: after BREAKER_FAILURES failed calls in a row the build stops
+    calling for BREAKER_OPEN_S seconds and answers the fallback at once.
     """
 
     id: str
@@ -86,6 +107,7 @@ class Build:
     slow_ms: float = 0
     leak_every: int = 0
     fallback: bool = False
+    breaker: bool = False
 
     def service_ms(self, number: int) -> float:
         """The service time of the request with this number (the first is 1)."""
@@ -105,6 +127,7 @@ BUILDS = {
         Build("1.2.0", base_ms=15),
         Build("1.3.0", base_ms=20, leak_every=2000),
         Build("1.4.0", base_ms=20, fallback=True),
+        Build("1.5.0", base_ms=20, fallback=True, breaker=True),
     )
 }
 
@@ -114,7 +137,9 @@ class Downstream:
     """The service the shop calls once for each checkout, in downstream mode.
 
     `url` is plain http to a host; `host`, `port` and `path` are read from it
-    once. `timeout_ms` is the timeout of the fallback build.
+    once. `timeout_ms` is the timeout of the fallback build. `name` is how a
+    checkout and /health name it: `downstream`, or `payment` for the payment
+    provider.
     """
 
     url: str
@@ -122,18 +147,24 @@ class Downstream:
     port: int
     path: str
     timeout_ms: int = DEFAULT_DOWNSTREAM_TIMEOUT_MS
+    name: str = "downstream"
 
     @classmethod
-    def from_env(cls, env: Mapping[str, str]) -> Downstream | None:
-        """The downstream the environment names, or None: downstream mode off."""
-        url = env.get("SHOP_DOWNSTREAM_URL", "")
+    def from_env(
+        cls,
+        env: Mapping[str, str],
+        setting: str = "SHOP_DOWNSTREAM_URL",
+        name: str = "downstream",
+    ) -> Downstream | None:
+        """The service the setting names, or None when it names none."""
+        url = env.get(setting, "")
         if not url:
             return None
         parts = urlsplit(url)
         try:
             port = 80 if parts.port is None else parts.port
         except ValueError as exc:
-            raise _bad_url(url) from exc
+            raise _bad_url(setting, url) from exc
         if (
             parts.scheme != "http"
             or not parts.hostname
@@ -142,7 +173,7 @@ class Downstream:
             or parts.fragment
             or any(char.isspace() for char in url)
         ):
-            raise _bad_url(url)
+            raise _bad_url(setting, url)
         query = f"?{parts.query}" if parts.query else ""
         timeout_ms = _bounded(
             env,
@@ -151,16 +182,16 @@ class Downstream:
             1,
             PATIENT_TIMEOUT_MS,
         )
-        return cls(url, parts.hostname, port, (parts.path or "/") + query, timeout_ms)
+        path = (parts.path or "/") + query
+        return cls(url, parts.hostname, port, path, timeout_ms, name)
 
 
-def _bad_url(url: str) -> ValueError:
-    return ValueError(
-        f"SHOP_DOWNSTREAM_URL must be http://host[:port][/path], not {url!r}"
-    )
+def _bad_url(setting: str, url: str) -> ValueError:
+    return ValueError(f"{setting} must be http://host[:port][/path], not {url!r}")
 
 
-Outcome = Literal["ok", "failed", "timeout"]
+# `skipped`: an open breaker answered the fallback without a call.
+Outcome = Literal["ok", "failed", "timeout", "skipped"]
 
 
 @dataclass(frozen=True)
@@ -191,9 +222,10 @@ def call_downstream(downstream: Downstream, timeout_s: float) -> int:
 class Settings:
     """What the shop runs with. It does not change while the shop runs.
 
-    `downstream` is the downstream the shop calls now: None with the mode
-    off. `has_downstream` says whether the shop has one at all, so a build
-    call may turn the mode on.
+    `downstream` is the service the shop calls now: the downstream, the
+    payment provider, or None with the mode off. `has_downstream` and
+    `has_payment` say whether the shop has each at all, so a build call may
+    pick it.
     """
 
     build: Build
@@ -201,6 +233,7 @@ class Settings:
     queue_size: int = DEFAULT_QUEUE
     downstream: Downstream | None = None
     has_downstream: bool = False
+    has_payment: bool = False
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> Settings:
@@ -210,27 +243,34 @@ class Settings:
                 f"SHOP_BUILD must be one of {', '.join(BUILDS)}, not {name!r}"
             )
         downstream = Downstream.from_env(env)
+        payment = Downstream.from_env(env, "SHOP_PAYMENT_URL", PAYMENT)
+        calls = {"on": downstream, "off": None, PAYMENT: payment}
         return cls(
             build=BUILDS[name],
             workers=_bounded(env, "SHOP_WORKERS", DEFAULT_WORKERS, 1, MAX_WORKERS),
             queue_size=_bounded(env, "SHOP_QUEUE", DEFAULT_QUEUE, 0, MAX_QUEUE),
-            downstream=downstream if _downstream_on(env) else None,
+            downstream=calls[_calls(env)],
             has_downstream=downstream is not None,
+            has_payment=payment is not None,
         )
 
 
-def _downstream_on(env: Mapping[str, str]) -> bool:
-    """Whether the shop calls its downstream: the mode a build call asked
-    for, else the mode of the start."""
+def _calls(env: Mapping[str, str]) -> str:
+    """What the shop calls: `on` its downstream, `off` nothing, or `payment`
+    its payment provider. The mode a build call asked for, else the mode of
+    the start."""
     start = _mode(env, "SHOP_DOWNSTREAM_MODE", "on")
-    return _mode(env, "SHOP_BUILD_DOWNSTREAM", start) == "on"
+    return _mode(env, "SHOP_BUILD_DOWNSTREAM", start, payment=True)
 
 
-def _mode(env: Mapping[str, str], name: str, default: str) -> str:
+def _mode(
+    env: Mapping[str, str], name: str, default: str, payment: bool = False
+) -> str:
     mode = env.get(name, default)
-    if mode not in ("on", "off"):
-        raise ValueError(f"{name} must be on or off, not {mode!r}")
-    return mode
+    if mode in ("on", "off") or (payment and mode == PAYMENT):
+        return mode
+    also = f", or {PAYMENT}" if payment else ""
+    raise ValueError(f"{name} must be on or off{also}, not {mode!r}")
 
 
 def _bounded(
@@ -328,8 +368,17 @@ class Shop:
         self._served = 0
         self._shed = 0
         self._leases: dict[str, Lease] = {}
-        self._outcomes: dict[Outcome, int] = {"ok": 0, "failed": 0, "timeout": 0}
+        self._outcomes: dict[Outcome, int] = {
+            "ok": 0,
+            "failed": 0,
+            "timeout": 0,
+            "skipped": 0,
+        }
         self._fallbacks = 0
+        # The breaker of a build that has one: the failed calls in a row, and
+        # until when it answers the fallback without a call (None: closed).
+        self._failures_in_a_row = 0
+        self._open_until: float | None = None
 
     def apply_fault(self, kind: str, amount: object, duration_s: object) -> Lease:
         """Start a lease of this kind. It replaces a running one of the same kind."""
@@ -419,13 +468,16 @@ class Shop:
             "latency_ms": round((self._clock() - ticket.admitted_at) * 1000, 3),
             "simulation": True,
         }
-        if call is None:
+        if downstream is None or call is None:
             return 200, answer
-        return self._answer(answer, call)
+        return self._answer(answer, call, downstream.name)
 
     def _call_downstream(self, downstream: Downstream) -> Call:
         """Call the downstream once, with the timeout of the running build. The
-        request holds its worker while it waits."""
+        request holds its worker while it waits. An open breaker skips the
+        call."""
+        if not self._may_call():
+            return Call("skipped", None, 0)
         started = self._clock()
         status: int | None = None
         outcome: Outcome
@@ -445,14 +497,44 @@ class Shop:
             return downstream.timeout_ms
         return PATIENT_TIMEOUT_MS
 
-    def _answer(self, answer: dict[str, Any], call: Call) -> tuple[int, dict[str, Any]]:
+    def _may_call(self) -> bool:
+        """Whether a checkout calls now. An open breaker answers the fallback
+        without a call until its open time is over. Then one checkout tries
+        the call, and the breaker stays open for the others meanwhile."""
+        if not self.settings.build.breaker:
+            return True
+        with self._lock:
+            if self._open_until is None:
+                return True
+            now = self._clock()
+            if now < self._open_until:
+                return False
+            self._open_until = now + BREAKER_OPEN_S
+            return True
+
+    def _note(self, outcome: Outcome) -> None:
+        """Keep the breaker: a call that works closes it, and failed calls in
+        a row open it. The caller holds the lock."""
+        if outcome == "ok":
+            self._failures_in_a_row = 0
+            self._open_until = None
+            return
+        self._failures_in_a_row += 1
+        if self._open_until is None and self._failures_in_a_row >= BREAKER_FAILURES:
+            self._open_until = self._clock() + BREAKER_OPEN_S
+
+    def _answer(
+        self, answer: dict[str, Any], call: Call, name: str
+    ) -> tuple[int, dict[str, Any]]:
         """The answer of a checkout that called the downstream: as it was when
-        the call went well, else the fallback of the build, else a 503."""
+        the call went well, else the fallback of the build, else a 503. The
+        call is under `name`, the name of the service it went to."""
         fallback = call.outcome != "ok" and self.settings.build.fallback
         with self._lock:
             self._outcomes[call.outcome] += 1
             self._fallbacks += fallback
-        answer["downstream"] = asdict(call)
+            self._note(call.outcome)
+        answer[name] = asdict(call)
         if call.outcome == "ok":
             return 200, answer
         if fallback:
@@ -464,15 +546,21 @@ class Shop:
         }
 
     def _downstream_view(self, downstream: Downstream) -> dict[str, Any]:
-        """The downstream and how its calls ended. The caller holds the lock."""
-        return {
+        """The downstream and how its calls ended, and the breaker of a build
+        that has one. The caller holds the lock."""
+        skipped = self._outcomes["skipped"]
+        view: dict[str, Any] = {
             "url": downstream.url,
             "timeout_ms": self._timeout_ms(downstream),
-            "calls": sum(self._outcomes.values()),
+            "calls": sum(self._outcomes.values()) - skipped,
             "failed": self._outcomes["failed"],
             "timed_out": self._outcomes["timeout"],
             "fallbacks": self._fallbacks,
         }
+        if self.settings.build.breaker:
+            view["skipped"] = skipped
+            view["breaker"] = "closed" if self._open_until is None else "open"
+        return view
 
     def health(self) -> dict[str, Any]:
         """What the shop does now. It takes no worker and counts no request."""
@@ -498,8 +586,9 @@ class Shop:
                 "shed": self._shed,
                 "faults": faults,
             }
-            if self.settings.downstream:
-                health["downstream"] = self._downstream_view(self.settings.downstream)
+            downstream = self.settings.downstream
+            if downstream:
+                health[downstream.name] = self._downstream_view(downstream)
             return health
 
     def _lease(self, kind: str) -> Lease | None:

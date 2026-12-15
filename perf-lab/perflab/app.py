@@ -11,10 +11,11 @@ The settings come from the environment when the app starts:
 
 and Krönika as labkit.kronika reads it. Besides the run and lesson routes of
 the kit, the lab answers `GET api/shop` (the build and the workers of the
-shop now) and `POST api/lessons/<id>/runs` (`{"choice": 1}`: start the run
-of a lesson with the prediction of the learner, in one call). A lesson that
-runs nothing answers 400 there; its answers go to the lesson routes of the
-kit.
+shop now), `POST api/lessons/<id>/runs` (`{"choice": 1}`: start the run
+of a lesson with the prediction of the learner, in one call) and
+`POST api/lessons/<id>/journey` (`{"choice": 0}`: whether that is the
+journey the SLO of the lesson is for, and why). A lesson that runs nothing
+answers 400 there; its answers go to the lesson routes of the kit.
 """
 
 import os
@@ -80,6 +81,16 @@ def create_app(*, slot: RunSlot | None = None, web_dir: Path | None = None) -> F
     @app.get("/api/shop")
     async def shop():
         return await app.state.engine.shop()
+
+    @app.post("/api/lessons/{lesson_id}/journey")
+    async def pick_journey(lesson_id: str, body: StartRequest):
+        engine = app.state.engine
+        if lesson_id not in {lesson.id for lesson in engine.book.manifest.lessons}:
+            raise HTTPException(404, "Lesson not found.")
+        try:
+            return engine.journey(lesson_id, body.choice)
+        except ValueError as wrong:
+            raise HTTPException(400, str(wrong)) from None
 
     @app.post("/api/lessons/{lesson_id}/runs", status_code=202)
     async def start_lesson(lesson_id: str, body: StartRequest):

@@ -1,0 +1,31 @@
+# The SLO of the orders app, the one SLO file of the DR lab. The lab
+# checks each run against it with tumult slo check. Each sample of the
+# probe orders-app is one event: the orders app says on /health that it
+# takes orders. 99 % over 30 days is an error budget of 432 minutes of full
+# outage. The page alert and the ticket are the two alerts of
+# docs/guides/slis-and-slos.md, for a window of 30 days.
+id: lab-orders-availability
+name: The orders app takes orders
+service: dr-orders
+environment: lab
+function: lab-0002
+journey: place an order
+sli:
+  kind: availability
+  source: spans
+  operations: [orders-app]
+  good:
+    http_status_below: 500
+objective:
+  target: 0.99
+  window_days: 30
+criticality: major
+alerting:
+  - name: page
+    long: 1h
+    short: 5m
+    burn_rate: 14.4
+  - name: ticket
+    long: 3d
+    short: 6h
+    burn_rate: 1

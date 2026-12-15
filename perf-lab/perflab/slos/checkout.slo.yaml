@@ -1,0 +1,32 @@
+# The SLO of the checkout of the lab shop, the one SLO file of the shop.
+# The performance lab checks each run against it with tumult slo check, and
+# its SLO lesson gives it to the run (tumult run --slo). The resilience lab
+# uses the same file. Each sample of the probe checkout is one event: one
+# checkout that works or fails. 99.5 % over 30 days is an error budget of
+# 216 minutes of full outage. The page alert and the ticket are the two
+# alerts of docs/guides/slis-and-slos.md, for a window of 30 days.
+id: lab-checkout-availability
+name: Checkouts of the lab shop work
+service: shop
+environment: lab
+function: lab-0001
+journey: buy in the shop
+sli:
+  kind: availability
+  source: spans
+  operations: [checkout]
+  good:
+    http_status_below: 500
+objective:
+  target: 0.995
+  window_days: 30
+criticality: major
+alerting:
+  - name: page
+    long: 1h
+    short: 5m
+    burn_rate: 14.4
+  - name: ticket
+    long: 3d
+    short: 6h
+    burn_rate: 1

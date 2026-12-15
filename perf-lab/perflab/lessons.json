@@ -228,13 +228,60 @@
       }
     },
     {
-      "id": "art9",
+      "id": "slo",
       "order": 7,
+      "title": "Set an SLO and spend its budget",
+      "description": "Pick the journey users care about, find its SLI with RED on your own runs, then send 48 users: more than the shop holds.",
+      "teaches": "An SLO starts from a journey users care about. RED gives the candidate SLIs, and USE explains them. A load past the queue spends the error budget fast, and tumult slo check says what the run did to the SLO.",
+      "requires": ["regression"],
+      "experiment": "experiments/slo.toon",
+      "phases": [
+        { "id": "prepare", "title": "Set the build" },
+        { "id": "load", "title": "Under load" },
+        { "id": "judge", "title": "Check the SLO" }
+      ],
+      "checks": [
+        { "fact": "status", "op": "equals", "value": "deviated" },
+        { "fact": "objectives.checkouts-work", "op": "equals", "value": "breached" },
+        { "fact": "load.error_rate", "op": "at_least", "value": 0.01 },
+        { "fact": "slo.lab-checkout-availability.bad_events", "op": "at_least", "value": 1 },
+        { "fact": "slo_check.result", "op": "equals", "value": "missed" }
+      ],
+      "before": [
+        { "target": "shop", "call": "/admin/build", "body": { "build": "1.0.0" } }
+      ],
+      "timeout_s": 90,
+      "journey": {
+        "id": "which-journey",
+        "prompt": "Which journey of the shop do its users care about?",
+        "choices": [
+          "Buy in the shop: GET /checkout",
+          "Ask if the shop is up: GET /health",
+          "Set the build: POST /admin/build"
+        ],
+        "answer": "Buy in the shop: GET /checkout",
+        "explain": "Users buy. They never call /health or the control API: only the lab and a load balancer do. So the SLO of the shop is for the checkout, and the probe checkout of the run asks for one checkout each second, as a user does."
+      },
+      "predict": {
+        "id": "what-48-users-cost",
+        "prompt": "The SLO of the shop: 99.5 % of checkouts work over 30 days. 48 users buy at once, and the shop holds 40 of them: 8 workers and 32 places in its queue. What does the run do to the SLO?",
+        "choices": [
+          "Nothing: the queue holds every user, so each checkout works",
+          "It misses the SLO: the users past the queue get 503 at once, so many checkouts fail",
+          "Each checkout is slower, but none fails, so the SLO holds"
+        ],
+        "answer": "It misses the SLO: the users past the queue get 503 at once, so many checkouts fail",
+        "explain": "8 workers and 32 places hold 40 users. The other 8 get 503 at once and ask again at once, so the queue stays full, and most checkouts of the probe get 503 too. The SLO allows 5 failed checkouts in 1000. This run has many more, so it spends the error budget fast. tumult slo check says by how much."
+      }
+    },
+    {
+      "id": "art9",
+      "order": 8,
       "kind": "read",
       "title": "Read your runs as DORA evidence",
       "description": "Open the DORA view of Tumult Learning Lab in Krönika, and find your runs of the shop in the row of RTS 2024/1774 Art. 9.",
       "teaches": "Which runs count as evidence of capacity and performance under RTS 2024/1774 Art. 9, and why a run that broke a promise still counts, as a failed test.",
-      "requires": ["regression"],
+      "requires": ["slo"],
       "reading": [
         {
           "title": "DORA view of Tumult Learning Lab",
@@ -267,7 +314,7 @@
         },
         {
           "id": "failed",
-          "prompt": "The runs of the tail, soak, capacity and fault lessons show the outcome failed. How much does each count for, in the column Counts for?",
+          "prompt": "The runs of the tail, soak, capacity, fault and SLO lessons show the outcome failed. How much does each count for, in the column Counts for?",
           "choices": [
             "0 %: a failed test is no evidence",
             "50 %: half of a run that passed",

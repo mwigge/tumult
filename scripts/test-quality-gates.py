@@ -146,6 +146,19 @@ LAB_SCRIPT_TESTS = sorted(
 )
 
 
+def lab_proofs():
+    """Each folder of scripts/proof that a test of a lab package reads, such
+    as the live proof of the resilience lab, whose checks the lab keeps in
+    step with its lessons."""
+    found = set()
+    for pattern in ("labs/**/tests/*.py", "*-lab/**/tests/*.py"):
+        for path in ROOT.glob(pattern):
+            if NOT_LAB.isdisjoint(path.relative_to(ROOT).parts):
+                text = path.read_text(encoding="utf-8")
+                found.update(re.findall(r"scripts/proof/([\w-]+)", text))
+    return found
+
+
 def lab_packages():
     """Each folder under labs/ or under a top folder named *-lab that holds
     a pyproject.toml."""
@@ -265,9 +278,14 @@ class LabsWorkflow(unittest.TestCase):
             with self.subTest(test=name):
                 self.assertIn(f"      - run: python3 scripts/{name}\n", text)
 
+    def test_a_lab_test_reads_the_live_proof_of_the_resilience_lab(self):
+        # The rule below runs labs.yml for each proof a lab test reads.
+        self.assertIn("resilience-lab", lab_proofs())
+
     def test_labs_yml_runs_when_a_lab_or_a_lab_script_changes(self):
         changed = [f"{package}/pyproject.toml" for package in lab_packages()]
         changed += [f"scripts/{name}" for name in LAB_SCRIPT_TESTS]
+        changed += [f"scripts/proof/{name}/check.py" for name in lab_proofs()]
         changed += [
             "labs/labs.json",
             "docker/docker-compose.labs.yml",

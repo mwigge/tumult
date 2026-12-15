@@ -61,6 +61,10 @@ macOS, `./start.sh` also starts the lab; on Windows, double-click
 6. Read the verdict. **Deviated** is expected here: the fault broke the
    latency objective, even though every request succeeded. Next to it,
    **Your prediction** says whether Tumult measured what you predicted.
+7. Read **The SLO lab-teaching-api-availability**. The lab checks each run
+   against the SLO of the teaching API with `tumult slo check`, on its file
+   `agent/slos/teaching-api.slo.yaml`. The fault misses it on purpose; the
+   checks of the lesson decide whether the lesson is done.
 
 **Stop experiment** cancels a run and cleans up; the sandbox also ends
 faults by itself. Each lesson card says **Not started**, **Tried** or

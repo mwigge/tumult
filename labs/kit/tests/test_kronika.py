@@ -316,6 +316,106 @@ def test_a_run_with_no_journal_id_had_nothing_to_send(tmp_path, daemon, journal)
     assert daemon.seen == []
 
 
+DAY_ID = "5b1e-lab-gameday"
+DAY_JOURNAL = (
+    f"gameday_id: {DAY_ID}\ntitle: lab resilience the GameDay\n"
+    "experiment_journals[2]:\n"
+    "  - experiment_title: lab one\n    experiment_id: run-one\n    status: completed\n"
+    "  - experiment_title: lab two\n    experiment_id: run-two\n    status: completed\n"
+)
+DAY_NOT_STORED = (
+    "the GameDay was not stored: daemon rejected GameDay import: HTTP 400. "
+    "Its journal is at gameday.journal.toon"
+)
+
+
+def kept_day(daemon: Daemon, *runs: str, state: str = "passed") -> None:
+    """The daemon holds `runs` and the campaign of the GameDay."""
+    for run in runs:
+        daemon.answers[f"/api/experiments/{run}"] = (200, {"experiment": {}}, {})
+    campaign = {
+        "id": DAY_ID,
+        "registry_id": "reg-0a1b2c3d4e5f",
+        "state": state,
+        "params_json": {"source": "cli", "env": "lab"},
+    }
+    daemon.answers[f"/api/runs/{DAY_ID}"] = (200, {"run": campaign}, {})
+
+
+def saved_run(run: str) -> dict:
+    return {
+        "saved": True,
+        "url": f"http://localhost:14318/experiments/{run}",
+        "message": "Saved in Krönika.",
+    }
+
+
+def test_a_gameday_is_saved_when_krönika_holds_each_run_and_the_campaign(
+    tmp_path, daemon
+):
+    kept_day(daemon, "run-one", "run-two")
+    result = check(kronika_at(daemon.url, tmp_path), run_folder(tmp_path, DAY_JOURNAL))
+    assert result == {
+        "saved": True,
+        "url": "http://localhost:14318/experiments/run-one",
+        "message": "Saved in Krönika: the GameDay and its 2 runs.",
+        "runs": [saved_run("run-one"), saved_run("run-two")],
+        "gameday": {
+            "saved": True,
+            "url": "http://localhost:14318/gamedays/reg-0a1b2c3d4e5f",
+            "state": "passed",
+            "environment": "lab",
+        },
+    }
+    assert [path for path, _ in daemon.seen] == [
+        "/api/experiments/run-one",
+        "/api/experiments/run-two",
+        f"/api/runs/{DAY_ID}",
+    ]
+
+
+def test_a_gameday_with_a_run_krönika_does_not_hold_names_that_run(tmp_path, daemon):
+    kept_day(daemon, "run-one")
+    run = run_folder(tmp_path, DAY_JOURNAL, log=NOT_STORED + "\n")
+    result = check(kronika_at(daemon.url, tmp_path), run)
+    assert result["saved"] is False
+    assert result["reason"] == (
+        "Run 2 of the GameDay: Krönika did not store the run: daemon rejected "
+        "journal import: HTTP 403 Forbidden: insufficient role."
+    )
+    assert [item["saved"] for item in result["runs"]] == [True, False]
+
+
+def test_a_gameday_whose_campaign_krönika_does_not_hold_says_why(tmp_path, daemon):
+    kept_day(daemon, "run-one", "run-two")
+    del daemon.answers[f"/api/runs/{DAY_ID}"]
+    run = run_folder(tmp_path, DAY_JOURNAL, log=DAY_NOT_STORED + "\n")
+    result = check(kronika_at(daemon.url, tmp_path), run)
+    assert result["saved"] is False
+    assert result["reason"] == (
+        "Krönika holds the runs, and not the GameDay: daemon rejected GameDay "
+        "import: HTTP 400."
+    )
+    assert result["gameday"] == {"saved": False, "reason": result["reason"]}
+    assert [item["saved"] for item in result["runs"]] == [True, True]
+    del daemon.answers["/api/experiments/run-two"]
+    (tmp_path / "again").mkdir()
+    again = run_folder(tmp_path / "again", DAY_JOURNAL)
+    quiet = check(kronika_at(daemon.url, tmp_path), again)
+    assert quiet["reason"].startswith("Run 2 of the GameDay: Krönika has no record")
+
+
+def test_a_gameday_that_ran_no_experiment_had_nothing_to_send(tmp_path, daemon):
+    empty = f"gameday_id: {DAY_ID}\nexperiment_journals[0]:\n"
+    result = check(kronika_at(daemon.url, tmp_path), run_folder(tmp_path, empty))
+    assert result == {
+        "saved": False,
+        "reason": "The run left no journal with a run id, so there was nothing "
+        "to send to Krönika.",
+    }
+    assert daemon.seen == []
+
+
 async def test_a_lab_run_in_the_stack_is_sent_and_its_arrival_recorded(
     tmp_path, fake_tumult, daemon
 ):
