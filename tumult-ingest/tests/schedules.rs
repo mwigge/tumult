@@ -284,3 +284,24 @@ async fn a_scheduled_run_that_fails_the_check_fails_with_its_error_at_fire_time(
     let error = run["error"].as_str().unwrap_or_default();
     assert!(error.starts_with("nothing fills ${MISSING}"), "{error}");
 }
+
+#[tokio::test]
+async fn a_schedule_whose_definition_is_gone_moves_to_its_next_fire() {
+    let fx = fixture().await;
+    create_schedule(&fx, schedule("s-gone", "reg-gone", true, 1)).await;
+
+    let fired = tumult_ingest::schedules::fire_due_schedules(&fx.db_path, &fx.ingest, &fx.runs)
+        .await
+        .unwrap();
+
+    assert_eq!(fired, 0);
+    let reader = Store::at(&fx.db_path).read_only().unwrap();
+    let schedules = reader.list_schedules().unwrap();
+    assert_eq!(schedules[0].last_run_id, None);
+    assert!(
+        schedules[0].next_run_at_ns > 1,
+        "a broken schedule does not fail on every tick: {}",
+        schedules[0].next_run_at_ns
+    );
+    assert!(reader.runs(None, 10).unwrap().is_empty());
+}
