@@ -32,8 +32,9 @@
 #      than 3 runs of each build). Krönika lists the shop in the environment
 #      lab on its Performance page; the DORA view of Tumult Learning Lab
 #      cites each run and that of Demo Firm does not. Krönika lists the SLO
-#      of each lab target as a draft of the environment lab for its function
-#      of Tumult Learning Lab, learner sees those three and no other, the
+#      of each lab target as active in the environment lab for its function
+#      of Tumult Learning Lab, saved by admin and activated by reviewer,
+#      learner sees those three and no other, the
 #      run of the SLO lesson holds what it cost the SLO, and Demo Firm cites
 #      no SLO of the labs. The last lesson, art9,
 #      runs nothing: it is open, links to the DORA view of Tumult Learning

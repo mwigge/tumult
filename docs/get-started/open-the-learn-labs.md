@@ -141,6 +141,9 @@ After the last lesson it is **Back to all labs**.
 - Set the lab back to its start: [Reset a lab](reset-a-lab.md).
 - Put a small shop under load: [The performance lab](performance-lab.md),
   at <http://localhost:8088/perf/>.
+- Go from an SLO to DORA evidence: read the test advice of an SLO, pick the
+  test it allows, and find the run in the DORA view, in
+  [From budget to evidence](resilience-lesson-budget-to-evidence.md).
 - Stop the stack and keep its data: `make demo-stop`.
 - Delete all the data of the stack and start again: `make demo-reset`.
 - The chaos lab also runs alone, without the demo stack, on

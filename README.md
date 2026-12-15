@@ -116,7 +116,11 @@ the learn labs only; its password is `LAB_LEARNER_PASSWORD` in `.env`. See
 [See your lab runs in Krönika](docs/get-started/see-lab-runs-in-kronika.md).
 The user `reviewer` verifies the record of the drill by hand in the DR
 lab; its password is `LAB_REVIEWER_PASSWORD` in `.env`. See
-[A drill by hand](docs/get-started/dr-lesson-manual-drill.md).
+[A drill by hand](docs/get-started/dr-lesson-manual-drill.md). At the
+start of the stack, `reviewer` also activates the SLOs of the labs, so the
+last lesson of the resilience lab can follow a test from its SLO to the
+DORA view. See
+[From budget to evidence](docs/get-started/resilience-lesson-budget-to-evidence.md).
 
 ### Pulled or built
 

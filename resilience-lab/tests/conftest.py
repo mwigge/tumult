@@ -27,7 +27,8 @@ real experiment. Payday failover ran with the real shop in downstream mode
 and a stand-in of the pair and of the orders app; the steps of the Postgres
 plugin print what the plugin prints. A slow third party and A timeout and a
 fallback ran with the real shop paying at the real teaching API of the
-chaos lab, and oha. The GameDay ran with `tumult gameday run`, the real
+chaos lab, and oha. So did the small and the heavy test of From budget to
+evidence, each with the SLO file of the shop (tumult run --slo). The GameDay ran with `tumult gameday run`, the real
 shop, the real teaching API, oha as the shared load and the stand-in pair.
 So each has the shape and the pace of a run in the stack. The live proof
 records the real ones.
@@ -49,10 +50,14 @@ PAYDAY = JOURNALS / "payday-failover.journal.toon"
 SLOW = JOURNALS / "slow-third-party.journal.toon"
 FALLBACK = JOURNALS / "timeout-and-fallback.journal.toon"
 GAMEDAY = JOURNALS / "the-gameday.journal.toon"
+BUDGET_SMALL = JOURNALS / "budget-small.journal.toon"
+BUDGET_HEAVY = JOURNALS / "budget-heavy.journal.toon"
 # The journal the fake Tumult writes for the first line of an experiment.
 JOURNAL_OF_TITLE = {
     "title: lab resilience a slow third party on build 1.0.0": str(SLOW),
     "title: lab resilience a slow third party on build 1.5.0": str(FALLBACK),
+    "title: lab resilience the small test of the checkout": str(BUDGET_SMALL),
+    "title: lab resilience the heavy test of the checkout": str(BUDGET_HEAVY),
 }
 
 FAKE_TUMULT = """#!{python}

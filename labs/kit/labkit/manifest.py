@@ -47,6 +47,7 @@ from pydantic import (
 from pydantic_core import ErrorDetails
 
 from labkit import journal_reader
+from labkit.slo import BANDS
 from labkit.slo import RESULTS as SLO_CHECK_RESULTS
 
 FORMAT = "tumult-lab-lessons/v2"
@@ -200,16 +201,19 @@ OBJECTIVE_FACT = Fact(
 )
 # What a step of the method printed, such as the server an app writes to.
 STEP_FACT = Fact(TEXT, lambda value: isinstance(value, str), "the text a step printed")
+# A band of the test advice of an SLO: room, care, protect or freeze.
+BAND = Fact(TEXT, lambda value: value in BANDS, "one of " + ", ".join(BANDS))
 # What a run cost an SLO its objectives name, from `slo_impacts` of the
 # journal: the share of the error budget of one window, the downtime its
-# events saw, the events, and whether the outage meets the criterion of
-# RTS 2024/1772 Art. 9(3).
+# events saw, the events, whether the outage meets the criterion of
+# RTS 2024/1772 Art. 9(3), and the band of the SLO when the run started.
 SLO_FACTS = {
     "budget_burned": AMOUNT,
     "downtime_seen_s": AMOUNT,
     "bad_events": COUNT,
     "valid_events": COUNT,
     "rts_met": YES_NO,
+    "band_at_start": BAND,
 }
 # The facts of the journal of a GameDay (labkit.journal): its score and its
 # parts, its runs, whether it stopped, and whether it passed: it ran every
@@ -228,7 +232,8 @@ DAY_FACTS = {
 }
 # The result of `tumult slo check` on the SLO file of the lab target, which
 # the lab runs once a run ended (labkit.slo): met, missed or nothing to
-# judge, the share of the samples that were good, and the samples.
+# judge, the share of the samples that were good, the samples, and the
+# test advice of those samples with its reason.
 CHECK_FACTS = {
     "slo_check.result": Fact(
         TEXT,
@@ -238,6 +243,10 @@ CHECK_FACTS = {
     "slo_check.attainment": AMOUNT,
     "slo_check.good_events": COUNT,
     "slo_check.valid_events": COUNT,
+    "slo_check.band": BAND,
+    "slo_check.reason": Fact(
+        TEXT, lambda value: isinstance(value, str), "the reason of the advice"
+    ),
 }
 # A fact of run <n> of a GameDay, from 1: `run.<n>.<a fact of one run>`.
 RUN = re.compile(r"run\.([1-9][0-9]{0,2})\.(.+)")
@@ -418,6 +427,31 @@ def _kinds_in_schema(schema: dict[str, Any]) -> None:
     ]
 
 
+def lab_experiment(experiment: Path | None, info: ValidationInfo) -> Path:
+    """The file of a field that names an experiment, relative to the folder
+    of the manifest `load_manifest` reads; a ValueError says why it is not
+    an experiment or GameDay file a lab runs. A lab with a lesson field of
+    its own that names an experiment checks it with this."""
+    folder = (info.context or {}).get("folder")
+    if folder is None:
+        raise ValueError("read lessons with load_manifest, which knows their folder")
+    if experiment is None:
+        raise ValueError("must name an experiment file, not null")
+    if experiment.is_absolute() or ".." in experiment.parts:
+        raise ValueError(
+            "must be a path inside the lab folder, such as experiments/name.toon"
+        )
+    path = (folder / experiment).resolve()
+    if not path.is_relative_to(folder.resolve()):
+        raise ValueError("must be a path inside the lab folder; this one leads out")
+    if not path.is_file():
+        raise ValueError(f"there is no file {experiment} next to the manifest")
+    problem = _lab_experiment_problem(path)
+    if problem:
+        raise ValueError(f"the experiment {experiment} {problem}")
+    return path
+
+
 class Parameter(BaseModel):
     """A value the learner may set for a lesson, inside a range."""
 
@@ -476,11 +510,14 @@ class Check(BaseModel):
         "windows.cover_outage), objectives.<objective id>, "
         "step.<name of a step of the method>: the text the step printed, or "
         "slo.<SLO id>.<budget_burned, downtime_seen_s, bad_events, "
-        "valid_events or rts_met>: what the run cost an SLO it names. The "
+        "valid_events, rts_met or band_at_start>: what the run cost an SLO it "
+        "names, and the band of its test advice when the run started. The "
         "result of tumult slo check on the SLO file of the lab target: "
         "slo_check.result (met, missed or nothing_to_judge), "
-        "slo_check.attainment, slo_check.good_events and "
-        "slo_check.valid_events. A "
+        "slo_check.attainment, slo_check.good_events, "
+        "slo_check.valid_events, and the test advice of the run, "
+        "slo_check.band (room, care, protect or freeze) and "
+        "slo_check.reason. A "
         "GameDay journal gives the facts of the day (gameday.score, "
         "gameday.pass_rate, gameday.recovery, gameday.load_impact, "
         "gameday.compliance, gameday.runs, gameday.stopped, gameday.passed), "
@@ -688,26 +725,7 @@ class Lesson(BaseModel):
     @field_validator("experiment")
     @classmethod
     def _inside_the_lab(cls, experiment: Path | None, info: ValidationInfo) -> Path:
-        folder = (info.context or {}).get("folder")
-        if folder is None:
-            raise ValueError(
-                "read lessons with load_manifest, which knows their folder"
-            )
-        if experiment is None:
-            raise ValueError("must name an experiment file, not null")
-        if experiment.is_absolute() or ".." in experiment.parts:
-            raise ValueError(
-                "must be a path inside the lab folder, such as experiments/name.toon"
-            )
-        path = (folder / experiment).resolve()
-        if not path.is_relative_to(folder.resolve()):
-            raise ValueError("must be a path inside the lab folder; this one leads out")
-        if not path.is_file():
-            raise ValueError(f"there is no file {experiment} next to the manifest")
-        problem = _lab_experiment_problem(path)
-        if problem:
-            raise ValueError(f"the experiment {experiment} {problem}")
-        return path
+        return lab_experiment(experiment, info)
 
     @field_validator("phases")
     @classmethod

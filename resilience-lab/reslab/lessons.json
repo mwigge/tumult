@@ -424,6 +424,78 @@
           "explain": "A run counts for each plan scenario it names. The failovers name switchover and ict_asset_failure, and the runs of a slow third party name third_party_failure. The run on build 1.0.0 failed, but the run on build 1.5.0 passed, so that scenario has a passing test too. No run named the other scenarios, so they were never tested."
         }
       ]
+    },
+    {
+      "id": "budget-to-evidence",
+      "order": 6,
+      "title": "From budget to evidence",
+      "description": "Read the test advice of the SLO of the checkout in Krönika. Pick the test it allows: a heavy one or a small one, and run it. Then find the run in the DORA view of Tumult Learning Lab, under Art. 25.",
+      "teaches": "The error budget says how hard you may test now. A run that names the SLO keeps what it cost, so the evidence says why the test ran then, and the DORA view cites it as a test of the function.",
+      "requires": ["read-the-evidence"],
+      "experiment": "experiments/budget-small.toon",
+      "slo": "shop",
+      "tests": [
+        { "experiment": "experiments/budget-heavy.toon", "bands": ["room"] },
+        {
+          "experiment": "experiments/budget-small.toon",
+          "bands": ["room", "care", "protect", "freeze", "none"]
+        }
+      ],
+      "phases": [
+        { "id": "prepare", "title": "Read the advice, end the fault, connect the shop" },
+        { "id": "run", "title": "The test you picked" },
+        { "id": "judge", "title": "Read the journal and the SLO check" }
+      ],
+      "checks": [
+        { "fact": "status", "op": "equals", "value": "completed" },
+        {
+          "fact": "objectives.checkouts-work",
+          "op": "equals",
+          "value": "met"
+        },
+        { "fact": "objectives.no-errors", "op": "equals", "value": "met" },
+        {
+          "fact": "slo.lab-checkout-availability.valid_events",
+          "op": "at_least",
+          "value": 10
+        },
+        {
+          "fact": "slo.lab-checkout-availability.budget_burned",
+          "op": "at_most",
+          "value": 0.01
+        },
+        { "fact": "slo_check.result", "op": "equals", "value": "met" },
+        { "fact": "slo_check.band", "op": "equals", "value": "room" },
+        { "fact": "rollback_failures", "op": "equals", "value": 0 }
+      ],
+      "before": [
+        { "target": "chaos-target", "call": "/reset" },
+        {
+          "target": "shop",
+          "call": "/admin/build",
+          "body": { "build": "1.5.0", "downstream": "payment" }
+        }
+      ],
+      "after": [
+        {
+          "target": "shop",
+          "call": "/admin/build",
+          "body": { "build": "1.0.0" }
+        },
+        { "target": "chaos-target", "call": "/reset" }
+      ],
+      "timeout_s": 180,
+      "predict": {
+        "id": "which-test",
+        "prompt": "Open the SLO lab-checkout-availability in Krönika and read its test advice. Which test does it allow now?",
+        "choices": [
+          "The heavy test: 4 users for 30 seconds while the payment provider gets slow",
+          "The small test: 1 user for 20 seconds, with no fault"
+        ],
+        "answer": "The small test: 1 user for 20 seconds, with no fault",
+        "explain": "Only room allows a heavy test: chaos and load on the SLI. Care asks for a small blast radius, protect for safe tests only, and freeze for no fault at all. With no band, the budget cannot be read, so nothing shows room. The small test injects no fault, so it fits every band."
+      },
+      "auditor": "An auditor reads why the test ran then and what it cost: the test advice of the SLO when the run started, the SLO the run names, and the share of its error budget the run burned. DORA Art. 25 asks for a programme with more than one kind of test, and the DORA view of Tumult Learning Lab lists the run for Checkout, lab-0001."
     }
   ]
 }

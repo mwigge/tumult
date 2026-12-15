@@ -20,8 +20,12 @@
 #      learner, the DR page of the shop, the SLO budget of Payday failover,
 #      the p95 of the slow third party, the GameDay, the rows of Art. 11(6),
 #      second subparagraph, and Art. 9 and the plan scenarios, then the
-#      answers, one wrong first; and the page at 390 px. The pictures of the
-#      how-tos go to the evidence folder.
+#      answers, one wrong first. Then From budget to evidence: the advice
+#      panel and the link to the SLO in Krönika, the heavy test refused with
+#      the reason when the advice does not allow it, the small test run, the
+#      advice at its start, the test advice of its SLO check, and the run in
+#      the drawer of Art. 25 of the DORA view of Tumult Learning Lab; and the
+#      page at 390 px. The pictures of the how-tos go to the evidence folder.
 #   2. check.py lesson: the shop, the pair, the orders app and the payment
 #      provider are healthy; the shell lists the lab at /resilience/ with
 #      Tumult and its targets ready and a Reset of five calls; the lesson runs
@@ -78,7 +82,20 @@
 #      at 50 % and build 1.5.0 passed at 100 %, and not Payday failover; the
 #      plan scenarios of Checkout that passed are switchover,
 #      third_party_failure and ict_asset_failure. The right answers finish
-#      the lesson, and the five lessons are done.
+#      the lesson, the five lessons are done, and From budget to evidence is
+#      open.
+#   3d. check.py budget: admin saved each lab SLO and reviewer activated it in
+#      the environment lab; learner reads the test advice of the SLO of the
+#      checkout; the lesson links the SLO page and the DORA view; the lab
+#      does not start the heavy test when the advice does not allow it, and
+#      says why (skipped with the reason in the band room); the small test
+#      runs and passes its eight checks; the run keeps the advice Krönika
+#      gave at its start; tumult slo check says met and room; the hooks ran
+#      in order; Krönika holds the run in the environment lab with what it
+#      cost the SLO, Demo Firm does not cite it, and Art. 25 of Tumult
+#      Learning Lab lists it for Checkout. Whether Art. 25 names the SLO
+#      with the run is checked once the API cites SLOs (round 3.1.1, Q3), and
+#      skipped with the reason before. The six lessons are done.
 #   4. check.py other-labs: the first lesson of the performance lab passes
 #      on the shop alone, the first lesson of the DR lab passes on the pair
 #      the resilience runs put back, and the lesson latency of the chaos lab
@@ -97,7 +114,7 @@
 #
 #   bash scripts/proof/resilience-lab/proof.sh [run-number]
 #
-# The checks take about 28 minutes; the first build of the stack takes much
+# The checks take about 30 minutes; the first build of the stack takes much
 # longer. Needs docker with compose v2, git, make, python3, and the memory
 # of the limits of the stack (README, "What the install starts").
 # LAB_BROWSER_PYTHON is a Python with playwright and a Playwright Chromium,
@@ -239,7 +256,7 @@ browser() {
     echo "a learner in the browser: http://127.0.0.1:8088/ and the resilience lab" | tee -a "$checklog"
     if LAB_ENV_FILE="$clone/.env" "$browser_python" -B "$here/browser.py" "$work/browser-run$run" \
         >"$work/browser-run$run.log" 2>&1; then
-        echo "ok   the resilience lab runs Payday failover, the slow third party and The GameDay, and reads the evidence, in the browser" | tee -a "$checklog"
+        echo "ok   the resilience lab runs Payday failover, the slow third party and The GameDay, reads the evidence, and runs the test the advice allows, in the browser" | tee -a "$checklog"
         return 0
     fi
     echo "FAIL the browser part; see $work/browser-run$run.log" | tee -a "$checklog"
@@ -264,6 +281,7 @@ check lesson || status=1
 check slow-third-party || status=1
 check gameday || status=1
 check evidence || status=1
+check budget || status=1
 check other-labs || status=1
 check reset || status=1
 check stop || status=1

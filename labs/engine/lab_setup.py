@@ -28,10 +28,16 @@ Then it saves the SLO of each lab target in Krönika as a draft: the one SLO
 file of the shop, of the orders app and of the teaching API, which compose
 mounts in LAB_SLO_DIR. Each names the environment lab and a function of
 Tumult Learning Lab, so Krönika lists it for the lab, never for Demo Firm.
-A draft counts for no DORA row; the reviewer may activate it. An SLO
-Krönika holds already is kept. The image of setup has no YAML library, so
-`slo_document` reads the plain YAML of these files, and refuses anything
-else with its line.
+Setup refuses a file of another environment. An SLO Krönika holds already
+is kept. The image of setup has no YAML library, so `slo_document` reads
+the plain YAML of these files, and refuses anything else with its line.
+
+A draft counts for no DORA row, so reviewer activates each draft: admin
+saved it, and the one who saves a draft may not activate it. Setup mints a
+token of reviewer that ends in ACTIVATION_TOKEN_S seconds, activates with
+it, and revokes it. The token is never written, so the labs still get no
+token of reviewer. An SLO that is active already is kept, and no token is
+minted, so a second start changes nothing.
 
 Settings: KRONIKA_URL (the daemon), KRONIKA_ADMIN_TOKEN (its bootstrap
 token), LAB_TOKEN_DIR (the token volume), LAB_LEARNER_PASSWORD,
@@ -42,6 +48,7 @@ import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 from typing import NamedTuple
 from urllib.error import HTTPError, URLError
@@ -54,6 +61,12 @@ TOKEN_USER = "lab-runner"
 LEARNER_TOKEN_NAME = "learner.token"
 LEARNER = "learner"
 TOKEN_PREFIX = "kro_"
+# The approver who activates the SLOs of the labs, the name of the token
+# setup mints for it, and how long that token lives.
+REVIEWER = "reviewer"
+ACTIVATION_TOKEN_NAME = "lab-setup activates the lab SLOs"
+ACTIVATION_TOKEN_S = 300
+LAB_ENVIRONMENT = "lab"
 # The labs run as 10001; the token is theirs, the folder stays root's.
 LAB_OWNER = (10001, 10001)
 DIRECTORY_OWNER = (0, 10001)
@@ -72,7 +85,7 @@ class LabUser(NamedTuple):
 USERS = (
     LabUser(TOKEN_USER, "operator", [], None),
     LabUser(LEARNER, "operator", ["lab"], "LAB_LEARNER_PASSWORD"),
-    LabUser("reviewer", "approver", ["lab"], "LAB_REVIEWER_PASSWORD"),
+    LabUser(REVIEWER, "approver", ["lab"], "LAB_REVIEWER_PASSWORD"),
 )
 
 
@@ -106,6 +119,7 @@ def main() -> None:
         )
         said += (
             save_slos(url, admin_token, Path(slo_dir))
+            + activate_slos(url, admin_token, Path(slo_dir))
             if slo_dir
             else ["saved no SLO: LAB_SLO_DIR names no folder"]
         )
@@ -334,11 +348,11 @@ def slo_document(text: str) -> dict[str, object]:
     return document
 
 
-def save_slos(url: str, admin_token: str, folder: Path) -> list[str]:
-    """Save each SLO file of `folder` in Krönika as a draft; what was done,
-    line by line, in the order of the file names."""
-    client = _Client(url, admin_token)
-    said = []
+def lab_slos(folder: Path) -> list[dict[str, object]]:
+    """Each SLO file of `folder`, in the order of the file names. A
+    RuntimeError names a file setup cannot read, or one of an environment
+    other than lab."""
+    found = []
     for path in sorted(folder.glob("*.slo.yaml")):
         try:
             slo = slo_document(path.read_text(encoding="utf-8"))
@@ -346,6 +360,22 @@ def save_slos(url: str, admin_token: str, folder: Path) -> list[str]:
             raise RuntimeError(
                 f"cannot read the SLO file {path.name}: {error}"
             ) from error
+        if slo.get("environment") != LAB_ENVIRONMENT:
+            raise RuntimeError(
+                f"cannot read the SLO file {path.name}: it names the environment "
+                f"{slo.get('environment')}, and a lab SLO is of the environment "
+                f"{LAB_ENVIRONMENT}"
+            )
+        found.append(slo)
+    return found
+
+
+def save_slos(url: str, admin_token: str, folder: Path) -> list[str]:
+    """Save each SLO file of `folder` in Krönika as a draft; what was done,
+    line by line, in the order of the file names."""
+    client = _Client(url, admin_token)
+    said = []
+    for slo in lab_slos(folder):
         status, answer = client.request("/api/slos", slo)
         if status not in {200, 201}:
             raise RuntimeError(
@@ -358,6 +388,37 @@ def save_slos(url: str, admin_token: str, folder: Path) -> list[str]:
             else f"kept the SLO {slo.get('id')}"
         )
     return said
+
+
+def activate_slos(url: str, admin_token: str, folder: Path) -> list[str]:
+    """Have reviewer activate each SLO of `folder` that Krönika holds as a
+    draft; what was done, line by line, in the order of the file names."""
+    client = _Client(url, admin_token)
+    ids = [str(slo.get("id")) for slo in lab_slos(folder)]
+    drafts = [slo_id for slo_id in ids if client.slo_status(slo_id) != "active"]
+    kept = [f"kept the active SLO {slo_id}" for slo_id in ids if slo_id not in drafts]
+    if not drafts:
+        return kept
+    reviewer = client.users().get(REVIEWER)
+    if reviewer is None:
+        return kept + [
+            f"did not activate the SLOs {', '.join(drafts)}: there is no user "
+            f"{REVIEWER} (make demo writes LAB_REVIEWER_PASSWORD to .env)"
+        ]
+    token_id, token = client.short_token(reviewer, ACTIVATION_TOKEN_S)
+    try:
+        for slo_id in drafts:
+            client.activate(slo_id, token)
+    finally:
+        client.revoke(token_id)
+    return [
+        (
+            f"{REVIEWER} activated the SLO {slo_id} in environment {LAB_ENVIRONMENT}"
+            if slo_id in drafts
+            else f"kept the active SLO {slo_id}"
+        )
+        for slo_id in ids
+    ]
 
 
 class _Client:
@@ -395,6 +456,59 @@ class _Client:
         if status != 201 or not isinstance(user_id, str):
             raise RuntimeError(_refusal(f"make the user {user.name}", status, answer))
         return user_id
+
+    def slo_status(self, slo_id: str) -> str:
+        """The status of the newest version of the SLO `slo_id`, which the
+        daemon gives under `slo`."""
+        status, answer = self.request(f"/api/slos/{quote(slo_id)}")
+        newest = answer.get("slo")
+        found = newest.get("status") if isinstance(newest, dict) else None
+        if status != 200 or not isinstance(found, str):
+            raise RuntimeError(_refusal(f"read the SLO {slo_id}", status, answer))
+        return found
+
+    def short_token(self, user_id: str, seconds: int) -> tuple[str, str]:
+        """The id and the text of a new token of the user `user_id` that
+        ends in `seconds`."""
+        status, answer = self.request(
+            "/api/tokens",
+            {
+                "name": ACTIVATION_TOKEN_NAME,
+                "user_id": user_id,
+                "expires_at_ns": time.time_ns() + seconds * 1_000_000_000,
+            },
+        )
+        token, token_id = answer.get("token"), answer.get("id")
+        if (
+            status != 201
+            or not isinstance(token, str)
+            or not token.startswith(TOKEN_PREFIX)
+            or not isinstance(token_id, str)
+        ):
+            raise RuntimeError(
+                _refusal(f"mint the token of {REVIEWER}", status, answer)
+            )
+        return token_id, token
+
+    def activate(self, slo_id: str, token: str) -> None:
+        """Activate the SLO `slo_id` as the owner of `token`."""
+        status, answer = self.request(
+            f"/api/slos/{quote(slo_id)}/activate", {}, token=token
+        )
+        step = f"activate the SLO {slo_id} as {REVIEWER}"
+        if status != 200:
+            raise RuntimeError(_refusal(step, status, answer))
+        if answer.get("status") != "active":
+            said = {"error": f"it says {answer.get('status')}, not active"}
+            raise RuntimeError(_refusal(step, status, said))
+
+    def revoke(self, token_id: str) -> None:
+        """Revoke the token with the id `token_id`."""
+        self.call(
+            f"/api/tokens/{quote(token_id)}/revoke",
+            {},
+            f"revoke the token of {REVIEWER}",
+        )
 
     def call(self, path: str, payload: dict, step: str) -> None:
         status, answer = self.request(path, payload)

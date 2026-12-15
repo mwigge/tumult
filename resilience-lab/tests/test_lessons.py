@@ -61,6 +61,7 @@ def test_the_resilience_lab_starts_with_the_payday_failover(manifest, lesson):
         ("timeout-and-fallback", 3, ["slow-third-party"]),
         ("the-gameday", 4, ["timeout-and-fallback"]),
         ("read-the-evidence", 5, ["the-gameday"]),
+        ("budget-to-evidence", 6, ["read-the-evidence"]),
     ]
     assert lesson.title == "Payday failover"
     assert [phase.id for phase in lesson.phases] == ["prepare", "run", "judge"]
@@ -307,7 +308,7 @@ def experiment_text(
         ),
         (
             "lessons[0].experiment",
-            "or a slow payment provider (kind chaos with no rto_target_s)",
+            "a slow payment provider (kind chaos with no rto_target_s)",
             lambda lesson, folder: experiment_text(
                 folder, "kind: dr\n", "kind: chaos\n"
             ),
@@ -366,14 +367,14 @@ def test_a_broken_lesson_stops_the_lab_and_names_the_field(
     [
         (
             "lessons[1].experiment",
-            "or a slow payment provider (kind chaos with no rto_target_s)",
+            "a slow payment provider (kind chaos with no rto_target_s)",
             lambda lesson, folder: experiment_text(
-                folder, "kind: chaos\n", "kind: performance\n", "slow-third-party"
+                folder, "kind: chaos\n", "kind: robustness\n", "slow-third-party"
             ),
         ),
         (
             "lessons[1].experiment",
-            "or a slow payment provider (kind chaos with no rto_target_s)",
+            "a slow payment provider (kind chaos with no rto_target_s)",
             lambda lesson, folder: experiment_text(
                 folder,
                 "kind: chaos\n",

@@ -14,6 +14,9 @@ runs to itself: they run with `--no-ingest`.
 a campaign. The lab asks Krönika for each run and for the campaign, so the
 lesson page links to each run and to the GameDay.
 
+A lab may also read the test advice of an SLO as its page in Krönika shows
+it (`slo_advice`), to say whether a test fits the error budget now.
+
 The settings come from the environment of the lab. They are the lab's own,
 so a `TUMULT_DAEMON_URL` of the shell of a developer does not send runs:
 
@@ -39,6 +42,7 @@ from urllib.request import (
 )
 
 from labkit import journal_reader
+from labkit.slo import BANDS
 
 TOKEN_PREFIX = "kro_"
 TIMEOUT_S = 5
@@ -225,6 +229,41 @@ def _asked(kronika: Kronika, path: str) -> tuple[int, Any] | dict:
             f"Krönika did not answer at {kronika.url} ({reason}). Start the "
             "demo stack with make demo."
         )
+
+
+def _no_advice(reason: str) -> dict[str, Any]:
+    return {"band": None, "reason": reason, "read": False}
+
+
+def slo_advice(kronika: Kronika | None, slo_id: str) -> dict[str, Any]:
+    """The test advice of the SLO `slo_id` as its page in Krönika shows it
+    now: `band` (room, care, protect or freeze, or None when the window of
+    the SLO holds no event), `reason`, and `read`, True when Krönika gave
+    the advice. A lab alone, or one that cannot ask, reads no band, and
+    the reason says why."""
+    if kronika is None:
+        return _no_advice(
+            "The lab runs alone, with no Krönika to read the advice from."
+        )
+    try:
+        status, page = _get(kronika, f"/api/slos/{quote(slo_id, safe='')}")
+    except Unavailable as error:
+        return _no_advice(f"The lab has no token for Krönika: {error}. {RESTART}")
+    except (URLError, OSError) as error:
+        reason = getattr(error, "reason", error)
+        return _no_advice(
+            f"Krönika did not answer at {kronika.url} ({reason}). Start the demo "
+            "stack with make demo."
+        )
+    if status != 200:
+        return _no_advice(f"Krönika answered HTTP {status} for the SLO {slo_id}.")
+    newest = page.get("slo") if isinstance(page, dict) else None
+    advice = newest.get("test_advice") if isinstance(newest, dict) else None
+    band = advice.get("band") if isinstance(advice, dict) else "no advice"
+    reason = advice.get("reason") if isinstance(advice, dict) else None
+    if (band is not None and band not in BANDS) or not isinstance(reason, str):
+        return _no_advice(f"Krönika gave no test advice for the SLO {slo_id}.")
+    return {"band": band, "reason": reason, "read": True}
 
 
 def _not_held(status: int, missing: str) -> dict:

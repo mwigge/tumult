@@ -12,7 +12,14 @@ from pathlib import Path
 import pytest
 from conftest import DemoLab
 
-from labkit.kronika import Kronika, arrival, look_up, sending
+from labkit.kronika import (
+    RESTART,
+    Kronika,
+    arrival,
+    look_up,
+    sending,
+    slo_advice,
+)
 
 TOKEN = "kro_lab_runner_token_for_the_tests_0001"
 RUN_ID = "0f6c1d2e-lab-run"
@@ -446,3 +453,97 @@ async def test_a_lab_alone_keeps_its_runs_and_records_no_arrival(tmp_path, fake_
     assert json.loads((folder / "args").read_text())[4:] == ["--no-ingest"]
     assert json.loads((folder / "daemon").read_text()) == [None, None]
     assert "kronika" not in result
+
+
+SLO = "lab-checkout-availability"
+NO_EVENT = "The window holds no event yet, so its error budget cannot be read."
+
+
+def slo_page(band: str | None, reason: str) -> dict:
+    """GET /api/slos/{id} of tumultd: the newest version under slo, with the
+    test advice of its window."""
+    return {
+        "slo": {
+            "id": SLO,
+            "status": "active",
+            "test_advice": {
+                "band": band,
+                "reason": reason,
+                "budget_left": None if band is None else 0.4,
+                "burn_rate": None if band is None else 0.8,
+            },
+        },
+        "versions": [],
+    }
+
+
+@pytest.mark.parametrize(
+    "band,reason",
+    [
+        (
+            "care",
+            "40 % of the error budget is left, under 50 %: test with care, with a "
+            "small blast radius and off peak.",
+        ),
+        (None, NO_EVENT),
+    ],
+)
+def test_the_advice_of_an_slo_is_what_its_page_in_krönika_says(
+    tmp_path, daemon, band, reason
+):
+    daemon.answers[f"/api/slos/{SLO}"] = (200, slo_page(band, reason), {})
+    advice = slo_advice(kronika_at(daemon.url, tmp_path), SLO)
+    assert advice == {"band": band, "reason": reason, "read": True}
+    assert daemon.seen == [(f"/api/slos/{SLO}", f"Bearer {TOKEN}")]
+
+
+def test_a_lab_alone_reads_no_advice_and_says_why():
+    assert slo_advice(None, SLO) == {
+        "band": None,
+        "reason": "The lab runs alone, with no Krönika to read the advice from.",
+        "read": False,
+    }
+
+
+def test_an_slo_krönika_does_not_hold_gives_no_advice_and_says_why(tmp_path, daemon):
+    advice = slo_advice(kronika_at(daemon.url, tmp_path), SLO)
+    assert advice == {
+        "band": None,
+        "reason": f"Krönika answered HTTP 404 for the SLO {SLO}.",
+        "read": False,
+    }
+
+
+@pytest.mark.parametrize(
+    "page",
+    [{}, {"slo": {"test_advice": {"band": "hot", "reason": "x"}}}, {"slo": []}],
+    ids=["no-slo", "no-band-of-tumult", "not-an-object"],
+)
+def test_an_answer_with_no_advice_tumult_gives_is_no_advice(tmp_path, daemon, page):
+    daemon.answers[f"/api/slos/{SLO}"] = (200, page, {})
+    advice = slo_advice(kronika_at(daemon.url, tmp_path), SLO)
+    assert advice == {
+        "band": None,
+        "reason": f"Krönika gave no test advice for the SLO {SLO}.",
+        "read": False,
+    }
+
+
+def test_a_krönika_that_does_not_answer_gives_no_advice_and_says_why(tmp_path, daemon):
+    url = daemon.url
+    daemon.close()
+    advice = slo_advice(kronika_at(url, tmp_path), SLO)
+    assert advice["band"] is None and advice["read"] is False
+    assert advice["reason"].startswith(f"Krönika did not answer at {url}")
+
+
+def test_a_lab_with_no_token_gives_no_advice_and_says_why(tmp_path, daemon):
+    kronika = kronika_at(daemon.url, tmp_path)
+    kronika.token_file.unlink()
+    advice = slo_advice(kronika, SLO)
+    assert advice["read"] is False
+    assert advice["reason"] == (
+        f"The lab has no token for Krönika: there is no token file "
+        f"{kronika.token_file}. {RESTART}"
+    )
+    assert daemon.seen == []
