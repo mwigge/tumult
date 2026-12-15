@@ -16,7 +16,11 @@ it when a test put one there, else the journal of the lesson the experiment
 is from (tests/journals), unless the file `act` next to it says `hang`
 (sleep until stopped) or `no-journal` (exit 2). For `gameday run` it writes
 the journal of the GameDay next to the GameDay file, as Tumult does, and
-exits 1 when `act` says `exit-1`.
+exits 1 when `act` says `exit-1`. For `slo check` it writes down its
+arguments and prints what the real `tumult slo check` printed on the
+recorded journal the run copied (tests/journals/<lesson>.slo-check.txt),
+with its exit code; on a journal a test gave, it prints that of Payday
+failover.
 
 The journal of each lesson is a run of the real Tumult of this tree on the
 real experiment. Payday failover ran with the real shop in downstream mode
@@ -58,6 +62,15 @@ if sys.argv[1:] == ["--version"]:
     raise SystemExit(0)
 here = pathlib.Path(sys.argv[0]).resolve().parent
 folder = pathlib.Path.cwd()
+if sys.argv[1:3] == ["slo", "check"]:
+    (folder / "slo-args").write_text(json.dumps(sys.argv[1:]))
+    recorded = pathlib.Path((folder / "recorded").read_text())
+    output = recorded.with_name(recorded.name.replace(".journal.toon", ".slo-check.txt"))
+    if not output.exists():
+        output = pathlib.Path({journal!r}.replace(".journal.toon", ".slo-check.txt"))
+    text = output.read_text()
+    print(text, end="")
+    raise SystemExit(0 if "Target met" in text else 1 if "Target missed" in text else 4)
 (folder / "args").write_text(json.dumps(sys.argv[1:]))
 (folder / "env").write_text(json.dumps(dict(os.environ)))
 act_file = here / "act"
@@ -73,7 +86,9 @@ if sys.argv[1:3] == ["gameday", "run"]:
     raise SystemExit(1 if act == "exit-1" else 0)
 title = pathlib.Path(sys.argv[2]).read_text().splitlines()[0]
 journal = {journals!r}.get(title, {journal!r})
-shutil.copy(given if given.exists() else journal, sys.argv[4])
+copied = given if given.exists() else pathlib.Path(journal)
+(folder / "recorded").write_text(str(copied))
+shutil.copy(copied, sys.argv[4])
 """
 
 

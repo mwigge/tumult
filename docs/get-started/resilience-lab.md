@@ -81,6 +81,7 @@ See [Reset a lab](reset-a-lab.md).
 | Failed checkouts in each window | For Payday failover: one bar for each 2 second window of the load; the windows that saw the outage are marked |
 | The p95 of each window | For a slow third party: one bar for each 2 second window; the windows over the promise of the p95 are marked |
 | What the outage cost the SLO | The share of the error budget, and the outage read against the duration threshold of RTS 2024/1772, in plain words |
+| The SLO lab-checkout-availability | What the run did to the SLO of the shop, the one SLO file of the performance lab, from `tumult slo check`: met or missed, in words. A GameDay holds many runs, so its line says to read each run in Krönika |
 | How Tumult measured it | Each step of the run, and for a failover the checkouts that start and stop the RTO clock |
 | The promises, judged | Each objective of the run, met or breached, with what the run measured |
 | Your prediction | What you predicted, the answer and why |

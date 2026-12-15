@@ -13,14 +13,14 @@ from conftest import PASSWORD, PAYDAY, TOKEN, Server, act, journal_of
 
 from labkit.journal_reader import read_toon
 from labkit.kronika import Kronika
-from reslab.engine import LESSONS, RESET_HINT, ResilienceLab
+from perflab.engine import SLO_FILE
+from reslab.engine import RESET_HINT, ResilienceLab
 
 LESSON = "payday-failover"
 SLOW_LESSON = "slow-third-party"
 FALLBACK_LESSON = "timeout-and-fallback"
 GAMEDAY_LESSON = "the-gameday"
 EVIDENCE_LESSON = "read-the-evidence"
-SLO_FILE = (Path(LESSONS).parent / "slos" / "checkout.slo.yaml").resolve()
 # The calls that reset the pair, in order: the standby stops first, so two
 # servers never take writes at once.
 PAIR_RESET = [
@@ -117,6 +117,51 @@ def test_a_lesson_runs_tumult_with_its_slo_and_the_values_of_the_lab(
     assert steps["orders-app-writes-to-the-standby"]["arguments"][2] == orders_app.url
     hold = steps["hold-for-the-load"]["arguments"]
     assert hold[0].endswith("perflab/shop_activity.py")
+
+
+def test_each_run_is_checked_against_the_slo_of_the_shop(lab):
+    run = asyncio.run(run_lesson(lab))
+    assert run["status"] == "completed", run["explanation"]
+    folder = lab.data_dir / run["id"]
+    assert json.loads((folder / "slo-args").read_text()) == [
+        "slo",
+        "check",
+        str(SLO_FILE),
+        "--journal",
+        str(folder / "journal.toon"),
+    ]
+    check = run["slo_check"]
+    assert (check["slo"], check["result"]) == ("lab-checkout-availability", "missed")
+    assert (check["good"], check["valid"]) == (52, 62)
+
+
+def test_a_slow_third_party_that_fails_no_checkout_keeps_the_slo_of_the_shop(lab):
+    run = asyncio.run(run_after_payday(lab, SLOW_LESSON))
+    assert run["status"] == "completed", run["explanation"]
+    assert run["slo_check"]["result"] == "met"
+    assert run["slo_check"]["words"] == (
+        "Met by this run: 24 of 24 samples of checkout were good (100 %), at or "
+        "above the target of 99.5 %."
+    )
+
+
+def test_the_gameday_says_where_to_read_what_each_run_cost_the_slo(lab, fake_tumult):
+    async def day() -> dict:
+        await run_lesson(lab)
+        for lesson in (SLOW_LESSON, FALLBACK_LESSON):
+            await finished(lab, (await lab.start(lesson, choice=1))["id"])
+        started = await lab.start(GAMEDAY_LESSON, choice=0)
+        return await finished(lab, started["id"])
+
+    run = asyncio.run(day())
+    assert run["status"] == "completed", run["explanation"]
+    assert not (lab.data_dir / run["id"] / "slo-args").exists()
+    assert run["slo_check"]["result"] is None
+    assert run["slo_check"]["words"] == (
+        "The check did not run: tumult slo check reads the journal of one run, "
+        "and a GameDay journal holds many. Open each run of the day in Krönika: "
+        "its panel SLO budget says what the run cost the SLO."
+    )
 
 
 def test_the_lab_resets_the_pair_and_connects_the_shop_before_the_run_and_puts_both_back_after(

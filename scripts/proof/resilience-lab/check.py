@@ -21,7 +21,9 @@ Learning Lab, and the right answers finish it. After them the performance
 lab, the DR lab and the chaos lab run their first lesson on the targets the
 runs put back. Reset puts back a shop, a pair and a payment provider left broken by
 hand, a stopped run leaves them put back, and make lab-reset
-LAB=resilience keeps the runs of Krönika.
+LAB=resilience keeps the runs of Krönika. The verdict of each run says
+what tumult slo check found against the SLO of the shop, and that of The
+GameDay says where to read what each of its runs cost it.
 
 Prints one line per check, `ok   ` or `FAIL `, and exits 1 when a check
 fails. It reads the stack of the copy at --clone, with the .env that make
@@ -64,6 +66,15 @@ FILES = ("demo", "kronika", "labs")
 LESSON = "payday-failover"
 RIGHT = 1
 SLO = "lab-checkout-availability"
+# What tumult slo check may say of the run of each lesson: the failover
+# fails checkouts; a slow third party may or may not; a GameDay holds many
+# runs, so the lab gives no result and says where to read each.
+SLO_RESULTS = {
+    "payday-failover": ("missed",),
+    "slow-third-party": ("met", "missed"),
+    "timeout-and-fallback": ("met", "missed"),
+    "the-gameday": (None,),
+}
 WRITES_TO = "step.orders-app-writes-to-the-standby"
 # The hooks of the lesson, in order: the pair reset and the shop calling
 # the orders app before the run; the shop alone and the pair reset after it.
@@ -283,6 +294,36 @@ class Stack:
     def keep_run(self, name, run_id):
         runs = self.runs() | {name: run_id}
         (self.path / RUNS_FILE).write_text(json.dumps(runs))
+
+
+def slo_line_problem(record, slo, results):
+    """Why the line of the SLO check of a run is not one of `results` for the
+    SLO `slo`; None when it is."""
+    check = record.get("slo_check")
+    if not isinstance(check, dict):
+        return "the run has no SLO check"
+    if check.get("slo") != slo:
+        return f"the SLO check names {check.get('slo')}, not {slo}"
+    if check.get("result") not in results:
+        wanted = " or ".join(str(result) for result in results)
+        return (
+            f"tumult slo check says {check.get('result')}, not {wanted}: "
+            f"{check.get('words')}"
+        )
+    if not check.get("words"):
+        return "the SLO check says nothing in words"
+    return None
+
+
+def check_slo_line(stack, name, lesson_id, record):
+    """The verdict of the run says what tumult slo check found against the
+    SLO of the shop."""
+    problem = slo_line_problem(record, SLO, SLO_RESULTS[lesson_id])
+    stack.line(
+        problem is None,
+        f"{name}: the verdict says what the run did to the SLO of the shop "
+        f"({problem or record['slo_check']['words']})",
+    )
 
 
 def state_of(row):
@@ -536,6 +577,7 @@ def run_lesson(stack, name):
         record.get("native_status") == "completed",
         f"{name}: the journal says completed ({record.get('native_status')})",
     )
+    check_slo_line(stack, name, LESSON, record)
     writes_to = next(
         (row for row in record.get("checks") or [] if row.get("fact") == WRITES_TO), {}
     )
@@ -624,6 +666,7 @@ def run_slow_lesson(stack, lesson_id, choice, build, paid):
     )
     said = next((row for row in checks if row.get("fact") == PAID), {})
     stack.line(said.get("seen") == paid, f"{lesson_id}: the shop {paid} ({said})")
+    check_slo_line(stack, lesson_id, lesson_id, record)
     hooks = [
         event["message"]
         for event in record.get("events") or []
@@ -791,6 +834,7 @@ def run_gameday(stack):
         f"gameday: every check of the lesson passed ({record.get('status')}, "
         f"failed {failed}: {record.get('explanation')})",
     )
+    check_slo_line(stack, "gameday", GAMEDAY_LESSON, record)
     return record
 
 

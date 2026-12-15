@@ -5,14 +5,17 @@ the lab table, and a stage for the slow third party after Payday failover
 and before the other labs. The proof itself needs the stack; these tests
 keep it in step with the lessons without one."""
 
+import asyncio
 import importlib.util
 import re
 import sys
 from pathlib import Path
 
 import pytest
+from test_engine import make_lab, run_lesson
 
 from labkit.table import load_table
+from perflab.engine import SLO_ID
 from reslab.engine import gameday_plan, load_lessons
 
 REPO = Path(__file__).resolve().parents[2]
@@ -128,6 +131,29 @@ def test_the_proof_answers_the_last_lesson_as_its_manifest_has_it(check, manifes
     }
     # Each question has a check of its answer in Krönika.
     assert set(check.EVIDENCE_CHECKS) == {question.id for question in lesson.questions}
+
+
+def test_the_proof_names_the_slo_of_the_shop_and_what_each_lesson_does_to_it(check):
+    assert check.SLO == SLO_ID
+    # The failover fails checkouts; a slow third party may or may not; a
+    # GameDay holds many runs, so the lab says where to read each.
+    assert check.SLO_RESULTS == {
+        "payday-failover": ("missed",),
+        "slow-third-party": ("met", "missed"),
+        "timeout-and-fallback": ("met", "missed"),
+        "the-gameday": (None,),
+    }
+
+
+def test_the_proof_takes_the_slo_line_of_a_run_of_the_lab(
+    check, tmp_path, shop, pair, orders_app, fake_tumult, payment
+):
+    lab = make_lab(tmp_path, shop, pair, orders_app, fake_tumult, payment)
+    run = asyncio.run(run_lesson(lab))
+    results = check.SLO_RESULTS["payday-failover"]
+    assert check.slo_line_problem(run, check.SLO, results) is None
+    assert "says missed, not met" in check.slo_line_problem(run, check.SLO, ("met",))
+    assert check.slo_line_problem({}, check.SLO, results) == "the run has no SLO check"
 
 
 def test_the_browser_part_reads_the_lessons_and_the_answers_from_the_manifest():

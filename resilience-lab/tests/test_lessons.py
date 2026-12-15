@@ -16,6 +16,7 @@ from drlab.engine import fill_values
 from labkit import journal_reader
 from labkit.journal import check_results, journal_facts
 from labkit.manifest import ManifestError
+from perflab.engine import SLO_FILE as SHOP_SLO
 from reslab.engine import LESSONS, lesson_plan, load_lessons, slo_values
 
 REPO = Path(__file__).resolve().parents[2]
@@ -64,7 +65,10 @@ def test_the_resilience_lab_starts_with_the_payday_failover(manifest, lesson):
     assert lesson.title == "Payday failover"
     assert [phase.id for phase in lesson.phases] == ["prepare", "run", "judge"]
     assert lesson.timeout_s == 300
-    assert lesson.slo == (FOLDER / "slos/checkout.slo.yaml").resolve()
+    # The lab has no target of its own: it reads the one SLO file of the shop.
+    assert lesson.slo == "shop"
+    assert lesson.slo_file == SHOP_SLO
+    assert not (FOLDER / "slos").exists()
 
 
 def test_each_check_of_the_lesson_passes_on_the_journal_of_its_run(lesson):
@@ -187,7 +191,7 @@ def test_the_experiment_names_the_values_the_lab_fills_in_and_no_other(lesson):
 def test_the_slo_file_is_an_slo_an_objective_of_the_experiment_names(
     lesson, experiment
 ):
-    slo = yaml.safe_load(lesson.slo.read_text())
+    slo = yaml.safe_load(lesson.slo_file.read_text())
     assert slo["id"] == "lab-checkout-availability"
     assert (slo["service"], slo["environment"]) == ("shop", "lab")
     assert slo["function"] == "lab-0001"
@@ -200,7 +204,7 @@ def test_the_slo_file_is_an_slo_an_objective_of_the_experiment_names(
     assert [(item["id"], item["slo"]) for item in named] == [
         ("back-to-normal", "lab-checkout-availability")
     ]
-    assert slo_values(lesson.slo) == {
+    assert slo_values(lesson.slo_file) == {
         "id": "lab-checkout-availability",
         "target": "0.995",
         "window_days": "30",
@@ -270,28 +274,28 @@ def experiment_text(
     [
         (
             "lessons[0].slo",
-            "the SLO file names the SLO lab-other, and no objective of the "
-            "experiment names it (lab-checkout-availability)",
-            lambda lesson, folder: (folder / "slos/checkout.slo.yaml").write_text(
-                (folder / "slos/checkout.slo.yaml")
-                .read_text()
-                .replace("id: lab-checkout-availability", "id: lab-other")
+            "the SLO file names the SLO lab-checkout-availability, and no "
+            "objective of the experiment names it (lab-other)",
+            lambda lesson, folder: experiment_text(
+                folder,
+                "    slo: lab-checkout-availability\n",
+                "    slo: lab-other\n",
             ),
         ),
         (
             "lessons[0].slo",
-            "there is no file slos/none.slo.yaml in the lab folder",
-            lambda lesson, folder: lesson.update(slo="slos/none.slo.yaml"),
+            "names no target with an SLO file: use shop",
+            lambda lesson, folder: lesson.update(slo="orders"),
         ),
         (
             "lessons[0].slo",
-            "must be a path inside the lab folder",
+            "String should match pattern",
             lambda lesson, folder: lesson.update(slo="../outside.slo.yaml"),
         ),
         (
             "lessons[0].slo",
-            "a failover lesson reads its outage against an SLO: name its file "
-            "in slo",
+            "a failover lesson reads its outage against an SLO: name the target "
+            "whose SLO it reads in slo",
             lambda lesson, folder: lesson.pop("slo"),
         ),
         (
@@ -393,7 +397,7 @@ def test_a_broken_lesson_stops_the_lab_and_names_the_field(
             "lessons[1].slo",
             "the SLO file names the SLO lab-checkout-availability, and no "
             "objective of the experiment names it (none)",
-            lambda lesson, folder: lesson.update(slo="slos/checkout.slo.yaml"),
+            lambda lesson, folder: lesson.update(slo="shop"),
         ),
     ],
     ids=["not-chaos", "with-an-rto", "calls-the-orders-app", "no-hooks", "slo"],
@@ -626,7 +630,7 @@ def test_the_experiments_link_finds_both_runs_of_a_slow_third_party(manifest):
         (
             "slo",
             "a read lesson runs nothing, so it reads no SLO",
-            lambda lesson, folder: lesson.update(slo="slos/checkout.slo.yaml"),
+            lambda lesson, folder: lesson.update(slo="shop"),
         ),
         (
             "auditor",

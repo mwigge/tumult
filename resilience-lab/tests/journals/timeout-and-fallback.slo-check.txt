@@ -1,0 +1,8 @@
+SLO lab-checkout-availability: availability, target 99.5 % over 30 days
+Read 30 samples of the probes checkout
+Attainment: 100 % (30 good of 30)
+Error budget left: 100 %
+Burn rate: 0
+Alert page: burn rate 0 over the last 1h and 0 over the last 5m, fires at 14.4: not firing
+Alert ticket: burn rate 0 over the last 3d and 0 over the last 6h, fires at 1: not firing
+Target met by this run: 100 % is at or above 99.5 %

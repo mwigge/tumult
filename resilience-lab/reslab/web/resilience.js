@@ -19,6 +19,7 @@ import {
   readable,
   renderLessons,
   renderReadLesson,
+  renderSloCheck,
 } from "./kit/shell.js";
 import { setUpReset } from "./kit/reset.js";
 
@@ -963,6 +964,7 @@ function renderRun(run) {
   renderScore(run);
   renderDayRuns(run);
   renderSlo(run);
+  renderSloCheck($("slo-check"), run);
   renderTimeline(run);
   renderObjectives(run);
   renderMisses(run);

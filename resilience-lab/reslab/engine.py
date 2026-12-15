@@ -13,16 +13,23 @@ each payment, then on one with a timeout, a fallback and a breaker.
 
 A failover lesson (kind dr) resets the pair and turns the downstream mode
 of the shop on (`before` hooks), runs its experiment with `tumult run --slo`
-and the SLO file of the lesson, and is judged on the journal: the RTO and
-the RPO, the windows of the load against the outage, what the outage cost
-the SLO, and the checks of the lesson (labkit.journal). A lesson of a slow
-payment provider (kind chaos) ends any fault of the provider and has the
-shop pay there, and is judged on the p95 and the errors of the load and on
-how the shop paid. The `after` hooks put the targets back, also after a
-failure or a stop, so the performance lab finds the shop alone on build
-1.0.0, the DR lab finds lab-pg-primary as the primary, and the chaos lab
-finds its target with no fault. When an `after` hook fails, the lab says to
-reset the lab.
+and the SLO file of the shop, which the lesson names by its target
+(`slo: shop`), and is judged on the journal: the RTO and the RPO, the
+windows of the load against the outage, what the outage cost the SLO, and
+the checks of the lesson (labkit.journal). A lesson of a slow payment
+provider (kind chaos) ends any fault of the provider and has the shop pay
+there, and is judged on the p95 and the errors of the load and on how the
+shop paid. The `after` hooks put the targets back, also after a failure or
+a stop, so the performance lab finds the shop alone on build 1.0.0, the DR
+lab finds lab-pg-primary as the primary, and the chaos lab finds its target
+with no fault. When an `after` hook fails, the lab says to reset the lab.
+
+The lab has no SLO of its own: it uses the one SLO file of the shop, in the
+performance lab. Once a run of one experiment ended, the lab checks it
+against that SLO with `tumult slo check` (labkit.slo), and the checks of a
+lesson may read the result. A GameDay journal holds many runs, and the
+command reads the journal of one run, so the run of a GameDay lesson says
+where to read what each of its runs cost the SLO instead.
 
 The last lesson, The GameDay, runs a GameDay file (kind gameday): a shared
 load on the checkout, and under it the slow third party on build 1.5.0 and
@@ -73,7 +80,6 @@ from pydantic import (
     ConfigDict,
     Field,
     StrictBool,
-    ValidationInfo,
     field_validator,
     model_validator,
 )
@@ -100,13 +106,16 @@ from labkit.manifest import (
     Problem,
     Question,
     Sentence,
+    TargetName,
     gameday_files,
     load_manifest,
 )
 from labkit.progress import LessonBook
 from labkit.runs import EXPERIMENT_NAME, JOURNAL_NAME, RunLifecycle, RunSlot
+from labkit.slo import check_facts, did_not_run
 from perflab.engine import HELPER as SHOP_HELPER
 from perflab.engine import SHOP, load_numbers
+from perflab.engine import SLO_FILE as SHOP_SLO
 from reslab.readout import (
     day_readout,
     day_runs,
@@ -183,6 +192,15 @@ PUT_BACK = {
 }
 # The lines of an SLO file the lab reads: its id, and its target and window.
 SLO_LINE = re.compile(r"^(id|  target|  window_days): *(\S+)", re.M)
+# The SLO file of each target of the lab that has one, by the name a lesson
+# gives it (`slo`): the one SLO file of the shop, in the performance lab.
+TARGET_SLOS = {SHOP: SHOP_SLO}
+# What the lab says of the SLO check of a GameDay.
+DAY_SLO_CHECK = (
+    "tumult slo check reads the journal of one run, and a GameDay journal "
+    "holds many. Open each run of the day in Krönika: its panel SLO budget "
+    "says what the run cost the SLO."
+)
 
 
 def _experiment(lesson: Lesson) -> dict[str, Any]:
@@ -330,11 +348,11 @@ class ResilienceLesson(Lesson):
         description="What an auditor reads from a run of the lesson. The "
         "learner sees it once the journal of the run is read.",
     )
-    slo: Path | None = Field(
+    slo: TargetName | None = Field(
         None,
-        description="The SLO file the run gets (tumult run --slo), relative to "
-        "the manifest folder. An objective of the experiment names its id. A "
-        "failover lesson has one.",
+        description="The target whose SLO file the run gets (tumult run --slo): "
+        "shop, the one SLO file of the shop in the performance lab. An "
+        "objective of the experiment names its id. A failover lesson has one.",
     )
     forecast: list[Forecast] | None = Field(
         None,
@@ -345,24 +363,18 @@ class ResilienceLesson(Lesson):
 
     @field_validator("slo")
     @classmethod
-    def _an_slo_file_of_the_lab(
-        cls, slo: Path | None, info: ValidationInfo
-    ) -> Path | None:
-        if slo is None:
-            return None
-        folder = (info.context or {}).get("folder")
-        if folder is None:
+    def _a_target_with_an_slo_file(cls, slo: str | None) -> str | None:
+        if slo is not None and slo not in TARGET_SLOS:
             raise ValueError(
-                "read lessons with load_manifest, which knows their folder"
+                f"names no target with an SLO file: use {', '.join(TARGET_SLOS)}"
             )
-        if slo.is_absolute() or ".." in slo.parts:
-            raise ValueError(
-                "must be a path inside the lab folder, such as slos/name.slo.yaml"
-            )
-        path = (folder / slo).resolve()
-        if not path.is_relative_to(folder.resolve()) or not path.is_file():
-            raise ValueError(f"there is no file {slo} in the lab folder")
-        return path
+        return slo
+
+    @property
+    def slo_file(self) -> Path | None:
+        """The SLO file the run gets, of the target `slo` names; None when
+        the lesson names none."""
+        return TARGET_SLOS[self.slo] if self.slo else None
 
     @property
     def shop_build(self) -> dict[str, Any]:
@@ -402,16 +414,16 @@ class ResilienceLesson(Lesson):
         kind = experiment["kind"]
         if self.shop_build.get("downstream") != CALLS[kind]:
             raise Problem("before", CALLS_WORDS[kind])
-        if self.slo is None:
+        if self.slo_file is None:
             if kind == FAILOVER:
                 raise Problem(
                     "slo",
-                    "a failover lesson reads its outage against an SLO: name its "
-                    "file in slo",
+                    "a failover lesson reads its outage against an SLO: name the "
+                    f"target whose SLO it reads in slo, {SHOP}",
                 )
             return self
         named = _named_slos(experiment)
-        given = slo_values(self.slo).get("id")
+        given = slo_values(self.slo_file).get("id")
         if given not in named:
             raise Problem(
                 "slo",
@@ -597,7 +609,7 @@ def lesson_plan(lesson: ResilienceLesson) -> dict[str, Any]:
             for item in experiment.get("nfr") or []
             if str(item.get("metric", "")).startswith("load.")
         ],
-        "slo": _slo_plan(lesson.slo),
+        "slo": _slo_plan(lesson.slo_file),
     }
 
 
@@ -705,6 +717,7 @@ class ResilienceLab(RunLifecycle):
             name=NAME,
             kronika=kronika,
             targets={name: Target(url, control_token) for name, url in urls.items()},
+            slo=SHOP_SLO,
         )
         self.book = LessonBook(load_lessons(lessons), self.data_dir)
         # The lessons that run; a read lesson has no plan.
@@ -922,6 +935,7 @@ class ResilienceLab(RunLifecycle):
             "load": None,
             "windows": None,
             "slo": None,
+            "slo_check": None,
             "auditor": None,
             "checks": None,
             "prediction": prediction,
@@ -1113,9 +1127,10 @@ class ResilienceLab(RunLifecycle):
         return day
 
     def _judge(self, record: dict, lesson: ResilienceLesson) -> bool:
-        """Read the journal into the record; True when every check passed."""
+        """Read the journal and the SLO check into the record; True when
+        every check passed."""
         path = self.journal_path(record["id"])
-        facts = journal_facts(path)
+        facts = journal_facts(path) | check_facts(record.get("slo_check"))
         # journal_facts read it, so the journal is there and readable.
         journal = journal_reader.read_toon(path.read_text()) if path else {}
         record["native_status"] = facts["status"]
@@ -1190,7 +1205,7 @@ class ResilienceLab(RunLifecycle):
                 str((folder / JOURNAL_NAME).resolve()),
                 "--rollback-strategy",
                 "always",
-                *(["--slo", str(lesson.slo)] if lesson.slo else []),
+                *(["--slo", str(lesson.slo_file)] if lesson.slo_file else []),
                 *sent.arguments,
             ],
             cwd=folder,
@@ -1269,10 +1284,12 @@ class ResilienceLab(RunLifecycle):
             if self._gameday(lesson.id):
                 await self._run_day(record, lesson, folder, sent, password)
                 record["phase"] = "judge"
+                record["slo_check"] = did_not_run(SHOP_SLO, DAY_SLO_CHECK)
                 passed = self._judge_day(record, lesson)
             else:
                 await self._run_one(record, lesson, folder, sent, password)
                 record["phase"] = "judge"
+                await self._check_slo(record)
                 passed = self._judge(record, lesson)
             if passed:
                 outcome = "completed"

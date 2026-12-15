@@ -357,7 +357,7 @@ def day_text(folder: Path, old: str, new: str, name: str) -> None:
         (
             "lessons[3].slo",
             "a GameDay lesson reads no SLO: its runs have no load of their own",
-            lambda lesson, folder: lesson.update(slo="slos/checkout.slo.yaml"),
+            lambda lesson, folder: lesson.update(slo="shop"),
         ),
     ],
     ids=[

@@ -9,7 +9,7 @@
       "description": "Shoppers buy in the shop under load while the primary of its orders database crashes. The team takes 10 seconds to decide, then promotes the standby.",
       "teaches": "A failover can meet its RTO and its RPO and still cost the users something. The windows of the load show the failed checkouts, and the SLO turns them into a share of the error budget and a reading against RTS 2024/1772.",
       "experiment": "experiments/payday-failover.toon",
-      "slo": "slos/checkout.slo.yaml",
+      "slo": "shop",
       "phases": [
         { "id": "prepare", "title": "Reset the pair, connect the shop" },
         { "id": "run", "title": "Load, crash, promote" },
