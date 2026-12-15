@@ -118,9 +118,10 @@ DORA view of Tumult Learning Lab. In the table, open the evidence of
 `dora.art25.1`: a testing programme with more than one kind of test. Under
 **Checkout, lab-0001** you find your run, `lab resilience the small test
 of the checkout`. The evidence says why the test ran then and what it cost:
-the SLO it named, the band at its start and the share of the budget it
-burned. Demo Firm does not list it: a lab run counts for Tumult Learning
-Lab only.
+the SLO it named, the band at its start, care, and the share of the budget
+it burned. `tumult run` read that band from Krönika before its first step,
+and its journal keeps it. Demo Firm does not list it: a lab run counts for
+Tumult Learning Lab only.
 
 <!-- Screenshot to come: docs/images/3.0/screenshots/kronika-budget-art25.png,
 the evidence of Art. 25 with the run of the small test. -->
