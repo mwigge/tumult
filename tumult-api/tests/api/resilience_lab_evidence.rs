@@ -615,7 +615,7 @@ async fn the_plan_scenarios_of_checkout_have_three_with_a_passing_test() {
 /// The DORA view of Demo Firm for `year`, as `token` reads it. The view of
 /// the year now is read at its moment: all but that is the same at every
 /// call.
-async fn demo_view(srv: &TestServer, token: &str, year: i32) -> Value {
+pub(crate) async fn demo_view(srv: &TestServer, token: &str, year: i32) -> Value {
     let path = format!("/api/dora?lei={DEMO_LEI}&year={year}");
     let (status, mut view) = get_auth(&srv.base, &path, token).await;
     assert_eq!(status, 200, "{view}");
@@ -647,7 +647,7 @@ async fn the_evidence_of_the_lessons_leaves_demo_firm_as_it_was() {
 }
 
 /// The SLO file of each lab target, as `lab-setup` mounts it.
-const LAB_SLO_FILES: [&str; 3] = [
+pub(crate) const LAB_SLO_FILES: [&str; 3] = [
     "perf-lab/perflab/slos/checkout.slo.yaml",
     "dr-lab/drlab/slos/orders.slo.yaml",
     "chaos-lab/agent/slos/teaching-api.slo.yaml",
@@ -655,7 +655,7 @@ const LAB_SLO_FILES: [&str; 3] = [
 
 /// The SLO file `file` of the repository as the JSON body of
 /// `POST /api/slos`, as `lab-setup` sends it.
-fn lab_slo(file: &str) -> Value {
+pub(crate) fn lab_slo(file: &str) -> Value {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(file);
     let text = std::fs::read_to_string(path).unwrap();
     serde_json::to_value(tumult_core::slo::SloDefinition::from_yaml(&text).unwrap()).unwrap()
