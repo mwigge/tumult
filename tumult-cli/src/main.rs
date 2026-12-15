@@ -569,7 +569,8 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                 slo,
                 journal,
                 probes,
-            } => commands::cmd_slo_check(&slo, &journal, &probes)?,
+                json,
+            } => commands::cmd_slo_check(&slo, &journal, &probes, json)?,
             SloAction::Suggest {
                 service,
                 range,

@@ -414,7 +414,7 @@ has is skipped, and each pair of files is committed only when both load.
 restores nothing:
 
 ```text
-the backup holds a lake at schema v34, newer than this build supports (v33); restore it with the build that made it, or a later one
+the backup holds a lake at schema v35, newer than this build supports (v34); restore it with the build that made it, or a later one
 ```
 
 An older backup restores. The first open of the restored lake copies it and
@@ -795,8 +795,9 @@ tumult roi reconcile --lei 529900T8BM49AURSDO55
 `tumult slo check <SLO> --journal <JOURNAL>` judges the target of an SLO
 file on the probe samples of one run. Each sample is one event. It reads
 the probes by the same rule as a run that names the SLO. It prints
-the attainment, the error budget left, the burn rate and each alert of the
-SLO. It opens no lake and needs no daemon. A run that misses the target
+the attainment, the error budget left, the burn rate, the test advice and
+each alert of the SLO, or with `--json` one JSON object. It opens no lake
+and needs no daemon. A run that misses the target
 exits `1`, and a run with no sample of the probes the SLO reads exits `4`.
 A file that is not valid exits `1` with the reason. See
 [SLIs and SLOs](slis-and-slos.md#check-an-slo-against-a-run).

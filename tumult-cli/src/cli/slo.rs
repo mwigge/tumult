@@ -7,9 +7,10 @@ use tumult_cli::commands::SuggestRange;
 
 #[derive(clap::Subcommand, Debug)]
 pub(crate) enum SloAction {
-    /// Judge the target of an SLO on the probe samples of one run; opens no
-    /// lake and needs no daemon. Exits 1 when the run misses the target and
-    /// 4 when it has no sample to judge
+    /// Judge the target of an SLO on the probe samples of one run, with the
+    /// test advice of those events; opens no lake and needs no daemon.
+    /// Exits 1 when the run misses the target and 4 when it has no sample
+    /// to judge
     Check {
         /// Path to the SLO file, such as slo.yaml
         slo: PathBuf,
@@ -21,6 +22,9 @@ pub(crate) enum SloAction {
         /// else the probes the operations of the SLO name, else every probe
         #[arg(long = "probe")]
         probes: Vec<String>,
+        /// Print the check as one JSON object, with the test advice
+        #[arg(long)]
+        json: bool,
     },
     /// Propose SLIs for each service from the telemetry the daemon holds,
     /// each as an SLO for a person to review (stores nothing)

@@ -8,10 +8,14 @@
 
 mod lab;
 
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use lab::{
     experiment, fatal_error, heal, hold_until_seen, inject, leave_marker, seen_by_the_probe,
     with_block, Lab,
 };
+use tumult_core::slo::{EventCounts, SloDefinition, TestBand};
+use tumult_lake::{last_complete_day, SloDay, SloDayKey, SloStatus, Store};
 
 /// The SLO the objective names: the probe `steady` answers for 99 % of its
 /// samples, with a page alert.
@@ -224,4 +228,113 @@ fn a_run_given_an_slo_that_no_objective_names_says_so() {
         "{notices}"
     );
     assert!(lab.journal(&output).slo_impacts.is_empty());
+}
+
+/// Keep the SLO `slo` in the lake of the lab, as Krönika saves it, with
+/// `bad` of 1,000 events bad on the last complete day of its window.
+fn keep_in_the_lake(lab: &Lab, slo: &str, bad: u64) {
+    let store = Store::open(&lab.path("lake.duckdb")).expect("the lake");
+    let writer = store.writer().expect("the writer of the lake");
+    let slo = SloDefinition::from_yaml(slo).expect("a valid SLO");
+    let version = writer
+        .save_slo(&slo, SloStatus::Active, "ada", 1)
+        .expect("the SLO is saved");
+    let now = i64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("a clock after 1970")
+            .as_nanos(),
+    )
+    .expect("a time in range");
+    let key = SloDayKey {
+        slo_id: slo.id().to_string(),
+        version,
+        environment: None,
+    };
+    let day = SloDay {
+        day: last_complete_day(now),
+        counts: EventCounts::new(1_000 - bad, 1_000).expect("good at most valid"),
+    };
+    writer
+        .store_slo_days(&key, &[day], now)
+        .expect("the days are kept");
+}
+
+#[test]
+fn a_run_keeps_the_band_its_slo_had_at_its_start_and_warns_in_freeze() {
+    let lab = Lab::with_state("ok");
+    std::fs::write(lab.path("lab.slo.yaml"), SLO).expect("SLO file");
+    // 100 bad of 1,000 at a target of 99 %: the budget is spent.
+    keep_in_the_lake(&lab, SLO, 100);
+
+    let output = lab
+        .run_command(&outage_naming("lab-availability"))
+        .args(["--slo", "lab.slo.yaml"])
+        .output()
+        .expect("run tumult");
+
+    let notices = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        notices.contains(
+            "warning: the SLO lab-availability is in freeze: The error budget is spent: \
+             inject no fault in this environment and only verify fixes. The run starts: \
+             a run you start is never held.\n"
+        ),
+        "{notices}"
+    );
+    let journal = lab.journal(&output);
+    assert_eq!(journal.method_results.len(), 3, "the run was held");
+    let advice = journal.slo_impacts[0]
+        .advice_at_start
+        .as_ref()
+        .expect("the band at the start");
+    assert_eq!(advice.band, TestBand::Freeze);
+    assert!(advice.budget_left.abs() < f64::EPSILON, "{advice:?}");
+}
+
+#[test]
+fn a_run_of_an_slo_with_room_keeps_its_band_and_warns_of_nothing() {
+    let lab = Lab::with_state("ok");
+    std::fs::write(lab.path("lab.slo.yaml"), SLO).expect("SLO file");
+    keep_in_the_lake(&lab, SLO, 0);
+
+    let output = lab
+        .run_command(&outage_naming("lab-availability"))
+        .args(["--slo", "lab.slo.yaml"])
+        .output()
+        .expect("run tumult");
+
+    let notices = String::from_utf8_lossy(&output.stderr);
+    assert!(!notices.contains("warning:"), "{notices}");
+    assert!(!notices.contains("test advice"), "{notices}");
+    let journal = lab.journal(&output);
+    let band = journal.slo_impacts[0]
+        .advice_at_start
+        .as_ref()
+        .map(|advice| advice.band);
+    assert_eq!(band, Some(TestBand::Room));
+}
+
+#[test]
+fn a_run_without_a_lake_keeps_no_band_and_says_why() {
+    let lab = Lab::with_state("ok");
+    std::fs::write(lab.path("lab.slo.yaml"), SLO).expect("SLO file");
+
+    let output = lab
+        .run_command(&outage_naming("lab-availability"))
+        .args(["--slo", "lab.slo.yaml"])
+        .output()
+        .expect("run tumult");
+
+    let notices = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        notices.contains(
+            "notice: the journal keeps no test advice for the SLO lab-availability: \
+             there is no lake at "
+        ),
+        "{notices}"
+    );
+    let journal = lab.journal(&output);
+    assert_eq!(journal.method_results.len(), 3, "the run did not run");
+    assert_eq!(journal.slo_impacts[0].advice_at_start, None);
 }
