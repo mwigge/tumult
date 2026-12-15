@@ -6,7 +6,8 @@
 
 use std::path::Path;
 
-/// The variable that makes [`assert_kept`] write the file before it reads it.
+/// The variable that makes [`assert_kept`] write the file before it reads it,
+/// when it is `1`. Any other value, empty included, only compares.
 pub const BLESS: &str = "TUMULT_BLESS";
 
 /// Where `text` and `kept` first differ, for the message of a failed
@@ -30,7 +31,7 @@ fn first_difference(text: &str, kept: &str) -> String {
 
 /// Assert that `text` is the text of the file `kept_at`.
 ///
-/// With `TUMULT_BLESS` set, `text` is written to the file first, so the
+/// With `TUMULT_BLESS=1`, `text` is written to the file first, so the
 /// comparison holds and the new text shows in the diff of the commit.
 ///
 /// # Panics
@@ -38,7 +39,7 @@ fn first_difference(text: &str, kept: &str) -> String {
 /// When the text is not the kept one, when there is no kept file, and when
 /// the file cannot be written.
 pub fn assert_kept(kept_at: &Path, text: &str) {
-    if std::env::var_os(BLESS).is_some() {
+    if std::env::var_os(BLESS).is_some_and(|value| value == "1") {
         let dir = kept_at.parent().expect("the kept file is in a directory");
         std::fs::create_dir_all(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
         std::fs::write(kept_at, text).unwrap_or_else(|e| panic!("{}: {e}", kept_at.display()));
@@ -158,6 +159,20 @@ mod tests {
         assert!(message.contains("kept.txt"), "{message}");
         assert!(message.contains("TUMULT_BLESS=1"), "{message}");
         assert!(!file.exists());
+    }
+
+    #[test]
+    fn an_empty_bless_compares_and_writes_nothing() {
+        // A script that passes the variable on as `TUMULT_BLESS=` must not
+        // turn every comparison into a pass.
+        let mut env = EnvGuard::lock();
+        env.set(BLESS, "");
+        let (_dir, file) = kept("one\n");
+
+        let message = panic_of(|| assert_kept(&file, "two\n"));
+
+        assert!(message.contains("TUMULT_BLESS=1"), "{message}");
+        assert_eq!(std::fs::read_to_string(&file).expect("kept file"), "one\n");
     }
 
     #[test]
