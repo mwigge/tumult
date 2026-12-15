@@ -14,6 +14,8 @@ auditor plans the fix of the missed target in Krönika as learner and each
 of its answers is what Krönika shows, Reset puts the pair back after a
 failover by hand, a stopped run leaves the orders app taking orders, and
 make lab-reset LAB=dr keeps the runs, the record and the plan of Krönika.
+The verdict of each run says what tumult slo check found against the SLO
+of the orders app: met or missed, in words.
 
 Prints one line per check, `ok   ` or `FAIL `, and exits 1 when a check
 fails. It reads the stack of the copy at --clone, with the .env that make
@@ -59,6 +61,11 @@ LESSONS = {
 }
 # The check of lessons 4 and 5 that reads where the orders app writes.
 WRITES_TO = "step.orders-app-writes-to-the-standby"
+# The one SLO of the orders app, and what tumult slo check may say of a run:
+# each lesson reads the orders app with its probe orders-app, and loses it
+# on purpose for a while.
+SLO = "lab-orders-availability"
+SLO_RESULTS = ("met", "missed")
 # The hooks of lessons 4 and 5, before and after the run: Reset the lab.
 PAIR_HOOKS = [
     f"{moment} the run: {target} answered {call} with HTTP 200."
@@ -364,6 +371,25 @@ def within(value, bounds):
     return isinstance(value, (int, float)) and low <= value <= high
 
 
+def slo_line_problem(record, slo, results):
+    """Why the line of the SLO check of a run is not one of `results` for the
+    SLO `slo`; None when it is."""
+    check = record.get("slo_check")
+    if not isinstance(check, dict):
+        return "the run has no SLO check"
+    if check.get("slo") != slo:
+        return f"the SLO check names {check.get('slo')}, not {slo}"
+    if check.get("result") not in results:
+        wanted = " or ".join(str(result) for result in results)
+        return (
+            f"tumult slo check says {check.get('result')}, not {wanted}: "
+            f"{check.get('words')}"
+        )
+    if not check.get("words"):
+        return "the SLO check says nothing in words"
+    return None
+
+
 def run_lesson(stack, name, lesson=LESSON):
     """Predict and run the lesson through the shell; its finished record."""
     right, native, rto_range, rpo_range = LESSONS[lesson]
@@ -389,6 +415,12 @@ def run_lesson(stack, name, lesson=LESSON):
     stack.line(
         record.get("native_status") == native,
         f"{name}: the journal says {native} ({record.get('native_status')})",
+    )
+    problem = slo_line_problem(record, SLO, SLO_RESULTS)
+    stack.line(
+        problem is None,
+        f"{name}: the verdict says what the run did to the SLO of the orders app "
+        f"({problem or record['slo_check']['words']})",
     )
     recovery = record.get("recovery") or {}
     rto, rpo = recovery.get("rto_measured_s"), recovery.get("rpo_measured_s")

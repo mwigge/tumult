@@ -1,0 +1,8 @@
+SLO lab-orders-availability: availability, target 99 % over 30 days
+Read 6 samples of the probes orders-app
+Attainment: 66.67 % (4 good of 6)
+Error budget left: 0 %
+Burn rate: 33.33
+Alert page: burn rate 33.33 over the last 1h and 33.33 over the last 5m, fires at 14.4: firing
+Alert ticket: burn rate 33.33 over the last 3d and 33.33 over the last 6h, fires at 1: firing
+Target missed by this run: 66.67 % is below 99 %

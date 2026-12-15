@@ -10,7 +10,12 @@ The fake Tumult is a real program. For a run it writes down its arguments
 and its environment, then writes a journal: the file `journal.toon` next to
 it when a test put one there, else the journal of the lesson the experiment
 names (`lesson_journal`), unless the file `act` next to it says otherwise:
-`hang` (sleep until stopped) or `no-journal` (exit 2).
+`hang` (sleep until stopped) or `no-journal` (exit 2). For `tumult slo
+check` it writes down its arguments and prints what the real command
+printed on the journal of the lesson (tests/journals/<lesson>.slo-check.txt),
+with its exit code. The journals of lessons 1 to 3 name the probe of the
+orders app app-orders, as the run recorded it, so the SLO of the orders app
+has nothing to judge in them.
 
 The journal of lesson 1 is a real restore run (tests/journals). Lessons 2
 and 3 run the same restore with a wait before it, and lesson 3 with an
@@ -137,6 +142,12 @@ if sys.argv[1:] == ["--version"]:
     raise SystemExit(0)
 here = pathlib.Path(sys.argv[0]).resolve().parent
 folder = pathlib.Path.cwd()
+if sys.argv[1:3] == ["slo", "check"]:
+    (folder / "slo-args").write_text(json.dumps(sys.argv[1:]))
+    lesson = (folder / "lesson").read_text()
+    text = (pathlib.Path({journals!r}) / (lesson + ".slo-check.txt")).read_text()
+    print(text, end="")
+    raise SystemExit(0 if "Target met" in text else 1 if "Target missed" in text else 4)
 (folder / "args").write_text(json.dumps(sys.argv[1:]))
 (folder / "env").write_text(json.dumps(dict(os.environ)))
 act_file = here / "act"
@@ -152,6 +163,7 @@ title = next(
 )
 given = here / "journal.toon"
 recorded = pathlib.Path({journals!r}) / (title.split()[2] + ".journal.toon")
+(folder / "lesson").write_text(title.split()[2])
 shutil.copy(given if given.exists() else recorded, sys.argv[4])
 """
 FAKE_PSQL = """#!/bin/sh
@@ -301,6 +313,9 @@ def fake_tumult(tmp_path: Path) -> Path:
     journals.mkdir()
     for lesson_id in LESSON_IDS:
         (journals / f"{lesson_id}.journal.toon").write_text(lesson_journal(lesson_id))
+        # What the real tumult slo check printed on the journal of the lesson.
+        name = f"{lesson_id}.slo-check.txt"
+        (journals / name).write_text((JOURNALS / name).read_text())
     binary = tmp_path / "bin" / "tumult"
     binary.parent.mkdir()
     binary.write_text(FAKE_TUMULT.format(python=sys.executable, journals=str(journals)))
