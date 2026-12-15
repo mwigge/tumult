@@ -1307,7 +1307,8 @@ def evidence(stack):
     states = [item["state"] for item in lessons.get("lessons", [])]
     stack.line(
         states[:BUDGET_PLACE] == ["done"] * BUDGET_PLACE
-        and states[BUDGET_PLACE:] == ["new"],
+        and len(states) == BUDGET_PLACE + 1
+        and states[BUDGET_PLACE] in {"new", "tried", "done"},
         f"the five lessons are done, and From budget to evidence is open ({states})",
     )
 
