@@ -7,8 +7,9 @@
 //! SLO weeks, so the check says what the run did to the SLO; it does not
 //! say the SLO is met over its window.
 //!
-//! `at_start.rs` reads the test advice of the SLOs a run names from the
-//! lake when the run starts, for its journal.
+//! `at_start.rs` reads the test advice of the SLOs a run names when the
+//! run starts, for its journal: from the daemon of `TUMULT_DAEMON_URL`,
+//! else from the lake.
 //!
 //! `suggest` asks the daemon for the SLIs it proposes, in `suggest.rs`.
 //! `export` and `import` convert files, in `openslo.rs`.

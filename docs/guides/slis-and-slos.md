@@ -458,13 +458,16 @@ Where you find the advice:
 - A run that names an SLO keeps the band the SLO had when the run started,
   so the evidence says why the test ran then. The journal keeps it as
   `advice_at_start` in the `slo_impacts` entry, and the lake as
-  `run_slo_impacts.band_at_start`. `tumult run` reads the band from the
-  lake at `TUMULT_LAKE_PATH`. When it cannot, because there is no lake, the
-  daemon holds it or the lake does not keep the SLO, the run keeps no band,
-  says why in a notice, and runs. The MCP tool `tumult_run_experiment` asks
-  the daemon of `TUMULT_DAEMON_URL` for the band, on `GET /api/slos/{id}`,
-  and without a daemon it reads the lake of its store path. When it cannot,
-  it logs why, and the run runs.
+  `run_slo_impacts.band_at_start`. With `TUMULT_DAEMON_URL` set,
+  `tumult run` asks that daemon for the band before its first step, on
+  `GET /api/slos/{id}` with the token of `TUMULT_DAEMON_TOKEN`. This is how
+  a run of the learn labs keeps the band Krönika gives. Without a daemon,
+  it reads the lake at `TUMULT_LAKE_PATH`. When it cannot, because the
+  daemon does not answer or keeps no such SLO, or there is no lake, the run
+  keeps no band, says why in a notice, and runs. The MCP tool
+  `tumult_run_experiment` asks the daemon of `TUMULT_DAEMON_URL` for the
+  band the same way, and without a daemon it reads the lake of its store
+  path. When it cannot, it logs why, and the run runs.
 
 ### Set your own thresholds
 

@@ -264,10 +264,11 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
         slos,
     };
 
-    // The band of each SLO the run names, read before its first step: the
-    // journal says why the test ran then. In freeze it warns; a run you
-    // start is never held.
-    let advice = super::slo::advice_at_start(&experiment);
+    // The band of each SLO the run names, read before its first step from
+    // the daemon of TUMULT_DAEMON_URL, else from the lake: the journal says
+    // why the test ran then. In freeze it warns; a run you start is never
+    // held.
+    let advice = super::slo::advice_at_start(&experiment).await;
 
     crate::outln!("Running experiment: {}", experiment.title);
 
