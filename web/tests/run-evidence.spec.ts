@@ -213,9 +213,19 @@ test('the page says what the run cost each SLO and reads its outage against RTS 
 
     const panel = page.getByTestId('evidence-slos');
     await expect(panel.getByRole('heading', { level: 2 })).toHaveText('SLO budget (1)');
-    expect(await cells(panel.getByRole('table', { name: 'SLO budget' }), 1)).toEqual([
-        ['checkout-latency', 'fast-enough', '11', '235.79 %', '1 h 50 min'],
+    const budget = panel.getByRole('table', { name: 'SLO budget' });
+    await expect(budget.getByRole('columnheader')).toHaveText([
+        'SLO',
+        'Objectives',
+        'Bad events',
+        'Budget burned',
+        'Downtime seen',
+        'Band at start',
     ]);
+    expect(await cells(budget, 1)).toEqual([
+        ['checkout-latency', 'fast-enough', '11', '235.79 %', '1 h 50 min', 'care'],
+    ]);
+    await expect(budget.locator('tbody .badge')).toHaveClass(/\bwarn\b/);
     const reading = panel.getByTestId('rts-reading');
     await expect(reading.getByRole('heading', { level: 3 })).toHaveText(
         'RTS 2024/1772: checkout-latency',
@@ -263,6 +273,30 @@ test('the page says what the run cost each SLO and reads its outage against RTS 
     const met = limbs.locator('tbody .badge');
     await expect(met.nth(0)).toHaveClass(/\bok\b/);
     await expect(met.nth(1)).toHaveClass(/\bfail\b/);
+});
+
+test('a run whose journal kept no band at start shows its SLO budget as before', async ({
+    page,
+}) => {
+    // A key that is undefined is left out of the answer, as an older daemon leaves it out.
+    const without = { ...FULL.slos[0], band_at_start: undefined };
+    await open(page, {
+        ...FULL,
+        slos: [without, { ...without, slo_id: 'b', band_at_start: null }],
+    });
+
+    const budget = page.getByTestId('evidence-slos').getByRole('table', { name: 'SLO budget' });
+    await expect(budget.getByRole('columnheader')).toHaveText([
+        'SLO',
+        'Objectives',
+        'Bad events',
+        'Budget burned',
+        'Downtime seen',
+    ]);
+    expect(await cells(budget, 2)).toEqual([
+        ['checkout-latency', 'fast-enough', '11', '235.79 %', '1 h 50 min'],
+        ['b', '—', '11', '235.79 %', '1 h 50 min'],
+    ]);
 });
 
 test('the page of a run that named no SLO has no SLO budget', async ({ page }) => {
