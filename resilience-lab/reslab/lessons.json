@@ -493,7 +493,7 @@
           "The small test: 1 user for 20 seconds, with no fault"
         ],
         "answer": "The small test: 1 user for 20 seconds, with no fault",
-        "explain": "Only room allows a heavy test: chaos and load on the SLI. Care asks for a small blast radius, protect for safe tests only, and freeze for no fault at all. With no band, the budget cannot be read, so nothing shows room. The small test injects no fault, so it fits every band."
+        "explain": "In the demo stack the shop has 14 days of made-up traffic with one bad day, so the SLO reads care. Only room allows a heavy test: chaos and load on the SLI. Care asks for a small blast radius, protect for safe tests only, and freeze for no fault at all. With no band, nothing shows room. The small test injects no fault, so it fits every band."
       },
       "auditor": "An auditor reads why the test ran then and what it cost: the test advice of the SLO when the run started, the SLO the run names, and the share of its error budget the run burned. DORA Art. 25 asks for a programme with more than one kind of test, and the DORA view of Tumult Learning Lab lists the run for Checkout, lab-0001."
     }

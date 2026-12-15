@@ -59,10 +59,16 @@ as `learner`, as in
 
 The page of `lab-checkout-availability` shows the SLO as active in the
 environment `lab`. The demo stack makes it so at its start: admin saves the
-SLO, and reviewer activates it. Read its test advice. The shop of the lab
-sends no telemetry, so the window of the SLO holds no event. The advice has
-no band: "The window holds no event yet, so its error budget cannot be
-read." With no band, nothing shows room.
+SLO, and reviewer activates it. The shop of the lab sends no telemetry of
+its own. So before it saves the SLO, the stack sends 14 days of made-up
+shop traffic: one checkout every five minutes, with one bad day 3 days ago
+when 12 checkouts failed. Read the test advice of the SLO. It reads care:
+about 40 % of the error budget is left, under 50 %. Care asks for a small
+blast radius, so only room would allow the heavy test.
+
+A stack that could not send that traffic gives the SLO no band: "The window
+holds no event yet, so its error budget cannot be read." With no band,
+nothing shows room either.
 
 <!-- Screenshot to come: docs/images/3.0/screenshots/kronika-budget-slo.png,
 the page of the SLO lab-checkout-availability with its test advice. -->
@@ -71,11 +77,12 @@ the page of the SLO lab-checkout-availability with its test advice. -->
 
 Under **Pick the test the advice allows**, choose a test, then select
 **Run the lesson**. When the run starts, the lab reads the same advice in
-Krönika. It starts only a test the advice allows. Pick the heavy test with
-no band, and the page says why the lab does not start it:
+Krönika. It starts only a test the advice allows. Pick the heavy test in
+care, and the page says why the lab does not start it. The share of the
+budget left depends on the day you run it:
 
 ```text
-The test advice of the SLO lab-checkout-availability does not allow this test now. Krönika gives no band: The window holds no event yet, so its error budget cannot be read. This test runs only in room. Pick a test the advice allows.
+The test advice of the SLO lab-checkout-availability does not allow this test now. Krönika gives the band care: 40.48 % of the error budget is left, under 50 %: test with care, with a small blast radius and off peak. This test runs only in room. Pick a test the advice allows.
 ```
 
 <!-- Screenshot to come: docs/images/3.0/screenshots/resilience-budget-refused.png,
@@ -86,8 +93,8 @@ the lesson that says why the lab does not start the heavy test. -->
 Choose **The small test: 1 user for 20 seconds, with no fault**, then
 select **Run the lesson**. The lab ends any fault of the payment provider
 and has the shop pay there on build 1.5.0. Above the numbers of the run,
-**The test advice when the run started** says the band, or no band, and
-why. The run takes under a minute.
+**The test advice when the run started** says the band, care, and why.
+The run takes under a minute.
 
 <!-- Screenshot to come: docs/images/3.0/screenshots/resilience-budget-run.png,
 the run with the test advice at its start. -->
@@ -123,6 +130,7 @@ the evidence of Art. 25 with the run of the small test. -->
 | What you see | Why | What to do |
 |---|---|---|
 | The lab does not allow this test now | The advice of the SLO does not allow the test you picked | Pick the small test: every band allows it |
+| Krönika gives no band | The stack did not send the made-up traffic of the shop. The log of `lab-setup` says why | Run `make demo-reset`: it starts Krönika from nothing, and the stack sends the traffic again |
 | The lab cannot read the advice | The lab runs alone, or Krönika did not answer | Start the stack with `make demo`, then run the lesson again |
 | No Open the DORA view | The run was not saved in Krönika | Run `make demo` again, then run the lesson again |
 

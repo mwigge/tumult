@@ -139,7 +139,9 @@ to the SLOs of the DR lab and the chaos lab. The demo stack makes them
 active at its start: admin saves each SLO, and the user `reviewer`
 activates it, as the one who saves an SLO may not activate it. So they
 count for the DORA view of Tumult Learning Lab. The user `learner` sees
-them; Demo Firm counts none of them.
+them; Demo Firm counts none of them. The numbers of each SLO come from 14
+days of made-up traffic that the stack sends before it saves the SLO, with
+one bad day. A run of a lab does not change them.
 
 <!-- Screenshot to come: docs/images/3.0/screenshots/perf-slo-kronika.png,
 the SLO of the shop on the SLOs page of Krönika. -->
