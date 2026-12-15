@@ -29,9 +29,9 @@ days of its window. So for each lab SLO that Krönika does not hold yet,
 setup first sends 14 days of made-up traffic to the OTLP/HTTP route of
 tumultd, with the ingest token: one event every five minutes, as the entry
 spans of the service and operation the SLO reads, in the environment lab,
-with one bad day 3 days ago. With it, the SLO of the checkout reads care and the
-other two read room. An SLO Krönika holds already gets no second copy, and
-a Krönika reset to nothing gets the same traffic again.
+with one bad day 3 days ago. With it, the SLO of the checkout reads care
+and the other two read room. An SLO Krönika holds already gets no second
+copy, and a Krönika reset to nothing gets the traffic again.
 `--write-traffic` writes those requests to files instead, for the API test
 that counts them as the daemon does.
 
