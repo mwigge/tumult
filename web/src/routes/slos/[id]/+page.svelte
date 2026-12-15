@@ -4,22 +4,29 @@
     // it counts for DORA, or retires the SLO; the person who saved a draft
     // may not activate it. An operator edits the SLO in the guided flow, or
     // brings a retired one back as a draft. The API checks the role and the
-    // rule again.
+    // rule again. The test advice says how hard to test the SLO now, and the
+    // runs that named it are its tests: the way from the SLO to its evidence.
+    import { goto } from '$app/navigation';
     import { page } from '$app/state';
     import { api, fmtTs } from '#lib/api.js';
+    import { onRow } from '#lib/rows.js';
     import {
         alertText,
+        bandText,
         budgetText,
         budgetTime,
         burnText,
         isSaver,
         mayDecide,
         maySave,
+        NAME_AN_SLO_URL,
         percent,
+        testRows,
+        testThisSli,
         unmatchedText,
         windowText,
     } from '#lib/slos.js';
-    import type { MeResponse, SloDetail } from '#lib/types.js';
+    import type { MeResponse, SloDetail, SloTestRun } from '#lib/types.js';
     import Badge from '#lib/components/Badge.svelte';
     import MetaRow from '#lib/components/MetaRow.svelte';
     import PageHeader from '#lib/components/PageHeader.svelte';
@@ -30,6 +37,8 @@
 
     let detail = $state<SloDetail | null>(null);
     let error = $state<string | null>(null);
+    let tests = $state<SloTestRun[] | null>(null);
+    let testsError = $state<string | null>(null);
     let me = $state<MeResponse | null>(null);
     let busy = $state(false);
     let refused = $state<string | null>(null);
@@ -46,6 +55,19 @@
             })
             .catch((e) => {
                 if (wanted === id) error = reason(e);
+            });
+    });
+
+    $effect(() => {
+        const wanted = id;
+        tests = null;
+        testsError = null;
+        api.sloRuns(wanted)
+            .then((answer) => {
+                if (wanted === id) tests = answer.runs;
+            })
+            .catch((e) => {
+                if (wanted === id) testsError = reason(e);
             });
     });
 
@@ -166,7 +188,89 @@
         </Panel>
     </MetaRow>
 
+    {@const advice = slo.test_advice}
     <div class="sections">
+        <Panel title="Test advice" data-testid="slo-test-advice">
+            <div class="advice">
+                <p>
+                    <Badge kind="advice" value={advice.band} label={bandText(advice.band)} />
+                    <span data-testid="slo-advice-reason">{advice.reason}</span>
+                </p>
+                {#if tests}
+                    {@const next = testThisSli(slo.id, tests)}
+                    <a
+                        class="btn"
+                        href={next.href}
+                        target={next.external ? '_blank' : undefined}
+                        rel={next.external ? 'noopener noreferrer' : undefined}>Test this SLI</a
+                    >
+                {/if}
+            </div>
+        </Panel>
+
+        <Panel title="Tests of this SLO" scroll data-testid="slo-tests">
+            {#if testsError}
+                <State kind="error">Failed to load the tests of this SLO: {testsError}</State>
+            {:else if !tests}
+                <State kind="loading" height={120} />
+            {:else if tests.length === 0}
+                <State kind="empty">
+                    No run named this SLO yet. Name it in an experiment objective with
+                    <code>slo: {slo.id}</code>.
+                    <a href={NAME_AN_SLO_URL} target="_blank" rel="noopener noreferrer"
+                        >How to name an SLO</a
+                    >.
+                </State>
+            {:else}
+                <p class="summary">
+                    The runs that named this SLO, newest first: the band of its test advice when
+                    each started, and the share of its error budget each burned.
+                </p>
+                <table class="data">
+                    <caption class="sr-only">The runs that named this SLO, newest first</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">Date</th>
+                            <th scope="col">Experiment</th>
+                            <th scope="col">Verdict</th>
+                            <th scope="col">Band at start</th>
+                            <th scope="col">Budget burned</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {#each testRows(tests) as row (row.id)}
+                            <tr class="clickable" onclick={onRow(() => goto(row.href))}>
+                                <th scope="row" class="mono">
+                                    <a class="row-link" href={row.href}>{fmtTs(row.startedNs)}</a>
+                                </th>
+                                <td>{row.experiment}</td>
+                                <td>
+                                    {#if row.verdict}
+                                        <Badge
+                                            kind="verdict"
+                                            value={row.verdict}
+                                            label={row.verdictText}
+                                        />
+                                    {:else}
+                                        {row.verdictText}
+                                    {/if}
+                                    <span class="dim">{row.status ?? ''}</span>
+                                </td>
+                                <td>
+                                    {#if row.band}
+                                        <Badge kind="advice" value={row.band} />
+                                    {:else}
+                                        —
+                                    {/if}
+                                </td>
+                                <td class="mono">{row.burned}</td>
+                            </tr>
+                        {/each}
+                    </tbody>
+                </table>
+            {/if}
+        </Panel>
+
         <Panel title="Days of the window" scroll>
             <p class="summary">
                 {windowText(evaluation, slo.window_days)}: {evaluation.good} good of {evaluation.valid}
@@ -285,6 +389,17 @@
     .sections {
         display: grid;
         gap: var(--space-4);
+    }
+    /* The band and its reason, and the way to a test beside them. */
+    .advice {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-3);
+    }
+    .advice p {
+        flex: 1 1 20rem;
+        margin: 0;
     }
     .file {
         margin: 0;

@@ -21,6 +21,8 @@
         fault: page.url.searchParams.get('fault') ?? '',
         origin: page.url.searchParams.get('origin') ?? '',
         q: page.url.searchParams.get('q') ?? '',
+        // The runs that named this SLO, from "Test this SLI" on its page.
+        slo: page.url.searchParams.get('slo') ?? '',
     });
 
     let dims: Dimensions | null = $state(null);
@@ -65,6 +67,18 @@
     sub={rows ? `${rows.length} run${rows.length === 1 ? '' : 's'}` : 'newest first'}
 >
     <div class="controls">
+        {#if filters.slo}
+            <button
+                type="button"
+                class="chip"
+                data-testid="slo-filter"
+                aria-label="SLO {filters.slo}: show the runs of every SLO"
+                title="Show the runs of every SLO"
+                onclick={() => setFilter('slo', '')}
+            >
+                SLO {filters.slo} <span class="x">×</span>
+            </button>
+        {/if}
         <input
             type="search"
             aria-label="Search name or id"

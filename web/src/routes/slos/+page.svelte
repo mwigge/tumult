@@ -2,10 +2,11 @@
     // SLOs: each SLO the lake keeps, with how it stands over its window, the
     // days up to the last complete UTC day. An active SLO counts for DORA; a
     // draft waits for an approver. The numbers come from the days the lake
-    // counted from the telemetry of the service.
+    // counted from the telemetry of the service. The test advice says how
+    // hard to test each SLO now, by its error budget.
     import { onMount } from 'svelte';
     import { api } from '#lib/api.js';
-    import { budgetText, burnText, percent } from '#lib/slos.js';
+    import { bandText, budgetText, burnText, percent } from '#lib/slos.js';
     import type { SloSummary } from '#lib/types.js';
     import Badge from '#lib/components/Badge.svelte';
     import PageHeader from '#lib/components/PageHeader.svelte';
@@ -41,7 +42,8 @@
     <Panel title="Objectives" scroll>
         <table class="data">
             <caption class="sr-only">
-                Each SLO with its attainment, error budget left and burn rate over its window
+                Each SLO with its attainment, error budget left, burn rate and test advice over its
+                window
             </caption>
             <thead>
                 <tr>
@@ -49,6 +51,7 @@
                     <th scope="col">Attainment</th>
                     <th scope="col">Budget left</th>
                     <th scope="col">Burn, last day</th>
+                    <th scope="col">Test advice</th>
                     <th scope="col">Target</th>
                     <th scope="col">Status</th>
                     <th scope="col">Service</th>
@@ -70,6 +73,16 @@
                         </td>
                         <td class="mono">{budgetText(evaluation.budget_left)}</td>
                         <td class="mono">{burnText(evaluation.burn_rate_last_day)}</td>
+                        <td class="advice">
+                            <Badge
+                                kind="advice"
+                                value={slo.test_advice.band}
+                                label={bandText(slo.test_advice.band)}
+                                title={slo.test_advice.reason}
+                                data-testid="slo-advice"
+                            />
+                            <span class="sr-only">{slo.test_advice.reason}</span>
+                        </td>
                         <td class="mono">
                             {percent(slo.target)}
                             <span class="line dim">{slo.window_days} days</span>
@@ -93,6 +106,11 @@
     }
     .line {
         display: block;
+    }
+    /* The reason for a screen reader stays in its cell, so a phone does
+       not scroll sideways to reach it. */
+    .advice {
+        position: relative;
     }
     table.data th[scope='row'] {
         white-space: nowrap;

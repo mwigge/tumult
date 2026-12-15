@@ -14,6 +14,7 @@ import type {
     ScenarioState,
     SloStatus,
     Standing,
+    TestBand,
     TestTypeSource,
 } from './types';
 
@@ -203,6 +204,17 @@ export const TONES = {
     loop: { closed: 'ok', open: 'warn', 'not scored': 'neutral' },
     /** Where an SLO stands: an active one counts, a draft waits for an approver. */
     slo: { active: 'ok', draft: 'warn', retired: 'neutral' } satisfies Record<SloStatus, Tone>,
+    /**
+     * The band of the test advice of an SLO: room to test, test with care,
+     * protect the budget, or freeze fault injection. The word says it; the
+     * colour only helps.
+     */
+    advice: {
+        room: 'ok',
+        care: 'warn',
+        protect: 'fail',
+        freeze: 'fail',
+    } satisfies Record<TestBand, Tone>,
     /** The medal of a GameDay campaign: gold is the bar of 0.90. */
     medal: { gold: 'ok', silver: 'warn', bronze: 'warn', 'no medal': 'fail' },
 } as const satisfies Record<string, Readonly<Record<string, Tone>>>;

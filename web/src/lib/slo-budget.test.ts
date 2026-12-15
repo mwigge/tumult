@@ -2,7 +2,16 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import { fmtSeconds, RTS_LIMBS, rtsFacts, rtsLimbRows, rtsVerdict, sloRows } from './slo-budget';
+import {
+    burnedText,
+    fmtSeconds,
+    RTS_LIMBS,
+    rtsFacts,
+    rtsLimbRows,
+    rtsVerdict,
+    showsBand,
+    sloRows,
+} from './slo-budget';
 import type { EvidenceObjective, EvidenceSlo, RtsReading } from './types';
 
 /** A verdict on the objective `id`, which names the SLO `slo`. */
@@ -74,6 +83,13 @@ describe('fmtSeconds', () => {
     });
 });
 
+describe('burnedText', () => {
+    it('writes the share of the budget a run burned, and says when it had no event', () => {
+        expect([0, 0.0125, 2.357922].map(burnedText)).toEqual(['0.00 %', '1.25 %', '235.79 %']);
+        expect(burnedText(null)).toBe('no events');
+    });
+});
+
 describe('sloRows', () => {
     it('says what the run cost each SLO, with the objectives that name it', () => {
         const quiet: EvidenceSlo = {
@@ -99,6 +115,7 @@ describe('sloRows', () => {
                 bad: '11',
                 budget: '235.79 %',
                 downtime: '1 h 50 min',
+                band: null,
             },
             {
                 slo: 'search-latency',
@@ -106,8 +123,30 @@ describe('sloRows', () => {
                 bad: '0',
                 budget: '0.00 %',
                 downtime: 'none',
+                band: null,
             },
         ]);
+    });
+
+    it('gives the band of test advice each SLO had at the start of the run', () => {
+        const rows = sloRows({
+            slos: [
+                { ...ORDERS, band_at_start: 'protect' },
+                { ...ORDERS, slo_id: 'search-latency', band_at_start: null },
+            ],
+            objectives: [],
+        });
+        expect(rows.map((row) => row.band)).toEqual(['protect', null]);
+        expect(showsBand(rows)).toBe(true);
+    });
+
+    it('shows no band at start for a journal that kept none', () => {
+        const kept = sloRows({
+            slos: [ORDERS, { ...ORDERS, band_at_start: null }],
+            objectives: [],
+        });
+        expect(showsBand(kept)).toBe(false);
+        expect(showsBand([])).toBe(false);
     });
 
     it('says that a run without an event of the SLO has no budget to tell', () => {

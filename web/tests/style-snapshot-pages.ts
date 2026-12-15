@@ -33,7 +33,7 @@ import {
 } from './incidents-data';
 import { manualApi } from './manual-data';
 import { experiment as evidenceRun, FULL } from './run-evidence-data';
-import { ordersDetail, proposals, sloList } from './slo-data';
+import { ordersDetail, ordersTests, proposals, sloList } from './slo-data';
 import { demoStar } from './starmap-demo';
 
 export { NOW_MS };
@@ -521,7 +521,10 @@ export const PAGES: SnapshotPage[] = [
         name: 'slo',
         path: '/slos/orders-availability',
         heading: 'Orders answer',
-        api: { '/api/slos/orders-availability': ordersDetail },
+        api: {
+            '/api/slos/orders-availability': ordersDetail,
+            '/api/slos/orders-availability/runs': ordersTests,
+        },
     },
     {
         name: 'slos-new',

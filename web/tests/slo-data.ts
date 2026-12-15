@@ -1,7 +1,8 @@
 // The answers of the SLO pages for the browser tests and the style
 // snapshot: two SLOs of the orders service, the detail of the active one,
-// and what the telemetry proposes. The times stand at NOW_MS.
-import type { ProposedSli, SloDetail, SloSpec, SloSummary } from '../src/lib/types';
+// the runs that named it, and what the telemetry proposes. The times stand
+// at NOW_MS.
+import type { ProposedSli, SloDetail, SloSpec, SloSummary, SloTestRun } from '../src/lib/types';
 import { HOUR_NS, NOW_NS } from './chart-theme-data';
 
 const DAY_NS = 24 * HOUR_NS;
@@ -56,6 +57,12 @@ export const orders: SloSummary = {
         burn_rate: 0.36,
         burn_rate_last_day: 1.2,
     },
+    test_advice: {
+        band: 'room',
+        reason: '64 % of the error budget is left and the burn rate is 0.36: chaos and load tests on this SLI are affordable.',
+        budget_left: 0.64,
+        burn_rate: 0.36,
+    },
 };
 
 /** A draft with no event in its window yet. */
@@ -80,9 +87,41 @@ export const latency: SloSummary = {
         burn_rate: null,
         burn_rate_last_day: null,
     },
+    test_advice: {
+        band: null,
+        reason: 'The window holds no event yet, so its error budget cannot be read.',
+        budget_left: null,
+        burn_rate: null,
+    },
 };
 
 export const sloList = { slos: [orders, latency] };
+
+/** The two runs that named the active SLO, newest first. */
+export const ordersTests: { runs: SloTestRun[] } = {
+    runs: [
+        {
+            run_id: 'run-orders-2',
+            experiment: 'Orders go down',
+            started_at_ns: NOW_NS - 2 * HOUR_NS,
+            status: 'deviated',
+            verdict: 'fail',
+            band_at_start: 'room',
+            budget_burned: 0.0425,
+            bad_events: 17,
+        },
+        {
+            run_id: 'run-orders-1',
+            experiment: 'Orders survive a restart',
+            started_at_ns: NOW_NS - 6 * DAY_NS,
+            status: 'completed',
+            verdict: 'pass',
+            band_at_start: 'care',
+            budget_burned: 0.0031,
+            bad_events: 2,
+        },
+    ],
+};
 
 /** The page of the active SLO. */
 export const ordersDetail: SloDetail = {
