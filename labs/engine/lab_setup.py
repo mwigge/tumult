@@ -24,6 +24,17 @@ again. learner and reviewer sign in with the passwords of
 LAB_LEARNER_PASSWORD and LAB_REVIEWER_PASSWORD, which make demo writes to
 .env. Without one, that user is not made, and setup says so.
 
+The lab targets send no telemetry, and an SLO counts only the complete UTC
+days of its window. So for each lab SLO that Krönika does not hold yet,
+setup first sends 14 days of made-up traffic to the OTLP/HTTP route of
+tumultd, with the ingest token: one event every five minutes, as the entry
+spans of the service and operation the SLO reads, in the environment lab,
+with one bad day 3 days ago. With it, the SLO of the checkout reads care and the
+other two read room. An SLO Krönika holds already gets no second copy, and
+a Krönika reset to nothing gets the same traffic again.
+`--write-traffic` writes those requests to files instead, for the API test
+that counts them as the daemon does.
+
 Then it saves the SLO of each lab target in Krönika as a draft: the one SLO
 file of the shop, of the orders app and of the teaching API, which compose
 mounts in LAB_SLO_DIR. Each names the environment lab and a function of
@@ -40,8 +51,12 @@ token of reviewer. An SLO that is active already is kept, and no token is
 minted, so a second start changes nothing.
 
 Settings: KRONIKA_URL (the daemon), KRONIKA_ADMIN_TOKEN (its bootstrap
-token), LAB_TOKEN_DIR (the token volume), LAB_LEARNER_PASSWORD,
-LAB_REVIEWER_PASSWORD and LAB_SLO_DIR (the SLO files of the labs).
+token), KRONIKA_INGEST_TOKEN (the token of its OTLP routes), LAB_TOKEN_DIR
+(the token volume), LAB_LEARNER_PASSWORD, LAB_REVIEWER_PASSWORD and
+LAB_SLO_DIR (the SLO files of the labs).
+
+    python lab_setup.py
+    python lab_setup.py --write-traffic SLO_DIR OUT_DIR NOW_S
 """
 
 import json
@@ -49,6 +64,7 @@ import os
 import re
 import sys
 import time
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import NamedTuple
 from urllib.error import HTTPError, URLError
@@ -99,7 +115,16 @@ class _NoRedirect(HTTPRedirectHandler):
 OPENER = build_opener(ProxyHandler({}), _NoRedirect())
 
 
-def main() -> None:
+USAGE = "usage: lab_setup.py [--write-traffic SLO_DIR OUT_DIR NOW_S]"
+
+
+def main(args: Sequence[str] = ()) -> None:
+    if args:
+        if len(args) != 4 or args[0] != "--write-traffic":
+            print(USAGE, file=sys.stderr)
+            raise SystemExit(2)
+        write_traffic(Path(args[1]), Path(args[2]), int(args[3]))
+        return
     passwords = {
         user.name: os.environ.get(user.password_setting, "")
         for user in USERS
@@ -107,6 +132,7 @@ def main() -> None:
     }
     url = os.environ["KRONIKA_URL"].rstrip("/")
     admin_token = os.environ["KRONIKA_ADMIN_TOKEN"]
+    ingest_token = os.environ.get("KRONIKA_INGEST_TOKEN", "")
     slo_dir = os.environ.get("LAB_SLO_DIR", "")
     try:
         said = provide(
@@ -117,9 +143,11 @@ def main() -> None:
             owner=LAB_OWNER,
             dir_owner=DIRECTORY_OWNER,
         )
+        folder = Path(slo_dir)
         said += (
-            save_slos(url, admin_token, Path(slo_dir))
-            + activate_slos(url, admin_token, Path(slo_dir))
+            send_traffic(url, admin_token, ingest_token, folder, int(time.time()))
+            + save_slos(url, admin_token, folder)
+            + activate_slos(url, admin_token, folder)
             if slo_dir
             else ["saved no SLO: LAB_SLO_DIR names no folder"]
         )
@@ -370,6 +398,176 @@ def lab_slos(folder: Path) -> list[dict[str, object]]:
     return found
 
 
+# The made-up traffic of the lab SLOs: 14 days before the day setup runs,
+# one event every five minutes. Every event works, but on the bad day, 3
+# days ago.
+TRAFFIC_DAYS = 14
+BAD_DAY = 3
+EVENTS_A_DAY = 288
+DAY_S = 86400
+
+# How many events fail on the bad day, by SLO id. 12 failed checkouts of
+# 4032 leave about 40 % of the budget of 99.5 %, so the checkout reads
+# care. 6 failed events leave about 85 % of the budget of 99 %, so the
+# orders app and the teaching API read room.
+TRAFFIC = {
+    "lab-checkout-availability": 12,
+    "lab-orders-availability": 6,
+    "lab-teaching-api-availability": 6,
+}
+
+# The protobuf of OTLP: a span of kind server, and the status code error.
+SPAN_KIND_SERVER = 2
+STATUS_CODE_ERROR = 2
+
+
+def _varint(value: int) -> bytes:
+    out = bytearray()
+    while value > 0x7F:
+        out.append(value & 0x7F | 0x80)
+        value >>= 7
+    out.append(value)
+    return bytes(out)
+
+
+def _field(number: int, payload: bytes) -> bytes:
+    """A field that holds bytes, a text or a message."""
+    return _varint(number << 3 | 2) + _varint(len(payload)) + payload
+
+
+def _number(number: int, value: int) -> bytes:
+    """A field that holds a whole number or an enum."""
+    return _varint(number << 3) + _varint(value)
+
+
+def _time(number: int, ns: int) -> bytes:
+    """A field that holds a time in nanoseconds, as 8 bytes."""
+    return _varint(number << 3 | 1) + ns.to_bytes(8, "little")
+
+
+def _attribute(key: str, value: str | int) -> bytes:
+    """A KeyValue: a text, or a whole number."""
+    held = _field(1, value.encode()) if isinstance(value, str) else _number(3, value)
+    return _field(1, key.encode()) + _field(2, held)
+
+
+def _operation(slo: dict[str, object]) -> str:
+    """The name of the made-up spans of `slo`: the first operation its SLI
+    reads. An SLI that names none reads every entry span of the service."""
+    sli = slo.get("sli")
+    operations = sli.get("operations") if isinstance(sli, dict) else None
+    if isinstance(operations, list) and operations:
+        return str(operations[0])
+    return str(slo.get("service"))
+
+
+def day_request(
+    slo: dict[str, object], number: int, ago: int, now_s: int, on_the_bad_day: int
+) -> bytes:
+    """The OTLP trace request of the made-up traffic of `slo`, the lab SLO
+    at place `number` of its folder, on the UTC day `ago` days before
+    `now_s`: one root span of kind server every five minutes, named as the
+    operation the SLO reads, of its service in its environment. On the bad
+    day, `on_the_bad_day` of them fail: HTTP 500 with the status error. The
+    others answer 200."""
+    failed = on_the_bad_day if ago == BAD_DAY else 0
+    name = _operation(slo).encode()
+    first_ns = (now_s // DAY_S - ago) * DAY_S * 10**9
+    step_ns = DAY_S // EVENTS_A_DAY * 10**9
+    spans = []
+    for event in range(EVENTS_A_DAY):
+        # The failed events are spread over the day, `failed` of them.
+        fails = (event + 1) * failed // EVENTS_A_DAY > event * failed // EVENTS_A_DAY
+        start_ns = first_ns + event * step_ns
+        took_ns = (40 + event * 37 % 200) * 10**6
+        ids = bytes([number, ago])
+        span = (
+            _field(1, b"tumult-lab" + ids + event.to_bytes(4, "big"))
+            + _field(2, b"lab" + ids + event.to_bytes(3, "big"))
+            + _field(5, name)
+            + _number(6, SPAN_KIND_SERVER)
+            + _time(7, start_ns)
+            + _time(8, start_ns + took_ns)
+            + _field(9, _attribute("http.response.status_code", 500 if fails else 200))
+        )
+        if fails:
+            span += _field(15, _number(3, STATUS_CODE_ERROR))
+        spans.append(_field(2, span))
+    resource = _field(1, _attribute("service.name", str(slo.get("service"))))
+    resource += _field(
+        1, _attribute("deployment.environment.name", str(slo.get("environment")))
+    )
+    return _field(1, _field(1, resource) + _field(2, b"".join(spans)))
+
+
+def _traffic_of(
+    folder: Path,
+) -> Iterator[tuple[int, dict[str, object], int | None]]:
+    """Each lab SLO of `folder` with its place, and the failed events of
+    the bad day of its made-up traffic, or None when setup makes up none
+    for it."""
+    for number, slo in enumerate(lab_slos(folder)):
+        yield number, slo, TRAFFIC.get(str(slo.get("id")))
+
+
+def _no_traffic(slo_id: str) -> str:
+    known = sorted(TRAFFIC)
+    return (
+        f"sent no made-up traffic for the SLO {slo_id}: setup makes up traffic "
+        f"for the SLOs {', '.join(known[:-1])} and {known[-1]} only"
+    )
+
+
+def send_traffic(
+    url: str, admin_token: str, ingest_token: str, folder: Path, now_s: int
+) -> list[str]:
+    """Send the made-up traffic of each SLO of `folder` that Krönika does
+    not hold yet to its OTLP/HTTP route, with `ingest_token`; what was
+    done, line by line, in the order of the file names."""
+    if not ingest_token:
+        return [
+            "sent no made-up traffic: KRONIKA_INGEST_TOKEN is empty, so the window "
+            "of each lab SLO holds no event"
+        ]
+    client = _Client(url, admin_token)
+    said = []
+    for number, slo, traffic in _traffic_of(folder):
+        slo_id = str(slo.get("id"))
+        if client.holds_slo(slo_id):
+            said.append(
+                f"sent no made-up traffic for the SLO {slo_id}: Krönika holds the "
+                "SLO already"
+            )
+            continue
+        if traffic is None:
+            said.append(_no_traffic(slo_id))
+            continue
+        for ago in range(TRAFFIC_DAYS, 0, -1):
+            client.send_traces(
+                day_request(slo, number, ago, now_s, traffic),
+                ingest_token,
+                f"take the made-up traffic of the SLO {slo_id}",
+            )
+        said.append(
+            f"sent {TRAFFIC_DAYS} days of made-up traffic of {slo.get('service')} "
+            f"for the SLO {slo_id}, with one bad day {BAD_DAY} days ago"
+        )
+    return said
+
+
+def write_traffic(folder: Path, out: Path, now_s: int) -> None:
+    """Write the requests `send_traffic` sends for the SLOs of `folder` at
+    `now_s` to `out`, one file for each SLO and day:
+    `<SLO id>.<days ago>-days-ago.pb`."""
+    out.mkdir(parents=True, exist_ok=True)
+    for number, slo, traffic in _traffic_of(folder):
+        if traffic is None:
+            continue
+        for ago in range(TRAFFIC_DAYS, 0, -1):
+            path = out / f"{slo.get('id')}.{ago:02d}-days-ago.pb"
+            path.write_bytes(day_request(slo, number, ago, now_s, traffic))
+
+
 def save_slos(url: str, admin_token: str, folder: Path) -> list[str]:
     """Save each SLO file of `folder` in Krönika as a draft; what was done,
     line by line, in the order of the file names."""
@@ -467,6 +665,29 @@ class _Client:
             raise RuntimeError(_refusal(f"read the SLO {slo_id}", status, answer))
         return found
 
+    def holds_slo(self, slo_id: str) -> bool:
+        """Whether Krönika holds an SLO of the id `slo_id`."""
+        status, answer = self.request(f"/api/slos/{quote(slo_id)}")
+        if status == 404:
+            return False
+        if status != 200:
+            raise RuntimeError(_refusal(f"read the SLO {slo_id}", status, answer))
+        return True
+
+    def send_traces(self, body: bytes, token: str, step: str) -> None:
+        """POST the OTLP trace request `body` to the OTLP/HTTP route of the
+        daemon with `token`; `step` names it when the daemon refuses."""
+        request = Request(
+            self.url + "/v1/traces",
+            data=body,
+            headers={"Content-Type": "application/x-protobuf"},
+            method="POST",
+        )
+        request.add_unredirected_header("Authorization", "Bearer " + token)
+        status, answer = self._open(request)
+        if status != 200:
+            raise RuntimeError(_refusal(step, status, answer))
+
     def short_token(self, user_id: str, seconds: int) -> tuple[str, str]:
         """The id and the text of a new token of the user `user_id` that
         ends in `seconds`."""
@@ -542,6 +763,11 @@ class _Client:
         request.add_unredirected_header(
             "Authorization", "Bearer " + (token or self.admin_token)
         )
+        return self._open(request)
+
+    def _open(self, request: Request) -> tuple[int, dict]:
+        """Send `request`; the status and the JSON answer, or {} for an
+        answer that is not JSON."""
         try:
             # KRONIKA_URL is the fixed http address of tumultd in the compose file.
             with OPENER.open(request, timeout=TIMEOUT_S) as response:  # nosec B310
@@ -576,4 +802,4 @@ def _publish(path: Path, token: str, owner: tuple[int, int]) -> None:
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])

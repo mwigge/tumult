@@ -111,6 +111,8 @@ def test_lab_setup_makes_the_lab_users_once_krönika_is_healthy(compose):
         "LAB_LEARNER_PASSWORD": "${LAB_LEARNER_PASSWORD:-}",
         "LAB_REVIEWER_PASSWORD": "${LAB_REVIEWER_PASSWORD:-}",
         "LAB_SLO_DIR": "/lab-slos",
+        # The made-up traffic of the lab SLOs goes to the OTLP route.
+        "KRONIKA_INGEST_TOKEN": "${KRONIKA_INGEST_TOKEN:?required - run make demo, which writes .env}",
     }
     assert setup["depends_on"] == {"tumultd": {"condition": "service_healthy"}}
     assert setup["restart"] == "no"
@@ -158,6 +160,7 @@ def test_the_shell_sends_lab_runs_to_krönika_with_the_token_of_lab_runner(compo
     # The shell never holds the bootstrap token of admin, and the token of
     # the labs is on a volume no other lab service mounts.
     assert "KRONIKA_BOOTSTRAP_TOKEN" not in str(labs)
+    assert "KRONIKA_INGEST_TOKEN" not in str(labs)
     for name in set(compose["services"]) - {"labs", "lab-setup"}:
         assert "lab-daemon" not in str(compose["services"][name]), name
     assert "lab-daemon" in compose["volumes"]
