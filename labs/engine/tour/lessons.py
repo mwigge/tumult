@@ -155,8 +155,9 @@ JOBS_LATENCY = "api-worker-jobs-latency"
 JOBS_SLO = Experiment(
     "jobs-slo",
     "Freeze the job worker for 3 seconds",
-    "Freezes api-worker while the probe sends it jobs. The objective names the "
-    "SLO Jobs are accepted, so the run says what the freeze cost its budget.",
+    "Freezes api-worker while its probe reads the jobs it accepts. The objective "
+    "names the SLO Jobs are accepted, so the run says what the freeze cost its "
+    "budget.",
     name="api-worker-jobs-slo.toon",
     folder=f"{KRONIKA_DIR}/experiments",
     slos=(f"{KRONIKA_DIR}/slos/jobs-availability.json",),

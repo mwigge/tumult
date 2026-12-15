@@ -77,7 +77,8 @@ recovers.
 
 The tour calls `tumult_run_experiment` with the file of the SLO in
 `slo_paths`, as an AI agent would. The experiment freezes a simulated
-api-worker for 3 seconds while its probe sends jobs to `/jobs`. Its
+api-worker for 3 seconds while its probe reads the jobs it accepts on
+`/jobs`. Its
 objective names the SLO with `slo: api-worker-jobs-availability`, so the
 run reads its own jobs as the events of the SLO. The run takes about 10
 seconds.

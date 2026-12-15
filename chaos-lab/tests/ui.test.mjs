@@ -328,7 +328,8 @@ test("learner reads the test advice, runs the SLO lesson and follows the run to 
           {
             id: "jobs-slo",
             title: "Freeze the job worker for 3 seconds",
-            summary: "Freezes api-worker while the probe sends it jobs.",
+            summary:
+              "Freezes api-worker while its probe reads the jobs it accepts.",
             expect: "completed",
           },
         ],
