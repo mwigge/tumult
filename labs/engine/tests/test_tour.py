@@ -10,19 +10,25 @@ import threading
 from pathlib import Path
 
 import pytest
-from conftest import LAB_TOKEN, MCP_TOKEN, run_result, tool_result
+from conftest import LAB_TOKEN, MCP_TOKEN, run_result, slo_page, tool_result
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from labkit.runs import RunSlot
 from labkit.shell import Lab, create_shell
 from tour.app import create_app
-from tour.lessons import EXPERIMENTS_DIR, LESSONS
+from tour.lessons import EXPERIMENTS_DIR, LESSONS, in_repo
 
 REPO = Path(__file__).resolve().parents[3]
 WEB = REPO / "labs/engine/tour/web"
 KRONIKA = "http://localhost:14318"
 POSTGRES = f"{EXPERIMENTS_DIR}/demo-postgres.toon"
+JOBS = "api-worker-jobs-availability"
+LATENCY = "api-worker-jobs-latency"
+JOBS_SLO = "/demo/kronika/experiments/api-worker-jobs-slo.toon"
+JOBS_SLO_FILE = "/demo/kronika/slos/jobs-availability.json"
+CARE = "24 % of the error budget is left, under 50 %: test with care."
+PROTECT = "6 % of the error budget is left, under 20 %: run only safe tests."
 
 
 @pytest.fixture
@@ -70,14 +76,29 @@ def start(client, lesson="first-run", experiment="postgres", armed=True):
     )
 
 
-def test_the_lessons_run_only_the_experiments_of_demo_experiments():
-    expected = json.loads((REPO / "demo/experiments/expectations.json").read_text())
+def test_the_lessons_run_only_the_experiments_of_the_demo_that_tumult_mcp_mounts():
     for lesson in LESSONS:
         for experiment in lesson.experiments:
-            assert experiment.path == f"/demo/experiments/{experiment.file}"
-            assert (REPO / "demo/experiments" / experiment.file).is_file()
+            source = REPO / in_repo(experiment.path)
+            assert source.is_file(), experiment.path
+            assert source.parent.parent.name == "demo" or source.parts[-3:-1] == (
+                "kronika",
+                "experiments",
+            ), experiment.path
+            expected = json.loads((source.parent / "expectations.json").read_text())
             expect = expected["experiments"][experiment.file]["expect"]
             assert experiment.expect == expect["status"], experiment.file
+            for slo in experiment.slos:
+                assert (REPO / in_repo(slo)).is_file(), slo
+
+
+def test_a_path_outside_the_folders_tumult_mcp_mounts_is_refused():
+    assert (
+        in_repo("/demo/experiments/demo-net.toon") == "demo/experiments/demo-net.toon"
+    )
+    assert in_repo("/demo/kronika/slos/a.json") == "demo/kronika/slos/a.json"
+    with pytest.raises(ValueError, match="tumult-mcp does not mount /etc/passwd"):
+        in_repo("/etc/passwd")
 
 
 def test_the_tour_has_the_cards_of_the_control_panel_as_lessons(shell):
@@ -90,6 +111,7 @@ def test_the_tour_has_the_cards_of_the_control_panel_as_lessons(shell):
         "recommend",
         "domains",
         "guardrail",
+        "slo-to-dora",
     ]
     assert lessons["first-run"]["steps"] == [
         "tumult_discover",
@@ -175,6 +197,7 @@ def test_the_first_lesson_runs_through_mcp_and_is_saved_in_krönika(shell, mcp, 
         "status": "completed",
         "expected": "completed",
         "as_planned": True,
+        "slos": [],
     }
     assert result["kronika"] == {
         "saved": True,
@@ -420,3 +443,243 @@ def test_the_tour_page_and_its_script_are_served_with_the_kit(shell):
     assert client.get("/tour/").text == (WEB / "index.html").read_text()
     assert client.get("/tour/tour.js").text == (WEB / "tour.js").read_text()
     assert client.get("/tour/kit/shell.css").status_code == 200
+
+
+# ── From SLO to DORA ──────────────────────────────────────────
+
+
+def slo_lesson(client) -> dict:
+    lessons = client.get("/tour/api/lessons").json()["lessons"]
+    return next(item for item in lessons if item["id"] == "slo-to-dora")
+
+
+def test_the_slo_lesson_names_both_slos_and_links_the_slo_and_the_dora_view(shell):
+    client, _ = shell
+    lesson = slo_lesson(client)
+    assert lesson["title"] == "From SLO to DORA"
+    assert lesson["steps"] == ["tumult_validate", "tumult_run_experiment"]
+    assert [item["id"] for item in lesson["experiments"]] == ["jobs-slo"]
+    assert lesson["advice"] == [JOBS, LATENCY]
+    assert "availability" in lesson["why"] and "latency" in lesson["why"]
+    assert [link["url"] for link in lesson["links"]] == [
+        f"{KRONIKA}/slos/{JOBS}",
+        f"{KRONIKA}/scores?view=dora&lei=529900T8BM49AURSDO55",
+    ]
+
+
+def test_the_slo_lesson_reads_the_test_advice_of_each_slo_from_krönika(shell, daemon):
+    client, _ = shell
+    daemon.slos[JOBS] = slo_page("Jobs are accepted", "care", CARE, 0.24)
+    daemon.slos[LATENCY] = slo_page("Jobs within 300 ms", "protect", PROTECT, 0.06)
+
+    answer = client.get("/tour/api/lessons/slo-to-dora/advice")
+
+    assert answer.status_code == 200, answer.text
+    assert answer.json() == {
+        "advice": [
+            {
+                "id": JOBS,
+                "name": "Jobs are accepted",
+                "band": "care",
+                "reason": CARE,
+                "decision": "Test it now, with care: a small fault, off peak.",
+                "url": f"{KRONIKA}/slos/{JOBS}",
+            },
+            {
+                "id": LATENCY,
+                "name": "Jobs within 300 ms",
+                "band": "protect",
+                "reason": PROTECT,
+                "decision": "Leave it alone now: run only safe tests until its "
+                "budget recovers.",
+                "url": f"{KRONIKA}/slos/{LATENCY}",
+            },
+        ],
+        "reason": None,
+    }
+    assert daemon.seen == [
+        (f"/api/slos/{JOBS}", f"Bearer {LAB_TOKEN}"),
+        (f"/api/slos/{LATENCY}", f"Bearer {LAB_TOKEN}"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "band,decision",
+    [
+        ("room", "Test it now: chaos on this SLI is affordable."),
+        ("freeze", "Do not test it: inject no fault until its budget recovers."),
+        (None, "No advice yet."),
+    ],
+)
+def test_each_band_of_the_advice_has_its_decision(shell, daemon, band, decision):
+    client, _ = shell
+    daemon.slos[JOBS] = slo_page("Jobs are accepted", band, "Why.", None)
+    daemon.slos[LATENCY] = slo_page("Jobs within 300 ms", band, "Why.", None)
+
+    advice = client.get("/tour/api/lessons/slo-to-dora/advice").json()["advice"]
+
+    assert [item["decision"] for item in advice] == [decision, decision]
+    assert [item["band"] for item in advice] == [band, band]
+
+
+def test_an_slo_krönika_does_not_keep_says_how_to_get_it(shell, daemon):
+    client, _ = shell
+    daemon.slos[LATENCY] = slo_page("Jobs within 300 ms", "protect", PROTECT, 0.06)
+
+    advice = client.get("/tour/api/lessons/slo-to-dora/advice").json()["advice"]
+
+    assert advice[0] == {
+        "id": JOBS,
+        "name": JOBS,
+        "band": None,
+        "reason": f"Krönika has no SLO {JOBS}. The seed of make demo saves it: run "
+        "make demo again.",
+        "decision": "No advice yet.",
+        "url": f"{KRONIKA}/slos/{JOBS}",
+    }
+    assert advice[1]["band"] == "protect"
+
+
+@pytest.mark.parametrize(
+    "status,reason",
+    [
+        (
+            401,
+            "Krönika refused the token of the labs (HTTP 401). Run make demo "
+            "again: the service lab-setup makes a new token.",
+        ),
+        (500, "Krönika answered HTTP 500 when the Tour asked for the SLO."),
+    ],
+)
+def test_krönika_that_refuses_gives_no_advice_and_says_why(
+    shell, daemon, status, reason
+):
+    client, _ = shell
+    daemon.status = status
+
+    answer = client.get("/tour/api/lessons/slo-to-dora/advice").json()
+
+    assert answer == {"advice": [], "reason": reason}
+
+
+def test_krönika_that_answers_no_json_gives_no_advice_and_says_why(shell, daemon):
+    client, _ = shell
+    daemon.slos[JOBS] = slo_page("Jobs are accepted", "care", CARE, 0.24)
+    daemon.text = "not json"
+
+    answer = client.get("/tour/api/lessons/slo-to-dora/advice").json()
+
+    assert answer == {
+        "advice": [],
+        "reason": "Krönika gave an answer that is not JSON when the Tour asked "
+        "for the SLO.",
+    }
+
+
+def test_krönika_that_does_not_answer_gives_no_advice_and_says_why(shell, daemon):
+    client, _ = shell
+    url = daemon.url
+    daemon.close()
+
+    answer = client.get("/tour/api/lessons/slo-to-dora/advice").json()
+
+    assert answer["advice"] == []
+    assert answer["reason"].startswith(f"Krönika did not answer at {url} (")
+    assert answer["reason"].endswith("Start the demo stack with make demo.")
+
+
+def test_without_the_token_of_the_labs_the_tour_says_how_to_get_it(shell, tmp_path):
+    client, _ = shell
+    (tmp_path / "lab-runner.token").unlink()
+
+    answer = client.get("/tour/api/lessons/slo-to-dora/advice").json()
+
+    assert answer == {
+        "advice": [],
+        "reason": f"The Tour cannot ask Krönika: there is no token file "
+        f"{tmp_path / 'lab-runner.token'}. Run make demo again: the service "
+        "lab-setup makes a new token.",
+    }
+
+
+def test_a_lesson_with_no_advice_reads_none(shell, daemon):
+    client, _ = shell
+
+    assert client.get("/tour/api/lessons/first-run/advice").json() == {
+        "advice": [],
+        "reason": None,
+    }
+    assert client.get("/tour/api/lessons/nothing/advice").status_code == 404
+    assert daemon.seen == []
+
+
+def test_without_krönika_the_slo_lesson_says_how_to_start_it(monkeypatch):
+    for name in ("LAB_MCP_URL", "LAB_MCP_TOKEN", "LAB_DAEMON_URL", "LAB_KRONIKA_URL"):
+        monkeypatch.delenv(name, raising=False)
+    with TestClient(create_app(), base_url="http://localhost:8088") as client:
+        answer = client.get("/api/lessons/slo-to-dora/advice").json()
+    assert answer == {
+        "advice": [],
+        "reason": "This stack has no Krönika, so the Tour cannot read the test "
+        "advice. Start the demo stack with make demo.",
+    }
+
+
+def test_the_slo_lesson_runs_its_experiment_with_the_file_of_its_slo(
+    shell, mcp, daemon
+):
+    client, slot = shell
+    daemon.runs.add("run-of-the-tour")
+    impact = {
+        "slo_id": JOBS,
+        "valid_events": 5,
+        "bad_events": 2,
+        "budget_burned": 0.0002,
+        "advice_at_start": {"band": "care", "reason": CARE},
+    }
+    mcp.results["tumult_run_experiment"] = run_result(slo_impacts=[impact])
+
+    answer = start(client, "slo-to-dora", "jobs-slo")
+
+    assert answer.status_code == 200, answer.text
+    assert mcp.calls() == [
+        ("tumult_validate", {"experiment_path": JOBS_SLO}),
+        (
+            "tumult_run_experiment",
+            {
+                "experiment_path": JOBS_SLO,
+                "force": True,
+                "slo_paths": [JOBS_SLO_FILE],
+            },
+        ),
+    ]
+    result = answer.json()
+    assert result["run"]["slos"] == [
+        {
+            "id": JOBS,
+            "band_at_start": "care",
+            "budget_burned": 0.0002,
+            "bad_events": 2,
+            "valid_events": 5,
+        }
+    ]
+    assert result["kronika"]["saved"] is True
+    assert slot.holder is None
+
+
+def test_a_run_that_kept_no_band_says_so_for_its_slo(shell, mcp):
+    client, _ = shell
+    impacts = [{"slo_id": JOBS, "valid_events": 0, "bad_events": 0}, "not an impact"]
+    mcp.results["tumult_run_experiment"] = run_result(slo_impacts=impacts)
+
+    result = start(client, "slo-to-dora", "jobs-slo").json()
+
+    assert result["run"]["slos"] == [
+        {
+            "id": JOBS,
+            "band_at_start": None,
+            "budget_burned": None,
+            "bad_events": 0,
+            "valid_events": 0,
+        }
+    ]

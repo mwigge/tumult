@@ -24,6 +24,7 @@ from labkit.kronika import Kronika, look_up
 from labkit.runs import LabBusy, RunSlot
 from labkit.sessions import SessionStore
 from labkit.shell import mount_shell
+from tour.advice import read_advice
 from tour.lessons import (
     DISCOVER,
     LESSONS,
@@ -61,7 +62,11 @@ def _arguments(tool: str, experiment: Experiment) -> dict[str, Any]:
     if tool == VALIDATE:
         return {"experiment_path": experiment.path}
     # Every run writes the journal file of the server, so it replaces the last.
-    return {"experiment_path": experiment.path, "force": True}
+    arguments: dict[str, Any] = {"experiment_path": experiment.path, "force": True}
+    if experiment.slos:
+        # An objective that names an SLO needs the file of that SLO.
+        arguments["slo_paths"] = list(experiment.slos)
+    return arguments
 
 
 def _text(result: dict) -> str:
@@ -100,6 +105,25 @@ def _journal(result: dict) -> tuple[dict, Any]:
     ):
         raise missing
     return journal, structured.get("ingestion")
+
+
+def _slos(journal: dict) -> list[dict]:
+    """What the run did to each SLO it named: the band of the SLO at its
+    start (None when the run could not read it) and the budget it burned."""
+    impacts = journal.get("slo_impacts")
+    if not isinstance(impacts, list):
+        return []
+    return [
+        {
+            "id": impact.get("slo_id"),
+            "band_at_start": (impact.get("advice_at_start") or {}).get("band"),
+            "budget_burned": impact.get("budget_burned"),
+            "bad_events": impact.get("bad_events"),
+            "valid_events": impact.get("valid_events"),
+        }
+        for impact in impacts
+        if isinstance(impact, dict)
+    ]
 
 
 def _ran(journal: dict) -> str:
@@ -156,6 +180,8 @@ class Tour:
                     "summary": lesson.summary,
                     "learn": list(lesson.learn),
                     "steps": list(lesson.steps),
+                    "advice": list(lesson.advice),
+                    "why": lesson.why,
                     "experiments": [
                         {
                             "id": item.id,
@@ -226,7 +252,12 @@ class Tour:
             "status": journal["status"],
             "expected": experiment.expect,
             "as_planned": journal["status"] == experiment.expect,
+            "slos": _slos(journal),
         }
+
+    async def advice(self, lesson: Lesson) -> dict:
+        """The test advice of the SLOs of `lesson`, read from Krönika."""
+        return await asyncio.to_thread(read_advice, self.kronika, lesson.advice)
 
     async def _saved(self, journal: dict | None, ingestion: Any) -> dict | None:
         """Whether Krönika holds the run: a link to it, or why not."""
@@ -240,6 +271,14 @@ class Tour:
         return await asyncio.to_thread(
             look_up, self.kronika, journal["experiment_id"], STORED_ELSEWHERE
         )
+
+
+def _lesson(lesson_id: str) -> Lesson:
+    """The lesson `lesson_id`; a 404 when there is none."""
+    lesson = next((item for item in LESSONS if item.id == lesson_id), None)
+    if lesson is None:
+        raise HTTPException(404, "There is no such lesson.")
+    return lesson
 
 
 def create_app(*, slot: RunSlot | None = None, web_dir: Path | None = None) -> FastAPI:
@@ -267,11 +306,13 @@ def create_app(*, slot: RunSlot | None = None, web_dir: Path | None = None) -> F
     async def lessons():
         return app.state.tour.lessons()
 
+    @app.get("/api/lessons/{lesson_id}/advice")
+    async def advice(lesson_id: str):
+        return await app.state.tour.advice(_lesson(lesson_id))
+
     @app.post("/api/lessons/{lesson_id}/runs")
     async def run(lesson_id: str, body: RunRequest):
-        lesson = next((item for item in LESSONS if item.id == lesson_id), None)
-        if lesson is None:
-            raise HTTPException(404, "There is no such lesson.")
+        lesson = _lesson(lesson_id)
         if not lesson.steps:
             raise HTTPException(400, "This lesson runs nothing: open its links.")
         experiment = lesson.experiment(body.experiment)

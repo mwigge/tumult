@@ -118,28 +118,114 @@ function renderExperiments(lesson) {
   );
 }
 
+// An address of Krönika that opens in a new tab.
+function anchor(text, url) {
+  const link = node("a", text);
+  link.href = url;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  return link;
+}
+
+// The links of a lesson, each with what the learner finds there.
+function linkItems(lesson) {
+  return lesson.links.map((link) => {
+    const item = node("li");
+    if (link.url) {
+      item.append(
+        anchor(`Open ${link.title} in Krönika`, link.url),
+        node("span", ` ${link.summary}`),
+      );
+    } else {
+      item.append(
+        node(
+          "span",
+          `${link.title}: this stack has no Krönika. Start the demo stack with make demo.`,
+        ),
+      );
+    }
+    return item;
+  });
+}
+
 function renderLinks(lesson) {
-  $("lesson-links").replaceChildren(
-    ...lesson.links.map((link) => {
-      const item = node("li");
-      if (link.url) {
-        const anchor = node("a", `Open ${link.title} in Krönika`);
-        anchor.href = link.url;
-        anchor.target = "_blank";
-        anchor.rel = "noopener noreferrer";
-        item.append(anchor, node("span", ` ${link.summary}`));
-      } else {
-        item.append(
-          node(
-            "span",
-            `${link.title}: this stack has no Krönika. Start the demo stack with make demo.`,
-          ),
-        );
-      }
-      return item;
+  $("lesson-links").replaceChildren(...linkItems(lesson));
+  showNext($("lesson-next"), lesson);
+}
+
+// The bands of the test advice under which a lesson runs its test.
+const TESTED = new Set(["room", "care"]);
+
+// One line per SLO: its band as a word, the reason, what to do and its page.
+function adviceItems(answer) {
+  if (!answer.advice.length)
+    return [node("li", answer.reason || "Krönika gave no test advice.")];
+  return answer.advice.map((item) => {
+    const kind = item.band ? (TESTED.has(item.band) ? "pass" : "fail") : "";
+    const line = node("li", undefined, kind);
+    line.append(
+      node("span", item.band || "no band", "tag"),
+      node("strong", item.name),
+      node("span", `${item.reason || ""} ${item.decision}`.trim()),
+      anchor("Open the SLO in Krönika", item.url),
+    );
+    return line;
+  });
+}
+
+// The test advice of the SLOs of a lesson, read from Krönika when the
+// lesson opens, so the learner decides before the run.
+async function renderAdvice(lesson) {
+  const panel = $("lesson-advice-panel");
+  panel.hidden = !lesson.advice?.length;
+  if (panel.hidden) return;
+  $("lesson-why").textContent = lesson.why;
+  $("lesson-advice").replaceChildren(
+    node("li", "Reading the test advice in Krönika…"),
+  );
+  try {
+    const answer = await api(`/lessons/${lesson.id}/advice`);
+    if (state.selected?.id === lesson.id)
+      $("lesson-advice").replaceChildren(...adviceItems(answer));
+  } catch (error) {
+    $("lesson-advice").replaceChildren(
+      node(
+        "li",
+        `The Tour could not read the test advice: ${error.message}. Reload the page.`,
+      ),
+    );
+  }
+}
+
+// A share of the error budget as a percentage, such as 0.02 %.
+function share(value) {
+  return `${Number((value * 100).toFixed(4))} %`;
+}
+
+// What the run cost each SLO it named, with the band at its start.
+function renderRunSlos(run) {
+  const slos = run?.slos || [];
+  $("run-slos").hidden = !slos.length;
+  $("run-slos").replaceChildren(
+    ...slos.map((slo) => {
+      const line = node("li");
+      const cost =
+        slo.budget_burned === null || slo.budget_burned === undefined
+          ? "The run read no event of it, so it burned no budget it could count."
+          : `${slo.bad_events} of ${slo.valid_events} events bad, budget burned ${share(slo.budget_burned)}.`;
+      line.append(
+        node("span", slo.band_at_start || "no band", "tag"),
+        node("strong", slo.id),
+        node(
+          "span",
+          slo.band_at_start
+            ? `Band at start: ${slo.band_at_start}. ${cost}`
+            : `The run kept no band at its start. ${cost}`,
+        ),
+      );
+      return line;
     }),
   );
-  showNext($("lesson-next"), lesson);
 }
 
 function selectLesson(lesson) {
@@ -153,6 +239,7 @@ function selectLesson(lesson) {
     ...lesson.learn.map((line) => node("li", line)),
   );
   const runs = lesson.steps.length > 0;
+  renderAdvice(lesson);
   $("lesson-steps-panel").hidden = !runs;
   $("lesson-links-panel").hidden = runs;
   if (runs) {
@@ -206,7 +293,10 @@ function renderResult(lesson, result) {
     $("run-verdict").textContent = run.as_planned
       ? `The run went as planned: its journal says ${run.status}.`
       : `The run did not go as planned: its journal says ${run.status}, and the lesson expects ${run.expected}.`;
+  renderRunSlos(run);
   renderKronika(result.kronika);
+  $("result-links-panel").hidden = !run || !lesson.links.length;
+  $("result-links").replaceChildren(...(run ? linkItems(lesson) : []));
   if (run) showNext($("next-lesson"), lesson);
   else $("next-lesson").hidden = true;
   $("result-title").scrollIntoView({ block: "nearest" });
