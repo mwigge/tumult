@@ -42,7 +42,7 @@ jobs:
             /usr/share/swift /usr/share/miniconda /opt/az /usr/lib/jvm
           sudo docker system prune -af || true
           df -h /
-      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc  # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31  # stable
         with:
           toolchain: 1.92.0
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # v2.9.2
