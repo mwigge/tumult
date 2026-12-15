@@ -88,7 +88,7 @@ async fn send(srv: &TestServer, requests: Vec<Vec<u8>>) {
 /// What `lab-setup` does at the first start of the stack, in its order:
 /// the traffic, then admin saves each lab SLO and `reviewer` activates it.
 /// The page of each SLO as `learner` reads it, by SLO id.
-async fn set_up(srv: &TestServer, now_s: i64) -> Vec<(String, Value)> {
+pub(crate) async fn set_up(srv: &TestServer, now_s: i64) -> Vec<(String, Value)> {
     let admin = add_scoped_token(srv, "admin", "admin", &[]).await;
     let reviewer = add_scoped_token(srv, "reviewer", "approver", &["lab"]).await;
     let learner = add_scoped_token(srv, "learner", "operator", &["lab"]).await;
@@ -111,7 +111,8 @@ async fn set_up(srv: &TestServer, now_s: i64) -> Vec<(String, Value)> {
     pages
 }
 
-fn page<'a>(pages: &'a [(String, Value)], id: &str) -> &'a Value {
+/// The page of the SLO `id` that `set_up` read.
+pub(crate) fn page<'a>(pages: &'a [(String, Value)], id: &str) -> &'a Value {
     &pages.iter().find(|(slo, _)| slo == id).unwrap().1
 }
 

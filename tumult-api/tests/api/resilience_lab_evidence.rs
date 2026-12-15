@@ -753,3 +753,61 @@ async fn the_small_test_of_from_budget_to_evidence_is_listed_under_art_25_for_ch
     assert_eq!(status, 200, "{demo}");
     assert!(!demo.to_string().contains(&id), "{demo}");
 }
+
+/// Lesson 6 in the demo stack: `lab-setup` sent the made-up traffic of the
+/// shop, so the SLO of the checkout reads care, and `tumult run` in the
+/// lab reads that advice from Krönika before its first step and keeps it
+/// in the journal it sends. The tests of the SLO and Art. 25 of Tumult
+/// Learning Lab then say that the small test started in care.
+#[tokio::test]
+async fn the_small_test_that_started_in_care_says_care_on_the_slo_page_and_under_art_25() {
+    const CHECKOUT: &str = "lab-checkout-availability";
+    let srv = demo_stack_server().await;
+    let pages = crate::lab_slo_traffic::set_up(&srv, now_ns() / NS).await;
+    let given = &crate::lab_slo_traffic::page(&pages, CHECKOUT)["slo"]["test_advice"];
+    assert_eq!(given["band"], "care", "{given}");
+    let runner = add_scoped_token(&srv, "lab-runner", "operator", &[]).await;
+    let reader = add_scoped_token(&srv, "lab-reader", "operator", &["lab"]).await;
+    let started_ns = now_ns() - 3_600 * NS;
+    let mut run = journal("budget-small", started_ns);
+    let impact = run
+        .slo_impacts
+        .iter_mut()
+        .find(|impact| impact.slo_id == CHECKOUT)
+        .expect("the small test names the SLO of the checkout");
+    impact.advice_at_start = Some(serde_json::from_value(given.clone()).unwrap());
+    let id = run.experiment_id.clone();
+    send_run(
+        &srv,
+        &runner,
+        serde_json::to_value(&run).unwrap(),
+        experiment("budget-small.toon"),
+    )
+    .await;
+
+    let path = format!("/api/slos/{CHECKOUT}/runs");
+    let (status, tests) = get_auth(&srv.base, &path, &reader).await;
+    assert_eq!(status, 200, "{tests}");
+    let listed = tests["runs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["run_id"] == id.as_str())
+        .unwrap_or_else(|| panic!("no run {id}: {tests}"));
+    assert_eq!(listed["band_at_start"], "care", "{listed}");
+    let year = chrono::DateTime::from_timestamp(started_ns / NS, 0)
+        .unwrap()
+        .year();
+    let path = format!("/api/dora/25?lei={LAB_LEI}&year={year}");
+    let (status, view) = get_auth(&srv.base, &path, &reader).await;
+    assert_eq!(status, 200, "{view}");
+    let row = requirement(&view, "dora.art25.1");
+    let cited = evidence(row, "lab-0001")
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|record| record["evidence_id"] == id.as_str())
+        .unwrap_or_else(|| panic!("Art. 25 lists no run {id}: {row}"));
+    assert_eq!(cited["slos"][0]["slo_id"], CHECKOUT, "{cited}");
+    assert_eq!(cited["slos"][0]["band_at_start"], "care", "{cited}");
+}
