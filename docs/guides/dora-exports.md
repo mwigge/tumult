@@ -108,8 +108,32 @@ entity:
 - the run or record that sets each value, and a link to the article view
   that lists the rest. A row of incidents, of SLOs or of the register cites
   each incident, SLO or import of the register it reads;
+- in a row of Art. 24 or Art. 25, each active SLO that the run named, with
+  the band of its test advice when the run started and the share of its
+  error budget the run burned. The evidence says why the test ran then and
+  what it cost. It gives the cell no value;
 - a risk for each failed test, open until a later run of the same test
   passes.
+
+An example. The run `r-slo` sets the value of Art. 24(6) for the ledger,
+and it named the SLO `ledger-availability`. The observation cites the run,
+then the SLO:
+
+```json
+{
+  "href": "#<uuid of the SLO in the back matter>",
+  "description": "The SLO ledger-availability that the run r-slo named. Its test advice was in the care band when the run started, and the run burned 4 % of its error budget.",
+  "props": [
+    {"name": "slo-id", "ns": "https://tumult.rs/ns/oscal", "value": "ledger-availability"},
+    {"name": "band-at-start", "ns": "https://tumult.rs/ns/oscal", "value": "care"},
+    {"name": "budget-burned", "ns": "https://tumult.rs/ns/oscal", "value": "0.04"}
+  ]
+}
+```
+
+A band or a budget the run could not read has no prop. The rules of what
+is cited are in
+[What a test cost an SLO](dora-score.md#what-a-test-cost-an-slo).
 
 With `year` of a past year, the view keeps the evidence of that calendar
 year and is scored at its end, so every download gives the same file. The
@@ -148,7 +172,7 @@ names do not change.
 | Function or service | `function-id`, `tier`, `registered`, `register-code`, `supports`, `observed` |
 | Activity | `requirement-id` |
 | Observation | `requirement-id`, `function-id`, `state`, `evidence-status`, `expected-status`, `value`, `streak-days` |
-| Relevant evidence | `value`, `age-days` |
+| Relevant evidence | `value`, `age-days`; for an SLO a run named: `slo-id`, `band-at-start`, `budget-burned` |
 | Run, record, incident, SLO or import | `evidence-id`, `source`, `kind`, `exercise-type`, `outcome`, `at` |
 | Risk | `function-id`, `evidence-id`, `failed-at`, `re-tests`, `closed-at` |
 
