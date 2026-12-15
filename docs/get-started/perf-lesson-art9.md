@@ -2,13 +2,13 @@
 title: Read your runs as DORA evidence
 parent: The performance lab
 grand_parent: Get started
-nav_order: 7
+nav_order: 8
 summary: "Find your runs of the shop in the row of RTS 2024/1774 Art. 9, in the DORA view of Tumult Learning Lab"
 ---
 
 # Read your runs as DORA evidence
 
-The seventh and last lesson of [the performance lab](performance-lab.md).
+The eighth and last lesson of [the performance lab](performance-lab.md).
 Nothing runs. You open the DORA view of Tumult Learning Lab in Krönika,
 find the row of RTS 2024/1774 Art. 9, and read which of your runs count
 as evidence of capacity and performance. Then you answer five questions
@@ -18,15 +18,15 @@ on the lesson page.
 flowchart LR
   accTitle: Where the runs of the lab count for Art. 9
   accDescr: Each lesson of the performance lab sends its run to Krönika, in the environment lab. The register of Tumult Learning Lab binds the shop to the function Checkout, lab-0001. The row of RTS 2024/1774 Art. 9 counts each run whose load ran its whole plan and judged a promise on latency, throughput or capacity. The lesson page asks five questions about that row.
-  runs["Your six runs<br/>of the shop"] --> kronika["Krönika<br/>environment lab"]
+  runs["Your seven runs<br/>of the shop"] --> kronika["Krönika<br/>environment lab"]
   kronika --> checkout["Checkout, lab-0001<br/>Tumult Learning Lab"]
   checkout --> row["Row of<br/>RTS 2024/1774 Art. 9"]
   row --> questions["Five questions<br/>on the lesson page"]
 ```
 
 You need the lesson
-[Catch a regression between builds](perf-lesson-regression.md) done, so
-Krönika holds a run of each of the six lessons before it.
+[Set an SLO and spend its budget](perf-lesson-slo.md) done, so Krönika
+holds a run of each of the seven lessons before it.
 
 ## 1. Open the lesson
 
@@ -82,8 +82,9 @@ users on build 1.0.0`, with **Source** `run · performance`, the date, the
 | Find the capacity of the shop | failed | 50 % |
 | Load the shop during a fault | failed | 50 % |
 | Catch a regression between builds | passed | 100 % |
+| Set an SLO and spend its budget | failed | 50 % |
 
-Four lessons break a promise on purpose, so their runs deviated. A run
+Five lessons break a promise on purpose, so their runs deviated. A run
 that deviated is a failed test, and a failed test still counts for half:
 it shows that the shop was tested under load, and what broke.
 

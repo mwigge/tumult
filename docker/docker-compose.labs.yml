@@ -1,6 +1,7 @@
 # The learn labs of the one demo stack: the labs shell on 127.0.0.1:8088 and
 # the targets of the chaos lab, the performance lab and the DR lab. The
-# resilience lab owns no target: it uses the shop and the DR pair.
+# resilience lab owns no target: it uses the shop, the DR pair and the
+# teaching API of the chaos lab as the payment provider of the shop.
 #
 # This file, docker-compose.demo.yml and docker-compose.kronika.yml are one
 # compose project, tumult-demo, on one network: the default network of the
@@ -11,9 +12,11 @@
 #   labs          the labs shell: the home page at /, the Tour at /tour/,
 #                 the chaos lab at /chaos/, the performance lab at /perf/,
 #                 the DR lab at /dr/, the resilience lab at /resilience/
-#   chaos-target  the teaching API the chaos lab breaks, with no host port
+#   chaos-target  the teaching API the chaos lab breaks, with no host port;
+#                 the payment provider of the shop in the resilience lab
 #   shop          the shop the performance lab loads, with no host port;
-#                 the resilience lab turns on its calls to dr-orders
+#                 the resilience lab turns on its calls to dr-orders, or to
+#                 chaos-target as its payment provider
 #   lab-pg-primary, lab-pg-standby
 #                 the Postgres pair the DR lab backs up, breaks and resets
 #                 through its control program, with no host port
@@ -72,6 +75,8 @@ services:
   # passwords of learner and reviewer come from .env, where make demo
   # writes them. lab-runner is an operator of every environment, since
   # tumultd takes a journal only from a token with no environment scope.
+  # Then it saves the one SLO file of each lab target as a draft SLO of
+  # the environment lab; an SLO tumultd holds already is kept.
   lab-setup:
     image: python:3.12-slim@sha256:05cda9777409a9c3ffddd94a4c476b79f0769a0b4857f0c7ed9226b6800b0d6f
     user: "0:0"
@@ -82,9 +87,13 @@ services:
       LAB_TOKEN_DIR: /lab-daemon
       LAB_LEARNER_PASSWORD: ${LAB_LEARNER_PASSWORD:-}
       LAB_REVIEWER_PASSWORD: ${LAB_REVIEWER_PASSWORD:-}
+      LAB_SLO_DIR: /lab-slos
     volumes:
       - lab-daemon:/lab-daemon
       - ../labs/engine/lab_setup.py:/lab_setup.py:ro
+      - ../perf-lab/perflab/slos/checkout.slo.yaml:/lab-slos/checkout.slo.yaml:ro
+      - ../dr-lab/drlab/slos/orders.slo.yaml:/lab-slos/orders.slo.yaml:ro
+      - ../chaos-lab/agent/slos/teaching-api.slo.yaml:/lab-slos/teaching-api.slo.yaml:ro
     read_only: true
     cap_drop: [ALL]
     cap_add: [CHOWN, FOWNER]
@@ -132,8 +141,9 @@ services:
       LAB_PG_STANDBY_URL: http://lab-pg-standby:8008
       LAB_DR_PG_PASSWORD_FILE: /dr-secrets/postgres-password
       LAB_DR_DATA_DIR: /data/dr
-      # The resilience lab: the shop, the orders app and the pair by the
-      # settings above, and its runs.
+      # The resilience lab: the shop, the orders app, the pair and the
+      # teaching API (the payment provider of the shop) by the settings
+      # above, and its runs.
       LAB_RESILIENCE_DATA_DIR: /data/resilience
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       # Each run goes to Krönika: tumultd as the labs reach it, the token of
@@ -222,6 +232,9 @@ services:
   # new build is a restart of the program in the same container. It starts
   # alone: the resilience lab turns its downstream mode on with a build
   # call, so each checkout also asks dr-orders, and off again after its run.
+  # A build call may pick chaos-target as the payment provider instead, so
+  # each checkout pays there: the fault latency of the chaos lab makes it a
+  # slow third party.
   shop:
     build: ../perf-lab/targets/shop
     user: "10001:10001"
@@ -230,6 +243,7 @@ services:
       LAB_CONTROL_TOKEN_FILE: /control/token
       SHOP_DOWNSTREAM_URL: http://dr-orders:8080/health
       SHOP_DOWNSTREAM_MODE: "off"
+      SHOP_PAYMENT_URL: http://chaos-target:5000/work
     volumes:
       - lab-control:/control:ro
     tmpfs: ["/tmp:rw,noexec,nosuid,size=16m"]

@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
 """The checks of scripts/proof/perf-lab/proof.sh against the running compose
-project tumult-demo: the six lessons of the performance lab that run go in
+project tumult-demo: the seven lessons of the performance lab that run go in
 the labs shell, each passes its checks, and each run lands in Krönika under
-Tumult Learning Lab. The regression lesson compares two builds with tumult
+Tumult Learning Lab. The verdict of each run says what tumult slo check
+found against the SLO of the shop: nothing to judge for the six lessons
+that measure the load only, and missed for the SLO lesson, whose run the
+SLO budget panel of Krönika reads too. Krönika lists the SLO of each lab
+target as a draft of the environment lab, for a function of Tumult
+Learning Lab; learner sees the three, and Demo Firm cites none. The
+regression lesson compares two builds with tumult
 perf: its verdict is regressed, and Krönika itself says so on the runs of
-the lessons. The last lesson runs nothing: it opens once the regression is
+the lessons. The last lesson runs nothing: it opens once the SLO lesson is
 done and links to the DORA view of Tumult Learning Lab, where the row of
 RTS 2024/1774 Art. 9 lists each run of the shop for Checkout (lab-0001),
 a deviated run as a failed test at half. The row does not apply to Demo
@@ -40,7 +46,7 @@ WANTED = {
     "labs": "healthy",
     "shop": "healthy",
 }
-LESSONS = ("baseline", "tail", "soak", "saturation", "fault", "regression")
+LESSONS = ("baseline", "tail", "soak", "saturation", "fault", "regression", "slo")
 # The status each lesson leaves in its journal, and so in Krönika.
 NATIVE = {
     "baseline": "completed",
@@ -49,6 +55,19 @@ NATIVE = {
     "saturation": "deviated",
     "fault": "deviated",
     "regression": "completed",
+    "slo": "deviated",
+}
+# The one SLO of the shop, and what tumult slo check says of the run of each
+# lesson: only the SLO lesson has a probe that buys, and its load past the
+# queue misses the target.
+SLO = "lab-checkout-availability"
+SLO_RESULTS = {lesson: "nothing_to_judge" for lesson in LESSONS} | {"slo": "missed"}
+# The SLO of each lab target that the demo stack saves in Krönika, with the
+# function of Tumult Learning Lab it is for.
+LAB_SLOS = {
+    "lab-checkout-availability": "lab-0001",
+    "lab-orders-availability": "lab-0002",
+    "lab-teaching-api-availability": "lab-0003",
 }
 # The comparison of the regression lesson, as the lab asks tumult perf for it.
 PERF = "/api/perf/shop?env=lab&baseline=1.0.0&candidate=1.1.0"
@@ -211,6 +230,27 @@ def state_of_lesson(stack, lesson_id):
     return states.get(lesson_id)
 
 
+def slo_check_problem(lesson_id, record):
+    """Why the line of the SLO check of the run of `lesson_id` is not what
+    the lab writes for it; None when it is."""
+    check = record.get("slo_check")
+    if not isinstance(check, dict):
+        return "the run has no SLO check"
+    want = SLO_RESULTS[lesson_id]
+    if check.get("slo") != SLO:
+        return f"the SLO check names {check.get('slo')}, not {SLO}"
+    if check.get("result") != want:
+        return (
+            f"tumult slo check says {check.get('result')}, not {want}: "
+            f"{check.get('words')}"
+        )
+    if not check.get("words") or not str(check.get("command")).startswith(
+        "tumult slo check "
+    ):
+        return f"the SLO check has no words or no command ({check})"
+    return None
+
+
 def run_lesson(stack, lesson_id, timeout_s):
     """Predict, run the lesson through the shell; its finished record, or None."""
     # The browser part ran the first lesson already, so it may be done.
@@ -247,6 +287,12 @@ def run_lesson(stack, lesson_id, timeout_s):
     stack.line(
         record.get("native_status") == NATIVE[lesson_id],
         f"{lesson_id}: the journal says {NATIVE[lesson_id]} ({record.get('native_status')})",
+    )
+    problem = slo_check_problem(lesson_id, record)
+    stack.line(
+        problem is None,
+        f"{lesson_id}: the verdict says what the run did to the SLO of the shop "
+        f"({problem or (record.get('slo_check') or {}).get('words')})",
     )
     load = record.get("load") or {}
     print(
@@ -311,6 +357,46 @@ def check_learning_lab(stack, run_ids):
         )
         demo = cited_by(stack, DEMO_LEI, run_id)
         stack.line(not demo, f"{lesson_id}: Demo Firm does not cite the run ({demo})")
+
+
+def check_slos(stack, run_ids):
+    """Krönika lists the SLO of each lab target, which lab-setup saved, as a
+    draft of the environment lab for a function of Tumult Learning Lab. The
+    user learner sees those three and no other. The run of the SLO lesson
+    names what it cost the SLO of the shop, and Demo Firm cites no SLO of
+    the labs."""
+    status, listed = stack.ask("/api/slos")
+    slos = {item.get("id"): item for item in listed.get("slos") or []}
+    for slo_id, function in LAB_SLOS.items():
+        slo = slos.get(slo_id) or {}
+        stack.line(
+            status == 200
+            and (slo.get("environment"), slo.get("function"), slo.get("status"))
+            == ("lab", function, "draft"),
+            f"Krönika lists the SLO {slo_id} as a draft of the environment lab for "
+            f"{function} ({status}, {slo.get('environment')}, {slo.get('function')}, "
+            f"{slo.get('status')})",
+        )
+    token = learner_token(stack, "perf-lab-proof-slos")
+    _, seen = stack.request(stack.kronika + "/api/slos", token=token)
+    ids = sorted(item.get("id") for item in seen.get("slos") or [])
+    stack.line(
+        bool(token) and ids == sorted(LAB_SLOS),
+        f"learner sees the three SLOs of the labs and no other ({ids})",
+    )
+    _, detail = stack.ask(f"/api/experiments/{run_ids.get('slo')}")
+    costs = {
+        row.get("slo_id"): row
+        for row in (detail.get("evidence") or {}).get("slos") or []
+    }
+    burned = (costs.get(SLO) or {}).get("budget_burned")
+    stack.line(
+        isinstance(burned, (int, float)) and burned > 0,
+        f"slo: Krönika holds what the run cost the SLO {SLO} (budget burned {burned})",
+    )
+    for slo_id in LAB_SLOS:
+        demo = cited_by(stack, DEMO_LEI, slo_id)
+        stack.line(not demo, f"Demo Firm cites no SLO {slo_id} ({demo})")
 
 
 def check_performance(stack):
@@ -406,13 +492,14 @@ def lessons(stack):
     check_regression(stack, records["regression"], run_ids)
     check_performance(stack)
     check_learning_lab(stack, run_ids)
+    check_slos(stack, run_ids)
     check_art9_lesson(stack)
     check_art9_row(stack, run_ids)
     check_art9_elsewhere(stack, run_ids)
 
 
 def check_art9_lesson(stack):
-    """The last lesson opens once the regression is done, runs nothing, and
+    """The last lesson opens once the SLO lesson is done, runs nothing, and
     links to the DORA view of Tumult Learning Lab in Krönika."""
     _, lessons = stack.lab("/api/lessons")
     lesson = next(
@@ -420,7 +507,7 @@ def check_art9_lesson(stack):
     )
     stack.line(
         lesson.get("kind") == "read" and lesson.get("state") == "new",
-        f"{ART9}: the lesson with no run is open once the regression is done "
+        f"{ART9}: the lesson with no run is open once the SLO lesson is done "
         f"({lesson.get('kind')}, {lesson.get('state')}: {lesson.get('locked')})",
     )
     urls = [item.get("url") for item in lesson.get("reading") or []]
@@ -478,8 +565,9 @@ def check_art9_row(stack, run_ids):
     )
 
 
-def learner_token(stack):
-    """A token of the user learner, made by admin; '' when admin cannot."""
+def learner_token(stack, name="perf-lab-proof"):
+    """A token `name` of the user learner, made by admin; '' when admin
+    cannot."""
     _, users = stack.ask("/api/users")
     learner = next(
         (u["id"] for u in users.get("users", []) if u.get("username") == "learner"),
@@ -487,7 +575,7 @@ def learner_token(stack):
     )
     status, minted = stack.request(
         stack.kronika + "/api/tokens",
-        {"name": "perf-lab-proof", "user_id": learner},
+        {"name": name, "user_id": learner},
         token=stack.admin,
     )
     return minted.get("token", "") if status == 201 else ""

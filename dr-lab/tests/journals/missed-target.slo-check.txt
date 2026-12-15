@@ -1,0 +1,2 @@
+SLO lab-orders-availability: availability, target 99 % over 30 days
+No sample of the probes orders-app in the run. Its probes: app-orders, orders-lost. Name the probes to read with --probe.

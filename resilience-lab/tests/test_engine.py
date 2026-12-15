@@ -1,7 +1,8 @@
 """The run of a resilience lesson: the pair reset and the shop in downstream
-mode first, Tumult with the SLO and the values of the lab, the judgement of
-its journal, and the shop and the pair put back after it, with a stub shop,
-a stub pair, a stub orders app and a fake Tumult."""
+mode first, or the fault of the payment provider ended and the shop paying
+there, Tumult with the values of the lab, the judgement of its journal, and
+the targets put back after it, with a stub shop, a stub pair, a stub orders
+app, a stub payment provider and a fake Tumult."""
 
 import asyncio
 import json
@@ -11,10 +12,15 @@ import pytest
 from conftest import PASSWORD, PAYDAY, TOKEN, Server, act, journal_of
 
 from labkit.journal_reader import read_toon
-from reslab.engine import LESSONS, RESET_HINT, ResilienceLab
+from labkit.kronika import Kronika
+from perflab.engine import SLO_FILE
+from reslab.engine import RESET_HINT, ResilienceLab
 
 LESSON = "payday-failover"
-SLO_FILE = (Path(LESSONS).parent / "slos" / "checkout.slo.yaml").resolve()
+SLOW_LESSON = "slow-third-party"
+FALLBACK_LESSON = "timeout-and-fallback"
+GAMEDAY_LESSON = "the-gameday"
+EVIDENCE_LESSON = "read-the-evidence"
 # The calls that reset the pair, in order: the standby stops first, so two
 # servers never take writes at once.
 PAIR_RESET = [
@@ -24,13 +30,14 @@ PAIR_RESET = [
 ]
 
 
-def make_lab(tmp_path: Path, shop, pair, orders, tumult: Path, **options):
+def make_lab(tmp_path: Path, shop, pair, orders, tumult: Path, payment, **options):
     settings = {
         "data_dir": tmp_path / "data",
         "shop_url": shop.url,
         "orders_url": orders.url,
         "primary_url": pair.url("lab-pg-primary"),
         "standby_url": pair.url("lab-pg-standby"),
+        "payment_url": payment.url,
         "control_token": TOKEN,
         "tumult_bin": str(tumult),
         "password": lambda: PASSWORD,
@@ -50,15 +57,25 @@ async def finished(lab: ResilienceLab, run_id: str) -> dict:
     raise AssertionError("the run did not end")
 
 
-async def run_lesson(lab: ResilienceLab, choice: int | None = 1) -> dict:
+async def run_lesson(
+    lab: ResilienceLab, choice: int | None = 1, lesson: str = LESSON
+) -> dict:
     await lab.initialize()
-    started = await lab.start(LESSON, choice=choice)
+    started = await lab.start(lesson, choice=choice)
+    return await finished(lab, started["id"])
+
+
+async def run_after_payday(lab: ResilienceLab, lesson: str, choice: int = 1) -> dict:
+    """Run Payday failover first, as a learner does, then `lesson`."""
+    payday = await run_lesson(lab)
+    assert payday["status"] == "completed", payday["explanation"]
+    started = await lab.start(lesson, choice=choice)
     return await finished(lab, started["id"])
 
 
 @pytest.fixture
-def lab(tmp_path, shop, pair, orders_app, fake_tumult):
-    return make_lab(tmp_path, shop, pair, orders_app, fake_tumult)
+def lab(tmp_path, shop, pair, orders_app, fake_tumult, payment):
+    return make_lab(tmp_path, shop, pair, orders_app, fake_tumult, payment)
 
 
 def test_a_lesson_runs_tumult_with_its_slo_and_the_values_of_the_lab(
@@ -100,6 +117,51 @@ def test_a_lesson_runs_tumult_with_its_slo_and_the_values_of_the_lab(
     assert steps["orders-app-writes-to-the-standby"]["arguments"][2] == orders_app.url
     hold = steps["hold-for-the-load"]["arguments"]
     assert hold[0].endswith("perflab/shop_activity.py")
+
+
+def test_each_run_is_checked_against_the_slo_of_the_shop(lab):
+    run = asyncio.run(run_lesson(lab))
+    assert run["status"] == "completed", run["explanation"]
+    folder = lab.data_dir / run["id"]
+    assert json.loads((folder / "slo-args").read_text()) == [
+        "slo",
+        "check",
+        str(SLO_FILE),
+        "--journal",
+        str(folder / "journal.toon"),
+    ]
+    check = run["slo_check"]
+    assert (check["slo"], check["result"]) == ("lab-checkout-availability", "missed")
+    assert (check["good"], check["valid"]) == (52, 62)
+
+
+def test_a_slow_third_party_that_fails_no_checkout_keeps_the_slo_of_the_shop(lab):
+    run = asyncio.run(run_after_payday(lab, SLOW_LESSON))
+    assert run["status"] == "completed", run["explanation"]
+    assert run["slo_check"]["result"] == "met"
+    assert run["slo_check"]["words"] == (
+        "Met by this run: 24 of 24 samples of checkout were good (100 %), at or "
+        "above the target of 99.5 %."
+    )
+
+
+def test_the_gameday_says_where_to_read_what_each_run_cost_the_slo(lab, fake_tumult):
+    async def day() -> dict:
+        await run_lesson(lab)
+        for lesson in (SLOW_LESSON, FALLBACK_LESSON):
+            await finished(lab, (await lab.start(lesson, choice=1))["id"])
+        started = await lab.start(GAMEDAY_LESSON, choice=0)
+        return await finished(lab, started["id"])
+
+    run = asyncio.run(day())
+    assert run["status"] == "completed", run["explanation"]
+    assert not (lab.data_dir / run["id"] / "slo-args").exists()
+    assert run["slo_check"]["result"] is None
+    assert run["slo_check"]["words"] == (
+        "The check did not run: tumult slo check reads the journal of one run, "
+        "and a GameDay journal holds many. Open each run of the day in Krönika: "
+        "its panel SLO budget says what the run cost the SLO."
+    )
 
 
 def test_the_lab_resets_the_pair_and_connects_the_shop_before_the_run_and_puts_both_back_after(
@@ -188,12 +250,14 @@ def test_a_choice_the_question_does_not_have_is_refused(lab):
 
 
 def test_a_lab_with_no_password_of_the_pair_starts_no_run(
-    tmp_path, shop, pair, orders_app, fake_tumult
+    tmp_path, shop, pair, orders_app, fake_tumult, payment
 ):
     def missing() -> str:
         raise RuntimeError("The DR lab has no password of the pair.")
 
-    lab = make_lab(tmp_path, shop, pair, orders_app, fake_tumult, password=missing)
+    lab = make_lab(
+        tmp_path, shop, pair, orders_app, fake_tumult, payment, password=missing
+    )
     with pytest.raises(RuntimeError, match="no password"):
         asyncio.run(lab.start(LESSON, choice=1))
     assert lab.slot.holder is None
@@ -312,8 +376,14 @@ def test_a_stopped_run_puts_the_shop_and_the_pair_back(lab, shop, pair, fake_tum
 
 
 def test_the_lab_lists_its_lesson_with_its_plan_and_never_its_answer(lab):
-    [scenario] = lab.scenarios()
+    scenario, *others = lab.scenarios()
+    assert [item["id"] for item in others] == [
+        SLOW_LESSON,
+        FALLBACK_LESSON,
+        GAMEDAY_LESSON,
+    ]
     assert scenario["id"] == LESSON
+    assert scenario["kind"] == "dr"
     assert (scenario["users"], scenario["seconds"], scenario["window_s"]) == (4, 60, 2)
     assert (scenario["rto_target_s"], scenario["rpo_target_s"]) == (30, 5)
     assert scenario["slo"] == {
@@ -332,18 +402,38 @@ def test_the_lab_lists_its_lesson_with_its_plan_and_never_its_answer(lab):
     assert set(scenario["predict"]) == {"prompt", "choices"}
     assert scenario["dr_url"] is None
     assert "answer" not in json.dumps(scenario["predict"])
+    # The last lesson runs nothing, so it has no plan.
+    assert EVIDENCE_LESSON not in lab.plans
 
 
-def test_the_targets_say_why_a_lesson_cannot_run(lab, shop, pair, orders_app):
+def test_a_lesson_that_reads_starts_no_run(lab, fake_tumult):
+    asyncio.run(lab.initialize())
+    with pytest.raises(ValueError) as refused:
+        asyncio.run(lab.start(EVIDENCE_LESSON, choice=0))
+    assert str(refused.value) == (
+        'The lesson "Read the evidence" runs nothing: read the pages of Krönika '
+        "it names, then answer its questions."
+    )
+    assert not (fake_tumult.parent / "args").exists()
+    assert lab.slot.holder is None
+
+
+def test_the_targets_say_why_a_lesson_cannot_run(lab, shop, pair, orders_app, payment):
     ready = asyncio.run(lab.targets_now())
     assert ready["healthy"] is True
     assert ready["shop"] == {
         "answers": True,
         "build": "1.0.0",
         "calls_orders": False,
+        "calls_payment": False,
         "downstream": None,
     }
     assert ready["orders"]["server"] == "lab-pg-primary:5432"
+    assert ready["payment"] == {"answers": True, "fault": None}
+    payment.down = True
+    assert asyncio.run(lab.targets_now())["reason"] == (
+        "The payment provider does not answer: it answered HTTP 503."
+    )
     orders_app.status = 503
     assert asyncio.run(lab.targets_now())["reason"] == (
         "The orders app takes no orders: connection refused."
@@ -360,7 +450,7 @@ def test_the_targets_say_why_a_lesson_cannot_run(lab, shop, pair, orders_app):
 
 
 def test_a_target_that_does_not_answer_reads_unknown(
-    tmp_path, shop, pair, orders_app, fake_tumult
+    tmp_path, shop, pair, orders_app, fake_tumult, payment
 ):
     lab = make_lab(
         tmp_path,
@@ -368,13 +458,17 @@ def test_a_target_that_does_not_answer_reads_unknown(
         pair,
         orders_app,
         fake_tumult,
+        payment,
         orders_url="http://127.0.0.1:1",
         primary_url="http://127.0.0.1:1",
+        payment_url="http://127.0.0.1:1",
     )
     now = asyncio.run(lab.targets_now())
     assert now["primary"]["state"] == "unknown"
     assert now["primary"]["error"].startswith("no answer")
     assert now["orders"]["takes_orders"] is False
+    assert now["payment"]["answers"] is False
+    assert now["payment"]["error"].startswith("no answer")
     pair.refuse.add(("lab-pg-standby", "/status"))
     assert asyncio.run(lab.targets_now())["standby"] == {
         "state": "unknown",
@@ -387,12 +481,16 @@ def test_a_target_that_answers_no_json_object_reads_unknown(
 ):
     listing = Server(lambda handler, body: (200, ["not", "an", "object"]))
     try:
-        lab = make_lab(tmp_path, shop, pair, listing, fake_tumult)
-        orders = asyncio.run(lab.targets_now())["orders"]
+        lab = make_lab(tmp_path, shop, pair, listing, fake_tumult, listing)
+        now = asyncio.run(lab.targets_now())
     finally:
         listing.close()
-    assert orders == {
+    assert now["orders"] == {
         "takes_orders": False,
+        "error": "the answer is not a JSON object",
+    }
+    assert now["payment"] == {
+        "answers": False,
         "error": "the answer is not a JSON object",
     }
 
@@ -420,6 +518,7 @@ def test_a_restart_marks_a_run_it_cut_short_and_says_to_reset(lab, fake_tumult):
             orders_url=lab.orders_url,
             primary_url=lab.targets["lab-pg-primary"].url,
             standby_url=lab.targets["lab-pg-standby"].url,
+            payment_url=lab.payment_url,
             control_token=TOKEN,
             tumult_bin=lab.tumult_bin,
             password=lambda: PASSWORD,
@@ -443,10 +542,287 @@ def test_a_restart_marks_a_run_it_cut_short_and_says_to_reset(lab, fake_tumult):
         ("orders_url", "http://elsewhere:8080"),
         ("primary_url", "http://lab-pg-standby:8008"),
         ("standby_url", "http://user@lab-pg-standby:8008"),
+        ("payment_url", "http://shop:5000"),
+        ("payment_url", "http://chaos-target:5000/work"),
     ],
 )
 def test_an_address_outside_the_stack_is_refused(
-    tmp_path, shop, pair, orders_app, fake_tumult, setting, value
+    tmp_path, shop, pair, orders_app, fake_tumult, payment, setting, value
 ):
     with pytest.raises(ValueError, match="must be the address in the stack"):
-        make_lab(tmp_path, shop, pair, orders_app, fake_tumult, **{setting: value})
+        make_lab(
+            tmp_path, shop, pair, orders_app, fake_tumult, payment, **{setting: value}
+        )
+
+
+def test_the_payment_provider_is_the_teaching_api_of_the_chaos_lab(
+    tmp_path, shop, pair, orders_app, fake_tumult, payment
+):
+    lab = make_lab(
+        tmp_path,
+        shop,
+        pair,
+        orders_app,
+        fake_tumult,
+        payment,
+        payment_url="http://chaos-target:5000/",
+    )
+    assert lab.payment_url == "http://chaos-target:5000"
+    assert lab.targets["chaos-target"].url == "http://chaos-target:5000"
+
+
+def test_a_slow_third_party_ends_the_fault_and_has_the_shop_pay_then_puts_both_back(
+    lab, shop, pair, payment
+):
+    run = asyncio.run(run_after_payday(lab, SLOW_LESSON))
+    assert run["status"] == "completed", run["explanation"]
+    # Payday failover reset the pair; this lesson leaves the pair alone.
+    assert len(pair.calls()) == 6
+    assert shop.builds()[2:] == [
+        {"build": "1.0.0", "downstream": "payment"},
+        {"build": "1.0.0"},
+    ]
+    assert payment.calls() == [("/reset", {}), ("/reset", {})]
+    assert (shop.calls_payment, payment.fault) == (False, None)
+    events = [event["message"] for event in run["events"]]
+    assert (
+        "Before the run: the payment provider answers, and the shop pays there "
+        "for each checkout."
+    ) in events
+    assert (
+        "After the run: the shop works alone again, and the payment provider has "
+        "no fault."
+    ) in events
+
+
+def test_a_slow_third_party_runs_tumult_with_the_values_of_the_lab_and_no_slo(
+    lab, shop, payment
+):
+    run = asyncio.run(run_after_payday(lab, SLOW_LESSON))
+    folder = lab.data_dir / run["id"]
+    args = json.loads((folder / "args").read_text())
+    assert "--slo" not in args
+    assert args[-1] == "--no-ingest"
+    text = (folder / "experiment.toon").read_text()
+    assert "${" not in text and TOKEN not in text
+    steps = {step["name"]: step["provider"] for step in read_toon(text)["method"]}
+    assert steps["slow-payments"]["arguments"][1:] == [
+        "slow-payments",
+        payment.url,
+        "15",
+    ]
+    assert steps["how-the-shop-paid"]["arguments"][1:] == ["paid", shop.url]
+    env = json.loads((folder / "env").read_text())
+    assert env["LAB_CONTROL_TOKEN"] == TOKEN
+
+
+def test_a_slow_third_party_keeps_the_load_the_promises_and_no_rto(lab):
+    run = asyncio.run(run_after_payday(lab, SLOW_LESSON))
+    assert run["native_status"] == "deviated"
+    assert run["rto_target_s"] is None
+    assert run["slo"] is None
+    assert run["load"]["p95_ms"] > 100
+    assert run["load"]["error_rate"] == 0
+    assert [(item["id"], item["state"]) for item in run["objectives"]] == [
+        ("p95-at-most-50ms", "breached"),
+        ("no-errors", "met"),
+    ]
+    [missed] = run["misses"]
+    assert missed.startswith("p95 of the checkout: ")
+    assert missed.endswith(" ms, and the promise is at most 50 ms.")
+    assert not any(window["in_outage"] for window in run["windows"])
+    assert [check["passed"] for check in run["checks"]] == [True] * 6
+    assert run["explanation"].startswith("Every check of the lesson passed.")
+    assert "p95 of each window" in run["explanation"]
+    assert run["auditor"].startswith("An auditor reads a test of a slow ICT third")
+
+
+def test_the_fallback_lesson_runs_build_1_5_0_and_keeps_the_p95_near_the_baseline(
+    lab, shop
+):
+    async def three_lessons():
+        await run_after_payday(lab, SLOW_LESSON)
+        started = await lab.start(FALLBACK_LESSON, choice=2)
+        return await finished(lab, started["id"])
+
+    run = asyncio.run(three_lessons())
+    assert run["status"] == "completed", run["explanation"]
+    assert shop.builds()[-2:] == [
+        {"build": "1.5.0", "downstream": "payment"},
+        {"build": "1.0.0"},
+    ]
+    assert run["native_status"] == "completed"
+    assert run["load"]["p95_ms"] <= 33
+    assert run["misses"] == []
+    assert run["prediction"]["right"] is True
+
+
+def test_a_shop_that_does_not_pay_at_the_provider_stops_the_run_before_tumult(
+    lab, shop, payment
+):
+    async def payday_then_disobey():
+        await run_lesson(lab)
+        shop.obeys = False
+        started = await lab.start(SLOW_LESSON, choice=1)
+        return await finished(lab, started["id"])
+
+    run = asyncio.run(payday_then_disobey())
+    assert run["status"] == "failed"
+    assert run["explanation"].startswith(
+        "Before the run, the shop did not call the payment provider within 0.5 s: "
+        "it does not call the payment provider yet."
+    )
+    assert not (lab.data_dir / run["id"] / "args").exists()
+    # The shop and the provider are put back all the same.
+    assert shop.builds()[-1] == {"build": "1.0.0"}
+    assert payment.calls()[-1] == ("/reset", {})
+
+
+def test_a_payment_provider_that_does_not_answer_stops_the_run_before_tumult(
+    lab, payment
+):
+    async def payday_then_down():
+        await run_lesson(lab)
+        payment.down = True
+        started = await lab.start(SLOW_LESSON, choice=1)
+        return await finished(lab, started["id"])
+
+    run = asyncio.run(payday_then_down())
+    assert run["status"] == "failed"
+    assert not (lab.data_dir / run["id"] / "args").exists()
+    # The reset after the run fails too, so the lab says to reset the lab.
+    assert run["explanation"] == (
+        "After the run, chaos-target answered /reset with HTTP 503. " + RESET_HINT
+    )
+
+
+def test_a_shop_that_still_pays_at_the_provider_after_the_run_says_to_reset(
+    lab, shop, fake_tumult
+):
+    async def payday_then_stick():
+        await run_lesson(lab)
+        act(fake_tumult, "hang")
+        started = await lab.start(SLOW_LESSON, choice=1)
+        for _ in range(200):
+            if (lab.data_dir / started["id"] / "args").exists():
+                break
+            await asyncio.sleep(0.02)
+        shop.obeys = False
+        return await lab.stop(started["id"])
+
+    run = asyncio.run(payday_then_stick())
+    assert run["status"] == "failed"
+    assert run["explanation"] == (
+        "After the run, the shop did not come back alone within 0.5 s: it still "
+        "calls the payment provider. " + RESET_HINT
+    )
+
+
+def test_a_stopped_slow_third_party_ends_the_fault_and_puts_the_shop_back(
+    lab, shop, payment, fake_tumult
+):
+    async def payday_then_stop():
+        await run_lesson(lab)
+        act(fake_tumult, "hang")
+        started = await lab.start(SLOW_LESSON, choice=1)
+        for _ in range(200):
+            if (lab.data_dir / started["id"] / "args").exists():
+                break
+            await asyncio.sleep(0.02)
+        payment.fault = "latency"
+        return await lab.stop(started["id"])
+
+    run = asyncio.run(payday_then_stop())
+    assert run["status"] == "stopped"
+    assert run["explanation"] == (
+        "Stopped by the learner. The lab has the shop work alone again and ends "
+        "the fault of the payment provider."
+    )
+    assert shop.builds()[-1] == {"build": "1.0.0"}
+    assert payment.fault is None
+    assert lab.slot.holder is None
+
+
+def test_the_slow_third_party_lessons_list_their_plan_with_no_rto_and_no_slo(lab):
+    plans = {item["id"]: item for item in lab.scenarios()}
+    for lesson in (SLOW_LESSON, FALLBACK_LESSON):
+        plan = plans[lesson]
+        assert plan["kind"] == "chaos"
+        assert (plan["users"], plan["seconds"], plan["window_s"]) == (4, 30, 2)
+        assert (plan["rto_target_s"], plan["rpo_target_s"], plan["slo"]) == (
+            None,
+            None,
+            None,
+        )
+        assert plan["objectives"] == [
+            {
+                "id": "p95-at-most-50ms",
+                "metric": "load.latency_p95_ms",
+                "operator": "lte",
+                "threshold": 50,
+            },
+            {
+                "id": "no-errors",
+                "metric": "load.error_rate",
+                "operator": "lte",
+                "threshold": 0.01,
+            },
+        ]
+        assert plan["dr_url"] is None
+    assert plans[SLOW_LESSON]["build"] == "1.0.0"
+    assert plans[FALLBACK_LESSON]["build"] == "1.5.0"
+    assert plans[LESSON]["build"] == "1.0.0"
+
+
+def test_a_slow_third_party_says_what_it_does_when_it_starts(lab):
+    async def payday_then_start():
+        await run_lesson(lab)
+        started = await lab.start(SLOW_LESSON, choice=1)
+        await finished(lab, started["id"])
+        return started
+
+    started = asyncio.run(payday_then_start())
+    assert started["events"][0]["message"] == (
+        "Starting the lesson A slow third party: 4 users on the checkout for 30 "
+        "seconds on build 1.0.0, while the payment provider gets slow. You "
+        "predicted: About 420 ms: each checkout waits for the provider."
+    )
+
+
+def test_in_the_stack_only_the_failover_links_to_the_dr_page(
+    tmp_path, shop, pair, orders_app, fake_tumult, payment
+):
+    kronika = Kronika("http://tumultd:4318", tmp_path / "token", "http://localhost:1")
+    lab = make_lab(
+        tmp_path, shop, pair, orders_app, fake_tumult, payment, kronika=kronika
+    )
+    links = {
+        item["id"]: (item["dr_url"], item["gamedays_url"]) for item in lab.scenarios()
+    }
+    assert links == {
+        LESSON: ("http://localhost:1/dr?target=shop&environment=lab", None),
+        SLOW_LESSON: (None, None),
+        FALLBACK_LESSON: (None, None),
+        GAMEDAY_LESSON: (None, "http://localhost:1/gamedays"),
+    }
+    alone = make_lab(tmp_path / "alone", shop, pair, orders_app, fake_tumult, payment)
+    assert {item["gamedays_url"] for item in alone.scenarios()} == {None}
+
+
+def test_a_payment_provider_that_keeps_its_fault_stops_the_run_before_tumult(
+    lab, payment
+):
+    async def payday_then_stuck():
+        await run_lesson(lab)
+        payment.sticky = True
+        payment.fault = "latency"
+        started = await lab.start(SLOW_LESSON, choice=1)
+        return await finished(lab, started["id"])
+
+    run = asyncio.run(payday_then_stuck())
+    assert run["status"] == "failed"
+    assert run["explanation"] == (
+        "Before the run, the payment provider was not ready within 0.5 s: it "
+        "still runs the fault latency."
+    )
+    assert not (lab.data_dir / run["id"] / "args").exists()

@@ -1,0 +1,46 @@
+title: lab resilience the GameDay
+description: The GameDay of the resilience lab. One load of 4 users runs on the checkout of the shop for the whole day, 100 seconds in windows of 2 seconds. Under it two runs follow each other. First a slow third party, the payment provider 400 ms slower, with the shop on build 1.5.0 and its fallback. Then Payday failover, the primary of the orders database crashed and the standby promoted. Hypothesis of the day, the checkouts keep working through a slow provider, and come back within the RTO of 30 s after the failover with less than 5 s of orders lost. The score weighs the runs that passed, the recovery in time, the checkouts of the shared load that worked, and the articles the runs cover. tumult gameday run exits 0 when both runs ran and the score is 0.90 or more.
+tags[3]: lab, resilience, gameday
+
+regulatory:
+  frameworks[1]: DORA
+  requirements[0]:
+
+load:
+  tool: oha
+  script: ${checkout}
+  vus: 4
+  duration_s: 100
+  profile:
+    type: soak
+    sample_interval_s: 2
+
+experiments[2]:
+  - path: gameday-fallback.toon
+    compliance_maps[1]: rts1774.art26
+  - path: gameday-payday.toon
+    compliance_maps[2]: dora.art11.6.sub2, dora.art12.6
+
+scoring:
+  pass_threshold: 1
+  mttr_target_s: 30
+  recovery_required: false
+
+plan:
+  duration_min: 5
+  aim: gold
+  teams[1]: learners
+  roles[3]:
+    - role: facilitator
+      who: "you, the learner"
+    - role: responder
+      who: "Tumult, which promotes the standby"
+    - role: scribe
+      who: "Krönika, which keeps each journal"
+  agenda[3]:
+    - at_min: 0
+      title: Read the run sheet and forecast the failover
+    - at_min: 1
+      title: Run the day
+    - at_min: 4
+      title: Read the score and each run

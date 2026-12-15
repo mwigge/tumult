@@ -282,6 +282,60 @@ fn a_campaign_that_stopped_is_aborted_and_keeps_the_load_it_measured() {
     );
 }
 
+/// The steps of the game day of these tests, each experiment in the
+/// environment given for it, or in none.
+fn steps_in(environments: [Option<&str>; 2]) -> Vec<ImportStep> {
+    ["a", "b"]
+        .into_iter()
+        .zip(environments)
+        .map(|(name, environment)| {
+            let target = environment.map_or_else(String::new, |environment| {
+                format!("target:\n  system: shop\n  environment: {environment}\n")
+            });
+            ImportStep {
+                path: format!("{name}.toon"),
+                toon: format!("title: step {name}\n{target}"),
+                title: format!("step {name}"),
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn a_campaign_is_in_the_environment_that_all_its_experiments_name() {
+    let cases = [
+        (
+            [Some("lab"), Some("lab")],
+            json!({"source": "cli", "env": "lab"}),
+        ),
+        ([Some("lab"), Some("demo")], json!({"source": "cli"})),
+        ([None, Some("lab")], json!({"source": "cli"})),
+        ([None, None], json!({"source": "cli"})),
+    ];
+    for (environments, params) in cases {
+        let (_dir, store) = lake();
+        let writer = store.writer().unwrap();
+        let (gameday, steps) = (gameday(), steps_in(environments));
+        let ran = campaign(
+            "day-1",
+            &[ExperimentStatus::Completed, ExperimentStatus::Completed],
+        );
+
+        writer
+            .import_gameday(&GameDayImport {
+                gameday: &gameday,
+                toon: TOON,
+                steps: &steps,
+                campaign: &ran,
+                actor: None,
+            })
+            .unwrap();
+
+        let parent = rows(&store, "SELECT params_json FROM runs WHERE id = 'day-1'");
+        assert_eq!(parent, [json!({"params_json": params})], "{environments:?}");
+    }
+}
+
 #[test]
 fn a_campaign_of_more_runs_than_experiments_is_refused_and_stores_nothing() {
     let (_dir, store) = lake();

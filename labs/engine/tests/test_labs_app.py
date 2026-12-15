@@ -102,15 +102,24 @@ def test_the_resilience_lab_answers_at_resilience_with_its_lesson_and_its_reset(
     assert shell.get("/resilience/resilience.js").status_code == 200
     listed = shell.get("/resilience/api/lessons").json()
     assert listed["lab"] == "resilience"
-    assert [item["id"] for item in listed["lessons"]] == ["payday-failover"]
+    assert [item["id"] for item in listed["lessons"]] == [
+        "payday-failover",
+        "slow-third-party",
+        "timeout-and-fallback",
+        "the-gameday",
+        "read-the-evidence",
+    ]
     # Nothing listens on the ports of the targets in the test.
     status = shell.get("/resilience/api/status").json()
     assert status["engine"]["available"] is True
     assert status["target"] == {"healthy": False}
-    assert shell.get("/resilience/api/targets").json()["shop"]["answers"] is False
-    # Reset puts the shop alone again and resets the pair, as the DR lab does.
+    targets = shell.get("/resilience/api/targets").json()
+    assert targets["shop"]["answers"] is False
+    assert targets["payment"]["answers"] is False
+    # Reset puts the shop alone again, ends a fault of the payment provider
+    # as the chaos lab does, and resets the pair as the DR lab does.
     plan = shell.get("/resilience/api/reset").json()
-    assert (plan["calls"], plan["hard"]) == (4, "make lab-reset LAB=resilience")
+    assert (plan["calls"], plan["hard"]) == (5, "make lab-reset LAB=resilience")
 
 
 def test_the_performance_lab_answers_at_perf_with_its_page_and_lessons(shell):

@@ -139,6 +139,23 @@ def test_a_control_call_to_no_shop_fails_the_step():
     assert line["reason"].startswith("the shop did not answer /admin/reset")
 
 
+def test_checkout_asks_for_one_checkout_and_prints_its_status(shop, capsys):
+    # The program as Tumult runs it for the probe checkout of the SLO lesson.
+    assert run_step(shop, "checkout") == (0, {"status": 200})
+    assert take_step(shop, capsys, "checkout") == (0, {"status": 200})
+
+
+def test_a_checkout_the_shop_refuses_prints_the_status_of_the_refusal(shop, capsys):
+    shop.checkout_status = 503
+    assert take_step(shop, capsys, "checkout") == (0, {"status": 503})
+
+
+def test_a_checkout_no_shop_answers_prints_status_0(capsys):
+    code = shop_activity.main(["checkout"], {"LAB_SHOP_URL": "http://127.0.0.1:1"})
+    assert code == 0
+    assert json.loads(capsys.readouterr().out) == {"status": 0}
+
+
 def test_hold_waits_the_seconds_it_is_given():
     waited: list[float] = []
     assert shop_activity.step(["hold", "31"], {}, sleep=waited.append) == (

@@ -17,6 +17,7 @@ import {
   readable,
   renderLessons,
   renderReadLesson,
+  renderSloCheck,
 } from "./kit/shell.js";
 import { setUpReset } from "./kit/reset.js";
 
@@ -871,6 +872,7 @@ function renderRun(run) {
   renderTimeline(run);
   renderObjectives(run);
   renderMisses(run);
+  renderSloCheck($("slo-check"), run);
   renderPredictionResult(run);
   $("verdict-panel").hidden = active || !run.explanation;
   $("verdict-title").textContent =

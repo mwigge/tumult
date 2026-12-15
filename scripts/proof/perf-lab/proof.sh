@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Live proof of the performance lab in the one demo stack (round 3.1.1, P4,
-# P5 and P7).
+# P5, P7 and G1).
 #
 # It copies the committed tree of this checkout (git archive HEAD) to a new
 # folder, as a clean clone has it: no .env. In that copy:
@@ -12,13 +12,16 @@
 #      evidence folder.
 #      check.py lessons: the shop is healthy and publishes no
 #      port; the labs shell lists the performance lab and serves it at
-#      /perf/ with Tumult and the shop ready. Then the six lessons run in
+#      /perf/ with Tumult and the shop ready. Then the seven lessons run in
 #      their order through the shell, each with a prediction: baseline,
-#      tail, soak, saturation, fault and regression. Each lesson is open before its run
-#      and done after it; the run holds the prediction from its start; the
-#      shop answers on build 1.0.0 as soon as the run ends, so the next
-#      lesson finds it; every check of the lesson passes; the journal has
-#      the status the lesson expects; the prediction is judged; the run says
+#      tail, soak, saturation, fault, regression and slo. Each lesson is
+#      open before its run and done after it; the run holds the prediction
+#      from its start; the shop answers on build 1.0.0 as soon as the run
+#      ends, so the next lesson finds it; every check of the lesson passes;
+#      the journal has the status the lesson expects; the verdict says what
+#      tumult slo check found against the SLO of the shop (nothing to judge
+#      for the six lessons with no probe that buys, missed for the SLO
+#      lesson); the prediction is judged; the run says
 #      "Saved in Krönika" with a link, and Krönika holds it in the
 #      environment lab with a title "lab perf <lesson>". The numbers of each
 #      load go to the log. After the lessons the shop runs build 1.0.0 with
@@ -28,7 +31,11 @@
 #      the runs of the lessons, and inconclusive with its defaults (fewer
 #      than 3 runs of each build). Krönika lists the shop in the environment
 #      lab on its Performance page; the DORA view of Tumult Learning Lab
-#      cites each run and that of Demo Firm does not. The last lesson, art9,
+#      cites each run and that of Demo Firm does not. Krönika lists the SLO
+#      of each lab target as a draft of the environment lab for its function
+#      of Tumult Learning Lab, learner sees those three and no other, the
+#      run of the SLO lesson holds what it cost the SLO, and Demo Firm cites
+#      no SLO of the labs. The last lesson, art9,
 #      runs nothing: it is open, links to the DORA view of Tumult Learning
 #      Lab, and the lab starts no run of it. The row rts1774.art9 of that
 #      view counts each run for Checkout (lab-0001), passed at 100 % or, for
@@ -38,7 +45,11 @@
 #      browser.py regression: the run of the regression lesson, opened from
 #      the history, shows its four steps, the two builds side by side, the
 #      verdict in words and the command, also at 390 px, and its next step
-#      is the last lesson.
+#      is the SLO lesson.
+#      browser.py slo: the SLO lesson, a journey users do not take refused,
+#      the checkout picked, the candidate SLIs of the baseline with RED, the
+#      SLO file of the shop, a prediction, a run of 48 users, and the line
+#      of the SLO check: missed, with its command; the page at 390 px.
 #      browser.py art9: the last lesson, its link to Krönika, the sign in
 #      of learner, the row of Art. 9 and its evidence panel, a wrong answer
 #      then each answer right, the lesson done, and the page at 390 px.
@@ -46,7 +57,7 @@
 #
 #   bash scripts/proof/perf-lab/proof.sh [run-number]
 #
-# The lessons take about 7 minutes; the first build of the stack takes much
+# The lessons take about 10 minutes; the first build of the stack takes much
 # longer. Needs docker with compose v2, git, make, python3, and the memory
 # of the limits of the stack (README, "What the install starts").
 # LAB_BROWSER_PYTHON is a Python with playwright and a Playwright Chromium,
@@ -181,9 +192,10 @@ check() {
     return "${PIPESTATUS[0]}"
 }
 
-# browser.py STAGE: first (the first lesson), regression (the sixth) or
-# art9 (the last one, with Krönika). The .env of the copy holds the token
-# admin gives learner a password with.
+# browser.py STAGE: first (the first lesson), regression (the sixth), slo
+# (the seventh, with a run of its own) or art9 (the last one, with
+# Krönika). The .env of the copy holds the token admin gives learner a
+# password with.
 browser() {
     local stage=$1
     echo "a learner in the browser: http://127.0.0.1:8088/ and the performance lab ($stage)" | tee -a "$checklog"
@@ -212,6 +224,7 @@ step demo demo || exit 1
 browser first || status=1
 check lessons || status=1
 browser regression || status=1
+browser slo || status=1
 browser art9 || status=1
 save_logs
 step down demo-down || exit 1

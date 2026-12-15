@@ -1,0 +1,398 @@
+experiment_title: lab resilience a slow third party on build 1.0.0
+experiment_id: "fc6282bb-c755-42d2-b1cf-6d4e7ce7ac5f"
+status: deviated
+started_at_ns: 1797276056266578272
+ended_at_ns: 1797276088593984267
+duration_ms: 32327
+steady_state_before:
+  title: Checkouts work
+  met: true
+  probe_results[1]{name,activity_type,status,started_at_ns,duration_ms,output,trace_id,span_id}:
+    checkout,probe,succeeded,1797276056266611182,73,"200","",""
+steady_state_after:
+  title: Checkouts work
+  met: true
+  probe_results[1]{name,activity_type,status,started_at_ns,duration_ms,output,trace_id,span_id}:
+    checkout,probe,succeeded,1797276088111092455,434,"200","",""
+method_results[6]{name,activity_type,status,started_at_ns,duration_ms,output,trace_id,span_id}:
+  "before-the-fault",probe,succeeded,1797276056343256052,4051,"{\"held_s\": 4.0}","",""
+  "slow-payments",action,succeeded,1797276060395106974,50,slow for 15 s,"",""
+  "hold-while-payments-are-slow",probe,succeeded,1797276060445458375,13052,"{\"held_s\": 13.0}","",""
+  "keep-payments-slow",action,succeeded,1797276073497655610,47,slow for 15 s,"",""
+  "hold-for-the-load",probe,succeeded,1797276073545298950,14047,"{\"held_s\": 14.0}","",""
+  "how-the-shop-paid",probe,succeeded,1797276087592709815,47,waited,"",""
+rollback_results[1]{name,activity_type,status,started_at_ns,duration_ms,output,trace_id,span_id}:
+  "end-the-slow-payments",action,succeeded,1797276088545174339,48,reset,"",""
+rollback_failures: 0
+estimate: null
+baseline_result: null
+during_result:
+  started_at_ns: 1797276056343218992
+  ended_at_ns: 1797276087640616056
+  fault_active_s: 31.297397064
+  sample_interval_s: 1
+  probes[1]{name,samples,mean,max,min,error_rate,breach_count}:
+    checkout,23,400.82608695652175,475,70,0,0
+post_result:
+  started_at_ns: 1797276087640713747
+  ended_at_ns: 1797276088110994594
+  duration_s: 0.470280847
+  samples: 1
+  probes[1]{name,mean,p95,error_rate,returned_to_baseline,recovery_time_s}:
+    checkout,470,470,0,true,0
+  recovery_time_s: 0
+  full_recovery: true
+  impact_observed: false
+load_result:
+  tool: oha
+  started_at_ns: 1797276056343166222
+  ended_at_ns: 1797276088111033115
+  duration_s: 31.767866893
+  vus: 4
+  throughput_rps: 34.019298724187436
+  latency_p50_ms: 117.70691129296874
+  latency_p95_ms: 118.203533640625
+  latency_p99_ms: 118.649251671875
+  error_rate: 0
+  total_requests: 1024
+  thresholds_met: true
+  samples[15]:
+    - ts_ns: 1797276056343243602
+      duration_s: 2.015916972
+      vus: 4
+      throughput_rps: 192.4682441733022
+      latency_p50_ms: 20.700917
+      latency_p95_ms: 21.163661
+      latency_p99_ms: 21.598813
+      error_rate: 0
+      requests: 388
+      counts:
+        sent: 388
+        ok: 388
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797276058389679705
+      duration_s: 2.013596761
+      vus: 4
+      throughput_rps: 192.69001992599053
+      latency_p50_ms: 20.699447
+      latency_p95_ms: 21.052429
+      latency_p99_ms: 21.793605
+      error_rate: 0
+      requests: 388
+      counts:
+        sent: 388
+        ok: 388
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797276060415785261
+      duration_s: 2.107597989
+      vus: 4
+      throughput_rps: 9.48947574650585
+      latency_p50_ms: 421.085424
+      latency_p95_ms: 422.020202
+      latency_p99_ms: 422.020202
+      error_rate: 0
+      requests: 20
+      counts:
+        sent: 20
+        ok: 20
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797276062542256602
+      duration_s: 2.108049639
+      vus: 4
+      throughput_rps: 9.487442624684798
+      latency_p50_ms: 421.272215
+      latency_p95_ms: 421.958211
+      latency_p99_ms: 421.958211
+      error_rate: 0
+      requests: 20
+      counts:
+        sent: 20
+        ok: 20
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797276064668760021
+      duration_s: 1.686949933
+      vus: 4
+      throughput_rps: 9.484573126332375
+      latency_p50_ms: 421.185854
+      latency_p95_ms: 421.98532
+      latency_p99_ms: 421.98532
+      error_rate: 0
+      requests: 16
+      counts:
+        sent: 16
+        ok: 16
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797276066374765248
+      duration_s: 2.1080573830000002
+      vus: 4
+      throughput_rps: 9.48740777233387
+      latency_p50_ms: 421.201514
+      latency_p95_ms: 422.250541
+      latency_p99_ms: 422.250541
+      error_rate: 0
+      requests: 20
+      counts:
+        sent: 20
+        ok: 20
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797276068501540102
+      duration_s: 2.108248181
+      vus: 4
+      throughput_rps: 9.486549155001974
+      latency_p50_ms: 421.286613
+      latency_p95_ms: 422.261312
+      latency_p99_ms: 422.261312
+      error_rate: 0
+      requests: 20
+      counts:
+        sent: 20
+        ok: 20
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797276070628279363
+      duration_s: 2.108093327
+      vus: 4
+      throughput_rps: 9.487246007491393
+      latency_p50_ms: 421.295203
+      latency_p95_ms: 421.970018
+      latency_p99_ms: 421.970018
+      error_rate: 0
+      requests: 20
+      counts:
+        sent: 20
+        ok: 20
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797276072754972240
+      duration_s: 1.6176203089999999
+      vus: 4
+      throughput_rps: 9.891072652204196
+      latency_p50_ms: 421.245832
+      latency_p95_ms: 422.18336899999997
+      latency_p99_ms: 422.18336899999997
+      error_rate: 0
+      requests: 16
+      counts:
+        sent: 16
+        ok: 16
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797276074400180977
+      duration_s: 2.107735698
+      vus: 4
+      throughput_rps: 9.488855751210986
+      latency_p50_ms: 421.13
+      latency_p95_ms: 422.005147
+      latency_p99_ms: 422.005147
+      error_rate: 0
+      requests: 20
+      counts:
+        sent: 20
+        ok: 20
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797276076526900888
+      duration_s: 2.1080404169999998
+      vus: 4
+      throughput_rps: 9.487484129200167
+      latency_p50_ms: 421.264271
+      latency_p95_ms: 422.03046700000004
+      latency_p99_ms: 422.03046700000004
+      error_rate: 0
+      requests: 20
+      counts:
+        sent: 20
+        ok: 20
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797276078653644747
+      duration_s: 2.107718311
+      vus: 4
+      throughput_rps: 9.488934026725357
+      latency_p50_ms: 421.30138
+      latency_p95_ms: 421.700093
+      latency_p99_ms: 421.700093
+      error_rate: 0
+      requests: 20
+      counts:
+        sent: 20
+        ok: 20
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797276080780776704
+      duration_s: 1.686995963
+      vus: 4
+      throughput_rps: 9.484314337982799
+      latency_p50_ms: 421.493801
+      latency_p95_ms: 421.84189399999997
+      latency_p99_ms: 421.84189399999997
+      error_rate: 0
+      requests: 16
+      counts:
+        sent: 16
+        ok: 16
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797276082486274426
+      duration_s: 2.107759715
+      vus: 4
+      throughput_rps: 9.48874762985021
+      latency_p50_ms: 421.164038
+      latency_p95_ms: 422.189766
+      latency_p99_ms: 422.189766
+      error_rate: 0
+      requests: 20
+      counts:
+        sent: 20
+        ok: 20
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797276084613008405
+      duration_s: 2.108181095
+      vus: 4
+      throughput_rps: 9.48685103354463
+      latency_p50_ms: 421.285749
+      latency_p95_ms: 421.834553
+      latency_p99_ms: 421.834553
+      error_rate: 0
+      requests: 20
+      counts:
+        sent: 20
+        ok: 20
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+  execution:
+    planned_windows: 15
+    completed_windows: 15
+    requests:
+      sent: 1024
+      ok: 1024
+      timed_out: 0
+      transport: 0
+      http_4xx: 0
+      http_5xx: 0
+      http_other: 0
+      unclassified: 0
+analysis: null
+regulatory:
+  frameworks[1]: DORA
+  requirements[2]{id,description,evidence}:
+    rts1774.art26,Response and recovery plans tested against each scenario of Art. 26(2),"The journal of the run, under the scenario third_party_failure, with what the users saw while the payment provider was slow"
+    rts1774.art9,Capacity and performance of the ICT systems tested under load,"The load of the run, with the p95 and the error rate of each window"
+  scenarios[1]: third_party_failure
+kind: chaos
+objectives:
+  verdicts[2]{nfr_id,kind,metric,operator,threshold,observed,state,margin,criticality}:
+    "p95-at-most-50ms",latency,load.latency_p95_ms,lte,50,118.203533640625,breached,-68.203533640625,blocking
+    "no-errors",error_rate,load.error_rate,lte,0.01,0,met,0.01,blocking
+probe_samples[24]{probe,phase,ts_ns,duration_ms,ok}:
+  checkout,during,1797276056343294663,74,true
+  checkout,during,1797276057417470160,70,true
+  checkout,during,1797276058488546013,73,true
+  checkout,during,1797276059562056993,72,true
+  checkout,during,1797276060634379804,470,true
+  checkout,during,1797276062104886875,470,true
+  checkout,during,1797276063575366374,475,true
+  checkout,during,1797276065051484745,471,true
+  checkout,during,1797276066522955538,474,true
+  checkout,during,1797276067997254921,468,true
+  checkout,during,1797276069466169002,469,true
+  checkout,during,1797276070935484524,470,true
+  checkout,during,1797276072406267906,470,true
+  checkout,during,1797276073876472741,468,true
+  checkout,during,1797276075345127114,469,true
+  checkout,during,1797276076814446780,468,true
+  checkout,during,1797276078282574545,469,true
+  checkout,during,1797276079752577363,469,true
+  checkout,during,1797276081221855043,471,true
+  checkout,during,1797276082693911183,471,true
+  checkout,during,1797276084165175326,470,true
+  checkout,during,1797276085635343759,470,true
+  checkout,during,1797276087105751961,468,true
+  checkout,post,1797276087640732107,470,true
+target:
+  system: shop
+  technology: http
+  environment: lab
+  criticality: critical

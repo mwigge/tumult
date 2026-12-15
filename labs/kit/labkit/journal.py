@@ -40,6 +40,17 @@ whole outage (`windows.cover_outage`). Each SLO an objective names
 `.bad_events`, `.valid_events` and `.rts_met`: whether the outage, handled
 as fast as in the run, meets the criterion of RTS 2024/1772 Art. 9(3),
 None when the run cannot tell.
+
+A lab that runs `tumult gameday run` judges the journal of the GameDay. It
+gives the score of the day and its parts (`gameday.score`,
+`gameday.pass_rate`, `gameday.recovery`, `gameday.load_impact`,
+`gameday.compliance`; None for a part that was not measured), the number
+of runs (`gameday.runs`), whether the day stopped before its last
+experiment (`gameday.stopped`), and whether it passed: it ran every
+experiment and its score is 0.90 or more (`gameday.passed`), the rule of
+the exit code of `tumult gameday run`. The `load.` facts are those of the
+shared load. Each run of the day gives the facts of one run above as
+`run.<n>.<fact>`, from 1, such as `run.2.objectives.rto`.
 A fact the journal does not hold is None. `check_results` gives each check
 of a lesson with the value the journal holds and whether it passed, as the
 learner sees it. A run without a journal, or with one that cannot be read,
@@ -52,6 +63,23 @@ from typing import Any
 
 from labkit import journal_reader
 from labkit.manifest import Lesson
+
+# The overall score a GameDay needs for `tumult gameday run` to exit 0, as
+# ResilienceScore::SCORE_BAR of tumult-core has it.
+SCORE_BAR = 0.90
+# The parts of the score of a GameDay journal, as `gameday.<name>` facts,
+# by their fields in `resilience_score`.
+SCORE_PARTS = {
+    "score": "overall",
+    "pass_rate": "pass_rate",
+    "recovery": "recovery_compliance",
+    "load_impact": "load_impact_tolerance",
+    "compliance": "compliance_coverage",
+}
+# The facts of the shared load of a GameDay: the load facts of one run.
+LOAD_NAMES = frozenset(
+    {"load_result", *(f"load.{name}" for name in journal_reader.LOAD_FACTS)}
+)
 
 
 class JournalError(ValueError):
@@ -73,18 +101,67 @@ def read_journal(path: Path | None) -> dict[str, Any]:
 
 
 def journal_facts(path: Path | None) -> dict[str, object]:
-    """The facts of the journal at `path`; a JournalError when there is none."""
+    """The facts of the journal at `path`; a JournalError when there is none.
+    The journal of a GameDay gives the facts of the day and of each run."""
     journal = read_journal(path)
+    if "gameday_id" in journal:
+        return _day_facts(journal)
+    return _run_facts(journal, "it has no status")
+
+
+def _wrong_shape(error: Exception) -> JournalError:
+    return JournalError(
+        "The Tumult journal of the run cannot be read: "
+        f"a part has the wrong shape ({type(error).__name__}: {error})"
+    )
+
+
+def _reader_facts(journal: dict[str, Any]) -> dict[str, Any]:
     try:
-        found = journal_reader.facts(journal)
+        return journal_reader.facts(journal)
     except (AttributeError, KeyError, TypeError) as error:
-        raise JournalError(
-            "The Tumult journal of the run cannot be read: "
-            f"a part has the wrong shape ({type(error).__name__}: {error})"
-        ) from error
+        raise _wrong_shape(error) from error
+
+
+def _day_facts(journal: dict[str, Any]) -> dict[str, object]:
+    """The facts of a GameDay journal: its score and the parts of it, its
+    runs, whether it stopped and whether it passed, the numbers of its shared
+    load, and the facts of each run as `run.<n>.<fact>`."""
+    runs = journal.get("experiment_journals")
+    score = journal.get("resilience_score") or {}
+    if not isinstance(runs, list) or not isinstance(score, dict):
+        raise _wrong_shape(TypeError("experiment_journals or resilience_score"))
+    overall = score.get("overall")
+    stopped = journal.get("stopped") is not None
+    reached = (
+        isinstance(overall, (int, float))
+        and not isinstance(overall, bool)
+        and overall >= SCORE_BAR
+    )
+    found: dict[str, object] = {
+        f"gameday.{name}": score.get(field) for name, field in SCORE_PARTS.items()
+    } | {
+        "gameday.runs": len(runs),
+        "gameday.stopped": stopped,
+        "gameday.passed": not stopped and reached,
+    }
+    load = _reader_facts(journal)
+    found |= {name: value for name, value in load.items() if name in LOAD_NAMES}
+    for number, run in enumerate(runs, start=1):
+        if not isinstance(run, dict):
+            raise _wrong_shape(TypeError(f"run {number} of the GameDay"))
+        facts = _run_facts(run, f"run {number} of the GameDay has no status")
+        found |= {f"run.{number}.{name}": value for name, value in facts.items()}
+    return found
+
+
+def _run_facts(journal: dict[str, Any], no_status: str) -> dict[str, object]:
+    """The facts of the journal of one run; `no_status` says what lacks a
+    status when it has none."""
+    found = _reader_facts(journal)
     if not isinstance(found["status"], str):
         raise JournalError(
-            "The Tumult journal of the run is not a journal: it has no status."
+            f"The Tumult journal of the run is not a journal: {no_status}."
         )
     objectives = found.pop("objectives")
     return (

@@ -1,6 +1,7 @@
 /* The resilience lab on top of the kit shell (kit/shell.css): the steps a
    lesson runs, and the failed checkouts of each window of the load, with
-   the windows that saw the outage marked. */
+   the windows that saw the outage marked, or the p95 of each window, with
+   the windows over the promise marked. */
 
 .step-list {
   margin: 0 0 1rem;
@@ -28,8 +29,10 @@
   background: var(--teal);
   border-radius: 2px 2px 0 0;
 }
-/* A window that overlaps the outage the probes saw. */
-.window-bar.outage {
+/* A window that overlaps the outage the probes saw, or whose p95 is over
+   the p95 the lesson promises. */
+.window-bar.outage,
+.window-bar.over {
   background: #986139;
 }
 .window-axis {
@@ -46,6 +49,25 @@
   border-radius: 2px;
   vertical-align: middle;
 }
-.window-key.outage {
+.window-key.outage,
+.window-key.over {
   background: #986139;
+}
+/* The windows of the shared load of a GameDay, by the run each saw. */
+.window-bar.run-2,
+.window-key.run-2 {
+  background: var(--accent-dark);
+}
+.window-bar.no-run {
+  background: var(--muted);
+}
+/* The run sheet of the GameDay: each run, its roles and the trade. */
+.run-sheet {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.run-sheet h5 {
+  margin: 0.75rem 0 0.25rem;
 }

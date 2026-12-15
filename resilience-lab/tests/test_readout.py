@@ -1,12 +1,17 @@
 """What the page of the resilience lab reads from a journal: the windows of
-the load against the outage, and what the outage cost the SLO, in plain
-words."""
+the load against the outage, what the outage cost the SLO, and the promises
+the run missed, in plain words."""
 
 import copy
 
 import pytest
 
-from reslab.readout import duration_words, outage_windows, slo_readout
+from reslab.readout import (
+    duration_words,
+    missed_promises,
+    outage_windows,
+    slo_readout,
+)
 
 START_NS = 1_797_000_000_000_000_000
 
@@ -238,3 +243,33 @@ def test_a_run_that_names_no_slo_has_no_readout():
 )
 def test_a_duration_reads_in_plain_units(seconds, words):
     assert duration_words(seconds) == words
+
+
+def objective(name, metric, threshold, observed, state="breached"):
+    return {
+        "id": name,
+        "metric": metric,
+        "operator": "lte",
+        "threshold": threshold,
+        "observed": observed,
+        "state": state,
+    }
+
+
+def test_a_missed_promise_of_the_load_is_said_in_plain_words():
+    objectives = [
+        objective("p95-at-most-50ms", "load.latency_p95_ms", 50, 121.4),
+        objective("no-errors", "load.error_rate", 0.01, 0.035),
+        objective("rto", "recovery.mttr_s", 30, 41.2),
+        objective("back-to-normal", "post.availability", 0.99, 1.0, "met"),
+    ]
+    assert missed_promises(objectives) == [
+        "p95 of the checkout: 121 ms, and the promise is at most 50 ms.",
+        "Failed checkouts: 3.5 %, and the promise is at most 1 %.",
+        "RTO: the orders app took no orders for 41.2 s, and the target is 30 s.",
+    ]
+
+
+def test_a_missed_promise_with_no_number_says_it_is_breached():
+    unread = objective("p95-at-most-50ms", "load.latency_p95_ms", 50, None)
+    assert missed_promises([unread]) == ["p95-at-most-50ms: the target is breached."]

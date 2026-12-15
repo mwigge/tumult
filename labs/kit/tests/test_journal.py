@@ -40,7 +40,31 @@ SOURCES = {
     "api-malformed-input.journal.toon": (
         "examples/recorded/api-malformed-input.journal.toon"
     ),
+    "q2-postgres-resilience.gameday.journal.toon": (
+        "gamedays/q2-postgres-resilience.gameday.journal.toon"
+    ),
 }
+
+
+def quiet_run(number: int, **printed: str) -> dict[str, object]:
+    """The facts of run `number` of the GameDay journal here: it completed
+    with both hypotheses met, no rollback, no load of its own and no RTO or
+    RPO, and its steps printed `printed`."""
+    facts = {
+        "status": "completed",
+        "hypothesis_before": True,
+        "hypothesis_after": True,
+        "rollbacks": 0,
+        "rollback_failures": 0,
+        "load_result": False,
+        **{f"load.{name}": None for name in journal_reader.LOAD_FACTS},
+        "rto_measured_s": None,
+        "rpo_measured_s": None,
+        **{f"step.{name}": text for name, text in printed.items()},
+    }
+    return {f"run.{number}.{name}": value for name, value in facts.items()}
+
+
 FACTS = {
     "payments-slow-ledger.journal.toon": {
         "status": "deviated",
@@ -118,10 +142,41 @@ FACTS = {
         "step.badly-encoded": "400",
         "step.far-too-long": "414",
     },
+    # A GameDay journal: the score of the day and its shared load, then
+    # the facts of each run under run.<n>.
+    "q2-postgres-resilience.gameday.journal.toon": {
+        "gameday.score": 1,
+        "gameday.pass_rate": 1,
+        "gameday.recovery": 1,
+        "gameday.load_impact": 1,
+        "gameday.compliance": 1,
+        "gameday.runs": 4,
+        "gameday.stopped": False,
+        "gameday.passed": True,
+        "load_result": True,
+        "load.throughput_rps": 77.93507906072635,
+        "load.latency_p50_ms": 57.573637000000005,
+        "load.latency_p95_ms": 64.0185539,
+        "load.latency_p99_ms": 71.7736435299999,
+        "load.error_rate": 0,
+        "load.total_requests": 4682,
+        **quiet_run(
+            1,
+            **{
+                "kill-connections": "pg_terminate_backend \n"
+                "----------------------\n(0 rows)",
+                "verify-connections-restored": "1",
+            },
+        ),
+        **quiet_run(2),
+        **quiet_run(3),
+        **quiet_run(4),
+    },
 }
 SLOW_LEDGER = "payments-slow-ledger.journal.toon"
 RESTORE = "postgres-restore-rpo.journal.toon"
 MALFORMED_INPUT = "api-malformed-input.journal.toon"
+GAMEDAY = "q2-postgres-resilience.gameday.journal.toon"
 
 
 def lesson_with(folder: Path, checks: list[dict]) -> Lesson:
@@ -437,6 +492,59 @@ def test_an_slo_whose_events_saw_no_outage_has_no_rts_reading(tmp_path):
     assert facts["slo.lab-checkout-availability.rts_met"] is None
 
 
+def gameday_text() -> str:
+    return (JOURNALS / GAMEDAY).read_text()
+
+
+def test_a_gameday_below_the_bar_of_0_90_did_not_pass(tmp_path):
+    below = gameday_text().replace("  overall: 1\n", "  overall: 0.89\n")
+    facts = facts_of(tmp_path, below)
+    assert facts["gameday.score"] == 0.89
+    assert facts["gameday.stopped"] is False
+    assert facts["gameday.passed"] is False
+    at_bar = gameday_text().replace("  overall: 1\n", "  overall: 0.9\n")
+    assert facts_of(tmp_path, at_bar)["gameday.passed"] is True
+
+
+def test_a_gameday_that_stopped_did_not_pass_whatever_its_score(tmp_path):
+    stopped = gameday_text().rstrip("\n") + (
+        "\nstopped:\n  experiment: pg-mem-stress.toon\n  position: 4\n"
+        "  reason: the game day was cancelled\n"
+    )
+    facts = facts_of(tmp_path, stopped)
+    assert facts["gameday.score"] == 1
+    assert facts["gameday.stopped"] is True
+    assert facts["gameday.passed"] is False
+
+
+def test_a_part_of_the_score_that_was_not_measured_is_no_fact(tmp_path):
+    unmeasured = gameday_text().replace("  load_impact_tolerance: 1\n", "")
+    facts = facts_of(tmp_path, unmeasured)
+    assert facts["gameday.load_impact"] is None
+    assert facts["gameday.recovery"] == 1
+
+
+def test_a_check_reads_one_run_of_a_gameday(tmp_path):
+    facts = journal_facts(JOURNALS / GAMEDAY)
+    lesson = lesson_with(
+        tmp_path,
+        [
+            {"fact": "gameday.passed", "op": "equals", "value": True},
+            {
+                "fact": "run.1.step.verify-connections-restored",
+                "op": "equals",
+                "value": "1",
+            },
+            {"fact": "run.5.status", "op": "equals", "value": "completed"},
+        ],
+    )
+    assert [check["passed"] for check in check_results(lesson, facts)] == [
+        True,
+        True,
+        False,
+    ]
+
+
 def test_a_missing_journal_is_a_lesson_error_never_a_pass(tmp_path):
     for path in (None, tmp_path / "journal.toon", tmp_path):
         with pytest.raises(JournalError) as error:
@@ -462,6 +570,11 @@ def test_a_missing_journal_is_a_lesson_error_never_a_pass(tmp_path):
         ),
         (b"status: completed\nobjectives: none\n", "cannot be read"),
         (b"status: completed\nrollback_results: 3\n", "cannot be read"),
+        (b"gameday_id: d1\nexperiment_journals: 3\n", "cannot be read"),
+        (
+            b"gameday_id: d1\nexperiment_journals[1]:\n  - experiment_title: x\n",
+            "run 1 of the GameDay has no status",
+        ),
     ],
 )
 def test_an_unreadable_journal_is_a_lesson_error_never_a_pass(

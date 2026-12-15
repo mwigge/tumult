@@ -254,6 +254,46 @@ export function renderReadLesson(container, lesson, { onAnswered } = {}) {
   );
 }
 
+// The tag of each result of `tumult slo check`, and its colour.
+const sloResults = {
+  met: ["Met", "pass"],
+  missed: ["Missed", "fail"],
+  nothing_to_judge: ["Nothing to judge", ""],
+};
+
+// Draw the check of a run against the SLO of the lab target into
+// `container`: the result in plain words and the command that gave it. A
+// run with no check hides it; a run that goes on says when it comes.
+export function renderSloCheck(container, run) {
+  const check = run?.slo_check;
+  const active = isActive(run);
+  container.hidden = !check && !active;
+  if (container.hidden) return;
+  const [tag, colour] = check
+    ? sloResults[check.result] || ["Not checked", ""]
+    : ["Wait", ""];
+  const line = node("p", undefined, `question-result ${colour}`.trim());
+  line.append(
+    node("span", tag, "tag"),
+    ` ${check ? check.words : "The lab checks the run against the SLO when it ends."}`,
+  );
+  const parts = [
+    node("h4", check?.slo ? `The SLO ${check.slo}` : "The SLO"),
+    node(
+      "p",
+      "Each probe sample of the run is one event of the SLO. A run lasts minutes and an SLO weeks, so this says what the run did to the SLO.",
+      "small muted",
+    ),
+    line,
+  ];
+  if (check?.command) {
+    const command = node("p", "The command: ", "small muted");
+    command.append(node("code", check.command));
+    parts.push(command);
+  }
+  container.replaceChildren(...parts);
+}
+
 // Wire the AI settings dialog and the tutor form. `currentRun` returns the
 // run the learner looks at, so the tutor can explain it.
 export function createTutor({ currentRun }) {

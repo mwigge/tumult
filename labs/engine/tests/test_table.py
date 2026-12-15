@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
+from labkit.manifest import gameday_files
 from labkit.table import load_table
 from labkit.testing import load_compose
 from tour.lessons import LESSONS as TOUR_LESSONS
@@ -66,43 +67,68 @@ def test_the_table_of_the_stack_has_the_tour_and_the_chaos_perf_dr_and_resilienc
     ]
 
 
-def test_the_resilience_lab_owns_no_service_and_uses_the_perf_and_dr_labs(labs):
+def test_the_resilience_lab_owns_no_service_and_uses_the_perf_dr_and_chaos_labs(
+    labs,
+):
     resilience = labs.lab("resilience")
     assert (resilience.services, resilience.volumes) == ((), ())
-    assert resilience.uses == ("perf", "dr")
+    assert resilience.uses == ("perf", "dr", "chaos")
     # make lab-reset LAB=resilience starts the targets it uses from new.
     reach = labs.reach("resilience")
-    assert reach.services == labs.lab("perf").services + labs.lab("dr").services
+    assert reach.services == (
+        labs.lab("perf").services + labs.lab("dr").services + labs.lab("chaos").services
+    )
     assert reach.volumes == labs.lab("dr").volumes
 
 
-def test_reset_on_the_resilience_page_puts_the_shop_alone_and_resets_the_pair(labs):
+def test_reset_on_the_resilience_page_puts_the_shop_alone_ends_the_fault_and_resets_the_pair(
+    labs,
+):
     calls = [
         (call.service, call.path, call.body, call.auth, call.timeout_s)
         for call in labs.lab("resilience").reset
     ]
     # The shop first, so a failed reset of the pair leaves the performance
-    # lab a shop that works alone; then the reset of the DR page.
+    # lab a shop that works alone; then the reset of the chaos page, which
+    # ends a fault of the payment provider; then the reset of the DR page.
     assert calls[0] == ("shop", "/admin/build", {"build": "1.0.0"}, "control", 30)
-    dr = [
-        (call.service, call.path, call.body, call.auth, call.timeout_s)
-        for call in labs.lab("dr").reset
-    ]
-    assert calls[1:] == dr
+    chaos, dr = (
+        [
+            (call.service, call.path, call.body, call.auth, call.timeout_s)
+            for call in labs.lab(name).reset
+        ]
+        for name in ("chaos", "dr")
+    )
+    assert calls[1:2] == chaos
+    assert calls[2:] == dr
 
 
-def test_lab_check_runs_the_resilience_lesson_with_the_right_prediction(labs):
+def test_lab_check_runs_the_resilience_lessons_with_the_right_prediction(labs):
     lessons = json.loads((RESILIENCE / "lessons.json").read_text())["lessons"]
+    # lab-check runs each lesson and finds its run in Krönika. The last
+    # lesson runs nothing, so lab-check has no run of it to find: the proof
+    # of the resilience lab answers it and checks its answers in Krönika.
+    read = [lesson["id"] for lesson in lessons if lesson.get("kind") == "read"]
+    assert read == ["read-the-evidence"]
+    lessons = [lesson for lesson in lessons if lesson.get("kind") != "read"]
     right = [
         (lesson["id"], lesson["predict"]["choices"].index(lesson["predict"]["answer"]))
-        for lesson in lessons
+        for lesson in sorted(lessons, key=lambda lesson: lesson["order"])
     ]
     resilience = labs.lab("resilience")
     assert [(lesson.lesson, lesson.choice) for lesson in resilience.check] == right
-    assert right == [("payday-failover", 1)]
+    assert right == [
+        ("payday-failover", 1),
+        ("slow-third-party", 1),
+        ("timeout-and-fallback", 2),
+        ("the-gameday", 0),
+    ]
     for lesson in lessons:
-        text = (RESILIENCE / lesson["experiment"]).read_text()
-        assert "  environment: lab\n" in text, lesson["id"]
+        path = RESILIENCE / lesson["experiment"]
+        # A GameDay runs in the environment of the experiments it names.
+        for experiment in gameday_files(path) or (path,):
+            text = experiment.read_text()
+            assert "  environment: lab\n" in text, (lesson["id"], experiment.name)
 
 
 def test_the_dr_lab_owns_its_pair_its_orders_app_and_the_data_of_the_pair(labs):
@@ -236,6 +262,7 @@ def test_lab_check_runs_every_lesson_of_the_perf_lab_with_the_right_prediction(l
         "saturation",
         "fault",
         "regression",
+        "slo",
     ]
     for lesson in lessons:
         text = (PERF / lesson["experiment"]).read_text()

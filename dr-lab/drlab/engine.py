@@ -69,10 +69,14 @@ from labkit.manifest import (
 )
 from labkit.progress import LessonBook
 from labkit.runs import EXPERIMENT_NAME, JOURNAL_NAME, RunLifecycle, RunSlot
+from labkit.slo import check_facts
 
 LOGGER = logging.getLogger(__name__)
 LESSONS = Path(__file__).with_name("lessons.json")
 HELPER = Path(__file__).with_name("dr_activity.py")
+# The one SLO file of the orders app. Each run is checked against it with
+# tumult slo check.
+SLO_FILE = Path(__file__).with_name("slos") / "orders.slo.yaml"
 NAME = "DR lab"
 PRIMARY = "lab-pg-primary"
 STANDBY = "lab-pg-standby"
@@ -492,6 +496,7 @@ class DrLab(RunLifecycle):
             name=NAME,
             kronika=kronika,
             targets={name: Target(url, control_token) for name, url in pair.items()},
+            slo=SLO_FILE,
         )
         self.backup_path = self.data_dir / BACKUP
         self.backup_path.parent.mkdir(mode=0o700, exist_ok=True)
@@ -636,6 +641,7 @@ class DrLab(RunLifecycle):
                 "misses": None,
                 "auditor": None,
                 "checks": None,
+                "slo_check": None,
                 "prediction": prediction,
             },
             message,
@@ -700,9 +706,10 @@ class DrLab(RunLifecycle):
         return fill_values(lesson.experiment_file.read_text(), values)
 
     def _judge(self, record: dict, lesson: DrLesson) -> bool:
-        """Read the journal into the record; True when every check passed."""
+        """Read the journal and the SLO check into the record; True when
+        every check passed."""
         path = self.journal_path(record["id"])
-        facts = journal_facts(path)
+        facts = journal_facts(path) | check_facts(record.get("slo_check"))
         # journal_facts read it, so the journal is there and readable.
         journal = journal_reader.read_toon(path.read_text()) if path else {}
         record["native_status"] = facts["status"]
@@ -828,6 +835,7 @@ class DrLab(RunLifecycle):
                 timeout_s=lesson.timeout_s,
             )
             record["phase"] = "judge"
+            await self._check_slo(record)
             if self._judge(record, lesson):
                 outcome = "completed"
         except asyncio.CancelledError:

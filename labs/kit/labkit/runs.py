@@ -17,6 +17,11 @@ Krönika holds it. A lab alone runs with `--no-ingest` and records nothing.
 A lab with targets to call (labkit.hooks) calls the `before` hooks of a
 lesson with `_call_hooks` before it starts Tumult, and the `after` hooks
 once Tumult ended, also after a failure, a stop or the time limit.
+
+A lab with the SLO file of its target (`slo`) checks each run against it
+with `_check_slo` once Tumult ended, before it judges the lesson: the run
+record keeps the result of `tumult slo check` as `slo_check`
+(labkit.slo).
 """
 
 import asyncio
@@ -39,6 +44,7 @@ from labkit.hooks import HookError, Target, call_hook
 from labkit.journal import JournalError
 from labkit.kronika import Kronika, Sending, arrival, sending
 from labkit.manifest import Hook
+from labkit.slo import run_check
 
 LOGGER = logging.getLogger(__name__)
 MAX_RUNS = 200
@@ -133,7 +139,8 @@ class RunLifecycle:
     `name` names the lab in the answer another lab of the shell gives while
     this lab holds the shared `slot`. `kronika` is where the runs go in the
     demo stack; None for a lab alone. `targets` are the lab targets the
-    hooks of a lesson may call, by the name the manifest gives them.
+    hooks of a lesson may call, by the name the manifest gives them. `slo`
+    is the SLO file of the lab target, which each run is checked against.
     """
 
     def __init__(
@@ -145,11 +152,13 @@ class RunLifecycle:
         name: str = "lab",
         kronika: Kronika | None = None,
         targets: Mapping[str, Target] | None = None,
+        slo: Path | None = None,
     ) -> None:
         self.slot = slot or RunSlot()
         self.name = name
         self.kronika = kronika
         self.targets = dict(targets or {})
+        self.slo = slo
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         resolved_binary = shutil.which(tumult_bin)
@@ -341,6 +350,23 @@ class RunLifecycle:
             else "Not saved in Krönika: " + result["reason"]
         )
         self._event(record, message)
+
+    async def _check_slo(self, record: dict) -> None:
+        """Check the run against the SLO file of the lab target with
+        `tumult slo check`, and keep the result on the record as `slo_check`.
+
+        A lab with no SLO file, or a run that left no journal, checks
+        nothing. A check that does not run says why on the record; it never
+        stops the run.
+        """
+        journal = self.journal_path(record["id"])
+        if self.slo is None or journal is None:
+            return
+        check = await run_check(
+            self.tumult_bin, self.slo, journal, self.data_dir / record["id"]
+        )
+        record["slo_check"] = check
+        self._event(record, "tumult slo check: " + check["words"])
 
     async def _call_hooks(
         self, record: dict, hooks: Sequence[Hook], when: Literal["before", "after"]

@@ -29,9 +29,12 @@
           <p class="intro-copy">
             Each lesson combines the targets of the other labs. The shop of the
             performance lab is under load while the database of the DR lab fails
-            over. Tumult measures the RTO and the RPO, the windows of the load
-            show the checkouts that failed, and the SLO says what the outage
-            cost. Predict the result first, then read the journal.
+            over, or while its payment provider, the teaching API of the chaos
+            lab, gets slow. Tumult measures the RTO and the RPO, the windows of
+            the load show the checkouts that failed or waited, and the SLO says
+            what an outage cost. Then two of them run as one GameDay, under one
+            load, with a score. Predict the result first, then read the journal.
+            The last lesson reads the evidence of it all in Krönika.
           </p>
         </div>
         <aside class="system-status" aria-label="Lab readiness">
@@ -41,6 +44,7 @@
           <p id="primary-status">Looking for the primary…</p>
           <p id="standby-status">Looking for the standby…</p>
           <p id="orders-status">Looking for the orders app…</p>
+          <p id="payment-status">Looking for the payment provider…</p>
           <div id="reset-panel" hidden>
             <p id="reset-help"></p>
             <button id="lab-reset" class="button secondary" type="button">
@@ -55,8 +59,9 @@
       <section class="scope-note">
         <strong>Teaching targets, not a real shop.</strong> While a lesson runs,
         the shop calls the orders app of the DR lab for each checkout, and the
-        orders app writes to the primary of the DR pair. After the run the shop
-        works alone again. Reset the lab puts the shop and the pair back.
+        orders app writes to the primary of the DR pair. Or it pays at the
+        teaching API of the chaos lab. After the run the shop works alone again.
+        Reset the lab puts the shop, the pair and the payment provider back.
       </section>
       <div class="workspace">
         <section class="experiment-workspace" aria-labelledby="lessons-title">
@@ -104,7 +109,35 @@
               aria-labelledby="promises-title"
             ></ul>
             <p id="lesson-locked" class="lesson-needs" hidden></p>
-            <h4>Predict first</h4>
+            <section
+              id="run-sheet"
+              class="run-sheet"
+              hidden
+              aria-labelledby="run-sheet-title"
+            >
+              <h4 id="run-sheet-title">The run sheet</h4>
+              <p class="small muted">
+                A GameDay is a plan before it is a run. Read what each run
+                tests, what it may break, when it stops, and who does what.
+              </p>
+              <div id="run-sheet-runs"></div>
+              <h5>Roles</h5>
+              <ul id="run-sheet-roles" class="check-list"></ul>
+              <h5>One load for the whole day</h5>
+              <p id="run-sheet-trade">
+                The GameDay puts one load on the checkout for the whole day,
+                under both runs. Its journal gives the load impact: the share of
+                the checkouts of the day that worked. The price: no run has a
+                load of its own, so no run has windows of its own, and the
+                failover cannot say what it cost the SLO, as Payday failover
+                does. The windows of the day are drawn with the run each saw.
+              </p>
+            </section>
+            <h4 id="predict-title">Predict first</h4>
+            <p id="predict-note" class="small muted" hidden>
+              Your forecast is saved as the estimate block of the failover run,
+              and Tumult compares it with what the run measures.
+            </p>
             <fieldset id="prediction" class="question">
               <legend id="prediction-prompt"></legend>
               <div id="prediction-choices"></div>
@@ -117,6 +150,30 @@
                 Predict first. The run breaks the pair under load on purpose and
                 brings it back.
               </p>
+            </div>
+          </section>
+          <section
+            id="read-detail"
+            class="panel scenario-detail"
+            hidden
+            aria-labelledby="read-title"
+          >
+            <div class="section-heading">
+              <div>
+                <p class="eyebrow">02 / READ AND ANSWER</p>
+                <h3 id="read-title"></h3>
+              </div>
+              <span class="tag">Nothing runs</span>
+            </div>
+            <p id="read-description"></p>
+            <h4>What you’ll learn</h4>
+            <p id="read-teaches"></p>
+            <p class="small muted">
+              Krönika opens in a new tab. Sign in there as learner or as admin.
+            </p>
+            <div id="read-lesson"></div>
+            <div class="evidence-actions">
+              <button id="read-next" class="button primary" hidden></button>
             </div>
           </section>
           <section
@@ -141,7 +198,7 @@
             <div
               id="recovery"
               class="metrics-grid"
-              aria-label="The RTO, the RPO and what the outage cost the SLO"
+              aria-label="The numbers of the run"
             ></div>
             <div id="windows-panel" class="checks" hidden>
               <div class="section-heading">
@@ -160,10 +217,38 @@
                 aria-hidden="true"
               ></div>
               <p class="small muted">
-                <span class="window-key outage" aria-hidden="true"></span>
-                A window that saw the outage, from the first checkout that
-                failed to the first that worked again.
+                <span
+                  id="windows-key"
+                  class="window-key outage"
+                  aria-hidden="true"
+                ></span>
+                <span id="windows-key-text"
+                  >A window that saw the outage, from the first checkout that
+                  failed to the first that worked again.</span
+                >
               </p>
+            </div>
+            <div id="score-panel" class="verdict" hidden>
+              <h4 id="score-title">The score of the day</h4>
+              <ul
+                id="score-parts"
+                class="check-list"
+                aria-labelledby="score-title"
+              ></ul>
+              <p id="score-words"></p>
+              <p class="small muted">
+                The bar of 0.90 decides the exit code of tumult gameday run.
+                pass_threshold, the share of runs that must pass, decides
+                whether Krönika marks the campaign passed.
+              </p>
+            </div>
+            <div id="runs-panel" class="checks" hidden>
+              <h4 id="runs-title">Each run of the day</h4>
+              <ol
+                id="day-runs"
+                class="check-list"
+                aria-labelledby="runs-title"
+              ></ol>
             </div>
             <div id="slo-panel" class="verdict" hidden>
               <h4 id="slo-title">What the outage cost the SLO</h4>
@@ -176,9 +261,10 @@
                 spread, which a run does not measure.
               </p>
             </div>
+            <div id="slo-check" class="checks" aria-live="polite" hidden></div>
             <div id="timeline-panel" class="checks" hidden>
               <h4 id="timeline-title">How Tumult measured it</h4>
-              <p class="small muted">
+              <p id="timeline-help" class="small muted">
                 The RTO runs from the first checkout that failed to the first
                 that worked again. The RPO is the newest marker the run wrote,
                 minus the newest marker the standby holds.
@@ -219,7 +305,7 @@
             </div>
             <div id="checks-panel" class="checks" hidden>
               <h4 id="checks-title">Journal checks</h4>
-              <p class="small muted">
+              <p id="checks-help" class="small muted">
                 Each check of the lesson reads one fact from the Tumult journal
                 of this run.
               </p>
@@ -246,7 +332,15 @@
                 rel="noopener noreferrer"
                 hidden
                 >Open the DR page</a
+              ><a
+                id="gameday-link"
+                class="button quiet"
+                target="_blank"
+                rel="noopener noreferrer"
+                hidden
+                >Open the GameDay in Krönika</a
               >
+              <ul id="kronika-runs" class="small" hidden></ul>
             </div>
             <div class="evidence-actions">
               <button id="run-stop" class="button danger" hidden>
@@ -285,8 +379,8 @@
       </div>
       <footer>
         Tumult Resilience Lab <span aria-hidden="true">/</span> Tumult loads the
-        shop, fails the database over and measures what the users saw. Stop the
-        stack with make demo-stop.
+        shop, fails the database over or slows the payment provider, and
+        measures what the users saw. Stop the stack with make demo-stop.
       </footer>
     </main>
   </body>

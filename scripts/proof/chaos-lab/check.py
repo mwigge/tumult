@@ -11,10 +11,11 @@ fails.
 standalone: the lab of chaos-lab/docker-compose.yml runs the pinned Tumult
 release, publishes its port on 127.0.0.1 only, mounts no Docker socket and
 lists its four lessons. restarted: after chaos-lab/tests/browser_live.py and
-restart_live.py, the progress and the judged prediction are still there.
-stack: the chaos lab at /chaos/ of the demo stack runs the Tumult of this
-tree, and after browser_live.py its lesson is done, its prediction judged and
-its run saved in Krönika.
+restart_live.py, the progress, the judged prediction and the line of the
+SLO check are still there: the latency run missed the SLO of the teaching
+API. stack: the chaos lab at /chaos/ of the demo stack runs the Tumult of
+this tree, and after browser_live.py its lesson is done, its prediction
+judged, its SLO check missed and its run saved in Krönika.
 """
 
 import argparse
@@ -28,6 +29,28 @@ import urllib.request
 from pathlib import Path
 
 LESSONS = ["latency", "http-errors", "cache-outage", "db-timeout"]
+# The one SLO of the teaching API: the fault of the latency lesson breaks the
+# probe steady, so its run misses it.
+SLO = "lab-teaching-api-availability"
+
+
+def slo_line_problem(record, slo, results):
+    """Why the line of the SLO check of a run is not one of `results` for the
+    SLO `slo`; None when it is."""
+    check = record.get("slo_check")
+    if not isinstance(check, dict):
+        return "the run has no SLO check"
+    if check.get("slo") != slo:
+        return f"the SLO check names {check.get('slo')}, not {slo}"
+    if check.get("result") not in results:
+        wanted = " or ".join(str(result) for result in results)
+        return (
+            f"tumult slo check says {check.get('result')}, not {wanted}: "
+            f"{check.get('words')}"
+        )
+    if not check.get("words"):
+        return "the SLO check says nothing in words"
+    return None
 
 
 class Lab:
@@ -139,6 +162,12 @@ def check_judged_run(lab, kronika):
     lab.line(
         run.get("estimate") == {"expected_outcome": "deviated", "accuracy": 1.0},
         f"its prediction is the estimate of the run, judged right ({run.get('estimate')})",
+    )
+    problem = slo_line_problem(run, SLO, ("missed",))
+    lab.line(
+        problem is None,
+        "its verdict says the run missed the SLO of the teaching API "
+        f"({problem or run['slo_check']['words']})",
     )
     if kronika:
         saved = (run.get("kronika") or {}).get("saved")

@@ -533,6 +533,25 @@ Target met by this run: 90 % is at or above 90 %
 | `1` | They miss the target, or a file cannot be read or is not valid |
 | `4` | The run has no sample of the probes the SLO reads |
 
+### SLOs in the learn labs
+
+Each lab target has one SLO file, and the labs check each run against it
+with `tumult slo check`. The verdict of the run shows the result in words,
+and the checks of a lesson can read it (`slo_check.result`). A lesson that
+breaks a promise on purpose misses the SLO too; its own checks decide
+whether it is done.
+
+| Lab | SLO file | Probe of each event |
+|---|---|---|
+| Chaos lab | `chaos-lab/agent/slos/teaching-api.slo.yaml` | `steady` |
+| Performance lab and resilience lab | `perf-lab/perflab/slos/checkout.slo.yaml` | `checkout` |
+| DR lab | `dr-lab/drlab/slos/orders.slo.yaml` | `orders-app` |
+
+The demo stack saves the three as drafts in Krönika, in the environment
+`lab`, for the functions of Tumult Learning Lab. To set the SLO of the shop
+step by step, from its journey to what a run costs it, do the lesson
+[Set an SLO and spend its budget](../get-started/perf-lesson-slo.md).
+
 ## Read an outage against RTS 2024/1772
 
 Under DORA, a financial entity classifies its ICT incidents with the rules
@@ -634,3 +653,5 @@ and `rts_json` in the lake, keep it.
 - [DORA score](dora-score.md): coverage per article and a 1 to 5 level.
 - [Disaster recovery](disaster-recovery.md): test that a system comes back
   in time.
+- [Set an SLO and spend its budget](../get-started/perf-lesson-slo.md): a
+  lesson of the performance lab that walks the method on a small shop.

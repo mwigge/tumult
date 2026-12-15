@@ -7,13 +7,22 @@ phone. It takes the pictures the how-tos name (perf-lab.png,
 perf-predict.png, perf-run.png, perf-numbers.png, perf-checks.png,
 perf-next.png and perf-phone.png) into OUT.
 
-`regression`, once check.py ran the six lessons that run: the learner
+`regression`, once check.py ran the seven lessons that run: the learner
 opens the run of the regression lesson from the history and reads the two
 builds side by side and the verdict of tumult perf, on a wide screen and on
 a phone. It takes perf-regression.png, perf-regression-numbers.png,
 perf-regression-verdict.png and perf-regression-phone.png into OUT.
 
-`art9`, after `regression`: the learner opens the last lesson, which runs
+`slo`, after `regression`: the learner opens the SLO lesson, picks a
+journey users do not take and is told so, picks the checkout, reads the
+candidate SLIs of its baseline with RED and the SLO file of the shop,
+predicts, and runs the lesson. The verdict says that the run missed the SLO
+of the shop, with the command that checked it. Then the lesson on a phone.
+It takes perf-slo.png, perf-slo-journey.png, perf-slo-red.png,
+perf-slo-file.png, perf-slo-run.png, perf-slo-check.png and
+perf-slo-phone.png into OUT.
+
+`art9`, after `slo`: the learner opens the last lesson, which runs
 nothing, follows its link to the DORA view of Tumult Learning Lab in
 Krönika, signs in as the user learner, finds the row of RTS 2024/1774
 Art. 9 and opens its evidence: the runs of the shop under Checkout
@@ -28,7 +37,7 @@ that LAB_ENV_FILE names.
 Exits 1 on the first failed expectation. LABS_URL names another address of
 the shell.
 
-    python3 scripts/proof/perf-lab/browser.py OUT [first|regression|art9]
+    python3 scripts/proof/perf-lab/browser.py OUT [first|regression|slo|art9]
 """
 
 import json
@@ -43,9 +52,20 @@ from pathlib import Path
 from playwright.sync_api import Browser, Page, expect, sync_playwright
 
 SHELL = os.environ.get("LABS_URL", "http://127.0.0.1:8088/")
-LESSONS = 7
+LESSONS = 8
 REGRESSION = "Catch a regression between builds"
+SLO_LESSON = "Set an SLO and spend its budget"
 ART9 = "Read your runs as DORA evidence"
+# The journey of the SLO lesson, one users do not take, and the right
+# prediction of its run.
+JOURNEY = "Buy in the shop: GET /checkout"
+NOT_A_JOURNEY = "Ask if the shop is up: GET /health"
+SLO_ANSWER = (
+    "It misses the SLO: the users past the queue get 503 at once, so many "
+    "checkouts fail"
+)
+# How long a run of the SLO lesson may take, in milliseconds.
+SLO_RUN_MS = 240_000
 LAB_LEI = "TMLT00LEARNLAB000165"
 MANIFEST = Path(__file__).resolve().parents[3] / "perf-lab/perflab/lessons.json"
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -141,7 +161,7 @@ def regression(browser: Browser, page: Page, out: Path) -> None:
     )
     expect(page.locator("#verdict-title")).to_have_text("Lesson done")
     panel.screenshot(path=str(out / "perf-regression-verdict.png"))
-    expect(page.locator("#next-step")).to_have_text(f"Next lesson: {ART9}")
+    expect(page.locator("#next-step")).to_have_text(f"Next lesson: {SLO_LESSON}")
 
     phone = browser.new_page(viewport={"width": 390, "height": 844})
     open_regression_run(phone)
@@ -150,6 +170,74 @@ def regression(browser: Browser, page: Page, out: Path) -> None:
     phone.locator("#compare-panel").screenshot(
         path=str(out / "perf-regression-phone.png")
     )
+
+
+def open_slo_lesson(page: Page) -> None:
+    """Open the SLO lesson from its card."""
+    page.goto(SHELL + "perf/")
+    expect(page.locator(".lesson-card")).to_have_count(LESSONS)
+    # The card of the last lesson names the SLO lesson too, as the one to
+    # finish first: pick the card of the lesson itself.
+    page.locator('.lesson-card[data-lesson="slo"]').click()
+    expect(page.locator("#lesson-title")).to_have_text(SLO_LESSON)
+    expect(page.locator("#slo-steps")).to_be_visible()
+
+
+def slo(browser: Browser, page: Page, out: Path) -> None:
+    open_slo_lesson(page)
+    page.locator("#lesson-detail").screenshot(path=str(out / "perf-slo.png"))
+    steps = page.locator("#slo-steps")
+    # A journey users do not take: the lab says so, and the run waits.
+    steps.get_by_label(NOT_A_JOURNEY, exact=True).check()
+    expect(page.locator("#journey-result .tag")).to_have_text("Not this one")
+    page.locator("#prediction").get_by_label(SLO_ANSWER, exact=True).check()
+    expect(page.locator("#run-start")).to_be_disabled()
+    expect(page.locator("#run-help")).to_have_text(
+        "Pick the journey of the SLO first, then predict."
+    )
+    steps.get_by_label(JOURNEY, exact=True).check()
+    expect(page.locator("#journey-result .tag")).to_have_text("Right")
+    expect(page.locator("#journey-result")).to_contain_text("Users buy.")
+    expect(page.locator("#run-start")).to_be_enabled()
+    page.locator("#journey-step").screenshot(path=str(out / "perf-slo-journey.png"))
+    # RED on the baseline of the learner: the candidate SLIs.
+    cards = page.locator("#red-cards .metric")
+    expect(cards).to_have_count(3)
+    for place, label in enumerate(("Rate", "Errors", "Duration")):
+        expect(cards.nth(place).locator(".metric-label")).to_have_text(label)
+    expect(cards.nth(1)).to_contain_text("Availability SLI")
+    expect(cards.nth(2)).to_contain_text("at most 100 ms")
+    page.locator("#red-cards").screenshot(path=str(out / "perf-slo-red.png"))
+    expect(page.locator("#slo-file")).to_have_text(
+        "perf-lab/perflab/slos/checkout.slo.yaml"
+    )
+    expect(page.locator("#slo-text")).to_contain_text("id: lab-checkout-availability")
+    expect(page.locator("#slo-text")).to_contain_text("target: 0.995")
+    page.locator("#slo-text").screenshot(path=str(out / "perf-slo-file.png"))
+    page.locator("#run-start").click()
+    expect(page.locator("#run-status")).to_have_text("running")
+    expect(page.locator("#slo-check .tag")).to_have_text("Wait")
+    page.locator("#run-panel").screenshot(path=str(out / "perf-slo-run.png"))
+    # The run misses the SLO on purpose; its checks say the lesson is done.
+    expect(page.locator("#run-status")).to_have_text("completed", timeout=SLO_RUN_MS)
+    line = page.locator("#slo-check")
+    expect(line.get_by_role("heading")).to_have_text(
+        "The SLO lab-checkout-availability"
+    )
+    expect(line.locator(".tag")).to_have_text("Missed")
+    expect(line).to_contain_text("below the target of 99.5 %")
+    expect(line.locator("code")).to_have_text(
+        "tumult slo check checkout.slo.yaml --journal journal.toon"
+    )
+    expect(page.locator("#verdict-title")).to_have_text("Lesson done")
+    expect(page.locator("#prediction-result .tag")).to_have_text("Right")
+    line.screenshot(path=str(out / "perf-slo-check.png"))
+    expect(page.locator("#next-step")).to_have_text(f"Next lesson: {ART9}")
+
+    phone = browser.new_page(viewport={"width": 390, "height": 844})
+    open_slo_lesson(phone)
+    narrow(phone)
+    phone.screenshot(path=str(out / "perf-slo-phone.png"), full_page=True)
 
 
 def env_value(key: str) -> str:
@@ -242,12 +330,13 @@ def read_the_row(kronika: Page, out: Path) -> None:
     expect(drawer.get_by_test_id("row-help")).to_contain_text("ran its whole plan")
     expect(drawer).to_contain_text("window 90 days")
     checkout = drawer.locator("section", has=kronika.locator("h3", has_text="lab-0001"))
-    # The runs of check.py, one of each lesson, and the first run of the
-    # baseline from the browser: the four that deviated count for half.
-    expect(checkout.locator("tbody tr").nth(5)).to_be_visible()
+    # The runs of check.py, one of each lesson, the first run of the baseline
+    # from the browser and its run of the SLO lesson: the six that deviated
+    # count for half.
+    expect(checkout.locator("tbody tr").nth(8)).to_be_visible()
     failed = checkout.locator("tbody tr", has_text="failed")
-    expect(failed).to_have_count(4)
-    for place in range(4):
+    expect(failed).to_have_count(6)
+    for place in range(6):
         expect(failed.nth(place)).to_contain_text("50 %")
     expect(checkout).to_contain_text("lab perf baseline at 4 users on build 1.0.0")
     # Only Checkout holds the perf runs: no other function of the drawer
@@ -319,7 +408,7 @@ def narrow(phone: Page) -> None:
         raise AssertionError(f"the page is {width} px wide on a phone")
 
 
-STAGES = {"first": first, "regression": regression, "art9": art9}
+STAGES = {"first": first, "regression": regression, "slo": slo, "art9": art9}
 
 
 def main() -> None:

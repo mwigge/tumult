@@ -8,7 +8,9 @@
 //! is the envelope that `POST /api/gamedays/validate` stores, found by its
 //! content hash. The campaign keeps the id of the GameDay journal, so one
 //! journal is stored once. Its parent run says where it came from in
-//! `params_json.source`, with the load part of the score of the command.
+//! `params_json.source`, with the load part of the score of the command,
+//! and in `params_json.env` the environment when every experiment of the
+//! GameDay names the same one, as a campaign of the daemon names its own.
 
 use duckdb::params;
 use serde::{Deserialize, Serialize};
@@ -46,6 +48,23 @@ pub fn definition_hash(text: &str) -> String {
 #[must_use]
 pub fn definition_id(hash: &str) -> String {
     format!("reg-{}", hash.get(..12).unwrap_or(hash))
+}
+
+/// The environment that every experiment of `steps` names in
+/// `target.environment`: the environment of a campaign of the command
+/// line. `None` when one names none or another, when a text does not read
+/// as an experiment, and with no step.
+fn shared_environment(steps: &[ImportStep]) -> Option<String> {
+    let mut named = steps.iter().map(|step| {
+        tumult_core::engine::parse_experiment(&step.toon)
+            .ok()?
+            .target?
+            .environment
+    });
+    let first = named.next()??;
+    named
+        .all(|environment| environment.as_deref() == Some(first.as_str()))
+        .then_some(first)
 }
 
 /// The stored definition of a GameDay: the JSON envelope of its TOON text
@@ -263,6 +282,9 @@ impl Writer {
         let mut parameters = json!({"source": CLI_SOURCE});
         if let Some(load) = campaign.load_impact_tolerance {
             parameters["load_impact_tolerance"] = json!(load);
+        }
+        if let Some(env) = shared_environment(import.steps) {
+            parameters["env"] = json!(env);
         }
         self.conn.execute(
             sql::runs::INSERT_IMPORTED_RUN,

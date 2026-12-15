@@ -10,7 +10,9 @@ from labkit.shell import WEB_DIR as KIT_WEB
 from reslab.app import WEB_DIR, create_app
 
 
-def settings(monkeypatch, tmp_path, shop, pair, orders_app, fake_tumult) -> None:
+def settings(
+    monkeypatch, tmp_path, shop, pair, orders_app, fake_tumult, payment
+) -> None:
     """The settings the compose file gives the resilience lab in the labs shell."""
     monkeypatch.setenv("LAB_CONTROL_TOKEN", TOKEN)
     monkeypatch.delenv("LAB_CONTROL_TOKEN_FILE", raising=False)
@@ -18,6 +20,7 @@ def settings(monkeypatch, tmp_path, shop, pair, orders_app, fake_tumult) -> None
     monkeypatch.setenv("LAB_DR_ORDERS_URL", orders_app.url)
     monkeypatch.setenv("LAB_PG_PRIMARY_URL", pair.url("lab-pg-primary"))
     monkeypatch.setenv("LAB_PG_STANDBY_URL", pair.url("lab-pg-standby"))
+    monkeypatch.setenv("LAB_TARGET_URL", payment.url)
     secret = tmp_path / "postgres-password"
     secret.write_text(PASSWORD + "\n")
     monkeypatch.setenv("LAB_DR_PG_PASSWORD_FILE", str(secret))
@@ -27,8 +30,8 @@ def settings(monkeypatch, tmp_path, shop, pair, orders_app, fake_tumult) -> None
 
 
 @pytest.fixture
-def client(tmp_path, monkeypatch, shop, pair, orders_app, fake_tumult):
-    settings(monkeypatch, tmp_path, shop, pair, orders_app, fake_tumult)
+def client(tmp_path, monkeypatch, shop, pair, orders_app, fake_tumult, payment):
+    settings(monkeypatch, tmp_path, shop, pair, orders_app, fake_tumult, payment)
     with TestClient(create_app(), base_url="http://localhost:8088") as test_client:
         # The first page load opens the session a write needs.
         test_client.get("/api/status")
@@ -55,11 +58,23 @@ def test_the_lab_lists_its_lesson_and_its_plan(client, tmp_path):
     lessons = client.get("/api/lessons").json()
     assert lessons["lab"] == "resilience"
     assert [(item["id"], item["state"]) for item in lessons["lessons"]] == [
-        ("payday-failover", "new")
+        ("payday-failover", "new"),
+        ("slow-third-party", "locked"),
+        ("timeout-and-fallback", "locked"),
+        ("the-gameday", "locked"),
+        ("read-the-evidence", "locked"),
     ]
-    [scenario] = client.get("/api/scenarios").json()
-    assert scenario["slo"]["id"] == "lab-checkout-availability"
-    assert "answer" not in scenario["predict"]
+    payday, slow, fallback, day = client.get("/api/scenarios").json()
+    assert payday["slo"]["id"] == "lab-checkout-availability"
+    assert (slow["slo"], slow["build"], fallback["build"]) == (None, "1.0.0", "1.5.0")
+    assert (day["kind"], [run["kind"] for run in day["runs"]]) == (
+        "gameday",
+        ["chaos", "dr"],
+    )
+    every = (payday, slow, fallback, day)
+    assert all("answer" not in item["predict"] for item in every)
+    # The forecast of each choice is no part of the question either.
+    assert all("forecast" not in item for item in every)
     assert (tmp_path / "data" / "res").is_dir()
 
 
@@ -67,6 +82,8 @@ def test_the_targets_say_what_the_shop_the_pair_and_the_orders_app_do(client):
     targets = client.get("/api/targets").json()
     assert targets["healthy"] is True
     assert targets["shop"]["calls_orders"] is False
+    assert targets["shop"]["calls_payment"] is False
+    assert targets["payment"] == {"answers": True, "fault": None}
     assert targets["primary"]["takes_writes"] is True
     assert client.get("/api/status").json()["target"] == {"healthy": True}
 
@@ -94,6 +111,31 @@ def test_a_lesson_or_a_choice_the_lab_does_not_have_is_refused(client):
     )
     missing = client.post("/api/lessons/payday-failover/runs", json={})
     assert missing.status_code == 422
+
+
+def test_the_last_lesson_reads_in_kronika_and_starts_no_run(client):
+    lessons = client.get("/api/lessons").json()["lessons"]
+    read = next(item for item in lessons if item["id"] == "read-the-evidence")
+    assert (read["kind"], read["locked"]) == (
+        "read",
+        'Finish the lesson "The GameDay" first.',
+    )
+    # With no Krönika in the settings the pages have no link, only a path.
+    assert [(item["page"], item["url"]) for item in read["reading"]][0] == (
+        "/dr?target=shop&environment=lab",
+        None,
+    )
+    assert all(set(item) == {"id", "prompt", "choices"} for item in read["questions"])
+    started = client.post("/api/lessons/read-the-evidence/runs", json={"choice": 0})
+    assert started.status_code == 400
+    assert "runs nothing" in started.json()["detail"]
+    answered = client.post(
+        "/api/lessons/read-the-evidence/answers", json={"answers": {"slo-cost": 0}}
+    )
+    assert (answered.status_code, answered.json()["detail"]) == (
+        409,
+        'Finish the lesson "The GameDay" first.',
+    )
 
 
 def test_a_second_run_while_one_runs_is_refused(client, fake_tumult):

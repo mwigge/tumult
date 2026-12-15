@@ -8,6 +8,7 @@ import shutil
 from pathlib import Path
 
 import pytest
+import yaml
 from conftest import JOURNALS, PASSWORD, TOKEN, Server, act, lose_the_database
 
 from drlab import engine
@@ -16,6 +17,7 @@ from labkit.journal_reader import read_toon
 from labkit.manifest import ManifestError
 from labkit.progress import LessonLocked
 
+REPO = Path(__file__).resolve().parents[2]
 LESSON_IDS = ["backup-restore", "rto-rpo", "missed-target"]
 SWITCH_IDS = ["switchover", "failover"]
 
@@ -74,6 +76,65 @@ async def run_lessons(lab: DrLab, lesson_ids: list[str], choice: int = 1) -> lis
         started = await lab.start(lesson_id, choice=choice)
         runs.append(await finished(lab, started["id"]))
     return runs
+
+
+def test_each_run_is_checked_against_the_slo_of_the_orders_app(
+    tmp_path, pair, orders_app, fake_tumult, pg_tools
+):
+    lab = make_lab(tmp_path, pair, orders_app, fake_tumult)
+
+    async def switchover() -> dict:
+        await lab.initialize()
+        await run_lessons(lab, LESSON_IDS)
+        started = await lab.start("switchover", choice=0)
+        return await finished(lab, started["id"])
+
+    run = asyncio.run(switchover())
+    folder = lab.data_dir / run["id"]
+    assert json.loads((folder / "slo-args").read_text()) == [
+        "slo",
+        "check",
+        str(engine.SLO_FILE),
+        "--journal",
+        str(folder / "journal.toon"),
+    ]
+    check = run["slo_check"]
+    assert (check["slo"], check["result"]) == ("lab-orders-availability", "missed")
+    assert check["words"].startswith(
+        "Missed by this run: 4 of 6 samples of orders-app were good (66.67 %)"
+    )
+    # The switchover costs the SLO on purpose; the checks of the lesson decide.
+    assert run["status"] == "completed", run["explanation"]
+
+
+def test_a_run_whose_journal_names_the_probe_otherwise_has_nothing_to_judge(
+    tmp_path, pair, orders_app, fake_tumult, pg_tools
+):
+    # The recorded restore run named the probe of the orders app app-orders.
+    run = asyncio.run(run_lesson(make_lab(tmp_path, pair, orders_app, fake_tumult)))
+    assert run["status"] == "completed", run["explanation"]
+    assert run["slo_check"]["result"] == "nothing_to_judge"
+    assert run["slo_check"]["words"] == (
+        "Nothing to judge: the run has no sample of orders-app, the probe the "
+        "SLO reads. Its probes: app-orders, orders-lost."
+    )
+
+
+def test_the_orders_app_has_one_slo_file_for_the_probe_of_each_lesson():
+    slo = yaml.safe_load(engine.SLO_FILE.read_text())
+    assert sorted(path.name for path in engine.SLO_FILE.parent.iterdir()) == [
+        "orders.slo.yaml"
+    ]
+    assert slo["id"] == "lab-orders-availability"
+    assert (slo["service"], slo["environment"]) == ("dr-orders", "lab")
+    assert slo["sli"]["operations"] == ["orders-app"]
+    # Each lesson that runs reads the orders app with the probe orders-app.
+    for path in (LESSONS.parent / "experiments").glob("*.toon"):
+        assert "    - name: orders-app\n" in path.read_text(), path.name
+    org = yaml.safe_load((REPO / "demo/kronika/org.yaml").read_text())
+    [function] = [item for item in org["functions"] if item["id"] == slo["function"]]
+    assert "dr-orders" in function["services"]
+    assert function["lei"] == "TMLT00LEARNLAB000165"
 
 
 def test_a_lesson_runs_tumult_on_its_experiment_with_the_values_of_the_lab(
