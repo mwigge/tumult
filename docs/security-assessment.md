@@ -243,7 +243,7 @@ gate, but not for their intent. So:
 ## Not assessed
 
 - No penetration test, and no test against a running deployment.
-- The code of the 928 packages in `Cargo.lock`, unsafe code included,
+- The code of the 927 packages in `Cargo.lock`, unsafe code included,
   beyond what `cargo deny` and `cargo audit` report.
 - The images were not scanned by hand: the machine of this pass has no
   trivy. The release scans each image from 3.1.1 on, and the Security
