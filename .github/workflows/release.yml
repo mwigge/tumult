@@ -5,12 +5,17 @@ on:
     tags:
       - 'v*'
 
+# Every job reads; a job that writes says so itself.
 permissions:
-  contents: write
-  packages: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
+  # The scanner of the images and the maker of the SBOMs, checked against
+  # the SHA-256 of its release.
+  TRIVY_VERSION: "0.76.2"
+  TRIVY_SHA256_X64: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
+  TRIVY_SHA256_ARM64: ab9d51f86e6a5fb936f605faff6b593ac51bc378fff4d3e8b9d58358b9c367c3
 
 jobs:
   build:
@@ -42,6 +47,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
 
       # The full test gate builds the instrumented workspace (duckdb/parquet/
       # arrow + the typst/pdf stack) natively; without reclaim the runner disk
@@ -61,9 +68,8 @@ jobs:
           toolchain: 1.92.0
           targets: ${{ matrix.target }}
 
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # v2.9.2
-        with:
-          key: ${{ matrix.target }}
+      # A release restores no cache: what another run wrote to a cache can
+      # not reach a release binary or image. Each build starts clean.
 
       - name: Install cross
         if: matrix.cross
@@ -72,8 +78,6 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: web/package-lock.json
       # tumultd rust-embeds web/build/ at compile time.
       - name: Build web UI (tumultd embeds web/build)
         run: npm --prefix web ci && npm --prefix web run build
@@ -178,6 +182,10 @@ jobs:
     # The amd64 build took 27 min before bundling extensions. The arm64
     # runner has not been timed yet.
     timeout-minutes: 90
+    permissions:
+      contents: read
+      # The build pushes the image by its digest.
+      packages: write
     strategy:
       matrix:
         include:
@@ -187,6 +195,8 @@ jobs:
             runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c  # v4.2.0
@@ -206,10 +216,6 @@ jobs:
           file: docker/Dockerfile.tumult
           platforms: linux/${{ matrix.arch }}
           outputs: type=image,name=ghcr.io/${{ github.repository_owner }}/tumult,push-by-digest=true,name-canonical=true,push=true
-          cache-from: type=gha,scope=tumult-${{ matrix.arch }}
-          # ignore-error: a transient GHCR/GitHub-cache hiccup must not fail
-          # a release whose image already built and pushed successfully.
-          cache-to: type=gha,scope=tumult-${{ matrix.arch }},mode=max,ignore-error=true
 
       - name: Smoke test
         timeout-minutes: 2
@@ -219,6 +225,41 @@ jobs:
           docker run --rm "$IMAGE" --version
           # Exercise the CLI image's real entrypoint and embedded MCP command.
           docker run --rm "$IMAGE" mcp serve --help
+
+      - name: Install trivy
+        run: |
+          case "$RUNNER_ARCH" in
+            X64) asset=Linux-64bit sum="$TRIVY_SHA256_X64" ;;
+            ARM64) asset=Linux-ARM64 sum="$TRIVY_SHA256_ARM64" ;;
+            *) echo "No trivy for $RUNNER_ARCH"; exit 1 ;;
+          esac
+          curl -fsSL -o "$RUNNER_TEMP/trivy.tar.gz" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_${asset}.tar.gz"
+          echo "${sum}  $RUNNER_TEMP/trivy.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/trivy"
+          tar -xzf "$RUNNER_TEMP/trivy.tar.gz" -C "$RUNNER_TEMP/trivy" trivy
+
+      # The image is pushed by its digest only: no tag names it until
+      # docker-merge, which needs this job. A known flaw of high or critical
+      # severity with a fixed version stops the release here.
+      - name: Scan the image
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/tumult@${{ steps.push.outputs.digest }}
+          PLATFORM: linux/${{ matrix.arch }}
+          SBOM: sbom-tumult-linux-${{ matrix.arch }}.cdx.json
+        run: |
+          "$RUNNER_TEMP/trivy/trivy" image --scanners vuln --platform "$PLATFORM" --no-progress \
+            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$IMAGE"
+          mkdir -p "$RUNNER_TEMP/sbom"
+          "$RUNNER_TEMP/trivy/trivy" image --format cyclonedx --platform "$PLATFORM" \
+            --output "$RUNNER_TEMP/sbom/$SBOM" "$IMAGE"
+
+      - name: Upload the SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: sbom-tumult-${{ matrix.arch }}
+          path: ${{ runner.temp }}/sbom/*
+          if-no-files-found: error
 
       - name: Keep the digest
         env:
@@ -240,6 +281,10 @@ jobs:
     needs: build
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
+    permissions:
+      contents: read
+      # The build pushes the image by its digest.
+      packages: write
     strategy:
       matrix:
         include:
@@ -249,6 +294,8 @@ jobs:
             runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c  # v4.2.0
@@ -268,14 +315,45 @@ jobs:
           file: docker/Dockerfile.tumultd
           platforms: linux/${{ matrix.arch }}
           outputs: type=image,name=ghcr.io/${{ github.repository_owner }}/tumultd,push-by-digest=true,name-canonical=true,push=true
-          cache-from: type=gha,scope=tumultd-${{ matrix.arch }}
-          cache-to: type=gha,scope=tumultd-${{ matrix.arch }},mode=max,ignore-error=true
 
       - name: Verify authenticated startup and persistent storage
         timeout-minutes: 8
         env:
           IMAGE: ghcr.io/${{ github.repository_owner }}/tumultd@${{ steps.push.outputs.digest }}
         run: scripts/smoke-daemon-image.sh "$IMAGE"
+
+      - name: Install trivy
+        run: |
+          case "$RUNNER_ARCH" in
+            X64) asset=Linux-64bit sum="$TRIVY_SHA256_X64" ;;
+            ARM64) asset=Linux-ARM64 sum="$TRIVY_SHA256_ARM64" ;;
+            *) echo "No trivy for $RUNNER_ARCH"; exit 1 ;;
+          esac
+          curl -fsSL -o "$RUNNER_TEMP/trivy.tar.gz" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_${asset}.tar.gz"
+          echo "${sum}  $RUNNER_TEMP/trivy.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/trivy"
+          tar -xzf "$RUNNER_TEMP/trivy.tar.gz" -C "$RUNNER_TEMP/trivy" trivy
+
+      # As for the image of tumult: no tag names this image yet.
+      - name: Scan the image
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/tumultd@${{ steps.push.outputs.digest }}
+          PLATFORM: linux/${{ matrix.arch }}
+          SBOM: sbom-tumultd-linux-${{ matrix.arch }}.cdx.json
+        run: |
+          "$RUNNER_TEMP/trivy/trivy" image --scanners vuln --platform "$PLATFORM" --no-progress \
+            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$IMAGE"
+          mkdir -p "$RUNNER_TEMP/sbom"
+          "$RUNNER_TEMP/trivy/trivy" image --format cyclonedx --platform "$PLATFORM" \
+            --output "$RUNNER_TEMP/sbom/$SBOM" "$IMAGE"
+
+      - name: Upload the SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: sbom-tumultd-${{ matrix.arch }}
+          path: ${{ runner.temp }}/sbom/*
+          if-no-files-found: error
 
       - name: Keep the digest
         env:
@@ -297,6 +375,9 @@ jobs:
     needs: [docker, docker-daemon]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      # The index of both platforms is pushed under the version and latest.
+      packages: write
     strategy:
       matrix:
         image: [tumult, tumultd]
@@ -339,8 +420,14 @@ jobs:
     needs: docker-merge
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: read
+      # The build pushes the image under the version and latest.
+      packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c  # v4.2.0
@@ -373,22 +460,65 @@ jobs:
 
       - name: Smoke test
         timeout-minutes: 2
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/tumult-mcp:${{ steps.version.outputs.version }}
         run: |
           # The tumult-mcp image selects the authenticated HTTP server, so
           # the override runs the tumult CLI binary that is also in the image.
           # The override names tini, so the init stays PID 1.
-          docker run --rm --entrypoint /usr/bin/tini ghcr.io/${{ github.repository_owner }}/tumult-mcp:${{ steps.version.outputs.version }} -- tumult --version
+          docker run --rm --entrypoint /usr/bin/tini "$IMAGE" -- tumult --version
           # Keep the image entrypoint and pass the Kubernetes-style argv.
           # Help parses the command without opening a listener or using secrets.
-          docker run --rm ghcr.io/${{ github.repository_owner }}/tumult-mcp:${{ steps.version.outputs.version }} --transport http --host 0.0.0.0 --port 3100 --help
+          docker run --rm "$IMAGE" --transport http --host 0.0.0.0 --port 3100 --help
+
+      - name: Install trivy
+        run: |
+          case "$RUNNER_ARCH" in
+            X64) asset=Linux-64bit sum="$TRIVY_SHA256_X64" ;;
+            ARM64) asset=Linux-ARM64 sum="$TRIVY_SHA256_ARM64" ;;
+            *) echo "No trivy for $RUNNER_ARCH"; exit 1 ;;
+          esac
+          curl -fsSL -o "$RUNNER_TEMP/trivy.tar.gz" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_${asset}.tar.gz"
+          echo "${sum}  $RUNNER_TEMP/trivy.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/trivy"
+          tar -xzf "$RUNNER_TEMP/trivy.tar.gz" -C "$RUNNER_TEMP/trivy" trivy
+
+      # The image adds no layer to tumult, which was scanned before its tag.
+      # This scan keeps the release from being made when the two differ.
+      - name: Scan the image
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/tumult-mcp:${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/sbom"
+          for arch in amd64 arm64; do
+            "$RUNNER_TEMP/trivy/trivy" image --scanners vuln --platform "linux/$arch" --no-progress \
+              --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$IMAGE"
+            "$RUNNER_TEMP/trivy/trivy" image --format cyclonedx --platform "linux/$arch" \
+              --output "$RUNNER_TEMP/sbom/sbom-tumult-mcp-linux-$arch.cdx.json" "$IMAGE"
+          done
+
+      - name: Upload the SBOMs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: sbom-tumult-mcp
+          path: ${{ runner.temp }}/sbom/*
+          if-no-files-found: error
 
   release:
     name: Create Release
     needs: [build, docker-merge, docker-mcp]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      # The release is made with its files.
+      contents: write
+      # The platforms of the images are read from the registry.
+      packages: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Download all artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
@@ -418,10 +548,39 @@ jobs:
           done
           ls -lh release/tumult-chaos-lab-*
 
+      # The SBOM of each image, as its build wrote it.
+      - name: Download the SBOMs of the images
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          path: release/
+          pattern: sbom-*
+          merge-multiple: true
+
+      - name: Install trivy
+        run: |
+          case "$RUNNER_ARCH" in
+            X64) asset=Linux-64bit sum="$TRIVY_SHA256_X64" ;;
+            ARM64) asset=Linux-ARM64 sum="$TRIVY_SHA256_ARM64" ;;
+            *) echo "No trivy for $RUNNER_ARCH"; exit 1 ;;
+          esac
+          curl -fsSL -o "$RUNNER_TEMP/trivy.tar.gz" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_${asset}.tar.gz"
+          echo "${sum}  $RUNNER_TEMP/trivy.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/trivy"
+          tar -xzf "$RUNNER_TEMP/trivy.tar.gz" -C "$RUNNER_TEMP/trivy" trivy
+
+      # The SBOM of the source: the Rust, npm and Python packages its lock
+      # and requirements files name.
+      - name: Make the SBOM of the source
+        run: |
+          "$RUNNER_TEMP/trivy/trivy" fs --format cyclonedx --skip-dirs artifacts,release \
+            --output release/sbom-source.cdx.json .
+          ls -lh release/*.cdx.json
+
       - name: Generate checksums
         working-directory: release
         run: |
-          sha256sum *.tar.gz *.zip > SHA256SUMS.txt
+          sha256sum *.tar.gz *.zip *.cdx.json > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Extract version from tag
@@ -456,6 +615,7 @@ jobs:
           files: |
             release/*.tar.gz
             release/*.zip
+            release/*.cdx.json
             release/SHA256SUMS.txt
           body: |
             ## Docker Images
@@ -513,6 +673,13 @@ jobs:
 
             Open http://localhost:8089. On Windows, double-click `start.cmd` in the
             `chaos-lab` folder.
+
+            ## Security
+
+            Each image was scanned for known flaws before it was published. The
+            `.cdx.json` files are the CycloneDX SBOMs of the source and of each image
+            and platform. `SHA256SUMS.txt` holds the checksum of every file. See the
+            [security assessment](https://github.com/mwigge/tumult/blob/v${{ steps.version.outputs.version }}/docs/security-assessment.md).
           generate_release_notes: true
           draft: false
           prerelease: ${{ contains(github.ref, '-rc') || contains(github.ref, '-beta') || contains(github.ref, '-alpha') }}
