@@ -546,6 +546,17 @@ impl ApiState {
         self
     }
 
+    /// Use the autopilot policy `policy` for tier T3 approvals. `None`
+    /// leaves the daemon without one, so they fail closed.
+    #[must_use]
+    pub fn with_autopilot_policy(
+        mut self,
+        policy: Option<Arc<tumult_autopilot::LoadedPolicy>>,
+    ) -> Self {
+        self.autopilot_policy = policy;
+        self
+    }
+
     /// Point the passive risk scanner at a directory of Kubernetes manifests.
     #[must_use]
     pub fn with_manifests_dir(mut self, dir: Option<PathBuf>) -> Self {

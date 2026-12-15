@@ -564,6 +564,23 @@ pub async fn spawn_server_with_real_executor(definitions: &[&str]) -> TestServer
     spawn(factory, ORG_YAML, definitions, |state| state).await
 }
 
+/// The test server with the autopilot policy `policy_toml`, so a tier T3
+/// approval runs the gate. `definitions` are the experiments its policy
+/// lets run.
+pub async fn spawn_server_with_autopilot_policy(
+    policy_toml: &str,
+    definitions: &[&str],
+) -> TestServer {
+    let policy = Arc::new(tumult_autopilot::LoadedPolicy::parse(policy_toml).unwrap());
+    spawn(
+        Arc::new(|_env| Arc::new(SlowNoopExecutor)),
+        ORG_YAML,
+        definitions,
+        move |state| state.with_autopilot_policy(Some(policy)),
+    )
+    .await
+}
+
 async fn spawn(
     factory: tumult_ingest::runs::ExecutorFactory,
     org_yaml: &str,
