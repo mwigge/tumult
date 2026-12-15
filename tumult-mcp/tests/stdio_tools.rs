@@ -1165,3 +1165,188 @@ fn a_gameday_with_no_daemon_url_stores_none_of_its_runs() {
         "the GameDay wrote the lake of the server"
     );
 }
+
+// ── The band at the start of a run that names an SLO ──────────
+
+/// The SLO the counted steps are read against: 99 % of them good over 28
+/// days.
+const COUNTED_SLO: &str = "id: counts-availability
+name: The steps are counted
+service: counter
+sli:
+  kind: availability
+  source: spans
+objective:
+  target: 0.99
+  window_days: 28
+";
+
+/// Write the SLO file `counts.slo.yaml` and the experiment `slo-counts.toon`
+/// in `dir`: one counting step, and an objective that names the SLO.
+fn write_experiment_naming_the_slo(dir: &Path) {
+    std::fs::write(dir.join("counts.slo.yaml"), COUNTED_SLO).expect("write the SLO");
+    let experiment = tumult_core::types::Experiment {
+        title: "Counts its steps for an SLO".into(),
+        nfr: vec![tumult_core::types::NfrObjective {
+            id: "steps-up".into(),
+            kind: tumult_core::types::NfrKind::ErrorRate,
+            metric: "during.error_rate".into(),
+            operator: tumult_core::types::NfrOperator::Lte,
+            threshold: 0.5,
+            window_s: None,
+            criticality: tumult_core::types::NfrCriticality::default(),
+            description: None,
+            slo: Some("counts-availability".into()),
+        }],
+        method: vec![tumult_core::types::Activity {
+            name: "count".into(),
+            activity_type: tumult_core::types::ActivityType::Action,
+            provider: tumult_core::types::Provider::Process {
+                path: "echo".into(),
+                arguments: vec!["step".into()],
+                env: std::collections::HashMap::new(),
+                timeout_s: Some(5.0),
+            },
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let toon = toon_format::encode_default(&experiment).expect("encode the experiment");
+    std::fs::write(dir.join("slo-counts.toon"), toon).expect("write the experiment");
+}
+
+/// Keep the counted SLO in the lake at `lake` as an active SLO, with `bad`
+/// of 1,000 events bad on the last complete day: its window has a budget
+/// to read. 3 bad of 1,000 at 99 % leaves 70 % of the budget: room. 7 bad
+/// leave 30 %: care.
+fn keep_the_counted_slo(lake: &Path, bad: u64) {
+    let slo = tumult_core::slo::SloDefinition::from_yaml(COUNTED_SLO).expect("the SLO");
+    let store = tumult_lake::Store::open(lake).expect("a lake");
+    let writer = store.writer().expect("the writer of the lake");
+    let now_ns = chrono::Utc::now()
+        .timestamp_nanos_opt()
+        .expect("a time in range");
+    let version = writer
+        .save_slo(&slo, tumult_lake::SloStatus::Active, "operator", now_ns)
+        .expect("save the SLO");
+    let key = tumult_lake::SloDayKey {
+        slo_id: slo.id().to_string(),
+        version,
+        environment: None,
+    };
+    let day = tumult_lake::SloDay {
+        day: tumult_lake::last_complete_day(now_ns),
+        counts: tumult_core::slo::EventCounts::new(1_000 - bad, 1_000).expect("counts"),
+    };
+    writer
+        .store_slo_days(&key, &[day], now_ns)
+        .expect("keep the day");
+}
+
+/// Run `slo-counts.toon` with its SLO file on `server`; the result.
+fn run_naming_the_slo(server: &mut Server) -> Value {
+    let result = server.call(
+        "tumult_run_experiment",
+        json!({ "experiment_path": "slo-counts.toon", "slo_paths": ["counts.slo.yaml"] }),
+    );
+    assert!(!is_error(&result), "{result}");
+    result
+}
+
+/// The band at the start the journal of a run result keeps for its SLO.
+fn band_at_start(result: &Value) -> Value {
+    let impacts = &result["structuredContent"]["journal"]["slo_impacts"];
+    assert_eq!(impacts[0]["slo_id"], "counts-availability", "{impacts}");
+    impacts[0]["advice_at_start"]["band"].clone()
+}
+
+#[test]
+fn a_run_beside_a_daemon_keeps_the_band_the_daemon_gives_its_slo_at_the_start() {
+    let setup = Setup::new();
+    write_experiment_naming_the_slo(&setup.workspace);
+    let lake = setup.lake.with_file_name("daemon.duckdb");
+    keep_the_counted_slo(&lake, 7);
+    let daemon = Daemon::hold(&lake);
+    let mut server = setup.server_with(&[
+        ("TUMULT_DAEMON_URL", &daemon.base),
+        ("TUMULT_DAEMON_TOKEN", &daemon.token),
+    ]);
+
+    let result = run_naming_the_slo(&mut server);
+
+    assert_eq!(band_at_start(&result), "care", "{result}");
+    let advice = &result["structuredContent"]["journal"]["slo_impacts"][0]["advice_at_start"];
+    assert_eq!(
+        advice["reason"],
+        "30 % of the error budget is left, under 50 %: test with care, with a small blast \
+         radius and off peak.",
+        "{advice}"
+    );
+    assert_eq!(result["structuredContent"]["ingestion"], "ingested");
+    assert_eq!(daemon.listed_runs(), vec![run_id(&result)]);
+}
+
+#[test]
+fn a_run_beside_a_daemon_that_does_not_keep_its_slo_keeps_no_band_and_runs() {
+    let setup = Setup::new();
+    write_experiment_naming_the_slo(&setup.workspace);
+    let daemon = Daemon::hold(&setup.lake.with_file_name("daemon.duckdb"));
+    let mut server = setup.server_with(&[
+        ("TUMULT_DAEMON_URL", &daemon.base),
+        ("TUMULT_DAEMON_TOKEN", &daemon.token),
+    ]);
+
+    let result = run_naming_the_slo(&mut server);
+
+    assert_eq!(band_at_start(&result), Value::Null, "{result}");
+    assert_eq!(
+        result["structuredContent"]["journal"]["status"],
+        "completed"
+    );
+    assert_eq!(daemon.listed_runs(), vec![run_id(&result)]);
+}
+
+#[test]
+fn a_run_with_no_daemon_keeps_the_band_its_free_lake_gives_its_slo_at_the_start() {
+    let setup = Setup::new();
+    write_experiment_naming_the_slo(&setup.workspace);
+    keep_the_counted_slo(&setup.lake, 3);
+    let mut server = setup.server();
+
+    let result = run_naming_the_slo(&mut server);
+
+    assert_eq!(band_at_start(&result), "room", "{result}");
+    assert_eq!(result["structuredContent"]["ingestion"], "ingested");
+    drop(server);
+    let lake = tumult_lake::Store::at(&setup.lake)
+        .read_only()
+        .expect("the lake");
+    let rows = lake
+        .query_json_rows("SELECT slo_id, band_at_start FROM run_slo_impacts")
+        .expect("the impacts of the run");
+    assert_eq!(
+        rows,
+        vec![json!({ "slo_id": "counts-availability", "band_at_start": "room" })]
+    );
+}
+
+#[test]
+fn a_run_with_no_ingest_reads_the_band_from_the_lake_it_does_not_write() {
+    let setup = Setup::new();
+    write_experiment_naming_the_slo(&setup.workspace);
+    keep_the_counted_slo(&setup.lake, 7);
+    let mut server = setup.server();
+
+    let result = server.call(
+        "tumult_run_experiment",
+        json!({
+            "experiment_path": "slo-counts.toon",
+            "slo_paths": ["counts.slo.yaml"],
+            "no_ingest": true,
+        }),
+    );
+
+    assert!(!is_error(&result), "{result}");
+    assert_eq!(band_at_start(&result), "care", "{result}");
+    assert_eq!(result["structuredContent"]["ingestion"], "skipped");
+}

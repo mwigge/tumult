@@ -85,6 +85,14 @@ impl RunStore {
     }
 }
 
+/// The token of `TUMULT_DAEMON_TOKEN`, sent with every request to the
+/// daemon; `None` when it is not set or empty.
+pub(super) fn daemon_token() -> Option<String> {
+    std::env::var(DAEMON_TOKEN_ENV)
+        .ok()
+        .filter(|token| !token.is_empty())
+}
+
 /// Outcome of the post-run ingestion step, reported to the client.
 pub(super) enum IngestionStatus {
     Ingested,
@@ -131,9 +139,7 @@ fn send_to_daemon(
 ) -> Result<bool, ToolError> {
     let url = format!("{}/api/import/journal", base.trim_end_matches('/'));
     let body = serde_json::json!({ "journal": journal, "experiment": experiment });
-    let token = std::env::var(DAEMON_TOKEN_ENV)
-        .ok()
-        .filter(|token| !token.is_empty());
+    let token = daemon_token();
     // The caller may be on a thread of a runtime, where no runtime can
     // block: the request gets a thread and a runtime of its own.
     let answer =
