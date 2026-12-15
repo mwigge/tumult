@@ -12,12 +12,14 @@ fn care() -> TestAdvice {
     test_advice(0.3, 0.7, &TestPolicy::default())
 }
 
+/// A request a daemon saw: its request line and its authorization header.
+type Request = (String, Option<String>);
+
 /// A daemon on a loopback port that gives each request the answer `status`
-/// with `body`. `seen` gets the request line and the authorization header
-/// of each request.
+/// with `body`. `seen` gets each request.
 struct Daemon {
     base: String,
-    seen: Arc<Mutex<Vec<(String, Option<String>)>>>,
+    seen: Arc<Mutex<Vec<Request>>>,
 }
 
 impl Daemon {
@@ -61,7 +63,7 @@ impl Daemon {
         Self { base, seen }
     }
 
-    fn seen(&self) -> Vec<(String, Option<String>)> {
+    fn seen(&self) -> Vec<Request> {
         self.seen.lock().expect("the log").clone()
     }
 }
