@@ -1146,7 +1146,8 @@ impl<'a> Ctx<'a> {
 
     /// The active SLOs that serve the function; `None` while the SLO feed
     /// is not connected.
-    fn serving(&self, function: &str) -> Option<Vec<&'a Slo>> {
+    #[must_use]
+    pub fn serving(&self, function: &str) -> Option<Vec<&'a Slo>> {
         let inputs: &'a Inputs = self.inputs;
         let SloFeed::Connected { slos, .. } = &inputs.slos else {
             return None;

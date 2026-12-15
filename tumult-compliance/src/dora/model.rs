@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 
 use tumult_core::compliance::{EntityProfile, IncidentFact};
+use tumult_core::slo::TestAdvice;
 
 use super::change::Changes;
 use super::params::HouseParams;
@@ -311,6 +312,27 @@ pub struct Evidence {
     /// The `service.version` of its target the run recorded; `None` when
     /// it recorded none or saw more than one, and for a manual record.
     pub version: Option<String>,
+    /// What the run cost each active SLO it named, in the order the run
+    /// kept them. Empty for a run that named none, and for a manual
+    /// record.
+    pub slos: Vec<SloCost>,
+}
+
+/// What a run cost an active SLO it named, as the run kept it: the band of
+/// the test advice when it started says why the test ran then, and the
+/// budget it burned says what it cost.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SloCost {
+    pub slo_id: String,
+    /// The name of the SLO in the version in force.
+    pub name: String,
+    /// The band of the test advice of the SLO when the run started:
+    /// `room`, `care`, `protect` or `freeze`. `None` when the run could not
+    /// read the budget, and for a run kept before the lake kept the band.
+    pub band_at_start: Option<String>,
+    /// The share of the error budget of one window the run burned, from 0.
+    /// `None` when the run read no event of the SLO.
+    pub budget_burned: Option<f64>,
 }
 
 /// What the load of a run shows of capacity and performance, the
@@ -362,6 +384,7 @@ impl Evidence {
             scenarios: Vec::new(),
             load: None,
             version: None,
+            slos: Vec::new(),
         }
     }
 
@@ -464,6 +487,8 @@ pub enum SloCriticality {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Slo {
     pub id: String,
+    /// The name of the SLO in the version in force.
+    pub name: String,
     /// The function the SLO serves: the one it names, else the one
     /// function its service supports. `None` when the service supports
     /// several or none: the SLO then serves each function of its service.
@@ -479,6 +504,12 @@ pub struct Slo {
     /// Share of the error budget left, 0–1; `None` when the window holds
     /// no valid event.
     pub remaining: Option<f64>,
+    /// Share of the valid events of the window that were good, 0 to 1;
+    /// `None` when the window holds no valid event.
+    pub attainment: Option<f64>,
+    /// The test advice of the window at the as-of time; `None` when its
+    /// budget cannot be read.
+    pub advice: Option<TestAdvice>,
 }
 
 /// The SLO feed: the active SLOs of the legal entity and the days the

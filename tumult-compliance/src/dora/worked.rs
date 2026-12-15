@@ -221,6 +221,7 @@ fn bank_slos() -> Vec<Slo> {
         .iter()
         .map(|(function, ..)| Slo {
             id: format!("{function}-availability"),
+            name: format!("{function} answers"),
             function: Some((*function).to_string()),
             service: None,
             criticality: SloCriticality::Blocking,
@@ -231,6 +232,8 @@ fn bank_slos() -> Vec<Slo> {
             } else {
                 0.6
             }),
+            attainment: None,
+            advice: None,
         })
         .collect()
 }

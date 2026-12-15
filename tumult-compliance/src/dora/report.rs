@@ -5,7 +5,10 @@
 //! - [`dora`]: coverage per article and per function (or org unit), the
 //!   expectation table, the plan scenarios of each critical or important
 //!   function and the reporting-readiness facts;
-//! - [`article`]: one article with every evidence row behind each cell;
+//! - [`article`]: one article with every evidence row behind each cell.
+//!   A run of a row of Art. 24 or Art. 25 that named an active SLO carries
+//!   `slos`: each SLO, the band of its test advice when the run started
+//!   and the share of its error budget the run burned;
 //! - [`maturity()`]: the internal level of the legal entity with its
 //!   pillars and gates, and the per-node roll-up with the cap chain.
 //!
@@ -32,10 +35,12 @@ use super::loader::{
 };
 use super::maturity::{self, Maturity, Pillar, Scope, CONFORMANCE_LABELS};
 use super::model::{
-    day_of, days_from_civil, end_of_day, format_day, FeedRecord, Function, Source, Workload,
+    day_of, days_from_civil, end_of_day, format_day, FeedRecord, Function, SloCost, Source,
+    Workload,
 };
 use super::params::{HouseParams, PillarWeights};
 use super::rollup::{self, Cap, CapRule, Kind, NodeScore, ROOT_ID};
+use super::slo;
 use super::status::{self, RowStatus, Standing, Status, StatusReport};
 
 /// Where the 1–5 scale comes from, printed with every level.
@@ -341,9 +346,12 @@ fn cells(matrix: &Matrix<'_>, groups: &[Group]) -> Vec<Value> {
     out
 }
 
-fn evidence_json(scored: &Scored<'_>) -> Value {
+/// One evidence row. With `costs`, a run that named an active SLO
+/// carries `slos`: what it cost each one. A run that named none is cited
+/// as before.
+fn evidence_json(scored: &Scored<'_>, costs: bool) -> Value {
     let e = scored.evidence;
-    json!({
+    let mut out = json!({
         "evidence_id": e.id,
         "source": e.source.as_str(),
         "kind": e.kind,
@@ -356,6 +364,20 @@ fn evidence_json(scored: &Scored<'_>) -> Value {
         "o": share(scored.o),
         "s": share(scored.s),
         "v": share(scored.v),
+    });
+    if costs && !e.slos.is_empty() {
+        out["slos"] = e.slos.iter().map(slo_cost_json).collect();
+    }
+    out
+}
+
+/// What a run cost an SLO it named, as the API serves it.
+fn slo_cost_json(cost: &SloCost) -> Value {
+    json!({
+        "slo_id": cost.slo_id,
+        "name": cost.name,
+        "band_at_start": cost.band_at_start,
+        "budget_burned": cost.budget_burned,
     })
 }
 
@@ -450,9 +472,10 @@ fn requirement_json(
             let evidence = detail.then(|| {
                 let tests = ctx.evidence_rows(row.req, function, as_of_ns);
                 let records = ctx.feed_records(row.req, function, as_of_ns);
+                let costs = slo::cites_costs(row.req);
                 tests
                     .iter()
-                    .map(evidence_json)
+                    .map(|scored| evidence_json(scored, costs))
                     .chain(records.iter().map(record_json))
                     .collect()
             });
