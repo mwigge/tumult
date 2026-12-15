@@ -3,7 +3,7 @@
 
 use tumult_autopilot::gate::{
     RULE_AUTONOMY, RULE_BUSINESS_HOURS, RULE_COOLDOWN, RULE_DAILY_BUDGET, RULE_ENABLED,
-    RULE_ENROLLED, RULE_GUARD_PRESENT, RULE_TELEMETRY,
+    RULE_ENROLLED, RULE_GUARD_PRESENT, RULE_SLO_FREEZE, RULE_TELEMETRY,
 };
 use tumult_autopilot::{
     evaluate, validate, AmbientContext, AutonomyRecord, Candidate, ConfidenceTier, LoadedPolicy,
@@ -56,6 +56,7 @@ fn ambient() -> AmbientContext {
         within_business_hours: true,
         concurrent_experiments: 0,
         guard_telemetry_ok: Some(true),
+        slo_freeze_hold: None,
     }
 }
 
@@ -120,6 +121,39 @@ fn daily_budget_exhaustion_is_a_veto() {
             rule: RULE_DAILY_BUDGET.to_string()
         }
     );
+}
+
+#[test]
+fn an_slo_in_freeze_that_holds_the_run_is_a_veto() {
+    let mut a = ambient();
+    a.slo_freeze_hold = Some("the SLO orders is in freeze and its policy holds such runs".into());
+    let decision = decide(&candidate(), &a);
+    assert_eq!(
+        decision.verdict,
+        Verdict::Veto {
+            rule: RULE_SLO_FREEZE.to_string()
+        }
+    );
+    assert!(decision
+        .rules_evaluated
+        .contains(&(RULE_SLO_FREEZE.to_string(), false)));
+}
+
+#[test]
+fn no_slo_hold_passes_the_slo_rule() {
+    let decision = decide(&candidate(), &ambient());
+    assert!(decision
+        .rules_evaluated
+        .contains(&(RULE_SLO_FREEZE.to_string(), true)));
+}
+
+#[test]
+fn an_ambient_without_the_slo_hold_reads_as_not_held() {
+    let stored = r#"{"open_deviation_for_target":false,"runs_today":0,
+        "hours_since_last_run_on_service":null,"within_business_hours":true,
+        "concurrent_experiments":0,"guard_telemetry_ok":true}"#;
+    let ambient: AmbientContext = serde_json::from_str(stored).unwrap();
+    assert_eq!(ambient.slo_freeze_hold, None);
 }
 
 #[test]

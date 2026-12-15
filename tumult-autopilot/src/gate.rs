@@ -6,7 +6,8 @@
 //!
 //! * [`Verdict::Veto`] — a hard safety violation: autopilot disabled, target
 //!   not enrolled when enrollment is required, open deviation on the target,
-//!   another experiment already running, daily budget exhausted, or a hollow
+//!   another experiment already running, daily budget exhausted, an SLO the
+//!   run names in freeze with a policy that holds such runs, or a hollow
 //!   candidate (cannot falsify anything, or its playbook cannot be read).
 //!   Nothing downstream may run; the fired rule is named.
 //! * [`Verdict::Propose`] — the candidate was never enact-eligible: the
@@ -55,6 +56,8 @@ pub const RULE_NO_OPEN_DEVIATION: &str = "ambient.no_open_deviation";
 pub const RULE_NO_CONCURRENT: &str = "ambient.no_concurrent_experiment";
 /// Daily run budget across all services.
 pub const RULE_DAILY_BUDGET: &str = "budget.daily_runs_remaining";
+/// No SLO the run names holds it: active, in freeze, with `freeze_holds`.
+pub const RULE_SLO_FREEZE: &str = "slo.no_freeze_hold";
 /// Hollow candidates (cannot falsify) never run.
 pub const RULE_NOT_HOLLOW: &str = "validator.not_hollow";
 /// Enactability blockers cap the candidate at propose.
@@ -74,16 +77,17 @@ pub const RULE_CONFIDENCE: &str = "confidence.high";
 /// Enact requires earned (or pretrusted) autonomy for the fault class.
 pub const RULE_AUTONOMY: &str = "autonomy.earned";
 
-/// Every rule the gate checks, in evaluation order. The first six are the
-/// veto class, the seventh is enactability (propose class), the rest are the
+/// Every rule the gate checks, in evaluation order. The first seven are the
+/// veto class, the eighth is enactability (propose class), the rest are the
 /// bounded (downgrade) class. This order is part of the audit contract:
 /// `rules_evaluated` always matches it exactly.
-pub const RULE_ORDER: [&str; 14] = [
+pub const RULE_ORDER: [&str; 15] = [
     RULE_ENABLED,
     RULE_ENROLLED,
     RULE_NO_OPEN_DEVIATION,
     RULE_NO_CONCURRENT,
     RULE_DAILY_BUDGET,
+    RULE_SLO_FREEZE,
     RULE_NOT_HOLLOW,
     RULE_ENACTABLE,
     RULE_TIER,
@@ -259,6 +263,9 @@ fn veto_rules(
                 )
             },
         ),
+        Rule::check(RULE_SLO_FREEZE, ambient.slo_freeze_hold.is_none(), || {
+            ambient.slo_freeze_hold.clone().unwrap_or_default()
+        }),
         Rule::check(RULE_NOT_HOLLOW, validator.hollow.is_empty(), || {
             format!("hollow candidate: {}", validator.hollow.join("; "))
         }),

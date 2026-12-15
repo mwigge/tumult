@@ -311,6 +311,8 @@ async fn decide(
         // Unknown at pre-flight: the run-time approval gate re-evaluates
         // with live telemetry before anything is enacted.
         guard_telemetry_ok: None,
+        // The approval gate reads the SLOs of the run when it starts.
+        slo_freeze_hold: None,
     };
     let decision =
         tumult_autopilot::evaluate(&policy.policy, candidate, &ambient, None, &validator);
