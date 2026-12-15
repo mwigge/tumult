@@ -15,11 +15,13 @@ use tumult_compliance::dora::params::HouseParams;
 use tumult_compliance::dora::year::Year;
 use tumult_compliance::html::render;
 use tumult_compliance::markup::doc_to_typst;
+use tumult_compliance::typst_pdf::render_pdf;
 use tumult_compliance::{Block, Cell, ReportDoc, TemplateKind};
+use tumult_core::slo::{test_advice, EventCounts, SloDefinition, SloImpact, TestPolicy};
 use tumult_core::types::{Experiment, ExperimentStatus, ExperimentTarget, Journal, TestKind};
 use tumult_lake::{
     ExerciseDetail, ExerciseType, IctFunction, IctFunctionService, IctLegalEntity, IctRegister,
-    ManualOutcome, NewManualExperiment, Store, Writer,
+    ManualOutcome, NewManualExperiment, SloDay, SloDayKey, SloStatus, Store, Writer,
 };
 use tumult_test_utils::assert_kept;
 
@@ -397,4 +399,237 @@ fn the_report_of_2025_is_the_one_kept_with_the_tests() {
     let kept = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
     assert_kept(&kept.join("testing-year-2025.html"), &render(&doc));
     assert_kept(&kept.join("testing-year-2025.typ"), &doc_to_typst(&doc).0);
+}
+
+// ── Service level objectives ─────────────────────────────────────────────
+
+/// The active SLO of `ledger`.
+const SLO: &str = "ledger-availability";
+/// A draft SLO of `ledger`: not approved, so not in the report.
+const DRAFT: &str = "ledger-latency";
+
+/// An SLO of `ledger` that aims at 99 % of good answers over 28 days.
+fn slo(id: &str, name: &str) -> SloDefinition {
+    let yaml = format!(
+        "id: {id}\nname: {name}\nservice: ledger\n\
+         sli:\n  kind: availability\n  source: spans\n  good:\n    http_status_below: 500\n\
+         objective:\n  target: 0.99\n  window_days: 28\n"
+    );
+    SloDefinition::from_yaml(&yaml).unwrap_or_else(|e| panic!("{e}:\n{yaml}"))
+}
+
+/// What a run did to `slo`: the band its advice gave at the start of the
+/// run, read from `budget_left`, and the share of the budget it burned.
+fn impact(slo: &str, budget_left: f64, burned: f64) -> SloImpact {
+    SloImpact {
+        slo_id: slo.into(),
+        objectives: vec!["answers".into()],
+        target: 0.99,
+        window_days: 28,
+        probes: vec![],
+        valid_events: 100,
+        bad_events: 5,
+        burn_rate: Some(5.0),
+        budget_burned: Some(burned),
+        downtime_seen_s: Some(0.0),
+        recovered: None,
+        rts: None,
+        advice_at_start: Some(test_advice(budget_left, 0.5, &TestPolicy::default())),
+    }
+}
+
+impl Lake {
+    /// The lake with an active and a draft SLO of `ledger`, saved on
+    /// 1 June 2024. The active one counted 993 good of 1000 events on each
+    /// of the last 30 days of 2025 and of 2026. One more chaos run of 2025,
+    /// on 1 September, named both: the active one was in the care band at
+    /// its start, and the run burned 5 % of its budget.
+    fn with_slo() -> Self {
+        let lake = Self::new();
+        {
+            let writer = lake.store.writer().unwrap();
+            let saved = day(2024, 6, 1);
+            let version = writer
+                .save_slo(&slo(SLO, "Ledger answers"), SloStatus::Active, "ops", saved)
+                .unwrap();
+            writer
+                .save_slo(
+                    &slo(DRAFT, "Ledger is fast"),
+                    SloStatus::Draft,
+                    "ops",
+                    saved,
+                )
+                .unwrap();
+            let key = SloDayKey {
+                slo_id: SLO.into(),
+                version,
+                environment: None,
+            };
+            let counts = EventCounts::new(993, 1000).unwrap();
+            for year in [2025, 2026] {
+                let last = days_from_civil(year, 12, 31);
+                let days: Vec<SloDay> = (0..30)
+                    .map(|back| SloDay {
+                        day: last - back,
+                        counts,
+                    })
+                    .collect();
+                writer
+                    .store_slo_days(&key, &days, day(year + 1, 1, 1))
+                    .unwrap();
+            }
+            let (mut journal, definition) = run(
+                "r-2025-slo",
+                "ledger cache loss",
+                TestKind::Chaos,
+                day(2025, 9, 1),
+                true,
+            );
+            journal.slo_impacts = vec![impact(SLO, 0.3, 0.05), impact(DRAFT, 0.8, 0.01)];
+            assert!(writer.ingest_journal(&journal, Some(&definition)).unwrap());
+        }
+        lake
+    }
+}
+
+/// The blocks of the section `title`, up to the next heading of its level.
+fn section<'a>(doc: &'a ReportDoc, title: &str) -> &'a [Block] {
+    let start = doc
+        .blocks
+        .iter()
+        .position(|b| matches!(b, Block::H2(t) if t == title))
+        .unwrap_or_else(|| panic!("no heading {title:?} in {:#?}", doc.blocks));
+    let rest = &doc.blocks[start + 1..];
+    let end = rest
+        .iter()
+        .position(|b| matches!(b, Block::H1(_) | Block::H2(_)))
+        .unwrap_or(rest.len());
+    &rest[..end]
+}
+
+/// The text of each block of a section, in order: a heading, a
+/// paragraph, a key with its value, and the head and each row of a table.
+fn lines(blocks: &[Block]) -> Vec<String> {
+    let mut out = Vec::new();
+    for block in blocks {
+        match block {
+            Block::H3(t) => out.push(format!("### {t}")),
+            Block::Paragraph(t) => out.push(t.clone()),
+            Block::KeyValues(pairs) => out.extend(
+                pairs
+                    .iter()
+                    .map(|(key, value)| format!("{key}: {}", text(value))),
+            ),
+            Block::Table { headers, rows, .. } => {
+                out.push(headers.join(" | "));
+                out.extend(
+                    rows.iter()
+                        .map(|r| r.iter().map(text).collect::<Vec<_>>().join(" | ")),
+                );
+            }
+            other => out.push(format!("{other:?}")),
+        }
+    }
+    out
+}
+
+#[test]
+fn the_report_has_a_section_on_each_active_slo_with_its_attainment_budget_and_advice() {
+    let lake = Lake::with_slo();
+
+    let doc = lake.report("cif-0001", 2025).expect("the report of 2025");
+
+    let shown = lines(section(&doc, "Service level objectives"));
+    assert_eq!(
+        shown[1..6],
+        [
+            "### Ledger answers (ledger-availability)",
+            "Attainment: 99.3 %",
+            "Budget left: 30 %",
+            "Test advice: care",
+            "Why: 30 % of the error budget is left, under 50 %: test with care, with a small \
+             blast radius and off peak.",
+        ],
+        "{shown:#?}"
+    );
+    assert!(
+        !shown.iter().any(|line| line.contains(DRAFT)),
+        "a draft SLO is not in the report: {shown:#?}"
+    );
+}
+
+#[test]
+fn the_section_of_an_slo_lists_the_tests_of_the_year_that_named_it() {
+    let lake = Lake::with_slo();
+
+    let doc = lake.report("cif-0001", 2025).expect("the report of 2025");
+
+    let shown = lines(section(&doc, "Service level objectives"));
+    assert_eq!(
+        shown[6..],
+        [
+            "Date | Test | Id | Band at start | Budget burned",
+            "2025-09-01 | ledger cache loss | r-2025-slo | care | 5 %",
+        ],
+        "{shown:#?}"
+    );
+}
+
+#[test]
+fn a_year_whose_tests_named_no_slo_says_so_under_the_slo() {
+    let lake = Lake::with_slo();
+
+    let doc = lake.report("cif-0001", 2026).expect("the report of 2026");
+
+    let shown = lines(section(&doc, "Service level objectives"));
+    assert_eq!(
+        shown.last().map(String::as_str),
+        Some("No test of the function in 2026 named this SLO."),
+        "{shown:#?}"
+    );
+}
+
+#[test]
+fn a_function_without_an_active_slo_says_so_in_the_section() {
+    let lake = Lake::new();
+
+    let doc = lake.report("cif-0001", 2025).expect("the report of 2025");
+
+    let shown = lines(section(&doc, "Service level objectives"));
+    assert_eq!(
+        shown.last().map(String::as_str),
+        Some(
+            "No active SLO serves the function, or none counted an event in its window, so \
+             there is nothing to show."
+        ),
+        "{shown:#?}"
+    );
+}
+
+#[test]
+fn the_section_on_the_slos_is_in_the_html_and_the_pdf() {
+    let lake = Lake::with_slo();
+    let doc = lake.report("cif-0001", 2025).expect("the report of 2025");
+
+    let html = render(&doc);
+    let typst = doc_to_typst(&doc).0;
+
+    // Typst markup writes a hyphen as `\-`.
+    for (html_words, typst_words) in [
+        ("Service level objectives", "Service level objectives"),
+        (
+            "Ledger answers (ledger-availability)",
+            "Ledger answers (ledger\\-availability)",
+        ),
+        ("r-2025-slo", "r\\-2025\\-slo"),
+        ("Band at start", "Band at start"),
+    ] {
+        assert!(html.contains(html_words), "the HTML has no {html_words:?}");
+        assert!(
+            typst.contains(typst_words),
+            "the PDF has no {typst_words:?}"
+        );
+    }
+    let pdf = render_pdf(&doc).expect("the PDF compiles");
+    assert!(pdf.starts_with(b"%PDF"));
 }

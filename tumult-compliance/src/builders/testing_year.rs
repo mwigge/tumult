@@ -1,16 +1,19 @@
 //! The R6 testing year report: one critical or important function in one
 //! calendar year, for the management body (DORA Art. 13(5), RTS 2024/1774
-//! Art. 25). It gives the tests of the year by kind, the registry rows
-//! that hold no evidence of the year, the findings and the re-tests after
-//! them. It holds numbers and the ids behind them, and no verdict.
+//! Art. 25). It gives the tests of the year by kind, each active SLO of
+//! the function with the tests of the year that named it, the registry
+//! rows that hold no evidence of the year, the findings and the re-tests
+//! after them. It holds numbers and the ids behind them, and no verdict.
 
 use tumult_core::compliance::EVIDENCE_DISCLAIMER;
+use tumult_core::slo::NO_ADVICE;
 use tumult_lake::Reader;
 
 use super::{base_meta, House};
 use crate::dora::coverage::{CellState, Matrix};
 use crate::dora::loader::{self, Loaded, Request};
-use crate::dora::model::{Evidence, Source};
+use crate::dora::model::{Evidence, Slo, Source};
+use crate::dora::slo::percent;
 use crate::dora::year::{function_year, keep_year, FunctionYear, Gap, Year};
 use crate::html::fmt_date;
 use crate::model::{Block, Cell, ReportDoc, TemplateKind};
@@ -129,6 +132,83 @@ fn tests(year: &FunctionYear<'_>, number: i32) -> Block {
         rows,
         vec![],
         vec![1.0, 2.2, 0.8, 1.1, 2.0],
+    )
+}
+
+/// Said when no SLO is shown: none serves the function, or none counted
+/// an event in its window.
+const NO_SLO: &str = "No active SLO serves the function, or none counted an event in its \
+     window, so there is nothing to show.";
+
+/// A share of an SLO window that holds no valid event.
+const NO_EVENT: &str = "no valid event in the window";
+
+/// The section on the active SLOs that serve the function: for each, its
+/// attainment, budget left and test advice as of the report, and the
+/// tests of the year that named it.
+fn slos(matrix: &Matrix<'_>, year: &FunctionYear<'_>, number: i32) -> Vec<Block> {
+    let as_of = fmt_date(matrix.ctx.inputs.as_of_ns);
+    let mut blocks = vec![Block::Paragraph(format!(
+        "Each active SLO that serves the function, read over its own window as of {as_of}: \
+         the share of good events, the error budget left and the test advice. Under each SLO \
+         are the tests of the year that named it, with the band of the test advice when the \
+         test started and the share of the error budget the test burned. The band says why \
+         the test ran then, and the budget burned says what it cost."
+    ))];
+    let serving = matrix.ctx.serving(&year.function.id).unwrap_or_default();
+    if serving.is_empty() {
+        blocks.push(Block::Paragraph(NO_SLO.into()));
+        return blocks;
+    }
+    for slo in serving {
+        blocks.push(Block::H3(format!("{} ({})", slo.name, slo.id)));
+        blocks.push(Block::KeyValues(standing(slo)));
+        blocks.push(slo_tests(year, slo, number));
+    }
+    blocks
+}
+
+/// The attainment, the budget left and the test advice of an SLO.
+fn standing(slo: &Slo) -> Vec<(String, Cell)> {
+    let share = |value: Option<f64>| Cell::text(value.map_or_else(|| NO_EVENT.into(), percent));
+    let (band, why) = match &slo.advice {
+        Some(advice) => (advice.band.as_str(), advice.reason.clone()),
+        None => ("none", NO_ADVICE.to_string()),
+    };
+    vec![
+        ("Attainment".into(), share(slo.attainment)),
+        ("Budget left".into(), share(slo.remaining)),
+        ("Test advice".into(), Cell::text(band)),
+        ("Why".into(), Cell::text(why)),
+    ]
+}
+
+/// The tests of the year that named `slo`, each with the band of the test
+/// advice when it started and the share of the error budget it burned.
+fn slo_tests(year: &FunctionYear<'_>, slo: &Slo, number: i32) -> Block {
+    let rows = year
+        .tests
+        .iter()
+        .filter_map(|e| {
+            let cost = e.slos.iter().find(|cost| cost.slo_id == slo.id)?;
+            Some(vec![
+                Cell::text(fmt_date(e.at_ns)),
+                Cell::text(e.experiment.clone()),
+                Cell::text(e.id.clone()),
+                Cell::text(cost.band_at_start.as_deref().unwrap_or("not kept")),
+                Cell::text(
+                    cost.budget_burned
+                        .map_or_else(|| "not read".into(), percent),
+                ),
+            ])
+        })
+        .collect();
+    table_or(
+        &format!("No test of the function in {number} named this SLO."),
+        &["Date", "Test", "Id", "Band at start", "Budget burned"],
+        rows,
+        vec![4],
+        vec![1.0, 2.0, 1.6, 1.0, 1.0],
     )
 }
 
@@ -258,8 +338,10 @@ pub fn build_testing_year(
         by_kind(&year, number),
         Block::H2("Tests".into()),
         tests(&year, number),
-        Block::H2("Rows without evidence".into()),
+        Block::H2("Service level objectives".into()),
     ];
+    blocks.extend(slos(&matrix, &year, number));
+    blocks.push(Block::H2("Rows without evidence".into()));
     blocks.extend(gaps(&year));
     blocks.push(Block::H2("Findings".into()));
     blocks.extend(findings(&year, number));
