@@ -11,6 +11,7 @@ import sys
 import tarfile
 import tempfile
 import textwrap
+import tomllib
 import unittest
 import zipfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -350,6 +351,49 @@ class DistributionTests(unittest.TestCase):
                         value = env[1]
                     self.assertRegex(value, r"^\d+\.\d+\.\d+$")
         self.assertGreater(installs, 0)
+
+    def test_the_workspace_manifest_lists_only_what_a_crate_uses(self):
+        # Newer cargo warns on every workspace dependency and package field
+        # that no crate inherits, and install.sh shows those warnings.
+        manifest = tomllib.loads((ROOT / "Cargo.toml").read_text())
+        members = [
+            tomllib.loads((ROOT / member / "Cargo.toml").read_text())
+            for member in manifest["workspace"]["members"]
+        ]
+
+        def inherited(table):
+            return {
+                name
+                for name, value in table.items()
+                if isinstance(value, dict) and value.get("workspace") is True
+            }
+
+        used_dependencies = set()
+        used_fields = set()
+        for crate in members:
+            used_fields |= inherited(crate.get("package", {}))
+            for key in ("dependencies", "dev-dependencies", "build-dependencies"):
+                used_dependencies |= inherited(crate.get(key, {}))
+            for target in crate.get("target", {}).values():
+                for key in ("dependencies", "dev-dependencies"):
+                    used_dependencies |= inherited(target.get(key, {}))
+        for name in manifest["workspace"]["dependencies"]:
+            with self.subTest(dependency=name):
+                self.assertIn(name, used_dependencies)
+        for name in manifest["workspace"]["package"]:
+            with self.subTest(field=name):
+                self.assertIn(name, used_fields)
+
+    def test_a_newer_rust_cannot_fail_the_build_of_a_user(self):
+        # A new Rust adds lints and deprecations. Denied in the manifest,
+        # they stop install.sh on any toolchain newer than CI's; CI keeps
+        # its own -Dwarnings on the pinned toolchain.
+        manifest = tomllib.loads((ROOT / "Cargo.toml").read_text())
+        rust = manifest["workspace"]["lints"]["rust"]
+        self.assertNotIn(rust.get("warnings"), ("deny", "forbid"))
+        self.assertNotIn(rust.get("deprecated"), ("deny", "forbid"))
+        ci = (ROOT / ".github/workflows/ci.yml").read_text()
+        self.assertRegex(ci, r"(?m)^  RUSTFLAGS: -Dwarnings$")
 
     def test_daemon_templates_disable_automatic_retention(self):
         manifest = (ROOT / "deploy/k8s/tumultd.yaml").read_text()

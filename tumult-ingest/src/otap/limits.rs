@@ -385,6 +385,7 @@ impl RetainedPool {
         self.limit
     }
 
+    #[allow(deprecated, reason = "try_update is newer than rust-version")]
     fn take(&self, extra: usize) -> Result<(), OtapError> {
         let fits = |used: usize| used.checked_add(extra).filter(|total| *total <= self.limit);
         self.used
@@ -519,6 +520,7 @@ impl Budget {
     }
 }
 
+#[allow(deprecated, reason = "try_update is newer than rust-version")]
 fn charge(left: &AtomicUsize, n: usize) -> Option<()> {
     left.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_sub(n))
         .ok()

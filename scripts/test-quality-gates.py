@@ -349,7 +349,10 @@ class Lints(unittest.TestCase):
 
     def test_the_workspace_lints_hold_the_clippy_rules_of_ci(self):
         lints = manifest(ROOT / "Cargo.toml")["workspace"]["lints"]
-        self.assertEqual(lints["rust"].get("warnings"), "deny")
+        # Warnings are errors through RUSTFLAGS in CI, not in the manifest,
+        # so a newer Rust cannot fail the build of a user.
+        self.assertIsNone(lints["rust"].get("warnings"))
+        self.assertRegex(CI, r"(?m)^  RUSTFLAGS: -Dwarnings$")
         rules = {
             "pedantic": ("warn", -1),
             "print_stdout": ("deny", 0),
